@@ -405,32 +405,68 @@ it('keeps the remaining people inside the phone sky below the last member at 150
   } finally { style.setProperty('--text-scale', previous) }
 })
 
-it.each([[320, 323, 1.5], [320, 533, 1.5], [320, 533, 2], [320, 300, 2], [320, 200, 2], [360, 300, 2]])('separates seven department counts on a %i × %i phone sky at scale %s', async (width, height, scale) => {
-  await page.viewport(width, 778)
-  await i18n.changeLanguage('en')
-  const base = spied(), tree = await base.departments(), style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
+async function phoneDepartments(departments: number) {
+  const base = spied(), tree = await base.departments()
   const parent = tree.nodes.find(node => node.id === 'unit-dev')!
-  const children = Array.from({ length: 7 }, (_, i) => ({
+  const children = Array.from({ length: departments }, (_, i) => ({
     ...parent, id: 'child-' + i, name: 'Team ' + i, parent_id: parent.id, member_count: 6, direct_member_count: 6,
   }))
-  const nodes = [{ ...parent, member_count: 42, direct_member_count: 0 }, ...children]
+  const nodes = [{ ...parent, member_count: children.length * 6, direct_member_count: 0 }, ...children]
   const roster: TeamApi['roster'] = async input => {
     const data = await base.roster({ ...input, filter: { unit_ids: ['unit-mobile'] } })
     const rows = Array.from({ length: 6 }, (_, i) => ({ ...data.rows[0], id: input.filter.unit_ids![0] + i }))
     return { ...data, rows, total_count: rows.length }
   }
+  return { ...base, roster, departments: async () => ({ ...tree, nodes, total: { ...tree.total, member_count: children.length * 6 } }) }
+}
+
+it.each(['settings', 'mobile'])('natural sky height keeps the first department clickable at 320 × 480 in %s', async host => {
+  await page.viewport(320, 480)
+  await i18n.changeLanguage('en')
+  const style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
+  style.setProperty('--text-scale', '2')
+  try {
+    const settings = host === 'settings'
+    await mount(await phoneDepartments(7), <div style={{ display: 'flex', height: settings ? 480 : 480 - 64 }}>
+      {settings ? <SettingsPanel mobile inline initialSection="team" pane="detail" /> : <TeamMobilePage />}
+    </div>)
+    await userEvent.click(word('研发部'))
+    await until('the first department settles', () => sky().querySelectorAll('[data-rest]').length === 7 && !sky().querySelector('[data-flying], .gg-team-sky-loading'))
+    await settled()
+    const canvas = sky(), bar = document.querySelector('.gg-team-mobile > .gg-team-phone-head')!.getBoundingClientRect()
+    const button = canvas.querySelector<HTMLButtonElement>('.gg-team-sky-row > .gg-team-sky-word')!
+    const box = button.getBoundingClientRect(), stage = canvas.getBoundingClientRect()
+    expect(canvas.scrollTop).toBe(0)
+    expect(box.top).toBeGreaterThanOrEqual(stage.top)
+    expect(box.bottom).toBeLessThanOrEqual(bar.top)
+    expect(stage.bottom).toBeLessThanOrEqual(bar.top)
+    const x = box.left + box.width / 2, y = box.bottom - 1
+    expect(document.elementFromPoint(x, y)?.closest('button')).toBe(button)
+    // Target the viewport so the driver cannot scroll the button out from under the bar first.
+    await userEvent.click(page.getByTestId('team-sky'), { position: { x: x - stage.left, y: y - stage.top } })
+    expect(sky().dataset.focus).toBe('child-0')
+  } finally { style.setProperty('--text-scale', previous) }
+})
+
+it.each([
+  [320, 323, 1.5, 7], [320, 533, 1.5, 7], [320, 533, 2, 7], [320, 300, 2, 7], [360, 300, 2, 7],
+  [320, 200, 2, 7], [320, 200, 2, 1], [375, 200, 2, 2], [320, 200, 1.5, 1],
+])('keeps the last department visible on a %i × %i phone sky at scale %s with %i departments', async (width, height, scale, departments) => {
+  await page.viewport(width, 778)
+  await i18n.changeLanguage('en')
+  const style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
   style.setProperty('--text-scale', String(scale))
   try {
-    await mount({ ...base, roster, departments: async () => ({ ...tree, nodes }) },
+    await mount(await phoneDepartments(departments),
       <div style={{ display: 'flex', height: 778 }}><TeamMobilePage /></div>)
     sky().style.flex = '0 0 ' + height + 'px'
     await userEvent.click(word('研发部'))
-    await until('seven remainders are visible', () => sky().querySelectorAll('[data-rest]').length === 7 && !sky().querySelector('[data-flying]'))
+    await until('all remainders are drawn', () => sky().querySelectorAll('[data-rest]').length === departments && !sky().querySelector('[data-flying]'))
     const canvas = sky(), stage = canvas.getBoundingClientRect()
     expect([canvas.clientWidth, canvas.clientHeight]).toEqual([width, height])
     const buttons = [...canvas.querySelectorAll<HTMLElement>('.gg-team-sky-row > .gg-team-sky-word')]
     const labels = [...canvas.querySelectorAll<HTMLElement>('[data-rest]')]
-    expect(buttons).toHaveLength(7)
+    expect(buttons).toHaveLength(departments)
     for (const label of labels) {
       expect(label.textContent).toBe('+6')
       expect(label.querySelector('[aria-label]')?.getAttribute('aria-label')).toBe('6 more people')
@@ -465,9 +501,13 @@ it.each([[320, 323, 1.5], [320, 533, 1.5], [320, 533, 2], [320, 300, 2], [320, 2
     canvas.scrollTop = canvas.scrollHeight
     const teamBar = document.querySelector('.gg-team-mobile > .gg-team-phone-head')!
     expect(legend.getBoundingClientRect().bottom).toBeLessThanOrEqual(Math.min(stage.bottom, teamBar.getBoundingClientRect().top))
-    expect(buttons.at(-1)!.getBoundingClientRect().bottom).toBeLessThan(legend.getBoundingClientRect().top)
-    const index = height === 323 ? 0 : 6
-    if (!index) canvas.scrollTop = 0
+    const last = buttons.at(-1)!.getBoundingClientRect()
+    expect(last.top).toBeGreaterThanOrEqual(stage.top)
+    expect(last.bottom).toBeLessThan(legend.getBoundingClientRect().top)
+    expect(last.left).toBeGreaterThanOrEqual(stage.left)
+    expect(last.right).toBeLessThanOrEqual(stage.right)
+    const index = height === 323 ? 0 : departments - 1
+    if (height === 323) canvas.scrollTop = 0
     const target = buttons[index].getBoundingClientRect()
     await userEvent.click(page.getByRole('button', { name: new RegExp('^Team ' + index) }),
       { position: { x: Math.floor(target.width / 2), y: Math.floor(target.height) - 1 } })

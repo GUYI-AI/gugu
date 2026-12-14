@@ -1,7 +1,7 @@
 /* The team on the phone, as drawn at 390 wide. team.css holds what it shares with the desktop.
    Boxes that hold text have a least height, so a larger system font makes them taller instead of cutting the words. */
 .gg-team-mobile, .gg-team-phone-pages, .gg-team-phone-sheet { --phone-text: var(--font-prose-phone); --phone-secondary: calc(13px * var(--text-scale, 1)); }
-.gg-team-mobile { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; position: relative; overflow: hidden; background: var(--bg); }
+.gg-team-mobile { --team-head-overlap: 18px; display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; position: relative; overflow: hidden; background: var(--bg); }
 /* The organization ends in the team bar and the roster may end in the black one: each of those reaches the screen's edge itself. */
 .gg-team-mobile:is([data-section=credits], [data-section=usage], [data-section=information]) { padding-bottom: env(safe-area-inset-bottom); }
 .gg-team-mobile .gg-team-drawer { top: 0; }
@@ -69,7 +69,9 @@
 
 /* The team at the foot of its organization, and the pages it opens */
 .gg-team-phone-head { position: relative; display: flex; flex: none; width: 100%; height: auto; min-height: 87px; justify-content: flex-start; gap: 10px; padding: 18px 16px max(26px, env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; text-align: start; touch-action: none; }
-.gg-team-mobile > .gg-team-phone-head { z-index: 1; margin-top: -18px; background: var(--card); box-shadow: var(--shadow-lift); }
+.gg-team-mobile > .gg-team-phone-head { z-index: 1; margin-top: calc(-1 * var(--team-head-overlap)); background: var(--card); box-shadow: var(--shadow-lift); }
+/* Keep the scrollable department map's hit area clear of the team bar. */
+.gg-team-mobile .gg-team-sky[data-branch] { margin-bottom: var(--team-head-overlap); }
 .gg-team-phone-head > i { position: absolute; top: 14px; inset-inline-start: calc(50% - 18px); width: 36px; height: 5px; border-radius: 3px; background: var(--border-strong); }
 .gg-team-phone-head .gg-team-head-mark { flex-basis: 32px; height: 32px; border-radius: 9px; font-size: var(--phone-text); }
 .gg-team-phone-head > span:not(.gg-team-head-mark) { display: grid; flex: 1; min-width: 0; }

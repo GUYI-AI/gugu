@@ -58,18 +58,13 @@ function DepartmentScene({ branch, scene, phone, loading, onOpen, openPerson, op
     : t(rest.count ? 'organizationMoreBoth' : 'organizationMoreDepartments', { count: rest.departments, people: rest.count })
   const press = (act: () => void) => (event: React.MouseEvent) => { event.stopPropagation(); act() }
   const seatAct = (seat: ActiveSeat) => () => openPerson(seatTarget(seat))
-  const label = ({ x, y, r }: SkyDepartment['focus']) => {
-    // Leave 6px on each side between the 116px focus label and the preview column.
-    const end = x + (phone ? 52 : 85), start = phone ? Math.max(x - 52, focus.x + 58 + 6) : x - 85
-    return vars({ '--x': (start + end) / 2, '--y': y + Math.max(r * 1.25, 13) + 14, '--width': end - start })
-  }
   return <>
     <svg className="gg-team-sky-lines" aria-hidden="true">{edges.map(edge => <path key={edge.key} data-end={edge.end} className="gg-team-sky-edge" d={edge.path} data-small={edge.small || undefined} data-dashed={edge.dashed || undefined} />)}</svg>
     <SkyFlow edges={edges} />
     <div className="gg-team-sky-focus" style={vars({ '--x': focus.x, '--y': focus.y + focus.r * 1.25 + 14 })}><strong title={branch.name}>{branch.name}</strong>
       {branch.key !== UNASSIGNED_KEY && <span>{branch.leader ? t('departmentLeader', { name: branch.leader }) : t('departmentNoLeader')}</span>}<span>{words(branch.counts)}</span><small>{t('organizationVisible')}</small></div>
     {children.map(child => <div key={child.key} className="gg-team-sky-row">
-      <ButtonPrimitive className="gg-team-sky-word" data-anchor="middle" style={label(child.star)}
+      <ButtonPrimitive className="gg-team-sky-word" data-anchor={child.word.anchor} style={placed(child.word)}
         onClick={press(child.kind === 'department' ? () => onOpen(child.branch.key) : seatAct(child.seat))}>
         <strong>{child.kind === 'department' ? child.branch.name : child.seat.name}</strong><span>{child.kind === 'department' ? words(child.branch.counts) : agentsOf(child.seat.agents)}</span>
       </ButtonPrimitive>
@@ -164,9 +159,9 @@ function StarMap({ context, tree, openPerson, openGroup, openMore, branches, bra
   const reads = useDepartmentReads({ context }, branch)
   const overview = useMemo(() => skyOverview(branches, size), [branches, size])
   const focus = branch?.key ?? ROOT_KEY
-  const [measured, setMeasured] = useState<{ focus: string; size: SkySize; heights: Map<string, number>; labelStep: number }>()
+  const [measured, setMeasured] = useState<{ focus: string; size: SkySize; heights: Map<string, number>; labelStep: number; focusBelow: number }>()
   const layout = measured?.focus === focus && measured.size === size ? measured : undefined
-  const scene = branch && skyDepartment(branch, size, reads.direct, reads.people, reads.agents, reads.groups, layout?.heights, layout?.labelStep)
+  const scene = branch && skyDepartment(branch, size, reads.direct, reads.people, reads.agents, reads.groups, layout?.heights, layout)
   const stars = scene?.stars ?? overview.stars
   const { layer, exit } = useSkyFlight(focus, stars, size, scale)
   useLayoutEffect(() => {
@@ -175,17 +170,20 @@ function StarMap({ context, tree, openPerson, openGroup, openMore, branches, bra
     const labels = plane.querySelectorAll<HTMLElement>('.gg-team-sky-focus, .gg-team-sky-word, .gg-team-sky-item')
     const measure = () => {
       let next: Map<string, number> | undefined
-      let bottom = 0, labelStep = 0
+      let bottom = 0, labelStep = 0, focusBelow = 0
       for (const el of labels) {
         const id = el.dataset.member, height = el.offsetHeight
         if (id && height && height !== layout?.heights.get(id)) (next ??= new Map(layout?.heights)).set(id, height)
         if (el.dataset.anchor === 'middle') labelStep = Math.max(labelStep, height + 24)
         // Use the resting position, independent of the in-flight transform. The legend follows the last label.
         const y = parseFloat(el.style.getPropertyValue('--y'))
+        if (el.classList.contains('gg-team-sky-focus')) focusBelow = y + height - scene.focus.y
         bottom = Math.max(bottom, y + (id || el.dataset.rest === 'people' ? height / 2 : height))
       }
       plane.style.minHeight = Math.ceil(bottom) + 'px'
-      if (next || labelStep !== layout?.labelStep) setMeasured({ focus, size, labelStep, heights: next ?? layout?.heights ?? new Map() })
+      if (next || labelStep !== layout?.labelStep || focusBelow !== layout?.focusBelow) {
+        setMeasured({ focus, size, labelStep, focusBelow, heights: next ?? layout?.heights ?? new Map() })
+      }
     }
     measure()
     const observer = new ResizeObserver(measure)
