@@ -1081,7 +1081,7 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
     ? { kind: 'file', why: `over the ${WORKSPACE_TEXT_MAX_BYTES / 1024 / 1024} MiB of a live text file` }
     : workspaceUploadKind(name, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
   if (kind.kind !== 'document') throw new Error(`the data file ${name} was not made: ${kind.why}`)
-  const item = await putFile(args, deps, { chatId: chat, folder: folder ?? null, label: 'app_install' })
+  const item = await putFile(args, deps, { chatId: chat, folder: folder ?? '', label: 'app_install' })
   return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: false }
 }
 
@@ -2838,15 +2838,15 @@ async function rememberOrigin(deps, sha256, path) {
 
 /**
  * A file kept on this device (its own file storage setting, read at each send): it stays here, through the one publisher
- * the composer uses, into the folder `parentId` (null: the top). `next` (a folder file and the stamp it was read at) makes
+ * the composer uses, into `folder` (a path from the top, "" the top). `next` (a folder file and the stamp it was read at) makes
  * it replace that file, kept here too. Null when this device uploads what it sends, or when no publisher is wired: the
  * ordinary upload then sends it.
  */
-async function publishHere(local, deps, chatId, parentId) {
+async function publishHere(local, deps, chatId, folder) {
   const publish = deps.context.publishFile
   if (!publish) return null
   return await publish(chatId, { name: local.fileName, path: local.target, size: local.size, contentType: local.contentType }, deps.context.agentId,
-    undefined, local.next, parentId) ?? null
+    undefined, local.next, folder) ?? null
 }
 
 /**
@@ -2926,14 +2926,14 @@ async function localFileIntoFolder(label, args, deps, chatId) {
  * then the message names the file: a file changed since it was read is refused, never overwritten; a read-only file is
  * never written.
  */
-async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }) {
+async function putFile(args, deps, { chatId, folder: said, label = 'file_put' }) {
+  // Where a new file goes: the folder said ("" the top); not said, the attachments folder, as every file sent is.
+  const folder = said ?? ATTACHMENTS_FOLDER
   const local = await localFileIntoFolder(label, args, deps, chatId)
   // A read-only new file goes up through the attachments service, which marks it so when it makes it: a device
   // publication with no message cannot (chat.file_device_publish takes read_only only from its message).
   const publishable = !local.documentBytes && args.read_only !== true && !!deps.context.publishFile
-  // A file kept on this device is published by the folder's id, made all the way down when it is not there; an upload names its path.
-  const parentId = folder && publishable ? (await workspaceRpcItem(deps, 'workspace_mkdir_as', { p_chat_id: chatId, p_path: folder }, label)).id : null
-  const published = publishable ? await publishHere(local, deps, chatId, parentId) : null
+  const published = publishable ? await publishHere(local, deps, chatId, folder) : null
   if (published) return published
   const endpoint = await deps.attachmentsEndpoint()
   const documentBytes = await uploadedDocumentBytes(local, label, args)
@@ -3078,6 +3078,7 @@ async function transcribeAudio({ audioRef, diarize = false }, deps) {
   const file = await withUploadedAttachment(endpoint, { name: filename, contentType: TRANSCRIPT_CONTENT_TYPE, bytes },
     { chat_id: chatId, as: agentId }, stagingKey => placeAttachment(endpoint, {
       staging_key: stagingKey, chat_id: chatId, as_user_id: agentId, file_name: filename, content_type: TRANSCRIPT_CONTENT_TYPE,
+      folder: ATTACHMENTS_FOLDER,
     }))
   if (typeof file.id !== 'string' || !UUID_RE.test(file.id) || file.chat_id !== chatId ||
     typeof file.filename !== 'string' || !/\.md$/i.test(file.filename)) {
@@ -3378,8 +3379,7 @@ function groupEntryArgs(args, entry) {
 const placedFiles = new WeakMap()
 async function placedFileOf(args, deps, chatId, key = args) {
   if (!placedFiles.has(key)) {
-    const folder = args.file ? undefined : (args.folder ?? ATTACHMENTS_FOLDER)
-    placedFiles.set(key, putFile(args, deps, { chatId, folder, label: 'message_send' }))
+    placedFiles.set(key, putFile(args, deps, { chatId, folder: args.folder, label: 'message_send' }))
   }
   return await placedFiles.get(key)
 }
@@ -3469,13 +3469,13 @@ const folderFileSchema = z.string()
 /**
  * @@@one-file-put - A file on this computer into a chat's folder: the same arguments, with the same meaning, for file_put
  * and message_send (whose file_path is file_put's own function, then the message names the file). Only where a new file
- * goes when folder is left out differs: file_put the top, message_send the attachments folder.
+ * goes when folder is left out is the same too: the attachments folder (putFile).
  */
-const putFileArgs = (defaultFolder) => ({
+const putFileArgs = () => ({
   file_path: uploadFilePathSchema.describe('A file on this computer.'),
   file_name: z.string().trim().min(1).optional().describe('Default: the name on disk. Its name is its format: for Markdown end it in .md (no text suffix: a plain file).'),
   mime_type: z.string().optional().describe('Only if the suffix does not tell.'),
-  folder: z.string().optional().describe(`Where a new file goes: a path from the top, / between folders (合同/2026; "" the top), made when missing. Left out: ${defaultFolder}.`),
+  folder: z.string().optional().describe(`Where a new file goes: a path from the top, / between folders (合同/2026; "" the top), made when missing. Left out: ${ATTACHMENTS_FOLDER}, the attachments folder.`),
   read_only: z.boolean().optional().describe('A new file nobody can ever change.'),
   temporary: z.boolean().optional().describe('The cloud copy expires: for a file only to be looked at.'),
   file: folderFileSchema.optional().describe('With stamp: the folder file (gugu-file://<id>) file_path replaces; it stays where it is.'),
@@ -3569,7 +3569,7 @@ export const TOOL_DEFS = [
       text: chatMessageTextSchema.optional().describe(CHAT_MESSAGE_TEXT_RULES),
       reuse_sticker_from: z.string().min(1).max(90).optional().describe(STICKER_REUSE_DESCRIPTION),
       sticker_name: z.string().min(1).max(64).optional().describe('Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.'),
-      ...putFileArgs(`${ATTACHMENTS_FOLDER}, the attachments folder`),
+      ...putFileArgs(),
       file: folderFileSchema.optional().describe('A folder file (gugu-file://<id>) to send; with file_path and stamp, replaced by it first.'),
       file_path: uploadFilePathSchema.optional().describe('A file on this computer: put in the folder as file_put puts it, then sent.'),
       read_only: z.boolean().optional().describe('The sent file can never be changed, by anyone (a folder file is sent as a read-only copy).'),
@@ -3586,12 +3586,12 @@ export const TOOL_DEFS = [
     description: 'Put a file from this computer in a chat\'s folder, without a message: a new file, or with file and stamp a replacement of that file. To change a folder file: download_file, change your copy, then file_put it back with its file and stamp; if someone changed it since, nothing is written. A read-only file is never changed: file_put your copy as a new file. Returns file (its link) and stamp (for your next file_put). For people to look at a file, send it: message_send with file (or file_path, which puts it too).',
     schema: z.object({
       chat_id: chatIdSchema,
-      ...putFileArgs('the top'),
+      ...putFileArgs(),
     }),
     handler: async (args, deps) => {
       const chatId = await requireChat(args, deps)
       if (args.file && args.folder !== undefined) throw new Error('file_put: folder places a new file; a replaced file stays where it is (move it with the Files App)')
-      const item = await putFile(args, deps, { chatId, folder: args.folder ?? null })
+      const item = await putFile(args, deps, { chatId, folder: args.folder })
       // `file` is the file's link; `stamp` is what a next file_put names with it — none for a read-only file.
       return JSON.stringify({ status: 'put', file: groupFileLink(String(item.id)),
         ...(typeof item.updated_at === 'string' && args.read_only !== true ? { stamp: item.updated_at } : {}),
