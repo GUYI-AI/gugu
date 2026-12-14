@@ -195,6 +195,7 @@ function readAgentPresenceChanged(raw: unknown): PresenceChange | null {
  * - a read that failed: the error when no push landed since it was asked; it goes again on the clock (@@@presence-failed).
  * A terminal answer (no revision) and a value cross between a read and a push unordered: a revision orders values, not
  * whether this viewer may still see them. The answer is drawn, and one read confirms it; the same pushes again start none.
+ * A confirmation below a value held back while it was out confirms nothing; the read owed for that one does.
  * After each: a desktop cell whose drawn device was not asked for its holding is read once for it, or, while a read is
  * out, when that answers (`owe`). Once per stay (@@@presence-stay): an answer without a value (not_found) or a failure
  * (retried on the clock) does not ask again; another drawn device (away and back too) or another binding does.
@@ -580,6 +581,9 @@ function failedRead(entry: Entry, told: number, failure: string): void {
 
 /** A read's value (@@@presence-order), `asked`: the cell's counts when it was asked, and the stay its holding was asked in. */
 function landRead(entry: Entry, answer: AgentPresencePayload, holding: DeviceCommandHolding | null, asked: { told: number; stale: number; stay: number }): void {
+  // @@@presence-cross: a value was held back while it was out, newer than its answer: it does not confirm that one, and
+  // the read owed for it confirms (an equal revision may be the current answer).
+  if (asked.stale !== entry.stale && revisionOf(answer) < entry.heldBack) return
   const current = entry.state.error === null || asked.told === entry.told
   const ownGeneration = asked.told === entry.told && asked.stale === entry.stale
   const revision = revisionOf(answer), drawn = revisionOf(entry.state.payload)

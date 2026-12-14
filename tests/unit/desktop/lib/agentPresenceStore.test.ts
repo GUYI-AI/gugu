@@ -28,7 +28,8 @@ import { freshLink } from '../../../support/freshLink'
 |  | r ≤ max(Rv, Hb), that answer drawn | nothing | warm offline/4 (the same push again starts no read); cold… 2 reads |
  * |  | r ≤ Rv | nothing | older value does not undo a newer one; late push of rev 4 from the old device; late rev 2 push (Edit stays) |
  * | pushed not_found / unauthorized | always | E := it, T += 1; over a value a read drew, not fresh: one read confirms | removed agent's answer (not_found, one read); unauthorized, then visible again |
- * | read value r, d | current, r > Rv or no V | V := it, E cleared | reads every observed agent again; read answers newer than the push |
+ * | read value r, d | r < Hb, a value held back while it was out (@@@presence-cross) | nothing; the read owed for it confirms | denied, rev 5 held and confirmed, rev 6 held while it is out |
+|  | current, r > Rv or no V | V := it, E cleared | reads every observed agent again; read answers newer than the push |
  * |  | current, r = Rv, its own generation (nothing pushed, made not fresh or answered since it was asked) | V := it (what changes without a revision), E cleared | Read pushed at rev 2… Edit is drawn; retried at the same revision; unauthorized, then visible again; two answers at the same revision (the later) |
  * |  | current, r = Rv, an older generation | V stays, E cleared | read asked before the push of rev 2 (dropped, no read more); two answers at the same revision (the first) |
  * |  | current, r < Rv | V stays, E cleared | change pushed while a read is out (the read's older answer) |
@@ -812,6 +813,22 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
       away(); stop()
     })
 
+    it('denied, rev 5 held and confirmed, rev 6 held while it is out, the confirmation answers rev 5: not drawn; the next read settles', async () => {
+      rpc.mockImplementation(async () => response({ flips: denied }))
+      const away = look(['flips']), stop = await listening()
+      await vi.runAllTimersAsync()
+      const confirming = Promise.withResolvers<ReturnType<typeof response>>()
+      rpc.mockImplementationOnce(() => confirming.promise).mockImplementation(async () => response({ flips: denied }))
+      pushes(['flips'], running); await vi.advanceTimersByTimeAsync(0)
+      expect(rpc.mock.calls.length).toBe(2)
+      pushes(['flips'], id => ({ status: 'presence', presence: { ...wirePresence(id, 6, 'Six'), activity_status: 'running' } }))
+      confirming.resolve(response({ flips: running('flips') })) // its snapshot is from before rev 6
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(getAgentPresenceSnapshot('flips'), 'rev 5 does not cover rev 6, held back since it was asked').toMatchObject({ status: 'pending', error: notViewable, payload: null })
+      expect(rpc.mock.calls.length).toBe(3)
+      away(); stop()
+    })
+
     it('the confirming read finds it visible: its value is drawn', async () => {
       rpc.mockImplementation(async () => response({ back: denied }))
       const away = look(['back']), stop = await listening()
@@ -924,6 +941,10 @@ describe('every cell comes to rest on what is true', () => {
     'moved and back while a read is out': { start: at(1, 'device-a'), steps: [['R'], ['C', at(2, 'device-b')], ['C', at(3, 'device-a')], ['X']] },
     'bound while its holding is asked': { start: at(1, 'device-b'), steps: [['B'], ['R'], ['X']] },
     'unbound while its holding is asked': { start: at(1, 'device-a'), steps: [['B'], ['R'], ['X'], ['U'], ['R'], ['X']] },
+    // Cold review 6325165943: a confirmation that answers below what was held back while it was out does not end it.
+    'denied, visible at 5, 6 pushed while 5 is confirmed, then denied': { start: 'unauthorized', known: true,
+      steps: [['C', at(5, 'device-a')], ['C', at(6, 'device-a')], ['X'], ['D'], ['X']] },
+    'denied, visible at 5, 6 pushed while 5 is confirmed': { start: 'unauthorized', steps: [['C', at(5, 'device-a')], ['C', at(6, 'device-a')], ['X'], ['X']] },
   }
   // And every start × middle × end, with and without a binding changing while a holding is asked.
   const starts: Record<string, Omit<Script, 'steps'>> = { cold: { start: at(1, 'device-a'), cold: true }, warm: { start: at(1, 'device-a') },
