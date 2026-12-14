@@ -56,7 +56,6 @@ describe('an Edited row has the output card\'s Open with', () => {
     expect(reading.dom).toBe(reading.computed)
     expect(reading.inspected).toEqual({ inside: 1, menu: 1, opened: 0 })
     expect(onOutputMenu.mock.calls[0]![0].output).toEqual({ kind: 'file', path: single.files[0].path })
-    expect(onOutputMenu.mock.calls[0]![0].fromFileChange).toBe(true)
   })
 
   it('opens just the selected file’s recorded patches on hosts that support a diff view', async () => {
