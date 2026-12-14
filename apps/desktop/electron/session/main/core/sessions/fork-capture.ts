@@ -6,7 +6,8 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import { db } from '@main/db/client';
 import { kv, sessions, workspaces } from '@main/db/schema';
 import { events } from '@main/lib/events';
@@ -64,7 +65,7 @@ const DAY_MS = 86_400_000;
 // not remove) must not resurrect as "external forks" — not even after a restart: see `session-tombstones`.
 function tombstonedProviderSessionIds(): string[] {
   return db.select({ key: kv.key }).from(kv)
-    .where(sql`substr(${kv.key}, 1, ${TOMBSTONE_PREFIX.length}) = ${TOMBSTONE_PREFIX}`).all()
+    .where(kvKeyPrefix(TOMBSTONE_PREFIX)).all()
     .map((row) => row.key.slice(TOMBSTONE_PREFIX.length));
 }
 

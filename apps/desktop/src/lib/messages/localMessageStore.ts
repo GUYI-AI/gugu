@@ -16,6 +16,8 @@ function requireActiveAccount(retired: unknown) {
 const DB_NAME = 'gugu.messages.v1'
 const STORES = ['messages', 'ranges', 'tombstones', 'access', 'overlays'] as const
 const RETIRED_ACCOUNTS = 'retired_accounts'
+const READ_REVISIONS = 'read_revisions'
+const CHAT_SEQUENCE = 'chat_sequence'
 type StoreName = (typeof STORES)[number]
 type MessageRecord = { accountId: string; id: string; chatId: string; message: MessageItem }
 type RangeRecord = { accountId: string; chatId: string; root: string; ranges: SeqRange[] }
@@ -28,8 +30,14 @@ const accountRange = (accountId: string) => IDBKeyRange.bound([accountId], [acco
 const chatRange = (accountId: string, chatId: string) => IDBKeyRange.bound([accountId, chatId], [accountId, chatId, []])
 
 function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
-  const opening = indexedDb.open(DB_NAME, 4)
+  const opening = indexedDb.open(DB_NAME, 5)
+  let blocked = false
   opening.onupgradeneeded = (event) => {
+    // Rejecting on blocked does not cancel the native request. Roll back a late upgrade before touching the schema.
+    if (blocked) {
+      opening.transaction!.abort()
+      return
+    }
     const db = opening.result
     if (event.oldVersion < 1) {
       db.createObjectStore('messages', { keyPath: ['accountId', 'id'] }).createIndex('chat', ['accountId', 'chatId'])
@@ -47,8 +55,25 @@ function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
     // The desktop's session migration 0068, the same step: the store no longer replays the account log, so the
     // cursor it kept goes; every stored row, range and access fact stays.
     if (event.oldVersion >= 1 && event.oldVersion < 4) db.deleteObjectStore('accounts')
+    if (event.oldVersion < 5) {
+      // Index the sequence already present in durable rows; no application-side copy or rewrite of history.
+      opening.transaction!.objectStore('messages').createIndex(CHAT_SEQUENCE, ['accountId', 'chatId', 'message.seq', 'id'])
+      db.createObjectStore(READ_REVISIONS)
+    }
   }
-  return requestResult(opening)
+  return new Promise((resolve, reject) => {
+    opening.onblocked = () => {
+      blocked = true
+      reject(new Error('Local message store upgrade is blocked by another open tab'))
+    }
+    opening.onerror = () => reject(opening.error)
+    opening.onsuccess = () => {
+      const db = opening.result
+      if (blocked) { db.close(); return }
+      db.onversionchange = () => db.close()
+      resolve(db)
+    }
+  })
 }
 
 /** One account's rows in memory. `loaded` chats hold every stored row, range and tombstone of that chat. */
@@ -62,6 +87,7 @@ class AccountRows {
   readonly access = new Map<string, ChatAccessRow>()
   readonly children = new Map<string, Set<string>>()
   operations: Operation[] = []
+  revision: string | undefined
 
   constructor(readonly accountId: string) {}
 
@@ -196,9 +222,13 @@ function openAccountRows(handle: ReturnType<typeof createIndexedDbHandle>, accou
   if (cached) return cached
   const opened = (async () => {
     const db = await handle.get()
-    const access = await requestResult(db.transaction('access', 'readonly').objectStore('access').getAll(accountRange(accountId))) as AccessRecord[]
     const rows = new AccountRows(accountId)
-    for (const { accountId: _owner, ...row } of access) { rows.access.set(row.chatId, row); rows.link(row) }
+    rows.revision = await getOne<string>(db, READ_REVISIONS, accountId)
+    await readPages<AccessRecord>(db, 'access', null, accountRange(accountId), 'next', ({ accountId: _owner, ...row }) => {
+      rows.access.set(row.chatId, row)
+      rows.link(row)
+      return true
+    })
     return rows
   })()
   accounts.set(accountId, opened)
@@ -206,42 +236,120 @@ function openAccountRows(handle: ReturnType<typeof createIndexedDbHandle>, accou
   return opened
 }
 
-/**
- * Chats not read yet are read in one IndexedDB transaction. One chat reads its own rows; several (opening an account
- * publishes every listed chat) read the account's rows once, so the request count does not grow with the chat count.
- */
+function requireReadLimit(limit: number): void {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Error('Invalid persistent message page limit')
+}
+
+const READ_ROWS = 64
+const READ_BYTES = 128 * 1024
+const byteEncoder = new TextEncoder()
+
+// Stop before asking IndexedDB for another value at the budget. Values from older clients have no size metadata,
+// so the final value may cross the logical JSON-byte threshold. Never discard such a value or the cursor that read it.
+async function readPages<T>(db: IDBDatabase, storeName: StoreName, indexName: string | null, range: IDBKeyRange,
+  direction: 'next' | 'prev', take: (row: T) => boolean): Promise<void> {
+  let continuation: IDBValidKey | undefined
+  for (;;) {
+    const tx = db.transaction(storeName, 'readonly')
+    const done = transactionDone(tx)
+    const store = tx.objectStore(storeName)
+    const source = indexName ? store.index(indexName) : store
+    const query = continuation === undefined ? range : direction === 'next'
+      ? IDBKeyRange.bound(continuation, range.upper, true, range.upperOpen)
+      : IDBKeyRange.bound(range.lower, continuation, range.lowerOpen, true)
+    const request = source.openCursor(query, direction)
+    let rows = 0
+    let bytes = 0
+    let more = false
+    let failure: unknown
+    request.onsuccess = () => {
+      const cursor = request.result
+      if (!cursor) return
+      try {
+        const row = cursor.value as T
+        if (!take(row)) return
+        rows += 1
+        bytes += byteEncoder.encode(JSON.stringify(row)).byteLength
+        if (rows >= READ_ROWS || bytes >= READ_BYTES) {
+          continuation = cursor.key
+          // A cursor exactly on the closed high/low edge has nowhere left to continue.
+          more = JSON.stringify(direction === 'next' ? range.upper : range.lower) !== JSON.stringify(cursor.key)
+          return
+        }
+        cursor.continue()
+      } catch (error) { failure = error; tx.abort() }
+    }
+    await done.catch(error => { throw failure ?? error })
+    if (!more) return
+  }
+}
+
+async function getOne<T>(db: IDBDatabase, storeName: StoreName | typeof RETIRED_ACCOUNTS | typeof READ_REVISIONS,
+  key: IDBValidKey): Promise<T | undefined> {
+  const tx = db.transaction(storeName, 'readonly')
+  const done = transactionDone(tx)
+  const [row] = await Promise.all([requestResult(tx.objectStore(storeName).get(key)) as Promise<T | undefined>, done])
+  return row
+}
+
+async function readKeys<T>(db: IDBDatabase, storeName: StoreName, keys: readonly IDBValidKey[]): Promise<T[]> {
+  const results: T[] = []
+  let offset = 0
+  while (offset < keys.length) {
+    const tx = db.transaction(storeName, 'readonly')
+    const done = transactionDone(tx)
+    const store = tx.objectStore(storeName)
+    let reads = 0
+    let bytes = 0
+    let failure: unknown
+    const next = (): void => {
+      const request = store.get(keys[offset++]!)
+      request.onsuccess = () => {
+        try {
+          reads++
+          const row = request.result as T | undefined
+          if (row !== undefined) {
+            bytes += byteEncoder.encode(JSON.stringify(row)).byteLength
+            results.push(row)
+          }
+          if (offset < keys.length && reads < READ_ROWS && bytes < READ_BYTES) next()
+        } catch (error) { failure = error; tx.abort() }
+      }
+    }
+    next()
+    await done.catch(error => { throw failure ?? error })
+  }
+  return results
+}
+
+/** Writes apply the existing synchronous merge contract; hydrate only the touched chats, in short transactions. */
 async function loadAccountMessages(handle: ReturnType<typeof createIndexedDbHandle>, loads: Map<string, Promise<void>>,
   rows: AccountRows, chatIds: Iterable<string>): Promise<void> {
-  const keyOf = (chatId: string) => JSON.stringify([rows.accountId, chatId])
-  const missing = [...new Set(chatIds)].filter(chatId => !rows.loaded.has(chatId) && !loads.has(keyOf(chatId)))
-  if (missing.length) {
-    const reading = (async () => {
-      const db = await handle.get()
-      const transaction = db.transaction(['messages', 'ranges', 'tombstones', 'overlays'], 'readonly')
-      const one = missing.length === 1 ? missing[0] : null
-      const range = one ? chatRange(rows.accountId, one) : accountRange(rows.accountId)
-      const [messages, ranges, tombstones, overlays] = await Promise.all([
-        requestResult(one ? transaction.objectStore('messages').index('chat').getAll([rows.accountId, one])
-          : transaction.objectStore('messages').getAll(range)) as Promise<MessageRecord[]>,
-        requestResult(transaction.objectStore('ranges').getAll(range)) as Promise<RangeRecord[]>,
-        requestResult(transaction.objectStore('tombstones').getAll(range)) as Promise<TombstoneRecord[]>,
-        requestResult(transaction.objectStore('overlays').getAll(range)) as Promise<OverlayRecord[]>,
-      ])
-      const byChat = <T extends { chatId: string }>(records: T[]) => {
-        const grouped = new Map<string, T[]>()
-        for (const record of records) {
-          const list = grouped.get(record.chatId)
-          if (list) list.push(record)
-          else grouped.set(record.chatId, [record])
-        }
-        return grouped
-      }
-      const [m, r, t, o] = [byChat(messages), byChat(ranges), byChat(tombstones), byChat(overlays)]
-      for (const chatId of missing) rows.fill(chatId, m.get(chatId) ?? [], r.get(chatId) ?? [], t.get(chatId) ?? [], o.get(chatId) ?? [])
-    })().finally(() => { for (const chatId of missing) loads.delete(keyOf(chatId)) })
-    for (const chatId of missing) loads.set(keyOf(chatId), reading)
+  for (const chatId of new Set(chatIds)) {
+    if (rows.loaded.has(chatId)) continue
+    const key = JSON.stringify([rows.accountId, chatId])
+    let reading = loads.get(key)
+    if (!reading) {
+      reading = (async () => {
+        const db = await handle.get()
+        const range = chatRange(rows.accountId, chatId)
+        const messages: MessageRecord[] = []
+        const ranges: RangeRecord[] = []
+        const tombstones: TombstoneRecord[] = []
+        const overlays: OverlayRecord[] = []
+        // The existing `chat` index isn't unique; use the sequence index for a resumable unique cursor.
+        await readPages<MessageRecord>(db, 'messages', CHAT_SEQUENCE, range, 'next', row => { messages.push(row); return true })
+        await readPages<RangeRecord>(db, 'ranges', null, range, 'next', row => { ranges.push(row); return true })
+        await readPages<TombstoneRecord>(db, 'tombstones', null, range, 'next', row => { tombstones.push(row); return true })
+        await readPages<OverlayRecord>(db, 'overlays', null, range, 'next', row => { overlays.push(row); return true })
+        // Preserve the old primary-key tie order in the synchronous adapter.
+        messages.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+        rows.fill(chatId, messages, ranges, tombstones, overlays)
+      })().finally(() => { loads.delete(key) })
+      loads.set(key, reading)
+    }
+    await reading
   }
-  await Promise.all([...new Set(chatIds)].flatMap(chatId => loads.get(keyOf(chatId)) ?? []))
 }
 
 /** Only the trusted-deleted finalizer retires an owner; ordinary logout just clears. */
@@ -249,10 +357,11 @@ async function retireStoredAccount(handle: ReturnType<typeof createIndexedDbHand
   accountId: string): Promise<void> {
   requireId(accountId)
   const db = await handle.get()
-  const transaction = db.transaction([...STORES, RETIRED_ACCOUNTS], 'readwrite')
+  const transaction = db.transaction([...STORES, RETIRED_ACCOUNTS, READ_REVISIONS], 'readwrite')
   const done = transactionDone(transaction)
   try {
     transaction.objectStore(RETIRED_ACCOUNTS).put({ accountId, protocolVersion: 2 })
+    transaction.objectStore(READ_REVISIONS).put(crypto.randomUUID(), accountId)
     for (const name of STORES) transaction.objectStore(name).delete(accountRange(accountId))
   } catch (error) { transaction.abort(); await done.catch(() => undefined); throw error }
   await done
@@ -264,27 +373,37 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
   const accounts = new Map<string, Promise<AccountRows>>()
   const loads = new Map<string, Promise<void>>()
 
+  const writes = new Map<string, Promise<unknown>>()
+  const staleHydration = new Error('Local message rows changed before write')
   const account = (accountId: string) => openAccountRows(handle, accounts, accountId)
 
-  /** Runs the contract in memory, then commits its writes in one IndexedDB transaction. Any failure drops the memory copy. */
-  async function run<T>(accountId: string, chatIds: (rows: AccountRows) => Iterable<string>, body: (rows: AccountRows) => T,
-    write = false, allowRetired = false): Promise<T> {
+  /** Runs the contract in memory, then commits its writes in one IndexedDB transaction. */
+  async function commit<T>(accountId: string, chatIds: (rows: AccountRows) => Iterable<string>, body: (rows: AccountRows) => T,
+    allowRetired: boolean): Promise<T> {
     const rows = await account(accountId)
-    await loadAccountMessages(handle, loads, rows, chatIds(rows))
-    rows.operations = []
     try {
+      await loadAccountMessages(handle, loads, rows, chatIds(rows))
+      rows.operations = []
       const db = await handle.get()
-      // Every writer locks the retirement marker with its rows. A batch ordered
-      // before retirement is purged; one ordered after it cannot recreate data.
-      const transaction = db.transaction(write ? [...STORES, RETIRED_ACCOUNTS] : [RETIRED_ACCOUNTS], write ? 'readwrite' : 'readonly')
+      // The final write locks the retirement and generation records with the durable rows. If anything changed
+      // between bounded hydration transactions, discard all assembled state and rehydrate before attempting again.
+      const transaction = db.transaction([...STORES, RETIRED_ACCOUNTS, READ_REVISIONS], 'readwrite')
       const done = transactionDone(transaction)
       let result!: T
       let failure: unknown
+      let nextRevision = rows.revision
       const check = transaction.objectStore(RETIRED_ACCOUNTS).get(accountId)
-      check.onsuccess = () => {
+      const revisions = transaction.objectStore(READ_REVISIONS)
+      const version = revisions.get(accountId)
+      version.onsuccess = () => {
         try {
           if (!allowRetired) requireActiveAccount(check.result)
+          if (version.result !== rows.revision) throw staleHydration
           result = body(rows)
+          if (rows.operations.length) {
+            nextRevision = crypto.randomUUID()
+            revisions.put(nextRevision, accountId)
+          }
           for (const operation of rows.operations) {
             const store = transaction.objectStore(operation.store)
             if ('put' in operation) store.put(operation.put)
@@ -294,6 +413,7 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
         } catch (error) { failure = error; transaction.abort() }
       }
       await done.catch(error => { throw failure ?? error })
+      rows.revision = nextRevision
       return result
     } catch (error) {
       // Memory may hold half of a batch, or a batch IndexedDB refused: it is a cache of disk, so read disk again.
@@ -302,21 +422,87 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
     }
   }
 
+  function run<T>(accountId: string, chatIds: (rows: AccountRows) => Iterable<string>, body: (rows: AccountRows) => T,
+    allowRetired = false): Promise<T> {
+    // Serialize writes from this instance; cross-window writers are fenced at the final transaction above.
+    const previous = writes.get(accountId)
+    const pending = (async () => {
+      await previous?.catch(() => undefined)
+      for (let retry = 0; ; retry++) {
+        try { return await commit(accountId, chatIds, body, allowRetired) }
+        catch (error) { if (error !== staleHydration || retry >= 2) throw error }
+      }
+    })()
+    writes.set(accountId, pending)
+    return pending.finally(() => { if (writes.get(accountId) === pending) writes.delete(accountId) })
+  }
+
   // The phone keeps what a chat window can show; older history is read from the server again (the desktop keeps it all).
   const operations = (rows: AccountRows) => messageStoreOperations(rows.adapter(), MAX_WINDOW)
 
-  async function chatsOfIds(rows: AccountRows, ids: readonly string[]): Promise<string[]> {
+  // Pages consist of multiple short transactions. Retry if any writer (including a writer in another window)
+  // committed while it was assembled; coverage and overlays must not come from a different generation than rows.
+  async function stableRead<T>(accountId: string, read: (db: IDBDatabase) => Promise<T>): Promise<T> {
+    requireId(accountId)
     const db = await handle.get()
-    const store = db.transaction('messages', 'readonly').objectStore('messages')
-    const found = await Promise.all(ids.map(id => rows.messages.get(id) ?? requestResult(store.get([rows.accountId, id])) as Promise<MessageRecord | undefined>))
-    return [...new Set(found.flatMap(record => record?.chatId ?? []))]
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const before = await getOne<string>(db, READ_REVISIONS, accountId)
+      requireActiveAccount(await getOne(db, RETIRED_ACCOUNTS, accountId))
+      const result = await read(db)
+      if (before === await getOne<string>(db, READ_REVISIONS, accountId)) {
+        requireActiveAccount(await getOne(db, RETIRED_ACCOUNTS, accountId))
+        return result
+      }
+    }
+    throw new Error('Local message page changed during read')
+  }
+
+  async function streamRows(db: IDBDatabase, accountId: string, chatId: string, root: string | null,
+    after: number, before: number, limit: number, newer: boolean): Promise<MessageItem[]> {
+    requireId(chatId)
+    if (after >= before) return []
+    const key = [accountId, chatId]
+    const rows: MessageItem[] = []
+    await readPages<MessageRecord>(db, 'messages', CHAT_SEQUENCE,
+      IDBKeyRange.bound([...key, after, []], [...key, before], true, true), newer ? 'next' : 'prev', record => {
+        const message = record.message
+        // Include the whole boundary sequence: the contract used stable id order for tied sequence numbers.
+        if (rows.length >= limit && rows[rows.length - 1]!.seq !== message.seq) return false
+        if (root ? message.thread_root_id === root || message.id === root : !message.thread_root_id) rows.push(message)
+        return true
+      })
+    // Reverse traversal reverses the index's id tie-breaker. Restore the original stable primary-key order.
+    if (!newer) rows.reverse()
+    return rows
+  }
+
+  async function pageOperations(db: IDBDatabase, accountId: string, messages: readonly MessageItem[],
+    streams: readonly { chatId: string; root: string }[]) {
+    const overlays = new Map<string, AgentSender>()
+    const ranges = new Map<string, SeqRange[]>()
+    for (const overlay of await readKeys<OverlayRecord>(db, 'overlays', messages.map(row => [accountId, row.chat_id, row.id]))) {
+      overlays.set(overlay.messageId, overlay.agentSender)
+    }
+    for (const range of await readKeys<RangeRecord>(db, 'ranges', streams.map(({ chatId, root }) => [accountId, chatId, root]))) {
+      ranges.set(JSON.stringify([range.chatId, range.root]), range.ranges)
+    }
+    return messageStoreOperations({
+      ...new AccountRows(accountId).adapter(),
+      rows: () => [...messages],
+      stream: (_chat, _root, _after, _before, limit, newer) => [...messages]
+        .sort((a, b) => newer ? a.seq - b.seq : b.seq - a.seq).slice(0, limit),
+      latest: (chatIds, limit) => [...chatIds].sort().flatMap(chatId => messages.filter(row => row.chat_id === chatId)
+        .sort((a, b) => a.seq - b.seq).slice(-limit)),
+      ranges: (chatId, root) => ranges.get(JSON.stringify([chatId, root])) ?? [],
+      overlays: ids => new Map(ids.flatMap(id => overlays.has(id) ? [[id, overlays.get(id)!] as const] : [])),
+    })
   }
 
   return {
     ingest: (accountId: string, batch: ImMessageBatch): Promise<ImMessageWrite[]> =>
       run(accountId, rows => chatsOfBatch(batch, chatId => [...rows.children.get(chatId) ?? []],
         chatId => rows.access.get(chatId)?.sourceChatId ?? null),
-        rows => operations(rows).ingest(batch), true),
+        rows => operations(rows).ingest(batch)),
     async hiddenIds(accountId, messages) {
       requireId(accountId)
       // Search results can span the entire account. Read just their tombstone keys in one snapshot.
@@ -330,16 +516,50 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       requireActiveAccount(retired)
       return messages.filter((_, index) => keys[index] !== undefined).map(row => row.id)
     },
-    windows: (accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]> =>
-      run(accountId, () => chatIds, rows => operations(rows).windows(chatIds, limit)),
-    async page(accountId: string, page: ImMessagePage): Promise<ImMessagePageResult> {
-      const rows = await account(accountId)
-      const chats = page.ids ? await chatsOfIds(rows, page.ids) : [page.chatId!]
-      return run(accountId, () => chats, current => operations(current).page(page))
+    async windows(accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]> {
+      requireReadLimit(limit)
+      requireId(accountId)
+      if (!chatIds.length) return stableRead(accountId, async () => [])
+      const chunks = new Map<string, MessageItem[]>()
+      // A window contains independent chat tails; an update in one chat cannot invalidate already-read other tails.
+      for (const chatId of new Set(chatIds)) {
+        chunks.set(chatId, await stableRead(accountId, async db => {
+          const messages = await streamRows(db, accountId, chatId, null, 0, Number.MAX_SAFE_INTEGER + 1, limit, false)
+          return (await pageOperations(db, accountId, messages, [{ chatId, root: '' }])).windows([chatId], limit)
+        }))
+      }
+      return [...chatIds].sort().flatMap(chatId => chunks.get(chatId)!)
     },
-    coverage: (accountId: string, chatId: string) => run(accountId, () => [chatId], rows => operations(rows).coverage(chatId)),
+    page: (accountId: string, page: ImMessagePage): Promise<ImMessagePageResult> =>
+      stableRead(accountId, async db => {
+        requireReadLimit(page.limit)
+        if (page.ids) {
+          if (!page.ids.length || page.ids.length > 500) throw new Error('Invalid local message id page')
+          page.ids.forEach(requireId)
+          const records = await readKeys<MessageRecord>(db, 'messages', page.ids.map(id => [accountId, id]))
+          const rows = records.map(record => record.message)
+          return (await pageOperations(db, accountId, rows, [])).page(page)
+        }
+        const after = page.afterSeq ?? 0
+        const before = page.beforeSeq ?? Number.MAX_SAFE_INTEGER
+        if (!Number.isSafeInteger(before) || before < 1 || !Number.isSafeInteger(after) || after < 0) {
+          throw new Error('Invalid persistent message cursor')
+        }
+        const rows = await streamRows(db, accountId, page.chatId!, page.threadRootId ?? null, after, before, page.limit, page.afterSeq !== undefined)
+        return (await pageOperations(db, accountId, rows, [{ chatId: page.chatId!, root: page.threadRootId ?? '' }])).page(page)
+      }),
+    coverage: (accountId: string, chatId: string) => stableRead(accountId, async db => {
+      requireId(chatId)
+      const rows = new AccountRows(accountId)
+      const access = await getOne<AccessRecord>(db, 'access', [accountId, chatId])
+      if (access) rows.access.set(chatId, access)
+      const ranges: RangeRecord[] = []
+      await readPages<RangeRecord>(db, 'ranges', null, chatRange(accountId, chatId), 'next', row => { ranges.push(row); return true })
+      rows.fill(chatId, [], ranges, [], [])
+      return operations(rows).coverage(chatId)
+    }),
     async clearAccount(accountId: string) {
-      await run(accountId, () => [], rows => operations(rows).clear(), true, true)
+      await run(accountId, () => [], rows => operations(rows).clear(), true)
       accounts.delete(accountId)
     },
     retireAccount: (accountId) => retireStoredAccount(handle, accounts, accountId),

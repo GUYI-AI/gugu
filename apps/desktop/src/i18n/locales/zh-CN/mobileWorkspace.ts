@@ -5,7 +5,6 @@ export default {
   groupJoinPending: '智能体已创建，入群申请等待管理员审核',
   closeSheet: '关闭面板',
   directory: {
-    deviceChanged: '账号或设备连接已改变，请重新打开列表。',
     hostChanged: '账号或手机宿主状态已改变，请重新打开列表。',
   },
   setup: {
