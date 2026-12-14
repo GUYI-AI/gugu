@@ -53,6 +53,36 @@ function feedbackFieldPresentation(mobile: boolean): {
   }
 }
 
+function FeedbackActions({ mobile, submitting, onCancel, onSubmit }: {
+  mobile: boolean
+  submitting: boolean
+  onCancel: () => void
+  onSubmit: () => void
+}) {
+  const { t } = useTranslation('settings')
+  return (
+    <div className={mobile ? "gg-feedback-actions mt-3 flex-col items-stretch" : undefined} style={{ display: 'flex', justifyContent: 'flex-end', gap: mobile ? undefined : 10 }}>
+      <Button
+        variant={mobile ? 'ghost' : 'secondary'}
+        size={mobile ? 'lg' : 'sm'}
+        className="gg-feedback-cancel"
+        onClick={onCancel}
+      >
+        {t('feedback.cancel')}
+      </Button>
+      <Button
+        variant="primary"
+        size={mobile ? 'lg' : 'sm'}
+        className={mobile ? "gg-feedback-submit rounded-full" : undefined}
+        onClick={onSubmit}
+        disabled={submitting}
+      >
+        {submitting ? t('feedback.submitting') : t('feedback.submit')}
+      </Button>
+    </div>
+  )
+}
+
 export function FeedbackModal({ context, attachments, onClose }: {
   context: FeedbackContext
   /** null: this host gathers none (web, phone). 'failed': gathering failed (logged), said in the form. */
@@ -315,26 +345,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
           {diagnostics()}
         </div>
 
-        {/* 底部:取消 / 提交 */}
-        <div className={mobile ? "gg-feedback-actions mt-3 flex-col items-stretch" : undefined} style={{ display: 'flex', justifyContent: 'flex-end', gap: mobile ? undefined : 10 }}>
-          <Button
-            variant={mobile ? 'ghost' : 'secondary'}
-            size={mobile ? 'lg' : 'sm'}
-            className="gg-feedback-cancel"
-            onClick={handleCancel}
-          >
-            {t('feedback.cancel')}
-          </Button>
-          <Button
-            variant="primary"
-            size={mobile ? 'lg' : 'sm'}
-            className={mobile ? "gg-feedback-submit rounded-full" : undefined}
-            onClick={() => void handleSubmit()}
-            disabled={submitting}
-          >
-            {submitting ? t('feedback.submitting') : t('feedback.submit')}
-          </Button>
-        </div>
+        <FeedbackActions mobile={mobile} submitting={submitting} onCancel={handleCancel} onSubmit={() => void handleSubmit()} />
         </>
         )}
 
