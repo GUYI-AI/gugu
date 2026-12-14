@@ -8,19 +8,20 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../../support/testHarness'
 import { link } from '@/lib/connection/link'
 
-const read = vi.hoisted(() => ({ error: new Error('unset') as unknown, calls: 0 }))
+const read = vi.hoisted(() => ({ error: new Error('unset') as unknown, calls: 0, hold: null as null | Promise<void> }))
 const t = vi.hoisted(() => (key: string) => key) // one function: the preview's read effect depends on it
 vi.mock('react-i18next', async original => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t }) }))
 vi.mock('@/lib/attachmentBytes', async (original) => ({
   ...await original<object>(),
-  attachmentBytes: vi.fn(async () => { read.calls++; throw read.error }),
+  attachmentBytes: vi.fn(async () => { read.calls++; const held = read.hold; read.hold = null; if (held) await held; throw read.error }),
 }))
-vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), useHolderBack: () => undefined, unreadableHolder: async () => null }))
+const unreadableHolder = vi.hoisted(() => vi.fn(async (_itemId: string, _known?: unknown) => null))
+vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), useHolderBack: () => undefined, unreadableHolder }))
 vi.mock('@/components/preview/file-place', () => ({ useFilePlace: () => null }))
 
 const { MessageFilePreview } = await import('@/components/chat/MessageFilePreview')
 let harness: ReturnType<typeof createReactHarness>
-beforeEach(() => { harness = createReactHarness(); read.calls = 0 })
+beforeEach(() => { harness = createReactHarness(); read.calls = 0; unreadableHolder.mockClear() })
 afterEach(() => harness.cleanup())
 
 const settle = () => act(async () => { await new Promise(done => setTimeout(done, 50)) })
@@ -71,4 +72,41 @@ it('a file its opener hosts is still read again by itself: there is no transfer 
   const text = await open(null, hosted)
   expect(hostedReads).toBe(1)
   expect(text).toContain('chatArea.filePreview.retrying')
+})
+
+it('a chat file the line fails after the link already came back is read again at once', async () => {
+  // The transfer is still spending its retries when the link comes back; its last word arrives after that.
+  const last = Promise.withResolvers<void>()
+  read.hold = last.promise
+  await open(Object.assign(new Error('Attachment cdn failed (NETWORK_ERROR): fetch failed'), { code: 'NETWORK_ERROR' }))
+  expect(read.calls).toBe(1)
+  await act(async () => { link.os(false); link.os(true) })
+  await act(async () => { last.resolve() })
+  await settle()
+  expect(read.calls).toBe(2)
+})
+
+it('where a file is kept is asked of the resolver while the backend is reachable, and judged without asking while it is down', async () => {
+  const dropped = () => Object.assign(new Error('The SSH connection to this machine is not available (unreachable)'), { code: 'NETWORK_ERROR' })
+  await act(async () => { link.os(true) })
+  await open(dropped())
+  expect(unreadableHolder).toHaveBeenLastCalledWith('f1', undefined)
+  harness.cleanup(); harness = createReactHarness(); unreadableHolder.mockClear()
+  await act(async () => { link.os(false) })
+  await open(dropped())
+  expect(unreadableHolder.mock.lastCall?.[1]).toBeDefined()
+  await act(async () => { link.os(true) })
+})
+
+it('a link that came back and broke again during the read is not read again while it is still down', async () => {
+  const last = Promise.withResolvers<void>()
+  read.hold = last.promise
+  await open(Object.assign(new Error('Attachment cdn failed (NETWORK_ERROR): fetch failed'), { code: 'NETWORK_ERROR' }))
+  await act(async () => { link.os(false); link.os(true); link.os(false) })
+  await act(async () => { last.resolve() })
+  await settle()
+  expect(read.calls).toBe(1)
+  await act(async () => { link.os(true) })
+  await settle()
+  expect(read.calls).toBe(2)
 })

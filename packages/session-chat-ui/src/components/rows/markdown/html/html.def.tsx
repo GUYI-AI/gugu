@@ -91,6 +91,7 @@ function fadeFreshText(root: HTMLElement, from: number, gapMs: number): number {
   const freshCount = freshTexts.reduce((sum, { node, start }) => sum + node.data.length - Math.max(0, from - start), 0);
   const gap = Math.min(160, Math.max(16, gapMs));
   const pace = Math.min(LETTER_PACE_MS, Math.max(2, gap / Math.max(1, freshCount)));
+  const lastDelay = Math.round(FADE_MS + gap);
   let born = 0;
   for (const { node, start } of freshTexts) {
     const fresh = from > start ? node.splitText(from - start) : node;
@@ -99,13 +100,18 @@ function fadeFreshText(root: HTMLElement, from: number, gapMs: number): number {
       continue;
     }
     const spans = document.createDocumentFragment();
+    const first = born;
     for (const word of splitWords(fresh.data)) {
+      // Once the delay is capped, the rest of this text node fades as one.
+      const delay = Math.min(Math.round(born * pace), lastDelay);
+      const text = delay === lastDelay ? fresh.data.slice(born - first) : word;
       const span = document.createElement('span');
       span.className = 'gg-md-fresh';
-      span.style.setProperty('--gg-md-fresh-delay', `${Math.round(Math.min(born * pace, FADE_MS + gap))}ms`);
-      span.textContent = word;
+      span.style.setProperty('--gg-md-fresh-delay', `${delay}ms`);
+      span.textContent = text;
       spans.append(span);
-      born += word.length;
+      born += text.length;
+      if (delay === lastDelay) break;
     }
     fresh.replaceWith(spans);
   }

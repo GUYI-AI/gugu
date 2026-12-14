@@ -43,7 +43,7 @@ it('the read fails: said where the form would be, and a retry that reads it', as
   people.read.mockRejectedValueOnce(new Error('boom'))
   await show(contact(who))
   await waitForCondition(() => !!body().querySelector('[role="alert"]'), 'the failure should be said')
-  expect(body().querySelector('[role="alert"]')!.textContent).toBe('读不到这个智能体的资料。重试')
+  expect(body().querySelector('[role="alert"]')!.textContent).toBe('无法读取该智能体的资料。重试')
   expect(body().querySelector('textarea, input')).toBeNull()
   await clickElement(body().querySelector<HTMLButtonElement>('[role="alert"] button')!)
   await waitForCondition(form, 'the form should show the profile read')

@@ -102,7 +102,7 @@ type SessionConversationProps = {
   /** A failed timeline read leaves history visible with no confirmed live turn. */
   timelineUnavailable?: boolean
   onStop: () => void; stopping: boolean; footerNotice?: ReactNode; composerControls?: (modelControl: ReactNode, model: ExistingSessionModel) => ReactNode; onLoadOlder: (until?: string) => Promise<void>; onHeldShown?: (itemId: string) => void
-  /** Only the existing Work controls may take ownership of the phone permission selector. */
+  /** The phone's Work controls hold the permissions while their row shows; the key below the draft takes over while it is folded (phone-chat-dock.css). */
   permissionsInWork?: boolean
   onAtBottom?: () => void; emptyNote?: ReactNode
 }
@@ -717,7 +717,8 @@ function renderSessionComposer(
     {phoneTray.photoInputs}
     {quotes.composer.preview}
     <AgentConversationComposer {...options.props} {...queue.props} {...(composerControls ? {} : lockedHarness(harness))}
-      permissionModeOptions={workOwnsPermissions ? null : options.props.permissionModeOptions}
+      // Work holds the permissions only when it can change them; then the key below the draft gives way to it (phone-chat-dock.css).
+      className={workOwnsPermissions ? 'gg-work-permissions' : undefined}
       renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions, workView) : undefined}
       queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, life.view, timeline.turns.at(-1))} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(sending, stopping, composerDraft.text, attachments.length, annotationItems.length)}
       onStop={agentWorking ? onStop : undefined} editorApiRef={receiveEditor} queryCommands={slash.query} onCommand={slash.onCommand}

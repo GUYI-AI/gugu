@@ -47,6 +47,20 @@ type ConfirmActionResult = { dontAskAgain: boolean; scopeChecked: boolean; optio
 
 type Props = BaseModalProps<ConfirmActionResult> & ConfirmActionDialogArgs;
 
+function ActionChoice({ label, ...props }: {
+  label: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label className="mt-3 flex items-start gap-2 text-sm text-foreground">
+      <Checkbox {...props} />
+      <span className="min-w-0">{label}</span>
+    </label>
+  );
+}
+
 export function ConfirmActionDialog({
   title,
   description,
@@ -73,22 +87,9 @@ export function ConfirmActionDialog({
       {description || option || scopeLabel ? <DialogContentArea className="pt-0">
         {/* 换行是内容的一部分(扩展授权框一行一项权限),❌ 让 HTML 把它们挤成一行。 */}
         {typeof description === 'string' ? <p className="whitespace-pre-line">{description}</p> : description}
-        {option ? (
-          <label className="mt-3 flex items-start gap-2 text-sm text-foreground">
-            <Checkbox disabled={option.disabled} checked={optionChecked} onCheckedChange={(checked) => setOptionChecked(Boolean(checked))} />
-            <span className="min-w-0">{option.label}</span>
-          </label>
-        ) : null}
-        {scopeLabel ? (
-          // 正文里、紧跟着那句话:它说的是这次动作会带走什么,不是一条偏好。
-          <label className="mt-3 flex items-start gap-2 text-sm text-foreground">
-            <Checkbox
-              checked={scopeChecked}
-              onCheckedChange={(checked) => setScopeChecked(Boolean(checked))}
-            />
-            <span className="min-w-0">{scopeLabel}</span>
-          </label>
-        ) : null}
+        {option ? <ActionChoice label={option.label} disabled={option.disabled} checked={optionChecked} onCheckedChange={setOptionChecked} /> : null}
+        {/* 正文里、紧跟着那句话:它说的是这次动作会带走什么,不是一条偏好。 */}
+        {scopeLabel ? <ActionChoice label={scopeLabel} checked={scopeChecked} onCheckedChange={setScopeChecked} /> : null}
       </DialogContentArea> : null}
       <DialogFooter className="sm:flex-wrap">
         {dontAskAgainLabel ? (
@@ -97,10 +98,7 @@ export function ConfirmActionDialog({
           // 页脚 justify-end,一行溢出时多出的那段挤向**左边**,再被弹窗的 overflow-hidden 裁掉 —— 裁掉的
           // 正是复选框,剩下的字照样能点,于是用户勾上一个看不见的「不再询问」(#6544)。
           <label className="flex basis-full items-center gap-2 text-sm text-foreground-muted">
-            <Checkbox
-              checked={dontAskAgain}
-              onCheckedChange={(checked) => setDontAskAgain(Boolean(checked))}
-            />
+            <Checkbox checked={dontAskAgain} onCheckedChange={setDontAskAgain} />
             <span className="min-w-0">{dontAskAgainLabel}</span>
           </label>
         ) : null}

@@ -317,6 +317,50 @@ it('fits the phone map above its legend and retains units for approximate sizes'
   await expect.element(word('许澄')).toHaveTextContent('上千个智能体')
 })
 
+it.each([
+  { locale: 'en', width: 393, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
+  { locale: 'en', width: 320, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
+  { locale: 'zh-CN', width: 360, label: '你能看到的', lines: 1, count: '0 个智能体', estimate: '上千个智能体' },
+])('fits the focused label and member counts on the $locale phone sky at $width px with large text', async ({ locale, width, label, lines, count, estimate }) => {
+  await page.viewport(width, 778)
+  await i18n.changeLanguage(locale)
+  const base = spied(), style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
+  const roster: TeamApi['roster'] = async input => {
+    const data = await base.roster(input), seat = data.rows[0]
+    if (input.filter.unit_ids?.[0] !== 'unit-mobile' || seat?.state !== 'active') return data
+    return { ...data, total_count: 3, rows: ['Alexandria Montgomery', 'Christopher Jenkins', 'Taylor Montgomery'].map((name, i) => ({
+      ...seat, id: seat.id + i, identity_id: seat.identity_id + i, name, agents: i < 2 ? 'thousands' : { agent_count: 0, working: 0, waiting: 0, idle: 0 },
+    })) }
+  }
+  style.setProperty('--text-scale', '1.25')
+  try {
+    await mount({ ...base, roster }, <div style={{ display: 'flex', height: 778 }}><TeamMobilePage /></div>)
+    const focus = async (name: string) => {
+      await userEvent.click(word(name))
+      await until('the new focus settles', () => sky().querySelector('.gg-team-sky-focus strong')?.textContent === name && !sky().querySelector('[data-flying]'))
+      const badge = sky().querySelector<HTMLElement>('.gg-team-sky-focus small')!
+      return { text: badge.textContent, lines: badge.clientHeight / parseFloat(getComputedStyle(badge).lineHeight), fits: badge.scrollWidth <= badge.clientWidth }
+    }
+    const department = await focus('研发部')
+    const rows = [...sky().querySelectorAll<HTMLElement>('.gg-team-sky-item')]
+    const avatars = sky().querySelectorAll('.gg-team-sky-person')
+    const counts = rows.map(row => row.querySelector('i')!.textContent)
+    for (const [i, row] of rows.entries()) {
+      const box = row.getBoundingClientRect(), avatar = avatars[i].getBoundingClientRect()
+      const name = row.querySelector('b')!, total = row.querySelector('i')!
+      expect(name.clientWidth).toBeGreaterThan(0)
+      expect(name.clientWidth).toBeLessThan(name.scrollWidth)
+      expect(total.scrollWidth).toBeLessThanOrEqual(total.clientWidth)
+      expect(total.getBoundingClientRect().right).toBeLessThanOrEqual(sky().getBoundingClientRect().right)
+      expect(box.top + box.height / 2).toBeCloseTo(avatar.top + avatar.height / 2, 1)
+      if (i) expect(box.top).toBeGreaterThan(rows[i - 1].getBoundingClientRect().bottom)
+    }
+    const group = await focus('移动小队')
+    for (const badge of [department, group]) expect(badge).toEqual({ text: label, lines, fits: true })
+    expect(counts).toEqual([estimate, estimate, count])
+  } finally { style.setProperty('--text-scale', previous) }
+})
+
 it('draws the same sky on the phone under its own switch, without the path', async () => {
   await page.viewport(390, 844)
   await mount(spied(), <div className="gg-settings-body" data-team-settings style={{ display: 'flex', height: 844 }}><TeamMobilePage /></div>)

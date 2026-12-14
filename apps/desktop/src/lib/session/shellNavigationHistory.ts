@@ -84,7 +84,9 @@ export class ShellNavigationHistory {
 
   private findReachable(direction: -1 | 1, reachable: ShellLocationReachable): number | null {
     for (let i = this.index + direction; i >= 0 && i < this.entries.length; i += direction) {
-      if (reachable(this.entries[i]!)) return i
+      const target = this.entries[i]!
+      // A → B → A：B 已不可达时，退回 A 只会原地踏步。保留历史，B 恢复后仍可走。
+      if (!sameShellLocation(target, this.entries[this.index]!) && reachable(target)) return i
     }
     return null
   }

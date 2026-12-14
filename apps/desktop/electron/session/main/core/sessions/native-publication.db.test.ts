@@ -234,7 +234,7 @@ it('keeps Codex input and reply refusals once the record holds the turn too and 
     ] };
     timeline.syncActiveTurn({ ...live, endedAt: undefined, items: live.items.slice(0, 1) });
     await host.flush();
-    expect(timeline.getSnapshot().turns.at(-1)?.items[0]).toMatchObject({ id: 'input-a', _meta: { guguClientMessageId: 'input-a' } });
+    expect((await timeline.getSnapshot()).turns.at(-1)?.items[0]).toMatchObject({ id: 'input-a', _meta: { guguClientMessageId: 'input-a' } });
     expect(nativePublicationFailures('s')).toEqual([input.id, 'input-a']);
 
     await observeCommittedTurn({ sessionId: 's', source: 'live', turn: live });
@@ -250,7 +250,7 @@ it('keeps Codex input and reply refusals once the record holds the turn too and 
     await timeline.catchUp();
 
     // The turn stays the one its host drew: the record's copy of it is not drawn in its place.
-    const settled = timeline.getSnapshot().turns.at(-1)!;
+    const settled = (await timeline.getSnapshot()).turns.at(-1)!;
     expect(settled.items[0]).toMatchObject({ id: 'input-a', _meta: { guguNativeMessageId: 'codex-input-1' } });
     const [refusedInput, refusedReply] = pendingNativePublications();
     expect(refusedInput).toMatchObject({ id: input.id, refused: true });

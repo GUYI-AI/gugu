@@ -74,6 +74,20 @@ afterEach(async () => {
 })
 
 describe('useGroupMentionProvider', () => {
+  it('offers the same pinyin matches from full-width keyboards without outranking an exact name', async () => {
+    await render({ groupMembers: [
+      { id: 'zhang', name: '张三', type: 'human' },
+      { id: 'initials', name: 'ZS', type: 'human' },
+      { id: 'other', name: '李四', type: 'human' },
+    ] })
+    const { mentionProvider } = getProvider()
+    const ids = async (query: string) => (await mentionProvider.search(query)).map(item => item.id)
+    expect(await ids('zs')).toEqual(['initials', 'zhang'])
+    expect(await ids('ＺＳ')).toEqual(['initials', 'zhang'])
+    expect(await ids('Ｚｈａｎｇ　Ｓａｎ')).toEqual(['zhang'])
+    expect(await ids('Ｚ９')).toEqual([])
+  })
+
   it('matches an alias and selects the member by their canonical identity', async () => {
     await render()
     const { members, mentionProvider, pickOf } = getProvider()

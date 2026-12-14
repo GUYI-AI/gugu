@@ -33,6 +33,9 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
     // Pinned to core/cloud/serverMachineHealth.ts; author contract checks must
     // compare both values when the existing shared protocol changes.
     let remoteProtocol = 18, minimumClientProtocol = 17
+    /// What a session-host window here answers it speaks: REMOTE_PROTOCOL_VERSION in serverMachineHealth.ts, as the Android
+    /// runtime answers (a reader refuses a window below MIN_SERVER_PROTOCOL).
+    let sessionHostProtocol = 20
     var binding: GuguIOSHostBinding?
     var store: GuguIOSBackendStore?
     var sources: GuguIOSSourceAccess?
@@ -114,7 +117,7 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
                 if let factory = self.socketFactory { transport = try GuguIOSRealtimeTransport(configuration: self.endpoint, binding: configuration.binding, credentials: self.credentials, makeSocket: factory) }
                 else { transport = try GuguIOSRealtimeTransport(configuration: self.endpoint, binding: configuration.binding, credentials: self.credentials) }
                 self.remote = GuguIOSRealtimeHost(binding: configuration.binding, transport: transport, protocolVersion: self.remoteProtocol, minimumProtocol: self.minimumClientProtocol,
-                    check: check, invoke: { channel, args, id, done in self.remoteInvoke(configuration.binding, channel, args, id, done) }, command: { self.queue.async { self.commandTick() } }, connectivity: { value in self.queue.async {
+                    sessionHostProtocol: self.sessionHostProtocol, check: check, invoke: { channel, args, id, done in self.remoteInvoke(configuration.binding, channel, args, id, done) }, command: { self.queue.async { self.commandTick() } }, connectivity: { value in self.queue.async {
                         guard self.generation == epoch, !self.stopped else { return }; self.remoteConnected = value
                         if value { self.heartbeat() }; self.publish()
                     } })
@@ -211,6 +214,7 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
             lastDiagnosticCode = code
             emit(state)
         }
+        remote?.timelinesChanged()
     }
     func sync<T>(_ work: () throws -> T) rethrows -> T { if DispatchQueue.getSpecific(key: queueKey) == true { return try work() }; return try queue.sync(execute: work) }
     static func safe(_ error: Error) -> GuguHostFailure { error as? GuguHostFailure ?? failure("host_failed", "Native host operation failed") }

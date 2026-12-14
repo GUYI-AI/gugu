@@ -142,7 +142,7 @@ export function respondQuestion(
     catch (error) { return fail('persist_failed', String(error)); }
     timeline.cancelSettlement(input.itemId);
     ask.answered({ optionId: 'withdrawn', by: input.by });
-    return { ok: true, value: { accepted: true, settlement: timeline.getSnapshot({ limit: 1 }).settlements.find(s => s.itemId === input.itemId)! } };
+    return { ok: true, value: { accepted: true, settlement: timeline.getSettlements().find(s => s.itemId === input.itemId)! } };
   }
   if (current.skippable !== true && input.answers.some(answer => answer.skipped === true)) return fail('answer_invalid', 'This host question does not support skipping');
   const invalid = questionAnswerError(current.questions ?? [], input.answers);
