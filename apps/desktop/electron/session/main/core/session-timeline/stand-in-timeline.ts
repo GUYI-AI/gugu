@@ -71,11 +71,12 @@ export function createStandInTimeline(input: StandInTimelineInput): SessionTimel
   return {
     epoch,
     getCursor: () => cursor,
-    getSnapshot: snapshot,
-    getAfter: (from) =>
+    getSnapshot: async () => snapshot(),
+    getAfter: async (from) =>
       from.epoch === epoch
         ? { ok: true, batch: { from: from.seq, cursor, turns: [], removedTurnIds: [], settlements: [] } }
         : { ok: false, reset: 'epoch_changed', snapshot: snapshot() },
+    getSettlements: () => [],
     getOlder: async () => ({ epoch, turns: [], hasOlder: false }),
     async *pages() { yield snapshot().turns; },
     subscribe: (from, listener: (result: TimelineAfterResult) => void) => {

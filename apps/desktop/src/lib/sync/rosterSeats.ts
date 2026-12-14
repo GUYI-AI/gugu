@@ -22,3 +22,18 @@ export function readRosterSeats(value: unknown, what: string): RosterSeat[] {
     return { ...sits, left: false, last_read_seq: count(seat, 'last_read_seq', `${what} seat`), joined_seq: joined, person }
   })
 }
+
+/**
+ * Seats on a map of the members (their reads, or where they joined): one who sits takes `value` (none: not kept), one who
+ * left, and I, are not in it.
+ */
+export function moveSeats(prev: Readonly<Record<string, number>>, seats: readonly RosterSeat[], me: string | null,
+  value: (seat: RosterSeat) => number | null | undefined): Record<string, number> {
+  const next = { ...prev }
+  for (const seat of seats) {
+    const now = seat.user_id === me ? null : value(seat)
+    if (now === null || now === undefined) delete next[seat.user_id]
+    else next[seat.user_id] = now
+  }
+  return next
+}

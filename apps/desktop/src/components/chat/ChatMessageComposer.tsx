@@ -243,7 +243,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
           attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={canSubmit && !disabled && !sending && !hidden && !takenOver} /> : null}
           onAttachmentReadOnlyChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id ? { ...item, readOnly: !item.readOnly } : item))}
-          beforeSubmit={<DraftNotification key={chatId} live={draft.live} planFor={planFor} readEditors={!disabled && !hidden}
+          beforeSubmit={<DraftNotification key={chatId} live={draft.live} planFor={planFor}
             input={{enabled: notificationEnabled, chatId, members: groupMembers, agents: props.groupAgents}}
             phone={mobile} mentionMenuOpen={mentionMenuOpen} userId={currentUserId} onMention={member => editorApiRef.current?.insertMention({
             id: member.id, label: member.name, name: member.name, role: member.type, kind: 'custom',

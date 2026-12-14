@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { AcpTranscriptParser } from '../acp/reducer/parser';
 import type { SessionRecordSource } from './contract';
-import { createSessionTimeline, type TimelineArchive } from './timeline';
+import { createSessionTimeline } from './timeline';
+import type { FoldCheckpoint } from './turn-fold';
 
 it('does not record recent child actions without a timestamp after restoring a checkpoint', async () => {
   const parser = new AcpTranscriptParser({ sessionId: 'session' });
@@ -22,10 +23,10 @@ it('does not record recent child actions without a timestamp after restoring a c
   const previous = { id: 'previous', name: 'Bash', at: 80 };
   try {
     const checkpoint = { ...await initial.archive!(), parser: parser.snapshotState(), recentActions: [previous] };
-    const archive: TimelineArchive = JSON.parse(JSON.stringify(checkpoint, (key, value: unknown) =>
+    const restoredCheckpoint: FoldCheckpoint = JSON.parse(JSON.stringify(checkpoint, (key, value: unknown) =>
       key === 'lastAt' || (key === 'at' && value === 10) ? undefined : value,
     ));
-    const restored = await createSessionTimeline(source, { sessionId: 'session', now: () => 100, archive });
+    const restored = await createSessionTimeline(source, { sessionId: 'session', now: () => 100, checkpoint: restoredCheckpoint });
     try {
       expect((await restored.archive!())?.recentActions).toEqual([previous]);
     } finally {

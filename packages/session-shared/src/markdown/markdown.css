@@ -467,10 +467,10 @@
 :is(.gg-md, .prompt-editor-content) .gg-md-mention[data-unavailable='true'] { background: var(--md-fill-strong); color: var(--text-secondary, var(--md-muted)); }
 /* Code coloured by `paintHighlight` (the transcript's runs, App pages through gugu.markdown()): every token carries the
    dual-theme vars. A host page says dark with `data-theme`, an App page with `data-gugu-theme`. */
-.gg-md pre code span[style*='--shiki-light'] { color: var(--shiki-light); }
-:is([data-theme='dark'], [data-gugu-theme='dark']) .gg-md pre code span[style*='--shiki-light'] { color: var(--shiki-dark); }
+.gg-md pre code span.gg-md-token { color: var(--shiki-light); }
+:is([data-theme='dark'], [data-gugu-theme='dark']) .gg-md pre code span.gg-md-token { color: var(--shiki-dark); }
 /* The transcript follows its own colour scheme (a bubble may invert the page's). */
-[data-chat-root] .gg-md--transcript pre code span[style*='--shiki-light'] { color: light-dark(var(--shiki-light), var(--shiki-dark)); }
+[data-chat-root] .gg-md--transcript pre code span.gg-md-token { color: light-dark(var(--shiki-light), var(--shiki-dark)); }
 /* Streaming: text appended since the last paint fades in letter by letter, each at the delay its paint stamped
    (ArcMD's answer stream: 180 ms, cubic-bezier(0.33, 0, 0.67, 1)). Opacity only — the run was measured without it. */
 .gg-md .gg-md-fresh {

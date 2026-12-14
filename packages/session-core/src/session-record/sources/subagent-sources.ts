@@ -116,15 +116,14 @@ export function withSubagentSources(
     ...(root.getLineage ? { getLineage: () => root.getLineage!() } : {}),
     stamp: root.stamp ? () => root.stamp!() : undefined,
     recordPath: root.recordPath ? () => root.recordPath!() : undefined,
-    async resumePoint(budget) {
-      if (replacement) return replacement.resumePoint!(budget);
+    async resumePoint() {
+      if (replacement) return replacement.resumePoint!();
       // Start every cursor read before yielding because the host immediately stops the sources.
       const [point, childPoints] = await Promise.all([
-        root.resumePoint!(budget),
-        Promise.all([...children].map(async ([id, child]) => [id, await child.resumePoint?.(budget)] as const)),
+        root.resumePoint!(),
+        Promise.all([...children].map(async ([id, child]) => [id, await child.resumePoint?.()] as const)),
       ]);
-      if (!point || (budget && (budget.remainingBytes < 0
-        || childPoints.some(([, child]) => !child)))) return null;
+      if (!point || childPoints.some(([, child]) => !child)) return null;
       const savedChildren = Object.fromEntries(childPoints.filter((point): point is readonly [string, SessionRecordResume] => Boolean(point[1])));
       return { data: { nativeChildren: 2, root: point, children: savedChildren }, fingerprint: [point.fingerprint, ...Object.entries(savedChildren).sort(([a], [b]) => a.localeCompare(b)).map(([id, value]) => `${id}:${value.fingerprint}`)].join('|') };
     },

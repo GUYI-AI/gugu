@@ -187,7 +187,11 @@ export const enUSCapabilityMessages = {
   'keyboard.pressKeys': 'Press keys...',
   'keyboard.removeShortcut': 'Remove shortcut',
   'keyboard.tabNavigation': 'Tab Navigation',
-  'keyboard.customizeHint': 'Customize under Settings → Interface → Keyboard',
+  'keyboard.customizeHint': 'Customize under Settings → Interface → Keyboard shortcuts',
+  'keyboard.search': 'Search shortcuts or keys',
+  'keyboard.changedOnly': 'Changed',
+  'keyboard.noMatch': 'No shortcut matches "{query}".',
+  'keyboard.noneChanged': 'No shortcut has been changed.',
   'keyboard.cheatSheetTitle': 'Keyboard shortcuts',
   'keyboard.vimNavigation': 'Vim navigation',
   'keyboard.vimDescription': '{directions}. Move with j and k, open with Enter. Return to the message box with {composer}.',
@@ -235,13 +239,6 @@ export const enUSCapabilityMessages = {
   'keyboard.categoryView': 'View',
 
   // ── settings · hidden tools ────────────────────────────────────────────────
-  'hiddenTools.detected': 'Detected',
-  'hiddenTools.notDetected': 'Not detected',
-  'hiddenTools.hideToggle': 'Hide {tool} in open menu',
-  'hiddenTools.showToggle': 'Show {tool} in open menu',
-  'hiddenTools.installToShow': 'Install this tool to show it in menu',
-  'hiddenTools.hideFromMenu': 'Hide from menu',
-  'hiddenTools.showInMenu': 'Show in menu',
 
   // ── settings · account ─────────────────────────────────────────────────────
 
@@ -1141,7 +1138,11 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'keyboard.pressKeys': '请按下按键...',
   'keyboard.removeShortcut': '移除快捷键',
   'keyboard.tabNavigation': '标签页导航',
-  'keyboard.customizeHint': '在设置 → 界面 → 键盘快捷键中自定义',
+  'keyboard.customizeHint': '在设置 → 界面 → 快捷键中自定义',
+  'keyboard.search': '搜索快捷键或按键',
+  'keyboard.changedOnly': '已修改',
+  'keyboard.noMatch': '没有匹配「{query}」的快捷键。',
+  'keyboard.noneChanged': '还没有改过的快捷键。',
   'keyboard.cheatSheetTitle': '键盘快捷键',
   'keyboard.vimNavigation': 'Vim 导航',
   'keyboard.vimDescription': '{directions}。按 j、k 上下移动，回车打开。回输入框用 {composer}。',
@@ -1189,13 +1190,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'keyboard.categoryView': '视图',
 
   // ── 设置 · 打开方式工具 ─────────────────────────────────────────────────────
-  'hiddenTools.detected': '已检测到',
-  'hiddenTools.notDetected': '未检测到',
-  'hiddenTools.hideToggle': '在打开菜单中隐藏 {tool}',
-  'hiddenTools.showToggle': '在打开菜单中显示 {tool}',
-  'hiddenTools.installToShow': '安装该工具后才会出现在菜单中',
-  'hiddenTools.hideFromMenu': '从菜单中隐藏',
-  'hiddenTools.showInMenu': '在菜单中显示',
 
   // ── 设置 · 账户 ─────────────────────────────────────────────────────────────
 

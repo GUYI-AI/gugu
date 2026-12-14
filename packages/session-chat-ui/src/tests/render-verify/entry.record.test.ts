@@ -31,7 +31,7 @@ describe.skipIf(!DIR)('render-verify entry layer: record side', () => {
       it(`${harness} ${file}`, async () => {
         const record = await decodeRecord(harness, join(dir, file), file);
         const timeline = await createSessionTimeline(handFedSource(record.locator, record.ops).source, timelineOptions(harness));
-        const turns = timeline.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
+        const turns = (await timeline.getSnapshot({ limit: 500 })).turns as unknown as TranscriptTurn[];
         timeline.dispose();
         const shapes = turns.map((turn) => ({ turn: turn.id, outcome: turn.outcome?.kind ?? null, items: shapeOf(turn) }));
         // The facts the exhaustive world takes as variants.

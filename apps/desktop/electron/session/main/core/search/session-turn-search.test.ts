@@ -6,7 +6,10 @@ vi.mock('node:worker_threads', () => ({ Worker: class extends EventEmitter {
   unref = vi.fn(); postMessage = vi.fn(); terminate = vi.fn(async () => { this.emit('exit', 1); return 1; });
   constructor(readonly file: string, readonly options: unknown) { super(); mocks.workers.push(this); }
 } }));
-vi.mock('@main/worker-manifest', () => ({ desktopWorkerPath: (id: string) => `/build/${id}.js` }));
+vi.mock('@main/worker-manifest', async () => {
+  const { Worker } = await import('node:worker_threads');
+  return { startDesktopWorker: (id: string, options: object) => new Worker(`/build/${id}.js`, options) };
+});
 vi.mock('@main/db/path', () => ({ resolveDatabasePath: () => '/isolated/history.db' }));
 
 const { searchSessionTurnMatches, stopSessionTurnSearch } = await import('./session-turn-search');

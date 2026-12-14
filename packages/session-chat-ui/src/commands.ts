@@ -137,6 +137,8 @@ export type ChatCommands = {
     source: 'user-message' | 'tool-output';
     /** 被点的那张缩略图(文件 chip 没有)。 */
     thumb?: HTMLElement;
+    /** Reuse the viewer’s successful retry to restore the thumbnail without a separate read. */
+    onPreview?: (url: string) => void;
   }) => void;
 
   /** Fetch a tool result image from its own conversation record without loading the other media. */

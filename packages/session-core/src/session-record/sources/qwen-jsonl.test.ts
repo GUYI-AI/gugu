@@ -48,8 +48,8 @@ async function open(lines: string, byNative: Record<string, PromptTurn> = {}) {
 
 async function read(lines: string, byNative: Record<string, PromptTurn> = {}) {
   const { timeline } = await open(lines, byNative);
-  await awaitFact('the record read', () => timeline.getSnapshot().turns.length > 0 ? true : undefined);
-  return timeline.getSnapshot().turns;
+  await awaitFact('the record read', async () => (await timeline.getSnapshot()).turns.length > 0 ? true : undefined);
+  return (await timeline.getSnapshot()).turns;
 }
 
 describe('a Qwen record names the person\'s message by its promptId', () => {
@@ -82,7 +82,7 @@ describe('a Qwen record names the person\'s message by its promptId', () => {
     const { file, timeline } = await open(user('u-0', null, 'again', earlier) + assistant('a-0', 'u-0', 'ok') + checkpoint('c-0', 'a-0'));
     timeline.syncActiveTurn(live(6, earlier, 'ok'));
     timeline.syncActiveTurn(null);
-    await awaitFact('the earlier turn', () => timeline.getSnapshot().turns.map(turn => turn.id).join() === 'S:turn:6' ? true : undefined);
+    await awaitFact('the earlier turn', async () => (await timeline.getSnapshot()).turns.map(turn => turn.id).join() === 'S:turn:6' ? true : undefined);
     timeline.syncActiveTurn(live(7));
     // The record has the prompt and the reply while the turn runs; its end checkpoint comes with the turn's end.
     await appendFile(file, user('u-1', 'c-0', 'again', promptId) + assistant('a-1', 'u-1', 'hi'));
@@ -92,7 +92,7 @@ describe('a Qwen record names the person\'s message by its promptId', () => {
     await appendFile(file, checkpoint('c-1', 'a-1'));
     timeline.syncActiveTurn(null);
     for (let i = 0; i < 3; i += 1) { await timeline.catchUp(); await new Promise<void>(resolve => setTimeout(resolve, 30)); }
-    const turns = timeline.getSnapshot().turns;
+    const turns = (await timeline.getSnapshot()).turns;
     expect(turns.map(turn => turn.id)).toEqual(['S:turn:6', 'S:turn:7']);
     expect(turns[1]!.items.map(item => item.kind === 'message' ? item.text : null)).toEqual(['again', 'hi']);
   });

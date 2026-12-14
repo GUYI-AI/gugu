@@ -45,7 +45,6 @@ const STRINGS = {
     copyPath: '复制路径',
     copyRelativePath: '复制相对路径',
     tooLargeToCopy: '文件太大，不能复制内容',
-    revealFile: '在文件管理器中显示',
     openIn: '打开方式',
     openTerminal: '在此文件夹开终端',
     symlink: '符号链接',
@@ -308,7 +307,6 @@ const STRINGS = {
     copyPath: 'Copy path',
     copyRelativePath: 'Copy relative path',
     tooLargeToCopy: 'Too large to copy its contents',
-    revealFile: 'Show in file manager',
     openIn: 'Open in',
     openTerminal: 'Open terminal here',
     symlink: 'Symbolic link',
@@ -2492,8 +2490,8 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ]),
     // Another App: a file's, not a folder's.
     ...(folder ? [] : [{ separator: true }, { text: t.anotherApp, alone: t.openWith, run: () => openInHost(entry, true) }]),
-    ...(copy && onThisComputer() && !touch ? [{ separator: true }, ...openInPrograms(entry),
-      ...(gugu.files.reveal ? [{ text: t.revealFile, run: () => gugu.files.reveal(entry).catch(failed) }] : [])] : []),
+    // The file manager is one of the programs (Finder, Explorer or Files, with its icon): it shows a file in its folder.
+    ...(copy && onThisComputer() && !touch ? [{ separator: true }, ...openInPrograms(entry)] : []),
   ]
   return [
     // Open: what a file is right-clicked for most. Left out of the open file's ⋯: it is open.
@@ -2541,7 +2539,7 @@ function removeItem(entry) {
 // of a working copy has them, and so does a project's folder itself: its row where one is picked, the top of the path, the list's empty space.
 let openInApps = []
 const onThisComputer = (copy = copyOf()) => !!copy?.root && copy.thisMachine !== false
-// Asked again with each context: settings can change the list, and main keeps the scan of what is installed.
+// Asked again with each context and after each open (the program last used comes first); main keeps the scan of what is installed.
 const hearOpenInApps = () => {
   if (!gugu.files.openInApps || !(onThisComputer() || chatFolders().some((folder) => folder.thisMachine))) return
   gugu.files.openInApps().then((apps) => { openInApps = apps }, (error) => showBanner(failureText(error), 'error', false, error))
@@ -2549,7 +2547,7 @@ const hearOpenInApps = () => {
 function openInPrograms(ref) {
   if (touchPane?.matches) return []
   const failed = (error) => showBanner(failureText(error), 'error', false, error)
-  return openInApps.map((app) => ({ text: app.label, program: app.id, run: () => gugu.files.openIn(ref, app.id).catch(failed) }))
+  return openInApps.map((app) => ({ text: app.label, program: app.id, run: () => gugu.files.openIn(ref, app.id).then(hearOpenInApps, failed) }))
 }
 const openInItems = (ref) => (openInApps.length && !touchPane?.matches ? [{ text: state.t.openIn, children: openInPrograms(ref) }] : [])
 const openInActions = (entry) => (onThisComputer() ? openInItems(entry) : [])

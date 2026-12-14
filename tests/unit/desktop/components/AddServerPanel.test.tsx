@@ -789,6 +789,16 @@ describe('DevicesSection · 添加一台机器', () => {
 })
 
 describe('addServerFormat', () => {
+  it('shows completed whole percentages without dropping an exact byte boundary or finishing a byte early', () => {
+    const total = 90_000_000_000_000
+    expect(progressText({ phase: 'download', done: 0, total: 1000 })).toContain('(0%)')
+    expect(progressText({ phase: 'upload', done: 289, total: 1000 })).toContain('(28%)')
+    expect(progressText({ phase: 'download', done: 290, total: 1000 })).toContain('(29%)')
+    expect(progressText({ phase: 'download', done: 26_100_000_000_000, total })).toContain('(29%)')
+    expect(progressText({ phase: 'upload', done: total - 1, total })).toContain('(99%)')
+    expect(progressText({ phase: 'upload', done: 101, total: 100 })).toContain('(100%)')
+  })
+
   it('字节、进度、系统摘要', () => {
     expect(formatBytes(512)).toBe('512 B')
     expect(formatBytes(1536)).toBe('1.5 KB')

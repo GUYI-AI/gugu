@@ -1,6 +1,6 @@
-import { Worker } from 'node:worker_threads';
+import type { Worker } from 'node:worker_threads';
 import { resolveDatabasePath } from '@main/db/path';
-import { desktopWorkerPath } from '@main/worker-manifest';
+import { startDesktopWorker } from '@main/worker-manifest';
 import type { SessionTurnMatch } from './session-turn-matches';
 
 type Answer = { id: number; matches: SessionTurnMatch[] } | { id: number; error: string };
@@ -9,7 +9,7 @@ let live: Live | null = null;
 let lastId = 0;
 
 function start(): Live {
-  const worker = new Worker(desktopWorkerPath('task-turn-search'), { workerData: { database: resolveDatabasePath() }, name: 'task-turn-search' });
+  const worker = startDesktopWorker('task-turn-search', { workerData: { database: resolveDatabasePath() } });
   const own: Live = { worker, asked: new Map() };
   // A thread that dies answers nobody: everything asked of it fails, and the next search starts another.
   const fail = (error: Error) => {

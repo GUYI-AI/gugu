@@ -1,5 +1,7 @@
 export interface TerminalSearchBufferLineLike {
   isWrapped?: boolean;
+  length?: number;
+  getCell?(index: number): { getChars(): string; getWidth(): number } | undefined;
   translateToString(trimRight?: boolean, startColumn?: number, endColumn?: number): string;
 }
 
@@ -72,6 +74,29 @@ function resolveMatchStart(
   };
 }
 
+// Map normalized text offsets to physical cells only for matching non-ASCII lines.
+// A wide cell spans two columns; a combining sequence can occupy just one.
+function searchCells(buffer: TerminalSearchBufferLike, line: LogicalLine, normalized: string) {
+  if (!/\P{ASCII}/u.test(line.text)) return;
+  const cells: { row: number; col: number; start: number; end: number }[] = [];
+  const foldedLengthChanged = normalized.length !== line.text.length;
+  let offset = 0;
+  for (const { row } of line.segments) {
+    const physical = buffer.getLine(row);
+    if (!physical?.getCell || !physical.length) return;
+    for (let col = 0; col < physical.length; col += 1) {
+      const cell = physical.getCell(col);
+      if (!cell || cell.getWidth() === 0) continue;
+      const span = { row, col, start: offset, end: offset + cell.getWidth() };
+      const chars = cell.getChars() || ' ';
+      const units = foldedLengthChanged ? chars.toLocaleLowerCase().length : chars.length;
+      for (let i = 0; i < units; i += 1) cells.push(span);
+      offset = span.end;
+    }
+  }
+  return cells;
+}
+
 export function collectTerminalSearchMatches(
   buffer: TerminalSearchBufferLike,
   query: string
@@ -86,20 +111,21 @@ export function collectTerminalSearchMatches(
 
   for (const logicalLine of logicalLines) {
     const haystack = logicalLine.text.toLocaleLowerCase();
-    let fromIndex = 0;
+    let matchIndex = haystack.indexOf(normalizedQuery);
+    if (matchIndex === -1) continue;
+    const cells = searchCells(buffer, logicalLine, haystack);
 
-    while (fromIndex <= haystack.length - normalizedQuery.length) {
-      const matchIndex = haystack.indexOf(normalizedQuery, fromIndex);
-      if (matchIndex === -1) break;
-
-      const start = resolveMatchStart(logicalLine.segments, matchIndex);
-      matches.push({
-        row: start.row,
-        col: start.col,
-        length: query.length,
-      });
-
-      fromIndex = matchIndex + Math.max(1, normalizedQuery.length);
+    while (matchIndex !== -1) {
+      const next = matchIndex + normalizedQuery.length;
+      const first = cells?.[matchIndex];
+      const last = cells?.[next - 1];
+      if (first && last) {
+        matches.push({ row: first.row, col: first.col, length: last.end - first.start });
+      } else {
+        const start = resolveMatchStart(logicalLine.segments, matchIndex);
+        matches.push({ ...start, length: query.length });
+      }
+      matchIndex = haystack.indexOf(normalizedQuery, next);
     }
   }
 

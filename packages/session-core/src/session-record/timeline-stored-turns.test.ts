@@ -1,0 +1,651 @@
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+
+import type { TranscriptTurn } from '../acp/models/turns/turn';
+import { RECENT_ACTION_MAX_ENTRIES } from '../acp/recent-actions';
+import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineSegment, TimelineTurnStore } from './index';
+import { createSessionTimeline, TurnFold } from './index';
+import { createCodexJsonlSource } from './sources/codex-jsonl';
+import { createGuguJournalSource } from './sources/gugu-journal';
+
+// @@@no-resident-turns: a long record's settled turns leave memory for the turn store, and every reader still sees the
+// timeline a whole read in memory shows: the same turns, ids and seqs, however often it was checkpointed and read on.
+
+const THREAD_ID = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
+const START = Date.UTC(2026, 5, 18, 7, 0, 0);
+const disposers: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  while (disposers.length > 0) await disposers.pop()?.();
+});
+
+/** Codex rollout lines for turns `from`…`to`, a minute apart, each a prompt, a command and a reply. */
+function turnLines(from: number, to: number): string {
+  const lines: string[] = [];
+  for (let turn = from; turn < to; turn += 1) {
+    const at = (second: number) => new Date(START + turn * 60_000 + second * 1000).toISOString();
+    const line = (second: number, type: string, payload: object) => JSON.stringify({ type, timestamp: at(second), payload });
+    lines.push(
+      line(0, 'event_msg', { type: 'task_started' }),
+      line(1, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: `question ${turn}` }] }),
+      line(2, 'response_item', { type: 'function_call', name: 'exec_command', call_id: `call-${turn}`, arguments: JSON.stringify({ cmd: `step ${turn}` }) }),
+      line(3, 'response_item', { type: 'function_call_output', call_id: `call-${turn}`, output: `output ${turn}` }),
+      line(4, 'response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `answer ${turn}` }] }),
+      line(5, 'event_msg', { type: 'task_complete' }),
+    );
+  }
+  return lines.join('\n') + '\n';
+}
+
+async function stage(turns: number): Promise<{ root: string; file: string }> {
+  const root = await mkdtemp(join(tmpdir(), 'stored-turns-'));
+  disposers.push(() => rm(root, { recursive: true, force: true }));
+  const dayDir = join(root, '2026', '06', '18');
+  await mkdir(dayDir, { recursive: true });
+  const file = join(dayDir, `rollout-2026-06-18T07-00-00-${THREAD_ID}.jsonl`);
+  await writeFile(file, turnLines(0, turns));
+  return { root, file };
+}
+
+function memoryStore(): TimelineTurnStore & { segments: Map<string, string> } {
+  const segments = new Map<string, string>();
+  return {
+    segments,
+    async write(generation, segment, data) { segments.set(`${generation}/${segment}`, JSON.stringify(data)); },
+    async read(generation, segment) {
+      const data = segments.get(`${generation}/${segment}`);
+      if (data === undefined) throw new Error(`no segment ${generation}/${segment}`);
+      return JSON.parse(data) as TimelineSegment;
+    },
+  };
+}
+
+/** Gugu's journal: whole turns the record does not hold, placed among the record's by when they started. */
+function journal(starts: readonly number[]): SessionRecordSource {
+  return {
+    locator: { harness: 'gugu', providerSessionId: 'journal', roots: [] },
+    async start(events) {
+      events.onEntries(starts.map((startedAt, index) => ({ key: `gugu:note-${index}`, at: startedAt, committed: {
+        id: `note-${index}`, seq: 0, initiator: 'system', startedAt, endedAt: startedAt,
+        items: [{ kind: 'message', id: `note-${index}:message`, seq: 0, role: 'assistant', text: `note ${index}` }],
+      } as unknown as TranscriptTurn })));
+    },
+    stop() {},
+  };
+}
+
+async function open(root: string, options: { store?: TimelineTurnStore; checkpoint?: FoldCheckpoint | null; journal?: SessionRecordSource }) {
+  const record = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+  const timeline = await createSessionTimeline(record(), {
+    sessionId: 'long', newEpoch: () => 'e',
+    // A test journal starts again as it is (it holds its turns, not a file).
+    ...(options.store ? { turnStore: options.store, reopen: () => ({ source: record(), journal: options.journal ?? null }) } : {}),
+    ...(options.checkpoint ? { checkpoint: options.checkpoint } : {}),
+    ...(options.journal ? { journal: options.journal } : {}),
+  });
+  disposers.push(() => timeline.dispose());
+  return timeline;
+}
+
+/** As the fold thread does: read on from the checkpoint, hand over the next one, stop. */
+async function fold(root: string, store: TimelineTurnStore, checkpoint: FoldCheckpoint | null): Promise<FoldCheckpoint> {
+  const timeline = await open(root, { store, checkpoint });
+  const next = await timeline.archive!();
+  timeline.dispose();
+  expect(next).not.toBeNull();
+  return next!;
+}
+
+async function allPages(timeline: SessionTimeline): Promise<TranscriptTurn[]> {
+  const turns: TranscriptTurn[] = [];
+  for await (const page of timeline.pages()) turns.push(...page);
+  return turns;
+}
+
+/** Every turn by paging back from the snapshot, as a phone scrolls up. */
+async function scrolledBack(timeline: SessionTimeline, limit: number): Promise<TranscriptTurn[]> {
+  const snapshot = (await timeline.getSnapshot());
+  let turns = snapshot.turns;
+  let hasOlder = snapshot.hasOlder;
+  while (hasOlder) {
+    const page = await timeline.getOlder({ beforeTurnId: turns[0]!.id, limit });
+    expect(page.turns.length).toBeGreaterThan(0);
+    turns = [...page.turns, ...turns];
+    hasOlder = page.hasOlder;
+  }
+  return turns;
+}
+
+it('reads a long record in segments across checkpoint round trips as one whole read in memory shows it', async () => {
+  const { root, file } = await stage(100);
+  const store = memoryStore();
+  const first = await fold(root, store, null);
+  await appendFile(file, turnLines(100, 230));
+  const second = await fold(root, store, first);
+  expect(second.stored.generation).toBe(first.stored.generation);
+  await appendFile(file, turnLines(230, 300));
+  const third = await fold(root, store, second);
+  // Every turn is in the store, the last segment partly; memory holds none.
+  expect(third.stored.count).toBe(300);
+  expect(third.parser.transcript.committed).toEqual([]);
+
+  const notes = [START - 30_000, START + 10 * 60_000 + 30_000, START + 150 * 60_000 + 30_000, START + 299 * 60_000 + 30_000];
+  const whole = await open(root, { journal: journal(notes) });
+  const stored = await open(root, { store, checkpoint: third, journal: journal(notes) });
+  const expected = (await whole.getSnapshot({ limit: Number.MAX_SAFE_INTEGER })).turns;
+  expect(expected).toHaveLength(304);
+
+  const { cursor: _a, ...wholeSnapshot } = (await whole.getSnapshot());
+  const { cursor: _b, ...storedSnapshot } = (await stored.getSnapshot());
+  expect(storedSnapshot).toEqual(wholeSnapshot);
+  expect(await allPages(stored)).toEqual(expected);
+  expect(await scrolledBack(stored, 20)).toEqual(expected);
+  expect(await scrolledBack(stored, 70)).toEqual(expected);
+
+  // Read back to a turn far above: one answer from that turn to the one asked before, whatever the page size.
+  const newest = storedSnapshot.turns[0]!;
+  const upTo = expected.findIndex((turn) => turn.id === newest.id);
+  const far = expected[3]!;
+  const toTurn = await stored.getOlder({ beforeTurnId: newest.id, limit: 20, until: far.id });
+  expect(toTurn).toEqual({ epoch: 'e', turns: expected.slice(3, upTo), hasOlder: true });
+  // By a message in it, as a reader that was shown the message names it.
+  const message = expected[70]!.items.find((item) => item.kind === 'message')!;
+  expect((await stored.getOlder({ beforeTurnId: newest.id, until: message.id })).turns).toEqual(expected.slice(70, upTo));
+  // A turn this history does not have: everything there is above.
+  expect(await stored.getOlder({ beforeTurnId: newest.id, until: 'no-such-turn' })).toEqual({ epoch: 'e', turns: expected.slice(0, upTo), hasOlder: false });
+});
+
+it('shows an undelivered message where it was sent, in a whole read and by paging back alike', async () => {
+  const { root } = await stage(300);
+  const failed = [10, 299].map((after) => ({ place: null, insert: { id: `failed-${after}`, text: 'not sent', sentAt: START + after * 60_000 + 30_000, undelivered: true as const } }));
+  const whole = await open(root, {});
+  const stored = await open(root, { store: memoryStore() });
+  whole.syncInserts(failed);
+  stored.syncInserts(failed);
+  const expected = (await whole.getSnapshot({ limit: Number.MAX_SAFE_INTEGER })).turns;
+  expect(expected.flatMap((turn, index) => (turn.id.startsWith('pending:') ? [[index, turn.id]] : []))).toEqual([[11, 'pending:failed-10:turn'], [301, 'pending:failed-299:turn']]);
+  // Each stands between two places (the last after them all): every other turn keeps its place.
+  expect(expected.filter((turn) => !turn.id.startsWith('pending:')).map((turn) => turn.seq)).toEqual(Array.from({ length: 300 }, (_, index) => index));
+  expect(expected.map((turn) => turn.seq)).toEqual([...expected.map((turn) => turn.seq)].sort((a, b) => a - b));
+  expect(await allPages(stored)).toEqual(expected);
+  expect(await scrolledBack(stored, 20)).toEqual(expected);
+});
+
+it('drains as it reads: a record read cold with a store holds the same turns', async () => {
+  const { root } = await stage(300);
+  const store = memoryStore();
+  const whole = await open(root, {});
+  const stored = await open(root, { store });
+  const checkpoint = await stored.archive!();
+  expect(checkpoint!.stored.count).toBeGreaterThan(0);
+  expect(store.segments.size).toBe(Math.ceil(checkpoint!.stored.count / 64));
+  expect(await allPages(stored)).toEqual((await whole.getSnapshot({ limit: Number.MAX_SAFE_INTEGER })).turns);
+});
+
+it('remembers an echo in the next native segment in either read order and after a reopen', async () => {
+  const { root } = await stage(300);
+  const store = memoryStore();
+  const checkpoint = await fold(root, store, null);
+  const whole = await open(root, {});
+  const expected = (await whole.getSnapshot({ limit: 500 })).turns;
+  const echoed = expected[64]!.items.find(item => item.kind === 'message' && item.role === 'user')!;
+  const failed = [{ place: null, insert: { id: echoed.id, text: 'not the same words', sentAt: START + 63 * 60_000 + 30_000, undelivered: true as const } }];
+  for (const reverse of [false, true]) {
+    const stored = await open(root, { store, checkpoint });
+    stored.syncInserts(failed);
+    const read = reverse ? (tl: SessionTimeline) => scrolledBack(tl, 20) : allPages;
+    expect((await read(stored)).map(row => row.id)).toEqual(expected.map(row => row.id));
+    expect((await read(stored)).map(row => row.id)).toEqual(expected.map(row => row.id));
+    stored.dispose();
+  }
+});
+
+it('a journal echo stands for a pending input it went to the store before, and after a reset', async () => {
+  const { root } = await stage(300);
+  const notes = [START + 271 * 60_000 + 30_000];
+  const note = { ...journal(notes) };
+  let sink!: Parameters<SessionRecordSource['start']>[0];
+  note.start = async events => { sink = events; };
+  const timeline = await open(root, { store: memoryStore(), journal: note });
+  const input = { id: 'failed-next-page', text: 'sent from another device', sentAt: START + 10 * 60_000 + 30_000, undelivered: true as const };
+  const real: TranscriptTurn = { id: 'held', seq: 0, initiator: 'user', startedAt: notes[0], items: [
+    { id: input.id, kind: 'message', role: 'user', text: input.text, seq: 1 },
+  ] };
+  const write = () => sink.onEntries([{ key: 'gugu:held', committed: real }]);
+  write();
+  timeline.syncInserts([{ insert: input, place: null }]);
+  const copies = (rows: TranscriptTurn[]) => rows.flatMap(row => row.items.filter(item => item.id === input.id).map(() => row.id));
+  expect(copies(await allPages(timeline))).toEqual(['held']);
+  expect(copies(await scrolledBack(timeline, 50))).toEqual(['held']);
+  sink.onReset('source_replaced');
+  // Turns are stored: the fold reads both again (`refold`), and the journal sends nothing yet.
+  await timeline.catchUp();
+  expect(copies(await allPages(timeline))).toEqual(['pending:failed-next-page:turn']);
+  write();
+  expect(copies(await allPages(timeline))).toEqual(['held']);
+});
+
+it('retires a visible placeholder as an older segment first supplies its message', async () => {
+  const { root } = await stage(300);
+  const store = memoryStore();
+  const checkpoint = await fold(root, store, null);
+  const whole = await open(root, {});
+  const history = (await whole.getSnapshot({ limit: 500 })).turns;
+  const id = history[5]!.items.find(item => item.kind === 'message' && item.role === 'user')!.id;
+  const timeline = await open(root, { store, checkpoint });
+  const inputs = [{ place: null, insert: { id, text: 'delayed', sentAt: START + 291 * 60_000, undelivered: true as const } }];
+  timeline.syncInserts(inputs);
+  const placeholder = 'pending:' + id + ':turn';
+  const visible = async () => (await timeline.getSnapshot()).turns.some(row => row.id === placeholder);
+  expect((await visible())).toBe(true); // No cold scan at open.
+  const removed: string[] = [];
+  const stop = timeline.subscribe(timeline.getCursor(), change => {
+    if (change.ok) removed.push(...change.batch.removedTurnIds);
+  });
+  // The placeholder is already in the collected tail when the same read reaches its echo.
+  const page = await timeline.getOlder({ beforeTurnId: history[299]!.id, until: history[0]!.id });
+  expect(page.turns.map(row => row.id)).toEqual(history.slice(0, 299).map(row => row.id));
+  expect(removed).toEqual([placeholder]);
+  expect((await visible())).toBe(false);
+  // Neither reading the newest turns again nor evicting an old segment withdraws its evidence.
+  await allPages(timeline);
+  expect((await visible())).toBe(false);
+  stop();
+});
+
+it('drops native evidence on a new branch, even if the pending id survives', async () => {
+  let sink!: Parameters<SessionRecordSource['start']>[0];
+  const timeline = await createSessionTimeline({
+    locator: { harness: 'codex', providerSessionId: 'record', roots: [] },
+    async start(events) { sink = events; }, stop() {},
+  }, { sessionId: 'reset' });
+  disposers.push(() => timeline.dispose());
+  sink.onEntries([{ key: 't', event: { kind: 'message', messageId: 'input', role: 'user', text: 'sent' }, at: START }]);
+  const id = (await timeline.getSnapshot()).turns[0]!.items[0]!.id;
+  timeline.syncInserts([{ place: null, insert: { id, text: 'sent', sentAt: START, undelivered: true } }]);
+  expect((await timeline.getSnapshot()).turns.map(t => t.id)).not.toContain('pending:' + id + ':turn');
+  sink.onReset('source_replaced');
+  sink.onEntries([{ key: 'changed', event: { kind: 'message', messageId: 'other', role: 'user', text: 'sent' }, at: START + 1 }]);
+  expect((await timeline.getSnapshot()).turns.map(t => t.id)).toContain('pending:' + id + ':turn');
+});
+
+/** Gugu's journal as a file: `count` turns started at `startAt(index)`, each with a tool call carrying 20 KB, as a real one carries output. */
+async function journalFile(count: number, startAt: (index: number) => number): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'stored-journal-'));
+  disposers.push(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'S.jsonl'), journalLines(0, count, startAt));
+  return root;
+}
+
+function journalLines(from: number, to: number, startAt: (index: number) => number): string {
+  const lines = Array.from({ length: to - from }, (_, offset) => {
+    const index = from + offset;
+    const startedAt = startAt(index);
+    const id = `note-${index}`;
+    return JSON.stringify({ id, at: startedAt, turn: { id, seq: 0, initiator: 'agent', startedAt, endedAt: startedAt + 1000, outcome: { kind: 'done' }, items: [
+      { kind: 'message', id: `${id}:message:ask`, seq: 0, role: 'user', text: `ask ${index}` },
+      { kind: 'execute-tool-call', id: `${id}:tool:call-${index}`, seq: 1, toolCallId: `note-call-${index}`, title: 'run', status: 'done',
+        toolName: 'Bash', rawInput: 'x'.repeat(20_000), command: `step ${index}` },
+      { kind: 'message', id: `${id}:message:reply`, seq: 2, role: 'assistant', text: `reply ${index}` },
+    ] } });
+  });
+  return lines.join('\n') + '\n';
+}
+
+/**
+ * The same record and journal read twice: paged (its lines read back) and held whole (a source that cannot read a line
+ * back). Every reader sees the same turns; the paged one keeps few journal turns whole, at most a store's worth.
+ */
+async function expectPagedJournal(records: number, count: number, startAt: (index: number) => number): Promise<void> {
+  const { root } = await stage(records);
+  const journalRoot = await journalFile(count, startAt);
+  const paged = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+  const read: number[] = [];
+  const counted: SessionRecordSource = { ...paged, readCommitted: async (line) => { read.push(line.start); return paged.readCommitted!(line); } };
+  const { readCommitted: _whole, ...held } = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+
+  const whole = await open(root, { store: memoryStore(), journal: held });
+  const stored = await open(root, { store: memoryStore(), journal: counted });
+  const expected = await allPages(whole);
+  expect(expected).toHaveLength(records + count);
+  expect(expected.filter((turn) => turn.id.startsWith('note-')).every((turn) => JSON.stringify(turn).includes('x'.repeat(20_000)))).toBe(true);
+  // The journal turns the fold holds whole (`TurnFold.journal`), its skeletons aside.
+  const heldWhole = () => (stored as unknown as { feed: { journal: { whole: boolean }[] } }).feed.journal.filter((one) => one.whole).length;
+  expect(heldWhole()).toBeLessThan(64 * 2);
+  const { cursor: _a, ...wholeSnapshot } = (await whole.getSnapshot());
+  const { cursor: _b, ...storedSnapshot } = (await stored.getSnapshot());
+  expect(storedSnapshot).toEqual(wholeSnapshot);
+  expect(await allPages(stored)).toEqual(expected);
+  // Scrolled back, a journal turn placed just before a stored record turn is there too.
+  expect(await scrolledBack(stored, 20)).toEqual(expected);
+  expect(await scrolledBack(whole, 20)).toEqual(expected);
+  // Older turns were read back for those reads, and did not stay.
+  expect(read.length).toBeGreaterThanOrEqual(count - heldWhole());
+  expect(heldWhole()).toBeLessThan(64 * 2);
+}
+
+it('pages a long journal: few of its turns stay whole, and every reader sees what a whole journal shows', async () => {
+  await expectPagedJournal(300, 300, (index) => START + index * 60_000 + 30_000);
+});
+
+it('pages a journal crowded among few record turns: the record\'s oldest segment leaves, and the journal turns before its end', async () => {
+  // 127 record turns are too few to leave on their own; 300 journal turns ran among turns 10 to 85, four a minute.
+  await expectPagedJournal(127, 300, (index) => START + (10 + Math.floor(index / 4)) * 60_000 + (10 + (index % 4) * 12) * 1000);
+});
+
+it('reads a journal turn back whole only as its segment is written: segments queued behind a slow store stay skeletons', async () => {
+  // 12-14 juma3: a 1.9 GB journal's first read drained segment after segment faster than the disk took them, each built
+  // (its turns read back whole) at once, and the fold thread ran out of heap holding them.
+  const { root } = await stage(20);
+  const journalRoot = await journalFile(400, (index) => START + 30_000 + index * 2_000);
+  const paged = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+  const read: number[] = [];
+  const counted: SessionRecordSource = { ...paged, readCommitted: async (line) => { read.push(line.start); return paged.readCommitted!(line); } };
+  const store = memoryStore();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let writes = 0;
+  const slow: TimelineTurnStore = { ...store, async write(generation, segment, data) { writes += 1; await gate; await store.write(generation, segment, data); } };
+  const opening = (await open(root, { store: slow, journal: counted }));
+  await expect.poll(() => writes).toBe(1);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  // Read back whole: the first segment, to be written, and the turns not yet cut into a segment; the segments queued
+  // behind the first one wait as skeletons.
+  expect(read.length).toBeLessThanOrEqual(64 + 127);
+  release();
+  const timeline = await opening;
+  const { readCommitted: _whole, ...held } = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+  const expected = await allPages(await open(root, { store: memoryStore(), journal: held }));
+  expect(expected.filter((turn) => turn.id.startsWith('note-'))).toHaveLength(400);
+  expect(await allPages(timeline)).toEqual(expected);
+});
+
+it('parks a call that runs on: the 300 turns after it are stored as they settle, and memory keeps only that call', async () => {
+  const child = 'parked-child-thread';
+  const at = (second: number) => new Date(START - 60_000 + second * 1000).toISOString();
+  const line = (second: number, type: string, payload: object) => JSON.stringify({ type, timestamp: at(second), payload });
+  const { root, file } = await stage(0);
+  // Turn 0 starts a subagent and ends; the subagent runs on through the 300 turns after it.
+  await writeFile(file, [
+    line(0, 'event_msg', { type: 'task_started' }),
+    line(1, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'start a long audit' }] }),
+    line(2, 'response_item', { type: 'function_call', namespace: 'collaboration', name: 'spawn_agent', call_id: 'spawn', arguments: JSON.stringify({ message: 'audit' }) }),
+    line(3, 'event_msg', { type: 'item_completed', item: { type: 'SubAgentActivity', id: 'spawn', kind: 'started', agent_thread_id: child, agent_path: '/root/audit' } }),
+    line(4, 'response_item', { type: 'function_call_output', call_id: 'spawn', output: '{}' }),
+    line(5, 'response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'started' }] }),
+    line(6, 'event_msg', { type: 'task_complete' }),
+  ].join('\n') + '\n' + turnLines(0, 300));
+  await writeFile(file.replace(THREAD_ID, child), [
+    line(3, 'event_msg', { type: 'task_started' }),
+    line(3, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'audit' }] }),
+  ].join('\n') + '\n');
+  const store = memoryStore();
+  const checkpoint = await fold(root, store, null);
+  expect(checkpoint.stored.count).toBe(301);
+  expect(checkpoint.parked).toEqual([expect.objectContaining({ seq: 0 })]);
+  // Memory: that call's turn, and nothing of the 300 after it.
+  expect(checkpoint.parser.transcript.committed.map((turn) => turn.id)).toEqual(checkpoint.parked[0]!.rows);
+  const launch = (turns: TranscriptTurn[]) => turns[0]!.items.find((item) => item.kind === 'spawn-subagent-tool-call');
+  const stored = await open(root, { store, checkpoint });
+  const expected = await allPages(await open(root, {}));
+  expect(expected).toHaveLength(301);
+  expect(launch(expected)).toMatchObject({ agentStatus: 'running' });
+  expect(await allPages(stored)).toEqual(expected);
+  expect(await scrolledBack(stored, 20)).toEqual(expected);
+  stored.dispose();
+
+  // The subagent ends (its own record says so): its stored turn is written again at its place, and leaves memory.
+  await appendFile(file.replace(THREAD_ID, child), [
+    line(7, 'response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'AUDIT_DONE' }] }),
+    line(8, 'event_msg', { type: 'task_complete' }),
+  ].join('\n') + '\n');
+  const ended = await fold(root, store, checkpoint);
+  expect(ended.parked).toEqual([]);
+  expect(ended.parser.transcript.committed).toEqual([]);
+  const after = await allPages(await open(root, {}));
+  expect(launch(after)).toMatchObject({ agentStatus: 'completed', outputText: 'AUDIT_DONE' });
+  expect(await allPages(await open(root, { store, checkpoint: ended }))).toEqual(after);
+});
+
+/** The paged journal of `journalFile`, its read-backs of the turns `missing` names failing (`null` or rejected) while it says. */
+function missing(journalRoot: string, fails: (id: string) => 'null' | 'reject' | null): { source: SessionRecordSource; read: string[] } {
+  const paged = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+  const read: string[] = [];
+  return { read, source: { ...paged, readCommitted: async (line) => {
+    const found = await paged.readCommitted!(line);
+    const id = found?.committed.id ?? '';
+    read.push(id);
+    const how = fails(id);
+    if (how === 'reject') throw new Error(`read of ${id} failed`);
+    return how === 'null' ? null : found;
+  } } };
+}
+
+const replyOf = (turns: TranscriptTurn[], id: string) => turns.find((turn) => turn.id === id)?.items
+  .find((item) => item.kind === 'message' && item.role === 'assistant');
+
+// Dot's review of #5519 (P1): a read-back that failed once stood as the turn whole, in the store and in the checkpoint,
+// and a healthy reopen from it read none back: the reply stayed empty.
+for (const [where, id] of [['a segment queued', 'note-80'], ['the last turns', 'note-398']] as const) {
+  for (const how of ['null', 'reject'] as const) {
+    it(`a journal turn not read back (${how}, in ${where}) is read again, and never checkpointed as read`, async () => {
+      const { root } = await stage(20);
+      const journalRoot = await journalFile(400, (index) => START + 30_000 + index * 2_000);
+      const { readCommitted: _whole, ...held } = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+      const expected = await allPages(await open(root, { store: memoryStore(), journal: held }));
+      expect(replyOf(expected, id)).toMatchObject({ text: `reply ${id.slice(5)}` });
+
+      // Once: read again, and nothing is lost.
+      let failed = 0;
+      const store = memoryStore();
+      const once = missing(journalRoot, (one) => one === id && failed++ === 0 ? how : null);
+      const timeline = await open(root, { store, journal: once.source });
+      expect(await allPages(timeline)).toEqual(expected);
+      const checkpoint = await timeline.archive!();
+      expect(checkpoint).not.toBeNull();
+      const reopened = await open(root, { store, checkpoint, journal: missing(journalRoot, () => null).source });
+      expect(await allPages(reopened)).toEqual(expected);
+
+      // Every time: the fold says so and writes no checkpoint past it; a healthy fold then reads it whole.
+      const errors: unknown[] = [];
+      const always = missing(journalRoot, (one) => one === id ? how : null);
+      const broken = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), {
+        sessionId: 'long', newEpoch: () => 'e', turnStore: memoryStore(), journal: always.source, onError: (error) => errors.push(error),
+        reopen: () => ({ source: createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), journal: always.source }),
+      });
+      disposers.push(() => broken.dispose());
+      expect(await broken.archive!()).toBeNull();
+      expect(errors.length).toBeGreaterThan(0);
+      expect(await allPages(await open(root, { store: memoryStore(), journal: missing(journalRoot, () => null).source }))).toEqual(expected);
+    });
+  }
+}
+
+it('a journal turn not read back after a checkpoint leaves that checkpoint the last: a healthy reopen from it reads the turn whole', async () => {
+  const { root } = await stage(20);
+  // The first 300 among the record's 20 turns; the 100 written after the checkpoint after them, as a session goes on.
+  const startAt = (index: number) => index < 300 ? START + 30_000 + index * 2_000 : START + 20 * 60_000 + index * 2_000;
+  const journalRoot = await journalFile(300, startAt);
+  const store = memoryStore();
+  const healthy = () => missing(journalRoot, () => null).source;
+  const good = await open(root, { store, journal: healthy() });
+  const checkpoint = (await good.archive!())!;
+  good.dispose();
+  await appendFile(join(journalRoot, 'S.jsonl'), journalLines(300, 400, startAt));
+  const { readCommitted: _whole, ...held } = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+  const expected = await allPages(await open(root, { store: memoryStore(), journal: held }));
+  expect(expected.filter((turn) => turn.id.startsWith('note-'))).toHaveLength(400);
+  // The fold reads on from the checkpoint, and a turn it stores after it cannot be read back.
+  const reading = await open(root, { store, checkpoint, journal: missing(journalRoot, (id) => id === 'note-340' ? 'null' : null).source });
+  await allPages(reading);
+  expect(await reading.archive!()).toBeNull();
+  reading.dispose();
+  expect(await allPages(await open(root, { store, checkpoint, journal: healthy() }))).toEqual(expected);
+});
+
+// Dot's review of #5519 (P2): a rejected write left its segment held in memory for good, and the segments after it were
+// read back whole all the same.
+it('a store write rejected once is written again; one that keeps failing ends the store, and the turns held are shown', async () => {
+  const { root } = await stage(20);
+  const journalRoot = await journalFile(400, (index) => START + 30_000 + index * 2_000);
+  const { readCommitted: _whole, ...held } = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+  const expected = await allPages(await open(root, { store: memoryStore(), journal: held }));
+  const writing = (timeline: SessionTimeline) => (timeline as unknown as { feed: { writing: Map<number, unknown> } }).feed.writing.size;
+
+  const store = memoryStore();
+  let rejected = 0;
+  const flaky: TimelineTurnStore = { ...store, async write(generation, segment, data) {
+    if (segment === 2 && rejected++ === 0) throw new Error('disk full');
+    await store.write(generation, segment, data);
+  } };
+  const once = await open(root, { store: flaky, journal: missing(journalRoot, () => null).source });
+  expect(await allPages(once)).toEqual(expected);
+  const checkpoint = await once.archive!();
+  expect(checkpoint).not.toBeNull();
+  expect(writing(once)).toBe(0);
+  expect(await allPages(await open(root, { store, checkpoint, journal: missing(journalRoot, () => null).source }))).toEqual(expected);
+
+  const errors: unknown[] = [];
+  const dead: TimelineTurnStore = { ...memoryStore(), async write() { throw new Error('disk gone'); } };
+  const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+  const failing = await createSessionTimeline(source(), {
+    sessionId: 'long', newEpoch: () => 'e', turnStore: dead, journal: missing(journalRoot, () => null).source, onError: (error) => errors.push(error),
+    reopen: () => ({ source: source(), journal: missing(journalRoot, () => null).source }),
+  });
+  disposers.push(() => failing.dispose());
+  await failing.catchUp();
+  // What went to the store is let go (`lostCount`); the turns after it are held, and readers are told the rest is missing.
+  const fold = (failing as unknown as { feed: { storeFailed: boolean; lostCount: number } }).feed;
+  await expect.poll(() => fold.storeFailed).toBe(true);
+  expect(await failing.archive!()).toBeNull();
+  expect(errors.some((error) => String(error).includes('disk gone'))).toBe(true);
+  expect(writing(failing)).toBe(0);
+  expect(fold.lostCount).toBeGreaterThan(0);
+  expect(await allPages(failing)).toEqual(expected.slice(fold.lostCount));
+  expect(await failing.getSnapshot({ limit: 5000 })).toMatchObject({ hasOlder: false, olderLost: true });
+});
+
+// A store that keeps failing must not leave the whole session in memory either: past `FAILED_STORE_TURNS` settled turns
+// the oldest are let go unwritten, and a reader reaching back is told that older turns are missing (`olderLost`).
+it('with the store failed, memory keeps the newest turns only, and a reader is told the older ones are missing', async () => {
+  const { root } = await stage(2000);
+  const expected = await allPages(await open(root, {}));
+  expect(expected).toHaveLength(2000);
+  const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+  // What memory holds after every drain (each batch a source sends), the first read included.
+  const drain = (TurnFold.prototype as unknown as { drain(): void }).drain;
+  let most = 0;
+  (TurnFold.prototype as unknown as { drain(): void }).drain = function (this: TurnFold) {
+    drain.call(this);
+    if ((this as unknown as { storeFailed: boolean }).storeFailed) most = Math.max(most, this.tail().length);
+  };
+  disposers.push(() => { (TurnFold.prototype as unknown as { drain(): void }).drain = drain; });
+  const timeline = await createSessionTimeline(source(), {
+    sessionId: 'long', newEpoch: () => 'e', turnStore: { ...memoryStore(), async write() { throw new Error('disk gone'); } },
+    onError: () => {}, reopen: () => ({ source: source(), journal: null }),
+  });
+  disposers.push(() => timeline.dispose());
+  const fold = (timeline as unknown as { feed: { storeFailed: boolean; lostCount: number; tail(): readonly TranscriptTurn[] } }).feed;
+  await expect.poll(() => fold.storeFailed).toBe(true);
+  await timeline.catchUp();
+  // Every turn has settled (the record's last ended): memory holds exactly `FAILED_STORE_TURNS` of them. While the record
+  // was read, never more than those and the record's turn in progress.
+  expect(fold.tail()).toHaveLength(512);
+  expect(most).toBe(512 + 1);
+  expect(fold.lostCount).toBe(2000 - 512);
+
+  // The newest page says more is above; reaching back as far as memory goes says the rest is missing, not absent.
+  const snapshot = await timeline.getSnapshot();
+  expect(snapshot).toMatchObject({ hasOlder: true });
+  expect(snapshot.olderLost).toBeUndefined();
+  const held = await scrolledBack(timeline, 100);
+  expect(held).toEqual(expected.slice(fold.lostCount));
+  const top = await timeline.getOlder({ beforeTurnId: held[0]!.id });
+  expect(top).toEqual({ epoch: 'e', turns: [], hasOlder: false, olderLost: true });
+  expect(await timeline.getSnapshot({ limit: 5000 })).toMatchObject({ hasOlder: false, olderLost: true });
+  expect(await allPages(timeline)).toEqual(expected.slice(fold.lostCount));
+});
+
+// Dot's review of #5519 (P2, second round): a read waiting on segments queued for the store when it failed rejected
+// (`SegmentDropped`, or ENOENT from the store). It ends as any read past them does: the turns held, and `olderLost`.
+it('a read waiting on queued segments when the store fails ends with the turns held and the rest reported missing', async () => {
+  const { root, file } = await stage(100);
+  const store = memoryStore();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let failing = false;
+  const flaky: TimelineTurnStore = { ...store, async write(generation, segment, data) {
+    if (!failing) return store.write(generation, segment, data);
+    await gate;
+    throw new Error('disk gone');
+  } };
+  const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+  const timeline = await createSessionTimeline(source(), {
+    sessionId: 'long', newEpoch: () => 'e', turnStore: flaky, onError: () => {}, reopen: () => ({ source: source(), journal: null }),
+  });
+  disposers.push(() => timeline.dispose());
+  await allPages(timeline);
+  failing = true;
+  await appendFile(file, turnLines(100, 300));
+  await timeline.catchUp();
+  const fold = (timeline as unknown as { feed: { storeFailed: boolean; lostCount: number; writing: Map<number, unknown> } }).feed;
+  expect(fold.writing.size).toBeGreaterThan(1);
+  // Read the queued segments, then let the store fail under the read.
+  const reading = timeline.getSnapshot({ limit: 1000 });
+  const paging = allPages(timeline);
+  release();
+  const snapshot = await reading;
+  await expect(paging).resolves.toBeDefined();
+  expect(fold.storeFailed).toBe(true);
+  const expected = await allPages(await open(root, {}));
+  // Every turn the read returns is the timeline's own, in place; what it could not return it says is missing.
+  const shown = snapshot.turns.map((turn) => turn.id);
+  expect(expected.map((turn) => turn.id).filter((id) => shown.includes(id))).toEqual(shown);
+  const again = await timeline.getSnapshot({ limit: 1000 });
+  expect(again).toMatchObject({ hasOlder: false, olderLost: true });
+  expect(again.turns).toEqual(expected.slice(fold.lostCount));
+});
+
+// Dot's review of #5519 (P2, third round): the actions the fold times (what the session did lately) grew with the
+// session: they were pruned only as a checkpoint was taken, which a failed store never takes, and the ids already timed
+// were never pruned at all. Store healthy or failed, they stay bounded after every batch, and show what a whole read shows.
+for (const how of ['healthy', 'failed'] as const) {
+  it(`times the session's actions in bounded state, with the store ${how}`, async () => {
+    const { root } = await stage(2000);
+    // The newest turns' actions are within the window a snapshot shows.
+    const now = () => START + 2000 * 60_000;
+    const whole = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), {
+      sessionId: 'long', newEpoch: () => 'e', now,
+    });
+    disposers.push(() => whole.dispose());
+    const shown = await whole.getSnapshot();
+    expect(shown.recentActions!.length).toBeGreaterThan(0);
+
+    type ActionState = { recent: Map<string, unknown>; recentSeen: Set<string>; agentSeen: Set<string> };
+    const drain = (TurnFold.prototype as unknown as { drain(): void }).drain;
+    let most = { recent: 0, seen: 0 };
+    (TurnFold.prototype as unknown as { drain(): void }).drain = function (this: TurnFold) {
+      drain.call(this);
+      const state = this as unknown as ActionState;
+      most = {
+        recent: Math.max(most.recent, this.recentActions().length),
+        seen: Math.max(most.seen, state.recentSeen.size + (state.agentSeen?.size ?? 0)),
+      };
+    };
+    disposers.push(() => { (TurnFold.prototype as unknown as { drain(): void }).drain = drain; });
+    const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+    const store = how === 'healthy' ? memoryStore() : { ...memoryStore(), async write() { throw new Error('disk gone'); } };
+    const timeline = await createSessionTimeline(source(), {
+      sessionId: 'long', newEpoch: () => 'e', now, turnStore: store, onError: () => {}, reopen: () => ({ source: source(), journal: null }),
+    });
+    disposers.push(() => timeline.dispose());
+    await timeline.catchUp();
+    // One action a turn: at most the newest a snapshot shows timed, and ids remembered only for the turn still open.
+    expect(most.recent).toBeLessThanOrEqual(RECENT_ACTION_MAX_ENTRIES);
+    expect(most.seen).toBeLessThanOrEqual(1);
+    const snapshot = await timeline.getSnapshot();
+    expect({ recentActions: snapshot.recentActions, lastActionAt: snapshot.lastActionAt })
+      .toEqual({ recentActions: shown.recentActions, lastActionAt: shown.lastActionAt });
+  });
+}

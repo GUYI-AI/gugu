@@ -2222,6 +2222,26 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(toolRequiresChatId(tools.find((tool) => tool.name === 'message_search')?.inputSchema as Record<string, unknown>)).toBe(false)
     await client.close()
   })
+  test.each([
+    { before_seq: 90, after_seq: 0 },
+    { before_seq: 90, around: '#77' },
+    { after_seq: 60, around: 'msg:target-1' },
+    { before_seq: 90, after_seq: 60, around: '#77' },
+  ])('message_history rejects mixed cursors locally: %j', async cursors => {
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const restRpc = vi.fn(async (name: string) => name === 'messages_by_id_as' ? [{ id: 'target-1', chat_id, seq: 77 }] : [])
+    const deps = { ...harness().deps, restRpc }
+    const client = await connect(deps)
+    try {
+      const args = { chat_id, ...cursors }
+      const result = await client.callTool({ name: 'message_history', arguments: args })
+      expect(restRpc).not.toHaveBeenCalled()
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('at most one of before_seq, after_seq, around')
+      await expect(callTool('message_history', args, deps)).rejects.toThrow('at most one of before_seq, after_seq, around')
+      expect(restRpc).not.toHaveBeenCalled()
+    } finally { await client.close() }
+  })
   test('message_search filters by sender and by the owner\'s stars; message_history reads around a message and after a seq', async () => {
     const h = harness()
     const chat = '00000000-0000-4000-8000-000000000001'

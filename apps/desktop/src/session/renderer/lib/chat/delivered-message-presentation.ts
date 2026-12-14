@@ -186,7 +186,7 @@ function deliveredSource(link: string | undefined): Extract<AttachmentSource, { 
  * is opening is the viewer's own to drop (@@@one-viewer).
  */
 export function openTranscriptImage(attachment: Pick<ChatAttachment, 'id' | 'name' | 'href' | 'dataUrl' | 'imageDimensions'>, thumb: HTMLElement | undefined,
-  read: (attachment: { id: string; name: string }) => Promise<string | null>): void {
+  read: (attachment: { id: string; name: string }) => Promise<string | null>, onPreview?: (url: string) => void): void {
   const picture = thumb?.tagName === 'IMG' ? thumb as HTMLImageElement : undefined;
   const source = deliveredSource(attachment.href) ?? deliveredSource(attachment.id);
   if (source) {
@@ -196,6 +196,7 @@ export function openTranscriptImage(attachment: Pick<ChatAttachment, 'id' | 'nam
   const preview = async () => {
     const url = await read(attachment);
     if (!url) throw new Error(translateSessionMessage('attachmentViewer.unavailable'));
+    onPreview?.(url);
     return url;
   };
   openImageViewer([{ url: attachment.dataUrl ?? '', ...(attachment.dataUrl ? {} : { preview }), alt: attachment.name, file: { name: attachment.name }, thumb }]);
@@ -235,7 +236,9 @@ function dataUrlOf(blob: Blob): Promise<string | null> {
 async function thumbOf(source: Parameters<typeof sentFileCopy>[0]): Promise<Blob | null> {
   const [{ sessionThumb }, { nextAttachmentChange }] = await Promise.all([import('@/lib/attachmentBytes'), import('@/lib/attachmentChanges')]);
   for (;;) {
-    const bytes = await sessionThumb(source);
+    // The replica already logged a failed read. Keep the chip clickable so the viewer can read again.
+    const bytes = await sessionThumb(source).catch(() => null);
+    if (!bytes) return null;
     if (bytes.status === 'ready') return bytes.blob;
     if (bytes.status === 'expired') return bytes.thumb ?? null;
     if (bytes.status !== 'pending' || source.kind !== 'message') return null;
