@@ -650,8 +650,19 @@ describe('back to the message box', () => {
       await press('{Escape}');
       expect(at()).toBe('m8');
       const held = await onBar(topics, early ? 'Tab' : undefined);
-      await held.release(20, early ? undefined : 'Tab');
-      expect(topics.scrollTop).toBeGreaterThan(0);
+      // A late Tab can scroll t0 back into view. Measure before the key's default action,
+      // without splitting the real move → Tab → mouse-up into separate browser commands.
+      let beforeTab = 0;
+      const measure = (event: KeyboardEvent) => {
+        if (event.key === 'Tab') beforeTab = topics.scrollTop;
+      };
+      if (!early) document.addEventListener('keydown', measure, true);
+      try {
+        await held.release(20, early ? undefined : 'Tab');
+      } finally {
+        if (!early) document.removeEventListener('keydown', measure, true);
+      }
+      expect(early ? topics.scrollTop : beforeTab).toBeGreaterThan(0);
       expect(at()).toBe('t0');
       expect(screen.querySelector('[data-keyboard-row]')).toBeNull();
     });
