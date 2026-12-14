@@ -240,6 +240,9 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     !waiting && !blocked &&
     !blockReason &&
     !isContextPending &&
+    // @@@model-before-send - until the chosen agent's models are read, `platformModel` is null, and a send would
+    // ask for the agent's own model, which nobody chose (a Claude agent then starts on its own sign-in).
+    initialSession.modelKnown &&
     !initialSession.providerError &&
     !initialSession.engineOutdated &&
     hasTurnContent &&
