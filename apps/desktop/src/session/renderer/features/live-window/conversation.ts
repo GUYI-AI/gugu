@@ -54,7 +54,11 @@ export class LiveWindowConversation {
     this.operating = value;
     this.publish();
     // A turn ending does not end the picture: the person keeps watching and using it.
-    if (value && this.context.shown) void this.refresh();
+    if (value && this.context.shown) {
+      // A failed subscription on entry would miss sources created after this turn's initial list.
+      this.startObservation();
+      void this.refresh();
+    }
   }
   /**
    * The source's tab is on screen (desktop). A page tab shows the page itself, so no picture of it is drawn or streamed;
