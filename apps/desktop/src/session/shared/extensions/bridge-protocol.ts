@@ -1280,7 +1280,7 @@ export const BRIDGE_ERRORS = {
   'content-changed': 'it changed since you read it: read again, merge, save',
   'too-large': 'over the limit: an upload 25 MB, a forward from a working copy 512 MiB, a call to another computer 1 MB, an App data file 8 MB',
   'rate-limited': 'too often: later ones go through',
-  unavailable: 'it is there, but cannot be reached or read now: try later. A call to another computer may still have run',
+  unavailable: 'it is there, but cannot be reached or read now: try later. A call to another computer may still have run. With `detail.reason` `transfer-full` a transfer allowance is used up (`detail.scope`, `detail.kind`): asking again before it resets gets the same answer, so do not retry it on your own',
   'not-installed': 'that computer has not got your App',
   'version-mismatch': 'that computer has another version of it',
   'machine-outdated': 'that computer\'s gugu is too old for the call; `detail.machine` names it, and gugu offers the update',
@@ -1292,7 +1292,8 @@ export type BridgeErrorCode = keyof typeof BRIDGE_ERRORS;
  * What a failure says beyond its code, for an App to branch on without reading the sentence: `reason` names which refusal
  * of that code it was (`invalid` → `folder`, `live-text-file`, `expected-updated-at`; `content-changed` → `replaced-since`
  * with the file's `name`, `now` and `expected`, `old-not-found`; `ambiguous` → `old-matches-many`; `unavailable` →
- * `transfer-full`, a used-up transfer allowance, with its `scope` (account, group, global) and `kind` (download, storage)),
+ * `transfer-full`, a used-up transfer allowance, with its `scope` (account, group, global) and `kind` (download, storage):
+ * not to be retried on its own, only when the person asks again after the allowance resets),
  * plus the numbers it is about.
  */
 export type ErrorDetail = { reason: string } & Record<string, string | number>;

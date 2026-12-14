@@ -135,10 +135,13 @@ function unavailableReason(error: unknown, status: number | undefined, t: TFunct
   return t(previewErrorKey.failed)
 }
 
+/** A used-up transfer allowance (`@@@transfer-full`): said as that, with nothing to read again (it asks into the same refusal). */
 function failureOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
-  // A used-up transfer allowance (`@@@transfer-full`): said as that, with nothing to read again (it asks into the same refusal).
   const full = transferBudgetText(error)
-  if (full) return { content: null, errorStatus: 'failed', retryable: false, error: full }
+  return full ? { content: null, errorStatus: 'failed', retryable: false, error: full } : refusalOf(error, t)
+}
+
+function refusalOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
   if (error instanceof FileReadRevokedError && (error.reason === 'access' || error.reason === 'revision')) return { content: null, errorStatus: 'failed', error: t(error.reason === 'access' ? 'attachmentView.fileNoAccess' : 'attachmentView.fileUpdated') }
   // The same bytes come again on a retry: not retryable.
   if (isFileIntegrityError(error)) return { content: null, errorStatus: 'failed', retryable: false, error: t('attachmentView.fileIntegrity') }

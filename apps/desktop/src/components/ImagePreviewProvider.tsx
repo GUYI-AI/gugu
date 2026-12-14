@@ -528,9 +528,11 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
     const data = slide.data as ViewerSlide
     const reading = data.item === current && !slide.content.isError()
       && (slide.content.state !== 'loaded' || (current.full && data.src !== data.original))
-    if (!data.retry && !reading) return null
-    return <div key={index} className="gg-image-viewer__read" data-preview={data.msrc && !data.fraction && !data.retry ? true : undefined} role="status">
-      {data.retry ? <>{data.why}<Button size="sm" onClick={data.retry}>{fileText('chatArea.filePreview.readAgain')}</Button></> : <>
+    // A why with no retry is final (a used-up transfer allowance, `@@@transfer-full`): said in place of "Reading file…".
+    const final = !data.retry && data.why !== undefined
+    if (!data.retry && !final && !reading) return null
+    return <div key={index} className="gg-image-viewer__read" data-preview={data.msrc && !data.fraction && !data.retry && !final ? true : undefined} role="status">
+      {data.retry ? <>{data.why}<Button size="sm" onClick={data.retry}>{fileText('chatArea.filePreview.readAgain')}</Button></> : final ? data.why : <>
         {fileText(data.stalled ? 'chatArea.filePreview.stalled' : 'chatArea.filePreview.loading')}
         {data.fraction !== undefined && <progress className="gg-progress" max={1} value={data.fraction} />}
       </>}
