@@ -51,7 +51,9 @@ import { freshLink } from '../../../support/freshLink'
  * | holding owed (`owe`) | a desktop cell's holding was not learned in this stay | once per stay (`askedIn`), whatever it answers; a new stay each time the drawn device becomes another (by a read or a push, away and back too) or the local binding changes | cold cell (+1 read in 60 s); moved, every read not_found (+1, the next request stalled); its read fails (+2) |
  * | failed read | the read did not answer | its first answer; retried at 1, 2, 5, 10, 30 s (`requests`), brought forward only by the link coming back | a read that failed is tried on the clock; its read fails |
  *
- * The matrix at the end runs every start × push × answer on desktop and web and checks each cell comes to rest.
+ * The cases at the end run a coherent server through scripted steps (commits, late pushes, silent changes, the channel
+ * standing again, failures, a binding changing while a holding is asked) on desktop and web; each cell must come to rest
+ * and draw what a cell read from nothing draws from the same final facts.
  *
  * Why only the read's own generation at an equal revision: a revision N says the snapshot holds the commit that published
  * N, or later; two answers at N are not ordered (a later row can hold an earlier observation time). A cell has one read out
@@ -753,69 +755,121 @@ it('an unsubscribe before the topic module loads leaves no subscription behind',
   expect(bus.unsubscribe).toHaveBeenCalledOnce()
 })
 
-// @@@presence-order: every start × push sequence (moving away and back, the channel standing again) × answer, on a desktop
-// and on the web. A read is out when the push lands; it then
-// answers as given, and every later read answers the same (a failure: the value). Each cell must come to rest: no read in
-// the second minute, and few reads in all.
-describe('every cell comes to rest', () => {
+// @@@presence-order: every cell comes to rest, and at rest draws what a cell read from nothing draws. A coherent server
+// (each read answers the facts as they are when it is asked; each push is a commit's own), one script of steps per case,
+// on a desktop and on the web. At rest the cell is set beside a fresh one that reads the same final facts, holding and
+// binding from nothing: anything else is a cell stuck on a fact that no longer holds.
+describe('every cell comes to rest on what is true', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
-  const value = (id: string, revision: number, device: string) => snapshot(id, revision, `rev ${revision} on ${device}`, device)
-  const starts = ['cold', 'drawn here', 'not_found', 'failed'] as const
-  const pushed = {
-    none: [], newer: [(id: string) => value(id, 3, 'device-1')], moved: [(id: string) => value(id, 3, 'device-2')],
-    equal: [(id: string) => value(id, 2, 'device-1')], older: [(id: string) => value(id, 1, 'device-1')],
-    'moved and back': [(id: string) => value(id, 3, 'device-2'), (id: string) => value(id, 4, 'device-1')],
-    'channel stood, then moved': ['stood', (id: string) => value(id, 3, 'device-2')],
-    not_found: [() => ({ status: 'not_found' })], unauthorized: [() => ({ status: 'unauthorized' })],
-  } as const
-  const answers = {
-    'here': (id: string) => value(id, 2, 'device-1'), 'elsewhere': (id: string) => value(id, 2, 'device-2'),
-    'newer elsewhere': (id: string) => value(id, 4, 'device-2'), not_found: () => ({ status: 'not_found' }),
-    unauthorized: () => ({ status: 'unauthorized' }), failure: null,
-  } as const
-  const cases = (['desktop', 'web'] as const).flatMap(platform => starts.flatMap(start =>
-    (Object.keys(pushed) as Array<keyof typeof pushed>).flatMap(push => (Object.keys(answers) as Array<keyof typeof answers>).map(answer => [platform, start, push, answer] as const))))
+  type Fact = { revision: number; device: string; actions: string[] } | 'not_found' | 'unauthorized'
+  const wire = (id: string, fact: Fact) => typeof fact === 'string' ? { status: fact }
+    : { status: 'presence', presence: { ...wirePresence(id, fact.revision, 'Agent', fact.device), activity_status: 'running', recent_actions: fact.actions } }
+  // device-a: this computer holds the agent; device-b: it does not (drawn offline when it is the device).
+  const holdingOf = (device: string) => device === 'device-a' ? 'held' : 'unheld'
+  const at = (revision: number, device: string, actions = ['Read']): Fact => ({ revision, device, actions })
+  // Steps: a commit and its push (C), a commit whose push comes late (H, delivered by L), a change with no revision and no
+  // push (S), the channel standing again (R), the reads out answered (X), the next read failing (F), the local session
+  // binding / unbinding while the next holding is asked (B / U).
+  type Step = ['C' | 'H', Fact] | ['L'] | ['S', string[]] | ['R'] | ['X'] | ['F'] | ['B'] | ['U']
+  type Script = { start: Fact; cold?: boolean; failFirst?: boolean; steps: Step[] }
+  const scripts: Record<string, Script> = {
+    'moved, its push lands while the first read is out': { start: at(4, 'device-a'), cold: true, steps: [['C', at(5, 'device-b')], ['X']] },
+    'first read not_found, then a push on this computer': { start: 'not_found', steps: [['C', at(5, 'device-b')], ['X']] },
+    'a failed read retried at the same revision': { start: at(7, 'device-a'), steps: [['F'], ['R'], ['X']] },
+    'recent actions change with no revision, the channel stands again': { start: at(2, 'device-a'), steps: [['S', ['Read', 'Edit']], ['R'], ['X']] },
+    'A, push B (asked), read A, push B': { start: at(1, 'device-a'), steps: [['C', at(2, 'device-b')], ['X'], ['H', at(3, 'device-a')], ['R'], ['X'], ['C', at(4, 'device-b')], ['X']] },
+    'moved, then not_found with its push late': { start: at(1, 'device-a'), steps: [['C', at(2, 'device-b')], ['H', 'not_found'], ['X']] },
+    'moved, its push late, deleted before it lands': { start: at(1, 'device-a'), steps: [['H', at(2, 'device-b')], ['H', 'not_found'], ['L'], ['X'], ['X']] },
+    'not_found pushed while a read is out': { start: at(1, 'device-a'), steps: [['R'], ['C', 'not_found'], ['X']] },
+    'unauthorized, then visible again at the same revision': { start: at(9, 'device-a'), steps: [['C', 'unauthorized'], ['H', at(9, 'device-a')], ['R'], ['X']] },
+    'a late push of an older commit': { start: at(1, 'device-a'), steps: [['H', at(2, 'device-b')], ['C', at(3, 'device-a')], ['L'], ['X']] },
+    'moved and back while a read is out': { start: at(1, 'device-a'), steps: [['R'], ['C', at(2, 'device-b')], ['C', at(3, 'device-a')], ['X']] },
+    'bound while its holding is asked': { start: at(1, 'device-b'), steps: [['B'], ['R'], ['X']] },
+    'unbound while its holding is asked': { start: at(1, 'device-a'), steps: [['B'], ['R'], ['X'], ['U'], ['R'], ['X']] },
+  }
+  // And every start × middle × end, with and without a binding changing while a holding is asked.
+  const starts: Record<string, Omit<Script, 'steps'>> = { cold: { start: at(1, 'device-a'), cold: true }, warm: { start: at(1, 'device-a') },
+    'not_found': { start: 'not_found' }, 'failed first': { start: at(1, 'device-a'), failFirst: true } }
+  const middles: Record<string, Step[]> = {
+    newer: [['C', at(2, 'device-a', ['Edit'])]], moved: [['C', at(2, 'device-b')]], 'moved and back': [['C', at(2, 'device-b')], ['C', at(3, 'device-a')]],
+    'late push': [['H', at(2, 'device-b')], ['C', at(3, 'device-a')], ['L']], silent: [['S', ['Read', 'Edit']]],
+    'not_found': [['C', 'not_found']], unauthorized: [['C', 'unauthorized']], 'channel stood': [['R']], 'failed, channel stood': [['F'], ['R']],
+  }
+  const ends: Record<string, Step[]> = { answered: [['X']], 'stood, answered': [['R'], ['X']] }
+  for (const [s1, start] of Object.entries(starts)) for (const [m, middle] of Object.entries(middles)) for (const [e, end] of Object.entries(ends)) {
+    // A change with no revision and no push is learned only by a read asked after it: a silent change is followed by one.
+    const steps = m === 'silent' && e === 'answered' ? [...middle, ['R'] as Step, ...end] : [...middle, ...end]
+    for (const bind of [false, true]) scripts[`${s1} × ${m} × ${e}${bind ? ' × bound meanwhile' : ''}`] = { ...start, steps: [...(bind ? [['B'] as Step] : []), ...steps] }
+  }
+  const cases = (['desktop', 'web'] as const).flatMap(platform => Object.keys(scripts).map(name => [platform, name] as const))
   let n = 0
 
-  it.each(cases)('%s, %s, push %s, the read answers %s', async (platform, start, push, answerKind) => {
-    const id = `rest-${n++}`
-    ipc.api = platform === 'desktop' ? { invoke: vi.fn(async (_c: string, agents: Array<{ agentUserId: string; deviceId: string }>) =>
-      Object.fromEntries(agents.map(agent => [agent.agentUserId, agent.deviceId === 'device-1' ? 'held' : 'unheld']))) } : undefined
-    const failed = { data: null, error: { message: 'Failed to fetch' } }
-    const later = answers[answerKind] ?? answers.here
-    let out: PromiseWithResolvers<unknown> | null = null
-    let phase: 'start' | 'race' | 'later' = 'start'
-    let asked = 0
-    rpc.mockImplementation(async () => {
-      if (++asked > 20) return new Promise(() => undefined) // a loop is held here and counted, not run out of memory
-      if (phase === 'race') { phase = 'later'; out = Promise.withResolvers(); return out.promise }
-      if (phase === 'start') {
-        if (start === 'cold') { phase = 'later'; out = Promise.withResolvers(); return out.promise }
-        return start === 'drawn here' ? response({ [id]: value(id, 2, 'device-1') }) : start === 'not_found' ? response({ [id]: { status: 'not_found' } }) : failed
+  it.each(cases)('%s: %s', async (platform, name) => {
+    const { start, cold, failFirst, steps } = scripts[name]!
+    const id = `true-${n}`, fresh = `fresh-${n++}`
+    const facts = new Map<string, Fact>([[id, start]])
+    const out: Array<{ ids: string[]; snap: Map<string, Fact> | null; resolve: (value: unknown) => void }> = []
+    const late: Fact[] = []
+    let failNext = failFirst === true, held = cold === true, asked = 0, binding: 'bind' | 'unbind' | null = null
+    const bound = (sessionId: string) => ({ sessionId, reading: { status: 'working', detail: null }, unseen: false, reviewGate: null,
+      providerBlocker: null, statusSourceFault: null, life: null }) as never
+    let local: ReturnType<typeof bound> | null = null
+    ipc.api = platform === 'web' ? undefined : { invoke: vi.fn(async (_c: string, agents: Array<{ agentUserId: string; deviceId: string }>) => {
+      if (binding && agents.some(agent => agent.agentUserId === id)) { // the binding changes while this holding is out
+        local = binding === 'bind' ? bound('s') : null
+        setLocalAgentStatus(id, local)
+        binding = null
       }
-      return response({ [id]: later(id) })
+      return Object.fromEntries(agents.map(agent => [agent.agentUserId, holdingOf(agent.deviceId)]))
+    }) }
+    rpc.mockImplementation((_name: string, { p_agent_user_ids }: { p_agent_user_ids: string[] }) => {
+      if (++asked > 40) return new Promise(() => undefined) // a loop is held and counted
+      const snap = failNext ? null : new Map(p_agent_user_ids.map(each => [each, facts.get(each)!]))
+      failNext = false
+      return new Promise(resolve => {
+        out.push({ ids: p_agent_user_ids, snap, resolve })
+        if (!held) settle()
+      })
     })
+    const settle = () => {
+      for (const read of out.splice(0)) read.resolve(read.snap ? response(Object.fromEntries(read.ids.map(each => [each, wire(each, read.snap!.get(each)!)]))) : { data: null, error: { message: 'Failed to fetch' } })
+    }
     const stop = await listening(), away = look([id])
-    await vi.advanceTimersByTimeAsync(0)
-    if (start !== 'cold') {
-      phase = 'race'
-      if (start === 'failed') await vi.advanceTimersByTimeAsync(1_100) // its retry is the read out
-      else { bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(0) }
+    await vi.advanceTimersByTimeAsync(failFirst ? 1_100 : 0) // a failed first read is retried on the clock
+    held = true
+    for (const step of steps) {
+      if (step[0] === 'C' || step[0] === 'H') { facts.set(id, step[1]); if (step[0] === 'C') pushes([id], () => wire(id, step[1])); else late.push(step[1]) }
+      else if (step[0] === 'L') { const fact = late.shift()!; pushes([id], () => wire(id, fact)) }
+      else if (step[0] === 'S') { const now = facts.get(id)!; if (typeof now !== 'string') facts.set(id, { ...now, actions: step[1] }) }
+      else if (step[0] === 'R') bus.topic!.onSubscribed!()
+      else if (step[0] === 'X') settle()
+      else if (step[0] === 'F') failNext = true
+      else binding = step[0] === 'B' ? 'bind' : 'unbind'
+      await vi.advanceTimersByTimeAsync(0)
     }
-    expect(out, 'a read is out').not.toBeNull()
-    for (const each of pushed[push] as ReadonlyArray<'stood' | ((id: string) => unknown)>) {
-      if (each === 'stood') { bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(0) } else pushes([id], each)
-    }
-    const answer = answers[answerKind]
-    out!.resolve(answer ? response({ [id]: answer(id) }) : failed)
-    const before = rpc.mock.calls.length
+    held = false
+    for (const fact of late.splice(0)) pushes([id], () => wire(id, fact))
+    settle()
     await vi.advanceTimersByTimeAsync(60_000)
     const settled = rpc.mock.calls.length
     await vi.advanceTimersByTimeAsync(60_000)
     expect(rpc.mock.calls.length, 'at rest: no read in the second minute').toBe(settled)
-    expect(settled - before, 'few reads after the race').toBeLessThanOrEqual(2)
-    away(); stop()
+    expect(asked, 'reads bounded').toBeLessThanOrEqual(40)
+    // The same final facts, holding and binding, read from nothing.
+    facts.set(fresh, facts.get(id)!)
+    binding = null
+    if (local) setLocalAgentStatus(fresh, local)
+    const freshAway = look([fresh])
+    await vi.advanceTimersByTimeAsync(60_000)
+    const drawn = getAgentPresenceSnapshot(id)!, truth = getAgentPresenceSnapshot(fresh)!
+    if (truth.error) expect(drawn.error?.replace(id, '<id>'), 'the same error as a cell read from nothing').toBe(truth.error.replace(fresh, '<id>'))
+    else {
+      expect({ status: drawn.status, label: drawn.presentation.label, error: drawn.error, revision: drawn.payload?.presenceRevision, actions: drawn.payload?.recentActions },
+        'what a cell read from nothing draws').toEqual({ status: truth.status, label: truth.presentation.label, error: truth.error, revision: truth.payload?.presenceRevision, actions: truth.payload?.recentActions })
+    }
+    freshAway(); away(); stop()
+    setLocalAgentStatus(id, null); setLocalAgentStatus(fresh, null)
   })
 })
 
