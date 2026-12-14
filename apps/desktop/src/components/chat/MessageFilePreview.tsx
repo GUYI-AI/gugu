@@ -4,6 +4,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messageActionItems } from './messageActionItems'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { onlineManager } from '@tanstack/react-query'
+import { normalizeMimeType } from '@gugu/core/shared/imageMime.mjs'
 import { readOnce, refreshFailure, useReplica, useReplicaFetching, valueOf } from '../../lib/replica'
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { bindFileViewerMenu } from '../preview/file-viewer-menu'
@@ -42,6 +43,16 @@ const fileOpenLog = rendererLogger('chat/file-open')
  * bytes already on this machine (@@@local-first) are shown without it.
  */
 const READING_SAID_AFTER_MS = 500
+/**
+ * How long a cold open's first read waits for the file's own type before it reads the opener's file (`@@@cold-open`).
+ * The wait stands in for the resolve the read makes anyway: on dev, file-resolve answers in 150-400 ms, and the slowest
+ * seen was about 1 s (desktop) and 1.7 s before it started (Android). 5 s is about three times the slowest seen. It is
+ * also well under the 30 s egress limit, which bounds only a response's headers: a metadata answer whose body never ends
+ * would otherwise hold "Preparing" for good. A late answer still applies once the first read is shown, as any update does.
+ */
+export const COLD_OPEN_TYPE_WAIT_MS = 5_000
+/** No type, or the generic one, as `resolveAttachmentMimeType` counts them: it says nothing about how a file is shown. */
+const isGenericMime = (type: string) => ['', 'application/octet-stream'].includes(normalizeMimeType(type))
 
 /** 预览、下载、交给系统应用打开的那个文件:名字、类型、大小,和字节从哪来(消息附件或历史「文件」页)。 */
 export type PreviewFile = Pick<ParsedAttachment, 'kind' | 'fileName' | 'mimeType' | 'sizeBytes' | 'source' | 'fileMetadata'> & { document?: boolean }
@@ -176,7 +187,7 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
   // A video whose bytes are on this machine (held, sent from here, or kept from an earlier open) plays from their address;
   // one only in the object store, from its signed link. One kept on another machine is read whole, with its progress.
   if (kind === 'video' && file.source.kind !== 'hosted' && !file.document && !sentFileCopy(file.source, revisionSha(file.fileMetadata))) {
-    const address = await videoAddress(file.source, file.fileMetadata)
+    const address = await videoAddress(file.source)
     if (address) return { content: null, ...address }
   }
   const { blob, acknowledged, updatedAt } = await previewBytes(file, { shown: true, progress })
@@ -212,13 +223,21 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   // available. An opener that knew only the message's envelope may have the wrong type: an envelope carries its bytes'
   // type, which another name with the same bytes may have set (a shared `clip.MP4` whose bytes were first `earlier.txt`
   // says text/plain). When that type and the file's name disagree on how it is shown, the first read waits for the file's
-  // own answer while one can come (online, react-query's line; offline the opener's file is read), so a video is streamed
-  // as a video, not read whole as text.
+  // own answer while one can come (online, react-query's line; offline the opener's file is read), at most
+  // COLD_OPEN_TYPE_WAIT_MS. Only a specific type in that answer is taken: a generic one says no more than the envelope,
+  // and the opener's file is read (a generic `clip.MP4` read as a video would be refused before any byte).
   const byName = classifyDocumentPreview({ fileName: openedFile.fileName, mimeType: '' })
   const coldOpen = currentId !== null && openedFile.fileMetadata?.status !== 'ready' && byName !== 'unsupported' && byName !== classifyDocumentPreview(openedFile)
-  const revision = (result !== null || coldOpen) && shownResource.current === resource && metadata?.status === 'ready' ? metadata.revision : null
+  const typed = metadata?.status === 'ready' && !isGenericMime(metadata.revision.content_type)
+  const revision = (result !== null || (coldOpen && typed)) && shownResource.current === resource && metadata?.status === 'ready' ? metadata.revision : null
   const online = useSyncExternalStore(onlineManager.subscribe.bind(onlineManager), () => onlineManager.isOnline())
-  const waitingForType = coldOpen && result === null && !revision && latest.state === 'unknown' && online
+  const [typeWaitOver, setTypeWaitOver] = useState<string | null>(null)
+  const waitingForType = coldOpen && result === null && latest.state === 'unknown' && online && typeWaitOver !== resource
+  useEffect(() => {
+    if (!waitingForType) return
+    const over = setTimeout(() => setTypeWaitOver(resource), COLD_OPEN_TYPE_WAIT_MS)
+    return () => clearTimeout(over)
+  }, [waitingForType, resource])
   const latestFailure = refreshFailure(latest)
   const refusal = useMemo(() => metadataRefusal(metadata, latestFailure), [latestFailure, metadata])
   const readingFile = currentId && revision ? { ...openedFile, fileName: revision.file_name, mimeType: revision.content_type, sizeBytes: revision.size_bytes, fileMetadata: metadata,
