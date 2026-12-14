@@ -49,15 +49,7 @@ export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () 
   const [tool, setTool] = useState<AnnotateTool>('rect')
   const [color, setColor] = useState<AnnotateColor>('danger')
   const [lineWidth, setLineWidth] = useState(5)
-  const [selection, setSelection] = useState<ReadonlySet<string>>(() => new Set())
-  const selected = selection.size === 1 ? [...selection][0] : null
-  const setSelected = (id: string | null) => setSelection(new Set(id ? [id] : []))
-  const toggleSelected = (id: string) => {
-    const next = new Set(selection)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    setSelection(next)
-  }
+  const [selected, setSelected] = useState<string | null>(null)
   const [hovered, setHovered] = useState<string | null>(null), [noteFocus, setNoteFocus] = useState(0)
   const [editingText, setEditingText] = useState<string | null>(null)
   const [view, setView] = useState<View>({ zoom: 1, x: 0, y: 0 })
@@ -132,8 +124,8 @@ export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () 
       if (!editor || !target || !editor.contains(target) || target.closest('[aria-busy="true"]')) return
       if (textUndo) editor.focus()
       if (event.key === 'Backspace' || event.key === 'Delete') {
-        if (editingText || gesture.current || !selection.size) return
-        const next = deleteShape(history.present, selection)
+        if (editingText || gesture.current || !selected) return
+        const next = deleteShape(history.present, selected)
         if (next === history.present) return
         event.preventDefault(); event.stopPropagation()
         save(next); setSelected(null)
@@ -195,12 +187,8 @@ export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () 
     if (space.current || event.button === 1) { gesture.current = { kind: 'pan', start: clientPoint(event), view }; return }
     const point = pointFor(event), base = finishTextEdit()
     if (!inside(point, base.crop)) return
-    const hit = !event.shiftKey ? hitTest(base, point, 7 / scale) : undefined
-    if (hit && (event.metaKey || event.ctrlKey)) {
-      toggleSelected(hit.id)
-      return
-    }
     if (beginResize(base, point)) return
+    const hit = !event.shiftKey ? hitTest(base, point, 7 / scale) : undefined
     if (hit) {
       setSelected(hit.id)
       setColor(hit.color)
@@ -286,6 +274,6 @@ export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () 
     if (next.lineWidth) setLineWidth(next.lineWidth)
     if (selected) save(editShape(history.present, selected, shape => shape.kind === 'mosaic' ? shape : { ...shape, ...(next.color ? { color: next.color } : {}), ...(next.lineWidth ? { lineWidth: next.lineWidth / scale } : {}) }))
   }
-  return { doc, history, stage, vectors, tool, chooseTool, color, lineWidth, selection, selected, setSelected, hovered, setHovered, noteFocus, editingText, setEditingText, finishTextEdit, scale, view, cropDraft,
+  return { doc, history, stage, vectors, tool, chooseTool, color, lineWidth, selected, setSelected, hovered, setHovered, noteFocus, editingText, setEditingText, finishTextEdit, scale, view, cropDraft,
     save, undoEdit, redoEdit, setStyle, onPointerDown, onPointerMove, onPointerUp, onPointerCancel: cancelPointer }
 }

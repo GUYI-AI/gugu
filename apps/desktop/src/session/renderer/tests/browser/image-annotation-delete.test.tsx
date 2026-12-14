@@ -64,6 +64,7 @@ it.each(['Backspace', 'Delete'])('deletes the selected rectangle with %s after e
 it.each(['Backspace', 'Delete'])('deletes a freshly drawn rectangle with %s', key =>
   annotated(async canvas => {
     await draw(canvas, 60)
+    expect.soft(document.activeElement).toBe(canvas.closest('.ia-editor'))
     await userEvent.keyboard('{' + key + '}')
     expect(drawn(canvas, 105)).toBe(false)
     await undo()
@@ -95,17 +96,17 @@ it('does not show selection handles for a hovered but unselected shape', () =>
     expect(drawn(canvas, 105)).toBe(true)
   }))
 
-it.each(['Meta', 'Control'] as const)('toggles multiple shapes with %s and removes them in one undo step', modifier =>
+it.each(['Meta', 'Control'] as const)('keeps the ordinary single selection when clicking with %s', modifier =>
   annotated(async canvas => {
     for (const x of [60, 230, 400]) await draw(canvas, x)
-    const toggle = (x: number) => userEvent.click(canvas, { position: { x, y: 60 }, modifiers: [modifier] })
-    await toggle(105)
-    await toggle(275)
-    await toggle(275)
-    expect.soft([60, 230, 400].map(x => handle(canvas, x))).toEqual([true, false, true])
+    const handles = () => [60, 230, 400].map(x => handle(canvas, x))
+    for (let click = 0; click < 2; click += 1) {
+      await userEvent.click(canvas, { position: { x: 275, y: 60 }, modifiers: [modifier] })
+      expect.soft(handles()).toEqual([false, true, false])
+    }
     const strokes = () => [105, 275, 445].map(x => drawn(canvas, x))
     await userEvent.keyboard(modifier === 'Meta' ? '{Backspace}' : '{Delete}')
-    expect(strokes()).toEqual([false, true, false])
+    expect(strokes()).toEqual([true, false, true])
     await undo()
     expect(strokes()).toEqual([true, true, true])
   }))

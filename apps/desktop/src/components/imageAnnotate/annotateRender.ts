@@ -104,18 +104,18 @@ function drawVectors(ctx: CanvasRenderingContext2D, doc: AnnotateDocument, color
   for (const shape of doc.shapes) drawShape(ctx, shape, colors, markers.findIndex(marker => marker.id === shape.id))
   ctx.restore()
 }
-export function renderVectors(canvas: HTMLCanvasElement, doc: AnnotateDocument, colors: AnnotateColors, selection: ReadonlySet<string>, hovered: string | null, scale: number, cropDraft?: Box): void {
+export function renderVectors(canvas: HTMLCanvasElement, doc: AnnotateDocument, colors: AnnotateColors, selected: string | null, hovered: string | null, scale: number, cropDraft?: Box): void {
   if (canvas.width !== doc.crop.width) canvas.width = doc.crop.width
   if (canvas.height !== doc.crop.height) canvas.height = doc.crop.height
   const ctx = contextOf(canvas)
   ctx.clearRect(0, 0, canvas.width, canvas.height)
   drawVectors(ctx, doc, colors)
-  if (!cropDraft && !selection.size && !hovered) return
+  if (!cropDraft && !selected && !hovered) return
   ctx.save(); ctx.translate(-doc.crop.x, -doc.crop.y)
   if (cropDraft) drawOutline(ctx, cropDraft, colors, scale, true)
   else for (const shape of doc.shapes) {
-    const selected = selection.has(shape.id)
-    if (selected || shape.id === hovered) drawOutline(ctx, boundsOf(shape), colors, scale, selected)
+    const active = shape.id === selected
+    if (active || shape.id === hovered) drawOutline(ctx, boundsOf(shape), colors, scale, active)
   }
   ctx.restore()
 }
