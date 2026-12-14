@@ -526,6 +526,25 @@ export function createOutbox(deps: {
     if (due) pump()
   }
 
+  /**
+   * A write that reached the disk after its account was switched away and back: that account's load may have read the
+   * disk before it. Once the load is in, the row is listed unless the load (or anything since) already has it, or the
+   * disk no longer does (sent or discarded in between).
+   */
+  async function adoptStored(owner: string, id: string): Promise<void> {
+    const gen = generation
+    if (account !== owner) return
+    await currentLoad().catch(() => undefined)
+    if (!current(gen) || items.has(id)) return
+    const row = (await deps.storage.list(owner)).find(stored => stored.id === id)
+    if (!row || row.discardFence || !current(gen) || items.has(id)) return
+    lastOrder = Math.max(lastOrder, row.order)
+    items.set(id, { ...row, rev: row.rev ?? 0 })
+    publish()
+    notify(row)
+    pump()
+  }
+
   // ── public ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
   const requireLoaded = async (): Promise<{ owner: string; gen: number }> => {
@@ -562,10 +581,11 @@ export function createOutbox(deps: {
         log.error({ error: String(error), kind: item.kind }, 'outbox beforePublish failed')
       }
     }
-    // On disk under its own account the write is accepted, even if another account is shown by now: it is not listed
-    // here, and it loads and sends with its account. Refusing it would have the caller write it again.
+    // On disk under its own account the write is accepted, even if the account changed meanwhile: refusing it would have
+    // the caller write it again. Its account loads and sends it; if that account is already back, it is listed there.
     if (!current(gen)) {
       accepted()
+      void adoptStored(owner, id)
       return item as OutboxItem<never>
     }
     const publishItem = () => {
