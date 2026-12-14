@@ -419,6 +419,10 @@ it('Lane B F26/F33: shows topic action and switches the real menu to More and ba
   await menu.getByTestId('message-action-more').click()
   await expect.element(menu.getByTestId('message-action-more-back')).toBeVisible()
   await expect.element(menu.getByTestId('message-action-select')).toBeVisible()
+  for (const action of ['message-action-more-back', 'message-action-select']) {
+    const typography = getComputedStyle(menu.getByTestId(action).element().querySelector('.gg-menu-item-label')!)
+    expect([typography.fontSize, typography.lineHeight, typography.fontWeight]).toEqual(['12px', '16px', '500'])
+  }
   await captureLaneB('F33')
   await menu.getByTestId('message-action-more-back').click()
   await expect.element(menu.getByTestId('message-action-openTopic')).toBeVisible()
@@ -585,6 +589,17 @@ it('Lane B F24/F25: shows the active-agent menu and opens its mobile profile sep
   await captureLaneB('F25')
   await profile.getByRole('button', { name: i18n.t('contacts:common.close'), exact: true }).click()
   await expect.element(profile).not.toBeInTheDocument()
+})
+
+it('Lane B F25: opens the card of the other synthetic message sender', async () => {
+  const { host } = await mountLaneB('group', 'messages')
+  await until('the other sender avatar is rendered', () => !!host.querySelector(`[data-msg-id="text-0"] [data-testid="${ids.messageAvatarProfileButton}"]`))
+  const avatar = host.querySelector<HTMLElement>(`[data-msg-id="text-0"] [data-testid="${ids.messageAvatarProfileButton}"]`)!
+  await userEvent.click(avatar)
+  const card = page.getByTestId(ids.messageAvatarProfileMenu)
+  await expect.element(card).toHaveFocus()
+  await expect.element(card.getByText('Alex', { exact: true })).toBeVisible()
+  await captureLaneB('F25-sender')
 })
 
 it('Lane B F30: the browser fallback selects message words, not the whole conversation', async () => {
