@@ -1,7 +1,10 @@
-import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MoreHorizontal } from '@/lib/icons'
-import { Menu, MenuBackRow, MenuItem, MenuSeparator } from '../ui/Menu'
+import {
+  PhoneChatChevronLeft, PhoneChatEllipsis, PhoneMessageCopy, PhoneMessageDelete, PhoneMessageDownload, PhoneMessageForward,
+  PhoneMessageReply, PhoneMessageSelectText, PhoneMessageSticker, type IconComponent,
+} from '@/lib/icons'
+import { Menu, MenuItem } from '../ui/Menu'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
 import type { MessageActionItem } from './messageActionItems'
 import { LIFT_SCALE, phoneMenuGrid, phoneMenuLayout, type PhoneMenuLayout, type Rect } from './phoneMessageMenuLayout'
@@ -96,21 +99,22 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
     {!reactionsDisabled && (
       <div ref={reactionsRef} className="gg-phone-menu-reactions" data-expanded={expanded || undefined} data-mine={mine || undefined}
         style={placePhoneMenuBox(layout?.reactions, { '--origin': mine ? '100% 100%' : '0 100%' } as CSSProperties)}>
-        <DeferredEmojiQuickPicker menu onPick={onReact} onClose={onClose} onExpand={() => setExpanded(true)} />
+        <DeferredEmojiQuickPicker menu nativeQuickEmoji onPick={onReact} onClose={onClose} onExpand={() => setExpanded(true)} />
       </div>
     )}
     {!expanded && (
       <div ref={listRef} className="gg-phone-menu-list" data-testid="message-action-menu"
         style={placePhoneMenuBox(layout?.list, { maxHeight: layout?.list.maxHeight, '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
         {showMore ? <>
-          <MenuBackRow label={t('message.actions.more')} onBack={() => setShowMore(false)} data-testid="message-action-more-back" />
+          <MenuItem icon={<PhoneChatChevronLeft size={22} strokeWidth={1.7} />} closeOnClick={false} className="gg-phone-menu-back"
+            onClick={() => setShowMore(false)} data-testid="message-action-more-back">{t('message.actions.more')}</MenuItem>
           {renderPhoneMenuRows(grid.more, onClose)}
         </> : (
           // Five cells or fewer make one row; more make rows of four (two at most: phoneMenuGrid).
           <div className="gg-phone-menu-grid" data-one-row={cells <= 5 || undefined}>
             {grid.cells.map((item) => <PhoneMenuCell key={item.key} item={item} onClose={onClose} />)}
             {grid.more.length > 0 && (
-              <MenuItem icon={<MoreHorizontal size={22} />} closeOnClick={false} className="gg-phone-menu-cell" data-testid="message-action-more"
+              <MenuItem icon={<PhoneChatEllipsis size={22} strokeWidth={1.7} className="gg-phone-menu-ellipsis" />} closeOnClick={false} className="gg-phone-menu-cell" data-testid="message-action-more"
                 onClick={() => setShowMore(true)}><>{t('message.actions.more')}</></MenuItem>
             )}
           </div>
@@ -122,22 +126,30 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
 
 function PhoneMenuCell({ item, onClose }: { item: MessageActionItem; onClose: () => void }) {
   const { onSelect } = item
+  const Icon = phoneActionIcons[item.key] ?? item.icon
   // A fragment, not the plain label: a cell's label wraps to two lines instead of being cut to one (MenuTextLabel).
-  return <MenuItem icon={<item.icon size={22} />} disabled={item.disabled} danger={item.danger} className="gg-phone-menu-cell" data-testid={`message-action-${item.key}`}
+  return <MenuItem icon={<Icon size={22} />} disabled={item.disabled} danger={item.danger} className="gg-phone-menu-cell" data-testid={`message-action-${item.key}`}
     onClick={onSelect ? () => { onSelect(); onClose() } : undefined}><>{item.label}</></MenuItem>
 }
 
+const phoneActionIcons: Partial<Record<string, IconComponent>> = {
+  reply: PhoneMessageReply,
+  copy: PhoneMessageCopy,
+  selectText: PhoneMessageSelectText,
+  forward: PhoneMessageForward,
+  download: PhoneMessageDownload,
+  saveSticker: PhoneMessageSticker,
+  delete: PhoneMessageDelete,
+}
+
 function renderPhoneMenuRows(items: MessageActionItem[], onClose: () => void) {
-  const danger = items.findIndex((item) => item.danger)
-  return items.map((item, index) => {
+  return items.map((item) => {
     const { onSelect } = item
-    return <Fragment key={item.key}>
-      {index === danger && index > 0 && <MenuSeparator />}
-      <MenuItem icon={<item.icon size={18} />} disabled={item.disabled} danger={item.danger} data-testid={`message-action-${item.key}`}
-        onClick={onSelect ? () => { onSelect(); onClose() } : undefined}>
-        {item.label}
-      </MenuItem>
-    </Fragment>
+    const Icon = phoneActionIcons[item.key] ?? item.icon
+    return <MenuItem key={item.key} icon={<Icon size={22} />} disabled={item.disabled} danger={item.danger} data-testid={`message-action-${item.key}`}
+      onClick={onSelect ? () => { onSelect(); onClose() } : undefined}>
+      {item.label}
+    </MenuItem>
   })
 }
 

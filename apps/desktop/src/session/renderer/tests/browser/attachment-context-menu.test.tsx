@@ -194,6 +194,24 @@ it.each([
   expect(await toolbarMenu(host)).toEqual(MESSAGE);
 });
 
+it('matches F34 for a captioned two-photo message and uses native quick-reaction glyphs', async () => {
+  const host = await mount([image('first', CAPTION), image('second')], true, 'light', true);
+  const photos = () => host.querySelectorAll<HTMLImageElement>('img[alt="harbor.png"]');
+  await until('the signed album has two photos', () => photos().length === 2 && [...photos()].every(photo => photo.naturalWidth > 0));
+  await at(photos()[1]!, true);
+  expect(order()).toEqual(LIST);
+  const cells = LIST.map(key => action(key).element() as HTMLElement);
+  expect(new Set(cells.map(cell => cell.offsetTop)).size).toBe(1);
+  for (const cell of cells) {
+    const icon = cell.querySelector('svg')!;
+    expect(getComputedStyle(icon).width).toBe('22px');
+    expect(getComputedStyle(icon).color).toBe(getComputedStyle(cell).color);
+  }
+  const strip = () => document.querySelector('.gg-phone-menu-reactions');
+  await until('the real quick reactions are present', () => strip()?.querySelectorAll('.gg-phone-menu-native-emoji').length === 6);
+  expect(strip()?.querySelector('img')).toBeNull();
+});
+
 it.each([
   // The phone draws cells: the folded rows (multi-select, delete) wait behind 更多.
   ['captioned', CAPTION, LIST], ['image-only', undefined, [...LIST, 'star', 'openTopic', 'more']],
@@ -218,6 +236,10 @@ it.each([
     await action('more').click();
     await until('更多 shows the folded rows', () => order().includes('delete'));
     expect(order()).toEqual(['more-back', 'select', 'delete']);
+    const [back, select, deletion] = ['more-back', 'select', 'delete'].map(key => action(key).element() as HTMLElement);
+    expect(select!.offsetTop - back!.offsetTop).toBe(44);
+    expect(deletion!.offsetTop - select!.offsetTop).toBe(44);
+    expect(getComputedStyle(back!, '::after').height).toBe('1px');
     await action('delete').click();
     expect(media.confirmDelete).toHaveBeenCalledOnce();
     expect(remove).not.toHaveBeenCalled();

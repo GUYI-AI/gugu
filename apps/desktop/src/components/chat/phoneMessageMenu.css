@@ -71,8 +71,20 @@
 .gg-phone-menu-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
 .gg-phone-menu-grid[data-one-row] { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 /* A cell is a menu row (Menu.tsx MenuItem: highlight, danger, disabled) stood on end. Unlayered, so it beats the row recipe. */
-.gg-phone-menu-list > .gg-menu-item { min-height: 44px; padding: 8px 12px; gap: 12px; border-radius: 12px; }
-.gg-phone-menu-list > .gg-menu-item .gg-menu-item-icon svg { width: 22px; height: 22px; }
+.gg-phone-menu-list > .gg-menu-item {
+  min-height: 44px; padding: 8px 12px; gap: 12px; border-radius: 12px;
+}
+.gg-phone-menu-list .gg-menu-item-icon { color: inherit; }
+.gg-phone-menu-list > .gg-menu-item .gg-menu-item-icon { width: 22px; height: 22px; flex-basis: 22px; }
+.gg-phone-menu-list .gg-menu-item-icon > svg { width: 22px; height: 22px; }
+.gg-phone-menu-back { position: relative; }
+.gg-phone-menu-back::after {
+  content: ''; position: absolute; inset-inline: 1px; inset-block-end: 0; height: 1px;
+  background: var(--border); pointer-events: none;
+}
+.gg-phone-menu-ellipsis > circle { r: 1.25px; fill: currentColor; }
+/* The six quick reactions use the system glyphs shown in F31/F34. The expanded catalog is unchanged. */
+.gg-phone-menu-native-emoji { font-family: "Apple Color Emoji", "Noto Color Emoji", sans-serif; font-size: 24px; line-height: 1; }
 .gg-phone-menu-cell { border-radius: 12px; flex-direction: column; justify-content: flex-start; gap: 4px; min-height: 60px; padding: 9px 2px 7px; text-align: center; }
 .gg-phone-menu-cell .gg-menu-item-icon,
 .gg-phone-menu-cell .gg-menu-item-icon > svg { width: 22px; height: 22px; flex: none; }
@@ -98,7 +110,6 @@
 /* Move the outgoing quick strip toward the reference's left inset without affecting
    the menu grid or the incoming/expanded strips. Positioning still clamps to viewport. */
 .gg-phone-menu-reactions[data-mine]:not([data-expanded]) { width: min(295px, calc(100vw - 16px)); }
-.gg-phone-menu-list > .gg-menu-item { padding-inline: 14px; }
 .gg-phone-menu-list > .gg-menu-item .gg-menu-item-label { font-size: .75rem; line-height: 1rem; font-weight: 500; }
 [data-theme='light'] .gg-phone-menu-list > .gg-menu-item[data-variant='danger'] {
   color: color-mix(in srgb, var(--danger-solid) 75%, color-mix(in srgb, var(--danger) 56%, var(--color-white)));
