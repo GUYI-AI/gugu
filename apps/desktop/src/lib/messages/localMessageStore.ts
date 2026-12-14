@@ -30,7 +30,7 @@ const accountRange = (accountId: string) => IDBKeyRange.bound([accountId], [acco
 const chatRange = (accountId: string, chatId: string) => IDBKeyRange.bound([accountId, chatId], [accountId, chatId, []])
 
 function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
-  const opening = indexedDb.open(DB_NAME, 5)
+  const opening = indexedDb.open(DB_NAME, 6)
   let blocked = false
   opening.onupgradeneeded = (event) => {
     // Rejecting on blocked does not cancel the native request. Roll back a late upgrade before touching the schema.
@@ -60,6 +60,11 @@ function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
       opening.transaction!.objectStore('messages').createIndex(CHAT_SEQUENCE, ['accountId', 'chatId', 'message.seq', 'id'])
       db.createObjectStore(READ_REVISIONS)
     }
+    // The desktop's session migration 0072, the same step: rows stored before a message carried its wakes have none and
+    // nothing sends them again, so the message cache goes once; tombstones, access, overlays and each account's read
+    // revision stay (a revision names a generation of writes, not rows; the clear needs no new one: no connection that
+    // read rows before it is open now, an older one is closed on the version change).
+    if (event.oldVersion >= 1 && event.oldVersion < 6) for (const store of ['messages', 'ranges'] as const) opening.transaction!.objectStore(store).clear()
   }
   return new Promise((resolve, reject) => {
     opening.onblocked = () => {

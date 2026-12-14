@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileReadRevokedError, MissingFileObjectError, revisionSha, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
+import { transferBudgetText } from './transferBudgetText'
 import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
 import { fullKey, keptAttachmentCopy, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
 import { onAccountChange, replica } from '../replica'
@@ -314,7 +315,7 @@ export type AttachmentView =
   /** objectUrl: its preview, which outlived the original. */
   | { status: 'expired'; objectUrl?: string }
   | { status: 'missing' }
-  | { status: 'failed'; holder: UnreadableHolder | null }
+  | { status: 'failed'; holder: UnreadableHolder | null; why?: string }
   /** Its sender's upload is still on its way (the bubble keeps looking); unsent: it did not complete. */
   | { status: 'pending' }
   | { status: 'unsent' }
@@ -385,7 +386,7 @@ function filePresentation(source: AttachmentSource, variant: AttachmentVariant, 
   const preview = optimistic ?? local?.previewUrl
   const direct = optimistic ?? (metadata?.status === 'ready' || metadata?.status === 'pending' ? sent?.previewUrl : undefined)
   function presentation(view: AttachmentView): AttachmentView {
-    if (reading?.state === 'error') return { status: 'failed', holder: view.status === 'failed' ? view.holder : null }
+    if (reading?.state === 'error') return view.status === 'failed' ? view : { status: 'failed', holder: null }
     if (variant === 'thumb' && refused) {
       if (status === 'expired' && view.status === 'expired') return view
       return { status: status === 'failed' ? 'unsent' : status }
@@ -493,9 +494,11 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
           if (motion) await showBytes(motion)
         } catch (error) { log.warn({ error }, 'sticker animation could not be displayed') }
       },
-      async () => {
-        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId) : null
-        if (isAlive()) show({ status: 'failed', holder })
+      async (error: unknown) => {
+        // A used-up transfer allowance (`@@@transfer-full`) is why: no machine to wait for.
+        const why = transferBudgetText(error)
+        const holder = !why && source.kind === 'item' ? await unreadableHolder(source.itemId) : null
+        if (isAlive()) show({ status: 'failed', holder, ...(why ? { why } : {}) })
       },
     )
     return () => {

@@ -11,7 +11,7 @@ function bundle(overrides: Partial<SessionCapabilityBundle> = {}): SessionCapabi
     mcpServers: [{ name: 'gugu', transport: 'http', url: endpoint, authorizationEnv: 'FIXTURE_MCP_TOKEN' }],
     env: { CODEX_HOME: '/fixture/codex', FIXTURE_MCP_TOKEN: 'Bearer fixture-token' },
     model: null, autonomy: null,
-    promptBlocks: { platform: 'Stable platform\n', identity: 'Stable identity', threadBootstrap: 'Recent turns' },
+    promptBlocks: { platform: 'Stable platform\n', identity: 'Stable identity' },
     packages: [CODEX_GUGU_CAPABILITY_PACKAGE],
     ...overrides,
   };

@@ -98,9 +98,9 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   ))
   const { sending, handleSend, planFor } = useChatMessageSend({ ...deliveryProps, disabled, disabledReason }, draft, members, annotationDraft, inputRef, mobile)
   const canSubmit = canSubmitDraft(hasWords, attachments.length, annotationDraft?.items ?? [], !!props.onSendAttachments)
-  // Never deliver an in-flight sticker to another account, conversation, thread, or whisper audience.
+  // Never deliver an in-flight sticker to another account, conversation, or whisper audience.
   const shelfOwner = props.personalStickerShelf && chatId ? currentUserId : null
-  const scope = JSON.stringify([currentUserId, chatId, props.threadRootId, privatePeer, quoteContent?.messageId,
+  const scope = JSON.stringify([currentUserId, chatId, privatePeer, quoteContent?.messageId,
     activeIds, !!props.onSendAttachments, shelfOwner])
   const expressionsEnabled = !disabled && !hidden && !takenOver && !sending
   // The dock stays in the column until the tray has fallen, so the transcript comes down with it.

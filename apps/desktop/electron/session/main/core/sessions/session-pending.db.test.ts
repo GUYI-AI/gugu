@@ -149,6 +149,16 @@ describe('session_pending store', () => {
     expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM session_pending').get()).toEqual({ n: 1 });
   });
 
+  it('a member of an accepted batch whose read marker failed comes back to that row, never a second input', () => {
+    // A two-file send went in as one input; A's read marker committed, B's threw. The next pull has only B.
+    const send = enqueuePending(batch('send', ['file-a', 'file-b']));
+    lifeStore.commit('s', [{ e: 'write-receipt', seq: send.seq, receipt: { state: 'accepted', nativeReceiptId: 'native-send' } }]);
+    expect(enqueuePending(batch('retry-b', ['file-b']))).toEqual({ inserted: false, seq: send.seq, state: 'accepted' });
+    // Still not a way in for a new batch that only overlaps it.
+    expect(() => enqueuePending(batch('b-and-c', ['file-b', 'file-c']))).toThrow(/overlaps claimed sources/);
+    expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM session_pending').get()).toEqual({ n: 1 });
+  });
+
   it('a discard takes the message and its row, and creation turns can not re-admit it', () => {
     fixture.sqlite.prepare("UPDATE sessions SET config = ? WHERE id = 's'").run(JSON.stringify({ version: '1', type: 'acp', agentDisplayName: 'T', firstUtterance: 'first', initialQueue: [{ text: 'first', origin: 'manual' }] }));
     expect(lifeStore.pending('s')).toMatchObject({ queued: [], dispatching: [] });

@@ -53,7 +53,6 @@ vi.mock('../../../../apps/desktop/src/lib/sync/accountList', () => ({ createAcco
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
     getMessages: vi.fn(async (chatId: string) => { await network.promise; return messagesByChat[chatId] ?? [] }),
-    getThreadMessages: vi.fn(async () => []),
     markRead: vi.fn(async () => {}),
     sendMessage: vi.fn(async () => {}),
     getMessageById: vi.fn(async () => null),

@@ -1,4 +1,5 @@
 import { egress } from '@gugu/core/shared/egress'
+import { claimWindowsProfileSummary } from '@gugu/session-core/agents/plugins/helpers'
 import { createHash } from 'node:crypto'
 import type { EventEmitter } from 'node:events'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -27,7 +28,7 @@ const migrationFailureEvent = Symbol.for('gugu.error-summary.agent-home-migratio
 const migrationBus: EventEmitter = process
 
 export function reportAgentHomeMigrationFailure(error: unknown, area: keyof typeof migrationLocations): void {
-  migrationBus.emit(migrationFailureEvent, error, area)
+  if (claimWindowsProfileSummary(error)) migrationBus.emit(migrationFailureEvent, error, area)
 }
 
 export function registerErrorSummaryReporting(deps: {

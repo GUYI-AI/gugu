@@ -5,6 +5,7 @@ import { readCodexRecord } from '@gugu/core/local/agent/transcriptSources/codex'
 import type { SessionRecordLocator } from './contract';
 import { resolveSessionFile } from './sources/claude-jsonl';
 import { resolveRolloutFile } from './sources/codex-jsonl';
+import { readOpenCodeUserInputs } from './sources/opencode-sqlite';
 import { parseJson } from './sources/shared';
 import { readBytePage } from './window-cache/byte-page';
 import { openWindowByteSource } from './window-cache/file-source';
@@ -19,6 +20,7 @@ const incomplete = (reason: string, detail?: string): NativeInputTail => ({ find
 
 /** One pinned 64 KiB suffix, shared by every pending input in this reconciliation. No timeline is acquired. */
 export async function readNativeInputTail(locator: SessionRecordLocator, options: TailReadOptions & { path?: string } = {}): Promise<NativeInputTail> {
+  if (locator.harness === 'opencode') return readOpenCodeInputTail(locator);
   if (locator.harness !== 'claude' && locator.harness !== 'codex') return incomplete('native_format_not_supported');
   let source: Awaited<ReturnType<typeof openWindowByteSource>> | undefined;
   try {
@@ -32,6 +34,27 @@ export async function readNativeInputTail(locator: SessionRecordLocator, options
     if (options.signal?.aborted) throw error;
     return incomplete(error instanceof WindowBudgetExceeded ? 'native_read_budget_exhausted' : 'native_source_unreadable', String(error));
   } finally { await source?.close(); }
+}
+
+/**
+ * OpenCode keeps every input by the id it was submitted under, delivered or still in its inbox. A session fed through
+ * the terminal's plugin gives each Gugu input the id `msg_gugu_<id>`, so there absence is proven; any other session
+ * (its chat-UI leg) is matched by the delivery's source ids, as the other harnesses are.
+ */
+function readOpenCodeInputTail(locator: SessionRecordLocator): NativeInputTail {
+  let messages: Input[];
+  try {
+    messages = readOpenCodeUserInputs(locator);
+  } catch (error) {
+    return incomplete('native_source_unreadable', String(error));
+  }
+  const pluginFed = messages.some(message => message.id.startsWith('msg_gugu_'));
+  return { find(input) {
+    const match = messages.find(message => matchesDeliveryIdentity(input, message));
+    if (match) return { state: 'received', nativeReceiptId: match.id };
+    if (!pluginFed && !deliverySourceIds(input.text).length) return { state: 'incomplete', reason: 'native_input_identity_unavailable' };
+    return { state: 'absent', reason: 'native_input_absent' };
+  } };
 }
 
 // Tests can meter the actual offsets at this byte-source boundary without building giant fixtures.
