@@ -66,6 +66,19 @@ function readViewport(keyboardVisible: boolean | null = null, native: NativeKeyb
 }
 
 /**
+ * @@@phone-keyboard-inset - How much of the page the keyboard covers, as `--phone-keyboard-inset` on the root: the one place
+ * a box outside the phone shell's height reads where the page ends (a fixed full-screen page `bottom: var(...)`, a
+ * `100dvh` that subtracts it). Written here and nowhere else, from the same snapshot the shell ends at. In a browser the
+ * keyboard resizes the page or its visual viewport itself, so it is 0 there. Each mounted shell (the first-run page and
+ * the product can both be) holds it; the last one gone removes it.
+ */
+let insetHolders = 0
+function writeKeyboardInset(viewport: PhoneViewport) {
+  const inset = Capacitor.isNativePlatform() && viewport.viewportHeight !== null ? Math.max(0, window.innerHeight - viewport.viewportHeight) : 0
+  document.documentElement.style.setProperty('--phone-keyboard-inset', `${inset}px`)
+}
+
+/**
  * Phone-shell geometry: the keyboard the native shell reports (@@@keyboard-told-to-page), or in a browser the visual viewport.
  * No screen-size or height-loss heuristic identifies a keyboard: a floating window and rotation also resize.
  * Native keyboardVisible takes precedence over inputFocused; unknown browsers can fall back to focus.
@@ -78,10 +91,12 @@ export function usePhoneViewport(enabled: boolean): PhoneViewport {
     let live = true
     let keyboardVisible: boolean | null = null
     let native: NativeKeyboard | null = null
+    insetHolders++
     const update = () => {
       if (!live) return
       if (document.visibilityState === 'hidden') keyboardVisible = null
       const next = readViewport(keyboardVisible, native)
+      writeKeyboardInset(next)
       setSnapshot((current) => current.viewportHeight === next.viewportHeight
         && current.viewportOffsetTop === next.viewportOffsetTop && current.inputFocused === next.inputFocused
         && current.keyboardVisible === next.keyboardVisible && current.keyboardMotion === next.keyboardMotion ? current : next)
@@ -122,6 +137,7 @@ export function usePhoneViewport(enabled: boolean): PhoneViewport {
       document.removeEventListener('visibilitychange', update)
       document.removeEventListener('focusin', update)
       document.removeEventListener('focusout', afterFocus)
+      if (--insetHolders === 0) document.documentElement.style.removeProperty('--phone-keyboard-inset')
     }
   }, [enabled])
   return enabled ? snapshot : INACTIVE

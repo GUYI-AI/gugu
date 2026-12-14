@@ -65,3 +65,20 @@ it('a report without an inset leaves the page at the full height', async () => {
   await act(async () => { keyboard({ visible: true }) })
   expect(seen).toMatchObject({ viewportHeight: 778, keyboardVisible: true, keyboardMotion: null })
 })
+
+// @@@phone-keyboard-inset - What lies outside the shell's height (a fixed full-screen page, a 100dvh menu) ends above the
+// keyboard by one root variable, written only by the shell's own reading; the last shell gone removes it.
+it('writes the covered part as one root variable, held until the last shell is gone', async () => {
+  h = createReactHarness()
+  Object.defineProperty(window, 'innerHeight', { value: 778, configurable: true })
+  const root = document.documentElement.style
+  function Two() { return [createNode(Reader, { key: 'a' }), createNode(Reader, { key: 'b' })] }
+  await h.render(createNode(Two, {}))
+  expect(root.getPropertyValue('--phone-keyboard-inset')).toBe('0px')
+  await act(async () => { keyboard({ visible: true, inset: 312, duration: 285, easing: 'linear', phase: 'target' }) })
+  expect(root.getPropertyValue('--phone-keyboard-inset')).toBe('312px')
+  await h.render(createNode(Reader, { key: 'a' }))
+  expect(root.getPropertyValue('--phone-keyboard-inset')).not.toBe('')
+  await h.render(null)
+  expect(root.getPropertyValue('--phone-keyboard-inset')).toBe('')
+})

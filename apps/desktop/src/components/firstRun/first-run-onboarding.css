@@ -1,5 +1,5 @@
 /* 首次引导是整页(登录之后、主界面之前),底色同咕咕中性底。每一页画在同一个外框里(FirstRunFrame)。 */
-.ta-first-run { display: flex; height: 100dvh; width: 100%; background: var(--page); color: var(--fg); }
+.ta-first-run { display: flex; height: calc(100dvh - var(--phone-keyboard-inset, 0px)); width: 100%; background: var(--page); color: var(--fg); }
 .ta-first-run-overlay { position: fixed; inset: 0; z-index: var(--z-modal); }
 
 /* 桌面端的外框(owner、俊杰 12-05 认的稿,尺寸照 LobeHub 桌面端):卡片铺满窗口,四边各留 8;mac 顶上先让出红绿灯那一条
@@ -40,7 +40,7 @@
 .ta-onb-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* 手机只有资料一页:居中的一张小卡片,内容居中,头像在标题上面,「继续」整行宽、勾选在它下面。 */
-.ta-first-run:has(> .first-run-frame[data-layout='card']) { height: auto; min-height: 100dvh; align-items: center; justify-content: center; padding: 24px 16px; overflow-y: auto; }
+.ta-first-run:has(> .first-run-frame[data-layout='card']) { height: auto; min-height: calc(100dvh - var(--phone-keyboard-inset, 0px)); align-items: center; justify-content: center; padding: 24px 16px; overflow-y: auto; }
 .first-run-frame[data-layout='card'] { flex: none; width: min(460px, 100%); margin: 0; }
 .first-run-frame[data-layout='card'] .first-run-column { width: 100%; padding: 24px; box-sizing: border-box; text-align: center; }
 .first-run-frame[data-layout='card'] .first-run-head { flex-direction: column-reverse; align-items: center; gap: 16px; }
