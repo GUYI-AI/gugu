@@ -309,7 +309,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   const fileHost = useFileHost(item.itemId && !isFolderItem(item) ? item.itemId : null)
   const appError = shown.error
   const backButton = backIsPanel ? (
-    <IconButton size={mobile ? 'lg' : 'sm'} data-testid="group-app-slot-back" onClick={back} aria-label={t('chatArea.openWith.back')}>
+    <IconButton size={mobile ? 'lg' : 'sm'} data-testid="group-app-slot-back" data-phone-page-back={mobile ? '' : undefined} onClick={back} aria-label={t('chatArea.openWith.back')}>
       <ChevronLeft />
     </IconButton>
   ) : null

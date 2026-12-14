@@ -130,7 +130,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
         {(meta || connection) ? <span data-testid="message-file-preview-meta" className="gg-pane-meta">
           {meta && <span>{meta}</span>}{meta && connection ? ' ' : null}{connection}</span> : null}
       </span>}
-        leading={<IconButton size="lg" aria-label={t(onBack ? 'common.back' : 'common.close')} onClick={dismiss}>{onBack ? <ChevronLeft /> : <X />}</IconButton>}
+        leading={<IconButton size="lg" aria-label={t(onBack ? 'common.back' : 'common.close')} data-phone-page-back={onBack ? '' : undefined} onClick={dismiss}>{onBack ? <ChevronLeft /> : <X />}</IconButton>}
         actions={<>{!selection.buttons && actions.map(item => <IconButton key={item.key} size="lg" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon /></IconButton>)}
           {viewerRef && <MobileFileContextMenu label={translate('tabs.more')} />}</>} />
     }

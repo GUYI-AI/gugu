@@ -87,7 +87,7 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile }: {
   return (
     <div className={mobile ? 'gg-room-page-head' : undefined} style={mobile ? mobileHeadStyle : onBack ? subpageHeadStyle : headStyle}>
       <div style={headTitleStyle}>
-        {back ? <IconButton size={mobile ? 'lg' : 'sm'} aria-label={t('common.back')} onClick={back}>{mobile ? <PhoneChatChevronLeft /> : <ChevronLeft />}</IconButton> : null}
+        {back ? <IconButton size={mobile ? 'lg' : 'sm'} aria-label={t('common.back')} data-phone-page-back={mobile ? '' : undefined} onClick={back}>{mobile ? <PhoneChatChevronLeft /> : <ChevronLeft />}</IconButton> : null}
         {typeof title === 'string' ? <span style={headTitleTextStyle}>{title}</span> : title}
       </div>
       <div style={headActionsStyle}>

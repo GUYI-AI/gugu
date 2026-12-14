@@ -351,6 +351,7 @@ it('Lane B F22: shows editable phone group policy without removing accessible de
   await expect.element(policy).toHaveValue('open')
   const visibleValue = policy.element().parentElement!.querySelector('.gg-room-manage-policy-value')!
   expect(visibleValue.textContent).toBe(i18n.t('messaging:group.settings.joinModeOptions.open'))
+  expect(document.querySelectorAll('.gg-room-page-head button[data-phone-page-back]')).toHaveLength(1)
   expect(visibleValue.querySelector('svg')).toBeTruthy()
   const description = policy.element().getAttribute('aria-describedby')
   expect(description && document.getElementById(description)?.textContent).toBeTruthy()
@@ -372,6 +373,7 @@ it('Lane B F42: keeps the phone text document and its file actions visible at na
   const preview = host.querySelector('[data-testid="message-file-preview-panel"]')!
   const header = preview.querySelector('.gg-phone-file-head')!
   expect(header.querySelector('[data-testid="message-file-preview-meta"]')?.textContent).toContain('TXT')
+  expect(header.querySelectorAll('button[data-phone-page-back]')).toHaveLength(1)
   const downloads = page.getByRole('button', { name: '下载', exact: true })
   await expect.element(downloads).toBeVisible()
   for (const button of header.querySelectorAll('button')) {

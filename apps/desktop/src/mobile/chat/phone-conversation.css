@@ -108,6 +108,9 @@
   width: clamp(34px, 12.68vw, 44px);
   height: 44px;
   min-width: 0;
+}
+.gg-phone-file-head [data-slot='icon-button']:where(:not([data-phone-page-back])),
+.gg-phone-folder-head [data-testid='group-app-slot-more'] {
   border-radius: 50%;
   background: color-mix(in oklab, var(--card) 80%, transparent);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
