@@ -363,6 +363,78 @@ describe('hidden files', () => {
 })
 
 describe('making, moving, uploading, deleting', () => {
+  test.each([['思路', '思路.md'], ['outline.txt', 'outline.txt']])('new document waits for %s and creates only once after composition', async (typed, name) => {
+    await enter('contracts')
+    const made = entry('new-doc-id', name, 'text', 'contracts', `合同/${name}`)
+    gugu.files.create.mockReset().mockImplementation(async () => { ENTRIES.push(made); return made })
+    gugu.files.openWith.mockClear()
+    $('new-doc').click()
+    await menu.pick('新建文档')
+    await settle()
+    expect(gugu.files.create).not.toHaveBeenCalled()
+    const input = $('file-list').querySelector('input.rename-input') as HTMLInputElement
+    expect(input.value).toBe('')
+    input.value = typed
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }))
+    expect(gugu.files.create).not.toHaveBeenCalled()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await settle()
+    expect(gugu.files.create).toHaveBeenCalledExactlyOnceWith({ chat: 'chat-1', folder: 'contracts', name }, '')
+    expect(gugu.files.openWith).toHaveBeenCalledExactlyOnceWith(made, expect.objectContaining({ intent: 'navigate' }))
+  })
+
+  test.each(['Escape', 'blur', 'empty'])('new document: %s leaves nothing behind', async (end) => {
+    gugu.files.create.mockClear()
+    $('new-doc').click()
+    await menu.pick('新建文档')
+    const input = $('file-list').querySelector<HTMLInputElement>('.rename-input')!
+    input.value = end === 'empty' ? '   ' : 'cancel.md'
+    if (end === 'blur') input.blur()
+    else input.dispatchEvent(new KeyboardEvent('keydown', { key: end === 'empty' ? 'Enter' : end, bubbles: true }))
+    await settle()
+    expect(gugu.files.create).not.toHaveBeenCalled()
+    expect(input.isConnected).toBe(false)
+  })
+
+  test('new document: invalid and taken names can be corrected without repeating the suffix', async () => {
+    const final = entry('new-id', 'final.md', 'text', null, 'final.md')
+    gugu.files.create.mockReset().mockRejectedValueOnce(coded('name-taken', 'taken')).mockImplementation(async () => { ENTRIES.push(final); return final })
+    $('new-doc').click()
+    await menu.pick('新建文档')
+    const input = $('file-list').querySelector<HTMLInputElement>('.rename-input')!
+    const submit = (name: string) => {
+      input.value = name
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    }
+    submit('bad/path')
+    expect(gugu.files.create).not.toHaveBeenCalled()
+    submit('taken.md')
+    await settle()
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(input)
+    submit('final.md')
+    submit('final.md')
+    await settle()
+    expect(gugu.files.create.mock.calls).toEqual([[{ chat: 'chat-1', name: 'taken.md' }, ''], [{ chat: 'chat-1', name: 'final.md' }, '']])
+    expect(input.isConnected).toBe(false)
+    expect($('list-banner').hidden).toBe(true)
+  })
+
+  test('double-clicking a file name edits it rather than opening the file', async () => {
+    gugu.files.rename.mockClear()
+    gugu.files.openWith.mockClear()
+    const name = row('notes').querySelector('.file-name')!
+    for (const detail of [1, 2]) name.dispatchEvent(new MouseEvent('click', { detail, bubbles: true }))
+    name.dispatchEvent(new MouseEvent('dblclick', { detail: 2, bubbles: true }))
+    const input = row('notes').querySelector('input.rename-input') as HTMLInputElement
+    expect(input).not.toBeNull()
+    input.value = 'changed'
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await settle()
+    expect(gugu.files.rename).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'notes' }), 'changed.md')
+    expect(gugu.files.openWith).not.toHaveBeenCalled()
+  })
+
   test('新建文件夹 makes one in the folder on screen, with a name not taken there, and opens its name to edit', async () => {
     await enter('contracts')
     expect(names()).toEqual(['2026'])
