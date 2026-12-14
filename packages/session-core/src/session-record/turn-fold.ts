@@ -901,6 +901,9 @@ export class TurnFold {
     const committed = this.parser.history;
     const parking: Parked[] = [];
     const ends = [...this.stored.ends];
+    // Readers are told each turn as written (`FoldChange.left`): its journal turn read back whole, never the skeleton the
+    // tail may hold it as (a turn read while the fold first read, leaving in the drain that ends that read).
+    const tell = !this.suspended;
     for (let first = 0; first < cut;) {
       const index = Math.floor((start + first) / TIMELINE_SEGMENT_TURNS);
       const until = Math.min(cut, (index + 1) * TIMELINE_SEGMENT_TURNS - start);
@@ -916,6 +919,10 @@ export class TurnFold {
         // Nothing more is read back for a store that failed, or for a generation the fold no longer writes.
         if (this.storeFailed || this.stored.generation !== generation) throw new SegmentDropped();
         const own = await this.segmentOf(parts, origins);
+        if (tell && this.stored.generation === generation) {
+          for (const turn of own.turns) this.left.set(turn.id, turn);
+          this.changed({});
+        }
         if (joins === null) return own;
         // The turns of this segment already stored, read back to be written with the ones that join them.
         const before = withinCount(await store.read(generation, index), joins);
@@ -931,7 +938,6 @@ export class TurnFold {
     this.stored = { generation, count: start + cut, records: this.stored.records + left.length, ends };
     this.forgetRecordTurns(left);
     this.park(parking);
-    if (!this.suspended) for (const turn of tail.slice(0, cut)) this.left.set(turn.id, turn);
     this.merged = null;
   }
 
