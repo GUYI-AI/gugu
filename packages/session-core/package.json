@@ -18,6 +18,7 @@
     "./deps/runtime/types": "./src/host-dependencies/runtime/types.ts",
     "./agents/browser-launch": "./src/agents/browser-launch.ts",
     "./agents/agent-env": "./src/agents/agent-env.ts",
+    "./agents/native-input": "./src/agents/native-input.ts",
     "./workspace-server": "./src/workspace-server/index.ts",
     "./agents/plugins": "./src/agents/plugins/index.ts",
     "./deps/runtime": "./src/host-dependencies/runtime/index.ts",

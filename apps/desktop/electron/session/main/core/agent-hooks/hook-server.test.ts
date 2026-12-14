@@ -200,3 +200,48 @@ describe('HookServer across a host-process restart (#6264)', () => {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 });
+
+function call(port: number, method: string, path: string, headers: Record<string, string>, body?: string): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
+      let text = '';
+      res.on('data', (chunk: Buffer) => { text += chunk.toString(); });
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: text }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+describe('HookServer native input', () => {
+  it('hands a poll the channel\'s frame and the ack to the channel, both under the spawn\'s own source', async () => {
+    const { server } = await startServer();
+    const source = server.createSource('pty-1', null);
+    const polls: unknown[] = [];
+    const acks: unknown[] = [];
+    server.setInputChannel({
+      poll: async (from, nativeSessionId) => { polls.push([from, nativeSessionId]); return { key: 'k1', id: 'm1', text: 'hello' }; },
+      ack: (from, ack) => { acks.push([from, ack]); },
+    });
+    const headers = { 'X-Gugu-Token': source.token, 'X-Gugu-Pty-Id': 'pty-1' };
+
+    const polled = await call(server.getPort(), 'GET', '/input?session=ses_1', headers);
+    expect(polled).toEqual({ status: 200, body: JSON.stringify({ key: 'k1', id: 'm1', text: 'hello' }) });
+    const acked = await call(server.getPort(), 'POST', '/input-ack', headers, JSON.stringify({ key: 'k1', ok: true, nativeId: 'n1' }));
+    expect(acked.status).toBe(200);
+
+    const from = { sourceId: source.id, ptyId: 'pty-1' };
+    expect(polls).toEqual([[from, 'ses_1']]);
+    expect(acks).toEqual([[from, { key: 'k1', ok: true, nativeId: 'n1' }]]);
+  });
+
+  it('answers 204 when the channel has nothing, and refuses a wrong token or another spawn\'s ptyId', async () => {
+    const { server } = await startServer();
+    const source = server.createSource('pty-1', null);
+    server.setInputChannel({ poll: async () => null, ack: vi.fn() });
+
+    expect((await call(server.getPort(), 'GET', '/input', { 'X-Gugu-Token': source.token, 'X-Gugu-Pty-Id': 'pty-1' })).status).toBe(204);
+    expect((await call(server.getPort(), 'GET', '/input', { 'X-Gugu-Token': 'nope', 'X-Gugu-Pty-Id': 'pty-1' })).status).toBe(403);
+    expect((await call(server.getPort(), 'GET', '/input', { 'X-Gugu-Token': source.token, 'X-Gugu-Pty-Id': 'pty-2' })).status).toBe(403);
+  });
+});

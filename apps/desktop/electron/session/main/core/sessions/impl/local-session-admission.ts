@@ -28,7 +28,8 @@ export class LocalSessionAdmission {
    */
   constructor(
     private readonly sessionId: string,
-    sourceId: string,
+    /** The hook credentials this spawn was started with: the one key its events and its native input arrive under. */
+    readonly sourceId: string,
     expectedNativeSessionId?: string | null,
     /** This spawn was given a first turn its engine reports with a native `start` (see `watchStartupTurn`). */
     private readonly firstTurnReported = false,

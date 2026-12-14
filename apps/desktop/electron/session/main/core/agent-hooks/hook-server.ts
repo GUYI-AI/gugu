@@ -2,6 +2,14 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import { log } from '@main/lib/logger';
 import { listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from '../../../../foundation/stable-endpoint';
+import {
+  NATIVE_INPUT_ACK_PATH,
+  NATIVE_INPUT_POLL_HOLD_MS,
+  NATIVE_INPUT_POLL_PATH,
+  NATIVE_INPUT_SESSION_PARAM,
+  type NativeInputAck,
+  type NativeInputFrame,
+} from '@gugu/session-core/agents/native-input';
 
 export interface RawHookRequest {
   ptyId: string;
@@ -37,6 +45,19 @@ type HookServerPersistence = {
 
 type HookHandler = (raw: RawHookRequest) => Promise<void>;
 
+/** The spawn a native-input request comes from, as its hook credentials name it. */
+export type HookInputSource = { sourceId: string; ptyId: string };
+
+/**
+ * Where native-input polls and acks go (`agents/native-input.ts`). The server only checks credentials and holds
+ * the HTTP exchange; what to hand over and what an ack settles is the channel's.
+ */
+export interface HookInputChannel {
+  /** A poll from this spawn, naming its native session (null: none yet). Resolves with a frame, or null when `held` ends first. */
+  poll(source: HookInputSource, nativeSessionId: string | null, held: AbortSignal): Promise<NativeInputFrame | null>;
+  ack(source: HookInputSource, ack: NativeInputAck): void;
+}
+
 export class HookServer {
   private server: http.Server | null = null;
   private port = 0;
@@ -44,6 +65,11 @@ export class HookServer {
   private persistence: HookServerPersistence | null = null;
   /** Sources persisted by the previous host process, by PTY session id, waiting for their session to re-attach. */
   private readonly restoredByPtySession = new Map<string, HookSource>();
+  private input: HookInputChannel | null = null;
+
+  setInputChannel(channel: HookInputChannel): void {
+    this.input = channel;
+  }
 
   /**
    * #6264 Keep this server's port and every tmux-held source across host-process restarts (see stable-endpoint.ts).
@@ -100,7 +126,10 @@ export class HookServer {
 
     this.server = http.createServer((req, res) => {
       const receivedAt = Date.now();
-      if (req.method !== 'POST' || req.url !== '/hook') {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const inputRoute = (req.method === 'GET' && url.pathname === NATIVE_INPUT_POLL_PATH)
+        || (req.method === 'POST' && url.pathname === NATIVE_INPUT_ACK_PATH);
+      if (!inputRoute && (req.method !== 'POST' || req.url !== '/hook')) {
         res.writeHead(404);
         res.end();
         return;
@@ -113,6 +142,11 @@ export class HookServer {
         log.warn('HookServer: rejected request with invalid token');
         res.writeHead(403);
         res.end();
+        return;
+      }
+
+      if (inputRoute) {
+        this.serveInput(req, res, url, source);
         return;
       }
 
@@ -176,6 +210,68 @@ export class HookServer {
         log.error('HookServer: failed to start', { error: String(err) });
         reject(err);
       });
+    });
+  }
+
+  /** A native-input poll or ack, already authenticated by token; it must also come from the spawn's own ptyId. */
+  private serveInput(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    url: URL,
+    source: { id: string; ptyId: string },
+  ): void {
+    const ptyId = String(req.headers['x-gugu-pty-id'] || '');
+    const channel = this.input;
+    if (ptyId !== source.ptyId || !channel) {
+      res.writeHead(ptyId !== source.ptyId ? 403 : 404);
+      res.end();
+      return;
+    }
+    const from = { sourceId: source.id, ptyId };
+    if (req.method === 'GET') {
+      const held = new AbortController();
+      const timer = setTimeout(() => held.abort(), NATIVE_INPUT_POLL_HOLD_MS);
+      // The extension went away (closed its end, exited): whatever it was about to be handed stays with the channel.
+      res.on('close', () => held.abort());
+      void channel.poll(from, url.searchParams.get(NATIVE_INPUT_SESSION_PARAM) || null, held.signal).then((frame) => {
+        clearTimeout(timer);
+        if (res.writableEnded || res.destroyed) return;
+        if (!frame) {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(frame));
+      }, (error: unknown) => {
+        clearTimeout(timer);
+        log.warn('HookServer: native input poll failed', { ptyId, error: String(error) });
+        if (!res.writableEnded) { res.writeHead(500); res.end(); }
+      });
+      return;
+    }
+    let body = '';
+    req.on('data', (chunk: Buffer) => {
+      body += chunk.toString();
+      if (body.length > 100_000) req.destroy();
+    });
+    req.on('end', () => {
+      let ack: NativeInputAck;
+      try {
+        ack = JSON.parse(body) as NativeInputAck;
+      } catch {
+        res.writeHead(400);
+        res.end();
+        return;
+      }
+      if (typeof ack?.key !== 'string' || typeof ack.ok !== 'boolean') {
+        res.writeHead(400);
+        res.end();
+        return;
+      }
+      channel.ack(from, ack);
+      res.writeHead(200);
+      res.end();
     });
   }
 

@@ -6,10 +6,8 @@ import { parseOpencodeHook } from './hooks';
 import { OPENCODE_FIRST_PROMPT_ENV, OPENCODE_RESUMED_SESSION_ENV, OPENCODE_STATUS_PLUGIN_CONTENT, OPENCODE_STATUS_PLUGIN_FILES } from './status-plugin-file';
 
 type Session = { parentID?: string };
-type Plugin = {
-  server(input: unknown): Promise<{ event(input: { event: unknown }): Promise<void> }>;
-  setup(ctx: unknown): Promise<() => void>;
-};
+type Plugin = { setup(ctx: unknown): Promise<() => void> };
+type Init = { headers: Record<string, string>; body?: string; signal?: AbortSignal };
 
 /** Runs the file OpenCode gets and returns what the host reads from its posts, in order. */
 function load(env: Record<string, string> = {}, send?: typeof fetch) {
@@ -18,9 +16,14 @@ function load(env: Record<string, string> = {}, send?: typeof fetch) {
     AbortController,
     AbortSignal,
     console,
+    setTimeout,
     process: { env: { GUGU_HOOK_PORT: '1', GUGU_HOOK_TOKEN: 'token', GUGU_PTY_ID: 'pty', ...env } },
-    fetch: send ?? (async (_url: string, init: { headers: Record<string, string>; body: string }) => {
-      hooks.push(parseOpencodeHook(init.headers['X-Gugu-Event-Type']!, JSON.parse(init.body) as Record<string, unknown>));
+    fetch: send ?? (async (url: string, init: Init) => {
+      // Nothing to hand over: the input poll stays open until the plugin stops.
+      if (url.includes('/input')) {
+        return new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+      }
+      hooks.push(parseOpencodeHook(init.headers['X-Gugu-Event-Type']!, JSON.parse(init.body!) as Record<string, unknown>));
     }),
     plugin: undefined as Plugin | undefined,
   };
@@ -30,22 +33,14 @@ function load(env: Record<string, string> = {}, send?: typeof fetch) {
 
 const sessions: Record<string, Session> = { ses_root: {}, ses_child: { parentID: 'ses_root' } };
 
-async function runV1(events: { type: string; properties: Record<string, unknown> }[], env?: Record<string, string>) {
+async function run(events: { type: string; data: Record<string, unknown> }[], env?: Record<string, string>) {
   const { hooks, plugin } = load(env);
-  const { event } = await plugin.server({
-    client: { session: { get: async ({ path }: { path: { id: string } }) => ({ data: sessions[path.id] }) } },
-  });
-  for (const item of events) await event({ event: item });
-  return hooks;
-}
-
-async function runV2(events: { type: string; data: Record<string, unknown> }[], env?: Record<string, string>) {
-  const { hooks, plugin } = load(env);
-  await plugin.setup({
+  const stop = await plugin.setup({
     session: { get: async ({ sessionID }: { sessionID: string }) => sessions[sessionID] },
     event: { subscribe: async function* () { yield* events; } },
   });
   await new Promise((resolve) => setTimeout(resolve, 20));
+  stop();
   return hooks;
 }
 
@@ -53,20 +48,8 @@ const root = { sessionID: 'ses_root' };
 const edges = (hooks: unknown[]) => hooks.map((hook) => (hook as { type?: string }).type ?? (hook as { kind: string }).kind);
 
 describe('OpenCode status plugin', () => {
-  it('1.x: reports one start and one stop per turn, and no subagent turn', async () => {
-    const hooks = await runV1([
-      { type: 'session.status', properties: { ...root, status: { type: 'busy' } } },
-      { type: 'session.status', properties: { ...root, status: { type: 'busy' } } },
-      { type: 'session.status', properties: { sessionID: 'ses_child', status: { type: 'busy' } } },
-      { type: 'session.idle', properties: { sessionID: 'ses_child' } },
-      { type: 'session.idle', properties: root },
-      { type: 'session.idle', properties: root },
-    ]);
-    expect(edges(hooks)).toEqual(['session', 'start', 'stop']);
-  });
-
-  it('2.x: reports one start and one stop per turn, and no subagent turn', async () => {
-    const hooks = await runV2([
+  it('reports one start and one stop per turn, and no subagent turn', async () => {
+    const hooks = await run([
       { type: 'session.execution.started', data: root },
       { type: 'session.execution.started', data: { sessionID: 'ses_child' } },
       { type: 'session.execution.succeeded', data: { sessionID: 'ses_child' } },
@@ -79,15 +62,22 @@ describe('OpenCode status plugin', () => {
   it('an event the host never answers does not hold up the ones after it', async () => {
     const received: string[] = [];
     const server = createServer((request, response) => {
+      if (request.url !== '/hook') return;
       received.push(request.headers['x-gugu-event-type'] as string);
       if (received.length > 1) response.end();
     });
     await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
     try {
       const { plugin } = load({ GUGU_HOOK_PORT: String((server.address() as AddressInfo).port) }, fetch);
-      const { event } = await plugin.server({ client: { session: { get: async () => ({ data: {} }) } } });
-      void event({ event: { type: 'session.status', properties: { ...root, status: { type: 'busy' } } } });
-      await event({ event: { type: 'session.idle', properties: root } });
+      const stop = await plugin.setup({
+        session: { get: async () => ({}) },
+        event: { subscribe: async function* () {
+          yield { type: 'session.execution.started', data: root };
+          yield { type: 'session.execution.succeeded', data: root };
+        } },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      stop();
       expect(received).toEqual(['session', 'start', 'stop']);
     } finally {
       server.closeAllConnections();
@@ -95,48 +85,117 @@ describe('OpenCode status plugin', () => {
     }
   }, 10_000);
 
-  it('an interrupted turn stops as cancelled on both', async () => {
-    const v1 = await runV1([
-      { type: 'session.status', properties: { ...root, status: { type: 'busy' } } },
-      { type: 'session.error', properties: { ...root, error: { name: 'MessageAbortedError' } } },
-      { type: 'session.idle', properties: root },
-    ]);
-    const v2 = await runV2([
+  it('an interrupted turn stops as cancelled', async () => {
+    const hooks = await run([
       { type: 'session.execution.started', data: root },
       { type: 'session.execution.interrupted', data: root },
     ]);
-    expect(v1).toEqual(v2);
-    expect(v1.at(-1)).toMatchObject({ type: 'stop', outcome: 'cancelled' });
+    expect(hooks.at(-1)).toMatchObject({ type: 'stop', outcome: 'cancelled' });
   });
 
-  it('a wait opens and closes on both', async () => {
-    const v1 = await runV1([
-      { type: 'permission.asked', properties: { ...root, id: 'per_1', permission: 'bash' } },
-      { type: 'permission.replied', properties: { ...root, requestID: 'per_1' } },
-    ]);
-    const v2 = await runV2([
+  it('a wait opens and closes', async () => {
+    const hooks = await run([
       { type: 'permission.asked', data: { ...root, id: 'per_1', action: 'bash' } },
       { type: 'permission.replied', data: { ...root, requestID: 'per_1' } },
     ]);
-    expect(v1).toEqual(v2);
-    expect(v1).toHaveLength(2);
+    expect(hooks).toHaveLength(2);
   });
 
-  it('reports a title once, and not the placeholder OpenCode starts with', async () => {
-    const updated = (title: string) => ({ type: 'session.updated', properties: { info: { id: 'ses_root', title } } });
-    const hooks = await runV1([
-      updated('New session - 2026-12-10T00:00:00.000Z'), updated('Fix the parser'), updated('Fix the parser'),
-    ]);
-    expect(hooks).toEqual([{ kind: 'ignore' }, { kind: 'title', title: 'Fix the parser' }]);
-    await expect(runV2([{ type: 'session.renamed', data: { ...root, title: 'Fix the parser' } }]))
+  it('reports a title', async () => {
+    await expect(run([{ type: 'session.renamed', data: { ...root, title: 'Fix the parser' } }]))
       .resolves.toEqual([{ kind: 'title', title: 'Fix the parser' }]);
   });
 
   it('names a resumed session before its first turn', async () => {
-    const env = { [OPENCODE_RESUMED_SESSION_ENV]: 'ses_root' };
-    const v1 = await runV1([], env);
-    expect(edges(v1)).toEqual(['session']);
-    await expect(runV2([], env)).resolves.toEqual(v1);
+    expect(edges(await run([], { [OPENCODE_RESUMED_SESSION_ENV]: 'ses_root' }))).toEqual(['session']);
+  });
+});
+
+/** A host end of the native input: hands out `frames` to polls that name a session, records polls and acks. */
+async function inputHost(frames: { key: string; id: string; text: string }[]) {
+  const polls: (string | null)[] = [];
+  const acks: unknown[] = [];
+  const server = createServer((request, response) => {
+    const url = new URL(request.url!, 'http://127.0.0.1');
+    if (request.headers['x-gugu-token'] !== 'token' || request.headers['x-gugu-pty-id'] !== 'pty') {
+      response.writeHead(403).end();
+      return;
+    }
+    if (url.pathname === '/input') {
+      const session = url.searchParams.get('session');
+      polls.push(session);
+      const frame = session ? frames.shift() : undefined;
+      if (frame) response.writeHead(200).end(JSON.stringify(frame));
+      else setTimeout(() => { if (!response.writableEnded) response.writeHead(204).end(); }, 200);
+      return;
+    }
+    let body = '';
+    request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+    request.on('end', () => {
+      if (url.pathname === '/input-ack') acks.push(JSON.parse(body));
+      response.end();
+    });
+  });
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  return {
+    port: String((server.address() as AddressInfo).port),
+    polls,
+    acks,
+    close: () => { server.closeAllConnections(); server.close(); },
+  };
+}
+
+describe('OpenCode native input', () => {
+  async function start(
+    host: Awaited<ReturnType<typeof inputHost>>,
+    prompt: (input: { sessionID: string; id: string; text: string; delivery: string }) => Promise<{ id: string }>,
+    events: { type: string; data: Record<string, unknown> }[] = [],
+    env: Record<string, string> = {},
+  ) {
+    const { plugin } = load({ GUGU_HOOK_PORT: host.port, ...env }, fetch);
+    return plugin.setup({
+      session: { get: async ({ sessionID }: { sessionID: string }) => sessions[sessionID], prompt },
+      event: { subscribe: async function* () { yield* events; await new Promise(() => {}); } },
+    });
+  }
+
+  it('submits each frame to the session its terminal opened, steering, and acks what OpenCode returned', async () => {
+    const host = await inputHost([{ key: 'k1', id: 'a1b2-c3', text: 'hello' }]);
+    const prompts: unknown[] = [];
+    try {
+      const stop = await start(host, async (input) => { prompts.push(input); return { id: input.id }; }, [], { [OPENCODE_RESUMED_SESSION_ENV]: 'ses_root' });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      stop();
+      expect(prompts).toEqual([{ sessionID: 'ses_root', id: 'msg_gugua1b2c3', text: 'hello', delivery: 'steer' }]);
+      expect(host.acks).toEqual([{ key: 'k1', ok: true, nativeId: 'msg_gugua1b2c3' }]);
+    } finally {
+      host.close();
+    }
+  });
+
+  it('polls without a session until the first turn starts, then at once with it', async () => {
+    const host = await inputHost([]);
+    try {
+      const stop = await start(host, async (input) => ({ id: input.id }), [{ type: 'session.execution.started', data: root }]);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      stop();
+      // The session-less poll is ended by the turn start, well before the host would answer it (200 ms).
+      expect(host.polls).toEqual([null, 'ses_root']);
+    } finally {
+      host.close();
+    }
+  });
+
+  it('acks a refusal with what OpenCode said', async () => {
+    const host = await inputHost([{ key: 'k1', id: 'm1', text: 'hello' }]);
+    try {
+      const stop = await start(host, async () => { throw new Error('Session not found'); }, [], { [OPENCODE_RESUMED_SESSION_ENV]: 'ses_root' });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      stop();
+      expect(host.acks).toEqual([{ key: 'k1', ok: false, error: 'Session not found' }]);
+    } finally {
+      host.close();
+    }
   });
 });
 

@@ -463,7 +463,7 @@ describe('pluginRegistry', () => {
             // 见 kimi/session-bundle.ts `tuiEditorOverlay`),终端腿收得进,与其余腿同形。
             // ⚠️ 这一格是显式登记的 —— 入站轴缺席即"收得进",所以能收的那些腿一个字都不用写。
             ...(providerId === 'qoder' ? { inbound: 'none' as const } : {}),
-            ...(providerId === 'opencode' ? { terminalInput: expect.objectContaining({ submitSeparationMs: 30 }) } : {}),
+            ...(providerId === 'opencode' ? { nativeInput: expect.objectContaining({ channel: 'harness-extension' }) } : {}),
           };
       expect(provider.capabilities.sessionBundle.sessionpage['tui'], providerId).toEqual(expected);
     }
@@ -554,11 +554,16 @@ describe('pluginRegistry', () => {
         },
       },
     });
-    // 这一格只有量到这条约束的家才有(codex #4525、opencode #5588):没量到的一律不声明,也就一毫秒都不多付。
+    // 这一格只有量到这条约束的家才有(codex #4525):没量到的一律不声明,也就一毫秒都不多付。
     const terminalInputDeclarers = pluginRegistry.getAll()
       .filter((provider) => provider.capabilities.sessionBundle.sessionpage['tui']?.terminalInput)
       .map((provider) => provider.metadata.id);
-    expect(terminalInputDeclarers).toEqual(['codex', 'opencode']);
+    expect(terminalInputDeclarers).toEqual(['codex']);
+    // 不往 PTY 打字的腿:消息经 harness 自己的提交 API 进会话(agents/native-input.ts)。
+    const nativeInputDeclarers = pluginRegistry.getAll()
+      .filter((provider) => provider.capabilities.sessionBundle.sessionpage['tui']?.nativeInput)
+      .map((provider) => provider.metadata.id);
+    expect(nativeInputDeclarers).toEqual(['opencode']);
     expect(pluginRegistry.get('opencode')!.capabilities.sessionBundle.sessionpage).toEqual({
       'acp': {
         identity: 'addressable',
@@ -568,11 +573,10 @@ describe('pluginRegistry', () => {
       'tui': {
         identity: 'addressable',
         messageTransport: 'local-session',
-        // 回车之后紧跟的输入被并进那一行(#5588)。
-        terminalInput: {
-          submitSeparationMs: 30,
-          evidence: expect.stringContaining('5588'),
-          measurement: expect.stringContaining('15ms'),
+        // 消息经 gugu-status 插件的 session.prompt 进会话,人在输入框里没发的那一行不被碰到(#5588)。
+        nativeInput: {
+          channel: 'harness-extension',
+          evidence: expect.stringContaining('anomalyco/opencode@d98c6c183c72'),
         },
       },
     });
@@ -1766,25 +1770,23 @@ describe('pluginRegistry', () => {
     }
   });
 
-  it('starts OpenCode directly, with --standalone on 2.x only', () => {
-    const build = (harnessVersion: string | null, resume: boolean) =>
+  it('starts OpenCode 2.x directly, with its first message left to the plugin', () => {
+    const build = (resume: boolean) =>
       pluginRegistry.get('opencode')!.behavior.prompt!.buildCommand({
         cli: 'opencode',
         permissionMode: 'edit',
         cliSessionId: 'new-session',
-        harnessVersion,
+        harnessVersion: '2.4.3',
         isResuming: resume,
         ...(resume ? { providerSessionId: 'ses_old' } : { initialPrompt: 'hello' }),
         model: 'anthropic/claude-sonnet-5-5',
       });
 
-    expect(build('1.19.6', false).args).toEqual(['--prompt', 'hello']);
-    expect(build('1.19.6', false).env).toEqual({});
-    // 2.x can send `--prompt` to its own online model before it has applied the session's config.
-    expect(build('2.4.3', false).args).toEqual(['--standalone']);
-    expect(build('2.4.3', false).env).toEqual({ GUGU_OPENCODE_FIRST_PROMPT: 'hello' });
+    // `--prompt` can go to OpenCode's own online model before it has applied the session's config.
+    expect(build(false).args).toEqual(['--standalone']);
+    expect(build(false).env).toEqual({ GUGU_OPENCODE_FIRST_PROMPT: 'hello' });
 
-    const resumed = build('2.4.3', true);
+    const resumed = build(true);
     expect(resumed.args).toEqual(['--standalone', '--session', 'ses_old']);
     expect(resumed.env).toEqual({ GUGU_OPENCODE_RESUMED_SESSION: 'ses_old' });
   });

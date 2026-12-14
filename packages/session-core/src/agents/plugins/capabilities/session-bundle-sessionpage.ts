@@ -55,6 +55,18 @@ interface SessionpageTerminalInputDeclaration {
   measurement: string;
 }
 
+/**
+ * The terminal leg takes Gugu's messages through the harness's own input API instead of typed keys: an extension
+ * loaded into the harness holds a long poll on the host's hook server and submits each message it is handed
+ * (contract: `agents/native-input.ts`). With it nothing is written to the PTY, so a person's half-typed line and a
+ * delivered message never meet.
+ */
+interface SessionpageNativeInputDeclaration {
+  channel: 'harness-extension';
+  /** 可复核坐标(URL 或 `owner/repo@sha`):这家的扩展能在 TUI 那条会话里提交一条消息、并拿回接纳回执。 */
+  evidence: string;
+}
+
 interface SessionpagePromptInputDeclaration {
   multiline: 'bracketed-paste' | 'plain';
   evidence: string;
@@ -83,6 +95,8 @@ export interface SessionpageSessionIntegration {
   hostAdapter?: Exclude<SessionpageHostAdapter, 'provider-session-bundle'>;
   /** 见 {@link SessionpageTerminalInputDeclaration};只有可见终端(tui)这一行用得上。 */
   terminalInput?: SessionpageTerminalInputDeclaration;
+  /** 见 {@link SessionpageNativeInputDeclaration}:有它,这条腿就不再往 PTY 打字;与 `terminalInput` 互斥。 */
+  nativeInput?: SessionpageNativeInputDeclaration;
   /** 多行正文在可见终端中的编码；缺席保持 bracketed-paste 兼容默认。 */
   promptInput?: SessionpagePromptInputDeclaration;
   /**

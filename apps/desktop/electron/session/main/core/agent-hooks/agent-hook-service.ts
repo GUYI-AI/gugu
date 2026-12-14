@@ -13,7 +13,7 @@ import { log } from '@main/lib/logger';
 import type { AgentEvent } from '@shared/core/agents/agentEvents';
 import { parseHookEvent } from './event-enricher';
 import { forgetSessionAutonomy } from './turn-autonomy';
-import { HookServer, type HookSource, type PersistedHookSource } from './hook-server';
+import { HookServer, type HookInputChannel, type HookSource, type PersistedHookSource } from './hook-server';
 import { EndpointPorts, PersistedRecords } from '../../../../foundation/stable-endpoint';
 import {
   applyHookToAuthExpiry,
@@ -258,6 +258,11 @@ export class AgentHookService implements IInitializable, IDisposable, Hookable<A
 
   getPort(): number {
     return this.server.getPort();
+  }
+
+  /** Native-input polls and acks (`agents/native-input.ts`) go to this channel; it checks the same spawn credentials. */
+  setInputChannel(channel: HookInputChannel): void {
+    this.server.setInputChannel(channel);
   }
 
   /**

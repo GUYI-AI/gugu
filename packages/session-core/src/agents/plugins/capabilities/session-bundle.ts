@@ -397,6 +397,15 @@ const sessionpageTerminalInputDeclarationSchema = z.object({
   }
 });
 
+const sessionpageNativeInputDeclarationSchema = z.object({
+  channel: z.literal('harness-extension'),
+  evidence: z.string().min(1),
+}).strict().superRefine((declaration, ctx) => {
+  if (!hasCitedEvidence(declaration.evidence)) {
+    ctx.addIssue({ code: 'custom', path: ['evidence'], message: 'sessionpage native input evidence must cite a checkable source' });
+  }
+});
+
 const sessionpagePromptInputDeclarationSchema = z.object({
   multiline: z.enum(['bracketed-paste', 'plain']),
   evidence: z.string().min(1),
@@ -415,6 +424,7 @@ const sessionpageSessionIntegrationSchema = z.object({
   messageTransport: z.enum(['router', 'local-session', 'none']),
   inbound: z.enum(['deliverable', 'none']).optional(),
   terminalInput: sessionpageTerminalInputDeclarationSchema.optional(),
+  nativeInput: sessionpageNativeInputDeclarationSchema.optional(),
   promptInput: sessionpagePromptInputDeclarationSchema.optional(),
   hostAdapter: z.enum([
     'claude-rendezvous-v1',
@@ -425,6 +435,15 @@ const sessionpageSessionIntegrationSchema = z.object({
   ]).optional(),
   injection: sessionpageInjectionDeclarationSchema.optional(),
   reason: z.string().min(1).optional(),
+}).superRefine((integration, ctx) => {
+  if (!integration.nativeInput) return;
+  // The extension is the local session's input: no keystroke settings can apply, and nothing else may own delivery.
+  if (integration.messageTransport !== 'local-session' || integration.hostAdapter) {
+    ctx.addIssue({ code: 'custom', path: ['nativeInput'], message: "nativeInput is the input of a 'local-session' leg without a hostAdapter" });
+  }
+  if (integration.terminalInput || integration.promptInput) {
+    ctx.addIssue({ code: 'custom', path: ['nativeInput'], message: 'nativeInput writes nothing to the terminal: terminalInput and promptInput cannot apply' });
+  }
 });
 
 const semverSchema = z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);

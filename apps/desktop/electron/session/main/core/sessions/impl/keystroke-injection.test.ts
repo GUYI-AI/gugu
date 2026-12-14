@@ -75,7 +75,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm1', text: 'Fix the bug' },
     });
     target.emitData('ready');
@@ -88,7 +88,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm2', text: 'later message' },
     });
     target.emitData('ready');
@@ -101,7 +101,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const bootstrap = injectSystemBootstrapWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       text: 'system bootstrap',
     });
     // The roster read for the chat context resolves first; the injector then waits for a quiet TUI.
@@ -113,12 +113,12 @@ describe('injectSessionMessageWhenReady', () => {
 
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-immediate', text: 'mid-turn message' },
     });
 
-    // No quiet window to wait for; only OpenCode's declared separation after the bootstrap's submit key.
-    await vi.advanceTimersByTimeAsync(30);
+    // No quiet window to wait for; only Codex's declared separation after the bootstrap's submit key.
+    await vi.advanceTimersByTimeAsync(25);
     await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-immediate' });
     expect(target.write).toHaveBeenCalledExactlyOnceWith('mid-turn message\r');
   });
@@ -127,7 +127,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const bootstrap = injectSystemBootstrapWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       text: 'system bootstrap',
     });
     // The roster read for the chat context resolves first; the injector then waits for a quiet TUI.
@@ -139,17 +139,17 @@ describe('injectSessionMessageWhenReady', () => {
 
     const beforeExit = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-before-exit', text: 'direct before exit' },
     });
-    await vi.advanceTimersByTimeAsync(30);
+    await vi.advanceTimersByTimeAsync(25);
     await expect(beforeExit).resolves.toEqual({ status: 'accepted', messageId: 'm-before-exit' });
     expect(target.write).toHaveBeenCalledExactlyOnceWith('direct before exit\r');
 
     target.emitExit();
     const afterExit = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-after-exit', text: 'new PTY message' },
     });
     expect(target.write).toHaveBeenCalledExactlyOnceWith('direct before exit\r');
@@ -163,7 +163,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const first = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-max-wait', text: 'first message' },
     });
     await vi.advanceTimersByTimeAsync(15_000);
@@ -172,11 +172,11 @@ describe('injectSessionMessageWhenReady', () => {
 
     const second = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-after-max-wait', text: 'second message' },
     });
-    // Right behind the first message's submit key: only OpenCode's declared separation stands between them.
-    await vi.advanceTimersByTimeAsync(29);
+    // Right behind the first message's submit key: only Codex's declared separation stands between them.
+    await vi.advanceTimersByTimeAsync(24);
     expect(target.write).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await expect(second).resolves.toEqual({ status: 'accepted', messageId: 'm-after-max-wait' });
@@ -187,7 +187,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm3', text: 'line one\nline two' },
     });
     target.emitData('ready');
@@ -228,7 +228,7 @@ describe('injectSessionMessageWhenReady', () => {
     recordPtyOutput(target.pty, Date.now() - 60_000);
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-settled', text: 'from the chat page' },
     });
     // ⚠️ 不推进时间(只让排队的写入落下):旧行为下这里必须是 0 次写。
@@ -243,7 +243,7 @@ describe('injectSessionMessageWhenReady', () => {
     recordPtyOutput(target.pty, Date.now() - 500);
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-partial', text: 'mid startup' },
     });
     await vi.advanceTimersByTimeAsync(299);
@@ -259,7 +259,7 @@ describe('injectSessionMessageWhenReady', () => {
     recordPtyOutput(target.pty, Date.now());
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-busy', text: 'while it works' },
       engineInput: engineInput(true),
     });
@@ -276,7 +276,7 @@ describe('injectSessionMessageWhenReady', () => {
     const engine = engineInput(false);
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-late-start', text: 'before the start' },
       engineInput: engine,
     });
@@ -298,7 +298,7 @@ describe('injectSessionMessageWhenReady', () => {
     const engine = engineInput(false, true);
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-before-first-turn', text: 'right after creation' },
       engineInput: engine,
     });
@@ -316,7 +316,7 @@ describe('injectSessionMessageWhenReady', () => {
     const engine = engineInput(false, true);
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-never-started', text: 'to an engine that never came up' },
       engineInput: engine,
     });
@@ -339,16 +339,15 @@ describe('injectSessionMessageWhenReady', () => {
     for (const key of 'draft-') await type(key);
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-draft', text: 'message' },
       engineInput: engineInput(true),
     });
     await vi.advanceTimersByTimeAsync(100);
     expect(target.write.mock.calls.map(([data]) => data).join('|')).toBe('d|r|a|f|t|-');
     await type('\r');
-    // OpenCode reads an Enter and what follows within ~10 ms as one line (#5588): the message keeps its
-    // declared separation after the person's submit key.
-    await vi.advanceTimersByTimeAsync(29);
+    // The message keeps the declared separation (Codex: 25 ms) after the person's submit key.
+    await vi.advanceTimersByTimeAsync(24);
     expect(target.write.mock.calls.map(([data]) => data).join('|')).toBe('d|r|a|f|t|-|\r');
     await vi.advanceTimersByTimeAsync(1);
     expect(target.write.mock.calls.map(([data]) => data).join('|')).toBe('d|r|a|f|t|-|\r|message\r');
@@ -361,7 +360,7 @@ describe('injectSessionMessageWhenReady', () => {
     expect(ptyOutputActivity(target.pty)).toBeNull();
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-silent', text: 'before any frame' },
     });
     // 事实缺席 = 这条 PTY 一个字节都没出过 ⇒ ❌ 不许抢跑到一个还没画出输入框的 TUI 里。
@@ -377,7 +376,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm4', text: 'still pending' },
     });
     target.emitExit();
@@ -386,7 +385,7 @@ describe('injectSessionMessageWhenReady', () => {
 
     const retry = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm4-retry', text: 'retry after replacement' },
     });
     expect(target.write).not.toHaveBeenCalled();
@@ -490,7 +489,7 @@ describe('injectSystemBootstrapWhenReady chat context (#2347)', () => {
     const target = ptyDouble();
     const bootstrap = injectSystemBootstrapWhenReady({
       pty: target.pty,
-      session: { ...session('opencode'), ...(bornInChatId ? { bornInChatId } : {}) },
+      session: { ...session('codex'), ...(bornInChatId ? { bornInChatId } : {}) },
       text: 'system bootstrap',
     });
     // The roster read resolves first; the injector then waits for a quiet TUI.
@@ -610,7 +609,7 @@ describe('delivery plan and submit, on the waiting and the settled path', () => 
     const pasteAdmission = vi.fn();
     await expect(injectSessionMessageWhenReady({
       pty: paste.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-paste', text: 'one line' },
       beforeAdmission: pasteAdmission,
     })).resolves.toEqual({ status: 'accepted', messageId: 'm-paste' });
@@ -626,7 +625,7 @@ describe('delivery plan and submit, on the waiting and the settled path', () => 
     recordPtyOutput(settled.pty, Date.now() - 60_000);
     await expect(injectSessionMessageWhenReady({
       pty: settled.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-refused-settled', text: 'hello' },
       beforeAdmission: refuse,
     })).rejects.toBe(refusal);
@@ -636,7 +635,7 @@ describe('delivery plan and submit, on the waiting and the settled path', () => 
     forgetPtyOutput(waiting.pty);
     const outcome = injectSessionMessageWhenReady({
       pty: waiting.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-refused-wait', text: 'hello' },
       beforeAdmission: refuse,
     }).then(() => 'accepted', (error: unknown) => error);
@@ -665,7 +664,7 @@ describe('a message to a PTY that was just detached', () => {
     pty.kill();
     await expect(injectSessionMessageWhenReady({
       pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-detached', text: 'after detach' },
       engineInput: engineInput(true),
     })).resolves.toEqual({ status: 'not-ready' });

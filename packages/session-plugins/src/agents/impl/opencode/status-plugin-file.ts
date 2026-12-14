@@ -4,30 +4,31 @@ export const OPENCODE_RESUMED_SESSION_ENV = 'GUGU_OPENCODE_RESUMED_SESSION';
 export const OPENCODE_FIRST_PROMPT_ENV = 'GUGU_OPENCODE_FIRST_PROMPT';
 
 /**
- * The OpenCode plugin that reports a terminal session's turns to Gugu, embedded as a string constant.
- *
- * One file for both majors, as Orca does it: 1.x calls `server` and hands it events, 2.x calls `setup` and lets it
- * subscribe. The event names are those of 1.18 and 2.4.3. It is the `index.js` of a directory the config names by
- * absolute path: nothing is installed and nothing is written to the workspace.
+ * The OpenCode plugin of a terminal session, embedded as a string constant: it reports the session's turns to Gugu and
+ * is the session's native input (`@gugu/session-core/agents/native-input`). It runs inside the OpenCode server the
+ * terminal starts (2.x `setup`; 1.x is below the terminal's runtime floor). It is the `index.js` of a directory the
+ * config names by absolute path: nothing is installed and nothing is written to the workspace.
  * The posted bodies are the ones `parseOpencodeHook` reads.
  */
 export const OPENCODE_STATUS_PLUGIN_CONTENT = `\
-/* global AbortSignal, fetch, process */
+/* global AbortSignal, fetch, process, setTimeout */
+
+function hookUrl(path) {
+  return \`http://127.0.0.1:\${process.env.GUGU_HOOK_PORT}\${path}\`;
+}
+
+function hookHeaders(extra) {
+  return { 'X-Gugu-Token': process.env.GUGU_HOOK_TOKEN, 'X-Gugu-Pty-Id': process.env.GUGU_PTY_ID, ...extra };
+}
+
+const hooked = () => Boolean(process.env.GUGU_HOOK_PORT && process.env.GUGU_HOOK_TOKEN && process.env.GUGU_PTY_ID);
 
 async function post(type, body) {
-  const port = process.env.GUGU_HOOK_PORT;
-  const token = process.env.GUGU_HOOK_TOKEN;
-  const ptyId = process.env.GUGU_PTY_ID;
-  if (!port || !token || !ptyId) return;
+  if (!hooked()) return;
   try {
-    await fetch(\`http://127.0.0.1:\${port}/hook\`, {
+    await fetch(hookUrl('/hook'), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Gugu-Token': token,
-        'X-Gugu-Pty-Id': ptyId,
-        'X-Gugu-Event-Type': type,
-      },
+      headers: hookHeaders({ 'Content-Type': 'application/json', 'X-Gugu-Event-Type': type }),
       body: JSON.stringify(body),
       // Later events wait for this one, and the host answers only once it has handled it.
       signal: AbortSignal.timeout(2000),
@@ -37,13 +38,8 @@ async function post(type, body) {
   }
 }
 
-async function reportResumedSession() {
-  const sessionId = process.env.${OPENCODE_RESUMED_SESSION_ENV};
-  if (sessionId) await post('session', { sessionId });
-}
-
 // Events are handled one at a time: the host must see a turn's edges in the order they happened.
-function createReporter(readSession) {
+function createReporter(readSession, onRoot) {
   const isRoot = new Map();
   let queue = Promise.resolve();
 
@@ -61,49 +57,14 @@ function createReporter(readSession) {
     queue = queue
       .then(async () => {
         if (!(await root(sessionID))) return;
-        if (hook[0] === 'start') await post('session', { sessionId: sessionID });
+        if (hook[0] === 'start') {
+          onRoot(sessionID);
+          await post('session', { sessionId: sessionID });
+        }
         await post(hook[0], hook[1]);
       })
       .catch((error) => console.error('[gugu-status]', error));
     return queue;
-  };
-}
-
-const sessionOf = (properties) => properties.sessionID ?? properties.info?.id;
-
-// OpenCode 1.x repeats \`busy\` on every step and sends \`idle\` after an error too, so only edges are reported.
-function createV1Mapper() {
-  const busy = new Set();
-  const titles = new Map();
-  return ({ type, properties = {} }) => {
-    const sessionID = sessionOf(properties);
-    switch (type) {
-      case 'session.updated':
-        if (titles.get(sessionID) === properties.info.title) return undefined;
-        titles.set(sessionID, properties.info.title);
-        return ['title', { title: properties.info.title }];
-      case 'session.status':
-        if (properties.status.type !== 'busy' || busy.has(sessionID)) return undefined;
-        busy.add(sessionID);
-        return ['start', {}];
-      case 'session.idle':
-        return busy.delete(sessionID) ? ['stop', {}] : undefined;
-      case 'session.error':
-        if (!busy.delete(sessionID)) return undefined;
-        return properties.error?.name === 'MessageAbortedError'
-          ? ['stop', { outcome: 'cancelled' }]
-          : ['error', { message: properties.error?.data?.message }];
-      case 'permission.asked':
-        return ['wait', { waitKind: 'approval', waitId: properties.id, title: properties.permission }];
-      case 'question.asked':
-        return ['wait', { waitKind: 'question', waitId: properties.id }];
-      case 'permission.replied':
-      case 'question.replied':
-      case 'question.rejected':
-        return ['wait_resolved', { waitId: properties.requestID }];
-      default:
-        return undefined;
-    }
   };
 }
 
@@ -133,22 +94,70 @@ function mapV2(type, data) {
   }
 }
 
+// Messages Gugu hands this session (agents/native-input.ts): each is submitted to the session the person sees and
+// answered with what OpenCode made of it. The ack is the read, so it says only what OpenCode said.
+// \`input.repoll()\` ends the poll in flight, so a poll that named no session yet does not sit out its hold once one starts.
+async function takeInput(ctx, stopped, sessionNow, input) {
+  while (!stopped.signal.aborted) {
+    let frame;
+    const poll = new AbortController();
+    input.repoll = () => poll.abort();
+    try {
+      const session = sessionNow();
+      const query = session ? \`?session=\${encodeURIComponent(session)}\` : '';
+      const signal = AbortSignal.any([stopped.signal, poll.signal]);
+      const response = await fetch(hookUrl(\`/input\${query}\`), { headers: hookHeaders({}), signal });
+      if (response.status !== 200) {
+        // 204: nothing for now. Anything else: the host is restarting or refused us; do not spin.
+        if (response.status !== 204) await new Promise((resolve) => setTimeout(resolve, 1000));
+        continue;
+      }
+      frame = await response.json();
+    } catch {
+      if (!stopped.signal.aborted && !poll.signal.aborted) await new Promise((resolve) => setTimeout(resolve, 500));
+      continue;
+    }
+    input.repoll = () => {};
+    let ack;
+    try {
+      // The same id again (a frame offered again after a lost ack) returns the item OpenCode already holds.
+      const item = await ctx.session.prompt({
+        sessionID: sessionNow(),
+        id: \`msg_gugu\${frame.id.replace(/[^0-9A-Za-z]/g, '')}\`,
+        text: frame.text,
+        delivery: 'steer',
+      });
+      ack = { key: frame.key, ok: true, nativeId: item.id };
+    } catch (error) {
+      ack = { key: frame.key, ok: false, error: String(error?.message ?? error) };
+    }
+    try {
+      await fetch(hookUrl('/input-ack'), {
+        method: 'POST',
+        headers: hookHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(ack),
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch {
+      // The host offers the same frame to the next poll; OpenCode answers it with the same item.
+    }
+  }
+}
+
 export default {
   id: 'gugu-status',
 
-  async server({ client }) {
-    await reportResumedSession();
-    const toHook = createV1Mapper();
-    const report = createReporter(async (id) => (await client.session.get({ path: { id }, throwOnError: true })).data);
-    return {
-      event: ({ event }) => report(sessionOf(event.properties ?? {}), toHook(event)),
-    };
-  },
-
   async setup(ctx) {
-    await reportResumedSession();
+    // The session this terminal opened: a resumed one is named before its first turn, a new one at its first start.
+    let rootSession = process.env.${OPENCODE_RESUMED_SESSION_ENV} || null;
+    if (rootSession) await post('session', { sessionId: rootSession });
     const stopped = new AbortController();
-    const report = createReporter((sessionID) => ctx.session.get({ sessionID }));
+    const input = { repoll: () => {} };
+    const report = createReporter((sessionID) => ctx.session.get({ sessionID }), (sessionID) => {
+      if (rootSession === sessionID) return;
+      rootSession = sessionID;
+      input.repoll();
+    });
     (async () => {
       for await (const { type, data } of ctx.event.subscribe({ signal: stopped.signal })) {
         report(data.sessionID ?? data.form?.sessionID, mapV2(type, data));
@@ -156,6 +165,7 @@ export default {
     })().catch((error) => {
       if (!stopped.signal.aborted) console.error('[gugu-status]', error);
     });
+    if (hooked()) void takeInput(ctx, stopped, () => rootSession, input);
     return () => stopped.abort();
   },
 };

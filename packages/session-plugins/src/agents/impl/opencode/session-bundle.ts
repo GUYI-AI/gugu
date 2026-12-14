@@ -123,24 +123,20 @@ export const opencodeSessionBundleDescriptor = {
     'tui': {
       identity: 'addressable',
       messageTransport: 'local-session',
-      // 忙时可见 TUI 读到同一次 read 里的「回车 + 下一段输入」时,下一段并进了回车要提交的那一行:
-      // 人按的回车和 1ms 后到的群消息成了**一条**排队提示(#5588)。
-      terminalInput: {
-        submitSeparationMs: 30,
-        evidence: 'https://github.com/GUYI-AI/gugu/pull/5588',
-        measurement:
-          '2026-12-13,OpenCode 1.18.25,mac1,产品实例里一个正在跑 sleep 200 的 tui 会话。直接对它的 PTY 写:'
-          + '两个字符 + 回车,隔 N ms 再写一段 bracketed paste + 回车,唯一自变量是 N,看 TUI 的排队列表:'
-          + '0/10ms 并成一条(「d10SEP-10」),15/20/25/30/100/300ms 都是两条(15/20/25 各测两次)⇒ 阈值落在 10–15ms 之间。'
-          + '30 = 在首个通过值 15ms 之上留一倍余量,与 Codex 同法。'
-          + '重测:同样扫 N;判据 keystroke-injection.test.ts 里「types a message after the line the person is typing」那一格。',
+      // Gugu's messages go in through the gugu-status plugin's own `session.prompt`, not typed into the TUI, so a
+      // person's half-typed line is never touched (#5588). Measured 2026-12-14 on mac1, OpenCode 2.5.1 in a tmux TUI:
+      // a message submitted while `half typed draft XYZ` sat unsent in the input box was answered and the draft stayed
+      // as it was; a busy session answered the submit in 5 ms and took the message at its next step (19 s later).
+      nativeInput: {
+        channel: 'harness-extension',
+        evidence: 'anomalyco/opencode@d98c6c183c72 packages/plugin/src/promise/adapter.ts:711 (session.prompt), packages/protocol/src/groups/session.ts:383-402',
       },
     },
   },
   runtimeCompatibility: {
     'acp': { kind: 'semver-supported-floor', supportedFloor: '1.18.0', versionArgs: ['--version'] },
-    // 1.18.23 is the first version this leg was measured on; 2.x starts the same way.
-    'tui': { kind: 'semver-supported-floor', supportedFloor: '1.18.23', versionArgs: ['--version'] },
+    // Its native input is the 2.x plugin API (`setup` with `ctx.session.prompt`); 1.x has no way in but typed keys.
+    'tui': { kind: 'semver-supported-floor', supportedFloor: '2.0.0', versionArgs: ['--version'] },
   },
   /**
    * spec `mcp-session-toggle` —— 这家怎么在会话级关掉一台 MCP server。
