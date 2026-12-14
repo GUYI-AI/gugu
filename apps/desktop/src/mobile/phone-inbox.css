@@ -12,6 +12,9 @@
   line-height: var(--phone-name-line);
   letter-spacing: normal;
 }
+[data-phone-shell] [data-phone-root-list='contacts'] .gg-pane-header .gg-pane-heading-title[data-title-level='page'] {
+  letter-spacing: -0.02em;
+}
 [data-phone-shell] [data-phone-root-list='chats'] .gg-pane-header[data-mobile] {
   min-height: 48px;
   padding-bottom: 0;

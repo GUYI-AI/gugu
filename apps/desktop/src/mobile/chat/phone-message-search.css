@@ -86,7 +86,7 @@
   padding: 8px 0 0;
 }
 [data-phone-message-search] [data-global-search-scope='everywhere'] .gg-global-search-recent > div {
-  padding: 0;
+  padding: 0 4px 8px 0;
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
   color: var(--muted-fg);

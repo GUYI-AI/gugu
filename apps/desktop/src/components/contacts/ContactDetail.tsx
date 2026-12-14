@@ -62,7 +62,7 @@ function CommonGroups({
 
   return (
     <div className={detailBlockClass}>
-      <div className={cn(detailCaptionClass, '!mb-2')}>{ct('commonGroups.title')}</div>
+      <div className={cn(detailCaptionClass, 'gg-common-groups-label !mb-2')}>{ct('commonGroups.title')}</div>
       {groups.length === 0 ? (
         <div className={detailNoticeClass}>
           {memberships.state === 'ready' ? ct('commonGroups.empty') : <RosterNotice state={memberships.state} />}

@@ -325,7 +325,7 @@ function MemberPickerHeader({ title, mobile, phoneCreateGroup, back, close }: {
     <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pb-2' : '!px-5 !pt-4 !pb-3', standardPhone && '!pt-3')}>
       {back ?? (mobile ? close : null)}
       <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', standardPhone && 'text-center')}>{title}</h3>
-      {mobile && !back ? <span aria-hidden className="w-[var(--control-h-touch)]" /> : close}
+      {mobile && phoneCreateGroup && back ? null : mobile && !back ? <span aria-hidden className="w-[var(--control-h-touch)]" /> : close}
     </div>
   )
 }
@@ -381,7 +381,7 @@ function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked,
       className={cn(locked && 'opacity-60')}
       leading={<>
         {!checkAtEnd && <SelectionCheckbox checked={checked} />}
-        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={mobile ? 'md' : 'sm'} isAgent={isAgent} />
+        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={checkAtEnd ? 36 : mobile ? 'md' : 'sm'} isAgent={isAgent} />
       </>}
       title={nameText}
       accessory={mobile ? marks : <>{marks}{faint ? <span className="min-w-0 flex-1 truncate !pl-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{faint}</span> : null}</>}

@@ -30,10 +30,7 @@ import { AwaitingNetwork } from '@/components/connection/LinkDown'
 const joinRequestLog = rendererLogger('contacts/group-join-requests')
 
 
-// @@@2088 分段切换器收敛到 app 既有 tab 语言(下划线指示,--primary / --text-secondary / --border-subtle token),
-// 不再自成一套 pill 胶囊形状。
-// border-color 只在 active/inactive 各给一次(base 不带)——同元素上两个 border-color utility 会被 Tailwind
-// 生成序裁决、className 顺序不作数(#2103 真机审:base 的 border-transparent 曾盖掉 active 的 accent 下划线)。
+// @@@2088 Reuse the accessible segmented tabs; phone F12 uses signed pills with inline counts.
 const requestTabsClass = 'nfp-reqtabs mx-3.5 mb-3'
 const requestBodyClass = 'nfp-reqbody flex-1 overflow-y-auto px-2 py-0.5'
 const requestEmptyClass = 'nfp-req-empty !py-[54px] text-center text-[length:var(--font-body)] text-[var(--text-secondary)]'
@@ -51,8 +48,10 @@ function FriendRequestItem({
   entry,
   onAccept,
   onReject,
+  phone,
 }: {
   entry: FriendRequestEntry
+  phone: boolean
   onAccept: () => Promise<void>
   onReject: () => Promise<void>
 }) {
@@ -86,7 +85,7 @@ function FriendRequestItem({
     <>
       <RequestRow
         avatar={peer ? (
-          <Avatar name={peer.display_name} avatarUrl={peer.avatar} seed={peer.id} size="sm" isAgent={peer.type === 'agent'} />
+          <Avatar name={peer.display_name} avatarUrl={peer.avatar} seed={peer.id} size={phone ? 36 : "sm"} isAgent={peer.type === 'agent'} />
         ) : (
           <div style={stylePlaceholderAvatar} />
         )}
@@ -197,6 +196,7 @@ function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoi
 // 桌面 master-detail 常驻双栏不传 → 不渲染（控件要么真生效要么不渲染）。
 const REQ_PANEL_F = 'gg-req-panel-friends'
 const REQ_PANEL_A = 'gg-req-panel-agents'
+const requestTabLabel = (label: string, count: number) => count > 0 ? `${label} ${count}` : label
 
 export function NewFriendsPanel({ onOpenGroupChat, onBack, focusGroups }: { onOpenGroupChat?: (group: ContactGroupChat) => void; onBack?: () => void; focusGroups?: boolean }) {
   const { t } = useTranslation('contacts')
@@ -239,9 +239,9 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack, focusGroups }: { onOp
   // SegmentedTabs 的键盘处理依赖 items 的身份；行内字面量每次渲染都是新对象，
   // 那个 useCallback 就等于没写。只有待处理数量变了才需要新身份。
   const tabItems = useMemo(() => [
-    { value: 'f' as const, label: t('friendRequests.friendsTab'), badge: friendPendingCount, panelId: REQ_PANEL_F },
-    { value: 'a' as const, label: t('friendRequests.agentTab'), badge: agentPendingCount, panelId: REQ_PANEL_A },
-    { value: 'g' as const, label: t('friendRequests.groupTab'), badge: groupPendingCount, panelId: 'gg-req-panel-groups' },
+    { value: 'f' as const, label: requestTabLabel(t('friendRequests.friendsTab'), friendPendingCount), panelId: REQ_PANEL_F },
+    { value: 'a' as const, label: requestTabLabel(t('friendRequests.agentTab'), agentPendingCount), panelId: REQ_PANEL_A },
+    { value: 'g' as const, label: requestTabLabel(t('friendRequests.groupTab'), groupPendingCount), panelId: 'gg-req-panel-groups' },
   ], [friendPendingCount, agentPendingCount, groupPendingCount, t])
 
   // 同意别人加我的 Agent 会建一个「主人 + Agent + 对方」小群,直接带过去;真人好友那一行就地变成「已添加」。
@@ -260,6 +260,7 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack, focusGroups }: { onOp
     <FriendRequestItem
       key={entry.request.id}
       entry={entry}
+      phone={Boolean(onBack)}
       onAccept={() => acceptFriendRequest(entry.request.id)}
       onReject={() => rejectRequest(entry.request.id)}
     />
@@ -344,14 +345,13 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack, focusGroups }: { onOp
           这里可发现，否则「角标 1 + 默认 tab 空态」= 幽灵请求。 */}
       {/* @@@2088 分段切换器收敛到共享 <SegmentedTabs>：原来这里是两个裸 <button>，
           Tab 到得了，但没有 role=tab / aria-selected，读屏听不出「这是一组标签、当前第几个」，
-          也不接 ←/→。全 app 四处手写标签，这是其一。选中态统一使用品牌 --primary，且不再叠字重——
-          calm-ui：一条下划线已经把状态说清楚了。 */}
+          也不接 ←/→。F12 改视觉为胶囊，不另写键盘行为。 */}
       <div className={requestTabsClass}>
         <SegmentedTabs
           items={tabItems}
           value={activeTab}
           onChange={setActiveTab}
-          variant="underline"
+          variant="pill"
           ariaLabel={t('friendRequests.sectionsLabel')}
         />
       </div>

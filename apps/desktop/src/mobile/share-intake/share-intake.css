@@ -86,6 +86,7 @@
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
   font-weight: 600;
+  letter-spacing: -0.025em;
   text-align: start;
 }
 :root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header {
@@ -102,12 +103,13 @@
 :root[data-phone-root] .gg-phone-share-picker [data-share-intake-search] {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   margin-block: 16px 0;
+  margin-inline-start: 8px;
 }
 :root[data-phone-root] .gg-phone-share-picker [data-slot='search-field'] {
   min-height: 44px;
-  width: min(217px, calc(100% - 52px));
+  width: min(217px, calc(100% - 48px));
   padding-inline: 16px;
   border-color: transparent;
   border-radius: 100px;
@@ -132,5 +134,16 @@
   margin-inline: 12px;
   gap: 12px;
   border-radius: 0;
-  border-block-end: 1px solid var(--border-subtle);
+  --phone-picker-fine: color-mix(in oklab, var(--fg) 6%, transparent);
+  border-block-end: 1px solid var(--phone-picker-fine);
+}
+
+:root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header > [data-slot='icon-button'] {
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--fg);
+}
+:root[data-phone-root] .gg-phone-share-picker :is(.gg-chat-picker-header > [data-slot='icon-button'], .gg-share-search-clear) svg {
+  width: 24px;
+  height: 24px;
 }

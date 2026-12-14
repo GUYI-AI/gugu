@@ -99,10 +99,30 @@
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
   font-weight: 600;
+  letter-spacing: -0.025em;
 }
-[data-phone-shell] .gg-partner-page .nfp-reqtabs { margin: 4px 16px 12px; }
+[data-phone-shell] .gg-partner-page .nfp-reqtabs { margin: 12px 20px 12px; }
 [data-phone-shell] .gg-partner-page .nfp-reqtabs [role='tab'] {
-  min-height: 44px;
+  min-height: 36px;
+  border-radius: 100px;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+[data-phone-shell] .gg-partner-page .nfp-reqtabs [aria-selected='true'] {
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow {
+  padding-inline-start: 12px;
+  gap: 12px;
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow > div:last-child > button {
+  min-height: 36px;
+  padding-inline: 6px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fg);
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
 }
@@ -178,6 +198,7 @@
   min-height: 44px;
   border-radius: 50%;
 }
+[data-phone-shell] [data-phone-directory-profile] .gg-common-groups-label { letter-spacing: -0.025em; }
 [data-phone-shell] [data-phone-directory-profile] .gg-directory-group-row {
   min-height: 56px;
   padding-inline: 0;
@@ -195,6 +216,7 @@
   gap: 12px;
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
+  letter-spacing: -0.025em;
 }
 [data-phone-shell] [data-partner-page] > div > .window-drag-region > span:has(> [data-slot='icon-button']) {
   margin: 0;

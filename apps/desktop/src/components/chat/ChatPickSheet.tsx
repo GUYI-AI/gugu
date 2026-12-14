@@ -67,6 +67,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
   const { sections, selected, query, single = false } = props
+  const avatarSize = mobile ? (props.mobileSearchClear ? 36 : 'md') : 'sm'
   const keys = usePickKeys(sections, query, !mobile && query.trim() !== '')
   // A chip outlives the search that hid its row.
   const seen = useRef(new Map<string, PickItem>()).current
@@ -89,7 +90,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       mobile={mobile}
       style={topic ? TOPIC_ROW_STYLE : undefined}
       onClick={() => props.onToggle(item.id)}
-      leading={<>{!single && <SelectionCheckbox checked={checked} />}{item.face(mobile ? 'md' : 'sm')}</>}
+      leading={<>{!single && <SelectionCheckbox checked={checked} />}{item.face(avatarSize)}</>}
       title={highlightText(item.name, query.trim())}
       accessory={item.badge}
       meta={item.trailing}

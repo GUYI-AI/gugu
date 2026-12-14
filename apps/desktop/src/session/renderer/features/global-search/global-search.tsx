@@ -98,14 +98,15 @@ const filtersFoundNothing = (scopes: readonly SearchChip[]) =>
   scopes.some((chip) => chip.kind === 'type' && chip.type === 'starred') ? 'globalSearch.noStarred' : 'globalSearch.noneForFilters'
 
 const searchPanelScope = (chatId: string | null) => chatId ? 'conversation' : 'everywhere'
-const searchLinkIcon = (chatId: string | null, rootIcon: IconComponent) => chatId ? Link : rootIcon
+const scopedSearchIcon = (chatId: string | null, rootIcon: IconComponent, scopedIcon: IconComponent) => chatId ? scopedIcon : rootIcon
 
 /** Search chats and local sessions. Opening a result yields focus to it instead of returning focus to the opener. */
-export function GlobalSearch({ sessions, onClose, onOpen, rootLinkIcon = Link }: {
+export function GlobalSearch({ sessions, onClose, onOpen, rootLinkIcon = Link, rootRecentIcon = History }: {
   sessions: boolean
   onClose: () => void
   onOpen: () => void
   rootLinkIcon?: IconComponent
+  rootRecentIcon?: IconComponent
 }) {
   const { translate } = useSessionMessages()
   const { text, chips, facet, selectedId } = useSearchSession()
@@ -181,10 +182,11 @@ export function GlobalSearch({ sessions, onClose, onOpen, rootLinkIcon = Link }:
       run: () => { updateSearchSession({ text: 'from:', selectedId: null }); inputRef.current?.focus() } },
     { key: 'date', icon: <Clock size={16} />, label: translate('globalSearch.quick.date'), scoped: true,
       run: (target) => target.parentElement?.querySelector<HTMLInputElement>('input[type=date]')?.showPicker() },
-    ...([['media', Image], ['file', FileText], ['link', searchLinkIcon(inChat, rootLinkIcon)], ['mention', AtSign], ['starred', Star]] as const)
+    ...([['media', Image], ['file', FileText], ['link', scopedSearchIcon(inChat, rootLinkIcon, Link)], ['mention', AtSign], ['starred', Star]] as const)
       .map(([key, Icon]) => ({ key, icon: <Icon size={16} />, label: translate(`globalSearch.kind.${key}`), run: () => addKind(key) })),
   ]
   const recentScope = inChat ?? EVERYWHERE
+  const RecentIcon = scopedSearchIcon(inChat, rootRecentIcon, History)
   const [, setForgotten] = useState(0)
   const move = (direction: 1 | -1) => {
     if (!selected) return
@@ -253,7 +255,7 @@ export function GlobalSearch({ sessions, onClose, onOpen, rootLinkIcon = Link }:
           {recent.map((words) => (
             <button type="button" key={words} onClick={() => updateSearchSession({ text: words, selectedId: null })}
               className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-foreground/75 hover:bg-foreground/[0.06] max-sm:min-h-11">
-              <History size={14} className="text-foreground/40" />{words}
+              <RecentIcon size={14} className="text-foreground/40" />{words}
             </button>
           ))}
         </div>
