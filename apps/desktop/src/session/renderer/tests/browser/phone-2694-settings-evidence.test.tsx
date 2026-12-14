@@ -150,6 +150,19 @@ it.each([['light', false], ['dark', false], ['light', true]] as const)(
     const deviceInfo = [...detailBlock.querySelectorAll(':scope > div[data-sent]')].at(-1)!
     const version = detailBlock.querySelector(':scope > div:last-of-type')!
     const omit = detailBlock.querySelector(':scope > label')!
+    const toggle = omit.querySelector('[role="switch"]')!
+    const track = toggle.querySelector<HTMLElement>('[data-slot="switch-track"]')!
+    const thumb = toggle.querySelector('[data-slot="switch-thumb"]')!
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    const frame = track.getBoundingClientRect(), knob = thumb.getBoundingClientRect()
+    expect([Math.round(frame.x), frame.width, frame.height]).toEqual([276, 44, 28])
+    expect([knob.x - frame.x, knob.y - frame.y, knob.width, knob.height]).toEqual([4, 4, 20, 20])
+    expect(getComputedStyle(track).boxShadow).toBe('none')
+    const expected = document.createElement('span')
+    expected.style.backgroundColor = 'var(--selected)'
+    track.append(expected)
+    expect(getComputedStyle(track).backgroundColor).toBe(getComputedStyle(expected).backgroundColor)
+    expected.remove()
     const add = popup.querySelector('.gg-feedback-add-shot')!
     const cancel = popup.querySelector('.gg-feedback-cancel')!
     expect(description.getBoundingClientRect().top - title.getBoundingClientRect().top).toBeCloseTo(35, 0)

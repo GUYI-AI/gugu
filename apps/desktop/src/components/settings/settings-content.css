@@ -295,21 +295,23 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   color: var(--bg);
 }
 
-.gg-settings-detail[data-mobile] .gg-settings-row [data-slot='switch-track'],
-[data-testid='feedback-modal'][data-sheet-mobile='true'] [data-slot='switch-track'] {
-  width: 40px;
-  height: 24px;
+:is(.gg-settings-detail[data-mobile] .gg-settings-row, [data-testid='feedback-modal'][data-sheet-mobile='true']) [data-slot='switch-track'] {
+  inline-size: 44px;
+  block-size: 28px;
 }
-.gg-settings-detail[data-mobile] .gg-settings-row [data-slot='switch-thumb'],
-[data-testid='feedback-modal'][data-sheet-mobile='true'] [data-slot='switch-thumb'] {
+:is(.gg-settings-detail[data-mobile] .gg-settings-row, [data-testid='feedback-modal'][data-sheet-mobile='true']) [data-slot='switch']:not([data-checked]) [data-slot='switch-track'] {
+  background: var(--selected);
+  box-shadow: none;
+}
+:is(.gg-settings-detail[data-mobile] .gg-settings-row, [data-testid='feedback-modal'][data-sheet-mobile='true']) [data-slot='switch-thumb'] {
   --switch-thumb: var(--color-white);
-  width: 18px;
-  height: 18px;
+  inset-inline-start: 4px;
+  inset-block-start: 4px;
+  inline-size: 20px;
+  block-size: 20px;
 }
-.gg-settings-detail[data-mobile] .gg-settings-row [data-slot='switch-thumb'][data-checked],
-[data-testid='feedback-modal'][data-sheet-mobile='true'] [data-slot='switch-thumb'][data-checked] {
-  translate: 16px 0;
-}
+:is(.gg-settings-detail[data-mobile] .gg-settings-row, [data-testid='feedback-modal'][data-sheet-mobile='true']) [data-slot='switch-thumb'][data-checked] { translate: 16px 0; }
+[dir='rtl'] :is(.gg-settings-detail[data-mobile] .gg-settings-row, [data-testid='feedback-modal'][data-sheet-mobile='true']) [data-slot='switch-thumb'][data-checked] { translate: -16px 0; }
 
 .phone-market .phone-market-tabs [role='tablist'] {
   justify-content: flex-start;
