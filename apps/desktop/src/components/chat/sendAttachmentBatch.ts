@@ -171,9 +171,11 @@ async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, p
     const prepared = await preparing
     await args.outbox.commitAttachment(row.message, prepared, {
       message_id: row.message.id, chat_id: args.chatId, sender_user_id: args.senderId,
-      file_name: file.name || 'file', content_type: resolveFileMimeType(file), to_user_ids: args.toUserIds ?? [],
+      file_name: file.name || 'file', content_type: resolveFileMimeType(file),
       reply_to_message_id: args.replyToMessageId ?? null, thread_root_id: args.threadRootId ?? null,
       is_thread_root: !!args.isThreadRoot, is_whisper: !!args.isWhisper,
+      // No one named: no list, as a text sends none, so a reply to your own message goes where that message went.
+      ...(args.toUserIds ? { to_user_ids: args.toUserIds } : {}),
       ...(words?.caption ? { caption: words.caption } : {}),
       ...(words?.annotations?.length ? { annotations: words.annotations } : {}),
       ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size } : {}),

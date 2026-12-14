@@ -3243,7 +3243,7 @@ async function ownerNotificationFile(args, deps) {
 function attachmentMessageMeta({ toUserIds, replyToMessageId, caption }) {
   const said = String(caption ?? '').trim()
   return {
-    to_user_ids: toUserIds ?? [],
+    ...(toUserIds ? { to_user_ids: toUserIds } : {}),
     thread_root_id: null,
     ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
     ...(said ? { caption: said } : {}),
