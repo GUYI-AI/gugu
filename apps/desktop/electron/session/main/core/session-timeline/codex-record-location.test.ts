@@ -273,7 +273,7 @@ it('reads a two-turn record from Gugu\'s managed root when the person\'s profile
   if (!location.supported) throw new Error(location.reason);
   const timeline = await createSessionTimeline(createSessionRecordSource(location.locator, { readMode: 'snapshot' }), { sessionId: 'no-profile' });
   cleanups.push(() => timeline.dispose());
-  const messages = timeline.getSnapshot().turns.flatMap(turn => turn.items)
+  const messages = (await timeline.getSnapshot()).turns.flatMap(turn => turn.items)
     .flatMap(item => item.kind === 'message' && item.role === 'assistant' ? [item.text] : []);
   expect(messages).toEqual(['LATEST0316-R1 完成', 'LATEST0316-R2 真排队完成']);
 });
