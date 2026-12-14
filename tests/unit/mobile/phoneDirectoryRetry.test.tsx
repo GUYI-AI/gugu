@@ -16,6 +16,9 @@ vi.mock('@renderer/lib/remote-sessions/session-list-cache', () => ({ readCachedS
 vi.mock('@/lib/cloudComputer', async original => ({ ...await original<typeof import('@/lib/cloudComputer')>(), useCloudComputer: () => null, cloudSnapshotOf: () => null }))
 vi.mock('@/lib/notices', () => ({ notify: vi.fn() }))
 
+// Projects preloads this lazy page at idle; neither journal retry opens the composer.
+vi.mock('@/mobile/agent-watch/CreateSessionPage', () => ({ CreateSessionPage: () => null }))
+
 const id = 'phone-abc-user-1'
 const phone = device(id, [], { platform: 'android', is_current_device: true, is_online: true, capabilities: { host_kind: 'phone', terminals: [], runtimes: [] } })
 const saved = { ownerId: 'user-1', deviceId: id, status: 'stopped', ready: false, taskTimeline: true,
