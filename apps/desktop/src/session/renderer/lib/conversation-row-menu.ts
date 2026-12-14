@@ -48,23 +48,29 @@ const CONVERSATION_MENU_EXCLUDES: MenuExcludes<ConversationMenuEntry, Conversati
 const messaging = (key: string): MenuLabel => ({ ns: 'messaging', key })
 const contacts = (key: string): MenuLabel => ({ ns: 'contacts', key })
 
+// Keep the chat-list order on every surface. A contact without a chat cannot offer read at all;
+// otherwise keep its position and disable it when there is nothing to mark read.
+function commonActions(
+  state: Pick<ConversationRowMenuState, 'pinned' | 'hasUnread' | 'notificationsMuted'>,
+  canRead = true,
+): MenuTableItem<'pin' | 'mark-read' | 'notifications'>[] {
+  return [
+    { id: 'pin', label: messaging(state.pinned ? 'chatList.unpin' : 'chatList.pin'), icon: state.pinned ? 'unpin' : 'pin' },
+    ...(canRead || state.hasUnread ? [{ id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read', disabled: !state.hasUnread } as const] : []),
+    { id: 'notifications', label: messaging(state.notificationsMuted ? 'chatList.enableNotifications' : 'chatList.disableNotifications'), icon: 'bell' },
+  ]
+}
+
 /**
  * The whole table, in order, before any entry leaves anything out. Ordered by menu-table.ts @@@menu-order; there is no
  * click data, so each row says why it sits where it does.
  */
-function allItems(state: ConversationRowMenuState): ConversationMenuItem[] {
+function allItems(state: ConversationRowMenuState, canRead: boolean): ConversationMenuItem[] {
   const items: ConversationMenuItem[] = [
     // Message: what a contacts row is opened for (excluded wherever clicking the row already opens it).
     { id: 'open-chat', label: contacts('contextMenu.startChat'), icon: 'chat' },
-    // Mark read, while something is unread. Several times a day, triaging.
-    ...(state.hasUnread ? [{ id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read' } as const] : []),
+    ...commonActions(state, canRead),
   ]
-  items.push(
-    // Pin: a few times a week, keeping the conversations in hand at the top.
-    { id: 'pin', label: messaging(state.pinned ? 'chatList.unpin' : 'chatList.pin'), icon: state.pinned ? 'unpin' : 'pin' },
-    // Notifications: about weekly, muting a group that got noisy (and back).
-    { id: 'notifications', label: messaging(state.notificationsMuted ? 'chatList.enableNotifications' : 'chatList.disableNotifications'), icon: 'bell' },
-  )
   // 更多 — alias: set once per friend.
   if (state.friend) items.push({ id: 'set-alias', label: contacts('contextMenu.setAlias'), icon: 'alias', fold: true })
   // 更多 — the group's topics, as one list: only a list of one group's topics offers it (the topics popup).
@@ -78,7 +84,7 @@ function allItems(state: ConversationRowMenuState): ConversationMenuItem[] {
 
 /** The menu one entry shows: the table minus that entry's documented exclusions (menu-table.ts `entryItems`). */
 export function conversationMenu(entry: ConversationMenuEntry, state: ConversationRowMenuState, handled: ReadonlySet<ConversationRowAction>): ConversationMenuItem[] {
-  return entryItems('Conversation', entry, allItems(state), CONVERSATION_MENU_EXCLUDES, handled)
+  return entryItems('Conversation', entry, allItems(state, handled.has('mark-read')), CONVERSATION_MENU_EXCLUDES, handled)
 }
 
 type ChatScopeRow = { id: string; kind: string | null; source_chat_id?: string | null }
@@ -118,9 +124,7 @@ type PersonalConversationMenuState = {
 export function personalConversationMenu(state: PersonalConversationMenuState): MenuTableItem<PersonalConversationAction>[] {
   const items: MenuTableItem<PersonalConversationAction>[] = [
     ...(state.inSplit ? [{ id: 'leave-split', label: { ns: 'session', key: 'screen.leaveSplit' }, icon: 'leave' } as const] : []),
-    { id: 'pin', label: messaging(state.pinned ? 'chatList.unpin' : 'chatList.pin'), icon: 'pin' },
-    { id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read', disabled: !state.hasUnread },
-    { id: 'notifications', label: messaging(state.notificationsMuted ? 'chatList.enableNotifications' : 'chatList.disableNotifications'), icon: 'bell' },
+    ...commonActions(state),
   ]
   if (state.canHide) items.push({ id: 'hide-chat', label: messaging('chatList.hide'), icon: 'hide' })
   if (state.canRenameAgent) items.push({ id: 'rename-agent', label: { ns: 'contacts', key: 'agentName.editAction' }, icon: 'rename' })
