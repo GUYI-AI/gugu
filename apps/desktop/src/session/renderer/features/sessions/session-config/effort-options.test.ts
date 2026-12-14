@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { i18n } from '@/i18n';
-import { harnessCatalogToEfforts } from '@shared/core/agents/create-efforts';
+import { harnessCatalogToEfforts, harnessCatalogToModelsCapability, resolveCreateEfforts, resolveInitialEffort } from '@shared/core/agents/create-efforts';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { CODEX_EFFORT_OPTIONS } from '../../../../../../../../packages/session-plugins/src/agents/impl/codex/efforts';
 import { localizeEffortOptions } from './effort-options';
@@ -50,4 +50,36 @@ it.each([
   expect(codex?.ultra.description).toBe(codexHint);
   expect(hermes?.high).toEqual(codex?.high);
   expect(options.ultra).toEqual({ name: 'Ultra', disabled: true });
+});
+
+it('projects only an advertised Persistent level and keeps the choice literal', () => {
+  const model = 'future-native-model';
+  const other = 'other-native-model';
+  const ids = Object.keys(CODEX_EFFORT_OPTIONS);
+  expect(ids).not.toContain('persistent'); // The platform Codex catalog uses this allowlist.
+  const state = {
+    kind: 'ready' as const,
+    models: [model, other].map(id => ({ id, name: id })),
+    selected: model,
+    efforts: ['medium', 'ultra', 'persistent'].map(id => ({ id, name: id })),
+    selectedEffort: 'persistent',
+  };
+  const input = {
+    state, model, platformModel: null, leg: 'acp' as const,
+    effortCapability: { kind: 'selectable' as const, effortOptions: CODEX_EFFORT_OPTIONS },
+    staticModelsCapability: undefined,
+  };
+  const unoffered = { ...state, efforts: state.efforts.filter(({ id }) => id !== 'persistent') };
+
+  expect.soft(harnessCatalogToModelsCapability(state, ids)?.modelOptions).toEqual({
+    [model]: { name: model, effortIds: ['medium', 'ultra', 'persistent'], defaultEffortId: 'persistent' },
+    [other]: { name: other },
+  });
+  expect(resolveInitialEffort(resolveCreateEfforts(input), 'persistent')).toBe('persistent');
+  expect(resolveCreateEfforts({ ...input, model: other })?.options.persistent).toBeUndefined();
+  expect(harnessCatalogToModelsCapability(unoffered, ids)?.modelOptions[model])
+    .toEqual({ name: model, effortIds: ['medium', 'ultra'] });
+  expect(resolveCreateEfforts({ ...input, state: unoffered })?.options.persistent).toBeUndefined();
+  expect(resolveCreateEfforts({ ...input, platformModel: { reasoningEfforts: ['medium', 'ultra', 'persistent'] } })?.options.persistent)
+    .toBeUndefined();
 });

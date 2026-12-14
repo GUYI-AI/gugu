@@ -631,17 +631,17 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
     await vi.waitFor(() => expect(unregisteredAgents).toEqual(['agent-1']))
     await vi.waitFor(() => expect(restoredBlockers).toEqual(['agent-1']))
   })
-  it('完全访问经 bundle 进入 thread/start,且 model / effort 仍同时在 argv', async () => {
+  it.each(['high', 'persistent'])('keeps model and %s in app-server argv even with a separate thread permission', async (effort) => {
     await provisionAndOverride(
       {
-        sessionId: 'conv-full-access-1',
+        sessionId: `conv-full-access-${effort}`,
         providerId: 'codex',
         cwd: '/tmp/w',
         baseCommand: '/x/codex',
         initialPrompt: 'full access test',
         permissionMode: 'full-access',
         model: 'gpt-5.6-sol',
-        effort: 'high',
+        effort,
       },
       deps,
     )
@@ -649,7 +649,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
     expect(started[0]?.threadStart).toEqual({ approvalPolicy: 'never', sandbox: 'danger-full-access', approvalsReviewer: 'user' })
     expect(started[0]?.extraArgs).toEqual(expect.arrayContaining([
       'model="gpt-5.6-sol"',
-      'model_reasoning_effort="high"',
+      `model_reasoning_effort="${effort}"`,
     ]))
     expect(started[0]?.extraArgs).not.toContain('--dangerously-bypass-hook-trust')
     expect(started[0]?.extraArgs.some((arg) => arg.startsWith('notify='))).toBe(false)
