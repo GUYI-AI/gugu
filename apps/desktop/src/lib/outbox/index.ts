@@ -27,7 +27,12 @@ export function outbox(): Outbox {
   if (host[KEY]) return host[KEY]
   const created = host[KEY] = createOutbox({ storage: openOutboxStorage(), account: rendererAccount })
   // Credentials back (a refresh that reached the network again): what paused for them goes now.
-  observeRendererSession(({ session }) => { if (session) created.kick() })
+  let signedIn = rendererAccount.credential()
+  observeRendererSession(({ session }) => {
+    const next = session?.user.id ?? null
+    if (next && next !== signedIn) created.kick()
+    signedIn = next
+  })
   return created
 }
 

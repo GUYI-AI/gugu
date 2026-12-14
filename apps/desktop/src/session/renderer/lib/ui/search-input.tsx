@@ -4,7 +4,9 @@ import { Input } from '@renderer/lib/ui/input';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { cn } from '@renderer/utils/utils';
 
-type SearchInputProps = React.ComponentProps<'input'> & {
+type SearchInputProps = Omit<React.ComponentProps<'input'>, 'value' | 'defaultValue'> & {
+  value: string;
+  defaultValue?: never;
   containerClassName?: string;
 };
 
@@ -27,7 +29,7 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(functio
     node.dispatchEvent(new Event('input', { bubbles: true }));
     node.focus();
   };
-  const filled = typeof props.value === 'string' && props.value !== '';
+  const filled = Boolean(props.value);
   return (
     <div className={cn('relative flex min-w-0 items-center', containerClassName)}>
       <Search className="pointer-events-none absolute left-2.5 size-3.5 shrink-0 text-foreground-muted" />

@@ -14,7 +14,7 @@ vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error:
 vi.mock('./native-prompt-receipts', () => ({ keepNativePromptReceipts: (sessionId: string, turn: unknown) => mocks.receipts.push({ sessionId, turn }) }));
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { commitLeftRunningTurns, journalCommittedTurn, journalLocator, journalTurns, keepHistoryAcrossRestart, keepRunningTurn } = await import('./session-journal');
+const { commitLeftRunningTurns, journalCommittedTurn, journalLocator, journalTurns, keepHistoryAcrossRestart, keepRunningTurn, onJournalWritten, revertJournal } = await import('./session-journal');
 
 beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-')); mocks.receipts = []; });
 afterEach(async () => { await rm(mocks.userData, { recursive: true, force: true }); });
@@ -102,13 +102,26 @@ it('adds no copy to a journal a previous host wrote, old copies included', async
   expect(await restarted.journalTurns('S')).toEqual([failed]);
 });
 
-// The record's copy of a recorded turn keeps its own terminals. A terminal the turn started that exits later changes only the terminals: nothing is written.
-it('keeps a recorded turn without its terminals, so a terminal exiting later writes nothing', async () => {
+// The journal is the turn as drawn, its terminals too: a terminal the turn started that exits later is a revision of it.
+it('keeps a recorded turn with its terminals, and a terminal exiting later as the turn\'s next line', async () => {
   const terminal: TerminalState = { terminalId: 't1', owner: 'agent', canKill: false, command: 'npm run dev', args: [], cwd: '/w', output: 'ready', truncated: false, exitStatus: null };
+  const exited = { ...terminal, output: 'ready\nbye', exitStatus: { exitCode: 0, signal: null } };
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: { ...failed, terminals: [terminal] } });
-  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'backfill', turn: { ...failed, terminals: [{ ...terminal, output: 'ready\nbye', exitStatus: { exitCode: 0, signal: null } }] } });
-  expect(await ids()).toEqual(['S:turn:7@1000']);
-  expect((await journalTurns('S'))[0]!.terminals).toBeUndefined();
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'backfill', turn: { ...failed, terminals: [exited] } });
+  expect(await ids()).toEqual(['S:turn:7@1000', 'S:turn:7@1000']);
+  expect((await journalTurns('S'))[0]!.terminals).toEqual([exited]);
+});
+
+// A revert point the runtime learns once the turn has committed (a late receipt) revises the turn: a line of its own,
+// so the journal, which an ACP session's turns are read from, holds the point and can be reverted to it.
+it('keeps a revert point learned after the turn committed, and reverts to it', async () => {
+  const anchored = { ...failed, items: failed.items.map((item, index) => index === 0 ? { ...item, revertAnchor: 'native-7' } : item) } as TranscriptTurn;
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'claude', source: 'live', turn: failed });
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'claude', source: 'revision', turn: anchored });
+  expect(await ids()).toEqual(['S:turn:7@1000', 'S:turn:7@1000']);
+  expect(await journalTurns('S')).toEqual([anchored]);
+  await revertJournal('S', 'native-7');
+  expect(await journalTurns('S')).toEqual([]);
 });
 
 const live = (startedAt: number): TranscriptTurn => ({ ...committed(undefined), startedAt, outcome: undefined, endedAt: undefined });
@@ -184,6 +197,24 @@ const line = (turn: TranscriptTurn, recorded = false) => ({ id: `${turn.id}@${tu
 /** What `keepHistoryAcrossRestart` writes for a turn it copies: the line id is the turn id. */
 const copied = (turn: TranscriptTurn) => ({ id: turn.id, at: turn.startedAt, turn });
 
+// A journal is read with no poll of its own: the host that writes it says when, and a reader catches up then.
+it('tells its readers once a change is on disk, and a journal read with no poll follows the commit then', async () => {
+  await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
+  await writeFile(join(mocks.userData, 'session-journal', 'S.jsonl'), '');
+  const timeline = await createSessionTimeline(emptyRecordSource(journalLocator('S')), {
+    sessionId: 'S', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('S'), { tailDriver: 'external' }),
+  });
+  const told: string[] = [];
+  const caught: Promise<void>[] = [];
+  const stop = onJournalWritten((sessionId) => { told.push(sessionId); caught.push(timeline.catchUp()); });
+  try {
+    await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed(undefined) });
+    expect(told).toEqual(['S']);
+    await Promise.all(caught);
+    expect((await timeline.getSnapshot()).turns.map((turn) => turn.id)).toEqual(['S:turn:7']);
+  } finally { stop(); timeline.dispose(); }
+});
+
 async function drawnFromJournal(lines: readonly object[]): Promise<string[]> {
   await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
   await writeFile(join(mocks.userData, 'session-journal', 'S.jsonl'), lines.map((one) => JSON.stringify(one) + '\n').join(''));
@@ -191,7 +222,7 @@ async function drawnFromJournal(lines: readonly object[]): Promise<string[]> {
     sessionId: 'S', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('S')),
   });
   try {
-    return timeline.getSnapshot().turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
+    return (await timeline.getSnapshot()).turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
   } finally { timeline.dispose(); }
 }
 
@@ -237,18 +268,18 @@ it('draws a held message once while the turn it went into runs, and until the jo
   const timeline = await createSessionTimeline(emptyRecordSource(journalLocator('S')), {
     sessionId: 'S', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('S')),
   });
-  const drawn = () => timeline.getSnapshot().turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
+  const drawn = async () => (await timeline.getSnapshot()).turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
   const settled = exchange('new-2', 14000, 'second', 'A2-OK', 15100);
   const { endedAt: _endedAt, outcome: _outcome, ...running } = settled;
   const shown = ['round 1', 'R1', 'context-reset', 'first', 'A1-OK', 'context-reset', 'second', 'A2-OK'];
   try {
     timeline.syncActiveTurn(running as TranscriptTurn);
-    expect(drawn()).toEqual(shown);
+    expect((await drawn())).toEqual(shown);
     timeline.syncActiveTurn(null);
-    expect(drawn()).toEqual(shown);
+    expect((await drawn())).toEqual(shown);
     await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: settled });
-    await vi.waitFor(() => expect(timeline.getSnapshot().turns.some((turn) => turn.id === settled.id && turn.endedAt !== undefined)).toBe(true), { timeout: 5000 });
-    expect(drawn()).toEqual(shown);
+    await vi.waitFor(async () => expect((await timeline.getSnapshot()).turns.some((turn) => turn.id === settled.id && turn.endedAt !== undefined)).toBe(true), { timeout: 5000 });
+    expect((await drawn())).toEqual(shown);
   } finally { timeline.dispose(); }
 });
 
@@ -276,7 +307,7 @@ it.each([
     if (held === 2) await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: turn(2, first.endedAt!, at + 2000) });
     if (reopen) { timeline.dispose(); timeline = await open(); }
     await timeline.catchUp();
-    const items = timeline.getSnapshot().turns.flatMap(t => t.items.map(i => i.kind === 'message' ? i.text : i.kind));
+    const items = (await timeline.getSnapshot()).turns.flatMap(t => t.items.map(i => i.kind === 'message' ? i.text : i.kind));
     expect(items).toEqual(['U0', 'A0', 'context-reset', 'U1', 'A1', ...(held === 2 ? ['U2', 'A2'] : [])]);
   } finally { timeline.dispose(); }
 });

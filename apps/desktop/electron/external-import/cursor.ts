@@ -1,3 +1,4 @@
+import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice'
 import type { LibraryConfig, Session } from 'cursor-history'
 import type {
   ExternalConversation, ExternalMessage, ExternalImportBatch,
@@ -16,7 +17,7 @@ function cursorConversation(session: Session, title: string | null): ExternalCon
     messages.push({ role, text: content, at: Number.isFinite(time) ? time : null })
   }
   if (!messages.length) return null
-  return { sourceId: session.id, title: title?.trim() || messages[0].text.trim().slice(0, 120), messages }
+  return { sourceId: session.id, title: title?.trim() || sliceWholeCharacters(messages[0].text.trim(), 0, 120), messages }
 }
 
 export type CursorSelection = { rows: { sourceId: string; title: string | null }[]; failed: number }

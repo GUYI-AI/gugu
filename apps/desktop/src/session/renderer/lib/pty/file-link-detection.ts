@@ -3,11 +3,14 @@ import type { ILink } from '@xterm/xterm';
 // Lookbehind on `:` keeps URLs (`https://...`) with WebLinksAddon.
 const FILE_PATH_PATTERN =
   '(?<![\\w\\-./@:])(~/|/|\\.{1,2}/)?(?:[\\w\\-.@]+/)+[\\w\\-.@]+\\.[a-zA-Z][a-zA-Z0-9]{0,9}\\b';
+const COMPLETE_FILE_PATH = new RegExp(`^${FILE_PATH_PATTERN}$`);
 const URL_PROTOCOL_PATTERN = /[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
 const MAX_WRAPPED_LINE_LENGTH = 4096;
 
 export type BufferLineLike = {
   isWrapped: boolean;
+  length?: number;
+  getCell?(index: number): { getChars(): string; getWidth(): number } | undefined;
   translateToString(trimRight?: boolean): string;
 };
 
@@ -35,6 +38,7 @@ export function findFileLinks(buffer: BufferLike, bufferLineNumber: number): Fil
   }
 
   const links: FileLinkMatch[] = [];
+  const cellPosition = mapTerminalColumns(buffer, logicalLine);
   // Fresh regex per call — module-level /g state isn't safe across reentrancy.
   const regex = new RegExp(FILE_PATH_PATTERN, 'g');
   let match: RegExpExecArray | null;
@@ -51,13 +55,36 @@ export function findFileLinks(buffer: BufferLike, bufferLineNumber: number): Fil
     for (const linkRange of linkRanges) {
       if (!rangeContainsBufferLine(linkRange, bufferLineNumber)) continue;
       links.push({
-        range: linkRange,
+        range: { start: cellPosition(linkRange.start), end: cellPosition(linkRange.end) },
         text: matched,
         isExternal: matched.startsWith('~/') || matched.startsWith('/'),
       });
     }
   }
   return links;
+}
+
+// The regex counts UTF-16 units, while xterm hit-tests one-based cell columns.
+function mapTerminalColumns(buffer: BufferLike, line: LogicalLine) {
+  if (!/\P{ASCII}/u.test(line.text)) return (point: ILink['range']['start']) => point;
+  const columns = line.lineTexts.map((text, index) => {
+    if (!/\P{ASCII}/u.test(text)) return;
+    const row = buffer.getLine(line.startBufferIndex + index);
+    if (!row?.getCell || !row.length) return;
+    const offsets: number[] = [];
+    const limit = text.length + (line.lineStartColumns[index] ?? 0);
+    for (let x = 0; x < row.length && offsets.length < limit; x += 1) {
+      const cell = row.getCell(x);
+      if (!cell || cell.getWidth() === 0) continue;
+      const length = cell.getChars().length || 1;
+      for (let i = 0; i < length; i += 1) offsets.push(x + 1);
+    }
+    return offsets;
+  });
+  return ({ x, y }: ILink['range']['start']) => ({
+    x: columns[y - 1 - line.startBufferIndex]?.[x - 1] ?? x,
+    y,
+  });
 }
 
 function isEmbeddedInUrl(text: string, startCol: number): boolean {
@@ -156,7 +183,8 @@ function expandHardLineBreakPathContinuations(
 
 function endsWithPathContinuation(text: string): boolean {
   const fragment = trailingToken(text);
-  return fragment.includes('/') && !isEmbeddedInUrl(text, text.length - fragment.length);
+  // A hard newline between file names (for example, git diff --name-only) is not a wrap.
+  return fragment.includes('/') && !COMPLETE_FILE_PATH.test(fragment) && !isEmbeddedInUrl(text, text.length - fragment.length);
 }
 
 function startsWithPathContinuation(text: string): boolean {
