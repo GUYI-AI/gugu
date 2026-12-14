@@ -136,7 +136,7 @@ final class GuguViewController: CAPBridgeViewController {
 
     private func tellPage(inset: CGFloat, milliseconds: Int, easing: String, phase: String) {
         webView?.evaluateJavaScript("window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'),"
-            + " { inset: \(inset), duration: \(milliseconds), easing: '\(easing)', phase: '\(phase)' }))")
+            + " { visible: \(inset > 0), inset: \(inset), duration: \(milliseconds), easing: '\(easing)', phase: '\(phase)' }))")
     }
 
     /// How much of the web view the keyboard's end frame covers; nil when the keyboard is not this window's.

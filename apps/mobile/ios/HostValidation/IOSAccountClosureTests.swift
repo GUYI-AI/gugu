@@ -231,7 +231,7 @@ final class IOSKeyboardShellTests: XCTestCase {
     // another ends interrupted where it stopped.
     func testThePageHearsTheTargetThenWhetherTheKeyboardGotThere() async throws {
         let (_, web, _, window) = try shell()
-        try await load("<script>window.told = []; addEventListener('gugu:phone-keyboard', e => told.push([e.phase, e.inset]))</script>", web)
+        try await load("<script>window.told = []; addEventListener('gugu:phone-keyboard', e => told.push([e.phase, e.inset, e.visible]))</script>", web)
         let up = Double(cover(336, web, in: window))
         keyboard(docked(336, on: window), on: window)
         keyboard(docked(336, on: window), on: window, ended: true)
@@ -246,6 +246,8 @@ final class IOSKeyboardShellTests: XCTestCase {
         XCTAssertEqual(told.map { $0[0] as? String }, ["target", "settled", "settled", "target", "interrupted", "settled"])
         XCTAssertEqual(told.map { $0[1] as? Double ?? -1 }.enumerated().map { abs($0.element - [up, up, up, 0, up, 0][$0.offset]) < 0.5 },
                        Array(repeating: true, count: 6))
+        // The same fields as Android: visible is whether the keyboard covers any of the page.
+        XCTAssertEqual(told.map { $0[2] as? Bool }, [true, true, true, false, true, false])
     }
 
     // WKWebView reveals a focused field by scrolling its own scroll view, with the keyboard's animation: the whole page
