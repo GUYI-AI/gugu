@@ -495,6 +495,9 @@ it('Lane B F20: shows permitted invite actions and keeps existing members locked
   await expect.element(picker.getByTestId('group-invite-qr')).toBeVisible()
   await expect.element(picker.getByRole('combobox')).toBeVisible()
   await expect.element(page.getByTestId('group-add-members-sheet')).toHaveFocus()
+  const copy = picker.getByTestId('group-invite-copy-link').element()
+  expect(getComputedStyle(copy).flexDirection).toBe('row')
+  expect(picker.element().querySelector('[data-slot="search-field"] > svg')!.getBoundingClientRect().width).toBe(0)
   await captureLaneB('F20')
   await picker.getByRole('combobox').fill('已在群里')
   const member = picker.getByRole('option', { name: /已在群里的样例成员/ })
@@ -654,6 +657,8 @@ it('Lane B F24/F25: shows the active-agent menu and opens its mobile profile sep
   const profile = page.getByTestId('group-member-profile-menu')
   await expect.element(profile.getByText('布局验收智能体', { exact: true })).toBeVisible()
   await expect.element(profile).toHaveFocus()
+  const meta = profile.element().querySelector('[data-profile-agent-meta]')!
+  expect(getComputedStyle(meta).lineHeight).toBe('16px')
   await captureLaneB('F25')
   await profile.getByRole('button', { name: i18n.t('contacts:common.close'), exact: true }).click()
   await expect.element(profile).not.toBeInTheDocument()
