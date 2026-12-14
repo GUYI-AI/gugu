@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { createOutbox, type Outbox } from '../../../../apps/desktop/src/lib/outbox/core'
+import { link } from '../../../../apps/desktop/src/lib/connection/link'
+import { freshLink } from '../../../support/freshLink'
 import { fakeAccount, memoryStorage } from '../store/chatOutboxHarness'
 
 /**
@@ -156,4 +158,67 @@ it('an account switched away and back while the enqueue returns from its account
   if (outcome === 'accepted') expect(sent).toEqual(['hi'])
   else expect([...storage.rows.keys()]).toEqual([])
   expect(outcome).toBe('refused')
+})
+
+/** Account A's row on disk, and reads of A's rows failing until `mend`: the load and its three retries all fail. */
+async function retriesSpent() {
+  freshLink()
+  const storage = memoryStorage()
+  storage.rows.set('a/n1', { accountId: 'a', id: 'n1', kind: 'note', lane: 'notes', order: 1, dependsOn: [], payload: { text: 'from a' }, state: 'queued', attempts: 0, rev: 0 } as never)
+  const account = fakeAccount('a')
+  const list = storage.list
+  let broken = true
+  let reads = 0
+  storage.list = async (id) => {
+    if (id === 'a') { reads += 1; if (broken) throw new DOMException('The database connection is closing.', 'InvalidStateError') }
+    return list(id)
+  }
+  const sent: string[] = []
+  box = createOutbox({ storage, account })
+  box.register({ name: 'note', lane: () => 'notes', async send(item) { sent.push(`${item.accountId}:${(item.payload as { text: string }).text}`) } })
+  await expect(box.loaded()).rejects.toThrow('closing')
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(reads).toBe(4)
+  return { account, sent, reads: () => reads, mend: () => { broken = false } }
+}
+
+it('retries spent, the person coming back loads the row, which sends once', async () => {
+  vi.useFakeTimers()
+  try {
+    const { sent, reads, mend } = await retriesSpent()
+    mend()
+    link.appReturned()
+    link.appReturned()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(sent).toEqual(['a:from a'])
+    expect(reads()).toBe(5)
+  } finally { vi.useRealTimers() }
+})
+
+it('retries spent, any request served loads the row, which sends once', async () => {
+  vi.useFakeTimers()
+  try {
+    const { sent, mend } = await retriesSpent()
+    mend()
+    link.request()('served')
+    link.request()('served')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(sent).toEqual(['a:from a'])
+  } finally { vi.useRealTimers() }
+})
+
+it('retries spent, then another account: a return or a served request sends nothing of the first one', async () => {
+  vi.useFakeTimers()
+  try {
+    const { account, sent, reads, mend } = await retriesSpent()
+    mend()
+    account.set('b')
+    await box.loaded()
+    link.appReturned()
+    link.request()('served')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(sent).toEqual([])
+    expect(box.items()).toEqual([])
+    expect(reads()).toBe(4)
+  } finally { vi.useRealTimers() }
 })

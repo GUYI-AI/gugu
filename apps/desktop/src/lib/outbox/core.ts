@@ -153,8 +153,8 @@ export interface Outbox {
    */
   answered(id: string): Promise<void>
   /**
-   * A kind's target became ready: drain its lanes and send its unreachable failures again. After a failed load (once its
-   * automatic retries are spent too) this loads the rows again.
+   * A kind's target became ready: drain its lanes and send its unreachable failures again. After a failed load this loads
+   * the rows again.
    */
   kick(kind?: string, matches?: (item: OutboxItem) => boolean): void
   /** The account whose rows are loaded, once they are. */
@@ -168,7 +168,7 @@ const log = rendererLogger('outbox')
 // sent again on its own when the network or its target comes back).
 const OUTBOX_BACKOFF_MS = [1_000, 4_000, 15_000] as const
 const OUTBOX_MAX_ATTEMPTS = OUTBOX_BACKOFF_MS.length + 1
-/** Waits before loading again after a failed load (the write retries' rhythm); then a caller or `kick` loads again. */
+/** Waits before loading again after a failed load (the write retries' rhythm); then a return, a served request, a caller or `kick` does. */
 const LOAD_RETRY_MS = OUTBOX_BACKOFF_MS
 const DISCARDED_DEPENDENCY: OutboxFailure = { reason: 'dependency', message: 'A message it follows was discarded' }
 export const OUTBOX_TIMEOUT_MS = 20_000
@@ -617,7 +617,11 @@ export function createOutbox(deps: {
   }
 
   const stopAccount = deps.account.onChange((next) => switchAccount(next))
-  const stopServed = link.onServed(backendServed)
+  // Its retries spent, a failed load runs again when the person comes back, the link does (`recover`) or any request is
+  // served: once for the current account, merged with any caller or kick, never on a timer.
+  const loadAgainIfFailed = () => { if (loadFailed && account && !disposed) void currentLoad().catch(() => undefined) }
+  const stopServed = link.onServed(() => { loadAgainIfFailed(); backendServed() })
+  const stopReturn = link.onReturn(loadAgainIfFailed)
   const stopBack = link.onBack(() => {
     returns += 1
     recover()
@@ -774,7 +778,7 @@ export function createOutbox(deps: {
       switchAccount(null)
       disposed = true
       clearTimeout(loadRetry)
-      stopAccount(); stopBack(); stopServed(); stopWaiting()
+      stopAccount(); stopBack(); stopServed(); stopReturn(); stopWaiting()
     },
   }
 }
