@@ -181,3 +181,42 @@ it('a video that stops again before it knew its place keeps the place it was to 
   await act(async () => { last.dispatchEvent(new Event('loadedmetadata')) })
   expect(last.currentTime).toBe(7)
 })
+
+it('a played video whose renewed link reloads into nothing while offline (MEDIA_ERR_SRC_NOT_SUPPORTED) is the line\'s, and plays on from its stop', async () => {
+  // As on the desktop's second drop: the link expired, its renewal answered, the element reloaded from byte 0 offline.
+  const { videoAddress } = await import('@/lib/attachmentBytes')
+  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew: async () => ({ videoUrl: 'blob:renewed', expiresAt: Date.now() + 3_600_000 }), release: async () => {} } })
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v4' } })
+  const video = harness.container.querySelector('video')!
+  await act(async () => { video.dispatchEvent(new Event('loadedmetadata')) }) // it played here
+  Object.defineProperty(video, 'readyState', { value: 4, configurable: true })
+  Object.defineProperty(video, 'currentTime', { value: 120, writable: true, configurable: true })
+  Object.defineProperty(video, 'error', { value: { code: 2 }, configurable: true })
+  await act(async () => { link.os(false); video.dispatchEvent(new Event('error')) })
+  await settle()
+  // The renewed link loads nothing offline: no source, nothing known of its place yet.
+  Object.defineProperty(video, 'readyState', { value: 0, configurable: true })
+  video.currentTime = 0
+  Object.defineProperty(video, 'error', { value: { code: 4 }, configurable: true })
+  await act(async () => { video.dispatchEvent(new Event('error')) })
+  await settle()
+  expect(harness.container.textContent).toContain('chatArea.filePreview.offline')
+  expect(harness.container.textContent).not.toContain('attachmentView.fileUnavailable')
+  await act(async () => { link.os(true) })
+  await settle()
+  expect(read.videos).toBe(2)
+  const again = harness.container.querySelector('video')!
+  Object.defineProperty(again, 'currentTime', { value: 0, writable: true, configurable: true })
+  await act(async () => { again.dispatchEvent(new Event('loadedmetadata')) })
+  expect(again.currentTime).toBe(120)
+})
+
+it('a video that never played here and fails as no source while online is still said as a file that cannot be shown', async () => {
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v5' } })
+  const video = harness.container.querySelector('video')!
+  Object.defineProperty(video, 'error', { value: { code: 4 }, configurable: true })
+  await act(async () => { video.dispatchEvent(new Event('error')) })
+  await settle()
+  expect(harness.container.textContent).not.toContain('chatArea.filePreview.offline')
+  expect(harness.container.textContent).not.toContain('chatArea.filePreview.interrupted')
+})
