@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
+import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives'
+import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { i18n } from '@/i18n'
 import { FeedbackModal } from '@/components/FeedbackModal'
@@ -71,7 +73,11 @@ async function capture(id: string) {
 }
 it.each([['F60', 'model', 'settings-model-pane'], ['F62', 'apps', 'phone-market']] as const)(
   'loads the synthetic catalog through the real %s settings entry', async (flow, section, target) => {
-    await renderWithAppProviders(harness, <DevicesContext.Provider value={devices}><SettingsPanel mobile inline /></DevicesContext.Provider>)
+    await renderWithAppProviders(harness, <UiPortalContainerProvider value={harness.container}>
+      <PhoneViewportContext.Provider value={{ viewportHeight: 754, viewportOffsetTop: 0, inputFocused: false, keyboardVisible: false }}>
+        <DevicesContext.Provider value={devices}><SettingsPanel mobile inline /></DevicesContext.Provider>
+      </PhoneViewportContext.Provider>
+    </UiPortalContainerProvider>)
     await page.getByTestId(`settings-nav-${section}`).click()
     await expect.element(page.getByTestId(target)).toBeVisible()
     if (flow === 'F60') await expect.element(page.getByTestId('settings-voice-input-model')).toHaveTextContent('Qwen3 ASR')
@@ -89,8 +95,18 @@ it.each([['F60', 'model', 'settings-model-pane'], ['F62', 'apps', 'phone-market'
       await expect.element(info).toHaveFocus()
       await expect.element(info.getByRole('heading')).toHaveTextContent('语音输入')
       await expect.element(info).toHaveTextContent('语音转文字用的模型')
-      const box = info.element().getBoundingClientRect()
-      expect([box.left, box.right]).toEqual([8, 340])
+      await vi.waitFor(() => {
+        const popup = info.element()
+        const box = popup.getBoundingClientRect()
+        expect(harness.container.contains(popup)).toBe(false)
+        expect([box.left, box.right]).toEqual([8, 340])
+        expect(box.bottom).toBeCloseTo(window.innerHeight - 8, 0)
+        expect(popup.querySelector('p')!.getBoundingClientRect().bottom).toBeLessThan(box.bottom)
+        const backdrop = popup.parentElement!.parentElement!.querySelector('.gg-sheet-backdrop')!
+        const bounds = backdrop.getBoundingClientRect()
+        expect([bounds.left, bounds.top, bounds.right, bounds.bottom]).toEqual([0, 0, 348, 694])
+        expect(getComputedStyle(backdrop).backgroundColor).toBe('rgba(0, 0, 0, 0.18)')
+      })
       await capture('F60-info')
       await page.getByTestId('voice-input-info-close').click()
       await expect.element(info).not.toBeInTheDocument()

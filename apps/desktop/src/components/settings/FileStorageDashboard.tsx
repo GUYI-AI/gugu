@@ -160,7 +160,7 @@ export function FileStorageDashboard() {
         </div>
       </section>
 
-      {mobile && <Sheet open={rulesOpen} onClose={closeRules} mobileFitContent dimNested focusFrame testId="file-storage-rules-sheet" titleId={rulesTitleId}>
+      {mobile && <Sheet open={rulesOpen} onClose={closeRules} mobileFitContent mobileViewportRoot dimNested focusFrame testId="file-storage-rules-sheet" titleId={rulesTitleId}>
         <PhoneSheetHandle onDismiss={closeRules} />
         <div className="gg-phone-settings-info-body">
           <div className="gg-phone-settings-info-head">

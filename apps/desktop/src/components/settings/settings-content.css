@@ -282,6 +282,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 }
 .gg-settings-detail[data-mobile] .gg-settings-row [data-slot='switch-thumb'],
 [data-testid='feedback-modal'][data-sheet-mobile='true'] [data-slot='switch-thumb'] {
+  --switch-thumb: var(--color-white);
   width: 18px;
   height: 18px;
 }
@@ -331,7 +332,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   transform: translateX(-5px);
 }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] [data-image-gallery] {
-  padding-block-end: 10px;
+  padding-block-end: 18px;
 }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] {
   line-height: var(--phone-settings-caption-leading);
@@ -349,6 +350,9 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   padding: var(--spacing-md);
   resize: none;
 }
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-description textarea:placeholder-shown {
+  padding-inline-end: var(--spacing-2xl);
+}
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-description .gg-feedback-count {
   position: static;
   font-size: var(--font-caption);
@@ -365,7 +369,10 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] > label { justify-content: space-between; }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] > label > [data-slot='switch'] { order: 1; }
-[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-cancel { align-self: flex-start; }
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-cancel {
+  align-self: flex-start;
+  margin-inline-start: calc(-1 * var(--spacing-xs));
+}
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-submit { justify-content: flex-start; }
 
 /* Plain phone actions keep their real handlers and leave the desktop form unchanged. */
@@ -461,6 +468,9 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   font-size: var(--font-caption);
   line-height: var(--phone-settings-caption-leading);
 }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] :is([data-testid='file-storage-total'], .gg-phone-file-count) {
+  line-height: var(--phone-settings-caption-leading);
+}
 .gg-settings-detail[data-mobile] .gg-phone-file-facts > span { order: -1; margin-inline-start: 0; }
 .gg-settings-detail[data-mobile] .gg-phone-file-facts > b { color: inherit; font-weight: var(--font-weight-regular); }
 .gg-settings-detail[data-mobile] .gg-phone-file-facts > b::before { content: '· '; }
@@ -485,9 +495,10 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   font-weight: var(--font-weight-regular);
 }
 .gg-settings-nav-pane[data-mobile] div.gg-settings-identity {
-  padding-top: var(--spacing-sm);
-  margin-bottom: 10px;
+  padding-top: 13px;
+  margin-bottom: 5px;
 }
+.gg-settings-nav-pane[data-mobile] .gg-settings-identity-number { gap: var(--spacing-xs); }
 
 .gg-settings-detail[data-mobile] [data-testid='settings-account'] {
   gap: var(--spacing-sm);
@@ -506,7 +517,24 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   min-height: var(--control-h-touch);
   row-gap: var(--spacing-md);
 }
-.gg-settings-detail[data-mobile] [data-testid='settings-account'] .gg-settings-actions { padding-block: var(--spacing-md); }
+.gg-settings-detail[data-mobile] [data-testid='settings-account'] .gg-settings-actions {
+  padding-block: var(--spacing-sm);
+}
+.gg-settings-detail[data-mobile] .gg-settings-row-title:has(> label:is([for='settings-account-name'], [for='settings-account-bio'])) {
+  font-weight: var(--font-weight-semibold);
+}
+.gg-settings-detail[data-mobile] [data-testid='settings-account'] [data-settings-group='editor'] div.gg-phone-account-occupation {
+  margin-block-start: var(--spacing-xs);
+  margin-block-end: var(--spacing-xs);
+}
+.gg-settings-detail[data-mobile] .gg-account-login-methods {
+  padding-block-start: var(--spacing-sm);
+  gap: var(--spacing-xs);
+}
+.gg-settings-detail[data-mobile] .gg-account-login-methods div.gg-settings-row {
+  min-height: var(--control-h-touch);
+  padding-block: var(--spacing-xs);
+}
 [data-settings-section='general'] .gg-settings-detail[data-mobile] .gg-settings-page {
   gap: var(--spacing-xl);
   padding-block-start: 10px;
@@ -516,8 +544,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   min-height: var(--control-h-touch);
 }
 [data-settings-section='general'] .gg-settings-detail[data-mobile] div.gg-phone-appearance {
-  margin-block-start: 18px;
-  padding-block-start: 14px;
+  margin-block-start: 6px;
+  padding-block-start: 24px;
   border-top: 1px solid var(--border);
 }
 .gg-settings-detail[data-mobile] div.gg-settings-row.gg-phone-general-switch-row {
@@ -539,6 +567,23 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 .gg-settings-detail[data-mobile] .gg-phone-appearance .gg-segtab {
   font-size: var(--font-caption);
   line-height: var(--phone-settings-caption-leading);
+}
+.gg-settings-detail[data-mobile] .gg-phone-appearance .gg-segtabs { gap: var(--spacing-sm); }
+.gg-settings-detail[data-mobile] #settings-language { margin-inline-end: var(--spacing-xs); }
+.gg-settings-detail[data-mobile] .gg-phone-appearance .gg-segtab:not([data-selected]) { color: var(--fg); }
+[data-settings-section='general'] .gg-settings-detail[data-mobile] [data-testid='settings-general-hints'] {
+  margin-block-start: -10px;
+}
+[data-settings-section='general'] .gg-settings-detail[data-mobile] [data-testid='settings-general-notifications'] {
+  border-top: 0;
+  padding-block-start: 4px;
+}
+.gg-settings-detail[data-mobile] [data-testid='settings-notifications-blocked'] {
+  margin-block-start: -8px;
+  margin-block-end: 8px;
+}
+.gg-settings-detail[data-mobile] div.gg-phone-settings-test-notification .gg-settings-row-title {
+  font-weight: var(--font-weight-semibold);
 }
 .gg-settings-detail[data-mobile] :is([data-testid='settings-notifications-blocked'], .gg-phone-notification-battery) [data-slot='button'] {
   justify-content: flex-start;
@@ -573,6 +618,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 div.phone-market { padding-block-start: var(--spacing-md); }
 .phone-market .phone-market-tabs { margin-bottom: 0; }
 .phone-market .phone-market-filters { gap: calc(var(--spacing-lg) + var(--spacing-xs)); }
+.phone-market .phone-market-categories [role='tablist'] { gap: var(--spacing-md); }
+.phone-market .phone-market-categories { margin-block-start: -4px; }
 .phone-market .phone-market-tabs [role='tab'][aria-selected='true'] { font-weight: var(--font-weight-medium); }
 .phone-market :is(.phone-market-tabs, .phone-market-categories) [role='tab'] {
   font-size: var(--font-caption);
@@ -636,7 +683,7 @@ div.phone-market { padding-block-start: var(--spacing-md); }
 .gg-phone-settings-info-head h2 {
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-semibold);
 }
 .gg-phone-settings-info-head [data-slot='icon-button'] { color: var(--fg); }
 .gg-phone-settings-info-body p,
@@ -657,7 +704,11 @@ div.phone-market { padding-block-start: var(--spacing-md); }
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
 }
-.gg-phone-install-consent .gg-phone-install-requester > [id] { font-weight: var(--font-weight-medium); }
+.gg-phone-install-consent .gg-phone-install-requester > [id] { font-weight: var(--font-weight-semibold); }
+.gg-phone-install-consent [data-testid='app-consent-details'] {
+  margin-block-start: 0 !important; /* ConsentDetails supplies a shared !mt-2 for desktop. */
+}
+.gg-phone-install-consent [data-testid='app-consent-confirm'] { margin-block-start: var(--spacing-lg); }
 .gg-phone-install-consent .gg-phone-install-origin { margin-block-end: var(--spacing-sm); }
 .gg-phone-install-consent .gg-phone-install-copy > div:first-of-type {
   color: var(--fg);

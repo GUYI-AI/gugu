@@ -199,10 +199,10 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
       return <nav className="min-w-0 flex-1 flex-col overflow-y-auto px-5 py-2" data-testid="phone-agent-settings-menu"
         style={{ display: mobilePane === 'nav' ? 'flex' : 'none' }}>
         {entries.map(({ tab, label }) => (
-          <button key={tab} type="button" className="gg-pressable flex min-h-12 w-full items-center justify-between gap-2 text-left text-[length:var(--font-prose-phone)] font-medium leading-[var(--lh-prose-phone)]"
+          <Button key={tab} variant="ghost" size="option" className="flex min-h-12 w-full items-center justify-between gap-2 border-0 p-0 text-left text-[var(--fg)] text-[length:var(--font-prose-phone)] font-medium leading-[var(--lh-prose-phone)]"
             data-testid={tab === 'webhooks' ? 'agent-settings-webhooks' : undefined} onClick={() => selectTab(tab)}>
             <span>{label}</span><ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[var(--muted-fg)]" />
-          </button>
+          </Button>
         ))}
       </nav>
     }

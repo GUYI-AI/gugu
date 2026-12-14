@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { UI_EVENTS } from '@/lib/uiEvents';
@@ -160,7 +161,9 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await expect.element(page.getByTestId('settings-nav-team')).toBeVisible();
     await capture('F54');
 
-    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, { auth: settingsUser, contacts: {} });
+    await renderWithAppProviders(harness, <UiPortalContainerProvider value={harness.container}>
+      <SettingsPanel mobile inline />
+    </UiPortalContainerProvider>, { auth: settingsUser, contacts: {} });
     await page.getByTestId('settings-nav-account').click();
     const account = page.getByTestId('phone-settings-account');
     await expect.element(account).toBeVisible();
@@ -171,7 +174,9 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     const accountBack = account.element().querySelector<HTMLButtonElement>('.gg-pane-header button')!;
     expect(Math.round(accountBack.getBoundingClientRect().width)).toBe(44);
     expect(tier(account.element().querySelector('.gg-pane-title')!).slice(0, 2)).toEqual([15, 20]);
-    expect(tier(account.element().querySelector('label[for="settings-account-name"]')!.closest('.gg-settings-row-title')!)).toEqual([15, 20, '500']);
+    for (const id of ['settings-account-name', 'settings-account-bio']) {
+      expect(tier(account.element().querySelector(`label[for="${id}"]`)!.closest('.gg-settings-row-title')!)).toEqual([15, 20, '600']);
+    }
     await capture('F55');
 
     await userEvent.click(accountBack);
@@ -195,8 +200,18 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await expect.element(rules).toBeVisible();
     await expect.element(rules).toHaveFocus();
     await expect.element(rules).toHaveTextContent('1 MB');
-    const rulesBox = rules.element().getBoundingClientRect();
-    expect([rulesBox.left, rulesBox.right]).toEqual([8, 340]);
+    await vi.waitFor(() => {
+      const popup = rules.element();
+      const rulesBox = popup.getBoundingClientRect();
+      expect(harness.container.contains(popup)).toBe(false);
+      expect([rulesBox.left, rulesBox.right]).toEqual([8, 340]);
+      expect(rulesBox.bottom).toBeCloseTo(window.innerHeight - 8, 0);
+      expect(popup.querySelector('p')!.getBoundingClientRect().bottom).toBeLessThan(rulesBox.bottom);
+      const backdrop = popup.parentElement!.parentElement!.querySelector('.gg-sheet-backdrop')!;
+      const bounds = backdrop.getBoundingClientRect();
+      expect([bounds.left, bounds.top, bounds.right, bounds.bottom]).toEqual([0, 0, 348, 694]);
+      expect(getComputedStyle(backdrop).backgroundColor).toBe('rgba(0, 0, 0, 0.18)');
+    });
     await capture('F56-info');
     await page.getByTestId('file-storage-rules-close').click();
     await expect.element(rules).not.toBeInTheDocument();

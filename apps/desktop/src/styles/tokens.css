@@ -205,6 +205,8 @@
   height: auto;
 }
 
+.gg-sheet-backdrop[data-sheet-mobile='true'] { --bg-overlay-modal: var(--bg-overlay-phone-sheet); }
+
 /* A page modal's ✕ in its top-right corner (MainLayout's contacts modal sets it): pane headers at that edge leave it this
    room. 0 everywhere else — the window's own buttons are in the title-bar row (Windows / Linux) or are the traffic lights. */
 :root {
@@ -460,6 +462,7 @@
   /* Overlays / scrims */
   --bg-overlay-soft: rgba(0,0,0,0.28);
   --bg-overlay-modal: rgba(0,0,0,0.56);
+  --bg-overlay-phone-sheet: rgb(0 0 0 / 18%);
   --bg-overlay-strong: rgba(0,0,0,0.35);
 
   /* Component aliases — host primitives and the session-page skin bridge share these semantics. */
@@ -2227,7 +2230,8 @@ body.barcode-scanner-active #root {
   border-radius: var(--radius-capsule);
   background: color-mix(in srgb, var(--card) 90%, transparent);
   color: var(--fg);
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--fg) 12%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 2.5%, transparent),
+    0 1px 3px color-mix(in srgb, var(--fg) 5%, transparent);
 }
 .gg-icon-btn[data-mobile][data-phone-page-back] > svg {
   width: var(--icon-md);
