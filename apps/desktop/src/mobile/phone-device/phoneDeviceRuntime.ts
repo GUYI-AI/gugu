@@ -190,6 +190,9 @@ export function startPhoneDevice(options: {
   let joined = false
   let collecting = false
   const embeddedHost = phoneAgentAvailable() && options.hostEnabled === true
+  let appActive = !platform.subscribeAppActive
+  let hostConfigured = false
+  let hostReading: symbol | null = null
   let hostTimer: ReturnType<typeof setInterval> | null = null
   let stoppingHost: Promise<void> | null = null
   let closureOwnsNativeStop = false
@@ -223,12 +226,33 @@ export function startPhoneDevice(options: {
   })
   activeProvider = { ownerId: userId, provider }
 
-  const readHost = async () => {
-    if (!embeddedHost || !isAlive()) return
+  const readHost = async (isCurrent: () => boolean) => {
     const host = await nativeAgent.hostState({ ownerId: userId })
-    if (!isAlive()) return
+    if (!isCurrent()) return
     publish({ host, ...(host.lastHeartbeatAt !== undefined ? { lastHeartbeatAt: host.lastHeartbeatAt } : {}), ...(host.ready ? { link: { state: 'online' as const, since: snapshot.link.state === 'online' ? snapshot.link.since : Date.now() } }
       : host.status === 'failed' ? { link: { state: 'error' as const, message: host.error ?? mobileWorkspaceText('phoneDevice.hostStartFailed'), at: Date.now() } } : {}) })
+  }
+
+  // The timer, foreground refresh and heartbeat share one UI read. Native
+  // configuration must be able to continue even when a status read hangs.
+  const refreshHost = () => {
+    if (!hostConfigured || hostReading || !isAlive()) return
+    const ticket = hostReading = Symbol()
+    const isCurrent = () => isAlive() && hostReading === ticket
+    void readHost(isCurrent).catch((error: unknown) => {
+      if (!isCurrent()) return
+      const reason = errorText(error)
+      if (snapshot.host?.error !== reason) log.warn({ error: redactAll(reason) }, 'phone agent host status read failed')
+      publish({ host: { ownerId: userId, deviceId: deviceId ?? undefined, status: 'failed', ready: false, sessions: [], error: reason },
+        ...(snapshot.link.state === 'connecting' ? { link: { state: 'error' as const, message: reason, at: Date.now() } } : {}) })
+    }).finally(() => { if (hostReading === ticket) hostReading = null })
+  }
+  const armHostPoll = () => {
+    if (isAlive() && appActive && hostConfigured && hostTimer === null) hostTimer = setInterval(refreshHost, 2_000)
+  }
+  const parkHostPoll = () => {
+    if (hostTimer !== null) clearInterval(hostTimer)
+    hostTimer = null
   }
 
   let rpcHost: ReturnType<typeof createPhoneDeviceRpcHost> | null = null
@@ -241,7 +265,7 @@ export function startPhoneDevice(options: {
     return true
   }
 
-  const heartbeat = async (): Promise<void> => {
+  const heartbeat = async (readHostStatus: boolean): Promise<void> => {
     if (!isAlive() || !deviceId || !installId || !info) return
     try {
       if (!await readCurrentOs()) return
@@ -266,14 +290,10 @@ export function startPhoneDevice(options: {
           refreshToken: auth.refresh_token, expiresAt: auth.expires_at,
           grants: effectiveGrants(readPhoneDeviceSettings(userId)), deviceRow: row })
       })
-      await readHost()
-      // The first successful heartbeat can be a retry; start the regular status poll exactly once.
-      if (isAlive() && hostTimer === null) hostTimer = setInterval(() => { void readHost().catch((error: unknown) => {
-        if (!isAlive()) return
-        const reason = errorText(error)
-        if (snapshot.host?.error !== reason) log.warn({ error: redactAll(reason) }, 'phone agent host status read failed')
-        publish({ host: { ownerId: userId, deviceId: deviceId ?? undefined, status: 'failed', ready: false, sessions: [], error: reason } })
-      }) }, 2_000)
+      const firstConfigure = !hostConfigured
+      hostConfigured = true
+      if (readHostStatus || firstConfigure) refreshHost()
+      armHostPoll()
       return
     }
     await registerGuguDevice(identityDb, row, { expectedDeviceId: deviceId }).catch((error: unknown) => {
@@ -299,9 +319,9 @@ export function startPhoneDevice(options: {
     void nativePhoneActions.setNotificationCollecting({ on }).catch((error: unknown) => log.warn({ error: errorText(error) }, 'notification collecting not switched'))
   }
 
-  const beat = (): Promise<void> => {
+  const beat = (readHostStatus = true): Promise<void> => {
     // 一次只跑一拍:上一拍还在路上(弱网)时,这一拍并进去,❌ 两个 upsert 赛跑。
-    return beating ??= heartbeat().finally(() => { beating = null })
+    return beating ??= heartbeat(readHostStatus).finally(() => { beating = null })
   }
 
   const subscribe = () => {
@@ -380,22 +400,33 @@ export function startPhoneDevice(options: {
   })
   // 回到前台(多半刚从系统设置里改完权限):先直接重读系统、当场更新页面,清单变了再补一拍心跳。
   // ❌ 只调 beat():上一拍还在路上时会并进那一拍,读到的是去系统设置之前的旧值(模拟器实测:页面多等了一拍心跳才变)。
-  const refreshOs = async (): Promise<void> => {
+  const refreshOs = async (readHostStatus = true): Promise<void> => {
     if (!isAlive()) return
     // Boot owns the initial info/OS read and first heartbeat. A foreground refresh must
     // not supersede that read before the device identity and capability can be built.
     await booting
     if (!isAlive() || !await readCurrentOs() || !rebuildCapability()) return
     if (beating) await beating.catch(() => undefined)
-    await beat()
+    await beat(readHostStatus)
   }
-  const unsubscribeActive = platform.subscribeAppActive?.((active) => {
-    if (active) void refreshOs().catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone os state refresh failed'))
-  })
 
   updateNotice()
   syncCollecting()
   booting = boot()
+  const unsubscribeActive = platform.subscribeAppActive?.((active) => {
+    if (!isAlive() || active === appActive) return
+    appActive = active
+    if (!active) return parkHostPoll()
+    const alreadyConfigured = hostConfigured
+    // The bridge has no cancellable status read. Do not let a pre-foreground
+    // reply overwrite a fresh sample or hold it up.
+    hostReading = null
+    refreshHost()
+    armHostPoll()
+    // A foreground status refresh already happened above. Its permission
+    // re-read may configure the host as well, without repeating that UI read.
+    void refreshOs(!alreadyConfigured).catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone os state refresh failed'))
+  })
 
   const current: Session = {
     ownerId: userId,
@@ -404,7 +435,7 @@ export function startPhoneDevice(options: {
       if (!isAlive()) return
       alive = false
       if (heartbeatTimer) clearInterval(heartbeatTimer)
-      if (hostTimer) clearInterval(hostTimer)
+      parkHostPoll()
       unsubscribeSettings()
       unsubscribeAuth()
       unsubscribeActive?.()

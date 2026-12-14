@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PhoneAgentHostState } from '../../../../apps/desktop/src/mobile/local-agent/nativeAgent'
 
 const test = vi.hoisted(() => ({
+  withLifecycle: false, active: true, appState: null as null | ((active: boolean) => void),
+  authSignal: null as null | (() => void), accessToken: 'test-access',
   ownerId: 'mode-owner', authenticated: true, state: { ownerId: '', deviceId: '', status: 'ready', ready: true, sessions: [] } as PhoneAgentHostState,
   configure: vi.fn(), stopHost: vi.fn(), hostState: vi.fn(), grants: vi.fn(), register: vi.fn(), rpcHost: vi.fn(), subscribe: vi.fn(),
   select: vi.fn(), readEq: vi.fn(), read: vi.fn(), update: vi.fn(), updateEq: vi.fn(), updated: vi.fn(), remove: vi.fn(),
@@ -14,7 +16,7 @@ vi.mock('../../../../apps/desktop/src/mobile/local-agent/nativeAgent', () => ({
   nativeAgent: { configure: test.configure, stopHost: test.stopHost, grants: test.grants, hostState: test.hostState },
 }))
 vi.mock('../../../../apps/desktop/src/lib/phoneHostAuth', () => ({ withPhoneHostAuthHandoff: (work: () => Promise<unknown>) => work(), phoneHostSessionForHandoff: (session: unknown) => session }))
-vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ getRendererSession: () => test.authenticated ? ({ user: { id: test.ownerId }, access_token: 'test-access', refresh_token: 'test-refresh', expires_at: 123 }) : null, observeRendererSession: () => () => {} }))
+vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ getRendererSession: () => test.authenticated ? ({ user: { id: test.ownerId }, access_token: test.accessToken, refresh_token: 'test-refresh', expires_at: 123 }) : null, observeRendererSession: (listener: () => void) => { test.authSignal = listener; return () => { test.authSignal = null } } }))
 vi.mock('@gugu/core/cloud/config', () => ({ getSupabaseUrl: () => 'https://test.invalid', getSupabaseAnonKey: () => 'public-anon' }))
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
   identityDb: { rpc: (_name: string, args: { p_device: unknown }) => test.register(args.p_device), from: () => ({ select: test.select, update: test.update }) },
@@ -22,7 +24,18 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: { removeDevice: test.remove } }))
 vi.mock('../../../../apps/desktop/src/lib/connection', () => ({ listen: test.subscribe, send: async () => 'ok' }))
 vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ warn: test.warn, info: vi.fn(), error: vi.fn() }) }))
-vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {} }))
+vi.mock('../../../../apps/desktop/src/platform', () => ({
+  platform: {
+    get subscribeAppActive() {
+      if (!test.withLifecycle) return undefined
+      return (listener: (active: boolean) => void) => {
+        test.appState = listener
+        listener(test.active)
+        return () => { test.appState = null }
+      }
+    },
+  },
+}))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/nativePhoneActions', () => ({ nativePhoneActions: {
   deviceInfo: test.deviceInfo,
   checkPermissions: test.checkPermissions, specialStatus: async () => ({}), healthStatus: async () => ({}), setNotificationCollecting: async () => {},
@@ -40,11 +53,17 @@ import { phoneDeviceId, phoneInstallId, readPhoneDeviceSettings, setPhoneAgentHo
 
 /** The OS state as the one holder (the phoneOsState replica) has it. */
 const osShown = () => { const reading = phoneOsState.peek(); return reading.state === 'value' ? reading.value : null }
-function deferred<T = void>() { let resolve!: (value: T) => void; const promise = new Promise<T>((done) => { resolve = done }); return { promise, resolve } }
+function deferred<T = void>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail })
+  return { promise, resolve, reject }
+}
 const start = (hostEnabled: boolean) => startPhoneDevice({ userId: test.ownerId, hostEnabled, noticeLabel: () => 'test', claimNotice: () => () => {} })
 let stop: (() => void) | null = null
 beforeEach(() => {
   vi.clearAllMocks()
+  test.withLifecycle = false; test.active = true; test.accessToken = 'test-access'
   const values = new Map<string, string>()
   vi.stubGlobal('localStorage', { get length() { return values.size }, key: (index: number) => [...values.keys()][index] ?? null, getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) } })
   phoneInstallId('owned-install', 'owned-registration')
@@ -147,6 +166,142 @@ describe('one phone endpoint owns registration and RPC', () => {
     stop()
     await vi.advanceTimersByTimeAsync(PHONE_HEARTBEAT_MS)
     expect(test.hostState).toHaveBeenCalledTimes(2)
+  })
+
+  it('parks a retry completing after inactivity; foreground reads once and starts one timer', async () => {
+    vi.useFakeTimers({ now: 0 })
+    test.withLifecycle = true
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    test.configure.mockRejectedValueOnce(new Error('temporary interruption'))
+    stop = start(true)
+    await vi.advanceTimersByTimeAsync(0)
+    const pendingConfigure = deferred<PhoneAgentHostState>()
+    test.configure.mockReturnValueOnce(pendingConfigure.promise)
+    await vi.advanceTimersByTimeAsync(PHONE_HEARTBEAT_MS)
+    expect(test.configure).toHaveBeenCalledTimes(2)
+    const ready: PhoneAgentHostState = { ...test.state, status: 'ready', ready: true }
+    test.state = ready
+    test.appState?.(false)
+    pendingConfigure.resolve(ready)
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect.soft(test.hostState).toHaveBeenCalledOnce()
+    expect(test.stopHost).not.toHaveBeenCalled()
+    expect(test.register).not.toHaveBeenCalled()
+
+    test.hostState.mockClear()
+    test.checkPermissions.mockResolvedValue({ calendar: 'denied' })
+    test.appState?.(true)
+    test.appState?.(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect.soft(test.hostState).toHaveBeenCalledOnce()
+    expect(test.configure).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect.soft(test.hostState).toHaveBeenCalledTimes(3)
+    test.appState?.(false)
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect.soft(test.hostState).toHaveBeenCalledTimes(3)
+    expect(test.stopHost).not.toHaveBeenCalled()
+  })
+
+  it('shares a heartbeat/timer status read without blocking fresh credentials', async () => {
+    vi.useFakeTimers({ now: 0 })
+    test.withLifecycle = true
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    test.state = { ...test.state, ready: true, status: 'ready' }
+    stop = start(true)
+    await vi.advanceTimersByTimeAsync(PHONE_HEARTBEAT_MS - 1)
+    const pending = deferred<PhoneAgentHostState>()
+    test.hostState.mockClear().mockReturnValue(pending.promise)
+    try {
+      await vi.advanceTimersByTimeAsync(1)
+      expect.soft(test.hostState).toHaveBeenCalledOnce()
+      expect(test.configure).toHaveBeenCalledTimes(2)
+      test.accessToken = 'renewed-test-access'
+      test.authSignal?.()
+      await vi.advanceTimersByTimeAsync(0)
+      expect.soft(test.configure).toHaveBeenLastCalledWith(expect.objectContaining({ accessToken: 'renewed-test-access' }))
+      expect.soft(test.configure).toHaveBeenCalledTimes(3)
+      expect.soft(test.hostState).toHaveBeenCalledOnce()
+      expect.soft(test.stopHost).not.toHaveBeenCalled()
+    } finally {
+      pending.reject(new Error('synthetic status failure'))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    expect(readSnapshot().host).toMatchObject({ status: 'failed', error: 'synthetic status failure' })
+    test.hostState.mockReset().mockResolvedValue(test.state)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(test.hostState).toHaveBeenCalledOnce()
+    expect(readSnapshot().host?.ready).toBe(true)
+  })
+
+  it('does not start 2-second status reads on an initially inactive mount', async () => {
+    vi.useFakeTimers({ now: 0 })
+    test.withLifecycle = true
+    test.active = false
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    stop = start(true)
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(test.configure).toHaveBeenCalledOnce()
+    expect(test.hostState).toHaveBeenCalledOnce()
+    expect(test.stopHost).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(PHONE_HEARTBEAT_MS - 4_000)
+    expect(test.configure).toHaveBeenCalledTimes(2)
+    expect(test.hostState).toHaveBeenCalledTimes(2)
+  })
+
+  it('takes a fresh foreground sample without waiting for or applying a parked poll', async () => {
+    vi.useFakeTimers({ now: 0 })
+    test.withLifecycle = true
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    test.state = { ...test.state, ready: true, status: 'ready' }
+    stop = start(true)
+    await vi.advanceTimersByTimeAsync(0)
+    const parked = deferred<PhoneAgentHostState>(), fresh = deferred<PhoneAgentHostState>()
+    test.hostState.mockClear().mockReturnValueOnce(parked.promise).mockReturnValueOnce(fresh.promise)
+    await vi.advanceTimersByTimeAsync(2_000)
+    test.appState?.(false)
+    await vi.advanceTimersByTimeAsync(1_000)
+    test.appState?.(true)
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      expect.soft(test.hostState).toHaveBeenCalledTimes(2)
+      parked.reject(new Error('pre-foreground status failure'))
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect.soft(readSnapshot().host?.status).toBe('ready')
+      expect.soft(test.hostState).toHaveBeenCalledTimes(2)
+    } finally {
+      fresh.resolve({ ...test.state, lastHeartbeatAt: 123 })
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    expect(readSnapshot().lastHeartbeatAt).toBe(123)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(test.hostState).toHaveBeenCalledTimes(3)
+  })
+
+  it('replaces an owner without waiting for a late UI read or publishing it into the new owner', async () => {
+    vi.useFakeTimers({ now: 0 })
+    test.withLifecycle = true
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    test.state = { ...test.state, ready: true, status: 'ready' }
+    stop = start(true)
+    await vi.advanceTimersByTimeAsync(0)
+    const stale = deferred<PhoneAgentHostState>()
+    test.hostState.mockReturnValueOnce(stale.promise)
+    await vi.advanceTimersByTimeAsync(2_000)
+    test.ownerId = crypto.randomUUID()
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    stop = start(true)
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      expect(readSnapshot().host?.ownerId).toBe(test.ownerId)
+    } finally {
+      stale.reject(new Error('old owner status failure'))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    expect(readSnapshot().host).toMatchObject({ ownerId: test.ownerId, ready: true })
+    test.hostState.mockClear()
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(test.hostState.mock.calls).toEqual([[{ ownerId: test.ownerId }], [{ ownerId: test.ownerId }]])
   })
 
   it('logs a sanitized reason when the periodic native host read fails', async () => {
