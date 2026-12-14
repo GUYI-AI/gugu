@@ -539,6 +539,18 @@ export class TurnFold {
     this.journalSource?.stop();
   }
 
+  /**
+   * @@@written-after-dispose - Settles once no stored-turn write is in flight. After `dispose` no new write starts, but
+   * one already writing goes on (a directory made, a file renamed into it): whoever removes the store waits for this
+   * first, or the write lands in a directory being removed.
+   */
+  async whenWritten(): Promise<void> {
+    for (let seen: Promise<void> | null = null; seen !== this.writes;) {
+      seen = this.writes;
+      await seen;
+    }
+  }
+
   // ─── reading ─────────────────────────────────────────────────────────────
 
   private async restore(checkpoint: FoldCheckpoint): Promise<boolean> {
@@ -1095,6 +1107,9 @@ export class TurnFold {
     this.segments.delete(index);
     this.writing.set(index, built);
     this.writes = built.then(async (segment) => {
+      // A disposed fold writes no checkpoint (`checkpoint()`), so nothing would name this segment; and its owner may be
+      // removing the store (@@@written-after-dispose).
+      if (this.disposed) throw new SegmentDropped();
       for (let tries = 1; ; tries += 1) {
         try { return await store.write(generation, index, segment); } catch (error) { if (tries >= WRITE_TRIES) throw error; }
       }

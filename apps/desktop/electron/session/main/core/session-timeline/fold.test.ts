@@ -33,7 +33,8 @@ const whole = async (locator: SessionRecordLocator) => {
 const folded = async (request: FoldRequest, warn?: (warning: string) => void) => {
   const opened = await openFold(request, { live: false, ...(warn ? { warn } : {}) });
   const timeline = createFeedTimeline(opened.fold, { sessionId: 'session' });
-  disposers.push(() => timeline.dispose());
+  // Its folder is removed next: a stored-turn write still in flight would land in it as it goes.
+  disposers.push(async () => { timeline.dispose(); await opened.fold.whenWritten(); });
   return { ...opened, timeline };
 };
 const shown = async (timeline: SessionTimeline) => {
@@ -62,7 +63,7 @@ describe('fold off the main thread', () => {
     const sizes: Array<number | null> = [];
     const opened = await openFold({ locator, journal: null, sessionId: 'session', checkpoint, turns }, { live: false, started: bytes => sizes.push(bytes) });
     const timeline = createFeedTimeline(opened.fold, { sessionId: 'session' });
-    disposers.push(() => timeline.dispose());
+    disposers.push(async () => { timeline.dispose(); await opened.fold.whenWritten(); });
     expect(sizes).toEqual([(await stat(record)).size]);
     expect((await shown(timeline))).toEqual((await shown(await whole(locator))));
     await opened.write();
@@ -104,6 +105,17 @@ describe('fold off the main thread', () => {
     const { timeline } = await folded({ locator, journal: null, sessionId: 'session', checkpoint, turns });
     await expect(stat(checkpoint)).rejects.toMatchObject({ code: 'ENOENT' });
     expect((await shown(timeline))).toEqual((await shown(await whole(locator))));
+  });
+
+  it('a fold disposed while it stores turns has nothing more in flight once whenWritten settles', async () => {
+    const { locator, checkpoint, turns } = await stage();
+    const opened = await openFold({ locator, journal: null, sessionId: 'session', checkpoint, turns }, { live: false });
+    opened.fold.dispose();
+    await opened.fold.whenWritten();
+    const settled = await readdir(turns, { recursive: true }).catch(() => [] as string[]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await readdir(turns, { recursive: true }).catch(() => [] as string[])).toEqual(settled);
+    expect(settled.filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
   it('removes a checkpoint another version wrote, reads the record whole and writes it in this version', async () => {
