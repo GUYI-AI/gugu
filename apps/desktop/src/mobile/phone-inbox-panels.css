@@ -223,7 +223,7 @@
   box-shadow: none;
 }
 :root[data-phone-root] [data-phone-group-name] .gg-group-name-actions > .gg-group-name-next {
-  padding-inline: 16px;
+  padding-inline: 15px;
 }
 :root[data-phone-root] [data-phone-group-name] .gg-group-name-actions > .gg-group-name-next:disabled {
   opacity: 1;
@@ -243,7 +243,7 @@
 }
 :root[data-phone-root] [data-phone-group-members] [data-slot='search-field'] > svg { display: none; }
 :root[data-phone-root] [data-phone-group-members] .gg-picker-sources-strip {
-  margin: 30px 8px 0;
+  margin: 30px 7px 0;
 }
 :root[data-phone-root] [data-phone-group-members] [data-picker-source] {
   min-height: 36px;
@@ -305,6 +305,15 @@
   color: var(--fg);
 }
 :root[data-phone-root] :is(.gg-camera-permission-header, .gg-group-name-header) > [data-slot='icon-button'] svg {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
 }
+:root[data-phone-root] :is(.gg-camera-permission-header, .gg-group-name-header) > [data-slot='icon-button'] svg path {
+  stroke-width: 1.75;
+}
+
+/* F03 and F44 have opposite header corrections; leave the sheet/handle geometry in place. */
+:root[data-phone-root] .gg-camera-permission-body .gg-camera-permission-header { transform: translateY(-2px); }
+:root[data-phone-root] [data-phone-group-name] .gg-group-name-header { transform: translateY(2px); }
+:root[data-phone-root] [data-phone-group-members] [role='listbox'] { padding-block-start: 2px; }
+:root[data-phone-root] [data-phone-group-members] [data-picker-confirm] { transform: translateY(-4px); }
