@@ -7,7 +7,6 @@ import { i18n } from '../../i18n'
 import '../../i18n/registerSettingsCatalog'
 import { UI_EVENTS } from '../uiEvents'
 import { fileMetadata } from '../fileAccess'
-import type { FileMetadata } from '@gugu/core/shared/fileResolver'
 import { chatFileMetadata } from '../fileMetadataReplica'
 import { useReplica } from '../replica'
 import { rendererLogger } from '../log'
@@ -41,16 +40,13 @@ export type UnreadableHolder = { machine: string; deviceId: string; itemId: stri
  * read afresh from the resolver (never a state remembered from earlier); outdated is the device list's own "Needs an update"
  * (`serverMachineNotices`), so the two say the same thing. That machine, or null.
  */
-export async function unreadableHolder(itemId: string, known?: FileMetadata): Promise<UnreadableHolder | null> {
-  // `known`: the backend's link is down, so the resolver is behind the line that failed and asking it would wait out the
-  // line's retries a second time. What the read knew of the file, and the device list as it is now, say it instead.
-  const file = known ?? await fileMetadata(itemId).catch(() => null)
+export async function unreadableHolder(itemId: string): Promise<UnreadableHolder | null> {
+  const file = await fileMetadata(itemId).catch(() => null)
   if (file?.status !== 'ready' || file.revision.source !== 'local' || !file.revision.host_device_id) return null
   const deviceId = file.revision.host_device_id
   const device = readCachedDevices().find((row) => row.device_id === deviceId)
-  const off = known && device ? !isDeviceOnline(device.status) : file.revision.host_online === false
-  const outdated = !off && !!device && serverMachineNotices(device.capabilities).some((notice) => notice.kind === 'server-too-old')
-  if (!off && !outdated) return null
+  const outdated = file.revision.host_online !== false && !!device && serverMachineNotices(device.capabilities).some((notice) => notice.kind === 'server-too-old')
+  if (file.revision.host_online !== false && !outdated) return null
   return { machine: file.revision.host_label?.trim() ?? '', deviceId, itemId, ...(outdated ? { outdated: true as const } : {}) }
 }
 
