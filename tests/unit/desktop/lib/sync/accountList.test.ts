@@ -24,6 +24,14 @@ let disk: Awaited<ReturnType<typeof openLocalSyncDb>>
 let at: Account | null = null
 const start = async (): Promise<Account> => { at = await startAccount(disk); return at }
 
+async function drainBeforeClosingSuppliedDisk(account: Account): Promise<void> {
+  account.account.stop()
+  // This fixture owns disk. Wait behind all submitted writes before closing that connection.
+  await account.repository.transaction(() => undefined)
+  account.repository.close()
+  if (at === account) at = null
+}
+
 beforeEach(() => {
   resetBackend()
   disk = createMemoryLocalSyncDb()
@@ -91,7 +99,7 @@ describe('what a start, a break and a push read', () => {
       await wait(1_000)
       const original = first.row('dm1')
       expect(original).toMatchObject({ last_message_preview: 'm0' })
-      await first.stop()
+      await drainBeforeClosingSuppliedDisk(first)
       await disk.commit([{ type: 'put', store: 'chat', value: { accountId: 'me', id: 'dm1', value: null } }])
       disk.close()
       disk = await openLocalSyncDb(factory)
@@ -104,7 +112,7 @@ describe('what a start, a break and a push read', () => {
       expect(counts().my_list).toBeGreaterThan(0)
       expect(repaired.row('dm1')).toEqual(original)
       goOffline()
-      await repaired.stop()
+      await drainBeforeClosingSuppliedDisk(repaired)
       disk.close()
       disk = await openLocalSyncDb(factory)
       const after = vi.spyOn(disk, 'commit')
@@ -112,7 +120,9 @@ describe('what a start, a break and a push read', () => {
       expect(reopened.names()).toEqual(first.names())
       expect(reopened.row('dm1')).toEqual(original)
       expect(after.mock.calls.flatMap(([ops]) => ops).filter(op => op.type === 'delete')).toEqual([])
-    } finally { disk.close(); vi.unstubAllGlobals() }
+    } finally {
+      try { if (at) await drainBeforeClosingSuppliedDisk(at) } finally { disk.close(); vi.unstubAllGlobals() }
+    }
   })
 
   it('started again: what was stored is drawn before anything is answered', async () => {
@@ -852,15 +862,14 @@ describe('my message as the server took it (冷审 12-12)', () => {
       account.account.sent({ id: 'mine-sticker', chat_id: 'dm1', seq: 1, created_at: new Date().toISOString(), sender_user_id: 'me',
         content: 'sticker.webp', content_type: 'attachment', is_sticker: true } as never)
       goOffline()
-      account.account.stop()
-      // This fixture, not the repository, owns disk. Drain the submitted write before closing its connection.
-      await account.repository.transaction(() => undefined)
-      account.repository.close()
+      await drainBeforeClosingSuppliedDisk(account)
       disk.close()
       disk = await openLocalSyncDb(factory)
       const reopened = await start()
       expect(reopened.row('dm1')).toMatchObject({ last_message_preview: 'sticker.webp', last_message_is_sticker: true })
-    } finally { disk.close(); vi.unstubAllGlobals() }
+    } finally {
+      try { if (at) await drainBeforeClosingSuppliedDisk(at) } finally { disk.close(); vi.unstubAllGlobals() }
+    }
   })
 
   it('a sticker I sent is said as an image in the list before its push comes', async () => {

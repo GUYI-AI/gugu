@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { openImRepository, type ImRepositoryTransaction, type OutboxRecord } from '../../../../apps/desktop/src/lib/imRepository'
 import { AccountCacheResetError, openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 
+import { askingPeople, type PeopleAsk } from '../../../../apps/desktop/src/lib/displayIdentity'
+import { displayIdentity } from '../../../support/testHarness'
 import { createCellTable } from '../../../../apps/desktop/src/lib/sync/cells'
 import { createRosters } from '../../../../apps/desktop/src/lib/sync/rosters'
 import { rosterKey } from '../../../../apps/desktop/src/lib/sync/listEvents'
@@ -60,6 +62,31 @@ it('rejects pre-reset writes, reloads that generation, and takes the next write 
   } finally { release.resolve(); f.close() }
 })
 
+it('does not use roster contradictions from the retired generation after a cross-window reset', async () => {
+  const f = await opened()
+  const release = Promise.withResolvers<void>()
+  const answered = Promise.withResolvers<PeopleAsk>()
+  const heard = vi.fn()
+  const stop = f.a.onContradicted(heard)
+  const person = (display_name: string) => ({ ...displayIdentity('peer'), display_name })
+  const read = askingPeople(async sent => {
+    answered.resolve(sent)
+    await release.promise
+    await f.a.putIdentities([person('read')], sent)
+  })
+  try {
+    await answered.promise
+    await f.a.putSaid([person('roster')])
+    await f.b.reset()
+    await expect(f.a.transaction(tx => tx.putRoster(room('retired')))).rejects.toThrow('another window')
+    release.resolve()
+    await read
+    expect(heard).not.toHaveBeenCalled()
+    expect(f.a.snapshot().identity.map(row => row.value.display_name)).toEqual(['read'])
+    expect(f.a.snapshot().roster).toEqual([])
+  } finally { release.resolve(); await read.catch(() => {}); stop(); f.close() }
+})
+
 it('does not let a stale clear copy a previous generation’s outbox into the new one', async () => {
   const f = await opened()
   try {
@@ -99,7 +126,7 @@ it('discards roster persistence retries from the reset view rather than copying 
   const off = () => stop
   const rosters = createRosters({ table, clock, store, lined: () => true, connection: { onAnswered: off, settled: () => true, answering: () => false },
     link: { onLook: off, onReturn: off }, read: async () => { throw new Error('No room is being watched') },
-    people: async () => {}, changed: stop, moved: stop, unnamed: stop })
+    people: async () => {}, heard: async () => { throw new Error('No roster is being heard') }, changed: stop, moved: stop, unnamed: stop })
   const caught = () => Promise.resolve()
   const say = (id: string) => table.write([{ kind: 'fact', key: rosterKey(id), v: '1', sent: table.send(), value: room(id) }])
   try {

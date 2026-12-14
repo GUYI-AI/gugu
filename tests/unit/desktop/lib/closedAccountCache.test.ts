@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { IDBFactory, IDBObjectStore as FakeObjectStore, IDBKeyRange } from 'fake-indexeddb'
+import { IDBDatabase as FakeDatabase, IDBFactory, IDBObjectStore as FakeObjectStore, IDBKeyRange } from 'fake-indexeddb'
 import { eraseClosedImAccount, openImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb, openLocalSyncDb, IM_STORE_NAMES } from '../../../../apps/desktop/src/lib/localSyncDb'
 
@@ -123,6 +123,32 @@ describe('closed original-owner renderer cache', () => {
     await Promise.resolve(); expect(cleared).toBe(false)
     release.resolve(); await writing; await cleaning
     expect(Object.values(await adapter.loadAccount(a)).flat()).toEqual([])
+  })
+  it('drains the production-owned connection when changing accounts before a submitted write settles', async () => {
+    const factory = new IDBFactory(), a = crypto.randomUUID(), b = crypto.randomUUID()
+    vi.stubGlobal('indexedDB', factory)
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const original = await openImRepository(a)
+    const close = vi.spyOn(FakeDatabase.prototype, 'close')
+    const entered = deferred(), release = deferred()
+    const submitted = original.transaction(async tx => { tx.putRoster(room('last-of-a')); entered.resolve(); await release.promise })
+    let other: Awaited<ReturnType<typeof openImRepository>> | undefined
+    try {
+      await entered.promise
+      original.close()
+      expect(() => original.transaction(tx => tx.putRoster(room('too-late')))).toThrow('closed')
+      other = await openImRepository(b)
+      await other.transaction(tx => tx.putRoster(room('first-of-b')))
+      expect(close).not.toHaveBeenCalled()
+      release.resolve()
+      await submitted
+      await vi.waitFor(() => { expect(close).toHaveBeenCalledTimes(1) })
+      const reopened = await openImRepository(a)
+      try {
+        expect(reopened.snapshot().roster.map(row => row.id)).toEqual(['last-of-a'])
+        expect(other.snapshot().roster.map(row => row.id)).toEqual(['first-of-b'])
+      } finally { reopened.close() }
+    } finally { release.resolve(); await submitted; original.close(); other?.close() }
   })
   it('fences an open that began before deletion, including asynchronous loading, before final clearing', async () => {
     const backing = createMemoryLocalSyncDb(), a = crypto.randomUUID(), entered = deferred(), release = deferred()
