@@ -5,8 +5,6 @@ import ComposerExpressionPicker from './ComposerExpressionPicker'
 import { recentPhotoOf, rememberRecentPhoto } from './recentPhotoOfFile'
 import { usePhoneComposerTray } from './usePhoneComposerTray'
 
-const doNotSendSticker = async () => false
-
 /**
  * An agent's phone composer (a session, or the new-agent page) takes the chat's one tray: emoji go into the draft,
  * picked files go to the host's own attachment entry. The host gives the files its draft holds now.
@@ -27,7 +25,7 @@ export function useSessionPhoneTray({ mobile, enabled, shown, session, editor, f
       if (recentPhotoId && files[0]) rememberRecentPhoto(files[0], recentPhotoId)
     } })
   const expressions = tray.trayKind === 'expressions' && <ComposerExpressionPicker key={`${session}:${tray.trayTurn}`} mobile
-    accountId={accountId} canStage={false} onClose={tray.close} onEmoji={emoji => editor.current?.insertText(emoji, 'selection')} onSticker={doNotSendSticker} />
+    accountId={accountId} onClose={tray.close} onEmoji={emoji => editor.current?.insertText(emoji, 'selection')} />
   // A recent photo is ticked while the draft holds the file it became.
   const panel = tray.panel({ expressions, recent: { key: session,
     selected: new Set(draft.files.flatMap(file => recentPhotoOf(file) ?? [])),

@@ -41,6 +41,27 @@ describe('Android startup visual handoff', () => {
     vi.stubGlobal('performance', { now: () => 10, getEntriesByType: () => [] })
   })
 
+  it('reads native context again on the React commit after a failed bootstrap read', async () => {
+    mocks.startupContext.mockRejectedValueOnce(new Error('not ready'))
+    const startup = await import('../../../apps/desktop/src/platform/androidStartupHandoff')
+    await startup.bootstrapAndroidStartup(makeApi())
+    await startup.reportAndroidStartupFrame()
+    expect(mocks.startupContext).toHaveBeenCalledTimes(2)
+    expect(mocks.startupReactCommit).toHaveBeenCalledWith({ attemptId: 'current' })
+  })
+
+  it('samples the clock again for the next diagnostic if the first sample fails', async () => {
+    mocks.startupClock.mockRejectedValueOnce(new Error('clock unavailable'))
+    mocks.startupContext.mockResolvedValue({ enabled: false, attemptId: 'off', tone: 'dark' })
+    const startup = await import('../../../apps/desktop/src/platform/androidStartupHandoff')
+    await startup.bootstrapAndroidStartup(makeApi())
+    await tick()
+    await startup.reportAndroidStartupFrame()
+    await tick()
+    expect(mocks.startupClock).toHaveBeenCalledTimes(2)
+    expect(mocks.startupTiming).toHaveBeenCalledWith({ timing: expect.objectContaining({ stage: 'react_commit' }) })
+  })
+
   it('reserves the host before awaiting native and uses the frozen launch palette', async () => {
     const ctx = deferred<{ enabled: boolean; attemptId: string; tone: 'light' }>()
     mocks.startupContext.mockReturnValue(ctx.promise)

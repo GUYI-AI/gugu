@@ -290,7 +290,8 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
   const read = createProjectFileReader({ identity, store, env: deps.env, later })
   /** The same held files as `read`, as one stream on a device link (`file.stream`). */
   const stream = createProjectFileStreamer({ identity, store, env: deps.env, later })
-  const metadata = createFileMetadataLoader(async (context, refs) => attachmentRequest(await endpoint(context), 'file-resolve', { refs, as: context.actor.actorId }, context.signal))
+  const metadata = createFileMetadataLoader(async (context, refs) => attachmentRequest(await endpoint(context), 'file-resolve', { refs, as: context.actor.actorId }, context.signal,
+  () => context.progress?.(0, 0, true)))
   const cache = createFileCache(fileCacheDirectory(deps.home)), log = coreLogger('file-cache')
   // A read for display goes into its own private file, shown before the server acknowledges it (`keepAcknowledged`).
   const sink = async (size: number) => {
