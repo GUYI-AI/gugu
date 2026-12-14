@@ -70,6 +70,7 @@
   scrollbar-width: none;
   scrollbar-gutter: auto;
 }
+[data-phone-flow-expression-tabs] .gg-sticker-search { margin-block-end: 12px; }
 [data-phone-flow-expression-tabs] .gg-sticker-grid-viewport { --gg-sticker-gap: 8px; }
 [data-phone-flow-expression-tabs] .gg-sticker-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));

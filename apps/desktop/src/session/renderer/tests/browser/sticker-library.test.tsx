@@ -490,11 +490,12 @@ it.each([[348, true], [350, false], [320, true]] as const)('fits the dark favori
     expect(cells[4]!.top).toBeGreaterThan(cells[3]!.top)
     expect(cells[0]!.left).toBe(search.left)
     expect(Math.abs(cells[3]!.right - search.right)).toBeLessThanOrEqual(0.03125)
-    expect(cells[0]!.top - search.bottom).toBe(8)
+    expect(cells[0]!.top - search.bottom).toBe(12)
     expect(cells[0]!.width).toBeGreaterThanOrEqual(44)
     const input = picker.getByRole('searchbox', { name: 'Search stickers' }).element()
     const icon = input.parentElement!.querySelector('svg')!.getBoundingClientRect()
     const inputBox = input.getBoundingClientRect()
+    expect(cells[0]!.top - inputBox.bottom).toBe(18)
     const add = picker.element().querySelector<HTMLElement>('[data-sticker-add]')!
     const pigeon = buttons[2]!.querySelector('img')!
     const pigeonBox = pigeon.getBoundingClientRect()
