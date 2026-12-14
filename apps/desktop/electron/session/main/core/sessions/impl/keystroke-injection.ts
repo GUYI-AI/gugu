@@ -2,7 +2,7 @@ import { getPlugin } from '../../agents/plugin-registry';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
 import type { Pty } from '../../pty/pty';
 import { ptyOutputActivity } from '../../pty/pty-output-activity';
-import { writeWhenNoDraft } from '../../pty/terminal-input';
+import { writeHostInput } from '../../pty/terminal-input';
 import { log } from '../../../lib/logger';
 import type { Session } from '../../../../../../src/session/shared/core/sessions/sessions';
 import {
@@ -19,7 +19,8 @@ function multilineEncodingFor(session: Session): 'bracketed-paste' | 'plain' {
 // Inject only after the TUI has produced output and stayed idle for a beat;
 // fixed delays race the agent's startup (auth, sync, model load).
 const QUIET_PERIOD_MS = 800;
-const MAX_WAIT_MS = 15_000;
+/** How long a terminal's engine is given to take a message (keys or its native input) before the host stops waiting. */
+export const MAX_WAIT_MS = 15_000;
 const readyPtys = new WeakSet<Pty>();
 
 /** This spawn's engine, as its hooks tell it: whether it has taken input yet, and the moment it does. */
@@ -72,13 +73,13 @@ function afterStartupGate<T>(pty: Pty, next: () => Promise<T>, onExited: () => T
  *  ① PTY 出过字、且此刻已经静了 ≥ QUIET_PERIOD_MS(`pty-output-activity.ts`,spawn 同一回合起就在记)——
  *     TUI 画完、停在输入框;
  *  ② 这一发的引擎经 hook 报过一次开轮(`EngineInput`,即 `LocalSessionAdmission`)—— 它已经收下过一次输入。
- *     首句随命令行进去(opencode `--prompt`、qwen…)而 agent 正忙时,转圈动画一直在出字,①永远不成立,
+ *     首句随命令行进去(qwen `-i`、copilot `-i`…)而 agent 正忙时,转圈动画一直在出字,①永远不成立,
  *     忙时第一条群消息就在下面那道门里等满 `MAX_WAIT_MS`(mac1 实测 15.2 s,闲时 0.2 s)。
- *     这个开轮可能**晚于**消息交到这里(OpenCode 先 post session 再 post start;Qwen 的 SessionStart 与
- *     UserPromptSubmit 是两个 hook),所以已经在下面那道门里等着的消息也要被它叫醒(`injectWhenReady`)。
+ *     这个开轮可能**晚于**消息交到这里(Qwen 的 SessionStart 与 UserPromptSubmit 是两个 hook),
+ *     所以已经在下面那道门里等着的消息也要被它叫醒(`injectWhenReady`)。
  *  ③ 反过来:这一发带着首句起、引擎报得出 start 而还没报 ⇒ ①不算数(`awaitsFirstTurn`)。TUI 画完、在收下
- *     命令行首句之前会先静一下,那时打进去的字会在它开轮时被冲掉(OpenCode 实测 3/3:消息在 +2.1–2.5 s 写进、
- *     会话 +3.1–3.6 s 才建,引擎库里没有这条,宿主却已记已读)。只等 start;`MAX_WAIT_MS` 到了 start 还没来 ⇒
+ *     命令行首句之前会先静一下,那时打进去的字会在它开轮时被冲掉(OpenCode 1.x 终端还带 `--prompt`、还收键入时
+ *     实测 3/3:消息在 +2.1–2.5 s 写进、会话 +3.1–3.6 s 才建,引擎库里没有这条,宿主却已记已读)。只等 start;`MAX_WAIT_MS` 到了 start 还没来 ⇒
  *     这条按「接收前就被拒」失败、对用户显形,❌ 不盲写(引擎可能根本没起来,写进去还会记成已读)。
  * ❌ 不缩 `MAX_WAIT_MS` / `QUIET_PERIOD_MS`:那只是把一个错的等待换成一个错的更小数字。
  */
@@ -163,8 +164,8 @@ function deliveryPlan(session: Session, text: string): { error: Error } | Delive
 /**
  * Type one message: `beforeAdmission` is asked right before the first byte and again right before the submit key,
  * each time after any wait, so it answers for the moment the bytes go in.
- * The writes go through the PTY's one input entry (`terminal-input.ts`), which holds them back while the person
- * has an unsubmitted draft and keeps the whole message, submit key included, together on the PTY's input queue.
+ * The writes go through the PTY's one input entry (`terminal-input.ts`), which keeps the whole message, submit key
+ * included, together on the PTY's input queue and refuses it once the PTY no longer takes writes.
  */
 function typeMessage(
   args: { pty: Pty; session: Session; beforeAdmission?: () => void },
@@ -173,7 +174,7 @@ function typeMessage(
   const separationMs = resolveSessionpageSessionIntegration(args.session.providerId, 'tui')
     .terminalInput?.submitSeparationMs ?? 0;
   const admit = args.beforeAdmission;
-  return writeWhenNoDraft(args.pty, separationMs, async (write) => {
+  return writeHostInput(args.pty, separationMs, async (write) => {
     if (!plan.keystroke) {
       await write(`${plan.payload}${plan.submitSequence}`, admit);
       return;

@@ -99,7 +99,8 @@ import {
 import { ptyEngineExited } from '../pty-engine-life';
 import { LocalSessionAdmission } from './local-session-admission';
 import { guguMcpStdioRelayEntryPath } from '@main/worker-manifest';
-import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
+import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV, resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
+import { extensionInputChannels, submitThroughExtension } from './extension-input';
 import {
   replaceLiveWithOfflineForSession,
   registerLocalSessionDelivery,
@@ -287,10 +288,15 @@ export class LocalSessionProvider implements SessionProvider {
     message: SessionMessage,
     beforeAdmission?: () => void,
     engineInput?: EngineInput,
-  ): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }> {
+  ): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string; nativeReceiptId?: string }> {
     const ptySessionId = makePtySessionId(session.projectId, session.id, session.id);
     const pty = this.ptysBySession.get(ptySessionId);
     if (!pty) return { status: 'not-ready' };
+    if (resolveSessionpageSessionIntegration(session.providerId, 'tui').nativeInput) {
+      const source = this.hookSourcesByPtySession.get(ptySessionId);
+      if (!source) return { status: 'not-ready' };
+      return submitThroughExtension({ pty, session, sourceId: source.id, message, beforeAdmission, engineInput });
+    }
     return injectSessionMessageWhenReady({ pty, session, message, beforeAdmission, engineInput });
   }
 
@@ -1388,7 +1394,7 @@ export class LocalSessionProvider implements SessionProvider {
             `session-page local-session PTY became stale before identity binding for ${session.id}`,
           );
         }
-        registerLocalSessionDelivery(agent.gugu_user_id, {
+        const binding: Parameters<typeof registerLocalSessionDelivery>[1] = {
           sessionId: session.id,
           providerId: session.providerId,
           waitUntilReady: () => admission.waitUntilReady(),
@@ -1397,7 +1403,15 @@ export class LocalSessionProvider implements SessionProvider {
             text: message.text,
             kind: message.kind,
           }, beforeAdmission, admission),
-        });
+        };
+        registerLocalSessionDelivery(agent.gugu_user_id, binding);
+        if (resolveSessionpageSessionIntegration(session.providerId, 'tui').nativeInput) {
+          // A message that found the extension away stayed unread; when it polls again, this live edge pulls it.
+          const forget = extensionInputChannels.track(admission.sourceId, () => {
+            if (this.ptysBySession.get(ptySessionId) === pty) registerLocalSessionDelivery(agent.gugu_user_id!, binding);
+          });
+          pty.onExit(forget);
+        }
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, ROSTER_BINDING_POLL_MS));

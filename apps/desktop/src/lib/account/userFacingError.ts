@@ -6,6 +6,7 @@ import { translateSessionMessage } from '@/session/renderer/localization/locale-
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
 import { sessionStartupFailureCopy } from '@/session/renderer/features/sessions/session-input-failure-copy'
 import { authSessionFailureCopy } from './authSessionFailureCopy'
+import { transferBudgetText } from '@/lib/files/transferBudgetText'
 
 const CONVERSATION_FAILURES = {
   GHH01: 'groupSettings.hideHistoryRetired',
@@ -74,6 +75,9 @@ export function safeErrorDiagnostic(error: unknown): { name: string; code?: stri
 type ErrorDisplay = { fallback: string; scope?: string }
 
 export function messageForUser(error: unknown, display?: ErrorDisplay): string {
+  // A used-up transfer allowance is said as that wherever it surfaces (`@@@transfer-full`).
+  const full = transferBudgetText(error)
+  if (full) return full
   const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code.toLowerCase() : ''
   const auth = isAuthError(error) || code.startsWith('auth_') || ['pgrst301', 'pgrst303'].includes(code)
     ? authSessionFailureCopy(error) : null

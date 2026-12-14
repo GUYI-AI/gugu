@@ -1,4 +1,5 @@
-import { eq, like } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
+import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import { db, type AppDb } from '@main/db/client';
 import { kv, sessions } from '@main/db/schema';
 import { startNativeConversationPublicationHost } from './native-publication-host';
@@ -21,7 +22,7 @@ export function queueNativeConversationInbox(sessionId: string, source: InboxDb)
 }
 
 export function pendingNativeConversationInbox(source: InboxDb = db): Target[] {
-  return source.select({ key: kv.key, value: kv.value }).from(kv).where(like(kv.key, PREFIX + '%')).all().flatMap(row => {
+  return source.select({ key: kv.key, value: kv.value }).from(kv).where(kvKeyPrefix(PREFIX)).all().flatMap(row => {
     const value = JSON.parse(row.value) as { projectId: string; chatId?: string };
     if (typeof value.projectId !== 'string' || !value.projectId || value.chatId !== undefined && (typeof value.chatId !== 'string' || !value.chatId)) throw new Error(`Invalid native inbox request: ${row.key}`);
     const sessionId = row.key.slice(PREFIX.length);

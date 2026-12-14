@@ -1,12 +1,14 @@
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { agentHomeSegments, type ResolvedAgentHome } from '../capabilities/config-root';
-import type { AgentInjectionMode, AgentConfigRoot, NativeHome } from '../capabilities/session-bundle';
+import type { AgentInjectionMode, AgentConfigRoot, NativeHome, NativeOsHome } from '../capabilities/session-bundle';
 import type { PluginFs } from '../../runtime/fs';
 import type { AgentHomeProvisioner } from '../plugin-host';
 import { createLocalPluginFs } from './local-plugin-fs';
 import { readJsonConfig, writeJsonConfig, writeTomlOverlay } from './hook-config';
 import { initializeManagedAgentHome } from './agent-home-import';
+import { accountProfileDir } from './windows-profile';
+export { claimWindowsProfileSummary, localOsErrorFields } from './windows-profile';
 export * from './agent-home-import';
 
 /**
@@ -42,18 +44,56 @@ export function createAgentHomeProvisioner(
 }
 
 /**
+ * @@@harness-os-home - The OS home a harness's own default root hangs off, as the harness itself finds it. `osHomeDir`
+ * is Node's `os.homedir()` (HOME / USERPROFILE). A `'profile'` harness on Windows takes the account's profile folder
+ * instead (Codex: `dirs::home_dir` = the Profile known folder, which ignores USERPROFILE); `os.userInfo().homedir` reads
+ * that same folder from the account. Elsewhere both read HOME, so `osHomeDir` stands.
+ */
+export function harnessOsHome(
+  spec: { osHome?: NativeOsHome },
+  osHomeDir: string,
+  platform: NodeJS.Platform = process.platform,
+  profileDir: () => string = accountProfileDir
+): string {
+  return spec.osHome === 'profile' && platform === 'win32' ? profileDir() : osHomeDir;
+}
+
+/** A harness's own default root (`<harnessOsHome>/<userPath>`), for a reader that has no exported variable to use. */
+export function nativeDefaultRoot(spec: { userPath: string; osHome?: NativeOsHome }, osHomeDir: string): string {
+  return join(harnessOsHome(spec, osHomeDir), spec.userPath);
+}
+
+/** The root a harness uses now: its exported variable, else its default. The default is resolved only when needed. */
+export function nativeHomeRoot(
+  nativeHome: { envVar: string; userPath: string; osHome?: NativeOsHome },
+  env: Record<string, string | undefined>,
+  osHomeDir: string
+): string {
+  return env[nativeHome.envVar]?.trim() || nativeDefaultRoot(nativeHome, osHomeDir);
+}
+
+/**
  * 原生配置根的候选:环境变量那份在前、默认那份在后,去重。覆盖不是替换 —— 挪过家的机器上默认目录里
  * 还留着旧会话,扫记录的读者扫全部;只问「现在用哪一份」的读者取第一个。
+ * A best-effort scanner may report a missing default and keep its explicit candidate.
  */
 export function nativeHomeRoots(
   nativeHome: NativeHome,
   env: Record<string, string | undefined>,
-  osHomeDir: string
+  osHomeDir: string,
+  onDefaultUnavailable?: (error: unknown) => void,
 ): string[] {
-  const roots: string[] = [];
-  for (const root of [env[nativeHome.envVar]?.trim(), join(osHomeDir, nativeHome.userPath)]) {
-    if (root && !roots.includes(root)) roots.push(root);
+  const override = env[nativeHome.envVar]?.trim();
+  const roots = override ? [override] : [];
+  let fallback: string;
+  try {
+    fallback = nativeDefaultRoot(nativeHome, osHomeDir);
+  } catch (error) {
+    if (!onDefaultUnavailable) throw error;
+    onDefaultUnavailable(error);
+    return roots;
   }
+  if (fallback !== override) roots.push(fallback);
   return roots;
 }
 
@@ -110,12 +150,11 @@ export function resolveAgentHome(input: {
   const shadowSegments = segments.slice(0, 2);
   const shadowHome = join(input.guguHome, ...shadowSegments);
   const moved = input.sourceEnv?.[spec.envVar]?.trim();
-  return {
+  const home = {
     providerId: input.providerId,
     envVar: spec.envVar,
     shadowHome,
     configRoot: join(input.guguHome, ...segments),
-    userConfigRoot: moved || join(input.osHomeDir, spec.userPath),
     osHomeDir: input.osHomeDir,
     carryExclusions: spec.carryExclusions.map((entry) => entry.path),
     importGroups: spec.importGroups.map((group) => ({ ...group, paths: group.paths.map((entry) => {
@@ -131,6 +170,13 @@ export function resolveAgentHome(input: {
     seedFiles: (spec.seedFiles ?? []).map((seed) => ({ path: seed.path, content: seed.content })),
     firstRunState: spec.firstRunState ?? [],
   };
+  // @@@lazy-user-root - The person's root is resolved on first read: it may need the account's profile folder, and a
+  // reader of Gugu's own root (session rows, record lookup, scans) must not fail when that folder is unavailable.
+  let userConfigRoot: string | undefined;
+  return Object.defineProperties(home, {
+    userConfigRoot: { enumerable: true, get: () => userConfigRoot ??= moved || nativeDefaultRoot(spec, input.osHomeDir) },
+    legacyUserConfigRoot: { enumerable: true, get: () => moved || join(input.osHomeDir, spec.userPath) },
+  }) as typeof home & Pick<ResolvedAgentHome, 'userConfigRoot' | 'legacyUserConfigRoot'>;
 }
 
 export type AgentHomeSeed = 'already-present';
