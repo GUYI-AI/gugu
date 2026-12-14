@@ -1145,34 +1145,32 @@ export class SessionLife {
   }
 
   /** One drain per generation, one receipt at a time. A receipt already in flight, or one that does not answer within
-   * OWED_READ_WAIT_MS, is passed and left in flight; anything left
-   * owed (a failure, an owner not known yet, a receipt in flight) re-arms the sweep. */
+   * OWED_READ_WAIT_MS, is passed and left in flight. A wake or sweep that comes while it runs is turned away, so when it
+   * ends whatever is still owed (a failure, an owner not known yet, a receipt in flight) re-arms the sweep. */
   private async drainOwedReads(): Promise<void> {
     const account = this.account, epoch = this.epoch;
     if (account === null || this.owedDrain === epoch) return;
     this.owedDrain = epoch;
-    let left = false;
+    let owing = true;
     try {
       for (const sessionId of this.ports.sessions()) {
         const owed = this.ports.store(sessionId).acceptedUnsettled(sessionId);
-        if (!owed.length) continue;
-        if (!await this.ports.ownedBy(sessionId, account)) { left = true; continue; }
+        if (!owed.length || !await this.ports.ownedBy(sessionId, account)) continue;
         for (const seq of owed) {
           if (epoch !== this.epoch) return;
-          if (this.readsInFlight.has(`${sessionId}\n${seq}`)) { left = true; continue; }
+          if (this.readsInFlight.has(`${sessionId}\n${seq}`)) continue;
           let wait: ReturnType<typeof setTimeout> | undefined;
           await Promise.race([this.reconcileRead(sessionId, seq), new Promise<void>(resolve => { wait = setTimeout(resolve, OWED_READ_WAIT_MS); })]);
           clearTimeout(wait);
-          if (this.readsInFlight.has(`${sessionId}\n${seq}`)) left = true;
         }
       }
+      owing = this.ports.sessions().some(sessionId => this.ports.store(sessionId).acceptedUnsettled(sessionId).length > 0);
     } catch (error) {
       this.ports.failed('owed-reads', error);
-      left = true;
     } finally {
       if (this.owedDrain === epoch) this.owedDrain = null;
     }
-    if (left && epoch === this.epoch) this.sweepOwedReadsLater();
+    if (owing && epoch === this.epoch) this.sweepOwedReadsLater();
   }
 
   private view(sessionId: string, entry: Omit<Entry, 'events'>): LifeView {

@@ -191,3 +191,35 @@ it('a receipt in flight across sign-out and sign-in of the same account stays ow
     expect(lifeStore.acceptedUnsettled('s')).toEqual([]);
   } finally { vi.useRealTimers(); }
 });
+
+it('a wake or a sweep turned away by a running drain is not lost: what is still owed when it ends is swept again', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const answers = new Map<string, Array<{ resolve: () => void; reject: (error: unknown) => void }>>();
+    const life: SessionLife = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
+      forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
+      markRead: row => new Promise<void>((resolve, reject) => { const id = row.sources[0]!.row.id; answers.set(id, [...answers.get(id) ?? [], { resolve, reject }]); }),
+      letGo: async () => {}, reportFailure: async () => {}, publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
+    const flush = () => vi.advanceTimersByTimeAsync(0);
+    const calls = (id: string) => answers.get(id)?.length ?? 0;
+    const last = (id: string) => answers.get(id)!.at(-1)!;
+    const accept = (id: string) => {
+      const { seq } = lifeStore.enqueue({ sessionId: 's', text: id, kind: 'inbox-batch', sources: [{ row: { ...message, id }, agentUserId: AGENT }] as never });
+      lifeStore.commit('s', [{ e: 'write-receipt', seq, receipt: { state: 'accepted', nativeReceiptId: null } }]);
+      return seq;
+    };
+    await life.signIn(HUMAN);
+    const first = accept('m-a'); accept('m-b');
+    life.wakeOwedReads(); await flush();
+    // The first fails (its sweep is armed), the drain goes on to the second, which hangs; a kick comes meanwhile.
+    last('m-a').reject(Object.assign(new Error('unavailable'), { status: 503 })); await flush();
+    expect(calls('m-b')).toBe(1);
+    life.wakeOwedReads(); await flush();
+    last('m-b').resolve(); await flush();
+    expect(lifeStore.acceptedUnsettled('s')).toEqual([first]);
+    await vi.advanceTimersByTimeAsync(60_000); await flush();
+    expect(calls('m-a')).toBe(2);
+    last('m-a').resolve(); await flush();
+    expect(lifeStore.acceptedUnsettled('s')).toEqual([]);
+  } finally { vi.useRealTimers(); }
+});
