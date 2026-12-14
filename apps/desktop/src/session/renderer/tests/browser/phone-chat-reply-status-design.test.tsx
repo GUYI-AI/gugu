@@ -135,7 +135,7 @@ it('reserves the signed plain timestamp minimum but grows for a larger caption',
   expect(getComputedStyle(end, '::after').paddingLeft).toBe('6px')
   const kept = () => parseFloat(getComputedStyle(end, '::after').width)
   expect(kept()).toBeCloseTo(timeRoom(harness.container, 6, 38), 1)
-  harness.container.style.setProperty('--font-caption', '24px')
+  harness.container.querySelector<HTMLElement>('[data-phone-chat-bubble]')!.style.setProperty('--gg-phone-message-meta-size', '24px')
   expect(kept()).toBeGreaterThan(38)
   expect(kept()).toBeCloseTo(timeRoom(harness.container, 6, 38), 1)
 })

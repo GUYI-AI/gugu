@@ -182,7 +182,12 @@
 [data-phone-chat-list] [data-avatar-track] [data-profile-member-id] > div { background: var(--bg); }
 
 /* Ordinary phone prose follows the fitted text column; code and other block renderers retain their own alignment. */
-[data-phone-chat-bubble] { -webkit-font-smoothing: auto; --gg-md-tail-room: calc(6px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(38px + var(--msg-star-space, 0px)); }
+[data-phone-chat-bubble] {
+  -webkit-font-smoothing: auto;
+  --gg-phone-message-meta-size: calc(10px * var(--text-scale, 1));
+  --gg-md-tail-room: calc(6px + var(--msg-star-space, 0px));
+  --gg-phone-tail-min: calc(38px + var(--msg-star-space, 0px));
+}
 [data-phone-fit-text] .gg-md { --md-gap: 8px; --md-indent: 20px; --md-li-gap: 0px; }
 /* The failure control belongs to this message row, not the desktop window size. */
 .gg-failed-send[data-phone-failed-send] {
@@ -231,7 +236,7 @@
 /* D1.5.2 chat prose 15/19; names and timestamps use the 10/14 metadata scale. */
 [data-phone-chat-bubble] .gg-md.gg-md--compact { line-height: calc(19px * var(--text-scale, 1)); }
 [data-phone-chat-bubble] :is(.msg-sender, .msg-time) {
-  font-size: calc(10px * var(--text-scale, 1));
+  font-size: var(--gg-phone-message-meta-size);
   line-height: calc(14px * var(--text-scale, 1));
   font-weight: var(--font-weight-regular);
 }
@@ -246,8 +251,15 @@
 /* The name's ellipsis box ends on its text advance and cut the last glyph's edge; give the ink 1px. */
 [data-phone-chat-bubble] .msg-sender > .msg-sender-name { padding-inline-end: 1px; margin-inline-end: -1px; }
 
-/* Match the signed short timestamp slot without capping localized or scaled text. */
-[data-phone-chat-bubble] .gg-md-tail-room .gg-md > p:last-child::after,
-[data-phone-chat-bubble] .gg-md-tail-room .gg-md > :is(ul, ol):last-child > li:last-child::after {
+/* Measure the same D1.5.2 time glyphs as .msg-time, not the larger shared caption.
+   Keep the signed minimum and allow wider localized or scaled times to grow. */
+[data-phone-chat-bubble] .gg-md-tail-room-inline::after,
+[data-phone-chat-bubble] .gg-md-tail-room [data-annotation-only] [data-message-annotation]:last-child > :not([data-citation-frame])::after,
+[data-phone-chat-bubble] .gg-md-tail-room .gg-md > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+[data-phone-chat-bubble] .gg-md-tail-room .gg-md > :is(ul, ol):last-child > li:last-child::after,
+[data-phone-chat-bubble] .gg-md-tail-room .gg-md > :is(ul, ol):last-child > li:last-child > p:last-child::after,
+[data-phone-chat-bubble] .gg-md-tail-room .gg-md > blockquote:last-child > p:last-child::after {
+  font-size: var(--gg-phone-message-meta-size);
+  font-weight: var(--font-weight-regular);
   min-width: var(--gg-phone-tail-min);
 }
