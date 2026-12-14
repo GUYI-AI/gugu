@@ -422,12 +422,26 @@ export function createFileResolver(providers: FileProviders) {
   return Object.assign(resolveFile, { uploadKept })
 }
 
+type BlobSource = { pull(controller: { enqueue(bytes: Uint8Array): void; close(): void }): Promise<void>; cancel?(): Promise<void> }
+/**
+ * @@@blob-keeps-error - a body stream that errors reaches `Response.blob()` as a bare TypeError ("Failed to fetch"): the
+ * reader's own error (its code: OFFLINE, a refusal, an integrity failure) is what the caller is told instead.
+ */
+async function streamedBlob(source: BlobSource, contentType: string): Promise<Blob> {
+  let failure: { error: unknown } | undefined
+  try {
+    const blob = await new Response(new ReadableStream<Uint8Array>({ async pull(controller) {
+      try { await source.pull(controller) } catch (error) { failure = { error }; throw error }
+    }, ...(source.cancel ? { cancel: () => source.cancel!() } : {}) })).blob()
+    return blob.slice(0, blob.size, contentType)
+  } catch (error) { throw failure ? failure.error : error }
+}
 const handleBlob = (file: FileHandle) => {
   const chunks = file.stream()[Symbol.asyncIterator]()
-  return new Response(new ReadableStream({ async pull(controller) {
+  return streamedBlob({ async pull(controller) {
     const next = await chunks.next()
     if (next.done) controller.close(); else controller.enqueue(next.value)
-  }, async cancel() { await chunks.return?.(); } })).blob().then(blob => blob.slice(0, blob.size, file.revision.content_type))
+  }, async cancel() { await chunks.return?.(); } }, file.revision.content_type)
 }
 /** A browser Blob consumes only the original capability; previews cannot be passed here. */
 export async function fileBlob(file: FileHandle): Promise<Blob> {
@@ -445,12 +459,12 @@ export async function shownFileBlob(file: FileHandle): Promise<{ blob: Blob; ack
 /** Only already-verified snapshots reach this display adapter. */
 export async function snapshotBlob(file: FileBytes, contentType: string): Promise<Blob> {
   let offset = 0
-  return new Response(new ReadableStream({ async pull(controller) {
+  return streamedBlob({ async pull(controller) {
     if (offset === file.size) { controller.close(); return }
     const length = Math.min(FILE_CHUNK_BYTES, file.size - offset), bytes = await file.read(offset, length)
     if (bytes.length !== length) throw new Error('File snapshot length changed')
     offset += bytes.length; controller.enqueue(bytes)
-  } })).blob().then(blob => blob.slice(0, blob.size, contentType))
+  } }, contentType)
 }
 
 type FileStageSource = { revision: Pick<FileRevision, 'size_bytes' | 'sha256' | 'content_type'>; stream(): AsyncIterable<Uint8Array>; dispose(): Promise<void> }

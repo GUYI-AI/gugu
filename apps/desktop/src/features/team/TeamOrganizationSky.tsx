@@ -64,7 +64,7 @@ function DepartmentScene({ branch, scene, phone, loading, onOpen, openPerson, op
     <div className="gg-team-sky-focus" style={vars({ '--x': focus.x, '--y': focus.y + focus.r * 1.25 + 14 })}><strong title={branch.name}>{branch.name}</strong>
       {branch.key !== UNASSIGNED_KEY && <span>{branch.leader ? t('departmentLeader', { name: branch.leader }) : t('departmentNoLeader')}</span>}<span>{words(branch.counts)}</span><small>{t('organizationVisible')}</small></div>
     {children.map(child => <div key={child.key} className="gg-team-sky-row">
-      <ButtonPrimitive className="gg-team-sky-word" data-anchor="middle" style={vars({ '--x': child.star.x, '--y': child.y + Math.max(child.star.r * 1.25, 13) + 14, '--width': phone ? 110 : 170 })}
+      <ButtonPrimitive className="gg-team-sky-word" data-anchor={child.word.anchor} style={placed(child.word)}
         onClick={press(child.kind === 'department' ? () => onOpen(child.branch.key) : seatAct(child.seat))}>
         <strong>{child.kind === 'department' ? child.branch.name : child.seat.name}</strong><span>{child.kind === 'department' ? words(child.branch.counts) : agentsOf(child.seat.agents)}</span>
       </ButtonPrimitive>
@@ -76,11 +76,13 @@ function DepartmentScene({ branch, scene, phone, loading, onOpen, openPerson, op
           </ButtonPrimitive>
         : item.kind === 'agent'
         ? <span key={item.star.key} className="gg-team-sky-item" style={placed(item.word)}><b title={item.agent.name}>{item.agent.name}</b><i>{t(item.agent.bucket)}</i></span>
-        : <ButtonPrimitive key={item.star.key} className="gg-team-sky-item" data-member={item.kind === 'person' || undefined} style={placed(item.word)} onClick={press(item.kind === 'department' ? () => onOpen(item.branch.key) : seatAct(item.seat))}>
+        : <ButtonPrimitive key={item.star.key} className="gg-team-sky-item" data-member={item.kind === 'person' ? item.seat.id : undefined} style={placed(item.word)} onClick={press(item.kind === 'department' ? () => onOpen(item.branch.key) : seatAct(item.seat))}>
           <b>{item.kind === 'department' ? item.branch.name : item.seat.name}</b>
           <i>{item.kind === 'department' ? t('departmentPeople', { count: item.branch.counts.member_count }) : memberCount(item.seat)}</i></ButtonPrimitive>)}
-      {child.rest && <span className="gg-team-sky-item" data-rest="" style={vars({ '--x': child.rest.x, '--y': child.rest.y, '--width': child.rest.width })}>
-        {child.kind === 'department' ? left(child.rest) : child.groups ? t('skyMoreGroups', { count: child.rest.count }) : t('organizationMoreAgents', { number: number(child.rest.count) })}</span>}
+      {child.rest && <span className="gg-team-sky-item" data-rest={child.kind === 'department' && !child.rest.departments ? 'people' : ''}
+        style={vars({ '--x': child.rest.x, '--y': child.rest.y, '--width': child.rest.width })}>
+        {child.rest.compactSize ? <span role="img" aria-label={left(child.rest)} style={vars({ '--room': child.rest.compactSize })}>+{number(child.rest.count)}</span>
+          : child.kind === 'department' ? left(child.rest) : child.groups ? t('skyMoreGroups', { count: child.rest.count }) : t('organizationMoreAgents', { number: number(child.rest.count) })}</span>}
     </div>)}
     {more && <ButtonPrimitive className="gg-team-sky-word" data-anchor="start" data-single="" style={placed(more.word)} onClick={press(() => openMore(branch.key === UNASSIGNED_KEY ? null : branch.key))}>
       <strong>{left(more)}</strong>{more.agents !== null && <span>{size.agents(more.agents)}</span>}</ButtonPrimitive>}
@@ -156,9 +158,38 @@ function StarMap({ context, tree, openPerson, openGroup, openMore, branches, bra
   & OpenGroup & { branches: SkyBranch[]; branch?: SkyBranch; size: SkySize; scale: number; navigate: (key: string) => void }) {
   const reads = useDepartmentReads({ context }, branch)
   const overview = useMemo(() => skyOverview(branches, size), [branches, size])
-  const scene = branch && skyDepartment(branch, size, reads.direct, reads.people, reads.agents, reads.groups)
-  const focus = branch?.key ?? ROOT_KEY, stars = scene?.stars ?? overview.stars
+  const focus = branch?.key ?? ROOT_KEY
+  const [measured, setMeasured] = useState<{ focus: string; size: SkySize; heights: Map<string, number>; labelStep: number; focusBelow: number }>()
+  const layout = measured?.focus === focus && measured.size === size ? measured : undefined
+  const scene = branch && skyDepartment(branch, size, reads.direct, reads.people, reads.agents, reads.groups, layout?.heights, layout)
+  const stars = scene?.stars ?? overview.stars
   const { layer, exit } = useSkyFlight(focus, stars, size, scale)
+  useLayoutEffect(() => {
+    if (!size.phone || !scene) return
+    const plane = layer.current!
+    const labels = plane.querySelectorAll<HTMLElement>('.gg-team-sky-focus, .gg-team-sky-word, .gg-team-sky-item')
+    const measure = () => {
+      let next: Map<string, number> | undefined
+      let bottom = 0, labelStep = 0, focusBelow = 0
+      for (const el of labels) {
+        const id = el.dataset.member, height = el.offsetHeight
+        if (id && height && height !== layout?.heights.get(id)) (next ??= new Map(layout?.heights)).set(id, height)
+        if (el.dataset.anchor === 'middle') labelStep = Math.max(labelStep, height + 24)
+        // Use the resting position, independent of the in-flight transform. The legend follows the last label.
+        const y = parseFloat(el.style.getPropertyValue('--y'))
+        if (el.classList.contains('gg-team-sky-focus')) focusBelow = y + height - scene.focus.y
+        bottom = Math.max(bottom, y + (id || el.dataset.rest === 'people' ? height / 2 : height))
+      }
+      plane.style.minHeight = Math.ceil(bottom) + 'px'
+      if (next || labelStep !== layout?.labelStep || focusBelow !== layout?.focusBelow) {
+        setMeasured({ focus, size, labelStep, focusBelow, heights: next ?? layout?.heights ?? new Map() })
+      }
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    labels.forEach(el => observer.observe(el))
+    return () => observer.disconnect()
+  }, [focus, size, scene, layout, layer])
   return <>
     {reads.failed && <TeamReadFailed reading={reads.failed} />}
     <div ref={exit} aria-hidden="true" className="gg-team-sky-exit" inert />
@@ -180,11 +211,17 @@ export function TeamOrganizationSky(props: SkyProps) {
   const { t } = useTranslation('team'), stage = useRef<HTMLDivElement>(null), [box, setBox] = useState({ width: 0, height: 0, aboveLegend: 0 })
   useLayoutEffect(() => {
     const canvas = stage.current!, legend = canvas.querySelector<HTMLElement>('.gg-team-canvas-legend')!
-    const measure = () => setBox({ width: canvas.clientWidth, height: canvas.clientHeight, aboveLegend: legend.offsetTop - LEGEND_GAP })
+    canvas.scrollTop = 0
+    const measure = () => {
+      const style = getComputedStyle(legend)
+      const reserved = legend.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom)
+      const height = canvas.hasAttribute('data-branch') ? Math.max(1, canvas.clientHeight - reserved) : canvas.clientHeight
+      setBox({ width: canvas.clientWidth, height, aboveLegend: legend.offsetTop - LEGEND_GAP })
+    }
     const observer = new ResizeObserver(measure)
     measure(); observer.observe(canvas); observer.observe(legend)
     return () => observer.disconnect()
-  }, [])
+  }, [focus])
   const unassigned = t('unassignedDepartment'), branches = useMemo(() => skyBranches(tree, unassigned), [tree, unassigned])
   // A department someone else has just deleted is no longer there to look at.
   const path = useMemo(() => find(branches, focus), [branches, focus]), branch = path.at(-1)
@@ -197,7 +234,7 @@ export function TeamOrganizationSky(props: SkyProps) {
   return <>
     <div className="gg-team-sky-bar">{search}{!phone && crumbs.length > 1 && <nav aria-label={t('organizationChart')}>{crumbs.map((crumb, index) =>
       <ButtonPrimitive key={crumb.key} aria-current={index === crumbs.length - 1 ? 'page' : undefined} onClick={crumb.go}>{crumb.name}</ButtonPrimitive>)}</nav>}</div>
-    <div ref={stage} className="gg-team-sky" data-testid="team-sky" data-phone={phone || undefined} data-focus={branch?.key ?? ROOT_KEY} onClick={back}>
+    <div ref={stage} className="gg-team-sky" data-testid="team-sky" data-phone={phone || undefined} data-focus={branch?.key ?? ROOT_KEY} data-branch={phone && branch && !target ? true : undefined} onClick={back}>
       {box.width > 0 && <div className="gg-team-sky-projection" style={projection}>
         <SkyDust width={size.width} height={size.height} depth={crumbs.length - 1} />
         {target ? seat ? <SkyPerson key={seat.id} context={context} seat={seat} group={group} openGroup={next => setSelected({ target, group: next })} />
