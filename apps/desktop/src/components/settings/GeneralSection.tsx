@@ -119,7 +119,7 @@ export function GeneralSection() {
       <SettingsGroup title={t('settings.general.composerHints')} data-testid="settings-general-hints">
         {COMPOSER_HINTS.map(key => {
           const label = t(`settings.general.${key}`)
-          return <SettingsRow key={key} className="gg-phone-general-switch-row" title={label} description={t(`settings.general.${key}Description`)}
+          return <SettingsRow key={key} data-phone-composer-hint={mobile ? key : undefined} className="gg-phone-general-switch-row" title={label} description={t(`settings.general.${key}Description`)}
             control={<Toggle ariaLabel={label} checked={devicePreferences[key]}
               onChange={on => writeDevicePreferences({ [key]: on })} />} />
         })}

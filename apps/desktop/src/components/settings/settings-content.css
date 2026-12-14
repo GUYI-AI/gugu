@@ -238,7 +238,6 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 .gg-settings-nav-pane[data-mobile] div.gg-settings-identity { padding-top: var(--spacing-md); }
 .gg-settings-nav-pane[data-mobile] .gg-settings-identity-number { gap: var(--spacing-sm); }
 
-.gg-settings-detail[data-mobile] > .gg-pane-header .gg-pane-title { letter-spacing: -.025em; }
 .gg-settings-detail[data-mobile] > .gg-pane-header .gg-pane-title,
 .gg-settings-detail[data-mobile] .gg-settings-row-title,
 .gg-settings-nav-pane[data-mobile] > .gg-pane-header .gg-pane-title,
@@ -490,8 +489,9 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   line-height: var(--lh-prose-phone);
   font-weight: var(--font-weight-medium);
 }
-.gg-settings-detail[data-mobile] > .gg-pane-header .gg-pane-heading-title[data-title-level='panel'] {
+.gg-settings-detail[data-mobile] > .gg-pane-header .gg-pane-heading .gg-pane-heading-title[data-title-level='panel'] {
   font-weight: var(--font-weight-semibold);
+  letter-spacing: -.025em;
 }
 .gg-settings-detail[data-mobile] .gg-settings-row .gg-settings-row-description {
   margin-top: 0;
@@ -608,6 +608,77 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 .gg-settings-detail[data-mobile] .gg-phone-file-legend > [data-testid] > span[aria-hidden] { margin-inline-end: var(--spacing-sm); }
 .gg-settings-detail[data-mobile] .gg-phone-file-class-name { font-weight: var(--font-weight-medium); }
 [data-settings-section='files'] .gg-settings-detail[data-mobile] [data-testid='file-storage-clean'] { padding-inline-start: var(--spacing-md); }
+
+/* D1.5.2 F55: tighten the form action and give each linked login method its own 48px row. */
+.gg-settings-detail[data-mobile] [data-testid='settings-account'] div.gg-phone-account-occupation .gg-settings-row-body,
+.gg-settings-detail[data-mobile] [data-testid='settings-account'] div.gg-phone-account-occupation .gg-settings-row-control {
+  position: relative;
+  inset-block-start: 2px;
+}
+.gg-settings-detail[data-mobile] [data-testid='settings-account'] .gg-settings-actions {
+  margin-block: -8px 8px;
+}
+[data-settings-section='account'] .gg-settings-detail[data-mobile] .gg-settings-group.gg-account-login-methods {
+  padding-block-start: 12px;
+}
+.gg-settings-detail[data-mobile] .gg-account-login-methods div.gg-settings-row,
+.gg-settings-detail[data-mobile] .gg-account-login-methods .gg-phone-settings-action {
+  min-height: 48px;
+}
+.gg-settings-detail[data-mobile] .gg-account-login-methods .gg-phone-settings-action {
+  border-inline-width: 0;
+  margin-block-start: 2px;
+}
+
+/* F56: the usage block starts below the header; the legend rows stand 56px apart at standard scale. */
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-meter { margin-block-start: 22px; }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] [data-testid='file-storage-clean'] {
+  margin-block-start: -2px;
+  padding-inline-start: 11px;
+}
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-legend {
+  margin-block-start: -2px;
+  row-gap: 24px;
+}
+
+/* F57: language explanation, hint section and switches match the signed phone flow. */
+[data-settings-section='general'] .gg-settings-detail[data-mobile] div.gg-phone-preference-value {
+  margin-block: -4px 4px;
+}
+[data-settings-section='general'] .gg-settings-detail[data-mobile] div.gg-phone-preference-value .gg-settings-row-description {
+  position: relative;
+  inset-block-start: -2px;
+}
+.gg-settings-detail[data-mobile] #settings-voice-input-language {
+  column-gap: 7px;
+}
+[data-settings-section='general'] .gg-settings-detail[data-mobile] [data-testid='settings-general-hints'] {
+  margin-block-start: 0;
+}
+.gg-settings-detail[data-mobile] [data-testid='settings-general-hints'] > .gg-settings-card {
+  padding-block-start: 6px;
+}
+.gg-settings-detail[data-mobile] [data-testid='settings-general-hints'] .gg-settings-row-control {
+  margin-inline-end: -2px;
+}
+.gg-settings-detail[data-mobile] [data-testid='settings-general-hints'] [data-phone-composer-hint='composerMentionHint'] {
+  --phone-hint-description-extra: 12px;
+}
+.gg-settings-detail[data-mobile] [data-testid='settings-general-hints'] [data-phone-composer-hint='composerMentionHint'] .gg-settings-row-description {
+  inline-size: calc(100% + var(--phone-hint-description-extra));
+}
+.gg-settings-detail[data-mobile] [data-testid='settings-general-hints'] [data-phone-composer-hint='composerListeningHint'] {
+  margin-block-end: -6px;
+}
+
+/* F58: adjust the measured action spacing without changing Android's permission/battery branches. */
+.gg-settings-detail[data-mobile] div[data-testid='settings-notifications-blocked'] {
+  row-gap: 6px;
+  margin-block-end: 10px;
+}
+.gg-settings-detail[data-mobile] div.gg-phone-settings-test-notification {
+  row-gap: 10px;
+}
 
 [data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-model-provided-manage'] {
   margin-block-start: 10px;
