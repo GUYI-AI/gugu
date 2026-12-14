@@ -240,7 +240,11 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await expect.element(page.getByTestId('settings-notifications-blocked')).toBeVisible();
     const back = general.element().querySelector('[data-phone-page-back]')!;
     expect(getComputedStyle(back).borderTopWidth).toBe('0px');
-    expect(getComputedStyle(back).boxShadow).not.toBe('none');
+    expect(back.getBoundingClientRect().width).toBe(44);
+    expect(back.getBoundingClientRect().height).toBe(44);
+    expect(back.querySelector('svg')!.getBoundingClientRect().width).toBe(20);
+    expect(getComputedStyle(back, '::before').insetBlockStart).toBe('4px');
+    expect(getComputedStyle(back, '::before').boxShadow).not.toBe('none');
     const banner = general.element().querySelector('.gg-phone-settings-test-notification .gg-settings-row-title')!;
     expect(banner.textContent).toBe(i18n.t('settings.general.notificationsTest', { ns: 'main' }));
     expect(banner.getBoundingClientRect().height).toBeGreaterThan(0);
