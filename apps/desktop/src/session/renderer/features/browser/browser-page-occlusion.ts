@@ -48,24 +48,33 @@ const OCCLUDER_ATTRIBUTES = ['data-slot', 'role', 'data-sonner-toast', 'data-occ
  * 弹窗都连着整棵子树和上面的监听留下来。
  */
 const occluderSets = new WeakMap<Document, Set<Element>>();
+/** Told when a marked overlay comes or goes, wherever in the document it is hung (@@@occlusion-watch). */
+const occluderListeners = new WeakMap<Document, Set<() => void>>();
 function trackedOccluders(doc: Document): Element[] {
   let set = occluderSets.get(doc);
   if (!set) {
     const tracked = new Set<Element>(doc.querySelectorAll(PAGE_OCCLUDER_SELECTOR));
+    const track = (element: Element) => {
+      if (tracked.has(element)) return false;
+      tracked.add(element);
+      return true;
+    };
     new MutationObserver((records) => {
+      let changed = false;
       for (const record of records) {
         if (record.type === 'attributes') {
-          if ((record.target as Element).matches(PAGE_OCCLUDER_SELECTOR)) tracked.add(record.target as Element);
+          if ((record.target as Element).matches(PAGE_OCCLUDER_SELECTOR)) changed = track(record.target as Element) || changed;
           continue;
         }
         for (const node of record.addedNodes) {
           if (node.nodeType !== Node.ELEMENT_NODE) continue;
           const element = node as Element;
-          if (element.matches(PAGE_OCCLUDER_SELECTOR)) tracked.add(element);
-          for (const inner of element.querySelectorAll(PAGE_OCCLUDER_SELECTOR)) tracked.add(inner);
+          if (element.matches(PAGE_OCCLUDER_SELECTOR)) changed = track(element) || changed;
+          for (const inner of element.querySelectorAll(PAGE_OCCLUDER_SELECTOR)) changed = track(inner) || changed;
         }
       }
-      dropStale(tracked);
+      changed = dropStale(tracked) || changed;
+      if (changed) for (const listener of occluderListeners.get(doc) ?? []) listener();
     }).observe(doc, { subtree: true, childList: true, attributes: true, attributeFilter: OCCLUDER_ATTRIBUTES });
     occluderSets.set(doc, tracked);
     set = tracked;
@@ -73,8 +82,14 @@ function trackedOccluders(doc: Document): Element[] {
   dropStale(set);
   return [...set];
 }
-function dropStale(set: Set<Element>): void {
-  for (const element of set) if (!element.isConnected || !element.matches(PAGE_OCCLUDER_SELECTOR)) set.delete(element);
+function dropStale(set: Set<Element>): boolean {
+  let dropped = false;
+  for (const element of set) {
+    if (element.isConnected && element.matches(PAGE_OCCLUDER_SELECTOR)) continue;
+    set.delete(element);
+    dropped = true;
+  }
+  return dropped;
 }
 
 /** 分栏拖动条(见 isBrowserPageOccluded 的采样那段)。 */
@@ -137,8 +152,10 @@ const occlusionWatches = new WeakMap<Document, OcclusionWatch>();
  * What can come over a view changes the page: an element added or removed or re-marked anywhere (menus, dialogs, toasts,
  * a start page, a drag), or a style that ends its transition or animation (an overlay that only restyles itself).
  * The first change after a quiet spell is looked at in the next frame; under a stream of changes, once per
- * BUSY_CHECK_MS. What is urgent is looked at in the next frame regardless: something hung on `body` (where overlays are
- * portaled), a drag starting or ending, or the view's own layer gaining or losing a child (its start page).
+ * BUSY_CHECK_MS. What is urgent is looked at in the next frame regardless: something hung on `body` or in a portal
+ * container right under it (where overlays are portaled), a marked overlay (@@@occluder-set) coming or going at any depth — a menu closing inside its portal must give
+ * the page back at once, not up to BUSY_CHECK_MS later —, a drag starting or ending, or the view's own layer gaining or
+ * losing a child (its start page).
  * Moving with its slot, scroll and resize are the caller's (followBox).
  */
 export function watchPageOcclusion(placeholder: HTMLElement, check: () => void): () => void {
@@ -165,15 +182,22 @@ export function watchPageOcclusion(placeholder: HTMLElement, check: () => void):
       }
     };
     const urgent = (record: MutationRecord) => record.type === 'childList'
-      ? record.target === doc.body || [...w.views.values()].some((view) => view.parentNode === record.target)
+      ? record.target === doc.body || record.target.parentNode === doc.body
+        || [...w.views.values()].some((view) => view.parentNode === record.target)
       : record.attributeName === 'data-gugu-dragging';
     const observer = new MutationObserver((records) => schedule(records.some(urgent)));
     observer.observe(doc.documentElement, { subtree: true, childList: true, attributes: true });
+    const overlay = () => schedule(true);
+    trackedOccluders(doc);
+    const listeners = occluderListeners.get(doc) ?? new Set<() => void>();
+    occluderListeners.set(doc, listeners);
+    listeners.add(overlay);
     const ended = () => schedule(false);
     doc.addEventListener('transitionend', ended, true);
     doc.addEventListener('animationend', ended, true);
     w.stop = () => {
       observer.disconnect();
+      listeners.delete(overlay);
       doc.removeEventListener('transitionend', ended, true);
       doc.removeEventListener('animationend', ended, true);
       if (w.frame) win.cancelAnimationFrame(w.frame);

@@ -128,6 +128,19 @@ it('does not hit-test a page on screen while nothing changes', async () => {
   await until('the menu over the page is reported', () => modes().at(-1) === 'occluded');
   menu.remove();
   await until('the page shows again', () => modes().at(-1) === 'shown');
+
+  // A menu closing inside a portal container that stays: the page comes back in the next frames, not after a busy wait.
+  const portal = document.createElement('div');
+  document.body.append(portal);
+  const nested = document.createElement('div');
+  nested.innerHTML = '<div><div data-slot="dropdown-menu-content" style="position:fixed;inset:100px;background:#000"></div></div>';
+  portal.append(nested);
+  await until('the nested menu over the page is reported', () => modes().at(-1) === 'occluded');
+  nested.firstElementChild!.remove();
+  const closedAt = performance.now();
+  await until('the page shows again after the nested menu closes', () => modes().at(-1) === 'shown');
+  expect(performance.now() - closedAt).toBeLessThan(150);
+  portal.remove();
 });
 
 it('keeps a page its own start page covers occluded even on a frame where hit testing cannot see the cover', async () => {
