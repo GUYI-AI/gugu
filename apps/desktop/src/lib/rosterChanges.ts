@@ -37,9 +37,14 @@ export function bindRosters(viewerId: string, rosters: Bound['rosters']): () => 
 }
 
 /** A room's seats, current; `null`: I have no seat in it. */
-export function rosterCell(viewerId: string, chatId: string): Promise<Roster | null> {
+export function rosterCell(viewerId: string, chatId: string, fresh = false): Promise<Roster | null> {
   const now = bound()
-  return now?.viewerId === viewerId ? now.rosters.read(chatId) : Promise.reject(new Error(`No rosters are held for ${viewerId}`))
+  if (now?.viewerId !== viewerId) return Promise.reject(new Error(`No rosters are held for ${viewerId}`))
+  if (!fresh) return now.rosters.read(chatId)
+  return now.rosters.read(chatId, true).then(roster => {
+    if (bound() !== now) throw new Error('The roster account changed')
+    return roster
+  })
 }
 
 /** The newest roster version the account has of this room (Rosters.version); -1: none, or no rosters held for it. */

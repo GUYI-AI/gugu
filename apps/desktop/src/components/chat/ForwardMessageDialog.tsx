@@ -1,5 +1,5 @@
 import { messageForUser } from '@/lib/userFacingError'
-import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
@@ -25,6 +25,8 @@ import { MessageSquare } from '@/lib/icons'
 import { ForwardNoteEditor } from './ForwardNoteEditor'
 import { InRequestWindow } from '../InRequestWindow'
 import type { ForwardNote } from './forwardToChats'
+import { checkForwardNoteAudience } from './forwardNoteAudience'
+import { useToast } from '../toastContext'
 import { useResolveTargets } from './useResolveTargets'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
@@ -58,6 +60,7 @@ interface ForwardMessageDialogProps {
 /** Pick recipients, then confirm the content and note. The note enables mentions for a single chat. */
 export function ForwardMessageDialog({ messages = [], preview: subject, topRow, singleTitle, chats, contacts = [], contactsStatus = 'ready', ownerId, sourceChatId, onForward, onClose }: ForwardMessageDialogProps) {
   const { t } = useTranslation('messaging')
+  const { toast } = useToast()
   const { t: contactLabel } = useTranslation('contacts')
   const { translate } = useSessionMessages()
   const mobile = useMobileShell()
@@ -130,10 +133,15 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
   const opened = people.filter((person) => selected.has(person.id)).map((person) => ({ ...createOptimisticDmChat(person.id, person.id.slice(PERSON_ROW.length)), peer_alias: person.name }))
   const targets = [...chats.filter((chat) => selected.has(chat.id)), ...opened]
   // A person picked is written to once their private chat is known: `sent` hears its chat id, the pick holds the person.
-  const send = async (note: ForwardNote) => {
+  const send = async (draft: ForwardNote, current: () => boolean) => {
+    const { note, downgraded } = await checkForwardNoteAudience(draft, targets.length === 1 ? targets[0] : undefined, ownerId)
+    if (!current()) return false
     const chatIds = await resolve(targets.map((chat) => chat.id))
+    if (!current()) return false
     const rowOf = new Map(chatIds.map((chatId, index) => [chatId, targets[index]!.id]))
     await onForward(chatIds, note, (chatId) => untick(rowOf.get(chatId) ?? chatId))
+    if (downgraded) toast(t('forward.mentionBecameText'), 'warning')
+    return true
   }
 
   const showConfirmation = confirming && targets.length > 0
@@ -173,7 +181,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
   line: string
   detail: string
   onBack: () => void
-  onSend: (note: ForwardNote) => Promise<void>
+  onSend: (note: ForwardNote, current: () => boolean) => Promise<boolean>
   onDone: () => void
 }) {
   const { t } = useTranslation('messaging')
@@ -183,12 +191,16 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
   const [open, setOpen] = useState(showAll)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const confirmation = useRef<object | null>(null)
+  const targetKey = JSON.stringify(targets.map(chat => chat.id))
+  useLayoutEffect(() => { confirmation.current = {}; return () => { confirmation.current = null } }, [targetKey])
+  const cancel = () => { confirmation.current = null; onBack() }
   const send = async () => {
+    const opened = confirmation.current
     setSending(true)
     setError(null)
     try {
-      await onSend(note)
-      onDone()
+      if (await onSend(note, () => opened !== null && confirmation.current === opened)) onDone()
     } catch (e) {
       setError(messageForUser(e, { fallback: t('forward.failed'), scope: 'chat/forward' }))
     } finally {
@@ -201,7 +213,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
     return avatar ? <Avatar {...avatar} size="md" /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--faint-fg)' }} />
   }
   return (
-    <Sheet onClose={onBack} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
+    <Sheet onClose={cancel} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
       <div className={cn('flex flex-col gap-3', mobile ? '!p-4' : '!p-5')}>
         <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('forward.sendTo')}</div>
         {only ? (
@@ -230,7 +242,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
         <ForwardNoteEditor chat={only ?? null} onChange={setNote} />
         {error ? <p role="alert" className="!m-0 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</p> : null}
         <div className="flex justify-end gap-3">
-          <Button variant="secondary" onClick={onBack} data-testid="forward-cancel">{t('common.cancel')}</Button>
+          <Button variant="secondary" onClick={cancel} data-testid="forward-cancel">{t('common.cancel')}</Button>
           <Button variant="primary" onClick={() => void send()} disabled={sending} data-testid="forward-send">
             {sending ? t('forward.forwarding') : t('forward.send')}
           </Button>

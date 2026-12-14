@@ -118,8 +118,7 @@ export function createRosters(at: {
   }
 
   /** Its failure is the caller's, and on the clock for who goes on looking. */
-  function readNow(ids: readonly string[]): Promise<void> {
-    const sent = table.send()
+  function readNow(ids: readonly string[], sent = table.send()): Promise<void> {
     const run = readBatch(ids, sent).then(() => {
       for (const id of ids) {
         // As of an older version than was announced: the server said it before this answer could see it.
@@ -264,8 +263,16 @@ export function createRosters(at: {
         }
       }
     },
-    /** Its seats, current: held, or read now; a failure is the caller's to hear. */
-    async read(id: string): Promise<Roster | null> {
+    /** Its seats, current: held, or read now; a caller deciding whom to address can require a read after this call. */
+    async read(id: string, fresh = false): Promise<Roster | null> {
+      if (fresh) {
+        await reading.get(id)?.run.catch(() => undefined)
+        if (stopped) throw new Error('Roster reader is stopped')
+        const sent = table.send()
+        await readNow([id], sent)
+        if (stopped || !table.factIsCurrent(rosterKey(id), sent)) throw new Error('A current roster could not be read')
+        return get(id) ?? null
+      }
       if (!isCurrent(id) && headComing(id)) await new Promise<void>(resolve => { waiting.push(resolve) })
       if (!isCurrent(id)) await (reading.get(id)?.run ?? readNow([id]))
       return get(id) ?? null

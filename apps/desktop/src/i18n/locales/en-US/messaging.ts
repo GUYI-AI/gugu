@@ -552,6 +552,7 @@ export default {
     "filesPreview_one": "Forward {{count}} file",
     "filesPreview_other": "Forward {{count}} files",
     "forwarding": "Forwarding…",
+    "mentionBecameText": "A mention for someone no longer in the destination was added as plain text.",
     "noResults": "No chats found",
     "noTargets": "No chats available for forwarding",
     "note": "Add a note",

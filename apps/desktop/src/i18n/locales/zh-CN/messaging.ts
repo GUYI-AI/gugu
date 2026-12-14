@@ -548,6 +548,7 @@ export default {
     "filesPreview_one": "转发 {{count}} 个文件",
     "filesPreview_other": "转发 {{count}} 个文件",
     "forwarding": "转发中…",
+    "mentionBecameText": "提到的人已不在目标会话中，该 @ 已改为普通文字。",
     "noResults": "未找到对话",
     "noTargets": "暂无可转发的对话",
     "note": "留言",

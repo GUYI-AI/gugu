@@ -10,6 +10,7 @@ import messagingZhCN from '../../../../apps/desktop/src/i18n/locales/zh-CN/messa
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import * as shell from '@/hooks/useMobileShell'
 import { DevicesContext } from '@/store/devicesContext'
+import { ToastContext } from '@/components/toastContext'
 import { unread } from '../../../support/testHarness'
 
 // The note's editor and @ are the composer's (ForwardNoteEditor); here it is a plain field saying which chat it may @ in.
@@ -24,8 +25,10 @@ const resolved = vi.hoisted(() => ({ ids: (ids: readonly string[]) => ids.map((i
 vi.mock('../../../../apps/desktop/src/components/chat/useResolveTargets', () => ({ useResolveTargets: () => async (ids: readonly string[]) => resolved.ids(ids) }))
 /** The rosters this device holds (`heldRoster`): which group each member is in, as the several-forward sheet hints it. */
 const heldRosters = vi.hoisted(() => new Map<string, string[]>())
+const freshRoster = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/rosterChanges', async (original) => ({
   ...await original<typeof import('../../../../apps/desktop/src/lib/rosterChanges')>(),
+  rosterCell: freshRoster,
   heldRoster: (_viewer: string, chatId: string) => {
     const ids = heldRosters.get(chatId)
     return ids && { chat_id: chatId, v: 1, seats: ids.map(user_id => ({ user_id, role: null, type: 'agent', listen_mode: null })) }
@@ -173,13 +176,14 @@ beforeEach(() => {
 })
 afterEach(() => {
   heldRosters.clear()
+  freshRoster.mockReset()
   act(() => root.unmount())
   container.remove()
   vi.restoreAllMocks()
 })
 const click = (el: Element | null) => act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve() })
 const $ = (selector: string) => document.body.querySelector(selector)
-async function open(props: { desktopDevice?: boolean; messages?: MessageItem[]; preview?: string; chats?: ChatItem[]; contacts?: ContactUser[]; contactsStatus?: 'loading' | 'error' | 'ready'; onForward: (...args: never[]) => Promise<void>; onClose?: () => void }) {
+async function open(props: { desktopDevice?: boolean; messages?: MessageItem[]; preview?: string; chats?: ChatItem[]; contacts?: ContactUser[]; contactsStatus?: 'loading' | 'error' | 'ready'; onForward: (...args: never[]) => Promise<void>; onClose?: () => void; toast?: () => void }) {
   await act(async () => {
     const dialog = createElement(ForwardMessageDialog, {
       messages: props.messages ?? [message({ chat_id: 'src' })],
@@ -191,7 +195,8 @@ async function open(props: { desktopDevice?: boolean; messages?: MessageItem[]; 
       device_id: 'desk', machine_id: 'system', label: 'Studio Mac', hostname: 'Studio Mac', platform: 'darwin',
       status: 'online', last_seen_at: '', is_online: true, is_current_device: true, capabilities: { terminals: [], runtimes: [] },
     }
-    root.render(props.desktopDevice ? createElement(DevicesContext.Provider, { value: { devices: [device] } as never }, dialog) : dialog)
+    const withToast = createElement(ToastContext.Provider, { value: { toast: props.toast ?? vi.fn() } }, dialog)
+    root.render(props.desktopDevice ? createElement(DevicesContext.Provider, { value: { devices: [device] } as never }, withToast) : withToast)
   })
   await flush()
 }
@@ -484,4 +489,75 @@ describe('ForwardMessageDialog: whom, then the send', () => {
     expect(preview()).toContain('second')
     expect(preview()).toContain('third')
   })
+})
+
+const groupTargets = () => [chat({ id: 'src' }), chat({ id: 'destination', kind: 'group', name: 'Destination' })]
+const seat = (id: string) => ({ user_id: id, type: 'human', role: null, listen_mode: null })
+
+it('rechecks a picked recipient after leaving the destination and forwards the note label as plain text', async () => {
+  const onForward = vi.fn(async () => {})
+  const toast = vi.fn()
+  const read = Promise.withResolvers<{ chat_id: string; v: number; seats: ReturnType<typeof seat>[] }>()
+  freshRoster.mockReturnValue(read.promise)
+  await open({ onForward, toast, chats: groupTargets() })
+  await click($('[data-pick-row="destination"]'))
+  await typeNote('@[Reader](aid:agent-1) please read')
+  await click($('[data-testid="forward-send"]'))
+  expect(onForward).not.toHaveBeenCalled()
+  expect(freshRoster).toHaveBeenCalledExactlyOnceWith('me', 'destination', true)
+  await act(async () => { read.resolve({ chat_id: 'destination', v: 2, seats: [seat('me')] }) })
+  await flush()
+  expect(onForward).toHaveBeenCalledExactlyOnceWith(['destination'], { text: '@Reader please read', toUserIds: [] }, expect.any(Function))
+  expect(toast).toHaveBeenCalledExactlyOnceWith(messagingZhCN.forward.mentionBecameText, 'warning')
+})
+
+it('keeps the intended active recipient and its mention in the forwarded note', async () => {
+  const onForward = vi.fn(async () => {})
+  freshRoster.mockResolvedValue({ chat_id: 'destination', v: 2, seats: [seat('me'), seat('agent-1')] })
+  await open({ onForward, chats: groupTargets() })
+  await click($('[data-pick-row="destination"]'))
+  await typeNote('@[Reader](aid:agent-1) please read')
+  await click($('[data-testid="forward-send"]'))
+  await flush()
+  expect(freshRoster).toHaveBeenCalledExactlyOnceWith('me', 'destination', true)
+  expect(onForward).toHaveBeenCalledExactlyOnceWith(['destination'], { text: '@[Reader](aid:agent-1) please read', toUserIds: ['agent-1'] }, expect.any(Function))
+})
+
+it('keeps the note open when the roster cannot be verified', async () => {
+  const onForward = vi.fn(async () => {})
+  freshRoster.mockRejectedValue(new Error('fixture roster unavailable'))
+  await open({ onForward, chats: groupTargets() })
+  await click($('[data-pick-row="destination"]'))
+  await typeNote('@[Reader](aid:agent-1) please read')
+  await click($('[data-testid="forward-send"]'))
+  await flush()
+  expect(onForward).not.toHaveBeenCalled()
+  expect($('[data-testid="forward-confirm"]')).not.toBeNull()
+  expect($('[role="alert"]')).not.toBeNull()
+})
+
+it('does not add a roster request for an unaddressed room forward', async () => {
+  const onForward = vi.fn(async () => {})
+  await open({ onForward, chats: groupTargets() })
+  await click($('[data-pick-row="destination"]'))
+  await click($('[data-testid="forward-send"]'))
+  await flush()
+  expect(freshRoster).not.toHaveBeenCalled()
+  expect(onForward).toHaveBeenCalledExactlyOnceWith(['destination'], { text: '', toUserIds: [] }, expect.any(Function))
+})
+
+it('does not enqueue a forward if confirmation is cancelled while the roster is being checked', async () => {
+  const onForward = vi.fn(async () => {})
+  const read = Promise.withResolvers<{ chat_id: string; v: number; seats: ReturnType<typeof seat>[] }>()
+  freshRoster.mockReturnValue(read.promise)
+  await open({ onForward, chats: groupTargets() })
+  await click($('[data-pick-row="destination"]'))
+  await typeNote('@[Reader](aid:agent-1) please read')
+  await click($('[data-testid="forward-send"]'))
+  expect(onForward).not.toHaveBeenCalled()
+  await click($('[data-testid="forward-cancel"]'))
+  expect($('[data-testid="forward-confirm"]')).toBeNull()
+  await act(async () => { read.resolve({ chat_id: 'destination', v: 2, seats: [seat('me'), seat('agent-1')] }) })
+  await flush()
+  expect(onForward).not.toHaveBeenCalled()
 })
