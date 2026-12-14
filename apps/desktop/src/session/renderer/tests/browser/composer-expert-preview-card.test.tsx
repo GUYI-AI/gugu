@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { createRoot, type Root } from 'react-dom/client'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import type { Expert, ExpertCatalog } from '@/lib/experts'
 
 const expert = (id: string, name: string): Expert => ({
@@ -53,7 +53,7 @@ async function openAt(style: string) {
   await until('expert trigger mounted', () => document.querySelector('[data-testid="composer-expert-trigger"]') != null)
   await userEvent.click(document.querySelector<HTMLElement>('[data-testid="composer-expert-trigger"]')!)
   await until('expert menu lists rows', () => document.querySelectorAll('[data-testid="composer-expert-row"]').length === 2)
-  await until('menu entry animation finishes', () => menu()!.getAnimations().every((animation) => animation.playState === 'finished'))
+  await waitForEntranceSettled(menu()!)
 }
 
 async function hoverCard(name: string): Promise<DOMRect> {

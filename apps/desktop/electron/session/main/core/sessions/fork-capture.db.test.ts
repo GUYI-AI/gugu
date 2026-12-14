@@ -7,7 +7,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { captureExternalForks, tombstoneDeletedSession } from './fork-capture';
+import { captureExternalForks } from './fork-capture';
+import { tombstoneDeletedSession } from './session-tombstones';
 import { claudeTranscriptDirFor } from './fork-lineage';
 import {
   listProviderContinuationIntents,

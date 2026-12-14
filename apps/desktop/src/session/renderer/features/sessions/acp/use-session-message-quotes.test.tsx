@@ -8,11 +8,17 @@ import { RENDERER_MESSAGE_MENU_OPEN, type RendererMessageMenu } from '@/lib/cont
 import { platform } from '@/platform';
 import { useSessionMessageQuotes } from './use-session-message-quotes';
 import { getSessionQuote, setSessionQuote } from './session-quote-draft';
+import { machineRegistry } from '@renderer/lib/machine-routing';
+import { revealPathWithFailureToast } from '@renderer/lib/local-file-actions';
 
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
+// No task page is loaded here: links are read without a working copy (absolute paths), on the real machine routing.
+vi.mock('../stores/session-selectors', async original => ({ ...(await original<object>()), getSessionPageStore: () => undefined }));
+vi.mock('@renderer/lib/machine-paths', () => ({ homeDirectory: { name: 'homeDirectory', key: () => null, peekValue: () => '/Users/me' } }));
+vi.mock('@renderer/lib/local-file-actions', async original => ({ ...(await original<object>()), revealPathWithFailureToast: vi.fn(async () => {}), openPathWithFailureToast: vi.fn(async () => {}) }));
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>();
-  return { ...actual, platform: { ...actual.platform, writeClipboardText: vi.fn(async () => {}) } };
+  return { ...actual, platform: { ...actual.platform, kind: 'electron', writeClipboardText: vi.fn(async () => {}) } };
 });
 
 type Store = NonNullable<Parameters<typeof useSessionMessageQuotes>[0]>;
@@ -23,8 +29,8 @@ const file = { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'notes.txt'
 // The person's words with a folder file linked after them (`fileLinkLines`).
 const message: ChatMessage = { kind: 'message', id: 'source-item', role: 'user', text: `Original message\n\n[notes.txt](gugu-file://${file.itemId})` };
 const editorMethods: Pick<PromptEditorRef, 'focus'> = { focus: vi.fn() };
-function store(sessionId: string): Store {
-  return { sessionId, setDraftText: vi.fn(), chatState: { transcript: { state: { committedTurns: [] } } } };
+function store(sessionId: string, projectId = 'project-here'): Store {
+  return { projectId, sessionId, setDraftText: vi.fn(), chatState: { transcript: { state: { committedTurns: [] } } } };
 }
 const menus: RendererMessageMenu[] = [];
 const capture = (event: Event) => { if (event instanceof CustomEvent) menus.push(event.detail); };
@@ -46,7 +52,7 @@ async function mount(current: Store, actions: Actions = {}) {
   await act(async () => root.render(<Probe current={current} actions={actions} />));
 }
 
-function contextMenu(element = bubble): RendererMessageMenu {
+function contextMenu(element: HTMLElement = bubble): RendererMessageMenu {
   element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 12, clientY: 24 }));
   const menu = menus.at(-1);
   if (!menu) throw new Error('Expected a message menu');
@@ -82,7 +88,7 @@ it('quotes a whole message with its folder file and leaves existing draft text t
   await mount(current, { canEdit: () => true, onEdit });
 
   const menu = contextMenu();
-  expect(menu).toMatchObject({ content: message.text, hasSelection: false, x: 12, y: 24 });
+  expect(menu).toMatchObject({ content: message.text, about: 'message', x: 12, y: 24 });
   menu.onQuoteToComposer?.();
   menu.onEditMessage?.();
 
@@ -106,7 +112,7 @@ it('quotes a desktop selection without attaching the rest of the message', async
   selection?.addRange(range);
 
   const menu = contextMenu();
-  expect(menu).toMatchObject({ content: 'Original', hasSelection: true });
+  expect(menu).toMatchObject({ content: 'Original', about: 'selection' });
   expect(menu.onCommentSelection).toBeTypeOf('function');
   menu.onQuoteToComposer?.();
 
@@ -132,4 +138,90 @@ it('discards a menu from the previous task and drops its listeners on unmount', 
   const count = menus.length;
   bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   expect(menus).toHaveLength(count);
+});
+
+// @@@link-menu: a file a task names by its path is offered to this computer's Finder and default app only when the task
+// runs here and the file is inside home (the main process refuses the rest); its copy row copies the path it read.
+it('offers Finder for a linked file only when its task runs on this computer', async () => {
+  const link = (href: string) => {
+    const anchor = document.createElement('a');
+    anchor.setAttribute('href', href);
+    anchor.textContent = 'clip.mp4';
+    bubble.append(anchor);
+    return anchor;
+  };
+  machineRegistry.claimLocal(['project-here']);
+  await mount(store('here'));
+  const local = contextMenu(link('/Users/me/clip.mp4'));
+  // A link pressed is the link: its own rows only, not the words the press selected (@@@menu-target).
+  expect(local).toMatchObject({ about: 'link', linkKind: 'path' });
+  expect(local.onOpenLinkSystem).toBeUndefined();
+  local.onRevealLink?.();
+  expect(revealPathWithFailureToast).toHaveBeenCalledWith('/Users/me/clip.mp4');
+  local.onCopyLink?.();
+  expect(platform.writeClipboardText).toHaveBeenLastCalledWith('/Users/me/clip.mp4');
+  expect(contextMenu(link('https://example.com/a'))).toMatchObject({ linkKind: 'web', onOpenLinkSystem: expect.any(Function) });
+
+  // `~/` is this computer's home, not a folder named `~` in the working copy.
+  const tilde = contextMenu(link('~/clip.mp4'));
+  tilde.onCopyLink?.();
+  expect(platform.writeClipboardText).toHaveBeenLastCalledWith('/Users/me/clip.mp4');
+  expect(tilde.onRevealLink).toBeTypeOf('function');
+  // Outside home the main process refuses both: no rows that can only fail.
+  const outside = contextMenu(link('/srv/clip.mp4'));
+  expect(outside).toMatchObject({ linkKind: 'path', onCopyLink: expect.any(Function) });
+  expect(outside.onRevealLink).toBeUndefined();
+  expect(outside.onOpenLinkWithApp).toBeUndefined();
+
+  // A project nobody has claimed yet is not this computer's.
+  await mount(store('unknown', 'project-unclaimed'));
+  expect(contextMenu(link('/Users/me/clip.mp4')).onRevealLink).toBeUndefined();
+
+  machineRegistry.register('device-elsewhere', ['project-elsewhere']);
+  await mount(store('there', 'project-elsewhere'));
+  const remote = contextMenu(link('/Users/me/clip.mp4'));
+  expect(remote).toMatchObject({ about: 'link', linkKind: 'path', onCopyLink: expect.any(Function) });
+  expect(remote.onRevealLink).toBeUndefined();
+  expect(remote.onOpenLinkWithApp).toBeUndefined();
+  machineRegistry.forgetMachine('device-elsewhere');
+});
+
+// @@@message-menu-file: a task's own attachment, on the strip above its bubble, has its bytes' rows: no Open (a click opens
+// it), no Quote or Forward (they carry the message's words, not its upload).
+it.each([
+  { id: 'attachment-1', name: 'photo.png' },
+  // Its name is the label its author wrote: its type is its path's, or the picture its strip draws.
+  { id: 'path:/Users/me/photo.png', name: 'photo' },
+  { id: 'attachment-2', name: 'Image 1' },
+])("offers a task attachment's file rows from the strip above the bubble: $name", async ({ id, name }) => {
+  const strip = document.createElement('div');
+  const chip = document.createElement('button');
+  chip.dataset.messageFile = id;
+  strip.append(chip);
+  document.body.append(strip);
+  const withFile: ChatMessage = { ...message, attachments: [{ id, name, kind: 'image' }] };
+  target = { ...target, files: strip, message: () => withFile, commands: () => ({ resolveAttachment: async () => 'data:image/png;base64,AA==' }) };
+  await mount(store('files'));
+  const menu = contextMenu(chip);
+  expect(menu).toMatchObject({ about: 'image', onDownload: expect.any(Function), onCopy: expect.any(Function) });
+  expect(menu.onQuoteToComposer).toBeUndefined();
+  expect(menu.onForward).toBeUndefined();
+  strip.remove();
+});
+
+it("offers a task's uploaded document only its download, on a phone too: no copy of words it has none of", async () => {
+  const strip = document.createElement('div');
+  const chip = document.createElement('button');
+  chip.dataset.messageFile = 'attachment-3';
+  strip.append(chip);
+  document.body.append(strip);
+  const withFile: ChatMessage = { ...message, text: '', attachments: [{ id: 'attachment-3', name: 'notes.txt', kind: 'file' }] };
+  target = { ...target, files: strip, message: () => withFile, commands: () => ({ resolveAttachment: async () => 'data:text/plain;base64,AA==' }) };
+  await mount(store('files'), { phone: true });
+  const menu = contextMenu(chip);
+  expect(menu).toMatchObject({ onDownload: expect.any(Function) });
+  expect(menu.onCopy).toBeUndefined();
+  expect(menu.onQuoteToComposer).toBeUndefined();
+  expect(menu.onForward).toBeUndefined();
+  strip.remove();
 });

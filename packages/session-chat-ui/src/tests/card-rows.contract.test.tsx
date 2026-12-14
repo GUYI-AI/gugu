@@ -691,6 +691,26 @@ describe('file-op header: the directory gives way before the verb and the file n
     ]
   }
 
+  it.each([
+    [String.raw`C:\work\generated-project-with-a-very-long-prefix\modules\ui\index.ts`, 'index.ts', false],
+    [String.raw`\\files\shared\generated-project-with-a-very-long-prefix\modules\ui\index.ts`, 'index.ts', true],
+    [String.raw`C:/work/generated-project-with-a-very-long-prefix/modules\ui\index.ts`, 'index.ts', true],
+    [String.raw`/home/me/notes/a\b.txt`, String.raw`a\b.txt`, false]
+  ] as const)('shows the file name but opens the original path: %s', async (path, leaf, disclosure) => {
+    const opened: string[] = []
+    const item = { ...deepPath, ops: [{ path }], ...(disclosure ? { result: 'line' } : {}) }
+    const reading = await renderAndMeasureUnit(fileOpUnitDef, item, makeContractCtx({ width: 260 }), (host) => {
+      const name = host.querySelector<HTMLElement>(fileOpPathName.split(' ').map((c) => `.${c}`).join(''))!
+      name.click()
+      return { shortfall: labelShortfall(name), leaf: Number(name.textContent === leaf), title: Number(name.closest('[title]')?.getAttribute('title') === path) }
+    }, { onOpenFile: ({ path }) => { opened.push(path) } })
+    expectHeightMatch('file-op path', reading)
+    expect(opened).toEqual([path])
+    expect(reading.inspected.title).toBe(1)
+    expect(reading.inspected.shortfall).toBeLessThanOrEqual(0.01)
+    expect(reading.inspected.leaf).toBe(1)
+  })
+
   // With a payload the row is a disclosure (verb in the shared header label, the
   // path in its trailing slot — the screenshot's row); without one it is a plain row.
   it.each([

@@ -27,6 +27,7 @@ import {
 import { browserAppShortcutChannel, tabNavigationShortcutChannel } from '@shared/events/appEvents';
 import { browserFocusedChannel } from '@shared/events/browserEvents';
 import { useShownAgentName } from '@/hooks/useShownAgentName';
+import type { PreviewServerStore } from '../sessions/stores/preview-server-store';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { AgentBrowserAssistant } from './agent-browser-assistant';
 import { AgentBrowserBadge } from './agent-browser-badge';
@@ -124,6 +125,7 @@ export const BrowserPane = observer(function BrowserPane({
       startPageActions={startPageActions}
       workspaceStart={workspaceStart}
       devServerUrls={[...surface.previewServerUrls]}
+      serverList={session.previewServers?.serversResource}
       onNavigateTab={(direction) => {
         if (direction === 'next') pane.setNextTabActive();
         else pane.setPreviousTabActive();
@@ -202,6 +204,7 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
   visible,
   focused = true,
   devServerUrls,
+  serverList,
   startPageActions,
   workspaceStart,
   onNavigateTab,
@@ -213,6 +216,7 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
   focused?: boolean;
   onFocused?: () => void;
   devServerUrls: string[];
+  serverList?: PreviewServerStore['serversResource'];
   startPageActions?: WorkspacePanelAction[];
   workspaceStart?: BrowserWorkspaceStart;
   onNavigateTab?: (direction: 'next' | 'previous') => void;
@@ -249,6 +253,12 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
   const loadError = session && !session.isLoading ? session.loadError : undefined;
   /** 起始页盖住整块网页区:它是咕咕自己的界面,这时网页区跟主题走;撤开、露出网页时才固定浅色。 */
   const startPageCovers = showStartPage && !loadError;
+  // 同一地址再次被发现不会再推。只在普通网页起始页可见时补读；再失败仍是同一资源，等下次进入。
+  const failedList = visible && startPageCovers && !workspaceStart && serverList?.error !== undefined ? serverList : undefined;
+  useEffect(() => {
+    // 失败先于本次请求释放，invalidate 能排到释放后；另一页已在补读时不用再排。
+    if (failedList && !failedList.loading) failedList.invalidate();
+  }, [failedList]);
   const loadErrorUrl = loadError ? (loadError.url ?? session?.currentUrl ?? '') : '';
   const loadErrorPresentation = useMemo<BrowserLoadErrorPresentation | undefined>(
     () => (loadError ? describeBrowserLoadError(loadError, loadErrorUrl, translate) : undefined),

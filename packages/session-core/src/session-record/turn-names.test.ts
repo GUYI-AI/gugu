@@ -27,7 +27,7 @@ describe('a record turn takes the name the runtime gave it', () => {
     const prompts = new HostPrompts(undefined, receipts({ [digest('b')]: [link('S:source:b')] }));
     expect(prompts.restore([recordTurn('S:rec-2', [prompt('S:rec-2', 'r2', digest('b'))])]).map(turn => turn.id)).toEqual(['S:source:b']);
   });
-  it('keeps its own name, and says why, when the same words opened two turns or none was kept', () => {
+  it('keeps its own name when the same words opened two turns, or none was kept, or no prompt opened it', () => {
     const prompts = new HostPrompts(undefined, receipts({ [digest('c')]: [link('S:source:c1'), link('S:source:c2')] }));
     const [twice, none, noPrompt] = prompts.restore([
       recordTurn('S:rec-3', [prompt('S:rec-3', 'r3', digest('c'))]),
@@ -35,7 +35,6 @@ describe('a record turn takes the name the runtime gave it', () => {
       recordTurn('S:rec-5', [reply('S:rec-5', 'm5')]),
     ]);
     expect([twice!.id, none!.id, noPrompt!.id]).toEqual(['S:rec-3', 'S:rec-4', 'S:rec-5']);
-    expect([prompts.missOf('S:rec-3'), prompts.missOf('S:rec-4'), prompts.missOf('S:rec-5')]).toEqual(['ambiguous', 'no-receipt', 'not-a-prompt']);
   });
   it('learns the names from the running turn before the host has kept them', () => {
     const prompts = new HostPrompts(undefined, receipts({}));
@@ -76,7 +75,6 @@ describe('a record turn takes the name of the runtime turn that held an agent me
       reply('S:rec-9', 'msg_agent_1')]);
     const [named] = prompts.restore([record]);
     expect(named!.id).toBe('S:source:m');
-    expect(prompts.missOf('S:rec-9')).toBeUndefined();
   });
   it("from the host's copy, kept by the agent's id", () => {
     const named = new HostPrompts(undefined, receipts({}, { msg_agent_2: link('S:source:n') }))
@@ -112,6 +110,5 @@ describe('a record turn takes the name of the runtime turn that held an agent me
     prompts.learn(runtimeTurn('S:source:r', [prompt('S:source:r', 'client-r', digest('7')), reply('S:source:r', 'auto:assistant:0')]));
     const [kept] = prompts.restore([recordTurn('S:rec-14', [prompt('S:rec-14', 'r14', digest('8')), reply('S:rec-14', 'auto:assistant:0')])]);
     expect(kept!.id).toBe('S:rec-14');
-    expect(prompts.missOf('S:rec-14')).toBe('no-receipt');
   });
 });

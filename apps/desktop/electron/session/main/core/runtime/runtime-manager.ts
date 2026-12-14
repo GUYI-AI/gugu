@@ -1,5 +1,4 @@
 import nodePath from 'node:path';
-import { Worker } from 'node:worker_threads';
 import { createGitStatusClient } from '@gugu/session-core/git/status-worker';
 import {
   createBoundExec,
@@ -22,7 +21,7 @@ import { getGitExecutable } from '@main/core/utils/exec';
 import { detectSshAuthSock } from '@main/utils/shellEnv';
 import { loginShellEnv } from '@main/utils/userEnv';
 import { log } from '@main/lib/logger';
-import { desktopWorkerPath } from '@main/worker-manifest';
+import { desktopWorkerPath, startDesktopWorker } from '@main/worker-manifest';
 import { ConstantHealthSource } from './health';
 import {
   type MachineRuntime,
@@ -98,7 +97,7 @@ class LocalMachineRuntime implements MachineRuntime {
     { path: nativeRuntimePath }
   );
   private readonly gitStatus = createGitStatusClient(() =>
-    new Worker(desktopWorkerPath('git-status'), { name: 'git-status' })
+    startDesktopWorker('git-status')
   );
   readonly git = new GitRuntime({
     statusReader: (worktree, exec) => this.gitStatus.read({

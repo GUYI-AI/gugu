@@ -19,7 +19,7 @@
  *   or the latest 100. What is still true is not history and is kept, however old: a card the person closed that still
  *   holds is what keeps it closed.
  */
-export type NotificationKind = 'agent' | 'password' | 'card' | 'event' | 'group-join-request'
+type NotificationKind = 'agent' | 'password' | 'card' | 'event' | 'group-join-request'
 type NotificationTone = 'needs_user' | 'error' | 'handled' | 'info'
 
 export interface NotificationEntry {
