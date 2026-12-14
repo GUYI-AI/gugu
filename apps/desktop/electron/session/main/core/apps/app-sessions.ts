@@ -43,18 +43,18 @@ export async function indexSessionsForApp(args: Record<string, unknown>): Promis
     cwd = canonicalPath(args.project);
   }
   const [sessionProjects, registeredRemotes] = await sessionServices.sessionIndexFacts();
-  const [page, [{ createLocalGroupOf }, { findRepoRoot }]] = await Promise.all([
+  const [page, [{ localGroupsOf }, { findRepoRoot }]] = await Promise.all([
     sessionServices.getLocalSessionSource().then(reader => reader.list({ engine: source, cwd, offset, limit, managed: guguSessions(sessionProjects) })),
     sessionServices.sessionHistoryGrouping(),
   ]);
-  const localGroupOf = createLocalGroupOf(sessionProjects);
+  const localGroupOf = await localGroupsOf(sessionProjects, [...page.rows.map((row) => row.cwd), ...groupPaths.map((path) => resolve(path))]);
   const remotes = new Map<string, string | null>(registeredRemotes.map(({ path, url }) => [path, url]));
   const repositories = new Map<string | null, Promise<Pick<AppSessionGroup, 'repositoryUrl' | 'repositoryError'>>>();
   // @@@group-repository - `findRepoRoot` only reads the disk (a `.git` there), so git has the last word: a folder git calls
   // "not a repository" (an empty `.git`) is a plain folder; any other failure is this group's, said on it, never the index's.
   const repositoryOf = async (key: string): Promise<Pick<AppSessionGroup, 'repositoryUrl' | 'repositoryError'>> => {
     if (remotes.has(key)) return { repositoryUrl: parseRepositoryRef(remotes.get(key))?.repositoryUrl };
-    if (!isAbsolute(key) || findRepoRoot(key) !== key) return {};
+    if (!isAbsolute(key) || await findRepoRoot(key) !== key) return {};
     try {
       return { repositoryUrl: await (await sessionServices.fileRuntime()).repositoryOrigin(key) };
     } catch (error) {

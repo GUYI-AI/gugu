@@ -48,7 +48,7 @@ vi.mock('@main/core/runtime/runtime-manager', () => ({ runtimeManager: { acquire
 
 // 仓库根的真磁盘判法由 repo-root.test.ts 钉住;这里给一张假表,只测「按仓库归节」的规则。
 vi.mock('./repo-root', () => ({
-  findRepoRoot: (directory: string) => {
+  findRepoRoot: async (directory: string) => {
     const hit = Object.keys(mocks.repoRoots)
       .sort((a, b) => b.length - a.length)
       .find((prefix) => directory === prefix || directory.startsWith(`${prefix}/`));

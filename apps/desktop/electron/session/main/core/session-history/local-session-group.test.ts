@@ -1,0 +1,47 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { localGroupsOf } from './local-session-group';
+import { resetRepoRootCache } from './repo-root';
+
+// @@@groups-off-loop - the history list groups every local transcript by its folder's repository. Measured on a real disk:
+// 6,000 transcripts in 30 repositories × 20 folders, every third repository's folders reached through a worktree.
+
+let base: string;
+beforeEach(() => { resetRepoRootCache(); base = mkdtempSync(join(tmpdir(), 'session-groups-')); });
+afterEach(() => { rmSync(base, { recursive: true, force: true }); });
+
+function disk() {
+  const folders: string[] = [];
+  const repos: string[] = [];
+  for (let r = 0; r < 30; r++) {
+    const repo = join(base, `repo-${r}`);
+    mkdirSync(join(repo, '.git', 'worktrees', 'wt'), { recursive: true });
+    repos.push(repo);
+    const worktree = join(base, `wt-${r}`);
+    if (r % 3 === 0) { mkdirSync(worktree); writeFileSync(join(worktree, '.git'), `gitdir: ${join(repo, '.git', 'worktrees', 'wt')}\n`); }
+    for (let f = 0; f < 20; f++) {
+      const folder = join(r % 3 === 0 ? worktree : repo, 'src', `part-${f}`);
+      mkdirSync(folder, { recursive: true });
+      folders.push(folder);
+    }
+  }
+  return { folders, repos };
+}
+
+it('groups 6,000 transcripts in 600 folders by repository without holding the event loop', async () => {
+  const { folders, repos } = disk();
+  const rows = Array.from({ length: 6_000 }, (_, i) => folders[i % folders.length]!);
+  let last = performance.now(), held = 0;
+  const ticks = setInterval(() => { const now = performance.now(); held = Math.max(held, now - last); last = now; }, 1);
+  const groupOf = await localGroupsOf([], [...rows, null]);
+  for (const pass of [rows, rows]) for (const row of pass) groupOf(row); // the counts and the buckets, as collect does
+  held = Math.max(held, performance.now() - last); // the stretch since the last tick, up to now
+  clearInterval(ticks);
+  expect(held, `longest event-loop hold ${held.toFixed(1)} ms (dev, synchronous: ~229 ms on aibox)`).toBeLessThan(100);
+  expect(groupOf(folders[20]!)).toEqual({ key: realpathSync(repos[1]!), label: null });
+  expect(groupOf(folders[0]!), 'a worktree folder is its main repository\'s').toEqual({ key: realpathSync(repos[0]!), label: null });
+  expect(groupOf(null)).toEqual({ key: null, label: null });
+  expect(() => groupOf(join(base, 'never-asked'))).toThrow('was not grouped');
+});

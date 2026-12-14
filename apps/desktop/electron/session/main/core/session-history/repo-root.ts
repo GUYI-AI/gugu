@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 
@@ -13,23 +13,24 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 
 const CACHE_TTL_MS = 60_000;
 
-let cache = new Map<string, string | null>();
+/** Each folder's answer, as it is being read: folders under one root, asked together, read each folder once. */
+let cache = new Map<string, Promise<string | null>>();
 let cacheBornAt = 0;
 
-function gitEntryKind(dir: string): 'dir' | 'file' | null {
+async function gitEntryKind(dir: string): Promise<'dir' | 'file' | null> {
   try {
-    const stat = statSync(resolve(dir, '.git'));
-    return stat.isDirectory() ? 'dir' : stat.isFile() ? 'file' : null;
+    const entry = await stat(resolve(dir, '.git'));
+    return entry.isDirectory() ? 'dir' : entry.isFile() ? 'file' : null;
   } catch {
     // ENOENT / EACCES / 目录已删:这一级没有 .git,继续往上。
     return null;
   }
 }
 
-function rootOfGitFile(dir: string): string {
+async function rootOfGitFile(dir: string): Promise<string> {
   let text: string;
   try {
-    text = readFileSync(resolve(dir, '.git'), 'utf8');
+    text = await readFile(resolve(dir, '.git'), 'utf8');
   } catch {
     return dir;
   }
@@ -40,39 +41,31 @@ function rootOfGitFile(dir: string): string {
   return worktree ? worktree[1] : dir;
 }
 
-/** `directory` 所在 git 仓库的根(worktree 归到主仓);不在任何仓库里、或目录读不到时为 null。 */
-export function findRepoRoot(directory: string, now: number = Date.now()): string | null {
+/**
+ * `directory` 所在 git 仓库的根(worktree 归到主仓);不在任何仓库里、或目录读不到时为 null。Read off the event loop: a
+ * request groups thousands of transcripts' folders (@@@groups-off-loop).
+ */
+export function findRepoRoot(directory: string, now: number = Date.now()): Promise<string | null> {
   if (now - cacheBornAt > CACHE_TTL_MS) {
     cache = new Map();
     cacheBornAt = now;
   }
-  const home = homedir();
-  const visited: string[] = [];
-  let current = resolve(directory);
-  let root: string | null = null;
-  for (;;) {
-    const cached = cache.get(current);
-    if (cached !== undefined) {
-      root = cached;
-      break;
-    }
-    visited.push(current);
-    const kind = current === home ? null : gitEntryKind(current);
-    if (kind === 'dir') {
-      root = current;
-      break;
-    }
-    if (kind === 'file') {
-      root = rootOfGitFile(current);
-      break;
-    }
-    const parent = dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  // 从起点到找到根之间的每一级都没有自己的 .git ⇒ 它们的答案与起点相同。
-  for (const dir of visited) cache.set(dir, root);
-  return root;
+  return rootOf(resolve(directory), homedir());
+}
+
+// 一级没有自己的 .git ⇒ 它的答案就是上一级的。
+function rootOf(dir: string, home: string): Promise<string | null> {
+  let found = cache.get(dir);
+  if (!found) cache.set(dir, found = lookUp(dir, home));
+  return found;
+}
+
+async function lookUp(dir: string, home: string): Promise<string | null> {
+  const kind = dir === home ? null : await gitEntryKind(dir);
+  if (kind === 'dir') return dir;
+  if (kind === 'file') return rootOfGitFile(dir);
+  const parent = dirname(dir);
+  return parent === dir ? null : rootOf(parent, home);
 }
 
 /** 测试用:清掉缓存(测试会在同一路径上前后造出不同的仓库形状)。 */

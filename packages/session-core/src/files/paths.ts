@@ -1,4 +1,5 @@
 import { lstatSync, realpathSync, statSync } from 'node:fs';
+import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { placeUnder, type CanonicalPath } from '@gugu/session-shared/canonical-path';
 import { err, ok, type Result } from '@gugu/session-shared';
@@ -41,6 +42,24 @@ export function canonicalPath(input: string, options: { entry?: boolean } = {}):
   for (;;) {
     try {
       return path.join(real(folder), ...missing) as CanonicalPath;
+    } catch {
+      const parent = path.dirname(folder);
+      if (parent === folder) return absolute as CanonicalPath;
+      missing.unshift(path.basename(folder));
+      folder = parent;
+    }
+  }
+}
+
+/** `canonicalPath` (no `entry`) without blocking: the same answer, read off the event loop (many paths in one request). */
+export async function canonicalPathAsync(input: string): Promise<CanonicalPath> {
+  if (input.includes('\0') || !path.isAbsolute(input)) throw new Error(`Not an absolute path: ${input}`);
+  const absolute = path.resolve(input);
+  if (await stat(absolute).then((entry) => entry.isDirectory(), () => false)) return await realpath(absolute) as CanonicalPath;
+  const missing: string[] = [path.basename(absolute)];
+  for (let folder = path.dirname(absolute); ;) {
+    try {
+      return path.join(await realpath(folder), ...missing) as CanonicalPath;
     } catch {
       const parent = path.dirname(folder);
       if (parent === folder) return absolute as CanonicalPath;
