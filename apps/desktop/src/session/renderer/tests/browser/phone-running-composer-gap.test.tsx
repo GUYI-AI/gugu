@@ -68,7 +68,7 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
       if (keyboard) editor.focus(); else editor.blur()
       window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: keyboard }))
     })
-    await until('session row mounted for both keyboard states', () => row.getBoundingClientRect().height === 40)
+    await until('session row mounted for both keyboard states', () => row.getBoundingClientRect().height === 32)
     const dock = root.querySelector<HTMLElement>('[data-chat-bottom-dock]')!
     const slot = dock.querySelector<HTMLElement>('[data-running-bar-slot]')!
     const composer = dock.querySelector<HTMLElement>('[data-chat-composer]')!
@@ -86,8 +86,8 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
     }
     expect(dock.hasAttribute('data-running-status')).toBe(count > 0)
     expect(getComputedStyle(dock).backgroundColor).toBe(theme === 'dark' ? 'rgb(15, 15, 15)' : 'rgb(255, 255, 255)')
-    expect(rect(button).height).toBe(40)
-    expect(rect(dock).bottom - rect(row).bottom).toBe(8)
+    expect(rect(button).height).toBe(32)
+    expect(rect(dock).bottom - rect(row).bottom).toBe(0)
     if (token) {
       expect(rect(token).height).toBe(20)
       expect(getComputedStyle(token).borderTopWidth).toBe('1px')
@@ -119,14 +119,14 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
       }
     }
     if (keyboard) {
-      expect(rect(row).height).toBe(40)
+      expect(rect(row).height).toBe(32)
       expect(row.hidden).toBe(false)
     }
     if (count === 0) expect(rect(slot).height).toBe(0)
     if (!keyboard) {
       expect(data.inputToRow).toBe(0)
       expect(rect(button).top).toBe(rect(row).top)
-      expect(rect(button.querySelector('svg')!).top - rect(input).bottom).toBe(8)
+      expect(rect(button.querySelector('svg')!).top - rect(input).bottom).toBe(6)
     }
     await page.screenshot({ element: harness.container, path: `__screenshots__/2904-${phase}-${width}-${theme}-${count}-${keyboard}.png` })
   })
