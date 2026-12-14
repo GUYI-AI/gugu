@@ -57,3 +57,10 @@ it('offline, a cold open reads the opener\'s file at once (there is no answer to
   await vi.waitFor(() => expect(attachmentBytes).toHaveBeenCalledTimes(1))
   expect(readMetadata).not.toHaveBeenCalled()
 })
+
+it('a cold open whose metadata read fails does not stay waiting: the opener\'s file is read', async () => {
+  readMetadata.mockRejectedValue(Object.assign(new Error('Failed to fetch'), { code: 'NETWORK_ERROR' }))
+  await harness.render(createElement(MessageFilePreview, { file: envelope(), onClose() {} }))
+  await vi.waitFor(() => expect(attachmentBytes).toHaveBeenCalledTimes(1), { timeout: 10_000 })
+  expect(readMetadata).toHaveBeenCalled()
+})
