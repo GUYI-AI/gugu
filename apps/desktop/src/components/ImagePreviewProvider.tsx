@@ -680,6 +680,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
           // In its own window the viewer is the window: its top bar is where the window is dragged (imagePreview.css).
           pswp.element.style.setProperty('--gg-image-viewer-bar-height', `${VIEWER_BAR_HEIGHT}px`)
           if (handle) pswp.element.dataset.ownWindow = ''
+          if (isMobile && !handle) pswp.element.dataset.phoneImageViewer = ''
           releaseSystemChrome = holdIOSImageViewerChrome()
           bindMenu()
           setViewer({ pswp, root: pswp.element, items: request.items, index: pswp.currIndex })

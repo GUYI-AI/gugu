@@ -72,14 +72,15 @@
 [data-phone-conversation-search] [role='listbox'] > [data-slot='section-label']:has(+ [data-testid='global-search-quick']) {
   order: 2;
   min-height: 28px;
-  padding: 4px 8px;
-  color: var(--fg);
-  font-size: var(--font-prose-phone);
-  line-height: var(--lh-prose-phone);
+  padding: 4px 20px;
+  color: var(--muted-fg);
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
   font-weight: 600;
 }
 [data-phone-conversation-search] [data-testid='global-search-quick'] button[data-quick] {
   gap: 8px;
-  padding-inline: 12px;
+  padding-inline: 16px;
   font-weight: 500;
 }
+[data-phone-conversation-search] [role='listbox']:has(> [data-testid='global-search-quick']) { padding-block-start: 12px; }

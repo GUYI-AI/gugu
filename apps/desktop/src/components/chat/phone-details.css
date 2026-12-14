@@ -218,6 +218,17 @@
   background: var(--border);
 }
 [data-testid='chat-apps-phone-sheet'][data-sheet-mobile='true'] .gg-room-apps { padding: 14px 8px 12px; }
+.gg-room-apps-heading h2 {
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: var(--font-weight-semibold);
+}
+.gg-room-apps [data-app-id] > span {
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: var(--font-weight-medium);
+}
+.gg-room-apps-heading .gg-icon-btn { color: var(--fg); }
 .gg-room-profile-sheet .gg-room-profile-close {
   position: absolute;
   inset-block-start: 16px;
@@ -281,11 +292,19 @@
 
 
 /* Signed phone detail geometry only; the desktop continues using its shared settings styles. */
-.gg-room-page-title { transform: translateY(-2px); }
+.gg-room-page-title { transform: translateY(-2px); letter-spacing: -.025em; }
 .gg-room-identity { margin-block-end: 14px; }
 [data-phone-details='group'] [data-testid='group-alias-row'] { margin-block-start: 5px; }
 [data-phone-details='group'] [data-testid='group-alias-row'] .gg-room-row-label { font-weight: 400 !important; }
 [data-phone-details='group'] [data-testid='group-settings-manage'] { margin-block-start: 5px; }
+[data-phone-details='group'] .gg-room-identity { margin-block-end: 18px; }
+[data-phone-details='group'] .gg-room-row { min-height: 49px; }
+.gg-room-manage > section > label:has(+ select) {
+  color: var(--muted-fg);
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
+  font-weight: var(--font-weight-semibold);
+}
 [data-phone-details] .gg-room-row-end { gap: 4px !important; }
 [data-phone-details] .gg-room-notification > span { font-weight: 600; }
 [data-phone-details] .gg-room-levels { gap: 6px; }
@@ -302,13 +321,29 @@
   font-size: var(--font-prose-phone) !important;
   line-height: var(--lh-prose-phone);
 }
-[data-testid='member-list-panel'] [data-member-kind='human'] .gg-list-row-subtitle [data-member-role] { line-height: 1rem !important; }
+[data-phone-group-roster] .gg-phone-roster-search { padding-block: 12px !important; }
+[data-phone-group-roster] .gg-phone-roster-search [data-slot='search-field'] { min-height: 44px; }
+[data-phone-group-roster] [data-member-section='human'] { padding: 8px 20px 12px !important; }
+[data-phone-group-roster] [data-member-section='human'] > [data-slot='section-label'] {
+  min-height: 16px;
+  margin-block: 16px 4px;
+  padding: 0;
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
+}
+[data-phone-group-roster] [data-member-kind='human'] {
+  padding: 12px 0;
+  gap: 12px;
+  min-height: 52px;
+}
+[data-phone-group-roster] [data-member-kind='human'] .gg-list-row-body { gap: 4px; }
+[data-phone-group-roster] [data-member-kind='human'] .gg-list-row-subtitle [data-member-role] { line-height: 1rem !important; }
 [data-phone-details='group'] [data-testid='group-settings-exit'] {
   justify-content: flex-start;
-  padding-inline: 12px !important;
+  padding-inline: 20px !important;
   font-size: .75rem !important;
   line-height: 1rem !important;
 }
 [data-theme='light'] [data-phone-details='group'] [data-testid='group-settings-exit'] {
-  color: color-mix(in srgb, var(--danger-solid) 75%, color-mix(in srgb, var(--danger) 56%, var(--color-white))) !important;
+  color: var(--phone-failure-ink, var(--danger-fg)) !important;
 }

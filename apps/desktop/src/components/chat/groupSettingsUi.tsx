@@ -28,6 +28,7 @@ const subpageHeadStyle: CSSProperties = { ...headStyle, padding: '0 16px 0 8px' 
 const mobileHeadStyle: CSSProperties = { ...headStyle, height: 'auto', minHeight: 64, padding: '8px 12px', gap: 16, fontSize: '.9375rem', lineHeight: '1.25rem' }
 // 标题区撑满返回与动作之间:成员页的话题改名框(flex:1)要住得下。
 const headTitleStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }
+const mobileHeadTitleStyle: CSSProperties = { ...headTitleStyle, gap: 12 }
 const headTitleTextStyle: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
 const headActionsStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }
 const closeStyle: CSSProperties = {
@@ -86,7 +87,7 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile }: {
   useBackLayer(back, mobile)
   return (
     <div className={mobile ? 'gg-room-page-head' : undefined} style={mobile ? mobileHeadStyle : onBack ? subpageHeadStyle : headStyle}>
-      <div className={mobile ? 'gg-room-page-title' : undefined} style={headTitleStyle}>
+      <div className={mobile ? 'gg-room-page-title' : undefined} style={mobile ? mobileHeadTitleStyle : headTitleStyle}>
         {back ? <IconButton size={mobile ? 'lg' : 'sm'} aria-label={t('common.back')} data-phone-page-back={mobile ? '' : undefined} onClick={back}>{mobile ? <PhoneChatChevronLeft /> : <ChevronLeft />}</IconButton> : null}
         {typeof title === 'string' ? <span style={headTitleTextStyle}>{title}</span> : title}
       </div>

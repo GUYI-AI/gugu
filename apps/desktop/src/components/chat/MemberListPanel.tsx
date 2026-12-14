@@ -155,6 +155,7 @@ function MemberRow({
   isAgent,
   roleLabel,
   statusBadge,
+  avatarSize = 'sm',
   metaCells,
   trailing,
   profile,
@@ -164,6 +165,7 @@ function MemberRow({
   identity: Identity | undefined
   isAgent: boolean
   roleLabel: string | null
+  avatarSize?: 'sm' | 36
   statusBadge?: AgentDisplayStatus
   metaCells?: ReactNode
   trailing?: ReactNode
@@ -180,7 +182,7 @@ function MemberRow({
   const rowData = { 'data-member-row': memberId, 'data-member-kind': isAgent ? 'agent' : 'human' }
   const content = (
     <ListRowContent
-      leading={<Avatar name={shownName} avatarUrl={identity?.avatar ?? null} seed={memberId} size="sm" isAgent={isAgent} agentStatus={statusBadge} />}
+      leading={<Avatar name={shownName} avatarUrl={identity?.avatar ?? null} seed={memberId} size={avatarSize} isAgent={isAgent} agentStatus={statusBadge} />}
       title={<span data-member-name={memberId}>{shownName}</span>}
       accessory={(
         <>
@@ -341,7 +343,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
           {!snapshot ? (error ? null : <AwaitingNetwork><div aria-busy="true" data-testid="member-list-pending" className="flex flex-col gap-2 px-3 py-2">
             {['w-[40%]', 'w-[32%]', 'w-[46%]'].map(width => <Unknown key={width} className={`block h-8 ${width}`} />)}
           </div></AwaitingNetwork>) : <>
-            {memberListPeople(shownPeople, needle, { identities, scroller, roleLabel, group, t })}
+            {memberListPeople(shownPeople, needle, { identities, scroller, roleLabel, group, t, phoneGroup: mobile && chatKind === 'group' })}
             {memberListAgents({ myAgents, otherAgents, shownAgents, myAgentsOpen, toggleMyAgents, needle, scroller, renderAgentRow, t })}
           </>}
         </div>
@@ -476,7 +478,7 @@ function memberListSearch(
   query: string, setQuery: (query: string) => void, t: MemberListTranslate,
 ) {
   return snapshot && (!mobile || chatKind === 'group') ? (
-    <div style={mobile ? { ...MEMBER_LIST_SEARCH_STYLE, paddingInline: 20 } : MEMBER_LIST_SEARCH_STYLE}>
+    <div className={mobile ? "gg-phone-roster-search" : undefined} style={mobile ? { ...MEMBER_LIST_SEARCH_STYLE, paddingInline: 20 } : MEMBER_LIST_SEARCH_STYLE}>
       <SearchField
         className="flex-1"
         data-testid="member-list-search"
@@ -505,8 +507,9 @@ function memberListError(error: MemberListPanelProps['error'], t: MemberListTran
 }
 
 function memberListPeople(shownPeople: UnifiedMember[], needle: string, {
-  identities, scroller, roleLabel, group, t,
+  identities, scroller, roleLabel, group, t, phoneGroup,
 }: {
+  phoneGroup: boolean
   identities: MemberIdentities
   scroller: HTMLDivElement | null
   roleLabel: (role: GroupMemberRole) => string | null
@@ -525,6 +528,7 @@ function memberListPeople(shownPeople: UnifiedMember[], needle: string, {
               memberId={member.id}
               identity={identities[member.id]}
               isAgent={false}
+              avatarSize={phoneGroup ? 36 : 'sm'}
               roleLabel={roleLabel((member.raw as GroupMemberItem).role)}
               // 在线态:人这一侧产品里没有真值 ⇒ 不给角标(❌ 不编一个「在线」出来)。
               statusBadge={undefined}

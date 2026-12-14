@@ -782,6 +782,9 @@
   /* Default group/project avatars: the twelve shared identity hue families. */
   --avatar-group-stroke-1: #907644;
   --avatar-group-text-1: #4f3d16;
+  /* D1.5.2 phone send failure and destructive menu action; dark uses the normal danger tokens. */
+  --phone-failure-ink: #c83a39;
+  --phone-discard-ink: #cb3d3d;
   --avatar-group-stroke-2: #7a7f4a;
   --avatar-group-text-2: #40431b;
   --avatar-group-stroke-3: #5f865d;

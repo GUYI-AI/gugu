@@ -134,7 +134,7 @@ function fixturePanel({ view, kind, active, group, mobile, width, members, shown
       chat({ id: 'target-long-b', name: '年度财务计划讨论组乙', kind: 'group' })]}
       ownerId="user-1" sourceChatId="group" messages={[message({ content: '这是用来核对转发的示例消息。' })]}
       onForward={done} onClose={noop} />
-    : view === 'gallery' ? <ImagePreviewProvider><button type="button" onClick={() => openImageViewer(galleryImages)}>打开样图</button></ImagePreviewProvider>
+    : view === 'gallery' ? <ImagePreviewProvider><button type="button" onClick={() => openImageViewer(galleryImages)}>打开样图</button><button type="button" onClick={() => openImageViewer(galleryImages.slice(0, 1))}>打开单张样图</button></ImagePreviewProvider>
     : view === 'textFile' ? <MessageFilePreviewPanel mobile={mobile} kind="text" file={{ fileName: '布局检查.txt', mimeType: 'text/plain', sizeBytes: 105 }}
       loading={false} content="检查窄屏布局。打开文件，选中文字，再返回会话。" onBack={noop} onClose={noop}
       viewerRef={createRef<HTMLElement>()} actions={[
@@ -546,6 +546,9 @@ it('Lane B F35: exposes failure recovery without losing the status label', async
   expect(getComputedStyle(trigger.element()).flexDirection).toBe('column')
   const bubble = host.querySelector('[data-msg-id="text-5"]')!
   expect(bubble.textContent).toContain('十点见。')
+  const failed = bubble.querySelector('[data-phone-send-failed]')!
+  expect(getComputedStyle(failed).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+  expect(bubble.querySelector('[data-profile-member-id]')).toBeNull()
   await captureLaneB('F35')
   await trigger.click()
   await expect.element(page.getByTestId('message-send-retry')).toBeVisible()
@@ -588,10 +591,20 @@ it('Lane B F43: fits the image controls and opens the existing gallery', async (
   await expect.element(edit).toBeVisible()
   await until('synthetic image painted', () => Array.from(document.querySelectorAll<HTMLImageElement>('.pswp__img')).some(image => image.complete && image.naturalWidth > 0))
   const gallery = page.getByRole('toolbar').getByRole('button', { name: i18n.t('main:shell.imagePreview.thumbnails'), exact: true })
+  await expect.element(gallery).toBeVisible()
+  const stage = document.querySelector('.gg-image-viewer[data-phone-image-viewer] .pswp__bg')!
+  expect(getComputedStyle(stage).backgroundColor).toBe('rgb(0, 0, 0)')
+  const glyph = gallery.element().querySelector('svg')!.getBoundingClientRect()
+  expect([glyph.width, glyph.height]).toEqual([20, 24])
   await captureLaneB('F43')
   await gallery.click()
   expect(document.querySelectorAll('.gg-image-viewer__gallery button')).toHaveLength(2)
   await until('image viewer opening finished', () => Array.from(document.querySelectorAll<HTMLElement>('.gg-image-viewer .pswp__item')).filter(item => item.style.display === 'block').length >= 2)
+  await page.getByTestId(ids.imagePreviewClose).click()
+  await expect.element(edit).not.toBeInTheDocument()
+  await page.getByRole('button', { name: '打开单张样图' }).click()
+  await expect.element(edit).toBeVisible()
+  await expect.element(gallery).not.toBeInTheDocument()
   await page.getByTestId(ids.imagePreviewClose).click()
   await expect.element(edit).not.toBeInTheDocument()
 })
