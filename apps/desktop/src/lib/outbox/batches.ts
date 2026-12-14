@@ -12,6 +12,15 @@ export function outboxBytes(value: unknown): number {
   catch { return Infinity }
 }
 
+export type OutboxRowFailure = { id: string; name: 'DataError' | 'DataCloneError' | 'AccountMismatch' }
+
+/** The transaction committed all rows except these; never raised for a transaction that aborted. */
+export class OutboxRowFailures extends Error {
+  constructor(readonly rows: readonly OutboxRowFailure[]) {
+    super(`Outbox rejected ${rows.length} row(s): ${rows.map(row => row.name).join(', ')}`)
+  }
+}
+
 function measure(owner: string, puts: readonly OutboxItem[], removes: readonly string[]) {
   return puts.reduce((size, row) => size + outboxBytes(row), 0) +
     removes.reduce((size, id) => size + outboxBytes([owner, id]), 0)
@@ -40,6 +49,7 @@ export function* outboxPages(rows: readonly OutboxItem[]): Iterable<OutboxItem[]
 
 type Group = {
   owner: string
+  atomic: boolean
   puts: readonly OutboxItem[]
   removes: readonly string[]
   bytes: number
@@ -52,7 +62,8 @@ type Group = {
 /**
  * FIFO by submission (including admissions waiting for space). Start an idle writer immediately. Only work
  * already queued behind a transaction can be collected, and only for the same account and disjoint keys.
- * A group resolves after its transaction commits; a failed batch rejects all its groups, without replay.
+ * A group resolves after its successful commit. A row rejection affects only its own group;
+ * an aborted transaction rejects its entire batch, without replay.
  */
 export function createOutboxWriter(storage: OutboxStorage) {
   const queue: Group[] = []
@@ -65,10 +76,12 @@ export function createOutboxWriter(storage: OutboxStorage) {
   function takeBatch(): Group[] {
     const first = queue.shift()!
     const batch = [first]
+    // Discard replaces dependent rows and deletes their parent atomically.
+    if (first.atomic) return batch
     const keys = new Set(first.keys)
     let { rows, bytes } = first
     for (let next = queue[0]; next; next = queue[0]) {
-      if (next.owner !== first.owner || rows + next.rows > OUTBOX_BATCH_ROWS || bytes + next.bytes > OUTBOX_BATCH_BYTES ||
+      if (next.atomic || next.owner !== first.owner || rows + next.rows > OUTBOX_BATCH_ROWS || bytes + next.bytes > OUTBOX_BATCH_BYTES ||
         [...next.keys].some(key => keys.has(key))) break
       queue.shift()
       batch.push(next)
@@ -79,14 +92,27 @@ export function createOutboxWriter(storage: OutboxStorage) {
     return batch
   }
 
+  function rejectBatch(batch: Group[], error: unknown): void {
+    if (!(error instanceof OutboxRowFailures)) {
+      for (const group of batch) group.reject(error)
+      return
+    }
+    for (const group of batch) {
+      const failures = error.rows.filter(row => group.keys.has(row.id))
+      if (failures.length) group.reject(new OutboxRowFailures(failures))
+      else group.resolve()
+    }
+  }
+
   async function run(): Promise<void> {
     while (queue.length) {
       const batch = takeBatch()
       try {
-        await storage.write(batch[0]!.owner, batch.flatMap(group => group.puts), batch.flatMap(group => group.removes))
+        const first = batch[0]!
+        await storage.write(first.owner, batch.flatMap(group => group.puts), batch.flatMap(group => group.removes), first.atomic)
         for (const group of batch) group.resolve()
       } catch (error) {
-        for (const group of batch) group.reject(error)
+        rejectBatch(batch, error)
       } finally {
         for (const group of batch) {
           pendingRows -= group.rows
@@ -99,7 +125,7 @@ export function createOutboxWriter(storage: OutboxStorage) {
     active = false
   }
 
-  function submit(owner: string, puts: readonly OutboxItem[], removes: readonly string[]): Promise<void> {
+  function submit(owner: string, puts: readonly OutboxItem[], removes: readonly string[], atomic = false): Promise<void> {
     const rows = puts.length + removes.length
     if (!rows) return Promise.resolve()
     const bytes = measure(owner, puts, removes)
@@ -117,7 +143,7 @@ export function createOutboxWriter(storage: OutboxStorage) {
         }
         pendingRows += rows
         pendingBytes += reservation
-        queue.push({ owner, puts, removes, bytes, rows, keys: new Set([...puts.map(row => row.id), ...removes]),
+        queue.push({ owner, atomic, puts, removes, bytes, rows, keys: new Set([...puts.map(row => row.id), ...removes]),
           resolve, reject })
         if (!active) {
           active = true

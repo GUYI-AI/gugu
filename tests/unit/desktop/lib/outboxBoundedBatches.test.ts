@@ -125,13 +125,52 @@ it('holds a concurrent dependent until the durable discard decision and does not
   expect(storage.rows.get('me/dependent')?.state).toBe('failed')
 })
 
-it('aborts all rows when one put throws synchronously, without poisoning a later write', async () => {
+const outboxError = vi.hoisted(() => vi.fn())
+vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ error: outboxError }) }))
+
+it('rejects and logs only the uncloneable row in one physical batch', async () => {
+  outboxError.mockClear()
   const storage = openOutboxStorage(new IDBFactory())
-  const invalid = { ...row('bad', 2, 'queued'), payload: () => null }
-  await expect(storage.write('me', [row('first', 1, 'queued'), invalid], [])).rejects.toMatchObject({ name: 'DataCloneError' })
-  expect(await storage.list('me')).toEqual([])
-  await storage.write('me', [row('next', 3, 'queued')], [])
-  expect((await storage.list('me')).map(item => item.id)).toEqual(['next'])
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const batches: string[][] = []
+  const box = open({
+    ...storage,
+    async write(owner, puts, removes) {
+      batches.push(puts.map(item => item.id))
+      if (batches.length === 1) { entered.resolve(); await release.promise }
+      await storage.write(owner, puts, removes)
+    },
+  })
+  box.register(quiet)
+  await box.loaded()
+  const held = box.enqueue('note', {}, { id: 'held' })
+  await entered.promise
+  const ids = Array.from({ length: 31 }, (_, i) => `n-${i}`)
+  const results = Promise.allSettled(ids.map((id, i) =>
+    box.enqueue('note', i === 15 ? { cannotClone: () => null } : { i }, { id })))
+  for (let i = 0; i < 62; i++) await Promise.resolve()
+  release.resolve()
+  await held
+  const outcomes = await results
+  expect(batches).toEqual([['held'], ids])
+  expect(outcomes.map(result => result.status)).toEqual(ids.map((_, i) => i === 15 ? 'rejected' : 'fulfilled'))
+  expect((await storage.list('me')).map(item => item.id).sort()).toEqual(['held', ...ids.filter((_, i) => i !== 15)].sort())
+  expect(box.get('n-15')).toBeUndefined()
+  expect(outboxError).toHaveBeenCalledExactlyOnceWith(
+    { error: 'Error: Outbox rejected 1 row(s): DataCloneError' }, 'outbox write failed',
+  )
+})
+
+it('never deletes the parent if a dependent replacement fails', async () => {
+  const storage = openOutboxStorage(new IDBFactory())
+  const parent = row('parent', 1, 'queued')
+  const child = row('child', 2, 'queued', ['parent'])
+  await storage.write('me', [parent, child], [])
+  await expect(storage.write('me', [
+    row('sibling', 3, 'failed', ['parent']), { ...child, payload: () => null },
+  ], ['parent'], true)).rejects.toThrow()
+  expect(await storage.list('me')).toEqual([child, parent])
 })
 
 it('a same-account reentry waits for a discard already on its way to disk, not for the old view', async () => {
