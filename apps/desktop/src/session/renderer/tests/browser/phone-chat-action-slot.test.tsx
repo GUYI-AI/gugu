@@ -666,6 +666,7 @@ it.each([{ width: 347, theme: 'light' as const }, { width: 390, theme: 'light' a
   const draft = editor.textContent
   const toggle = u.get('[data-phone-editor-toggle]')
   const toggleX = toggle.getBoundingClientRect().x
+  const compactMicBottom = u.mic.getBoundingClientRect().bottom
   const compact = u.input.getBoundingClientRect()
   await page.elementLocator(toggle).click()
   await until('the chat editor finishes expanding', () => toggle.getAttribute('aria-expanded') === 'true' && u.get('[data-slot="composer-bar"]').getAnimations().every(animation => animation.playState === 'finished'))
@@ -676,7 +677,7 @@ it.each([{ width: 347, theme: 'light' as const }, { width: 390, theme: 'light' a
   expect(getComputedStyle(bar).borderRadius).toBe('0px')
   expect(editor.getBoundingClientRect().left).toBe(28)
   expect(toggle.getBoundingClientRect().x).toBe(toggleX)
-  expect(u.mic.getBoundingClientRect().bottom).toBe(476)
+  expect(u.mic.getBoundingClientRect().bottom).toBe(compactMicBottom)
   expect(u.send().getBoundingClientRect().right).toBe(width - 16)
   expect(u.get('[data-slot="composer-input"] [contenteditable]')).toBe(editor)
   expect(editor.textContent).toBe(draft)

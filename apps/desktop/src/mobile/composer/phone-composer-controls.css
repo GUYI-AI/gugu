@@ -4,7 +4,7 @@
 [data-phone-expanded] .gg-phone-composer-controls,
 [data-phone-panel-open] .gg-phone-composer-controls { display: none; }
 /* The expanded editor covers the hidden session row; its Send and Expand keys keep their compact bottom edge. */
-.gg-aw-create-host [data-phone-expanded]:has(.gg-phone-composer-controls:not([hidden])) { --gg-phone-expanded-session-row: 40px; }
+[data-phone-expanded]:has(.gg-phone-composer-controls:not([hidden])) { --gg-phone-expanded-session-row: 40px; }
 .gg-phone-composer-controls-items {
   display: flex; align-items: center; justify-content: space-evenly;
   width: 100%; height: 40px; min-height: 0; gap: 0;

@@ -55,6 +55,7 @@ export function usePhoneComposer(
       // The expanded editor itself fills the panel. Its paragraph boxes describe the actual text lines.
       const boxes = Array.from(editor.children).map((child) => child.getBoundingClientRect()).filter((box) => box.height > 0);
       const height = boxes.length ? Math.max(...boxes.map((box) => box.bottom)) - Math.min(...boxes.map((box) => box.top)) : editor.getBoundingClientRect().height;
+      scrollport?.toggleAttribute('data-phone-draft-overflow', text && height > line * 4 + 1);
       setHasText(text);
       setMultiline(text && (height > line + 1 || (chatDraft && exceedsInlineChatWidth(node, editor))));
       setAttachmentRow(text && height > line * 2 + 1);
@@ -70,6 +71,7 @@ export function usePhoneComposer(
       observer.disconnect(); content.disconnect();
       scrollport?.removeEventListener('scroll', markScrolled);
       scrollport?.removeAttribute('data-phone-editor-scrolled');
+      scrollport?.removeAttribute('data-phone-draft-overflow');
       editor.removeEventListener('input', measure);
     };
   // The expanded editor changes its text insets when it first gets content.
