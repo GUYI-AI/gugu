@@ -240,7 +240,7 @@ function CreateOnMachine({
   onCreated,
 }: {
   device: Device
-  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'label' | 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
+  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'label' | 'collisionParent' | 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
   target: (busy: boolean, configuration?: CreationConfiguration) => ReactNode
   /** The folder this task starts in (one of my folders mounted on the group); none = the machine's task workspace. */
@@ -615,7 +615,7 @@ function CreateOnMachine({
     {groupRecoveryNotice}
     <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
       {agentCardGroup?.name && <><span data-testid="phone-group-agent-destination">{translateSessionMessage('groupAgent.postTo')} {agentCardGroup.name}</span> · </>}
-      <span>{folder.label ?? machineLabel(device)}</span> · <span>{modelCaption}</span>
+      <span data-collision-path={folder.collisionParent ? '' : undefined}>{folder.label ?? machineLabel(device)}</span> · <span>{modelCaption}</span>
     </div>
   </>
   const creationControls = target(creating || (submittedAttempt !== null && !otherGroupAttempt), {

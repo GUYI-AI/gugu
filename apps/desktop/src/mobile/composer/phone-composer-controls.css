@@ -48,6 +48,7 @@
   font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--muted-fg);
 }
 .gg-phone-target-caption > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gg-phone-target-caption > [data-collision-path] { white-space: normal; overflow-wrap: anywhere; }
 .gg-phone-target-caption > span:last-child { flex: none; max-width: 42%; }
 
 .gg-phone-composer-shade { position: fixed; z-index: var(--z-modal); background: var(--bg-overlay-soft); left: var(--phone-control-left, 0px); top: var(--phone-control-top, 0px); width: var(--phone-control-width, 100dvw); height: var(--phone-control-height, 100dvh); }
@@ -112,6 +113,7 @@
   min-width: 0; color: var(--muted-fg); text-align: end;
 }
 .gg-phone-place-detail > * { min-width: 0; }
+.gg-phone-place-parent { overflow-wrap: anywhere; }
 .gg-phone-place-status { font-size: var(--font-caption); }
 .gg-phone-place-sheet .gg-phone-composer-choice > svg:last-child:not(:first-child) {
   width: 16px; height: 16px; color: var(--muted-fg);

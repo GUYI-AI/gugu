@@ -6,18 +6,14 @@ import { Button } from '@/components/ui/Button'
 import { messageForUser } from '@/lib/userFacingError'
 import { Check, ChevronRight, Folder, Monitor, Search, Smartphone } from '@/lib/icons'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { parentOf } from '@/lib/remoteFolderPath'
-import { basenameFromAnyPath, shortHome } from '@shared/path-name'
 import type { CreateMachine } from '../../components/session-watch/create-target'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { NameEnds } from '../composer/NameEnds'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
-import { isPhone, placeKey, type FolderPlace, type Place } from './phone-task-place'
+import { folderCollisionParent, folderName, isPhone, placeKey, type FolderPlace, type Place } from './phone-task-place'
 
 /** Its folders can be read now: a listing does not wake a computer that sleeps. */
 const canBrowse = (row: CreateMachine) => row.device.is_online && row.available
-const folderName = (path: string) => basenameFromAnyPath(path) || path
-
 /**
  * The new task's folder menu, the desktop's (ComposerFolderPicker) in the phone's sheet: folders first, with each computer named on the same row, and one fixed row for a folder not listed. That row, or a list with nothing in it, goes straight to
  * the folders of the computer used last; the computer is one line over them, and the computers are behind that line.
@@ -59,9 +55,8 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     const props = { id: key, selected, off: !usable(place), onClick: () => onPick(key) }
     if (isPhone(place)) return <PlaceRow key={key} {...props} testId="phone-task-folder-phone" icon={<Smartphone />} name={machineLabel(place.phone.device)} why={why(place.phone.device)} />
     const { deviceId, path } = place.folder
-    const twin = offered.some(other => !isPhone(other) && placeKey(other) !== key && other.folder.deviceId === deviceId && folderName(other.folder.path) === folderName(path))
     return <PlaceRow key={key} {...props} testId="phone-task-folder" icon={<Folder />} name={folderName(path)}
-      detail={deviceName(deviceId)} where={twin ? shortHome(parentOf(path)) : undefined} why={why(rowOf(deviceId)?.device)} />
+      detail={deviceName(deviceId)} where={folderCollisionParent(place.folder, offered)} why={why(rowOf(deviceId)?.device)} />
   }
 
   const sheet = { open: true, taskPicker: true, testId: 'phone-task-folder-card', onClose: close } as const
@@ -114,7 +109,7 @@ function PlaceRow({ id, testId, icon, name, detail, where, selected, off, why, d
     <span className="flex min-w-0 flex-1"><NameEnds>{name}</NameEnds></span>
     {(detail || off) && <span className="gg-phone-place-detail">
       {detail && <NameEnds>{detail}</NameEnds>}
-      {where && <span className="truncate"> · {where}</span>}
+      {where && <span className="gg-phone-place-parent"> · {where}</span>}
       {off && <span className="gg-phone-place-status">{detail && ' · '}{why}</span>}
     </span>}
     {drill ? <ChevronRight /> : !off && selected && <Check />}
