@@ -128,9 +128,9 @@ function rectsOverlap(a: PageRect, b: { left: number; top: number; right: number
  * @@@scroll-look — whether a scroll is worth a hit test of the page: a drag is on, the page was covered (a scroll may
  * have taken that away), or a marked overlay (@@@occluder-set) lies over `rect` (it may have scrolled under one, or one
  * scrolled over it). Otherwise the last look is kept: a scroll beside the page (an agent streaming), or one moving it
- * with nothing marked around, costs a few boxes read, ❌ 24 hit-test points per scroll (#5644 A/B: renderer main thread
- * 149 → 319 ms/s while a scroll moved the page). Anything unmarked a scroll brings over it is @@@occlusion-watch's, at
- * most BUSY_CHECK_MS later.
+ * with nothing marked around, costs a few boxes read and a point per marked overlay meeting it, ❌ 24 hit-test points
+ * per scroll (#5644 A/B: renderer main thread 149 → 319 ms/s while a scroll moved the page). Anything unmarked a scroll
+ * brings over it is @@@occlusion-watch's, at most BUSY_CHECK_MS later.
  */
 export function mayBeCovered(placeholder: HTMLElement, rect: PageRect, wasOccluded: boolean): boolean {
   const doc = placeholder.ownerDocument;
@@ -138,7 +138,16 @@ export function mayBeCovered(placeholder: HTMLElement, rect: PageRect, wasOcclud
   for (const element of trackedOccluders(doc)) {
     if (placeholder.contains(element) || element.contains(placeholder)) continue;
     const box = element.getBoundingClientRect();
-    if (box.width > 0 && box.height > 0 && rectsOverlap(rect, box) && isElementVisible(element, { opacity: true })) return true;
+    if (box.width <= 0 || box.height <= 0 || !rectsOverlap(rect, box) || !isElementVisible(element, { opacity: true })) continue;
+    // Drawn under the page where they meet (a Sheet's own backdrop under the App page it holds) it covers nothing: one
+    // point in the middle of where they meet says so, ❌ the 24 a look takes on every scroll. Above the page there, or
+    // not hit-testable (pointer-events: none), it may cover it.
+    const left = Math.max(rect.left, box.left), top = Math.max(rect.top, box.top);
+    const stack = doc.elementsFromPoint(
+      (left + Math.min(rect.left + rect.width, box.right)) / 2, (top + Math.min(rect.top + rect.height, box.bottom)) / 2);
+    const page = stack.indexOf(placeholder);
+    if (page >= 0 && stack.indexOf(element) > page) continue;
+    return true;
   }
   return false;
 }

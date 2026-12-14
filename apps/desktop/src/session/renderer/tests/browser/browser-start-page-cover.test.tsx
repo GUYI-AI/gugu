@@ -338,6 +338,93 @@ it('reports a still page occluded in the frame a scroll carries a marked overlay
   expect(performance.now() - overAt).toBeLessThan(60);
 });
 
+// A Sheet's own backdrop (marked: it wakes a look) lies under the App page it holds, over the whole window: a scroll
+// beside the page asks one point whether it is over the page, ❌ 24 per scroll (#5644 review: 48 → 1,032 point queries
+// in 40 unrelated scrolls).
+it('does not hit-test a page per scroll beside it while its own Sheet backdrop lies under it', async () => {
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <div data-slot="dialog-backdrop" style={{ position: 'fixed', inset: 0, zIndex: 1, background: 'rgba(0,0,0,0.3)' }} />
+    <div style={{ position: 'fixed', left: 100, top: 100, width: 600, height: 400, zIndex: 2 }}>
+      <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+      <BrowserPageSurface browserId="over-backdrop" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+    </div>
+    <div data-testid="beside" style={{ position: 'fixed', left: 720, top: 100, width: 50, height: 50, overflow: 'auto', zIndex: 2 }}>
+      <div style={{ height: 5000 }} />
+    </div>
+  </>);
+  await until('the page over the backdrop is shown', () => modes().at(-1) === 'shown');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const beside = harness.container.querySelector<HTMLElement>('[data-testid="beside"]')!;
+  const hits = vi.spyOn(document, 'elementsFromPoint');
+  const startedAt = performance.now();
+  for (let i = 1; i <= 30; i++) {
+    beside.scrollTop = i * 10;
+    await nextFrame();
+  }
+  const looks = Math.ceil((performance.now() - startedAt) / 250) + 1;
+  expect(hits.mock.calls.length).toBeLessThanOrEqual(looks * 24 + 30);
+  expect(modes().at(-1)).toBe('shown');
+});
+
+// A marked overlay that first only grazes the page (no point a look samples) and then scrolls over it is looked at on
+// that scroll: nothing about the page is remembered between scrolls.
+it('reports a still page occluded in the frame a grazing marked overlay scrolls over it', async () => {
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <div style={{ position: 'fixed', left: 0, top: 100, width: 600, height: 500 }}>
+      <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+      <BrowserPageSurface browserId="graze" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+    </div>
+    <div data-testid="carrier" style={{ position: 'fixed', left: 0, top: 0, width: 600, height: 700, overflow: 'hidden', pointerEvents: 'none', zIndex: 5 }}>
+      <div style={{ height: 700 }} />
+      <div data-slot="popover-popup" style={{ height: 200, background: '#000', pointerEvents: 'auto' }} />
+      <div style={{ height: 2000 }} />
+    </div>
+  </>);
+  await until('the page is shown', () => modes().at(-1) === 'shown');
+  const carrier = harness.container.querySelector<HTMLElement>('[data-testid="carrier"]')!;
+  // Its top edge 2 px into the page's bottom: under the inset every sampled point keeps from the page's edges.
+  carrier.scrollTop = 102;
+  for (let i = 0; i < 3; i++) await nextFrame();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(modes().at(-1)).toBe('shown');
+  carrier.scrollTop = 152;
+  const overAt = performance.now();
+  await until('the overlay scrolled over the page is reported', () => modes().at(-1) === 'occluded');
+  expect(performance.now() - overAt).toBeLessThan(60);
+});
+
+// Known limit: a marked element drawn under the page whose unmarked child is raised over it (away from the one point
+// asked) is taken for under the page; the child is an unmarked overlay like any other, looked at by the watcher at most
+// one busy window late. Not in the product: Base UI's backdrop and popup are siblings, and a Sheet's shell holds the page.
+it('covers a page scrolled under the raised unmarked child of a marked element under it at most a busy window late', async () => {
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <div data-slot="dialog-backdrop" style={{ position: 'absolute', left: 0, top: 0, width: 900, height: 700 }}>
+      <div style={{ position: 'absolute', left: 0, top: 0, width: 120, height: 120, zIndex: 10, background: '#000' }} />
+    </div>
+    <div data-testid="scroller" style={{ position: 'fixed', left: 0, top: 0, width: 600, height: 600, overflow: 'auto', zIndex: 2 }}>
+      <div style={{ height: 300 }} />
+      <div style={{ height: 300 }}>
+        <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+        <BrowserPageSurface browserId="raised-child" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+      </div>
+      <div style={{ height: 2000 }} />
+    </div>
+  </>);
+  await until('the page is shown', () => modes().at(-1) === 'shown');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const scroller = harness.container.querySelector<HTMLElement>('[data-testid="scroller"]')!;
+  for (let i = 1; i <= 15; i++) {
+    scroller.scrollTop = i * 20;
+    await nextFrame();
+  }
+  const underAt = performance.now();
+  await until('the page under the raised child is reported', () => modes().at(-1) === 'occluded');
+  expect(performance.now() - underAt).toBeLessThan(250 + 60);
+});
+
 it('keeps a page its own start page covers occluded even on a frame where hit testing cannot see the cover', async () => {
   // A side panel sliding in: on its first frame the start page is not yet hit-testable (here: pointer-events none),
   // so sampling alone reads the page as uncovered and the native view would show over the start page.
