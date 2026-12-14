@@ -43,7 +43,7 @@ export function startNativeConversationInboxHost(deps: {
   const token = {}; activeHost = token;
   const publication = deps.publication ? startNativeConversationPublicationHost({ ...deps.publication, failed: deps.failed }) : undefined;
   let stopped = false;
-  let retry: ReturnType<typeof setTimeout> | undefined;
+  const retries = new Map<string, ReturnType<typeof setTimeout>>(); // each failed target retries 15 s after its own failure
   const reported = new Set<string>();
   // Each target opens on its own: one whose session is still binding (up to 15 s) holds back no other target.
   const opening = new Map<string, Promise<void>>();
@@ -57,19 +57,30 @@ export function startNativeConversationInboxHost(deps: {
       reported.delete(target.sessionId);
     } catch (error) {
       if (!reported.has(target.sessionId)) { reported.add(target.sessionId); deps.failed(error); }
-      if (!stopped) { clearTimeout(retry); retry = setTimeout(kick, 15_000); retry.unref(); }
+      if (!stopped) {
+        clearTimeout(retries.get(target.sessionId));
+        const retry = setTimeout(() => { retries.delete(target.sessionId); retryOne(target.sessionId); }, 15_000); retry.unref();
+        retries.set(target.sessionId, retry);
+      }
     }
   };
   const flush = async (): Promise<void> => {
     if (stopped) return;
-    for (const target of pendingNativeConversationInbox()) {
-      if (opening.has(target.sessionId)) continue;
-      opening.set(target.sessionId, open(target).finally(() => opening.delete(target.sessionId)));
-    }
+    for (const target of pendingNativeConversationInbox()) begin(target);
     await Promise.all(opening.values());
+  };
+  const begin = (target: Target) => {
+    if (!opening.has(target.sessionId)) opening.set(target.sessionId, open(target).finally(() => opening.delete(target.sessionId)));
+  };
+  const retryOne = (sessionId: string) => {
+    if (stopped) return;
+    try {
+      const target = pendingNativeConversationInbox().find((pending) => pending.sessionId === sessionId);
+      if (target) begin(target);
+    } catch (error) { deps.failed(error); }
   };
   const kick = () => { void flush().catch(deps.failed); };
   listeners.add(kick);
   kick();
-  return { identityChanged: () => publication?.identityChanged(), flush: async () => { await flush(); await publication?.flush(); }, dispose: () => { stopped = true; publication?.dispose(); clearTimeout(retry); listeners.delete(kick); if (activeHost === token) activeHost = null; } };
+  return { identityChanged: () => publication?.identityChanged(), flush: async () => { await flush(); await publication?.flush(); }, dispose: () => { stopped = true; publication?.dispose(); for (const retry of retries.values()) clearTimeout(retry); listeners.delete(kick); if (activeHost === token) activeHost = null; } };
 }

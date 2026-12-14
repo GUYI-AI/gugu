@@ -80,3 +80,21 @@ it('opens another address at once while one session is still binding its identit
   expect(open.mock.calls.map(([target]) => target.sessionId)).toEqual(['s', 'second']);
   expect(pendingNativeConversationInbox()).toEqual([]);
 });
+
+it('retries each failed address 15 s after its own failure: a later failure does not push an earlier retry back', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    queueNativeConversationInbox('s', fixture.db); queueNativeConversationInbox('second', fixture.db);
+    // `s` fails at once; `second` fails 14 s later.
+    const open = vi.fn(({ sessionId }: { sessionId: string }) => sessionId === 's' ? Promise.reject(new Error('offline'))
+      : new Promise<string>((_resolve, reject) => { setTimeout(() => reject(new Error('offline')), 14_000); }));
+    host = startNativeConversationInboxHost({ open, failed: () => {} });
+    const asked = () => open.mock.calls.map(([target]) => target.sessionId);
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(asked()).toEqual(['s', 'second']);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(asked(), 's retried at 15 s, alone').toEqual(['s', 'second', 's']);
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(asked(), 'second retried at 29 s, 15 s after its own failure').toEqual(['s', 'second', 's', 'second']);
+  } finally { vi.useRealTimers(); }
+});
