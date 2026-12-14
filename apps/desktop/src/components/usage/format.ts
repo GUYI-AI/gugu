@@ -28,7 +28,11 @@ export function cachePercent(rate: number | null): string {
 
 /** 秒 → 「45 分钟」「3.2 小时」「60 小时」。不到 10 小时留一位小数,再多就取整。 */
 export function duration(seconds: number, t: TFunction<'settings'>): string {
-  if (seconds < 3600) return t('usage.minutes', { count: Math.round(seconds / 60), value: plain(Math.round(seconds / 60)) })
+  if (seconds < 3600) {
+    const minutes = Math.round(seconds / 60)
+    if (seconds > 0 && minutes === 0) return t('usage.minutes', { count: 1, value: '<1' })
+    return t('usage.minutes', { count: minutes, value: plain(minutes) })
+  }
   const hours = seconds / 3600
   return t('usage.hours', { value: plain(hours, hours < 10 ? 1 : 0) })
 }

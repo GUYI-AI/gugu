@@ -410,6 +410,46 @@ describe('ImagePreviewProvider', () => {
     expect(full).toHaveBeenCalledTimes(2)
   })
 
+  it.each(['current', 'retried', 'paged away', 'closed'])('handles a rejected holder check while the failed photo is %s', async state => {
+    const check = Promise.withResolvers<never>()
+    const holder = vi.spyOn(fileHost, 'unreadableHolder').mockReturnValue(check.promise)
+    const warnings = vi.spyOn(console, 'warn')
+    const full = vi.fn(async () => 'blob:retried').mockRejectedValueOnce(new Error('original unavailable'))
+    const toast = vi.fn()
+    await openViewer({ toast, images: [
+      { url: '', alt: 'unavailable', preview: async () => 'blob:thumbnail', full, resource: { kind: 'file', target: { kind: 'file', itemId: 'photo' } } },
+      IMAGES[1],
+    ] })
+    await waitForCondition(() => !!document.querySelector('.gg-image-viewer__read button'), 'retry button did not appear')
+    expect(holder).toHaveBeenCalledWith('photo')
+    const retry = document.querySelector<HTMLButtonElement>('.gg-image-viewer__read button')!
+    expect(full).toHaveBeenCalledOnce()
+    if (state === 'retried') {
+      await clickElement(retry)
+      await waitForCondition(() => !!document.querySelector('.pswp__img[src="blob:retried"]'), 'retry did not restore the image')
+    } else if (state === 'paged away') {
+      await clickElement(byTestId(AUTOMATION_TEST_IDS.imagePreviewNext)!)
+      await waitForCondition(() => !!byTestId(AUTOMATION_TEST_IDS.imagePreviewOverlay)?.textContent?.includes('2 / 2'), 'still on the failed slide')
+    } else if (state === 'closed') {
+      await act(async () => {
+        byTestId(AUTOMATION_TEST_IDS.imagePreviewClose)!.click()
+        await waitForCondition(() => !byTestId(AUTOMATION_TEST_IDS.imagePreviewOverlay), 'viewer did not close')
+      })
+    }
+
+    await act(async () => check.reject(new Error('holder unavailable')))
+    if (state === 'current') {
+      expect(toast).toHaveBeenCalledOnce()
+      expect(toast).toHaveBeenCalledWith(expect.any(String), 'error', 'original unavailable')
+      expect(full).toHaveBeenCalledOnce()
+      await clickElement(retry)
+      await waitForCondition(() => !!document.querySelector('.pswp__img[src="blob:retried"]'), 'manual retry failed')
+    } else expect(toast).not.toHaveBeenCalled()
+    expect(full).toHaveBeenCalledTimes(state === 'current' || state === 'retried' ? 2 : 1)
+    expect(holder).toHaveBeenCalledOnce()
+    expect(warnings.mock.calls.filter(([, fields]) => fields?.error === 'Error: holder unavailable')).toHaveLength(1)
+  })
+
   it('closing while the thumbnail is pending never loads the original or reopens the viewer', async () => {
     let finish!: (url: string) => void
     const thumbnail = new Promise<string>(resolve => { finish = resolve }), full = vi.fn()

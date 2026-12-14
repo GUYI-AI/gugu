@@ -21,7 +21,8 @@ const types: Record<string, string> = {
 /** Unknown types have no label: a raw MIME string is transport metadata, not user-facing copy. */
 export function attachmentTypeKey(file: { fileName: string; mimeType: string }): string | null {
   const mime = resolveAttachmentMimeType(file.fileName, file.mimeType.split(';')[0].trim().toLowerCase())
-  const extension = file.fileName.toLowerCase().split('.').pop() ?? ''
+  const dot = file.fileName.lastIndexOf('.')
+  const extension = dot < 0 ? '' : file.fileName.slice(dot + 1).toLowerCase()
   return types[mime] ?? extensions[extension] ?? (mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : mime.startsWith('video/') ? 'video' : null)
 }
 

@@ -20,7 +20,7 @@ import { workspaceBackend, workspaceEvents, workspaceRpc } from '../workspace-ba
 import { watchWorkspaceDirectory } from '../workspace-backend/watch-directory';
 import { parentOf } from '@/lib/remoteFolderPath';
 import { readWorkspaceFileBytes, type BegunRead } from '../workspace-backend/read-workspace-bytes';
-import { openPathWithFailureToast } from '../stores/open-file-in-file-editor';
+import { openPathWithFailureToast } from '@renderer/lib/local-file-actions';
 import { fileBaseName } from '../stores/workspace-path';
 import { getSessionView } from '../stores/session-selectors';
 import { getFileKind } from '@renderer/lib/editor/fileKind';

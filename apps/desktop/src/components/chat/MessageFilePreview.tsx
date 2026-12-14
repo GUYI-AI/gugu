@@ -7,7 +7,7 @@ import { readOnce, refreshFailure, useReplica, useReplicaFetching, valueOf } fro
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { bindFileViewerMenu } from '../preview/file-viewer-menu'
 import { quoteChatFile, selectedTextQuote } from '../preview/quote-preview-file'
-import { isTransientFileReadError } from '@gugu/core/cloud/fileDownloadRetry'
+import { isDownloadConnectionError, isTransientFileReadError } from '@gugu/core/cloud/fileDownloadRetry'
 import { formatAttachmentSize, isMpegTsVideo, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -21,6 +21,7 @@ import { platform } from '../../platform'
 import { holderText, unreadableHolder, useHolderBack } from '../../lib/fileHost'
 import { messageForUser } from '../../lib/userFacingError'
 import { link } from '../../lib/connection/link'
+import { onFileReadsBack } from '../../lib/fileAccess'
 import { useToast } from '../toastContext'
 import { MessageFilePreviewPanel } from './MessageFilePreviewPanel'
 import { classifyDocumentPreview, UNKNOWN_TEXT_MAX_BYTES, unknownFileText, type DocumentPreviewKind } from './documentPreview'
@@ -127,6 +128,8 @@ const previewErrorKey = {
 
 function unavailableReason(error: unknown, status: number | undefined, t: TFunction<'messaging'>) {
   if (status !== undefined && status >= 500 && status < 600) return t('chatArea.filePreview.serviceUnavailable')
+  // @@@offline-now: this computer is offline (its system says so): said as such, and read again once it is back.
+  if ((error as { code?: unknown } | null)?.code === 'OFFLINE') return t('chatArea.filePreview.offline')
   if (isTransientFileReadError(error)) return t('chatArea.filePreview.interrupted')
   return t(previewErrorKey.failed)
 }
@@ -147,7 +150,10 @@ function failureOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
 /** A failed read as the reader is told it, and the one log line of it (name and code; never the server's prose). */
 function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead {
   const read = failureOf(error, t)
-  return { ...read, error: messageForUser(error, { fallback: read.error!, scope: 'chat/file-open' }) }
+  const said = messageForUser(error, { fallback: read.error!, scope: 'chat/file-open' })
+  // A failure the line caused is said by the preview, the same on every host: a fetch the page made itself fails as
+  // "Failed to fetch" (said generically there), one desktop main made as a FileDownloadFailure.
+  return { ...read, error: read.transient ? read.error : said }
 }
 /** Only a server refusal takes already shown bytes down; a network/5xx failure says nothing about them. */
 function previewRefusal(error: unknown): Error | null {
@@ -161,6 +167,10 @@ function metadataRefusal(metadata: FileMetadata | undefined, error: Error | null
   if (metadata?.status === 'missing') return new MissingFileObjectError()
   return previewRefusal(error)
 }
+/** MediaError.MEDIA_ERR_NETWORK: a <video> whose ranges stopped coming. */
+const MEDIA_ERR_NETWORK = 2
+/** HTMLMediaElement.HAVE_METADATA: its duration and place are known. */
+const HAVE_METADATA = 1
 async function readPreview(file: PreviewFile | HostedPreviewFile, kind: DocumentPreviewKind, progress?: FileProgress): Promise<PreviewRead> {
   // A video whose bytes are on this machine (held, sent from here, or kept from an earlier open) plays from their address;
   // one only in the object store, from its signed link. One kept on another machine is read whole, with its progress.
@@ -264,9 +274,15 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     else setAttempt(n => n + 1)
   }
   useHolderBack(waitingFor, () => { setWaitingFor(null); setBesideOffline(null); setAttempt((n) => n + 1) })
-  // A read the line or a busy server failed is read again by itself once the link is back: no timer guesses when.
-  const failedOnTheLine = !!read?.error && read.transient === true && !waitingFor && openedFile.source.kind !== 'hosted'
-  useEffect(() => failedOnTheLine ? link.onReadAgain(() => setAttempt((n) => n + 1)) : undefined, [failedOnTheLine])
+  /** A failure the line caused is said (the read's, or a shown video's renewal): the link's next return reads again. */
+  const waitingOnLine = useRef(false)
+  /** Where a video the line stopped was: the next video of the same file plays on from there, once (`onVideoStarted`). */
+  const [videoStartAt, setVideoStartAt] = useState<{ at: number }>()
+  /** How many times the link came back during this read: a renewal compares it with its start (`@@@link-back`). */
+  const linkReturns = useRef(0)
+  /** The read on screen, for a renewal that ends after a newer read replaced the one it renewed. */
+  const shownRead = useRef(read)
+  shownRead.current = read
   const itemId = file.source.kind === 'item' ? file.source.itemId : null
   const at = useFilePlace(itemId)
   const hostedHtml = file.source.kind === 'hosted' ? file.source.registerHtml : undefined
@@ -286,6 +302,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     failedRefresh.current = null
     // Keep the same viewer mounted while its next revision loads: HTML restores its scroll in place.
     if (!currentId || shownResource.current !== resource) {
+      if (shownResource.current !== resource) setVideoStartAt(undefined)
       setRead(null)
       void shownRelease.current?.(); shownRelease.current = undefined
     } else if (read?.error) setRead('rereading')
@@ -294,10 +311,17 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     setSlow(false)
     const saying = setTimeout(() => { if (live) setSlow(true) }, READING_SAID_AFTER_MS)
     const source = readingFile.source
-    // The link may come back while the transfer is still spending its retries: a read the line then fails is read again
-    // at once, as it would be had it failed first (failedOnTheLine below).
+    // @@@link-back - one listener for this read and what it says, from its start to the next read: no timer guesses when.
+    // A return while the transfer still spends its retries is marked (`backWhileReading`); once a failure the line caused is
+    // said (`waitingOnLine`: the read's, or a shown video's renewal), the next return reads it again. No moment goes unheard.
     let backWhileReading = false
-    const stopBack = source.kind === 'hosted' ? () => undefined : link.onReadAgain(() => { backWhileReading = true })
+    waitingOnLine.current = false
+    const stopBack = source.kind === 'hosted' ? () => undefined
+      : onFileReadsBack(() => {
+        if (!live) return
+        linkReturns.current += 1
+        if (waitingOnLine.current) { waitingOnLine.current = false; setAttempt((n) => n + 1) } else backWhileReading = true
+      })
     // A read that lands after the preview closed is released below; a failure then is not read again.
     if (refusal) { void shownRelease.current?.(); shownRelease.current = undefined; setRead(previewFailure(refusal, t)) }
     else if (readingKind !== 'unsupported' || readsUnknown) void readOnce(async () => {
@@ -309,11 +333,10 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         }).finally(() => { reading = false })
       } catch (error) {
         if (!live) throw error
-        // The backend's link is down: asking the resolver would wait out that line a second time, so what the read knew says
-        // where the file is. The link is up (a device link failed, a busy server): the resolver says it, at once.
-        const backendDown = isTransientFileReadError(error) && link.state() !== 'up'
-        const known: FileMetadata | undefined = backendDown ? readingFile.fileMetadata ?? metadata ?? { status: 'failed', sha256: null } : undefined
-        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId, known) : null
+        // Where the file is kept is the backend's answer: a line to it not proven up (this computer offline, or the socket fell
+        // and nothing answered since) would only spend a second retry budget asking, so the line's failure is said as it is.
+        const lineDown = isDownloadConnectionError(error) && link.state() !== 'up'
+        const holder = source.kind === 'item' && !lineDown ? await unreadableHolder(source.itemId) : null
         if (holder) throw new OfflinePreviewRead(holder, error)
         throw error
       }
@@ -351,7 +374,9 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         // The read already checked the holder afresh. A closed preview must not start another metadata read after sign-out.
         const offline = error instanceof OfflinePreviewRead ? error.holder : null
         setWaitingFor(offline)
-        setRead(offline !== null ? { content: null, errorStatus: 'failed', error: holderText(offline) } : previewFailure(previewRefusal(error) ?? error, t))
+        const failure = offline !== null ? { content: null, errorStatus: 'failed' as const, error: holderText(offline) } : previewFailure(previewRefusal(error) ?? error, t)
+        waitingOnLine.current = offline === null && failure.transient === true
+        setRead(failure)
       },
     )
     return () => { live = false; clearTimeout(saying); stopBack() }
@@ -360,11 +385,32 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const renewVideo = async (video: HTMLVideoElement) => {
     const current = read
     if (video.dataset.renewing) return
-    const fail = (error?: unknown) => setRead(row => row === current ? { ...row, ...previewFailure(error, t) } : row)
+    // A video that stopped before its first frame's place was known (no metadata yet) is still where it was to start.
+    const returnsAtStart = linkReturns.current, stoppedAt = video.readyState < HAVE_METADATA ? videoStartAt?.at ?? video.currentTime : video.currentTime
+    const fail = (error?: unknown) => {
+      // A newer read replaced the one renewed: this renewal says nothing and restarts nothing.
+      if (shownRead.current !== current) return
+      const failure = previewFailure(error, t)
+      // A renewal the line failed is read again on the link's return, as a read the line failed is (`@@@link-back`); one
+      // that came back while the renewal still ran is not heard again, so the read starts now.
+      if (failure.transient && file.source.kind !== 'hosted') {
+        // Read again, it plays on from where this stop found it (each stop its own place: ❌ an earlier one's, ❌ 0).
+        setVideoStartAt({ at: stoppedAt })
+        if (linkReturns.current !== returnsAtStart && link.state() === 'up') { setAttempt((n) => n + 1); return }
+        waitingOnLine.current = true
+      }
+      setRead(row => row === current ? { ...row, ...failure } : row)
+    }
+    // @@@video-line - a <video> reading its ranges over a line that dropped stops (MEDIA_ERR_NETWORK) with its link still
+    // valid: that is the line's failure, said as one and read again on the link's return, from where it stopped.
+    if (video.error?.code === MEDIA_ERR_NETWORK && (!current?.renew || serverNow() < (current.expiresAt ?? Infinity))) {
+      fail(Object.assign(new Error('video stream failed'), { code: link.state() === 'down' ? 'OFFLINE' : 'NETWORK_ERROR' }))
+      return
+    }
     // The lease's expiry is on the backend's clock (`@@@server-clock`).
     if (!current?.renew || serverNow() < (current.expiresAt ?? Infinity)) { fail(); return }
     video.dataset.renewing = 'true'
-    const time = video.currentTime, playing = !video.paused
+    const time = stoppedAt, playing = !video.paused
     try {
       const next = await current.renew()
       video.addEventListener('loadedmetadata', () => { video.currentTime = time; if (playing) void video.play().catch(fail) }, { once: true })
@@ -424,5 +470,5 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       sends: true,
     }
   }, [readOnly, hostedSelectable, itemId, conversationChat, file.fileName])
-  return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
+  return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} videoStartAt={videoStartAt} onVideoStarted={() => setVideoStartAt(undefined)} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
 }
