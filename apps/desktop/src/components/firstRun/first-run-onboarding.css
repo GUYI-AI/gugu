@@ -40,8 +40,11 @@
 .ta-onb-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* 手机只有资料一页:居中的一张小卡片,内容居中,头像在标题上面,「继续」整行宽、勾选在它下面。 */
-.ta-first-run:has(> .first-run-frame[data-layout='card']) { height: auto; min-height: calc(100dvh - var(--phone-keyboard-inset, 0px)); align-items: center; justify-content: center; padding: 24px 16px; overflow-y: auto; }
-.first-run-frame[data-layout='card'] { flex: none; width: min(460px, 100%); margin: 0; }
+/* The page ends above the keyboard (@@@phone-keyboard-inset) and scrolls; the card's auto margins center it while it fits
+   and give way when it does not, so its top and its Continue both stay reachable (centering by align-items would push
+   an overflowing top out of reach). */
+.ta-first-run:has(> .first-run-frame[data-layout='card']) { padding: 24px 16px; overflow-y: auto; }
+.first-run-frame[data-layout='card'] { flex: none; width: min(460px, 100%); margin: auto; }
 .first-run-frame[data-layout='card'] .first-run-column { width: 100%; padding: 24px; box-sizing: border-box; text-align: center; }
 .first-run-frame[data-layout='card'] .first-run-head { flex-direction: column-reverse; align-items: center; gap: 16px; }
 .first-run-frame[data-layout='card'] .first-run-aside { position: static; }
