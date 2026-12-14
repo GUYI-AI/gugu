@@ -51,6 +51,12 @@ function targetChoice(machine: string | undefined, thisComputer: string): Machin
   return host ? hostChoice(host.device.id, machine) : { id: '', label: machine, isLocal: false, isOnline: true }
 }
 
+function MobileConsentHeading({ mobile, ask, titleId, onClose }: { mobile: boolean; ask: Ask; titleId: string; onClose: () => void }) {
+  if (!mobile) return null
+  return <PhoneBottomSheetHeader title={ask.title} titleId={titleId} onClose={onClose}
+    leading={ask.requester ? <RequesterFace requester={ask.requester} /> : undefined} />
+}
+
 /** D-31 The agent that asked, as the chat list draws it: its face beside 「〈agent〉要装 X」. */
 function RequesterFace({ requester }: { requester: AppConsentRequester }) {
   const { identitiesById } = useChatStore('identitiesById')
@@ -145,8 +151,7 @@ function InstallConsentSheet() {
   return (
     // The visible title names the sheet (`titleId`): without it the sheet adds a hidden copy, and the title is read twice.
     <Sheet onClose={() => answer('dismissed')} desktopWidth="440px" mobileFitContent={mobile} focusFrame={mobile} testId="app-consent-sheet" titleId={titleId} zIndex="var(--z-settings-modal)">
-      {mobile && <PhoneBottomSheetHeader title={ask.title} titleId={titleId} onClose={() => answer('dismissed')}
-        leading={ask.requester ? <RequesterFace requester={ask.requester} /> : undefined} />}
+      <MobileConsentHeading mobile={mobile} ask={ask} titleId={titleId} onClose={() => answer('dismissed')} />
       <div className={mobile ? "gg-phone-install-consent flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-1 flex-col gap-3 !p-5"}>
         {!mobile && <div className="flex items-center gap-2">
           {ask.requester ? <RequesterFace requester={ask.requester} /> : null}
