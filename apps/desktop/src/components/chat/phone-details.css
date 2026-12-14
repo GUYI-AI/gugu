@@ -171,9 +171,29 @@
   width: 14px;
   height: 14px;
 }
-.gg-room-invite-actions { display: flex; align-items: center; gap: 18px; padding-inline: 16px; margin-block-start: -2px; }
-.gg-room-invite-actions button { min-width: 56px; min-height: 48px; }
-.gg-room-invite-actions svg { width: 20px; height: 20px; }
+/* F20: only the add-members tray gets the compact inline invite actions and pill search. */
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] .gg-room-invite-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] .gg-room-invite-actions button {
+  min-height: 36px;
+  justify-content: flex-start;
+  padding-inline: 8px;
+  font-size: .75rem;
+  line-height: 1rem;
+  color: var(--fg);
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] .gg-room-invite-actions svg { width: 16px; height: 16px; }
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-slot='search-field'] {
+  border-color: transparent;
+  border-radius: var(--radius-capsule);
+  background: var(--muted);
+  padding-inline: 16px;
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-slot='search-field'] > svg { display: none; }
 [data-phone-details='group'] .gg-room-member-faces {
   gap: 5px;
   margin-inline-end: 4px !important;
@@ -236,7 +256,7 @@
 }
 .gg-room-profile-sheet [data-phone-member-card] .gg-pop-lm {
   border: 0;
-  padding-block: 24px 12px;
+  padding-block: 8px 12px;
 }
 .gg-room-profile-sheet .gg-pop-lm > :first-child {
   height: auto;
@@ -370,6 +390,16 @@
   display: flex; width: 100%; flex-direction: column; align-items: center; gap: 4px; padding: 8px;
   color: var(--danger-fg); font-size: var(--font-caption); line-height: var(--lh-caption);
 }
+
+/* F25: the 44 px identity row above the metadata, then 12/16 section label and 48 px actions. */
+.gg-room-profile-sheet [data-phone-member-card] .gg-pop-ph { padding-block: 8px; }
+.gg-room-profile-sheet [data-phone-member-card] [data-profile-agent-meta] {
+  margin-block-start: 4px;
+  font-size: .75rem;
+  line-height: 1rem;
+}
+.gg-room-profile-sheet .gg-pop-lml { font-weight: 600; }
+.gg-room-profile-sheet .gg-pop-pacts button { padding-block: 8px; }
 
 /* F32 only: the target picker retains the shared controls with the phone-forwarding chrome. */
 .gg-phone-forward-picker .gg-phone-pick-header {

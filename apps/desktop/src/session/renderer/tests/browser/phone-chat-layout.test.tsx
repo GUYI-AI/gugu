@@ -1,4 +1,4 @@
-import { createRef } from 'react'
+import { createRef, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
@@ -23,8 +23,9 @@ import { i18n, LocalizationProvider, getLocaleSnapshot, setLocalePreference } fr
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { ThemeProvider } from '@/store/theme'
+import { DevicesContext, useDevicesStore } from '@/store/devicesContext'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
-import { chat, contact, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chat, contact, createReactHarness, device, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
 import type { ConversationSnapshot } from '@/store/chatWindowCache'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -57,9 +58,21 @@ vi.mock('@/platform', async original => {
   const { platform, ...rest } = await original<typeof import('@/platform')>()
   return { ...rest, platform: { ...platform, kind: 'web' } }
 })
-vi.mock('@/lib/groups/groupMounts', async original => ({
-  ...await original<object>(), useGroupMounts: () => ({ state: 'value', value: [], error: null }),
-}))
+const f18 = vi.hoisted(() => ({ enabled: false, hostId: 'f18-test-computer', title: '', options: vi.fn(), models: vi.fn(), create: vi.fn() }))
+vi.mock('@/lib/groups/groupMounts', async original => {
+  const real = await original<typeof import('@/lib/groups/groupMounts')>()
+  return { ...real, useGroupMounts: () => ({ state: 'value', value: [], error: null }),
+    useAgentCreationMounts: (chatId: string | null) => f18.enabled && chatId === 'group'
+      ? { state: 'value', value: [{ chatId, deviceId: f18.hostId, path: '/work/gugu', createdAt: '2026-01-01T00:00:00Z' }], stale: false, error: null }
+      : real.useAgentCreationMounts(chatId) }
+})
+vi.mock('@/components/session-watch/sessionpage-rpc', async original => {
+  const real = await original<typeof import('@/components/session-watch/sessionpage-rpc')>()
+  return { ...real,
+    fetchCreateOptions: (deviceId: string) => deviceId === f18.hostId ? f18.options(deviceId) : real.fetchCreateOptions(deviceId),
+    fetchCreateModels: (...args: Parameters<typeof real.fetchCreateModels>) => args[0] === f18.hostId ? f18.models(...args) : real.fetchCreateModels(...args),
+    createSession: (...args: Parameters<typeof real.createSession>) => args[0] === f18.hostId ? f18.create(...args) : real.createSession(...args) }
+})
 vi.mock('@renderer/features/sidebar/inner-sidebar-scope', async original => ({ ...await original<object>(), agentHomeGroup: () => null }))
 vi.mock('@/components/appSlot/hereHost', async original => ({ ...await original<object>(), HERE_HOST: 'phone' }))
 vi.mock('@renderer/features/apps/installed-apps', async original => {
@@ -88,6 +101,11 @@ afterEach(() => {
   harness?.cleanup()
   settings.settings = null
   settings.includeTopic = false
+  f18.enabled = false
+  f18.title = ''
+  f18.options.mockReset()
+  f18.models.mockReset()
+  f18.create.mockReset()
   document.documentElement.removeAttribute('data-phone-root')
   setLocalePreference(originalLocale)
   writeThemePreference(originalTheme)
@@ -100,6 +118,12 @@ function listedChats(active: Row, group: Row, source: Row | null = group) {
 }
 const noop = () => {}
 const done = async () => {}
+function F18Devices({ children }: { children: ReactNode }) {
+  const inherited = useDevicesStore()
+  return <DevicesContext.Provider value={{ ...inherited, devices: [device(f18.hostId, [], { label: 'Mac Studio' })] }}>
+    {children}
+  </DevicesContext.Provider>
+}
 function fixturePanel({ view, kind, active, group, mobile, width, members, shownRoster,
   onTogglePinned, onSetNotificationLevel, onOpenApp, onCloseApps }: {
   view: View
@@ -125,7 +149,8 @@ function fixturePanel({ view, kind, active, group, mobile, width, members, shown
       canInviteHumans={!!settings.settings?.allow_member_invite} onClose={noop} onReload={done} />
     : view === 'receipt' ? <>
       <Popover.Trigger handle={receiptHandle} payload="receipt-fixture" render={<button type="button" data-testid="message-read-receipt" style={{ margin: 28, alignSelf: 'start', height: 20 }}>已读 14</button>} />
-      <ReadReceiptPopover handle={receiptHandle} receiptOf={() => ({ readers: receiptMembers(14), unreaders: receiptMembers(2, 14) })}
+      <Popover.Trigger handle={receiptHandle} payload="all-read-fixture" render={<button type="button" data-testid="message-all-read-receipt">全部已读</button>} />
+      <ReadReceiptPopover handle={receiptHandle} receiptOf={(id) => ({ readers: receiptMembers(14), unreaders: id === 'all-read-fixture' ? [] : receiptMembers(2, 14) })}
         testId="message-read-receipt-panel" />
       </>
     : view === 'forward' ? <ForwardMessageDialog chats={[group, chat({ id: 'target-a', name: '布局交流', kind: 'group' }),
@@ -177,7 +202,7 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   await i18n.changeLanguage(language)
   if (mobile) document.documentElement.setAttribute('data-phone-root', '')
   harness = createReactHarness()
-  const group = chat({ id: 'group', kind: 'group', name: en ? 'Design' : '设计组' })
+  const group = chat({ id: 'group', kind: 'group', name: f18.title || (en ? 'Design' : '设计组') })
   const active = kind === 'topic' ? chat({ ...group, id: 'topic', kind, name: en ? 'Colors' : '配色', source_chat_id: group.id })
     : kind === 'dm' ? chat({ ...group, id: 'dm', kind, name: 'Alex', peer_user_id: 'reader' }) : group
   const shownRoster = dimensions && members && kind === 'group' ? profileRoster : roster
@@ -199,7 +224,7 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
     {mobile ? <PhoneViewportShell mobile data-phone-shell="" data-ta-scope="" data-gugu-shell-phase="active"
       style={{ display: 'flex', width: '100vw', flexDirection: 'column', position: 'fixed', left: 0, overflow: 'hidden', background: 'var(--bg)' }}>
       <PhoneChatPage ref={createRef<PhoneChatPageHandle>()} mobile shown enabled desktopShown={false} place={active.id} onBack={noop}>
-        {panel}
+        {f18.enabled ? <F18Devices>{panel}</F18Devices> : panel}
       </PhoneChatPage>
     </PhoneViewportShell> : panel}
   </LocalizationProvider></ThemeProvider>, {
@@ -367,6 +392,43 @@ function mountLaneB(kind: Chat, view: View) {
   return mount(kind, view, true, 'zh-CN', 'light', false, undefined, laneBViewport)
 }
 
+it.each([
+  [false, '设计组'], [true, '手机界面跨车道验收需要截断的超长群名称'],
+] as const)('Lane B F18: opens the real create page and returns to the same group (long heading=%s)', async (long, title) => {
+  f18.enabled = true
+  f18.title = title
+  f18.options.mockResolvedValue({ projects: [], lastUsed: null, harnesses: [{ id: 'codex', name: 'Codex',
+    status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] }] })
+  f18.models.mockResolvedValue({ harness: 'codex', transport: 'acp', selected: 'gpt-6', selectedEffort: null, efforts: [],
+    harnessState: 'ready', harnessAuth: 'signed-in', selectedCredential: 'fixture-only',
+    models: [{ id: 'gpt-6', name: 'GPT-6', description: 'ChatGPT Plus', subscription: true, source: 'harness' }] })
+  const { host } = await mountLaneB('group', 'messages')
+  const header = host.querySelector<HTMLElement>('[data-chat-area-header]')!
+  const create = page.elementLocator(header).getByRole('button', { name: '新建智能体', exact: true })
+  expect(create.element().classList.contains('gg-room-create')).toBe(true)
+  const target = create.element().getBoundingClientRect()
+  expect([target.width, target.height]).toEqual([44, 44])
+  const heading = header.querySelector('.gg-phone-conversation-heading')!.getBoundingClientRect()
+  expect(heading.right).toBeLessThanOrEqual(target.left)
+  await create.click()
+
+  const sheet = page.getByTestId('phone-group-agent-sheet')
+  await expect.element(sheet).toBeVisible()
+  expect(sheet.element().getAttribute('data-sheet-fullscreen')).toBe('true')
+  await expect.element(sheet.getByTestId('phone-group-agent-destination')).toHaveTextContent(title)
+  await expect.element(sheet.getByTestId('agent-watch-create-folder')).toBeEnabled()
+  expect(sheet.getByTestId('agent-watch-create-folder').element().getAttribute('aria-label')).toContain('gugu')
+  await until('the online group computer is read through the real create page', () => f18.options.mock.calls.length > 0)
+  expect(f18.options).toHaveBeenCalledWith(f18.hostId)
+  await until('the selected online harness lists its models', () => f18.models.mock.calls.length > 0)
+  if (!long) await captureLaneB('F18')
+  await sheet.getByRole('button', { name: '返回', exact: true }).click()
+  await until('only the creation page closed', () => !document.querySelector('[data-testid="phone-group-agent-sheet"]'))
+  expect(host.querySelector('[data-chat-area-header]')).toBe(header)
+  await expect.element(create).toBeVisible()
+  expect(f18.create).not.toHaveBeenCalled()
+})
+
 it('Lane B F21/F23: follows the links on the group information page', async () => {
   settings.settings = groupPolicy
   const { host } = await mountLaneB('group', 'details')
@@ -406,6 +468,11 @@ it.each([['topic', 'F27'], ['dm', 'F28']] as const)('Lane B %s: shows participan
   const details = host.querySelector(`[data-phone-details=${kind}]`)!
   expect(details.querySelectorAll('[aria-pressed]')).toHaveLength(3)
   expect(details.querySelector(`[data-testid="${ids.chatDrawerPinSwitch}"]`)).toBeTruthy()
+  if (kind === 'dm') {
+    const faces = [...details.querySelectorAll('.gg-room-faces button')]
+    expect(faces).toHaveLength(2)
+    expect(faces.map(face => face.getBoundingClientRect().width)).toEqual([32, 32])
+  }
   await captureLaneB(flow)
 })
 
@@ -495,6 +562,9 @@ it('Lane B F20: shows permitted invite actions and keeps existing members locked
   await expect.element(picker.getByTestId('group-invite-qr')).toBeVisible()
   await expect.element(picker.getByRole('combobox')).toBeVisible()
   await expect.element(page.getByTestId('group-add-members-sheet')).toHaveFocus()
+  const copy = picker.getByTestId('group-invite-copy-link').element()
+  expect(getComputedStyle(copy).flexDirection).toBe('row')
+  expect(picker.element().querySelector('[data-slot="search-field"] > svg')!.getBoundingClientRect().width).toBe(0)
   await captureLaneB('F20')
   await picker.getByRole('combobox').fill('已在群里')
   const member = picker.getByRole('option', { name: /已在群里的样例成员/ })
@@ -589,6 +659,12 @@ it('Lane B F36: keeps the unread section reachable with a 14-reader roster', asy
   const scroller = panel.element().firstElementChild!
   scroller.scrollTop = scroller.scrollHeight
   await expect.element(panel.getByText('样例成员 16', { exact: true })).toBeVisible()
+  await page.getByTestId('message-read-receipt').click()
+  await expect.element(panel).not.toBeInTheDocument()
+  await page.getByTestId('message-all-read-receipt').click()
+  await expect.element(panel.getByText(i18n.t('messaging:message.receipt.allRead'), { exact: true })).toBeVisible()
+  await expect.element(panel.getByText(i18n.t('messaging:message.unread'), { exact: true })).not.toBeInTheDocument()
+  await expect.element(panel.getByText('14', { exact: true })).toBeVisible()
 })
 
 it('Lane B F37: opens the existing scoped conversation search', async () => {
@@ -654,6 +730,8 @@ it('Lane B F24/F25: shows the active-agent menu and opens its mobile profile sep
   const profile = page.getByTestId('group-member-profile-menu')
   await expect.element(profile.getByText('布局验收智能体', { exact: true })).toBeVisible()
   await expect.element(profile).toHaveFocus()
+  const meta = profile.element().querySelector('[data-profile-agent-meta]')!
+  expect(getComputedStyle(meta).lineHeight).toBe('16px')
   await captureLaneB('F25')
   await profile.getByRole('button', { name: i18n.t('contacts:common.close'), exact: true }).click()
   await expect.element(profile).not.toBeInTheDocument()

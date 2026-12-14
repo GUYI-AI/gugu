@@ -36,8 +36,8 @@ export function GroupInviteActions({ appearance, ...props }: GroupInviteSharePro
   const share = useGroupInviteShare(props)
   if (appearance) return (
     <div data-testid="group-invite-link" data-layout="bar" className={appearance === 'tray' ? 'gg-room-invite-actions' : 'contents'}>
-      <ProfileCardAction stacked={appearance === 'tray'} icon={Link} label={t('group.settings.copyLink')} testId="group-invite-copy-link" title={props.inviteLink} onClick={share.copy} />
-      <ProfileCardAction stacked={appearance === 'tray'} icon={QrCode} label={t('group.settings.qrCode')} testId="group-invite-qr" onClick={share.openPoster} />
+      <ProfileCardAction icon={Link} label={t('group.settings.copyLink')} testId="group-invite-copy-link" title={props.inviteLink} onClick={share.copy} />
+      <ProfileCardAction icon={QrCode} label={t('group.settings.qrCode')} testId="group-invite-qr" onClick={share.openPoster} />
       {share.poster}
     </div>
   )

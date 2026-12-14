@@ -163,21 +163,21 @@ function ChatRightPanelBody({ mobile, activeChat, initialPage, onClose, onSetNot
           <DetailsGroupTitle>{t('chatArea.settings.members')}</DetailsGroupTitle>
           <div className={mobile ? 'gg-room-faces' : undefined} style={mobile ? undefined : { display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '0 4px 16px' }}>
             {shownMembers.map((m, index) => (
-              <div key={m.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+              <div key={m.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: mobile ? '4px' : '3px' }}>
                 <MemberProfileAvatarButton
                   member={m}
                   testId={AUTOMATION_TEST_IDS.chatDrawerProfileButton}
                   avatarSize="sm"
-                  buttonSize={38}
+                  buttonSize={mobile ? 32 : 38}
                   profile={{ handle: profileCard, payload: { member: m, preferredSide: 'left' } }}
                 />
-                <span style={{ fontSize: mobile ? '.75rem' : '10px', color: COLOR_MUTED, maxWidth: mobile ? '76px' : '36px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ fontSize: mobile ? '.75rem' : '10px', color: mobile ? 'var(--fg)' : COLOR_MUTED, maxWidth: mobile ? '76px' : '36px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {names[index]}
                 </span>
               </div>
             ))}
             {overflow > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: mobile ? '4px' : '3px' }}>
                 <div
                   style={{
                     width: '36px',
