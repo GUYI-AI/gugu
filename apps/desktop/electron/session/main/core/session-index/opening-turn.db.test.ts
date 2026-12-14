@@ -24,6 +24,7 @@ vi.mock('@main/db/path', async original => ({
   ...await original<typeof import('@main/db/path')>(), resolveDatabasePath: () => fixture.sqlite.name,
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
+vi.mock('../sessions/session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 vi.mock('@main/worker-manifest', async () => {
   const { Worker } = await import('node:worker_threads');
   return { startDesktopWorker: (_id: string, options: object) => new Worker(join(root, 'index.cjs'), options) };

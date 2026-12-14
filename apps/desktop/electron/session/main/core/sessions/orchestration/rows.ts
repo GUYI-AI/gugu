@@ -67,7 +67,7 @@ export async function receivedMessageIds(sessionId: string, prefix: string): Pro
 /** The conversation key is the address used by agents and the host. */
 export function resolveSessionRow(rows: SessionRow[], sessionId: string): SessionRow {
   const row = rows.find((candidate) => candidate.id === sessionId);
-  if (!row) throw new Error('session not found on this machine — session_peers lists the sessions here (session_peers with device lists another machine\'s), a chat member is reached via message_send.');
+  if (!row) throw Object.assign(new Error('session not found on this machine — session_peers lists the sessions here (session_peers with device lists another machine\'s), a chat member is reached via message_send.'), { code: 'session_not_found' });
   return row;
 }
 

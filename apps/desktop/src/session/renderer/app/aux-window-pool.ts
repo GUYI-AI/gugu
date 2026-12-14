@@ -1,4 +1,5 @@
 import { AUX_WINDOW_NAME_PREFIX } from '@shared/aux-window';
+import { afterPaint } from '@/lib/platform/afterPaint';
 import { installGuestPress } from '@/lib/guest-press';
 import { desktopIpc } from '@/platform/desktopIpc';
 import { mirrorDocument, bridgeHotkeys } from '@renderer/lib/aux-document';
@@ -17,14 +18,10 @@ import type { AuxWindow, AuxWindowBounds } from './aux-windows';
  */
 export type PreparedWindow = { win: Window; name: string; root: HTMLElement; layer: HTMLElement; dispose: () => void };
 
-/** 拿走备用的那扇以后,隔这么久再备下一扇(不和刚开的那扇抢首帧)。 */
-const REFILL_DELAY_MS = 600;
-/** 启动以后,隔这么久备第一扇(不和主窗首屏抢)。 */
-const FIRST_SPARE_DELAY_MS = 2500;
-
 let nextName = 1;
 let spare: PreparedWindow | null = null;
-let refill: ReturnType<typeof setTimeout> | null = null;
+let mounted = false;
+const opening = new Set<Window>();
 
 function open(): PreparedWindow | null {
   const name = `${AUX_WINDOW_NAME_PREFIX}${nextName++}`;
@@ -90,27 +87,43 @@ function pooled(): boolean {
   return desktopIpc() !== null;
 }
 
-function warm(delayMs: number): void {
-  if (!pooled() || spare || refill) return;
-  refill = setTimeout(() => {
-    refill = null;
-    if (spare && !spare.win.closed) return;
-    spare = open();
-    if (!spare) log.warn('[aux-window] the spare window could not be opened');
-  }, delayMs);
+// Both the initial paint and a child's reveal can request a spare. A take before the
+// scheduled paint must win, including a second child opening while the first draws.
+const refill = afterPaint(() => {
+  if (!mounted || opening.size || !pooled() || (spare && !spare.win.closed)) return;
+  spare?.dispose();
+  spare = open();
+  if (!spare) log.warn('[aux-window] the spare window could not be opened');
+});
+
+export function finishOpening(win: Window): void {
+  if (opening.delete(win) && !opening.size && mounted) refill.schedule();
 }
 
 /** 要一扇窗:有备好的就用它,没有就现开一扇。拿走以后备下一扇。 */
 export function takeWindow(bounds: AuxWindowBounds | undefined, at: AuxWindow['at']): PreparedWindow | null {
-  let taken = spare && !spare.win.closed ? spare : null;
+  if (spare?.win.closed) {
+    spare.dispose();
+    spare = null;
+  }
+  const taken = spare ?? open();
   spare = null;
-  taken ??= open();
-  if (taken) placeWindow(taken.win, bounds, at);
-  warm(REFILL_DELAY_MS);
+  if (taken) {
+    placeWindow(taken.win, bounds, at);
+    if (pooled()) opening.add(taken.win);
+  }
   return taken;
 }
 
-/** 会话页的根挂上时调一次:启动后稍等,备第一扇。 */
-export function warmFirstSpare(): void {
-  warm(FIRST_SPARE_DELAY_MS);
+/** Schedule after the main page's first paint, never on a guessed startup budget. */
+export function warmFirstSpare(): () => void {
+  mounted = true;
+  if (pooled()) refill.schedule();
+  return () => {
+    mounted = false;
+    refill.cancel();
+    spare?.dispose();
+    if (spare && !spare.win.closed) spare.win.close();
+    spare = null;
+  };
 }

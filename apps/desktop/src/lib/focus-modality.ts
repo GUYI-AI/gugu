@@ -31,6 +31,13 @@ function isNavigationKey(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey
   return !MODIFIER_KEYS.has(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey
 }
 
+let navigationKeyCount = 0
+
+/** How many navigation keys have been pressed so far: a touch hold's claim ends at the next one (@@@hold-claim). */
+export function navigationKeys(): number {
+  return navigationKeyCount
+}
+
 function isRevealScope(el: Element): boolean {
   if (el.hasAttribute('data-kbd-scope')) return true
   for (const name of el.classList) if (name === 'group' || name.startsWith('group/')) return true
@@ -52,6 +59,7 @@ function installFocusModality(doc: Document): void {
   doc.addEventListener('pointerdown', () => { pointer = true; mark(doc.activeElement, true); markWithin(doc.activeElement, false) }, true)
   doc.addEventListener('keydown', (event) => {
     if (!isNavigationKey(event)) return
+    navigationKeyCount++
     pointer = false
     mark(doc.activeElement, false)
     markWithin(doc.activeElement, true)

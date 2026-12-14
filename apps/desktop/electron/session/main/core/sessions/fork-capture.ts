@@ -14,6 +14,7 @@ import { log } from '@main/lib/logger';
 import { sessionCreatedChannel } from '@shared/core/sessions/sessionEvents';
 import { MAX_SESSION_TITLE_LENGTH } from '@shared/core/sessions/sessions';
 import { sessionWorkspaceManager } from './session-workspace-manager';
+import { TOMBSTONE_PREFIX } from './session-tombstones';
 import { buildSessionRow } from './build-session-row';
 import { sessionName } from './session-name';
 import { sessionBorn } from './session-born';
@@ -60,22 +61,7 @@ const CONTINUATION_MATCH_WINDOW_MS = 5 * 60_000;
 const DAY_MS = 86_400_000;
 
 // In-app-deleted sessions whose transcripts still exist on disk (a user's own CLI record, a file the delete could
-// not remove) must not resurrect as "external forks" — not even after a restart: the tombstones live in kv.
-const TOMBSTONE_PREFIX = 'fork-capture-tombstone:';
-
-/** Called by the permanent delete (已归档 → 永久删除) so the capture scan never re-registers a deleted session. */
-export function tombstoneDeletedSession(providerSessionIds: Array<string | null | undefined>): void {
-  const ids = [...new Set(providerSessionIds.filter((id): id is string => !!id))];
-  if (!ids.length) return;
-  db.insert(kv).values(ids.map((id) => ({ key: `${TOMBSTONE_PREFIX}${id}`, value: '1', updatedAt: Date.now() })))
-    .onConflictDoNothing().run();
-}
-
-/** This session id was permanently deleted on this machine (its tombstone row is there). */
-export function sessionWasPermanentlyDeleted(sessionId: string): boolean {
-  return !!db.select({ key: kv.key }).from(kv).where(eq(kv.key, `${TOMBSTONE_PREFIX}${sessionId}`)).get();
-}
-
+// not remove) must not resurrect as "external forks" — not even after a restart: see `session-tombstones`.
 function tombstonedProviderSessionIds(): string[] {
   return db.select({ key: kv.key }).from(kv)
     .where(sql`substr(${kv.key}, 1, ${TOMBSTONE_PREFIX.length}) = ${TOMBSTONE_PREFIX}`).all()
