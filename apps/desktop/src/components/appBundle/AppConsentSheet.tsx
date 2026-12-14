@@ -149,7 +149,7 @@ function InstallConsentSheet() {
             {ask.title}
           </div>
         </div>
-        <div className="gg-phone-install-copy min-h-0 flex-1 overflow-auto text-[length:var(--font-body)] text-[var(--text-secondary)]" data-tools-note={copy.hasToolsNote || undefined}>
+        <div className={`gg-phone-install-copy min-h-0 flex-1 overflow-auto text-[length:var(--font-body)] text-[var(--text-secondary)]${mobile ? " [&>div:first-of-type>ul]:pl-0!" : ""}`} data-tools-note={copy.hasToolsNote || undefined}>
           {hasMobileSource && <p className="gg-phone-install-origin">{marketSource}</p>}
           <ConsentBody description={copy.description} details={ask.details} />
           {ask.alsoOn?.length ? (

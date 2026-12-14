@@ -829,7 +829,6 @@ div.phone-market { padding-block-start: var(--spacing-md); }
 }
 .gg-phone-install-consent .gg-phone-install-copy > div:first-of-type > ul {
   list-style: none;
-  padding-inline-start: 0 !important; /* Undo the desktop permission-list indent on phones only. */
 }
 .gg-phone-install-consent .gg-phone-install-copy[data-tools-note] > div:first-of-type > p:last-child {
   color: var(--text-secondary);

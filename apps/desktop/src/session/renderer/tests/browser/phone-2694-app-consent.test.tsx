@@ -53,7 +53,9 @@ it.each([{ width: 348, height: 694 }, { width: 1100, height: 800 }])('renders th
       expect(getComputedStyle(confirm).backgroundColor).toBe('rgb(10, 10, 10)')
       const permission = sheet.getByText('读取你所在的所有对话中的文件，以及 Mac Studio 上各个智能体的文件', { exact: true }).element()
       expect(Number(getComputedStyle(permission).fontWeight)).toBeGreaterThanOrEqual(600)
-      expect(getComputedStyle(permission.parentElement!).listStyleType).toBe('none')
+      const permissionList = getComputedStyle(permission.parentElement!)
+      expect(permissionList.listStyleType).toBe('none')
+      expect(permissionList.paddingInlineStart).toBe('0px')
       expect(Number.parseFloat(getComputedStyle(note).fontSize)).toBeLessThan(Number.parseFloat(getComputedStyle(permission).fontSize))
       await expect.element(sheet.getByText('来自咕咕市场', { exact: true })).toBeVisible()
     } else {
