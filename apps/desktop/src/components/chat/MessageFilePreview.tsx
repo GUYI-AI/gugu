@@ -175,6 +175,21 @@ const MEDIA_ERR_SRC_NOT_SUPPORTED = 4
 const HAVE_METADATA = 1
 /** HTMLMediaElement.HAVE_FUTURE_DATA: it has more than the frame it shows. */
 const HAVE_FUTURE_DATA = 3
+/**
+ * @@@video-line - a <video> reading its ranges over a line that dropped stops (MEDIA_ERR_NETWORK) with its link still
+ * valid: that is the line's failure, said as one and read again on the link's return, from where it stopped. So is a load
+ * of a signed link that got nothing (MEDIA_ERR_SRC_NOT_SUPPORTED) while the line was down or broke since that load began
+ * (`mark`): the element reloads from byte 0 after a renewed link, and offline that load fails as "no source". A video on
+ * this machine (no link to renew) asks no line: its "no source" is its format.
+ */
+function videoLineFailed(video: HTMLVideoElement, signed: boolean, mark: { breaks: number; down: boolean }): boolean {
+  const code = video.error?.code
+  if (code === MEDIA_ERR_NETWORK) return true
+  return code === MEDIA_ERR_SRC_NOT_SUPPORTED && signed && (link.state() === 'down' || mark.down || link.breaks() !== mark.breaks)
+}
+/** A read's video link still valid, or one with nothing to renew; its expiry is on the backend's clock (`@@@server-clock`). */
+const leaseLive = (row: PreviewRead | null | undefined) => !row?.renew || serverNow() < (row.expiresAt ?? Infinity)
+
 async function readPreview(file: PreviewFile | HostedPreviewFile, kind: DocumentPreviewKind, progress?: FileProgress): Promise<PreviewRead> {
   // A video whose bytes are on this machine (held, sent from here, or kept from an earlier open) plays from their address;
   // one only in the object store, from its signed link. One kept on another machine is read whole, with its progress.
@@ -469,21 +484,13 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       }
       setRead(row => row === current ? { ...row, ...failure } : row)
     }
-    // @@@video-line - a <video> reading its ranges over a line that dropped stops (MEDIA_ERR_NETWORK) with its link still
-    // valid: that is the line's failure, said as one and read again on the link's return, from where it stopped. So is a
-    // load of a signed link that got nothing (MEDIA_ERR_SRC_NOT_SUPPORTED) while the line was down or broke since that load
-    // began (`loadMark`): the element reloads from byte 0 after a renewed link, and offline that load fails as "no source".
-    // A video on this machine (no link to renew) asks no line: its "no source" is its format.
-    const mark = loadMark.current
-    const lineFailed = video.error?.code === MEDIA_ERR_NETWORK
-      || video.error?.code === MEDIA_ERR_SRC_NOT_SUPPORTED && !!current?.renew && (link.state() === 'down' || mark.down || link.breaks() !== mark.breaks)
-    if (lineFailed && (!current?.renew || serverNow() < (current.expiresAt ?? Infinity))) {
+    const signed = !!current?.renew
+    if (leaseLive(current) && videoLineFailed(video, signed, loadMark.current)) {
       fail(Object.assign(new Error('video stream failed'), { code: link.state() === 'down' ? 'OFFLINE' : 'NETWORK_ERROR' }))
       return
     }
-    // The lease's expiry is on the backend's clock (`@@@server-clock`).
-    if (!current?.renew || serverNow() < (current.expiresAt ?? Infinity)) {
-      if (video.error?.code === MEDIA_ERR_SRC_NOT_SUPPORTED && current?.renew) unclearStop.current = stoppedAt
+    if (leaseLive(current)) {
+      if (signed && video.error?.code === MEDIA_ERR_SRC_NOT_SUPPORTED) unclearStop.current = stoppedAt
       fail(); return
     }
     video.dataset.renewing = 'true'
@@ -496,7 +503,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       // renewed load begins is its mark.
       stopAt(time)
       markLoad()
-      video.addEventListener('loadedmetadata', () => { video.currentTime = time; if (videoPlaying.current) void video.play().catch(fail) }, { once: true })
+      video.addEventListener('loadedmetadata', () => { video.currentTime = time; if (videoPlaying.current) void Promise.resolve(video.play()).catch(fail) }, { once: true })
       setRead(row => row === current ? { ...row, ...next } : row)
     } catch (error) { fail(error) } finally { delete video.dataset.renewing }
   }
