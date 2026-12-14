@@ -676,7 +676,7 @@ div.phone-market { padding-block-start: var(--spacing-md); }
   position: relative;
   flex: none;
 }
-.gg-phone-settings-info-grip > .gg-phone-sheet-drag-handle[data-slot='icon-button'] {
+.gg-sheet-content[data-sheet-mobile=true] > .gg-phone-settings-info-grip > .gg-phone-sheet-drag-handle[data-slot='icon-button'] {
   position: absolute;
   inset-block-start: 0;
   inset-inline: 0;
@@ -687,7 +687,7 @@ div.phone-market { padding-block-start: var(--spacing-md); }
 .gg-phone-settings-info-grip > .gg-phone-sheet-drag-handle > span {
   width: 36px;
   height: var(--spacing-xs);
-  background: color-mix(in srgb, var(--border-strong) 60%, transparent);
+  background: var(--selected);
 }
 .gg-phone-settings-info-body {
   padding: var(--spacing-xl) var(--spacing-xl) calc(var(--spacing-xl) + var(--spacing-xs));
