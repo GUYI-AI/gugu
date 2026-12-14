@@ -109,6 +109,14 @@ type Entry = {
    * asked at this very count is as new as the error, one asked before is older.
    */
   told: number
+  /**
+   * @@@presence-cross: what drew the result drawn (`from`), and whether it is a terminal answer (not_found / unauthorized,
+   * no revision: `terminal`). A revision orders values, not whether this viewer may still see them; `heldBack`: the
+   * greatest revision of a pushed value not drawn because it crossed a read's terminal answer.
+   */
+  from: 'read' | 'push' | null
+  terminal: boolean
+  heldBack: number
   /** In the next batch, or out: one read at a time per cell. */
   reading: boolean
   /** 最后一次有人看它的时刻:没人看的按它排淘汰先后。 */
@@ -174,15 +182,19 @@ function readAgentPresenceChanged(raw: unknown): PresenceChange | null {
 /**
  * @@@presence-order — one cell, four kinds of input (every case has a cell in agentPresenceStore.test.ts):
  * - a pushed value: applied when its revision is greater than the drawn one's (or none is drawn), clearing the error;
- *   counted (`told`). Not greater: nothing.
- * - a pushed not_found / unauthorized: the error, counted.
- * - a read value: current unless an error is drawn and a push landed since it was asked (a pushed not_found). Current:
+ *   counted (`told`). Not greater: nothing. Over a read's terminal answer: not drawn, held back (@@@presence-cross).
+ * - a pushed not_found / unauthorized: the error, counted; over a value a read drew, one read confirms it.
+ * - a read value: current unless an error is drawn and a push landed since it was asked (a pushed not_found; not current,
+ *   one read confirms it). Current:
  *   applied when its revision is greater, clearing the error. An equal revision orders nothing between two answers: one
  *   is applied (what changes without a revision, recent actions) only from the read's own generation, nothing pushed,
  *   made not fresh or answered since it was asked; a cell has one read out at a time, so no later read races it. Else,
  *   and when less, it only clears the error. Its holding is taken when it was asked for the device now drawn.
- * - a read without a value (not_found, unauthorized, malformed) or a read that failed: the error, only when no push
- *   landed since it was asked. A failed read goes again on the clock.
+ * - a read without a value (not_found, unauthorized, malformed): the error when no push landed since it was asked; when
+ *   the last was a value, what was drawn when it was asked with the error, and one read confirms it (@@@presence-cross).
+ * - a read that failed: the error when no push landed since it was asked; it goes again on the clock (@@@presence-failed).
+ * A terminal answer (no revision) and a value cross between a read and a push unordered: a revision orders values, not
+ * whether this viewer may still see them. The answer is drawn, and one read confirms it; the same pushes again start none.
  * After each: a desktop cell whose drawn device was not asked for its holding is read once for it, or, while a read is
  * out, when that answers (`owe`). Once per stay (@@@presence-stay): an answer without a value (not_found) or a failure
  * (retried on the clock) does not ask again; another drawn device (away and back too) or another binding does.
@@ -192,10 +204,18 @@ function presenceChanged({ ids, presences }: PresenceChange): void {
     const entry = entries.get(id)
     if (!entry) continue
     const answer = answerFor(id, presences)
-    if (typeof answer !== 'string' && revisionOf(answer) <= revisionOf(entry.state.payload)) continue
+    if (typeof answer !== 'string') {
+      if (revisionOf(answer) <= Math.max(revisionOf(entry.state.payload), entry.heldBack)) continue
+      // A read's terminal answer and this value cannot be ordered: the answer stays drawn, and one read confirms it.
+      if (entry.terminal && entry.from === 'read') { entry.heldBack = revisionOf(answer); noLongerFresh([entry]); continue }
+    }
     entry.told += 1
-    if (typeof answer === 'string') applyError(entry, answer)
-    else applyPayload(entry, answer)
+    if (typeof answer !== 'string') applyPayload(entry, answer, undefined, 'push')
+    else {
+      const crosses = !entry.terminal && entry.from === 'read' // a value a read drew: confirmed by one read
+      applyTerminal(entry, answer, 'push')
+      if (crosses) noLongerFresh([entry])
+    }
     owe(entry)
   }
 }
@@ -379,7 +399,7 @@ export function agentPresenceReadable(agentUserId: string): Readable<AgentPresen
 
 const newCell = (agentUserId: string): Entry => ({
   agentUserId, state: neverObservedAgentPresence(agentUserId), listeners: new Set(), holding: null, stay: 0, heldIn: -1, askedIn: -1,
-  stale: 1, readOf: 0, told: 0, reading: false, seenAt: Date.now(), local: null,
+  stale: 1, readOf: 0, told: 0, from: null, terminal: false, heldBack: -1, reading: false, seenAt: Date.now(), local: null,
 })
 
 function ensureEntry(agentUserId: string): Entry {
@@ -514,7 +534,7 @@ function answerFor(agentUserId: string, results: Record<string, unknown> | null)
 }
 
 async function readPresence(due: readonly Entry[]): Promise<void> {
-  const asked = due.map(entry => ({ entry, stale: entry.stale, told: entry.told, stay: -1 })), owner = identity
+  const asked = due.map(entry => ({ entry, stale: entry.stale, told: entry.told, drawn: entry.state, stay: -1 })), owner = identity
   const ids = due.map(entry => entry.agentUserId)
   let answers: Map<Entry, AgentPresencePayload | string> | null = null
   let holdings: Record<string, DeviceCommandHolding> = {}, failure = ''
@@ -530,16 +550,16 @@ async function readPresence(due: readonly Entry[]): Promise<void> {
     holdings = await readAgentHoldings([...read.values()].filter(answer => typeof answer !== 'string'))
     answers = read
   } catch (error) { failure = errorMessage(error) }
-  for (const { entry, stale, told, stay } of asked) {
+  for (const { entry, stale, told, drawn, stay } of asked) {
     if (owner !== identity) return // asked for an account since left (a listener may leave it); its cells were made anew
     if (entries.get(entry.agentUserId) !== entry) continue
     const answer = answers?.get(entry)
     if (answer === undefined) { failedRead(entry, told, failure); continue }
     entry.reading = false
     requests.done(retryKey(entry)); entry.readOf = stale
-    if (typeof answer === 'string') {
-      if (told === entry.told) applyError(entry, answer) // an answer, not a retry; none after a push since
-    } else landRead(entry, answer, holdings[answer.agentUserId] ?? null, { told, stale, stay })
+    if (typeof answer !== 'string') landRead(entry, answer, holdings[answer.agentUserId] ?? null, { told, stale, stay })
+    else if (told === entry.told) applyTerminal(entry, answer, 'read') // an answer, not a retry; none after a push since
+    else if (!entry.terminal) crossedByPush(entry, answer, drawn)
     owe(entry)
     want(entry) // changed while it was read
   }
@@ -567,9 +587,26 @@ function landRead(entry: Entry, answer: AgentPresencePayload, holding: DeviceCom
   // Its holding was asked of this computer for its device, in the stay then: taken when that stay still is, or when this
   // very answer begins the next one on that device (@@@presence-stay).
   const takes = asked.stay === entry.stay && (applies ? answer : entry.state.payload)?.deviceId === answer.deviceId
-  if (applies) { applyPayload(entry, answer, takes ? holding : undefined); return }
+  if (applies) { applyPayload(entry, answer, takes ? holding : undefined, 'read'); return }
   if (takes) { entry.holding = holding; entry.heldIn = entry.stay }
+  if (current && entry.state.error !== null) Object.assign(entry, { from: 'read', terminal: false, heldBack: -1 }) // it may be seen: the error clears
   reproject(entry, current)
+  if (!current) noLongerFresh([entry]) // a pushed terminal answer it crossed (@@@presence-cross): one read confirms it
+}
+
+/**
+ * @@@presence-cross - a read's terminal answer, after a value was pushed since it was asked: unordered (a revision does
+ * not say whether this viewer may still see it). What was drawn when it was asked comes back, with the answer, and one
+ * read confirms it; the values withdrawn are held back, so the same pushes again start nothing.
+ */
+function crossedByPush(entry: Entry, answer: string, drawn: AgentPresenceState): void {
+  const withdrawn = revisionOf(entry.state.payload)
+  if (drawn.payload?.deviceId !== entry.state.payload?.deviceId) nextStay(entry)
+  entry.state = drawn
+  reproject(entry)
+  applyTerminal(entry, answer, 'read')
+  entry.heldBack = withdrawn
+  noLongerFresh([entry])
 }
 
 async function readAgentHoldings(payloads: readonly AgentPresencePayload[]): Promise<Record<string, DeviceCommandHolding>> {
@@ -594,7 +631,8 @@ function readBatchResults(raw: unknown): Record<string, unknown> | null {
 }
 
 /** `learned`: the holding its read brought for its device, drawn with it in one notification (@@@presence-stay). */
-function applyPayload(entry: Entry, payload: AgentPresencePayload, learned?: DeviceCommandHolding | null): void {
+function applyPayload(entry: Entry, payload: AgentPresencePayload, learned: DeviceCommandHolding | null | undefined, from: 'read' | 'push'): void {
+  Object.assign(entry, { from, terminal: false, heldBack: -1 })
   if (entry.state.payload?.deviceId !== payload.deviceId) nextStay(entry) // drawn on another device
   if (learned !== undefined) { entry.holding = learned; entry.heldIn = entry.stay }
   const now = Date.now()
@@ -635,6 +673,12 @@ function applyPayload(entry: Entry, payload: AgentPresencePayload, learned?: Dev
 
 /** @@@presence-revision: in commit order, a removal's too (updated_at orders nothing); -1 with nothing drawn. */
 const revisionOf = (payload: AgentPresencePayload | null): number => payload?.presenceRevision ?? -1
+
+/** A terminal answer (not_found / unauthorized): drawn as an error, and what drew it kept (@@@presence-cross). */
+function applyTerminal(entry: Entry, message: string, from: 'read' | 'push'): void {
+  Object.assign(entry, { from, terminal: true })
+  applyError(entry, message)
+}
 
 function applyError(entry: Entry, message: string): void {
   // Fail loudly — do NOT silently fall back to offline. Caller sees error in state + debug summary.

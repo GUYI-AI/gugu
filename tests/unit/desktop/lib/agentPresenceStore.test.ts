@@ -16,26 +16,29 @@ import { freshLink } from '../../../support/freshLink'
 
 /*
  * @@@presence-order — one cell's transitions (agentPresenceStore.ts). State: the value drawn V (revision Rv, device Dv),
- * the error drawn E, the pushes applied T, at most one read out asked at count Ta. The holding side has its own order
+ * the error drawn E, the pushes applied T, at most one read out asked at count Ta, the greatest value held back Hb. The holding side has its own order
  * (@@@presence-stay): a stay S is one unbroken spell on one drawn device and one local binding; the holding H learned in
  * stay Sh; a holding read sent in stay Sa. A read is current when no error is drawn, or Ta = T (while E is drawn every
  * counted push cleared or replaced it, so Ta = T is "asked no earlier than E"). Each row names the cells that pin it.
  *
  * | input | when | then | cells |
  * |---|---|---|---|
- * | pushed value r, d | r > Rv, or no V | V := it, E cleared, T += 1 | burst; change pushed while a read is out; updated_at orders nothing |
+ * | pushed value r, d | r > Rv, or no V; no read's terminal answer drawn | V := it, E cleared, T += 1 | burst; change pushed while a read is out; updated_at orders nothing |
+|  | r > max(Rv, Hb), a read's terminal answer drawn (@@@presence-cross) | not drawn, Hb := r, not fresh: one read confirms | warm offline/4… 3 reads; the confirming read finds it visible; first read not_found, then a push on this computer |
+|  | r ≤ max(Rv, Hb), that answer drawn | nothing | warm offline/4 (the same push again starts no read); cold… 2 reads |
  * |  | r ≤ Rv | nothing | older value does not undo a newer one; late push of rev 4 from the old device; late rev 2 push (Edit stays) |
- * | pushed not_found / unauthorized | always | E := it, T += 1 | removed agent's answer (not_found); unauthorized, then visible again |
+ * | pushed not_found / unauthorized | always | E := it, T += 1; over a value a read drew, not fresh: one read confirms | removed agent's answer (not_found, one read); unauthorized, then visible again |
  * | read value r, d | current, r > Rv or no V | V := it, E cleared | reads every observed agent again; read answers newer than the push |
  * |  | current, r = Rv, its own generation (nothing pushed, made not fresh or answered since it was asked) | V := it (what changes without a revision), E cleared | Read pushed at rev 2… Edit is drawn; retried at the same revision; unauthorized, then visible again; two answers at the same revision (the later) |
  * |  | current, r = Rv, an older generation | V stays, E cleared | read asked before the push of rev 2 (dropped, no read more); two answers at the same revision (the first) |
  * |  | current, r < Rv | V stays, E cleared | change pushed while a read is out (the read's older answer) |
- * |  | not current | V and E stay | pushed not_found not undone; not_found pushed while a read is out (rev 9) |
+ * |  | not current (a terminal push landed since) | V and E stay, not fresh: one read confirms | pushed not_found not undone (one read); not_found pushed while a read is out (rev 9) |
  * |  | d is the device drawn after the above, and S unchanged since its holding was asked (this answer may begin the next) | H := its holding, Sh := S | push lands while a read is out (holding kept); warm move; cold cell, same device |
  * |  | S changed since its holding was asked | H not taken | a local session binds / unbinds while its holding is being asked |
  * | drawn device becomes another (read or push, away and back too); local binding changes | always | S += 1 (H not drawn until learned again) | moved to B (asked)… back to B; a local session binds / unbinds |
  * | read not_found / unauthorized / malformed | Ta = T | E := it | settles one batched read |
- * |  | Ta < T | nothing | read answers not_found after a push of a value landed |
+ * |  | Ta < T, the last push a value (@@@presence-cross) | V, E as drawn when it was asked, then E := it; Hb := the withdrawn r; not fresh: one read confirms | read answers not_found after a push of a value landed; cold… 2 reads |
+|  | Ta < T, the last push terminal | nothing | moved, then not_found with its push late |
  * | read failed | Ta = T | E := failure; again on the clock | a read that failed is tried on the clock |
  * |  | Ta < T | E stays; again on the clock | a read that was out fails after a push landed |
  * | after each, on a desktop | Sh ≠ S, Sa ≠ S | Sa := S, then no read out: read once; a read out: decided when it answers | cold cell; not_found then first push; first push names another device; on a desktop… another device reads once; moved to B… back to B |
@@ -51,6 +54,7 @@ import { freshLink } from '../../../support/freshLink'
  * | changed while read | something made the cell not fresh while its read was out | a read answers with nothing changed meanwhile | change pushed while a read is out |
  * | holding owed (`owe`) | a desktop cell's holding was not learned in this stay | once per stay (`askedIn`), whatever it answers; a new stay each time the drawn device becomes another (by a read or a push, away and back too) or the local binding changes | cold cell (+1 read in 60 s); moved, every read not_found (+1, the next request stalled); its read fails (+2) |
  * | failed read | the read did not answer | its first answer; retried at 1, 2, 5, 10, 30 s (`requests`), brought forward only by the link coming back | a read that failed is tried on the clock; its read fails |
+| crossed (@@@presence-cross) | a value and a terminal answer cross between a read and a push | the confirming read's answer, whatever it says; the same pushes again are held back (r ≤ Hb) and read nothing | warm offline/4… 3 reads; cold… 2 reads; removed agent's answer; pushed not_found not undone |
 | told a failure (@@@presence-failed) | a listener told the failure looks again (the last leaves and comes back without a link), clears the clock, or the clock never says it waits | never: a failed read asks nothing from its own answer (no `owe`, no "changed while read"), and its cell stays out while the failure is told | keeps failing: the same key on the real clock (0, 1,001, 3,002 ms); the three at time zero (one read each) |
  *
  * The cases at the end run a coherent server through scripted steps (commits, late pushes, silent changes, the channel
@@ -342,11 +346,13 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     await vi.runAllTimersAsync()
     pushes(['ordered'], id => snapshot(id, 4, 'Newer'))
     pushes(['ordered'], id => snapshot(id, 3, 'Older'))
+    rpc.mockResolvedValue(response({ gone: { status: 'not_found' } }))
     pushes(['gone'], () => ({ status: 'not_found' }))
     expect(getAgentPresenceSnapshot('ordered')?.payload?.modelName).toBe('Newer')
     expect(getAgentPresenceSnapshot('gone')?.error).toBe('Agent presence not found: gone')
     await vi.advanceTimersByTimeAsync(1_000)
-    expect(asked()).toEqual([['ordered', 'gone']])
+    expect(asked(), 'a bare not_found crossing a value a read drew is confirmed by one read (@@@presence-cross)').toEqual([['ordered', 'gone'], ['gone']])
+    expect(getAgentPresenceSnapshot('gone')?.error).toBe('Agent presence not found: gone')
     away(); stop()
   })
 
@@ -383,9 +389,12 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     await vi.runAllTimersAsync()
     const answer = await readOut('deleted', 'held')
     pushes(['deleted'], () => ({ status: 'not_found' }))
+    rpc.mockResolvedValue(response({ deleted: { status: 'not_found' } })) // as the database says now
+    const reads = rpc.mock.calls.length
     answer(snapshot('deleted', 2, 'Older read'))
     await vi.advanceTimersByTimeAsync(10)
     expect(getAgentPresenceSnapshot('deleted')?.error).toBe('Agent presence not found: deleted')
+    expect(rpc.mock.calls.length, 'the value crossed a terminal push: one read confirms it').toBe(reads + 1)
     away(); stop()
   })
 
@@ -484,15 +493,22 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     away(); stop()
   })
 
-  it('a read that was out answers not_found after a push of a value landed: no error is drawn over the newer value', async () => {
+  it('a read that was out answers not_found after a push of a value landed: the answer is drawn over what was drawn when asked, and one read confirms it', async () => {
     ipc.api = holdingIpc('held')
     const away = look(['missing-late']), stop = await listening()
     await vi.runAllTimersAsync()
     const answer = await readOut('missing-late', 'held')
     pushes(['missing-late'], id => snapshot(id, 3, 'Pushed'))
+    expect(getAgentPresenceSnapshot('missing-late')?.payload?.modelName).toBe('Pushed')
+    rpc.mockResolvedValue(response({ 'missing-late': { status: 'not_found' } }))
+    const reads = rpc.mock.calls.length
     answer({ status: 'not_found' })
     await vi.advanceTimersByTimeAsync(10)
-    expect(getAgentPresenceSnapshot('missing-late')).toMatchObject({ error: null, payload: { modelName: 'Pushed' } })
+    // @@@presence-cross: unordered; what was drawn when it was asked comes back with the answer, and one read confirms it.
+    expect(getAgentPresenceSnapshot('missing-late')).toMatchObject({ error: 'Agent presence not found: missing-late', payload: { modelName: 'Fixture model' } })
+    expect(rpc.mock.calls.length).toBe(reads + 1)
+    pushes(['missing-late'], id => snapshot(id, 3, 'Pushed')); await vi.advanceTimersByTimeAsync(10)
+    expect(rpc.mock.calls.length, 'the same push again starts nothing').toBe(reads + 1)
     away(); stop()
   })
 
@@ -695,13 +711,17 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
 
   it('a first read answers not_found, then the first push names this computer: its holding is asked', async () => {
     ipc.api = holdingIpc('unheld')
+    let exists = false
     rpc.mockImplementation(async (_name: string, { p_agent_user_ids }: { p_agent_user_ids: string[] }) =>
-      response(Object.fromEntries(p_agent_user_ids.map(id => [id, id === 'found-later' && !getAgentPresenceSnapshot(id)?.payload ? { status: 'not_found' } : snapshot(id, 5, 'Here', 'this-computer')]))))
+      response(Object.fromEntries(p_agent_user_ids.map(id => [id, exists ? snapshot(id, 5, 'Here', 'this-computer') : { status: 'not_found' }]))))
     const away = look(['found-later']), stop = await listening()
     await vi.runAllTimersAsync()
     expect(getAgentPresenceSnapshot('found-later')?.error).toBe('Agent presence not found: found-later')
+    exists = true
     pushes(['found-later'], id => snapshot(id, 5, 'Here', 'this-computer'))
     await vi.advanceTimersByTimeAsync(10)
+    // The push crossed the read's not_found (@@@presence-cross): the read that confirms it draws it, with its holding.
+    expect(getAgentPresenceSnapshot('found-later')).toMatchObject({ error: null, payload: { modelName: 'Here' } })
     expect(holdingAsked('found-later')).toEqual(['this-computer'])
     away(); stop()
   })
@@ -742,13 +762,66 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     await vi.runAllTimersAsync()
     const answer = await readOut('reappears', 'held')
     pushes(['reappears'], () => ({ status: 'not_found' }))
+    rpc.mockResolvedValue(response({ reappears: { status: 'not_found' } }))
     answer(snapshot('reappears', 9, 'Read before the deletion'))
     await vi.advanceTimersByTimeAsync(10)
-    expect(getAgentPresenceSnapshot('reappears')?.error).toBe('Agent presence not found: reappears')
+    expect(getAgentPresenceSnapshot('reappears')?.error, 'its confirming read says not_found too').toBe('Agent presence not found: reappears')
     rpc.mockImplementation(echo(9, 'Read after it'))
     bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(10)
     expect(getAgentPresenceSnapshot('reappears')).toMatchObject({ error: null, payload: { modelName: 'Read after it' } })
     away(); stop()
+  })
+
+  // @@@presence-cross: a revision orders values, not whether this viewer may still see them (cold review 6324962009).
+  describe('a value and a terminal answer that cross: the answer stays drawn, and one read confirms it', () => {
+    const offline = (id: string) => ({ status: 'presence', presence: { ...wirePresence(id, 4), device_status: 'offline' } })
+    const running = (id: string) => ({ status: 'presence', presence: { ...wirePresence(id, 5, 'Running'), activity_status: 'running' } })
+    const denied = { status: 'unauthorized' }
+    const notViewable = 'Agent presence is not viewable by current user'
+
+    it('warm offline/4, a newer read denies, then an older running/5 push lands: offline/4 and the denial stay; 3 reads', async () => {
+      rpc.mockImplementation(async () => response({ lost: offline('lost') }))
+      const away = look(['lost']), stop = await listening()
+      await vi.runAllTimersAsync()
+      const drawn = getAgentPresenceSnapshot('lost')!
+      rpc.mockImplementation(async () => response({ lost: denied })) // the only shared seat is gone
+      bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(10)
+      expect(getAgentPresenceSnapshot('lost')?.error).toBe(notViewable)
+      pushes(['lost'], running) // published while it could still see it, delivered after
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(getAgentPresenceSnapshot('lost')).toMatchObject({ error: notViewable, status: drawn.status, payload: { presenceRevision: 4 } })
+      expect(rpc.mock.calls.length).toBe(3)
+      pushes(['lost'], running); pushes(['lost'], running); await vi.advanceTimersByTimeAsync(120_000)
+      expect(rpc.mock.calls.length, 'its confirming read still denies: the same push again starts no read').toBe(3)
+      away(); stop()
+    })
+
+    it('cold, its first read out, a running/5 push lands, the read answers a later denial: pending with the denial; 2 reads', async () => {
+      const first = Promise.withResolvers<ReturnType<typeof response>>()
+      rpc.mockImplementationOnce(() => first.promise).mockImplementation(async () => response({ cold: denied }))
+      const stop = await listening(), away = look(['cold'])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(rpc).toHaveBeenCalledOnce()
+      pushes(['cold'], running)
+      first.resolve(response({ cold: denied }))
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(getAgentPresenceSnapshot('cold')).toMatchObject({ status: 'pending', error: notViewable, payload: null })
+      expect(rpc.mock.calls.length).toBe(2)
+      pushes(['cold'], running); await vi.advanceTimersByTimeAsync(120_000)
+      expect(rpc.mock.calls.length, 'the same push again starts no read').toBe(2)
+      away(); stop()
+    })
+
+    it('the confirming read finds it visible: its value is drawn', async () => {
+      rpc.mockImplementation(async () => response({ back: denied }))
+      const away = look(['back']), stop = await listening()
+      await vi.runAllTimersAsync()
+      rpc.mockImplementation(async () => response({ back: running('back') })) // a seat taken back
+      pushes(['back'], running); await vi.advanceTimersByTimeAsync(10)
+      expect(getAgentPresenceSnapshot('back')).toMatchObject({ error: null, payload: { presenceRevision: 5, modelName: 'Running' } })
+      expect(rpc.mock.calls.length).toBe(2)
+      away(); stop()
+    })
   })
 
   it('a pushed removal is not undone by the older answer of a read that was out', async () => {
@@ -826,8 +899,9 @@ describe('every cell comes to rest on what is true', () => {
   const at = (revision: number, device: string, actions = ['Read']): Fact => ({ revision, device, actions })
   // Steps: a commit and its push (C), a commit whose push comes late (H, delivered by L), a change with no revision and no
   // push (S), the channel standing again (R), the reads out answered (X), the next read failing (F), the local session
-  // binding / unbinding while the next holding is asked (B / U).
-  type Step = ['C' | 'H', Fact] | ['L'] | ['S', string[]] | ['R'] | ['X'] | ['F'] | ['B'] | ['U']
+  // binding / unbinding while the next holding is asked (B / U), this viewer losing sight of it (D: no push, and a read out
+  // takes its snapshot after; @@@presence-cross).
+  type Step = ['C' | 'H', Fact] | ['L'] | ['S', string[]] | ['R'] | ['X'] | ['F'] | ['B'] | ['U'] | ['D']
   /** `known`: the older difference under a terminal error (cold review 6323630366): what was drawn before it stays drawn. */
   type Script = { start: Fact; cold?: boolean; failFirst?: boolean; known?: boolean; steps: Step[] }
   const scripts: Record<string, Script> = {
@@ -864,6 +938,20 @@ describe('every cell comes to rest on what is true', () => {
     // A change with no revision and no push is learned only by a read asked after it: a silent change is followed by one.
     const steps = m === 'silent' && e === 'answered' ? [...middle, ['R'] as Step, ...end] : [...middle, ...end]
     for (const bind of [false, true]) scripts[`${s1} × ${m} × ${e}${bind ? ' × bound meanwhile' : ''}`] = { ...start, steps: [...(bind ? [['B'] as Step] : []), ...steps] }
+  }
+  // A value and a denial that cross (cold review 6324962009), each way, from every start to every end: the denial is drawn
+  // over what was drawn before (`known`), never the value that crossed it. Without a binding: a local session draws its own.
+  const crossings: Record<string, Step[]> = {
+    'denied, then an older push lands': [['H', at(2, 'device-a', ['Edit'])], ['D'], ['R'], ['X'], ['L']],
+    'pushed, then denied': [['R'], ['C', at(2, 'device-a', ['Edit'])], ['D']],
+  }
+  for (const [s1, start] of Object.entries(starts)) for (const [m, middle] of Object.entries(crossings)) for (const [e, end] of Object.entries(ends)) {
+    scripts[`${s1} × ${m} × ${e}`] = { ...start, known: true, steps: [...middle, ...end] }
+  }
+  /** D: this viewer no longer sees it. Nothing is pushed; a read out takes its snapshot after. */
+  const loseSight = (id: string, facts: Map<string, Fact>, out: ReadonlyArray<{ snap: Map<string, Fact> | null }>) => {
+    facts.set(id, 'unauthorized')
+    for (const read of out) read.snap?.set(id, 'unauthorized')
   }
   type Cell = NonNullable<ReturnType<typeof getAgentPresenceSnapshot>>
   const look1 = (cell: Cell | null) => ({ status: cell?.status, label: cell?.presentation.label, revision: cell?.payload?.presenceRevision })
@@ -926,6 +1014,7 @@ describe('every cell comes to rest on what is true', () => {
       else if (step[0] === 'R') bus.topic!.onSubscribed!()
       else if (step[0] === 'X') settle()
       else if (step[0] === 'F') failNext = true
+      else if (step[0] === 'D') loseSight(id, facts, out)
       else binding = step[0] === 'B' ? 'bind' : 'unbind'
       await vi.advanceTimersByTimeAsync(0)
     }
