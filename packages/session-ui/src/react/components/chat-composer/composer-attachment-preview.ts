@@ -68,8 +68,10 @@ export async function readAttachmentPreviewText(
   if (!isTextPreviewableFile(file)) return undefined;
   const truncated = file.size > ATTACHMENT_PREVIEW_TEXT_MAX_BYTES;
   try {
-    const slice = truncated ? file.slice(0, ATTACHMENT_PREVIEW_TEXT_MAX_BYTES) : file;
-    return { text: await slice.text(), truncated };
+    if (!truncated) return { text: await file.text(), truncated };
+    const bytes = await file.slice(0, ATTACHMENT_PREVIEW_TEXT_MAX_BYTES).arrayBuffer();
+    // Don't flush an incomplete final character as U+FFFD at the preview cutoff.
+    return { text: new TextDecoder().decode(bytes, { stream: true }), truncated };
   } catch {
     return undefined;
   }
