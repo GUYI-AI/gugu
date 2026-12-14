@@ -16,10 +16,11 @@ import { reportNativePersonalPublication } from '@/lib/nativePersonalPublication
 const REFRESH_MS = 5_000
 
 /** Migrate the existing native journal even when an older App never saved directory summaries. */
-async function readLocalPhoneSessions(deviceId: string): Promise<SessionpageSessionsListResult | null> {
-  if (!phoneAgentAvailable()) return null
+async function readLocalPhoneSessions(deviceId: string): Promise<SessionpageSessionsListResult | null | undefined> {
+  // undefined: no matching reader; null: the matching journal was read and has no tasks.
+  if (!phoneAgentAvailable()) return
   const ownerId = await getCurrentAuthUserId()
-  if (thisPhoneDeviceId(ownerId) !== deviceId) return null
+  if (thisPhoneDeviceId(ownerId) !== deviceId) return
   const host = await nativeAgent.hostState({ ownerId })
   if (!host.sessions.length) return null
   if (host.ownerId !== ownerId || host.deviceId !== deviceId) throw new Error(mobileWorkspaceText('phoneDevice.sessionMismatch'))
@@ -62,17 +63,18 @@ function startPhoneAgentDirectorySync(deviceId: string, reachable: boolean, fetc
   })
 
   const refresh = (): Promise<void> => {
-    if (stopped || !reachable) return Promise.resolve()
+    if (stopped) return Promise.resolve()
     if (requesting) return requesting
     if (timer) clearTimeout(timer)
     const pending = (async () => {
       try {
-        const result: SessionpageSessionsListResult = await fetch(deviceId)
-        if (stopped) return
+        // A phone that stopped hosting can only retry its local journal, never a host RPC.
+        const result = reachable ? await fetch(deviceId) : await readLocal?.(deviceId)
+        if (stopped || result === undefined) return
         received = true
         failures = 0
-        updateDeviceSessions(deviceId, { ...result, cached: false, connected: true, loading: false, error: null })
-        writeCachedSessionList(deviceId, result)
+        updateDeviceSessions(deviceId, { ...result, cached: !reachable, connected: reachable, loading: false, error: null })
+        if (result) writeCachedSessionList(deviceId, result)
       } catch (cause) {
         if (stopped) return
         failures += 1
@@ -103,19 +105,24 @@ function startPhoneAgentDirectorySync(deviceId: string, reachable: boolean, fetc
 export function usePhoneAgentDirectory(devices: readonly Device[], options?: { remote: true }): void {
   const ownerId = useAuth().user?.id ?? null
   const phones = options?.remote || phoneAgentAvailable() ? devices.filter(isPhoneDevice) : []
-  const active = phones.filter((device) => device.is_online && isAgentHostDevice(device)).map((device) => device.device_id)
-  const retryScope = useRef({ ownerId, active })
-  retryScope.current = { ownerId, active }
-  const key = phones.map((device) => `${device.device_id}:${device.is_online && isAgentHostDevice(device) ? 'online' : 'offline'}`).sort().join(',')
+  const sources = new Map(phones.map((device) => {
+    const local = !options?.remote && device.is_current_device
+    const source = isAgentHostDevice(device) ? 'host' : local ? 'journal' : null
+    return [device.device_id, device.is_online ? source : null] as const
+  }))
+  const retryScope = useRef({ ownerId, sources })
+  retryScope.current = { ownerId, sources }
+  const key = [...sources].map(([id, source]) => `${id}:${source}`).sort().join(',')
   useEffect(() => {
-    const stops = phones.flatMap((device) => {
-      const sync = startPhoneAgentDirectorySync(device.device_id, device.is_online && isAgentHostDevice(device), fetchPhoneSessions, readLocalPhoneSessions)
-      if (!ownerId || !device.is_online || !isAgentHostDevice(device)) return [sync]
-      const unregister = registerDeviceSessionsRetry(ownerId, device.device_id, async () => {
-        if (retryScope.current.ownerId !== ownerId || !retryScope.current.active.includes(device.device_id)) throw new Error(mobileWorkspaceText('directory.hostChanged'))
+    const stops = [...sources].flatMap(([id, source]) => {
+      const sync = startPhoneAgentDirectorySync(id, source === 'host', fetchPhoneSessions, readLocalPhoneSessions)
+      if (!ownerId || !source) return [sync]
+      const current = () => retryScope.current.ownerId === ownerId && retryScope.current.sources.get(id) === source
+      const unregister = registerDeviceSessionsRetry(ownerId, id, async () => {
+        if (!current()) throw new Error(mobileWorkspaceText('directory.hostChanged'))
         await sync.refresh()
-        if (retryScope.current.ownerId !== ownerId || !retryScope.current.active.includes(device.device_id)) return
-        const error = liveDeviceSessions()[device.device_id]?.error
+        if (!current()) return
+        const error = liveDeviceSessions()[id]?.error
         if (error) throw new Error(error)
       })
       return [sync, unregister]
