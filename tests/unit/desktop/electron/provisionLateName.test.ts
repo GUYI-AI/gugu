@@ -7,6 +7,11 @@ import {
   awaitSessionpageCloudIdentity, provisionSessionpageAgentForSession,
 } from '../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning'
 
+// No session database here: the session is this account's (session-owner.db.test.ts covers the claim).
+vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/session-owner', async (importOriginal) => ({
+  ...await importOriginal<object>(), claimSessionForAccount: () => {}, fillSessionOwner: () => {},
+}))
+
 // @@@late-cloud-name — the mint's answer was asked before a rename confirmed meanwhile: it must not take the name back.
 it('a mint answer arriving after a confirmed local rename does not take the name back', async () => {
   const ipcMain = { handle: () => undefined, on: () => undefined, removeHandler: () => undefined, removeListener: () => undefined }
