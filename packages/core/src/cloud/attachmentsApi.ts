@@ -14,6 +14,7 @@ import { serverNow } from '../shared/serverClock'
 import type { FileKeep } from '../shared/fileStorage'
 import { getSupabaseAnonKey, getSupabaseUrl } from './config'
 import { blobSha256, fileSha256 } from '../shared/fileDigest'
+import { resolveAttachmentMimeType } from '../shared/imageMime.mjs'
 
 type AttachmentByteProgress = { loaded: number; total?: number }
 export type AttachmentUploadTransport = (url: string, init: {
@@ -131,6 +132,21 @@ async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<s
 }
 
 /**
+ * @@@upload-type - the one place an upload's declared type is decided: what the caller declared, unless it says nothing
+ * specific (empty or `application/octet-stream`), then what the file's name says (`resolveAttachmentMimeType`, the one
+ * table). The server keeps a declared non-image type as the stored blob's, and a reader streams only a video/* blob: a
+ * caller that declared bytes (a device uploading a file it keeps for a reader) stored every video as unplayable.
+ */
+function typedByName<F extends { name: string; contentType: string }>(file: F): F {
+  return { ...file, contentType: resolveAttachmentMimeType(file.name, file.contentType) }
+}
+/** A row that declares a type for a named file (`file_name`, `content_type`): typed the same way; any other row as given. */
+function typedRow<R>(row: R): R {
+  const { file_name: name, content_type: declared } = row as { file_name?: unknown; content_type?: unknown }
+  return typeof name === 'string' && name && typeof declared === 'string' ? { ...row, content_type: resolveAttachmentMimeType(name, declared) } : row
+}
+
+/**
  * The server's scoped plan for one upload (its upload key), before any byte goes up. The file's sha256 is this uploader's
  * claim: the server names the object after it (`stored` when this account already keeps these bytes) and every reader
  * checks the bytes against it.
@@ -158,11 +174,12 @@ type UploadOptions = { onPlan?: (plan: AttachmentUploadPlan) => void; retry?: bo
  */
 export async function withUploadedAttachment<T>(
   endpoint: AttachmentsEndpoint,
-  file: { bytes: Uint8Array | Blob; name: string; contentType: string; sha256?: string },
+  given: { bytes: Uint8Array | Blob; name: string; contentType: string; sha256?: string },
   scope: { chat_id: string | null; as: string; request_id?: string },
   use: (uploadKey: string) => Promise<T>,
   options?: UploadOptions,
 ): Promise<T> {
+  const file = typedByName(given)
   previewDrawerFor(file.contentType)
   const sha256 = file.sha256 ?? await attachmentSha256(file.bytes)
   const used = await uploadThen(endpoint, { ...file, sha256 }, scope, use, options)
@@ -530,8 +547,9 @@ export async function attachmentSha256(bytes: Uint8Array | Blob): Promise<string
  * for the message's commit. The message is complete with them; its bytes follow it (`finishDeclaredAttachment`).
  */
 export type DeclaredAttachment = { staging_key: string; sha256: string; size_bytes: number; plan?: AttachmentUploadPlan }
-export async function declareAttachment(endpoint: AttachmentsEndpoint, file: { bytes: Uint8Array | Blob; contentType: string; sha256?: string },
+export async function declareAttachment(endpoint: AttachmentsEndpoint, given: { bytes: Uint8Array | Blob; name: string; contentType: string; sha256?: string },
   scope: { chat_id: string | null; as: string; request_id?: string }, signal?: AbortSignal): Promise<DeclaredAttachment> {
+  const file = typedByName(given)
   previewDrawerFor(file.contentType)
   const size = file.bytes instanceof Uint8Array ? file.bytes.byteLength : file.bytes.size
   const upload = { requestId: scope.request_id ?? crypto.randomUUID(), mayRollOver: !!scope.request_id }
@@ -618,7 +636,8 @@ type DeclaredUploadHooks = {
  * the message's declaration. False when stopped before finishing.
  */
 export async function finishDeclaredAttachment(endpoint: AttachmentsEndpoint, declared: Pick<DeclaredAttachment, 'staging_key' | 'sha256' | 'size_bytes' | 'plan'>,
-  file: { bytes: Uint8Array | Blob; name: string; contentType: string }, message: { id: string; chat_id: string | null; as: string }, hooks: DeclaredUploadHooks = {}): Promise<boolean> {
+  given: { bytes: Uint8Array | Blob; name: string; contentType: string }, message: { id: string; chat_id: string | null; as: string }, hooks: DeclaredUploadHooks = {}): Promise<boolean> {
+  const file = typedByName(given)
   const scope = { chat_id: message.chat_id, as: message.as }
   const upload = hooks.upload ?? declaredUploadState(declared.staging_key, message.id, declared.plan)
   const prefix = isPermitKey(declared.staging_key) ? declared.staging_key.slice(0, declared.staging_key.lastIndexOf('/') + 1) : undefined
@@ -834,7 +853,7 @@ export const SEND_GROUP_MAX_FILES = 10
  */
 export async function sendAttachments<Args extends { message_id: string }>(endpoint: AttachmentsEndpoint, route: 'commit' | 'forward' | 'share',
   files: readonly Args[], signal?: AbortSignal): Promise<Record<string, unknown>[]> {
-  const answer = await call(endpoint, route, { files }, signal) as { messages?: (Record<string, unknown> | null)[] }
+  const answer = await call(endpoint, route, { files: files.map(typedRow) }, signal) as { messages?: (Record<string, unknown> | null)[] }
   return files.map((file, index) => {
     const message = answer.messages?.[index]
     if (!message) throw new AttachmentsError(route, 500, 'failed', `no message came back for ${file.message_id}`)
@@ -875,7 +894,7 @@ interface OwnerSendArgs {
 
 /** An agent sends a file to its owner's friend as the owner (message_send_as_owner with file_path): the send, as the server answers it. */
 export async function sendFileAsOwner(endpoint: AttachmentsEndpoint, args: OwnerSendArgs): Promise<{ chat_id: string; message_id: string; sender_user_id: string; sent_by_agent: boolean }> {
-  const answer = await call(endpoint, 'commit', { ...args }) as { message: { chat_id: string; message_id: string; sender_user_id: string; sent_by_agent: boolean } | null }
+  const answer = await call(endpoint, 'commit', typedRow(args)) as { message: { chat_id: string; message_id: string; sender_user_id: string; sent_by_agent: boolean } | null }
   if (!answer.message) throw new AttachmentsError('commit', 500, 'failed', `no send came back for ${args.request_id}`)
   return answer.message
 }
@@ -886,7 +905,7 @@ type PlaceArgs =
 
 /** Puts the upload in a chat's folder — a new file (`read_only`: one that refuses every change), or (item_id) new content for one: the item row, as the *_as functions answer. */
 export async function placeAttachment(endpoint: AttachmentsEndpoint, args: PlaceArgs): Promise<Record<string, unknown>> {
-  const answer = await call(endpoint, 'place', { ...args }) as { item: Record<string, unknown> | null }
+  const answer = await call(endpoint, 'place', typedRow(args)) as { item: Record<string, unknown> | null }
   if (!answer.item) throw new AttachmentsError('place', 500, 'failed', 'no item came back')
   return answer.item
 }
