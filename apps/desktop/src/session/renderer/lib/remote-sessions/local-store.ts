@@ -30,11 +30,36 @@ export type AgentWatchStoreName = (typeof AGENT_WATCH_STORES)[number]
 
 export type LocalRow = { key: string; savedAt: number; [field: string]: unknown }
 
+// Version both the directory and the physical keys so an old tab cannot overwrite bounded entries.
+export const TIMELINE_INDEX_KEY = 'timeline-index-v2'
+export const TIMELINE_ENTRY_BYTES = 4 * 1024 * 1024
+export const TIMELINE_KEY_BYTES = 512
+const TIMELINE_TOTAL_BYTES = 64 * 1024 * 1024
+const TIMELINE_ENTRIES = 50
+
+type EntryInfo = { key: string; savedAt: number; bytes: number }
+type TimelineWrite = { key: string; savedAt: number; row: (LocalRow & { bytes: number }) | null }
+
+function timelineIndexAfter(index: LocalRow | null, update: TimelineWrite) {
+  const items = (Array.isArray(index?.items) ? index.items : []) as EntryInfo[]
+  if (items.some((item) => item.key === update.key && item.savedAt > update.savedAt)) return null
+  const next = items.filter((item) => item.key !== update.key)
+  if (update.row) next.unshift({ key: update.key, savedAt: update.savedAt, bytes: update.row.bytes })
+  next.sort((a, b) => b.savedAt - a.savedAt)
+  let bytes = 0
+  const keep = next.filter((item, i) => i < TIMELINE_ENTRIES && (bytes += item.bytes) <= TIMELINE_TOTAL_BYTES)
+  const retained = new Set(keep.map((item) => item.key))
+  const remove = next.filter((item) => !retained.has(item.key)).map((item) => item.key)
+  if (!update.row) remove.push(update.key)
+  return { keep, remove, put: update.row && retained.has(update.key) ? update.row : null }
+}
+
 export interface AgentWatchLocalStore {
   readAll(store: AgentWatchStoreName): Promise<LocalRow[]>
   read(store: AgentWatchStoreName, key: string): Promise<LocalRow | null>
   put(store: AgentWatchStoreName, row: LocalRow): Promise<void>
   delete(store: AgentWatchStoreName, key: string): Promise<void>
+  writeTimeline(update: TimelineWrite): Promise<void>
   clear(): Promise<void>
 }
 
@@ -59,6 +84,15 @@ function createMemoryStore(): AgentWatchLocalStore {
     },
     async delete(store, key) {
       tables.get(store)?.delete(key)
+    },
+    async writeTimeline(update) {
+      const timeline = tables.get('timeline')!
+      const meta = tables.get('meta')!
+      const next = timelineIndexAfter(meta.get(TIMELINE_INDEX_KEY) ?? null, update)
+      if (!next) return
+      for (const key of next.remove) timeline.delete(key)
+      if (next.put) timeline.set(next.put.key, next.put)
+      meta.set(TIMELINE_INDEX_KEY, { key: TIMELINE_INDEX_KEY, savedAt: update.savedAt, items: next.keep })
     },
     async clear() {
       for (const table of tables.values()) table.clear()
@@ -99,10 +133,42 @@ function createIndexedDbStore(handle: IndexedDbHandle): AgentWatchLocalStore {
       (await run((await tx(store, 'readonly')).get(key) as IDBRequest<LocalRow | undefined>)) ?? null,
     put: async (store, row) => { await run((await tx(store, 'readwrite')).put(row)) },
     delete: async (store, key) => { await run((await tx(store, 'readwrite')).delete(key)) },
+    async writeTimeline(update) {
+      const db = await handle.get()
+      const transaction = db.transaction(['timeline', 'meta'], 'readwrite')
+      const done = committed(transaction)
+      const timeline = transaction.objectStore('timeline')
+      const meta = transaction.objectStore('meta')
+      const read = meta.get(TIMELINE_INDEX_KEY)
+      // Queue every operation while the request callback keeps the transaction active, including on WebKit.
+      read.onsuccess = () => {
+        try {
+          const next = timelineIndexAfter(read.result as LocalRow | null, update)
+          if (!next) return
+          for (const key of next.remove) timeline.delete(key)
+          if (next.put) timeline.put(next.put)
+          meta.put({ key: TIMELINE_INDEX_KEY, savedAt: update.savedAt, items: next.keep })
+        } catch {
+          transaction.abort()
+        }
+      }
+      await done
+    },
     async clear() {
-      for (const name of AGENT_WATCH_STORES) await run((await tx(name, 'readwrite')).clear())
+      const db = await handle.get()
+      const transaction = db.transaction(AGENT_WATCH_STORES, 'readwrite')
+      const done = committed(transaction)
+      for (const name of AGENT_WATCH_STORES) transaction.objectStore(name).clear()
+      await done
     }
   }
+}
+
+function committed(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve()
+    transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'))
+  })
 }
 
 let opening: Promise<AgentWatchLocalStore> | null = null
