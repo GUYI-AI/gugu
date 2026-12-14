@@ -33,7 +33,7 @@ export function PhoneSessionSkills({ deviceId, sessionId, online, busy = false, 
   if (!ownerId || !phoneAgentAvailable() || thisPhoneDeviceId(ownerId) !== deviceId) return null
   return (
     <>
-      {menuBar ? <PhoneComposerControl label={t('skills')} icon={<BookOpen />} menuExpanded={open} disabled={!online} onClick={() => setOpen(true)} testId="phone-session-skills-open" />
+      {menuBar ? <PhoneComposerControl label={t('phoneSkills.title')} icon={<BookOpen />} menuExpanded={open} disabled={!online} onClick={() => setOpen(true)} testId="phone-session-skills-open" />
         : <IconButton size="md" aria-label={t('phoneSkills.configure')} title={online ? t('phoneSkills.configure') : t('phoneSkills.configureOffline')} disabled={!online} onClick={() => setOpen(true)} data-testid="phone-session-skills-open"><BookOpen /></IconButton>}
       {open && <PhoneSkillsManager key={`${ownerId}:${deviceId}:${sessionId}`} deviceId={deviceId} sessionId={sessionId} busy={busy || !online} onClose={() => setOpen(false)} />}
     </>
