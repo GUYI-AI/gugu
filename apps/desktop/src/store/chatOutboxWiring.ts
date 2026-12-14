@@ -420,9 +420,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     const [first, ...rest] = commentBatches(record)
     if (!first || rest.length === 0) return
     const user = io.user()
-    const onRows = (change: (rows: MessageItem[]) => MessageItem[]) => record.payload.threadRootId
-      ? io.activeThreadRootId(record.chatId) === record.payload.threadRootId && io.setThreadMessages(change, record.chatId)
-      : io.setMessagesAndCache(change, record.chatId)
+    const onRows = (change: (rows: MessageItem[]) => MessageItem[]) => io.setMessagesAndCache(change, record.chatId)
     // Their places on screen follow when the send was sent, as its record keeps it (a file's row keeps when it was staged).
     const operation = record.operation
     const since = Date.parse(operation?.kind === 'attachment' || operation?.kind === 'nativeAttachment' ? operation.committedAt ?? record.enqueuedAt : record.enqueuedAt)
@@ -433,7 +431,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         // Right after the one before, in this order, however many share the send's millisecond.
         const at = new Date(since + index + 1).toISOString()
         const following: OutboxRecord = { clientMessageId: id, chatId: record.chatId, senderUserId: record.senderUserId,
-          payload: { ...record.payload, content: '', contentType: 'text', isThreadRoot: false }, dependsOn: previous,
+          payload: { ...record.payload, content: '', contentType: 'text' }, dependsOn: previous,
           preview: { annotations }, state: 'pending', attempts: 0, lastError: null, enqueuedAt: at, updatedAt: at }
         await outbox.enqueue(following)
         if (active && user) onRows(rows => upsertMessageById(rows, outboxRecordToMessage(following, user)))
