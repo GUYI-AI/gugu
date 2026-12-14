@@ -95,7 +95,8 @@
 :root[data-phone-root] .gg-phone-share-picker .gg-si-preview {
   /* Signed page body inset (8px) + quote margin (12px). */
   margin: 20px 8px 12px;
-  padding: 28px 16px 0;
+  /* One 16px line between 12px above and below: the signed 40px pill, its text centred. */
+  padding: 12px 16px;
   border-radius: 16px;
   border: 0;
   background: var(--muted);

@@ -138,8 +138,12 @@ it('puts a text share on the same signed preview ruler as a document', async () 
   await until('the text share entrance finishes', () => box.getAnimations().every(animation => animation.playState === 'finished'));
   const text = box.querySelector('.gg-si-text')!;
   const rect = text.getBoundingClientRect();
+  const pill = box.querySelector('.gg-si-preview')!.getBoundingClientRect();
   expect(rect.left).toBeCloseTo(36, 0);
-  expect(rect.top).toBeCloseTo(92, 0);
+  // The signed pill is 40 tall with its one line centred in it, whole.
+  expect(pill.height).toBeCloseTo(40, 0);
+  expect(rect.top + rect.height / 2).toBeCloseTo(pill.top + pill.height / 2, 0);
+  expect(rect.bottom).toBeLessThanOrEqual(pill.bottom);
   expect(getComputedStyle(text).color).toBe(getComputedStyle(box).color);
   if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({
     path: '__screenshots__/phone-2694-a/F66-text-348x694.png', animations: 'disabled',
