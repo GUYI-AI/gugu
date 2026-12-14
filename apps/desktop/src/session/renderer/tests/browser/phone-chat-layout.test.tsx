@@ -370,7 +370,7 @@ const receiptMembers = (count: number, after = 0) => Array.from({ length: count 
   id: `person-${i + after + 1}`, displayName: `样例成员 ${i + after + 1}`, avatar: null, isAgent: false,
 }))
 const galleryImages = ['#84B4D3', '#F1BB8F'].map((color, index) => ({
-  url: 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="260"><rect width="400" height="260" fill="${color}"/><circle cx="200" cy="130" r="44" fill="#F8F9FB"/></svg>`),
+  url: 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="260"><rect width="400" height="260" fill="${color}"/><path d="M80 130H310M265 85l45 45-45 45" fill="none" stroke="#F8F9FB" stroke-width="14"/></svg>`),
   alt: `样图 ${index + 1}`, size: { width: 400, height: 260 },
 }))
 async function captureLaneB(flow: string) {
@@ -700,6 +700,32 @@ it('Lane B F37: opens the existing scoped conversation search', async () => {
   await userEvent.click(removeChip)
   await until('conversation chrome removed with the scope chip', () => !document.querySelector('[data-phone-conversation-search]'))
   await expect.element(page.getByTestId('global-search-input')).toBeVisible()
+})
+
+it('Lane B F43: rotates a right-facing image arrow upward from the phone toolbar', async () => {
+  await mountLaneB('group', 'gallery')
+  await page.getByRole('button', { name: '打开单张样图' }).click()
+  await until('single-image viewer opening finished', () => Array.from(document.querySelectorAll<HTMLElement>('.gg-image-viewer .pswp__item')).filter(item => item.style.display === 'block').length >= 2)
+  const image = page.getByTestId(ids.imagePreviewImage)
+  await expect.element(image).toBeVisible()
+  const rotate = page.getByRole('toolbar').getByRole('button', { name: i18n.t('main:shell.imagePreview.rotate'), exact: true })
+  await expect.element(rotate).toBeEnabled()
+  expect(rotate.element().querySelector('svg path')?.getAttribute('d')).toBe('M4 4v6h6 M4 10a8 8 0 1 1 2 8')
+  const pixels = image.element()
+  const orientation = () => new DOMMatrixReadOnly(getComputedStyle(pixels).transform === 'none' ? undefined : getComputedStyle(pixels).transform)
+  const { width, height } = pixels.getBoundingClientRect()
+  expect(width).toBeGreaterThan(height)
+  expect(orientation().transformPoint(new DOMPoint(310, 130)).x).toBeGreaterThan(orientation().transformPoint(new DOMPoint(80, 130)).x)
+  await rotate.click()
+  await until('the displayed image receives the turn', () => getComputedStyle(pixels).transform !== 'none')
+  const tail = orientation().transformPoint(new DOMPoint(80, 130))
+  const tip = orientation().transformPoint(new DOMPoint(310, 130))
+  expect(tip.x).toBeCloseTo(tail.x)
+  expect(tip.y).toBeLessThan(tail.y)
+  const turned = pixels.getBoundingClientRect()
+  expect(turned.height).toBeGreaterThan(turned.width)
+  await page.getByTestId(ids.imagePreviewClose).click()
+  await expect.element(image).not.toBeInTheDocument()
 })
 
 it('Lane B F43: fits the image controls and opens the existing gallery', async () => {
