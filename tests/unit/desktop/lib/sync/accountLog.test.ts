@@ -6,8 +6,6 @@ import { createClock } from '../../../../../apps/desktop/src/lib/connection/cloc
 /** The log of a server that has said `head` numbers, and one account reading it. */
 function account(mayRun: () => boolean = () => true) {
   const server = { head: 0, held: 0, fails: 0 }
-  /** The link's breaks so far (link.breaks): one more each time it stops being up. */
-  const link = { breaks: 0 }
   const say = {} as { number: (payload: unknown) => void; stood: (again: boolean) => void; settled: (topics: readonly string[]) => void; look: () => void }
   const clock = createClock(mayRun), listeners = createAccountListeners(clock)
   const since = vi.fn(async (cursor: string): Promise<unknown> => {
@@ -22,11 +20,11 @@ function account(mayRun: () => boolean = () => true) {
     accountId: 'me', clock, listeners, since, readWhole,
     listen: (_id, _event, onEvent, onStood) => { say.number = onEvent; say.stood = onStood!; return () => undefined },
     onSettled: (listener) => { say.settled = listener; return () => undefined },
-    link: { onLook: (listener) => { say.look = listener; return () => undefined }, breaks: () => link.breaks },
+    link: { onLook: (listener) => { say.look = listener; return () => undefined } },
   })
   const heard: number[] = [], again = vi.fn()
   listeners.subscribe('friendship_changed', (operations) => { for (const { payload } of operations) heard.push((payload as { n: number }).n) }, again)
-  return { server, link, log, since, readWhole, heard, again, listeners, say, clock, pages: () => since.mock.calls.map(([cursor]) => cursor) }
+  return { server, log, since, readWhole, heard, again, listeners, say, clock, pages: () => since.mock.calls.map(([cursor]) => cursor) }
 }
 const announce = (at: ReturnType<typeof account>, by = 1) => { at.server.head += by; at.say.number({ revision: at.server.head }) }
 const pass = (ms = 0) => vi.advanceTimersByTimeAsync(ms)
@@ -94,27 +92,30 @@ describe('from where it goes on', () => {
     expect(at.readWhole).not.toHaveBeenCalled()
   })
 
-  it('a page failed as the link went: at the return the clock\'s retry is the return\'s page, not followed by an empty one', async () => {
+  it('known cost: a page failed as the link went, the clock\'s retry at the return is followed by one more page, empty, nothing told twice', async () => {
     // The link's return wakes the clock first (what failed goes now), then says look: both would read from the same number.
     let up = true
     const at = account(() => up)
     at.log.whole('0')
-    up = false; at.link.breaks += 1
+    up = false
     at.server.fails = 1; announce(at); await pass(60_000)
     expect(at.pages()).toEqual(['0'])
     up = true
     at.clock.wake(); at.say.look(); await pass()
-    expect(at.pages()).toEqual(['0', '0'])
+    expect(at.pages()).toEqual(['0', '0', '1'])
     expect(at.heard).toEqual([1])
   })
 
-  /** A page out before the break, answered only after the return, as of the moment it was sent. */
+  /**
+   * A page out before the break, answered only after the return, as of the moment it was sent. The log reads again at any
+   * return, whether the link counted a break or the return only looks: the cases below are the same to it, and stay as
+   * cases for any rule that would tell them apart.
+   */
   function heldOverBreak(at: ReturnType<typeof account>) {
     at.log.whole('0')
     const out = Promise.withResolvers<void>(), read = at.since.getMockImplementation()!
     at.since.mockImplementationOnce(async (cursor) => { const answer = await read(cursor); await out.promise; return answer })
     announce(at)
-    at.link.breaks += 1
     at.server.head = 2 // said during the break
     return out
   }
@@ -136,6 +137,18 @@ describe('from where it goes on', () => {
     expect(at.pages()).toEqual(['0', '1'])
     expect(at.heard).toEqual([1, 2])
   })
+
+  // A return that only looks (link.appReturned: the person came back, the socket closed, the document online) moves no
+  // break: the socket's end was not taken for one (it had not stood), or a later answer proved the link meanwhile.
+  it.each(['the socket ended before its channels stood', 'the socket ended after they stood, a later answer proving the link'])(
+    'a page sent before a return that only looks (%s), answered after it, my list never answering: what was said meanwhile is read at once', async () => {
+      const at = account()
+      const out = heldOverBreak(at)
+      await pass(); at.say.look()
+      out.resolve(); await pass()
+      expect(at.pages()).toEqual(['0', '1'])
+      expect(at.heard).toEqual([1, 2])
+    })
 
   it('the same, my list answering late with the number: one page more, nothing told twice', async () => {
     const at = account()
