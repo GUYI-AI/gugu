@@ -68,7 +68,7 @@ const log = rendererLogger('devices')
 
 const DEVICE_LIST_CLASS = 'gg-settings-device-list'
 const DEVICE_LIST_PRESENTATION = {
-  phone: { search: 'min-w-0 flex-1 rounded-full border-transparent bg-[var(--muted)]', filter: 'pill', page: 'gg-phone-device-list gap-3' },
+  phone: { search: 'min-w-0 flex-1', filter: 'pill', page: 'gg-phone-device-list' },
   desktop: { search: 'min-w-0 flex-1', filter: 'underline', page: undefined },
 } as const
 
@@ -81,7 +81,8 @@ export function DevicesSection({
   onUpgrade?: () => void
 } = {}) {
   const { t } = useTranslation('settings')
-  const presentation = deviceListPresentation(useMobileShell())
+  const mobile = useMobileShell()
+  const presentation = deviceListPresentation(mobile)
   const { toast } = useToast()
   const { devices: deviceRows, phones, loading, error, refresh, rename } = useDevicesStore()
   const cloudComputer = useCloudComputer()
@@ -284,7 +285,7 @@ export function DevicesSection({
         </div>
         <DeviceMachineArchive expanded={archiveOpen} onExpand={setArchiveOpen} count={visibleArchived.length} listClassName={DEVICE_LIST_CLASS}>{visibleArchived.map(renderRow)}</DeviceMachineArchive>
       </SettingsGroup>}
-      {!showTools && !addingServer && <NoOtherDevice />}
+      {!addingServer && (!showTools || mobile) && <NoOtherDevice footer={showTools} />}
 
       {showTools && visible.length === 0 && (
         <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]" data-testid="settings-devices-no-match">{t('devices.noMatch')}</div>
@@ -296,10 +297,10 @@ export function DevicesSection({
 }
 
 /** Said only of a list that was read. */
-function NoOtherDevice() {
+function NoOtherDevice({ footer }: { footer: boolean }) {
   const { t } = useTranslation('settings')
   const { loading, error } = useDevicesStore()
-  return loading || error ? null : <SettingsNote data-testid="settings-devices-empty">{t('devices.empty.hint')}</SettingsNote>
+  return loading || error ? null : <SettingsNote data-testid={footer ? 'settings-devices-footer' : 'settings-devices-empty'}>{t('devices.empty.hint')}</SettingsNote>
 }
 
 function AddServerButton({ onPick, defaultOpen }: {

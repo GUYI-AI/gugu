@@ -116,7 +116,16 @@ it.each([
     await expect.element(page.getByText('Mac mini', { exact: true })).toBeVisible()
     await expect.element(page.getByText('你的咕咕', { exact: true })).toBeVisible()
     const all = i18n.t('devices.filter.all', { ns: 'settings', n: 5 })
-    await expect.element(page.getByRole('tab', { name: all })).toHaveAttribute('aria-selected', 'true')
+    const selected = page.getByRole('tab', { name: all })
+    await expect.element(selected).toHaveAttribute('aria-selected', 'true')
+    const selectedStyle = getComputedStyle(selected.element())
+    expect(selectedStyle.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+    expect([selectedStyle.fontSize, selectedStyle.lineHeight]).toEqual(['12px', '16px'])
+    const search = page.getByTestId('settings-devices-search').element()
+    const searchField = search.closest("[data-slot='search-field']")!
+    expect(searchField.getBoundingClientRect().height).toBe(44)
+    expect(getComputedStyle(searchField).backgroundColor).toBe('rgb(245, 245, 245)')
+    await expect.element(page.getByTestId('settings-devices-footer')).toHaveTextContent(i18n.t('devices.empty.hint', { ns: 'settings' }))
     await expect.element(page.getByTestId('device-long-offline-toggle')).toHaveAttribute('aria-expanded', 'false')
   }
   // F63 models an eligible local Debug runtime. Beta continues to hide this section.
@@ -124,6 +133,8 @@ it.each([
     const folder = page.getByTestId('phone-recording-folder')
     await expect.element(folder).toHaveTextContent('Call Recordings')
     await expect.element(folder).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(getComputedStyle(folder.element()).fontWeight).toBe('400')
+    expect(getComputedStyle(folder.element().querySelector('svg')!).display).toBe('none')
     const host = page.getByTestId('phone-host-status').element()
     expect(host.closest('.gg-settings-row-control')).not.toBeNull()
     const hostHint = content.element().querySelector('.gg-phone-recording-choice')!.previousElementSibling!
@@ -150,7 +161,12 @@ it('captures F67 on a simulated pending request without answering it', async () 
   await expect.element(allow).toBeEnabled()
   await vi.waitFor(() => expect(document.activeElement).toBe(request.element()))
   expect(request.element().getBoundingClientRect().left).toBeCloseTo(8, 0)
-  expect(getComputedStyle(request.element().querySelector('h2')!).fontSize).toBe('15px')
+  const title = request.element().querySelector('h2')!
+  expect(getComputedStyle(title).fontSize).toBe('15px')
+  expect(title.getBoundingClientRect().height).toBeGreaterThanOrEqual(40)
+  const close = request.element().querySelector('.gg-phone-approve-close')!
+  expect(close.getBoundingClientRect().width).toBe(44)
+  expect(close.querySelector('svg')!.getBoundingClientRect().width).toBe(22)
   expect(getComputedStyle(allow.element()).justifyContent).toBe('flex-start')
   await expect.element(request).toHaveTextContent('macOS · arm64')
   await capture('F67')

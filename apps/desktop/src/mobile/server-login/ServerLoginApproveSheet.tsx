@@ -114,12 +114,12 @@ function RequestBody({
   ]
   return (
     <>
-      <div className="flex items-start gap-2">
+      <div className="gg-phone-approve-heading flex items-start gap-2">
         <h2 className="min-w-0 flex-1 text-[length:var(--font-title)] font-semibold text-[var(--fg)] [overflow-wrap:anywhere]">
           {t('devices.approveServer.ask', { host })}
         </h2>
-        {onClose && <IconButton size="sm" aria-label={t('devices.approveServer.close')} disabled={view.busy} onClick={onClose}>
-          <X size={18} />
+        {onClose && <IconButton className="gg-phone-approve-close" aria-label={t('devices.approveServer.close')} disabled={view.busy} onClick={onClose}>
+          <X size={22} />
         </IconButton>}
       </div>
       <dl className={onClose ? "gg-phone-approve-details rounded-[var(--radius-xl)] bg-[var(--muted)] px-4 py-3 text-[length:var(--font-caption)]" : "grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--card)] px-4 py-3 text-[length:var(--font-body)]"}>

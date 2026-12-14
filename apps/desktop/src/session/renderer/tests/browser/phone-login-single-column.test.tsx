@@ -90,6 +90,10 @@ it('shows an expired personal login at the F69 viewport and keeps the team login
     return [fontSize, lineHeight]
   }
   expect([illustration.getBoundingClientRect().width, illustration.getBoundingClientRect().height]).toEqual([48, 48])
+  expect(getComputedStyle(illustration).objectFit).toBe('contain')
+  for (const link of form.querySelectorAll('.gugu-auth-legal a')) {
+    expect(getComputedStyle(link).textUnderlineOffset).toBe('4px')
+  }
   expect(form.getBoundingClientRect().left).toBe(24)
   expect(form.getBoundingClientRect().top).toBe(32)
   expect(typography(title)).toEqual(['15px', '20px'])

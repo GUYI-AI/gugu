@@ -66,7 +66,7 @@ export function RecordingSyncControl({ ownerId }: { ownerId: string }) {
     finally { setBusy(false) }
   }
 
-  return <SettingsGroup title={t('title')} note={t('description')}>
+  return <SettingsGroup className="gg-phone-recording-sync" title={t('title')} note={t('description')}>
     {(failed || reading.state === 'error') && <SettingsNote tone="danger" role="alert">{t('failed')}</SettingsNote>}
     {status && <>
       <RecordingSyncFailure code={status.failure} />
@@ -74,7 +74,7 @@ export function RecordingSyncControl({ ownerId }: { ownerId: string }) {
         description={desktops.find(device => device.device_id === status.target)?.label}
         control={<Button size="sm" disabled={busy} onClick={() => void action('stop')}>{t('stop')}</Button>} />
         : <>
-          {prerequisite && <SettingsNote>{t(prerequisite)}</SettingsNote>}
+          {prerequisite && <SettingsNote className="gg-phone-recording-prerequisite">{t(prerequisite)}</SettingsNote>}
           <SettingsRow className="gg-phone-recording-choice" data-current-target={Boolean(target)} title={t('chooseDesktop')} control={
             <SettingsChoice id="phone-recording-desktop" label={t('chooseDesktop')} mobile value={target} onChange={setTarget}
               options={[{ value: '', label: t('chooseDesktop') }, ...desktops.map(device => ({ value: device.device_id, label: device.label }))]} />} />
