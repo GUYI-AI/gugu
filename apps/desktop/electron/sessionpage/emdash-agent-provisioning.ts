@@ -33,6 +33,8 @@ import { putOnBirthExpert } from './sessionpage-birth-expert'
 import type { BirthExpert, BirthGroup } from '../../src/session/shared/core/sessions/create-session'
 import type { SessionpageChatContext } from '../../src/session/shared/prompt-injection'
 import { SessionOfAnotherAccountError } from '@main/core/sessions/session-owner'
+// The main-process bridge reaches the session owner only through sessionpage.
+export { claimSessionForAccount } from '@main/core/sessions/session-owner'
 import { randomUUID } from 'node:crypto'
 import { createLogger } from '../lib/logger'
 import {

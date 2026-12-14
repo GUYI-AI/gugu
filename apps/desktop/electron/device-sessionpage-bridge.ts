@@ -1,12 +1,11 @@
 // Device delivery and inbox operations. The factory reads dependencies afresh for each bridge.
-import { claimSessionForAccount } from './session/main/core/sessions/session-owner'
 import { provisionSessionpageAgentOneTrip, type RuntimeAuthProvider } from '@gugu/core'
 import type { AppInboxPort } from '@gugu/core/local/agent/appInbox'
 import { egress } from '@gugu/core/shared/egress'
 import { createLogger } from './lib/logger'
 import type { SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
 import { createDeviceDeliveryBridge } from './sessionpage/device-delivery-bridge'
-import { provisionSessionpageAgentForSession, sessionpageAgentSessionForStart } from './sessionpage/emdash-agent-provisioning'
+import { claimSessionForAccount, provisionSessionpageAgentForSession, sessionpageAgentSessionForStart } from './sessionpage/emdash-agent-provisioning'
 import { isRetiredAssistant, isRetiredAssistantAgent } from './sessionpage/retired-assistant'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
