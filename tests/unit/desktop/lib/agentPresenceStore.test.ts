@@ -12,6 +12,29 @@ import { link } from '../../../../apps/desktop/src/lib/connection/link'
 import { announceRosterChanges } from '../../../../apps/desktop/src/lib/rosterChanges'
 import { freshLink } from '../../../support/freshLink'
 
+/*
+ * @@@presence-order — one cell's transitions (agentPresenceStore.ts). State: the value drawn V (revision Rv, device Dv),
+ * the error drawn E (set at push count Te), the pushes applied T, the holding H asked for device Dh, at most one read out
+ * asked at count Ta. Each row names the cells that pin it.
+ *
+ * | input | when | then | cells |
+ * |---|---|---|---|
+ * | pushed value r, d | r > Rv, or no V | V := it, E cleared, T += 1 | burst; change pushed while a read is out; updated_at orders nothing |
+ * |  | r ≤ Rv | nothing | older value does not undo a newer one; late push of rev 4 from the old device |
+ * | pushed not_found / unauthorized | always | E := it, T += 1, Te := T | removed agent's answer (not_found); unauthorized, then visible again |
+ * | read value r, d | E unset or Ta ≥ Te, and r > Rv or no V | V := it, E cleared | reads every observed agent again; read answers newer than the push |
+ * |  | E unset or Ta ≥ Te, r ≤ Rv | V stays, E cleared | retried at the same revision; unauthorized, then visible again; read answers the revision the push had |
+ * |  | E set after it was asked (Ta < Te) | V and E stay | pushed not_found not undone; not_found pushed while a read is out (rev 9) |
+ * |  | d is the device drawn after the above | H := its holding, Dh := d | push lands while a read is out (holding kept); warm move; cold cell, same device |
+ * | read not_found / unauthorized / malformed | Ta = T | E := it, Te := T | settles one batched read |
+ * |  | Ta < T | nothing | read answers not_found after a push of a value landed |
+ * | read failed | Ta = T | E := failure; again on the clock | a read that failed is tried on the clock |
+ * |  | Ta < T | E stays; again on the clock | a read that was out fails after a push landed |
+ * | after each, on a desktop | Dh ≠ Dv | no read out: read once; a read out: decided when it answers | cold cell; not_found then first push; first push names another device; on a desktop… another device reads once |
+ * |  | Dh = Dv | nothing | cold cell whose first read asked the very device; on a desktop… same device asks nothing |
+ * | value malformed (revision not a non-negative safe integer, or none) | always | as a read or pushed result without a value | a revision that is not a non-negative safe integer |
+ */
+
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
   dataClient: { schema: () => ({ rpc }) },
@@ -414,6 +437,103 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     await vi.advanceTimersByTimeAsync(10)
     const asked = ipc.api.invoke.mock.calls.map(([, agents]) => (agents as Array<{ agentUserId: string; deviceId: string }>).find(agent => agent.agentUserId === 'other-device')?.deviceId)
     expect(asked.at(-1), 'its holding asked for the device it is on now').toBe('device-2')
+    away(); stop()
+  })
+
+  // A cold cell: its first read is still out when the first push lands.
+  const firstReadOut = async (id: string) => {
+    const answer = Promise.withResolvers<ReturnType<typeof response>>()
+    rpc.mockImplementationOnce(() => answer.promise)
+    const away = look([id])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rpc.mock.calls.at(-1)?.[1].p_agent_user_ids).toContain(id)
+    return { away, answer: (value: unknown) => answer.resolve(response({ [id]: value })) }
+  }
+  const running = (id: string, revision: number, device: string) => ({ status: 'presence', presence: { ...wirePresence(id, revision, 'Running', device), activity_status: 'running' } })
+  const holdingAsked = (id: string) => ipc.api!.invoke.mock.calls.flatMap(([, agents]) =>
+    (agents as Array<{ agentUserId: string; deviceId: string }>).filter(agent => agent.agentUserId === id).map(agent => agent.deviceId))
+
+  it('a cold cell: its first read is out, a push from this computer lands, the read answers another computer: this computer is asked once', async () => {
+    ipc.api = { invoke: vi.fn(async (_channel: string, agents: Array<{ agentUserId: string; deviceId: string }>) =>
+      Object.fromEntries(agents.map(agent => [agent.agentUserId, agent.deviceId === 'this-computer' ? 'unheld' : 'held']))) }
+    const stop = await listening(), { away, answer } = await firstReadOut('cold')
+    rpc.mockImplementation(async () => response({ cold: running('cold', 5, 'this-computer') }))
+    pushes(['cold'], id => running(id, 5, 'this-computer'))
+    answer(running('cold', 4, 'other-computer'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(holdingAsked('cold')).toEqual(['other-computer', 'this-computer'])
+    expect(getAgentPresenceSnapshot('cold')?.status, 'this computer does not hold it: not drawn as working').not.toBe('working')
+    away(); stop()
+  })
+
+  it('a cold cell whose first read asked the very device the push names: no read more', async () => {
+    ipc.api = holdingIpc('held')
+    const stop = await listening(), { away, answer } = await firstReadOut('cold-same')
+    const reads = rpc.mock.calls.length
+    pushes(['cold-same'], id => running(id, 5, 'this-computer'))
+    answer(running('cold-same', 5, 'this-computer'))
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(rpc.mock.calls.length).toBe(reads)
+    expect(holdingAsked('cold-same')).toEqual(['this-computer'])
+    expect(getAgentPresenceSnapshot('cold-same')?.status, 'held: working').toBe('working')
+    away(); stop()
+  })
+
+  it('a first read answers not_found, then the first push names this computer: its holding is asked', async () => {
+    ipc.api = holdingIpc('unheld')
+    rpc.mockImplementation(async (_name: string, { p_agent_user_ids }: { p_agent_user_ids: string[] }) =>
+      response(Object.fromEntries(p_agent_user_ids.map(id => [id, id === 'found-later' && !getAgentPresenceSnapshot(id)?.payload ? { status: 'not_found' } : snapshot(id, 5, 'Here', 'this-computer')]))))
+    const away = look(['found-later']), stop = await listening()
+    await vi.runAllTimersAsync()
+    expect(getAgentPresenceSnapshot('found-later')?.error).toBe('Agent presence not found: found-later')
+    pushes(['found-later'], id => snapshot(id, 5, 'Here', 'this-computer'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(holdingAsked('found-later')).toEqual(['this-computer'])
+    away(); stop()
+  })
+
+  it('a failed read retried at the same revision clears the error and keeps the value; later seat changes read nothing more', async () => {
+    ipc.api = holdingIpc('held')
+    rpc.mockImplementation(echo(7, 'Rev 7'))
+    const roster = subscribeAgentPresenceRosters('fixture-owner')
+    const away = look(['retried']), stop = await listening()
+    await vi.runAllTimersAsync()
+    rpc.mockImplementationOnce(async () => ({ data: null, error: { message: 'Failed to fetch' } }))
+    bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(10)
+    expect(getAgentPresenceSnapshot('retried')?.error).toBe('Failed to fetch')
+    await vi.advanceTimersByTimeAsync(1_100) // the retry answers rev 7 again
+    expect(getAgentPresenceSnapshot('retried')).toMatchObject({ error: null, payload: { modelName: 'Rev 7' } })
+    const reads = rpc.mock.calls.length
+    for (let i = 0; i < 3; i++) { announceRosterChanges('fixture-owner', [{ chatId: 'g', memberId: null, left: false }]); await vi.advanceTimersByTimeAsync(10) }
+    expect(rpc.mock.calls.length, 'no error left to read again for').toBe(reads)
+    away(); stop(); roster()
+  })
+
+  it('unauthorized, then visible again at the same revision (a seat taken back): the error clears and the value is drawn', async () => {
+    rpc.mockImplementation(echo(9, 'Rev 9'))
+    const roster = subscribeAgentPresenceRosters('fixture-owner')
+    const away = look(['regained']), stop = await listening()
+    await vi.runAllTimersAsync()
+    pushes(['regained'], () => ({ status: 'unauthorized' }))
+    expect(getAgentPresenceSnapshot('regained')?.error).toBe('Agent presence is not viewable by current user')
+    announceRosterChanges('fixture-owner', [{ chatId: 'g', memberId: 'regained', left: false }]); await vi.advanceTimersByTimeAsync(10)
+    expect(getAgentPresenceSnapshot('regained')).toMatchObject({ error: null, payload: { modelName: 'Rev 9' } })
+    away(); stop(); roster()
+  })
+
+  it('not_found pushed while a read is out: that read\'s rev 9 is not drawn; a read asked after it is', async () => {
+    ipc.api = holdingIpc('held')
+    rpc.mockImplementation(echo(4))
+    const away = look(['reappears']), stop = await listening()
+    await vi.runAllTimersAsync()
+    const answer = await readOut('reappears', 'held')
+    pushes(['reappears'], () => ({ status: 'not_found' }))
+    answer(snapshot('reappears', 9, 'Read before the deletion'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(getAgentPresenceSnapshot('reappears')?.error).toBe('Agent presence not found: reappears')
+    rpc.mockImplementation(echo(9, 'Read after it'))
+    bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(10)
+    expect(getAgentPresenceSnapshot('reappears')).toMatchObject({ error: null, payload: { modelName: 'Read after it' } })
     away(); stop()
   })
 
