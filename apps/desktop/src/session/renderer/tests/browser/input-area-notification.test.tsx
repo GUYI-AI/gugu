@@ -379,8 +379,9 @@ it.each(draftCases)('address contract: $id', async entry => {
   const draft = await beginDraft('address-matrix-' + entry.id, entry.reply ? replyQuote : undefined)
   await entry.edit(draft)
   const expectedWire = entry.addressed ? [members[2].id] : []
-  const expectedPreview = entry.addressed || entry.attachment ? expectedWire : null
-  const expectedPeople = entry.addressed || entry.reply ? [members[2].name] : entry.attachment ? [] : members.map(member => member.name).slice(0, 5)
+  // No one named: the preview asks with no list (null) for files as for text, so it shows whoever the send will reach.
+  const expectedPreview = entry.addressed ? expectedWire : null
+  const expectedPeople = entry.addressed || entry.reply ? [members[2].name] : members.map(member => member.name).slice(0, 5)
   await until('composition preview uses final draft recipients', () =>
     !!previewNode() && JSON.stringify(displayedRecipientNames()) === JSON.stringify(expectedPeople))
   const visibleRecipientNames = displayedRecipientNames()
