@@ -1,6 +1,6 @@
 import type { PullRequest, PullRequestComment } from '@shared/core/pull-requests/pull-requests';
 
-export type PullRequestDescriptionItem = {
+type PullRequestDescriptionItem = {
   id: string;
   pullRequestUrl: string;
   kind: 'description';

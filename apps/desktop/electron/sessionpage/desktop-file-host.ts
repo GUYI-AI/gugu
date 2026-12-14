@@ -7,6 +7,8 @@ import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import type { SettingsTableClient } from '@gugu/core/cloud/userSettings'
 import { nodeImagePreview } from '@gugu/core/local/files/nodeImagePreview'
 import { egress } from '@gugu/core/shared/egress'
+import { setFileReadsOffline } from '@gugu/core/cloud/fileDownloadRetry'
+import { systemOnline } from '../foundation/egress/system-online'
 import type { BuildSocialBridgeDeps, DesktopGuguMcpHost } from '../acp-engine-utils'
 import { createAttachmentUploadHost } from '../attachmentUploadHost'
 import { createDesktopFileAccess, signedInFileRpc } from '../desktopFileAccess'
@@ -34,6 +36,8 @@ export function installDesktopFileHost({
   appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
 }) {
   const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
+  // @@@offline-now: main's file reads ask the system whether it is offline, and spend no retries then.
+  setFileReadsOffline(() => !systemOnline())
   const desktopFiles = createDesktopFileAccess({ auth: readAuth, tempRoot: remoteFileTempRoot, downloads: join(app.getPath('downloads'), '咕咕'),
     rpc: signedInFileRpc(readAuth, makeChatClient),
     fetch: egress.fetch, links,
@@ -68,6 +72,8 @@ export function installDesktopFileHost({
   const resumeDeclaredUploads = () => { void attachmentUploads.resume().catch(error => createLogger('files/attachment-uploads').warn({ error: String(error) }, 'Pending attachment uploads not read')) }
   // Main owns the desktop's pending uploads: it resumes them at start, at sign-in and when the backend comes back.
   subscribeBackendRecovered(resumeDeclaredUploads)
+  // Main carries the desktop's file reads: its backend answering again is the windows' cue to read what the line failed.
+  subscribeBackendRecovered(() => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('files:back') })
   const nativeFiles = createNativeFileHost({ attachments: attachmentUploads,
     owner: async () => (await readAuth())?.userId ?? null,
     alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),

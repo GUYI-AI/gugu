@@ -22,12 +22,12 @@ import { rendererLogger } from '../log'
 const log = rendererLogger('task-host/ws')
 
 /** 会话页真正用到的桥面(preload 那五个成员);咕咕壳自己的那些方法不在此列。 */
-export type SessionHostWsElectronApi = Pick<
+type SessionHostWsElectronApi = Pick<
   NonNullable<Window['electronAPI']>,
   'invoke' | 'eventSend' | 'eventOn' | 'getPathForFile' | 'requestWirePort'
 >
 
-export type SessionHostEndpoint = { url: string; token: string }
+type SessionHostEndpoint = { url: string; token: string }
 
 // vite.config.mts 的 define:dev serve 下无头宿主的地址与 token;生产 web 构建 / 单测为 null。
 declare const __GUGU_SESSION_HOST_DEV__: SessionHostEndpoint | null | undefined

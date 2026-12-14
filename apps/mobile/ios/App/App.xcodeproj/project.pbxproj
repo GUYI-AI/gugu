@@ -86,6 +86,7 @@
 		9E49E8AB7659F68FC053C1AA /* GuguIOSLocalAppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0A23259A9172732685CEAD /* GuguIOSLocalAppSettings.swift */; };
 		05FA40801E749AF8732E5EEF /* GuguIOSNativeBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5E7C29DC1AA0B740BA3816F /* GuguIOSNativeBackend.swift */; };
 		3D1B9B625F53EE05176BDAF8 /* GuguIOSRealtimeHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AF7795C70E71BBC4D98DE5A /* GuguIOSRealtimeHost.swift */; };
+		C52333E57A7CE079F1CA32BF /* GuguIOSSessionHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AD0041BACF1B787E1B96B78 /* GuguIOSSessionHost.swift */; };
 		4D637E986A532B1062FBD991 /* GuguIOSRealtimeTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3307B7F449BF52786CF1575 /* GuguIOSRealtimeTransport.swift */; };
 		CF947CBF9285262A3F298117 /* GuguIOSTaskScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 461EAD471BBBC0673C88C9F8 /* GuguIOSTaskScheduler.swift */; };
 		28B8DBE4878FCB7A51B13FEB /* GuguIOSInboxPump.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85E0500DFAB4C7E7B6B5CBAF /* GuguIOSInboxPump.swift */; };
@@ -190,6 +191,7 @@
 		FA0A23259A9172732685CEAD /* GuguIOSLocalAppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuguIOSLocalAppSettings.swift; sourceTree = "<group>"; };
 		C5E7C29DC1AA0B740BA3816F /* GuguIOSNativeBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuguIOSNativeBackend.swift; sourceTree = "<group>"; };
 		0AF7795C70E71BBC4D98DE5A /* GuguIOSRealtimeHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuguIOSRealtimeHost.swift; sourceTree = "<group>"; };
+		7AD0041BACF1B787E1B96B78 /* GuguIOSSessionHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuguIOSSessionHost.swift; sourceTree = "<group>"; };
 		B3307B7F449BF52786CF1575 /* GuguIOSRealtimeTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuguIOSRealtimeTransport.swift; sourceTree = "<group>"; };
 		461EAD471BBBC0673C88C9F8 /* GuguIOSTaskScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuguIOSTaskScheduler.swift; sourceTree = "<group>"; };
 		85E0500DFAB4C7E7B6B5CBAF /* GuguIOSInboxPump.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuguIOSInboxPump.swift; sourceTree = "<group>"; };
@@ -303,6 +305,7 @@
 				FA0A23259A9172732685CEAD /* GuguIOSLocalAppSettings.swift */,
 				C5E7C29DC1AA0B740BA3816F /* GuguIOSNativeBackend.swift */,
 				0AF7795C70E71BBC4D98DE5A /* GuguIOSRealtimeHost.swift */,
+				7AD0041BACF1B787E1B96B78 /* GuguIOSSessionHost.swift */,
 				B3307B7F449BF52786CF1575 /* GuguIOSRealtimeTransport.swift */,
 				461EAD471BBBC0673C88C9F8 /* GuguIOSTaskScheduler.swift */,
 				5276C817ED5C956B2C0708EB /* GuguIOSBackendStore.swift */,
@@ -527,6 +530,7 @@
 				9E49E8AB7659F68FC053C1AA /* GuguIOSLocalAppSettings.swift in Sources */,
 				05FA40801E749AF8732E5EEF /* GuguIOSNativeBackend.swift in Sources */,
 				3D1B9B625F53EE05176BDAF8 /* GuguIOSRealtimeHost.swift in Sources */,
+				C52333E57A7CE079F1CA32BF /* GuguIOSSessionHost.swift in Sources */,
 				4D637E986A532B1062FBD991 /* GuguIOSRealtimeTransport.swift in Sources */,
 				CF947CBF9285262A3F298117 /* GuguIOSTaskScheduler.swift in Sources */,
 				E98E00000000000000000169 /* GuguIOSPushRetirement.swift in Sources */,
