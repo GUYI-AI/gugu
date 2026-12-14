@@ -131,11 +131,6 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
 }
-:is([data-settings-section='permissions'], [data-settings-section='phone']) .gg-settings-detail[data-mobile] > .gg-pane-header > [data-slot='icon-button']:first-child {
-  flex: 0 0 var(--control-h-touch);
-  width: var(--control-h-touch);
-  height: var(--control-h-touch);
-}
 .gg-settings-detail[data-mobile] :is(.gg-phone-device-page, .gg-phone-capabilities) .gg-section-label {
   font-size: var(--font-caption);
   line-height: var(--phone-device-caption-leading);
