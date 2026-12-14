@@ -143,9 +143,9 @@ export function usePhoneComposer(
     if (!mobile || !chatDraft || !host) return;
     let frame = 0;
     const cancel = () => cancelAnimationFrame(frame);
-    const deleted = (event: InputEvent | KeyboardEvent) => {
+    const deleted = (event: InputEvent) => {
       if (event.isComposing || !(event.target instanceof HTMLElement) || !event.target.isContentEditable) return;
-      if ('key' in event ? event.key !== 'Backspace' && event.key !== 'Delete' : !event.inputType?.startsWith('delete')) return;
+      if (!event.inputType?.startsWith('delete')) return;
       cancel();
       const draft = editor.current;
       frame = requestAnimationFrame(() => {
@@ -157,13 +157,13 @@ export function usePhoneComposer(
       });
     };
     host.addEventListener('compositionstart', cancel);
-    host.addEventListener('keydown', deleted, true);
     host.addEventListener('beforeinput', deleted, true);
+    host.addEventListener('input', deleted, true);
     return () => {
       cancel();
       host.removeEventListener('compositionstart', cancel);
-      host.removeEventListener('keydown', deleted, true);
       host.removeEventListener('beforeinput', deleted, true);
+      host.removeEventListener('input', deleted, true);
     };
   }, [mobile, chatDraft, root, editor, hasAttachments, collapse]);
 
