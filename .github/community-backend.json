@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
   "ref": "d9c4bbf3ab0e76e9a026dca39f2b4a8c5a8c4d5d",
-  "status": "gugu-supabase#659 (each seat's join point and read in list_rosters) is merged into dev and deployed to devdb (staging pin 67702b8d)."
+  "status": "gugu-supabase#659 (each seat's join point and read in list_rosters) is merged into dev; gugu-dev deployment run 49203334037 listed its migration 20261213160100_roster_seat_reads as installed on devdb at 2026-12-14 03:12:36 UTC (that deployment's record, not a read of the database now)."
 }
