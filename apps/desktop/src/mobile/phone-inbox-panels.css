@@ -146,6 +146,4 @@
   min-width: 44px;
   min-height: 44px;
   border-radius: 50%;
-  background: var(--phone-glass);
-  box-shadow: var(--phone-glass-shadow);
 }

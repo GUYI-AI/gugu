@@ -249,7 +249,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     />
   )
   const closeButton = <IconButton aria-label={t('common.close')} onClick={onClose}><X size={18} /></IconButton>
-  const backButton = onBack ? <IconButton aria-label={t('common.back')} onClick={() => onBack(selected)} data-testid="member-picker-back"><ChevronLeft size={18} /></IconButton> : null
+  const backButton = onBack ? <IconButton aria-label={t('common.back')} onClick={() => onBack(selected)} data-testid="member-picker-back" data-phone-page-back={mobile && phoneCreateGroup ? '' : undefined}><ChevronLeft size={18} /></IconButton> : null
   const showEmpty = (() => empty != null && !loadingContacts && contactsStatus === 'ready' && !query && selected.length === 0
     && sources.every(s => s.entries.length === 0))()
 

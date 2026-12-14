@@ -40,9 +40,9 @@ import {
 } from './contactsPanelStyles'
 
 /** 移动壳详情页的返回键:列头 leading 槽,44 触控命中框(#4292);安卓返回键走同一个 onBack。 */
-export function PaneBackButton({ label, onBack }: { label: string; onBack: () => void }) {
+export function PaneBackButton({ label, onBack, phonePage = false }: { label: string; onBack: () => void; phonePage?: boolean }) {
   useBackLayer(onBack)
-  return <UiIconButton aria-label={label} onClick={onBack}><ChevronLeft /></UiIconButton>
+  return <UiIconButton aria-label={label} onClick={onBack} data-phone-page-back={phonePage ? '' : undefined}><ChevronLeft /></UiIconButton>
 }
 
 
@@ -411,7 +411,7 @@ export function ContactDetail({
         divider={!phoneDirectory}
         mobile={mobile}
         title={shownName}
-        leading={mobile && onBack ? <PaneBackButton label={ct('panel.backToContactList')} onBack={onBack} /> : undefined}
+        leading={mobile && onBack ? <PaneBackButton label={ct('panel.backToContactList')} onBack={onBack} phonePage={phoneDirectory} /> : undefined}
       />
 
       {contact ? (

@@ -39,6 +39,7 @@ it('names the group first, keeps the picks across back, and creates a group of o
 
   await clickElement(q('create-group-next'))
   await clickElement(await alice())
+  expect(q('member-picker-back').hasAttribute('data-phone-page-back')).toBe(false)
   await clickElement(q('member-picker-back'))
   expect(name().value).toBe('杭州出行')
   await clickElement(q('create-group-next'))
@@ -93,6 +94,7 @@ it('opens the phone inbox picker without a name step and creates a group with th
   })
   expect(document.querySelector('[data-testid="create-group-name"]')).toBeNull()
   expect(q('member-picker').hasAttribute('data-phone-direct-group')).toBe(true)
+  expect(q('member-picker-back').hasAttribute('data-phone-page-back')).toBe(true)
   await clickElement(q('member-picker-back'))
   expect(close).toHaveBeenCalledTimes(1)
   expect(create).not.toHaveBeenCalled()

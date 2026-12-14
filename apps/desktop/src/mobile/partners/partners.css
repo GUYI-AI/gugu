@@ -177,8 +177,6 @@
   flex: 0 0 44px;
   min-height: 44px;
   border-radius: 50%;
-  background: var(--phone-glass);
-  box-shadow: var(--phone-glass-shadow);
 }
 [data-phone-shell] [data-phone-directory-profile] .gg-directory-group-row {
   min-height: 56px;
@@ -205,8 +203,6 @@
   min-width: 44px;
   min-height: 44px;
   border-radius: 50%;
-  background: var(--phone-glass);
-  box-shadow: var(--phone-glass-shadow);
 }
 [data-phone-shell] .gg-phone-add-contact-empty > div > :last-child {
   font-size: var(--phone-label);
