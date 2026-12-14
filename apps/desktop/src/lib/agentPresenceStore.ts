@@ -319,7 +319,7 @@ export function subscribeAgentPresence(
   const entry = ensureEntry(agentUserId)
   const first = entry.listeners.size === 0
   entry.listeners.add(listener)
-  if (first && link.state() === 'down') { requests.done(retryKey(entry)); want(entry, 0, true) }
+  if (first && link.state() === 'down' && !entry.reading) { requests.done(retryKey(entry)); want(entry, 0, true) }
   else want(entry)
   // Synchronous push so the caller doesn't have to special-case the first render.
   queueMicrotask(() => {
@@ -530,19 +530,32 @@ async function readPresence(due: readonly Entry[]): Promise<void> {
     holdings = await readAgentHoldings([...read.values()].filter(answer => typeof answer !== 'string'))
     answers = read
   } catch (error) { failure = errorMessage(error) }
-  if (owner !== identity) return // asked for an account since left; its cells were made anew
   for (const { entry, stale, told, stay } of asked) {
+    if (owner !== identity) return // asked for an account since left (a listener may leave it); its cells were made anew
     if (entries.get(entry.agentUserId) !== entry) continue
-    entry.reading = false
     const answer = answers?.get(entry)
-    if (answer === undefined) requests.failed(retryKey(entry), () => want(entry, 1)) // those whose turn comes together go in one batch
-    else { requests.done(retryKey(entry)); entry.readOf = stale }
-    if (answer === undefined || typeof answer === 'string') {
-      if (told === entry.told) applyError(entry, answer ?? failure) // an answer, not a retry; none after a push since
+    if (answer === undefined) { failedRead(entry, told, failure); continue }
+    entry.reading = false
+    requests.done(retryKey(entry)); entry.readOf = stale
+    if (typeof answer === 'string') {
+      if (told === entry.told) applyError(entry, answer) // an answer, not a retry; none after a push since
     } else landRead(entry, answer, holdings[answer.agentUserId] ?? null, { told, stale, stay })
     owe(entry)
     want(entry) // changed while it was read
   }
+}
+
+/**
+ * @@@presence-failed - a read that did not answer ends here: its next is the clock's turn (`want(entry, 1)`), never one
+ * asked from this answer, so whatever the clock says (`waiting`) no failure reads again at once. The cell stays out
+ * (`reading`) while its error is told: a listener that looks again then, or clears the clock, neither reads nor takes the
+ * turn back (subscribeAgentPresence's first look). Released only for the account it was asked for.
+ */
+function failedRead(entry: Entry, told: number, failure: string): void {
+  requests.failed(retryKey(entry), () => want(entry, 1)) // those whose turn comes together go in one batch
+  const owner = identity
+  if (told === entry.told) applyError(entry, failure) // none after a push since
+  if (owner === identity) entry.reading = false
 }
 
 /** A read's value (@@@presence-order), `asked`: the cell's counts when it was asked, and the stay its holding was asked in. */

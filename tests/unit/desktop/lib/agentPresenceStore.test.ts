@@ -9,6 +9,7 @@ import {
   subscribeAgentPresenceChanges,
   subscribeAgentPresenceRosters,
 } from '../../../../apps/desktop/src/lib/agentPresenceStore'
+import { requests } from '../../../../apps/desktop/src/lib/connection/clock'
 import { link } from '../../../../apps/desktop/src/lib/connection/link'
 import { announceRosterChanges } from '../../../../apps/desktop/src/lib/rosterChanges'
 import { freshLink } from '../../../support/freshLink'
@@ -50,6 +51,7 @@ import { freshLink } from '../../../support/freshLink'
  * | changed while read | something made the cell not fresh while its read was out | a read answers with nothing changed meanwhile | change pushed while a read is out |
  * | holding owed (`owe`) | a desktop cell's holding was not learned in this stay | once per stay (`askedIn`), whatever it answers; a new stay each time the drawn device becomes another (by a read or a push, away and back too) or the local binding changes | cold cell (+1 read in 60 s); moved, every read not_found (+1, the next request stalled); its read fails (+2) |
  * | failed read | the read did not answer | its first answer; retried at 1, 2, 5, 10, 30 s (`requests`), brought forward only by the link coming back | a read that failed is tried on the clock; its read fails |
+| told a failure (@@@presence-failed) | a listener told the failure looks again (the last leaves and comes back without a link), clears the clock, or the clock never says it waits | never: a failed read asks nothing from its own answer (no `owe`, no "changed while read"), and its cell stays out while the failure is told | keeps failing: the same key on the real clock (0, 1,001, 3,002 ms); the three at time zero (one read each) |
  *
  * The cases at the end run a coherent server through scripted steps (commits, late pushes, silent changes, the channel
  * standing again, failures, a binding changing while a holding is asked) on desktop and web; each cell must come to rest
@@ -220,6 +222,49 @@ describe('read only while looked at and not fresh', () => {
     expect(asked()).toHaveLength(2)
     expect(getAgentPresenceSnapshot('failing')?.error).toBeNull()
     away(); stop()
+  })
+
+  // @@@presence-failed: a failure asks nothing from its own answer; only the clock's turn reads again.
+  describe('a read that keeps failing goes on the clock\'s turns only', () => {
+    const readAt: number[] = []
+    beforeEach(() => {
+      readAt.length = 0
+      // Past 20 reads it never answers: a store that reads again at once fails these cells instead of running out of heap.
+      rpc.mockReset().mockImplementation(() => readAt.push(Date.now()) > 20 ? new Promise(() => {})
+        : Promise.resolve({ data: null, error: { message: 'Failed to fetch' } }))
+    })
+    afterEach(() => vi.restoreAllMocks())
+    /** `told` runs inside the notification of each failed read, once per read; `again` stops looking and looks again. */
+    const zeroTime = async (told: (again: () => void) => void) => {
+      const start = Date.now()
+      let off = () => {}, toldOf = 0
+      const look = () => { off(); off = subscribeAgentPresence('failing', listener) }
+      const listener = (state: { error: string | null }) => { if (state.error && toldOf < readAt.length) { toldOf = readAt.length; told(look) } }
+      look()
+      try {
+        await pass(500)
+        expect(readAt.map(at => at - start), 'one read at time zero, nothing more before the clock\'s turn').toEqual([0])
+      } finally { off() }
+    }
+
+    it('the same key on the real clock: read at 0, 1,001 and 3,002 ms', async () => {
+      const stop = await listening(), start = Date.now()
+      const off = look(['failing']); await pass(4_000)
+      expect(readAt.map(at => at - start)).toEqual([0, 1_001, 3_002])
+      off(); stop()
+    })
+
+    it('the clock is cleared while the failure is told', () => zeroTime(() => requests.clear()))
+
+    it('without a link, the last listener leaves and looks again while the failure is told', () => {
+      link.os(false)
+      return zeroTime(again => again())
+    })
+
+    it('a clock that never says it waits', () => {
+      vi.spyOn(requests, 'waiting').mockReturnValue(false)
+      return zeroTime(() => {})
+    })
   })
 
   it('looked at without a link: sent once each time somebody begins to look, not by itself, and read once it is back', async () => {
