@@ -97,9 +97,9 @@ function createJsonlReadState<S>(
       const found = await format.resolve();
       if (stopped) return; // 找文件的工夫里已经被拆了
       path = found;
-      // @@@stopped-mid-start - `stop` drops `reader` while this start waits on a read: it ends there, its own reader
-      // stopped with it, instead of reading on through one that is gone.
-      const own = reader = new TailReader(
+      // @@@stopped-mid-start - `stop` drops `reader` while this start waits on a read: the start ends there instead of
+      // reading on through it (each `stopped` check below).
+      reader = new TailReader(
         found,
         pollInterval(options),
         {
@@ -116,7 +116,7 @@ function createJsonlReadState<S>(
         state = format.initial();
         if (format.prefixes) await streamPrefixes(found);
         if (stopped) return;
-        await own.readSnapshot(emit);
+        await reader.readSnapshot(emit);
         return;
       }
       const data = resume?.data as ResumeData<S> | undefined;
@@ -125,7 +125,7 @@ function createJsonlReadState<S>(
       // 先读后装 ⇒ 那一段按初始状态编号，键与存档里前几轮撞车，被上层去重表当成重复整条丢掉(#6357)。
       state = canResume ? structuredClone(data!.state) : format.initial();
       prefixBytes = canResume ? data!.prefixBytes ?? 0 : 0;
-      const resumed = canResume ? await own.resumeFrom(data!.tail, emit) : false;
+      const resumed = canResume ? await reader.resumeFrom(data!.tail, emit) : false;
       if (stopped) return;
       if (!resumed) {
         // 要过存档、却没能续上 ⇒ 必须显式作废上层那份状态:不说的话整份重读会被旧去重表全部吃掉，
@@ -134,10 +134,10 @@ function createJsonlReadState<S>(
         state = format.initial();
         if (format.prefixes) await streamPrefixes(found);
         if (stopped) return;
-        await own.readFromStart(emit);
+        await reader.readFromStart(emit);
         if (stopped) return;
       }
-      own.start();
+      reader.start();
     },
     get reader() { return reader; },
     set reader(value: TailReader | null) { reader = value; },
