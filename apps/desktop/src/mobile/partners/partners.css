@@ -101,7 +101,7 @@
   font-weight: 600;
   letter-spacing: -0.025em;
 }
-[data-phone-shell] .gg-partner-page .nfp-reqtabs { margin: 12px 20px 12px; }
+[data-phone-shell] .gg-partner-page .nfp-reqtabs { margin: 22px 20px 8.5px; }
 [data-phone-shell] .gg-partner-page .nfp-reqtabs [role='tab'] {
   min-height: 36px;
   border-radius: 100px;
@@ -125,6 +125,13 @@
   color: var(--fg);
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow[data-request-direction='received'] > div:last-child {
+  gap: var(--spacing-xs);
+  padding-inline-end: 3px;
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow[data-request-direction='received'] > div:last-child > button {
+  padding-inline: var(--spacing-xs);
 }
 [data-phone-shell] .gg-partner-page :is(.nfp-reqbody, [data-slot='search-field-input']) {
   font-size: var(--phone-name);
@@ -225,7 +232,11 @@
   min-inline-size: var(--control-h-touch);
   min-block-size: var(--control-h-touch);
 }
-[data-phone-shell] .gg-phone-add-contact-empty { margin-top: 62px; }
+[data-phone-shell] .gg-phone-add-contact-empty { margin-top: 66px; }
+[data-phone-shell] .gg-phone-add-contact-empty [data-illustration='new-task'] { opacity: 1; }
+[data-theme='light'] [data-phone-shell] .gg-phone-add-contact-empty [data-illustration='new-task'] {
+  background-color: var(--image-bg);
+}
 [data-phone-shell] .gg-phone-add-contact-empty > div > :nth-child(2) {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
