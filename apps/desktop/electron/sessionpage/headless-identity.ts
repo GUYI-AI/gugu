@@ -163,6 +163,8 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
     hostIpc.broadcast(definition.name, data)
   }
   const unsubscribeProvisioned = onSessionpageAgentProvisioned((event) => {
+    // A new session's first turn is committed before its start binds the identity: its address is asked again as it lands.
+    void nativeInbox.flush().catch((error: unknown) => log.warn('Personal conversation address remains pending', error))
     // 浏览器那头按事件定义认领(键叫 conversationId),❌ 原样转主进程这份事件(它叫 sessionId)。
     broadcast(sessionpageAgentProvisionedEvent, {
       conversationId: event.sessionId,
