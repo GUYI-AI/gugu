@@ -7,41 +7,62 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * 微信「多选 → 转到其他应用」不管选了几条,都打成一个包交出来:`Chat history_<日期>_<时间>.zip`,里面根目录一份
- * `Chat history.txt`(中文界面是 聊天记录),外加一个放附件的目录。用户分享的是一个 docx,收到的却是这个包。
- * 这里把这种包换回包里的文件;只认这一种结构,对不上的一律当普通 zip(返回 null),❌ 拆用户自己的压缩包。
+ * WeChat's "forward to another app" (8.0.78+) packs whatever was selected, even a single file, into
+ * `Chat history_<date>_<time>.zip`. At its top is one transcript, `Chat history.txt` (`聊天记录.txt` in Chinese), with
+ * one `[File] <name>` line per file. Next to it is one folder holding exactly those files.
+ *
+ * GuguSharePlugin calls this only for a share that WeChat itself sent. It hands on the files in the pack instead of the
+ * pack. The transcript is left out when there are files: it only lists them. When the pack has no files (text messages
+ * only), the transcript is handed on. Anything that does not match exactly returns null, and the caller shares the zip
+ * as it is.
  */
 final class WeChatChatHistory {
     private static final Pattern PACK_NAME = Pattern.compile("^(Chat history|聊天记录)_\\d{8}_\\d{6}\\.zip$");
-    private static final Set<String> TRANSCRIPTS = new HashSet<>(Arrays.asList("Chat history.txt", "聊天记录.txt"));
-    // 一行一个附件:`·[File]  名字`,群里转出来的带发言人前缀 `某人: [File] 名字`。
+    private static final List<String> TRANSCRIPTS = java.util.Arrays.asList("Chat history.txt", "聊天记录.txt");
+    // One line per file: `·[File]  name`; from a group, with the speaker first: `someone: [File] name`.
     private static final Pattern FILE_LINE = Pattern.compile("\\[(?:File|文件)\\]\\s+(.+?)\\s*$");
     private static final int MAX_TRANSCRIPT_BYTES = 1024 * 1024;
+    // WeChat forwards at most 100 messages at once; one share unpacks at most that many files in all.
+    static final int MAX_FILES = 100;
+    // 100 files, the transcript and the folder's own entry.
+    private static final int MAX_ENTRIES = MAX_FILES + 2;
+
+    /** What one share may still unpack, across every pack in it (SEND_MULTIPLE). */
+    static final class Budget {
+        long bytes;
+        int files;
+
+        Budget(long bytes, int files) {
+            this.bytes = bytes;
+            this.files = files;
+        }
+    }
 
     private WeChatChatHistory() {}
 
     /**
-     * zip 是 WeChat 聊天记录包时,把附件(没有附件时是那份 txt)拆到 zip 所在目录,按包里的顺序返回;不是这种包返回 null。
-     * 每个附件都要在 txt 里有一行 `[File] 它的名字`;拆到一半出错删掉已拆出的,抛给调用方。
+     * The pack's files written next to the zip, in transcript order, or null when `sourceName` (the name the sending
+     * app gave) and the contents are not exactly such a pack. Throws when the pack matches but does not fit the budget
+     * or cannot be read; what was written is deleted first and the budget is left as it was.
      */
-    static List<File> unpack(File zip, long maxBytes) throws IOException {
-        if (!PACK_NAME.matcher(zip.getName()).matches()) return null;
+    static List<File> unpack(File zip, String sourceName, Budget budget) throws IOException {
+        if (sourceName == null || !PACK_NAME.matcher(sourceName).matches()) return null;
         try (ZipFile pack = new ZipFile(zip)) {
+            if (pack.size() > MAX_ENTRIES) return null;
             ZipEntry transcript = null;
             String folder = null;
             List<ZipEntry> attachments = new ArrayList<>();
@@ -58,23 +79,27 @@ final class WeChatChatHistory {
                 String dir = name.substring(0, slash), rest = name.substring(slash + 1);
                 if (dir.isEmpty() || (folder != null && !folder.equals(dir))) return null;
                 folder = dir;
-                if (rest.isEmpty()) continue; // 附件目录自己的那一项
+                if (rest.isEmpty()) continue; // the folder's own entry
                 if (entry.isDirectory() || rest.contains("/") || rest.contains("\\")) return null;
                 attachments.add(entry);
             }
             if (transcript == null) return null;
-            Set<String> listed = listedFiles(read(pack, transcript));
-            for (ZipEntry attachment : attachments) {
-                if (!listed.contains(baseName(attachment))) return null;
-            }
+            List<String> listed = listedFiles(read(pack, transcript));
+            // Both ways: every file is listed once, and every listed file is there.
+            if (listed.size() != attachments.size() || listed.size() != new java.util.HashSet<>(listed).size()) return null;
+            Map<String, Integer> order = new HashMap<>();
+            for (int i = 0; i < listed.size(); i++) order.put(listed.get(i), i);
+            for (ZipEntry attachment : attachments) if (!order.containsKey(baseName(attachment))) return null;
+            Collections.sort(attachments, (a, b) -> order.get(baseName(a)) - order.get(baseName(b)));
             List<ZipEntry> wanted = attachments.isEmpty() ? Collections.singletonList(transcript) : attachments;
-            return extract(pack, wanted, zip.getParentFile(), maxBytes);
+            if (wanted.size() > budget.files) throw new IOException("the share unpacks to more than its file budget");
+            return extract(pack, wanted, zip.getParentFile(), budget);
         }
     }
 
-    private static List<File> extract(ZipFile pack, List<ZipEntry> wanted, File dir, long maxBytes) throws IOException {
+    private static List<File> extract(ZipFile pack, List<ZipEntry> wanted, File dir, Budget budget) throws IOException {
         List<File> out = new ArrayList<>();
-        long total = 0;
+        long written = 0;
         try {
             for (ZipEntry entry : wanted) {
                 File target = GuguSharePlugin.uniqueFile(dir, GuguSharePlugin.safeName(baseName(entry), "shared"));
@@ -83,21 +108,25 @@ final class WeChatChatHistory {
                     byte[] buffer = new byte[64 * 1024];
                     int n;
                     while ((n = in.read(buffer)) != -1) {
-                        total += n;
-                        if (total > maxBytes) throw new IOException("chat-history pack unpacks to more than " + maxBytes + " bytes");
+                        // Counts the bytes actually inflated; the sizes in the zip's headers are not trusted.
+                        written += n;
+                        if (written > budget.bytes) throw new IOException("the share unpacks to more than its byte budget");
                         sink.write(buffer, 0, n);
                     }
                 }
             }
-            return out;
         } catch (IOException | RuntimeException error) {
+            // Best effort: a file that will not delete stays in this share's cache folder, which pruning removes later.
             for (File file : out) file.delete();
             throw error;
         }
+        budget.bytes -= written;
+        budget.files -= out.size();
+        return out;
     }
 
-    private static Set<String> listedFiles(String transcript) throws IOException {
-        Set<String> names = new HashSet<>();
+    private static List<String> listedFiles(String transcript) throws IOException {
+        List<String> names = new ArrayList<>();
         BufferedReader reader = new BufferedReader(new StringReader(transcript));
         String line;
         while ((line = reader.readLine()) != null) {

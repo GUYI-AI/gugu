@@ -52,7 +52,7 @@ import java.util.regex.Pattern;
  * 进:别的 App 的「分享」(SEND / SEND_MULTIPLE)与「用其他应用打开」(VIEW,微信对文件就是这一条)
  *    落到 MainActivity。对方给的 content:// 授权只在这次投递里有效,所以当场把字节拷进
  *    cache/share-in/<id>/,再以 `shareReceived` 交给页面;页面还没挂监听(冷启动、没登录)时事件留着等它。
- *    微信「转到其他应用」交来的聊天记录包在这一步换回包里的文件(WeChatChatHistory)。
+ *    微信自己交来的「转到其他应用」聊天记录包,在这一步换回包里的文件(WeChatChatHistory)。
  *
  * 发到哪条会话、发不发、发之前给谁看,全在页面(apps/desktop/src/mobile/share-intake/)。
  * 这里不认识会话,也 ❌ 自己发任何东西。
@@ -61,6 +61,7 @@ import java.util.regex.Pattern;
 public class GuguSharePlugin extends Plugin {
     static final String EVENT_RECEIVED = "shareReceived";
     private static final String TAG = "GuguShare";
+    private static final String WECHAT = "com.tencent.mm";
     // res/xml/file_paths.xml 里 share_out 那一行把这个目录开放给接收方读,两处要一起改。
     private static final String OUT_DIR = "share-out";
     private static final String IN_DIR = "share-in";
@@ -346,8 +347,10 @@ public class GuguSharePlugin extends Plugin {
         String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
         String declaredType = intent.getType();
         List<Uri> uris = incomingUris(intent);
+        boolean fromWeChat = WECHAT.equals(sourcePackage());
         String id = UUID.randomUUID().toString();
         io.execute(() -> {
+            WeChatChatHistory.Budget unpackBudget = new WeChatChatHistory.Budget(MAX_INCOMING_BYTES, WeChatChatHistory.MAX_FILES);
             File dir = new File(new File(getContext().getCacheDir(), IN_DIR), id);
             JSArray files = new JSArray();
             JSArray failures = new JSArray();
@@ -355,7 +358,9 @@ public class GuguSharePlugin extends Plugin {
             for (Uri uri : uris) {
                 index++;
                 try {
-                    for (JSObject file : unpackChatHistory(copyIn(uri, dir, declaredType, index))) files.put(file);
+                    String sourceName = displayName(uri);
+                    JSObject copied = copyIn(uri, sourceName, dir, declaredType, index);
+                    for (JSObject file : fromWeChat ? unpackChatHistory(copied, sourceName, unpackBudget) : Collections.singletonList(copied)) files.put(file);
                 } catch (Exception error) {
                     // fail loud:读不到的逐个报给页面,由页面当面说「有几个没能读取」,❌ 悄悄少一个。
                     JSObject failure = new JSObject();
@@ -413,7 +418,7 @@ public class GuguSharePlugin extends Plugin {
         return intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
     }
 
-    private JSObject copyIn(Uri uri, File dir, String declaredType, int index) throws IOException {
+    private JSObject copyIn(Uri uri, String sourceName, File dir, String declaredType, int index) throws IOException {
         // 只收 content://。file:// 与指向咕咕自己 FileProvider 的地址一律拒:别的 App 可以借「分享给咕咕」
         // 让咕咕读出它自己的私有文件(登录态、缓存),再被用户顺手发进聊天。
         if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
@@ -426,7 +431,7 @@ public class GuguSharePlugin extends Plugin {
         long declaredSize = declaredSize(uri);
         if (declaredSize > MAX_INCOMING_BYTES) throw new Rejected("tooLarge", "larger than 100 MB");
         String type = resolver.getType(uri);
-        String name = safeName(displayName(uri), "shared-" + index);
+        String name = safeName(sourceName, "shared-" + index);
         if (type == null || type.isEmpty()) {
             type = declaredType != null && !declaredType.contains("*") ? declaredType : guessType(name);
         }
@@ -454,21 +459,33 @@ public class GuguSharePlugin extends Plugin {
         return incomingFile(target, type);
     }
 
-    /** 微信聊天记录包换成包里的文件(WeChatChatHistory);别的 zip 原样。认出是这种包却拆不开:照样交 zip,记一笔。 */
-    private List<JSObject> unpackChatHistory(JSObject copied) {
+    /**
+     * 微信交来的聊天记录包换成包里的文件(WeChatChatHistory);sourceName 是微信给的名字,不是缓存里可能加了 (2) 的名字。
+     * 不是这种包:原样。认出是这种包却拆不开(超出这次分享的预算、读坏了):照样交 zip,记一笔。
+     */
+    private List<JSObject> unpackChatHistory(JSObject copied, String sourceName, WeChatChatHistory.Budget budget) {
         File zip = new File(Uri.parse(copied.getString("path")).getPath());
         List<File> inner;
         try {
-            inner = WeChatChatHistory.unpack(zip, MAX_INCOMING_BYTES);
+            inner = WeChatChatHistory.unpack(zip, sourceName, budget);
         } catch (IOException | RuntimeException error) {
             Log.w(TAG, "kept a WeChat chat-history pack as a zip: " + describe(error));
             return Collections.singletonList(copied);
         }
         if (inner == null) return Collections.singletonList(copied);
-        zip.delete();
+        if (!zip.delete()) Log.w(TAG, "an unpacked chat-history pack stays in the share cache until pruning");
         List<JSObject> files = new ArrayList<>();
         for (File file : inner) files.add(incomingFile(file, guessType(file.getName())));
         return files;
+    }
+
+    /**
+     * 这次分享是谁交来的:Activity.getReferrer(),系统记下的发起方(冷启动时先看启动 Intent 自己声明的 EXTRA_REFERRER)。
+     * 认不出就是 null —— 只有确定是微信时才拆它的包,拿不准一律原样交 zip。
+     */
+    private String sourcePackage() {
+        Uri referrer = getActivity().getReferrer();
+        return referrer != null && "android-app".equals(referrer.getScheme()) ? referrer.getHost() : null;
     }
 
     private static JSObject incomingFile(File file, String type) {
