@@ -240,7 +240,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   }, [waitingForType, resource])
   const latestFailure = refreshFailure(latest)
   const refusal = useMemo(() => metadataRefusal(metadata, latestFailure), [latestFailure, metadata])
-  const readingFile = currentId && revision ? { ...openedFile, fileName: revision.file_name, mimeType: revision.content_type, sizeBytes: revision.size_bytes, fileMetadata: metadata,
+  // A generic type in the answer never chooses how the file is shown, on the first read or after it: the opener's type stays.
+  const readingFile = currentId && revision ? { ...openedFile, fileName: revision.file_name, mimeType: isGenericMime(revision.content_type) ? openedFile.mimeType : revision.content_type, sizeBytes: revision.size_bytes, fileMetadata: metadata,
     source: { kind: 'item' as const, itemId: currentId } } : openedFile
   // Actions continue to name the bytes on screen while a replacement is being read, or could not be read.
   const file = shownResource.current === resource ? read?.file ?? readingFile : openedFile

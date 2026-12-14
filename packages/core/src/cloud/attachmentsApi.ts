@@ -7,7 +7,7 @@
 //   place  → only put in the chat's folder (a new file, or new content for one) — no message;
 //   forward → a new-kind attachment message forwarded (the server makes the target's item);
 //   urls   → signed links for items or whisper messages.
-import { egress } from '../shared/egress'
+import { EgressError, egress } from '../shared/egress'
 import { FileDownloadFailure, isDownloadConnectionError, isTransientFileReadError, retryableStatus, retryFileDownload } from './fileDownloadRetry'
 import { AttachmentDeadlineError, runAttachmentStage, waitForAttachmentRetry } from './attachmentDeadline'
 import { serverNow } from '../shared/serverClock'
@@ -101,17 +101,23 @@ export class AttachmentsError extends Error {
   }
 }
 
+/**
+ * @@@answer-deadline - how long one ask of the function may take, its answer's body included: a body that never ends is a
+ * timeout like headers that never come (egress bounds only those), asked again where the route is (`retryFileDownload`).
+ * An upload's own stages bound it instead (`runAttachmentStage`).
+ */
+const ANSWER_DEADLINE_MS = 30_000
 /** `retrying`: a file read's request is asked again (the line or a busy server failed it): its reader says it waits. */
 async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<string, unknown>, signal?: AbortSignal, retrying?: () => void): Promise<unknown> {
   signal?.throwIfAborted()
   const url = `${endpoint.supabaseUrl.replace(/\/+$/, '')}/functions/v1/attachments/${route}`
-  const request = async () => {
+  const ask = async (signal?: AbortSignal) => {
     const response = await (endpoint.fetch ?? egress.fetch)(url, {
       method: 'POST',
       headers: { apikey: endpoint.anonKey, Authorization: `Bearer ${endpoint.getAccessToken ? await endpoint.getAccessToken() : endpoint.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal,
-      timeoutMs: route.startsWith('upload-') ? 0 : undefined,
+      timeoutMs: 0,
     })
     const text = await response.text()
     let json: unknown = null
@@ -126,6 +132,8 @@ async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<s
     }
     return json
   }
+  const request = () => route.startsWith('upload-') ? ask(signal)
+    : runAttachmentStage(route, ask, signal, { timeoutMs: ANSWER_DEADLINE_MS, timeoutError: () => new EgressError('timeout', new URL(url).host) })
   return route === 'file-download' || route === 'file-resolve'
     ? retryFileDownload(() => ({ stage: route === 'file-download' ? 'signature' : 'metadata', url }), request, signal, retrying && (async () => retrying()))
     : request()

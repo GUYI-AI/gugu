@@ -61,6 +61,17 @@ it('a generic type in the file\'s answer is not taken: the opener\'s file is rea
   expect(harness.container.textContent).not.toContain('attachmentView.fileUnavailable')
 })
 
+it('a generic type does not turn shown text into a video after the first read either (6331834388)', async () => {
+  // This machine's copy would stream (as the local-cache path answers): only the type decides, and generic says nothing.
+  readMetadata.mockResolvedValue(answer('application/octet-stream'))
+  await open()
+  await vi.waitFor(() => expect(harness.container.textContent).toContain('plain words'))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+  expect(videoAddress).not.toHaveBeenCalled()
+  expect(harness.container.querySelector('video')).toBeNull()
+  expect(harness.container.textContent).toContain('plain words')
+})
+
 it('an answer that never comes holds the first read at most COLD_OPEN_TYPE_WAIT_MS, then the opener\'s file is read', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   readMetadata.mockImplementation(() => new Promise(() => {}))
