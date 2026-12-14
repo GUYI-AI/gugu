@@ -72,6 +72,18 @@ it('a generic type does not turn shown text into a video after the first read ei
   expect(harness.container.textContent).toContain('plain words')
 })
 
+it('a generic answer under a new name keeps the shown text: no other viewer, no second read (6332115524)', async () => {
+  const renamed = answer('application/octet-stream')
+  if (renamed.status === 'ready') renamed.revision.file_name = 'notes.pdf'
+  readMetadata.mockResolvedValue(renamed)
+  await open()
+  await vi.waitFor(() => expect(harness.container.textContent).toContain('plain words'))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+  expect(attachmentBytes).toHaveBeenCalledTimes(1)
+  expect(videoAddress).not.toHaveBeenCalled()
+  expect(harness.container.textContent).toContain('plain words')
+})
+
 it('an answer that never comes holds the first read at most COLD_OPEN_TYPE_WAIT_MS, then the opener\'s file is read', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   readMetadata.mockImplementation(() => new Promise(() => {}))

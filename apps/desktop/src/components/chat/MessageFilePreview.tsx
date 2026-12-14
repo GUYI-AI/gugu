@@ -111,7 +111,7 @@ async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { sh
  * ranges); anything else, its bytes — as text for what is read as text. A file gone throws `gone`. The chat's preview and
  * a peek beside an App (AppPeek) read it this one way.
  */
-type PreviewRead = { content: string | ArrayBuffer | null; file?: PreviewFile | HostedPreviewFile; updatedAt?: string; binary?: boolean; text?: true; acknowledged?: Promise<void>; videoUrl?: string; expiresAt?: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release?: () => Promise<void>; error?: string; retryable?: boolean; transient?: true; errorStatus?: 'gone' | 'expired' | 'missing' | 'failed' }
+type PreviewRead = { content: string | ArrayBuffer | null; file?: PreviewFile | HostedPreviewFile; kind?: DocumentPreviewKind; updatedAt?: string; binary?: boolean; text?: true; acknowledged?: Promise<void>; videoUrl?: string; expiresAt?: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release?: () => Promise<void>; error?: string; retryable?: boolean; transient?: true; errorStatus?: 'gone' | 'expired' | 'missing' | 'failed' }
 class OfflinePreviewRead extends Error {
   constructor(readonly holder: NonNullable<Awaited<ReturnType<typeof unreadableHolder>>>, cause: unknown) { super(holderText(holder), { cause }) }
 }
@@ -240,13 +240,15 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   }, [waitingForType, resource])
   const latestFailure = refreshFailure(latest)
   const refusal = useMemo(() => metadataRefusal(metadata, latestFailure), [latestFailure, metadata])
-  // A generic type in the answer never chooses how the file is shown, on the first read or after it: the opener's type stays.
-  const readingFile = currentId && revision ? { ...openedFile, fileName: revision.file_name, mimeType: isGenericMime(revision.content_type) ? openedFile.mimeType : revision.content_type, sizeBytes: revision.size_bytes, fileMetadata: metadata,
+  const readingFile = currentId && revision ? { ...openedFile, fileName: revision.file_name, mimeType: revision.content_type, sizeBytes: revision.size_bytes, fileMetadata: metadata,
     source: { kind: 'item' as const, itemId: currentId } } : openedFile
   // Actions continue to name the bytes on screen while a replacement is being read, or could not be read.
   const file = shownResource.current === resource ? read?.file ?? readingFile : openedFile
-  const kind = classifyDocumentPreview(file)
-  const readingKind = classifyDocumentPreview(readingFile)
+  // A generic type in the answer never chooses how the file is shown, on the first read or after it, with its name or a new
+  // one (a `clip.MP4` renamed `notes.pdf` and still generic is the same text): the opener's kind stays. Its name and freshness
+  // are taken. What is on screen keeps the kind it was read as.
+  const readingKind = revision && isGenericMime(revision.content_type) ? classifyDocumentPreview(openedFile) : classifyDocumentPreview(readingFile)
+  const kind = shownResource.current !== resource ? classifyDocumentPreview(openedFile) : read?.kind ?? readingKind
   // A type with no preview, of a known small size, is read once: its bytes may be text (.log, .conf, none).
   const readsUnknown = readingKind === 'unsupported' && readingFile.sizeBytes > 0 && readingFile.sizeBytes <= UNKNOWN_TEXT_MAX_BYTES
   const key = file.source.kind === 'hosted' ? file.source.key : sourceKeyOf(file.source)
@@ -390,7 +392,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         })
         if (!live) { void done.release?.(); return }
         void shownRelease.current?.(); shownRelease.current = done.release
-        setRead({ ...done, file: readingFile })
+        setRead({ ...done, file: readingFile, kind: readingKind })
       },
       (error: unknown) => {
         if (!live) return
