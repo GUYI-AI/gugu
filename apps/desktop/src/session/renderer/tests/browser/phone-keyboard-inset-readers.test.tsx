@@ -59,11 +59,12 @@ it('a shell mounted between the keyboard\'s target and its rest ends at the keyb
 })
 
 // A page from the chat's right slot ends at the keyboard once, whether the chat page under it is at rest or sliding: a
-// transform makes that page, already ending at the keyboard, the fixed panel's containing block.
-it('a right-slot page ends at the keyboard while the chat page under it slides back', async () => {
+// transform makes that page, already ending at the keyboard and starting below the shell's top padding (the safe area in
+// the app), the fixed panel's containing block.
+for (const top of [0, 44]) it(`a right-slot page ends at the keyboard while the chat page under it slides back (shell top ${top})`, async () => {
   await page.viewport(375, 720)
   function Chat() {
-    return <PhoneViewportShell mobile>
+    return <PhoneViewportShell mobile style={{ position: 'fixed', left: 0, right: 0, paddingTop: top, boxSizing: 'border-box' }}>
       <div style={{ position: 'relative', display: 'flex', width: '100%', height: '100%' }}>
         <MobileTabPager mobile tabs={['chats', 'contacts']} activeTab="chats" covered swipeable={false} onSettle={() => {}}
           tabBarRef={{ current: null }} pages={{ chats: <div>Messages</div>, contacts: <div>Contacts</div> }} />
@@ -86,7 +87,9 @@ it('a right-slot page ends at the keyboard while the chat page under it slides b
   await until('the chat page slides', () => detail().style.transform.startsWith('translateX('))
   expect(bottom('[data-shell-chat-detail]')).toBe(720 - INSET)
   expect(bottom('[data-testid="members"]')).toBe(720 - INSET)
+  const top0 = document.querySelector('[data-testid="members"]')!.getBoundingClientRect().top
   await act(async () => { back('cancelled') })
   await until('the chat page is back at rest', () => detail().style.transform === '')
   expect(bottom('[data-testid="members"]')).toBe(720 - INSET)
+  expect(document.querySelector('[data-testid="members"]')!.getBoundingClientRect().top).toBe(top0)
 })
