@@ -32,6 +32,7 @@ import { createRPCController, withSender } from '@shared/lib/ipc/rpc';
 import * as create from './create-session';
 import { createSkills } from '../agents/create-skills';
 import * as service from './service';
+import { onAccountSessions, requireAccountSession, signedInViewer } from '../sessions/account-sessions';
 import { markNativeConversationVisible, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
 
 /**
@@ -76,27 +77,34 @@ function trimmed<T>(result: service.SessionTimelineResult<T>, trim: boolean | un
   return trim && result.ok ? { ok: true as const, value: cut(result.value) } : result;
 }
 
+/** The session a timeline verb is called on (account-sessions.ts refuses another account's). */
+const conversation = (input: { conversationId: string }) => [input.conversationId];
+
 export const sessionTimelineController = createRPCController({
-  sessionsList: async () => service.listSessions(),
-  sessionOfAgent: (agentUserId: string) => service.sessionOfAgent(agentUserId),
+  sessionsList: async () => service.listSessions(signedInViewer()),
+  sessionOfAgent: async (agentUserId: string) => {
+    const bound = await service.sessionOfAgent(agentUserId);
+    if (bound) requireAccountSession(signedInViewer(), bound.sessionId);
+    return bound;
+  },
   sessionNativeAttachment: service.nativeAttachment,
-  sessionReadState: (input: { conversationId: string }) => ({ unreadKeys: nativeConversationUnread(input.conversationId), ownerNotificationUnreadKeys: nativeOwnerNotificationUnread(input.conversationId) }),
-  sessionVisible: (input: { conversationId: string; itemIds: string[] }) => ({ unreadKeys: markNativeConversationVisible(input.conversationId, input.itemIds) }),
-  sessionSnapshot: async (input: SessionpageSessionSnapshotRequest) =>
-    trimmed(await service.snapshot(input), input.trim, (page) => trimSnapshotForTransport(page, undefined, undefined, input.lean)),
-  sessionAfter: async (input: SessionpageSessionAfterRequest) =>
-    trimmed(await service.after(input), input.trim, (result) => trimAfterResultForTransport(result, undefined, input.lean)),
+  sessionReadState: onAccountSessions(conversation, (input: { conversationId: string }) => ({ unreadKeys: nativeConversationUnread(input.conversationId), ownerNotificationUnreadKeys: nativeOwnerNotificationUnread(input.conversationId) })),
+  sessionVisible: onAccountSessions(conversation, (input: { conversationId: string; itemIds: string[] }) => ({ unreadKeys: markNativeConversationVisible(input.conversationId, input.itemIds) })),
+  sessionSnapshot: onAccountSessions(conversation, async (input: SessionpageSessionSnapshotRequest) =>
+    trimmed(await service.snapshot(input), input.trim, (page) => trimSnapshotForTransport(page, undefined, undefined, input.lean))),
+  sessionAfter: onAccountSessions(conversation, async (input: SessionpageSessionAfterRequest) =>
+    trimmed(await service.after(input), input.trim, (result) => trimAfterResultForTransport(result, undefined, input.lean))),
   // A read back to a turn is many pages in one answer: over a link the page budget cuts it, on this computer the local one.
-  sessionOlder: async (input: SessionpageSessionOlderRequest) =>
-    trimmed(await service.older(input), input.trim || input.until !== undefined, (page) => (input.trim ? trimOlderForTransport(page, undefined, undefined, input.lean) : fitOlderToLocalBudget(page))),
-  sessionSubscribe: withSender(async (sender: number, input: SessionpageSessionSubscribeRequest) =>
+  sessionOlder: onAccountSessions(conversation, async (input: SessionpageSessionOlderRequest) =>
+    trimmed(await service.older(input), input.trim || input.until !== undefined, (page) => (input.trim ? trimOlderForTransport(page, undefined, undefined, input.lean) : fitOlderToLocalBudget(page)))),
+  sessionSubscribe: withSender(onAccountSessions((_sender: number, input: SessionpageSessionSubscribeRequest) => [input.conversationId], async (sender: number, input: SessionpageSessionSubscribeRequest) =>
     owning(sender, 'timeline', input.subscriptionId, () => service.subscribe(input, (event) =>
       events.emit(
         sessionpageSessionTimelineChannel,
         input.trim ? { ...event, result: trimAfterResultForTransport(event.result, undefined, input.lean) } : event,
         input.subscriptionId
       ), status => events.emit(sessionpageRecordStatusChannel, status, input.subscriptionId)
-    ))),
+    )))),
   // 只拆自己开的:订阅号对别的线是不透明的,但「不该做得到」不靠「猜不中」(一问一答的 taskhost.call 也算别的线)。
   sessionUnsubscribe: withSender(async (sender: number, input: SessionpageSessionUnsubscribeRequest) => {
     if (!owned.get(sender)?.timeline.delete(input.subscriptionId)) return;
@@ -112,20 +120,20 @@ export const sessionTimelineController = createRPCController({
     service.unsubscribeSessions(subscriptionId);
   }),
   /** 手机点开附件卡(#7193):这条会话打开给人看的那份文件,按块读;只认它真的打开过的。 */
-  sessionToolImageRead: service.readToolImage,
-  sessionOpenedFileRead: (input: SessionpageOpenedFileReadRequest) => service.readOpenedFile(input),
+  sessionToolImageRead: onAccountSessions(conversation, service.readToolImage),
+  sessionOpenedFileRead: onAccountSessions(conversation, (input: SessionpageOpenedFileReadRequest) => service.readOpenedFile(input)),
   /** 这条会话给人打开过什么(桌面「输出」、手机):会话所在这台机器上的那一份(sessions/session-outputs.ts)。 */
-  sessionOutputs: (input: { conversationId: string }) => service.outputs(input),
-  sessionBackgroundTasks: (input: { conversationId: string }) => service.backgroundTasks(input),
-  sessionStopBackgroundTask: (input: { conversationId: string; stopId: string }) => service.stopBackgroundTask(input),
-  sessionQueue: (input: Parameters<typeof service.changeQueue>[0]) => service.changeQueue(input),
-  sessionSend: (request: SessionpageSessionSendRequest) => service.send(sessionSendInput(request)),
-  sessionRespond: (input: SessionpageSessionRespondRequest) => service.respond(input),
-  sessionCancel: (input: SessionpageSessionCancelRequest) => service.cancel(input.conversationId),
-  sessionUpdate: (input: SessionpageSessionUpdateRequest) => service.updateSession(input),
-  sessionOptions: (input: SessionpageSessionOptionsRequest) => service.sessionOptions(input),
-  sessionSetOption: (input: SessionpageSessionSetOptionRequest) => service.setSessionOptionValue(input),
-  sessionReloadModel: (input: SessionpageSessionReloadModelRequest) => service.reloadSessionModel(input),
+  sessionOutputs: onAccountSessions(conversation, (input: { conversationId: string }) => service.outputs(input)),
+  sessionBackgroundTasks: onAccountSessions(conversation, (input: { conversationId: string }) => service.backgroundTasks(input)),
+  sessionStopBackgroundTask: onAccountSessions(conversation, (input: { conversationId: string; stopId: string }) => service.stopBackgroundTask(input)),
+  sessionQueue: onAccountSessions(conversation, (input: Parameters<typeof service.changeQueue>[0]) => service.changeQueue(input)),
+  sessionSend: onAccountSessions(conversation, (request: SessionpageSessionSendRequest) => service.send(sessionSendInput(request))),
+  sessionRespond: onAccountSessions(conversation, (input: SessionpageSessionRespondRequest) => service.respond(input)),
+  sessionCancel: onAccountSessions(conversation, (input: SessionpageSessionCancelRequest) => service.cancel(input.conversationId)),
+  sessionUpdate: onAccountSessions(conversation, (input: SessionpageSessionUpdateRequest) => service.updateSession(input)),
+  sessionOptions: onAccountSessions(conversation, (input: SessionpageSessionOptionsRequest) => service.sessionOptions(input)),
+  sessionSetOption: onAccountSessions(conversation, (input: SessionpageSessionSetOptionRequest) => service.setSessionOptionValue(input)),
+  sessionReloadModel: onAccountSessions(conversation, (input: SessionpageSessionReloadModelRequest) => service.reloadSessionModel(input)),
   /** 新建前问:这台机器上有哪些项目、装了哪几家 harness。 */
   sessionCreateOptions: () => create.createOptions(),
   /** 选定的 harness 在这台机器上能跑哪些模型。 */
@@ -136,7 +144,7 @@ export const sessionTimelineController = createRPCController({
    * 起一条建好了、还没开起来的会话(「再试一次」那一步;第一句话随之投递)。gugu-dev#181:建完不打开的创建
    * (项目里、聊天里派任务)没有会话页去起它,建完就调这一句。已经起过的什么都不做。
    */
-  sessionStart: (input: { conversationId: string }) => create.startSession(input.conversationId),
+  sessionStart: onAccountSessions(conversation, (input: { conversationId: string }) => create.startSession(input.conversationId)),
   /** 在这台机器上开一条新会话;应答带上列表里那一行,调用方不必再列一遍。 */
   sessionCreate: async (input: SessionpageSessionCreateRequest) => {
     const created = await create.createSession(input);

@@ -54,6 +54,7 @@ import { spawnForRemoteCaller, spawnSession } from './orchestration/spawn-action
 import { childMetadata, readSessionDetails, runTargetAction } from './orchestration/target-actions';
 import type { AgentScheduleAction } from '../automations/agent-schedules';
 import type { RemoteSessionCaller } from '@gugu/session-core/session-record/contract';
+import { signedInViewer } from './account-sessions';
 import type {
   SessionAction,
   SessionCallerContext,
@@ -178,7 +179,7 @@ async function runLocalScheduleAction(
   if (action.action === 'schedule_create') assertMessageableTarget([caller], null, caller);
   // 看与取消可以指名主人的另一条会话(与 session_archive 同一个口径):那条会话必须在这台机器上,别的机器由宿主路由过去。
   const target = action.action !== 'schedule_create' && action.session_id !== undefined
-    ? resolveSessionRow(await allSessionRows(), action.session_id)
+    ? resolveSessionRow(await allSessionRows(signedInViewer()), action.session_id)
     : caller;
   return runScheduleForTarget(target, action, signal);
 }
@@ -198,11 +199,11 @@ async function runLocalTargetAction(
   executionSelf: boolean,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  if (action.action === 'get_many') return readSessionDetails(action.session_ids, signal);
-  if (action.action === 'children' && action.metadata_only) return childMetadata(action.session_id ?? caller.id, signal);
+  if (action.action === 'get_many') return readSessionDetails(signedInViewer(), action.session_ids, signal);
+  if (action.action === 'children' && action.metadata_only) return childMetadata(signedInViewer(), action.session_id ?? caller.id, signal);
 
   // `session:<id>` 够得着这台机器上任一项目里的会话(宿主已把别的机器上的地址转走)。
-  const rows = await allSessionRows();
+  const rows = await allSessionRows(signedInViewer());
   signal?.throwIfAborted();
 
   if (action.action === 'message') {
@@ -251,7 +252,8 @@ async function searchSessions(callerId: string, action: Extract<SessionAction, {
   const { assertOwnerAsked, liveOwnerAskedReads } = await import('./session-search-gate');
   await assertOwnerAsked(callerId, liveOwnerAskedReads);
   const { searchService } = await import('@main/core/search/search-service');
-  const hits = await searchService.searchSessionTurns(action.query, action.limit);
+  const { signedInViewer } = await import('./account-sessions');
+  const hits = await searchService.searchSessionTurns(signedInViewer(), action.query, action.limit);
   return { hits: hits.map(({ sessionId, title, archived, role, excerpt, at }) => ({ session_id: sessionId, title, archived, role, excerpt, at })) };
 }
 
@@ -303,7 +305,7 @@ function assertRemoteActionAllowed(action: SessionAction): asserts action is Exc
 async function runRemoteScheduleAction(action: AgentScheduleAction, signal?: AbortSignal) {
   // 别的机器上的 agent 指名这台机器上的一条会话,看它的或取消它的「已安排」(宿主按 session_id 路由到这里)。
   if ((action.action === 'schedule_list' || action.action === 'schedule_cancel') && action.session_id !== undefined) {
-    const target = resolveSessionRow(await allSessionRows(), action.session_id);
+    const target = resolveSessionRow(await allSessionRows(signedInViewer()), action.session_id);
     return runScheduleForTarget(target, action, signal);
   }
   throw new Error(`${action.action} without session_id works on the machine the calling session runs on; it has no meaning on another machine`);
@@ -322,8 +324,8 @@ export async function runRemoteSessionAction(
   if (isActivityAction(action)) return runActivityAction(action);
   // The caller's own machine answers it from its own index; this one is never asked for it.
   if (action.action === 'session_search') throw new Error('session_search reads the sessions of the caller\'s own machine');
-  if (action.action === 'get_many') return readSessionDetails(action.session_ids, signal);
-  if (action.action === 'children' && action.metadata_only) return childMetadata(action.session_id ?? caller.sessionId, signal);
+  if (action.action === 'get_many') return readSessionDetails(signedInViewer(), action.session_ids, signal);
+  if (action.action === 'children' && action.metadata_only) return childMetadata(signedInViewer(), action.session_id ?? caller.sessionId, signal);
   if (action.action === 'locate') return { session_ids: await localSessionIds(action.session_ids) };
 
   if (action.action === 'list_harnesses') return listRemoteHarnesses(caller);
@@ -334,7 +336,7 @@ export async function runRemoteSessionAction(
   assertRemoteActionAllowed(action);
   if (isSessionScheduleAction(action)) return runRemoteScheduleAction(action, signal);
 
-  const rows = await allSessionRows();
+  const rows = await allSessionRows(signedInViewer());
   signal?.throwIfAborted();
   if (action.action === 'message') {
     const sender = remoteEnvelopeSender(caller);

@@ -5,6 +5,7 @@ import type {
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { listSessionHistory, listSessionHistoryDirectories } from './list-session-history';
 import { readLegacyDmBinding } from './legacy-dm-binding';
+import { signedInViewer } from '@main/core/sessions/account-sessions';
 
 /**
  * spec session-page「会话历史」(#6083)。两种读法:`listDirectories` 是默认的目录视图(一目录一行),
@@ -14,6 +15,6 @@ import { readLegacyDmBinding } from './legacy-dm-binding';
  */
 export const sessionHistoryController = createRPCController({
   legacyDmBinding: readLegacyDmBinding,
-  list: (params: SessionHistoryParams) => listSessionHistory(params),
-  listDirectories: (params: SessionHistoryDirectoryParams) => listSessionHistoryDirectories(params),
+  list: (params: SessionHistoryParams) => listSessionHistory(signedInViewer(), params),
+  listDirectories: (params: SessionHistoryDirectoryParams) => listSessionHistoryDirectories(signedInViewer(), params),
 });

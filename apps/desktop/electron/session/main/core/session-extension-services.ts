@@ -6,6 +6,8 @@ export { currentAccountAccessToken, forgetAccountFile, publishAccountFile, resol
 export { sessionHostLocale } from './host-locale';
 
 const loadDatabase = () => Promise.all([import('../db/client'), import('../db/schema')]);
+/** Whose eyes an App's read is for: the signed-in account (account-sessions.ts), loaded lazily like the database. */
+const signedIn = async () => (await import('./sessions/account-sessions')).signedInViewer();
 
 export { projectEvents } from './projects/project-events';
 export { sessionEvents } from './sessions/session-events';
@@ -70,13 +72,16 @@ export async function agentRecord(sessionId: string) {
 type AgentRecord = NonNullable<Awaited<ReturnType<typeof agentRecord>>>;
 
 export async function appAgentModels() {
-  const [{ db }, { sessions }] = await loadDatabase();
-  return new Map((await db.select({ id: sessions.id, config: sessions.config }).from(sessions)).map((row) => [row.id, row.config?.model ?? null]));
+  const [{ db }] = await loadDatabase();
+  const { accountSessions } = await import('./sessions/account-sessions');
+  const s = accountSessions(await signedIn());
+  return new Map((await db.with(s).select({ id: s.id, config: s.config }).from(s)).map((row) => [row.id, row.config?.model ?? null]));
 }
 
 export async function stopAppAgentSession(id: string, bySession?: string): Promise<boolean> {
   const { refuseItself } = await import('./sessions/utils');
   refuseItself('stop', id, bySession);
+  (await import('./sessions/account-sessions')).requireAccountSession(await signedIn(), id);
   const session = await agentRecord(id);
   if (!session) return false;
   if (session.runtime === 'acp') {
@@ -104,11 +109,13 @@ export async function agentModel(id: string, fallback: string | null, provider: 
 }
 
 export async function sessionIndexFacts() {
-  const [{ db }, { projectRemotes, projects, sessions }] = await loadDatabase();
+  const [{ db }, { projectRemotes, projects }] = await loadDatabase();
+  // An App is given the sessions the signed-in account is shown (account-sessions.ts).
+  const s = (await import('./sessions/account-sessions')).accountSessions(await signedIn());
   return Promise.all([
-    db.select({ projectId: sessions.projectId, projectPath: projects.path, projectName: projects.name,
-      id: sessions.id, providerSessionId: sessions.providerSessionId, provider: sessions.provider, config: sessions.config })
-      .from(sessions).innerJoin(projects, eq(projects.id, sessions.projectId)),
+    db.with(s).select({ projectId: s.projectId, projectPath: projects.path, projectName: projects.name,
+      id: s.id, providerSessionId: s.providerSessionId, provider: s.provider, config: s.config })
+      .from(s).innerJoin(projects, eq(projects.id, s.projectId)),
     db.select({ path: projects.path, url: projectRemotes.remoteUrl }).from(projects)
       .leftJoin(projectRemotes, and(eq(projectRemotes.projectId, projects.id), eq(projectRemotes.remoteName, 'origin'))),
   ]);
@@ -149,7 +156,7 @@ export async function sessionActions() {
 }
 
 export const readAcpSessionSummaries = async () => (await import('./acp/session-summary-reader')).readAcpSessionSummaries();
-export const localAppAgentSessions = async () => (await (await import('./session-timeline/service')).listSessions()).sessions;
+export const localAppAgentSessions = async () => (await (await import('./session-timeline/service')).listSessions(await signedIn())).sessions;
 export async function consentTimeline() {
   const [{ ask }, { respond }] = await Promise.all([import('./asks'), import('./session-timeline/service')]);
   return { ask, respond };

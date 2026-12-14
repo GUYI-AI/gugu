@@ -4,6 +4,7 @@ import { generateSessionName } from './name-generation/generateSessionName';
 import { getProjectWorkspaces } from './operations/getProjectWorkspaces';
 import { sessionService } from './session-service';
 import { admitFirstMessages, startAfterWorkspace } from './session-life-creation';
+import { signedInViewer } from './account-sessions';
 import { withdrawRefusedCreation } from './session-birth-identity';
 
 /**
@@ -44,7 +45,7 @@ export const sessionCreateController = createRPCController({
   },
   createAndProvisionSession: (params: CreateSessionParams) => createAndProvision(params),
   async getProjectWorkspaces(projectId: string) {
-    return getProjectWorkspaces(projectId);
+    return getProjectWorkspaces(signedInViewer(), projectId);
   },
   // The desktop task page's launch of the session it just created: its creation turns first, then the workspace.
   provisionWorkspace: (sessionId: string) => provisionWorkspace(sessionId),

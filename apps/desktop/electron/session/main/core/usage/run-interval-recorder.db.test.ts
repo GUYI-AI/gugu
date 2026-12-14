@@ -365,7 +365,7 @@ describe('buildLocalUsageSnapshot / usage.localDaily', () => {
     // 第二次:日志没变,全部走缓存,结果逐字相同。
     const cachedRows = fixture.sqlite.prepare('SELECT count(*) AS n FROM usage_token_file_cache').get() as { n: number };
     expect(cachedRows.n).toBe(2);
-    const again = await buildLocalUsageSnapshot({ from: '2026-09-23', to: '2026-09-23' });
+    const again = await buildLocalUsageSnapshot({ accountUserId: null }, { from: '2026-09-23', to: '2026-09-23' });
     expect(again).toEqual(snapshot);
   });
 
@@ -377,7 +377,7 @@ describe('buildLocalUsageSnapshot / usage.localDaily', () => {
     fixture.sqlite
       .prepare(`INSERT INTO session_run_intervals (session_id, provider, started_at, ended_at, last_seen_at) VALUES ('c1', 'claude', ?, NULL, ?)`)
       .run(at(23, 10), at(23, 10, 19)); // 最后一次心跳在 1 分钟前 —— 还在跑
-    const snapshot = await buildLocalUsageSnapshot({ from: '2026-09-23', to: '2026-09-23' }, at(23, 10, 20));
+    const snapshot = await buildLocalUsageSnapshot({ accountUserId: null }, { from: '2026-09-23', to: '2026-09-23' }, at(23, 10, 20));
     expect(snapshot.engines.find((row) => row.engine === 'claude')?.runSeconds).toBe(20 * 60);
   });
 

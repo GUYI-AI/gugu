@@ -20,6 +20,7 @@ import {
 } from '../sendMessage';
 import type { DeliveryEnvelope, SessionAction, SessionRow } from './types';
 import { allSessionRows, resolveSessionRow, sessionStatus, transportOf } from './rows';
+import { signedInViewer } from '../account-sessions';
 import { rememberActivitySource, withActivitySource } from './activity-link';
 
 // session_* 工具够得着这台机器上的任一会话,不看是谁 spawn 的。
@@ -264,7 +265,7 @@ export async function messageSessionDeliveryFrom(
   const action = appMessage(sessionId, text, options);
   const stored = options.receipt ? readAcceptedMessage(sessionDirectMessageId(options.keyScope, sessionId, action)) : undefined;
   const durableEnvelope: DeliveryEnvelope = stored ? () => stored.content : envelope;
-  const rows = await allSessionRows();
+  const rows = await allSessionRows(signedInViewer());
   const { recipients } = await sendSessionMessage(options.from ?? null, durableEnvelope, action, options.keyScope, rows);
   const [result] = recipients;
   if (result?.status === 'failed' || !result?.message_id) {

@@ -3027,7 +3027,7 @@ describe('session orchestration', () => {
       const text = (response.content as Array<{ type: string; text?: string }>).filter(block => block.type === 'text').map(block => block.text).join('\n');
       expect(JSON.parse(text)).toEqual({ hits: [{ session_id: 'session:searched', title: 'Release notes', archived: false, role: 'user',
         excerpt: 'notes about faster search', at: '2026-12-06 00:12:00' }] });
-      expect(mocks.searchSessionTurns).toHaveBeenCalledWith('faster', 5);
+      expect(mocks.searchSessionTurns).toHaveBeenCalledWith({ accountUserId: expect.toBeOneOf([null, expect.any(String)]) }, 'faster', 5);
       // Asked about the caller's own running turn, with the live reads (never anything the agent passed).
       expect(mocks.ownerAsked).toHaveBeenCalledWith('caller', { live: true });
       expect(text).not.toContain('local-project');

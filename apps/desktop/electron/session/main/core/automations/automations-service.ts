@@ -37,6 +37,7 @@ import {
   updateAutomationSettings as updateSettingsInRepo,
 } from './repo';
 import { markRunSkipped } from './run-transitions';
+import { otherAccountSessionIds, signedInViewer } from '../sessions/account-sessions';
 import { mapAutomationRunRowToAutomationRun } from './utils';
 
 const headRun = alias(automationRuns, 'head_run');
@@ -92,7 +93,12 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
   }
 
   async listAutomations(projectId?: string): Promise<Automation[]> {
-    return (await withAgentSessions(await repoListAutomations(projectId))).filter((automation) => !automation.agentSession?.archived);
+    const viewer = signedInViewer();
+    const list = await repoListAutomations(projectId);
+    // An agent's schedule belongs with its session: another account's stays out of this account's list.
+    const others = otherAccountSessionIds(viewer, list.flatMap((automation) => automation.agentSessionId ? [automation.agentSessionId] : []));
+    return (await withAgentSessions(viewer, list.filter((automation) => !automation.agentSessionId || !others.has(automation.agentSessionId))))
+      .filter((automation) => !automation.agentSession?.archived);
   }
 
   private async notifyAgentSchedules(sessionId: string): Promise<void> {

@@ -1,5 +1,5 @@
 import { buildSessionPermissionOptions, PERMISSION_OPTIONS_UNREADABLE } from '@shared/session-permission-options';
-import { visibleToCurrentAccount } from '../sessions/session-owner';
+import { signedInViewer, type Viewer } from '../sessions/account-sessions';
 import { nativePublicationFailures, nativePublicationResult } from '../sessions/native-publication-host';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { turnAnnotationSchema, promptAttachmentSchema } from '@gugu/session-core/acp/client';
@@ -95,7 +95,7 @@ import {
   type SessionWriteTarget,
 } from './write-bridge';
 import { foldedIndexSources } from './record-timeline';
-import { locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
+import { locateRow, readLocalProjects, readAccountSessionRows, readSessionRow, summaryRuntime } from './session-rows';
 import { unsubscribeAll } from './subscriptions';
 import { stopAllRecordWaits } from './record-arrival';
 import { acquire, beginEntriesReset, disposeAllEntries, entries, fail, release, withTimeline, type SessionTimelineResult } from './timeline-entries';
@@ -150,8 +150,8 @@ function notStartedFacts(row: SessionRow): Pick<SessionpageSessionSummary, 'reco
 }
 
 /** 这台机器的会话列表:手机、别的电脑、App 读的都是这一份(会话页路由表 `sessionTimeline.sessionsList`)。 */
-export async function listSessions(): Promise<SessionpageSessionsListResult> {
-  return sessionList(await sessionAgents(process.env));
+export async function listSessions(viewer: Viewer): Promise<SessionpageSessionsListResult> {
+  return sessionList(viewer, await sessionAgents(process.env));
 }
 
 /** Resolve the canonical binding even when its task is archived; a missing task is an orphan, not an offline host. */
@@ -169,8 +169,8 @@ export async function sessionOfAgent(agentUserId: string): Promise<{ projectId: 
  * 同一份列表(最近动过的在前),同步、不读名录(行上不带 agent):心跳的离线摘要只要前 `limit` 条,在库里截(#3340)。
  * `schedules: false`:行上不带定时标记 —— 心跳的摘要不报它,❌ 每一拍替它读一遍这批会话的定时与最近一次运行。
  */
-export function listSessionStates(limit?: number, { schedules = true }: { schedules?: boolean } = {}): SessionpageSessionsListResult {
-  return sessionList(null, limit, schedules);
+export function listSessionStates(viewer: Viewer, limit?: number, { schedules = true }: { schedules?: boolean } = {}): SessionpageSessionsListResult {
+  return sessionList(viewer, null, limit, schedules);
 }
 
 /** 可能在忙的会话(状态既不是空闲也不是出错):换版忙不忙只看这几行,每一拍不随闲着的会话数长(#3340)。 */
@@ -179,10 +179,10 @@ export function activeSessionStates(): Array<Pick<SessionpageSessionSummary, 'co
     .map((row) => ({ conversationId: row.id, runtime: summaryRuntime(row.runtime), status: statusFieldsOf(row).status }));
 }
 
-function sessionList(agents: ReadonlyMap<string, { agentId: string; chatId: string | null }> | null, limit?: number, withSchedules = true): SessionpageSessionsListResult {
+function sessionList(viewer: Viewer, agents: ReadonlyMap<string, { agentId: string; chatId: string | null }> | null, limit?: number, withSchedules = true): SessionpageSessionsListResult {
   const visibleProjects = readLocalProjects();
-  // Only the signed-in account's sessions: this list reaches its phone, its web page and its device heartbeat (session-owner.ts).
-  const rows = readSessionRows(false, and(inArray(sessions.projectId, visibleProjects.map(project => project.id)), visibleToCurrentAccount()), limit);
+  // Only the sessions `viewer` is shown: this list reaches its phone, its web page and its device heartbeat (account-sessions.ts).
+  const rows = readAccountSessionRows(viewer, (s) => inArray(s.projectId, visibleProjects.map(project => project.id)), limit);
   const projectById = new Map<string, SessionpageProjectSummary>();
   const summaries: SessionpageSessionSummary[] = [];
   // Only the listed rows' schedules and answers: ❌ every automation / answer on the machine (archived sessions' too) per list.
@@ -674,7 +674,7 @@ async function pushSessionsOnce(watch: SessionsWatch): Promise<void> {
   const at = sessionsChanges;
   let next: SessionpageSessionsListResult;
   try {
-    next = await listSessions();
+    next = await listSessions(signedInViewer());
   } catch (error) {
     // 列不出来(名录读坏了)响亮记下,这一份不推;下一次变化再列。❌ 推一份缺行的冒充整份。
     log.error('sessionTimeline: 会话列表推送列不出来', { subscribers: waiting, error: String(error) });
@@ -775,7 +775,7 @@ export async function subscribeSessions(
 
   let base: SessionpageSessionsListResult;
   try {
-    base = await listSessions();
+    base = await listSessions(signedInViewer());
   } catch (error) {
     if (sessionsSubscriptions.get(subscriptionId) === mine) unsubscribeSessions(subscriptionId);
     return fail('sessions_list_failed', `会话列表列不出来: ${error instanceof Error ? error.message : String(error)}`);

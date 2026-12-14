@@ -40,14 +40,14 @@ describe('SearchService · retired SSH projects', () => {
   });
 
   it('keeps retired projects and their sessions out of search results', () => {
-    const ids = searchService.search({ query: 'alpha' }).map((item) => item.id);
+    const ids = searchService.search({ accountUserId: null }, { query: 'alpha' }).map((item) => item.id);
     expect(ids).toEqual(expect.arrayContaining(['proj-local', 'session-local']));
     expect(ids).not.toContain('proj-ssh');
     expect(ids).not.toContain('session-ssh');
   });
 
   it('keeps sessions of retired projects out of recents', () => {
-    const ids = searchService.search({ query: '' }).map((item) => item.id);
+    const ids = searchService.search({ accountUserId: null }, { query: '' }).map((item) => item.id);
     expect(ids).toContain('session-local');
     expect(ids).not.toContain('session-ssh');
   });
@@ -55,7 +55,7 @@ describe('SearchService · retired SSH projects', () => {
   it('returns the interaction timestamp used to order local and remote recents', () => {
     fixtureRef.current!.sqlite.prepare('UPDATE sessions SET last_interacted_at = ? WHERE id = ?')
       .run('2026-11-02T06:00:00.000Z', 'session-local');
-    expect(searchService.search({ query: '' }).find(item => item.id === 'session-local'))
+    expect(searchService.search({ accountUserId: null }, { query: '' }).find(item => item.id === 'session-local'))
       .toMatchObject({ lastInteractedAt: '2026-11-02T06:00:00.000Z' });
   });
 
@@ -63,14 +63,14 @@ describe('SearchService · retired SSH projects', () => {
     const { db, sqlite } = fixtureRef.current!;
     sqlite.exec("UPDATE projects SET archived_at='2026-10-30' WHERE id='proj-local'; UPDATE sessions SET archived_at='2026-10-30' WHERE id='session-local'; DELETE FROM search_index;");
     searchService.initialize();
-    expect(searchService.search({ query: 'alpha' }).map(item => item.id)).not.toContain('proj-local');
+    expect(searchService.search({ accountUserId: null }, { query: 'alpha' }).map(item => item.id)).not.toContain('proj-local');
     const { eq } = await import('drizzle-orm');
     const { sessionEvents } = await import('../sessions/session-events');
     const { mapSessionRowToSession } = await import('../sessions/utils');
     sqlite.exec("UPDATE projects SET archived_at=NULL WHERE id='proj-local'; UPDATE sessions SET archived_at=NULL WHERE id='session-local';");
     const row = db.select().from(sessions).where(eq(sessions.id, 'session-local')).get()!;
     sessionEvents._emit('session:created', mapSessionRowToSession(row));
-    expect(searchService.search({ query: 'alpha' }).map(item => item.id)).toContain('proj-local');
+    expect(searchService.search({ accountUserId: null }, { query: 'alpha' }).map(item => item.id)).toContain('proj-local');
   });
 });
 
@@ -91,14 +91,14 @@ describe('SearchService · folded names', () => {
   });
 
   it.each(['你好？', '你好?', '你好'])('finds 你好? by %s', (query) => {
-    expect(searchService.search({ query }).map((item) => item.id)).toEqual(['proj-hello']);
+    expect(searchService.search({ accountUserId: null }, { query }).map((item) => item.id)).toEqual(['proj-hello']);
   });
 
   it.each(['GPT-5.4', 'gpt54 notes', 'search-row'])('finds a name or path with punctuation by %s', (query) => {
-    expect(searchService.search({ query }).map((item) => item.id)).toEqual(['proj-gpt']);
+    expect(searchService.search({ accountUserId: null }, { query }).map((item) => item.id)).toEqual(['proj-gpt']);
   });
 
   it('shows the name as written', () => {
-    expect(searchService.search({ query: '你好？' })[0]).toMatchObject({ title: '你好?' });
+    expect(searchService.search({ accountUserId: null }, { query: '你好？' })[0]).toMatchObject({ title: '你好?' });
   });
 });

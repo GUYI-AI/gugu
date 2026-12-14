@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
-import { sessions, projects, workspaces } from '@main/db/schema';
+import { projects, workspaces, type SessionRow } from '@main/db/schema';
 import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
@@ -27,6 +27,7 @@ import {
 import { sessionParentId } from '@main/core/sessions/utils';
 import { sessionName } from '@main/core/sessions/session-name';
 import { localGroupsOf } from './local-session-group';
+import { accountSessions, type Viewer } from '@main/core/sessions/account-sessions';
 import { sqliteTextToMs as toEpochMs } from '@main/core/usage/local-day';
 
 // spec session-page「会话历史」(#6083):把咕咕自己的会话(活跃 + 已归档)与本机引擎磁盘上还没导入的会话
@@ -48,25 +49,28 @@ const DEFAULT_LIMIT = 200;
 export { toEpochMs };
 
 type GuguJoinedRow = {
-  session: typeof sessions.$inferSelect;
+  session: SessionRow;
   projectName: string;
   projectPath: string;
   projectKind: 'project' | 'workspace';
   workspacePath: string | null;
 };
 
-async function readGuguRows(): Promise<GuguJoinedRow[]> {
-  return db
-    .select({
-      session: sessions,
-      projectName: projects.name,
-      projectPath: projects.path,
-      projectKind: projects.kind,
-      workspacePath: workspaces.path,
-    })
-    .from(sessions)
-    .innerJoin(projects, eq(projects.id, sessions.projectId))
-    .leftJoin(workspaces, eq(workspaces.id, sessions.workspaceId));
+async function readGuguRows(viewer: Viewer): Promise<GuguJoinedRow[]> {
+  const s = accountSessions(viewer);
+  const rows = await db
+    .with(s)
+    .select()
+    .from(s)
+    .innerJoin(projects, eq(projects.id, s.projectId))
+    .leftJoin(workspaces, eq(workspaces.id, s.workspaceId));
+  return rows.map((row) => ({
+    session: row.account_sessions,
+    projectName: row.projects.name,
+    projectPath: row.projects.path,
+    projectKind: row.projects.kind,
+    workspacePath: row.workspaces?.path ?? null,
+  }));
 }
 
 /**
@@ -172,9 +176,9 @@ type Collected = {
 };
 
 /** 两种视图共用的前半段:读库 + 读索引 → 合并去重 → 计数 → 筛选。排序 / 聚合 / 切页由调用方做。 */
-async function collect(params: SessionHistoryParams): Promise<Collected> {
+async function collect(viewer: Viewer, params: SessionHistoryParams): Promise<Collected> {
   const [guguJoined, localProjects, localPage] = await Promise.all([
-    readGuguRows(),
+    readGuguRows(viewer),
     db.select({ projectId: projects.id, projectPath: projects.path, projectName: projects.name }).from(projects),
     hasLocalSessionSource()
       ? getLocalSessionSource().list({
@@ -271,11 +275,11 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
 }
 
 /** 平铺视图(也是「只看某目录」那一节的读法):筛选 → 排序 → 切页,一会话一行。 */
-export async function listSessionHistory(params: SessionHistoryParams = {}): Promise<SessionHistoryPage> {
+export async function listSessionHistory(viewer: Viewer, params: SessionHistoryParams = {}): Promise<SessionHistoryPage> {
   const sort = params.sort ?? 'updated';
   const limit = params.limit ?? DEFAULT_LIMIT;
   const offset = params.offset ?? 0;
-  const { matching, countsBySource, countsByStatus, directories, local } = await collect(params);
+  const { matching, countsBySource, countsByStatus, directories, local } = await collect(viewer, params);
   const sorted = matching.sort(compareSessionHistoryRows(sort));
   return {
     // 切页在排序**之后**:第 n 页就是全集里排好序的那一截,❌ 先切再排。
@@ -294,13 +298,14 @@ export async function listSessionHistory(params: SessionHistoryParams = {}): Pro
  * 没有目录的会话(独立任务 / 读不出 cwd 的原件)拢成 key 为 '' 的一节,展开时用 `directory: null` 取。
  */
 export async function listSessionHistoryDirectories(
+  viewer: Viewer,
   params: SessionHistoryDirectoryParams = {}
 ): Promise<SessionHistoryDirectoryPage> {
   const sort = params.sort ?? 'updated';
   const limit = params.limit ?? DEFAULT_LIMIT;
   const offset = params.offset ?? 0;
   const perDirectory = params.sessionsPerDirectory ?? 0;
-  const { matching, countsBySource, countsByStatus, directories, local, groupOf } = await collect(params);
+  const { matching, countsBySource, countsByStatus, directories, local, groupOf } = await collect(viewer, params);
 
   const buckets = new Map<string | null, SessionHistoryDirectoryRow>();
   for (const row of matching) {

@@ -1,4 +1,4 @@
-import { and, eq, isNull, or, type SQL } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { currentAccountUserId } from '../apps/account-token';
@@ -16,12 +16,9 @@ import { currentAccountUserId } from '../apps/account-token';
  * - when no record says who created it, the first account that opens it (`claimSessionForAccount`).
  *
  * null = not known yet: listed to every account until one opens it.
+ *
+ * Reads that show sessions to someone go through account-sessions.ts; this file is the write side.
  */
-export function visibleToCurrentAccount(): SQL {
-  const owner = currentAccountUserId();
-  return owner ? or(isNull(sessions.ownerUserId), eq(sessions.ownerUserId, owner))! : isNull(sessions.ownerUserId);
-}
-
 export class SessionOfAnotherAccountError extends Error {
   readonly code = 'session_of_another_account';
   constructor(sessionId: string) {
@@ -63,20 +60,4 @@ export function backfillSessionOwners(creators: ReadonlyMap<string, string>): nu
     }
   });
   return filled;
-}
-
-/**
- * The same rule for raw SQL over `sessions` (search): `alias` names the sessions row. Append to a WHERE with AND and
- * bind the returned params in order.
- */
-export function visibleToCurrentAccountRaw(alias: string): { sql: string; params: string[] } {
-  const owner = currentAccountUserId();
-  return owner
-    ? { sql: `(${alias}.owner_user_id IS NULL OR ${alias}.owner_user_id = ?)`, params: [owner] }
-    : { sql: `${alias}.owner_user_id IS NULL`, params: [] };
-}
-
-/** Whether the session with this owner is listed to the signed-in account (null owner: not known yet, listed). */
-export function isVisibleToCurrentAccount(ownerUserId: string | null | undefined): boolean {
-  return !ownerUserId || ownerUserId === currentAccountUserId();
 }

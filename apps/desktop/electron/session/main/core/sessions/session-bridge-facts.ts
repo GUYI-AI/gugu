@@ -7,6 +7,7 @@ import { getSessions } from '@main/core/sessions/getSessions'
 import { sessionPlatformModels } from './platform-model-selection'
 import { sessionReportedModels } from './session-reported-model'
 import { sessionModelFromDecision, type SessionModel } from './session-model-fact'
+import { signedInViewer } from './account-sessions'
 
 // Workspace sessions belong in the task list and carry no project name.
 function projectNames(projects: ReadonlyArray<{ id: string; name: string; kind?: string | null }>) {
@@ -51,7 +52,7 @@ type HostSessionDigestEntry = DeviceSessionDigestEntry & Required<Pick<DeviceSes
 export function sessionpageSessionDigest(limit: number): HostSessionDigestEntry[] {
   refreshDigestAgents()
   const agents = digestAgents
-  const { projects, sessions } = listSessionStates(limit, { schedules: false })
+  const { projects, sessions } = listSessionStates(signedInViewer(), limit, { schedules: false })
   const names = projectNames(projects)
   return sessions.map(session => ({
     nativeInputVersion: session.nativeInputVersion,

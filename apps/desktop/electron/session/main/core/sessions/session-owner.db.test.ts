@@ -17,6 +17,9 @@ const { getSessionsForProject } = await import('./getSessionsForProject');
 const {
   backfillSessionOwners, claimSessionForAccount, ownerForNewSession, SessionOfAnotherAccountError,
 } = await import('./session-owner');
+const {
+  accountSessionsSql, onAccountSessions, otherAccountSessionIds, requireAccountSession, shownSessionIds,
+} = await import('./account-sessions');
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 const ownerOf = (id: string) =>
@@ -41,14 +44,32 @@ afterEach(() => {
 });
 
 describe('session ownership', () => {
-  it('lists only the signed-in account’s sessions, and those no account holds yet', async () => {
-    mocks.account = 'alice';
-    expect(ids(await getSessionsForProject('p'))).toEqual(['of-a', 'unknown']);
-    expect(ids(await getAccountSessions())).toEqual(['of-a', 'unknown']);
+  it('lists only the sessions the viewer is shown, and those no account holds yet', async () => {
+    const alice = { accountUserId: 'alice' }, bob = { accountUserId: 'bob' }, nobody = { accountUserId: null };
+    expect(ids(await getSessionsForProject(alice, 'p'))).toEqual(['of-a', 'unknown']);
+    expect(ids(await getAccountSessions(alice))).toEqual(['of-a', 'unknown']);
+    expect(ids(await getSessionsForProject(bob, 'p'))).toEqual(['of-b', 'unknown']);
+    expect(ids(await getSessionsForProject(nobody, 'p'))).toEqual(['unknown']);
+    expect([...shownSessionIds(bob)].sort()).toEqual(['of-b', 'unknown']);
+    expect([...otherAccountSessionIds(bob, ['of-a', 'of-b', 'unknown', 'missing'])]).toEqual(['of-a']);
+  });
+
+  it('refuses another account’s session by id, and lets its own, an unclaimed and a missing one through', () => {
+    const bob = { accountUserId: 'bob' };
+    expect(() => requireAccountSession(bob, 'of-a')).toThrow(SessionOfAnotherAccountError);
+    for (const id of ['of-b', 'unknown', 'missing']) expect(() => requireAccountSession(bob, id)).not.toThrow();
     mocks.account = 'bob';
-    expect(ids(await getSessionsForProject('p'))).toEqual(['of-b', 'unknown']);
-    mocks.account = null;
-    expect(ids(await getSessionsForProject('p'))).toEqual(['unknown']);
+    const opened: string[] = [];
+    const open = onAccountSessions((id: string) => [id], (id: string) => { opened.push(id); return id; });
+    expect(() => open('of-a')).toThrow(SessionOfAnotherAccountError);
+    expect(open('of-b')).toBe('of-b');
+    expect(opened).toEqual(['of-b']);
+  });
+
+  it('gives raw SQL the same table', () => {
+    const shown = accountSessionsSql({ accountUserId: 'alice' });
+    const rows = fixture.sqlite.prepare(`WITH ${shown.sql} SELECT id FROM account_sessions ORDER BY id`).all(...shown.params) as Array<{ id: string }>;
+    expect(rows.map((row) => row.id)).toEqual(['of-a', 'unknown']);
   });
 
   it('claims a session no account holds once, and refuses another account’s', () => {

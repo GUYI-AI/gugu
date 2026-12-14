@@ -117,7 +117,7 @@ describe('task content search (turn_text, written from each session timeline)', 
     expect(found('登录')).toEqual(['请帮我修复登录页面的 crash']);
     expect(found('deployment')).toEqual(['The deployment script is fixed.']);
     expect(found('secret')).toEqual([]);
-    const [hit] = await searchService.searchSessionTurns('crash');
+    const [hit] = await searchService.searchSessionTurns({ accountUserId: null }, 'crash');
     expect(hit).toMatchObject({ sessionId: 's1', projectId: 'p1', title: 'Task one', role: 'user', archived: false, itemId: 'u' });
   });
 

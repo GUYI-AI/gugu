@@ -13,6 +13,12 @@ const dbMocks = vi.hoisted(() => ({
   select: vi.fn(),
 }));
 
+// Which account may act on which session is account-sessions.ts's (session-owner.db.test.ts); here every one may.
+vi.mock('../sessions/account-sessions', () => ({
+  signedInViewer: () => ({ accountUserId: null }),
+  requireAccountSession: () => undefined,
+  shownSessionIds: () => ({ has: () => true }),
+}));
 vi.mock('@main/core/repository/provider-repository-service', () => ({
   providerRepositoryService: {
     resolveProject: vi.fn(),

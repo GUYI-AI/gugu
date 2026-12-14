@@ -3,6 +3,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { identityKeys } from '@gugu/session-core/session-record';
 import type { ActivityEvent, ActivityQuery } from '../../../../foundation/activity-contract';
 import { activityJournal } from './collector';
+import { requireAccountSession, shownSessionIds, signedInViewer } from '../sessions/account-sessions';
 
 export type ActivityAction = ({ action: 'activity_list' } & ActivityQuery)
   | { action: 'activity_context'; event_id: string; before_seq?: number };
@@ -11,15 +12,23 @@ export function isActivityAction(action: { action: string }): action is Activity
 }
 export async function runActivityAction(action: ActivityAction) {
   const journal = activityJournal();
+  const viewer = signedInViewer();
   if (action.action === 'activity_list') {
     const { action: _, ...query } = action;
     // Events name no local project: that id never leaves this machine.
     const listed = journal.list(query);
-    return { ...listed, events: listed.events.map(({ project_id: _local, ...event }) => event) };
+    // Only the viewer's sessions' events, and this machine's own (account-sessions.ts). A page can come back short;
+    // its cursor still continues where the journal stopped.
+    const shown = shownSessionIds(viewer);
+    const mine = (sessionId: string | null | undefined) => !sessionId || shown.has(sessionId);
+    return { ...listed,
+      events: listed.events.filter((event) => mine(event.session_id)).map(({ project_id: _local, ...event }) => event),
+      session_titles: Object.fromEntries(Object.entries(listed.session_titles).filter(([sessionId]) => mine(sessionId))) };
   }
   const event = journal.get(z.string().min(1).max(512).parse(action.event_id));
   const sessionId = event.session_id;
   if (!sessionId) throw new Error('This activity has no session context; use its source object');
+  requireAccountSession(viewer, sessionId);
   // The only path that opens a transcript. Kept dynamically separate from metadata queries.
   const before = z.number().int().nonnegative().optional().parse(action.before_seq);
   if (before === undefined && event.kind === 'session.turn_recorded' && event.related_object_id) {

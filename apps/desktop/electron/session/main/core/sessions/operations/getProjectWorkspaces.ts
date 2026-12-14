@@ -1,7 +1,8 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { workspaceRegistry } from '@main/core/workspaces/workspace-registry';
 import { db } from '@main/db/client';
-import { sessions, projects, workspaces } from '@main/db/schema';
+import { projects, workspaces } from '@main/db/schema';
+import { accountSessions, type Viewer } from '../account-sessions';
 import type { ProjectWorkspace } from '@main/core/workspaces/project-workspace';
 import { resolveWorkspaceKind } from '../../workspaces/resolve-workspace-kind';
 import { sessionName } from '../session-name';
@@ -14,7 +15,7 @@ import { sessionName } from '../session-name';
  * Deduplicates by workspace ID (sessions pointing at the project-root workspace
  * are covered by the project-root entry).
  */
-export async function getProjectWorkspaces(projectId: string): Promise<ProjectWorkspace[]> {
+export async function getProjectWorkspaces(viewer: Viewer, projectId: string): Promise<ProjectWorkspace[]> {
   // 1. Resolve the repository workspace ID for this project.
   const [projectRow] = await db
     .select({ repositoryWorkspaceId: projects.repositoryWorkspaceId })
@@ -25,8 +26,10 @@ export async function getProjectWorkspaces(projectId: string): Promise<ProjectWo
   const repositoryWorkspaceId = projectRow?.repositoryWorkspaceId ?? null;
 
   // 2. Load all workspaces linked through non-archived sessions for this project,
-  //    joining the session title for display purposes.
+  //    joining the session title for display purposes. Only the sessions `viewer` is shown (account-sessions.ts).
+  const s = accountSessions(viewer);
   const sessionWsRows = await db
+    .with(s)
     .select({
       wsId: workspaces.id,
       wsKind: workspaces.kind,
@@ -36,12 +39,12 @@ export async function getProjectWorkspaces(projectId: string): Promise<ProjectWo
       wsConfig: workspaces.config,
       wsLinesAdded: workspaces.linesAdded,
       wsLinesDeleted: workspaces.linesDeleted,
-      sessionId: sessions.id,
-      sessionConfig: sessions.config,
+      sessionId: s.id,
+      sessionConfig: s.config,
     })
-    .from(sessions)
-    .innerJoin(workspaces, eq(sessions.workspaceId, workspaces.id))
-    .where(and(eq(sessions.projectId, projectId), isNull(sessions.archivedAt)));
+    .from(s)
+    .innerJoin(workspaces, eq(s.workspaceId, workspaces.id))
+    .where(and(eq(s.projectId, projectId), isNull(s.archivedAt)));
 
   // 3. If repositoryWorkspaceId exists, load it separately so we always have it
   //    even when no session points to it yet.

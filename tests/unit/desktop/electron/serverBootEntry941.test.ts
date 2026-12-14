@@ -30,7 +30,7 @@ const entry = path.resolve(__dirname, '../../../../apps/desktop/electron/session
 interface SessionProjectionSources {
   getSessions: (options?: { includeArchived?: boolean }) => Promise<unknown[]>
   getProjects: () => Promise<unknown[]>
-  listSessionStates: (limit: number, options: { schedules: boolean }) => { projects: unknown[]; sessions: unknown[] }
+  listSessionStates: (viewer: { accountUserId: string | null }, limit: number, options: { schedules: boolean }) => { projects: unknown[]; sessions: unknown[] }
   agentIdsBySession: () => Promise<Map<string, string>>
   sessionPlatformModels?: (ids: readonly string[]) => Promise<Map<string, SessionPlatformModel | undefined>>
   sessionReportedModels?: (ids: readonly string[]) => Promise<Map<string, ReportedSessionModel>>
@@ -80,6 +80,8 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     './core/boot-tasks': { sessionBootTasks: sessions },
     '@main/core/session-timeline/service': { listSessionStates: projection?.listSessionStates ?? (() => ({ projects: [], sessions: states })), activeSessionStates: () => states },
     // Model facts cross the bridge as data. An unmodelled import's no-op proxy is not a model/store result.
+    // The digest is read for the signed-in account (account-sessions.ts); nobody is signed in here.
+    './account-sessions': { signedInViewer: () => ({ accountUserId: null }) },
     './session-model-fact': { sessionModelFromDecision },
     './platform-model-selection': { sessionPlatformModels: projection?.sessionPlatformModels ?? (async () => new Map()) },
     './session-reported-model': { sessionReportedModels: projection?.sessionReportedModels ?? (async () => new Map()) },
@@ -510,7 +512,7 @@ describe('real session host boot entry', () => {
     })
     expect(initial).not.toHaveProperty('agentUserId')
     expect(result.digest(2)).toEqual([initial])
-    expect(listSessionStates).toHaveBeenLastCalledWith(2, { schedules: false })
+    expect(listSessionStates).toHaveBeenLastCalledWith({ accountUserId: null }, 2, { schedules: false })
     expect(agentIdsBySession).toHaveBeenCalledOnce()
     roster.resolve(new Map([['task', 'user:agent-1']]))
     await new Promise<void>(resolve => setImmediate(resolve))

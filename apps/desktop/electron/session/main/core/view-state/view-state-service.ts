@@ -1,8 +1,8 @@
 import { asc, eq, sql } from 'drizzle-orm';
-import { isVisibleToCurrentAccount } from '../sessions/session-owner';
+import { accountSessions, signedInViewer, type Viewer } from '../sessions/account-sessions';
 import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import { db } from '@main/db/client';
-import { kv, projects, sessions } from '@main/db/schema';
+import { kv, projects } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { sanitizeNavigationSnapshotForRestore, type RestoredSessionState } from './navigation-restore';
 
@@ -87,14 +87,12 @@ export function viewStateSnapshot(): Record<string, unknown> {
  * (归档会保留行)。项目也不在这台机器上 = 会话在
  * 别的机器上(咕咕 server、别的电脑):这里不知道它的死活,❌ 当成删了 —— 由那台机器说了算。
  */
-async function restoredSessionState(sessionId: string, projectId: string): Promise<RestoredSessionState> {
-  const [row] = await db
-    .select({ archivedAt: sessions.archivedAt, ownerUserId: sessions.ownerUserId })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId))
-    .limit(1);
-  // Another account's session is not this account's to land on (session-owner.ts): restored like an archived one.
-  if (row) return row.archivedAt || !isVisibleToCurrentAccount(row.ownerUserId) ? 'archived' : 'live';
+async function restoredSessionState(viewer: Viewer, sessionId: string, projectId: string): Promise<RestoredSessionState> {
+  // Read among the sessions `viewer` is shown (account-sessions.ts): another account's session is one this account does
+  // not have, so its page is not landed on, the same as a deleted one.
+  const s = accountSessions(viewer);
+  const [row] = await db.with(s).select({ archivedAt: s.archivedAt }).from(s).where(eq(s.id, sessionId)).limit(1);
+  if (row) return row.archivedAt ? 'archived' : 'live';
   if (!projectId) return 'deleted';
   const [project] = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).limit(1);
   return project ? 'deleted' : 'elsewhere';
@@ -118,7 +116,7 @@ export const viewStateService = {
       ?.viewParams?.session;
     const sessionId = session?.sessionId;
     const projectId = typeof session?.projectId === 'string' ? session.projectId : '';
-    const state = typeof sessionId === 'string' && sessionId ? await restoredSessionState(sessionId, projectId) : 'live';
+    const state = typeof sessionId === 'string' && sessionId ? await restoredSessionState(signedInViewer(), sessionId, projectId) : 'live';
     return sanitizeNavigationSnapshotForRestore(snapshot, () => state);
   },
 

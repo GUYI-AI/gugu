@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 
+// Which account may open which session is account-sessions.ts's (session-owner.db.test.ts); these verbs run past it.
+vi.mock('../sessions/account-sessions', () => ({
+  signedInViewer: () => ({ accountUserId: null }),
+  onAccountSessions: (_ids: unknown, verb: unknown) => verb,
+  requireAccountSession: () => undefined,
+}));
 vi.mock('../sessions/session-conversation-read', () => ({
   markNativeConversationVisible: vi.fn(), nativeConversationUnread: () => [], nativeOwnerNotificationUnread: () => [],
 }));

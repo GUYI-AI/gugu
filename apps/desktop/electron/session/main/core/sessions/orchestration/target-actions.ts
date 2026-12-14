@@ -22,6 +22,7 @@ import {
   sessionPreview,
   snapshot,
 } from './rows';
+import { accountSessions, type Viewer } from '../account-sessions';
 import { stopSessionTransport } from '../session-transport-stop';
 
 /** The parent relation defines children, including a parent on another device. */
@@ -40,25 +41,28 @@ async function listChildren(rows: SessionRow[], parentSessionId: string, signal?
 }
 
 /** Filter children in SQLite before decoding configs; model/runtime/preview reads wait for the selected page. */
-export async function childMetadata(parentSessionId: string, signal?: AbortSignal) {
-  const storedConfig = sql`case when json_valid(${sessions.config}) then ${sessions.config} else '{}' end`;
-  const parent = sql`coalesce(${sessions.parentSessionId}, json_extract(${storedConfig}, '$.parentRemote.sessionId'),
+export async function childMetadata(viewer: Viewer, parentSessionId: string, signal?: AbortSignal) {
+  const s = accountSessions(viewer);
+  const storedConfig = sql`case when json_valid(${s.config}) then ${s.config} else '{}' end`;
+  const parent = sql`coalesce(${s.parentSessionId}, json_extract(${storedConfig}, '$.parentRemote.sessionId'),
     case when json_extract(${storedConfig}, '$.spawnedByRemote.nested') = 1 then json_extract(${storedConfig}, '$.spawnedByRemote.sessionId') end)`;
-  const rows = await db.select().from(sessions).where(sql`${parent} = ${parentSessionId}`);
+  const rows = await db.with(s).select().from(s).where(sql`${parent} = ${parentSessionId}`);
   signal?.throwIfAborted();
   // Schema-invalid/future config has the same null semantics as the ordinary row reader.
   return childrenOf(rows, parentSessionId).map(row => sessionMetadata(row)).sort(byLastActiveDesc);
 }
 
 /** One page batch owns one sessions query, one summaries read and bounded model-KV reads. */
-export async function readSessionDetails(sessionIds: unknown, signal?: AbortSignal) {
+export async function readSessionDetails(viewer: Viewer, sessionIds: unknown, signal?: AbortSignal) {
   if (!Array.isArray(sessionIds) || sessionIds.length > SESSION_DETAILS_BATCH_SIZE
     || !sessionIds.every((id: unknown): id is string => typeof id === 'string' && id.length > 0)) {
     throw new Error(`get_many requires at most ${SESSION_DETAILS_BATCH_SIZE} session ids`);
   }
   if (!sessionIds.length) return [];
   signal?.throwIfAborted();
-  const rows = await db.select().from(sessions).where(inArray(sessions.id, [...new Set(sessionIds)]));
+  // Among the sessions `viewer` is shown (account-sessions.ts): another account's reads as not on this machine.
+  const s = accountSessions(viewer);
+  const rows = await db.with(s).select().from(s).where(inArray(s.id, [...new Set(sessionIds)]));
   const byId = new Map(rows.map(row => [row.id, row]));
   const [summaries, models, reported] = await Promise.all([readAcpSessionSummaries(), sessionPlatformModels(sessionIds), sessionReportedModels(sessionIds)]);
   // Bound preview I/O and write by index to retain request order.

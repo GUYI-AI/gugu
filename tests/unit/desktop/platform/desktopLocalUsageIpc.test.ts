@@ -40,7 +40,7 @@ describe('desktop usage IPC', () => {
     await expect(electronPlatform.getLocalUsageSnapshot!(range)).resolves.toBe(snapshot)
     expect(invoke.mock.calls).toEqual([['usage.localDaily', range]])
     expect(invoke.mock.calls[0][1]).toBe(range)
-    expect(build).toHaveBeenCalledWith(range)
+    expect(build).toHaveBeenCalledWith({ accountUserId: null }, range)
   })
 
   it('preserves a main rejection and the failure when the local bridge is unavailable', async () => {
