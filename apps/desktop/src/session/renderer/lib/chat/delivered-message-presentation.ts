@@ -236,7 +236,9 @@ function dataUrlOf(blob: Blob): Promise<string | null> {
 async function thumbOf(source: Parameters<typeof sentFileCopy>[0]): Promise<Blob | null> {
   const [{ sessionThumb }, { nextAttachmentChange }] = await Promise.all([import('@/lib/attachmentBytes'), import('@/lib/attachmentChanges')]);
   for (;;) {
-    const bytes = await sessionThumb(source);
+    // The replica already logged a failed read. Keep the chip clickable so the viewer can read again.
+    const bytes = await sessionThumb(source).catch(() => null);
+    if (!bytes) return null;
     if (bytes.status === 'ready') return bytes.blob;
     if (bytes.status === 'expired') return bytes.thumb ?? null;
     if (bytes.status !== 'pending' || source.kind !== 'message') return null;
