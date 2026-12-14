@@ -31,7 +31,7 @@ it('advertises live support alongside unchanged controls before the live query a
   const status = controller.sessionMcpStatus('fixture');
   await begun.promise;
   expect(await controller.sessionPanel('fixture')).toEqual({ success: true, data: {
-    servers: [{ name: 'gugu', enabled: true, readOnly: true }, { name: 'fixture-docs', enabled: true }],
+    servers: [{ name: 'gugu', wireKey: 'gugu', enabled: true, readOnly: true }, { name: 'fixture-docs', wireKey: 'fixture-docs', enabled: true }],
     skills: [], dialect: null, granularity: 'per-server', toggleSupported: false, providerId: 'codex', liveStatusSupported: true,
   } });
   expect(fake.peek).toHaveBeenCalledOnce();
@@ -41,6 +41,20 @@ it('advertises live support alongside unchanged controls before the live query a
   ] };
   live.resolve(answer);
   expect(await status).toEqual(answer);
+});
+
+it('uses provider configuration keys for injected rows without changing user-authored keys', async () => {
+  fake.getSessions.mockResolvedValueOnce([{
+    id: 'fixture', providerId: 'codex', runtime: 'acp', mcpSessionServers: ['fixture-docs'],
+    mcpSessionExtensions: { servers: [{ name: 'extension-docs!', extensionId: 'e' }], skills: [] },
+    mcpSessionLibrary: { delivered: ['library-docs!'], leftOut: [] },
+  }]);
+  expect(await controller.sessionPanel('fixture')).toMatchObject({ data: { servers: [
+    { name: 'gugu', wireKey: 'gugu' },
+    { name: 'extension-docs!', wireKey: 'extension_docs_' },
+    { name: 'library-docs!', wireKey: 'library_docs_' },
+    { name: 'fixture-docs', wireKey: 'fixture-docs' },
+  ] } });
 });
 
 it('never consults the runtime for the legacy panel or a live read of an invisible / unsupported session', async () => {

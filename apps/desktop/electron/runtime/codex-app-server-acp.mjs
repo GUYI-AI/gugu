@@ -18,6 +18,7 @@ import { createJsonlReader, jsonlParseError } from './jsonl-reader.mjs'
 import { CODEX_PREPARATION_PREFIX, retryCodexPreparation, codexBackfillWaiting } from '../../../../packages/core/src/local/codex-initialize.mjs'
 import { fileURLToPath } from 'node:url'
 import { GUGU_MCP_CONFIG_KEY } from '../mcp/gugu-mcp-name.mjs'
+import { mcpConfigKey } from '../../../../packages/session-plugins/src/agents/impl/codex/mcp-config-key.ts'
 import { codexSessionContextHooks, sessionContextEnv } from '../../../../packages/session-core/src/agents/plugins/helpers/session-context-hook.ts'
 import { joinPromptText, promptInputItems } from './codex-app-server-prompt.mjs'
 import { historyUnknownError, replayHistoryWithinBudget, resumeReplayRequest } from './codex-app-server-history.mjs'
@@ -337,7 +338,7 @@ function mcpServerOptions(servers) {
   const env = {}
   const keys = new Set()
   for (const server of servers ?? []) {
-    const key = String(server.name ?? '').replace(/[^A-Za-z0-9_]/g, '_')
+    const key = mcpConfigKey(String(server.name ?? ''))
     if (!key || keys.has(key)) throw new Error(`duplicate or empty Codex MCP server key: ${key || '<empty>'}`)
     keys.add(key)
     const url = String(server.url ?? '')
@@ -420,7 +421,7 @@ function mcpConfig(servers) {
 
 /** @param {McpServers} servers */
 function hasGuguServer(servers) {
-  return (servers ?? []).some((server) => String(server?.name ?? '').replace(/[^A-Za-z0-9_]/g, '_') === GUGU_MCP_CONFIG_KEY)
+  return (servers ?? []).some((server) => mcpConfigKey(String(server?.name ?? '')) === GUGU_MCP_CONFIG_KEY)
 }
 
 /** @param {{_meta?: {systemPrompt?: {append?: unknown}}} | null | undefined} params */
@@ -2470,16 +2471,44 @@ function onAppLine(line) {
   else if (message.method) onAppNotification(message)
 }
 
+const MCP_STATUS_TIMEOUT = Symbol('mcp status timeout')
+/** @type {WeakMap<NativeChild, Map<string, Promise<NativeRpc['mcpServerStatus/list'][1] | typeof MCP_STATUS_TIMEOUT>>>} */
+const mcpStatusReads = new WeakMap()
+
+/** @param {NativeChild} native @param {string} threadId */
+function sharedCodexMcpStatus(native, threadId) {
+  let reads = mcpStatusReads.get(native)
+  if (!reads) { reads = new Map(); mcpStatusReads.set(native, reads) }
+  const existing = reads.get(threadId)
+  if (existing) return existing
+
+  // The caller's deadline does not cancel the app-server scan. Keep one bounded answer for all opens
+  // until the native request settles or its process exits. Do not add waiters to a hung scan after timeout.
+  const request = appRequest('mcpServerStatus/list', { threadId, detail: 'toolsAndAuthOnly', limit: 128 }, null)
+  /** @type {NodeJS.Timeout | undefined} */ let timer
+  const deadline = new Promise(resolve => {
+    timer = setTimeout(() => resolve(MCP_STATUS_TIMEOUT), 2200)
+    timer.unref?.()
+  })
+  const finished = () => { clearTimeout(timer); reads.delete(threadId) }
+  void request.then(finished, finished)
+  const bounded = Promise.race([request, /** @type {Promise<typeof MCP_STATUS_TIMEOUT>} */ (deadline)])
+  reads.set(threadId, bounded)
+  return bounded
+}
+
 /** @param {RpcId} id @param {{sessionId?: string}} params */
 async function readReadyCodexMcpStatus(id, params) {
-  // A status read must never call ensureApp or start/load/resume a thread.
+  // A status read must never start a native process or load/resume a thread.
   const threadId = sessionId
-  if (!established || !app?.stdin.writable || !threadId || params.sessionId !== threadId) {
+  const native = app
+  if (!established || !native?.stdin.writable || !threadId || params.sessionId !== threadId) {
     return respond(id, { kind: 'not-running' })
   }
   try {
-    const reply = await appRequest('mcpServerStatus/list', { threadId, detail: 'toolsAndAuthOnly', limit: 128 }, 2200)
-    if (!established || threadId !== sessionId) return respond(id, { kind: 'not-running' })
+    const reply = await sharedCodexMcpStatus(native, threadId)
+    if (!established || native !== app || threadId !== sessionId) return respond(id, { kind: 'not-running' })
+    if (reply === MCP_STATUS_TIMEOUT) return respond(id, { kind: 'timeout' })
     if (!Array.isArray(reply?.data)) return respond(id, { kind: 'unavailable' })
     const servers = reply.data.slice(0, 128).flatMap(server =>
       typeof server?.name === 'string' && server.name.length > 0 && server.name.length <= 256

@@ -70,11 +70,11 @@ Object.defineProperty(window, 'electronAPI', {
       : channel === 'mcp.sessionPanel' ? { success: true, data: {
         providerId: active.agents[0].id, liveStatusSupported: true, skills: [], toggleSupported: true, dialect: active.agents[0].id, granularity: 'per-server',
         servers: [
-          { name: 'gugu', enabled: true, readOnly: true },
-          { name: 'github', enabled: true },
+          { name: 'gugu', wireKey: 'gugu', enabled: true, readOnly: true },
+          { name: 'github', wireKey: 'github', enabled: true },
           { name: 'docs', enabled: false },
-          { name: 'team-notes', enabled: true, readOnly: true, library: 'delivered' },
-          { name: 'gugu', enabled: false, readOnly: true, library: 'collides', libraryWith: 'gugu' },
+          { name: 'team-notes', wireKey: 'team_notes', enabled: true, readOnly: true, library: 'delivered' },
+          { name: 'gugu', wireKey: 'gugu', enabled: false, readOnly: true, library: 'collides', libraryWith: 'gugu' },
         ],
       } } : [],
     eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '',
@@ -298,7 +298,7 @@ it('does not request a machine update when a remote host lacks the optional live
     if (channel !== 'mcp.sessionPanel') return window.electronAPI!.invoke(channel, ...args);
     return { success: true, data: {
       providerId: 'codex', skills: [], toggleSupported: true, dialect: 'codex', granularity: 'per-server',
-      servers: [{ name: 'github', enabled: true }],
+      servers: [{ name: 'github', wireKey: 'github', enabled: true }],
     } };
   });
   machineRegistry.register('older-machine', [id]);

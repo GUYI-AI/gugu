@@ -15,6 +15,8 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 export interface McpSessionPanelAdapterServer {
   /** Harness configuration key, which is also the stable id sent to reload. */
   name: string;
+  /** Provider-supplied status identifier; never inferred from the display name. */
+  wireKey?: string;
   /** Whether this server was present in the running session. */
   enabled: boolean;
   /** Built-in product servers are visible but never part of the user toggle set. */
@@ -59,11 +61,6 @@ function initialDraft(servers: readonly McpSessionPanelAdapterServer[]) {
 /** 资源库那台撞了咕咕自己的同名一台时,两行同名 —— 行键带上来源。 */
 function rowKey(server: McpSessionPanelAdapterServer) {
   return `${server.library ?? server.extension?.id ?? 'session'}:${server.name}`;
-}
-
-// Codex keys injected servers by their config names. A user's own config keeps its original key.
-function liveKey(server: McpSessionPanelAdapterServer) {
-  return server.readOnly ? server.name.replace(/[^A-Za-z0-9_]/g, '_') : server.name;
 }
 
 /**
@@ -188,9 +185,9 @@ export function McpSessionPanelAdapter({
   const connections = live?.kind === 'ready' && live.servers.length ? live.servers : null;
   const liveNote = (server: McpSessionPanelAdapterServer) => {
     if (!connections || !server.enabled) return null;
-    const key = liveKey(server);
-    const matches = connections.filter(item => item.name === key);
-    const unique = matches.length === 1 && !servers.some(other => other !== server && other.enabled && liveKey(other) === key);
+    const key = server.wireKey;
+    const matches = key === undefined ? [] : connections.filter(item => item.name === key);
+    const unique = matches.length === 1 && !servers.some(other => other !== server && other.enabled && other.wireKey === key);
     const { runtimeStatus, authStatus } = unique ? matches[0] : { runtimeStatus: null, authStatus: null };
     return [
       translate(`mcpSession.runtime.${runtimeStatus ?? 'unknown'}`),

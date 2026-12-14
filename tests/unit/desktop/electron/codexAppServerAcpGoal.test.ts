@@ -20,6 +20,7 @@ const rl = require('node:readline').createInterface({ input: process.stdin })
 rl.on('close', () => process.exit(0))
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
 let goal = null
+const heldStatus = []
 const thread = 'th-goal'
 rl.on('line', (line) => {
   const m = JSON.parse(line)
@@ -30,6 +31,7 @@ rl.on('line', (line) => {
     ...(process.env.FIXTURE_PAGINATED ? { historyMode: 'paginated' } : {}) }, model: 'm' } })
   if (m.method === 'mcpServerStatus/list') {
     if (process.env.FIXTURE_MCP_ROWS) return out({ id: m.id, result: { data: JSON.parse(process.env.FIXTURE_MCP_ROWS) } })
+    if (process.env.FIXTURE_MCP_STATUS === 'hold') { heldStatus.push(m.id); return }
     if (process.env.FIXTURE_MCP_STATUS === 'timeout') return
     if (process.env.FIXTURE_MCP_STATUS === 'unsupported') return out({ id: m.id, error: { code: -32601, message: 'fixture unavailable' } })
     return out({ id: m.id, result: { data: [
@@ -37,6 +39,10 @@ rl.on('line', (line) => {
       { name: 'offline', runtimeStatus: 'failed', authStatus: 'oAuth', httpUrl: 'fixture-hidden' },
       { name: 'legacy', authStatus: 'notLoggedIn' },
     ] } })
+  }
+  if (m.method === 'thread/list' && m.params.cursor === 'release-status') {
+    for (const id of heldStatus.splice(0)) out({ id, result: { data: [] } })
+    return out({ id: m.id, result: { data: [] } })
   }
   if (m.method === 'thread/list') return out({ id: m.id, result: { data: [
     { id: thread, cwd: '/fixture/home', name: 'Named thread', preview: 'ignored', updatedAt: 60 },
@@ -93,7 +99,7 @@ type Update = { sessionUpdate: string; compactionId?: string; status?: string; s
 let dir = ''
 let adapter: ChildProcessWithoutNullStreams | null = null
 
-afterEach(async () => {
+async function stopFixture() {
   const child = adapter
   adapter = null
   if (child && child.exitCode === null && child.signalCode === null) {
@@ -102,7 +108,9 @@ afterEach(async () => {
     await exited
   }
   if (dir) rmSync(dir, { recursive: true, force: true })
-})
+}
+
+afterEach(stopFixture)
 
 function start(extraEnv: NodeJS.ProcessEnv = {}) {
   const raw = join(tmpdir(), `codex-goal-${process.pid}-${Date.now()}`)
@@ -180,6 +188,47 @@ describe('Codex ACP read-only MCP status', () => {
       { method: 'mcpServerStatus/list', params: { threadId: sessionId, detail: 'toolsAndAuthOnly', limit: 128 } },
     ])
     expect(rig.requests().some(x => x.method === 'config/mcpServer/reload')).toBe(false)
+  })
+
+  it('shares one actual native query when the panel closes and reopens before it answers', async () => {
+    const rig = start({ FIXTURE_MCP_STATUS: 'hold' })
+    const sessionId = await openSession(rig)
+    const first = rig.send('_session/mcp_status', { sessionId })
+    // Closing the renderer panel drops only its interest in this reply; native work is still held.
+    const reopened = rig.send('_session/mcp_status', { sessionId })
+    await rig.reply(rig.send('session/list', { cursor: 'release-status' }), 'release native fixture')
+    await expect(rig.reply(reopened, 'reopened panel')).resolves.toEqual({ kind: 'ready', servers: [], truncated: false })
+    await expect(rig.reply(first, 'closed panel reply')).resolves.toEqual({ kind: 'ready', servers: [], truncated: false })
+    expect(rig.requests().filter(x => x.method === 'mcpServerStatus/list')).toHaveLength(1)
+  })
+
+  it('reuses the timed-out result until native work actually finishes, then scans again', async () => {
+    const rig = start({ FIXTURE_MCP_STATUS: 'hold' })
+    const sessionId = await openSession(rig)
+    const read = () => rig.reply(rig.send('_session/mcp_status', { sessionId }), 'MCP status')
+    expect(await read()).toEqual({ kind: 'timeout' })
+    expect(await read()).toEqual({ kind: 'timeout' })
+    expect(rig.requests().filter(x => x.method === 'mcpServerStatus/list')).toHaveLength(1)
+    await rig.reply(rig.send('session/list', { cursor: 'release-status' }), 'complete timed-out native work')
+    const fresh = read()
+    await rig.reply(rig.send('session/list', { cursor: 'release-status' }), 'complete fresh native work')
+    expect(await fresh).toEqual({ kind: 'ready', servers: [], truncated: false })
+    expect(rig.requests().filter(x => x.method === 'mcpServerStatus/list')).toHaveLength(2)
+  }, 15_000)
+
+  it('starts a fresh query after the native process exits and reopens the same thread ID', async () => {
+    const original = start({ FIXTURE_MCP_STATUS: 'hold' })
+    const sessionId = await openSession(original)
+    original.send('_session/mcp_status', { sessionId })
+    await awaitFact('native status request was dispatched', () =>
+      original.requests().find(x => x.method === 'mcpServerStatus/list'))
+    await stopFixture()
+
+    const replacement = start()
+    expect(await openSession(replacement)).toBe(sessionId)
+    expect(await replacement.reply(replacement.send('_session/mcp_status', { sessionId }), 'new native process'))
+      .toMatchObject({ kind: 'ready' })
+    expect(replacement.requests().filter(x => x.method === 'mcpServerStatus/list')).toHaveLength(1)
   })
 
   it.each(['all', 'some'])('marks results partial with %s filtered rows', async (which) => {
