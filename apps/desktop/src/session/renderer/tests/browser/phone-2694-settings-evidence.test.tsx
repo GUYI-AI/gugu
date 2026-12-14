@@ -83,6 +83,18 @@ it.each([['F60', 'model', 'settings-model-pane'], ['F62', 'apps', 'phone-market'
       for (const name of ['Codex', 'Claude Code', 'Gemini CLI', 'Pi']) await expect.element(page.getByText(name, { exact: true })).toBeVisible()
     }
     await capture(flow)
+    if (flow === 'F60') {
+      await page.getByTestId('voice-input-info-open').click()
+      const info = page.getByTestId('voice-input-info-sheet')
+      await expect.element(info).toHaveFocus()
+      await expect.element(info.getByRole('heading')).toHaveTextContent('语音输入')
+      await expect.element(info).toHaveTextContent('语音转文字用的模型')
+      const box = info.element().getBoundingClientRect()
+      expect([box.left, box.right]).toEqual([8, 340])
+      await capture('F60-info')
+      await page.getByTestId('voice-input-info-close').click()
+      await expect.element(info).not.toBeInTheDocument()
+    }
   },
 )
 

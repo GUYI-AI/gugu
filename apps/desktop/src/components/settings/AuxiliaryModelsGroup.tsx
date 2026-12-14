@@ -1,4 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Info, X } from '@/lib/icons';
+import { PhoneSheetHandle } from '@/mobile/PhoneSheetHandle';
+import { IconButton } from '@/components/ui/IconButton';
+import { Sheet } from '@/components/ui/Sheet';
 import { platform } from '@/platform';
 import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { useReplica, type Reading } from '@/lib/replica';
@@ -18,7 +23,6 @@ import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives';
 import { SettingsChoice } from './SettingsChoice';
 import { useMobileShell } from '@/hooks/useMobileShell';
 import { SettingsInfoTitle } from './SettingsInfoTitle';
-import { InfoTooltip } from '@renderer/lib/ui/info-tooltip';
 import { useDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences';
 import { chooseVoiceModel, voiceModels, type VoiceModelList } from '@/lib/voice/voice-models';
 
@@ -47,12 +51,16 @@ function VoiceOnlyAuxiliaryModelsGroup() {
 function VoiceInputModelRow() {
   const { translate } = useSessionMessages();
   const mobile = useMobileShell();
+  const { t } = useTranslation();
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoTitleId = useId();
+  const closeInfo = () => setInfoOpen(false);
   const list = useReplica(voiceModels, []);
   const picked = useDevicePreferences().voiceInputModel;
   if (noVoiceModels(list)) return null;
   const label = translate('customModels.voiceInput');
   const hint = translate('customModels.voiceInputHint');
-  return <SettingsRow data-testid="settings-voice-input-model"
+  return <><SettingsRow data-testid="settings-voice-input-model"
     title={mobile ? label : <SettingsInfoTitle label={label} hint={hint} />}
     control={<><SettingValue reading={list} placeholder="h-8 w-[200px]">
       {(value) => {
@@ -72,7 +80,18 @@ function VoiceInputModelRow() {
           </SelectContent>
         </Select>;
       }}
-    </SettingValue>{mobile && <InfoTooltip label={label} content={hint} />}</>} />;
+    </SettingValue>{mobile && <IconButton size="sm" className="gg-phone-settings-info-button" aria-label={label} data-testid="voice-input-info-open" onClick={() => setInfoOpen(true)}><Info /></IconButton>}</>} />
+    {mobile && <Sheet open={infoOpen} onClose={closeInfo} mobileFitContent dimNested focusFrame testId="voice-input-info-sheet" titleId={infoTitleId}>
+      <PhoneSheetHandle onDismiss={closeInfo} />
+      <div className="gg-phone-settings-info-body">
+        <div className="gg-phone-settings-info-head">
+          <h2 id={infoTitleId}>{label}</h2>
+          <IconButton size="md" aria-label={t('dialog.close')} data-testid="voice-input-info-close" onClick={closeInfo}><X /></IconButton>
+        </div>
+        <p>{hint}</p>
+      </div>
+    </Sheet>}
+  </>;
 }
 
 const PLATFORM_PREFIX = 'platform:';

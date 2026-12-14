@@ -1,9 +1,13 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { replica, useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
 import { formatBytes } from '@gugu/core/cloud/serverMachineHealth'
-import { Monitor } from '@/lib/icons'
+import { Info, Monitor, X } from '@/lib/icons'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import { PhoneSheetHandle } from '@/mobile/PhoneSheetHandle'
+import { IconButton } from '../ui/IconButton'
+import { Sheet } from '../ui/Sheet'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import { messageForUser } from '@/lib/userFacingError'
 import { markFileStorage, readFileStorageOverview, type FileStorageClass, type FileStorageOverview } from '../../lib/fileStorage'
@@ -40,6 +44,10 @@ const fileStorageOverview = replica({
 
 export function FileStorageDashboard() {
   const { t } = useTranslation('settings')
+  const { t: tCommon } = useTranslation()
+  const mobile = useMobileShell()
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const rulesTitleId = useId()
   const reading = useReplica(fileStorageOverview, [])
   const overview = reading.state === 'value' ? reading.value : null
   const [actionFailed, setFailed] = useState('')
@@ -85,6 +93,10 @@ export function FileStorageDashboard() {
       .finally(() => setBusy(false))
   }
 
+  const rulesLabel = t('fileStorage.dashboard.keptRuleLabel')
+  const rules = overview.expiry ? t('fileStorage.dashboard.keptRule', { size: size(overview.expiry.large_file_bytes), days: Math.round(overview.expiry.idle_seconds / 86400) })
+    : t('fileStorage.dashboard.keptRuleNoExpiry')
+  const closeRules = () => setRulesOpen(false)
   const segments = storageBarSegments(overview)
   // A machine that keeps no file has nothing to say here.
   const machines = overview.machines.filter((machine) => Number(machine.files) > 0)
@@ -136,9 +148,9 @@ export function FileStorageDashboard() {
             <span key={name} data-testid={`file-storage-legend-${name}`} className="inline-flex items-center">
               <span aria-hidden className={`mr-[6px] size-2 rounded-full ${SWATCH[name]}`} />
               <span className="gg-phone-file-class-name">{classLabel(name)}</span>
-              {name === 'kept' && <span className="ml-1 inline-flex"><InfoTooltip label={t('fileStorage.dashboard.keptRuleLabel')} contentClassName="max-w-sm"
-                content={overview.expiry ? t('fileStorage.dashboard.keptRule', { size: size(overview.expiry.large_file_bytes), days: Math.round(overview.expiry.idle_seconds / 86400) })
-                  : t('fileStorage.dashboard.keptRuleNoExpiry')} /></span>}
+              {name === 'kept' && <span className="gg-phone-file-rules-trigger ml-1 inline-flex">{mobile
+                ? <IconButton size="sm" className="gg-phone-settings-info-button" aria-label={rulesLabel} data-testid="file-storage-rules-open" onClick={() => setRulesOpen(true)}><Info /></IconButton>
+                : <InfoTooltip label={rulesLabel} contentClassName="max-w-sm" content={rules} />}</span>}
               <span className="gg-phone-file-facts">
                 <b className="ml-1 font-medium text-[var(--fg)]">{size(overview.classes[name].bytes)}</b>
                 <span className="ml-1">{t('fileStorage.dashboard.files', { count: overview.classes[name].count })}</span>
@@ -148,6 +160,16 @@ export function FileStorageDashboard() {
         </div>
       </section>
 
+      {mobile && <Sheet open={rulesOpen} onClose={closeRules} mobileFitContent dimNested focusFrame testId="file-storage-rules-sheet" titleId={rulesTitleId}>
+        <PhoneSheetHandle onDismiss={closeRules} />
+        <div className="gg-phone-settings-info-body">
+          <div className="gg-phone-settings-info-head">
+            <h2 id={rulesTitleId}>{rulesLabel}</h2>
+            <IconButton size="md" aria-label={tCommon('dialog.close')} data-testid="file-storage-rules-close" onClick={closeRules}><X /></IconButton>
+          </div>
+          <p>{rules}</p>
+        </div>
+      </Sheet>}
       {renderExpiringFiles(overview.expiring)}
 
       {machines.length > 0 && dashboardSection(t('fileStorage.dashboard.machinesTitle'), t('fileStorage.dashboard.machinesNote'),

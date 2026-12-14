@@ -183,13 +183,23 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
       expiring: ['会话.png', '手机端走查.md', '草稿.md', '对照图.png', '键盘测试.txt'].map((name, index) => ({
         item_id: `file-${index}`, chat_id: chatId, expires_at: new Date(Date.now() + (index - 0.5) * 86_400_000).toISOString(),
         bytes: [16_000, 124_000, 41_000, 685_000, 16_000][index]!, class: 'temporary', file_name: name,
-      })), machines: [], expiry: null,
+      })), machines: [], expiry: { large_file_bytes: 1_048_576, idle_seconds: 30 * 86_400 },
     };
     await page.getByTestId('settings-nav-files').click();
     const files = page.getByTestId('phone-settings-files');
     await expect.element(page.getByTestId('file-storage-total')).toBeVisible();
     await expect.element(page.getByTestId('file-storage-files')).toHaveTextContent('会话.png');
     await capture('F56');
+    await page.getByTestId('file-storage-rules-open').click();
+    const rules = page.getByTestId('file-storage-rules-sheet');
+    await expect.element(rules).toBeVisible();
+    await expect.element(rules).toHaveFocus();
+    await expect.element(rules).toHaveTextContent('1 MB');
+    const rulesBox = rules.element().getBoundingClientRect();
+    expect([rulesBox.left, rulesBox.right]).toEqual([8, 340]);
+    await capture('F56-info');
+    await page.getByTestId('file-storage-rules-close').click();
+    await expect.element(rules).not.toBeInTheDocument();
     await userEvent.click(files.element().querySelector<HTMLButtonElement>('.gg-pane-header button')!);
     await page.getByTestId('settings-nav-general').click();
     const general = page.getByTestId('phone-settings-general');

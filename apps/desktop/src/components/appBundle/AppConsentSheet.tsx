@@ -21,6 +21,7 @@ import { Check } from '../../lib/icons'
 import { DispatchSheet } from '../chat/DispatchSheet'
 import { AppDevicePickerLayer } from '../../session/renderer/features/apps/app-device-picker'
 import { SelectionLineLayer } from '../../session/renderer/features/sessions/annotations/selection-line'
+import '../settings/settings-content.css'
 
 type Ask = Extract<AppConsentEventDetail, { type: 'ask' }>
 
@@ -94,6 +95,9 @@ function InstallConsentSheet() {
   }, [])
 
   if (!ask) return null
+  const marketSource = mobile ? translateSessionMessage('apps.consentFromMarket') : ''
+  const hasMobileSource = mobile && ask.description.startsWith(`${marketSource}\n\n`)
+  const permissions = hasMobileSource ? ask.description.slice(marketSource.length + 2) : ask.description
   const answer = (outcome: AppConsentAnswerDetail['outcome']) => {
     setAsks((now) => now.filter((one) => one.requestId !== ask.requestId))
     const detail: AppConsentAnswerDetail = {
@@ -130,15 +134,16 @@ function InstallConsentSheet() {
   return (
     // The visible title names the sheet (`titleId`): without it the sheet adds a hidden copy, and the title is read twice.
     <Sheet onClose={() => answer('dismissed')} desktopWidth="440px" mobileFitContent={mobile} focusFrame={mobile} testId="app-consent-sheet" titleId={titleId} zIndex="var(--z-settings-modal)">
-      <div className={mobile ? "flex min-h-0 flex-1 flex-col gap-3 !px-5 !pt-5 !pb-[max(20px,env(safe-area-inset-bottom))]" : "flex min-h-0 flex-1 flex-col gap-3 !p-5"}>
-        <div className="flex items-center gap-2">
+      <div className={mobile ? "gg-phone-install-consent flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-1 flex-col gap-3 !p-5"}>
+        <div className="gg-phone-install-requester flex items-center gap-2">
           {ask.requester ? <RequesterFace requester={ask.requester} /> : null}
           <div id={titleId} className="min-w-0 text-[length:var(--font-title)] font-semibold text-[var(--fg)]">
             {ask.title}
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto text-[length:var(--font-body)] text-[var(--text-secondary)]">
-          <ConsentBody description={ask.description} details={ask.details} />
+        <div className="gg-phone-install-copy min-h-0 flex-1 overflow-auto text-[length:var(--font-body)] text-[var(--text-secondary)]">
+          {hasMobileSource && <p className="gg-phone-install-origin">{marketSource}</p>}
+          <ConsentBody description={permissions} details={ask.details} />
           {ask.alsoOn?.length ? (
             // owner 10-27「不关心给哪些 agent，关心给哪些设备」: one list of computers, each row the machine picker's own
             // (`MachineRow`); the only difference here is the tick. The one asked for is installed on; each other one ticked is
@@ -156,7 +161,7 @@ function InstallConsentSheet() {
           <Button variant="ghost" className={mobile ? "w-full justify-start" : undefined} data-testid="app-consent-cancel" onClick={() => answer('declined')}>
             {ask.cancelLabel ?? (ask.requester ? t('chatArea.appEnable.decline') : t('common.cancel'))}
           </Button>
-          <Button className={mobile ? "w-full justify-start rounded-full" : undefined} data-testid="app-consent-confirm" onClick={() => answer('confirmed')}>
+          <Button variant={mobile ? 'primary' : undefined} className={mobile ? "w-full justify-start rounded-full" : undefined} data-testid="app-consent-confirm" onClick={() => answer('confirmed')}>
             {ask.confirmLabel}
           </Button>
         </div>

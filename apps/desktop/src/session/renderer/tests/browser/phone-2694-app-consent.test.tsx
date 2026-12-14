@@ -43,6 +43,13 @@ it.each([{ width: 348, height: 694 }, { width: 1100, height: 800 }])('renders th
     if (width === 348) {
       await vi.waitFor(() => expect(document.activeElement).toBe(sheet.element()))
       expect(confirm.getBoundingClientRect().top).toBeGreaterThan(cancel.getBoundingClientRect().bottom)
+      const bounds = sheet.element().getBoundingClientRect()
+      expect(bounds.left).toBeCloseTo(8, 0)
+      expect(width - bounds.right).toBeCloseTo(8, 0)
+      expect(getComputedStyle(confirm).backgroundColor).toBe('rgb(10, 10, 10)')
+      const permission = sheet.getByText('读取你所在的所有对话中的文件，以及 Mac Studio 上各个智能体的文件', { exact: true }).element()
+      expect(Number(getComputedStyle(permission).fontWeight)).toBeGreaterThanOrEqual(600)
+      await expect.element(sheet.getByText('来自咕咕市场', { exact: true })).toBeVisible()
     } else {
       expect(confirm.getBoundingClientRect().left).toBeGreaterThan(cancel.getBoundingClientRect().right)
       expect(confirm.getBoundingClientRect().top).toBeCloseTo(cancel.getBoundingClientRect().top)
