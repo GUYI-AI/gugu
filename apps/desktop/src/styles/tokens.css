@@ -2221,6 +2221,21 @@ body.barcode-scanner-active #root {
 .gg-icon-btn[data-size='sm'] > svg { width: var(--icon-sm); height: var(--icon-sm); }
 .gg-icon-btn[data-size='lg'] > svg { width: var(--icon-lg); height: var(--icon-lg); }
 
+/* One secondary-page Back treatment, including phone sheets mounted in a portal. */
+.gg-icon-btn[data-mobile][data-phone-page-back] {
+  border: 0;
+  border-radius: var(--radius-capsule);
+  background: color-mix(in srgb, var(--card) 90%, transparent);
+  color: var(--fg);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.gg-icon-btn[data-mobile][data-phone-page-back] > svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  color: var(--fg);
+}
+.gg-icon-btn[data-mobile][data-phone-page-back] > svg > path { stroke-width: 2.5; }
+
 /* 小标签 chip:设备名 / 群聊 / 共享 / 计数。18px 高、药丸、caption 字号,可截断,不抢名字的宽度。 */
 .gg-chip {
   display: inline-flex;

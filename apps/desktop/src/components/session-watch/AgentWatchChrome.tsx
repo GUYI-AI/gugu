@@ -67,6 +67,7 @@ export function AgentWatchScreen({
         leading={onBack ? (
           <IconButton
             size="md"
+            data-phone-page-back=""
             aria-label={t('settings.back')}
             onClick={onBack}
           >

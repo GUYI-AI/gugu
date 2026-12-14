@@ -119,11 +119,11 @@ export function GeneralSection() {
       <SettingsGroup title={t('settings.general.composerHints')} data-testid="settings-general-hints">
         {COMPOSER_HINTS.map(key => {
           const label = t(`settings.general.${key}`)
-          return <SettingsRow key={key} title={label} description={t(`settings.general.${key}Description`)}
+          return <SettingsRow key={key} className="gg-phone-general-switch-row" title={label} description={t(`settings.general.${key}Description`)}
             control={<Toggle ariaLabel={label} checked={devicePreferences[key]}
               onChange={on => writeDevicePreferences({ [key]: on })} />} />
         })}
-        <SettingsRow title={t('settings.general.groupDetailsEntryHint')} description={t('settings.general.groupDetailsEntryHintDescription')}
+        <SettingsRow className="gg-phone-general-switch-row" title={t('settings.general.groupDetailsEntryHint')} description={t('settings.general.groupDetailsEntryHintDescription')}
           control={<Toggle ariaLabel={t('settings.general.groupDetailsEntryHint')} checked={groupDetailsEntryHint}
             onChange={groupDetailsEntryHint => writeDevicePreferences({ groupDetailsEntryHint })} />} />
       </SettingsGroup>
@@ -227,6 +227,7 @@ function NotificationSettingsGroup({ devicePreferences }: {
       {NOTIFICATION_ROWS.map((row) => (
         <SettingsRow
           key={row.key}
+          className="gg-phone-general-switch-row"
           title={t(row.labelKey)}
           description={row.descriptionKey ? t(row.descriptionKey) : undefined}
           control={(

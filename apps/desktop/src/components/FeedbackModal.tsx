@@ -9,7 +9,7 @@ import { Illustration } from './ui/Illustration'
 import { Switch } from './ui/Switch'
 import { useMobileShell } from '../hooks/useMobileShell'
 import { PhoneSheetHandle } from '../mobile/PhoneSheetHandle'
-import { X } from '@/lib/icons'
+import { Plus, X } from '@/lib/icons'
 import { platform } from '../platform'
 import { appVersion } from '../lib/appVersion'
 import { useReplica } from '../lib/replica'
@@ -45,7 +45,7 @@ function feedbackFieldPresentation(mobile: boolean): {
 } {
   return {
     addSize: mobile ? {} : { width: 64, height: 64, border: '1.5px dashed var(--border-strong)' },
-    description: mobile ? { minHeight: 102 } : { minHeight: 88, resize: 'vertical', padding: '9px 11px 22px', border: '1px solid var(--border-strong)' },
+    description: mobile ? { minHeight: 108 } : { minHeight: 88, resize: 'vertical', padding: '9px 11px 22px', border: '1px solid var(--border-strong)' },
     counter: mobile ? {} : { position: 'absolute', right: 10, bottom: 8 },
     titleSize: mobile ? undefined : 'var(--font-heading)',
     labelType: mobile ? {} : { fontSize: 'var(--font-body)', fontWeight: 600 },
@@ -226,7 +226,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
           aria-label={t('feedback.addScreenshot')}
           style={{ ...fields.addSize, borderRadius: 'var(--radius-control)', background: 'transparent', color: 'var(--faint-fg)', fontSize: 22, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
         >
-          +
+          {mobile ? <Plus size={24} /> : '+'}
         </button>
       )}
       <input
@@ -265,16 +265,17 @@ export function FeedbackModal({ context, attachments, onClose }: {
 
   return (
     <Sheet onClose={handleClose} focusFrame={mobile} mobileFitContent desktopWidth="min(440px, 100%)" desktopMaxHeight="min(88vh, calc(100dvh - 32px))" testId="feedback-modal" ariaLabel={t('feedback.title')}>
-      <div onPaste={handlePaste} style={{ position: 'relative', padding: mobile ? '0 20px max(16px, env(safe-area-inset-bottom))' : '22px 22px 20px', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}>
+      <div className="gg-feedback-form" onPaste={handlePaste} style={{ position: 'relative', padding: mobile ? '0 20px max(20px, env(safe-area-inset-bottom))' : '22px 22px 20px', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}>
         {mobile && <PhoneSheetHandle onDismiss={handleClose} disabled={submitting} />}
         <button
           type="button"
           onClick={handleClose}
           title={t('feedback.close')}
           aria-label={t('feedback.close')}
-          style={{ position: 'absolute', top: 18, right: 18, border: 'none', background: 'transparent', color: 'var(--faint-fg)', cursor: 'pointer', padding: 0, display: 'grid', placeItems: 'center' }}
+          className="gg-feedback-close"
+          style={{ position: 'absolute', top: 18, right: mobile ? undefined : 18, border: 'none', background: 'transparent', color: mobile ? undefined : 'var(--faint-fg)', cursor: 'pointer', padding: 0, display: 'grid', placeItems: 'center' }}
         >
-          {mobile ? <X size={20} /> : <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="10" /><path strokeLinecap="round" d="m14.5 9.5l-5 5m0-5l5 5" /></g></svg>}
+          {mobile ? <X size={22} /> : <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="10" /><path strokeLinecap="round" d="m14.5 9.5l-5 5m0-5l5 5" /></g></svg>}
         </button>
 
         {submitted ? (
@@ -303,7 +304,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
               maxLength={FEEDBACK_CONTENT_MAX}
               rows={4}
               placeholder={t('feedback.descriptionPlaceholder')}
-              style={{ ...fields.description, width: '100%', borderRadius: 'var(--radius-control)', background: 'var(--muted)', fontSize: 'var(--font-body)', color: 'var(--fg)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
+              style={{ ...fields.description, width: '100%', borderRadius: 'var(--radius-control)', background: 'var(--muted)', fontSize: mobile ? 'var(--font-prose-phone)' : 'var(--font-body)', lineHeight: mobile ? 'var(--lh-prose-phone)' : undefined, color: 'var(--fg)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
             />
             <span className="gg-feedback-count" style={{ ...fields.counter, fontSize: 'var(--font-caption)', color: 'var(--muted-fg)' }}>
               {content.length}/{FEEDBACK_CONTENT_MAX}
@@ -315,7 +316,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
         </div>
 
         {/* 底部:取消 / 提交 */}
-        <div className={mobile ? "mt-3 flex-col items-stretch" : undefined} style={{ display: 'flex', justifyContent: 'flex-end', gap: mobile ? 8 : 10 }}>
+        <div className={mobile ? "gg-feedback-actions mt-3 flex-col items-stretch" : undefined} style={{ display: 'flex', justifyContent: 'flex-end', gap: mobile ? undefined : 10 }}>
           <Button
             variant={mobile ? 'ghost' : 'secondary'}
             size={mobile ? 'lg' : 'sm'}

@@ -250,18 +250,6 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   line-height: var(--phone-settings-caption-leading);
 }
 
-.gg-settings-detail[data-mobile] > .gg-pane-header[data-inline] > [data-slot='icon-button']:first-child {
-  flex: 0 0 var(--control-h-touch);
-  width: var(--control-h-touch);
-  height: var(--control-h-touch);
-  border-radius: var(--radius-capsule);
-  background: color-mix(in srgb, var(--card) 90%, transparent);
-  box-shadow: var(--shadow-glass);
-}
-.gg-settings-detail[data-mobile] > .gg-pane-header[data-inline] > [data-slot='icon-button']:first-child > svg {
-  width: 22px;
-  height: 22px;
-}
 
 .gg-settings-detail[data-mobile] :is(#settings-language, #settings-voice-input-language, #settings-account-occupation, #settings-voice-input-model-choice) {
   justify-content: flex-end;
@@ -331,6 +319,28 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
 }
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-form > .gg-phone-sheet-drag-handle {
+  margin-block-end: -12px;
+}
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-close {
+  inset-inline-end: 32px;
+  color: var(--fg);
+}
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-shots-label > span {
+  margin-inline-start: var(--spacing-sm);
+}
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-add-shot {
+  transform: translateX(-5px);
+}
+[data-testid='feedback-modal'][data-sheet-mobile='true'] [data-image-gallery] {
+  padding-block-end: 10px;
+}
+[data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] {
+  line-height: var(--phone-settings-caption-leading);
+}
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-actions {
+  row-gap: var(--spacing-xl);
+}
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-description {
   display: flex;
   flex-direction: column;
@@ -369,7 +379,12 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
 }
-.gg-settings-detail[data-mobile] .gg-phone-settings-test-notification .gg-settings-row-title { display: none; }
+.gg-settings-detail[data-mobile] .gg-phone-settings-test-notification .gg-settings-row-title {
+  font-weight: var(--font-weight-regular);
+}
+.gg-settings-detail[data-mobile] .gg-phone-settings-test-notification {
+  row-gap: var(--spacing-sm);
+}
 .gg-settings-detail[data-mobile] .gg-phone-settings-test-notification [data-slot='button'] {
   justify-content: flex-start;
   padding-inline: 0;
@@ -429,7 +444,18 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   line-height: var(--phone-settings-caption-leading);
 }
 [data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-legend { grid-row: 6; }
+.gg-settings-detail[data-mobile] .gg-phone-file-legend { row-gap: var(--spacing-lg); }
 .gg-settings-detail[data-mobile] .gg-phone-file-legend > [data-testid] { display: flex; flex-wrap: wrap; }
+.gg-settings-detail[data-mobile] .gg-phone-file-legend > [data-testid='file-storage-legend-kept'] > span:has(> [data-slot='popover-trigger']) {
+  flex: 1 0 100%;
+  order: 1;
+  margin: var(--spacing-md) 0 0 0;
+}
+.gg-settings-detail[data-mobile] .gg-phone-file-legend [data-slot='popover-trigger'],
+.gg-settings-detail[data-mobile] .gg-phone-file-legend [data-slot='popover-trigger'] > svg {
+  width: 24px;
+  height: 24px;
+}
 .gg-settings-detail[data-mobile] .gg-phone-file-class-name {
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
@@ -470,7 +496,14 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   margin-bottom: 10px;
 }
 
-.gg-settings-detail[data-mobile] [data-testid='settings-account'] { gap: var(--spacing-sm); }
+.gg-settings-detail[data-mobile] [data-testid='settings-account'] {
+  gap: var(--spacing-sm);
+  padding-block-start: var(--spacing-lg);
+}
+.gg-settings-detail[data-mobile] [data-testid='settings-account'] > .gg-settings-note + .gg-account-profile-photo,
+.gg-settings-detail[data-mobile] [data-testid='settings-account'] .gg-account-profile-photo + [data-settings-group='editor'] {
+  margin-block-start: calc(-1 * var(--spacing-xs));
+}
 .gg-settings-detail[data-mobile] .gg-account-profile-photo .gg-settings-row .gg-settings-row-title {
   font-size: var(--font-caption);
   line-height: var(--phone-settings-caption-leading);
@@ -478,13 +511,31 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 .gg-settings-detail[data-mobile] [data-testid='settings-account'] [data-settings-group='editor'] div.gg-settings-row {
   padding-block: var(--spacing-xs);
   min-height: var(--control-h-touch);
-  row-gap: var(--spacing-xs);
+  row-gap: var(--spacing-md);
 }
-.gg-settings-detail[data-mobile] [data-testid='settings-account'] .gg-settings-actions { padding-block: var(--spacing-xs); }
-[data-settings-section='general'] .gg-settings-detail[data-mobile] .gg-settings-page { gap: var(--spacing-xl); }
+.gg-settings-detail[data-mobile] [data-testid='settings-account'] .gg-settings-actions { padding-block: var(--spacing-md); }
+[data-settings-section='general'] .gg-settings-detail[data-mobile] .gg-settings-page {
+  gap: var(--spacing-xl);
+  padding-block-start: 10px;
+}
 [data-settings-section='general'] .gg-settings-detail[data-mobile] div.gg-settings-row {
   padding-block: var(--spacing-xs);
   min-height: var(--control-h-touch);
+}
+[data-settings-section='general'] .gg-settings-detail[data-mobile] div.gg-phone-appearance {
+  margin-block-start: 18px;
+  padding-block-start: 14px;
+  border-top: 1px solid var(--border);
+}
+.gg-settings-detail[data-mobile] div.gg-settings-row.gg-phone-general-switch-row {
+  min-height: 72px;
+  align-items: start;
+}
+.gg-settings-detail[data-mobile] .gg-phone-general-switch-row .gg-settings-row-description {
+  margin-block-start: 16px;
+}
+.gg-settings-detail[data-mobile] [data-testid='settings-general-notifications'] > .gg-settings-note {
+  margin-block-start: calc(-1 * var(--spacing-xs));
 }
 .gg-settings-detail[data-mobile] .gg-settings-row.gg-phone-appearance .gg-settings-row-title {
   color: var(--muted-fg);
@@ -512,9 +563,32 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 .gg-settings-detail[data-mobile] .gg-phone-file-class-name { font-weight: var(--font-weight-medium); }
 [data-settings-section='files'] .gg-settings-detail[data-mobile] [data-testid='file-storage-clean'] { padding-inline-start: var(--spacing-md); }
 
+[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-model-provided-manage'] {
+  margin-block-start: 10px;
+}
+[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-models-desktop-only'] {
+  margin-block-start: -22px;
+}
+[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-auxiliary-models'] {
+  margin-block-start: 16px;
+}
+[data-settings-section='model'] .gg-settings-detail[data-mobile] div[data-testid='settings-voice-input-model'] {
+  padding-block-start: 0;
+  min-height: var(--control-h-touch);
+}
+[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-voice-input-model'] [data-slot='popover-trigger'] {
+  width: 24px;
+  height: 24px;
+}
+[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-voice-input-model'] [data-slot='popover-trigger'] > svg {
+  width: 24px;
+  height: 24px;
+}
+
 div.phone-market { padding-block-start: var(--spacing-md); }
-.phone-market .phone-market-tabs { margin-bottom: var(--spacing-sm); }
-.phone-market .phone-market-filters { gap: var(--spacing-lg); }
+.phone-market .phone-market-tabs { margin-bottom: 0; }
+.phone-market .phone-market-filters { gap: calc(var(--spacing-lg) + var(--spacing-xs)); }
+.phone-market .phone-market-tabs [role='tab'][aria-selected='true'] { font-weight: var(--font-weight-medium); }
 .phone-market :is(.phone-market-tabs, .phone-market-categories) [role='tab'] {
   font-size: var(--font-caption);
   line-height: calc(16px * var(--text-scale, 1));

@@ -203,6 +203,12 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     const hints = page.getByTestId('settings-general-hints').element();
     hints.querySelector('.gg-settings-row')!.scrollIntoView({ block: 'start' });
     await expect.element(page.getByTestId('settings-notifications-blocked')).toBeVisible();
+    const back = general.element().querySelector('[data-phone-page-back]')!;
+    expect(getComputedStyle(back).borderTopWidth).toBe('0px');
+    expect(getComputedStyle(back).boxShadow).not.toBe('none');
+    const banner = general.element().querySelector('.gg-phone-settings-test-notification .gg-settings-row-title')!;
+    expect(banner.textContent).toBe(i18n.t('settings.general.notificationsTest', { ns: 'main' }));
+    expect(banner.getBoundingClientRect().height).toBeGreaterThan(0);
     await expect.element(page.getByRole('button', {
       name: i18n.t('settings.general.notificationsAndroidBatteryAllow', { ns: 'main' }),
     })).toBeVisible();

@@ -131,7 +131,8 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
             <IconButton
               size="lg"
               shape="pill"
-              className="shrink-0 bg-[var(--card)] text-[var(--fg)] shadow-[var(--shadow-glass)] [&>svg]:size-[22px]"
+              data-phone-page-back=""
+              className="shrink-0"
               aria-label={mobilePane === 'detail' ? t('settings.back') : t('settings.close')}
               onClick={() => (mobilePane === 'detail' ? setMobilePane('nav') : requestClose())}
             >
