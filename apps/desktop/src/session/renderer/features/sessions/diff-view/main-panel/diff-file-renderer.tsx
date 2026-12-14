@@ -1,5 +1,5 @@
 import { observer } from 'mobx-react-lite';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ImageDiffView } from '@renderer/features/sessions/diff-view/main-panel/image-diff-view';
 import { isMissingFileError } from '@renderer/features/sessions/diff-view/main-panel/missing-file-error';
 import type { DiffTabResource } from '@renderer/features/sessions/diff-view/stores/diff-tab-resource';
@@ -16,6 +16,7 @@ import { ModelStatusOverlay } from '@renderer/lib/text-model/model-status-overla
 import { modelRegistry } from '@renderer/lib/text-model/model-registry';
 import { buildModelUri } from '@renderer/lib/text-model/model-uri';
 import { useModelStatus } from '@renderer/lib/text-model/use-model';
+import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { MarkdownRenderer } from '@renderer/lib/ui/markdown-renderer';
 import { fileLanguage } from '@gugu/session-shared/file-language';
 import { HEAD_REF, STAGED_REF } from '@shared/core/git/types';
@@ -63,6 +64,8 @@ const TextDiffRenderer = observer(function TextDiffRenderer({ tab }: DiffFileRen
   const { projectId } = useSessionViewContext();
   const workspaceId = useWorkspaceId();
   const diffView = useWorkspaceSurface().diffView;
+  const { translate } = useSessionMessages();
+  const [retryDisk, setRetryDisk] = useState<(() => void) | null>(null);
 
   const root = `workspace:${workspaceId}`;
   const uri = buildModelUri(root, tab.path);
@@ -93,10 +96,11 @@ const TextDiffRenderer = observer(function TextDiffRenderer({ tab }: DiffFileRen
 
   useEffect(() => {
     let disposed = false;
+    setRetryDisk(null);
 
     if (tab.diffGroup === 'disk') {
       const diskUri = modelRegistry.toDiskUri(uri);
-      void (async () => {
+      const readDisk = async () => {
         if (tab.status !== 'deleted') {
           try {
             await modelRegistry.registerModel(
@@ -108,7 +112,11 @@ const TextDiffRenderer = observer(function TextDiffRenderer({ tab }: DiffFileRen
               'disk'
             );
           } catch (err) {
-            if (!isMissingFileError(err)) throw err;
+            // No buffer exists yet, so the editor cannot observe this disk failure.
+            if (!isMissingFileError(err)) {
+              if (!disposed) setRetryDisk(() => retry);
+              return;
+            }
           }
         }
         if (disposed) {
@@ -126,7 +134,13 @@ const TextDiffRenderer = observer(function TextDiffRenderer({ tab }: DiffFileRen
         if (disposed) {
           modelRegistry.unregisterModel(modifiedUri);
         }
-      })().catch(() => {});
+      };
+      const retry = () => {
+        if (disposed) return;
+        setRetryDisk(null);
+        void readDisk().catch(() => {});
+      };
+      void readDisk().catch(() => {});
       void modelRegistry
         .registerModel(projectId, workspaceId, root, tab.path, language, 'git', STAGED_REF)
         .catch(() => {});
@@ -179,6 +193,9 @@ const TextDiffRenderer = observer(function TextDiffRenderer({ tab }: DiffFileRen
   ]);
 
   if (!diffView) return null;
+  if (retryDisk && tab.diffGroup === 'disk') {
+    return <ReadFailedLine className="h-full justify-center" message={translate('session.readFileFailed')} onRetry={retryDisk} />;
+  }
 
   if (tab.viewMode === 'preview' && tab.renderer.kind === 'text' && tab.renderer.previewKind) {
     return (
