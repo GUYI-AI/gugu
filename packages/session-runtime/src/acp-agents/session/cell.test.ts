@@ -773,6 +773,31 @@ describe('SessionCell prompts', () => {
     }
   });
 
+  it('does not mark a normally completed prompt interrupted when its adapter later disconnects', async () => {
+    const { cell, agent } = makeCell();
+    try {
+      await expect(cell.prompt({ text: 'finish normally', origin: 'typed' })).resolves.toMatchObject({ success: true });
+      expect(agent.prompt).toHaveBeenCalledOnce();
+      expect(cell.hasInFlightPrompt).toBe(false);
+      expect(cell.history().active).toBeNull();
+      expect(cell.sessionState).toMatchObject({
+        lifecycle: 'ready', lastTurnOutcome: 'stopped', lastStopReason: 'end_turn', failure: null,
+      });
+      const committed = cell.history().committed;
+      expect(committed).toHaveLength(1);
+      expect(committed[0]?.outcome).toMatchObject({ kind: 'done', reason: 'end_turn' });
+
+      cell.processClosed({ exitCode: 137, signal: null, stderrTail: '' });
+
+      expect(cell.sessionState).toMatchObject({
+        lifecycle: 'lost', lastTurnOutcome: 'stopped', lastStopReason: 'end_turn',
+        failure: { kind: 'adapter-exit', exitCode: 137, interruptedWork: false },
+      });
+      expect(cell.lastTurnError).toBeNull();
+      expect(cell.history().committed).toEqual(committed);
+    } finally { cell.dispose(); }
+  });
+
   it('publishes the settled error before an otherwise idle transport-loss snapshot', () => {
     const observed: { cell?: SessionCell } = {};
     const seen: SessionCell['sessionState'][] = [];

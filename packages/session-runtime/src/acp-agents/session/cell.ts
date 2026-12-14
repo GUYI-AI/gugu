@@ -1917,8 +1917,9 @@ export class SessionCell {
       lastCommittedReason:
         (this.transcript.history.at(-1)?.outcome as { reason?: string } | undefined)?.reason ?? null,
     });
-    // A submitted prompt can own the cycle before the provider reports running. Take this
-    // fact before settlement clears it; reported work already gets its own terminal outcome.
+    // While ready, either a dispatched prompt or an agent-opened transcript with no prompt
+    // can precede the provider's running update. Keep both signals of unfinished work before
+    // settlement clears them; reported working turns already get their own terminal outcome.
     const promptInFlight = this.machine.phase.kind === 'ready' && (this.hasInFlightPrompt || this.transcript.activeTurn !== null);
     if (abnormal) this.settleAbnormalExit(exit);
     for (const [id, request] of this.requests) request.completion.resolve(!abnormal
