@@ -223,14 +223,16 @@ it('captures F67 on a simulated pending request without answering it', async () 
   const handleBox = handleMark.getBoundingClientRect()
   expect([handleBox.width, handleBox.height]).toEqual([36, 4])
   expect(handleBox.top - (popupBox.top + panel.clientTop)).toBeCloseTo(12, 0)
-  const title = request.element().querySelector('.gg-phone-approve-heading h2')!
+  const title = request.element().querySelector('.gg-phone-bottom-sheet-title-row h2')!
   expect(getComputedStyle(title).fontSize).toBe('15px')
   expect(title.getBoundingClientRect().height).toBeGreaterThanOrEqual(40)
-  const close = request.element().querySelector('.gg-phone-approve-close')!
+  const close = request.element().querySelector('.gg-phone-bottom-sheet-close')!
   expect(close.getBoundingClientRect().width).toBe(44)
   expect(close.querySelector('svg')!.getBoundingClientRect().width).toBe(22)
   expect(getComputedStyle(allow.element()).justifyContent).toBe('flex-start')
   await expect.element(request).toHaveTextContent('macOS · arm64')
   await capture('F67')
+  await page.elementLocator(close).click()
+  await expect.element(request).not.toBeInTheDocument()
   expect(decideServerLogin).not.toHaveBeenCalled()
 })

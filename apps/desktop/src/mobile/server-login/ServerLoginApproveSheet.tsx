@@ -4,8 +4,6 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { Button } from '../../components/ui/Button'
-import { IconButton } from '../../components/ui/IconButton'
-import { X } from '@/lib/icons'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { Sheet } from '../../components/ui/Sheet'
 import { RefreshFailed } from '../../components/ui/RefreshFailed'
@@ -13,7 +11,7 @@ import { MachineLimitNotice } from '../../components/settings/addServer/MachineL
 import { PLATFORM_NAMES } from '../../lib/deviceRowModel'
 import { rendererLogger } from '../../lib/log'
 import { replica, useReplica } from '../../lib/replica'
-import { PhoneSheetHandle } from '../PhoneSheetHandle'
+import { PhoneBottomSheetHeader } from '../PhoneBottomSheetHeader'
 import '../phone-device/phone-device.css'
 import { decideServerLogin, readServerLoginRequest, type ServerLoginRequest, type ServerLoginState } from './serverLoginApproval'
 
@@ -65,9 +63,11 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
           : { kind: 'final', state: reading.value.state, hostname: reading.value.machine.hostname, refusal: null }
 
   const busy = view.kind === 'request' && view.busy
+  const title = view.kind === 'request' ? t('devices.approveServer.ask', { host: view.request.machine.hostname ?? t('devices.approveServer.thisMachine') })
+    : view.kind === 'final' ? t(`devices.approveServer.final.${view.state}.title`) : t('devices.approveServer.title')
   return (
     <Sheet open={code !== null} focusFrame={mobile} onClose={() => { if (!busy) onDone() }} mobileFitContent desktopWidth="380px" testId="server-login-approve" ariaLabel={t('devices.approveServer.title')}>
-      {mobile && view.kind === 'request' && <PhoneSheetHandle onDismiss={onDone} disabled={busy} />}
+      {mobile && <PhoneBottomSheetHeader title={title} onClose={onDone} disabled={busy} />}
       <div className="flex flex-col gap-3 px-5 pb-5 pt-6" data-approve-state={view.kind === 'final' ? view.state : view.kind}>
         {view.kind === 'loading' && <p className="text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('devices.approveServer.loading')}</p>}
         {view.kind === 'failed' && (
@@ -79,10 +79,10 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
         {/* Read before (an earlier open), read again failed: what was read stays, said with a retry (❌ shown as current). */}
         {reading.state === 'value' && code !== null && !decided?.final
           ? <RefreshFailed reading={reading} /> : null}
-        {view.kind === 'request' && <RequestBody view={view} onDecide={(approve) => decide(view.request, approve)} onClose={mobile ? onDone : undefined} />}
+        {view.kind === 'request' && <RequestBody view={view} onDecide={(approve) => decide(view.request, approve)} mobile={mobile} />}
         {view.kind === 'final' && (
           <>
-            <h2 className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{t(`devices.approveServer.final.${view.state}.title`)}</h2>
+            {!mobile && <h2 className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{title}</h2>}
             <div className="text-[length:var(--font-body)] leading-relaxed text-[var(--text-secondary)]">
               {view.state === 'refused'
                 ? <MachineLimitNotice refusal={view.refusal} />
@@ -99,32 +99,29 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
 function RequestBody({
   view,
   onDecide,
-  onClose,
+  mobile,
 }: {
   view: Extract<View, { kind: 'request' }>
   onDecide: (approve: boolean) => void
-  onClose?: () => void
+  mobile: boolean
 }) {
   const { t } = useTranslation('settings')
   const { machine } = view.request
   const host = machine.hostname ?? t('devices.approveServer.thisMachine')
   const rows: Array<[string, string | null]> = [
-    [t('devices.approveServer.system'), [PLATFORM_NAMES[machine.platform?.toLowerCase() ?? ''] ?? machine.platform, machine.arch].filter(Boolean).join(onClose ? ' · ' : metadataSeparator()) || null],
+    [t('devices.approveServer.system'), [PLATFORM_NAMES[machine.platform?.toLowerCase() ?? ''] ?? machine.platform, machine.arch].filter(Boolean).join(mobile ? ' · ' : metadataSeparator()) || null],
     [t('devices.approveServer.user'), machine.user],
     [t('devices.approveServer.from'), view.request.requesterIp],
     [t('devices.approveServer.code'), view.request.code],
   ]
   return (
     <>
-      <div className="gg-phone-approve-heading flex items-start gap-2">
+      {!mobile && <div className="flex items-start gap-2">
         <h2 className="min-w-0 flex-1 text-[length:var(--font-title)] font-semibold text-[var(--fg)] [overflow-wrap:anywhere]">
           {t('devices.approveServer.ask', { host })}
         </h2>
-        {onClose && <IconButton className="gg-phone-approve-close" aria-label={t('devices.approveServer.close')} disabled={view.busy} onClick={onClose}>
-          <X size={22} />
-        </IconButton>}
-      </div>
-      <dl className={onClose ? "gg-phone-approve-details rounded-[var(--radius-xl)] bg-[var(--muted)] px-4 py-3 text-[length:var(--font-caption)]" : "grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--card)] px-4 py-3 text-[length:var(--font-body)]"}>
+      </div>}
+      <dl className={mobile ? "gg-phone-approve-details rounded-[var(--radius-xl)] bg-[var(--muted)] px-4 py-3 text-[length:var(--font-caption)]" : "grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--card)] px-4 py-3 text-[length:var(--font-body)]"}>
         {rows.filter(([, value]) => value).map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-[var(--text-secondary)]">{label}</dt>
@@ -134,7 +131,7 @@ function RequestBody({
       </dl>
       <p className="gg-phone-approve-warning text-[length:var(--font-body)] leading-relaxed text-[var(--text-secondary)]">{t('devices.approveServer.warning')}</p>
       {view.error && <p className="text-[length:var(--font-body)] text-[var(--danger-fg)]" role="alert">{view.error}</p>}
-      <Button variant="primary" size="lg" className={onClose ? "rounded-full" : undefined} disabled={view.busy} onClick={() => onDecide(true)} data-testid="server-login-approve-allow">
+      <Button variant="primary" size="lg" className={mobile ? "rounded-full" : undefined} disabled={view.busy} onClick={() => onDecide(true)} data-testid="server-login-approve-allow">
         {t('devices.approveServer.allow', { host })}
       </Button>
       <Button variant="ghost" size="lg" disabled={view.busy} onClick={() => onDecide(false)} data-testid="server-login-approve-deny">
