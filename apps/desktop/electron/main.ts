@@ -734,7 +734,7 @@ const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
 registerAgentCreationToolsIpc()
 const { remoteShellHandlers, handleShellChannel } = createShellChannelRegistry()
 
-registerSessionpagePlatformIpcHandlers({ handleShellChannel, desktopAuthProvider, readAuth, desktopFiles })
+registerSessionpagePlatformIpcHandlers({ handleShellChannel, desktopAuthProvider, readAuth, accountId, desktopFiles })
 
 installSessionBackendRecovery(() => state.sessionLifeBooted ? bootedSessionLife() : null)
 

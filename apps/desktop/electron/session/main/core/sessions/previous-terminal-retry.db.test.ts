@@ -115,6 +115,7 @@ it.for([
   const hooks = createSessionpagePlatformHooks({ env: {}, authProvider: () => null, provisionDeps: {
     getAuth: async () => null, resolveDeviceId: async () => null,
     provisionOneTrip: async () => { throw new Error('Unexpected provisioning'); },
+    claimSession: () => {},
   } });
   const spawn = vi.fn();
   const replies: string[] = [];

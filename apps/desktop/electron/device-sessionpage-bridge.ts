@@ -1,4 +1,5 @@
 // Device delivery and inbox operations. The factory reads dependencies afresh for each bridge.
+import { claimSessionForAccount } from './session/main/core/sessions/session-owner'
 import { provisionSessionpageAgentOneTrip, type RuntimeAuthProvider } from '@gugu/core'
 import type { AppInboxPort } from '@gugu/core/local/agent/appInbox'
 import { egress } from '@gugu/core/shared/egress'
@@ -117,6 +118,7 @@ export function buildDeviceSessionpageBridge(deps: DeviceSessionpageBridgeDeps) 
           birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
           birthExpertOf: (sessionId: string) => emdash.emdashBirthExpert(sessionId),
           provisionOneTrip: (input) => provisionSessionpageAgentOneTrip({ ...input, fetchImpl: egress.fetch }),
+          claimSession: claimSessionForAccount,
           env: process.env,
         })
         if (!provisioned) throw new Error(`session-page agent session ${session.sessionId} has no addressable identity`)

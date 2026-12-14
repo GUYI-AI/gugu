@@ -1,3 +1,4 @@
+import { ownerForNewSession } from './session-owner';
 import { sessionLife } from './session-life';
 import { sessionNameFor } from './session-name';
 import { randomUUID } from 'node:crypto';
@@ -145,8 +146,8 @@ export async function attachAgentToSession(
 
   const [row] = await database
     .insert(sessions)
-    .values(
-      buildSessionRow({
+    .values({
+      ...buildSessionRow({
         id,
         projectId: params.projectId,
         workspaceId: params.workspaceId,
@@ -170,8 +171,9 @@ export async function attachAgentToSession(
         ...(relations?.spawnedByRemote ? { spawnedByRemote: relations.spawnedByRemote } : {}),
         // 这条路自己就地 spawn(下面),所以落库即认领首次启动。
         claimsFirstSpawn: true,
-      })
-    )
+      }),
+      ownerUserId: ownerForNewSession(relations?.parentSessionId ?? derivedFromId ?? relations?.spawnedBySessionId),
+    })
     .returning();
 
   // 这条会话的运行时挂在它自己的 id 上:落行之后才挂得了。挂载失败 = 撤掉这一行再抛,❌ 留一条起不来的孤儿行。

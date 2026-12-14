@@ -1,4 +1,5 @@
 import { buildSessionPermissionOptions, PERMISSION_OPTIONS_UNREADABLE } from '@shared/session-permission-options';
+import { visibleToCurrentAccount } from '../sessions/session-owner';
 import { nativePublicationFailures, nativePublicationResult } from '../sessions/native-publication-host';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { turnAnnotationSchema, promptAttachmentSchema } from '@gugu/session-core/acp/client';
@@ -180,7 +181,8 @@ export function activeSessionStates(): Array<Pick<SessionpageSessionSummary, 'co
 
 function sessionList(agents: ReadonlyMap<string, { agentId: string; chatId: string | null }> | null, limit?: number, withSchedules = true): SessionpageSessionsListResult {
   const visibleProjects = readLocalProjects();
-  const rows = readSessionRows(false, inArray(sessions.projectId, visibleProjects.map(project => project.id)), limit);
+  // Only the signed-in account's sessions: this list reaches its phone, its web page and its device heartbeat (session-owner.ts).
+  const rows = readSessionRows(false, and(inArray(sessions.projectId, visibleProjects.map(project => project.id)), visibleToCurrentAccount()), limit);
   const projectById = new Map<string, SessionpageProjectSummary>();
   const summaries: SessionpageSessionSummary[] = [];
   // Only the listed rows' schedules and answers: ❌ every automation / answer on the machine (archived sessions' too) per list.

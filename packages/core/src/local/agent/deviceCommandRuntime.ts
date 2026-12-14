@@ -848,8 +848,8 @@ export async function handleAgentSetModelDeviceCommand(
 }
 
 // An account switch is a local ownership boundary. Runtime state (processes, token files, activity)
-// belongs to the previous owner and goes; roster rows are another matter (#4277 owner 拍板:会话不带
-// 账号,agent 归各自的账号):
+// belongs to the previous owner and goes; roster rows are another matter (agent 归各自的账号,会话也归各自的
+// 账号,见 desktop session-owner.ts):
 //   · 记了 owner 的行留下 —— 它的主人回来还要用它,删了就只能再铸一个、云端攒孤儿;本账号的巡扫
 //     (标在线 / 发活动 / 刷 token / 下线)按 owner 跳过它,所以它留着也不会被写进新 owner 的 token。
 //   · 没记 owner 的老行照旧清掉 —— 归属未知,留下来就是过去那个「把新 owner 的 token 写进旧行」的口子。
@@ -863,9 +863,9 @@ export async function clearLocalAgentRuntimesForOwnerChange(
     const recordedOwner = agentOwnerUserId(agent)
     if (newOwner && recordedOwner === newOwner) continue
     if (agent.gugu_user_id) {
-      // 记了 owner 的别家行:只清它的 token / 活动文件,❌ 不 stop —— stop 会按 agent 找到会话把整个
-      // 会话 session 拆掉,而会话归设备、此刻可能正被新 owner 用着(真机:boot 时第一个标签页刚拉起
-      // 就被这一刀打黑,第二个因为晚一步逃过)。新 owner 的 hydrate 会自己把会话重新供给到自己名下。
+      // 记了 owner 的别家行:只清它的 token / 活动文件,❌ 不在这里 stop —— 它的会话归它自己的账号
+      // (sessions.owner_user_id),换号时由会话层随登出收下(session-life leave),新 owner 既列不出也开不了它;
+      // 这里按 agent 去 stop 会按 agent 找到会话、在 boot 时打黑新 owner 刚拉起的标签页(真机复现过)。
       // 没记 owner 的老行归属未知,照旧停、清、删。
       const engineId = engineIdForAgentType(agent.agent_type)
       if (!recordedOwner && options.runtimeBridge && engineId) {

@@ -19,6 +19,7 @@ import { sessionName } from '../sessions/session-name';
 import { projectEvents } from '../projects/project-events';
 import { searchSessionTurnMatches } from './session-turn-search';
 import { textCondition } from './text-condition';
+import { isVisibleToCurrentAccount, sessionOwners, visibleToCurrentAccountRaw } from '../sessions/session-owner';
 import { workspaceFileIndexService } from './workspace-file-index-service';
 import { taskTurnIndexStatus } from '@main/db/search-backfill-state';
 
@@ -87,8 +88,11 @@ class SearchService {
     if (!condition) return [];
     let rows: FtsRow[];
     try {
+      const owned = visibleToCurrentAccountRaw('s');
       rows = sqlite.prepare(`SELECT item_type, item_id, project_id, title, ${condition.sql.includes('MATCH') ? 'bm25(search_index)' : '0'} AS rank
-        FROM search_index WHERE ${condition.sql} AND ${LOCAL_PROJECTS_ONLY} ORDER BY rank LIMIT 30`).all(...condition.params) as FtsRow[];
+        FROM search_index WHERE ${condition.sql} AND ${LOCAL_PROJECTS_ONLY}
+          AND (search_index.item_type != 'session' OR EXISTS (SELECT 1 FROM sessions s WHERE s.id = search_index.item_id AND ${owned.sql}))
+        ORDER BY rank LIMIT 30`).all(...condition.params, ...owned.params) as FtsRow[];
     } catch (e) {
       log.warn('SearchService: FTS query failed', { query, error: String(e) });
       return [];
@@ -111,9 +115,11 @@ class SearchService {
   async searchSessionTurns(query: string, limit?: number): Promise<SessionTurnHit[]> {
     const size = Math.min(Math.max(limit ?? 30, 1), 100), hits: SessionTurnHit[] = [];
     const retained = new Set<string>();
+    const owners = sessionOwners();
     for (let offset = 0; hits.length < size; offset += size) {
       const batch = await searchSessionTurnMatches(query, size, offset);
       for (const { agentDisplayName, ...match } of batch) {
+        if (!isVisibleToCurrentAccount(owners.get(match.sessionId))) continue;
         const key = JSON.stringify([match.sessionId, match.itemId]);
         if (retained.has(key)) continue;
         retained.add(key);
@@ -127,17 +133,18 @@ class SearchService {
 
   /** 没有输入时:最近交互的任务。 */
   private recents(): SearchItem[] {
+    const owned = visibleToCurrentAccountRaw('c');
     const rows = sqlite
       .prepare(
         `SELECT c.id, json_extract(c.config, '$.agentDisplayName') AS agent_display_name, c.project_id, c.last_interacted_at
          FROM sessions c
-         WHERE c.archived_at IS NULL AND c.automation_run_id IS NULL
+         WHERE c.archived_at IS NULL AND c.automation_run_id IS NULL AND ${owned.sql}
            AND NOT EXISTS (SELECT 1 FROM projects p
              WHERE p.id = c.project_id AND p.workspace_provider != 'local')
          ORDER BY c.last_interacted_at DESC
          LIMIT 10`
       )
-      .all() as RecentSessionRow[];
+      .all(...owned.params) as RecentSessionRow[];
 
     return rows.map((r) => ({
       kind: 'session' as const,

@@ -4,6 +4,7 @@ import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { scheduleExternalForkCapture } from './fork-capture';
 import { mapSessionRowToSession } from './utils';
+import { visibleToCurrentAccount } from './session-owner';
 
 let requestSequence = 0;
 
@@ -19,14 +20,15 @@ export async function getUnarchivedSession(projectId: string, sessionId: string)
     const rows = await db
       .select()
       .from(sessions)
-      // spec session-graph:会话的可见性只有一个过滤器 —— `sessions.archived_at`。侧栏这一列就是
+      // spec session-graph:会话的可见性看 `sessions.archived_at` 与它归不归此刻的账号(session-owner.ts)。侧栏这一列就是
       // 从这里来的,少了它,归档过的会话会在下一次刷新时原地复活(渲染层那一次乐观移行看起来是对的,
       // 而 reload 之后就露馅)。
       .where(
         and(
           eq(sessions.id, sessionId),
           eq(sessions.projectId, projectId),
-          isNull(sessions.archivedAt)
+          isNull(sessions.archivedAt),
+          visibleToCurrentAccount()
         )
       );
     const result = rows.map((r) => mapSessionRowToSession(r, false));

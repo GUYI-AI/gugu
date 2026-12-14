@@ -1,6 +1,6 @@
 type AgentRosterRecord = { cache?: Record<string, unknown> | null; ownerId?: string; status?: string | null }
 
-// #4277 会话不带账号,但 agent 身份有主人:名册行在 cache 里记着它归哪个咕咕账号(缓存云端
+// agent 身份有主人(会话也有,见 desktop session-owner.ts):名册行在 cache 里记着它归哪个咕咕账号(缓存云端
 // identity.users.owner_user_id 这个既有事实)。同一台机器上换账号时,别家的行**留着**(它的主人回来
 // 还要用),只是本账号的运行时巡扫(标在线 / 发活动 / 刷 token / 下线)一律跳过它。
 // 没记 owner 的是老行,归属未知:照旧当本账号的处理(单账号机器上永远正确;多账号机器上首次被打开

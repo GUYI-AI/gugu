@@ -3,7 +3,7 @@ import type { AgentRosterRemovalReason } from '@gugu/core/local/agent/deviceComm
 import type { RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival'
 import type { createLogger } from '../lib/logger'
 import { releaseAgentLocalFootprint } from './agent-local-footprint'
-import { cacheString, PARKED_SESSION_CACHE_KEY, PROJECT_CACHE_KEY, SESSION_CACHE_KEY } from './emdash-agent-provisioning'
+import { cacheString, PROJECT_CACHE_KEY, SESSION_CACHE_KEY } from './emdash-agent-provisioning'
 import { readSessionpageOpenTarget } from './sessionpage-agent-mapping'
 import { unregisterSessionpageDeliveryOwners } from './sessionpage-delivery-owner-registry'
 
@@ -30,7 +30,7 @@ export function createSessionAgentRosterHost({
     await Promise.all(mcpHosts().map((host) => host?.revokeSubject(agentUserId)))
   }
 
-  // 换账号时拆除归属未知的会话。云端确认删除时以收据归档并保留历史；失去访问时仅撤投递和卡。
+  // 换账号时拆除归属未知的行。云端确认删除时以收据归档并保留历史；失去访问时仅撤投递和卡。
   async function onLocalAgentRosterRemoved(
     agent: RosterAgent,
     reason: AgentRosterRemovalReason,
@@ -39,7 +39,7 @@ export function createSessionAgentRosterHost({
     const agentUserId = agent.gugu_user_id
     if (!agentUserId) return
     if (reason === 'cloud-gone' || reason === 'cloud-removed') {
-      const sessionId = cacheString(agent.cache, SESSION_CACHE_KEY) || cacheString(agent.cache, PARKED_SESSION_CACHE_KEY)
+      const sessionId = cacheString(agent.cache, SESSION_CACHE_KEY)
       if (reason === 'cloud-removed' && receipt?.userId !== agentUserId) throw new Error('Confirmed removal receipt does not match the Agent')
       await unregisterSessionpageDeliveryOwners(agentUserId)
       await revokeAgentCards(agentUserId)

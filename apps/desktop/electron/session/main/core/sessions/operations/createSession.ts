@@ -1,3 +1,4 @@
+import { ownerForNewSession } from '../session-owner';
 import { NEW_SESSION_PERMISSION_MODE } from '@gugu/session-core/acp';
 import { sessionNameFor } from '../session-name';
 import { mcpLibraryService } from '@main/core/mcp-library/service';
@@ -176,7 +177,7 @@ export async function creationAdmitted(prepared: PreparedCreateSession): Promise
  * side-effect events.
  */
 export function commitCreateSession(prepared: PreparedCreateSession, tx: DrizzleTx): SessionRow {
-  const [convRow] = tx.insert(sessions).values(prepared.convInsert).returning().all();
+  const [convRow] = tx.insert(sessions).values({ ...prepared.convInsert, ownerUserId: ownerForNewSession() }).returning().all();
   return convRow;
 }
 

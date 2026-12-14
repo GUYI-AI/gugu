@@ -1610,8 +1610,8 @@ async function platformLaunchReviewer(
 async function platformAgentIdentity(
   input: PlatformModelForSessionInput & { authProvider: RuntimeAuthProvider }, selection?: AgentModelSelection,
 ) {
-  // #4277 按当下账号找这条会话的 agent:活动行归别家 ⇒ 视为还没有身份,交给 ensureAgentUserId
-  // (provisioning 会停放别家的行、给当前账号登记),❌ 拿别家的 agent 去签额度(RLS 必拒)。
+  // 按当下账号找这条会话的 agent:活动行归别家 ⇒ 视为还没有身份,交给 ensureAgentUserId
+  // (别的账号的会话在那里被拒,session-owner.ts),❌ 拿别家的 agent 去签额度(RLS 必拒)。
   const currentOwnerUserId = (await input.authProvider.getAuth())?.userId ?? null
   const agentUserId = await guguAgentUserIdForSession(
     input.identitySessionId ?? input.sessionId,

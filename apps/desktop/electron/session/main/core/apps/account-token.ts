@@ -5,6 +5,7 @@ import type { ChatFileRef, FilesPlatform } from '@shared/extensions/app-files-co
 type AccessTokenReader = () => Promise<string | null>;
 
 let readAccessToken: AccessTokenReader | null = null;
+let readAccountUserId: (() => string | null) | null = null;
 type SettingsClientFactory = (accessToken: string) => VersionedSettingsTableClient;
 let settingsClient: SettingsClientFactory | null = null;
 type AccountFileResolver = (ref: FileRef | ChatFileRef, actor?: string | null, options?: Parameters<NonNullable<FilesPlatform['resolveFile']>>[2]) => Promise<ResolvedFile | null>;
@@ -29,9 +30,15 @@ export const resolveAccountFile: AccountFileResolver = (ref, actor, options) => 
  * 为什么要注入而不是自己去取:GoTrue 的会话本体在渲染进程里(见 runtime-auth-provider.ts),
  * 主进程只能问它。会话页这一侧不该自己再造一条问法 —— 两条问法就会有两种「没登录」的判断。
  */
-export function setAccountAccessTokenReader(reader: AccessTokenReader, client: SettingsClientFactory): void {
+export function setAccountAccessTokenReader(reader: AccessTokenReader, client: SettingsClientFactory, userId: () => string | null): void {
   readAccessToken = reader;
   settingsClient = client;
+  readAccountUserId = userId;
+}
+
+/** The signed-in account's user id, from the same source as its token. null = not signed in, or not wired yet. */
+export function currentAccountUserId(): string | null {
+  return readAccountUserId ? readAccountUserId() : null;
 }
 
 /** The account's settings table, through the main process's one cloud client factory (its answers are observed there). */

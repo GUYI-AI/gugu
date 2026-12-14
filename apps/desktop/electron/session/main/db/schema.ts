@@ -504,6 +504,12 @@ export const sessions = sqliteTable(
      * 会话可不可见只问这一列。
      */
     archivedAt: text('archived_at'),
+    /**
+     * The Gugu account this session belongs to. Written once, never changed: at creation under the signed-in account,
+     * or for a session from before this column, by the boot backfill (session-owner.ts) or its first provisioning.
+     * Another account signed in on this computer neither lists nor opens it. null = not known yet (see session-owner.ts).
+     */
+    ownerUserId: text('owner_user_id'),
     /** 这条会话在哪个工作区里干活。多条会话可以共享一个(spawn 出来的子会话就是这样)。 */
     workspaceId: text('workspace_id'),
     /** 新建会话时挑的 issue;首句会提及它,输入框里可以 @ 它。 */

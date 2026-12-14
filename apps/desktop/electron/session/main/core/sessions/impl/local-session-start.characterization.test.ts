@@ -182,6 +182,7 @@ it.each(['native-session', undefined])('only a manual stop lets a detached legac
     provisionDeps: {
       getAuth: async () => null, resolveDeviceId: async () => null,
       provisionOneTrip: async () => { throw new Error('unexpected provisioning'); },
+      claimSession: () => {},
     },
   });
   const atSpawn = new Error('stop before launching an actual engine');

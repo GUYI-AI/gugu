@@ -85,10 +85,12 @@ async function resetFixture(beforeCodexModelMigration: boolean) {
     VALUES ('old', 'project', 'codex', 'pty', '{"version":"1","type":"pty"}');`);
 }
 
+/** 0067 and every later migration: the code under test reads the current schema. */
 function migrateCodexModelIds() {
-  const migration = bundledMigrations().find(entry => entry.tag === '0067_codex_subscription_model_ids');
-  if (!migration) throw new Error('Missing 0067 Codex model migration');
-  applyMigrations(state.fixture!.sqlite, [migration]);
+  const all = bundledMigrations();
+  const start = all.findIndex(entry => entry.tag === '0067_codex_subscription_model_ids');
+  if (start < 0) throw new Error('Missing 0067 Codex model migration');
+  applyMigrations(state.fixture!.sqlite, all.slice(start));
 }
 afterAll(releaseNativeCodexAuthSources);
 

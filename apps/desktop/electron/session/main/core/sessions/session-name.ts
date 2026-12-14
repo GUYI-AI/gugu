@@ -50,10 +50,10 @@ export async function sessionNameFor(provider: AgentProviderId, chosen?: string 
 /**
  * A bound session's name is its identity's name, held locally on the roster record (agents.json) —
  * `cache.name_pending` marks a local name not yet published to the cloud identity. This index is a
- * projection of the whole roster, rebuilt on every roster write; it stores nothing. Sessions carry no
- * account (#4277), so a task keeps its identity's name whoever is signed in, or nobody; the account
- * only scopes the runtime sweeps (publishing pending names here). Should two accounts each have bound
- * an identity to one session, the signed-in account's names it.
+ * projection of the whole roster, rebuilt on every roster write; it stores nothing. A task keeps its
+ * identity's name whoever is signed in, or nobody; the account only scopes the runtime sweeps
+ * (publishing pending names here). One session is bound to one account's identity (session-owner.ts);
+ * should a roster still hold two, the signed-in account's names it.
  */
 type BoundSessionName = { agentUserId: string; name: string; pending: boolean; ownerUserId: string };
 

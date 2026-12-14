@@ -216,7 +216,7 @@ export class GuguMcpHost<TContext> {
   /**
    * 发一格授权。同一个 key 反复来:卡面(owner / subject / toolScope)全同 ⇒ 换上下文、沿用旧卡;
    *
-   * **换主人 ⇒ 撤旧发新**(#4277 owner 拍板:会话不带账号,起 agent 那一刻读当下登录的是谁就以它跑)。
+   * **换主人 ⇒ 撤旧发新**(起 agent 那一刻读当下登录的是谁就以它跑;会话归各自的账号,见 session-owner.ts)。
    * 旧卡上在飞的调用被中止——它们本来也过不了 acp-engine-utils 里逐调用的身份核对(auth.userId !==
    * expectedOwnerUserId ⇒ 抛),这里只是让它们死得早一点、不再挂着一张已经没主人的卡。
    *

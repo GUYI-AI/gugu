@@ -3,7 +3,7 @@ import { openRuntimeFork, runtimeFork, type RuntimeFork } from './session-life-f
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { archiveSession, restoreSession } from './archiveSession';
 import { permanentlyDeleteSessions } from './permanently-delete-session';
-import { getSessions } from './getSessions';
+import { getAccountSessions } from './getSessions';
 import { getSessionsForProject } from './getSessionsForProject';
 import { getUnarchivedSession } from './getUnarchivedSession';
 import { forkSession } from './fork-session';
@@ -35,7 +35,7 @@ import { setSessionsOnScreen } from './sessions-on-screen';
  * 重来只能说「哪条会话重开」—— 没有一个能拿来造出一条凭空的、没有首轮的会话。
  */
 export const sessionController = createRPCController({
-  getSessions,
+  getSessions: getAccountSessions,
   getOutline,
   forkSession,
   restartSession,

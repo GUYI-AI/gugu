@@ -32,6 +32,7 @@ import { putOnBirthExpert } from './sessionpage-birth-expert'
 // message back.
 import type { BirthExpert, BirthGroup } from '../../src/session/shared/core/sessions/create-session'
 import type { SessionpageChatContext } from '../../src/session/shared/prompt-injection'
+import { SessionOfAnotherAccountError } from '@main/core/sessions/session-owner'
 import { randomUUID } from 'node:crypto'
 import { createLogger } from '../lib/logger'
 import {
@@ -56,7 +57,7 @@ import { makeChatClient, makeIdentityClient } from '../supabase'
 import { mountGroupFolder, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
 import { agentsForOwner } from '@gugu/core/local/state/agentOwner'
 import { AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY } from '@gugu/core/local/state/agentCloudIdentity'
-import { emdashAgentRegistry, registerEmdashAgent, unregisterEmdashAgent } from './emdash-agent-registry'
+import { registerEmdashAgent, unregisterEmdashAgent } from './emdash-agent-registry'
 // #5419 撤回一行没落地的本机身份 = 释放它的本机足迹,与「owner 删 agent」「回收器收 agent」
 // 是同一个动作的第三条驱动 ⇒ 用同一个实现。
 import { releaseAgentLocalFootprint } from './agent-local-footprint'
@@ -76,7 +77,6 @@ import {
   SESSIONPAGE_GROUP_CHAT_CACHE_KEY,
   SESSIONPAGE_DIRECT_CHAT_CACHE_KEY as DIRECT_CHAT_CACHE_KEY,
   SESSIONPAGE_OWNER_CACHE_KEY,
-  SESSIONPAGE_PARKED_SESSION_CACHE_KEY,
   SESSIONPAGE_PROJECT_CACHE_KEY,
 } from '@main/core/sessionpage/sessionpage-session-agent'
 
@@ -89,7 +89,6 @@ const GROUP_CACHE_KEY = SESSIONPAGE_GROUP_CHAT_CACHE_KEY
 export const PROJECT_CACHE_KEY = SESSIONPAGE_PROJECT_CACHE_KEY
 const PROVIDER_CACHE_KEY = 'sessionpage_provider_id'
 export const OWNER_CACHE_KEY = SESSIONPAGE_OWNER_CACHE_KEY
-export const PARKED_SESSION_CACHE_KEY = SESSIONPAGE_PARKED_SESSION_CACHE_KEY
 const SURFACE_CACHE_KEY = 'sessionpage_session_surface'
 /**
  * #5331 公网身份落地状态:'pending'(本机身份已起、云端那一发在后台跑)/ 'ready' / 'failed'。
@@ -213,7 +212,7 @@ export interface SessionpageProvisionDeps {
   birthExpertOf?: (sessionId: string) => Promise<BirthExpert | null | undefined>
   /**
    * #4277 老名册行没记 owner:问云端一次「这个 agent 归当前账号吗」。缺席 ⇒ 按「归我」认领(老行为,
-   * 单账号机器上永远正确);在场 ⇒ 别家的行被停放、当前账号自己登记一个。
+   * 单账号机器上永远正确);不归 ⇒ 这条会话是别的账号的,拒绝(session-owner.ts)。
    */
   isAgentOwnedByCurrentUser?: (agentUserId: string) => Promise<boolean>
   /**
@@ -221,6 +220,11 @@ export interface SessionpageProvisionDeps {
    * 新身份只从这里铸。宿主接线时给 @gugu/core 的实现。
    */
   provisionOneTrip: (input: ProvisionSessionpageAgentOneTripInput) => Promise<ProvisionedSessionpageAgentOneTrip>
+  /**
+   * Before a binding: the session becomes this account's if no account holds it yet; one another account holds throws
+   * SessionOfAnotherAccountError (session-owner.ts `claimSessionForAccount`).
+   */
+  claimSession: (sessionId: string, ownerUserId: string) => void
   env?: NodeJS.ProcessEnv
 }
 
@@ -474,7 +478,7 @@ export async function sessionpageAgentSessionForStart(agentUserId: string, owner
   const agent = agentsForOwner(await listAgents(), null, { includeArchived: true }).find((row) => row.gugu_user_id === agentUserId)
   if (!agent) return undefined
   if (!agentsForOwner([agent], ownerUserId, { includeArchived: true }).length) throw new Error('agent.create roster owner mismatch')
-  return cacheString(agent.cache, SESSION_CACHE_KEY) || cacheString(agent.cache, PARKED_SESSION_CACHE_KEY) || undefined
+  return cacheString(agent.cache, SESSION_CACHE_KEY) || undefined
 }
 
 /**
@@ -672,12 +676,12 @@ async function provisionLockedBody(
 ): Promise<ProvisionedSessionpageAgent> {
   const { env, mark } = ctx
 
-  // Reuse by conversation and current owner. Park a different owner's binding before restoring or minting ours.
+  // Reuse by conversation and current owner; another account's session is refused (session-owner.ts).
   const ownerAuth = await deps.getAuth()
   if (!ownerAuth?.userId) throw new Error('session-page agent provisioning: owner not authenticated')
   const roster = await listAgents(env, { includeGuests: true })
   mark('roster-loaded', { rosterSize: roster.length })
-  const existing = await resolveOwnedBindingForSession(roster, info.sessionId, ownerAuth, deps, env)
+  const existing = await resolveOwnedBindingForSession(roster, info.sessionId, ownerAuth, deps)
   mark('owner-binding-resolved', { found: Boolean(existing) })
   if (existing) return reuseSessionpageAgentBinding(info, deps, deliveryOwnerKind, ctx, ownerAuth, existing)
   return provisionNewSessionpageAgentBinding(info, deps, deliveryOwnerKind, ctx, ownerAuth, roster)
@@ -847,7 +851,6 @@ async function provisionNewSessionpageAgentBinding(
       cache: {
         [DIRECT_CHAT_CACHE_KEY]: directChatId,
         [SESSION_CACHE_KEY]: info.sessionId,
-        [PARKED_SESSION_CACHE_KEY]: null,
         [GROUP_CACHE_KEY]: '',
         [PROJECT_CACHE_KEY]: projectId,
         [PROVIDER_CACHE_KEY]: info.providerId,
@@ -1208,74 +1211,29 @@ const reuseBackfillByAgent = new Map<string, Promise<void>>()
 type RosterRow = Awaited<ReturnType<typeof listAgents>>[number]
 
 /**
- * #4277 按(会话, 当前账号)找名册行。返回可直接走复用路径的那一行(绑定已在 emdash_session_id 上),
- * 或 undefined(该为当前账号新登记)。副作用只有两种:把别家的活动行停放、把自己停放过的行恢复。
- *
- * 判「归谁」:行上记了 owner 就认它;老行没记 ⇒ 有探针就问云端一次,没探针按「归我」认领。
+ * The roster row bound to this session, for the current account, or undefined (this account mints its own).
+ * A session belongs to one account (session-owner.ts): another account's session is refused, never re-bound here.
+ * The bound row is checked first — an old row without a recorded owner is asked of the cloud once (no probe: this
+ * account's) — then the session is claimed, which also refuses one the database records under another account.
  */
 async function resolveOwnedBindingForSession(
   roster: RosterRow[],
   sessionId: string,
   ownerAuth: { accessToken: string; refreshToken: string; userId: string },
   deps: SessionpageProvisionDeps,
-  env: NodeJS.ProcessEnv,
 ): Promise<RosterRow | undefined> {
   const ownerUserId = ownerAuth.userId
-  const isMine = async (agent: RosterRow): Promise<boolean> => {
-    const recorded = cacheString(agent.cache, OWNER_CACHE_KEY)
-    if (recorded) return agentsForOwner([agent], ownerUserId, { includeArchived: true }).length > 0
-    if (!deps.isAgentOwnedByCurrentUser) return true
-    return deps.isAgentOwnedByCurrentUser(agent.gugu_user_id)
-  }
-
-  roster = agentsForOwner(roster, null, { includeArchived: true })
-  const active = roster.find(
+  const bound = agentsForOwner(roster, null, { includeArchived: true }).find(
     (agent) => agent.gugu_user_id && cacheString(agent.cache, SESSION_CACHE_KEY) === sessionId,
   )
-  if (active) {
-    if (await isMine(active)) return active
-    await parkSessionpageAgentBinding(active, sessionId, env)
+  if (bound) {
+    const recorded = cacheString(bound.cache, OWNER_CACHE_KEY)
+    const mine = recorded ? recorded === ownerUserId
+      : !deps.isAgentOwnedByCurrentUser || await deps.isAgentOwnedByCurrentUser(bound.gugu_user_id)
+    if (!mine) throw new SessionOfAnotherAccountError(sessionId)
   }
-  for (const parked of roster) {
-    if (!parked.gugu_user_id || parked === active) continue
-    if (cacheString(parked.cache, PARKED_SESSION_CACHE_KEY) !== sessionId) continue
-    if (!(await isMine(parked))) continue
-    return unparkSessionpageAgentBinding(parked, sessionId, ownerAuth, env)
-  }
-  return undefined
-}
-
-/** 停放:绑定挪到 parked 格、摘掉进程内的投递注册与 registry 项。名册行、云端身份一字不动。 */
-async function parkSessionpageAgentBinding(agent: RosterRow, sessionId: string, env: NodeJS.ProcessEnv): Promise<void> {
-  await updateAgent({ guguUserId: agent.gugu_user_id }, { cache: { [SESSION_CACHE_KEY]: null, [PARKED_SESSION_CACHE_KEY]: sessionId } }, env)
-  emdashAgentRegistry.unregister(agent.gugu_user_id)
-  unregisterLocalSessionDeliveryForAgent(agent.gugu_user_id, sessionId)
-  createLogger('sessionpage/provision').info(
-    { sessionId, agentUserId: agent.gugu_user_id },
-    '#4277 parked another account agent binding; the current account gets its own',
-  )
-}
-
-/** 恢复:自己停放过的行把绑定挪回来。复用路径随后重新登记投递归属与 registry。
- *  换账号时运行态文件已被清(clearLocalAgentRuntimesForOwnerChange),这里用当下的 token 重写一份。 */
-async function unparkSessionpageAgentBinding(
-  agent: RosterRow,
-  sessionId: string,
-  ownerAuth: { accessToken: string; refreshToken: string; userId: string },
-  env: NodeJS.ProcessEnv,
-): Promise<RosterRow> {
-  const { cache } = await updateAgent({ guguUserId: agent.gugu_user_id }, {
-    cache: { [PARKED_SESSION_CACHE_KEY]: null, [SESSION_CACHE_KEY]: sessionId, [OWNER_CACHE_KEY]: ownerAuth.userId },
-  }, env)
-  await writeAgentRuntimeSession(
-    { accessToken: ownerAuth.accessToken, refreshToken: ownerAuth.refreshToken, agentUserId: agent.gugu_user_id },
-    env,
-  )
-  createLogger('sessionpage/provision').info(
-    { sessionId, agentUserId: agent.gugu_user_id },
-    '#4277 restored the current account parked agent binding',
-  )
-  return { ...agent, cache }
+  deps.claimSession(sessionId, ownerUserId)
+  return bound
 }
 
 /**

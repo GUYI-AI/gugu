@@ -1,4 +1,5 @@
 import { asc, eq, sql } from 'drizzle-orm';
+import { isVisibleToCurrentAccount } from '../sessions/session-owner';
 import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import { db } from '@main/db/client';
 import { kv, projects, sessions } from '@main/db/schema';
@@ -88,11 +89,12 @@ export function viewStateSnapshot(): Record<string, unknown> {
  */
 async function restoredSessionState(sessionId: string, projectId: string): Promise<RestoredSessionState> {
   const [row] = await db
-    .select({ archivedAt: sessions.archivedAt })
+    .select({ archivedAt: sessions.archivedAt, ownerUserId: sessions.ownerUserId })
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
-  if (row) return row.archivedAt ? 'archived' : 'live';
+  // Another account's session is not this account's to land on (session-owner.ts): restored like an archived one.
+  if (row) return row.archivedAt || !isVisibleToCurrentAccount(row.ownerUserId) ? 'archived' : 'live';
   if (!projectId) return 'deleted';
   const [project] = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).limit(1);
   return project ? 'deleted' : 'elsewhere';

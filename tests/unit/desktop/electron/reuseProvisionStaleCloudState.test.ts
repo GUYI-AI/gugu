@@ -61,6 +61,7 @@ describe('a reuse provision that read the row before a landing', () => {
       getAuth: async () => ({ accessToken: 'token', refreshToken: 'refresh', userId: OWNER }),
       resolveDeviceId: async () => 'device-1',
       provisionOneTrip: () => (++trips === 1 ? firstAnswer.promise : new Promise<never>(() => undefined)),
+      claimSession: () => {},
     }
     const info = { sessionId, providerId: 'codex', surface: 'acp' as const, cwd: '/work', ...(joined ? { birthGroup: { chatId: 'new-group', asTask: true } } : {}), lifecycle: 'resume' as const, deferProvisionedEvent: true }
 

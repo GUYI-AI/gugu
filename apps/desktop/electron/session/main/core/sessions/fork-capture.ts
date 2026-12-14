@@ -244,6 +244,7 @@ function insertExternalFork(
     }),
     providerSessionId,
     lastInteractedAt,
+    ownerUserId: parent.ownerUserId,
   }).onConflictDoNothing().returning();
 }
 
