@@ -32,9 +32,7 @@ import { putOnBirthExpert } from './sessionpage-birth-expert'
 // message back.
 import type { BirthExpert, BirthGroup } from '../../src/session/shared/core/sessions/create-session'
 import type { SessionpageChatContext } from '../../src/session/shared/prompt-injection'
-import { SessionOfAnotherAccountError } from '@main/core/sessions/session-owner'
-// The main-process bridge reaches the session owner only through sessionpage.
-export { claimSessionForAccount } from '@main/core/sessions/session-owner'
+import { claimSessionForAccount, fillSessionOwner, SessionOfAnotherAccountError } from '@main/core/sessions/session-owner'
 import { randomUUID } from 'node:crypto'
 import { createLogger } from '../lib/logger'
 import {
@@ -222,11 +220,6 @@ export interface SessionpageProvisionDeps {
    * 新身份只从这里铸。宿主接线时给 @gugu/core 的实现。
    */
   provisionOneTrip: (input: ProvisionSessionpageAgentOneTripInput) => Promise<ProvisionedSessionpageAgentOneTrip>
-  /**
-   * Before a binding: the session becomes this account's if no account holds it yet; one another account holds throws
-   * SessionOfAnotherAccountError (session-owner.ts `claimSessionForAccount`).
-   */
-  claimSession: (sessionId: string, ownerUserId: string) => void
   env?: NodeJS.ProcessEnv
 }
 
@@ -1234,7 +1227,7 @@ async function resolveOwnedBindingForSession(
       : !deps.isAgentOwnedByCurrentUser || await deps.isAgentOwnedByCurrentUser(bound.gugu_user_id)
     if (!mine) throw new SessionOfAnotherAccountError(sessionId)
   }
-  deps.claimSession(sessionId, ownerUserId)
+  claimSessionForAccount(sessionId, ownerUserId)
   return bound
 }
 
@@ -1348,6 +1341,9 @@ export async function registerExistingSessionpageAgents(
   let count = 0
   const incomplete: string[] = []
   for (const agent of roster) {
+    // A session from before owners were recorded takes its bound agent's recorded owner (session-owner.ts).
+    const boundTo = cacheString(agent.cache, SESSION_CACHE_KEY), recordedOwner = cacheString(agent.cache, OWNER_CACHE_KEY)
+    if (boundTo && recordedOwner) fillSessionOwner(boundTo, recordedOwner)
     const register = () => {
     const sessionId = cacheString(agent.cache, SESSION_CACHE_KEY)
     const providerId = cacheString(agent.cache, PROVIDER_CACHE_KEY)

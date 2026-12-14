@@ -5,7 +5,7 @@ import { egress } from '@gugu/core/shared/egress'
 import { createLogger } from './lib/logger'
 import type { SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
 import { createDeviceDeliveryBridge } from './sessionpage/device-delivery-bridge'
-import { claimSessionForAccount, provisionSessionpageAgentForSession, sessionpageAgentSessionForStart } from './sessionpage/emdash-agent-provisioning'
+import { provisionSessionpageAgentForSession, sessionpageAgentSessionForStart } from './sessionpage/emdash-agent-provisioning'
 import { isRetiredAssistant, isRetiredAssistantAgent } from './sessionpage/retired-assistant'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
@@ -117,7 +117,6 @@ export function buildDeviceSessionpageBridge(deps: DeviceSessionpageBridgeDeps) 
           birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
           birthExpertOf: (sessionId: string) => emdash.emdashBirthExpert(sessionId),
           provisionOneTrip: (input) => provisionSessionpageAgentOneTrip({ ...input, fetchImpl: egress.fetch }),
-          claimSession: claimSessionForAccount,
           env: process.env,
         })
         if (!provisioned) throw new Error(`session-page agent session ${session.sessionId} has no addressable identity`)

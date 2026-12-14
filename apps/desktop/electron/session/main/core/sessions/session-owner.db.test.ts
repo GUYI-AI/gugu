@@ -12,14 +12,11 @@ vi.mock('@main/db/client', () => ({
 }));
 vi.mock('../apps/account-token', () => ({ currentAccountUserId: () => mocks.account }));
 
-const { getAccountSessions } = await import('./getSessions');
+const { getSessions } = await import('./getSessions');
 const { getSessionsForProject } = await import('./getSessionsForProject');
 const {
-  backfillSessionOwners, claimSessionForAccount, ownerForNewSession, SessionOfAnotherAccountError,
+  claimSessionForAccount, fillSessionOwner, ownerForNewSession, refusingOtherAccounts, SessionOfAnotherAccountError,
 } = await import('./session-owner');
-const {
-  accountSessionsSql, onAccountSessions, otherAccountSessionIds, requireAccountSession, shownSessionIds,
-} = await import('./account-sessions');
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 const ownerOf = (id: string) =>
@@ -44,32 +41,15 @@ afterEach(() => {
 });
 
 describe('session ownership', () => {
-  it('lists only the sessions the viewer is shown, and those no account holds yet', async () => {
-    const alice = { accountUserId: 'alice' }, bob = { accountUserId: 'bob' }, nobody = { accountUserId: null };
-    expect(ids(await getSessionsForProject(alice, 'p'))).toEqual(['of-a', 'unknown']);
-    expect(ids(await getAccountSessions(alice))).toEqual(['of-a', 'unknown']);
-    expect(ids(await getSessionsForProject(bob, 'p'))).toEqual(['of-b', 'unknown']);
-    expect(ids(await getSessionsForProject(nobody, 'p'))).toEqual(['unknown']);
-    expect([...shownSessionIds(bob)].sort()).toEqual(['of-b', 'unknown']);
-    expect([...otherAccountSessionIds(bob, ['of-a', 'of-b', 'unknown', 'missing'])]).toEqual(['of-a']);
-  });
-
-  it('refuses another account’s session by id, and lets its own, an unclaimed and a missing one through', () => {
-    const bob = { accountUserId: 'bob' };
-    expect(() => requireAccountSession(bob, 'of-a')).toThrow(SessionOfAnotherAccountError);
-    for (const id of ['of-b', 'unknown', 'missing']) expect(() => requireAccountSession(bob, id)).not.toThrow();
+  it('lists only the signed-in account’s sessions, and those no account holds yet', async () => {
+    mocks.account = 'alice';
+    expect(ids(await getSessionsForProject('p'))).toEqual(['of-a', 'unknown']);
+    expect(ids(await getSessions({ signedIn: true }))).toEqual(['of-a', 'unknown']);
+    expect(ids(await getSessions())).toEqual(['of-a', 'of-b', 'unknown']);
     mocks.account = 'bob';
-    const opened: string[] = [];
-    const open = onAccountSessions((id: string) => [id], (id: string) => { opened.push(id); return id; });
-    expect(() => open('of-a')).toThrow(SessionOfAnotherAccountError);
-    expect(open('of-b')).toBe('of-b');
-    expect(opened).toEqual(['of-b']);
-  });
-
-  it('gives raw SQL the same table', () => {
-    const shown = accountSessionsSql({ accountUserId: 'alice' });
-    const rows = fixture.sqlite.prepare(`WITH ${shown.sql} SELECT id FROM account_sessions ORDER BY id`).all(...shown.params) as Array<{ id: string }>;
-    expect(rows.map((row) => row.id)).toEqual(['of-a', 'unknown']);
+    expect(ids(await getSessionsForProject('p'))).toEqual(['of-b', 'unknown']);
+    mocks.account = null;
+    expect(ids(await getSessionsForProject('p'))).toEqual(['unknown']);
   });
 
   it('claims a session no account holds once, and refuses another account’s', () => {
@@ -82,10 +62,31 @@ describe('session ownership', () => {
     expect(() => claimSessionForAccount('missing', 'alice')).toThrow('does not exist');
   });
 
-  it('backfills only sessions without an owner', () => {
-    expect(backfillSessionOwners(new Map([['unknown', 'alice'], ['of-b', 'alice']]))).toBe(1);
-    expect(ownerOf('unknown')).toBe('alice');
-    expect(ownerOf('of-b')).toBe('bob');
+  it('fills an old session with its bound agent’s owner once, and never changes a recorded one', () => {
+    fillSessionOwner('unknown', 'alice');
+    fillSessionOwner('unknown', 'bob');
+    fillSessionOwner('of-b', 'alice');
+    expect([ownerOf('unknown'), ownerOf('of-b')]).toEqual(['alice', 'bob']);
+  });
+
+  it('refuses a client verb given another account’s session id, as an argument or a field of one', async () => {
+    mocks.account = 'bob';
+    const ran: unknown[][] = [];
+    const sender = Symbol.for('emdash.rpc.senderHandler');
+    const subscribe = Object.assign(() => { throw new Error('IPC only'); }, { [sender]: (id: number, input: { conversationId: string }) => ran.push([id, input]) });
+    const verbs = refusingOtherAccounts({
+      open: (projectId: string, sessionId: string) => ran.push([projectId, sessionId]),
+      archive: (targets: Array<{ sessionId: string }>) => ran.push(targets),
+      subscribe,
+    });
+    expect(() => verbs.open('p', 'of-a')).toThrow(SessionOfAnotherAccountError);
+    expect(() => verbs.archive([{ sessionId: 'of-b' }, { sessionId: 'of-a' }])).toThrow(SessionOfAnotherAccountError);
+    const viaIpc = (verbs.subscribe as unknown as Record<symbol, (id: number, input: { conversationId: string }) => unknown>)[sender];
+    expect(() => viaIpc(7, { conversationId: 'of-a' })).toThrow(SessionOfAnotherAccountError);
+    verbs.open('p', 'of-b');
+    verbs.open('p', 'unknown');
+    viaIpc(7, { conversationId: 'missing' });
+    expect(ran).toEqual([['p', 'of-b'], ['p', 'unknown'], [7, { conversationId: 'missing' }]]);
   });
 
   it('writes a new session under its parent’s owner, else the signed-in account', () => {

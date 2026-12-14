@@ -1,12 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ journal: { list: vi.fn(), get: vi.fn() }, recordHistoryPage: vi.fn(), readTurnPages: vi.fn() }));
 vi.mock('./collector', () => ({ activityJournal: () => mocks.journal }));
-// Which account sees which session is account-sessions.ts's (session-owner.db.test.ts); here every session is shown.
-vi.mock('../sessions/account-sessions', () => ({
-  signedInViewer: () => ({ accountUserId: null }),
-  requireAccountSession: () => undefined,
-  shownSessionIds: () => ({ has: () => true }),
-}));
 vi.mock('@main/core/session-timeline/service', () => ({ recordHistoryPage: mocks.recordHistoryPage, readTurnPages: mocks.readTurnPages }));
 import { runActivityAction } from './actions';
 beforeEach(() => vi.clearAllMocks());
@@ -17,15 +11,15 @@ const readsPages = (...pages: unknown[][]) => mocks.readTurnPages.mockImplementa
 
 describe('activity metadata and on-demand context have separate read paths', () => {
   it('metadata query never opens the original record', async () => {
-    mocks.journal.list.mockReturnValue({ events: [], session_titles: {}, coverage: { scope: 'this_machine' } });
+    mocks.journal.list.mockReturnValue({ events: [], coverage: { scope: 'this_machine' } });
     await runActivityAction({ action: 'activity_list', since: '2026-10-20T00:00:00Z', until: '2026-10-21T00:00:00Z' });
     expect(mocks.journal.list).toHaveBeenCalledOnce();
     expect(mocks.recordHistoryPage).not.toHaveBeenCalled();
   });
   it('answers events without this machine’s local project id', async () => {
-    mocks.journal.list.mockReturnValue({ events: [{ event_id: 'e1', project_id: 'p1' }, { event_id: 'e2' }], session_titles: {} });
+    mocks.journal.list.mockReturnValue({ events: [{ event_id: 'e1', project_id: 'p1' }, { event_id: 'e2' }] });
     const query = { since: '2026-10-20T00:00:00Z', until: '2026-10-21T00:00:00Z' };
-    expect(await runActivityAction({ action: 'activity_list', ...query })).toEqual({ events: [{ event_id: 'e1' }, { event_id: 'e2' }], session_titles: {} });
+    expect(await runActivityAction({ action: 'activity_list', ...query })).toEqual({ events: [{ event_id: 'e1' }, { event_id: 'e2' }] });
     expect(mocks.journal.list).toHaveBeenCalledWith(query);
   });
   it('on demand returns original input and latest reply, without tools or thinking', async () => {

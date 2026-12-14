@@ -2,7 +2,7 @@ import { and, asc, gt, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import type { LocalUsageRequest, LocalUsageSnapshot } from '@gugu/core/shared/usage/dailyUsage';
 import { resolveAgentHomeEnv, resolveAgentHomeRoot } from '@main/core/agents/agent-home';
 import { db } from '@main/db/client';
-import { sessionRunIntervals, usageTokenFileCache } from '@main/db/schema';
+import { sessionRunIntervals, sessions, usageTokenFileCache } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { UNKNOWN_ENGINE, combineLocalUsage } from './combine-local-usage';
 import { sqliteTextToMs } from './local-day';
@@ -14,7 +14,6 @@ import { spawnTokenScanWorker } from './token-scan-worker/spawn';
 import { TOKEN_LOG_READERS } from './token-readers/registry';
 import { configRootsFor } from './token-scan';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
-import { accountSessions, shownSessionIds, type Viewer } from '../sessions/account-sessions';
 
 /** `usage_token_file_cache` 的库实现(分页读,逐行写)。 */
 const dbTokenCachePager: TokenCachePager = {
@@ -67,14 +66,12 @@ function getTokenScanClient(): ReturnType<typeof createTokenScanClient> {
  * 已按「引擎 × 本地日 × 模型」求和的行。只读咕咕会话的日志:按 sessions.provider_session_id 找文件,
  * 本机其他 CLI 会话一律不碰。
  */
-async function scanGuguTokens(viewer: Viewer): Promise<TokenScanResult> {
+async function scanGuguTokens(): Promise<TokenScanResult> {
   const providers = TOKEN_LOG_READERS.map((reader) => reader.provider);
-  const s = accountSessions(viewer);
   const providerSessions = db
-    .with(s)
-    .select({ provider: s.provider, providerSessionId: s.providerSessionId })
-    .from(s)
-    .where(isNotNull(s.providerSessionId))
+    .select({ provider: sessions.provider, providerSessionId: sessions.providerSessionId })
+    .from(sessions)
+    .where(isNotNull(sessions.providerSessionId))
     .all()
     .filter((row): row is { provider: string; providerSessionId: string } =>
       row.provider !== null && row.providerSessionId !== null && providers.includes(row.provider)
@@ -97,7 +94,7 @@ async function scanGuguTokens(viewer: Viewer): Promise<TokenScanResult> {
 }
 
 /** 与这个日期范围相交的运行区间;还开着的按 now 收。 */
-function readIntervals(shown: ReadonlySet<string>, startMs: number, endMs: number, now: number): RunInterval[] {
+function readIntervals(startMs: number, endMs: number, now: number): RunInterval[] {
   const rows = db
     .select({
       sessionId: sessionRunIntervals.sessionId,
@@ -112,8 +109,7 @@ function readIntervals(shown: ReadonlySet<string>, startMs: number, endMs: numbe
         or(isNull(sessionRunIntervals.endedAt), gt(sessionRunIntervals.endedAt, startMs))
       )
     )
-    .all()
-    .filter((row) => shown.has(row.sessionId));
+    .all();
   return rows.map((row) => ({
     sessionId: row.sessionId,
     engine: row.provider ?? UNKNOWN_ENGINE,
@@ -127,7 +123,6 @@ function readIntervals(shown: ReadonlySet<string>, startMs: number, endMs: numbe
  * 会话数按 sessions.created_at(含已归档;删掉的行已不在库里,不计)。
  */
 export async function buildLocalUsageSnapshot(
-  viewer: Viewer,
   request: LocalUsageRequest,
   now: number = Date.now()
 ): Promise<LocalUsageSnapshot> {
@@ -136,19 +131,16 @@ export async function buildLocalUsageSnapshot(
   runIntervalRecorder.reconcile(now);
 
   const { startMs, endMs } = rangeBoundsMs(request.from, request.to);
-  // Only the sessions `viewer` is shown (account-sessions.ts): this page and the usage it syncs are one account's.
-  const s = accountSessions(viewer);
   const sessionRows = db
-    .with(s)
-    .select({ provider: s.provider, createdAt: s.createdAt })
-    .from(s)
+    .select({ provider: sessions.provider, createdAt: sessions.createdAt })
+    .from(sessions)
     .all()
     .flatMap((row) => {
       const createdAtMs = sqliteTextToMs(row.createdAt);
       return createdAtMs === null ? [] : [{ engine: row.provider ?? UNKNOWN_ENGINE, createdAtMs }];
     });
-  const intervals = readIntervals(shownSessionIds(viewer), startMs, endMs, now);
-  const { rows: tokenRows } = await scanGuguTokens(viewer);
+  const intervals = readIntervals(startMs, endMs, now);
+  const { rows: tokenRows } = await scanGuguTokens();
 
   return combineLocalUsage({
     from: request.from,

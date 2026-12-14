@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   openErrors: {} as Record<string, string>,
   release: vi.fn(),
   /** 这台机器上的项目群绑定:本地项目 id → 项目群 chat id(没写的 = 不在任何项目群里)。 */
+  /** The account signed in on this computer. */
+  account: 'me' as string | null,
 }));
 
 vi.mock('@main/db/client', () => ({
@@ -40,6 +42,7 @@ vi.mock('@main/core/session-import/host-source', () => ({
   hasLocalSessionSource: () => mocks.hasLocal,
   getLocalSessionSource: () => ({ list: mocks.list }),
 }));
+vi.mock('@main/core/apps/account-token', () => ({ currentAccountUserId: () => mocks.account }));
 vi.mock('@main/core/projects/operations/project-folders', () => ({ projectRootFolder: vi.fn() }));
 vi.mock('@main/core/runtime/runtime-manager', () => ({ runtimeManager: { acquire: async () => ({
   value: { git: { openRepository: async (path: string) => {
@@ -67,8 +70,6 @@ const { listSessionHistory, listSessionHistoryDirectories, toEpochMs } = await i
 const { indexSessionsForApp } = await import('../apps/app-sessions');
 
 const T = (iso: string) => Date.parse(iso);
-/** The account the history is read for (account-sessions.ts). */
-const viewer = { accountUserId: 'me' };
 
 function local(overrides: Partial<LocalSessionRow> & { providerSessionId: string }): LocalSessionRow {
   return {
@@ -133,7 +134,7 @@ describe('listSessionHistory', () => {
   const keys = (rows: Array<{ key: string }>) => rows.map((row) => row.key);
 
   it('三种会话合成一张表;已导入的本机会话由它的咕咕行代表,不再重复出现', async () => {
-    const page = await listSessionHistory(viewer);
+    const page = await listSessionHistory();
     expect(keys(page.rows)).toEqual([
       'local:/home/me/.claude/projects/x/L2.jsonl', // 09-11
       'gugu:b', // 09-08
@@ -151,20 +152,20 @@ describe('listSessionHistory', () => {
     expect(mocks.list.mock.calls[0][0]).toMatchObject({ limit: Number.MAX_SAFE_INTEGER });
   });
 
-  it("never lists another account's sessions; its own and not-yet-claimed ones stay", async () => {
+  it("never lists another account's sessions; its own and unclaimed ones stay", async () => {
     fixture.sqlite.prepare(`UPDATE sessions SET owner_user_id = 'someone-else' WHERE id = 'd'`).run();
     fixture.sqlite.prepare(`UPDATE sessions SET owner_user_id = 'me' WHERE id = 'a'`).run();
-    const page = await listSessionHistory(viewer);
-    expect(keys(page.rows).filter((key) => key.startsWith('gugu:'))).toEqual(['gugu:b', 'gugu:a', 'gugu:c']);
-    expect(page.countsBySource.gugu).toBe(3);
+    const shown = keys((await listSessionHistory()).rows);
+    expect(shown).not.toContain('gugu:d');
+    expect(shown).toEqual(expect.arrayContaining(['gugu:a', 'gugu:b', 'gugu:c']));
   });
 
   it('排序跨来源生效,且在切 limit 之前', async () => {
-    const byTitle = await listSessionHistory(viewer, { sort: 'title' });
+    const byTitle = await listSessionHistory({ sort: 'title' });
     expect(byTitle.rows.map((row) => row.title)).toEqual(['Apple', 'Banana', 'Cherry', 'Kiwi', 'Mango', 'Zeta']);
 
     // 加入时间:本机行没有(还没导入),排最后;咕咕行按 created_at 倒序。
-    const byAdded = await listSessionHistory(viewer, { sort: 'added' });
+    const byAdded = await listSessionHistory({ sort: 'added' });
     expect(keys(byAdded.rows)).toEqual([
       'gugu:d', 'gugu:b', 'gugu:c', 'gugu:a',
       'local:/home/me/.claude/projects/x/L2.jsonl',
@@ -172,75 +173,75 @@ describe('listSessionHistory', () => {
     ]);
 
     // 最近提问:a 有一次 09-12 的提问,比所有行的更新时间都晚 ⇒ 必须排第一,虽然它的更新时间只排第四。
-    const byPrompt = await listSessionHistory(viewer, { sort: 'lastPrompt' });
+    const byPrompt = await listSessionHistory({ sort: 'lastPrompt' });
     expect(keys(byPrompt.rows)[0]).toBe('gugu:a');
 
     // limit 切的是排好序之后的头部:字母序前 2 条,而不是「最近更新的前 2 条再按字母排」。
-    const limited = await listSessionHistory(viewer, { sort: 'title', limit: 2 });
+    const limited = await listSessionHistory({ sort: 'title', limit: 2 });
     expect(limited.rows.map((row) => row.title)).toEqual(['Apple', 'Banana']);
     expect(limited.matched).toBe(6);
     // 第二页 = 排好序之后的第 3、4 条;matched 仍是全集。
-    const second = await listSessionHistory(viewer, { sort: 'title', limit: 2, offset: 2 });
+    const second = await listSessionHistory({ sort: 'title', limit: 2, offset: 2 });
     expect(second.rows.map((row) => row.title)).toEqual(['Cherry', 'Kiwi']);
     expect(second.matched).toBe(6);
   });
 
   it('筛选:来源 / 状态 / 目录 / 时间范围 / 关键词', async () => {
-    expect(keys((await listSessionHistory(viewer, { source: 'codex' })).rows)).toEqual(['local:/home/me/.claude/projects/x/L2.jsonl']);
-    expect(keys((await listSessionHistory(viewer, { status: 'archived' })).rows)).toEqual(['gugu:b', 'gugu:d']);
-    expect(keys((await listSessionHistory(viewer, { status: 'not-imported' })).rows)).toHaveLength(2);
-    expect(keys((await listSessionHistory(viewer, { directory: '/elsewhere' })).rows)).toEqual(['local:/home/me/.claude/projects/x/L3.jsonl']);
-    expect(keys((await listSessionHistory(viewer, { since: T('2026-09-07T00:00:00Z') })).rows)).toEqual([
+    expect(keys((await listSessionHistory({ source: 'codex' })).rows)).toEqual(['local:/home/me/.claude/projects/x/L2.jsonl']);
+    expect(keys((await listSessionHistory({ status: 'archived' })).rows)).toEqual(['gugu:b', 'gugu:d']);
+    expect(keys((await listSessionHistory({ status: 'not-imported' })).rows)).toHaveLength(2);
+    expect(keys((await listSessionHistory({ directory: '/elsewhere' })).rows)).toEqual(['local:/home/me/.claude/projects/x/L3.jsonl']);
+    expect(keys((await listSessionHistory({ since: T('2026-09-07T00:00:00Z') })).rows)).toEqual([
       'local:/home/me/.claude/projects/x/L2.jsonl',
       'gugu:b',
     ]);
     // 关键词匹配标题、目录、项目名(项目名是咕咕行才有的,本机行没有)。
-    expect(keys((await listSessionHistory(viewer, { query: 'other' })).rows)).toEqual(['gugu:c']);
-    expect(keys((await listSessionHistory(viewer, { query: 'REPO sub' })).rows)).toEqual(['local:/home/me/.claude/projects/x/L2.jsonl']);
+    expect(keys((await listSessionHistory({ query: 'other' })).rows)).toEqual(['gugu:c']);
+    expect(keys((await listSessionHistory({ query: 'REPO sub' })).rows)).toEqual(['local:/home/me/.claude/projects/x/L2.jsonl']);
     // 阴性对照:一个谁也不匹配的词。
-    expect((await listSessionHistory(viewer, { query: 'nothing-matches-this' })).rows).toEqual([]);
+    expect((await listSessionHistory({ query: 'nothing-matches-this' })).rows).toEqual([]);
     // 候选 = 节(一个项目一节):Repo 项目四条(a b d + cwd 在 /repo/sub 的本机 L2),/other 一条,/elsewhere 一条。
-    expect((await listSessionHistory(viewer)).directories[0]).toEqual({ directory: '/repo', projectName: 'Repo', count: 4 });
+    expect((await listSessionHistory()).directories[0]).toEqual({ directory: '/repo', projectName: 'Repo', count: 4 });
     // 候选跟着类型筛选走:只看咕咕会话时,只剩咕咕会话所在的节(/elsewhere 只有本机原件,不出现)。
-    expect((await listSessionHistory(viewer, { source: 'gugu' })).directories.map((d) => d.directory)).toEqual(['/repo', '/other']);
+    expect((await listSessionHistory({ source: 'gugu' })).directories.map((d) => d.directory)).toEqual(['/repo', '/other']);
     // 按节筛:给项目路径 = 这个项目下的全部(含子目录里的本机原件)。
-    expect(keys((await listSessionHistory(viewer, { directory: '/repo' })).rows)).toContain('local:/home/me/.claude/projects/x/L2.jsonl');
+    expect(keys((await listSessionHistory({ directory: '/repo' })).rows)).toContain('local:/home/me/.claude/projects/x/L2.jsonl');
   });
 
   it('a source or status that rules local rows out groups none of their folders, and still counts them', async () => {
-    const all = await listSessionHistoryDirectories(viewer, {})
+    const all = await listSessionHistoryDirectories({})
     mocks.rootAsks = 0
-    const page = await listSessionHistoryDirectories(viewer, { source: 'gugu' })
+    const page = await listSessionHistoryDirectories({ source: 'gugu' })
     expect(mocks.rootAsks).toBe(0)
     expect(page.countsBySource).toEqual(all.countsBySource)
-    await listSessionHistoryDirectories(viewer, { source: 'claude-code' })
+    await listSessionHistoryDirectories({ source: 'claude-code' })
     expect(mocks.rootAsks).toBeGreaterThan(0)
   })
 
   it('关键词也匹配 session id / conversation id(设计同事 2026-09-23:「特色是支持基于 sessionid 的搜索」)', async () => {
     // 咕咕行:sessions.provider_session_id;本机行:原件 session id;都没有的按 conversation id。
-    expect(keys((await listSessionHistory(viewer, { query: 'sess-imported' })).rows)).toEqual(['gugu:c']);
-    expect(keys((await listSessionHistory(viewer, { query: 'L3' })).rows)).toEqual(['local:/home/me/.claude/projects/x/L3.jsonl']);
-    expect(keys((await listSessionHistory(viewer, { query: 'b' })).rows)).toContain('gugu:b');
-    const c = (await listSessionHistory(viewer)).rows.find((row) => row.key === 'gugu:c')!;
+    expect(keys((await listSessionHistory({ query: 'sess-imported' })).rows)).toEqual(['gugu:c']);
+    expect(keys((await listSessionHistory({ query: 'L3' })).rows)).toEqual(['local:/home/me/.claude/projects/x/L3.jsonl']);
+    expect(keys((await listSessionHistory({ query: 'b' })).rows)).toContain('gugu:b');
+    const c = (await listSessionHistory()).rows.find((row) => row.key === 'gugu:c')!;
     expect(c.providerSessionId).toBe('sess-imported');
     expect(c.providerId).toBe('acp-prov');
-    const l2 = (await listSessionHistory(viewer)).rows.find((row) => row.key === 'local:/home/me/.claude/projects/x/L2.jsonl')!;
+    const l2 = (await listSessionHistory()).rows.find((row) => row.key === 'local:/home/me/.claude/projects/x/L2.jsonl')!;
     expect(l2.providerId).toBe('codex');
   });
 
   it('没有目录的会话:`directory: null` 只取它们,目录候选里也有它们一档', async () => {
     mocks.localRows = [...mocks.localRows, local({ providerSessionId: 'L4', title: 'Nowhere', cwd: null, updatedAt: T('2026-09-01T00:00:00Z') })];
-    const page = await listSessionHistory(viewer, { directory: null });
+    const page = await listSessionHistory({ directory: null });
     expect(keys(page.rows)).toEqual(['local:/home/me/.claude/projects/x/L4.jsonl']);
     expect(page.directories).toContainEqual({ directory: null, projectName: null, count: 1 });
     // 不给 directory = 全部,❌ 把 undefined 当成 null。
-    expect((await listSessionHistory(viewer)).rows).toHaveLength(7);
+    expect((await listSessionHistory()).rows).toHaveLength(7);
   });
 
   it('目录视图:一个项目一节(子目录并进项目),计数与展开看到的一致;没有目录的拢成一节', async () => {
     mocks.localRows = [...mocks.localRows, local({ providerSessionId: 'L4', title: 'Nowhere', cwd: null, updatedAt: T('2026-09-01T00:00:00Z') })];
-    const page = await listSessionHistoryDirectories(viewer);
+    const page = await listSessionHistoryDirectories();
     // 默认按「节里最近那条」倒序:Repo(含 /repo/sub 的 L2,09-11)→ /other 09-04 → /elsewhere 09-02 → 没有目录 09-01。
     expect(page.rows.map((row) => row.key)).toEqual(['/repo', '/other', '/elsewhere', '']);
     expect(page.matched).toBe(4);
@@ -265,15 +266,15 @@ describe('listSessionHistory', () => {
     expect(page.rows[3]).toMatchObject({ key: '', directory: null, projectName: null, sessionCount: 1 });
 
     // 目录行的计数 = 展开(同一套筛选 + directory)看到的条数。
-    const expanded = await listSessionHistory(viewer, { directory: '/repo' });
+    const expanded = await listSessionHistory({ directory: '/repo' });
     expect(expanded.matched).toBe(repo.sessionCount);
 
     // 每节随行带回头 N 条:按同一个 sort 排好再截(默认更新时间倒序 ⇒ L2 09-11、b 09-08),❌ 按插入顺序截。
-    const withSessions = await listSessionHistoryDirectories(viewer, { sessionsPerDirectory: 2 });
+    const withSessions = await listSessionHistoryDirectories({ sessionsPerDirectory: 2 });
     const repo2 = withSessions.rows.find((row) => row.key === '/repo')!;
     expect(keys(repo2.sessions)).toEqual(['local:/home/me/.claude/projects/x/L2.jsonl', 'gugu:b']);
     expect(repo2.sessionCount).toBe(4);
-    const byTitle = await listSessionHistoryDirectories(viewer, { sort: 'title', sessionsPerDirectory: 1 });
+    const byTitle = await listSessionHistoryDirectories({ sort: 'title', sessionsPerDirectory: 1 });
     expect(keys(byTitle.rows.find((row) => row.key === '/repo')!.sessions)).toEqual(['gugu:b']); // Apple
   });
 
@@ -281,14 +282,14 @@ describe('listSessionHistory', () => {
     const sql = fixture.sqlite;
     sql.prepare(`INSERT INTO workspaces (id, type, kind, path) VALUES ('w1', 'local', 'worktree', '/Users/me/.gugu/worktrees/repo-fix')`).run();
     sql.prepare(`UPDATE sessions SET workspace_id = 'w1' WHERE id = 'd'`).run();
-    const d = (await listSessionHistory(viewer)).rows.find((row) => row.key === 'gugu:d')!;
+    const d = (await listSessionHistory()).rows.find((row) => row.key === 'gugu:d')!;
     // 行自己的目录是 worktree(详情里如实写),节却是项目的。
     expect(d.directory).toBe('/Users/me/.gugu/worktrees/repo-fix');
-    const page = await listSessionHistoryDirectories(viewer, { sessionsPerDirectory: 10 });
+    const page = await listSessionHistoryDirectories({ sessionsPerDirectory: 10 });
     expect(page.rows.map((row) => row.key)).toEqual(['/repo', '/other', '/elsewhere']);
     expect(keys(page.rows[0].sessions)).toContain('gugu:d');
     // 按节筛同样认项目:选「Repo」这一节看得到 worktree 里的那条。
-    expect(keys((await listSessionHistory(viewer, { directory: '/repo' })).rows)).toContain('gugu:d');
+    expect(keys((await listSessionHistory({ directory: '/repo' })).rows)).toContain('gugu:d');
   });
 
   it('本机原件按 git 仓库归节:同仓库的子目录、worktree 并成一节;不在仓库里的按目录本身', async () => {
@@ -300,7 +301,7 @@ describe('listSessionHistory', () => {
       local({ providerSessionId: 'S1', cwd: '/scratch/a' }),
       local({ providerSessionId: 'S2', cwd: '/scratch/b' }), // 不在仓库里 ⇒ 各自一节
     ];
-    const page = await listSessionHistoryDirectories(viewer, { sessionsPerDirectory: 10 });
+    const page = await listSessionHistoryDirectories({ sessionsPerDirectory: 10 });
     const sections = Object.fromEntries(page.rows.map((row) => [row.key, keys(row.sessions)]));
     expect(sections['/repo']).toContain('local:/home/me/.claude/projects/x/W1.jsonl');
     expect(sections['/code/tool']).toEqual(
@@ -309,7 +310,7 @@ describe('listSessionHistory', () => {
     expect(page.rows.find((row) => row.key === '/code/tool')).toMatchObject({ projectName: null, sessionCount: 2 });
     expect(Object.keys(sections)).toEqual(expect.arrayContaining(['/scratch/a', '/scratch/b']));
     // 按节筛与节同一个口径:选 /code/tool 看得到两个子目录里的会话。
-    expect((await listSessionHistory(viewer, { directory: '/code/tool' })).matched).toBe(2);
+    expect((await listSessionHistory({ directory: '/code/tool' })).matched).toBe(2);
     expect((await indexSessionsForApp({})).rows.map(({ providerSessionId, group }) => ({ providerSessionId, group }))).toEqual([
       { providerSessionId: 'W1', group: { key: '/repo', label: null } },
       { providerSessionId: 'T1', group: { key: '/code/tool', label: null } },
@@ -322,7 +323,7 @@ describe('listSessionHistory', () => {
   it('an App is also given the sessions Gugu runs, by engine session id; the history list never asks for them', async () => {
     await indexSessionsForApp({});
     expect(mocks.list.mock.lastCall?.[0]).toHaveProperty('managed', new Map([['a', null], ['b', null], ['sess-imported', null], ['d', null]]));
-    await listSessionHistory(viewer);
+    await listSessionHistory();
     expect(mocks.list.mock.lastCall?.[0]).not.toHaveProperty('managed');
     // With the record file the engine reported, unless that was for an engine session this task has left.
     const report = (id: string, nativeRecord: { providerSessionId: string; path: string }) =>
@@ -400,7 +401,7 @@ describe('listSessionHistory', () => {
       local({ providerSessionId: 'X1', cwd: '/Users/me/scratch' }), // 不在仓库里 ⇒ 自己一节
       local({ providerSessionId: 'H1', cwd: '/Users' }), // 就在项目路径上 ⇒ 项目那一节
     ];
-    const page = await listSessionHistoryDirectories(viewer, { sessionsPerDirectory: 10 });
+    const page = await listSessionHistoryDirectories({ sessionsPerDirectory: 10 });
     const users = page.rows.find((row) => row.key === '/Users')!;
     expect(keys(users.sessions)).toEqual(['local:/home/me/.claude/projects/x/H1.jsonl', 'gugu:u']);
     expect(page.rows.map((row) => row.key)).toEqual(expect.arrayContaining(['/Users/me/proj', '/Users/me/scratch']));
@@ -409,7 +410,7 @@ describe('listSessionHistory', () => {
     ]);
     // 阴控:同一个 cwd 若就在 /Users 这个仓库里,它就该归项目 —— 证明上面没归进去是「仓库边界」的功劳,不是项目认不出。
     mocks.repoRoots = { '/repo': '/repo', '/Users': '/Users' };
-    const inside = await listSessionHistoryDirectories(viewer, { sessionsPerDirectory: 10 });
+    const inside = await listSessionHistoryDirectories({ sessionsPerDirectory: 10 });
     expect(inside.rows.find((row) => row.key === '/Users')!.sessionCount).toBe(4);
   });
 
@@ -426,7 +427,7 @@ describe('listSessionHistory', () => {
       local({ providerSessionId: 'K2', cwd: 'C:\\Users\\me\\AppData\\Roaming\\gugu\\task-home\\sub' }), // Windows、在 task-home 之下
       local({ providerSessionId: 'N1', cwd: '/Users/me/task-homework' }), // 只是名字像 ⇒ 不算
     ];
-    const page = await listSessionHistoryDirectories(viewer, { sessionsPerDirectory: 10 });
+    const page = await listSessionHistoryDirectories({ sessionsPerDirectory: 10 });
     const home = page.rows.find((row) => row.key === SESSION_HOME_SECTION_KEY)!;
     expect(keys(home.sessions).sort()).toEqual(
       ['gugu:s', 'local:/home/me/.claude/projects/x/K1.jsonl', 'local:/home/me/.claude/projects/x/K2.jsonl'].sort()
@@ -436,8 +437,8 @@ describe('listSessionHistory', () => {
     // 咕咕自己的独立任务不再落进「未关联目录」。
     expect(page.rows.some((row) => row.key === '')).toBe(false);
     // 行自己的目录照旧是真 cwd(详情里如实写);按节筛认这一节。
-    expect((await listSessionHistory(viewer)).rows.find((row) => row.key.endsWith('K1.jsonl'))!.directory).toBe('/Users/me/gugu-6386-profile/task-home');
-    expect((await listSessionHistory(viewer, { directory: SESSION_HOME_SECTION_KEY })).matched).toBe(3);
+    expect((await listSessionHistory()).rows.find((row) => row.key.endsWith('K1.jsonl'))!.directory).toBe('/Users/me/gugu-6386-profile/task-home');
+    expect((await listSessionHistory({ directory: SESSION_HOME_SECTION_KEY })).matched).toBe(3);
     expect(page.directories).toContainEqual({ directory: SESSION_HOME_SECTION_KEY, projectName: null, count: 3 });
     expect((await indexSessionsForApp({})).rows.map(({ group }) => group)).toEqual([
       { key: SESSION_HOME_SECTION_KEY, label: null }, { key: SESSION_HOME_SECTION_KEY, label: null },
@@ -447,16 +448,16 @@ describe('listSessionHistory', () => {
 
   it('项目下拉的候选列出全部目录,不截成前几个', async () => {
     mocks.localRows = Array.from({ length: 40 }, (_, i) => local({ providerSessionId: `M${i}`, cwd: `/many/d${i}` }));
-    const page = await listSessionHistory(viewer, { source: 'claude-code' });
+    const page = await listSessionHistory({ source: 'claude-code' });
     expect(page.directories).toHaveLength(40);
   });
 
   it('目录视图:「未关联目录」那一节永远排最后,即使它里面有最新的一条', async () => {
     mocks.localRows = [...mocks.localRows, local({ providerSessionId: 'L4', title: 'Nowhere', cwd: null, updatedAt: T('2026-09-20T00:00:00Z') })];
-    expect((await listSessionHistoryDirectories(viewer)).rows.map((row) => row.key)).toEqual(['/repo', '/other', '/elsewhere', '']);
-    expect((await listSessionHistoryDirectories(viewer, { sort: 'title' })).rows.map((row) => row.key).at(-1)).toBe('');
+    expect((await listSessionHistoryDirectories()).rows.map((row) => row.key)).toEqual(['/repo', '/other', '/elsewhere', '']);
+    expect((await listSessionHistoryDirectories({ sort: 'title' })).rows.map((row) => row.key).at(-1)).toBe('');
     // 平铺视图不受影响:最新的那条照样排第一。
-    expect(keys((await listSessionHistory(viewer)).rows)[0]).toBe('local:/home/me/.claude/projects/x/L4.jsonl');
+    expect(keys((await listSessionHistory()).rows)[0]).toBe('local:/home/me/.claude/projects/x/L4.jsonl');
   });
 
   it('标题剥掉咕咕投递信封:行上是人话,只剩信封头的给空串(渲染层显示「无标题会话」)', async () => {
@@ -468,7 +469,7 @@ describe('listSessionHistory', () => {
       }),
       local({ providerSessionId: 'L6', title: '<gugu_delivery route="chat" from="owner-play (咕咕号 108731)" fro' }),
     ];
-    const rows = (await listSessionHistory(viewer, { source: 'claude-code' })).rows;
+    const rows = (await listSessionHistory({ source: 'claude-code' })).rows;
     expect(rows.map((row) => row.title).sort()).toEqual(['', '请只回复 OK']);
     // 普通标题原样(阴性对照:剥标签不能误伤没有标签的标题)。
     expect(displaySessionTitle('alpha 登录页 <主按钮')).toBe('alpha 登录页 <主按钮');
@@ -476,21 +477,21 @@ describe('listSessionHistory', () => {
   });
 
   it('目录视图:筛选先作用到会话再聚合;排序与切页作用在目录上', async () => {
-    const archived = await listSessionHistoryDirectories(viewer, { status: 'archived' });
+    const archived = await listSessionHistoryDirectories({ status: 'archived' });
     expect(archived.rows.map((row) => [row.key, row.sessionCount])).toEqual([['/repo', 2]]);
     expect(archived.rows[0].countsByStatus).toEqual({ active: 0, archived: 2, 'not-imported': 0 });
-    expect(keys((await listSessionHistoryDirectories(viewer, { query: 'zeta' })).rows)).toEqual(['/repo']);
+    expect(keys((await listSessionHistoryDirectories({ query: 'zeta' })).rows)).toEqual(['/repo']);
 
     // 字母序按节的路径;第二页 = 排好序之后的第 3 节,matched 仍是全集。
-    const byName = await listSessionHistoryDirectories(viewer, { sort: 'title' });
+    const byName = await listSessionHistoryDirectories({ sort: 'title' });
     expect(byName.rows.map((row) => row.key)).toEqual(['/elsewhere', '/other', '/repo']);
-    const second = await listSessionHistoryDirectories(viewer, { sort: 'title', limit: 2, offset: 2 });
+    const second = await listSessionHistoryDirectories({ sort: 'title', limit: 2, offset: 2 });
     expect(second.rows.map((row) => row.key)).toEqual(['/repo']);
     expect(second.matched).toBe(3);
   });
 
   it('父子范围说得出:挂在它下面的后代计数与「挂在谁下面」', async () => {
-    const page = await listSessionHistory(viewer);
+    const page = await listSessionHistory();
     const a = page.rows.find((row) => row.key === 'gugu:a')!;
     const b = page.rows.find((row) => row.key === 'gugu:b')!;
     expect(a.childCount).toBe(1);
@@ -503,12 +504,12 @@ describe('listSessionHistory', () => {
 
   it('宿主没接本机来源(web)时只有咕咕自己的会话,local 为 null', async () => {
     mocks.hasLocal = false;
-    const page = await listSessionHistory(viewer);
+    const page = await listSessionHistory();
     expect(page.local).toBeNull();
     expect(page.rows.every((row) => row.source === 'gugu')).toBe(true);
     expect(page.rows).toHaveLength(4);
     expect(mocks.list).not.toHaveBeenCalled();
-    expect((await listSessionHistoryDirectories(viewer)).local).toBeNull();
+    expect((await listSessionHistoryDirectories()).local).toBeNull();
   });
 });
 

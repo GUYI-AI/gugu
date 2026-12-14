@@ -1,5 +1,4 @@
 import { egress } from '@gugu/core/shared/egress'
-import { claimSessionForAccount } from '../session/main/core/sessions/session-owner'
 import type { LocalDeviceIdResolver } from '@gugu/core/cloud/deviceRuntime'
 // @@@task-shell-port (#5012) — 「给会话开咕咕账号并绑到会话」这一套,桌面主进程与网页版无头宿主共用的口。
 //
@@ -291,7 +290,6 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
     ...(deps.birthExpertOf ? { birthExpertOf: deps.birthExpertOf } : {}),
     // #5331 铸身份 + 名字去重 + 进群一次往返。
     provisionOneTrip: (input) => provisionSessionpageAgentOneTrip({ ...input, fetchImpl: egress.fetch }),
-    claimSession: claimSessionForAccount,
     // #4277 老名册行没记 owner 时问云端一次:identity.users 的 owner_user_id 是既有事实,RLS 下 owner
     // 读得到自己名下的 agent 行。查询出错要抛(❌ 当「不归我」—— 那会把自己的会话当成别的账号的而拒开)。
     //

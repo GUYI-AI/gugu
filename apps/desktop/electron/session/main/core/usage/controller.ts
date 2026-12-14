@@ -2,7 +2,6 @@ import type { LocalUsageRequest, LocalUsageSnapshot } from '@gugu/core/shared/us
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { buildLocalUsageSnapshot } from './build-local-usage-snapshot';
 import { validateLocalUsageRequest } from './validate-request';
-import { signedInViewer } from '../sessions/account-sessions';
 
 /**
  * 用量页(product spec,#6334)的本机数据口:`usage.localDaily({from, to})`。
@@ -13,6 +12,6 @@ export const usageController = createRPCController({
   localDaily: async (request: LocalUsageRequest): Promise<LocalUsageSnapshot> => {
     const invalid = validateLocalUsageRequest(request);
     if (invalid) throw new Error(`usage.localDaily: ${invalid}`);
-    return buildLocalUsageSnapshot(signedInViewer(), { from: request.from, to: request.to });
+    return buildLocalUsageSnapshot({ from: request.from, to: request.to });
   },
 });

@@ -19,7 +19,8 @@ import { sessionName } from '../sessions/session-name';
 import { projectEvents } from '../projects/project-events';
 import { searchSessionTurnMatches } from './session-turn-search';
 import { textCondition } from './text-condition';
-import { accountSessionsSql, shownSessionIds, type Viewer } from '../sessions/account-sessions';
+import { currentAccountUserId } from '../apps/account-token';
+import { visibleToCurrentAccount } from '../sessions/session-owner';
 import { workspaceFileIndexService } from './workspace-file-index-service';
 import { taskTurnIndexStatus } from '@main/db/search-backfill-state';
 
@@ -43,6 +44,9 @@ const LOCAL_PROJECTS_ONLY = `NOT EXISTS (SELECT 1 FROM projects p
   WHERE p.id = COALESCE(search_index.project_id,
     CASE WHEN search_index.item_type = 'project' THEN search_index.item_id END)
     AND p.workspace_provider != 'local')`;
+/** Another account's sessions are not found (session-owner.ts); bind the signed-in account (or null). */
+const SIGNED_IN_ONLY = `(search_index.item_type != 'session' OR search_index.item_id IN
+  (SELECT id FROM sessions WHERE owner_user_id IS NULL OR owner_user_id IS ?))`;
 
 /** What a row is found by: its name and keywords folded as @ matching folds them (normalizeMentionKey); `title` stays as
  *  shown. The query's words are folded the same way, so case, width and punctuation never decide a match. */
@@ -80,20 +84,17 @@ class SearchService {
     return workspaceFileIndexService.searchFiles(workspaceId, query, limit);
   }
 
-  search(viewer: Viewer, { query }: CommandPaletteQuery): SearchItem[] {
-    if (!query.trim()) return this.recents(viewer);
+  search({ query }: CommandPaletteQuery): SearchItem[] {
+    if (!query.trim()) return this.recents();
 
     // Each word folded as the index folds names (normalizeMentionKey): an IME's 「你好？」 finds 「你好?」.
     const condition = textCondition(query.split(/\s+/).map(normalizeMentionKey).join(' '), 'search_index', ['keywords']);
     if (!condition) return [];
     let rows: FtsRow[];
     try {
-      const shown = accountSessionsSql(viewer);
-      rows = sqlite.prepare(`WITH ${shown.sql}
-        SELECT item_type, item_id, project_id, title, ${condition.sql.includes('MATCH') ? 'bm25(search_index)' : '0'} AS rank
-        FROM search_index WHERE ${condition.sql} AND ${LOCAL_PROJECTS_ONLY}
-          AND (search_index.item_type != 'session' OR EXISTS (SELECT 1 FROM account_sessions s WHERE s.id = search_index.item_id))
-        ORDER BY rank LIMIT 30`).all(...shown.params, ...condition.params) as FtsRow[];
+      rows = sqlite.prepare(`SELECT item_type, item_id, project_id, title, ${condition.sql.includes('MATCH') ? 'bm25(search_index)' : '0'} AS rank
+        FROM search_index WHERE ${condition.sql} AND ${LOCAL_PROJECTS_ONLY} AND ${SIGNED_IN_ONLY} ORDER BY rank LIMIT 30`)
+        .all(...condition.params, currentAccountUserId()) as FtsRow[];
     } catch (e) {
       log.warn('SearchService: FTS query failed', { query, error: String(e) });
       return [];
@@ -113,10 +114,10 @@ class SearchService {
   }
 
   /** What was said in local tasks, newest first: matched off the main thread (session-turn-matches.ts), named here. */
-  async searchSessionTurns(viewer: Viewer, query: string, limit?: number): Promise<SessionTurnHit[]> {
+  async searchSessionTurns(query: string, limit?: number): Promise<SessionTurnHit[]> {
     const size = Math.min(Math.max(limit ?? 30, 1), 100), hits: SessionTurnHit[] = [];
     const retained = new Set<string>();
-    const shown = shownSessionIds(viewer);
+    const shown = new Set(db.select({ id: sessions.id }).from(sessions).where(visibleToCurrentAccount()).all().map(row => row.id));
     for (let offset = 0; hits.length < size; offset += size) {
       const batch = await searchSessionTurnMatches(query, size, offset);
       for (const { agentDisplayName, ...match } of batch) {
@@ -133,20 +134,18 @@ class SearchService {
   }
 
   /** 没有输入时:最近交互的任务。 */
-  private recents(viewer: Viewer): SearchItem[] {
-    const shown = accountSessionsSql(viewer);
+  private recents(): SearchItem[] {
     const rows = sqlite
       .prepare(
-        `WITH ${shown.sql}
-         SELECT c.id, json_extract(c.config, '$.agentDisplayName') AS agent_display_name, c.project_id, c.last_interacted_at
-         FROM account_sessions c
-         WHERE c.archived_at IS NULL AND c.automation_run_id IS NULL
+        `SELECT c.id, json_extract(c.config, '$.agentDisplayName') AS agent_display_name, c.project_id, c.last_interacted_at
+         FROM sessions c
+         WHERE c.archived_at IS NULL AND c.automation_run_id IS NULL AND (c.owner_user_id IS NULL OR c.owner_user_id IS ?)
            AND NOT EXISTS (SELECT 1 FROM projects p
              WHERE p.id = c.project_id AND p.workspace_provider != 'local')
          ORDER BY c.last_interacted_at DESC
          LIMIT 10`
       )
-      .all(...shown.params) as RecentSessionRow[];
+      .all(currentAccountUserId()) as RecentSessionRow[];
 
     return rows.map((r) => ({
       kind: 'session' as const,

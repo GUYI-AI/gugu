@@ -304,7 +304,7 @@ describe('archiveSession', () => {
     expect((await getProjects()).map((project) => project.id)).toContain('p1');
     await archiveSession('p1', 'historic-session');
     expect(await getProjects()).toEqual([]);
-    const history = await listSessionHistory({ accountUserId: null }, { source: 'gugu', status: 'archived' });
+    const history = await listSessionHistory({ source: 'gugu', status: 'archived' });
     expect(history.rows).toHaveLength(1);
     expect(history.rows[0]).toMatchObject({ title: 'history survives', gugu: { projectId: 'p1', sessionId: 'historic-session' } });
 
@@ -314,7 +314,7 @@ describe('archiveSession', () => {
       { id: 'historic-session', workspace_id: 'historic-ws', provider_session_id: 'provider-original' },
     ]);
     expect((await getProjects()).map((project) => project.id)).toEqual(['p1']);
-    expect((await listSessionHistory({ accountUserId: null }, { source: 'gugu', status: 'active' })).rows).toHaveLength(1);
+    expect((await listSessionHistory({ source: 'gugu', status: 'active' })).rows).toHaveLength(1);
   });
 
   it('报回这一次真正收走的行:子会话在前、点名的在后;已经归档的不算 —— 撤销按它放回(#6083)', async () => {

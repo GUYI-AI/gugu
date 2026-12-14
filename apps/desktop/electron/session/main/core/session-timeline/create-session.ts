@@ -54,7 +54,6 @@ import { lastUsedFromSession } from './create-session-last-used';
 import { classifyCreateFailure } from './create-failure';
 import { launchCreatedSession } from './launch-created-session';
 import { sessionRecordHarnessForProvider } from './locate';
-import { accountSessions, signedInViewer, type Viewer } from '../sessions/account-sessions';
 import { clearStartFailure, recordStartFailure } from './start-failures';
 
 /**
@@ -169,23 +168,19 @@ export async function createOptions(): Promise<CreateSessionResult<SessionpageSe
      * 于是默认落进一个空目录;人得先点开胶囊换项目,而他上一条会话明明就在「验收工作区」。
      * 「最近」= 该项目下会话最后一次交互(没有就取更新时间);一条会话都没有的排最后。
      */
-    // 「最近」只看此刻账号看得见的会话(account-sessions.ts)。
-    const viewer = signedInViewer();
-    const s = accountSessions(viewer);
     const recent = await db
-      .with(s)
       .select({
-        projectId: s.projectId,
-        last: sql<string | null>`max(coalesce(${s.lastInteractedAt}, ${s.updatedAt}))`,
+        projectId: sessions.projectId,
+        last: sql<string | null>`max(coalesce(${sessions.lastInteractedAt}, ${sessions.updatedAt}))`,
       })
-      .from(s)
-      .groupBy(s.projectId)
+      .from(sessions)
+      .groupBy(sessions.projectId)
       .all();
     const lastUsed = new Map(recent.map((r) => [r.projectId, r.last ?? '']));
     projects.sort((a, b) => (lastUsed.get(b.id) ?? '').localeCompare(lastUsed.get(a.id) ?? ''));
     return {
       ok: true,
-      value: { projects, harnesses: await harnessOptions(), lastUsed: await lastUsedCreateSelection(viewer) },
+      value: { projects, harnesses: await harnessOptions(), lastUsed: await lastUsedCreateSelection() },
     };
   } catch (error) {
     return fail('create_options_failed', (error as Error)?.message ?? String(error));
@@ -193,23 +188,21 @@ export async function createOptions(): Promise<CreateSessionResult<SessionpageSe
 }
 
 /**
- * 这台机器上(`viewer` 看得见的)最近一次**新建**的会话用的那一套(按建立时间从新往旧找第一条算数的,见 `lastUsedFromSession`)。
+ * 这台机器上最近一次**新建**的会话用的那一套(按建立时间从新往旧找第一条算数的,见 `lastUsedFromSession`)。
  * 桌面开的、手机开的都在这张表里,所以两端沿用的是同一份「上次」。
  */
-async function lastUsedCreateSelection(viewer: Viewer): Promise<SessionpageSessionCreateLastUsed | null> {
-  const s = accountSessions(viewer);
+async function lastUsedCreateSelection(): Promise<SessionpageSessionCreateLastUsed | null> {
   const rows = await db
-    .with(s)
     .select({
-      id: s.id,
-      projectId: s.projectId,
-      provider: s.provider,
-      config: s.config,
-      parentSessionId: s.parentSessionId,
+      id: sessions.id,
+      projectId: sessions.projectId,
+      provider: sessions.provider,
+      config: sessions.config,
+      parentSessionId: sessions.parentSessionId,
     })
-    .from(s)
-    .where(isNull(s.parentSessionId))
-    .orderBy(desc(s.createdAt))
+    .from(sessions)
+    .where(isNull(sessions.parentSessionId))
+    .orderBy(desc(sessions.createdAt))
     .all();
   for (const row of rows) {
     if (!lastUsedFromSession(row, undefined)) continue;

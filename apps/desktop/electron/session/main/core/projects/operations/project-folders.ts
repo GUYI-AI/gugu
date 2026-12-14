@@ -19,7 +19,6 @@ import { getDirectoryStatus } from '../path-utils';
 import { ensureRepositoryWorkspace } from './ensure-repository-workspace';
 import { getLocalProjectByPath, getProjectById } from './getProjects';
 import { readFolderBranch } from './read-folder-branch';
-import { accountSessions, signedInViewer } from '../../sessions/account-sessions';
 import { publishProjectVisibility } from './project-visibility';
 
 /**
@@ -350,23 +349,20 @@ export async function detachProjectFolder(
 
 async function describeFolders(projectId: string, refs: ProjectFolderRef[]): Promise<ProjectFolder[]> {
   if (refs.length === 0) return [];
-  // The sessions in each folder the signed-in account is shown (account-sessions.ts): this answers its project page.
-  const s = accountSessions(signedInViewer());
   const sessionRows = await db
-    .with(s)
-    .select({ id: s.id, workspaceId: s.workspaceId })
-    .from(s)
+    .select({ id: sessions.id, workspaceId: sessions.workspaceId })
+    .from(sessions)
     .where(
       and(
-        eq(s.projectId, projectId),
-        isNull(s.archivedAt),
+        eq(sessions.projectId, projectId),
+        isNull(sessions.archivedAt),
         inArray(
-          s.workspaceId,
+          sessions.workspaceId,
           refs.map((ref) => ref.workspaceId)
         )
       )
     )
-    .orderBy(asc(s.createdAt), asc(s.id));
+    .orderBy(asc(sessions.createdAt), asc(sessions.id));
   const sessionIdsByWorkspace = new Map<string, string[]>();
   for (const row of sessionRows) {
     if (!row.workspaceId) continue;

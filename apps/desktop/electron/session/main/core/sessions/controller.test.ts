@@ -2,12 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // #7103 评审 r4:起任务失败的分层挂在 RPC 口上(controller 的 hydrateSession)。这里判的是接线 ——
 // 拆掉那一层,咕咕自己的错就会带着原文交回渲染层,下面两条都会红。
-// Which account may open which session is account-sessions.ts's (session-owner.db.test.ts); these verbs run past it.
-vi.mock('./account-sessions', () => ({
-  signedInViewer: () => ({ accountUserId: null }),
-  onAccountSessions: (_ids: unknown, verb: unknown) => verb,
-  requireAccountSession: () => undefined,
-}));
+// The refusal of another account's sessions has its own test (session-owner.db.test.ts).
+vi.mock('./session-owner', () => ({ refusingOtherAccounts: <T,>(verbs: T) => verbs }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock('@main/core/agent-hooks/agent-hook-service', () => ({ agentHookService: { emitAgentEvent: vi.fn() } }));
 
@@ -15,7 +11,7 @@ const hydrate = vi.fn();
 vi.mock('./hydrateSession', () => ({ hydrateSession: (...args: unknown[]) => hydrate(...args) }));
 vi.mock('./archiveSession', () => ({ archiveSession: vi.fn(), restoreSession: vi.fn() }));
 vi.mock('./permanently-delete-session', () => ({ permanentlyDeleteSessions: vi.fn() }));
-vi.mock('./getSessions', () => ({ getSessions: vi.fn(), getAccountSessions: vi.fn() }));
+vi.mock('./getSessions', () => ({ getSessions: vi.fn() }));
 vi.mock('./getSessionsForProject', () => ({ getSessionsForProject: vi.fn() }));
 vi.mock('./getUnarchivedSession', () => ({ getUnarchivedSession: vi.fn() }));
 vi.mock('./fork-session', () => ({ forkSession: vi.fn() }));

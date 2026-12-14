@@ -9,6 +9,10 @@ const gate = vi.hoisted(() => ({
   /** Set when provision B starts: its first roster read is held until A's cloud answer has been written. */
   holdNextRead: null as null | (() => Promise<void>),
 }))
+// No session database here: the session is this account's (session-owner.db.test.ts covers the claim).
+vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/session-owner', async (importOriginal) => ({
+  ...await importOriginal<object>(), claimSessionForAccount: () => {}, fillSessionOwner: () => {},
+}))
 vi.mock('@gugu/core', async (importOriginal) => {
   const core = await importOriginal<typeof import('@gugu/core')>()
   return {
@@ -61,7 +65,6 @@ describe('a reuse provision that read the row before a landing', () => {
       getAuth: async () => ({ accessToken: 'token', refreshToken: 'refresh', userId: OWNER }),
       resolveDeviceId: async () => 'device-1',
       provisionOneTrip: () => (++trips === 1 ? firstAnswer.promise : new Promise<never>(() => undefined)),
-      claimSession: () => {},
     }
     const info = { sessionId, providerId: 'codex', surface: 'acp' as const, cwd: '/work', ...(joined ? { birthGroup: { chatId: 'new-group', asTask: true } } : {}), lifecycle: 'resume' as const, deferProvisionedEvent: true }
 

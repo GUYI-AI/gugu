@@ -21,7 +21,6 @@ import {
 // import —— 同图里 85 个文件本就这样引 @main/db/client,不存在要绕的初始化环。
 import { sessions, workspaces } from '@main/db/schema';
 import { eq } from 'drizzle-orm';
-import { requireAccountSession, signedInViewer } from '../sessions/account-sessions';
 import { db } from '@main/db/client';
 
 type PrControllerFailureType =
@@ -122,7 +121,6 @@ export const pullRequestController = createRPCController({
   // ── DB-cached reads ────────────────────────────────────────────────────────
 
   getPullRequestsForSession: async (projectId: string, sessionId: string) => {
-    requireAccountSession(signedInViewer(), sessionId);
     try {
       const capability = await providerRepositoryService.resolveProject(projectId);
       if (!capability.success) {

@@ -34,10 +34,7 @@ export { beginSessionLifeHostQuit } from '../session/main/core/sessions/session-
 export { createDesktopAccountClosureHost } from './desktop-account-closure'
 export { createDesktopAccountClosureV2Host } from './desktop-account-closure-v2'
 // Session ids written as a prefix are matched against this machine's session list (main.ts localAddressRows).
-import { listSessions } from '../session/main/core/session-timeline/service'
-import { signedInViewer } from '../session/main/core/sessions/account-sessions'
-/** This computer's sessions the signed-in account is shown (account-sessions.ts): what address lookup resolves against. */
-export const listLocalSessions = () => listSessions(signedInViewer())
+export { listSessions as listLocalSessions } from '../session/main/core/session-timeline/service'
 // session_message's reply_to_message_id written short is matched against the deliveries the caller was given.
 export { receivedMessageIds } from '../session/main/core/sessions/session-orchestration'
 export { appInbox } from '../session/main/core/apps/app-inbox'

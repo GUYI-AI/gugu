@@ -36,13 +36,6 @@ let recordCalls: Array<{ conversationId: string; limit: number; beforeSeq?: numb
 /** 任何把会话启起来的调用 —— 读操作一次都不该有。 */
 let startedSessions: unknown[] = [];
 
-// Which account may act on which session is account-sessions.ts's (session-owner.db.test.ts); here every one may.
-vi.mock('../sessions/account-sessions', () => ({
-  signedInViewer: () => ({ accountUserId: null }),
-  requireAccountSession: () => undefined,
-  shownSessionIds: () => ({ has: () => true }),
-  accountSessions: () => ({ __name: 'conversations' }),
-}));
 vi.mock('@main/db/client', () => {
   const chain = (): Record<string, unknown> => {
     const pick = () => rows;
@@ -56,7 +49,7 @@ vi.mock('@main/db/client', () => {
     return self;
   };
   return {
-    db: { select: () => ({ from: () => chain() }), with: () => ({ select: () => ({ from: () => chain() }) }) },
+    db: { select: () => ({ from: () => chain() }) },
   };
 });
 

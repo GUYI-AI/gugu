@@ -7,7 +7,6 @@ import { cacheString } from '../../../../apps/desktop/electron/sessionpage/roste
 function setup() {
   const registerExistingSessionpageAgents = vi.fn(async () => 2)
   const unregisterForeignSessionpageAgents = vi.fn(async () => 1)
-  const settleSessionOwners = vi.fn(async () => {})
   const bootOwnerWithin = vi.fn(async (_ms: number): Promise<string | null> => 'owner')
   const kickInboxForAgent = vi.fn()
   const agents = [
@@ -27,7 +26,7 @@ function setup() {
     runSync: vi.fn((_name: string, _id: string, run: () => void) => run()),
   }
   const globals = {
-    registerExistingSessionpageAgents, unregisterForeignSessionpageAgents, settleSessionOwners, bootOwnerWithin,
+    registerExistingSessionpageAgents, unregisterForeignSessionpageAgents, bootOwnerWithin,
     kickInboxForAgent, listAgents, agentsForOwner, startSessionpageAgentRehydration,
     createLogger: () => logger, bootRosterLog: console, process: { env }, emdash: { sessionBootTasks },
     cacheString,
@@ -51,7 +50,7 @@ function setup() {
     return runInNewContext(outputText, { ...globals, emdashBoot, startSessionBootRoster })
   }
   return {
-    run, registerExistingSessionpageAgents, unregisterForeignSessionpageAgents, settleSessionOwners, bootOwnerWithin,
+    run, registerExistingSessionpageAgents, unregisterForeignSessionpageAgents, bootOwnerWithin,
     kickInboxForAgent, startSessionpageAgentRehydration, listAgents, logger, console, env, sessionBootTasks,
   }
 }
@@ -69,8 +68,6 @@ describe('session roster boot', () => {
     expect(f.registerExistingSessionpageAgents).toHaveBeenCalledExactlyOnceWith(f.env, {
       ownerUserId: null, bootTasks: f.sessionBootTasks,
     })
-    // Sessions are settled to their own accounts before any binding is registered.
-    expect(f.settleSessionOwners).toHaveBeenCalledBefore(f.registerExistingSessionpageAgents)
     await vi.waitFor(() => expect(f.kickInboxForAgent.mock.calls).toEqual([
       ['agent', 'boot-scan', 'task'],
       ['legacy', 'boot-scan', ''],

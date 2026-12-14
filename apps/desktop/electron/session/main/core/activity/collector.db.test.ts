@@ -7,12 +7,6 @@ import type Database from 'better-sqlite3';
 import type { AgentStatusWriterHooks } from '../agent-status/agent-status-writer';
 const mocks = vi.hoisted(() => ({ sqlite: undefined as Database.Database | undefined,
   status: undefined as AgentStatusWriterHooks['agent:status'] | undefined }));
-// Which account may act on which session is account-sessions.ts's (session-owner.db.test.ts); here every one may.
-vi.mock('../sessions/account-sessions', () => ({
-  signedInViewer: () => ({ accountUserId: null }),
-  requireAccountSession: () => undefined,
-  shownSessionIds: () => ({ has: () => true }),
-}));
 vi.mock('@main/db/client', () => ({ get sqlite() { return mocks.sqlite; } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/core/agent-status/agent-status-writer', () => ({ agentStatusWriter: {

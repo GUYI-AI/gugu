@@ -24,14 +24,8 @@ vi.mock('@main/core/workspaces/workspace-registry', () => ({
 vi.mock('@main/db/client', () => ({
   db: {
     select: mocks.select,
-    with: () => ({ select: mocks.select }),
   },
 }));
-// Which account sees which session is account-sessions.ts's (session-owner.db.test.ts); here the table itself stands in.
-vi.mock('../../../sessions/account-sessions', async () => {
-  const { sessions } = await import('@main/db/schema');
-  return { accountSessions: () => sessions, signedInViewer: () => ({ accountUserId: null }) };
-});
 
 vi.mock('../../utils', () => ({
   resolveWorkspace: async (_projectId: string, workspaceId: string) => mocks.workspaceGet(workspaceId) ?? null,

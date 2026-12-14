@@ -6,7 +6,6 @@ import {
   unregisterForeignSessionpageAgents,
 } from './emdash-agent-provisioning'
 import type { createSessionInboxHost } from './inbox-host'
-import { settleSessionOwners } from './session-owner-settle'
 
 export function startSessionBootRoster({ emdash, emdashBoot, bootOwnerWithin, publish, kickInboxForAgent, log }: {
   emdash: Pick<typeof import('./emdash-main-bridge'), 'sessionBootTasks'>
@@ -19,8 +18,7 @@ export function startSessionBootRoster({ emdash, emdashBoot, bootOwnerWithin, pu
   // Wait for roster key migration before registration. Publish this promise now so boot deliveries wait.
   // #4277/#5025 Registration precedes owner lookup; foreign rows are removed once ownership is known.
   // Register after name migration or legacy roster keys leave cold sessions unwakeable. #4277/#5025 Owner lookup waited ~2.7 s for renderer readiness, so remove foreign rows after routing can proceed.
-  // Sessions are settled to their own accounts before any binding is registered (session-owner-settle.ts).
-  const sessionpageAgentRehydration = emdashBoot.then(() => settleSessionOwners(process.env)).then(() =>
+  const sessionpageAgentRehydration = emdashBoot.then(() =>
     registerExistingSessionpageAgents(process.env, { ownerUserId: null, bootTasks: emdash.sessionBootTasks })
       .then((n) => {
         if (n > 0) log.log(`[sessionpage] re-registered ${n} persisted session-page agent binding(s)`)

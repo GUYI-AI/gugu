@@ -58,7 +58,6 @@ function fixture() {
       getAuth: async () => null,
       resolveDeviceId: async () => null,
       provisionOneTrip: async () => { throw new Error('Identity provisioning is outside this fixture') },
-      claimSession: () => {},
     },
     onPlatformSessionEnded: onEnded,
     onHostResume: onResume,

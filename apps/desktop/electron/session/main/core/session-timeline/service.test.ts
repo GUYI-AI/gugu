@@ -130,21 +130,8 @@ vi.mock('../session-index/session-index', () => ({
   prepareSessionIndex: index.prepare,
   indexedTurnCount: index.count,
 }));
-vi.mock('@main/db/client', async () => {
-  const { sessions } = await import('@main/db/schema');
-  return {
+vi.mock('@main/db/client', () => ({
   db: {
-    // The account's sessions (account-sessions.ts) come back joined, keyed by the table expression's name.
-    $with: () => ({ as: () => sessions }),
-    with: () => ({
-      select: () => ({
-        from: () => ({
-          innerJoin: () => ({
-            where: () => ({ orderBy: () => ({ limit: () => ({ all: () => state.rows.map((row) => ({ account_sessions: { ...row.session }, projects: { ...row.project } })) }) }) }),
-          }),
-        }),
-      }),
-    }),
     select: () => ({
       from: () => ({
         innerJoin: () => ({
@@ -157,8 +144,7 @@ vi.mock('@main/db/client', async () => {
       }),
     }),
   },
-};
-});
+}));
 
 vi.mock('../sessions/session-pending', async (importOriginal) => ({ ...await importOriginal<object>(), isLifeSession: () => true }));
 const originalTurn = vi.hoisted(() => Symbol());
@@ -650,7 +636,7 @@ describe('session timeline service', () => {
       row({ id: 'conv-3', provider: 'codex', providerSessionId: null, projectId: 'proj-2' }),
       row({ id: 'conv-4', provider: 'opencode', runtime: 'node' }),
     ];
-    const result = await service.listSessions({ accountUserId: null });
+    const result = await service.listSessions();
     expect(result.projects.map((p) => p.id)).toEqual(['proj-1', 'proj-2']);
     const byId = new Map(result.sessions.map((s) => [s.conversationId, s]));
     expect(byId.get('conv-1')?.supported).toBe(true);
@@ -671,7 +657,7 @@ describe('session timeline service', () => {
 
   it('心跳摘要那一份(listSessionStates)不读名录、不报 agent', () => {
     state.rows = [row()];
-    expect(service.listSessionStates({ accountUserId: null }).sessions[0]).not.toHaveProperty('agent');
+    expect(service.listSessionStates().sessions[0]).not.toHaveProperty('agent');
   });
 
   it('#7221 行上带它给自己排的定时摘要(心跳那一份也带:机器离线时手机看的就是它);没有就是 null', () => {
@@ -681,7 +667,7 @@ describe('session timeline service', () => {
       { id: 'a-1', sessionId: 'conv-1', title: '检查 CI 结果', prompt: 'look', trigger: { expr: '', at: nextRunAt }, enabled: true, nextRunAt, lastRun: null },
     ];
     try {
-      const byId = new Map(service.listSessionStates({ accountUserId: null }).sessions.map((s) => [s.conversationId, s]));
+      const byId = new Map(service.listSessionStates().sessions.map((s) => [s.conversationId, s]));
       expect(byId.get('conv-1')?.schedule).toEqual({ count: 1, nextAt: new Date(nextRunAt).toISOString(), title: '检查 CI 结果', attention: null });
       expect(byId.get('conv-2')?.schedule).toBeNull();
     } finally {
@@ -697,7 +683,7 @@ describe('session timeline service', () => {
       // 隐式任务工作区:没会话时不算一个项目(侧栏也不列)。
       { id: '00000000-0000-4000-8000-000000000001', name: '任务工作区', path: '/home/tester/task-home' },
     ];
-    const result = await service.listSessions({ accountUserId: null });
+    const result = await service.listSessions();
     expect(result.projects.map((p) => p.id)).toEqual(['proj-1', 'proj-new']);
     expect(result.projects.find((p) => p.id === 'proj-new')).toEqual({ id: 'proj-new', name: 'demo', path: '/home/tester/demo' });
     expect(result.sessions).toHaveLength(1);
@@ -973,7 +959,7 @@ describe('session timeline service', () => {
       row({ id: 'conv-2', providerSessionId: null }),
       row({ id: 'conv-3' }),
     ];
-    const { sessions } = await service.listSessions({ accountUserId: null });
+    const { sessions } = await service.listSessions();
     expect(sessions.find((s) => s.conversationId === 'conv-1')).toMatchObject({ supported: false, recordState: 'harness-unsupported' });
     expect(sessions.find((s) => s.conversationId === 'conv-2')).toMatchObject({
       supported: false,
@@ -2815,7 +2801,7 @@ describe('readOpenedFile', () => {
 
 it('advertises end-to-end native input identity only for the ACP host contract', async () => {
   state.rows = [row({ id: 'identity-acp', runtime: 'acp' }), row({ id: 'identity-pty', runtime: 'pty' })];
-  const { sessions } = await service.listSessions({ accountUserId: null });
+  const { sessions } = await service.listSessions();
   expect(sessions.find(session => session.conversationId === 'identity-acp')).toMatchObject({ nativeInputVersion: 2, nativeInputIdentity: true });
   expect(sessions.find(session => session.conversationId === 'identity-pty')).not.toHaveProperty('nativeInputIdentity');
 });

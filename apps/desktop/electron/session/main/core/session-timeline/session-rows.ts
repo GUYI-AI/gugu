@@ -12,7 +12,6 @@ import {
 import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry';
 import { db } from '@main/db/client';
 import { sessions, projects, type SessionRow } from '@main/db/schema';
-import { accountSessions, type Viewer } from '../sessions/account-sessions';
 import { log } from '@main/lib/logger';
 import { locateSessionRecord, type SessionRecordLocation } from './locate';
 import { journalHasTurns, journalLocator } from '../sessions/session-journal';
@@ -28,7 +27,7 @@ import { knownHarnessConfigRoots } from '@main/core/agent-hooks/harness-config-r
  * 早先这里只选了列表要显示的那几列，再把它 `as Conversation` 递给注入路径 —— 那是一句
  * 类型上的谎：注入路径哪天多读一个字段，拿到的是 undefined 而类型说它在，静默走错。
  */
-function readSessionRows(includeArchived = false, where?: SQL, limit?: number): Array<{
+export function readSessionRows(includeArchived = false, where?: SQL, limit?: number): Array<{
   session: SessionRow;
   project: SessionpageProjectSummary;
 }> {
@@ -45,24 +44,6 @@ function readSessionRows(includeArchived = false, where?: SQL, limit?: number): 
     .limit(limit ?? Number.MAX_SAFE_INTEGER)
     .all()
     .map(({ session, project }) => ({ session, project: projectSummary(project) }));
-}
-
-/** The same rows (unarchived, last touched first), only the sessions `viewer` is shown (account-sessions.ts). */
-export function readAccountSessionRows(viewer: Viewer, where?: (s: ReturnType<typeof accountSessions>) => SQL | undefined, limit?: number): Array<{
-  session: SessionRow;
-  project: SessionpageProjectSummary;
-}> {
-  const s = accountSessions(viewer);
-  return db
-    .with(s)
-    .select()
-    .from(s)
-    .innerJoin(projects, eq(s.projectId, projects.id))
-    .where(and(isNull(s.archivedAt), where?.(s)))
-    .orderBy(desc(s.lastInteractedAt))
-    .limit(limit ?? Number.MAX_SAFE_INTEGER)
-    .all()
-    .map((row) => ({ session: row.account_sessions, project: projectSummary(row.projects) }));
 }
 
 export function readLocalProjects(): SessionpageProjectSummary[] {

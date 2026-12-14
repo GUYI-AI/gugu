@@ -43,7 +43,6 @@ import {
 import { assertValidCronTrigger } from '@shared/core/automations/validation';
 import { assertTimeZone, MIN_ONE_TIME_LEAD_MS } from './schedule-time';
 import { parseRunError } from './utils';
-import { accountSessions, signedInViewer, type Viewer } from '../sessions/account-sessions';
 import { sessionName } from '@main/core/sessions/session-name';
 
 /**
@@ -129,20 +128,17 @@ function mapAutomationRow(row: AutomationRow): Automation {
  * #7221 给 agent 排的那几条补上「谁建的」:那条会话的名字(session-name.ts 的那一个名字),
  * `gone` 只指身份行已删除;可恢复归档单独标记。读的是这台机器自己的会话表。
  */
-export async function withAgentSessions(viewer: Viewer, list: Automation[]): Promise<Automation[]> {
+export async function withAgentSessions(list: Automation[]): Promise<Automation[]> {
   const ids = [...new Set(list.flatMap((automation) => (automation.agentSessionId ? [automation.agentSessionId] : [])))];
   if (ids.length === 0) return list;
-  // Named among the sessions `viewer` is shown (account-sessions.ts); another account's are left out by the list.
-  const s = accountSessions(viewer);
   const rows = await db
-    .with(s)
     .select({
-      id: s.id,
-      config: s.config,
-      archivedAt: s.archivedAt,
+      id: sessions.id,
+      config: sessions.config,
+      archivedAt: sessions.archivedAt,
     })
-    .from(s)
-    .where(inArray(s.id, ids));
+    .from(sessions)
+    .where(inArray(sessions.id, ids));
   const byId = new Map(rows.map((row) => [row.id, row]));
   return list.map((automation) => {
     if (!automation.agentSessionId) return automation;
@@ -365,7 +361,7 @@ export async function getAutomation(id: string): Promise<Automation | null> {
     .limit(1)).at(0);
   const automation = row ? mapAutomationRowSafely(row) : null;
   if (!automation?.agentSessionId) return automation;
-  return (await withAgentSessions(signedInViewer(), [automation]))[0]!;
+  return (await withAgentSessions([automation]))[0]!;
 }
 
 export async function skipQueuedCronRuns(

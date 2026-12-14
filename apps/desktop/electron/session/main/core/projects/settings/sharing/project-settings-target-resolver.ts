@@ -1,7 +1,7 @@
 import type { IFileSystem } from '@gugu/session-core/files';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
-import { projects as projectsTable } from '@main/db/schema';
+import { sessions, projects as projectsTable } from '@main/db/schema';
 import type {
   ProjectSettingsWriteTarget,
   ProjectSettingsWriteTargetOption,
@@ -9,7 +9,6 @@ import type {
 } from '@shared/core/project-settings/project-settings';
 import type { ProjectProvider } from '../../project-provider';
 import { resolveWorkspace } from '../../utils';
-import { accountSessions, signedInViewer } from '../../../sessions/account-sessions';
 import { sessionName } from '@main/core/sessions/session-name';
 
 export type ProjectSettingsResolvedTarget = ProjectSettingsWriteTargetOption & {
@@ -72,13 +71,10 @@ export async function resolveAllProjectSettingsTargets(
   };
   if (!projectRow) return [projectTarget];
 
-  // Workspaces named after the sessions the signed-in account is shown (account-sessions.ts): its settings page.
-  const s = accountSessions(signedInViewer());
   const sessionRows = await db
-    .with(s)
-    .select({ id: s.id, config: s.config, workspaceId: s.workspaceId })
-    .from(s)
-    .where(eq(s.projectId, project.projectId));
+    .select({ id: sessions.id, config: sessions.config, workspaceId: sessions.workspaceId })
+    .from(sessions)
+    .where(eq(sessions.projectId, project.projectId));
 
   // 多条会话共享一个工作区时只列一次。
   const byWorkspace = new Map<string, ProjectSettingsResolvedTarget>();

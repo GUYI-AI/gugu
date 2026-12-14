@@ -141,17 +141,6 @@ describe('durable background session archival synchronization', () => {
     expect(sent).toEqual([pending])
   })
 
-  it('publishes a released agent\'s own archive while its session stays live under its owner', async () => {
-    restore()
-    const released: SessionArchivalState = { sessionId: 's', archivedAt: '2026-12-14T12:00:00Z', revision: 1,
-      intervals: [{ id: 'release', archivedAt: '2026-12-14T12:00:00Z', restoredAt: null }] }
-    deps.bindings = async () => [{ ownerUserId: 'owner', agentUserId: 'released', sessionId: 's', state: released }]
-    await new SessionpageAgentArchivalSync(deps).flush()
-    expect(sent).toEqual([expect.objectContaining({ revision: 1, archivedAt: released.archivedAt, intervals: released.intervals })])
-    await new SessionpageAgentArchivalSync(deps).flush()
-    expect(sent).toHaveLength(1)
-  })
-
   it('does not change parked identities belonging to another account or mint a new identity', async () => {
     deps.bindings = async () => [{ ownerUserId: 'other', agentUserId: 'parked', sessionId: 's' }]
     await new SessionpageAgentArchivalSync(deps).flush()
