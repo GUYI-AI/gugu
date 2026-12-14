@@ -143,6 +143,13 @@ interface RecoveryObservation {
 }
 
 function same(a: Gen, b: Gen): boolean { return a.auth === b.auth && a.attempt === b.attempt; }
+/** How often owed read receipts are said again while any is owed. */
+const OWED_READ_SWEEP_MS = 60_000;
+/** The cloud refused the receipt itself (a 4xx, a permission denial): saying it again cannot help. */
+function refused(error: unknown): boolean {
+  const { status, code } = (error ?? {}) as { status?: unknown; code?: unknown };
+  return (typeof status === 'number' && status >= 400 && status < 500) || code === '42501';
+}
 function terminal(life: Life): boolean { return life.kind === 'dormant' || life.kind === 'failed' || life.kind === 'archived'; }
 /**
  * A failed or unknown row is settled: nothing sends it again and its source already heard the outcome. A person may let it
@@ -219,6 +226,8 @@ export class SessionLife {
   private readonly startWaiters = new Map<string, Set<(life: Life) => boolean>>();
   private epoch = 0;
   private account: string | null = null;
+  /** One timer while this account owes read receipts (`reconcileRead`). */
+  private readSweep: ReturnType<typeof setTimeout> | null = null;
   /** A newly installed owner has not yet resolved its first account transition. */
   private authSettled = false;
   /** The last queued auth transition; null = idle. The only fact saying whether a transition is in progress. */
@@ -375,6 +384,8 @@ export class SessionLife {
   private async leave(): Promise<void> {
     const ownerUserId = this.account;
     if (ownerUserId === null) return;
+    if (this.readSweep) clearTimeout(this.readSweep);
+    this.readSweep = null;
     this.leaving = true;
     try {
       // A side chat exists only for this account's run: every open one ends (an unsent one too, or the next account
@@ -1088,12 +1099,30 @@ export class SessionLife {
     }
   }
 
-  /** A failed read marker leaves an accepted, unsettled row: a later cloud nudge reconciles it without dispatch. */
+  /**
+   * @@@owed-reads - THE ACCEPTED, UNSETTLED ROWS ARE THE LIST OF READ RECEIPTS THIS ACCOUNT STILL OWES; NO OTHER LIST.
+   * Said when the row is accepted and again at sign-in; while one fails, one low-frequency sweep says them all again
+   * (`sweepOwedReads`), never inside the delivery path. A refusal (4xx, permission) is final: logged and settled.
+   */
   reconcileRead(sessionId: string, seq: Seq): void {
     const row = this.ports.store(sessionId).row(sessionId, seq);
     if (row.state !== 'accepted') return;
-    void this.ports.markRead(row).then(() => this.ports.store(sessionId).settleRead(sessionId, seq))
-      .catch((error: unknown) => this.ports.failed(sessionId, error));
+    const epoch = this.epoch;
+    void this.ports.markRead(row).then(() => this.ports.store(sessionId).settleRead(sessionId, seq), (error: unknown) => {
+      this.ports.failed(sessionId, error);
+      if (epoch !== this.epoch) return;
+      if (refused(error)) this.ports.store(sessionId).settleRead(sessionId, seq);
+      else this.readSweep ??= setTimeout(() => { this.readSweep = null; if (epoch === this.epoch) void this.sweepOwedReads(); }, OWED_READ_SWEEP_MS);
+    }).catch((error: unknown) => this.ports.failed(sessionId, error));
+  }
+
+  private async sweepOwedReads(): Promise<void> {
+    const account = this.account;
+    if (account === null) return;
+    for (const sessionId of this.ports.sessions()) {
+      if (!await this.ports.ownedBy(sessionId, account) || account !== this.account) continue;
+      for (const seq of this.ports.store(sessionId).acceptedUnsettled(sessionId)) this.reconcileRead(sessionId, seq);
+    }
   }
 
   private view(sessionId: string, entry: Omit<Entry, 'events'>): LifeView {

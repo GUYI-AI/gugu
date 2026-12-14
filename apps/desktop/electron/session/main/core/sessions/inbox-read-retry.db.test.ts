@@ -68,3 +68,44 @@ it('an accepted message whose read receipt failed says nothing in the chat and i
   expect(lifeStore.unaccepted('s')).toHaveLength(0);
   expect(postDisclosure).not.toHaveBeenCalled();
 });
+
+it('an owed read receipt is said again by the sweep with no pull and no new message; a refusal is final', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const said: string[] = [];
+    let answer: 'transient' | 'refused' | 'ok' = 'transient';
+    const life: SessionLife = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
+      forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
+      markRead: async row => {
+        said.push(row.message.id);
+        if (answer === 'transient') throw Object.assign(new Error('EgressError: egress connect'), { status: 0 });
+        if (answer === 'refused') throw Object.assign(new Error('not authorized to mark read'), { status: 403 });
+      },
+      letGo: async () => {}, reportFailure: async () => {}, publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
+    await life.signIn(HUMAN);
+    const accept = (id: string) => {
+      const { seq } = lifeStore.enqueue({ sessionId: 's', text: id, kind: 'inbox-batch', sources: [{ row: { ...message, id }, agentUserId: AGENT }] as never });
+      lifeStore.commit('s', [{ e: 'write-receipt', seq, receipt: { state: 'accepted', nativeReceiptId: `native-${id}` } }]);
+      life.reconcileRead('s', seq);
+      return seq;
+    };
+    const flush = () => vi.advanceTimersByTimeAsync(0);
+    const first = accept('m-first'); await flush();
+    expect(lifeStore.acceptedUnsettled('s')).toEqual([first]);
+    // Still failing a minute later: said again by the sweep, and still owed.
+    await vi.advanceTimersByTimeAsync(60_000); await flush();
+    expect(said.filter(id => id === lifeStore.row('s', first).message.id)).toHaveLength(2);
+    expect(lifeStore.acceptedUnsettled('s')).toEqual([first]);
+    // The network is back: the next sweep settles it.
+    answer = 'ok';
+    await vi.advanceTimersByTimeAsync(60_000); await flush();
+    expect(lifeStore.acceptedUnsettled('s')).toEqual([]);
+    // A refusal is not said again: settled at once, and no sweep follows.
+    answer = 'refused';
+    const count = said.length;
+    accept('m-refused'); await flush();
+    expect(lifeStore.acceptedUnsettled('s')).toEqual([]);
+    await vi.advanceTimersByTimeAsync(10 * 60_000); await flush();
+    expect(said.length).toBe(count + 1);
+  } finally { vi.useRealTimers(); }
+});

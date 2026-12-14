@@ -60,7 +60,8 @@ export function createSessionInboxHost({
       if (batch) batch.push(source)
       else byAgent.set(agentUserId, [source])
     }
-    for (const [agentUserId, sources] of byAgent) await settle(agentUserId, sources, inboxDepsFor(auth, 'session-life'))
+    const stillCurrent = async () => (await getAuth())?.userId === auth.userId
+    for (const [agentUserId, sources] of byAgent) await settle(agentUserId, sources, { ...inboxDepsFor(auth, 'session-life'), stillCurrent })
   }
 
   // #4896 The cloud inbox is pulled at readiness, even when readiness is overdue. Local queued messages are session-life's.

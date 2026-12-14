@@ -345,77 +345,31 @@ describe('an enqueuing host (session-life)', () => {
     expect(cloud.markReadCalls).toEqual([{ chatId: chat, messageId: row(1).id }, { chatId: chat, messageId: row(2).id }])
   })
 
-  // A read receipt the host writes after acceptance runs outside any pull, and the real host (session-life) does not wait
-  // for it. A network error or 5xx writes the receipt again where it stands (bounded), never by pulling the row again.
-  describe('a failed host read receipt', () => {
-    const host = (cloud: FakeCloud, markRead: AgentInboxReaderDeps['markRead']) => {
-      const accepted = new Set<string>()
-      const delivered: string[] = []
-      let pulls = 0
+  // A read receipt the host writes after acceptance runs outside any pull. The reader writes it once and throws a failure
+  // to the host, which owes it (session-life's owed-read sweep): no re-pull, no rewrite inside the delivery path.
+  it('a failed host read receipt is written once and thrown to the host: no pull and no rewrite follow', async () => {
+    vi.useFakeTimers()
+    try {
+      const cloud = cloudWith(1)
+      let pulls = 0, written = 0, thrown = 0
       const { deps } = makeDeps(cloud, {
-        markRead,
+        markRead: async () => { written += 1; throw Object.assign(new Error('mark_read_on_deliver failed'), { status: 503 }) },
         fetchUnread: async (input) => { pulls += 1; return cloud.fetchUnread(input) },
-        // The host delivers a new row once; for every accepted row (new, or seen again) it writes the receipt without waiting.
-        inject: async (input) => {
-          const sources = input.sources ?? []
-          for (const source of sources) if (!accepted.has(source.row.id)) { accepted.add(source.row.id); delivered.push(source.row.id) }
-          void markInboxRowsRead(AGENT, sources, deps).catch(() => undefined)
-          return 'enqueued'
-        },
+        inject: async (input) => { void markInboxRowsRead(AGENT, input.sources ?? [], deps).catch(() => { thrown += 1 }); return 'enqueued' },
       })
-      return { deps, delivered, pulls: () => pulls }
-    }
-    // What the real marker throws: supabase-js answers a request that got no response with status 0 and only the transport
-    // error's text (here the egress's own error), so the error object itself is gone.
-    const failing = (status: number | 'network') => status === 'network'
-      ? Object.assign(new Error('EgressError: egress connect: cloud.example'), { status: 0 })
-      : Object.assign(new Error('mark_read_on_deliver failed'), { status })
+      await pullAgentInbox(AGENT, deps)
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect({ pulls, written, thrown }).toEqual({ pulls: 1, written: 1, thrown: 1 })
+    } finally { vi.useRealTimers() }
+  })
 
-    it('is written again without another message or another pull, and the row is delivered once', async () => {
-      vi.useFakeTimers()
-      try {
-        const cloud = cloudWith(1)
-        let failNext = true
-        const { deps, delivered, pulls } = host(cloud, async (input) => {
-          if (failNext) { failNext = false; throw failing('network') }
-          await cloud.markRead(input)
-        })
-        await pullAgentInbox(AGENT, deps)
-        await vi.advanceTimersByTimeAsync(0)
-        expect(cloud.readRows.has(`${row(1).id}:${AGENT}`)).toBe(false)
-        await vi.advanceTimersByTimeAsync(1_000)
-        await vi.waitFor(() => expect(cloud.readRows.has(`${row(1).id}:${AGENT}`)).toBe(true))
-        expect(delivered).toEqual([row(1).id])
-        expect(pulls()).toBe(1)
-      } finally { vi.useRealTimers() }
-    })
-
-    it('a receipt that keeps failing with a 5xx is written a bounded number of times, with no pull', async () => {
-      vi.useFakeTimers()
-      try {
-        const cloud = cloudWith(1)
-        let written = 0
-        const { deps, delivered, pulls } = host(cloud, async () => { written += 1; throw failing(503) })
-        await pullAgentInbox(AGENT, deps)
-        await vi.advanceTimersByTimeAsync(10 * 60_000)
-        // The first write, then one per backoff round (1, 2, 4 s), then nothing more.
-        expect(written).toBe(1 + 3)
-        expect(pulls()).toBe(1)
-        expect(delivered).toEqual([row(1).id])
-      } finally { vi.useRealTimers() }
-    })
-
-    it('a refusal that is neither a network error nor a 5xx is not retried', async () => {
-      vi.useFakeTimers()
-      try {
-        const cloud = cloudWith(1)
-        let written = 0
-        const { deps, pulls } = host(cloud, async () => { written += 1; throw failing(403) })
-        await pullAgentInbox(AGENT, deps)
-        await vi.advanceTimersByTimeAsync(10 * 60_000)
-        expect([written, pulls()]).toEqual([1, 1])
-      } finally { vi.useRealTimers() }
-    })
+  it('a batch stops before a row once the account it was pulled for is no longer signed in', async () => {
+    const cloud = cloudWith(1, 2)
+    const asked: string[] = []
+    let current = true
+    const { deps } = makeDeps(cloud, { markRead: async ({ messageId }) => { asked.push(messageId); current = false }, stillCurrent: async () => current })
+    await expect(markInboxRowsRead(AGENT, [{ row: row(1) }, { row: row(2) }] as never, deps)).rejects.toThrow(/account changed/)
+    expect(asked).toEqual([row(1).id])
   })
 
   it('a rejected row is terminal while earlier queued rows remain unread', async () => {

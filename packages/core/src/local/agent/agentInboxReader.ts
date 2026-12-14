@@ -45,7 +45,6 @@ import { replyFailureResetLine, turnFailureDetailLine } from '../../shared/reply
 import { turnFailureMarker } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxRetry, resetInboxRetries, retryInboxFailure } from './inboxRetry'
-import { isTransientNetworkError } from '../../shared/networkError'
 import { annotatedMessageText, annotationPromptText } from '../../shared/turnAnnotations'
 import { annotationsFromRow } from '../../cloud/messageItem'
 
@@ -176,6 +175,8 @@ export interface AgentInboxReaderDeps {
   markRead?: (input: AgentDeliveredMessageRead) => Promise<void>
   /** Injectable: rows that will never be handed over (default: agent_inbox_mark 'closed'). */
   closeRows?: (input: InboxRowsClosed) => Promise<void>
+  /** Asked before each row is said: false once the account these rows were pulled for is no longer signed in. */
+  stillCurrent?: () => Promise<boolean>
   /**
    * Sources the recipient already owns, including terminal failures: left out of every new unit. The value says
    * whether the source is still open (queued / dispatching); a terminal failure is never an assistant read.
@@ -1190,22 +1191,6 @@ export async function markInboxRowsRead(agentUserId: string, sources: readonly A
   await settleAccepted(agentUserId, sources, deps)
 }
 
-/** A read receipt is idempotent: one that failed on the network or a 5xx is written again where it stands, a bounded
- * number of times, ❌ by pulling the row again (a row closed as unknown and then resent is never pulled back). */
-const RECEIPT_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000]
-async function markReadAgain(markRead: (input: AgentDeliveredMessageRead) => Promise<void>, input: AgentDeliveredMessageRead): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    try { return await markRead(input) } catch (error) {
-      // supabase-js answers a request that got no response with status 0, keeping only the transport error's text.
-      const status = (error as { status?: unknown } | null)?.status
-      const delayMs = RECEIPT_RETRY_DELAYS_MS[attempt]
-      if (delayMs === undefined || !((typeof status === 'number' && (status === 0 || status >= 500)) || isTransientNetworkError(error))) throw error
-      log.warn({ ...input, attempt: attempt + 1, delayMs, err: error instanceof Error ? error.message : String(error) }, 'agent read receipt failed; written again')
-      await new Promise(resolve => setTimeout(resolve, delayMs))
-    }
-  }
-}
-
 /**
  * An enqueuing host could not deliver these rows: say so in their chats, as a failed injection does. `final`: the host
  * will never deliver them (their row failed), so once said they are settled too, as a turn that failed
@@ -1282,6 +1267,7 @@ async function advanceCursor(
     const ordered = [...chatMembers].sort((a, b) => a.row.seq - b.row.seq)
     for (const member of ordered) {
       try {
+        if (deps.stillCurrent && !await deps.stillCurrent()) throw new Error('The account changed before this row was said')
         if (member.row.app) {
           const seq = appSeqs.get(appKey(member.row.app))
           if (seq === undefined) continue
@@ -1289,7 +1275,7 @@ async function advanceCursor(
           if (!deps.ackApp) throw new Error('an App inbox row has no ackApp handler')
           await deps.ackApp({ source: member.row.app.source, agentUserId, key: member.row.app.key, seq })
         } else {
-          await markReadAgain(markRead, { chatId, messageId: member.row.id, agentUserId })
+          await markRead({ chatId, messageId: member.row.id, agentUserId })
           if (admittedAt !== undefined) {
             log.debug({ agentUserId, chatId, messageId: member.row.id, sinceAdmissionMs: Date.now() - admittedAt }, 'agent read receipt written')
           }
@@ -1301,7 +1287,7 @@ async function advanceCursor(
           'cursor advance failed after accepted injection; the tail of this chat will be re-pulled (duplicates stay visible by stable id)',
         )
         // The agent has these rows: a read receipt that did not land is the host's own failure, never said in the chat.
-        // It was already written again where it stands (markReadAgain); the cloud row stays unread until a later pull settles it.
+        // The cloud row stays unread: the host's owed-read sweep (an enqueuing host) or a later pull (a reader injection) settles it.
         throw error
       }
     }
