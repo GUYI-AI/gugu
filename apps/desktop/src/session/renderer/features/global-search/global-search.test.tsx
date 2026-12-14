@@ -239,6 +239,13 @@ describe('global search sender avatars', () => {
     expect(options()[0]!.textContent).toContain('image (407).png 现在在文件夹里面创建文档并重命名')
   })
 
+  it('keeps a file\'s name in the row when the words are deep in its caption', async () => {
+    const content = `[附件] important-summary.pdf (application/pdf)\n[Size] 1\n[Kind] file\n[Caption]\n${'背景说明。'.repeat(60)}specificneedle behind the heading`
+    remote.messages.mockResolvedValue({ data: [{ ...rows[1]!, content }], error: null })
+    await render('specificneedle')
+    expect(options()[0]!.textContent).toMatch(/^important-summary\.pdf ….*specificneedle behind the heading/)
+  })
+
   it('follows the existing task-agent binding and keeps an unbound turn unchanged', async () => {
     publishIdentityDirectory({ agent: displayIdentity('agent', { type: 'agent', avatar: photo }) }, ensureIdentity)
     await render('回滚')

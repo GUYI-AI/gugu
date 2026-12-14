@@ -171,18 +171,20 @@ function resolveSearchText(text: string, chips: readonly SearchChip[],
 
 const readText = (text: string) => markdownPlainText(renderMentionTokens(composerCardLine(text)))
 /** What a message says, as a person reads it, without its markup: a file's name and its caption (the words the
- *  database matched may be in either), or the text. */
-function messageText(row: MessageRow): { text: string; fileName: string | null } {
+ *  database matched may be in either), or the text. `shown` cuts the name and the caption each around the words, so a
+ *  match deep in a caption does not push the name out of the row. */
+function messageText(row: MessageRow, query: string): { text: string; shown: string; fileName: string | null } {
   const file = parseAttachmentContent(row.content)
-  if (!file) return { text: readText(row.content ?? ''), fileName: null }
-  return { text: file.caption ? `${file.fileName} ${readText(file.caption)}` : file.fileName, fileName: file.fileName }
+  if (!file) { const text = readText(row.content ?? ''); return { text, shown: excerpt(text, query), fileName: null } }
+  const caption = file.caption ? readText(file.caption) : ''
+  return { text: `${file.fileName} ${caption}`.trim(), shown: `${excerpt(file.fileName, query)} ${excerpt(caption, query)}`.trim(), fileName: file.fileName }
 }
 
 function toMessageHit(row: MessageRow, query: string): Extract<SearchHit, { kind: 'message' }> {
-  const { text, fileName } = messageText(row)
+  const { shown, fileName } = messageText(row, query)
   return { kind: 'message', id: `m:${row.id}`, group: row.chat_id, chatId: row.chat_id, messageId: row.id, senderId: row.sender_user_id,
     sender: row.sender_user_id === null ? null : row.sender_name,
-    text: excerpt(text, query), at: row.created_at, file: row.file_item_id !== null, fileName }
+    text: shown, at: row.created_at, file: row.file_item_id !== null, fileName }
 }
 
 function toSessionHit(hit: SessionTurnHit, me: string | null): SearchHit {
@@ -244,7 +246,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     // Parse each timestamp once. Calling instant in the sort comparator would parse O(n log n) timestamps.
     const messageEntries = rows.map(row => {
       const hit = toMessageHit(row, query), at = instant(hit.at)
-      return { hit, at, score: score({ text: messageText(row).text, at, mentionsMe: row.mentions_reader, close: close(row.chat_id) }) }
+      return { hit, at, score: score({ text: messageText(row, query).text, at, mentionsMe: row.mentions_reader, close: close(row.chat_id) }) }
     })
     const sessionEntries = turnHits.filter(shownTurn).map(turn => {
       const hit = toSessionHit(turn, me), at = instant(hit.at)
