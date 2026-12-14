@@ -33,7 +33,8 @@ export function useAgentWatchFocus(focus: AgentWatchFocus): void {
   }, [deviceId, sessionId])
 }
 
-export function useAgentWatchAlerts(devices: readonly Device[]): void {
+/** `rosterRead`: the account's device list was read, so an empty one means no devices (not a list not read yet). */
+export function useAgentWatchAlerts(devices: readonly Device[], { rosterRead = true }: { rosterRead?: boolean } = {}): void {
   const remotePush = useAndroidPushConfirmed()
   const { t } = useTranslation('main')
   const ownerId = useAuth().user?.id ?? null
@@ -84,12 +85,12 @@ export function useAgentWatchAlerts(devices: readonly Device[]): void {
     return () => { waits.stop(); waitsRef.current = null }
   }, [ownerId])
   useEffect(() => {
-    // An empty list is one not read yet, not every machine removed.
-    if (!deviceIds) return
-    const known = new Set(deviceIds.split(','))
+    // Only a list that was read says a machine is gone: one not read yet is empty too.
+    if (!rosterRead) return
+    const known = new Set(deviceIds ? deviceIds.split(',') : [])
     for (const id of knownRef.current) if (!known.has(id)) waitsRef.current?.forget(id)
     knownRef.current = known
-  }, [deviceIds])
+  }, [deviceIds, rosterRead])
 
   useEffect(() => {
     retainDeviceSessions(retainedKey ? retainedKey.split(',') : [])
