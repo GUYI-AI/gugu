@@ -13,7 +13,7 @@ vi.mock('@/platform', () => ({
   },
 }))
 
-const { liveDeviceSessions, removeDeviceSessions, retryPublishedDeviceSessions, syncDeviceSessions } =
+const { liveDeviceSessions, removeDeviceSessions, retryPublishedDeviceSessions, syncDeviceSessions, updateDeviceSessions } =
   await import('../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory')
 const { watchSessionWaits } = await import('../../../apps/desktop/src/lib/agent-wait/agent-watch-alerts')
 
@@ -109,7 +109,7 @@ it('a sync whose caller no longer owns the directory writes nothing', async () =
 it('wait alerts: the first list is the baseline, a new wait alerts once, link and loading patches do not', async () => {
   const host = fakeHost()
   const alerts: Array<[string, string[]]> = []
-  releases.push(watchSessionWaits((deviceId, found) => alerts.push([deviceId, found.map((alert) => alert.sessionId)])))
+  releases.push(watchSessionWaits((deviceId, found) => alerts.push([deviceId, found.map((alert) => alert.sessionId)])).stop)
   releases.push(syncDeviceSessions('machine-1', host.client))
   await settle()
   expect(alerts).toEqual([])
@@ -121,4 +121,34 @@ it('wait alerts: the first list is the baseline, a new wait alerts once, link an
   await settle()
   host.push([session('needs_user')])
   expect(alerts).toHaveLength(1)
+})
+
+it('a device that went offline and comes back is compared with its last reading; a removed device starts over', async () => {
+  const alerts: string[] = []
+  const waits = watchSessionWaits((deviceId) => alerts.push(deviceId))
+  releases.push(waits.stop)
+  updateDeviceSessions('machine-1', { cached: false, sessions: [session('working')] })
+  // Marked offline: its row leaves the directory. It comes back with the session already waiting.
+  removeDeviceSessions('machine-1')
+  updateDeviceSessions('machine-1', { cached: false, sessions: [session('needs_user')] })
+  expect(alerts).toEqual(['machine-1'])
+
+  // Removed from the account: what it showed before is forgotten, so its next list is a first reading.
+  updateDeviceSessions('machine-1', { cached: false, sessions: [session('working')] })
+  waits.forget('machine-1')
+  removeDeviceSessions('machine-1')
+  updateDeviceSessions('machine-1', { cached: false, sessions: [session('needs_user')] })
+  expect(alerts).toEqual(['machine-1'])
+})
+
+it('a sync keeps writing while any holder owns the directory, whichever holder started it', async () => {
+  const host = fakeHost()
+  let firstOwns = true
+  const releaseFirst = syncDeviceSessions('machine-1', host.client, { owns: () => firstOwns })
+  releases.push(syncDeviceSessions('machine-1', host.client))
+  await settle()
+  firstOwns = false
+  releaseFirst()
+  host.push([session('needs_user')])
+  expect(liveDeviceSessions()['machine-1']?.sessions).toEqual([session('needs_user')])
 })

@@ -190,6 +190,19 @@ describe('agent watch alert delivery', () => {
     expect(mocks.setBackgroundWatch.mock.calls.at(-1)?.[0], 'logging out (root unmount) drops it').toBeNull()
   })
 
+  it('a host marked offline that comes back with a session already waiting alerts once: its last reading is kept', async () => {
+    setVisibility('hidden')
+    await mount()
+    await harness.render(createNode(Probe, { focus: null, devices: [{ ...device, is_online: false } as Device] }))
+    mocks.baseline = [{ ...session('needs_approval'), unseen: true }]
+    await harness.render(createNode(Probe, { focus: null, devices: [device] }))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(mocks.showNotification).toHaveBeenCalledTimes(1)
+    // The same list again is not news.
+    await askApproval()
+    expect(mocks.showNotification).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps both online subscriptions when heartbeat order changes', async () => {
     const second = { ...device, device_id: 'machine-2' }
     await harness.render(createNode(Probe, { focus: null, devices: [device, second] }))

@@ -132,6 +132,8 @@ export class RemoteHostsStore {
   /** 每台连上过的机器在目录里的那条会话列表同步(放手用)。 */
   private readonly listSyncs = new Map<string, () => void>();
   private readonly linkOffs = new Map<string, () => void>();
+  /** The wait-alert reader (desktop only): a machine's last reading is kept through an outage, dropped in `forget`. */
+  private waits: ReturnType<typeof watchSessionWaits> | null = null;
   private readonly projectPromises = new Map<string, Promise<string>>();
   private stopDevices: (() => void) | null = null;
   private started = false;
@@ -143,7 +145,7 @@ export class RemoteHostsStore {
   constructor() {
     makeAutoObservable<
       RemoteHostsStore,
-      'bridge' | 'linkOffs' | 'projectPromises' | 'stopDevices' | 'started' | 'reconciling' | 'rosterRead' | 'listSyncs' | 'directorySessions' | 'digestSessions'
+      'bridge' | 'linkOffs' | 'waits' | 'projectPromises' | 'stopDevices' | 'started' | 'reconciling' | 'rosterRead' | 'listSyncs' | 'directorySessions' | 'digestSessions'
     >(this, {
       bridge: observable.ref,
       directory: observable.ref,
@@ -151,6 +153,7 @@ export class RemoteHostsStore {
       digestSessions: computed,
       listSyncs: false,
       linkOffs: false,
+      waits: false,
       projectPromises: false,
       stopDevices: false,
       started: false,
@@ -189,7 +192,7 @@ export class RemoteHostsStore {
       { fireImmediately: true, equals: comparer.structural }
     );
     subscribeDeviceSessions(() => runInAction(() => (this.directory = liveDeviceSessions())));
-    if (platform.kind === 'electron') watchSessionWaits((deviceId, alerts) => this.bannerWaits(deviceId, alerts));
+    if (platform.kind === 'electron') this.waits = watchSessionWaits((deviceId, alerts) => this.bannerWaits(deviceId, alerts));
     onRemoteHostsBridgeChange(() => this.attach(findRemoteHostsBridge()));
     this.attach(findRemoteHostsBridge());
     // 名册接好后重判恢复的视图，后续并入别机项目时由 projectManager.syncMachineProjects 重判。
@@ -707,6 +710,7 @@ export class RemoteHostsStore {
   private forget(deviceId: string): void {
     this.listSyncs.get(deviceId)?.();
     this.listSyncs.delete(deviceId);
+    this.waits?.forget(deviceId);
     removeDeviceSessions(deviceId);
     this.linkOffs.get(deviceId)?.();
     this.linkOffs.delete(deviceId);

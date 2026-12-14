@@ -55,11 +55,41 @@ export function useAgentWatchAlerts(devices: readonly Device[]): void {
   // 设备列表按 last_seen_at 倒序:两台在线机器轮流心跳,顺序十几秒就换一次。key ❌ 带顺序,
   // 否则每换一次整套订阅拆掉重来 —— 旧写法里那正是一次次重赌「第一次列表别超时」(#6738)。
   const key = [...onlineIds].sort().join(',')
+  const knownRef = useRef<ReadonlySet<string>>(new Set())
   const ownerRef = useRef(ownerId)
   ownerRef.current = ownerId
   const retainedKey = devices.filter((device) => device.is_online || device.capabilities.host_kind === 'phone').map((device) => device.device_id).sort().join(',')
 
   useEffect(() => () => retainDeviceSessions([]), [ownerId])
+
+  // 提醒读目录(@@@one-wait-reader),跟着账号走:机器离线又回来,比的是它离线前的那份,离线期间开始的等待照样报;
+  // 从账号里移除的机器才丢掉它的读数。只报这里订着的机器。
+  const watchedRef = useRef<ReadonlySet<string>>(new Set())
+  watchedRef.current = new Set(onlineIds)
+  const deviceIds = devices.map((device) => device.device_id).sort().join(',')
+  const waitsRef = useRef<ReturnType<typeof watchSessionWaits> | null>(null)
+  useEffect(() => {
+    const onScreen = (deviceId: string) => (sessionId: string): boolean => {
+      const current = watchFocus
+      // 正看着这条会话:页头状态词已经在说这件事,再报一遍就是同一件事说两遍(#3566 审计)。
+      return appActiveRef.current && current !== null && current.deviceId === deviceId && current.sessionId === sessionId
+    }
+    const waits = watchSessionWaits((deviceId, alerts) => {
+      if (!watchedRef.current.has(deviceId)) return
+      for (const alert of alerts) {
+        void announceAgentWait(tRef.current('agentWatch.notify.status', { name: alert.title, status: agentStatusText(alert.label) }))
+      }
+    }, onScreen)
+    waitsRef.current = waits
+    return () => { waits.stop(); waitsRef.current = null }
+  }, [ownerId])
+  useEffect(() => {
+    // An empty list is one not read yet, not every machine removed.
+    if (!deviceIds) return
+    const known = new Set(deviceIds.split(','))
+    for (const id of knownRef.current) if (!known.has(id)) waitsRef.current?.forget(id)
+    knownRef.current = known
+  }, [deviceIds])
 
   useEffect(() => {
     retainDeviceSessions(retainedKey ? retainedKey.split(',') : [])
@@ -81,21 +111,6 @@ export function useAgentWatchAlerts(devices: readonly Device[]): void {
       stops.push(claimBackgroundWatch('agentWatch', tRef.current('agentWatch.backgroundWatch', { count: onlineIds.length })))
     }
 
-    const onScreen = (deviceId: string) => (sessionId: string): boolean => {
-      const current = watchFocus
-      // 正看着这条会话:页头状态词已经在说这件事,再报一遍就是同一件事说两遍(#3566 审计)。
-      return appActiveRef.current && current !== null && current.deviceId === deviceId && current.sessionId === sessionId
-    }
-    // 每台在线机器在目录里一条会话列表同步(@@@one-sync-per-device:列 → 订阅推送 → 退避重试 → 断过再通、回到前台就整个重来);
-    // 提醒读目录(@@@one-wait-reader):每一份列表与这台机器上一份比,第一份是基线;重连之后比的是断开前后两个端点,
-    // 断开期间落定的等待照样补报,每条会话最多一条。只报这里订着的机器。
-    const watched = new Set(onlineIds)
-    stops.push(watchSessionWaits((deviceId, alerts) => {
-      if (!watched.has(deviceId)) return
-      for (const alert of alerts) {
-        void announceAgentWait(tRef.current('agentWatch.notify.status', { name: alert.title, status: agentStatusText(alert.label) }))
-      }
-    }, onScreen))
     const owns = () => ownerRef.current === ownerId
     for (const deviceId of onlineIds) stops.push(syncDeviceSessions(deviceId, sessionpageRpc, { owns }))
 

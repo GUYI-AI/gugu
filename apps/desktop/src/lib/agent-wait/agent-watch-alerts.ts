@@ -62,18 +62,18 @@ export function diffAlerts(
 /**
  * @@@one-wait-reader - The wait alerts of every device, read from the session directory (the one live list per device,
  * see @@@one-sync-per-device): each device's list is compared with its previous reading (`diffAlerts`), only when the
- * list itself changed (not on a loading or link patch) and only for live lists (a cached copy is not news). Who is told
- * how stays with the caller (`deliver`): the desktop's banner, the phone's alert. ❌ A second per-writer reading.
+ * list itself changed (not on a loading or link patch) and only for live lists (a cached copy is not news). A device's
+ * reading outlives its row: a host that went offline and comes back is compared with what it last showed, so a wait
+ * that began meanwhile is still told. The reader lives as long as the account; `forget` drops a device removed from it.
+ * Who is told how stays with the caller (`deliver`): the desktop's banner, the phone's alert. ❌ A second per-writer reading.
  */
 export function watchSessionWaits(
   deliver: (deviceId: string, alerts: readonly AgentWatchAlert[]) => void,
   onScreen: (deviceId: string) => (sessionId: string) => boolean = () => () => false,
-): () => void {
+): { stop: () => void; forget: (deviceId: string) => void } {
   const readings = new Map<string, { sessions: readonly SessionpageSessionSummary[]; statuses: AgentWatchStatusMap }>()
   const read = (): void => {
-    const live = liveDeviceSessions()
-    for (const id of [...readings.keys()]) if (!(id in live)) readings.delete(id)
-    for (const [deviceId, { cached, sessions }] of Object.entries(live)) {
+    for (const [deviceId, { cached, sessions }] of Object.entries(liveDeviceSessions())) {
       const seen = readings.get(deviceId)
       if (cached || seen?.sessions === sessions) continue
       readings.set(deviceId, { sessions, statuses: statusMapOf(sessions) })
@@ -83,5 +83,5 @@ export function watchSessionWaits(
     }
   }
   read()
-  return subscribeDeviceSessions(read)
+  return { stop: subscribeDeviceSessions(read), forget: (deviceId) => { readings.delete(deviceId) } }
 }

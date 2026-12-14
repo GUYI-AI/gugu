@@ -40,7 +40,7 @@ const EMPTY: DeviceSessions = { projects: [], sessions: [], cached: true, loadin
 // Shell and session renderer can be separate module graphs in the same document.
 // Keep the single directory and its subscribers on that document, not in either bundle.
 type DirectoryRetry = { ownerId: string; run: () => void | Promise<void> }
-type DeviceSync = { sync: SessionListSync; holders: number }
+type DeviceSync = { sync: SessionListSync; holders: Set<() => boolean> }
 type DirectoryState = { devices: readonly Device[]; live: Readonly<Record<string, DeviceSessions>>; listeners: Set<() => void>; retries: Map<string, DirectoryRetry>; syncs: Map<string, DeviceSync>; stopForeground: (() => void) | null; phoneReaders: number; demandListeners: Set<() => void> }
 const DIRECTORY_KEY = '__GUGU_SESSION_DIRECTORY__' as const
 const newDirectory = (): DirectoryState => ({ devices: [], live: {}, listeners: new Set(), retries: new Map(), syncs: new Map(), stopForeground: null, phoneReaders: 0, demandListeners: new Set() })
@@ -69,9 +69,10 @@ export function syncDeviceSessions(
 ): () => void {
   const state = directoryState()
   let held = state.syncs.get(deviceId)
-  if (held) held.holders += 1
-  else {
-    const write = (patch: Partial<DeviceSessions>) => { if (owns()) updateDeviceSessions(deviceId, patch) }
+  if (!held) {
+    const holders = new Set<() => boolean>()
+    // Written while any holder still owns the directory: the one that started the sync may have let go.
+    const write = (patch: Partial<DeviceSessions>) => { if ([...holders].some((holder) => holder())) updateDeviceSessions(deviceId, patch) }
     const sync = startSessionListSync(client, route, {
       onList: ({ projects, sessions }) => write({ projects, sessions, cached: false, connected: true, listedAt: Date.now() }),
       onLoading: (loading) => write({ loading }),
@@ -81,17 +82,15 @@ export function syncDeviceSessions(
         write({ error, ...(error ? { connected: false } : {}) })
       },
     })
-    held = { sync, holders: 1 }
+    held = { sync, holders }
     state.syncs.set(deviceId, held)
     if (!state.stopForeground) state.stopForeground = reconnectOnForeground()
   }
   const mine = held
-  let released = false
+  const holder = () => owns()
+  mine.holders.add(holder)
   return () => {
-    if (released) return
-    released = true
-    mine.holders -= 1
-    if (mine.holders > 0 || state.syncs.get(deviceId) !== mine) return
+    if (!mine.holders.delete(holder) || mine.holders.size > 0 || state.syncs.get(deviceId) !== mine) return
     state.syncs.delete(deviceId)
     mine.sync.stop()
     if (state.syncs.size === 0) { state.stopForeground?.(); state.stopForeground = null }

@@ -666,8 +666,8 @@ let sessionsWatch: SessionsWatch | null = null;
 let sessionsChanges = 0;
 
 async function pushSessionsOnce(watch: SessionsWatch): Promise<void> {
-  const ready = [...sessionsSubscriptions].filter(([, subscriber]) => subscriber.ready);
-  if (!ready.length) return;
+  const waiting = [...sessionsSubscriptions.values()].filter((subscriber) => subscriber.ready).length;
+  if (!waiting) return;
   const startedAt = performance.now();
   const at = sessionsChanges;
   let next: SessionpageSessionsListResult;
@@ -675,10 +675,13 @@ async function pushSessionsOnce(watch: SessionsWatch): Promise<void> {
     next = await listSessions();
   } catch (error) {
     // 列不出来(名录读坏了)响亮记下,这一份不推;下一次变化再列。❌ 推一份缺行的冒充整份。
-    log.error('sessionTimeline: 会话列表推送列不出来', { subscribers: ready.length, error: String(error) });
+    log.error('sessionTimeline: 会话列表推送列不出来', { subscribers: waiting, error: String(error) });
     return;
   }
   if (sessionsWatch !== watch) return;
+  // The recipients are the subscribers ready now, as the watch moves to the new list: one that became ready during the
+  // read holds the list being replaced (or needs a full one), and must not be left behind on it.
+  const ready = [...sessionsSubscriptions].filter(([, subscriber]) => subscriber.ready);
   const delta = watch.last ? sessionListDelta(watch.last, next) : null;
   watch.last = next;
   watch.lastAt = at;

@@ -13,6 +13,8 @@ import type { AppInstallAsk } from '@shared/extensions/host-actions';
 import type { QueuedPrompt } from '@gugu/session-core/acp/client';
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import { SessionRecordNotFoundError } from '@gugu/session-core/session-record';
+import type { SessionpageSessionsEvent, SessionpageSessionsListResult } from '@gugu/session-core/session-record/contract';
+import { applySessionListEvent } from '@gugu/session-core/session-record/session-list-delta';
 import type {
   PendingRequest,
   RecordCursor,
@@ -2008,6 +2010,51 @@ describe('session timeline service', () => {
     } finally {
       roster.read = read;
       for (const id of ['subs-first', 'subs-second']) service.unsubscribeSessions(id);
+      service.setSessionStatusFeed(null);
+      vi.useRealTimers();
+    }
+  });
+
+  it('a subscriber that becomes ready while a push is reading the list still gets that push, and every subscriber ends on the last list', async () => {
+    vi.useFakeTimers();
+    const read = roster.read;
+    const gates: Array<() => void> = [];
+    let holdNext = 0;
+    try {
+      service.setSessionStatusFeed(() => () => undefined);
+      roster.read = () => {
+        if (holdNext === 0) return read();
+        holdNext -= 1;
+        return new Promise((resolve) => { gates.push(() => { void read().then(resolve); }); });
+      };
+      const held: Record<string, SessionpageSessionsListResult | null> = { a: null, b: null, c: null };
+      const viewer = (name: string) => (event: SessionpageSessionsEvent) => { held[name] = applySessionListEvent(held[name], event); };
+      const change = async (title: string) => {
+        state.rows = [row({ title })];
+        broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title } });
+        await vi.advanceTimersByTimeAsync(250);
+      };
+      state.rows = [row({ title: 'r0' })];
+      expect(await service.subscribeSessions('subs-a', viewer('a'))).toMatchObject({ ok: true });
+      // B's base is read across revision 1, so it asks for a catch-up push.
+      holdNext = 1;
+      const pendingB = service.subscribeSessions('subs-b', viewer('b'));
+      await change('r1');
+      gates.shift()!();
+      expect(await pendingB).toMatchObject({ ok: true });
+      // The catch-up push reads the list (held); meanwhile C gets a revision-1 base, matching the watch's list.
+      holdNext = 1;
+      await vi.advanceTimersByTimeAsync(250);
+      expect(gates).toHaveLength(1);
+      expect(await service.subscribeSessions('subs-c', viewer('c'))).toMatchObject({ ok: true });
+      // Revision 2 lands before that read returns, so the read returns it; the push after it finds nothing new.
+      await change('r2');
+      gates.shift()!();
+      await vi.advanceTimersByTimeAsync(250);
+      expect(Object.values(held).map((list) => list?.sessions[0]?.title)).toEqual(['r2', 'r2', 'r2']);
+    } finally {
+      roster.read = read;
+      for (const id of ['subs-a', 'subs-b', 'subs-c']) service.unsubscribeSessions(id);
       service.setSessionStatusFeed(null);
       vi.useRealTimers();
     }
