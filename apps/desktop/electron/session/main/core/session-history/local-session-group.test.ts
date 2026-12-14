@@ -87,3 +87,16 @@ it('one folder that cannot be read (EIO) stands by itself, said; the rest group 
   expect((await localGroupsOf([], [broken]))(broken), 'not kept: read again').toEqual({ key: realpathSync(repos[1]!), label: null });
 });
 
+it('a list grouped once, refreshed while one folder cannot be read, then refreshed again: that folder alone stands by itself, then rejoins', async () => {
+  const { folders, repos } = disk();
+  const broken = folders[45]!, its = realpathSync(repos[2]!);
+  expect((await localGroupsOf([], folders))(broken)).toEqual({ key: its, label: null });
+  descriptors.failing = broken;
+  resetRepoRootCache(); // a refresh past the cache's minute: the folder is read again
+  const refreshed = await localGroupsOf([], folders);
+  expect(refreshed(broken)).toEqual({ key: broken, label: null, failed: 'EIO' });
+  expect(refreshed(folders[46]!), 'its neighbours keep their repository').toEqual({ key: its, label: null });
+  descriptors.failing = null;
+  expect((await localGroupsOf([], folders))(broken)).toEqual({ key: its, label: null });
+});
+
