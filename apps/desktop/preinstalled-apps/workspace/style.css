@@ -600,3 +600,6 @@ body .editor .code-view .cm-content { max-width: none; margin: 0; padding: 16px 
 }
 .phone-chat-text-preview .doc-actions > button { width: 44px; height: 44px; padding: 0; }
 .phone-chat-text-preview #doc-selection:not([hidden]) { grid-area: 1 / 2 / 3 / 4; }
+
+/* U16: the group phone host's top ⋯ is the only entry to these three actions. */
+.phone-group-folder-menu .files-toolbar > :is(#search-toggle, #sort, #new-doc) { display: none; }

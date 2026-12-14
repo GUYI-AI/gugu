@@ -83,6 +83,12 @@ function offerFor(typedName: string, shared: readonly SharedPackage[], market: r
   return offer ? { appName: appNameOf(best, locale), from: offer.from } : null
 }
 
+const PHONE_GROUP_FOLDER_MENU = 'gugu.workspace.phone-folder-menu'
+
+function phoneGroupFolderMenu(mobileGroup: boolean, item: PanelItem) {
+  return mobileGroup && isFolderItem(item)
+}
+
 /** How many toolbar entries fit beside the title in a slot at its narrowest (360); the rest fold into the menu. */
 const INLINE_COMMANDS = 2
 
@@ -291,6 +297,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
     && !!value.itemId && usesWorkspaceTextHeader(value.fileName ?? value.title)
   const phoneTextHeader = usesPhoneTextHeader(item)
   const phoneFolder = mobile && isFolderItem(item)
+  const usesFolderMenu = (value: PanelItem) => phoneGroupFolderMenu(mobile && chat?.kind === 'group', value)
   const inlineCount = phoneFolder ? 0 : INLINE_COMMANDS
   const inline = toolbar.slice(0, inlineCount)
   const folded = [...toolbar.slice(inlineCount), ...(kind && !inWindow ? declaredMenuCommands(kind) : [])]
@@ -325,6 +332,8 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   const closeButton = <IconButton size={mobile ? 'lg' : 'sm'} data-testid="group-app-slot-close" onClick={close} aria-label={t('common.close')}><X /></IconButton>
   const commands = (
     <>
+      {usesFolderMenu(item) && <IconButton size="lg" aria-haspopup="menu" data-testid="group-folder-tools" aria-label={t('chatArea.openWith.more')}
+        onClick={() => runCommand(PHONE_GROUP_FOLDER_MENU)}><MoreHorizontal /></IconButton>}
       {inline.map((command) => (
         <Button key={command.id} size="sm" variant="ghost" data-command={command.id} onClick={() => runCommand(command.id)}>
           {command.title}
@@ -455,7 +464,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
                 kind={entry.item.kind!}
                 itemId={entry.item.itemId}
                 hidden={!entry.current}
-                viewState={ownHeader ? { ...viewState, phoneChatFilePreview: true } : viewState}
+                viewState={ownHeader ? { ...viewState, phoneChatFilePreview: true } : usesFolderMenu(entry.item) ? { ...viewState, phoneGroupFolderMenu: true } : viewState}
                 navigation={entry.current ? { ...navigation, canBack: ownHeader || navigation.canBack } : { canBack: false, canForward: false }}
                 onNavigate={async (delta) => {
                   if (!entry.current || !pane) return false
