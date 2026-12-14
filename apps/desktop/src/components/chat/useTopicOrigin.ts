@@ -1,4 +1,4 @@
-import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { readAuthorizedMessageById } from '@/lib/chat'
 import { visibleMessageRows } from '@/lib/messageIngest'
 import { readDisplayIdentities } from '@/lib/identityReadAdapter'
@@ -8,6 +8,7 @@ import { subscribeRoomChanges } from '@/lib/roomChanges'
 import { link } from '@/lib/connection/link'
 import { replica, useReplica } from '@/lib/replica'
 import { useSelect } from '@/lib/selectStore'
+import { useChatsWhile } from '@/store/chatContext'
 
 type Origin = { message: MessageItem; author: string | null }
 type OriginKey = [topicId: string, sourceChatId: string, sourceMessageId: string, accountId: string]
@@ -69,4 +70,16 @@ export function useTopicOrigin(topicId: string | undefined, sourceChatId: string
   const reading = useReplica(topicOrigin, args)
   if (reading.state !== 'value' || reading.stale || reading.error) return null
   return reading.value
+}
+
+type TopicSource = { chat_id: string; source_message_id?: string | null }
+
+export function useChatAreaTopicOrigin(chat: ChatItem | null | undefined, topics: readonly TopicSource[],
+  enabled: boolean, accountId: string | null) {
+  const sourceChat = useChatsWhile(chat?.kind === 'topic').find(item => item.id === chat?.source_chat_id)
+  const sourceMessageId = chat?.source_message_id
+    ?? topics.find(topic => topic.chat_id === chat?.id)?.source_message_id
+  const origin = useTopicOrigin(enabled && sourceChat && chat?.kind === 'topic' ? chat.id : undefined,
+    chat?.source_chat_id, sourceMessageId, accountId)
+  return { sourceChat, topicOrigin: origin }
 }

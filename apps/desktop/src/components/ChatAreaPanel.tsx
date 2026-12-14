@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import type { FlowListHandle } from '@/lib/flowList'
 import { PhoneChatChevronLeft } from '@/lib/icons'
 import { useImPageTab } from '../lib/shellTab'
-import { useActiveChatIdentity, useChatStore, useChatsWhile } from '../store/chatContext'
+import { useActiveChatIdentity, useChatStore } from '../store/chatContext'
 import { ChatLineScope } from '../store/chatLineScope'
 import { usePresentedUnreadEntry } from '../lib/chatUnreadStreamNavigation'
 import { useAuth } from '../store/auth'
@@ -45,16 +45,14 @@ import { RightPanel } from './chat/RightPanel'
 import { useMessageMemberProfiles } from '../hooks/useMessageMemberProfiles'
 import { ChatMessageComposer, type ChatMessageComposerProps } from './chat/ChatMessageComposer'
 import { ChatMessageList, type MessageListRowProps } from './chat/ChatMessageList'
-import { topicOriginText } from './chat/topicOriginText'
-import { useTopicOrigin } from './chat/useTopicOrigin'
+import { ChatAreaEmptyMessages, PhoneTopicOrigin } from './chat/ChatAreaOpeningMessages'
+import { useChatAreaTopicOrigin } from './chat/useTopicOrigin'
 import { PinnedWidgetWindow } from './chat/PinnedWidgetWindow'
 import { useChatRows } from './chat/chatRows'
 import { usePendingAgentCards } from '../lib/messages/pendingAgentCardBridge'
 import { MessageLoadFailure } from './chat/MessageLoadFailure'
 import { ChatBottomDock } from './chat/ChatBottomDock'
 import { PhoneRoomComposerControls } from '../mobile/chat/PhoneRoomComposerControls'
-import { PhoneGroupEmpty } from '../mobile/chat/PhoneGroupEmpty'
-import { PhoneMessagesEmpty } from '../mobile/chat/PhoneMessagesEmpty'
 import { ChatHeaderActions } from './chat/ChatHeaderActions'
 import { useChatAreaMessageViewport } from './chat/useChatAreaMessageViewport'
 import { GroupTabContent } from './appSlot/GroupTabContent'
@@ -279,12 +277,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   }, [toggleReaction, toast, t])
 
   const groupAgentIds = useMemo(() => groupCollabSnapshot?.agents.map((agent) => agent.id) ?? [], [groupCollabSnapshot?.agents])
-  const sourceChat = useChatsWhile(activeChat?.kind === 'topic').find((chat) => chat.id === activeChat?.source_chat_id)
-  const sourceMessageId = activeChat?.source_message_id
-    ?? topicSurface.topics.find(topic => topic.chat_id === activeChat?.id)?.source_message_id
-  const topicOrigin = useTopicOrigin(mobile && surfaceVisible && tabs.chatUp && !threadScope.rootId
-    && activeChat?.kind === 'topic' && sourceChat ? activeChat.id : undefined, activeChat?.source_chat_id,
-    sourceMessageId, authStatus === 'authenticated' ? user?.id ?? null : null)
+  const { sourceChat, topicOrigin } = useChatAreaTopicOrigin(activeChat, topicSurface.topics,
+    mobile && surfaceVisible && tabs.chatUp && !threadScope.rootId,
+    authStatus === 'authenticated' ? user?.id ?? null : null)
 
   const tourChatId = !mobile && blockHost && surfaceVisible && isGroupChat && !threadScope.rootId ? activeChatId : null
   const { composerGroupMembers, tourMembers } = useChatAreaRosters({ activeChat, snapshot: groupCollabSnapshot, identitiesById, tourChatId })
@@ -527,15 +522,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         </div>
       )}
 
-      {topicOrigin && <article data-testid="phone-topic-origin" aria-label={t('topic.origin')}
-        className="mx-4 mt-2 max-h-[35%] shrink-0 overflow-auto rounded-xl bg-[var(--muted)] px-3 py-2">
-        <p className="text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)]">
-          {topicOrigin.author ? t('topic.originBy', { name: topicOrigin.author }) : t('topic.origin')}
-        </p>
-        <div className="whitespace-pre-wrap break-words text-[length:var(--font-prose-phone)] leading-[var(--lh-prose-phone)]">
-          {topicOriginText(topicOrigin.message, t('message.attachment'), t('message.widget'))}
-        </div>
-      </article>}
+      {topicOrigin && <PhoneTopicOrigin origin={topicOrigin} />}
 
       {/* Message list —— 有行就画列表,与 loading 无关:加载中已有的行(盘缓存/乐观发送)照样可见,
           列表不会因为 loading 翻转被卸载重挂。骨架只在「在加载且一行都没有」时占位。 */}
@@ -555,9 +542,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         loadingMessages || readingBack || activeAgentActivity ? (
           <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages || readingBack ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages || readingBack ? <AwaitingNetwork>{t('chatArea.loadingMessages')}</AwaitingNetwork> : null}</div>
         ) : (
-          <div ref={emptyMessageViewport} style={mobile ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
-            {!topicOrigin && (mobile ? isGroupChat ? <PhoneGroupEmpty chatId={activeChat.id} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages'))}
-          </div>
+          <ChatAreaEmptyMessages viewportRef={emptyMessageViewport} mobile={mobile}
+            groupChatId={isGroupChat ? activeChat.id : null} hasOrigin={Boolean(topicOrigin)} />
         )
       )}
 
