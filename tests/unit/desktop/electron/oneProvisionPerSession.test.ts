@@ -141,5 +141,6 @@ describe('one provision per session', () => {
     await identity.provisionSessionStart({ ...info, lifecycle: 'resume' })
     expect(cloud.holdNextRead, 'the second start read the row before the landing').toBeNull()
     expect(cloud.trips, 'one mint, so one admission into the chat').toHaveLength(1)
+    expect((await rowOf(env, first!.guguAgentUserId))?.cache?.sessionpage_cloud_identity_state).toBe('ready')
   })
 })
