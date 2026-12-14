@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { isImeComposing } from '@/lib/ime'
 import { pinchZoom } from '@/session/shared/preview/pinch-zoom'
 import { addShape, boundsOf, boxBetween, commit, cropDocument, deleteShape, editShape, hitTest, inside, newHistory, redo, transformShape, undo, type AnnotateColor, type AnnotateDocument, type AnnotateTool, type Box, type Point, type Shape } from './annotateModel'
 
@@ -15,7 +16,7 @@ const centerOf = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) /
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 // A pop-out editor has its own key events and cross-window elements are recognised by shape.
 const elementOf = (target: EventTarget | null) => (target && 'closest' in target ? target as HTMLElement : null)
-const editable = (target: EventTarget | null) => !!elementOf(target)?.closest('input,textarea,[contenteditable="true"]')
+const editable = (target: HTMLElement | null) => target?.isContentEditable || !!target?.closest('input,textarea,select,[contenteditable="true"]')
 // The view after zooming to `zoom` with the picture point under `from` moved to `to` (client points; the plane sits at the
 // stage centre plus the view offset).
 const zoomAt = (view: View, zoom: number, from: Point, to: Point, stage: DOMRect): View => {
@@ -118,10 +119,19 @@ export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () 
       const key = event.key.toLowerCase(), mod = event.metaKey || event.ctrlKey
       const target = elementOf(event.target)
       const textUndo = editingText && mod && ['z', 'y'].includes(key) && target?.closest('.ia-text-editor')
-      if (event.isComposing || (editable(target) && !textUndo)) return
-      if (!target?.closest('.ia-editor') || target.closest('[aria-busy="true"]')) return
-      if (textUndo) target.closest<HTMLElement>('.ia-editor')?.focus()
-      if (key === ' ' || (!mod && toolKeys[key]) || ['Delete', 'Backspace'].includes(event.key) || (mod && ['z', 'y', '+', '=', '-', '0'].includes(key))) {
+      if (isImeComposing(event) || (editable(target) && !textUndo)) return
+      const editor = stage.current?.closest<HTMLElement>('.ia-editor')
+      if (!editor || !target || !editor.contains(target) || target.closest('[aria-busy="true"]')) return
+      if (textUndo) editor.focus()
+      if (event.key === 'Backspace' || event.key === 'Delete') {
+        if (editingText || gesture.current || !selected) return
+        const next = deleteShape(history.present, selected)
+        if (next === history.present) return
+        event.preventDefault(); event.stopPropagation()
+        save(next); setSelected(null)
+        return
+      }
+      if (key === ' ' || (!mod && toolKeys[key]) || (mod && ['z', 'y', '+', '=', '-', '0'].includes(key))) {
         event.preventDefault(); event.stopPropagation()
       }
       if (key === ' ') space.current = true
@@ -129,7 +139,6 @@ export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () 
       else if (mod && ['+', '=', '-'].includes(key)) setView(v => ({ ...v, zoom: Math.max(.1, Math.min(32, v.zoom * (key === '-' ? .8 : 1.25))) }))
       else if (mod && key === '0') setView({ zoom: 1, x: 0, y: 0 })
       else if (!mod && toolKeys[key]) chooseTool(toolKeys[key])
-      else if (selected && ['Delete', 'Backspace'].includes(event.key)) { save(deleteShape(history.present, selected)); setSelected(null) }
     }
     const keyup = (event: KeyboardEvent) => { if (event.key === ' ') space.current = false }
     const blur = () => { space.current = false }
@@ -155,8 +164,18 @@ export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () 
     const box = vectors.current!.getBoundingClientRect()
     return { x: doc.crop.x + (event.clientX - box.left) / scale, y: doc.crop.y + (event.clientY - box.top) / scale }
   }
+  const beginResize = (base: AnnotateDocument, point: Point) => {
+    const current = base.shapes.find(shape => shape.id === selected)
+    if (current && current.kind !== 'mosaic') {
+      const box = boundsOf(current)
+      const corners = [{ x: box.x, y: box.y }, { x: box.x + box.width, y: box.y }, { x: box.x, y: box.y + box.height }, { x: box.x + box.width, y: box.y + box.height }]
+      const corner = corners.findIndex(p => distance(p, point) < 10 / scale)
+      if (corner >= 0) { gesture.current = { kind: 'shape', base, shape: current, bounds: box, start: point, anchor: corners[3 - corner] }; return true }
+    }
+    return false
+  }
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (editable(event.target) || !vectors.current || ![0, 1].includes(event.button)) return
+    if (editable(elementOf(event.target)) || !vectors.current || ![0, 1].includes(event.button)) return
     event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId)
     pointers.current.set(event.pointerId, clientPoint(event))
     if (pointers.current.size >= 2) {
@@ -168,13 +187,7 @@ export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () 
     if (space.current || event.button === 1) { gesture.current = { kind: 'pan', start: clientPoint(event), view }; return }
     const point = pointFor(event), base = finishTextEdit()
     if (!inside(point, base.crop)) return
-    const current = base.shapes.find(shape => shape.id === selected)
-    if (current && current.kind !== 'mosaic') {
-      const box = boundsOf(current)
-      const corners = [{ x: box.x, y: box.y }, { x: box.x + box.width, y: box.y }, { x: box.x, y: box.y + box.height }, { x: box.x + box.width, y: box.y + box.height }]
-      const corner = corners.findIndex(p => distance(p, point) < 10 / scale)
-      if (corner >= 0) { gesture.current = { kind: 'shape', base, shape: current, bounds: box, start: point, anchor: corners[3 - corner] }; return }
-    }
+    if (beginResize(base, point)) return
     const hit = !event.shiftKey ? hitTest(base, point, 7 / scale) : undefined
     if (hit) {
       setSelected(hit.id)
@@ -219,12 +232,21 @@ export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () 
     action.shape = shape
     show(addShape(action.base, shape))
   }
-  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const releasePointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(event.pointerId)) return false
     if (gesture.current?.kind === 'draw' || gesture.current?.kind === 'shape') onPointerMove(event)
     pointers.current.delete(event.pointerId)
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
     const action = gesture.current
-    if (action?.kind === 'pinch') { if (!pointers.current.size) resetGesture(); return }
+    if (action?.kind === 'pinch') { if (!pointers.current.size) resetGesture(); return false }
+    // Pointer capture does not transfer keyboard focus. Return it after finishing any text edit,
+    // before a new text box or marker can take focus. Leave pan/pinch and field clicks alone.
+    if (action?.kind !== 'pan') event.currentTarget.closest<HTMLElement>('.ia-editor')?.focus({ preventScroll: true })
+    return true
+  }
+  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!releasePointer(event)) return
+    const action = gesture.current
     if (action?.kind === 'crop') {
       save(cropDocument(action.base, boxBetween(action.start, pointFor(event))))
       setView({ zoom: 1, x: 0, y: 0 })

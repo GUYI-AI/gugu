@@ -140,6 +140,7 @@ export {
   archiveAgents,
   restoreArchivedAgents,
   updateAgent,
+  updateAgentIfPresent,
   writeAgentName,
   type LocalAgentUpdate,
   type LocalAgentRecord

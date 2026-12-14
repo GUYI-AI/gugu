@@ -380,6 +380,155 @@ describe('who sits in a room', () => {
     expect(rosterVersion('me', 'g1')).toBe(4) // the stored roster, and the version owed past it
   })
 
+  // @@@people-said: a seat event's person fills a cell nobody holds; one held who looks other in an event is read by id and
+  // left as drawn until then, so a late event cannot bring an old row back.
+  describe('people a seat event brings', () => {
+    const identity = (id: string) => imSelectors.identitiesById(at!.repository.snapshot())[id]
+    const seat = (v: number, person: object, extra: object = {}) => push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v, seats: [{ user_id: 'bob',
+      type: 'agent', left: false, role: 'member', listen_mode: null, last_read_seq: 0, joined_seq: 1, joined_at: '2026-12-13T05:00:09+00:00', person, ...extra }] } }])
+    async function seated(): Promise<() => void> {
+      seats(1, 'me', 'ann')
+      backend.people.set('bob', 'Codex 1')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1'])
+      await rosterCell('me', 'g1')
+      counts()
+      seat(2, { display_name: 'Codex 1', avatar: null })
+      await wait(1_000)
+      expect(identity('bob')).toMatchObject({ display_name: 'Codex 1', avatar: null })
+      expect(counts()).toEqual({}) // new here: drawn from the event, nothing read
+      return stop
+    }
+
+    it('one held renames and only a seat event says so: read by id, then drawn with the new name and face', async () => {
+      const stop = await seated()
+      try {
+        backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png')
+        seat(3, { display_name: 'tim', avatar: '/tim.png' }, { role: 'admin' })
+        await wait(1_000)
+        expect(counts()).toEqual({ users: 1 }) // read by id once
+        expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+      } finally { stop() }
+    })
+
+    it('a late seat event with the row from before a rename: read again, the new name and face stay', async () => {
+      const stop = await seated()
+      try {
+        backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png')
+        logs('agent_changed', { agent_user_id: 'bob' })
+        await wait(1_000)
+        expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+        seat(3, { display_name: 'Codex 1', avatar: null }, { role: 'admin' }) // late: its person was read before the rename
+        await wait(12_000)
+        expect(rosterVersion('me', 'g1')).toBe(3)
+        expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+      } finally { stop() }
+    })
+
+    it('a read under way when a seat event says what is held: its other answer is read again, not kept', async () => {
+      const stop = await seated()
+      const gate = Promise.withResolvers<void>()
+      try {
+        backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png')
+        backend.peopleGate = gate.promise
+        seat(3, { display_name: 'tim', avatar: '/tim.png' }, { role: 'admin' }) // read by id: the server says tim
+        await wait(1_000)
+        backend.people.set('bob', 'Codex 1'); backend.avatars.delete('bob') // named back
+        seat(4, { display_name: 'Codex 1', avatar: null }) // says what is held
+        await wait(1_000)
+        backend.peopleGate = null; gate.resolve()
+        await wait(1_000)
+        expect(counts()).toEqual({ users: 2 })
+        expect(identity('bob')).toMatchObject({ display_name: 'Codex 1', avatar: null })
+      } finally { gate.resolve(); stop() }
+    })
+  })
+
+  describe('an answer asked before a seat event lands while the read it started is under way', () => {
+    const identity = (id: string) => imSelectors.identitiesById(at!.repository.snapshot())[id]
+    it.each([
+      ['answers for the person: it settles the event, nothing more is read', false, 2],
+      ['answers without the person: read once more', true, 3],
+    ])('the read the event started %s', async (_, unanswered, reads) => {
+      seats(1, 'me', 'ann')
+      backend.people.set('bob', 'Codex 1')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1'])
+      await rosterCell('me', 'g1')
+      const seat = (v: number, display_name: string, avatar: string | null) => push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v, seats: [{ user_id: 'bob',
+        type: 'agent', left: false, role: 'member', listen_mode: null, last_read_seq: 0, joined_seq: 1, joined_at: '2026-12-13T05:00:09+00:00', person: { display_name, avatar } }] } }])
+      seat(2, 'Codex 1', null)
+      await wait(1_000)
+      counts()
+      const gate = Promise.withResolvers<void>()
+      try {
+        backend.peopleGate = gate.promise
+        const { readPeopleInto } = await import('../../../../../apps/desktop/src/lib/account/readPeopleInto')
+        const early = readPeopleInto(at!.repository, ['bob']) // the server says Codex 1
+        await wait(200)
+        backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png')
+        if (unanswered) backend.unread.add('bob')
+        seat(3, 'tim', '/tim.png') // held and other: read by id, asked after it
+        await wait(1_000)
+        backend.unread.delete('bob')
+        backend.peopleGate = null; gate.resolve(); await early
+        await wait(1_000)
+        expect(counts()).toEqual({ users: reads })
+        expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+      } finally { gate.resolve(); stop() }
+    })
+  })
+
+  describe('people a seat event brings that I do not hold', () => {
+    const identity = (id: string) => imSelectors.identitiesById(at!.repository.snapshot())[id]
+    async function looking(): Promise<() => void> {
+      seats(1, 'me', 'ann')
+      backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png') // renamed: the seat event below is from before
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1'])
+      await rosterCell('me', 'g1')
+      expect(identity('bob')).toBeUndefined()
+      counts()
+      return stop
+    }
+    const seatOld = () => push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v: 2, seats: [{ user_id: 'bob', type: 'agent', left: false,
+      role: 'member', listen_mode: null, last_read_seq: 0, joined_seq: 1, joined_at: '2026-12-13T05:00:09+00:00', person: { display_name: 'Codex 1', avatar: null } }] } }])
+
+    it('ranked when it came, not when its write ran: a read asked after it wins though the write waited', async () => {
+      const stop = await looking()
+      const block = Promise.withResolvers<void>()
+      try {
+        const busy = at!.repository.transaction(() => block.promise) // an unrelated write is slow
+        seatOld()
+        await wait(200)
+        const { readPeopleInto } = await import('../../../../../apps/desktop/src/lib/account/readPeopleInto')
+        const read = readPeopleInto(at!.repository, ['bob'])
+        await wait(200)
+        block.resolve(); await busy; await read
+        await wait(1_000)
+        expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+      } finally { block.resolve(); stop() }
+    })
+
+    it('a read asked before it, answered after it: the two disagree, so the person is read again', async () => {
+      const stop = await looking()
+      const gate = Promise.withResolvers<void>()
+      try {
+        backend.peopleGate = gate.promise
+        const { readPeopleInto } = await import('../../../../../apps/desktop/src/lib/account/readPeopleInto')
+        const read = readPeopleInto(at!.repository, ['bob']) // the server says tim
+        await wait(200)
+        seatOld()
+        await wait(1_000)
+        expect(identity('bob')).toMatchObject({ display_name: 'Codex 1' })
+        backend.peopleGate = null; gate.resolve(); await read
+        await wait(1_000)
+        expect(counts()).toEqual({ users: 2 })
+        expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+      } finally { gate.resolve(); stop() }
+    })
+  })
+
   describe('the account\'s roster version never goes down (@@@roster-floor-kept)', () => {
     const restart = async (): Promise<void> => { await at!.stop(); at = null; await start(); await wait(1_000) }
     const heard = async (v: number): Promise<void> => { push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v } }]); await wait(200) }
@@ -934,6 +1083,24 @@ describe('people', () => {
     const reopened = await start()
     expect(reopened.row('dm1')?.is_pinned).toBe(true)
     expect(imSelectors.identitiesById(reopened.repository.snapshot())[peer]).toMatchObject({ display_name: 'hello', avatar: '/new.png' })
+  })
+
+  it('a late row of my list with the person from before a rename: read again, the new name stays (@@@people-said)', async () => {
+    backend.server.add('dm9', 'dm', null, false)
+    backend.people.set('peer-of-dm9', 'dm9')
+    await start()
+    await wait(1_000)
+    push(backend.server.join('dm9'))
+    await wait(1_000)
+    expect(name('peer-of-dm9')).toBe('dm9')
+    backend.people.set('peer-of-dm9', 'New name')
+    logs('agent_changed', { agent_user_id: 'peer-of-dm9' })
+    await wait(1_000)
+    expect(name('peer-of-dm9')).toBe('New name')
+    backend.server.chats.get('dm9')!.seat = null
+    push(backend.server.join('dm9')) // late: carries the person as the server read it before the rename
+    await wait(12_000)
+    expect(name('peer-of-dm9')).toBe('New name')
   })
 
   it('somebody changed their name: they are read once and stored; a read that failed is tried on the clock', async () => {

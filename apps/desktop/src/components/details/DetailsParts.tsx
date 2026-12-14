@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Switch } from '../ui/Switch'
 import { ChevronRight } from '@/lib/icons'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 
@@ -86,14 +87,12 @@ export function DetailsRow({ icon, label, end, chevron, onClick, danger, testId,
   </div>
 }
 
-/** The design's switch (.sw): 30×18, black when on. */
+/** Keep both the switch click and Base UI's hidden input click out of the containing row's action. */
 export function DetailsSwitch({ on, onChange, label, testId }: { on: boolean; onChange: (on: boolean) => void; label: string; testId?: string }) {
   return (
-    <ButtonPrimitive role="switch" aria-checked={on} aria-label={label} data-testid={testId}
-      onClick={(event) => { event.stopPropagation(); onChange(!on) }}
-      className={`relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors ${on ? 'bg-[var(--fg)]' : 'bg-[var(--border-strong)]'}`}>
-      <span className={`absolute top-[2px] left-[2px] size-[14px] rounded-full bg-[var(--bg)] transition-transform ${on ? 'translate-x-[12px]' : 'translate-x-0'}`} />
-    </ButtonPrimitive>
+    <span className="relative inline-flex" onClick={(event) => event.stopPropagation()}>
+      <Switch checked={on} onCheckedChange={(next) => onChange(next)} aria-label={label} data-testid={testId} />
+    </span>
   )
 }
 

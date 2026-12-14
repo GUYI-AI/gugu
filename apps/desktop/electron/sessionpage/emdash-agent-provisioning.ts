@@ -41,6 +41,7 @@ import {
   writeAgentName,
   removeAgents,
   updateAgent,
+  updateAgentIfPresent,
   writeAgentRuntimeSession,
 } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
@@ -540,21 +541,21 @@ async function adoptSessionpageAgentIdentityLocked(
   const chatId = info.chatId?.trim() || await findOwnerDirectChatMemoized(auth.accessToken, guguAgentUserId)
   mark('direct-chat-resolved')
   // #4277 每一行都记 owner:这个身份是拿当前账号复用的。
-  const local = existing
-    // A bound identity keeps its own name; the session's pending-bind name only names a new identity.
-    ? await updateAgent({ guguUserId: existing.gugu_user_id }, {
+  // A bound identity keeps its own name; the session's pending-bind name only names a new identity.
+  if (existing) {
+    await updateAgent({ guguUserId: existing.gugu_user_id }, {
       agent_type: agentType,
       path: info.projectPath || '',
       gugu_user_id: guguAgentUserId,
-      cache: { ...(existing.cache ?? {}), [DIRECT_CHAT_CACHE_KEY]: chatId, [OWNER_CACHE_KEY]: auth.userId },
+      cache: { [DIRECT_CHAT_CACHE_KEY]: chatId, [OWNER_CACHE_KEY]: auth.userId },
     }, env)
-    : await createAgent(
+  } else {
+    await createAgent(
       { name: displayName, agent_type: agentType, path: info.projectPath || '', gugu_user_id: guguAgentUserId, prompt: '' },
       env,
     )
-  if (!existing) {
     await updateAgent({ guguUserId: guguAgentUserId }, {
-      cache: { ...(local.cache ?? {}), [DIRECT_CHAT_CACHE_KEY]: chatId, [OWNER_CACHE_KEY]: auth.userId },
+      cache: { [DIRECT_CHAT_CACHE_KEY]: chatId, [OWNER_CACHE_KEY]: auth.userId },
     }, env)
   }
   mark('local-roster-written')
@@ -696,30 +697,33 @@ async function reuseSessionpageAgentBinding(
    * @@@no-auto-dm — 「没有私聊」是合法状态,不是待修的残缺(见 findOwnerDirectChat 的长注释与 behavior
    * conversation-list)。resume 时仍**查**一次 —— owner 后来自己开过私聊的,这一查就把锚接上;没开过就一直是 ''。
    */
-  const { directChatId, groupChatId } = resolveCachedSessionpageChats(existing)
-  // Reuse cached chats immediately; reconcile them in the background.
-  if (ownerAuth.accessToken && (groupChatId || !directChatId)) {
+  const cachedChats = resolveCachedSessionpageChats(existing)
+  if (ownerAuth.accessToken && (cachedChats.groupChatId || !cachedChats.directChatId)) {
     startReuseBackfill({
       env, accessToken: ownerAuth.accessToken, sessionId: info.sessionId, agentUserId: existing.gugu_user_id,
-      groupChatId, directChatId, afterBinding,
+      ...cachedChats, afterBinding,
     })
   }
   mark('reuse-chats-resolved')
   // A pre-cloud roster row has no stored state; its identity already landed.
   const landed = !['pending', 'failed'].includes(cacheString(existing.cache, CLOUD_STATE_CACHE_KEY))
   if (!landed) retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing)
-  await updateAgent({ guguUserId: existing.gugu_user_id }, {
-    ...(existing.status === 'archived' ? { status: 'idle' } : {}),
+  // Group/DM bindings belong to their writers, not to this earlier roster snapshot. Only convert legacy DM storage.
+  const updated = await updateAgentIfPresent({ guguUserId: existing.gugu_user_id }, current => ({
+    ...(existing.status === 'archived' && current.status === 'archived' ? { status: 'idle' } : {}),
     cache: {
-      ...(existing.cache ?? {}),
-      [DIRECT_CHAT_CACHE_KEY]: directChatId,
-      [GROUP_CACHE_KEY]: groupChatId,
+      ...(usesLegacySessionpageDm(current) ? {
+        [DIRECT_CHAT_CACHE_KEY]: cacheString(current.cache, GROUP_CACHE_KEY),
+        [GROUP_CACHE_KEY]: '',
+      } : {}),
       [PROJECT_CACHE_KEY]: projectId,
       [PROVIDER_CACHE_KEY]: info.providerId,
       [SURFACE_CACHE_KEY]: info.surface,
       [OWNER_CACHE_KEY]: ownerUserId,
     },
-  }, env)
+  }), env)
+  if (!updated) throw new Error(`Agent '${existing.gugu_user_id}' does not exist`)
+  const directChatId = cacheString(updated.cache, DIRECT_CHAT_CACHE_KEY)
   mark('reuse-roster-updated')
   await prepareSessionpageDeliveryOwner(deliveryOwnerKind, {
     guguAgentUserId: existing.gugu_user_id,
@@ -735,7 +739,7 @@ async function reuseSessionpageAgentBinding(
   if (!info.deferProvisionedEvent) emitProvisioned(event)
   // #2347 — the roster records the chat only after the landed identity joined it. A refused or still pending join leaves
   // it empty; the session is still told the chat it was created in, as unconfirmed, with the reason a join failed.
-  const seat = birthChatSeat({ ...existing, cache: { ...(existing.cache ?? {}), [GROUP_CACHE_KEY]: groupChatId } }, birth?.chatId)
+  const seat = birthChatSeat(updated, birth?.chatId)
   return {
     guguAgentUserId: existing.gugu_user_id,
     chatId: directChatId,
@@ -744,12 +748,16 @@ async function reuseSessionpageAgentBinding(
   }
 }
 
+function usesLegacySessionpageDm(record: RosterRow): boolean {
+  // Before the direct-chat key, projectless agents stored their DM in the group field.
+  return record.cache?.[DIRECT_CHAT_CACHE_KEY] === undefined && !cacheString(record.cache, PROJECT_CACHE_KEY)
+}
+
 function resolveCachedSessionpageChats(existing: RosterRow): { directChatId: string; groupChatId: string } {
-  let directChatId = cacheString(existing.cache, DIRECT_CHAT_CACHE_KEY)
-  // Records from before the direct-chat key stored a projectless agent's DM in GROUP_CACHE_KEY.
-  const legacyDm = existing.cache?.[DIRECT_CHAT_CACHE_KEY] === undefined && !cacheString(existing.cache, PROJECT_CACHE_KEY)
-  if (!directChatId && legacyDm) directChatId = cacheString(existing.cache, GROUP_CACHE_KEY)
-  return { directChatId, groupChatId: legacyDm ? '' : cacheString(existing.cache, GROUP_CACHE_KEY) }
+  const groupChatId = cacheString(existing.cache, GROUP_CACHE_KEY)
+  return usesLegacySessionpageDm(existing)
+    ? { directChatId: groupChatId, groupChatId: '' }
+    : { directChatId: cacheString(existing.cache, DIRECT_CHAT_CACHE_KEY), groupChatId }
 }
 
 function retryReusedSessionpageCloudIdentity(
@@ -839,13 +847,15 @@ async function provisionNewSessionpageAgentBinding(
       cache: {
         [DIRECT_CHAT_CACHE_KEY]: directChatId,
         [SESSION_CACHE_KEY]: info.sessionId,
+        [PARKED_SESSION_CACHE_KEY]: null,
         [GROUP_CACHE_KEY]: '',
         [PROJECT_CACHE_KEY]: projectId,
         [PROVIDER_CACHE_KEY]: info.providerId,
         [SURFACE_CACHE_KEY]: info.surface,
         [OWNER_CACHE_KEY]: ownerUserId,
-        // #5331 公网身份落没落地。接来的既有身份本就在云端 = ready;本机先起的行以后台那一发的当下状态为准。
-        [CLOUD_STATE_CACHE_KEY]: cloudStateByAgent.get(guguAgentUserId) ?? 'ready',
+        // #5331 接来的既有身份本就在云端 = ready。本机铸的行由铸身份那一发写(开始 pending、落地 ready、失败 failed),
+        // 这里不碰:谁都只写自己的键(@@@cache-patch)。
+        ...(identityCreated ? {} : { [CLOUD_STATE_CACHE_KEY]: 'ready' }),
       },
     },
     env,
@@ -912,13 +922,12 @@ async function provisionFreshLocalFirst(
   // 刚铸出来的身份必然没有私聊(@@@no-auto-dm)。
   directChatMemo.set(guguAgentUserId, { chatId: '', at: Date.now() })
   cloudStateByAgent.set(guguAgentUserId, 'pending')
-  const local = await createAgent(
+  await createAgent(
     { name: displayName, agent_type: agentType, path: info.cwd || '', gugu_user_id: guguAgentUserId, prompt: '' },
     env,
   )
   await updateAgent({ guguUserId: guguAgentUserId }, {
     cache: {
-      ...(local.cache ?? {}),
       [DIRECT_CHAT_CACHE_KEY]: '',
       [OWNER_CACHE_KEY]: ownerAuth.userId,
       [CLOUD_STATE_CACHE_KEY]: 'pending',
@@ -975,10 +984,6 @@ type CloudProvisionJob = {
   /** The chat it was born in — given only while the identity has never landed (its creation, or a retry of it). */
   birthGroup?: BirthGroup
   birthExpertOf?: SessionpageProvisionDeps['birthExpertOf']
-}
-
-async function currentCloudRosterRow({ env, guguAgentUserId }: CloudProvisionJob) {
-  return (await listAgents(env, { includeGuests: true })).find(agent => agent.gugu_user_id === guguAgentUserId)
 }
 
 function startCloudBinding(
@@ -1044,9 +1049,8 @@ function startCloudProvision(job: CloudProvisionJob): Promise<string | null> {
           await removeAgents((agent) => agent.gugu_user_id === job.guguAgentUserId, job.env)
           withdrawnIdentityBySession.set(job.sessionId, job.guguAgentUserId)
         } else {
-          const current = await currentCloudRosterRow(job)
           await updateAgent({ guguUserId: job.guguAgentUserId }, {
-            cache: { ...(current?.cache ?? {}), [CLOUD_STATE_CACHE_KEY]: 'failed' },
+            cache: { [CLOUD_STATE_CACHE_KEY]: 'failed' },
           }, job.env)
         }
       } catch { /* 名册写不进去就只剩日志 */ }
@@ -1112,10 +1116,8 @@ async function runCloudProvision(
   await putOnBirthExpert({
     accessToken: job.ownerAuth.accessToken, agentUserId: job.guguAgentUserId, expert: await job.birthExpertOf?.(job.sessionId), log,
   })
-  const current = await currentCloudRosterRow(job)
   await updateAgent({ guguUserId: job.guguAgentUserId }, {
     cache: {
-      ...(current?.cache ?? {}),
       [GROUP_CACHE_KEY]: groupChatId,
       [CLOUD_STATE_CACHE_KEY]: 'ready',
     },
@@ -1167,14 +1169,23 @@ function startReuseBackfill(job: {
     if (!directChatId) directChatId = await findOwnerDirectChatMemoized(job.accessToken, job.agentUserId)
     if (groupChatId === job.groupChatId && directChatId === job.directChatId) return
     await job.afterBinding
-    const current = (await listAgents(job.env, { includeGuests: true })).find((a) => a.gugu_user_id === job.agentUserId)
-    if (!current) return
-    await updateAgent({ guguUserId: job.agentUserId }, {
-      cache: { ...(current.cache ?? {}), [DIRECT_CHAT_CACHE_KEY]: directChatId, [GROUP_CACHE_KEY]: groupChatId },
+    // Compare and update each key independently: a late DM lookup cannot erase a group landed in the meantime,
+    // and checking an obsolete group cannot clear a newer binding.
+    const updated = await updateAgentIfPresent({ guguUserId: job.agentUserId }, current => {
+      const cache: Record<string, unknown> = {}
+      if (directChatId !== job.directChatId && cacheString(current.cache, DIRECT_CHAT_CACHE_KEY) === job.directChatId) {
+        cache[DIRECT_CHAT_CACHE_KEY] = directChatId
+      }
+      if (groupChatId !== job.groupChatId && cacheString(current.cache, GROUP_CACHE_KEY) === job.groupChatId) {
+        cache[GROUP_CACHE_KEY] = groupChatId
+      }
+      return Object.keys(cache).length ? { cache } : null
     }, job.env)
+    if (!updated) return
     log.info(
-      { sessionId: job.sessionId, agentUserId: job.agentUserId, groupChatId, directChatId: Boolean(directChatId) },
-      '#5331 reuse backfill landed',
+      { sessionId: job.sessionId, agentUserId: job.agentUserId, groupChatId: cacheString(updated.cache, GROUP_CACHE_KEY),
+        directChatId: Boolean(cacheString(updated.cache, DIRECT_CHAT_CACHE_KEY)) },
+      '#5331 reuse backfill checked',
     )
   })()
   const tracked = work
@@ -1233,10 +1244,7 @@ async function resolveOwnedBindingForSession(
 
 /** 停放:绑定挪到 parked 格、摘掉进程内的投递注册与 registry 项。名册行、云端身份一字不动。 */
 async function parkSessionpageAgentBinding(agent: RosterRow, sessionId: string, env: NodeJS.ProcessEnv): Promise<void> {
-  const cache: Record<string, unknown> = { ...(agent.cache ?? {}) }
-  delete cache[SESSION_CACHE_KEY]
-  cache[PARKED_SESSION_CACHE_KEY] = sessionId
-  await updateAgent({ guguUserId: agent.gugu_user_id }, { cache }, env)
+  await updateAgent({ guguUserId: agent.gugu_user_id }, { cache: { [SESSION_CACHE_KEY]: null, [PARKED_SESSION_CACHE_KEY]: sessionId } }, env)
   emdashAgentRegistry.unregister(agent.gugu_user_id)
   unregisterLocalSessionDeliveryForAgent(agent.gugu_user_id, sessionId)
   createLogger('sessionpage/provision').info(
@@ -1253,11 +1261,9 @@ async function unparkSessionpageAgentBinding(
   ownerAuth: { accessToken: string; refreshToken: string; userId: string },
   env: NodeJS.ProcessEnv,
 ): Promise<RosterRow> {
-  const cache: Record<string, unknown> = { ...(agent.cache ?? {}) }
-  delete cache[PARKED_SESSION_CACHE_KEY]
-  cache[SESSION_CACHE_KEY] = sessionId
-  cache[OWNER_CACHE_KEY] = ownerAuth.userId
-  await updateAgent({ guguUserId: agent.gugu_user_id }, { cache }, env)
+  const { cache } = await updateAgent({ guguUserId: agent.gugu_user_id }, {
+    cache: { [PARKED_SESSION_CACHE_KEY]: null, [SESSION_CACHE_KEY]: sessionId, [OWNER_CACHE_KEY]: ownerAuth.userId },
+  }, env)
   await writeAgentRuntimeSession(
     { accessToken: ownerAuth.accessToken, refreshToken: ownerAuth.refreshToken, agentUserId: agent.gugu_user_id },
     env,
@@ -1343,12 +1349,10 @@ export async function openOwnerDirectChatForAgent(
   if (folder) {
     await mountGroupFolder(makeIdentityClient(accessToken) as unknown as GroupMountsRpcClient, { chatId, deviceId: folder.deviceId, path: folder.path })
   }
-  const record = (await listAgents(env, { includeGuests: true }))
-    .find((agent) => agent.gugu_user_id === target)
-  if (!record) throw new Error(`session-page agent address: no roster row for ${target}`)
-  await updateAgent({ guguUserId: target }, {
-    cache: { ...(record.cache ?? {}), [DIRECT_CHAT_CACHE_KEY]: chatId },
-  }, env)
+  if (!(await listAgents(env, { includeGuests: true })).some((agent) => agent.gugu_user_id === target)) {
+    throw new Error(`session-page agent address: no roster row for ${target}`)
+  }
+  await updateAgent({ guguUserId: target }, { cache: { [DIRECT_CHAT_CACHE_KEY]: chatId } }, env)
   return chatId
 }
 

@@ -12,7 +12,7 @@
  *   That second read goes once `roster_v` is in my_list.
  * - Looked at, and a version came, or the group's channel stood again: read once, all rooms of that moment in one request.
  */
-import { askPeople, peopleFromRows, type Identity } from '../account/displayIdentity'
+import { askingPeople, peopleFromRows, type Identity, type PeopleAsk } from '../account/displayIdentity'
 import type { RosterSeat as EventSeat } from './rosterSeats'
 import { headChannel } from '../chatChannelNames'
 import type { Channels } from '../connection/channels'
@@ -70,7 +70,9 @@ export function createRosters(at: {
   /** chat.list_rosters of these rooms. */
   read: (ids: readonly string[]) => Promise<unknown>
   /** Stored before the seats that name them are drawn. */
-  people: (rows: Identity[], sent: number) => Promise<void>
+  people: (rows: Identity[], sent: PeopleAsk) => Promise<void>
+  /** People a seat event brought (@@@people-said). */
+  heard: (rows: Identity[]) => Promise<void>
   /** Named without their person (@@@unnamed). */
   unnamed: (ids: readonly string[]) => void
   /** Rooms looked at whose seats were read. */
@@ -101,10 +103,11 @@ export function createRosters(at: {
     isGroup(id) && !at.lined(id) && get(id) !== undefined && table.stoodAt(headChannel(id)) === undefined && at.connection.answering()
 
   async function readBatch(ids: readonly string[], sent: number): Promise<void> {
-    const sentPeople = askPeople()
-    const { rooms, people, unnamed } = readRosters(await at.read(ids))
-    if (stopped) return
-    await at.people(people, sentPeople)
+    const { rooms, unnamed } = await askingPeople(async (sentPeople) => {
+      const answer = readRosters(await at.read(ids))
+      if (!stopped) await at.people(answer.people, sentPeople)
+      return answer
+    })
     if (stopped) return
     at.unnamed(unnamed)
     const answered = new Map(rooms.map(room => [room.chat_id, room]))
@@ -237,7 +240,7 @@ export function createRosters(at: {
       }
       const people = seats.flatMap(seat => seat.person ? peopleFromRows([{ ...seat.person, id: seat.user_id, type: seat.type }]) : [])
       const sent = table.send()
-      if (people.length) void at.people(people, sent)
+      if (people.length) void at.heard(people).catch((error: unknown) => log.error({ error: String(error) }, 'the people of a seat event could not be stored'))
       const room = { ...held, v, seats: next }
       table.write([{ kind: 'fact', key: rosterKey(id), value: room, v: String(v), sent }])
       if (looked.has(id)) at.changed([id])
