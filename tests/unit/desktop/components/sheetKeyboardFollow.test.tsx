@@ -28,6 +28,7 @@ it('a falling keyboard glides the phone sheet down from where it was; a rising o
   const animate = vi.fn().mockReturnValue({ cancel, effect: { getComputedTiming: () => ({ progress }) } })
   const layer = document.body.appendChild(document.createElement('div'))
   popup.animate = layer.animate = animate as unknown as typeof popup.animate
+  popup.getAnimations = () => []
   layer.append(popup)
 
   await h.render(createNode(Follower, { element: popup, height: 839, top: 0 }))
@@ -57,5 +58,35 @@ it('a falling keyboard glides the phone sheet down from where it was; a rising o
   offsetTop = 126
   await h.render(createNode(Follower, { element: popup, height: 839, top: 0 }))
   expect(animate.mock.calls[1][0]).toEqual([{ translate: '0 -47px' }, { translate: '0 0' }])
+  layer.remove()
+})
+
+// The entrance slides from below; a keyboard rising before it is over ends the WebView above the rest of the slide, so the
+// sheet's bottom would be drawn nowhere until the slide ended (#5494 diagE2-newgroup). Rising ends the popup's own entrance
+// and nothing else; falling leaves it running.
+it('a rising keyboard ends the sheet entrance; a falling one leaves it', async () => {
+  h = createReactHarness()
+  const popup = document.createElement('div')
+  let offsetTop = 126
+  Object.defineProperty(popup, 'offsetTop', { get: () => offsetTop })
+  Object.defineProperty(popup, 'offsetHeight', { value: 713 })
+  const layer = document.body.appendChild(document.createElement('div'))
+  layer.animate = popup.animate = vi.fn().mockReturnValue({ cancel: vi.fn(), effect: null }) as unknown as typeof popup.animate
+  const entrance = { animationName: 'gg-sheet-slide-up', finish: vi.fn() }
+  const other = { animationName: 'gg-sheet-overlay-in', finish: vi.fn() }
+  popup.getAnimations = () => [entrance, other] as unknown as Animation[]
+  layer.append(popup)
+
+  await h.render(createNode(Follower, { element: popup, height: 839, top: 0 }))
+  expect(entrance.finish).not.toHaveBeenCalled()
+
+  offsetTop = 79
+  await h.render(createNode(Follower, { element: popup, height: 527, top: 0 }))
+  expect(entrance.finish).toHaveBeenCalledOnce()
+  expect(other.finish).not.toHaveBeenCalled()
+
+  offsetTop = 126
+  await h.render(createNode(Follower, { element: popup, height: 839, top: 0 }))
+  expect(entrance.finish).toHaveBeenCalledOnce()
   layer.remove()
 })

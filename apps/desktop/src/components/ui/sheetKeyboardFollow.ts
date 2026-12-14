@@ -12,14 +12,16 @@ function milliseconds(value: string): number {
  * sheet is laid out in the visual viewport (Sheet.tsx), so its box lands in its new place in one frame. Layout stays the one
  * owner of where the sheet ends up; this only draws the way down as the keyboard falls: the distance the box was moved is
  * put back on `translate` and played down to zero over the phone motion (`--mobile-motion-duration` / `--mobile-motion-ease`, a decelerating curve).
- * Leave the popup's entrance transform independent. ❌ No transition of
- * top / height (a second mover nobody knows the landing of, see check-panel-motion).
+ * ❌ No transition of top / height (a second mover nobody knows the landing of, see check-panel-motion).
  * The entrance slides a fixed distance — the sheet's height when it opened (`--gg-sheet-enter-from`, read by
- * gg-sheet-slide-up) — so a keyboard rising mid-entrance does not re-base a `translateY(100%)` on the new height.
+ * gg-sheet-slide-up) — so a keyboard rising mid-entrance does not re-base a `translateY(100%)` on the new height. A
+ * keyboard that rises mid-entrance ends the entrance: what is left of the slide lies below the WebView's new end, where
+ * nothing is drawn (#5494 diagE2-newgroup: 20.6 px of slide left when the viewport ended at 416, the buttons cut off).
  */
 export function useSheetKeyboardFollow(element: HTMLElement | null, viewport: PhoneViewport | null) {
   const glide = useRef<{ animation: Animation; distance: number } | null>(null)
   const laidOutTop = useRef<number | null>(null)
+  const laidOutEnd = useRef<number | null>(null)
   // A popup exists only while its sheet is open; the viewport has a height only in the phone shell (usePhoneViewport).
   const viewportHeight = viewport?.viewportHeight ?? null
   const viewportOffsetTop = viewport?.viewportOffsetTop ?? 0
@@ -28,11 +30,20 @@ export function useSheetKeyboardFollow(element: HTMLElement | null, viewport: Ph
       glide.current?.animation.cancel()
       glide.current = null
       laidOutTop.current = null
+      laidOutEnd.current = null
       return
     }
     const top = viewportOffsetTop + element.offsetTop
     const previous = laidOutTop.current
     laidOutTop.current = top
+    const end = viewportOffsetTop + viewportHeight
+    const risen = laidOutEnd.current !== null && end < laidOutEnd.current
+    laidOutEnd.current = end
+    if (risen) {
+      for (const entrance of element.getAnimations()) {
+        if ((entrance as CSSAnimation).animationName === 'gg-sheet-slide-up') entrance.finish()
+      }
+    }
     if (previous === null) {
       element.style.setProperty('--gg-sheet-enter-from', `${element.offsetHeight}px`)
       return
