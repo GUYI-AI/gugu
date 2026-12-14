@@ -51,3 +51,28 @@ it('requires a release proof for an app named by the trust table before reading 
   await expect(instance.fetch('example')).rejects.toThrow('without the signed release')
   expect(read.mock.calls).toEqual([['index.json']])
 })
+
+it('starts both release reads before the manifest settles and stops before the package on failure', async () => {
+  const release = { manifest: 'release.json', signature: 'release.sig', keyId: 'fixture' }
+  const { instance, read } = market([version('1.0.0', { release })], {
+    schemaVersion: 1,
+    keys: [{ id: 'fixture', appId: 'example', sourceRepo: source.repo, publicKey: null }],
+  })
+  const index = read.getMockImplementation()!
+  let pending = false
+  let overlapped = false
+  read.mockImplementation(async path => {
+    if (path === 'index.json') return index(path)
+    if (path === release.signature) {
+      overlapped = pending
+      throw new Error('signature unavailable')
+    }
+    pending = true
+    await Promise.resolve()
+    pending = false
+    throw new Error('manifest unavailable')
+  })
+  await expect(instance.fetch('example')).rejects.toThrow('manifest unavailable')
+  expect(overlapped).toBe(true)
+  expect(read.mock.calls).toEqual([['index.json'], ['release.json', 512 * 1024], ['release.sig', 64]])
+})
