@@ -14,11 +14,13 @@ export type IdentityPlace = {
 
 function shortenHome(path: string, home: string | null): string {
   if (!home) return path;
-  const base = home.replace(/[\\/]+$/, '');
+  // A single-rooted POSIX home permits literal backslashes in file names. Keep UNC and drive paths mixed.
+  const posix = home.startsWith('/') && !home.startsWith('//');
+  const base = home.replace(posix ? /\/+$/ : /[\\/]+$/, '');
   if (!base) return path;
   if (path === base) return '~';
   const next = path.charAt(base.length);
-  if (path.startsWith(base) && (next === '/' || next === '\\')) return `~${path.slice(base.length)}`;
+  if (path.startsWith(base) && (next === '/' || (!posix && next === '\\'))) return `~${path.slice(base.length)}`;
   return path;
 }
 
