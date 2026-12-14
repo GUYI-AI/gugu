@@ -38,9 +38,8 @@ export function dayBoundaryLabel(startedAt: number, now: number, translate: Chat
  */
 export function msUntilNextLocalMidnight(now: number): number {
   const next = new Date(now);
-  next.setHours(0, 0, 0, 0);
-  // ❌ 不写 `+ MS_PER_DAY`：夏令时的那两天是 23h / 25h，加满 24h 会落到午夜的错误一侧。
-  // `setDate(+1)` 走的是日历加法，Date 自己处理跨月、跨年与 DST，落点仍是本地零点。
-  next.setDate(next.getDate() + 1);
+  // Aim directly at tomorrow's local midnight. Today's midnight may have jumped to 01:00;
+  // resetting to it first and then adding a calendar day would carry the extra hour into tomorrow.
+  next.setHours(24, 0, 0, 0);
   return Math.max(1, next.getTime() - now);
 }
