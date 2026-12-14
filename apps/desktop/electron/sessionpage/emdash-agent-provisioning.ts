@@ -65,6 +65,7 @@ import { events } from '@main/lib/events'
 import { sessionAgentBoundChannel } from '@shared/core/sessions/sessionEvents'
 import {
   prepareSessionpageDeliveryOwner,
+  sessionpageDeliveryOwnerHolds,
   type SessionpageDeliveryOwnerKind,
 } from './sessionpage-delivery-owner-registry'
 import { agentNameSerial, uniqueAgentDisplayName } from '@gugu/core/shared/agentDefaultName'
@@ -567,10 +568,21 @@ export async function sessionpageAgentForSession(
 }
 
 /**
- * A binding made before its session's start (a creation, an identity asked first), until that start takes it. It is dropped
- * when the provision behind it no longer stands: its identity withdrawn, or its delivery owner released for another account.
+ * A binding made before its session's start (a creation, an identity asked first), until that start takes it. A start takes
+ * it only while the delivery owner its provision prepared still holds the session; released by any path since, the start
+ * provisions as any start does. One never taken (a creation or an ask whose session never started) is dropped oldest first.
  */
 const bindingForStartBySession = new Map<string, ProvisionedSessionpageAgent>()
+const START_HANDOFFS_KEPT = 64
+
+function handOffToStart(sessionId: string, made: ProvisionedSessionpageAgent): void {
+  bindingForStartBySession.delete(sessionId)
+  bindingForStartBySession.set(sessionId, made)
+  for (const oldest of bindingForStartBySession.keys()) {
+    if (bindingForStartBySession.size <= START_HANDOFFS_KEPT) break
+    bindingForStartBySession.delete(oldest)
+  }
+}
 
 /**
  * Resolve or provision the gugu agent identity for a starting addressable session-page session and
@@ -689,15 +701,17 @@ async function provisionLockedBody(
     // The binding its creation (or a first identity ask) made moments ago is this start's: provisioned once from there.
     const made = bindingForStartBySession.get(info.sessionId)
     bindingForStartBySession.delete(info.sessionId)
-    if (made?.guguAgentUserId === existing.gugu_user_id && !info.creation) {
+    const claim = { guguAgentUserId: existing.gugu_user_id, sessionId: info.sessionId }
+    if (made?.guguAgentUserId === existing.gugu_user_id && !info.creation && sessionpageDeliveryOwnerHolds(deliveryOwnerKind, claim)) {
       mark('binding-taken-from-creation')
+      // What the row holds now (a direct chat opened since, the chat seat the mint landed) is what this start hands on.
       const seat = made.chatContext ? birthChatSeat(existing, made.chatContext.chatId) : null
-      return { ...made, ...(seat ? { chatContext: seat } : {}) }
+      return { ...made, ...boundSessionpageAgent(info.sessionId, existing), ...(seat ? { chatContext: seat } : {}) }
     }
   }
   if (existing) return reuseSessionpageAgentBinding(info, deps, deliveryOwnerKind, ctx, ownerAuth, existing)
   const made = await provisionNewSessionpageAgentBinding(info, deps, deliveryOwnerKind, ctx, ownerAuth, roster)
-  if (info.creation || info.identityOnly) bindingForStartBySession.set(info.sessionId, made)
+  if (info.creation || info.identityOnly) handOffToStart(info.sessionId, made)
   return made
 }
 
@@ -1482,15 +1496,12 @@ export async function unregisterForeignSessionpageAgents(
   for (const agent of agentsForOwner(await listAgents(env, { includeGuests: true }), null, { includeArchived: true })) {
     if (!agent.gugu_user_id) continue
     if (agentsForOwner([agent], ownerUserId, { includeArchived: true }).length) continue
-    const sessionId = cacheString(agent.cache, SESSION_CACHE_KEY) || ''
     const release = () => {
       unregisterEmdashAgent(agent.gugu_user_id)
       unregisterLocalSessionDeliveryForAgent(agent.gugu_user_id)
-      // A handoff stands for the delivery owner its provision prepared: released here, the session's start prepares it again.
-      bindingForStartBySession.delete(sessionId)
       released++
     }
-    if (bootTasks) bootTasks.runSync('roster-release', sessionId, release)
+    if (bootTasks) bootTasks.runSync('roster-release', cacheString(agent.cache, SESSION_CACHE_KEY) || '', release)
     else release()
   }
   return released

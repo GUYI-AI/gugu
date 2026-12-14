@@ -56,6 +56,7 @@ vi.mock('../../../../apps/desktop/electron/supabase', () => {
 const { listAgents } = await import('@gugu/core')
 const { createSessionpageIdentityHost } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-identity-host')
 const { unregisterForeignSessionpageAgents } = await import('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning')
+const { unregisterSessionpageDeliveryOwners } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-delivery-owner-registry')
 
 const OWNER = 'owner-one-provision'
 const auth = { accessToken: 'token', refreshToken: 'refresh', userId: OWNER }
@@ -148,19 +149,35 @@ describe('one provision per session', () => {
     expect(await listAgents(env, { includeGuests: true }), 'one identity').toHaveLength(1)
   })
 
-  it('a handoff released with its owner (another account signed in meanwhile) is not taken: the start prepares the owner again', async () => {
+  it.each(['another account', 'the release boundary'] as const)('a handoff whose delivery owner was released (by %s) is not taken: the start prepares the owner again', async (release) => {
     const env = await isolatedGuguEnv('gugu-one-provision-handoff-released-')
     const identity = host(env)
-    const created = await identity.provisionSessionStart({ ...facts('session-released'), lifecycle: 'fresh', creation: true })
+    const sessionId = `session-released-${release.length}`
+    const created = await identity.provisionSessionStart({ ...facts(sessionId), lifecycle: 'fresh', creation: true })
     await vi.waitFor(() => expect(cloud.trips).toHaveLength(1))
     cloud.trips[0]!.resolve({ agentId: created!.guguAgentUserId, displayName: 'Codex 1', chatStatus: null })
     await vi.waitFor(async () => expect((await rowOf(env, created!.guguAgentUserId))?.cache?.sessionpage_cloud_identity_state).toBe('ready'))
-    // Another account's boot released this owner's delivery claims; this owner is back before the session starts.
-    expect(await unregisterForeignSessionpageAgents(env, 'another-owner')).toBe(1)
-    const started = await identity.provisionSessionStart({ ...facts('session-released'), lifecycle: 'fresh' })
+    // This owner's delivery claims were released before the session starts, the roster row kept.
+    if (release === 'another account') expect(await unregisterForeignSessionpageAgents(env, 'another-owner')).toBe(1)
+    else await unregisterSessionpageDeliveryOwners(created!.guguAgentUserId)
+    const started = await identity.provisionSessionStart({ ...facts(sessionId), lifecycle: 'fresh' })
     expect(started?.guguAgentUserId).toBe(created!.guguAgentUserId)
     expect(cloud.prepared, 'the released delivery owner is prepared again').toBe(2)
     expect(cloud.trips, 'no second mint').toHaveLength(1)
+  })
+
+  it('a start that takes a handoff hands on what the row holds now (the direct chat its address opened)', async () => {
+    const env = await isolatedGuguEnv('gugu-one-provision-handoff-fresh-')
+    const identity = host(env)
+    // Asked before the session starts: the address binds it, and opens the owner's direct chat once the mint lands.
+    const address = identity.ensureAgentAddress({ projectId: 'project', sessionId: 'session-fresh-row' })
+    await vi.waitFor(() => expect(cloud.trips).toHaveLength(1))
+    const agentId = (await listAgents(env, { includeGuests: true }))[0]!.gugu_user_id
+    cloud.trips[0]!.resolve({ agentId, displayName: 'Codex 1', chatStatus: null })
+    await expect(address).resolves.toEqual({ chatId: 'dm-1', agentUserId: agentId })
+    const started = await identity.provisionSessionStart({ ...facts('session-fresh-row'), lifecycle: 'fresh' })
+    expect(cloud.prepared, 'the handoff was taken').toBe(1)
+    expect(started).toMatchObject({ guguAgentUserId: agentId, chatId: 'dm-1', event: { chatId: 'dm-1' } })
   })
 
   it('an address of a bound session reads its binding and provisions nothing', async () => {

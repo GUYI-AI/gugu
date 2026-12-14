@@ -57,7 +57,8 @@ export interface SessionpageDeliveryTarget {
    * Owner 交接编排的**同步释放点**:只摘这个认领者的 live 映射,不做 transport 处置。
    * 有它 = 释放是同步的;没有它而有 `unregisterAgent` = 释放含异步处置(app-server 类)。
    */
-  releaseAgentClaim?(agentUserId: string): void
+  // 清别的属主时保留同一会话（含尚未认领的启动进程）；裸 id 仍释放全部。
+  releaseAgentClaim?(agentUserId: string, preserveSessionId?: string): void
   /**
    * Full release including any transport disposal this claimant owns. `onReleased` fires exactly
    * once, at the synchronous point the live entry is removed — immediately when the claimant does

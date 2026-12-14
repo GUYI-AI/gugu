@@ -1,6 +1,6 @@
 // spec session-injection「认领者是注册表,不是具名 import」:本文件拥有 live 认领者注册表与
 // owner 交接编排(prepare/promote/demote/restore)。编排对认领者只讲释放契约
-// (`unregisterAgent(id, onReleased?)` / `releaseAgentClaim(id)`),❌ 不按家分支、不具名 import
+// (`unregisterAgent(id, onReleased?)` / `releaseAgentClaim(id, preserveSessionId?)`),❌ 不按家分支、不具名 import
 // 任何一家 harness 的 adapter —— 加一家原生控制通道 = 它的 adapter 自己调 registerSessionpageDeliveryTarget,
 // 本文件零 diff。仅有的两个具名依赖是内核角色:`emdashAgentRegistry`(ACP 兼容 owner)与 local-session
 // (耐久离线 blocker,`sessionpage/local-session-delivery.ts` 的 ownership 事实)。
@@ -59,6 +59,18 @@ function nativeDeliveryClaimants(): SessionpageDeliveryTarget[] {
     && target !== (emdashAgentRegistry as SessionpageDeliveryTarget))
 }
 
+/**
+ * 这条 claim 的**原生控制通道**属主此刻是不是已经 live —— 本判断的唯一产地,交接与清场都只读它。
+ *
+ * `boundSessionIdByAgent` 报的是产品 conversation(@@@4629 那一格订下的口径),所以它正好是这把
+ * 钥匙的另一半:相等 ⇒ 认领这条 claim 的就是它自己。ACP 兼容 owner 与 local-session 离线
+ * blocker 不算属主 —— 它们是等原生通道起来的占位,本来就该被交接掉。
+ */
+function nativeOwnerHoldsSessionpageDeliveryClaim(claim: SessionpageDeliveryClaim): boolean {
+  return nativeDeliveryClaimants()
+    .some((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId)
+}
+
 // 内核角色在此登记;各 harness 的原生认领者(claude rendezvous / codex app-server / 未来新家)
 // 在各自模块里自注册。
 registerSessionpageDeliveryTarget(emdashAgentRegistry)
@@ -90,6 +102,16 @@ export function restoreSessionpageOfflineDeliveryOwner(
 }
 
 /**
+ * Whether the owner `prepareSessionpageDeliveryOwner(ownerKind, claim)` put in place still holds this claim: the ACP
+ * compatibility owner for `emdash`; else any owner of this conversation (its offline blocker, or the native channel that
+ * replaced it), which is what preparing again would leave.
+ */
+export function sessionpageDeliveryOwnerHolds(ownerKind: SessionpageDeliveryOwnerKind, claim: SessionpageDeliveryClaim): boolean {
+  if (ownerKind === 'emdash') return emdashAgentRegistry.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId
+  return registeredTargets.some((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId)
+}
+
+/**
  * Put an addressable identity behind a fail-loud owner before an async native adapter starts. The ACP
  * (`emdashAgentRegistry`) registration is also the final owner for ACP cells; for native cells it is an offline transition blocker.
  */
@@ -98,6 +120,20 @@ export async function prepareSessionpageDeliveryOwner(
   blocker: EmdashAgentRegistration,
   options: { providerId?: string } = {},
 ): Promise<void> {
+  // 交接只在**属主的种类要变**的时候才发生。这条 claim 的原生控制通道已经 live,而这一趟要装的
+  // 又正是原生属主(`native`)、或只是个离线占位(`none`)⇒ 什么都不变,整趟不发生:
+  // 先装离线 blocker 再清 live 认领者,跑在自己身上就是把自己那条会话处置掉
+  // (#5415:聊天页 `ensureAgentAddress` 重入开户,把正在等首轮投递的 codex app-server 会话
+  // dispose 了,报 `closed before first injected turn`)。
+  //
+  // 这与 spec agent-provisioning 的「幂等」是同一句话:同一会话重开命中缓存就复用现有身份,
+  // **绝不二次开户** —— 投递归属也在「不二次」的范围里,否则幂等只幂到身份、不幂到属主。
+  // ⚠️ 判据是**属主的种类**,❌ 不是「它是不是正在等首轮」那种时序补丁。
+  //
+  // ⚠️ `emdash` 不在此列:那是**真的换种类**(编程腿 → 通用腿)。`switchSessionRuntime` 走的
+  // `dehydrateSession` 只 detach、按契约**不处置** app-server(留着重开复用),所以到这里时
+  // 原生属主还活着 —— 那一支必须照旧把它降级,并把兼容 owner 装在它自己的释放点上。
+  if (ownerKind !== 'emdash' && nativeOwnerHoldsSessionpageDeliveryClaim(blocker)) return
   if (ownerKind === 'none') {
     if (options.providerId) {
       // Reserve local-session ownership before the PTY roster binding exists. The live PTY registration
@@ -240,7 +276,7 @@ async function releaseSessionpageDeliveryClaimsExcept(claim: SessionpageDelivery
   for (const target of liveDeliveryClaimants()) {
     if (ownersOfThisClaim.has(target)) continue
     // 同步释放点先清完,异步处置(app-server 类)再一起等 —— 与释放契约同序,不留跨 await 的旧认领。
-    if (target.releaseAgentClaim) target.releaseAgentClaim(claim.guguAgentUserId)
+    if (target.releaseAgentClaim) target.releaseAgentClaim(claim.guguAgentUserId, claim.sessionId)
     else if (target.unregisterAgent) pending.push(target.unregisterAgent(claim.guguAgentUserId))
   }
   await Promise.all(pending)
