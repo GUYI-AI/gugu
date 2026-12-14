@@ -7,7 +7,7 @@ import { entryOf, markAllEntriesRead, markEntryRead, readEntries, setRequestNoti
 const at = () => Date.now() - 60_000
 const key = 'group-join-request:join-1'
 const notice = (overrides: Partial<RequestNotification> = {}): RequestNotification => ({
-  key: 'group-join-request:join-1', title: 'Test requester', detail: 'Wants to join “Test group”', at: at(), outcome: null, ...overrides,
+  key: 'group-join-request:join-1', tab: 'g', title: 'Test requester', detail: 'Wants to join “Test group”', at: at(), outcome: null, ...overrides,
 })
 
 beforeEach(() => {

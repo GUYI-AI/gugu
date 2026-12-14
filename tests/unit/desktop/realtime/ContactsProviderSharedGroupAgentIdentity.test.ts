@@ -397,6 +397,7 @@ const invitation = () => ({
 })
 
 it('puts received friend requests and group invitations in the bell, unread, with the note; my own requests stay out', async () => {
+  readPeopleMock.mockImplementation(async (ids: string[]) => ids.map((id) => ({ id, display_name: id, avatar: null, type: 'human' })))
   contactsServiceMock.getPendingRequests.mockResolvedValue([
     friendRequest({ message: '  Hello, it is me  ' }),
     friendRequest({ id: 'fr-sent', sender_id: authUser.id, receiver_id: 'someone-else' }),
@@ -406,8 +407,8 @@ it('puts received friend requests and group invitations in the bell, unread, wit
   try {
     await flushReact()
     expect(requestEntries()).toMatchObject([
-      { key: 'friend-request:fr-1', title: 'sender-human', detail: 'Hello, it is me', read: false },
-      { key: 'group-invitation:inv-1', title: 'Inviter', read: false },
+      { key: 'friend-request:fr-1', title: 'sender-human', detail: 'Hello, it is me', read: false, requestsTab: 'f' },
+      { key: 'group-invitation:inv-1', title: 'Inviter', read: false, requestsTab: 'g' },
     ])
     expect(requestEntries()[1]!.detail).toContain('Invited group')
     expect(requestEntries()[1]!.detail).toContain('Come along')

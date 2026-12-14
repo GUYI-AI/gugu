@@ -22,6 +22,7 @@ export function managedJoinNotification(
   const decided = row.status === 'pending' ? null : t(row.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
   return {
     key: `group-join-request:${row.id}`,
+    tab: 'g',
     at: at(row.created_at),
     title: identityName(row.requester_user_id) ?? row.requester_name ?? t('groupJoinRequests.title'),
     detail: context,
@@ -41,6 +42,8 @@ export function receivedFriendRequestNotification(
     : sender?.type === 'agent' ? t('friendRequests.agentJoin') : t('friendRequests.wantsContact')
   return {
     key: `friend-request:${request.id}`,
+    // The panel's own split (@@@1944): an Agent on either side is the 智能体 tab.
+    tab: sender?.type === 'agent' || receiver?.type === 'agent' ? 'a' : 'f',
     at: at(request.created_at),
     title: sender?.display_name ?? t('friendRequests.title'),
     detail: request.message?.trim() || context,
@@ -57,6 +60,7 @@ export function groupInvitationNotification(invitation: GroupInvitation, groupAl
   const decided = invitation.status === 'pending' ? null : t(invitation.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
   return {
     key: `group-invitation:${invitation.id}`,
+    tab: 'g',
     at: at(invitation.created_at),
     title: invitation.inviter_name,
     detail: [invited, note].filter(Boolean).join(' · '),

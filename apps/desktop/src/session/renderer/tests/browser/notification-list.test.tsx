@@ -153,7 +153,7 @@ it('opens the existing requests destination from a group join row and reads only
   const key = 'group-join-request:join-1'
   await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost onOpenContactRequests={openRequests} /></>)
   await act(async () => {
-    setRequestNotifications('user-1', [{ key: 'group-join-request:join-1', at: Date.now(), title: 'Join requester', detail: 'Test group', outcome: null }])
+    setRequestNotifications('user-1', [{ key: 'group-join-request:join-1', tab: 'g', at: Date.now(), title: 'Join requester', detail: 'Test group', outcome: null }])
   })
   const bell = page.getByTestId('notification-toggle')
   await userEvent.click(bell)
@@ -161,6 +161,7 @@ it('opens the existing requests destination from a group join row and reads only
   expect(entryOf(key)?.read).toBe(false)
   await userEvent.click(page.getByRole('option', { name: /Join requester/ }))
   expect(openRequests).toHaveBeenCalledTimes(1)
+  expect(openRequests).toHaveBeenCalledWith('g')
   expect(entryOf(key)?.read).toBe(true)
   expect(entryOf('agent:host/task-1')?.read).toBe(false)
 })
@@ -173,7 +174,7 @@ function DesktopContactsRouteHarness() {
   const { scanSeed, openScanRoute } = useQrScan(tab, setTab, toast, t)
   return <>
     <div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div>
-    <NeedsYouHost onOpenContactRequests={() => openScanRoute({ nav: 'new_requests' })} />
+    <NeedsYouHost onOpenContactRequests={tab => openScanRoute({ nav: 'new_requests', tab })} />
     {tab === 'contacts'
       ? <div data-contacts-modal="">
         <button onClick={() => setTab('chats')}>Close contacts fixture</button>
@@ -189,7 +190,7 @@ it('does not replay a notification request route when desktop Contacts is closed
   harness.container.style.cssText = 'position:relative;width:1100px;height:700px;display:flex;align-items:flex-end'
   await renderWithAppProviders(harness, <DesktopContactsRouteHarness />, { contacts: {} })
   await act(async () => {
-    setRequestNotifications('user-1', [{ key: 'group-join-request:join-reopen', at: Date.now(), title: 'Fresh join requester', detail: 'Test group', outcome: null }])
+    setRequestNotifications('user-1', [{ key: 'group-join-request:join-reopen', tab: 'g', at: Date.now(), title: 'Fresh join requester', detail: 'Test group', outcome: null }])
   })
   await userEvent.click(page.getByTestId('notification-toggle'))
   await userEvent.click(page.getByRole('option', { name: /Fresh join requester/ }))
