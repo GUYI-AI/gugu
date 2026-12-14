@@ -62,9 +62,13 @@
 
 [data-agent-conversation] [data-slot='composer'].gg-work-permissions[data-phone-menu-row] [data-slot='composer-actions-start'] > button.gg-composer-permission-trigger { display: none; }
 
-
 /* Android U13: only the actual group composer uses a 28px rail separated by 2px. */
 :root[data-native-android] [data-phone-group-chat] .gg-phone-chat-dock {
   --gg-phone-room-rail-height: 28px;
   --gg-phone-room-rail-gap: 2px;
+}
+/* The gap belongs outside the measured rail; a child margin makes the wrapper 30px tall. */
+:root[data-native-android] [data-phone-group-chat] .gg-phone-chat-dock
+[data-slot='composer']:not([data-phone-expanded], [data-phone-panel-open]) .gg-phone-room-controls {
+  margin-block-start: var(--gg-phone-room-rail-gap);
 }

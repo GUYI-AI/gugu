@@ -1,5 +1,5 @@
 /* Conversation keys are a separate band, independent of draft text, focus and IME. */
-.gg-phone-composer-controls { min-width: 0; width: 100%; flex: none; margin-block-start: var(--gg-phone-room-rail-gap, 0px); }
+.gg-phone-composer-controls { min-width: 0; width: 100%; flex: none; }
 .gg-phone-composer-controls[hidden],
 [data-phone-expanded] .gg-phone-composer-controls,
 [data-phone-panel-open] .gg-phone-composer-controls { display: none; }

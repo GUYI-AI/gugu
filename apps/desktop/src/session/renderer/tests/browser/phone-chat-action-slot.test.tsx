@@ -531,30 +531,40 @@ it.each([347, 390])('keeps one bottom gap when the safe area closes for the keyb
   }
 })
 
-it('C U13: keeps the Android group rail above one safe area at 347×754', async () => {
+it.each([
+  { height: 707, bottom: 0 },
+  { height: 754, bottom: 23 },
+])('C U13: sizes the Android group rail consistently at 347×$height with $bottom px safe area', async ({ height, bottom }) => {
   const pageRoot = document.documentElement
   pageRoot.setAttribute('data-native-android', '')
   const safeArea = (bottom: number) => cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom, left: 0, right: 0 } })
   try {
-    const { root } = await mount('im', 'light', true, { width: 347, height: 754 })
+    const { root } = await mount('im', 'light', true, { width: 347, height })
     const u = view(root)
     const check = (bottom: number) => {
       const shell = u.get('[data-phone-shell]').getBoundingClientRect()
       const bar = u.get('[data-slot="composer-bar"]').getBoundingClientRect()
-      const rail = u.get('[data-phone-composer-controls]').getBoundingClientRect()
+      const rail = u.get('.gg-phone-room-controls').getBoundingClientRect()
+      const controls = u.get('[data-phone-composer-controls]').getBoundingClientRect()
       const icon = u.get('[data-phone-composer-controls] button svg').getBoundingClientRect()
       expect([rail.top - bar.bottom, rail.height, icon.height, icon.top - rail.top]).toEqual([2, 28, 20, 4])
+      expect([controls.top, controls.bottom]).toEqual([rail.top, rail.bottom])
       expect(shell.bottom - rail.bottom).toBe(bottom)
     }
-    await safeArea(23)
+    await safeArea(bottom)
     await settle()
-    expect([innerWidth, innerHeight]).toEqual([347, 754])
-    check(23)
+    expect([innerWidth, innerHeight]).toEqual([347, height])
+    check(bottom)
     await act(async () => { u.editor.focus(); window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: true })) })
     await safeArea(0)
-    await page.viewport(347, 434)
+    await page.viewport(347, height - 320)
     await settle()
     check(0)
+    await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })); u.editor.blur() })
+    await safeArea(bottom)
+    await page.viewport(347, height)
+    await settle()
+    check(bottom)
   } finally {
     pageRoot.removeAttribute('data-native-android')
     await safeArea(0)
