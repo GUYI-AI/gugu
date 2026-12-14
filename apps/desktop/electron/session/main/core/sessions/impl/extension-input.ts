@@ -44,6 +44,7 @@ type Connection = {
 
 class ExtensionInputChannels implements HookInputChannel {
   private readonly bySource = new Map<string, Connection>();
+  private serving = false;
 
   private connection(sourceId: string): Connection {
     let connection = this.bySource.get(sourceId);
@@ -56,6 +57,11 @@ class ExtensionInputChannels implements HookInputChannel {
 
   /** This spawn's channel came back after it missed a message: `onBack` makes the session pull it again. */
   track(sourceId: string, onBack: () => void): () => void {
+    // The hook server takes polls once the first terminal with a native input is up.
+    if (!this.serving) {
+      agentHookService.setInputChannel(this);
+      this.serving = true;
+    }
     this.connection(sourceId).onBack = onBack;
     return () => this.forget(sourceId, new Error('The terminal session ended before the message was taken'));
   }
@@ -155,7 +161,6 @@ class ExtensionInputChannels implements HookInputChannel {
 }
 
 export const extensionInputChannels = new ExtensionInputChannels();
-agentHookService.setInputChannel(extensionInputChannels);
 
 /** A refusal before the engine took anything (`delivery-rejection.ts`): visible, and not read. */
 function rejectedBeforeAdmission(message: string): Error {

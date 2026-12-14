@@ -155,7 +155,8 @@ describe('OpenCode native input', () => {
     const { plugin } = load({ GUGU_HOOK_PORT: host.port, ...env }, fetch);
     return plugin.setup({
       session: { get: async ({ sessionID }: { sessionID: string }) => sessions[sessionID], prompt },
-      event: { subscribe: async function* () { yield* events; await new Promise(() => {}); } },
+      // The turn starts a moment after the plugin's first poll is out.
+      event: { subscribe: async function* () { await new Promise((resolve) => setTimeout(resolve, 50)); yield* events; await new Promise(() => {}); } },
     });
   }
 
@@ -177,9 +178,9 @@ describe('OpenCode native input', () => {
     const host = await inputHost([]);
     try {
       const stop = await start(host, async (input) => ({ id: input.id }), [{ type: 'session.execution.started', data: root }]);
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await new Promise((resolve) => setTimeout(resolve, 180));
       stop();
-      // The session-less poll is ended by the turn start, well before the host would answer it (200 ms).
+      // The session-less poll is ended by the turn start, before the host would answer it (200 ms).
       expect(host.polls).toEqual([null, 'ses_root']);
     } finally {
       host.close();

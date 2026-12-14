@@ -1382,7 +1382,9 @@ describe('pluginRegistry', () => {
     // Approval tiers as Orca: Edit is no longer offered outside Claude/Antigravity, so a recorded Edit resolves down to Ask —
     // codex `workspace-write` → `read-only` (−6), gemini `auto_edit` → `default` (−2), codebuddy `acceptEdits` → `default` (−4),
     // kilocode gains `"--agent","ask",` (+16); every other provider keeps its bytes.
-    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16);
+    // OpenCode's terminal runs 2.x only: `["--prompt","foundation prompt"]` → `["--standalone"]` and the first message
+    // in `GUGU_OPENCODE_FIRST_PROMPT` (+32); every other provider keeps its bytes.
+    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16 + 32);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
       'fc3d0e5464a930d4210891c8693d91ea1c1fbb66d3266e5f017c2428ee6a60dd'
     );
