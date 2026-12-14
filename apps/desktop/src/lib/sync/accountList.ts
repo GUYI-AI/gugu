@@ -105,8 +105,9 @@ export function createAccountList(at: {
   // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming
   // facts, and listens to no channel of its own: one word tells it to read them again. Said once for a batch that names an
   // agent I hold as mine, once more when the read of ones it named that I did not hold says one is mine (a batch with both
-  // says it twice; the main process shares one read between words close together), and once whenever my whole list was
-  // read (a start, a return, too far behind): what the log said meanwhile is told to nobody.
+  // says it twice; the main process reads one at a time, and words said during a read fold into one more read after
+  // it), and once whenever my whole list was read (a start, a return, too far behind): what the log said meanwhile is
+  // told to nobody.
   const ownedAgentsChanged = (): void => {
     void desktopIpc()?.invoke('sessionpage:owned-agents-changed').catch(failed('my agents\' change could not reach this computer\'s tasks'))
   }
