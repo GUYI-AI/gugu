@@ -4,6 +4,7 @@ import { serverDeviceLabel } from '@gugu/core/cloud/serverConnectVia'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
 import { announceLocalDeviceIdentity } from './local-device-identity'
 import { makeIdentityClient } from './supabase'
+import { deviceKind } from './device-kind'
 
 type ResolveDeviceInputs = Parameters<typeof createLocalDeviceIdResolver>[0]
 type DeviceDigestBridge = Pick<typeof import('./sessionpage/emdash-main-bridge'), 'sessionpageSessionDigest'>
@@ -42,6 +43,7 @@ export function createDeviceHeartbeatHost(deps: DeviceHeartbeatHostDeps) {
   // 设备动作、跨机器、server 隧道都问这一个;❌ 先等设备运行时一轮 tick(#4181 / #4320② 的等待环)。
   const resolveLocalDeviceId = createLocalDeviceIdResolver({
     getAuth: deps.getAuth,
+    deviceKind: deviceKind(),
     heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
     capabilities: () => deps.localCapabilitiesOnce(),
     ...heartbeatRowSources,

@@ -23,8 +23,8 @@ const fs = require('node:fs')
 const { GUGU_USER_DATA_DIR: data, GUGU_SERVER_HOME: home } = process.env
 startPtyAttachServer(data, { warn() {} }).then(async server => {
   fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({ data, home, socket: server.socketPath }))
-  if (${outcome === 'failed'}) { await server.close(); process.exit(7) }
-  process.on('SIGTERM', () => server.close())
+  if (${outcome === 'failed'}) process.exit(7)
+  process.on('SIGTERM', () => process.exit(0))
   const at = Date.now()
   fs.writeFileSync(data + '/activity.json', JSON.stringify({ at, startedAt: at, pid: process.pid }))
 })

@@ -303,6 +303,7 @@ export {
   SERVER_ROLLBACK_FILE,
   SUPERVISOR_HEALTH_FILE,
   parseServerRollback,
+  type DeviceKind,
 } from './cloud/deviceHostInfo'
 export {
   serverMachineNotices,

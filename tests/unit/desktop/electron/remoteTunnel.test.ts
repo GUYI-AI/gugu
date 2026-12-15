@@ -96,9 +96,9 @@ describe('中转坐标与 tunnel.open 的形状', () => {
   it('心跳只在中转通着时报 tunnel_relay(server 才报;桌面不报)', () => {
     const env = { GUGU_SERVER_MODE: '1', GUGU_SERVER_HOME: os.tmpdir() } as NodeJS.ProcessEnv
     const base = { readText: () => null, platform: () => 'linux', release: () => '6', arch: () => 'x64', uid: () => 1000 }
-    expect(resolveDeviceHostInfo(env, { ...base, tunnelRelayUp: () => true }).tunnel_relay).toBe('frp')
-    expect(resolveDeviceHostInfo(env, { ...base, tunnelRelayUp: () => false }).tunnel_relay).toBeUndefined()
-    expect(resolveDeviceHostInfo({} as NodeJS.ProcessEnv, { ...base, tunnelRelayUp: () => true }).tunnel_relay).toBeUndefined()
+    expect(resolveDeviceHostInfo('server', env, { ...base, tunnelRelayUp: () => true }).tunnel_relay).toBe('frp')
+    expect(resolveDeviceHostInfo('server', env, { ...base, tunnelRelayUp: () => false }).tunnel_relay).toBeUndefined()
+    expect(resolveDeviceHostInfo('desktop', {} as NodeJS.ProcessEnv, { ...base, tunnelRelayUp: () => true }).tunnel_relay).toBeUndefined()
     setTunnelRelayUp(true)
     expect(tunnelRelayUp()).toBe(true)
     setTunnelRelayUp(false)
@@ -109,12 +109,12 @@ describe('中转坐标与 tunnel.open 的形状', () => {
     const base = { readText: () => null, platform: () => 'linux', release: () => '6', arch: () => 'x64', uid: () => 1000 }
     resetTunnelActivityForTest()
     expect(tunnelActiveAt()).toBeNull()
-    expect(resolveDeviceHostInfo(env, base)).not.toHaveProperty('tunnel_active_at')
+    expect(resolveDeviceHostInfo('server', env, base)).not.toHaveProperty('tunnel_active_at')
     noteTunnelActivity(Date.parse('2026-10-15T09:00:00.000Z'))
     noteTunnelActivity(Date.parse('2026-10-15T08:00:00.000Z'))
     expect(tunnelActiveAt()).toBe('2026-10-15T09:00:00.000Z')
-    expect(resolveDeviceHostInfo(env, base).tunnel_active_at).toBe('2026-10-15T09:00:00.000Z')
-    expect(resolveDeviceHostInfo({} as NodeJS.ProcessEnv, base)).not.toHaveProperty('tunnel_active_at')
+    expect(resolveDeviceHostInfo('server', env, base).tunnel_active_at).toBe('2026-10-15T09:00:00.000Z')
+    expect(resolveDeviceHostInfo('desktop', {} as NodeJS.ProcessEnv, base)).not.toHaveProperty('tunnel_active_at')
     resetTunnelActivityForTest()
   })
 })
