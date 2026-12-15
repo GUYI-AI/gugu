@@ -3,6 +3,7 @@ import type { TranscriptTurn } from '../acp/models/turns/turn';
 import { HOST_PROMPT_HASH } from '../acp/native-prompt-key';
 import type { PromptTurn } from '../acp/native-prompt';
 import { HostPrompts } from './host-prompts';
+import { InsertEchoes } from './insert-echoes';
 
 // @@@turn-identity: a record's copy of a turn takes the name the runtime gave it, from the receipt of its opening prompt.
 const digest = (c: string) => c.repeat(64);
@@ -99,6 +100,38 @@ describe('a record turn takes the name of the runtime turn that held an agent me
     // Its receipt misses (another digest): only the id can name it.
     const recorded = { ...prompt('S:rec-15', 'codex:thread:1:1', digest('d')), _meta: { [HOST_PROMPT_HASH]: digest('d'), guguNativeMessageId: 'codex-user-t' } };
     expect(prompts.restore([recordTurn('S:rec-15', [recorded])]).map(turn => turn.id)).toEqual(['S:source:t']);
+  });
+  it('recognises a Codex creation input by its native receipt even when the record arrives before the live view', () => {
+    const prompts = new HostPrompts();
+    const first = 'S:creation:0';
+    const native = 'codex-user-01';
+    const copy = recordTurn('S:rec', [{ ...prompt('S:rec', 'codex:thread:1:13', digest('a')),
+      _meta: { [HOST_PROMPT_HASH]: digest('a'), guguNativeMessageId: native } }]);
+    const echoes = new InsertEchoes();
+    echoes.sync([{ id: first, text: 'words' }, { id: 'later', text: 'words' }]);
+    const read = () => echoes.read(0, 1, prompts.restore([copy]), seq => seq);
+    read();
+    expect(echoes.has(first)).toBe(false);
+    prompts.learn(runtimeTurn('S:source:t', [{ ...prompt('S:source:t', first, digest('a')),
+      _meta: { [HOST_PROMPT_HASH]: digest('a'), guguNativeMessageId: native } }]));
+    read();
+    expect(echoes.has(first)).toBe(false);
+    prompts.learn(runtimeTurn('S:source:t', [{ ...prompt('S:source:t', first, digest('a')),
+      _meta: { [HOST_PROMPT_HASH]: digest('a'), guguClientMessageId: first, guguNativeMessageId: native } }]));
+    read();
+    expect(echoes.has(first)).toBe(true);
+    expect(echoes.has('later')).toBe(false);
+  });
+  it('restores the client id for the exact native input only, including two identical sends', () => {
+    const first = { ...link('S:t1'), clientMessageId: 'S:creation:0' };
+    const next = { ...link('S:t2'), clientMessageId: 'input-2' };
+    const prompts = new HostPrompts(undefined, receipts({ [digest('a')]: [first, next] }, { u1: first, u2: next }));
+    const copies = ['u1', 'u2', 'other'].map(id => recordTurn(id, [{ ...prompt(id, 'user', digest('a')),
+      _meta: { [HOST_PROMPT_HASH]: digest('a'), guguNativeMessageId: id } }]));
+    expect(prompts.restore(copies).map(t => {
+      const item = t.items[0];
+      return item?.kind === 'message' ? item._meta?.guguClientMessageId : undefined;
+    })).toEqual(['S:creation:0', 'input-2', undefined]);
   });
   it("prefers the person's message id over the agent's own", () => {
     const prompts = new HostPrompts(undefined, receipts({}, { 'uuid-q': link('S:source:q'), msg_q: link('S:source:other') }));
