@@ -23,15 +23,24 @@ export function createAccountProcessHost(
   return {
     /**
      * The window is signing out (the auth change's leave step, runtime-auth-provider.ts), and that is decided: the
-     * signed-in account signs out — its process stops, then a sign-out process removes its sign-in (account-processes.ts).
-     * One that fails is shown to the person (`failed`) and finished before that account runs again; it holds up nothing.
-     * Switching to another account leaves the one before running.
+     * signed-in account signs out — recorded first (a record that cannot be written fails the sign-out here, and the
+     * window stays as it is), then its process stops and a sign-out process removes its sign-in (account-processes.ts).
+     * That part holds up nothing: one that fails is shown to the person (`failed`) and done before the account runs
+     * again; one stopped by quitting is no failure. Switching to another account leaves the one before running.
      */
     leave(nextUserId: string | null): Promise<void> {
       const previous = current
       if (previous === null || nextUserId !== null) return Promise.resolve()
+      let signingOut: Promise<void>
+      try {
+        signingOut = processes.signOut(previous)
+      } catch (error) {
+        return Promise.reject(error)
+      }
       current = null
-      processes.signOut(previous).catch((error: unknown) => failed(previous, error))
+      signingOut.catch((error: unknown) => {
+        if (!(error instanceof AccountProcessStoppedError)) failed(previous, error)
+      })
       return Promise.resolve()
     },
     /**

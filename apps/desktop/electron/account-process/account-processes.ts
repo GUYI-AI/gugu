@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { spawn as coreSpawn } from '@gugu/core/local/childProcess'
 import { createJsonlReader } from '@gugu/core/local/jsonl.mjs'
 import { randomBytes } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
@@ -68,16 +68,24 @@ export type RunningAccount = { accountId: string; pid: number; socket: string; s
 type Ended = { code: number | null; signal: NodeJS.Signals | null } | { spawnError: Error }
 
 /**
- * A started account process, until it has ended. `device`: its device row once it reported it (design §12: the row's
- * only writer), null until then. `stop()` marks it stopping from now on: no grant goes to it, and its start no longer comes up.
+ * A process of the account, until it has ended: its account process, or its sign-out process. One at a time per account
+ * (each in its place in the account's chain), and every one of them stops the same way (stopEntry). `stop()` marks it
+ * stopping from now on.
  */
-type Entry = {
+type Proc = {
   child: ChildProcess
   ended: Promise<Ended>
-  ready: Promise<RunningAccount>
-  device: string | null
   stopping: boolean
   stop(): void
+}
+
+/**
+ * A started account process. `device`: its device row once it reported it (design §12: the row's only writer), null
+ * until then. Stopping, no grant goes to it, and its start no longer comes up.
+ */
+type Entry = Proc & {
+  ready: Promise<RunningAccount>
+  device: string | null
 }
 
 /**
@@ -113,6 +121,17 @@ function signedOutRecord(userData: string, accountId: string): string {
   return path.join(userData, 'account-sign-outs', checkedAccountId(accountId))
 }
 
+/** Whether the record is there: only its absence (ENOENT) says no; a record that cannot be read is an error. */
+function recordedSignedOut(userData: string, accountId: string): boolean {
+  try {
+    statSync(signedOutRecord(userData, accountId))
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
 const noop = (): void => undefined
 
 /** A stop (or sign-out) gets this long before the process is killed: quitting, inside the app's quit phase. */
@@ -120,7 +139,7 @@ export const ACCOUNT_STOP_TIMEOUT_MS = DEFAULT_RUNTIME_STOP_TIMEOUT_MS - 1_000
 
 export function createAccountProcesses(deps: AccountProcessesDeps) {
   const spawn = deps.spawn ?? coreSpawn
-  const entries = new Map<string, Entry>()
+  const entries = new Map<string, Proc>()
   const intents = new Map<string, RunIntent | EndIntent>()
   const stopTimeoutMs = deps.stopTimeoutMs ?? ACCOUNT_STOP_TIMEOUT_MS
   // Quitting (stopAll): final, nothing starts any more.
@@ -252,7 +271,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   }
 
   /** Closes the process's control channel, which stops it; killed if it outstays. Done once it has ended. */
-  async function stopEntry(accountId: string, entry: Entry): Promise<void> {
+  async function stopEntry(accountId: string, entry: Proc): Promise<void> {
     entry.stop()
     if (!entry.child.stdin!.writableEnded) entry.child.stdin!.end()
     await endWithin(accountId, entry.child, entry.ended, stopTimeoutMs, 'did not stop when its control channel closed')
@@ -262,16 +281,22 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   /**
    * Makes the account's directory agree with the window's record that it was signed out, once no process of the account
    * runs: a process of its own removes the account's sign-in there (the sessions and data stay) and exits; only when it
-   * exits 0 is the record dropped. It needs no key and loads nothing.
+   * exits 0 is the record dropped. It needs no key and loads nothing. It is a process of the account as any other: in
+   * `entries` while it runs, stopped as the others (quitting) — a stopped sign-out is not a failure, its record stays and
+   * the account's next run does it. Quitting, none starts.
    */
   async function clearSignIn(accountId: string): Promise<void> {
+    if (quitting) throw new AccountProcessStoppedError(`The app is quitting: the sign-out of ${accountId} is done at its next start`)
     const { child, ended, logFile } = spawnAccount(accountId, { signOut: true })
-    child.stdin!.end()
+    const signOut: Proc = { child, ended, stopping: false, stop() { signOut.stopping = true } }
+    entries.set(accountId, signOut)
     const { outcome, killed } = await endWithin(accountId, child, ended, stopTimeoutMs, 'did not finish its sign-out')
+    if (entries.get(accountId) === signOut) entries.delete(accountId)
+    if (!killed && !('spawnError' in outcome) && outcome.code === 0) return rmSync(signedOutRecord(deps.userData, accountId), { force: true })
+    if (signOut.stopping) throw new AccountProcessStoppedError(`The sign-out of ${accountId} was stopped: it is done at its next start`)
     if (killed) throw new Error(`The account was not signed out: its sign-out did not finish in time (log: ${logFile})`)
     if ('spawnError' in outcome) throw new Error(`The account was not signed out: its sign-out could not be started: ${outcome.spawnError.message}`)
-    if (outcome.code !== 0) throw new Error(`The account was not signed out: its sign-out exited with ${String(outcome.code ?? outcome.signal)} (log: ${logFile})`)
-    rmSync(signedOutRecord(deps.userData, accountId), { force: true })
+    throw new Error(`The account was not signed out: its sign-out exited with ${String(outcome.code ?? outcome.signal)} (log: ${logFile})`)
   }
 
   /** The account's latest run, while its process is to come, coming or running: one that is over has been ended. */
@@ -301,7 +326,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     intent.spawned = (async () => {
       if (after) await after
       if (intent.cancelled) throw stopped()
-      if (existsSync(signedOutRecord(deps.userData, accountId))) {
+      if (recordedSignedOut(deps.userData, accountId)) {
         await clearSignIn(accountId)
         if (intent.cancelled) throw stopped()
       }
@@ -366,8 +391,9 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     stop: (accountId: string): Promise<void> => end(accountId, false),
 
     /**
-     * Signs the account out: recorded at once in the window's own record (the decision), then its process stops and its
-     * sign-in is removed (clearSignIn). Until that is done — failed, or cut short by quitting — the record stays, and the
+     * Signs the account out: first recorded in the window's own record (the decision) — a record that cannot be written
+     * throws here, before anything else happens, and the account is not signed out — then its process stops and its
+     * sign-in is removed (clearSignIn). Until that is done — failed, or stopped by quitting — the record stays, and the
      * account's next run removes its sign-in first.
      */
     signOut(accountId: string): Promise<void> {
@@ -378,8 +404,8 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     },
 
     /**
-     * Quitting, final: nothing starts any more, and every account's process stops (killed if it outstays the stop
-     * timeout). Sign-outs under way are not waited for: their record stays until they are done, and finishes them later.
+     * Quitting, final: nothing starts any more, and every process of every account — account processes and sign-outs
+     * under way — stops (killed if it outstays the stop timeout). A stopped sign-out keeps its record for the next start.
      */
     async stopAll(): Promise<void> {
       quitting = true

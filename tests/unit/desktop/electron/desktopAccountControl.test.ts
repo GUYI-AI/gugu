@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { followDesktopControl, grantIfSignedOut, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutStored } from '../../../../apps/desktop/electron/server/desktop-account-control'
+import { followDesktopControl, grantIfSignedOut, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutAlone, signOutStored } from '../../../../apps/desktop/electron/server/desktop-account-control'
 
 const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach.sock' })
 
@@ -34,6 +34,27 @@ describe('the desktop account process control channel', () => {
     expect(fs.existsSync(path.join(dir, 'server-session.enc.next'))).toBe(false)
     expect(fs.readdirSync(dir).some((name) => name.includes('signed-out'))).toBe(true)
     expect(fs.readFileSync(path.join(dir, 'gugu.db'), 'utf8')).toBe('data')
+  })
+
+  // Review (round 4): the sign-out process is a process of the account: it holds the account's lock while it removes the
+  // sign-in (refusing while an account process holds it), and removes nothing once its window is gone.
+  it('signs out holding the account lock, refuses while the account runs, and removes nothing once its window is gone', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    const stored = path.join(dir, 'server-session.enc')
+    const lock = { held: false, acquire: vi.fn(() => !lock.held), release: vi.fn() }
+    fs.writeFileSync(stored, 'x')
+    await expect(signOutAlone(dir, async () => true, lock)).resolves.toBe('stopped')
+    expect(fs.existsSync(stored)).toBe(true)
+    expect(lock.acquire).not.toHaveBeenCalled()
+    lock.held = true
+    await expect(signOutAlone(dir, async () => false, lock)).rejects.toThrow('the account is running')
+    expect(fs.existsSync(stored)).toBe(true)
+    lock.held = false
+    await expect(signOutAlone(dir, async () => false, lock)).resolves.toBe('signed-out')
+    expect(fs.existsSync(stored)).toBe(false)
+    expect(lock.acquire).toHaveBeenLastCalledWith(dir)
+    expect(lock.release).toHaveBeenCalledOnce()
+    await expect(signOutAlone(path.join(dir, 'never-ran'), async () => false, lock)).resolves.toBe('signed-out')
   })
 
   it('reports to the window whether it serves', async () => {
