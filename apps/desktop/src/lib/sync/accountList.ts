@@ -108,8 +108,9 @@ export function createAccountList(at: {
   // says it twice; the main process reads one at a time, and words said during a read fold into one more read after
   // it), and once whenever my whole list was read (a start, a return, too far behind): what the log said meanwhile is
   // told to nobody.
-  const ownedAgentsChanged = (): void => {
-    void desktopIpc()?.invoke('sessionpage:owned-agents-changed').catch(failed('my agents\' change could not reach this computer\'s tasks'))
+  const ownedAgentsChanged = (removed = false): void => {
+    // A removal makes the host's presence check due. Only the host's own cloud read can retire a task.
+    void desktopIpc()?.invoke('sessionpage:owned-agents-changed', ...(removed ? ['removed'] : [])).catch(failed('my agents\' change could not reach this computer\'s tasks'))
   }
 
   const table = createCellTable(viewerId, group => behind(group))
@@ -323,7 +324,7 @@ export function createAccountList(at: {
     const held = imSelectors.identitiesById(repository.snapshot())
     const gonePeople: Identity[] = [], gone: string[] = []
     const listed = ownedAgents.isFetching() || ownedAgents.peekValue() !== undefined
-    let mine = false
+    let mine = false, removedMine = false
     for (const { event, payload } of operations) {
       const raw = payload as Record<string, unknown>, alias = readAliasChange(payload)
       if (alias) {
@@ -335,12 +336,13 @@ export function createAccountList(at: {
       const id = text(raw, 'agent_user_id', event), person = held[id], removed_at = readIdentityRemoval(payload)
       const known = person?.owner_user_id === viewerId || !!ownedAgents.peekValue()?.includes(id)
       if (known) mine = true
+      if (known && removed_at) removedMine = true
       if (removed_at) gone.push(id)
       if (person && removed_at) gonePeople.push({ ...person, removed_at })
       else if (!removed_at && (person || listed)) { owed.add(id); if (!person && !known) maybeMine.add(id) }
     }
     if (gone.length) placeOwnedAgents(viewerId, gone, [])
-    if (mine) ownedAgentsChanged()
+    if (mine) ownedAgentsChanged(removedMine)
     readOwed()
     if (gonePeople.length) await repository.putIdentities(gonePeople)
   }

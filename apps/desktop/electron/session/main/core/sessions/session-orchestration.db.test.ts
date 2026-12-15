@@ -152,7 +152,6 @@ vi.mock('@main/core/pty/tmux-session-name', () => ({
 vi.mock('@main/lib/events', () => ({ events: { emit: mocks.emit, on: mocks.on } }));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
   interrupt: mocks.lifeInterrupt, restore: mocks.lifeRestore, enqueue: mocks.lifeEnqueue, start: mocks.lifeStart,
-  quiescent: async () => undefined,
   recoverQueuedDelivery: mocks.lifeRecover,
   // A terminal session's start is Life's; the provider start stands in for the engine it spawns.
   startAndAwait: (sessionId: string) => mocks.ptyStartSession(sessionId),

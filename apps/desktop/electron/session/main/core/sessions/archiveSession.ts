@@ -95,18 +95,17 @@ export async function archiveOneLocked(projectId: string, sessionId: string, ski
   if (confirmedRemoval && previous.removedIdentity && confirmedRemoval.userId !== previous.removedIdentity.userId) throw new Error('Removed identity does not match the archival receipt');
   const removedIdentity = previous.removedIdentity ?? (removeSocialIdentity ? await sessionIdentityHost().archive(sessionId, confirmedRemoval) : null);
   if (row.archivedAt && !removedIdentity) return [];
-  // Publish once delivery is sealed and queued rows have settled. Reporting them to their
-  // sources can take a network round trip. Keep the lock until cleanup ends so undo cannot overtake it.
-  const life = row.archivedAt ? null : sessionLife();
-  if (life) await life.interrupt(sessionId, { k: 'interrupt', reason: 'archive' }, 'archive-committed');
-  try {
-    const archivedAt = row.archivedAt && previous.removedIdentity
-      ? row.archivedAt : setSessionArchival(sessionId, true, new Date().toISOString(), removedIdentity);
-    events.emit(sessionChangedChannel, { sessionId, projectId, changes: { archivedAt } });
-    sessionEvents._emit('session:archived', sessionId);
-  } finally {
-    if (life) await life.quiescent(sessionId);
-  }
+  // session-life archives first: it refuses later deliveries and fails the queued rows before the flag lands.
+  if (!row.archivedAt) await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'archive' });
+  const archivedAt = row.archivedAt && previous.removedIdentity
+    ? row.archivedAt : setSessionArchival(sessionId, true, new Date().toISOString(), removedIdentity);
+
+  events.emit(sessionChangedChannel, {
+    sessionId,
+    projectId,
+    changes: { archivedAt },
+  });
+  sessionEvents._emit('session:archived', sessionId);
   await stopSessionRuntime(projectId, sessionId, row.runtime, skipTransportStop);
   await publishProjectVisibility(projectId);
   if (removedIdentity) await sessionIdentityHost().release(removedIdentity);

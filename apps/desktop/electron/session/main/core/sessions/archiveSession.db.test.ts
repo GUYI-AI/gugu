@@ -30,7 +30,6 @@ const mocks = vi.hoisted(() => ({
   owner: null as SessionLife | null,
   // session-life owner of ACP sessions: archive/restore are asked of it, not of the ACP runtime client.
   life: {
-    quiescent: vi.fn(async () => undefined),
     interrupt: vi.fn(async (_sessionId: string, _event: { k: 'interrupt'; reason: string }) => undefined),
     restore: vi.fn(async (_sessionId: string, commit: (commitLife: () => void) => void) => commit(() => {})),
   },
@@ -91,7 +90,7 @@ const { listSessionHistory } = await import('../session-history/list-session-his
 const { archiveSession, restoreSession } = await import('./archiveSession');
 const { setOtherMachines } = await import('./session-family');
 const { events } = await import('@main/lib/events');
-const { sessionCreatedChannel, sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+const { sessionCreatedChannel } = await import('@shared/core/sessions/sessionEvents');
 const { sessionEvents } = await import('./session-events');
 const { setSessionIdentityHost } = await import('./session-identity-host');
 const identityHost = {
@@ -602,7 +601,7 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
       archived_at: string | null
     }).archived_at;
 
-  async function realLifecycle(reportFailure: () => Promise<void> = async () => {}) {
+  async function realLifecycle() {
     const { SessionLife } = await import('./session-life');
     const { lifeStore } = await import('./session-pending');
     const store = { ...lifeStore, commit: vi.fn(lifeStore.commit) };
@@ -611,39 +610,13 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
     const owner = new SessionLife({
       sessions: () => ['restore-real'], store: () => store, adapter,
       forks: () => [], allForks: () => [], parentOf: () => null,
-      ownedBy: async () => true, markRead: async () => {}, letGo: async () => {}, reportFailure,
+      ownedBy: async () => true, markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {},
       publish, removed: () => {}, failed: (_id, error) => { throw error; },
       logger: { info: () => {} }, now: Date.now,
     });
     mocks.owner = owner;
     return { owner, store, publish, adapter };
   }
-
-  it('publishes the durable archive before a queued failure finishes reporting', async () => {
-    insert('restore-real');
-    const { enqueuePending } = await import('./session-pending');
-    const reporting = Promise.withResolvers<void>();
-    const report = vi.fn(() => reporting.promise);
-    const r = await realLifecycle(report);
-    await r.owner.signIn('owner');
-    enqueuePending({ sessionId: 'restore-real', kind: 'inbox-batch', text: 'unfinished',
-      sources: [{ agentUserId: 'agent', row: { id: 'pending-first', chatId: 'chat', seq: 1 } as never }] });
-    vi.mocked(events.emit).mockClear();
-    let done = false;
-    const archive = archiveSession('p1', 'restore-real', { removeSocialIdentity: false }).then(() => { done = true; });
-    try {
-      await vi.waitFor(() => expect(report).toHaveBeenCalledOnce());
-      expect(r.owner.status('restore-real').kind).toBe('archived');
-      expect(archivedAt('restore-real')).not.toBeNull();
-      expect(events.emit).toHaveBeenCalledWith(sessionChangedChannel, expect.objectContaining({
-        sessionId: 'restore-real', changes: { archivedAt: archivedAt('restore-real') },
-      }));
-      expect(done).toBe(false);
-    } finally {
-      reporting.resolve();
-      await archive;
-    }
-  });
 
   it.each([false, true])('restores with the real lifecycle and retained history, hydrated=%s', async hydrated => {
     insert('restore-real');

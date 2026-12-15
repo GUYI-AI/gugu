@@ -372,6 +372,17 @@ describe('my agents changed, as the account log says', () => {
     expect(told).toEqual([['sessionpage:owned-agents-changed']])
   })
 
+  it('tells this host about a confirmed removal of an owned agent', async () => {
+    backend.myAgents.add('bot')
+    backend.people.set('bot', 'Agent')
+    await start(); await wait(1_000)
+    ownedAgents.at().set(['bot'])
+    told.length = 0
+    logs('agent_changed', { agent_user_id: 'bot', removed_at: '2026-12-01T00:00:00Z' })
+    await wait(1_000)
+    expect(told).toEqual([['sessionpage:owned-agents-changed', 'removed']])
+  })
+
   it('somebody else\'s renamed: nothing is told', async () => {
     backend.people.set('bob', 'Robert')
     await start(); await wait(1_000)
