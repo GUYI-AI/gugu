@@ -62,9 +62,7 @@ export function StartTile({ icon, label, title, disabled, onClick, corner }: {
   onClick: () => void;
   corner?: ReactNode;
 }) {
-  // The title is on the tile as well as the Button: a disabled Button takes no pointer events, so its own title never
-  // shows, and a greyed tile is exactly the one whose reason must show on hover.
-  return <div className="group/tile relative min-w-0 rounded-md hover:bg-row-hover kbd-focus-within:bg-row-hover" title={title}>
+  return <div className="group/tile relative min-w-0 rounded-md hover:bg-row-hover kbd-focus-within:bg-row-hover">
     <Button variant="ghost" data-region-row="" className="h-22 w-full flex-col gap-2 px-2 text-foreground hover:bg-transparent"
       title={title} disabled={disabled} onClick={onClick}>
       {/* Action icons arrive sized for a row (size-3.5); the tile draws every one at the Recent size. An svg with no

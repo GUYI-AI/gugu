@@ -37,9 +37,12 @@ export const pressedSurfaceState =
 export const pressedSolidState =
   '[&:active:not([data-disabled])]:!opacity-[0.78]'
 
-/** 禁用态:光标 + 降透明度,并且吃掉所有 hover/press 反馈。 */
+/**
+ * 禁用态:光标 + 降透明度,并且吃掉所有 hover/press 反馈。带 title 的例外:title 说的就是为什么禁用,
+ * 吃掉指针它就永远悬停不出来(GUYI-AI/gugu-dev#2724);hover/press 本来就由 `:not([data-disabled])` 排除。
+ */
 export const disabledState =
-  'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-[0.58] data-[disabled]:pointer-events-none'
+  'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-[0.58] [&[data-disabled]:not([title])]:pointer-events-none'
 
 /**
  * 控件通用转场。只动颜色/透明度/亮度,`motion-reduce` 下整体静止。
