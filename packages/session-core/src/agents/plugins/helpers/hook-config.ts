@@ -315,8 +315,10 @@ export async function writeTomlConfig(
  */
 export async function removeLegacyGuguFiles(fs: PluginFs, paths: readonly string[]): Promise<void> {
   for (const path of paths) {
-    const content = await fs.read(path);
-    if (content !== null && content.includes(LEGACY_HOOK_MARKER)) await fs.delete(path);
+    const content = await fs.read(path).catch(() => null);
+    if (content !== null && content.includes(LEGACY_HOOK_MARKER)) {
+      await fs.delete(path).catch(() => {});
+    }
   }
 }
 

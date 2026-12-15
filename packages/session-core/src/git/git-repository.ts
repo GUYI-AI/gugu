@@ -259,7 +259,7 @@ export class GitRepository implements IGitRepository {
     const base = options.syncWithRemote ? `${options.remote ?? 'origin'}/${from}` : from;
     try {
       await this.exec.exec(['branch', '--no-track', '--', name, base]);
-      await this.exec.exec(['config', `branch.${name}.base`, base]);
+      await this.setBranchBaseConfig(name, base);
       return ok({ sequences: { refs: await this.refreshRefs() } });
     } catch (error) {
       return err(classifyCreateBranchError(error, name, from));
@@ -452,6 +452,12 @@ export class GitRepository implements IGitRepository {
     } catch {
       return false;
     }
+  }
+
+  private async setBranchBaseConfig(branchName: string, baseRef: string): Promise<void> {
+    try {
+      await this.exec.exec(['config', `branch.${branchName}.base`, baseRef]);
+    } catch {}
   }
 }
 
