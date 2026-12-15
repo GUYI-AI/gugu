@@ -4,7 +4,6 @@ import { requests } from '../lib/connection/clock'
 import { useLocalConversationHiding } from './useLocalConversationHiding'
 import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
 import { topicService } from '../lib/topics'
-import { readableTopic } from '../lib/readableTopic'
 import { noteGroupArchived } from '../lib/archivedGroupsRead'
 import type { ConversationViewport } from './chatWindowCache'
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type SetStateAction } from 'react'
@@ -318,8 +317,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       unreadNavigationRef.current?.finishChatOpen(chatId, error)
     }
     const stop = attachChatLine({
-      userId, chatId, ready: getImRepository, noteCommittedMessages: inView,
-      group: () => accountRef.current?.groupOf(chatId) ?? readableTopic.peekValue(chatId)?.source_chat_id ?? null, current: () => inView(chatId), ...memberReadPorts(chatId),
+      userId, chatId, ready: getImRepository, noteCommittedMessages: inView, current: () => inView(chatId), ...memberReadPorts(chatId),
       open: () => trackMessageRead(chatId, openMessageWindow(chatId, { current: () => !cancelled,
         painted: () => cache.patchView(chatId, { loading: false }), ready: () => ready() })),
       failed: (error) => {
