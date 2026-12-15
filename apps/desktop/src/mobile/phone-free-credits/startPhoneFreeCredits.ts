@@ -50,8 +50,8 @@ export function startPhoneFreeCredits(): () => void {
       warn: (message) => log.warn({ ownerUserId: auth.userId }, message),
     }, auth).then((status) => {
       if (status) log.info({ ownerUserId: auth.userId, status }, 'device free credits claim')
-      // 刚发下来的注册礼包和本期额度:让已经读过 0 的额度面板重读。
-      if (status === 'granted') void refreshSpendingPower()
+      // 领到了(granted;already_claimed 也算:上次入账了、回包丢了):让已经读过 0 的额度面板重读,只给还登录着的这个账号。
+      if ((status === 'granted' || status === 'already_claimed') && getRendererSession()?.user.id === auth.userId) void refreshSpendingPower()
     })
   }
   const stop = observeRendererSession(claimForCurrentOwner)

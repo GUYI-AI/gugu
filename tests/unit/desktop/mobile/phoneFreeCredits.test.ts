@@ -112,8 +112,16 @@ it("a late answer for the previous account keeps its receipt next to the next ac
   await until(() => expect(finished()).toBe(1)) // B: device_full
   answerFirst({ data: { status: 'already_claimed', device_accounts: 5 }, error: null })
   await until(() => expect(finished()).toBe(2))
+  expect(h.refresh).not.toHaveBeenCalled() // the answer is the previous account's: not this account's balance
   await expect(module.readPhoneFreeCreditsStatus('second')).resolves.toBe('device_full')
   h.session = { user: { id: 'owner' }, access_token: h.tokenFor('owner') }
+  await expect(module.readPhoneFreeCreditsStatus('owner')).resolves.toBe('already_claimed')
+})
+
+it('a grant whose answer was lost (already_claimed on the next start) refreshes the balance', async () => {
+  h.rpc.mockResolvedValueOnce({ data: { status: 'already_claimed', device_accounts: 1 }, error: null })
+  start()
+  await until(() => expect(h.refresh).toHaveBeenCalledOnce())
   await expect(module.readPhoneFreeCreditsStatus('owner')).resolves.toBe('already_claimed')
 })
 
