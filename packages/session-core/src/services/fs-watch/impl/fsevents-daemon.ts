@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '@gugu/core/local/childProcess';
 import { createRequire } from 'node:module';
 import { Emitter } from '@gugu/session-shared';
 import type { WatchOnError } from './backend';
