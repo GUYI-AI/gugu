@@ -282,6 +282,51 @@ describe('the window following its sign-in', () => {
     await expect(host.deviceId()).resolves.toBeNull()
   })
 
+  // Dot: a read for A still waiting on A's process must not answer A's device once the sign-in moved on (also back to A).
+  it('answers no device for a read made before the sign-in changed, even back to the same account', async () => {
+    vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: {} }))
+    const { createAccountProcessHost } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
+    await processes.ensure(A)
+    await processes.ensure(B)
+    await processes.stopAll()
+    deps.env = { ...deps.env, FAKE_REPORT_MS: '300' }
+    const following = createAccountProcesses(deps)
+    let signedIn: string | null = A
+    const host = createAccountProcessHost(following, () => signedIn, () => { throw new Error('nothing fails here') })
+    void host.accountChanged()
+    const toB = host.deviceId()
+    signedIn = B
+    void host.accountChanged()
+    await expect(toB).resolves.toBeNull()
+    const backToA = host.deviceId()
+    signedIn = A
+    void host.accountChanged()
+    signedIn = null
+    void host.accountChanged()
+    signedIn = A
+    void host.accountChanged()
+    await expect(backToA).resolves.toBeNull()
+    await expect(host.deviceId()).resolves.toBe(`device-of-${A}`)
+    await following.stopAll()
+  })
+
+  it('runs the account again when it signs back in while its process is still stopping', async () => {
+    vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: {} }))
+    const { createAccountProcessHost } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
+    let signedIn: string | null = A
+    const host = createAccountProcessHost(processes, () => signedIn, () => { throw new Error('nothing fails here') })
+    await host.accountChanged()
+    const before = processes.ready(A)
+    signedIn = null
+    const signingOut = host.accountChanged()
+    signedIn = A
+    await host.accountChanged()
+    await signingOut
+    expect(processes.running()).toEqual([A])
+    expect(processes.ready(A)).not.toBe(before)
+    await expect(host.deviceId()).resolves.toBe(`device-of-${A}`)
+  })
+
   // Without a keychain the account does not run, and the person is told why on the window, not only in the log.
   it('shows on the window why an account cannot run', async () => {
     vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: {}, dialog: {} }))

@@ -666,7 +666,8 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
 }))
 
 const { localCapabilitiesOnce, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
-  runtimeReady: () => !!state.deviceRuntimeHost,
+  // With accounts in their own processes, the device runtime is the account process's; its reported id is the verified one.
+  runtimeReady: () => accountProcessHost !== null || !!state.deviceRuntimeHost,
   localDeviceId: () => localDeviceId(),
 })
 

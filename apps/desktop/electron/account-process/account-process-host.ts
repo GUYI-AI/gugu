@@ -17,6 +17,8 @@ export function createAccountProcessHost(
   failed: (accountId: string, error: unknown) => void,
 ) {
   let current: string | null = null
+  // Counts the sign-in changes: a read started under one is void once another happened, even back to the same account.
+  let generation = 0
   return {
     /**
      * Called on every change of the window's sign-in (renewals included). Acts at once, never behind an earlier change:
@@ -28,6 +30,7 @@ export function createAccountProcessHost(
       if (next === current) return Promise.resolve()
       const previous = current
       current = next
+      generation += 1
       const work: Promise<unknown>[] = []
       if (next === null && previous !== null) work.push(processes.signOut(previous).catch((error: unknown) => failed(previous, error)))
       if (next !== null) work.push(processes.ensure(next).catch((error: unknown) => failed(next, error)))
@@ -35,13 +38,18 @@ export function createAccountProcessHost(
     },
     /**
      * This computer's device under the signed-in account, as its account process registered it: null when signed out
-     * (or `owner` is another account), when no process of it runs, or when it could not serve; waits while it is starting.
+     * (or `owner` is another account), when no process of it runs, or when it could not serve; waits while it is starting,
+     * and answers null when the sign-in changed meanwhile.
      */
     async deviceId(owner?: string): Promise<string | null> {
       const account = current
+      const asked = generation
       if (account === null || (owner !== undefined && owner !== account)) return null
       const ready = processes.ready(account)
-      return ready ? ready.then((running) => running.deviceId, () => null) : null
+      if (!ready) return null
+      const deviceId = await ready.then((running) => running.deviceId, () => null)
+      // The sign-in changed while this account's process was coming up (A → B, or A → B → A): the answer is no longer it.
+      return generation === asked ? deviceId : null
     },
     stopAll: () => processes.stopAll(),
   }

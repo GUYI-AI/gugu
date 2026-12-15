@@ -132,10 +132,12 @@ export function createDesktopAccountChangeHandler(effects: DesktopAccountChangeE
     })
     effects.notifyDevice()
     effects.notifyTunnels()
+    // The account processes follow the sign-in first: with accounts in their own processes, the window's device id is
+    // the one the signed-in account's process reports, so it must already be following the new account.
+    effects.notifyAccountProcesses()
     // Resolve the local device after sign-in so the window refreshes its device list.
     void effects.localDeviceId()
     void effects.handOffWechat()
     effects.refreshPlatformCredentials()
-    effects.notifyAccountProcesses()
   }
 }

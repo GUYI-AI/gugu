@@ -56,8 +56,11 @@ export class KeychainUnavailableError extends Error {
 /** `deviceId`: the account's device on this computer as its process registered it (the row's only writer). */
 export type RunningAccount = { accountId: string; pid: number; socket: string; deviceId: string | null; startedMs: number }
 
-/** A started process: `signingOut` once a sign-out was written to it (no grant is sent after that). */
-type Entry = { child: ChildProcess; ready: Promise<RunningAccount>; exited: Promise<void>; signingOut: boolean }
+/**
+ * A started process: `signingOut` once a sign-out was written to it (no grant is sent after that); `ending` once it is
+ * being stopped (a start of the same account waits for it: two processes never hold one account's directory).
+ */
+type Entry = { child: ChildProcess; ready: Promise<RunningAccount>; exited: Promise<void>; signingOut: boolean; ending: Promise<void> | null }
 
 function checkedAccountId(accountId: string): string {
   if (!/^[A-Za-z0-9-]{1,64}$/.test(accountId)) throw new Error(`not an account id: ${accountId}`)
@@ -123,7 +126,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     }, (error: unknown) => {
       throw new Error(`The account process did not come up: ${error instanceof Error ? error.message : String(error)} (log: ${logFile})`)
     })
-    const entry: Entry = { child, ready, exited, signingOut: false }
+    const entry: Entry = { child, ready, exited, signingOut: false, ending: null }
     return entry
   }
 
@@ -138,11 +141,22 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       if (signOut) throw new Error(`No process of account ${accountId} is running, so it was not signed out`)
       return
     }
-    const { child } = entry
+    if (entry.ending) {
+      // Already stopping: its channel is closed or closing, so a sign-out cannot reach it any more.
+      if (signOut) await writeLine(entry.child, { op: 'sign-out' })
+      return entry.ending
+    }
+    let delivered: Promise<void> = Promise.resolve()
     if (signOut) {
       entry.signingOut = true
-      await writeLine(child, { op: 'sign-out' })
+      delivered = writeLine(entry.child, { op: 'sign-out' })
     }
+    entry.ending = delivered.catch(() => undefined).then(() => stopEntry(accountId, entry))
+    await Promise.all([delivered, entry.ending])
+  }
+
+  async function stopEntry(accountId: string, entry: Entry): Promise<void> {
+    const { child } = entry
     if (!child.stdin!.writableEnded) child.stdin!.end()
     if (child.exitCode === null && child.signalCode === null) {
       const stopped = await Promise.race([entry.exited.then(() => true), delay(deps.stopTimeoutMs ?? 15_000).then(() => false)])
@@ -155,25 +169,28 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     if (entries.get(accountId) === entry) entries.delete(accountId)
   }
 
+  /**
+   * The account's running process, started when there is none, or once the one being stopped has gone. One that cannot
+   * serve keeps its control channel: it is stopped as any other (sign-out, stop, quit), so a sign-out still reaches it.
+   */
+  function ensure(accountId: string): Promise<RunningAccount> {
+    const known = entries.get(accountId)
+    if (known?.ending) return known.ending.then(() => ensure(accountId))
+    if (known) return known.ready
+    let entry: Entry
+    try {
+      entry = start(accountId)
+    } catch (error) {
+      deps.log.error('account process failed to start', { accountId, error: String(error) })
+      return Promise.reject(error)
+    }
+    entries.set(accountId, entry)
+    entry.ready.catch((error: unknown) => deps.log.error('account process failed to start', { accountId, error: String(error) }))
+    return entry.ready
+  }
+
   return {
-    /**
-     * The account's running process, started when there is none. One that cannot serve keeps its control channel: it is
-     * stopped as any other (sign-out, stop, quit), so a sign-out still reaches it.
-     */
-    ensure(accountId: string): Promise<RunningAccount> {
-      const known = entries.get(accountId)
-      if (known) return known.ready
-      let entry: Entry
-      try {
-        entry = start(accountId)
-      } catch (error) {
-        deps.log.error('account process failed to start', { accountId, error: String(error) })
-        return Promise.reject(error)
-      }
-      entries.set(accountId, entry)
-      entry.ready.catch((error: unknown) => deps.log.error('account process failed to start', { accountId, error: String(error) }))
-      return entry.ready
-    },
+    ensure,
 
     /** The account's process as it comes up, when one is running or starting; null when there is none. Starts nothing. */
     ready(accountId: string): Promise<RunningAccount> | null {
