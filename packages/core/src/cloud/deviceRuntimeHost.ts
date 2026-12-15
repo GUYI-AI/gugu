@@ -214,6 +214,8 @@ export interface DeviceRuntimeHost {
    * 本机把一条命令放回了 pending(失败条的「重试」)。那是 UPDATE,而广播只挂在 INSERT 上 ⇒ 库那侧没有事件,由发起方说这一声。
    */
   notifyCommandsChanged: () => void
+  /** Recheck the local roster now that the owner's account log has announced a removal. */
+  notifyAgentRemoval: () => void
   /**
    * 心跳里报的事实变了 ⇒ 当场写一次心跳,别的端立刻读到:能被调用的动作(一组授权开 / 关、电脑控制的 App 开 / 关,#7317),
    * 或者这台 server 刚接下一次确认重启(它马上就要退出,❌ 等下一拍,否则它带着「正在重启」走掉,谁也没看见)。
@@ -1265,7 +1267,7 @@ class DeviceRuntimeLoop {
       if (synced) this.runtimeSessionsAccessToken = auth.accessToken
       else this.runtimeSessionsRetryAt = this.readNowMs() + this.superviseIntervalMs
     }
-    // @@@activity-reconcile — 开机与每 activityReconcileIntervalMs 一次,拿云端的行对一遍账;没对成按对账节拍重试。
+    // @@@activity-reconcile — 开机、收到身份移除通知和每 activityReconcileIntervalMs 核对云端记录。
     const reconcileEveryMs = this.cloudReconciled ? this.activityReconcileIntervalMs : this.superviseIntervalMs
     if (!this.gateOpen(this.lastActivityReconcileAt, reconcileEveryMs, this.readNowMs())) return
     this.lastActivityReconcileAt = this.readNowMs()
@@ -1595,6 +1597,12 @@ class DeviceRuntimeLoop {
       notifyCommandsChanged: () => {
         this.noteCommandAnnouncement()
         this.notifyWork()
+      },
+      notifyAgentRemoval: () => {
+        if (this.stopped || !this.activeOwnerUserId) return
+        // Share the periodic reconcile, including its owner checks and one trailing pass during an active read.
+        this.lastActivityReconcileAt = null
+        this.scheduleActivityPublish()
       },
       notifyHostInfoChanged: this.notifyHostInfoChanged,
       notifyScheduledTasksChanged: () => {
