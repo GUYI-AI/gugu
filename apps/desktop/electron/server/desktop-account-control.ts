@@ -25,28 +25,16 @@ export function signOutStored(dataDir: string): void {
 }
 
 /**
- * The sign-out process (first line `signOut: true`): a process of the account as its account process is. It holds the
- * account's lock (refusing while an account process of it holds it), tells the window it is ready (`sign-out-ready` on
- * the report channel), and removes the sign-in only on the window's answer `{ op: 'sign-out' }`. A window that is gone
- * (or stops it) never answers: the control channel ends, and it removes nothing (`stopped`).
+ * The sign-out process (first line `signOut: true`): a process of the account as its account process is. It removes the
+ * sign-in holding the account's lock, and refuses while a process of the account holds it — the account process takes
+ * the lock before it writes a grant there, so no sign-out started by an earlier window can remove a later sign-in.
  */
-export async function signOutAlone(
-  dataDir: string,
-  lines: AsyncIterator<string>,
-  report: (line: string) => void,
-  lock: { acquire(dataDir: string): boolean; release(): void },
-): Promise<'signed-out' | 'stopped'> {
+export function signOutAlone(dataDir: string, lock: { acquire(dataDir: string): boolean; release(): void }): void {
   // No directory, no sign-in stored in it.
-  if (!storedPathPresent(dataDir)) return 'signed-out'
+  if (!storedPathPresent(dataDir)) return
   if (!lock.acquire(dataDir)) throw new Error('desktop-account: the account is running, so its sign-in was not removed')
   try {
-    report(`${JSON.stringify({ event: 'sign-out-ready' })}\n`)
-    const next = await lines.next()
-    if (next.done) return 'stopped'
-    const op = (JSON.parse(next.value) as { op?: unknown }).op
-    if (op !== 'sign-out') throw new Error(`desktop-account: unknown command ${String(op)}`)
     signOutStored(dataDir)
-    return 'signed-out'
   } finally {
     lock.release()
   }

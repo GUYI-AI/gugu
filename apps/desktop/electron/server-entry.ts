@@ -285,9 +285,9 @@ async function runDeployedAccount(args: string[]): Promise<void> {
  *   window's next line is `{ op: 'grant', grant }`, an approved sign-in request, redeemed once.
  * - no command follows yet: a later line is an error.
  * - a sign-out is not a command: once this account's process has stopped, the window starts one with the first line
- *   `{ account, directory, signOut: true }` (no key), which takes the account's lock, reports `sign-out-ready` and, on
- *   the window's `{ op: 'sign-out' }`, removes the sign-in (as `gugu-server logout`) and exits 0; its control channel
- *   ended instead (the window gone), it removes nothing (signOutAlone). It loads nothing.
+ *   `{ account, directory, signOut: true }` (no key), which, holding the account's lock, removes the sign-in (as
+ *   `gugu-server logout`), loads nothing and exits 0 (signOutAlone). The account process takes that lock before it
+ *   writes a grant, so the two never overlap.
  * - its end is the window gone: the process stops, so a crashed window leaves no account process behind.
  * The process is the desktop's own device (`runAccount` declares it `desktop`, device-kind.ts).
  */
@@ -300,14 +300,16 @@ async function runDesktopAccount(): Promise<void> {
   const first = await lines.next()
   if (first.done) throw new Error('desktop-account: the window sent nothing')
   const input = parseDesktopAccountInput(first.value)
-  const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
   if (input.key === null) {
     const { AccountInstanceLock } = await import('./server/server-account-instance-lock')
-    const outcome = await signOutAlone(input.directory, lines, report, new AccountInstanceLock())
-    return process.exit(outcome === 'stopped' ? 143 : 0)
+    signOutAlone(input.directory, new AccountInstanceLock())
+    return process.exit(0)
   }
+  const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
   serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
   ensurePrivateDir(input.directory)
+  // Held from before a grant is written here to the process's end (the server's start finds it held).
+  if (!serverShim.holdAccountLock(input.directory)) throw new Error('desktop-account: the account is already running')
   const grant = await grantIfSignedOut(lines, input.directory, report)
   // No grant came (the window went away): nothing is open yet (main has not loaded).
   if (grant === null) return process.exit(0)

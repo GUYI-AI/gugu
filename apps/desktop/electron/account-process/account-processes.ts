@@ -122,7 +122,6 @@ function signedOutRecord(userData: string, accountId: string): string {
   return path.join(userData, 'account-sign-outs', checkedAccountId(accountId))
 }
 
-
 const noop = (): void => undefined
 
 /** A stop (or sign-out) gets this long before the process is killed: quitting, inside the app's quit phase. */
@@ -271,9 +270,9 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
 
   /**
    * Makes the account's directory agree with the window's record that it was signed out, once no process of the account
-   * runs: a process of its own takes the account's lock, says it is ready (`sign-out-ready`), and on the window's answer
-   * removes the account's sign-in there (the sessions and data stay) and exits; only when it exits 0 is the record
-   * dropped. It needs no key and loads nothing. It is a process of the account as any other: in
+   * runs: a process of its own, holding the account's lock, removes the account's sign-in there (the sessions and data
+   * stay) and exits; only when it exits 0 is the record dropped. It needs no key and loads nothing. It is a process of
+   * the account as any other: in
    * `entries` while it runs, stopped as the others (quitting) — a stopped sign-out is not a failure, its record stays and
    * the account's next run does it. Quitting, none starts.
    */
@@ -282,12 +281,6 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     const { child, ended, logFile } = spawnAccount(accountId, { signOut: true })
     const signOut: Proc = { child, ended, stopping: false, stop() { signOut.stopping = true } }
     entries.set(accountId, signOut)
-    const reports = createJsonlReader({ input: child.stdio[3] as Readable })
-    reports.on('line', (line: string) => {
-      // The answer it waits for: from a window that still wants this sign-out (one stopping it closes the channel instead).
-      if ((JSON.parse(line) as { event?: unknown }).event === 'sign-out-ready' && !signOut.stopping) writeLine(child, { op: 'sign-out' }).catch(noop)
-    })
-    void ended.then(() => reports.close())
     const { outcome, killed } = await endWithin(accountId, child, ended, stopTimeoutMs, 'did not finish its sign-out')
     if (entries.get(accountId) === signOut) entries.delete(accountId)
     if (!killed && !('spawnError' in outcome) && outcome.code === 0) return removeStoredFile(signedOutRecord(deps.userData, accountId))
