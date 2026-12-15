@@ -603,10 +603,10 @@ export class SessionLife {
     return { state: 'started', cause };
   }
 
-  interrupt(sessionId: string, event: InterruptEvent): Promise<void> {
+  interrupt(sessionId: string, event: InterruptEvent, until: 'drained' | 'archive-committed' = 'drained'): Promise<void> {
     const entry = this.entry(sessionId);
     this.send(sessionId, event);
-    return this.drain(entry); // the entry, not the id: a delete removes it from the map before its IO ends
+    return this.drain(entry, until); // the entry, not the id: a delete removes it from the map before its IO ends
   }
 
   /** A person discards their own message they stopped before it went, or a settled one: it is gone, and nothing sends it later. */
@@ -854,8 +854,11 @@ export class SessionLife {
       && this.epoch === epoch && !this.leaving && entry.life.kind === 'dormant';
   }
 
-  private async drain(entry: Entry): Promise<void> {
+  private async drain(entry: Entry, until: 'drained' | 'archive-committed' = 'drained'): Promise<void> {
     for (;;) {
+      // The terminal transition commits pending receipts before publishing. A stopping run
+      // still has to finish teardown and reach that transition, even on a retried SQLite write.
+      if (until === 'archive-committed' && entry.life.kind === 'archived') return;
       const pending = entry.effects;
       await pending;
       await entry.events.drain();
