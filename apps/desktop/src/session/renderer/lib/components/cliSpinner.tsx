@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef } from 'react';
-import { inHeldSurface, stopAnimationsOffscreen } from '@gugu/session-shared/animation-visibility';
+import { stopAnimationsOffscreen } from '@gugu/session-shared/animation-visibility';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 
 /**
@@ -14,16 +14,7 @@ export function CLISpinner({ className = 'text-foreground/60' }: { className?: s
   const element = useRef<HTMLSpanElement>(null);
   const shown = useContext(SurfaceShownContext);
 
-  // The same switch the transcript's glyph uses (stopAnimationsOffscreen), set on the element itself: a hidden window
-  // or a scrolled-away glyph loses its animation on the spot, not on the next render.
-  useEffect(() => {
-    const host = element.current;
-    if (!host) return;
-    if (shown) return stopAnimationsOffscreen(host);
-    if (inHeldSurface(host)) return;
-    host.setAttribute('data-animation-off', '');
-    return () => host.removeAttribute('data-animation-off');
-  }, [shown]);
+  useEffect(() => stopAnimationsOffscreen(element.current!, undefined, shown), [shown]);
 
   return (
     <span ref={element} className={`gg-running-glyph ${className}`}>

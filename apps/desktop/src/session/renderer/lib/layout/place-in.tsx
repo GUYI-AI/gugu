@@ -1,5 +1,6 @@
 import { holdAnimations } from '@gugu/session-shared/animation-visibility';
-import { useLayoutEffect, useRef, type ComponentProps, type CSSProperties, type RefObject } from 'react';
+import { SurfaceShownContext } from '@/lib/retainedSurface';
+import { useContext, useLayoutEffect, useRef, type ComponentProps, type CSSProperties, type RefObject } from 'react';
 
 /**
  * @@@placed-surface — a surface that must not remount when the layout around it is reshaped (a pane's page, a session's
@@ -29,10 +30,10 @@ export function SurfaceBox(
   { host, park, ...props }: ComponentProps<'div'> & { host: HTMLElement | null; park: RefObject<Element | null> }
 ) {
   const box = useRef<HTMLDivElement>(null);
+  const shown = useContext(SurfaceShownContext);
   useLayoutEffect(() => {
     if (!host) return undefined;
     placeIn(host, box.current);
-    holdAnimations(host, false);
     return () => {
       if (host.parentNode !== box.current) return;
       // moveBefore keeps animations alive. Stop them before content-visibility skips the parked
@@ -41,5 +42,9 @@ export function SurfaceBox(
       placeIn(host, park.current);
     };
   }, [host, park]);
+  // The block that takes a page back from a peek may itself still be hidden.
+  useLayoutEffect(() => {
+    if (host) holdAnimations(host, !shown);
+  }, [host, park, shown]);
   return <div ref={box} {...props} />;
 }
