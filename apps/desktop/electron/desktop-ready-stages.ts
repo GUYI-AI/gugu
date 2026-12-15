@@ -25,6 +25,8 @@ type PersistedMcpHosts = Parameters<typeof startPersistedMcpHosts>[0]
 type DesktopServer = Parameters<typeof startDesktopServerRuntime>[0]
 
 interface DesktopReadyDeps {
+  /** The window's accounts run their sessions in their own processes (account-process/mode.ts): none boot here. */
+  sessionsInAccountProcesses: boolean
   hasSingleInstanceLock: boolean
   SERVER_MODE: boolean
   IS_TEST_MODE: boolean
@@ -198,7 +200,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     state.emdashBridgeModule = sessionModule
     const emdash = configureSessionEnvironment(sessionModule)
     let sessionHostBoot: Promise<void> | undefined
-    if (emdash) {
+    if (emdash && !deps.sessionsInAccountProcesses) {
       const identity = sessionpageReady.installDeliveryAndIdentity(emdash)
       await sessionpageReady.publishSessionOwner(emdash)
       const actions = sessionpageReady.installSessionActions(emdash, identity)

@@ -125,8 +125,8 @@ describe('account processes', () => {
   })
 
   it('fails loudly when the process asks for a grant the window cannot get', async () => {
-    deps.mintGrant = async () => ({ error: 'unauthorized' })
-    await expect(createAccountProcesses(deps).ensure(A)).rejects.toThrow('no sign-in grant: unauthorized')
+    deps.mintGrant = async () => ({ error: 'notSignedIn' })
+    await expect(createAccountProcesses(deps).ensure(A)).rejects.toThrow('no sign-in grant: notSignedIn')
   })
 
   it('refuses without the system keychain', async () => {

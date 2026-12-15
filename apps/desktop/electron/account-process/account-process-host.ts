@@ -3,16 +3,13 @@ import type { RuntimeAuth } from '@gugu/core'
 import { createLogger } from '../lib/logger'
 import { cloudMintGrant } from '../server/ssh-install/system'
 import { createAccountProcesses, type AccountProcesses } from './account-processes'
+import { accountProcessModeOn } from './mode'
 
 /**
- * The window's side of the account processes, behind GUGU_ACCOUNT_PROCESS_MODE=1 while they are being built: follows
- * the person signed in to the window. A new account starts (or reuses) its process, the one before keeps running; a
- * sign-out signs that account out in its own process, which then stops; quitting stops them all.
+ * The window's side of the account processes (mode.ts): follows the person signed in to the window. A new account
+ * starts (or reuses) its process, the one before keeps running; a sign-out signs that account out in its own process,
+ * which then stops; quitting stops them all.
  */
-export function accountProcessModeOn(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.GUGU_ACCOUNT_PROCESS_MODE === '1' && env.GUGU_SERVER_MODE !== '1'
-}
-
 export function createAccountProcessHost(processes: AccountProcesses, accountId: () => string | null) {
   let current: string | null = null
   let queue = Promise.resolve()

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { app } from 'electron';
 import { readDeviceRuntimeOwner } from '@gugu/core';
 import { upgradeSharedSessions } from './upgrade-shared-sessions';
+import { accountProcessModeOn } from '../../../account-process/mode';
 
 // @@@session-data-dir - An account's session data (database, its search index, journals, timeline archive) lives in
 // `<userData>/accounts/<account id>/`; everything else under userData belongs to the machine. This process serves the
@@ -10,6 +11,8 @@ import { upgradeSharedSessions } from './upgrade-shared-sessions';
 // directory (device-runtime-start.ts). A process started for one account (a server's or the desktop's account process,
 // GUGU_SERVER_ACCOUNT) keeps its session data at its own userData's root: that directory is the account's already (the
 // desktop's account process runs in `<desktop userData>/accounts/<id>`, this same place), and it never serves another.
+// A window whose accounts run in their own processes (account-process/mode.ts) opens no account's session data at all:
+// that directory is its account process's, and one database is never open in two processes.
 
 let opened: { accountId: string | null; dir: string } | undefined;
 
@@ -35,6 +38,7 @@ function open(): { accountId: string | null; dir: string } {
     opened = { accountId: served, dir: userData };
     return opened;
   }
+  if (accountProcessModeOn()) throw new Error('This window runs its accounts in their own processes and opens no session data of its own');
   const accountId = readDeviceRuntimeOwner();
   const dir = sessionDataDirFor(userData, accountId);
   if (accountId) upgradeSharedSessions(userData, accountId, sessionDataDirFor);

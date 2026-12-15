@@ -1,10 +1,10 @@
 import type { ChildProcess } from 'node:child_process'
 import { spawn as coreSpawn } from '@gugu/core/local/childProcess'
+import { createJsonlReader } from '@gugu/core/local/jsonl.mjs'
 import { randomBytes } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import readline from 'node:readline'
 import type { Readable } from 'node:stream'
 import type { MintGrant } from '../server/ssh-install/runner'
 
@@ -194,7 +194,7 @@ function delay(ms: number): Promise<void> {
  */
 function readReport(reports: Readable, grant: () => Promise<void>, exited: Promise<void>, timeoutMs: number): Promise<string> {
   return new Promise<string>((resolve, reject) => {
-    const lines = readline.createInterface({ input: reports })
+    const lines = createJsonlReader({ input: reports })
     const timer = setTimeout(() => finish(new Error(`no report within ${timeoutMs} ms`)), timeoutMs)
     timer.unref()
     const finish = (outcome: Error | string): void => {
@@ -203,7 +203,7 @@ function readReport(reports: Readable, grant: () => Promise<void>, exited: Promi
       if (typeof outcome === 'string') resolve(outcome)
       else reject(outcome)
     }
-    lines.on('line', (line) => {
+    lines.on('line', (line: string) => {
       const report = JSON.parse(line) as { event?: unknown; socket?: unknown; error?: unknown }
       if (report.event === 'needs-grant') grant().catch((error: unknown) => finish(error instanceof Error ? error : new Error(String(error))))
       else if (report.event === 'ready' && typeof report.socket === 'string') finish(report.socket)

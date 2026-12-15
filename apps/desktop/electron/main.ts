@@ -787,6 +787,8 @@ const { refresh: refreshPlatformCredentials, watchBoot: watchPlatformCredentials
 // awaited before they are replaced or cleared (contract v3.1 #10); a renewal of the same account changes nothing.
 const desktopClosureReady = Promise.withResolvers<void>()
 void desktopClosureReady.promise.catch(() => undefined)
+// No session host boots here when the accounts run in their own processes: closing an account from here fails, said.
+if (accountProcessHost) desktopClosureReady.reject(new Error('Account closure is not available while accounts run in their own processes'))
 function desktopClosureHost() {
   return getDesktopClosureHost({
     serverMode: SERVER_MODE,
@@ -845,14 +847,15 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
   leaveIfChanging: sessionLifeLeaveIfChanging,
   enter: sessionLifeEnter,
   changed: onHumanAuthSessionChanged,
-  prepareChange: SERVER_MODE ? undefined : createClosureAuthChange({
+  // Account closure guards the sessions this process runs: none when they run in the accounts' own processes.
+  prepareChange: SERVER_MODE || accountProcessHost ? undefined : createClosureAuthChange({
     ready: () => desktopClosureReady.promise,
     fence: desktopClosureHost,
     source: () => ({ ownerId: accountId(), generation: state.humanAuthRevision }),
     leave: (source, next, qualify) => state.sessionLifeBooted
       ? bootedSessionLife().leaveForAuthChange(source, next, qualify) : qualify(),
   }),
-  mutate: createDesktopClosureAuthMutation({
+  mutate: accountProcessHost ? undefined : createDesktopClosureAuthMutation({
     serverMode: SERVER_MODE,
     ready: () => desktopClosureReady.promise,
     desktopClosureHost,
@@ -1164,6 +1167,7 @@ function stopDesktopOwnedResources(): Promise<void> {
 
 const startDesktop = createDesktopReadyStages({
   hasSingleInstanceLock, SERVER_MODE, IS_TEST_MODE, GUGU_LINK_SCHEME, mainEntryPath: __filename,
+  sessionsInAccountProcesses: accountProcessHost !== null,
   state,
   mcpHosts: {
     stableMcpPersistence,

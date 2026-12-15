@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boolean } = {}) {
+function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boolean; accountProcesses?: boolean } = {}) {
   const calls: string[] = []
   const record = (name: string) => { calls.push(name) }
   const sessionOwner = Promise.withResolvers<void>()
@@ -49,6 +49,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     HostLocaleStore: class {},
     isDevtoolsLocked: () => false, devtoolsLockLogger: {},
     hasSingleInstanceLock: options.ownsLock ?? true,
+    accountProcessHost: options.accountProcesses ? {} : null,
     SERVER_MODE: options.serverMode ?? false, IS_TEST_MODE: true,
     onElectronCloudResponse: noop, notifyRendererCloudAnswered: noop,
     getAppGatewayHost: noop, GUGU_LINK_SCHEME: 'gugu', stableMcpPersistence: noop,
@@ -197,6 +198,16 @@ describe('desktop main ready lifecycle', () => {
     expect(f.calls).not.toContain('loadMainWindowContents')
     expect(f.calls).not.toContain('auto-update')
     expect(f.calls).not.toContain('start-tray')
+  })
+
+  // The account's sessions run in its own process (one database is never open in two): the window boots none of its own.
+  it('boots no session host of its own when the accounts run in their own processes', async () => {
+    const f = setup({ bridge: true, accountProcesses: true })
+    await f.run()
+    expectOrder(f.calls, ['create-window:false', 'import-bridge', 'device-preferences', 'loadMainWindowContents', 'start-tray'])
+    for (const step of ['message-router', 'publish-identity', 'boot-session', 'register-roster', 'session-continuation']) {
+      expect(f.calls).not.toContain(step)
+    }
   })
 
   it('reports a bridge load failure before starting either runtime', async () => {

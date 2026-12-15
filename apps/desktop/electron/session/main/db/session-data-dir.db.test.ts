@@ -125,6 +125,20 @@ it('keeps session data at the userData root in a process started for one account
   expect(existsSync(join(state.root, 'accounts'))).toBe(false);
 });
 
+// One database is never open in two processes: a window whose accounts run in their own processes opens none, while
+// the account process it starts (GUGU_SERVER_ACCOUNT) keeps its own.
+it('opens no session data in a window whose accounts run in their own processes', async () => {
+  vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
+  vi.resetModules();
+  state.owner = 'A';
+  const host = await import('./session-data-dir');
+  expect(() => host.sessionDataDir()).toThrow('opens no session data of its own');
+  expect(existsSync(join(state.root, 'accounts'))).toBe(false);
+  vi.stubEnv('GUGU_SERVER_ACCOUNT', 'A');
+  vi.resetModules();
+  expect((await import('./session-data-dir')).sessionDataDir()).toBe(state.root);
+});
+
 it('resumes the prepared split after publishing one account even when the runtime owner changes', async () => {
   legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
   state.fail = join(state.root, 'accounts', 'B');
