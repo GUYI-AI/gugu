@@ -10,19 +10,38 @@ type WindowVisibility = {
   seen: boolean
   listeners: Set<() => void>
   viewports: Map<string, Viewport>
-  /** Animations stopped because the window is not seen, with the playback rate each one goes back to. */
-  held: Map<Animation, number>
 }
 
 // Retained surfaces and blocks moved to their own window use the document that owns them.
 const windows = new WeakMap<Document, WindowVisibility>()
+const parked = new WeakSet<Element>()
+const held = new WeakMap<Animation, number>()
+
+// Only windows and parked surfaces hold clocks. Viewport exits remove CSS animations on
+// watched elements. CSS transitions survive that rule and must be free to finish.
+function motionFor(element: Element, inViewport = true): 'play' | 'hold' | 'off' {
+  for (let node: Element | null = element; node; node = node.parentElement)
+    if (parked.has(node)) return 'hold'
+  return inViewport && isAnimationWindowVisible(element.ownerDocument) ? 'play' : 'off'
+}
+
+export function holdAnimations(host: HTMLElement, hold: boolean): void {
+  if (hold) parked.add(host)
+  else parked.delete(host)
+  syncMotion(host, listen(host.ownerDocument))
+}
+
+// Reapply each watched element's last intersection before deciding which live clocks can move.
+function syncMotion(root: Document | HTMLElement, state: WindowVisibility) {
+  for (const viewport of state.viewports.values())
+    for (const [element, update] of viewport.changed)
+      if (root.contains(element)) update()
+  syncClocks(root)
+}
 
 /**
- * @@@window-pause-by-animation — a window nobody sees stops its motion on the animations themselves: every one of the
- * document's animations (CSS animations, transitions and scripted ones; shadow trees are not part of a document's
- * animations, and no host document of ours has one) is set to playback
- * rate 0 and gets its own rate back when the window is seen again. Time stands still for it, so it resumes where it
- * was (a loop resumes on the shared beat), and it asks for no frames meanwhile.
+ * @@@window-pause-by-animation — a hidden window or a parked surface holds its running animations at playback
+ * rate 0. Showing it restores each rate and puts loops back on the shared beat.
  *
  * ❌ An inherited custom property on <html> read by `animation-play-state` (what this was): changing it re-styles every
  * element of the document, once when the window hides and once more, in front of the user, when it comes back
@@ -30,22 +49,25 @@ const windows = new WeakMap<Document, WindowVisibility>()
  * ❌ `animation.pause()` / `.play()`: after either, Chromium ignores `animation-play-state` for that animation, so the
  * surface pause in animation-visibility.css would stop reaching it. The playback rate leaves that alone.
  */
-function holdAnimations(doc: Document, state: WindowVisibility, hold: boolean): void {
-  if (!hold) {
-    for (const [animation, rate] of state.held) {
-      animation.playbackRate = rate
-      // A loop stood still while the document clock ran on: back on the shared beat, with what starts after it.
-      // ❌ one removed meanwhile (idle): a time written to it would bring it back, paused.
-      if (animation.playState !== 'idle' && animation.effect?.getComputedTiming().iterations === Infinity && animation.timeline?.currentTime != null) animation.currentTime = animation.timeline.currentTime
+function syncClocks(root: Document | Element): void {
+  for (const animation of root.getAnimations?.({ subtree: true }) ?? []) {
+    const target = (animation.effect as KeyframeEffect | null)?.target
+    if (!target) continue
+    if (motionFor(target) !== 'play') {
+      // Changing the rate of a finished animation would make it count as running.
+      if (animation.playState === 'running' && animation.playbackRate !== 0) {
+        held.set(animation, animation.playbackRate)
+        animation.playbackRate = 0
+      }
+      continue
     }
-    state.held.clear()
-    return
-  }
-  for (const animation of doc.getAnimations?.() ?? []) {
-    // Only what is moving: a finished animation would start counting as running at rate 0.
-    if (animation.playState !== 'running' || animation.playbackRate === 0 || state.held.has(animation)) continue
-    state.held.set(animation, animation.playbackRate)
-    animation.playbackRate = 0
+    const rate = held.get(animation)
+    if (rate === undefined) continue
+    held.delete(animation)
+    animation.playbackRate = rate
+    // A loop stood still while the document clock ran on. Bring it back onto the shared beat.
+    const now = animation.timeline?.currentTime
+    if (now != null && animation.effect?.getComputedTiming().iterations === Infinity) animation.currentTime = now
   }
 }
 
@@ -75,27 +97,26 @@ function joinSharedBeat(event: AnimationEvent): void {
 function listen(doc: Document): WindowVisibility {
   const existing = windows.get(doc)
   if (existing) return existing
-  const state: WindowVisibility = { seen: true, listeners: new Set(), viewports: new Map(), held: new Map() }
+  const state: WindowVisibility = { seen: true, listeners: new Set(), viewports: new Map() }
   windows.set(doc, state)
   const sync = () => {
-    holdAnimations(doc, state, !isAnimationWindowVisible(doc))
+    syncMotion(doc, state)
     for (const changed of state.listeners) changed()
-    for (const viewport of state.viewports.values())
-      for (const changed of viewport.changed.values()) changed()
   }
   doc.addEventListener('visibilitychange', sync)
   doc.defaultView?.addEventListener(ANIMATION_WINDOW_SEEN_EVENT, (event) => {
     state.seen = (event as CustomEvent<boolean>).detail
     sync()
   })
-  // Motion that begins while the window is not seen is held as it begins.
+  // A new animation inherits the current visibility of its target.
   const begun = (event: Event) => {
-    if (!isAnimationWindowVisible(doc)) holdAnimations(doc, state, true)
+    const target = event.target as Element
+    if (motionFor(target) !== 'play') syncClocks(target)
     else if (event.type === 'animationstart') joinSharedBeat(event as AnimationEvent)
   }
   doc.addEventListener('animationstart', begun, true)
   doc.addEventListener('transitionrun', begun, true)
-  sync()
+  if (doc.hidden) sync()
   return state
 }
 
@@ -110,8 +131,8 @@ export function subscribeAnimationWindowVisibility(changed: () => void, doc: Doc
   return () => { state.listeners.delete(changed) }
 }
 
-/** One observer per owning document/margin; one callback combines window and viewport visibility. */
-export function observeAnimationViewport(element: HTMLElement, changed: (visible: boolean) => void, rootMargin = '0px'): () => void {
+/** One observer per owning document and margin. */
+function watchViewport(element: HTMLElement, changed: (visible: boolean) => void, rootMargin = '0px'): () => void {
   const doc = element.ownerDocument
   const state = listen(doc)
   const Observer = doc.defaultView?.IntersectionObserver
@@ -130,7 +151,7 @@ export function observeAnimationViewport(element: HTMLElement, changed: (visible
   let inViewport = !Observer
   const update = (visible = inViewport) => {
     inViewport = visible
-    changed(visible && isAnimationWindowVisible(doc))
+    changed(visible)
   }
   viewport.changed.set(element, update)
   viewport.observer?.observe(element)
@@ -141,15 +162,19 @@ export function observeAnimationViewport(element: HTMLElement, changed: (visible
   }
 }
 
-/** Removes CSS motion inside `element` while it is off screen or its window is unseen (animation-visibility.css,
- *  data-animation-off; retained surfaces pause instead). It starts removed, so motion that never reaches the viewport
- *  never exists. */
-export function stopAnimationsOffscreen(element: HTMLElement, rootMargin?: string): () => void {
-  const off = (stop: boolean) => {
-    if (stop) element.setAttribute('data-animation-off', '')
-    else element.removeAttribute('data-animation-off')
+export function observeAnimationViewport(element: HTMLElement, changed: (visible: boolean) => void, rootMargin?: string): () => void {
+  return watchViewport(element, visible => changed(motionFor(element, visible) === 'play'), rootMargin)
+}
+
+/** Remove offscreen motion, including before the first intersection. A parked page holds its clocks instead. */
+export function stopAnimationsOffscreen(element: HTMLElement, rootMargin?: string, shown = true): () => void {
+  const update = (intersects: boolean) => {
+    element.toggleAttribute('data-animation-off', motionFor(element, intersects && shown) === 'off')
   }
-  off(true)
-  const stop = observeAnimationViewport(element, (visible) => off(!visible), rootMargin)
-  return () => { stop(); element.removeAttribute('data-animation-off') }
+  update(false)
+  const stop = watchViewport(element, update, rootMargin)
+  return () => {
+    stop()
+    element.removeAttribute('data-animation-off')
+  }
 }

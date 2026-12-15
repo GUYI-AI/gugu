@@ -1,6 +1,8 @@
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
+import { SkyDust } from '@/features/team/TeamSkyDrawing';
+import '@/features/team/team-sky.css';
 import { Avatar } from '@/components/Avatar';
 import { RunningTokenBar } from '@/components/RunningTokenBar';
 import { ANIMATION_WINDOW_SEEN_EVENT, isAnimationWindowVisible } from '@gugu/session-shared/animation-visibility';
@@ -125,6 +127,71 @@ it('gives the hidden copies a narrow running bar keeps for measuring no animatio
   await until('the bar folds some pills behind +N and the shown ones animate', () => folded().length > 0 && folded().length < pills().length
     && pills().filter((pill) => !pill.hasAttribute('data-folded')).every((pill) => pill.getAnimations({ subtree: true }).length === 1));
   for (const pill of folded()) expect(pill.getAnimations({ subtree: true })).toHaveLength(0);
+});
+
+// The department view scrolls past SkyDust. Its near stars move by CSS transition, which
+// continues even when data-animation-off removes the far stars' twinkle animation.
+async function skyDust() {
+  const stage = document.createElement('div');
+  stage.className = 'gg-team-sky';
+  stage.dataset.branch = '';
+  stage.style.cssText = 'width:320px;height:120px;--sky-scale:1;--sky-width:320px';
+  document.body.append(stage);
+  cleanup.push(() => stage.remove());
+  const root = createRoot(stage);
+  roots.push(root);
+  const draw = (width: number) => flushSync(() => root.render(
+    <div className="gg-team-sky-projection" style={{ height: 500 }}>
+      <SkyDust width={width} height={500} depth={1} />
+    </div>
+  ));
+  draw(320);
+  const dust = stage.querySelector<HTMLElement>('.gg-team-sky-dust')!;
+  let visible = false;
+  const observer = new IntersectionObserver(([entry]) => { visible = !!entry?.isIntersecting; });
+  observer.observe(dust);
+  cleanup.push(() => observer.disconnect());
+  const off = () => dust.hasAttribute('data-animation-off');
+  await until('the stars are visible', () => visible && !off());
+  const scroll = async (out: boolean) => {
+    stage.scrollTop = out ? 200 : 0;
+    await until('the sky and its CSS switch reflect the scroll', () => visible === !out && off() === out);
+  };
+  const resize = async () => {
+    let started = 0;
+    dust.addEventListener('transitionrun', () => { started++; });
+    draw(480);
+    const flights = dust.getAnimations({ subtree: true }).filter(a => a instanceof CSSTransition);
+    expect(flights.length).toBeGreaterThan(0);
+    expect(flights).toHaveLength(dust.querySelectorAll('.gg-team-sky-near').length);
+    await until('all near stars started their transitions', () => started === flights.length);
+    return flights;
+  };
+  return { scroll, resize };
+}
+
+async function expectLanding(flights: Animation[]) {
+  expect(flights.filter(held)).toHaveLength(0);
+  await until('all near stars reached their new positions', () => flights.every(a => a.playState === 'finished'));
+}
+
+it('finishes SkyDust transitions started while the sky is scrolled out of view', async () => {
+  const { scroll, resize } = await skyDust();
+  await scroll(true);
+  const flights = await resize();
+  await scroll(false);
+  await expectLanding(flights);
+});
+
+it('finishes SkyDust transitions when the window returns before the sky scrolls back', async () => {
+  const { scroll, resize } = await skyDust();
+  const flights = await resize();
+  window.dispatchEvent(new CustomEvent(ANIMATION_WINDOW_SEEN_EVENT, { detail: false }));
+  expect(flights.every(held)).toBe(true);
+  await scroll(true);
+  window.dispatchEvent(new CustomEvent(ANIMATION_WINDOW_SEEN_EVENT, { detail: true }));
+  await scroll(false);
+  await expectLanding(flights);
 });
 
 it('leaves the style pass alone when watched motion goes away', async () => {
