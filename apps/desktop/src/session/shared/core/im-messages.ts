@@ -50,8 +50,10 @@ export interface ImMessageBatch {
   /**
    * The batch is the conversation's own events from just after `from` through `to`, without a gap (its channel, or
    * events_since): ranges read at `from` are now as of `to`, and each message continues its stream's covered tail.
+   * `hidden`: the newest message seq its `hidden` events name (whispers the channel does not carry); the main stream's
+   * covered tail reaches it too.
    */
-  channel?: { chatId: string; from: number; to: number }
+  channel?: { chatId: string; from: number; to: number; hidden?: number }
 }
 
 export interface ImMessagePage {

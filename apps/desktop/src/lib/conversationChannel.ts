@@ -12,7 +12,8 @@ import { readRosterSeats, type RosterSeat } from './sync/rosterSeats'
  *
  * - `message {ev, row}`: a new message or any change of one (edit, recall, deletion, reaction, receipt, block, file
  *   state), the row as the transaction left it. `hidden {ev, seq}`: a whisper this reader may not see on the channel; it
- *   only advances the number (its content, for the two people it is between, comes on user:).
+ *   advances the number and what is covered, without a row (its content, for the two people it is between, comes on
+ *   user:).
  * - `read {user_id, last_read_seq}`: a member's read position. `room {kind, v}`: room information of that kind moved
  *   to version v.
  *
