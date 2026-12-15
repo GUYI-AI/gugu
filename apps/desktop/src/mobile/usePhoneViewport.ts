@@ -17,6 +17,8 @@ export interface PhoneViewport {
   keyboardVisible: boolean | null
   /** The native keyboard's motion into the current height; null where the browser resizes the viewport itself. */
   keyboardMotion?: KeyboardMotion | null
+  /** How much of the page the native keyboard covers in this same reading (@@@phone-keyboard-inset); 0 or absent in a browser. */
+  keyboardInset?: number
 }
 
 export const PhoneViewportContext = createContext<PhoneViewport | null>(null)
@@ -50,7 +52,7 @@ function readViewport(keyboardVisible: boolean | null = null, native: NativeKeyb
   if (Capacitor.isNativePlatform()) {
     const height = window.innerHeight - (native?.inset ?? 0)
     return { viewportHeight: positive(height) ? height : null, viewportOffsetTop: 0, inputFocused: editableFocused(), keyboardVisible,
-      keyboardMotion: native?.motion ?? null }
+      keyboardMotion: native?.motion ?? null, keyboardInset: positive(height) ? native?.inset ?? 0 : 0 }
   }
   const viewport = window.visualViewport
   // Pinch zoom belongs to the browser. Reflowing the shell to the zoomed rectangle would zoom it twice.
@@ -77,8 +79,7 @@ const readers = new Set<() => void>()
  * moves a frame before the shell does. In a browser the keyboard resizes the page or its visual viewport itself, so it is
  * 0 there. Present while any shell is mounted (the first-run page and the product can both be); the last one gone removes it.
  */
-function writeKeyboardInset(viewportHeight: number | null) {
-  const inset = Capacitor.isNativePlatform() && viewportHeight !== null ? Math.max(0, window.innerHeight - viewportHeight) : 0
+function writeKeyboardInset(inset: number) {
   document.documentElement.style.setProperty('--phone-keyboard-inset', `${inset}px`)
 }
 
@@ -143,7 +144,8 @@ export function usePhoneViewport(enabled: boolean): PhoneViewport {
       const next = readViewport(keyboard.visible, keyboard.native)
       setSnapshot((current) => current.viewportHeight === next.viewportHeight
         && current.viewportOffsetTop === next.viewportOffsetTop && current.inputFocused === next.inputFocused
-        && current.keyboardVisible === next.keyboardVisible && current.keyboardMotion === next.keyboardMotion ? current : next)
+        && current.keyboardVisible === next.keyboardVisible && current.keyboardMotion === next.keyboardMotion
+        && current.keyboardInset === next.keyboardInset ? current : next)
     }
     if (readers.size === 0) listen()
     readers.add(update)
@@ -153,6 +155,6 @@ export function usePhoneViewport(enabled: boolean): PhoneViewport {
       if (readers.size === 0) unlisten()
     }
   }, [enabled])
-  useLayoutEffect(() => { if (enabled) writeKeyboardInset(snapshot.viewportHeight) }, [enabled, snapshot.viewportHeight])
+  useLayoutEffect(() => { if (enabled) writeKeyboardInset(snapshot.keyboardInset ?? 0) }, [enabled, snapshot.keyboardInset])
   return enabled ? snapshot : INACTIVE
 }
