@@ -2702,7 +2702,7 @@ describe('session orchestration', () => {
       ]) {
         await expect(runSessionAction(context, action)).rejects.toThrow(
           'session:caller is not in any group, so a child cannot be placed under it. Pass parent_session_id of a session that lives in a group '
-          + '(session_peers) to place it under that session, or parent_session_id: null with a group\'s chat_id to start it top-level in that group.',
+          + '(session_peers) to place it under that session, or parent_session_id: null with a group\'s chat_id to start it top-level in that group, listed under no session.',
         );
       }
       expect(childRows()).toEqual([]);
@@ -2723,7 +2723,7 @@ describe('session orchestration', () => {
     it('lets an agent in no group start a top-level agent in a group it names, and only with one', async () => {
       outsideEveryGroup('caller');
       await expect(runSessionAction(context, { action: 'spawn', prompt: 'x', parent_session_id: null }))
-        .rejects.toThrow('chat_id is required for a top-level agent (parent_session_id: null): pass the group it starts in, from group_list');
+        .rejects.toThrow('chat_id is required for a top-level agent (parent_session_id: null, listed under no session): pass the group it starts in, from group_list. To list it under you instead, leave parent_session_id out; that works only when your session tree lives in a group.');
       expect(childRows()).toEqual([]);
       const top = await runSessionAction(context, { action: 'spawn', prompt: 'x', parent_session_id: null, chat_id: 'chat-9' }) as { session_id: string; chat_id: string | null; parent_session_id: string | null };
       expect(top).toMatchObject({ chat_id: 'chat-9', parent_session_id: null });
@@ -2744,10 +2744,37 @@ describe('session orchestration', () => {
 
     it('refuses another group than the one its tree lives in', async () => {
       await expect(runSessionAction(context, { action: 'spawn', prompt: 'x', chat_id: 'chat-9' })).rejects.toThrow(
-        'a child under session:caller lives in that session\'s group (chat_id chat-7); omit chat_id, or pass parent_session_id: null to start it top-level in chat_id chat-9.',
+        'a child under session:caller lives in that session\'s group (chat_id chat-7). To keep it under session:caller, omit chat_id: it starts in chat_id chat-7. '
+        + 'Only to start it in chat_id chat-9 instead, pass parent_session_id: null: it is then top-level, listed under no session (session_set_parent can reparent the listing later; its group stays).',
       );
       expect(childRows()).toEqual([]);
       expectNothingStarted();
+    });
+
+    // work msg:1ecb42d9: an agent passed null only to name a group, and its children went top-level unnoticed.
+    it('says over MCP where a spawned agent is listed, and what null costs', async () => {
+      const server = new McpServer({ name: 'spawn-placement', version: '1' });
+      registerGuguSessionTools(server,
+        (action, signal) => runSessionAction(context, action as Parameters<typeof runSessionAction>[1], signal),
+        work => work);
+      const client = new Client({ name: 'spawn-placement-reader', version: '1' });
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      const spawn = async (args: Record<string, unknown>) => {
+        const response = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'x', ...args } });
+        const text = (response.content as Array<{ text?: string }>).map(block => block.text).join('\n');
+        return response.isError ? text : JSON.parse(text);
+      };
+      try {
+        await expect(spawn({})).resolves.toMatchObject({ parent_session_id: 'session:caller', placement: 'listed under session:caller' });
+        await expect(spawn({ parent_session_id: null, chat_id: 'chat-9' }))
+          .resolves.toMatchObject({ parent_session_id: null, placement: 'top-level: listed under no session' });
+        await expect(spawn({ chat_id: 'chat-9' })).resolves.toContain('pass parent_session_id: null: it is then top-level, listed under no session');
+      } finally {
+        await client.close();
+        await server.close();
+      }
     });
 
     it('decides a spawn from another machine by the same rule', async () => {
