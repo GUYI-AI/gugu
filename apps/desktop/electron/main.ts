@@ -1114,7 +1114,6 @@ function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? 
 }
 installSessionTitleNaming(desktopAuthProvider)
 const { tellRenamedAgentsSession } = installSessionIdentityEvents({
-  sendToWindow: (channel, payload) => state.mainWindow?.webContents.send(channel, payload),
   emdashBridge: () => state.emdashBridge,
   onSessionpageSessionLive,
 })

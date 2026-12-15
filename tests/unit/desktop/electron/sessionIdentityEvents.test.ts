@@ -11,9 +11,8 @@ type BirthJoin = { sessionId: string; join: { status: string } }
 type Renamed = { sessionId: string; agentUserId: string; displayName: string }
 
 function loadIdentityWiring() {
-  const send = vi.fn()
-  const broadcastDeviceSessionHostEvent = vi.fn()
-  const bridge = { broadcastDeviceSessionHostEvent }
+  const emitSessionHostEvent = vi.fn()
+  const bridge = { emitSessionHostEvent }
   const state = { bridge: bridge as typeof bridge | null }
   const onSessionpageAgentProvisioned = vi.fn<(_listener: (event: Provisioned) => void) => void>()
   const onSessionpageBirthGroupJoin = vi.fn<(_listener: (event: BirthJoin) => void) => void>()
@@ -34,13 +33,12 @@ function loadIdentityWiring() {
     require: () => globals,
     exports: {},
     options: {
-      sendToWindow: send,
       emdashBridge: () => state.bridge,
       onSessionpageSessionLive: globals.onSessionpageSessionLive,
     },
   }) as { tellRenamedAgentsSession: (event: Renamed) => void }
   return {
-    tellRenamedAgentsSession, send, broadcastDeviceSessionHostEvent, state, ...globals,
+    tellRenamedAgentsSession, emitSessionHostEvent, state, ...globals,
     provisioned: onSessionpageAgentProvisioned.mock.calls[0]![0],
     birthJoin: onSessionpageBirthGroupJoin.mock.calls[0]![0],
   }
@@ -51,24 +49,19 @@ describe('session identity event wiring', () => {
     const f = loadIdentityWiring()
     f.provisioned({ sessionId: 'session', agentUserId: 'agent', displayName: 'New' })
     const payload = { conversationId: 'session', agentUserId: 'agent', displayName: 'New' }
-    expect(f.send).toHaveBeenCalledExactlyOnceWith(sessionpageAgentProvisionedEvent.name, payload)
-    expect(f.broadcastDeviceSessionHostEvent).toHaveBeenCalledExactlyOnceWith(sessionpageAgentProvisionedEvent.name, payload)
-    expect(f.send).toHaveBeenCalledBefore(f.broadcastDeviceSessionHostEvent)
-    expect(f.broadcastDeviceSessionHostEvent).toHaveBeenCalledBefore(f.onSessionpageSessionLive)
+    expect(f.emitSessionHostEvent).toHaveBeenCalledExactlyOnceWith(sessionpageAgentProvisionedEvent, payload)
+    expect(f.emitSessionHostEvent).toHaveBeenCalledBefore(f.onSessionpageSessionLive)
     expect(f.onSessionpageSessionLive).toHaveBeenCalledExactlyOnceWith('agent', 'session')
   })
 
-  it('publishes birth group updates to the local and remote shells, with the current bridge', () => {
+  it('publishes birth group updates on the session host bus, with the current bridge', () => {
     const f = loadIdentityWiring()
     const join = { status: 'failed' }
     f.birthJoin({ sessionId: 'session', join })
-    const event = sessionpageBirthGroupJoinEvent.name
-    expect(f.send).toHaveBeenCalledExactlyOnceWith(event, { conversationId: 'session', join })
-    expect(f.broadcastDeviceSessionHostEvent).toHaveBeenCalledExactlyOnceWith(event, { conversationId: 'session', join })
+    expect(f.emitSessionHostEvent).toHaveBeenCalledExactlyOnceWith(sessionpageBirthGroupJoinEvent, { conversationId: 'session', join })
     f.state.bridge = null
     f.birthJoin({ sessionId: 'session', join: { status: 'joined' } })
-    expect(f.send).toHaveBeenCalledTimes(2)
-    expect(f.broadcastDeviceSessionHostEvent).toHaveBeenCalledOnce()
+    expect(f.emitSessionHostEvent).toHaveBeenCalledOnce()
   })
 
   it('keeps a manual rename for the agent session\'s next turn', () => {
