@@ -29,7 +29,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { atomicWriteText, resolveGuguHome } from '@gugu/core'
-import { listAgents, updateAgent, type LocalAgentRecord } from '@gugu/core/local/state/agents'
+import { cacheReplacing, listAgents, updateAgent, type LocalAgentRecord } from '@gugu/core/local/state/agents'
 import { claudeTranscriptDirFor } from '../../core/sessions/fork-lineage'
 
 export const DONE_FILE = 'session-naming-v1.done'
@@ -280,8 +280,8 @@ const defaultRoster: NonNullable<SessionNamingDeps['roster']> = {
   list: () => listAgents(process.env, { includeGuests: true }),
   setCache: async (agent, cache) => {
     const providerSessionId = typeof agent.cache?.provider_session_id === 'string' ? agent.cache.provider_session_id : ''
-    if (agent.gugu_user_id) await updateAgent({ guguUserId: agent.gugu_user_id }, { cache })
-    else if (providerSessionId) await updateAgent({ providerSessionId }, { cache })
+    if (agent.gugu_user_id) await updateAgent({ guguUserId: agent.gugu_user_id }, { cache: cacheReplacing(agent.cache, cache) })
+    else if (providerSessionId) await updateAgent({ providerSessionId }, { cache: cacheReplacing(agent.cache, cache) })
     else throw new Error(`roster record '${agent.name}' has neither identity nor session id`)
   },
 }

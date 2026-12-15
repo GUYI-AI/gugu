@@ -7,7 +7,7 @@ vi.mock('@gugu/core/shared/egress', async original => ({ ...await original<typeo
   egress: { fetch: (input: string | URL | Request, init?: RequestInit) => fetch(input, init), webSocket: vi.fn() },
 }))
 afterEach(() => vi.unstubAllGlobals())
-const source = { agentUserId: 'agent', chatId: 'group', threadRootId: null, key: 'first', reason: 'network' as const }
+const source = { agentUserId: 'agent', chatId: 'group', key: 'first', reason: 'network' as const }
 
 describe('persisted group failure disclosure', () => {
   it('an unclassified failure carries its raw error, as written, after the fixed sentence', () => {

@@ -82,15 +82,13 @@ export function createPhoneChatAccess({ agent, cloud, store }) {
     })
     return rows.find((row) => row.id === found)
   }
-  // @@@reply-thread — a message lands in the thread of the message it replies to, else on the main timeline; the turn
-  // that woke the agent does not choose it (the desktop's gugu-im-server.mjs rule). A whisper never goes into a thread.
-  const replyTarget = async (value, id, whisper = false) => {
-    if (!value) return { replyToMessageId: null, threadRootId: null }
+  // @@@reply-thread — a reply goes on the chat's timeline, never into the thread of the message it quotes: no screen shows
+  // a message with thread_root_id (the desktop's gugu-im-server.mjs rule). A separate discussion is a topic (topic_open).
+  const replyTarget = async (value, id) => {
+    if (!value) return { replyToMessageId: null }
     const source = await message(value, id, 'reply source')
-    const threadRootId = source.thread_root_id ?? null
-    if (whisper && threadRootId) throw new Error(`A whisper can only go to the main timeline, and msg:${source.id} is in thread=msg:${threadRootId}; to say it in that thread, set whisper:false`)
     const author = source.is_whisper ? null : source.sender_user_id
-    return { replyToMessageId: source.id, threadRootId, ...(author && { author }) }
+    return { replyToMessageId: source.id, ...(author && { author }) }
   }
   const facts = async (id) => row(await cloud.rpc('chat', 'chat_facts', { p_chat_id: id, p_as_user_id: agent.agentUserId }))
   const rules = (id) => effectiveGroupRules(id, facts)
@@ -104,10 +102,10 @@ export function createPhoneChatAccess({ agent, cloud, store }) {
   const sendTarget = async (args, id, resolve = userId) => {
     let recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(resolve)) : null
     if (args.whisper && recipients?.length !== 1) throw new Error('A whisper must name exactly one recipient')
-    const { replyToMessageId, threadRootId, author } = await replyTarget(args.reply_to_message_id, id, args.whisper === true)
+    const { replyToMessageId, author } = await replyTarget(args.reply_to_message_id, id)
     if (!recipients && author && author !== agent.agentUserId && ['group', 'topic'].includes((await facts(id))?.kind)) recipients = [author]
     await beforeWrite(id, recipients)
-    return { replyToMessageId, threadRootId, recipients }
+    return { replyToMessageId, recipients }
   }
   return { chats, chatId, userId, message, messageId, replyTarget, sendTarget, members, facts, rules, beforeWrite }
 }
@@ -130,7 +128,7 @@ export function phoneChatReadTools({ agent, cloud, store }) {
     if (args.before_seq !== undefined && !Number.isSafeInteger(args.before_seq)) throw new Error('before_seq must be an integer seq returned with messages')
     const data = search
       ? await cloud.rpc('chat', 'message_search_as', { ...query, p_query: String(args.query ?? '') })
-      : await cloud.rpc('chat', 'message_history_as', { ...query, p_thread_root_id: args.thread_root_id ? await access.messageId(args.thread_root_id, id, 'thread_root_id') : null })
+      : await cloud.rpc('chat', 'message_history_as', { ...query, p_thread_root_id: null })
     if (!Array.isArray(data)) throw new Error('Message history did not return a list')
     return result(encodePhoneChatRows(data, true))
   }
@@ -165,7 +163,7 @@ export function phoneChatReadTools({ agent, cloud, store }) {
       if (unavailable.length) directory.status_unavailable = unavailable.join('; ')
       return result(encodePhoneChatRows(directory))
     } },
-    { name: 'message_history', label: 'Read message history', description: "Reads a chat's main timeline or a given thread as your own Agent identity. Page with the returned seq and before_seq; hidden history and whispers are checked by the server against your identity.", parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' }, thread_root_id: { type: 'string', description: 'The thread\'s root: its msg: id, its first 8+ characters, or #<seq>.' } } }, execute: (_callId, args) => history(args) },
+    { name: 'message_history', label: 'Read message history', description: "Reads a chat's timeline as your own Agent identity. Page with the returned seq and before_seq; hidden history and whispers are checked by the server against your identity.", parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' } } }, execute: (_callId, args) => history(args) },
     { name: 'message_search', label: 'Search messages', description: 'Searches the messages in this chat you can actually read, returning their sources and seq; page with before_seq.', parameters: { type: 'object', required: ['chat_id', 'query'], properties: { chat_id: { type: 'string' }, query: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' } } }, execute: (_callId, args) => history(args, true) },
   ]
 }

@@ -1,4 +1,5 @@
-import { createEventStreamHost, stableStringify } from '@gugu/session-wire';
+import { keyId } from './watch-key-id';
+import { createEventStreamHost } from '@gugu/session-wire';
 import { createController, type Controller } from '@gugu/session-wire/api';
 import type { Scope } from '@gugu/session-wire/util';
 import { fsWatchContract, type FsWatchKey } from '../api';
@@ -95,10 +96,6 @@ export function createFsWatchController(options: CreateFsWatchControllerOptions)
       options.onError?.(`release watch ${id}`, error);
     }
   }
-}
-
-function keyId(key: FsWatchKey): string {
-  return stableStringify(key);
 }
 
 function errorMessage(error: unknown, key: FsWatchKey): string {

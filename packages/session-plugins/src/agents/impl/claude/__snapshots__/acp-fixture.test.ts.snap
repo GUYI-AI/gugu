@@ -325,10 +325,6 @@ exports[`Claude ACP fixture parsing > transcript 1`] = `
           "text": "In one sentence, without reading any files, what is gugu?",
         },
         {
-          "content": {
-            "blocks": 13,
-            "sha256": "a1ab1e5b0cb618a7e2ee9d3fefe4edff5a32071f11209ec5559dc7191c35aba2",
-          },
           "durationMs": 0,
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:0:thinking:msg_015EBAhvJCPri7c5ENz1uFXR",
           "kind": "thinking",
@@ -347,10 +343,6 @@ Let me provide a clean, concise one-liner based on what I've been given.",
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 3,
-            "sha256": "b033854deeb2d0b5508a73d3e73a6a0116f33e3bb267e20eae853267d6640276",
-          },
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:0:message:msg_015EBAhvJCPri7c5ENz1uFXR",
           "kind": "message",
           "role": "assistant",
@@ -379,10 +371,6 @@ Let me provide a clean, concise one-liner based on what I've been given.",
           "text": "Think about how to explore this repo, then read \`AGENTS.md\` and give me the Repository Structure section as exactly 3 bullet points.",
         },
         {
-          "content": {
-            "blocks": 3,
-            "sha256": "27d692685c2b83c6046fafb6cc131295d2887554df78f43d7e5b88f7ec49d282",
-          },
           "durationMs": 0,
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:1:thinking:msg_012AxTxxN5TVLYEiq98L8AHU",
           "kind": "thinking",
@@ -528,10 +516,6 @@ Let me read the AGENTS.md file first to get the Repository Structure section.",
           "toolName": "Read",
         },
         {
-          "content": {
-            "blocks": 8,
-            "sha256": "3b6dce13d0088b2b7b4818ee4ba39b68e8e9eea897e3e36449a8a155ccee92df",
-          },
           "durationMs": 0,
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:1:thinking:msg_013RkzbccDS8Mkj5a8TsX32D",
           "kind": "thinking",
@@ -549,10 +533,6 @@ Let me make 3 concise bullet points that capture the essential structure:",
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 7,
-            "sha256": "021411b6b716714bc4b2c7c7583f225b39cdb4f1c13828195ebbb0d5c7e49c48",
-          },
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:1:message:msg_013RkzbccDS8Mkj5a8TsX32D",
           "kind": "message",
           "role": "assistant",
@@ -585,10 +565,6 @@ Let me make 3 concise bullet points that capture the essential structure:",
           "text": "Search the codebase for the definition of \`toAgentUpdate\` — give the file path and line number.",
         },
         {
-          "content": {
-            "blocks": 3,
-            "sha256": "ffb889cf50ff585b08a6683bc8cd64dbdad0202fefaeda9fa1ca703423275fcb",
-          },
           "durationMs": 0,
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:2:thinking:msg_01QWVzBTPgQSUaGRyaoxJ3Pb",
           "kind": "thinking",
@@ -666,10 +642,6 @@ Let me search for it using grep.",
           "toolName": "Bash",
         },
         {
-          "content": {
-            "blocks": 4,
-            "sha256": "0d6381de58d89fbcaa6f703020bdd48752b4a3f2de75d8e27e9e435735da9141",
-          },
           "durationMs": 0,
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:2:thinking:msg_012c1bsBg7MqfceSREeLeMX3",
           "kind": "thinking",
@@ -684,10 +656,6 @@ The grep output shows \`export function toAgentUpdate(update: SessionUpdate): Ag
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 2,
-            "sha256": "4a855e221ab77e71ac26b4ebc8b38a8b02fb0363396ba4c7aa616a626813a0ac",
-          },
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:2:message:msg_012c1bsBg7MqfceSREeLeMX3",
           "kind": "message",
           "role": "assistant",
@@ -716,10 +684,6 @@ The grep output shows \`export function toAgentUpdate(update: SessionUpdate): Ag
           "text": "Read \`packages/core/src/acp/agent-update.ts\` and \`packages/core/src/acp/session-machine.ts\`, then explain in two sentences how they relate.",
         },
         {
-          "content": {
-            "blocks": 2,
-            "sha256": "5ba46870b134c9090aa6af9599f49aa6ab87a720e5d66f9cd77a800b297579c4",
-          },
           "durationMs": 0,
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:3:thinking:msg_01F2sC2qPhcPEqK9WG34rFTt",
           "kind": "thinking",
@@ -2796,10 +2760,6 @@ The grep output shows \`export function toAgentUpdate(update: SessionUpdate): Ag
           "status": "done",
         },
         {
-          "content": {
-            "blocks": 18,
-            "sha256": "25a15ba1337d82dac01b94ef1531755065f7f9abfb29db35fcc680e1ffd02eab",
-          },
           "durationMs": 0,
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:3:thinking:msg_01UYwkDSUTu8dSqSiGTm6qQX",
           "kind": "thinking",
@@ -2823,10 +2783,6 @@ Let me write this in two sentences.",
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 6,
-            "sha256": "756907055987278802982fe3e6dc77d9716dfc55880b6d85f9f57a2587cdfc1d",
-          },
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:3:message:msg_01UYwkDSUTu8dSqSiGTm6qQX",
           "kind": "message",
           "role": "assistant",
@@ -2856,10 +2812,6 @@ Let me write this in two sentences.",
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 30,
-            "sha256": "7cc68bd79003e8ecb094bb2d65e0ca16e6dd9f2bb13c95492f2fa912d1adaa9c",
-          },
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:4:message:msg_018nsD7aD5n5mNmXQdSVJwDy",
           "kind": "message",
           "role": "assistant",
@@ -2948,10 +2900,6 @@ The two load-bearing spots are the union definition and \`toAgentUpdate\` (both 
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 5,
-            "sha256": "b612e8fa91c886d34d91bdb1885718cdbda7a060469a8f39a18437ce64e11190",
-          },
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:5:message:msg_01BFNx7jqLF9UinzgZwgsXex",
           "kind": "message",
           "role": "assistant",
@@ -3016,10 +2964,6 @@ ui",
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 3,
-            "sha256": "546d0b1b3440dfc703029dec5684678534ccc8a170153e198df1eebe94bee9c2",
-          },
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:6:message:msg_01CHjCVcRmD2eKqPWJQKWVpp",
           "kind": "message",
           "role": "assistant",
@@ -3083,10 +3027,6 @@ ui",
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 3,
-            "sha256": "3866c2a77dd51fb0c02a9854c06a36271ae8c777c05fe57c2f3422dbb371d96a",
-          },
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:7:message:msg_01KT8Pkbv15P91bwomPmcPnt",
           "kind": "message",
           "role": "assistant",
@@ -3147,10 +3087,6 @@ ui",
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 3,
-            "sha256": "dcdd9e9782b951753900781bc8262caee8965eebbdf7f9e71a2a401262d4bede",
-          },
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:8:message:msg_01NDQLy3F4NYu6zVMdebDqfF",
           "kind": "message",
           "role": "assistant",
@@ -3216,10 +3152,6 @@ drwxr-xr-x@ 29 davidkonopka  wheel  928 Jul  2 17:18 ..",
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 3,
-            "sha256": "c79e49af8548d31539705b574c6ded42f2cebed1cdb98cf1fa708bd05a7a2587",
-          },
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:9:message:msg_018hXa3UZ3ByPyhvXFH2NwxN",
           "kind": "message",
           "role": "assistant",
@@ -3292,10 +3224,6 @@ Do NOT Read or tail this file via the shell tool — it is the full subagent JSO
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 3,
-            "sha256": "0ace18b892455217518a0af6c017c49e9b7a42d3d7af5d4402c9c469a913a481",
-          },
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:10:message:msg_01BpSD8mA4TtQqxp3dJsUKLV",
           "kind": "message",
           "role": "assistant",
@@ -3363,10 +3291,6 @@ Do NOT Read or tail this file via the shell tool — it is the full subagent JSO
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 51,
-            "sha256": "93737236a1bd5a65c4bfd3f4932701203c926aac5d5b358fde43776bce9b88d9",
-          },
           "id": "677167db-64b7-4193-8470-302e96b223a6:turn:11:message:msg_013h49auSubLZw7pd5oKY1Wa",
           "kind": "message",
           "role": "assistant",

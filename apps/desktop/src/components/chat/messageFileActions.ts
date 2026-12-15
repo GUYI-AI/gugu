@@ -11,6 +11,7 @@ import { useToast } from '../toastContext'
 import type { MessageMenuAbout } from './messageActionItems'
 import { downloadSendFiles } from './messageAlbumDownload'
 import { downloadBlob } from '@/lib/files/download'
+import { transferBudgetText } from '@/lib/files/transferBudgetText'
 import type { MessageStickerSource } from './sticker-library/messageStickerAction'
 
 async function originalImage(source: AttachmentSource): Promise<Blob> {
@@ -28,7 +29,7 @@ async function originalImage(source: AttachmentSource): Promise<Blob> {
 export function useMessageFileHandlers() {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
-  const report = (title: string, error: unknown) => toast(title, 'error', safeFailureLine(String((error as Error)?.message ?? error)))
+  const report = (title: string, error: unknown) => toast(title, 'error', transferBudgetText(error) ?? safeFailureLine(String((error as Error)?.message ?? error)))
   const copyImage = async (read: () => Promise<Blob>) => {
     if (!canWriteImageToClipboard()) { toast(t('shell.imagePreview.copyUnsupported', { ns: 'main' }), 'error'); return }
     try {

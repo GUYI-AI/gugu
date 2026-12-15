@@ -8,6 +8,8 @@ import type { AppDb } from '@main/db/client';
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
   started: [] as string[],
+  /** Launches that answered once their start's identity stage was past. */
+  bound: [] as string[],
   provision: vi.fn(async (_sessionId: string) => ({ success: true as const, data: { path: '/repo', workspaceId: 'root' } })),
   create: vi.fn(),
 }));
@@ -25,6 +27,7 @@ vi.mock('./session-life', async () => {
     enqueue: (input: Parameters<typeof enqueuePending>[0]) => enqueuePending(input),
     start: (sessionId: string) => { mocks.started.push(sessionId); },
     startAfterRepair: () => false,
+    awaitStartIdentity: (sessionId: string) => { mocks.bound.push(sessionId); return { outcome: Promise.resolve('bound'), cancel: () => {} }; },
   }) };
 });
 vi.mock('./session-service', () => ({ sessionService: { provisionWorkspace: mocks.provision, createSession: mocks.create } }));
@@ -39,6 +42,7 @@ describe('creation turns: one row per creation entry, however often it is reache
   let fixture: Awaited<ReturnType<typeof openFixture>>;
   beforeEach(async () => {
     mocks.started = [];
+    mocks.bound = [];
     fixture = await openFixture('empty');
     mocks.db = fixture.db;
     fixture.sqlite.exec(`
@@ -73,6 +77,8 @@ describe('creation turns: one row per creation entry, however often it is reache
     // Mounting the workspace (here, its provision) admitted nothing of its own: the card's stable id is the only row.
     expect(rows('remote')).toEqual({ pending: [{ id: 'card-1' }], messages: [{ id: 'card-1', content: FIRST }] });
     expect(mocks.started).toEqual([]);
+    // Each launch answers once its start bound the session's identity: its creator reads that binding next.
+    expect(mocks.bound).toEqual(['remote', 'remote']);
   });
 
   it('agent.create: a replayed create of the same bound session finds its first task queued (stable id)', async () => {

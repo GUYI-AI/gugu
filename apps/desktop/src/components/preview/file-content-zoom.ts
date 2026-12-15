@@ -120,6 +120,8 @@ export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomComm
     event.stopPropagation();
   };
   const focus = (event: PointerEvent) => {
+    // The annotation overlay owns its canvas and editable fields, not the image beneath it.
+    if (element.hasAttribute('data-annotating')) return;
     const target = event.target as HTMLElement;
     if (!target.closest('input, textarea, select, button, a, iframe, [contenteditable="true"]')) element.focus({ preventScroll: true });
   };

@@ -1,5 +1,7 @@
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
+import { annotationFitsMessage, followingMessageId, messageAnnotationBatches } from '@gugu/core/shared/turnAnnotations'
 import { messageForUser, serverDenial } from '../lib/userFacingError'
+import { transferBudgetFull } from '@gugu/core/cloud/transferBudget'
 import { openTopicChat } from '../hooks/useTopicSurface'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { AttachmentsError, sendAttachments, type CommitArgs, type ForwardArgs, type ShareArgs } from '@gugu/core/cloud/attachmentsApi'
@@ -15,7 +17,6 @@ import { topicService, type CreateTopicInput, type CreatedTopic } from '../lib/t
 // 连带动作对「实时发送」与「重启恢复的投递」走同一条 onSent 路径——上下文一律从 refs/记录派生,
 // 不闭包捕获发送时的组件状态(恢复投递没有那个闭包)。
 
-import type { SetStateAction } from 'react'
 import type { ChatContextValue } from './chatContext'
 import type { ToastType } from '../components/toastContext'
 import type { ChatItem, MessageContentType, MessageItem } from '@gugu/core/shared/types/chat'
@@ -33,7 +34,6 @@ import {
   type OutboxRecord,
   type OutboxOperation,
 } from '../lib/imRepository'
-import { withPendingRows } from './threadScope'
 import { createChatOutbox, UploadAgainError, type ChatOutbox } from './chatOutbox'
 import { link } from '../lib/connection/link'
 import { outbox as accountOutbox } from '../lib/outbox'
@@ -53,9 +53,7 @@ export interface OutboxWiringIo {
   identity(id: string): { type: 'human' | 'agent'; display_name: string; avatar: string | null } | undefined
   /** Whether the conversation is shown anywhere (chats page, a chat block on the task page, the assistant), app in front or not. */
   chatShown(chatId: string): boolean
-  activeThreadRootId(chatId?: string): string | null
   setMessagesAndCache(updater: (prev: MessageItem[]) => MessageItem[], chatId: string): void
-  setThreadMessages: (updater: SetStateAction<MessageItem[]>, chatId: string) => void
   /** The server took this main-stream message: the list shows it, and I have read as far. */
   sent(message: MessageItem): void
   toast(message: string, type?: ToastType): void
@@ -83,8 +81,6 @@ export interface OutboxWiring {
     content: string
     toUserIds: string[] | null
     replyToMessageId: string | null
-    threadRootId: string | null
-    isThreadRoot: boolean
     isWhisper: boolean
     /** toUserIds 为 null 的私聊:对端在投递前解析(C2,乐观行不等这次往返)。 */
     resolveDmPeer?: boolean
@@ -97,8 +93,6 @@ export interface OutboxWiring {
   }): Promise<void>
   /** 启动恢复:重建乐观行注入主线缓存 + 开始投递;并在链路回来时续传附件。返回清理函数。 */
   restoreAndWatch(): () => void
-  /** 开话题时把该话题的未决行注入 threadMessages(withPendingRows 只保留已在场的乐观行)。 */
-  injectThreadOutboxRows(chatId: string, rootId: string): void
   retrySend(clientMessageId: string): void
   discardSend(clientMessageId: string): void
 }
@@ -127,7 +121,7 @@ function outboxRecordToMessage(
   _user: { id: string; nickname: string; avatarUrl: string | null },
 ): MessageItem {
   return {
-    ...record.preview,
+    ...withFirstComments({ ...record.preview }),
     id: record.clientMessageId,
     chat_id: record.chatId,
     sender_user_id: record.senderUserId,
@@ -137,8 +131,8 @@ function outboxRecordToMessage(
     content: record.payload.content,
     content_type: record.payload.contentType as MessageContentType,
     reply_to_message_id: record.payload.replyToMessageId,
-    thread_root_id: record.payload.threadRootId,
-    is_thread_root: record.payload.isThreadRoot,
+    thread_root_id: null,
+    is_thread_root: false,
     retracted_at: null,
     created_at: record.enqueuedAt,
     reactions: [],
@@ -185,8 +179,7 @@ function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation
       send_group_id: message.send_group_id, send_group_size: message.send_group_size, local_send_index: message.local_send_index, annotations: message.annotations },
     operation, dependsOn: dependsOn ?? (operation.kind === 'forward' && operation.source.kind === 'message' ? operation.source.id : message.reply_to_message_id ?? undefined),
     payload: { content: message.content ?? '', contentType: message.content_type, toUserIds: message.to_user_ids ?? null,
-      replyToMessageId: message.reply_to_message_id ?? null, threadRootId: message.thread_root_id ?? null,
-      isThreadRoot: !!message.is_thread_root, isWhisper: !!message.is_whisper },
+      replyToMessageId: message.reply_to_message_id ?? null, isWhisper: !!message.is_whisper },
     state: 'pending', attempts: 0, lastError: null, enqueuedAt: now, updatedAt: now,
   }
 }
@@ -229,10 +222,31 @@ function sendRouteOf(record: OutboxRecord): 'commit' | 'forward' | 'share' {
   }
 }
 
+/**
+ * Comments as the messages that carry them (gugu#5530): the first go with the send itself, the rest of a review longer than
+ * a message holds in messages of their own right after it (queueFollowingComments). A comment too long for any message
+ * (only an older version queued one) stays with the send, for the server to refuse it where the person sees it.
+ */
+function annotationMessages(rows: TurnAnnotation[] | null | undefined): TurnAnnotation[][] {
+  if (!rows?.length) return []
+  return rows.every(annotationFitsMessage) ? messageAnnotationBatches(rows) : [rows]
+}
+
+function commentBatches(record: OutboxRecord): TurnAnnotation[][] {
+  const operation = record.operation
+  return annotationMessages(operation?.kind === 'attachment' || operation?.kind === 'nativeAttachment' ? operation.commit.annotations : record.preview?.annotations)
+}
+
+/** What goes with the send itself, over the wire and in its row: its first comments. */
+function withFirstComments<T extends { annotations?: TurnAnnotation[] | null }>(value: T): T {
+  const [first] = annotationMessages(value.annotations)
+  return first ? { ...value, annotations: first } : value
+}
+
 /** A record's file message as its route takes it. */
 function fileSendArgs(record: OutboxRecord): CommitArgs | ForwardArgs | ShareArgs {
   const operation = record.operation!
-  if (operation.kind === 'attachment') return operation.commit
+  if (operation.kind === 'attachment') return withFirstComments(operation.commit)
   if (operation.kind !== 'forward') throw new Error(`no file send for ${operation.kind}`)
   const send = record.preview?.send_group_id && record.preview.send_group_size ? { send_group_id: record.preview.send_group_id, send_group_size: record.preview.send_group_size } : {}
   if (operation.source.kind === 'file') {
@@ -295,12 +309,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     const state = record.state === 'failed' ? 'failed' : 'sending'
     const patchRow = (m: MessageItem) =>
       m.id === record.clientMessageId ? { ...m, local_timeline: record.preview?.local_timeline ?? m.local_timeline, local_send_state: state as MessageItem['local_send_state'], local_send_error: record.lastError, local_send_retryable: retryable(record) } : m
-    if (record.payload.threadRootId) {
-      io.setThreadMessages((prev) => prev.map(patchRow), record.chatId)
-    } else {
-      io.setMessagesAndCache((prev) => prev.map(patchRow), record.chatId)
-    }
-    // fail-loud 不许失踪(#1762 评审[9]):终态 failed 时那条乐观行若不在屏上(话题已关/切了会话),
+    io.setMessagesAndCache((prev) => prev.map(patchRow), record.chatId)
+    // fail-loud 不许失踪(#1762 评审[9]):终态 failed 时那条乐观行若不在屏上(切了会话),
     // 「未送达」badge 无处渲染 → 用全局 toast 外化;行仍在 outbox,回到现场即可重试/丢弃。
     if (record.state === 'failed') {
       settleSentFile(record, null)
@@ -308,14 +318,12 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       finishChatSendTiming(record.clientMessageId)
       rendererLogger('chat/outbox').error({ chatId: record.chatId, messageId: record.clientMessageId, error: record.lastError }, 'message send failed')
       // Shown = what the screen holds, not the selected chat: a chat block on the task page is shown without being selected.
-      const onScreen = io.chatShown(record.chatId) &&
-        (!record.payload.threadRootId || io.activeThreadRootId(record.chatId) === record.payload.threadRootId)
-      if (!onScreen) {
+      if (!io.chatShown(record.chatId)) {
         const chat = io.chats().find((item) => item.id === record.chatId)
         const name = chat && chatDisplayName(chat, chat.peer_user_id ? io.identity(chat.peer_user_id)?.display_name : null)
         const chatName = name || i18n.t('outbox.chatById', { ns: 'messaging', id: record.chatId })
         failureFor(record).begin().failed({ title: i18n.t('outbox.offscreenFailure', { ns: 'messaging', chatName }), tier: 'error',
-          ...(serverDenial(record.lastError) ? { description: messageForUser(record.lastError) } : {}) })
+          ...(serverDenial(record.lastError) || transferBudgetFull(record.lastError) ? { description: messageForUser(record.lastError) } : {}) })
       }
     }
   }
@@ -332,15 +340,11 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     dropAttachmentUpload(record.clientMessageId)
     settleSentFile(record, null)
     if (!active) return
-    if (record.payload.threadRootId) {
-      io.setThreadMessages((prev) => prev.filter((m) => m.id !== record.clientMessageId), record.chatId)
-    } else {
-      io.setMessagesAndCache((prev) => prev.filter((m) => m.id !== record.clientMessageId), record.chatId)
-    }
+    io.setMessagesAndCache((prev) => prev.filter((m) => m.id !== record.clientMessageId), record.chatId)
   }
 
   // 送达连带动作(实时发送与恢复投递同路径;上下文全部从 refs/record 派生):
-  // 主线:权威 row 替换乐观行 + 自读水位推进;话题:重拉话题 + 摘要刷新;共通:侧栏预览。
+  // 权威 row 替换乐观行 + 自读水位推进 + 侧栏预览。
   // ❌ 这里不点亮 agent 运行态:「我发出去了」不是「它在跑」的证据(那是猜,而且猜早了 400ms);
   // 运行态只由跑这个 agent 的宿主宣布,见 spec agent-status。
   async function handleSent(record: OutboxRecord, persisted: MessageItem): Promise<void> {
@@ -360,20 +364,13 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     if (!active) return
     const user = io.user()
     if (!user) return
-    const { chatId } = record
-    const threadRootId = record.payload.threadRootId
-    if (threadRootId) {
-      const rows = await chatService.getThreadMessages(chatId, threadRootId, user.id)
-      if (active && io.activeThreadRootId(chatId) === threadRootId) io.setThreadMessages((prev) => withPendingRows(rows, prev), chatId)
-    } else {
-      // @@@4439 ack-seq-jump — 权威 row 经 store 的单行摄入 chokepoint 落窗:appendMessage 在合并时
-      // 检测权威 seq 是否越过窗口旧尾,越过即异步重验证被跳过的区间(交错落库的入站行不得沉到增量
-      // 游标下方——那会让 realtime/下一次发送/reload 三路取数永久漏掉它)。重验证不阻塞本函数:
-      // #1884 的水位推进与侧栏预览都不依赖它。
-      io.appendMessage(persisted)
-      // #1884 自己刚发的消息自己已读——立即推水位,不等频道回声。
-      io.sent(persisted)
-    }
+    // @@@4439 ack-seq-jump — 权威 row 经 store 的单行摄入 chokepoint 落窗:appendMessage 在合并时
+    // 检测权威 seq 是否越过窗口旧尾,越过即异步重验证被跳过的区间(交错落库的入站行不得沉到增量
+    // 游标下方——那会让 realtime/下一次发送/reload 三路取数永久漏掉它)。重验证不阻塞本函数:
+    // #1884 的水位推进与侧栏预览都不依赖它。
+    io.appendMessage(persisted)
+    // #1884 自己刚发的消息自己已读——立即推水位,不等频道回声。
+    io.sent(persisted)
   }
 
   // gugu#4903 The files of one send are written together (chat.attachment_send), so a reader receives the send at once
@@ -387,14 +384,61 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   async function sendTogether(record: OutboxRecord, signal: AbortSignal): Promise<Record<string, unknown>> {
     const route = sendRouteOf(record)
     const group = record.preview?.send_group_id
-    const members = !group ? [record] : outbox.pendingFor(record.chatId, record.payload.threadRootId ?? null).filter(member =>
+    const members = !group ? [record] : outbox.pendingFor(record.chatId).filter(member =>
       member.clientMessageId === record.clientMessageId || member.preview?.send_group_id === group && member.state !== 'failed'
         && fileSendRoute(member) === route && !beforeDeliverHooks.has(member.clientMessageId) && !keptUploads.has(member.clientMessageId))
+    // Each file of the send goes with its first comments only once the rest of them are on disk (queueFollowingComments).
+    for (const member of members) await queueFollowingComments(member)
     const rows = await sendAttachments(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), route, members.map(fileSendArgs), signal)
     members.forEach((member, index) => {
       if (member.clientMessageId !== record.clientMessageId) sentTogether.set(member.clientMessageId, authoritativeAttachment(member, messageItemFromRow(rows[index]!, member.senderUserId)))
     })
     return rows[members.findIndex(member => member.clientMessageId === record.clientMessageId)]!
+  }
+
+  /**
+   * gugu#5530 The comments of a send that one message cannot hold, past those it carries, are messages of their own,
+   * queued right behind it under ids derived from its own, each waiting for the one before. They are on disk before the
+   * send can go, so they are delivered (and retried) as plain text sends whatever becomes of the send's own record: a lost
+   * answer, a restart, or an older version that takes the file as sent. Run again before the send is delivered, for a
+   * send whose queueing was cut short; what is queued already stays as it is.
+   */
+  function queueFollowingComments(record: OutboxRecord): Promise<void> {
+    // The send's own enqueue and its delivery may both ask at once: one queueing at a time per send.
+    const running = followingQueued.get(record.clientMessageId)
+    if (running) return running
+    const queueing = queueFollowing(record).finally(() => followingQueued.delete(record.clientMessageId))
+    followingQueued.set(record.clientMessageId, queueing)
+    return queueing
+  }
+  const followingQueued = new Map<string, Promise<void>>()
+  /** After the send itself is queued: a queueing that fails here is done again before the send is delivered. */
+  const queueFollowingLater = (record: OutboxRecord) => queueFollowingComments(record).catch((error: unknown) =>
+    rendererLogger('chat/outbox').warn({ messageId: record.clientMessageId, error: String(error) }, 'following comments not queued yet'))
+
+  async function queueFollowing(record: OutboxRecord): Promise<void> {
+    const [first, ...rest] = commentBatches(record)
+    if (!first || rest.length === 0) return
+    const user = io.user()
+    const onRows = (change: (rows: MessageItem[]) => MessageItem[]) => io.setMessagesAndCache(change, record.chatId)
+    // Their places on screen follow when the send was sent, as its record keeps it (a file's row keeps when it was staged).
+    const operation = record.operation
+    const since = Date.parse(operation?.kind === 'attachment' || operation?.kind === 'nativeAttachment' ? operation.committedAt ?? record.enqueuedAt : record.enqueuedAt)
+    let previous = record.clientMessageId
+    for (const [index, annotations] of rest.entries()) {
+      const id = followingMessageId(record.clientMessageId, index + 1)
+      if (!outbox.has(id)) {
+        // Right after the one before, in this order, however many share the send's millisecond.
+        const at = new Date(since + index + 1).toISOString()
+        const following: OutboxRecord = { clientMessageId: id, chatId: record.chatId, senderUserId: record.senderUserId,
+          payload: { ...record.payload, content: '', contentType: 'text' }, dependsOn: previous,
+          preview: { annotations }, state: 'pending', attempts: 0, lastError: null, enqueuedAt: at, updatedAt: at }
+        await outbox.enqueue(following)
+        if (active && user) onRows(rows => upsertMessageById(rows, outboxRecordToMessage(following, user)))
+      }
+      previous = id
+    }
+    if (active) onRows(rows => rows.map(row => row.id === record.clientMessageId ? { ...row, annotations: first } : row))
   }
 
   const outbox = createChatOutbox(accountOutbox(), {
@@ -425,6 +469,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       return resolveOutboxRecipients(record, (chatId, userId) => chatService.getDmPeerUserId(chatId, userId))
     },
     deliver: async (record, signal) => {
+      await queueFollowingComments(record)
       const operation = record.operation
       if (operation?.kind === 'topic') return topicService.createTopic(operation.input)
       if (operation?.kind === 'upload') throw new UploadAgainError(false)
@@ -452,9 +497,9 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       return chatService.sendMessage(record.chatId, record.senderUserId, await contentAsSent(record),
         record.clientMessageId, record.payload.contentType, {
           toUserIds: record.payload.toUserIds, replyToMessageId: record.payload.replyToMessageId,
-          threadRootId: record.payload.threadRootId, isThreadRoot: record.payload.isThreadRoot, isWhisper: record.payload.isWhisper,
+          isWhisper: record.payload.isWhisper,
           ...(operation?.kind === 'forward' && operation.source.kind === 'message' ? { forwardedFromMessageId: operation.source.id } : {}),
-          ...(record.preview?.annotations?.length ? { annotations: record.preview.annotations } : {}),
+          ...(record.preview?.annotations?.length ? withFirstComments({ annotations: record.preview.annotations }) : {}),
         })
     },
     onState: reflectState,
@@ -492,7 +537,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
    * again is refused once the message exists (its id is taken), so a replay whose first answer was lost reads the message
    * back instead. After a restart the File is gone: a read-back confirms it, else it is published again from its disk path.
    */
-  async function publishNativeAttachment(record: OutboxRecord, { commit, file: onDisk }: Extract<OutboxOperation, { kind: 'nativeAttachment' }>): Promise<MessageItem> {
+  async function publishNativeAttachment(record: OutboxRecord, { commit: whole, file: onDisk }: Extract<OutboxOperation, { kind: 'nativeAttachment' }>): Promise<MessageItem> {
+    const commit = withFirstComments(whole)
     const file = nativeFiles.get(record.clientMessageId)
     const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
     const readBack = async (): Promise<MessageItem | null> => {
@@ -509,11 +555,12 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     try {
       // gugu#4903 The other files of its send this run holds go with it, as one send (their rows come back here).
       const group = record.preview?.send_group_id
-      const members = group && file && record.attempts === 0 ? outbox.pendingFor(record.chatId, record.payload.threadRootId ?? null).filter(member =>
+      const members = group && file && record.attempts === 0 ? outbox.pendingFor(record.chatId).filter(member =>
         member.clientMessageId === record.clientMessageId || member.preview?.send_group_id === group && member.state !== 'failed'
           && member.operation?.kind === 'nativeAttachment' && member.attempts === 0 && nativeFiles.has(member.clientMessageId)) : []
       if (members.length > 1) {
-        const commits = members.map(member => ({ file: nativeFiles.get(member.clientMessageId)!, message: (member.operation as Extract<OutboxOperation, { kind: 'nativeAttachment' }>).commit }))
+        for (const member of members) await queueFollowingComments(member) // as in sendTogether
+        const commits = members.map(member => ({ file: nativeFiles.get(member.clientMessageId)!, message: withFirstComments((member.operation as Extract<OutboxOperation, { kind: 'nativeAttachment' }>).commit) }))
         const rows = await timing.stage('commit', 1, async () => publishKeptSend(commits), undefined, { timeoutMs: null })
         if (rows) {
           let own: MessageItem | undefined
@@ -570,11 +617,14 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       // The bytes stay in hand until the row is sent: a commit that finds its upload gone sends them again.
       if (uploadAgainWith) uploadRetries.set(message.id, uploadAgainWith)
       attachmentTimings.set(message.id, timing)
+      const committedAt = new Date().toISOString()
       const operation: OutboxOperation = 'staging_key' in prepared
-        ? { kind: 'attachment', commit: { ...commit, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes, ...message.image_dimensions } }
-        : { kind: 'nativeAttachment', commit, file: diskFileOf(prepared.local) }
+        ? { kind: 'attachment', commit: { ...commit, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes, ...message.image_dimensions }, committedAt }
+        : { kind: 'nativeAttachment', commit, file: diskFileOf(prepared.local), committedAt }
       if ('local' in prepared) nativeFiles.set(message.id, prepared.local)
-      if (!await outbox.commitUpload(outboxRecordForMessage(message, operation, dependsOn))) nativeFiles.delete(message.id)
+      const record = outboxRecordForMessage(message, operation, dependsOn)
+      if (await outbox.commitUpload(record)) await queueFollowingLater(record)
+      else nativeFiles.delete(message.id)
     },
     async failAttachmentUpload(messageId, error, reason, retry) {
       // Discarded meanwhile: no row is left to retry from.
@@ -662,8 +712,6 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
           contentType: input.contentType ?? 'text',
           toUserIds: input.toUserIds,
           replyToMessageId: input.replyToMessageId,
-          threadRootId: input.threadRootId,
-          isThreadRoot: input.isThreadRoot,
           isWhisper: input.isWhisper,
           ...(input.resolveDmPeer ? { resolveDmPeer: true } : {}),
         },
@@ -688,6 +736,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         if (active) removeRow(record)
         throw err
       }
+      if (active) await queueFollowingLater(record)
     },
     restoreAndWatch() {
       if (!active) return () => {}
@@ -702,20 +751,12 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         const user = io.user()
         if (!user) return
         for (const record of records) {
-          if (record.payload.threadRootId) continue // 话题行在 openThread 时经 injectThreadOutboxRows 注入
           const row = { ...outboxRecordToMessage(record, user), local_send_retryable: retryable(record) }
           io.setMessagesAndCache((prev) => upsertMessageById(prev, row), record.chatId)
         }
       })().catch((err: unknown) => { if (active) console.error('[chatOutbox] restore failed', err) })
       // The outbox sends failed rows again on recovery itself; the bytes of sent files are this wiring's to resume.
       return link.onBack(() => { if (active) resumeUploads() })
-    },
-    injectThreadOutboxRows(chatId, rootId) {
-      const user = io.user()
-      if (!user) return
-      const rows = outbox.pendingFor(chatId, rootId).map((r) => ({ ...outboxRecordToMessage(r, user), local_send_retryable: retryable(r) }))
-      if (rows.length === 0) return
-      io.setThreadMessages((prev) => rows.reduce((list, row) => upsertMessageById(list, row), prev), chatId)
     },
     retrySend(clientMessageId) {
       // The person resends: the row may upload itself again once more.

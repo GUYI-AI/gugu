@@ -12,7 +12,7 @@ export function useComposerNotification(input: {
   const { plan } = input
   const shown = input.enabled && !!input.chatId && !!input.agents
   const audience = useReplica(notificationAudience, shown && input.chatId
-    ? [input.chatId, plan.recipients.preview, plan.replyId] : null)
+    ? [input.chatId, plan.named.length ? plan.named : null, plan.replyId] : null)
   const preview = shown && audience.state === 'value' && input.agents
     ? composerNotification(audience.value, input.members, input.agents, plan.explicit) : null
   const failure = audience.state !== 'unknown' && audience.error

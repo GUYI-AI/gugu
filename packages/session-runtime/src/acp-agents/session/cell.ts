@@ -1,3 +1,4 @@
+import { acpMcpStatusSchema, type AcpMcpStatus } from '@gugu/session-core/acp';
 import { guguRevertPoint, type AcpPermissionParams, type AcpRevertPoint } from '@gugu/session-core/agents/plugins';
 import type {
   RequestPermissionResponse,
@@ -1141,6 +1142,26 @@ export class SessionCell {
     }
   }
 
+  async readMcpStatus(): Promise<AcpMcpStatus> {
+    if (this.closeRequested) return { kind: 'not-running' };
+    if (!this.agent.extMethod) return { kind: 'unsupported' };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const reply = await Promise.race([
+        this.agent.extMethod('_session/mcp_status', { sessionId: this.acpSessionId }),
+        new Promise<unknown>(resolve => { timer = setTimeout(() => resolve({ kind: 'timeout' }), 3000); }),
+      ]);
+      if (this.closeRequested) return { kind: 'not-running' };
+      const parsed = acpMcpStatusSchema.safeParse(reply);
+      return parsed.success ? parsed.data : { kind: 'unavailable' };
+    } catch (error) {
+      if (this.closeRequested) return { kind: 'not-running' };
+      return { kind: (error as { code?: unknown } | null)?.code === -32601 ? 'unsupported' : 'unavailable' };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async closeSession(): Promise<void> {
     this.nativeAdmissionGeneration += 1;
     this.closeRequested = true;
@@ -1896,13 +1917,17 @@ export class SessionCell {
       lastCommittedReason:
         (this.transcript.history.at(-1)?.outcome as { reason?: string } | undefined)?.reason ?? null,
     });
+    // While ready, either a dispatched prompt or an agent-opened transcript with no prompt
+    // can precede the provider's running update. Keep both signals of unfinished work before
+    // settlement clears them; reported working turns already get their own terminal outcome.
+    const promptInFlight = this.machine.phase.kind === 'ready' && (this.hasInFlightPrompt || this.transcript.activeTurn !== null);
     if (abnormal) this.settleAbnormalExit(exit);
     for (const [id, request] of this.requests) request.completion.resolve(!abnormal
       ? cancelledPromptResult(this.sessionId, id)
       : acpErr.promptFailed({ name: 'ConnectionClosed', message: 'ACP process closed' }));
     this.requests.clear();
     this.promptEchoes.clear();
-    this.applyEvent({ type: 'ProcessClosed', exit, abnormal });
+    this.applyEvent({ type: 'ProcessClosed', exit, abnormal, promptInFlight });
   }
 
   private settleAbnormalExit(exit: AdapterExit): void {

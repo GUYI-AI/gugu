@@ -1,12 +1,9 @@
 // @@@6470 「线」= 屏幕上正在显示的一条会话时间线(话题也是一条真的 chat)。线上的一切 —— 新消息、改动、删除、表情、送达/已读回执、
 // 成员已读水位、成员进出 —— **只在这里**接一次:每条线交出同一个 ChatLine 端口,attachChatLine 订这条会话自己的频道
 // chat:<id>(conversationChannel)并落地。端口字段全部必填,哪条线少接一个 sink 就编译不过。
-import type { Dispatch, SetStateAction } from 'react'
 import { announceLiveCalls, liveCallsOf } from './messages/liveCalls'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { advanceMemberReadSeq } from '@gugu/core/shared/ui/messageState'
-import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
-import { markLatestThreadRead } from './chatUnreadLocator'
 import { ingestMessages } from './messageIngest'
 import { messageWindow } from './messageWindows'
 import * as channels from './connection'
@@ -31,9 +28,8 @@ type MemberReadSeqsStore = {
 type ChatLine = MemberReadSeqsStore & {
   userId: string
   chatId: string
-  /** The thread this line shows (null = its main timeline); only that thread's replies reach the thread view. */
-  threadRootId: () => string | null
-  setThreadMessages: Dispatch<SetStateAction<MessageItem[]>>
+  /** A topic's group (its source), if known now (@@@head-gaps). */
+  group?: () => string | null
   /** Main-stream messages that landed while the line is open (the read position may follow them). */
   noteCommittedMessages: (chatId: string, messages: readonly MessageItem[]) => void
   /** Paint what is stored, then open the conversation (open_chat); resolves with what it answered. */
@@ -101,6 +97,7 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
       openedAt = Math.max(floor, ...rows.map(row => row.seq))
     },
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
+    group: line.group,
     floor: () => rosterVersion(userId, chatId),
     ready: line.ready,
     read,
@@ -125,7 +122,7 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
 
 /**
  * One gapless span of the conversation's events into the store; the shared window publication shows the main stream.
- * A thread's replies reach the open thread view; a whisper this reader holds a row of and that changed is read again
+ * A whisper this reader holds a row of and that changed is read again
  * (its change came as `hidden`, the channel cannot carry it).
  */
 async function land(line: ChatLine, span: { from: number; to: number; events: readonly NumberedEvent[] }): Promise<void> {
@@ -133,8 +130,7 @@ async function land(line: ChatLine, span: { from: number; to: number; events: re
   const messages = span.events.flatMap(event => event.kind === 'message' ? [event.message] : [])
   await ingestMessages(userId, { writes: messages.map(channelMessageWrite), channel: { chatId, from: span.from, to: span.to } })
   for (const message of messages) if (!message.message || message.message.retracted_at) announceMessageGone(chatId, message.seq)
-  const root = line.threadRootId()
-  const held = [...messageWindow(userId, chatId) ?? [], ...root ? messageWindow(userId, chatId, root) ?? [] : []]
+  const held = messageWindow(userId, chatId) ?? []
   for (const event of span.events) {
     if (event.kind !== 'hidden') continue
     const row = held.find(message => message.seq === event.seq)
@@ -144,10 +140,4 @@ async function land(line: ChatLine, span: { from: number; to: number; events: re
   }
   const main = messages.flatMap(message => message.message && !message.message.thread_root_id ? [message.message] : [])
   if (main.length) line.noteCommittedMessages(chatId, main)
-  if (!root) return
-  const replies = messages.filter(message => message.message ? message.message.thread_root_id === root : true)
-  if (!replies.length) return
-  line.setThreadMessages(prev => replies.reduce((rows, message) => message.message
-    ? upsertMessageById(rows, message.message) : rows.filter(row => row.id !== message.id), prev))
-  markLatestThreadRead(chatId, root, replies.flatMap(message => message.message ?? []))
 }

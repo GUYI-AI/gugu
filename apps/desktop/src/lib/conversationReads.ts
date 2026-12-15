@@ -6,7 +6,7 @@ import {
   ROOM_KINDS, type NumberedEvent, type RoomVersions,
 } from './conversationChannel'
 import { ingestMessages, readMessageCoverage } from './messageIngest'
-import { askPeople, peopleFromRows, type Identity } from './displayIdentity'
+import { askingPeople, peopleFromRows, type Identity, type PeopleAsk } from './displayIdentity'
 import { openedImRepository } from './imRepository'
 
 /**
@@ -69,17 +69,20 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
  */
 export async function openConversation(viewerId: string, chatId: string): Promise<OpenedConversation> {
   const coverage = await readMessageCoverage(viewerId, chatId)
-  const answer = await askOpen(viewerId, chatId, coverage.ranges, coverage.viewV)
-  if (answer.opened.viewV === coverage.viewV || coverage.viewV !== null || !coverage.ranges.length) return land(viewerId, answer)
-  return land(viewerId, await askOpen(viewerId, chatId, [], null))
+  // Each ask is under way (`askingPeople`) until its people are stored, or its answer is dropped for one from nothing.
+  const landed = await askingPeople(async (sent) => {
+    const answer = await askOpen(viewerId, chatId, coverage.ranges, coverage.viewV, sent)
+    if (answer.opened.viewV === coverage.viewV || coverage.viewV !== null || !coverage.ranges.length) return land(viewerId, answer)
+    return null
+  })
+  return landed ?? askingPeople(async (sent) => land(viewerId, await askOpen(viewerId, chatId, [], null, sent)))
 }
 
-type OpenAnswer = ReturnType<typeof openedBatch> & { sent: number }
+type OpenAnswer = ReturnType<typeof openedBatch> & { sent: PeopleAsk }
 
-async function askOpen(viewerId: string, chatId: string, ranges: readonly ImMessageRange[], viewV: number | null): Promise<OpenAnswer> {
+async function askOpen(viewerId: string, chatId: string, ranges: readonly ImMessageRange[], viewV: number | null, sent: PeopleAsk): Promise<OpenAnswer> {
   const stored = [...ranges].sort((a, b) => b.toSeq - a.toSeq).slice(0, OPEN_RANGES)
   const tail = Math.max(0, ...stored.filter(range => !range.threadRootId).map(range => range.toSeq))
-  const sent = askPeople()
   const { data, error } = await chatDb.rpc('open_chat', { p_chat_id: chatId, p_tail_seq: tail,
     p_ranges: stored.map(range => ({ from_seq: range.fromSeq, to_seq: range.toSeq, ev: range.ev })), p_view_v: viewV })
   if (error) throw new Error(error.message)

@@ -19,6 +19,7 @@ import { flushSync } from 'react-dom'
 import { createClock } from '../connection/clock'
 import { link } from '../connection/link'
 import { rendererLogger } from '../log'
+import { createOutboxWriter, fitsOutboxBatch, outboxPages } from './batches'
 
 export type OutboxState = 'queued' | 'sending' | 'waiting' | 'failed'
 /**
@@ -45,6 +46,8 @@ export interface OutboxItem<P = unknown> {
   failure?: OutboxFailure
   /** Bumped by every enqueue merge or edit: a confirmation of an older payload does not remove a newer one. */
   rev: number
+  /** Internal restart fence for a discarded parent while its dependent rows are being materialized. */
+  discardFence?: true
 }
 
 /** Thrown by a kind's send: the target refused the write; it fails at once and waits for the person. */
@@ -110,7 +113,7 @@ export interface OutboxKind<P = unknown, R = unknown> {
 
 export interface OutboxStorage {
   list(accountId: string): Promise<OutboxItem[]>
-  write(accountId: string, puts: readonly OutboxItem[], removes: readonly string[]): Promise<void>
+  write(accountId: string, puts: readonly OutboxItem[], removes: readonly string[], atomic?: boolean): Promise<void>
 }
 
 /** Who is signed in. `change` fires only when the person changes (PR-A's account boundary). */
@@ -149,7 +152,10 @@ export interface Outbox {
    * caller that tells the person right away (send now, mark all read); the write itself keeps its retries.
    */
   answered(id: string): Promise<void>
-  /** A kind's target became ready: drain its lanes and send its unreachable failures again. */
+  /**
+   * A kind's target became ready: drain its lanes and send its unreachable failures again. After a failed load this loads
+   * the rows again.
+   */
   kick(kind?: string, matches?: (item: OutboxItem) => boolean): void
   /** The account whose rows are loaded, once they are. */
   loaded(): Promise<string | null>
@@ -162,6 +168,9 @@ const log = rendererLogger('outbox')
 // sent again on its own when the network or its target comes back).
 const OUTBOX_BACKOFF_MS = [1_000, 4_000, 15_000] as const
 const OUTBOX_MAX_ATTEMPTS = OUTBOX_BACKOFF_MS.length + 1
+/** Waits before loading again after a failed load (the write retries' rhythm); then a return, a served request, a caller or `kick` does. */
+const LOAD_RETRY_MS = OUTBOX_BACKOFF_MS
+const DISCARDED_DEPENDENCY: OutboxFailure = { reason: 'dependency', message: 'A message it follows was discarded' }
 export const OUTBOX_TIMEOUT_MS = 20_000
 
 type Waiter = { resolve: (value: unknown) => void; reject: (error: Error) => void }
@@ -177,6 +186,12 @@ export function createOutbox(deps: {
   const inflight = new Map<string, AbortController>()
   // Rows whose discard is on its way to disk: nothing else may change, send or rewrite them meanwhile.
   const discarding = new Set<string>()
+  const activeDiscards = new Map<string, Promise<boolean>>()
+  const discardDecisions = new Map<string, Set<Promise<boolean>>>()
+  // Enqueue writes still on their way to disk, by account: that account's next load reads the disk after them.
+  const enqueueWrites = new Map<string, Set<Promise<unknown>>>()
+  const discardFences = new Set<string>()
+  let discardWork: Promise<unknown> = Promise.resolve()
   const busy = new Set<string>()
   const draining = new Set<Promise<void>>()
   // Runs while the link is down too: a write that cannot go must show as not sent, not wait unseen.
@@ -194,7 +209,7 @@ export function createOutbox(deps: {
   let loading: Promise<string | null> = Promise.resolve(null)
   let loadFailed = false
   let loadAttempt = 0
-  let writes: Promise<unknown> = Promise.resolve()
+  const writer = createOutboxWriter(deps.storage)
   let snapshot: readonly OutboxItem[] = []
   let disposed = false
 
@@ -207,9 +222,8 @@ export function createOutbox(deps: {
     waiters.delete(id)
   }
   /** Writes keep their order on disk; a write that fails is logged loudly and reported to whoever awaits it. */
-  const persist = (owner: string, puts: readonly OutboxItem[], removes: readonly string[] = []) => {
-    const written = writes.catch(() => undefined).then(() => deps.storage.write(owner, puts, removes))
-    writes = written
+  const persist = (owner: string, puts: readonly OutboxItem[], removes: readonly string[] = [], atomic = false) => {
+    const written = writer.submit(owner, puts, removes, atomic)
     void written.catch((error: unknown) => log.error({ error: String(error) }, 'outbox write failed'))
     return written
   }
@@ -227,25 +241,57 @@ export function createOutbox(deps: {
     return persist(item.accountId, [item])
   }
 
+  async function persistPages(owner: string, rows: readonly OutboxItem[], stale: () => boolean): Promise<void> {
+    for (const page of outboxPages(rows)) {
+      if (stale()) return
+      await persist(owner, page)
+    }
+  }
+
+  function withDiscardedDependency(row: OutboxItem): OutboxItem {
+    return { ...row, state: 'failed', failure: DISCARDED_DEPENDENCY, retryAt: undefined }
+  }
+
+  function restoredRow(row: OutboxItem, fences: ReadonlySet<string>): OutboxItem {
+    if (fences.size && row.dependsOn?.some(id => fences.has(id))) return withDiscardedDependency(row)
+    // In-flight writes are safe to replay by id. A queue this build no longer has now belongs to the host.
+    if (row.state === 'sending' || (row.state as string) === 'held') return { ...row, state: 'queued' }
+    // A start is itself a sign the target may be back.
+    if ((row.state === 'waiting' || row.state === 'failed' && row.failure?.reason === 'unreachable') && row.retryAt !== 0) {
+      return { ...row, retryAt: 0 }
+    }
+    return row
+  }
+
   // A load stages what it read and publishes it once, after its write-back is on disk and only if it is still the current
   // attempt of the current account: a failed or unconfirmed write-back publishes nothing, and the next load reads the disk.
   async function load(next: string | null, gen: number, attempt: number): Promise<string | null> {
     if (!next) return null
-    const rows = await deps.storage.list(next)
     const stale = () => !current(gen) || attempt !== loadAttempt
+    // A sign-out/back into the same account must not publish a parent while its discard is committing.
+    const discards = discardDecisions.get(next)
+    if (discards?.size) await Promise.all(discards)
+    // Switched away and back while an enqueue was being written: read the disk once it is there (or failed).
+    const writes = enqueueWrites.get(next)
+    if (writes?.size) await Promise.allSettled([...writes])
     if (stale()) return account
+    const rows = await deps.storage.list(next)
+    if (stale()) return account
+    const fences = new Set(rows.filter(row => row.discardFence).map(row => row.id))
     const staged: OutboxItem[] = []
     const restarted: OutboxItem[] = []
     for (const row of rows) {
-      // A write that died in flight is sent again: the id makes the replay harmless. A start is itself a sign the target
-      // may be back, so an unreachable failure from the last run gets one more attempt.
-      // A write held by a queue this build no longer has (a composer queue before its host held it) goes now: its host waits it.
-      const item = row.state === 'sending' || (row.state as string) === 'held' ? { ...row, state: 'queued' as const }
-        : (row.state === 'waiting' || row.state === 'failed' && row.failure?.reason === 'unreachable') && row.retryAt !== 0 ? { ...row, retryAt: 0 } : row
+      if (row.discardFence) continue
+      const item = restoredRow(row, fences)
       if (item !== row) restarted.push(item)
       staged.push({ ...item, rev: item.rev ?? 0 })
     }
-    if (restarted.length) await persist(next, restarted)
+    await persistPages(next, restarted, stale)
+    // The fence outlives every dependent write, even if this load is interrupted between batches.
+    for (const id of fences) {
+      if (stale()) return account
+      await persist(next, [], [id])
+    }
     if (stale()) return account
     for (const item of staged) {
       lastOrder = Math.max(lastOrder, item.order)
@@ -260,8 +306,12 @@ export function createOutbox(deps: {
   function switchAccount(next: string | null): void {
     if (next === account && !disposed) return
     generation += 1
+    loadRetries = 0
     for (const controller of inflight.values()) controller.abort(new Error('account changed'))
     inflight.clear()
+    discarding.clear()
+    activeDiscards.clear()
+    discardFences.clear()
     busy.clear()
     backoff.clear()
     served.clear()
@@ -274,15 +324,28 @@ export function createOutbox(deps: {
     publish()
   }
 
-  // A load that failed (its database was gone) fails the callers waiting on it, once; the next caller loads again.
+  // A load that failed (its database was gone) fails the callers waiting on it, once; the next caller loads again, and
+  // so does a bounded retry: rows already accepted on disk must not wait for someone to call.
+  let loadRetry: ReturnType<typeof setTimeout> | undefined
+  let loadRetries = 0
   function startLoad(next: string | null, gen: number): void {
+    clearTimeout(loadRetry)
     loadFailed = false
     loadAttempt += 1
-    const attempt: Promise<string | null> = load(next, gen, loadAttempt).catch((error: unknown) => {
+    const attempt: Promise<string | null> = load(next, gen, loadAttempt).then((loadedAccount) => {
+      if (loading === attempt) loadRetries = 0
+      return loadedAccount
+    }, (error: unknown) => {
       log.error({ error: String(error) }, 'outbox rows could not be loaded')
-      if (loading === attempt) loadFailed = true
+      if (loading === attempt) {
+        loadFailed = true
+        const delay = LOAD_RETRY_MS[loadRetries++]
+        if (delay !== undefined) loadRetry = setTimeout(() => { if (loadFailed && current(gen)) void currentLoad().catch(() => undefined) }, delay)
+      }
       throw error
     })
+    // Logged above; a switch that nobody awaits leaves no unhandled rejection, and callers awaiting `loading` still see it.
+    attempt.catch(() => undefined)
     loading = attempt
   }
   const currentLoad = () => {
@@ -357,7 +420,7 @@ export function createOutbox(deps: {
   }
 
   async function fail(item: OutboxItem, failure: OutboxFailure, gen: number): Promise<void> {
-    if (!current(gen) || !items.has(item.id)) return
+    if (!current(gen) || !items.has(item.id) || discarding.has(item.id)) return
     const failed: OutboxItem = { ...item, state: 'failed', failure, retryAt: undefined }
     // Failed is what it is, written down or not: whoever waits on it hears so either way.
     try { await put(failed) } finally { settle(item.id, { ok: false, error: new Error(failure.message) }) }
@@ -387,7 +450,7 @@ export function createOutbox(deps: {
       clearTimeout(timer)
       if (inflight.get(item.id) === controller) inflight.delete(item.id)
     }
-    if (!current(gen)) return
+    if (!current(gen) || discarding.has(item.id)) return
     const live = items.get(item.id)
     if (!live) return // discarded while in flight
     if (ok) {
@@ -496,11 +559,15 @@ export function createOutbox(deps: {
     return { owner, gen }
   }
 
-  async function enqueueInTurn(name: string, payload: unknown, id: string, options: OutboxEnqueueOptions): Promise<OutboxItem<never>> {
+  async function enqueueInTurn(name: string, payload: unknown, id: string, options: OutboxEnqueueOptions, discardedDependency = false): Promise<OutboxItem<never>> {
     const kind = kinds.get(name)
     if (!kind) throw new Error(`Outbox kind ${name} is not registered`)
     const { owner, gen } = await requireLoaded()
+    // Returning from requireLoaded takes turns of its own: an account switched away and back in them has a load that did
+    // not see this write coming. Check again, and register the write below without waiting on anything first.
+    if (!current(gen) || owner !== account) throw new Error('The account changed before the write was queued')
     const previous = items.get(id)
+    if (discardFences.has(id)) throw new Error('The previous discard is still being saved')
     let item: OutboxItem
     if (previous) {
       if (previous.kind !== name) throw new Error(`Outbox id ${id} belongs to ${previous.kind}`)
@@ -513,14 +580,30 @@ export function createOutbox(deps: {
       item = { accountId: owner, id, kind: name, lane: kind.lane(payload), order: lastOrder, dependsOn: [...options.dependsOn ?? []],
         payload, state: 'queued', attempts: 0, rev: 0 }
     }
+    if (discardedDependency || item.dependsOn.some(parent => discardFences.has(parent))) item = withDiscardedDependency(item)
     // Durable first: a write the disk did not take is not accepted, and nothing in memory says otherwise.
-    await persist(owner, [item])
-    if (!current(gen)) throw new Error('The account changed before the write was queued')
-    const publishItem = () => {
+    const written = persist(owner, [item])
+    const writes = enqueueWrites.get(owner) ?? new Set<Promise<unknown>>()
+    enqueueWrites.set(owner, writes)
+    writes.add(written)
+    try { await written } finally {
+      writes.delete(written)
+      if (!writes.size && enqueueWrites.get(owner) === writes) enqueueWrites.delete(owner)
+    }
+    const accepted = () => {
       // A UI update cannot undo a durable enqueue.
       try { options.beforePublish?.() } catch (error) {
         log.error({ error: String(error), kind: item.kind }, 'outbox beforePublish failed')
       }
+    }
+    // On disk under its own account the write is accepted, even if the account changed meanwhile: refusing it would have
+    // the caller write it again. That account's load waits for this write (`enqueueWrites`), so it lists and sends it.
+    if (!current(gen)) {
+      accepted()
+      return item as OutboxItem<never>
+    }
+    const publishItem = () => {
+      accepted()
       items.set(id, item)
       publish()
       notify(item)
@@ -534,7 +617,14 @@ export function createOutbox(deps: {
   }
 
   const stopAccount = deps.account.onChange((next) => switchAccount(next))
-  const stopServed = link.onServed(backendServed)
+  // Only once its retries are spent, the last one run and failed too (`loadRetries` counts each failure, so it passes the
+  // length only then; before that the timer has it), a failed load runs again when the person comes back, the link does (`recover`) or any request is
+  // served: once for the current account, merged with any caller or kick, never on a timer.
+  const loadAgainIfFailed = () => {
+    if (loadFailed && loadRetries > LOAD_RETRY_MS.length && account && !disposed) void currentLoad().catch(() => undefined)
+  }
+  const stopServed = link.onServed(() => { loadAgainIfFailed(); backendServed() })
+  const stopReturn = link.onReturn(loadAgainIfFailed)
   const stopBack = link.onBack(() => {
     returns += 1
     recover()
@@ -554,7 +644,19 @@ export function createOutbox(deps: {
     enqueue(name, payload, options = {}) {
       const id = options.id ?? crypto.randomUUID()
       const before = enqueuing.get(id)
-      const turn = before ? before.catch(() => undefined).then(() => enqueueInTurn(name, payload, id, options)) : enqueueInTurn(name, payload, id, options)
+      const discardsAtSubmit = activeDiscards.size ? new Map(activeDiscards) : null
+      const gen = generation
+      const turn = (async () => {
+        if (before) await before.catch(() => undefined)
+        if (!current(gen)) throw new Error('The account changed before the write was queued')
+        const sameDiscard = discardsAtSubmit?.get(id)
+        if (sameDiscard) await sameDiscard
+        const parents = discardsAtSubmit ? [...options.dependsOn ?? [], ...items.get(id)?.dependsOn ?? []] : []
+        const depsClosing = parents.flatMap(parent => discardsAtSubmit?.get(parent) ?? [])
+        const discarded = depsClosing.length !== 0 && (await Promise.all(depsClosing)).some(Boolean)
+        if (!current(gen)) throw new Error('The account changed before the write was queued')
+        return enqueueInTurn(name, payload, id, options, discarded)
+      })()
       enqueuing.set(id, turn)
       void turn.catch(() => undefined).then(() => { if (enqueuing.get(id) === turn) enqueuing.delete(id) })
       return turn
@@ -569,32 +671,78 @@ export function createOutbox(deps: {
     },
     async retry(id) {
       const item = items.get(id)
-      if (!item || item.state !== 'failed' || discarding.has(id)) return
+      if (!item || item.state !== 'failed' || discarding.has(id) || item.dependsOn.some(parent => discardFences.has(parent))) return
       await put({ ...item, state: 'queued', attempts: 0, failure: kindOf(item)?.showRetry ? item.failure : undefined, retryAt: undefined })
       link.acted()
       pump()
     },
-    async discard(id) {
+    discard(id) {
       const item = items.get(id)
-      if (!item || discarding.has(id)) return
-      const failure: OutboxFailure = { reason: 'dependency', message: 'A message it follows was discarded' }
-      const failedDependents = () => [...items.values()].filter((row) => row.id !== id && row.dependsOn.includes(id))
-        .map((row) => ({ ...row, state: 'failed' as const, failure, retryAt: undefined }))
-      // On disk first: a discard the disk did not take must not come back after a restart and be sent. Meanwhile the row
-      // is out of reach: not sent, not edited, not committed.
+      if (!item || discarding.has(id)) return Promise.resolve()
+      const gen = generation
+      const stale = () => !current(gen)
+      // Snapshot already submitted enqueues. Later dependents wait for this discard's durable decision.
+      const submitted = [...enqueuing.values()]
+      const preceding = discardWork
+      let decide!: (committed: boolean) => void
+      const decision = new Promise<boolean>(resolve => { decide = resolve })
+      activeDiscards.set(id, decision)
+      const ownerDiscards = discardDecisions.get(item.accountId) ?? new Set<Promise<boolean>>()
+      ownerDiscards.add(decision)
+      discardDecisions.set(item.accountId, ownerDiscards)
       discarding.add(id)
       inflight.get(id)?.abort(new Error('discarded'))
-      try { await persist(item.accountId, failedDependents(), [id]) }
-      catch (error) { discarding.delete(id); pump(); throw error }
-      discarding.delete(id)
-      items.delete(id)
-      const failed = failedDependents()
-      for (const row of failed) items.set(row.id, row)
-      publish()
-      settle(id, { ok: false, error: new Error('discarded') })
-      for (const row of failed) { notify(row); settle(row.id, { ok: false, error: new Error(failure.message) }) }
-      try { kindOf(item)?.onDiscard?.(item) } catch (error) { log.error({ error: String(error), kind: item.kind }, 'outbox onDiscard failed') }
-      pump()
+      const action = (async () => {
+        let committed = false
+        let failed: OutboxItem[] = []
+        const lockedChildren: string[] = []
+        try {
+          await preceding
+          await Promise.allSettled(submitted)
+          if (stale()) return
+          failed = [...items.values()].filter(row => row.id !== id && row.dependsOn.includes(id)).map(withDiscardedDependency)
+          for (const row of failed) if (!discarding.has(row.id)) { discarding.add(row.id); lockedChildren.push(row.id) }
+          if (fitsOutboxBatch(item.accountId, failed, [id])) {
+            await persist(item.accountId, failed, [id], true)
+            committed = true
+          } else {
+            // A small durable replacement at the parent's key prevents a restart sending children after a partial sweep.
+            await persist(item.accountId, [{ ...withDiscardedDependency(item), kind: 'discard-fence', lane: '',
+              dependsOn: [], payload: null, discardFence: true }])
+            committed = true
+            if (stale()) return
+            discardFences.add(id)
+            try {
+              await persistPages(item.accountId, failed, stale)
+              if (!stale()) {
+                await persist(item.accountId, [], [id])
+                if (!stale()) discardFences.delete(id)
+              }
+            } catch {
+              // The discard is already durable. Keep the fence for the next successful load instead of replaying the parent.
+            }
+          }
+          if (stale()) return
+          items.delete(id)
+          for (const row of failed) items.set(row.id, row)
+          publish()
+          settle(id, { ok: false, error: new Error('discarded') })
+          for (const row of failed) { notify(row); settle(row.id, { ok: false, error: new Error(DISCARDED_DEPENDENCY.message) }) }
+          try { kindOf(item)?.onDiscard?.(item) } catch (error) { log.error({ error: String(error), kind: item.kind }, 'outbox onDiscard failed') }
+        } finally {
+          ownerDiscards.delete(decision)
+          if (!ownerDiscards.size) discardDecisions.delete(item.accountId)
+          decide(committed)
+          if (!stale()) {
+            activeDiscards.delete(id)
+            discarding.delete(id)
+            for (const child of lockedChildren) discarding.delete(child)
+            pump()
+          }
+        }
+      })()
+      discardWork = action.catch(() => undefined)
+      return action
     },
     async fail(id, failure) {
       const item = items.get(id)
@@ -632,7 +780,8 @@ export function createOutbox(deps: {
       if (disposed) return
       switchAccount(null)
       disposed = true
-      stopAccount(); stopBack(); stopServed(); stopWaiting()
+      clearTimeout(loadRetry)
+      stopAccount(); stopBack(); stopServed(); stopReturn(); stopWaiting()
     },
   }
 }

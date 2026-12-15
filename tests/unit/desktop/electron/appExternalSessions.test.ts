@@ -1,14 +1,103 @@
 import { mkdtemp, mkdir, rm, writeFile, unlink, symlink, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+const profile = vi.hoisted(() => ({ unavailable: false, warn: vi.fn() }))
+
+vi.mock('../../../../apps/desktop/electron/lib/logger', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../../apps/desktop/electron/lib/logger')>()
+  return { ...real, createLogger: (scope: string) => {
+    const logger = real.createLogger(scope)
+    return scope === 'sessionpage/local-sessions' ? { ...logger, warn: profile.warn } : logger
+  } }
+})
+
+// Codex's default root hangs off the account's profile folder on Windows (`harnessOsHome`, via `os.userInfo()`): keep it
+// on a fixture folder so no run lists the real user's ~/.codex.
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof import('node:os')>()
+  const userInfo = (() => {
+    if (profile.unavailable) throw Object.assign(new Error('fixture user path'), { code: 'ENOSYS', syscall: 'uv_os_get_passwd' })
+    return { uid: 1, gid: 1, username: 'fixture', shell: null, homedir: join(os.tmpdir(), 'gugu-test-no-profile') }
+  }) as unknown as typeof os.userInfo
+  return { ...os, default: { ...os, userInfo }, userInfo }
+})
 import { createHostLocalSessionSource, transcriptScanOptions, type HostLocalSessionSource } from '../../../../apps/desktop/electron/sessionpage/local-session-source'
+
+import { nativeDefaultRoot } from '@gugu/session-core/agents/plugins/helpers'
+import { reportAgentHomeMigrationFailure } from '../../../../apps/desktop/electron/foundation/error-summary-reporting-host'
 
 const roots: string[] = []
 const sources: HostLocalSessionSource[] = []
 afterEach(async () => {
   await Promise.all(sources.splice(0).map((source) => source.dispose()))
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
+})
+
+it('keeps the explicit and managed roots when Windows Profile resolution throws', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'app-sessions-no-profile-'))
+  roots.push(root)
+  const native = join(root, 'native')
+  const gugu = join(root, 'gugu')
+  const env = { GUGU_HOME: gugu, CODEX_HOME: native }
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  profile.unavailable = true
+  let options: ReturnType<typeof transcriptScanOptions>
+  try {
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
+    options = transcriptScanOptions(env, join(root, 'home'))
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+    profile.unavailable = false
+  }
+  expect(options.nativeHomes.codex).toEqual([native])
+  expect(options.managedHomes?.codex).toEqual([join(gugu, 'agent-homes', 'codex', '.codex')])
+  expect(options.nativeHomes?.['claude-code']).toEqual([join(root, 'home', '.claude')])
+})
+
+it('coalesces only the migration summary and keeps a late error with its original outage', () => {
+  const event = Symbol.for('gugu.error-summary.agent-home-migration')
+  const report = vi.fn()
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  const root = join(tmpdir(), 'profile-episode-fixture')
+  const env = { GUGU_HOME: join(root, 'gugu'), CODEX_HOME: join(root, 'explicit') }
+  const resolve = () => nativeDefaultRoot({ userPath: '.codex', osHome: 'profile' }, root)
+  const failure = () => {
+    try { resolve() } catch (error) { return error }
+    throw new Error('expected profile failure')
+  }
+  const fields = { code: 'ENOSYS', syscall: 'uv_os_get_passwd' }
+  profile.warn.mockClear()
+  process.on(event, report)
+  try {
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
+    resolve()
+    profile.unavailable = true
+    reportAgentHomeMigrationFailure(failure(), 'inventory')
+    const late = failure()
+    expect.soft(late).toMatchObject(fields)
+    for (let i = 0; i < 2; i++) expect(transcriptScanOptions(env, root).nativeHomes.codex).toEqual([env.CODEX_HOME])
+    expect.soft(profile.warn).toHaveBeenCalledTimes(2)
+    expect.soft(profile.warn).toHaveBeenCalledWith(expect.objectContaining(fields), expect.any(String))
+    expect(JSON.stringify(profile.warn.mock.calls)).not.toContain('fixture user path')
+
+    profile.unavailable = false
+    resolve()
+    profile.unavailable = true
+    const next = failure()
+    reportAgentHomeMigrationFailure(late, 'native-history')
+    reportAgentHomeMigrationFailure(next, 'sign-in')
+    reportAgentHomeMigrationFailure(failure(), 'inventory')
+    expect(report.mock.calls.map(([, area]) => area)).toEqual(['inventory', 'sign-in'])
+    const ordinary = new Error('Could not resolve the Windows account profile')
+    for (let i = 0; i < 2; i++) reportAgentHomeMigrationFailure(ordinary, 'inventory')
+    expect(report).toHaveBeenCalledTimes(4)
+  } finally {
+    profile.unavailable = false
+    resolve()
+    Object.defineProperty(process, 'platform', platform)
+    process.off(event, report)
+  }
 })
 
 it('reads only an indexed source/path, pages turns, and retains the realpath boundary after indexing', async () => {

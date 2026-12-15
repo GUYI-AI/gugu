@@ -71,7 +71,6 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
     // @@@5856 话题分栏是**另一条 chat**,它自己拉自己的消息 —— 所以这份 mock 必须给 getMessages,
     // 否则分栏一挂载就抛(而抛出的位置在 effect 里,表现成「面板没出来」,很容易误读成入口没接上)。
     getMessages: vi.fn(async () => []),
-    getThreadMessages: vi.fn(async () => []),
     // The chat surface reads the viewer's authority from the server projection (group_info_as).
     getGroupChatSettings: vi.fn(async () => ({ id: 'chat-1', my_role: 'member', can_manage: false, can_dissolve: false, can_archive_topic: false, allow_member_invite: false })),
   },
@@ -140,6 +139,22 @@ describe('ChatAreaPanel agent activity placement', () => {
     expect(header?.textContent).toContain(chatDisplayName(dm, 'Wei Zhang'))
   })
 
+  async function longPressElement(target: HTMLElement) {
+    const touch = (type: string) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })
+      Object.defineProperty(event, 'pointerType', { value: 'touch' })
+      Object.defineProperty(event, 'pointerId', { value: 1 })
+      return event
+    }
+    await act(async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      target.dispatchEvent(touch('pointerdown'))
+      vi.advanceTimersByTime(600)
+      vi.useRealTimers()
+      target.dispatchEvent(touch('pointerup'))
+    })
+  }
+
   // One row on every device (#951): my agents lead the visible row, the rest sit behind +N, all still mention targets.
   it('prioritizes my agents in the one-row strip and keeps every mention target behind +N (#6008)', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(360)
@@ -166,7 +181,8 @@ describe('ChatAreaPanel agent activity placement', () => {
       await clickElement(runningBar.querySelector<HTMLButtonElement>('.rtb-more')!)
       const panel = document.body.querySelector('.rtb-ov')!
       expect(Array.from(panel.querySelectorAll('[role="group"]'), (group) => [group.getAttribute('aria-label'), names(group, '[data-message-preview-trigger]')])).toEqual([['我的', ['mine-4']], ['其他人的', ['other-1', 'other-2']]])
-      await clickElement(panel.querySelector<HTMLButtonElement>('[data-message-preview-trigger="mine-4"]')!)
+      // The phone picks an agent with a long press, as on a message-list avatar (#2715).
+      await longPressElement(panel.querySelector<HTMLButtonElement>('[data-message-preview-trigger="mine-4"]')!)
       expect(readComposer(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.chatComposer}"]`))).toContain('@mine-4')
     } finally {
       width.mockRestore()

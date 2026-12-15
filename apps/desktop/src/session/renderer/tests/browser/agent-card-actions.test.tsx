@@ -79,18 +79,23 @@ async function showProfile(id: string) {
   await until('the real profile opens', () => !!document.querySelector('.gg-pop'))
 }
 
+// On the phone a running pill takes the message-list avatar gestures (#2715): a tap opens its preview, a long press is the @.
 async function showPreview(mobile: boolean, id: string) {
   await until('the running pill is shown', () => Boolean(pill(id)?.getBoundingClientRect().width))
-  if (mobile) {
-    await act(async () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-      pill(id).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))
-      vi.advanceTimersByTime(1000)
-      vi.useRealTimers()
-      pill(id).dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }))
-    })
-  } else await userEvent.hover(pill(id))
+  if (mobile) await userEvent.click(pill(id))
+  else await userEvent.hover(pill(id))
   await until('the real running preview opens', () => preview() !== null)
+}
+
+async function mentionFromPill(mobile: boolean, id: string) {
+  if (!mobile) return userEvent.click(pill(id))
+  await act(async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    pill(id).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))
+    vi.advanceTimersByTime(1000)
+    vi.useRealTimers()
+    pill(id).dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }))
+  })
 }
 
 for (const mobile of [false, true]) {
@@ -126,7 +131,7 @@ for (const mobile of [false, true]) {
     expect(actions()).toBeNull()
     expect(preview()!.querySelector('[data-preview-open]')).toBeNull()
     await userEvent.keyboard('{Escape}')
-    await userEvent.click(pill('tern'))
+    await mentionFromPill(mobile, 'tern')
     await until('the pill put the mention in the draft', () => !!draft().element().querySelector('[data-mention-id="tern"]'))
     expect(open).toHaveBeenCalledTimes(1)
     expect(send).not.toHaveBeenCalled()

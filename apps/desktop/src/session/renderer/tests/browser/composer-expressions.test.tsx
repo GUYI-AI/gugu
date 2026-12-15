@@ -153,14 +153,14 @@ it('drops a private shelf on account change and never offers it without a signed
   expect(attach).not.toHaveBeenCalled()
 })
 
-it.each(['whisper', 'thread'] as const)('does not deliver if %s changes during readiness', async change => {
+it('does not deliver if the whisper target changes during readiness', async () => {
   let resume!: () => void
   const gate = new Promise<void>(r => { resume = r })
   const beforeSend = vi.fn(() => gate)
   const opts = { chatId: 'same', isGroupChat: true, currentUserId: 'owner', personalStickerShelf: true, beforeSend, onSendAttachments: attach }
   mount(opts); await trigger().click(); await favorites().click(); await dialog().getByRole('button', { name: 'Send Party cat' }).click()
   await until('waiting on conversation readiness', () => !!beforeSend.mock.calls.length)
-  mount({ ...opts, ...(change === 'thread' ? { threadRootId: 'next' } : { whisperTarget: { userId: 'new-peer', displayName: 'New' } }) })
+  mount({ ...opts, whisperTarget: { userId: 'new-peer', displayName: 'New' } })
   await until('previous picker gone', () => !dialog().elements().length); resume()
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
   expect(attach).not.toHaveBeenCalled()

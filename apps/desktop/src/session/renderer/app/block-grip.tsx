@@ -26,7 +26,7 @@ const CloseSplitBlock = observer(function CloseSplitBlock({ blockId }: { blockId
   const { translate } = useSessionMessages();
   if (screenLayout.order.length < 2) return null;
   const label = translate('screen.leaveSplit');
-  return <IconButton className="screen-block-close" size="sm" aria-label={label} title={label} onClick={() => closeScreenBlock(blockId)}><X /></IconButton>;
+  return <IconButton ref={frameHover} className="screen-block-close" size="sm" aria-label={label} title={label} onClick={() => closeScreenBlock(blockId)}><X /></IconButton>;
 });
 
 /**
@@ -57,7 +57,7 @@ const BlockGrip = observer(function BlockGrip({
       aria-label={label}
       title={label}
       data-block-grip=""
-      ref={stickyReveal}
+      ref={frameHover}
       className="screen-block-grip"
       // ❌ 别 stopPropagation:React 19 会把原生 dragstart 停在根容器上,document 上开拖拽遮罩的那条(shieldNativeDrags)
       // 就听不到 —— 拖着 ⋮⋮ 经过网页(HTML 预览、浏览器页签、App 的页),指针一进去宿主就收不到移动。上面也没有别人接 dragstart。
@@ -75,6 +75,37 @@ const BlockGrip = observer(function BlockGrip({
     </ContextMenu.Root>
   );
 });
+
+// Resolve after the title row has been portaled into place. Only these two controls
+// can light the frame, so hovering message rows need not invalidate a root :has().
+function frameHover(control: HTMLElement | null) {
+  if (!control) return;
+  const release = control.hasAttribute('data-block-grip') ? stickyReveal(control) : undefined;
+  const frames: HTMLElement[] = [];
+  const leave = () => {
+    for (const frame of frames) delete frame.dataset.frameHover;
+    frames.length = 0;
+  };
+  const enter = () => {
+    leave();
+    // A retained session page can sit inside its block; outline both as before.
+    for (let node = control.parentElement; node; node = node.parentElement) {
+      if (!node.matches('[data-screen-page], [data-screen-block]')) continue;
+      node.dataset.frameHover = '';
+      frames.push(node);
+    }
+  };
+  control.addEventListener('pointerenter', enter);
+  control.addEventListener('pointerleave', leave);
+  control.addEventListener('pointercancel', leave);
+  return () => {
+    control.removeEventListener('pointerenter', enter);
+    control.removeEventListener('pointerleave', leave);
+    control.removeEventListener('pointercancel', leave);
+    leave();
+    release?.();
+  };
+}
 
 /**
  * @@@grip-sticky-reveal - 这一块的「框」(⋮⋮ 和 ×,index.css)指着这一块的页头才显出来,但页头的空白是窗口拖拽区

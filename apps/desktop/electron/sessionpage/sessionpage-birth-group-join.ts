@@ -11,7 +11,7 @@ import { errorSentence } from '@gugu/session-shared'
 import { LAST_AGENT_MOUNT_SETTING, mountGroupFolder, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
 import { updateUserSettingsKey, type SettingsTableClient } from '@gugu/core/cloud/userSettings'
 import { createGroupAdmin } from '@gugu/core/cloud/groupAdmin'
-import { listAgents, updateAgent } from '@gugu/core'
+import { updateAgent } from '@gugu/core'
 import type { BirthGroup } from '../../src/session/shared/core/sessions/create-session'
 import type { SessionShellBirthGroupJoin } from '../../src/session/shared/lib/ipc/shell-port'
 import { localAgentForSession, SESSIONPAGE_BIRTH_JOIN_FAILED_CACHE_KEY } from '@main/core/sessionpage/sessionpage-session-agent'
@@ -103,11 +103,7 @@ async function settle(
   agentUserId: string,
   pending: PendingJoin | null,
 ): Promise<SessionShellBirthGroupJoin | null> {
-  const current = (await listAgents(env, { includeGuests: true })).find((a) => a.gugu_user_id === agentUserId)
-  const cache: Record<string, unknown> = { ...(current?.cache ?? {}) }
-  if (pending) cache[BIRTH_GROUP_JOIN_CACHE_KEY] = pending
-  else delete cache[BIRTH_GROUP_JOIN_CACHE_KEY]
-  await updateAgent({ guguUserId: agentUserId }, { cache }, env)
+  await updateAgent({ guguUserId: agentUserId }, { cache: { [BIRTH_GROUP_JOIN_CACHE_KEY]: pending } }, env)
   const join = pending ? { chatId: pending.chatId, reason: pending.reason } : null
   for (const listener of listeners) {
     try { listener({ sessionId, join }) } catch { /* a listener's failure is its own */ }

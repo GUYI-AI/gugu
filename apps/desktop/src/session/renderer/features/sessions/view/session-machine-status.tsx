@@ -38,7 +38,7 @@ export const SessionMachineStatus = observer(function SessionMachineStatus() {
     const reason = device.sshLink ?? (connection === 'connected' ? 'connected' : connection === 'connecting' ? 'checking'
       : connection === 'reconnecting' ? 'unreachable' : connection === 'sign-in' || device.signInExpiredAt !== undefined ? 'notSignedIn'
       : connection === 'update-failed' ? 'updateFailed' : connection === 'outdated' || connection === 'updating' ? connection : 'offline');
-    const lastSync = connection === 'connected' ? undefined : remoteHostsStore.hosts.get(deviceId)?.lastSessionListAt;
+    const lastSync = connection === 'connected' ? undefined : remoteHostsStore.directory[deviceId]?.listedAt;
     return <SessionDeviceRecovery key={deviceId} sessionId={sessionId} deviceId={deviceId} name={device.label} state={reason}
       lastSync={lastSync ?? undefined} version={device.version} />;
   }
