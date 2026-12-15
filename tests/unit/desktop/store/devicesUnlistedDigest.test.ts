@@ -346,20 +346,49 @@ describe('DevicesProvider: online machines without a live list', () => {
     expect(shown('far')).toEqual(['a'])
   })
 
-  // What is left: two heartbeat reads answered out of order (the later one with the earlier row) only ever move forward.
-  it('two heartbeat reads answered out of order never step back', async () => {
+  // Two heartbeat answers landing out of order: neither steps back from the other.
+  const twoReads = async () => {
     await mount(device('far', { last_seen_at: at(0), session_digest: digestOf('a') }))
-    const first = holdNextRead(new Map([['far', device('far', { last_seen_at: at(60), session_digest: digestOf('c') })]]))
+    const first = holdNextRead(new Map([['far', device('far', { last_seen_at: at(30), session_digest: digestOf('b') })]]))
     await beat()
     await first.asked
-    const second = holdNextRead(new Map([['far', device('far', { last_seen_at: at(30), session_digest: digestOf('b') })]]))
+    const second = holdNextRead(new Map([['far', device('far', { last_seen_at: at(60), session_digest: digestOf('c') })]]))
     await beat()
     await second.asked
-    await second.answer()
+    return { first, second }
+  }
+
+  it('the earlier heartbeat answer landing first, then the later one, ends on the later one', async () => {
+    const { first, second } = await twoReads()
+    await first.answer()
     expect(shown('far')).toEqual(['b'])
+    await second.answer()
+    expect(shown('far')).toEqual(['c'])
+  })
+
+  it('the later heartbeat answer landing first is not stepped back by the earlier one', async () => {
+    const { first, second } = await twoReads()
+    await second.answer()
+    expect(shown('far')).toEqual(['c'])
     await first.answer()
     expect(shown('far')).toEqual(['c'])
   })
+
+  it('the SSH version check still merges a report whose time does not parse, as before', async () => {
+    vi.stubGlobal('electronAPI', { invoke: vi.fn(async () => ({ ok: false, reason: 'outdated' })), eventOn: () => () => {} })
+    try {
+      await mount(device('far', { last_seen_at: at(0), session_digest: digestOf('a') }))
+      await act(async () => { listed('far', 'a') })
+      rows.set('far', device('far', { last_seen_at: 'not a time', status: 'offline', is_online: false }))
+      await act(async () => { applyUpgradeEvent({ deviceId: 'far', phase: 'failed' }) })
+      await vi.waitFor(() => expect(readCachedDevices().find((row) => row.device_id === 'far')?.last_seen_at).toBe('not a time'))
+      expect(readCachedDevices().find((row) => row.device_id === 'far')).toMatchObject({ status: 'offline', is_online: false })
+    } finally {
+      await act(async () => { applyUpgradeEvent({ deviceId: 'far', phase: 'done' }) })
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('has no timer and no request when every online machine has its live list', async () => {
     await act(async () => { listed('one', 'a'); listed('two', 'b') })
     await mount(device('one', { session_digest: digestOf('a') }), device('two', { session_digest: digestOf('b') }), device('gone', { is_online: false, status: 'offline' }))
