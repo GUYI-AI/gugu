@@ -37,7 +37,6 @@ import {
   checkMacAppByName,
   checkMacMdfindQuery,
   checkWindowsVisualStudio,
-  execFileCommand,
   listInstalledFontsAll,
   resolveAppVersion,
   resolveWindowsVsProductPath,
@@ -118,11 +117,6 @@ async function resolveOpenablePath(rawPath: string, workspaceRoot?: string): Pro
   }
   return resolveHomeJailedPath(rawPath);
 }
-
-type RemoteTerminalLaunchAttempt = {
-  file: string;
-  args: string[];
-};
 
 /** 缩略图能画出来的那几种(#5269)。表在这里而不是复用拖放那份:那一份还管 HEIC 转码。 */
 const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
@@ -405,23 +399,6 @@ class AppService implements IInitializable, IDisposable {
     }
 
     await this.openInLocal({ appId, label, target, platformConfig });
-  }
-
-  private async launchRemoteTerminal(
-    label: string,
-    attempts: RemoteTerminalLaunchAttempt[]
-  ): Promise<void> {
-    let lastError: unknown = null;
-    for (const attempt of attempts) {
-      try {
-        await execFileCommand(attempt.file, attempt.args);
-        return;
-      } catch (error) {
-        lastError = error;
-      }
-    }
-    if (lastError instanceof Error) throw lastError;
-    throw new Error(`Unable to launch ${label}`);
   }
 
   private async openInLocal(args: {
