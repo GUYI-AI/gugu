@@ -131,7 +131,9 @@ describe('chat navigation uses the same page history and real panes as tasks', (
     const restored = vi.fn();
     const tab = openPanelItem(id, file('notes'), { restore: restored })!;
     const slot = groupPageSlot(id, tab);
+    appSurfaceStore.setWebContentsId(null, slot, 123);
     appSurfaceStore.reportDirty(null, slot, true, 123);
+    appSurfaceStore.setWebContentsId(null, slot, null);
     const pane = chatPaneOf(id, tab)!;
     const closing = pane.requestCloseTabs([tab]);
     expect(modalStore.activeModalId).toBe('unsavedChangesModal');

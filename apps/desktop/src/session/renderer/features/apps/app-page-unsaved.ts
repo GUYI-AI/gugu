@@ -27,7 +27,8 @@ async function askToSave(sessionId: string | null, tabId: string, filePath: stri
   const told = await rpc.extensions.invokeCommand({ webContentsId: dirtyIn, commandId: `gugu.file.${choice}:${tabId}` });
   // The page is gone: its edits wait in their draft, and come back when the file opens again.
   if (!told.success) return true;
-  await when(() => appSurfaceStore.state(sessionId, tabId).dirtyReports > dirtyReports);
+  // A clean, unbound tab drops its surface record and the counter returns to zero.
+  await when(() => appSurfaceStore.state(sessionId, tabId).dirtyReports !== dirtyReports);
   return appSurfaceStore.state(sessionId, tabId).dirtyIn === null;
 }
 
