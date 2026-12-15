@@ -71,7 +71,7 @@ describe('device free credits host wiring', () => {
     expect(f.readDeviceClaimStatus).toHaveBeenCalledExactlyOnceWith(store, 'owner')
     f.getAuth.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('expired'))
     await expect(f.status()).resolves.toBeNull()
-    await expect(f.status()).resolves.toBeNull()
+    await expect(f.status()).rejects.toThrow('expired')
     expect(f.readDeviceClaimStatus).toHaveBeenCalledOnce()
   })
 

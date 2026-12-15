@@ -65,12 +65,7 @@ export class CredentialUseAuthorityBridge implements CredentialUseAuthority {
     }
     const capability = Object.freeze({}) as VaultUseCapability;
     try {
-      const registered: unknown = this.host.registerUse(capability, use.binding, started.signal);
-      if (registered && (typeof registered === 'object' || typeof registered === 'function') && 'then' in registered) {
-        // Observe late rejection, but never accept async completion as registration proof.
-        void Promise.resolve(registered).catch(() => {});
-        throw new Error('async_registration');
-      }
+      this.host.registerUse(capability, use.binding, started.signal);
       this.assertCurrent(use);
     } catch {
       controller.abort();
@@ -83,7 +78,7 @@ export class CredentialUseAuthorityBridge implements CredentialUseAuthority {
   }
 
   claimCredentialSink(capability: VaultUseCapability, current: CredentialUseBinding): CredentialUseLease {
-    const use = capability && typeof capability === 'object' ? this.capabilities.get(capability) : undefined;
+    const use = this.capabilities.get(capability);
     if (!use || use.claimed || use.signal.aborted) throw new CredentialUseAuthorityError('capability_unavailable');
     // Consume the attempt before validation. Neither a mismatch nor an error can revive this capability.
     use.claimed = true;

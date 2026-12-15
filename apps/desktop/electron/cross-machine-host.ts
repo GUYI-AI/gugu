@@ -198,7 +198,7 @@ interface CrossMachineSessionHostDeps {
 export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps): void {
   const { emdash, readAuth, crossMachine, localSessionPeers, ensureSessionpageSessionReady } = deps
   emdash.setAgentSessionHost(async (name, caller, action) => {
-    const auth = await readAuth().catch(() => null)
+    const auth = await readAuth()
     if (!auth?.accessToken || !auth.userId) throw new CrossMachineError('host_not_signed_in', 'that machine is not signed in to 咕咕')
     const signal = new AbortController().signal
     return crossMachine().answer(name, caller, action, {
