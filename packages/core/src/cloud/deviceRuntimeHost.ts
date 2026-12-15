@@ -70,7 +70,7 @@ import {
 } from './deviceOperationTimeouts'
 import { hostname } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { atomicWriteText, stateDir } from '../local/state/paths'
 
@@ -269,12 +269,13 @@ function deviceRuntimeOwnerFile(env: NodeJS.ProcessEnv): string {
   return join(stateDir(env), 'device-runtime-owner.json')
 }
 
-/** The account this machine's device runtime last ran for; null before it ever ran. */
-export async function readDeviceRuntimeOwner(env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
+/** The account this machine's device runtime last ran for; null before it ever ran. Synchronous: the desktop
+ *  session host picks that account's data directory with it before anything opens (session-data-dir.ts). */
+export function readDeviceRuntimeOwner(env: NodeJS.ProcessEnv = process.env): string | null {
   const path = deviceRuntimeOwnerFile(env)
   let raw: string
   try {
-    raw = await readFile(path, 'utf8')
+    raw = readFileSync(path, 'utf8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw error
@@ -519,7 +520,7 @@ class DeviceRuntimeLoop {
 
   private async establishOwnerBoundary(ownerUserId: string): Promise<void> {
     if (this.persistedOwnerUserId === undefined) {
-      this.persistedOwnerUserId = await readDeviceRuntimeOwner(this.env)
+      this.persistedOwnerUserId = readDeviceRuntimeOwner(this.env)
     }
     const previousOwnerUserId = this.activeOwnerUserId ?? this.persistedOwnerUserId
     if (previousOwnerUserId !== null && previousOwnerUserId !== ownerUserId) {

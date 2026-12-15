@@ -4,7 +4,10 @@ import { tries } from '../../../../support/realtimeServer'
 import { fakeAccount, memoryStorage } from '../../store/chatOutboxHarness'
 import { asked, backend, counts, goOffline, goOnline, resetBackend, startAccount, wait } from '../sync/account'
 
-/** @@@writes-first over the document's real connection: the link is back, and what the person wrote meanwhile goes before anything is read again. */
+/**
+ * @@@writes-first over the document's real connection: the link is back, and what the person wrote meanwhile goes before anything is read again.
+ * The reads after it include one page of the account log from where it was (@@@account-log), beside my list.
+ */
 vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('../sync/account')).supabaseMock())
 vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
   ...await original<typeof import('../../../../../apps/desktop/src/lib/readWriter')>(), writeRead: (await import('../sync/account')).writeRead,
@@ -62,7 +65,7 @@ it('the send goes alone, with the channels; its answer lets the reads go, each o
   sends[0]!()
   await wait(1_000)
   expect(box.items()).toEqual([])
-  expect(counts()).toEqual({ send: 1, my_list: 1, get_agent_presence_batch: 1 })
+  expect(counts()).toEqual({ send: 1, my_list: 1, get_agent_presence_batch: 1, sync_since: 1 })
 })
 
 it('a send nobody answers holds the reads up for 3 s, no longer', async () => {
@@ -72,7 +75,7 @@ it('a send nobody answers holds the reads up for 3 s, no longer', async () => {
   await wait(2_900)
   expect(names()).toEqual(['send'])
   await wait(200)
-  expect(counts()).toEqual({ send: 1, my_list: 1, get_agent_presence_batch: 1 })
+  expect(counts()).toEqual({ send: 1, my_list: 1, get_agent_presence_batch: 1, sync_since: 1 })
   sends[0]!()
   await wait(1_000)
   expect(counts()).toEqual({})
@@ -90,7 +93,7 @@ it('broken again before the answer: that return reads nothing, the next one does
   await back()
   await wait(1_000)
   // The status was owed already and no channel had answered: read at once, and once more when its channel stands.
-  expect(counts()).toEqual({ my_list: 2, get_agent_presence_batch: 2 })
+  expect(counts()).toEqual({ my_list: 2, get_agent_presence_batch: 2, sync_since: 1 })
 })
 
 it('nothing was written: the list is read in the moment the link is back', async () => {
@@ -99,7 +102,7 @@ it('nothing was written: the list is read in the moment the link is back', async
   await wait(0)
   expect(names()).toContain('my_list')
   await wait(1_000)
-  expect(counts()).toEqual({ my_list: 2, get_agent_presence_batch: 1 })
+  expect(counts()).toEqual({ my_list: 2, get_agent_presence_batch: 1, sync_since: 1 })
 })
 
 it('what waits to be sent has the socket tried every 2 s at the longest; with nothing to send it is up to 10 s', async () => {

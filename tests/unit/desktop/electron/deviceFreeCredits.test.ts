@@ -1,6 +1,6 @@
 // #6264
 // 免费额度跟设备走(官方会员口径):设备哈希、各平台取硬件标识、认领只做一次、失败不抛。
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
@@ -10,7 +10,8 @@ import {
   deviceClaimHash,
   readDeviceClaimStatus,
   type DeviceClaimDeps,
-} from '../../../../apps/desktop/electron/device-free-credits'
+} from '../../../../apps/desktop/shared/device-free-credits'
+import { fileDeviceClaimStore } from '../../../../apps/desktop/electron/device-free-credits'
 
 const UUID = '12345678-ABCD-EF00-1122-334455667788'
 const signal = new AbortController().signal
@@ -25,8 +26,8 @@ function io(over: Partial<MachineIdIo>): MachineIdIo {
   }
 }
 
-test('设备哈希 = sha256("gugu-device-v1:" + 标识) 小写 hex', () => {
-  expect(deviceClaimHash(UUID)).toBe('380e86296c664c7915af3da4744fa93fe04689096c532e602193e45fc975d216')
+test('设备哈希 = sha256("gugu-device-v1:" + 标识) 小写 hex(桌面和安卓同一份)', async () => {
+  await expect(deviceClaimHash(UUID)).resolves.toBe('380e86296c664c7915af3da4744fa93fe04689096c532e602193e45fc975d216')
 })
 
 describe('各平台取硬件标识', () => {
@@ -71,26 +72,29 @@ describe('各平台取硬件标识', () => {
 
 describe('认领', () => {
   const auth = { userId: 'user-1', accessToken: 'token-1' }
-  async function deps(claim: DeviceClaimDeps['claim']): Promise<DeviceClaimDeps & { warn: ReturnType<typeof vi.fn<(message: string) => void>> }> {
+  async function deps(claim: DeviceClaimDeps['claim']): Promise<DeviceClaimDeps & { storePath: string; warn: ReturnType<typeof vi.fn<(message: string) => void>> }> {
     const dir = await mkdtemp(join(tmpdir(), 'device-claim-'))
-    return { machineId: async () => UUID, claim, storePath: join(dir, 'claims.json'), warn: vi.fn<(message: string) => void>() }
+    const storePath = join(dir, 'claims.json')
+    return { machineId: async () => UUID, claim, store: fileDeviceClaimStore(storePath), storePath, warn: vi.fn<(message: string) => void>() }
   }
 
   test('带设备哈希调一次;已认领过的账号不再调', async () => {
     const claim = vi.fn(async () => ({ status: 'granted', device_accounts: 1 }))
     const d = await deps(claim)
-    await expect(claimDeviceFreeCredits(d, auth)).resolves.toBe('granted')
-    await expect(claimDeviceFreeCredits(d, auth)).resolves.toBe('granted')
+    await expect(claimDeviceFreeCredits(d, auth)).resolves.toEqual({ status: 'granted', answered: true })
+    // 第二次是本机记账处里早就记下的,不是云端刚答的。
+    await expect(claimDeviceFreeCredits(d, auth)).resolves.toEqual({ status: 'granted', answered: false })
     expect(claim).toHaveBeenCalledTimes(1)
-    expect(claim).toHaveBeenCalledWith('token-1', deviceClaimHash(UUID))
+    expect(claim).toHaveBeenCalledWith('token-1', await deviceClaimHash(UUID))
+    expect(JSON.parse(await readFile(d.storePath, 'utf8'))).toEqual({ 'user-1': 'granted' })
   })
 
   test('device_full 记下供界面读,下次启动还会再问', async () => {
     const claim = vi.fn(async () => ({ status: 'device_full', device_accounts: 5 }))
     const d = await deps(claim)
     await claimDeviceFreeCredits(d, auth)
-    await expect(readDeviceClaimStatus(d.storePath, 'user-1')).resolves.toBe('device_full')
-    await expect(readDeviceClaimStatus(d.storePath, 'user-2')).resolves.toBeNull()
+    await expect(readDeviceClaimStatus(d.store, 'user-1')).resolves.toBe('device_full')
+    await expect(readDeviceClaimStatus(d.store, 'user-2')).resolves.toBeNull()
     await claimDeviceFreeCredits(d, auth)
     expect(claim).toHaveBeenCalledTimes(2)
   })
@@ -104,8 +108,24 @@ describe('认领', () => {
     await expect(claimDeviceFreeCredits(d, auth)).resolves.toBeNull()
     await expect(claimDeviceFreeCredits(d, auth)).resolves.toBeNull()
     expect(d.warn).toHaveBeenCalledTimes(2)
-    await expect(readDeviceClaimStatus(d.storePath, 'user-1')).resolves.toBeNull()
-    await expect(claimDeviceFreeCredits(d, auth)).resolves.toBe('already_claimed')
+    await expect(readDeviceClaimStatus(d.store, 'user-1')).resolves.toBeNull()
+    await expect(claimDeviceFreeCredits(d, auth)).resolves.toEqual({ status: 'already_claimed', answered: true })
+  })
+
+  test('两个账号的认领交错时,各自只写自己那一格(❌ 拿请求前的整份快照覆盖别人的)', async () => {
+    let releaseFirst!: () => void
+    const firstHeld = new Promise<void>(resolve => { releaseFirst = resolve })
+    const claim = vi.fn(async (token: string) => {
+      if (token === 'token-1') await firstHeld
+      return { status: 'granted', device_accounts: 1 }
+    })
+    const d = await deps(claim)
+    const first = claimDeviceFreeCredits(d, auth)
+    await vi.waitFor(() => expect(claim).toHaveBeenCalledTimes(1))
+    await claimDeviceFreeCredits(d, { userId: 'user-2', accessToken: 'token-2' })
+    releaseFirst()
+    await first
+    expect(JSON.parse(await readFile(d.storePath, 'utf8'))).toEqual({ 'user-1': 'granted', 'user-2': 'granted' })
   })
 
   test('取不到机器标识也不抛', async () => {

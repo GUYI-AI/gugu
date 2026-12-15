@@ -1,3 +1,4 @@
+import { machineArg } from './history-machine-arg';
 import { devicesModel } from '@/store/devicesCache';
 import { metadataSeparator } from '@/i18n/format'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
@@ -159,10 +160,6 @@ const SORT_OPTIONS: readonly SessionHistorySort[] = ['updated', 'added', 'title'
 type SectionPage = { rows: HistoryEntry[]; matched: number };
 
 /** rpcOn / onMachineEvent / openLink 里本机写 null。 */
-function machineArg(machine: string): string | null {
-  return machine === LOCAL_IMPORT_DEVICE ? null : machine;
-}
-
 function noop(): void {}
 
 // observer:名下机器上线 / 离线 / 改名、项目行变了时列表跟着变。

@@ -23,6 +23,7 @@ import './login/login.css'
 import { TeamAuthPane } from '@/features/team/TeamAuthPane'
 import { teamInvitation } from '@/features/team/invitation'
 import { useMobileShell } from '@/hooks/useMobileShell'
+import { usePhoneViewport } from '@/mobile/usePhoneViewport'
 
 const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
 function stepMotion(reduceMotion: boolean, enterFrom: number) {
@@ -36,6 +37,8 @@ function PrimaryButton({ disabled, loading, label }: { disabled: boolean; loadin
 }
 export function LoginPage() {
   const mobile = useMobileShell()
+  // The login page is outside the product's shell: it reads the keyboard itself (@@@phone-keyboard-inset).
+  usePhoneViewport(mobile)
   const { t, i18n } = useTranslation('main')
   const { t: tTeam } = useTranslation('team')
   const invitation = useSyncExternalStore(teamInvitation.subscribe, teamInvitation.getSnapshot)

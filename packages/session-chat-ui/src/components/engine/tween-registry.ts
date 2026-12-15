@@ -31,19 +31,7 @@ import type { Virtualizer } from '@session-chat/core/virtualizer';
 import { createRoot, createSignal, untrack } from 'solid-js';
 import type { Accessor, Setter } from 'solid-js';
 import { collapseAnimationDefaults } from './create-height-tween';
-
-// ── Easing ────────────────────────────────────────────────────────────────────
-
-function easeOutCubic(t: number): number {
-  return 1 - (1 - t) ** 3;
-}
-
-// ── Reduced-motion detection ──────────────────────────────────────────────────
-
-function defaultReducedMotion(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
+import { defaultReducedMotion, easeOutCubic } from './tween-defaults';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 

@@ -56,7 +56,7 @@ import { makeChatClient, makeIdentityClient } from '../supabase'
 import { mountGroupFolder, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
 import { agentsForOwner } from '@gugu/core/local/state/agentOwner'
 import { AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY } from '@gugu/core/local/state/agentCloudIdentity'
-import { emdashAgentRegistry, registerEmdashAgent, unregisterEmdashAgent } from './emdash-agent-registry'
+import { registerEmdashAgent, unregisterEmdashAgent } from './emdash-agent-registry'
 // #5419 撤回一行没落地的本机身份 = 释放它的本机足迹,与「owner 删 agent」「回收器收 agent」
 // 是同一个动作的第三条驱动 ⇒ 用同一个实现。
 import { releaseAgentLocalFootprint } from './agent-local-footprint'
@@ -76,7 +76,6 @@ import {
   SESSIONPAGE_GROUP_CHAT_CACHE_KEY,
   SESSIONPAGE_DIRECT_CHAT_CACHE_KEY as DIRECT_CHAT_CACHE_KEY,
   SESSIONPAGE_OWNER_CACHE_KEY,
-  SESSIONPAGE_PARKED_SESSION_CACHE_KEY,
   SESSIONPAGE_PROJECT_CACHE_KEY,
 } from '@main/core/sessionpage/sessionpage-session-agent'
 
@@ -89,7 +88,6 @@ const GROUP_CACHE_KEY = SESSIONPAGE_GROUP_CHAT_CACHE_KEY
 export const PROJECT_CACHE_KEY = SESSIONPAGE_PROJECT_CACHE_KEY
 const PROVIDER_CACHE_KEY = 'sessionpage_provider_id'
 export const OWNER_CACHE_KEY = SESSIONPAGE_OWNER_CACHE_KEY
-export const PARKED_SESSION_CACHE_KEY = SESSIONPAGE_PARKED_SESSION_CACHE_KEY
 const SURFACE_CACHE_KEY = 'sessionpage_session_surface'
 /**
  * #5331 公网身份落地状态:'pending'(本机身份已起、云端那一发在后台跑)/ 'ready' / 'failed'。
@@ -129,28 +127,6 @@ function rosterProjectIdFor(rawProjectId: string | null | undefined, env: NodeJS
 }
 
 export { defaultTaskAgentName, refreshAgentNamingFacts } from './agent-naming'
-
-/**
- * #5323 「这个 agent 有没有 owner 私聊」的短时记忆。
- *
- * 一次会话启动会跑**两遍**供给(ACP/PTY 钩子一遍、opencode serve/attach 这类 sidecar 再一遍;
- * `provisionSessionpageAgentForSession` 本就是幂等的)。第二遍走复用路径,而复用路径按设计要**查一次**
- * 私聊——那是给 resume 用的(owner 可能在两次会话之间自己开了私聊)。可这两遍只隔 1.4 秒,
- * 那 1.4 秒里开不出一条私聊,这一查是白白的一次云往返(真机实测 394 ms)。
- *
- * ⚠️ 只记很短一段:超过 TTL 就照旧去查,resume 的语义一个字没变。❌ 别改成进程级长缓存 ——
- * 「没有私聊」是会变的事实,记久了就把 owner 新开的私聊锚丢了。
- */
-const DIRECT_CHAT_MEMO_TTL_MS = 30_000
-const directChatMemo = new Map<string, { chatId: string; at: number }>()
-
-async function findOwnerDirectChatMemoized(accessToken: string, agentUserId: string): Promise<string> {
-  const hit = directChatMemo.get(agentUserId)
-  if (hit && Date.now() - hit.at < DIRECT_CHAT_MEMO_TTL_MS) return hit.chatId
-  const chatId = await findOwnerDirectChat(accessToken, agentUserId)
-  directChatMemo.set(agentUserId, { chatId, at: Date.now() })
-  return chatId
-}
 
 /** The slice of the session-page session-start info this module needs. */
 export interface SessionpageSessionInfo {
@@ -213,7 +189,7 @@ export interface SessionpageProvisionDeps {
   birthExpertOf?: (sessionId: string) => Promise<BirthExpert | null | undefined>
   /**
    * #4277 老名册行没记 owner:问云端一次「这个 agent 归当前账号吗」。缺席 ⇒ 按「归我」认领(老行为,
-   * 单账号机器上永远正确);在场 ⇒ 别家的行被停放、当前账号自己登记一个。
+   * 单账号机器上永远正确);不归 ⇒ 这条会话是别的账号的,拒绝。
    */
   isAgentOwnedByCurrentUser?: (agentUserId: string) => Promise<boolean>
   /**
@@ -474,7 +450,7 @@ export async function sessionpageAgentSessionForStart(agentUserId: string, owner
   const agent = agentsForOwner(await listAgents(), null, { includeArchived: true }).find((row) => row.gugu_user_id === agentUserId)
   if (!agent) return undefined
   if (!agentsForOwner([agent], ownerUserId, { includeArchived: true }).length) throw new Error('agent.create roster owner mismatch')
-  return cacheString(agent.cache, SESSION_CACHE_KEY) || cacheString(agent.cache, PARKED_SESSION_CACHE_KEY) || undefined
+  return cacheString(agent.cache, SESSION_CACHE_KEY) || undefined
 }
 
 /**
@@ -538,7 +514,7 @@ async function adoptSessionpageAgentIdentityLocked(
   if (!displayName) throw new Error(`session-page agent provisioning: ${guguAgentUserId} has no display name`)
   // @@@no-auto-dm — 调用方显式给了 chat(对话页建号那条路会给)就用它;否则只**查**已有私聊,查不到
   // 就是 ''(这个 agent 目前没有私聊,也不该为它凭空开一条)。
-  const chatId = info.chatId?.trim() || await findOwnerDirectChatMemoized(auth.accessToken, guguAgentUserId)
+  const chatId = info.chatId?.trim() || await findOwnerDirectChat(auth.accessToken, guguAgentUserId)
   mark('direct-chat-resolved')
   // #4277 每一行都记 owner:这个身份是拿当前账号复用的。
   // A bound identity keeps its own name; the session's pending-bind name only names a new identity.
@@ -565,6 +541,47 @@ async function adoptSessionpageAgentIdentityLocked(
   )
   mark('runtime-session-written')
   return { guguAgentUserId, chatId, displayName }
+}
+
+/** @@@one-provision - The identity the session's start bound (session-life's identity stage), for every other caller: read only. */
+export async function readSessionpageAgentBinding(
+  info: Pick<SessionpageSessionInfo, 'sessionId' | 'sourceSessionId' | 'providerId' | 'surface'>,
+  deps: Pick<SessionpageProvisionDeps, 'getAuth' | 'env' | 'birthGroupOf'>,
+  caller: string,
+  unbound?: () => Promise<void>,
+): Promise<ProvisionedSessionpageAgent | null> {
+  const { sessionId } = info
+  if ((info.sourceSessionId?.trim() || sessionId) !== sessionId || !canProvisionSessionpageAgent(info.providerId, info.surface)) return null
+  const owner = (await deps.getAuth())?.userId
+  if (!owner) throw new Error(`${caller}: session ${sessionId}: owner not authenticated`)
+  const read = await readBindingOf(info, deps, owner)
+  if (read !== undefined) return read
+  if (!unbound) throw new Error(`${caller}: session ${sessionId} has no gugu identity: only its start binds one`)
+  await unbound() // the address of a session no start has bound: it is started, and read again once bound
+  // Read again only as the account that asked: a sign-out or account change meanwhile fails the read.
+  if ((await deps.getAuth())?.userId !== owner) throw new Error(`${caller}: session ${sessionId}: the account changed while its start bound an identity`)
+  const bound = await readBindingOf(info, deps, owner)
+  if (bound === undefined) throw new Error(`${caller}: session ${sessionId} has no gugu identity after its start bound one`)
+  return bound
+}
+
+/** `undefined`: no binding of `owner` for the session; null: removed by its owner (@@@4526). */
+async function readBindingOf(
+  info: Pick<SessionpageSessionInfo, 'sessionId'>, deps: Pick<SessionpageProvisionDeps, 'env' | 'birthGroupOf'>, owner: string,
+): Promise<ProvisionedSessionpageAgent | null | undefined> {
+  const { sessionId } = info
+  const env = deps.env ?? process.env
+  const row = (await listAgents(env, { includeGuests: true })).find((agent) =>
+    cacheString(agent.cache, SESSION_CACHE_KEY) === sessionId && cacheString(agent.cache, OWNER_CACHE_KEY) === owner
+    && agent.status !== 'archived')
+  if (!row?.gugu_user_id) return (await listReapedAgentsForSession(sessionId, env, owner)).length ? null : undefined
+  const { directChatId } = resolveCachedSessionpageChats(row)
+  const seat = birthChatSeat(row, (await deps.birthGroupOf?.(sessionId))?.chatId)
+  return {
+    guguAgentUserId: row.gugu_user_id, chatId: directChatId, ...(seat ? { chatContext: seat } : {}),
+    ...(cloudStateByAgent.get(row.gugu_user_id) === 'pending' ? { agentIdentityFacts: { specialFocus: null } } : {}),
+    event: { sessionId, agentUserId: row.gugu_user_id, displayName: row.name ?? '', chatId: directChatId },
+  }
 }
 
 /**
@@ -672,12 +689,12 @@ async function provisionLockedBody(
 ): Promise<ProvisionedSessionpageAgent> {
   const { env, mark } = ctx
 
-  // Reuse by conversation and current owner. Park a different owner's binding before restoring or minting ours.
+  // Reuse by conversation and current owner; a session bound to another account's agent is refused.
   const ownerAuth = await deps.getAuth()
   if (!ownerAuth?.userId) throw new Error('session-page agent provisioning: owner not authenticated')
   const roster = await listAgents(env, { includeGuests: true })
   mark('roster-loaded', { rosterSize: roster.length })
-  const existing = await resolveOwnedBindingForSession(roster, info.sessionId, ownerAuth, deps, env)
+  const existing = await resolveOwnedBindingForSession(roster, info.sessionId, ownerAuth.userId, deps)
   mark('owner-binding-resolved', { found: Boolean(existing) })
   if (existing) return reuseSessionpageAgentBinding(info, deps, deliveryOwnerKind, ctx, ownerAuth, existing)
   return provisionNewSessionpageAgentBinding(info, deps, deliveryOwnerKind, ctx, ownerAuth, roster)
@@ -705,9 +722,9 @@ async function reuseSessionpageAgentBinding(
     })
   }
   mark('reuse-chats-resolved')
-  // A pre-cloud roster row has no stored state; its identity already landed.
+  // A pre-cloud roster row has no stored state; its identity already landed. Only a mint not begun here or failed is retried.
   const landed = !['pending', 'failed'].includes(cacheString(existing.cache, CLOUD_STATE_CACHE_KEY))
-  if (!landed) retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing)
+  if (!landed && (cloudStateByAgent.get(existing.gugu_user_id) ?? 'failed') === 'failed') retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing)
   // Group/DM bindings belong to their writers, not to this earlier roster snapshot. Only convert legacy DM storage.
   const updated = await updateAgentIfPresent({ guguUserId: existing.gugu_user_id }, current => ({
     ...(existing.status === 'archived' && current.status === 'archived' ? { status: 'idle' } : {}),
@@ -725,11 +742,11 @@ async function reuseSessionpageAgentBinding(
   if (!updated) throw new Error(`Agent '${existing.gugu_user_id}' does not exist`)
   const directChatId = cacheString(updated.cache, DIRECT_CHAT_CACHE_KEY)
   mark('reuse-roster-updated')
-  await prepareSessionpageDeliveryOwner(deliveryOwnerKind, {
+  const prepared = await prepareSessionpageDeliveryOwner(deliveryOwnerKind, {
     guguAgentUserId: existing.gugu_user_id,
     sessionId: info.sessionId,
   }, { providerId: info.providerId })
-  mark('reuse-delivery-owner-ready')
+  mark('reuse-delivery-owner-ready', { prepared })
   const event = {
     sessionId: info.sessionId,
     agentUserId: existing.gugu_user_id,
@@ -847,7 +864,6 @@ async function provisionNewSessionpageAgentBinding(
       cache: {
         [DIRECT_CHAT_CACHE_KEY]: directChatId,
         [SESSION_CACHE_KEY]: info.sessionId,
-        [PARKED_SESSION_CACHE_KEY]: null,
         [GROUP_CACHE_KEY]: '',
         [PROJECT_CACHE_KEY]: projectId,
         [PROVIDER_CACHE_KEY]: info.providerId,
@@ -919,8 +935,6 @@ async function provisionFreshLocalFirst(
   const displayName = uniqueAgentDisplayName(rosterNames, requested)
   noteAgentName(ownerAuth.userId, displayName, label)
   const guguAgentUserId = randomUUID()
-  // 刚铸出来的身份必然没有私聊(@@@no-auto-dm)。
-  directChatMemo.set(guguAgentUserId, { chatId: '', at: Date.now() })
   cloudStateByAgent.set(guguAgentUserId, 'pending')
   await createAgent(
     { name: displayName, agent_type: agentType, path: info.cwd || '', gugu_user_id: guguAgentUserId, prompt: '' },
@@ -1169,7 +1183,7 @@ function startReuseBackfill(job: {
         groupChatId = ''
       }
     }
-    if (!directChatId) directChatId = await findOwnerDirectChatMemoized(job.accessToken, job.agentUserId)
+    if (!directChatId) directChatId = await findOwnerDirectChat(job.accessToken, job.agentUserId)
     if (groupChatId === job.groupChatId && directChatId === job.directChatId) return
     await job.afterBinding
     // Compare and update each key independently: a late DM lookup cannot erase a group landed in the meantime,
@@ -1208,74 +1222,26 @@ const reuseBackfillByAgent = new Map<string, Promise<void>>()
 type RosterRow = Awaited<ReturnType<typeof listAgents>>[number]
 
 /**
- * #4277 按(会话, 当前账号)找名册行。返回可直接走复用路径的那一行(绑定已在 emdash_session_id 上),
- * 或 undefined(该为当前账号新登记)。副作用只有两种:把别家的活动行停放、把自己停放过的行恢复。
- *
- * 判「归谁」:行上记了 owner 就认它;老行没记 ⇒ 有探针就问云端一次,没探针按「归我」认领。
+ * The roster row bound to this session for the current account, or undefined (this account mints its own).
+ * Each account has its own session database (session-data-dir.ts), so a bound row of another account is only met in
+ * data shared before that split: it is refused, never re-bound. An old row without a recorded owner is asked of the
+ * cloud once (no probe: this account's).
  */
 async function resolveOwnedBindingForSession(
   roster: RosterRow[],
   sessionId: string,
-  ownerAuth: { accessToken: string; refreshToken: string; userId: string },
+  ownerUserId: string,
   deps: SessionpageProvisionDeps,
-  env: NodeJS.ProcessEnv,
 ): Promise<RosterRow | undefined> {
-  const ownerUserId = ownerAuth.userId
-  const isMine = async (agent: RosterRow): Promise<boolean> => {
-    const recorded = cacheString(agent.cache, OWNER_CACHE_KEY)
-    if (recorded) return agentsForOwner([agent], ownerUserId, { includeArchived: true }).length > 0
-    if (!deps.isAgentOwnedByCurrentUser) return true
-    return deps.isAgentOwnedByCurrentUser(agent.gugu_user_id)
-  }
-
-  roster = agentsForOwner(roster, null, { includeArchived: true })
-  const active = roster.find(
+  const bound = agentsForOwner(roster, null, { includeArchived: true }).find(
     (agent) => agent.gugu_user_id && cacheString(agent.cache, SESSION_CACHE_KEY) === sessionId,
   )
-  if (active) {
-    if (await isMine(active)) return active
-    await parkSessionpageAgentBinding(active, sessionId, env)
-  }
-  for (const parked of roster) {
-    if (!parked.gugu_user_id || parked === active) continue
-    if (cacheString(parked.cache, PARKED_SESSION_CACHE_KEY) !== sessionId) continue
-    if (!(await isMine(parked))) continue
-    return unparkSessionpageAgentBinding(parked, sessionId, ownerAuth, env)
-  }
-  return undefined
-}
-
-/** 停放:绑定挪到 parked 格、摘掉进程内的投递注册与 registry 项。名册行、云端身份一字不动。 */
-async function parkSessionpageAgentBinding(agent: RosterRow, sessionId: string, env: NodeJS.ProcessEnv): Promise<void> {
-  await updateAgent({ guguUserId: agent.gugu_user_id }, { cache: { [SESSION_CACHE_KEY]: null, [PARKED_SESSION_CACHE_KEY]: sessionId } }, env)
-  emdashAgentRegistry.unregister(agent.gugu_user_id)
-  unregisterLocalSessionDeliveryForAgent(agent.gugu_user_id, sessionId)
-  createLogger('sessionpage/provision').info(
-    { sessionId, agentUserId: agent.gugu_user_id },
-    '#4277 parked another account agent binding; the current account gets its own',
-  )
-}
-
-/** 恢复:自己停放过的行把绑定挪回来。复用路径随后重新登记投递归属与 registry。
- *  换账号时运行态文件已被清(clearLocalAgentRuntimesForOwnerChange),这里用当下的 token 重写一份。 */
-async function unparkSessionpageAgentBinding(
-  agent: RosterRow,
-  sessionId: string,
-  ownerAuth: { accessToken: string; refreshToken: string; userId: string },
-  env: NodeJS.ProcessEnv,
-): Promise<RosterRow> {
-  const { cache } = await updateAgent({ guguUserId: agent.gugu_user_id }, {
-    cache: { [PARKED_SESSION_CACHE_KEY]: null, [SESSION_CACHE_KEY]: sessionId, [OWNER_CACHE_KEY]: ownerAuth.userId },
-  }, env)
-  await writeAgentRuntimeSession(
-    { accessToken: ownerAuth.accessToken, refreshToken: ownerAuth.refreshToken, agentUserId: agent.gugu_user_id },
-    env,
-  )
-  createLogger('sessionpage/provision').info(
-    { sessionId, agentUserId: agent.gugu_user_id },
-    '#4277 restored the current account parked agent binding',
-  )
-  return { ...agent, cache }
+  if (!bound) return undefined
+  const recorded = cacheString(bound.cache, OWNER_CACHE_KEY)
+  const mine = recorded ? recorded === ownerUserId
+    : !deps.isAgentOwnedByCurrentUser || await deps.isAgentOwnedByCurrentUser(bound.gugu_user_id)
+  if (!mine) throw new Error(`Session ${sessionId} belongs to another account`)
+  return bound
 }
 
 /**
