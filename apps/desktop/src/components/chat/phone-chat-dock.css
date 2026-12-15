@@ -1,4 +1,4 @@
-/* U4 removes the generic slot gutter on phones; the native safe area still belongs to the dock. */
+/* The slot already supplies 8px below the composer; the phone wrapper supplies only the native safe area. */
 .gg-phone-chat-dock { --phone-composer-bottom-pad: env(safe-area-inset-bottom); }
 /* The phone chat has one continuous opaque dock; its overlay still lets the transcript scroll. */
 [data-phone-chat-surface] .gg-phone-chat-dock { background-color: var(--bg); }
@@ -17,8 +17,7 @@
 
 /* The open picker contains the bottom safe area itself. Do not leave either wrapper gap outside it. */
 [data-chat-bottom-dock][data-phone-composer-flow] { --phone-composer-bottom-pad: 0px; }
-.gg-phone-chat-dock > :last-child,
-[data-phone-shell] [data-agent-conversation] [data-chat-composer-placement='bottom'] > :last-child { padding-bottom: 0; }
+[data-chat-bottom-dock][data-phone-composer-flow] > :last-child { padding-bottom: 0; }
 /* The same 8px editor gap stays above the in-flow picker when it replaces the native keyboard. */
 [data-chat-bottom-dock][data-phone-composer-flow] .gg-phone-composer-panel { margin-top: 8px; }
 
@@ -62,11 +61,15 @@
 
 [data-agent-conversation] [data-slot='composer'].gg-work-permissions[data-phone-menu-row] [data-slot='composer-actions-start'] > button.gg-composer-permission-trigger { display: none; }
 
-/* Android U13: only the actual group composer uses a 28px rail separated by 2px. */
+/* Android U13: only the actual group composer uses a 28px rail separated by 2px and ends on the safe area.
+   The slot gutter it drops is the same gap the expanded editor and the picker floor leave below. */
 :root[data-native-android] [data-phone-group-chat] .gg-phone-chat-dock {
   --gg-phone-room-rail-height: 28px;
   --gg-phone-room-rail-gap: 2px;
+  --gg-phone-room-rail-icon: 20px;
+  --gg-phone-dock-gutter: 0px;
 }
+:root[data-native-android] [data-phone-group-chat] .gg-phone-chat-dock > :last-child { padding-bottom: 0; }
 /* The gap belongs outside the measured rail; a child margin makes the wrapper 30px tall. */
 :root[data-native-android] [data-phone-group-chat] .gg-phone-chat-dock
 [data-slot='composer']:not([data-phone-expanded], [data-phone-panel-open]) .gg-phone-room-controls {

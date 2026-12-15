@@ -62,7 +62,7 @@ it.each([true])('group=%s: the session controls stay visible without moving or r
   expect(harness!.container.querySelector('[data-phone-attachment]')).not.toBeNull()
   const blur = vi.fn(), ended = vi.fn(); editor.addEventListener('blur', blur); editor.addEventListener('compositionend', ended)
   editor.focus(); editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: 'zhong' }))
-  expect(row.getBoundingClientRect().height).toBe(32)
+  expect(row.getBoundingClientRect().height).toBe(40)
   expect(row.hidden).toBe(false)
   expect(input.getBoundingClientRect().top).toBe(initialTop)
   expect(input.querySelector('[contenteditable]')).toBe(editor)
@@ -70,7 +70,7 @@ it.each([true])('group=%s: the session controls stay visible without moving or r
   expect(viewport.getBoundingClientRect().bottom).toBe(dock.getBoundingClientRect().bottom)
   if (group) expect(harness.container.querySelector('[data-running-bar-slot]')!.getBoundingClientRect().bottom).toBeLessThan(viewport.getBoundingClientRect().bottom)
   editor.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中' })); editor.blur()
-  expect(row.getBoundingClientRect().height).toBe(32)
+  expect(row.getBoundingClientRect().height).toBe(40)
   expect(input.getBoundingClientRect().top).toBe(initialTop)
 })
 

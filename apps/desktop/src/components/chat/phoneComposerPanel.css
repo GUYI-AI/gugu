@@ -1,8 +1,8 @@
 /* The shared host exposes the session row's space to its one tray. During IME overlap the tray body can
    be hidden, but opening and closing still hand off that space using the same keyboard motion. */
 :has(> .gg-phone-composer-panel):has(> [data-slot='composer'][data-phone-panel-open] [data-phone-composer-controls]:not([hidden])) {
-  /* The picker keeps its 8px upper gap, so 24px replaces the closed 32px rail without a jump. */
-  --gg-phone-picker-row-floor: calc(var(--gg-phone-room-rail-height, 32px) + var(--gg-phone-room-rail-gap, 0px) - 8px);
+  /* The picker keeps its 8px upper gap; the rail and the slot gutter below it hand over their space without a jump. */
+  --gg-phone-picker-row-floor: calc(var(--gg-phone-room-rail-height, 40px) + var(--gg-phone-room-rail-gap, 0px) + var(--gg-phone-dock-gutter, 8px) - 8px);
 }
 
 /* The keyboard's slot, measured: both pickers fill the same height (use-phone-picker-transition.ts). */

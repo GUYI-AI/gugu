@@ -11,6 +11,7 @@ import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
 import { PhoneComposerControl, PhoneComposerControlRow } from '@/mobile/composer/PhoneComposerControls'
+import { PhoneWorkGlyph } from '@/mobile/composer/PhoneSessionGlyphs'
 import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
 import { ThemeProvider } from '@/store/theme'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
@@ -155,7 +156,7 @@ async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: bo
       { id: 'sample-queued', text: '再核一次 347 宽的设置页。' },
     ] : [] }} deviceId="wechat-fixture-host" sessionId={sessionId} agentName="Codex" agentUserId="fixture-agent" harness="codex"
       // The phone page's own arrangement: Work below the draft owns permissions even during editing.
-      sessionRuntime="acp" permissionsInWork={phone} composerControls={phone ? () => <PhoneComposerControlRow><PhoneComposerControl data-session-work="" label="Work" testId="agent-watch-create-model-device" onClick={() => {}} /></PhoneComposerControlRow> : undefined} respondingItemId={null} onRespond={vi.fn()} onSend={onAgentSend} pendingSends={[]} sending={false}
+      sessionRuntime="acp" permissionsInWork={phone} composerControls={phone ? () => <PhoneComposerControlRow><PhoneComposerControl data-session-work="" label="Work" icon={<PhoneWorkGlyph />} testId="agent-watch-create-model-device" onClick={() => {}} /></PhoneComposerControlRow> : undefined} respondingItemId={null} onRespond={vi.fn()} onSend={onAgentSend} pendingSends={[]} sending={false}
       agentWorking={queued} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} nativeRecord />
   </AgentWatchScreen>
   const phonePage = surface === 'im' ? <PhoneChatPage ref={createRef<PhoneChatPageHandle>()} mobile shown enabled desktopShown={false}
@@ -312,10 +313,10 @@ it.each([
   const shot = (state: string) => capture(`${width}-${theme}-${state}`)
   // The chat header is covered independently in phone-chat-layout.test.tsx.
   const topicControl = root.querySelector<HTMLElement>('[data-testid="phone-room-topics"]')!
-  expect(topicControl.getBoundingClientRect().height).toBe(32)
+  expect(topicControl.getBoundingClientRect().height).toBe(40)
   expect(topicControl.getBoundingClientRect().width).toBe(44)
   expect(topicControl.querySelector('[data-phone-menu-direction]')).toBeNull()
-  expect(topicControl.querySelector('svg')!.getBoundingClientRect().height).toBe(20)
+  expect(topicControl.querySelector('svg')!.getBoundingClientRect().height).toBe(24)
   expect(topicControl.getBoundingClientRect().top).toBeGreaterThanOrEqual(u.get('[data-slot="composer-bar"]').getBoundingClientRect().bottom)
   const bubbles = [...root.querySelectorAll('[data-phone-chat-bubble]')].map(node => node.getBoundingClientRect())
   expect(bubbles).toHaveLength(5)
@@ -340,7 +341,7 @@ it.each([
   expect(u.expression().querySelector('svg path')!.getAttribute('d')).toBe('M8 14s1.5 2 4 2 4-2 4-2')
   expect(paperclip!.querySelector('svg path')!.getAttribute('d')).toContain('m16 6-8.41 8.59')
   await setText(u.editor, one)
-  expect(topicControl.getBoundingClientRect().height).toBe(32)
+  expect(topicControl.getBoundingClientRect().height).toBe(40)
   expect(u.attach()).toBe(paperclip)
   expect(u.send()).not.toBeNull()
   expect(u.snapshot().height).toBe(48)
@@ -352,7 +353,7 @@ it.each([
   await shot('one')
   await setText(u.editor, '第一行<br>第二行<br>第三行')
   const stacked = u.snapshot()
-  expect(topicControl.getBoundingClientRect().height).toBe(32)
+  expect(topicControl.getBoundingClientRect().height).toBe(40)
   expect([...independentActions.querySelectorAll(':scope > button')]).toEqual([u.mic, u.expression(), paperclip, u.send()])
   expect(stacked.height).toBe(132)
   expect(stacked.width).toBe(width - 56)
@@ -373,7 +374,7 @@ it.each([
   await until('the chat editor finishes collapsing', () => !root.querySelector('[data-phone-expanded]'))
   await setText(u.editor, '第一行<br>第二行<br>第三行<br>第四行<br>第五行<br>第六行')
   expect(u.snapshot().height).toBe(156)
-  expect(topicControl.getBoundingClientRect().height).toBe(32)
+  expect(topicControl.getBoundingClientRect().height).toBe(40)
   expect(u.input.scrollHeight).toBeGreaterThan(u.input.clientHeight)
   await shot('long')
   await setText(u.editor, one)
@@ -519,12 +520,12 @@ it.each([347, 390])('keeps one bottom gap when the safe area closes for the keyb
     await page.viewport(width, 844)
     await safeArea(24)
     await settle()
-    expect(bottomGap()).toBe(24)
+    expect(bottomGap()).toBe(32)
     await act(async () => { u.editor.focus(); window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: true })) })
     await safeArea(0)
     await page.viewport(width, 524)
     await settle()
-    expect(bottomGap()).toBe(0)
+    expect(bottomGap()).toBe(8)
   } finally {
     await safeArea(0)
     await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })); u.editor.blur() })
@@ -837,7 +838,7 @@ it.each([
     await page.elementLocator(u.expression()).click()
     await until('picker mounted under the native keyboard', () => !!panel())
     expect(top()).toBeGreaterThanOrEqual(keyboardTop)
-    expect(top()).toBeLessThanOrEqual(keyboardTop + 24)
+    expect(top()).toBeLessThanOrEqual(keyboardTop + 40)
     await keyboard(false)
     await page.viewport(width, 808)
     await safeArea(24)
@@ -845,10 +846,10 @@ it.each([
     const controls = u.get('[data-phone-composer-controls]')
     await until('the session controls are folded', () => controls.getBoundingClientRect().height === 0)
     expect(panel()!.getBoundingClientRect().top - u.input.getBoundingClientRect().bottom).toBe(8)
-    expect(top()).toBe(keyboardTop + 24)
+    expect(top()).toBe(keyboardTop + 40)
     await page.elementLocator(u.attach()).click()
     await until('attachment content replaces the emoji content', () => !!root.querySelector('[data-testid="chat-composer-attach-panel"]'))
-    expect(top()).toBe(keyboardTop + 24)
+    expect(top()).toBe(keyboardTop + 40)
     await page.elementLocator(u.attach()).click()
     await until('original editor regains focus', () => document.activeElement === u.editor)
     if (ime === 'first') await keyboard(true)
@@ -857,7 +858,7 @@ it.each([
     await until('the shell already lost the keyboard height', () => root.querySelector('.gg-phone-viewport-shell')!.getBoundingClientRect().height === 488)
     expect(top(), 'the tray must not reserve the same 320px again before the IME event').toBeGreaterThanOrEqual(keyboardTop)
     if (ime === 'late') await keyboard(true)
-    await until('keyboard owns the slot again', () => !panel() && controls.getBoundingClientRect().height === 32)
+    await until('keyboard owns the slot again', () => !panel() && controls.getBoundingClientRect().height === 40)
     expect(top()).toBe(keyboardTop)
     expect(root.querySelector('[contenteditable]')).toBe(u.editor)
   } finally {
@@ -874,7 +875,7 @@ it('C F40 motion: one picker height replaces the session row on the measured vie
   const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
   const top = () => u.input.getBoundingClientRect().top
   const home = top()
-  expect(row.getBoundingClientRect().height).toBe(32)
+  expect(row.getBoundingClientRect().height).toBe(40)
   await capture('C-F40-motion-00-closed-348x694')
 
   await act(async () => { u.expression().click() })
@@ -890,7 +891,7 @@ it('C F40 motion: one picker height replaces the session row on the measured vie
       const size = tray.getBoundingClientRect().height
       samples.push(size)
       expect(row.getBoundingClientRect().height).toBe(0)
-      expect(top() + size).toBeCloseTo(home + 24, 0)
+      expect(top() + size).toBeCloseTo(home + 40, 0)
       await capture(`C-F40-motion-${name}-${Math.round(time)}ms-348x694`)
     }
     expect(samples[0]).toBeCloseTo(start, 0)
@@ -899,11 +900,11 @@ it('C F40 motion: one picker height replaces the session row on the measured vie
     expect(samples[1]).toBeLessThan(Math.max(start, end))
     move.finish()
   }
-  await track('01-open', 24, 296)
+  await track('01-open', 40, 296)
   await until('emoji tray reached its final height', () => panel()?.getBoundingClientRect().height === 296)
   await act(async () => { pressBack() })
-  await track('02-close', 296, 24)
-  await until('the row retakes the slot after the last frame', () => !panel() && row.getBoundingClientRect().height === 32)
+  await track('02-close', 296, 40)
+  await until('the row retakes the slot after the last frame', () => !panel() && row.getBoundingClientRect().height === 40)
   expect(top()).toBeCloseTo(home, 0)
   await capture('C-F40-motion-03-closed-348x694')
 })
@@ -970,9 +971,9 @@ it.each(phones)('$surface: keeps session controls below a full-width card and ab
       const bar = u.get('[data-slot="composer-bar"]').getBoundingClientRect()
       const row = u.get('[data-phone-composer-controls]').getBoundingClientRect()
       expect(bar.width).toBe(width - 24)
-      expect(row.height).toBe(32)
+      expect(row.height).toBe(40)
       expect(row.top).toBe(bar.bottom)
-      expect(row.bottom).toBe(height)
+      expect(row.bottom).toBe(height - 8)
       expect(u.editor.getBoundingClientRect().left).toBe(bar.left + 16)
       const keys = [u.mic, u.expression(), u.attach(), ...(raised ? [u.send()] : [])]
       expect([...u.get('[data-slot="composer-phone-chat-tools"]').querySelectorAll(':scope > button')]).toEqual(keys)
@@ -991,9 +992,9 @@ it.each(phones)('$surface: keeps session controls below a full-width card and ab
       for (const [index, button] of actions.entries()) {
         const box = button.getBoundingClientRect()
         expect(box.left).toBeCloseTo(row.left + gap * (index + 1) + 44 * index, 1)
-        expect([box.width, box.height, box.top]).toEqual([44, 32, row.top])
+        expect([box.width, box.height, box.top]).toEqual([44, 40, row.top])
         const icon = button.querySelector('svg')!.getBoundingClientRect()
-        expect([icon.width, icon.height, icon.top - row.top]).toEqual([20, 20, 6])
+        expect([icon.width, icon.height, icon.top - row.top]).toEqual([24, 24, 8])
         expect(button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))).toBe(true)
       }
       if (surface === 'agent') expect(permission.checkVisibility()).toBe(false)
