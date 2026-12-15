@@ -8,12 +8,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 
-/** Shared packaged runtime setup for the trial runner and the persistent phone host. */
+/** Packaged runtime setup for the persistent phone host. */
 final class GuguAgentRuntime {
     static synchronized Process start(Context context, String owner) throws Exception {
-        return start(context, owner, false);
-    }
-    static synchronized Process start(Context context, String owner, boolean persistentHost) throws Exception {
         AccountClosurePreparation.requireOpen(context, owner);
         File root = new File(context.getFilesDir(), "embedded-node");
         long installed = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
@@ -33,9 +30,7 @@ final class GuguAgentRuntime {
                 if (error != null) android.util.Log.w("GuguAgentRuntime", "Unable to remove previous runtime " + old.getName(), error);
             }
         }
-        File home = persistentHost
-            ? new File(context.getNoBackupFilesDir(), "phone-agent-runtime/" + GuguAgentHostPolicy.owner(owner))
-            : new File(context.getFilesDir(), "phone-agent/" + GuguAgentHostPolicy.owner(owner));
+        File home = new File(context.getNoBackupFilesDir(), "phone-agent-runtime/" + GuguAgentHostPolicy.owner(owner));
         if (!home.isDirectory() && !home.mkdirs()) throw new IllegalStateException("无法创建手机智能体目录");
         ProcessBuilder builder = new ProcessBuilder(new File(context.getApplicationInfo().nativeLibraryDir, "libgugu_node.so").getPath(), new File(runtime, "agent.mjs").getPath());
         builder.directory(home);
