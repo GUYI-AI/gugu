@@ -324,7 +324,7 @@ export function createAccountList(at: {
     const held = imSelectors.identitiesById(repository.snapshot())
     const gonePeople: Identity[] = [], gone: string[] = []
     const listed = ownedAgents.isFetching() || ownedAgents.peekValue() !== undefined
-    let mine = false, removedMine = false
+    const changedOwned = new Set<string>()
     for (const { event, payload } of operations) {
       const raw = payload as Record<string, unknown>, alias = readAliasChange(payload)
       if (alias) {
@@ -335,14 +335,13 @@ export function createAccountList(at: {
       if (event !== 'agent_changed') continue
       const id = text(raw, 'agent_user_id', event), person = held[id], removed_at = readIdentityRemoval(payload)
       const known = person?.owner_user_id === viewerId || !!ownedAgents.peekValue()?.includes(id)
-      if (known) mine = true
-      if (known && removed_at) removedMine = true
+      if (known) changedOwned.add(id)
       if (removed_at) gone.push(id)
       if (person && removed_at) gonePeople.push({ ...person, removed_at })
       else if (!removed_at && (person || listed)) { owed.add(id); if (!person && !known) maybeMine.add(id) }
     }
     if (gone.length) placeOwnedAgents(viewerId, gone, [])
-    if (mine) ownedAgentsChanged(removedMine)
+    if (changedOwned.size) ownedAgentsChanged(gone.some(id => changedOwned.has(id)))
     readOwed()
     if (gonePeople.length) await repository.putIdentities(gonePeople)
   }
