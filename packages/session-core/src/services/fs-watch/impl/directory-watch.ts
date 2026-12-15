@@ -2,7 +2,6 @@ import { existsSync, statSync, watch as fsWatch, type FSWatcher, type Stats } fr
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { IDisposable } from '@gugu/session-shared';
-import type { BeginStream } from './fsevents-daemon';
 import type { WatchEvent } from '../api';
 import { MAX_RESUBSCRIBE_DELAY_MS, RESUBSCRIBE_DELAY_MS } from './native-watch';
 
@@ -37,8 +36,7 @@ export class DirectoryWatch implements IDisposable {
     resync: () => void,
     onError: (context: string, error: unknown) => void,
     /** Record streams fail at a real watch failure; they must never fall back to a retry clock. */
-    private readonly recover = true,
-    private readonly beginStream?: BeginStream
+    private readonly recover = true
   ) {
     this.root = root;
     this.deliver = deliver;
@@ -61,12 +59,6 @@ export class DirectoryWatch implements IDisposable {
     this.closeWatcher();
   }
 
-  invalidate(): void {
-    if (!this.watcher) return;
-    this.closeWatcher();
-    this.scheduleReattach();
-  }
-
   private closeWatcher(): void {
     const watcher = this.watcher;
     this.watcher = null;
@@ -76,26 +68,18 @@ export class DirectoryWatch implements IDisposable {
   private async start(): Promise<void> {
     // 目录不在就 fail loud —— 静默变成一个永不触发的监听,比报错难查得多。
     const identity = await fs.stat(this.root);
-    while (!this.disposed) {
-      const confirm = await this.beginStream?.();
-      if (this.disposed) return;
-      const watcher = fsWatch(this.root, { recursive: false, persistent: false });
-      if (!confirm || confirm()) {
-        this.attach(identity, watcher);
-        return;
-      }
-      watcher.close();
-    }
+    if (!this.disposed) this.attach(identity);
   }
 
-  private attach(identity: Stats, watcher: FSWatcher): void {
+  private attach(identity: Stats): void {
+    const watcher = fsWatch(this.root, { recursive: false, persistent: false });
     this.watcher = watcher;
     this.retryAttempts = 0;
     const lost = (error: unknown) => {
       if (this.disposed || this.watcher !== watcher) return;
-      if (this.recover) this.invalidate();
-      else this.closeWatcher();
+      this.closeWatcher();
       this.onError('watch ' + this.root, error);
+      if (this.recover) this.scheduleReattach();
     };
     watcher.on('error', lost);
     watcher.on('close', () => lost(new Error('Directory watch closed: ' + this.root)));
@@ -141,7 +125,6 @@ export class DirectoryWatch implements IDisposable {
       this.scheduleReattach();
       return;
     }
-    if (!this.watcher) return;
     // 断开期间的事件是真丢了,只有重列一次才能对上账。
     try {
       this.resync();

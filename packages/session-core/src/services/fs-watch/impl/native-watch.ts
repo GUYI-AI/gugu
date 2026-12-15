@@ -1,7 +1,6 @@
 import fs from 'node:fs/promises';
 import type { IDisposable } from '@gugu/session-shared';
 import parcelWatcher from '@parcel/watcher';
-import type { BeginStream } from './fsevents-daemon';
 import type { WatchEvent } from '../api';
 import { createFseventsSubscribe } from './fsevents-transport';
 
@@ -52,8 +51,7 @@ export class NativeWatch implements IDisposable {
     deliver: (events: WatchEvent[]) => void,
     resync: () => void,
     onError: (context: string, error: unknown) => void,
-    subscribeFn: ParcelSubscribeFn = defaultSubscribeFn,
-    private readonly beginStream?: BeginStream
+    subscribeFn: ParcelSubscribeFn = defaultSubscribeFn
   ) {
     this.root = root;
     this.ignore = ignore;
@@ -87,21 +85,8 @@ export class NativeWatch implements IDisposable {
 
   private async subscribe(): Promise<parcelWatcher.AsyncSubscription> {
     await fs.stat(this.root);
-    for (;;) {
-      const confirm = await this.beginStream?.();
-      if (this.disposed) throw new Error('Watch closed while subscribing');
-      const generation = ++this.generation;
-      if (!confirm) this.activeGeneration = generation;
-      const subscription = await this.open(generation);
-      if (!confirm || confirm()) {
-        this.activeGeneration = generation;
-        return subscription;
-      }
-      await unsubscribeWithinDeadline(subscription, this.root);
-    }
-  }
-
-  private open(generation: number): Promise<parcelWatcher.AsyncSubscription> {
+    const generation = ++this.generation;
+    this.activeGeneration = generation;
     const options: parcelWatcher.Options = { ignore: this.ignore };
     return this.subscribeFn(
       this.root,
@@ -117,7 +102,7 @@ export class NativeWatch implements IDisposable {
             this.retryRequested = true;
             return;
           }
-          this.invalidate();
+          this.scheduleResubscribe();
           return;
         }
         if (events.length === 0) return;
@@ -144,9 +129,7 @@ export class NativeWatch implements IDisposable {
     }
   }
 
-  invalidate(): void {
-    if (this.resyncTimer) clearTimeout(this.resyncTimer);
-    this.resyncTimer = null;
+  private scheduleResubscribe(): void {
     if (this.retryTimer || this.disposed) return;
     if (this.restartPromise) {
       this.retryRequested = true;
@@ -165,7 +148,7 @@ export class NativeWatch implements IDisposable {
         const retry = shouldRetry || this.retryRequested;
         this.retryRequested = false;
         if (this.restartPromise === tracked) this.restartPromise = null;
-        if (retry) this.invalidate();
+        if (retry) this.scheduleResubscribe();
       });
       this.restartPromise = tracked;
       void tracked;
@@ -202,7 +185,6 @@ export class NativeWatch implements IDisposable {
     }
     this.retryAttempts = 0;
     if (this.disposed) return false;
-    if (this.retryRequested) return true;
     this.signalResync();
     return false;
   }

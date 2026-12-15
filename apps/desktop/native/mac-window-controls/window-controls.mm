@@ -1,6 +1,8 @@
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #include <node_api.h>
+#include <sys/sysctl.h>
+#include <cerrno>
 
 // The handle comes from BrowserWindow.getNativeWindowHandle() in Electron's main process.
 static napi_value SetSpacing(napi_env env, napi_callback_info info) {
@@ -116,6 +118,33 @@ static napi_value ObserveExit(napi_env env, napi_callback_info info) {
   return close;
 }
 
+// Return null only when the observed daemon is gone. Surface access failures to the worker.
+static napi_value DaemonStart(napi_env env, napi_callback_info info) {
+  size_t count = 1;
+  napi_value arg, result;
+  int32_t pid;
+  if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) != napi_ok ||
+      count != 1 || napi_get_value_int32(env, arg, &pid) != napi_ok || pid <= 0) {
+    napi_throw_type_error(env, nullptr, "Expected the fseventsd PID");
+    return nullptr;
+  }
+  int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+  struct kinfo_proc proc = {};
+  size_t size = sizeof(proc);
+  if (sysctl(mib, 4, &proc, &size, nullptr, 0) < 0 && errno != ESRCH) {
+    napi_throw_error(env, nullptr, strerror(errno));
+    return nullptr;
+  }
+  const auto& process = proc.kp_proc;
+  if (!size || process.p_pid != pid || strcmp(process.p_comm, "fseventsd") != 0) {
+    napi_get_null(env, &result);
+  } else {
+    const timeval birth = process.p_starttime;
+    napi_create_double(env, birth.tv_sec * 1000.0 + birth.tv_usec / 1000.0, &result);
+  }
+  return result;
+}
+
 static napi_value Init(napi_env env, napi_value exports) {
   napi_value setter;
   napi_create_function(env, "setSpacing", NAPI_AUTO_LENGTH, SetSpacing, nullptr, &setter);
@@ -123,6 +152,8 @@ static napi_value Init(napi_env env, napi_value exports) {
   napi_value observer;
   napi_create_function(env, "observeExit", NAPI_AUTO_LENGTH, ObserveExit, nullptr, &observer);
   napi_set_named_property(env, exports, "observeExit", observer);
+  napi_create_function(env, "daemonStart", NAPI_AUTO_LENGTH, DaemonStart, nullptr, &observer);
+  napi_set_named_property(env, exports, "daemonStart", observer);
   return exports;
 }
 

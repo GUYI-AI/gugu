@@ -32,7 +32,7 @@ function directoryWatches() {
   return {
     directory: (root: string, deliver: (events: WatchEvent[]) => void) => {
       byRoot.set(root, deliver);
-      return { invalidate: () => {}, ready: async () => {}, dispose: async () => void byRoot.delete(root) };
+      return { ready: async () => {}, dispose: async () => void byRoot.delete(root) };
     },
     /** inotify 在那个目录上报了一个名字。 */
     saw: (dir: string, event: WatchEvent) => byRoot.get(dir)!([event]),

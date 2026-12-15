@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Scope } from '@gugu/session-wire/util';
-import { daemonMonitor, type ObserveExit } from './fsevents-daemon';
+import { daemonMonitor, type ObserveExit, type Stream } from './fsevents-daemon';
 import type { WatchEvent } from '../api';
 import type { WatchBackend, WatchOnError, WatchSink } from './backend';
 import { DirectoryWatch } from './directory-watch';
@@ -19,7 +19,7 @@ type NativeWatchBackendOptions = {
     deliver: (events: WatchEvent[]) => void,
     resync: () => void,
     onError: WatchOnError
-  ) => Pick<DirectoryWatch, 'ready' | 'dispose' | 'invalidate'>;
+  ) => { ready(): Promise<void>; dispose(): Promise<void> };
 };
 
 /** 一个按目录兑现的整棵树订阅(Linux):它下面哪些目录被单层盯着,它就收哪些目录的事件。 */
@@ -27,11 +27,12 @@ type DirectoryBackedTree = { root: string; ignored: (target: string) => boolean;
 
 export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): WatchBackend {
   const onError = options.onError ?? (() => {});
-  const binding = options.observeExit && daemonMonitor(options.observeExit, onError);
-  const activate = async (monitor: ReturnType<NonNullable<typeof binding>> | undefined, watch: Pick<DirectoryWatch, 'ready' | 'dispose' | 'invalidate'>, scope: Scope) => {
-    scope.add(() => watch.dispose());
-    if (monitor) scope.add(monitor.follow(() => watch.invalidate()));
-    await watch.ready();
+  const monitor = options.observeExit && daemonMonitor(options.observeExit, onError);
+  const activate = async (scope: Scope, open: () => Stream, resync: () => void) => {
+    if (monitor) return monitor(scope, open, resync);
+    const stream = open();
+    scope.add(() => stream.dispose());
+    await stream.ready();
   };
   // @@@tree-by-directories - Linux can synthesize coarse Git updates from active directories plus nudge.
   // An explicit folder watch promises descendants, so only that named subtree gets a native recursive watch.
@@ -48,7 +49,6 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
 
   return {
     async subscribe(key, sink, scope) {
-      const monitor = binding?.();
       // 单层订阅走 node 的 fs.watch：@parcel/watcher 只会递归,拿它做单层等于把整棵树的
       // 代价付一遍(见 DirectoryWatch 的注释)。
       if (!key.recursive) {
@@ -66,10 +66,8 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
               forwardToTrees(events);
             }
           : sink.events;
-        const directory = options.directory
-          ? options.directory(key.root, deliver, sink.resync, onError)
-          : new DirectoryWatch(key.root, deliver, sink.resync, onError, true, monitor?.begin);
-        return activate(monitor, directory, scope);
+        const directory = options.directory ?? ((...args) => new DirectoryWatch(...args));
+        return activate(scope, () => directory(key.root, deliver, sink.resync, onError), sink.resync);
       }
       if (byDirectories && key.coarse) {
         const tree: DirectoryBackedTree = {
@@ -83,16 +81,9 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
         });
         return;
       }
-      const native = new NativeWatch(
-        key.root,
-        key.ignore,
-        sink.events,
-        sink.resync,
-        onError,
-        options.subscribe,
-        monitor?.begin
-      );
-      return activate(monitor, native, scope);
+      return activate(scope, () => new NativeWatch(
+        key.root, key.ignore, sink.events, sink.resync, onError, options.subscribe
+      ), sink.resync);
     },
     nudge(root) {
       let honored = false;
