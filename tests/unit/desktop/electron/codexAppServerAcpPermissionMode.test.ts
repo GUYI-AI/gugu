@@ -215,3 +215,28 @@ it('confirms the selected target before enabling Fast in the existing ACP config
     expect.objectContaining({ configId: 'fast', currentValue: 'on' }),
   ]) })
 })
+
+it('sends the catalog’s literal Persistent value and does not carry it onto an unoffered model', async () => {
+  const { call, requests } = await startBridge(undefined, { first: { data: [
+    { id: 'model-a', supportedReasoningEfforts: ['medium', 'ultra', 'persistent'], defaultReasoningEffort: 'medium' },
+    { id: 'model-b', supportedReasoningEfforts: ['high'], defaultReasoningEffort: 'high' },
+  ] } })
+  const options = (currentValue: string, values: string[]) => ({
+    configOptions: expect.arrayContaining([expect.objectContaining({
+      configId: 'effort', currentValue, options: values.map(value => ({ value, name: value })),
+    })]),
+  })
+  expect((await call('session/new', { cwd: dir, mcpServers: [] })).result)
+    .toMatchObject(options('medium', ['medium', 'ultra', 'persistent']))
+  const select = (configId: string, value: string) =>
+    call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId, value })
+  expect((await select('effort', 'persistent')).result).toMatchObject(options('persistent', ['medium', 'ultra', 'persistent']))
+  expect((await select('model', 'model-b')).result).toMatchObject(options('high', ['high']))
+  expect((await select('effort', 'persistent')).error).toBeDefined()
+  expect(requests().filter(r => r.method === 'thread/settings/update').map(r => r.params))
+    .toEqual([
+      { threadId: 'thread-permission', effort: 'persistent' },
+      { threadId: 'thread-permission', model: 'model-b' },
+      { threadId: 'thread-permission', effort: 'high' },
+    ])
+})
