@@ -10,15 +10,15 @@ import { nativePersonalPublicationChannel } from '../../session/shared/core/sess
 import { readAliasChange, readIdentityRemoval, readRevisionResourceKey, type AccountRevisionOperation } from '../account/accountEvents'
 import { followAccountEvents } from '../account/followAccountEvents'
 import { createAccountLog, headOf, PAGE, type AccountListeners } from '../account/accountLog'
-import { askingPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
-import { readPeopleAs } from '../account/readPeopleInto'
+import { askPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
+import { isBeingRead, readPeopleInto } from '../account/readPeopleInto'
 import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
 import { ownedAgents, placeOwnedAgents } from '../ownedAgents'
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBridge'
 import * as channels from '../connection'
 import { requests } from '../connection/clock'
 import { link } from '../connection/link'
-import { attachMyCopies, conversationBehind, forgetHeadGaps, isConversationCurrent, noteConversationGroup, noteHeadGap } from '../conversationChannel'
+import { attachMyCopies, conversationBehind, isConversationCurrent } from '../conversationChannel'
 import { imSelectors, storeConversations, storeRosters, type AccountImRepository } from '../imRepository'
 import { IdentityWriteError } from '../localSyncDb'
 import { rendererLogger } from '../log'
@@ -123,24 +123,12 @@ export function createAccountList(at: {
   /** Of those, the ones an agent_changed named that I did not hold: mine or not is known when their row is read. */
   const maybeMine = new Set<string>()
   let readingOwed = false
-  /** The read of owed people under way, and those it settles: contradicted by an event it was asked after, kept off `owed`. */
-  let confirming: { ids: ReadonlySet<string>; sent: number } | null = null
-  const settledBy = new Set<string>()
   function readOwed(): void {
     if (stopped || readingOwed || !owed.size || requests.waiting(PEOPLE)) return
     const ids = [...owed]
     owed.clear()
     readingOwed = true
-    askingPeople(async (sent) => {
-      confirming = { ids: new Set(ids), sent }
-      try {
-        const rows = await readPeopleAs(repository, ids, sent)
-        // One it did not answer for is read again: its answer settles nothing of them.
-        const answered = new Set(rows.map(row => row.id))
-        for (const id of settledBy) if (!answered.has(id)) owed.add(id)
-        return rows
-      } finally { confirming = null; settledBy.clear() }
-    }).then((rows) => {
+    readPeopleInto(repository, ids).then((rows) => {
       placeOwnedAgents(viewerId, ids, rows)
       // An agent_changed named one I did not hold: told only now that its row says it is mine (@@@owned-agents-changed).
       if (rows.some(row => maybeMine.has(row.id) && row.type === 'agent' && row.owner_user_id === viewerId)) ownedAgentsChanged()
@@ -160,16 +148,15 @@ export function createAccountList(at: {
     for (const id of ids) if (!held[id]) owed.add(id)
     readOwed()
   }
-  /** @@@people-said - people an event carries (a roster seat, a row of my list): the repository stores the ones I do not hold
-   * and names the ones to read again by id (held and other, or an earlier-asked answer that says other). */
-  const heard = (rows: readonly Identity[]): Promise<void> => repository.putSaid(rows)
-  const stopContradicted = repository.onContradicted((said) => {
-    for (const [id, at] of said) {
-      if (confirming && confirming.sent > at && confirming.ids.has(id)) settledBy.add(id)
-      else owed.add(id)
-    }
+  /** People an event carries (a roster seat, a row of my list): stored, as of now, when I do not hold them and no read of them
+   * is under way; one I hold who looks other there, or one a read is under way for, is read by id after it. */
+  const heard = (rows: readonly Identity[]): Promise<void> => {
+    const held = imSelectors.identitiesById(repository.snapshot())
+    for (const row of rows) { const was = held[row.id]; if (was ? was.display_name !== row.display_name || was.avatar !== row.avatar : isBeingRead(row.id)) owed.add(row.id) }
     readOwed()
-  })
+    const fresh = rows.filter(row => !held[row.id] && !isBeingRead(row.id))
+    return fresh.length ? people(fresh, askPeople()) : Promise.resolve()
+  }
 
   // ── What I read ──────────────────────────────────────────────────────────
 
@@ -238,7 +225,7 @@ export function createAccountList(at: {
 
   // ── What the channels say besides my rows ────────────────────────────────
 
-  const behind = (group: string): void => { noteHeadGap(viewerId, group); announceTopicLineChange(viewerId, group, { kind: 'all' }) }
+  const behind = (group: string): void => announceTopicLineChange(viewerId, group, { kind: 'all' })
 
   function told({ group, event, payload }: ListNotice): void {
     const raw = payload as Record<string, unknown>
@@ -365,9 +352,6 @@ export function createAccountList(at: {
         const c = table.get(key)
         if (!c) continue
         inView(key)
-        // An attached topic line learns its group when my list's row brings it (@@@head-gaps); nothing is kept for others.
-        const chat = c.chat?.value
-        if (chat?.kind === 'topic' && chat.source_chat_id) noteConversationGroup(viewerId, key, chat.source_chat_id)
         // An open conversation follows its own channel; a message its list heard of that it has not is asked of it (@@@behind).
         if (c.base || c.tail.length) conversationBehind(viewerId, key, lineOf(c).latest_seq)
       }
@@ -407,8 +391,6 @@ export function createAccountList(at: {
       view.flush()
       return view.rows().filter(row => ids.includes(row.id))
     },
-    /** A topic's group (its source), as my list has it; null for another kind, or one it does not hold. */
-    groupOf(id: string): string | null { const chat = table.get(id)?.chat?.value; return chat?.kind === 'topic' ? chat.source_chat_id : null },
     /** One I just made, joined or opened is drawn at once; the server's `joined` for it brings its row. */
     opened(chat: Parameters<typeof firstRow>[0]): void { table.write([{ kind: 'opened', row: firstRow(chat) }]); view.flush() },
     /** My own leaving or archiving, as the server answered it. */
@@ -432,8 +414,7 @@ export function createAccountList(at: {
       requests.done(PEOPLE)
       clearChatRemovalFacts()
       forgetArchivedGroups()
-      forgetHeadGaps(viewerId)
-      for (const stop of [...stops, stopContradicted, accountLog.stop, rosters.stop, list.stop, view.stop, writes.stop]) stop()
+      for (const stop of [...stops, accountLog.stop, rosters.stop, list.stop, view.stop, writes.stop]) stop()
     },
   }
 }

@@ -34,7 +34,7 @@ export async function resolveInputsHash(
   harnessVersion: string | null,
   connectionId?: string
 ): Promise<string | null> {
-  const identity = await resolveSpawnIdentity(pluginId, leg, connectionId).catch(() => null);
+  const identity = await resolveSpawnIdentity(pluginId, leg, connectionId);
   // 两样都不知道 ⇒ 没有任何可比的身份，只能靠 TTL。
   if (identity === null && harnessVersion === null) return null;
   // 摘要而不是原文：身份材料里带着 env（含 API key），而指纹只需要回答「变没变」。

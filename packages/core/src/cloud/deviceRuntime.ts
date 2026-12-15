@@ -222,8 +222,8 @@ export interface DeviceRuntimeTickInput extends AgentRuntimeBridgeOptions {
   onPhase?: (phase: string) => void
   onHeartbeatError?: (error: unknown) => void
   // @@@1676 — 本 runtime 进程的实例 id(每进程启动生成一次,host loop 注入)。命令认领写进 claimed_by,
-  // 每 tick 刷新实例心跳;orphan 恢复据此区分「活兄弟在途」与「死实例孤儿」。缺省=单实例 legacy 语义。
-  instanceId?: string
+  // 每 tick 刷新实例心跳;orphan 恢复据此区分「活兄弟在途」与「死实例孤儿」。
+  instanceId: string
   // @@@5912 独立续租刚跑过时跳过 tick 自己那一次。宿主按「上一次独立续租距今不到一个续租周期」判定,
   // 那时租约至少还剩 60 s(TTL 90 s、续租周期 30 s)⇒「认领之前实例心跳必新鲜」这条不变量照旧成立。
   // ❌ 缺省不跳:老调用方与测试没有独立续租这条腿,它们的 tick 必须自己续。
@@ -940,7 +940,7 @@ export async function runDeviceRuntimeTick(
     }
   }
   // @@@1676 — 实例心跳必须在 orphan 恢复 + 认领之前:保证认领命令时本实例心跳已新鲜,不被兄弟误回收。
-  if (input.instanceId && !input.skipInstanceLeaseRenewal) {
+  if (!input.skipInstanceLeaseRenewal) {
     await reportRuntimeInstanceHeartbeat(
       input.commandClient,
       input.instanceId,
@@ -1034,16 +1034,14 @@ export async function runDeviceRuntimeTick(
           env
         ),
   }
-  const holdingResolver = input.instanceId
-    ? createDeviceCommandHoldingResolver({
-        client: input.commandClient,
-        deviceId,
-        instanceId: input.instanceId,
-        env,
-        operationTimeouts: input.operationTimeouts,
-        nowMs: () => Date.parse((input.nowIso ?? (() => new Date().toISOString()))()),
-      })
-    : undefined
+  const holdingResolver = createDeviceCommandHoldingResolver({
+    client: input.commandClient,
+    deviceId,
+    instanceId: input.instanceId,
+    env,
+    operationTimeouts: input.operationTimeouts,
+    nowMs: () => Date.parse((input.nowIso ?? (() => new Date().toISOString()))()),
+  })
   input.onPhase?.('claim')
   const commands = await processPendingDeviceCommandsOnce(
     input.commandClient,
@@ -1057,8 +1055,8 @@ export async function runDeviceRuntimeTick(
       signal: input.signal,
       ...(input.resolveSettleClient ? { resolveSettleClient: input.resolveSettleClient } : {}),
       // #5041 — 同账号同机多实例共享 device_id:只 claim 本实例持有(名册)或没有任何活着的实例持有的 agent 的命令;活着的兄弟
-      // 最近执行过的 agent 归它。没有 instanceId 的老调用方/测试没有「兄弟」概念,保持单实例语义(与 claimed_by legacy 同一条线)。
-      ...(holdingResolver ? { resolveHolding: holdingResolver } : {}),
+      // 最近执行过的 agent 归它。
+      resolveHolding: holdingResolver,
       // agent.deliver 的终态失败:记 #2175 异常回合并进日志(其余命令类型的失败面各归各)。
       onCommandFailed: (command, error, cause, failure) => {
         if (command.type !== 'agent.deliver') return

@@ -74,13 +74,7 @@ const DEVICE_RPC_ATTACH_TIMEOUT_MS = 12_000
 const leavingTopics = new Map<string, Promise<void>>()
 
 function leaveTopic(name: string, topic: DeviceTopic): void {
-  let closing: unknown
-  try {
-    closing = topic.close()
-  } catch {
-    closing = undefined
-  }
-  const done: Promise<void> = Promise.all([leavingTopics.get(name), Promise.resolve(closing).catch(() => undefined)]).then(() => {
+  const done: Promise<void> = Promise.all([leavingTopics.get(name), Promise.resolve(topic.close()).catch(() => undefined)]).then(() => {
     if (leavingTopics.get(name) === done) leavingTopics.delete(name)
   })
   leavingTopics.set(name, done)

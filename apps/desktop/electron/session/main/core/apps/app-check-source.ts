@@ -31,12 +31,7 @@ interface StaticHint {
 export function staticHints(rootDir: string): StaticHint[] {
   const hints: StaticHint[] = [];
   for (const rel of scripts(rootDir)) {
-    let text: string;
-    try {
-      text = fs.readFileSync(path.join(rootDir, rel), 'utf8');
-    } catch {
-      continue;
-    }
+    const text = fs.readFileSync(path.join(rootDir, rel), 'utf8');
     text.split(/\r?\n/).forEach((raw, index) => {
       const code = raw.trim();
       if (code.startsWith('//') || code.startsWith('*') || code.startsWith('/*')) return;
@@ -53,13 +48,7 @@ export function staticHints(rootDir: string): StaticHint[] {
 function scripts(rootDir: string): string[] {
   const found: string[] = [];
   const walk = (dir: string) => {
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (found.length >= SCAN_MAX_FILES) return;
       if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
       const full = path.join(dir, entry.name);
