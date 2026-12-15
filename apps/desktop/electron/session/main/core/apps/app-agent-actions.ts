@@ -586,12 +586,18 @@ export async function runAppAgentAction(
 }
 
 async function installDiagnostics(appId: string, dependencies: AppAgentActionDependencies) {
-  const installed = appsService().get(appId);
-  // A transferred package has no local agent grant. It is still installed, but only its bundle text is read here.
-  const mayProbe = !dependencies.headless && dependencies.callerSessionId
-    && await dependencies.callerAgent?.() && await dependencies.callerHasApp?.(appId);
-  const diagnostics = await appDiagnostics(installed, Boolean(mayProbe));
-  return diagnostics.length ? { diagnostics } : {};
+  try {
+    const installed = appsService().get(appId);
+    if (!installed) return { diagnostics_unavailable: true };
+    // A transferred package has no local agent grant. It is still installed, but only its bundle text is read here.
+    const mayProbe = !dependencies.headless && dependencies.callerSessionId
+      && await dependencies.callerAgent?.() && await dependencies.callerHasApp?.(appId);
+    const diagnostics = await appDiagnostics(installed, Boolean(mayProbe));
+    return diagnostics.length ? { diagnostics } : {};
+  } catch {
+    // A reading can fail after the install landed. Do not report it as a failed install or echo internal details.
+    return { diagnostics_unavailable: true };
+  }
 }
 
 /**
