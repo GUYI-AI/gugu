@@ -65,7 +65,11 @@ final class GuguIOSTaskScheduler {
                 try (final ? checkTerminalPresence : check)()
                 broker.perform(.runtimeState(args), binding: store.binding) { result in
                     do { _ = try result.get(); reply(["ok": true]) }
-                    catch { reply(Self.envelope(error)) }
+                    catch let rejection as GuguIOSCloudBroker.RuntimeStateRejection {
+                        // The shared phone writer classifies the RPC error. This
+                        // acknowledges transport across the bridge, not the write.
+                        reply(["ok": true, "data": rejection.body])
+                    } catch { reply(Self.envelope(error)) }
                 }
             } catch { reply(Self.envelope(error)) }
         }, cancel: { _ in }, event: { _ in })
@@ -124,14 +128,41 @@ final class GuguIOSTaskScheduler {
             guard let status = try (snapshot ?? store.record("agents", id: id))?["status"] as? String else {
                 throw Self.failure("stale_context", "Phone agent is unavailable")
             }
+            if status == "archived" { finish(.success(())); return }
             try (final ? checkTerminalPresence : check)()
             var input: [String: Any] = ["agentUserId": id, "status": status, "final": final]
             if let tool { input["tool"] = tool }
             try projection.reportPresence(input) { answer in
-                if answer["ok"] as? Bool == true { finish(.success(())) }
-                else { finish(.failure(Self.failure(answer["code"] as? String ?? "presence_failed", "Phone presence write failed"))) }
+                guard answer["ok"] as? Bool == true else {
+                    finish(.failure(Self.failure(answer["code"] as? String ?? "presence_failed", "Phone presence write failed"))); return
+                }
+                guard answer["archived"] as? Bool == true else { finish(.success(())); return }
+                self.queue.async { finish(Result { try self.archiveUnavailable(id) }) }
             }
         } catch { finish(.failure(error)) }
+    }
+
+    private func archiveUnavailable(_ id: String) throws {
+        try store.transaction { state in
+            var agents = state["agents"] as? [String: [String: Any]] ?? [:]
+            guard agents[id] != nil else { throw Self.failure("record_unreadable", "Missing phone agent") }
+            agents[id]?["status"] = "archived"
+            state["agents"] = agents
+            var inputs = state["inputs"] as? [String: [String: Any]] ?? [:]
+            for (key, input) in inputs where input["agentId"] as? String == id && input["status"] as? String == "queued" {
+                inputs[key]?["status"] = "cancelled"
+            }
+            state["inputs"] = inputs
+        }
+        if let running, running.agentUserId == id, !settling.contains(running.jobId), let host = hosts[running.sessionId] {
+            try host.cancel(context: running)
+        }
+        changed()
+    }
+
+    // Late turn and delivery callbacks must not reactivate an archived identity.
+    private func updateActiveAgent(_ id: String, _ change: (inout [String: Any]) -> Void) throws {
+        try store.update("agents", id: id) { if $0["status"] as? String != "archived" { change(&$0) } }
     }
 
     func admit(agent: [String: Any], text: String, id: String, clientMessageId: String? = nil, delivery: GuguIOSInboxDelivery? = nil,
@@ -472,11 +503,11 @@ final class GuguIOSTaskScheduler {
                 if let previous = jobs.last, let raw = previous["context"] as? [String: Any], let previousId = raw["jobId"] as? String, previousId != id {
                     result = try host.continueTask(previousJobId: previousId, context: context, prompt: prompt, modelId: agent["modelId"] as! String, systemPrompt: system, tools: tools, clientMessageId: input["clientMessageId"] as? String)
                 } else { result = try host.start(context: context, prompt: prompt, modelId: agent["modelId"] as! String, systemPrompt: system, tools: tools, clientMessageId: input["clientMessageId"] as? String) }
-                if result["accepted"] as? Bool == true { try store.update("inputs", id: id) { $0["status"] = "running" }; try store.update("agents", id: agentId) { $0["status"] = "working" } }
+                if result["accepted"] as? Bool == true { try store.update("inputs", id: id) { $0["status"] = "running" }; try updateActiveAgent(agentId) { $0["status"] = "working" } }
                 else { running = nil; try store.update("inputs", id: id) { $0["status"] = result["status"] ?? "interrupted" }; queue.async { self.drain() } }
             } catch {
                 running = nil; try store.update("inputs", id: id) { $0["status"] = "failed"; $0["error"] = (error as? GuguHostFailure)?.message ?? "Native task failed to start" }
-                try store.update("agents", id: agentId) { $0["status"] = "error" }; queue.async { self.drain() }
+                try updateActiveAgent(agentId) { $0["status"] = "error" }; queue.async { self.drain() }
             }
             report(agentId)
             changed()
@@ -497,7 +528,7 @@ final class GuguIOSTaskScheduler {
                 do {
                     if try pending || store.record("inputs", id: context.jobId)?["status"] as? String == "needs_user" {
                         try store.update("inputs", id: context.jobId) { $0["status"] = pending ? "needs_user" : "running" }
-                        try store.update("agents", id: context.agentUserId) { $0["status"] = pending ? "needs_user" : "working" }
+                        try updateActiveAgent(context.agentUserId) { $0["status"] = pending ? "needs_user" : "working" }
                         report(context.agentUserId)
                     }
                 } catch { cleanupError = error }
@@ -509,7 +540,7 @@ final class GuguIOSTaskScheduler {
         do {
             let job = try lifecycle.journal(binding: binding).job(id), status = job["status"] as? String ?? "failed"
             try store.update("inputs", id: id) { $0["status"] = status }
-            try store.update("agents", id: context.agentUserId) { $0["status"] = status == "done" || status == "cancelled" ? "idle" : "error"; $0["lastJobStatus"] = status }
+            try updateActiveAgent(context.agentUserId) { $0["status"] = status == "done" || status == "cancelled" ? "idle" : "error"; $0["lastJobStatus"] = status }
             report(context.agentUserId)
             guard let model = models[context.sessionId] else { throw Self.failure("invalid_journal", "Task model custody is missing") }
             model.finishTurn(jobId: id) { result in self.queue.async {
@@ -525,7 +556,7 @@ final class GuguIOSTaskScheduler {
                         let code = reply["code"] as? String ?? "delivery_failed"
                         try self.store.update("inputs", id: id) { $0["replyStatus"] = delivered ? "settled" : ["delivery_uncertain", "cloud_transport_uncertain"].contains(code) ? "uncertain" : "failed"; if !delivered { $0["replyError"] = code } }
                         if !delivered {
-                            try self.store.update("agents", id: context.agentUserId) { $0["status"] = "error"; $0["lastJobStatus"] = "delivery_failed" }
+                            try self.updateActiveAgent(context.agentUserId) { $0["status"] = "error"; $0["lastJobStatus"] = "delivery_failed" }
                             self.report(context.agentUserId)
                         }
                     } catch { self.cleanupError = error }
@@ -549,7 +580,7 @@ final class GuguIOSTaskScheduler {
               let id = agent["agentUserId"] as? String, UUID(uuidString: id) != nil,
               let session = agent["sessionId"] as? String, UUID(uuidString: session) != nil,
               let epoch = agent["contextEpoch"] as? String, UUID(uuidString: epoch) != nil,
-              let saved = try store.record("agents", id: id), saved["agentUserId"] as? String == id, saved["ownerId"] as? String == binding.ownerId, saved["deviceId"] as? String == binding.deviceId,
+              let saved = try store.record("agents", id: id), saved["status"] as? String != "archived", saved["agentUserId"] as? String == id, saved["ownerId"] as? String == binding.ownerId, saved["deviceId"] as? String == binding.deviceId,
               saved["sessionId"] as? String == session, saved["contextEpoch"] as? String == epoch else {
             throw Self.failure("stale_context", "Task does not match the durable native session registry")
         }

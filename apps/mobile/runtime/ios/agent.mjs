@@ -160,10 +160,11 @@ async function run(command) {
 // current agent after the preceding write completes, including a late idle edge.
 const readings = new Map()
 const report = createPhoneAgentReporter((state, final) => createAgentRuntimeStateWriter({
-  rpc: async (_, args) => {
-    await native('runtimeState', { args, final })
-    return { error: null }
-  },
+  rpc: async (_, args) => ({ error: await native('runtimeState', { args, final }) }),
+}, {
+  // Suppress queued publications too. Swift persists the archive before
+  // acknowledging the projection, including when this is the last stop write.
+  onGoneAgent: id => { readings.get(id).ownershipError = true },
 })(state), () => 'iOS')
 
 globalThis.GuguIOSRuntime = Object.freeze({
@@ -174,8 +175,8 @@ globalThis.GuguIOSRuntime = Object.freeze({
     agent.status = status
     if (tool) recordPhoneToolStart(agent, tool)
     void report(agent, { final }).then(
-      () => __guguNativeProjection(id, JSON.stringify({ ok: true })),
-      error => __guguNativeProjection(id, JSON.stringify({ ok: false, code: error.code ?? 'presence_failed', message: error.message })),
+      () => __guguNativeProjection(id, JSON.stringify({ ok: true, archived: !!agent.ownershipError })),
+      error => __guguNativeProjection(id, JSON.stringify({ ok: false, code: error.code ?? 'cloud_http_error', message: error.message })),
     )
   },
   diagnostics: () => JSON.stringify({ protocolVersion: 1, piVersion: '1.4.0', engine: 'JavaScriptCore', node: typeof process !== 'undefined', communicationTools: communicationToolNames }),

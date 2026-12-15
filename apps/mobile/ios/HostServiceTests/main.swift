@@ -49,6 +49,7 @@ private final class StopTransport {
     enum Mode: String, CaseIterable {
         case ackBeforeStop, ackDuringStop, lostBeforeStop, lostDuringStop, rejectedDuringStop, stopBeforeSend
         case lostIdle, lostWithdrawal, pendingBatch
+        case removedWhileIdle, movedWhileIdle, otherDenial, removedDuringTurn
     }
     enum Held: Hashable { case command, presence, terminal }
     let mode: Mode
@@ -58,6 +59,8 @@ private final class StopTransport {
     private let lock = NSRecursiveLock()
     private var replies: [Held: () -> Void] = [:]
     private var writes: [String] = []
+    private var denied = 0
+    var refusals: Int { lock.lock(); defer { lock.unlock() }; return denied }
     private var didFail = false, armed = false
     let claimed = DispatchSemaphore(value: 0)
     init(_ mode: Mode, _ binding: GuguIOSHostBinding) { self.mode = mode; self.binding = binding }
@@ -104,6 +107,18 @@ private final class StopTransport {
             guard body["p_agent_user_id"] as? String == agent, let status = body["p_agent_status"] as? String,
                   ["working": "running", "idle": "idle"][status] == body["p_activity_status"] as? String else {
                 done(nil, nil, URLError(.badServerResponse)); return
+            }
+            if !writes.isEmpty, [.removedWhileIdle, .movedWhileIdle, .otherDenial, .removedDuringTurn].contains(mode) {
+                denied += 1
+                let message: String
+                switch mode {
+                case .movedWhileIdle: message = "set_agent_runtime_state requires an owned agent"
+                case .otherDenial: message = "permission denied for function set_agent_runtime_state"
+                default: message = "agent is not writable by current user"
+                }
+                let reject = { respond(["code": "42501", "message": message, "details": NSNull(), "hint": NSNull()], 403) }
+                if status == "working" { replies[.presence] = reject } else { reject() }
+                return
             }
             // Commit independently of releasing the HTTP receipt.
             if status == "working" {
@@ -170,12 +185,46 @@ private func testStop(_ mode: StopTransport.Mode, root: URL, runtime: GuguPackag
         try established.get()
     }
     try require(cloud.committed == ["idle"], "Missing initial idle")
+    func stop() throws -> [String: Any] { try wait { service.stopHost(input, completion: $0) } }
+    func checkArchived() throws {
+        let saved = try backend.store!.record("agents", id: cloud.agent)
+        try require(saved?["status"] as? String == "archived" && saved?["sessionId"] as? String == agent["sessionId"] as? String,
+                    "Removed agent was not archived with its history")
+        let reopened: [String: Any] = try wait { service.configure(input, completion: $0) }
+        try require(reopened["ownerId"] as? String == binding.ownerId, "Unable to reopen without removed identity")
+        try require(try stop().isEmpty && cloud.refusals == 1, "Archived agent was written again")
+    }
+    if [.removedWhileIdle, .movedWhileIdle, .otherDenial].contains(mode) {
+        let first = try stop()
+        if mode == .otherDenial {
+            let code = (first["error"] as? [String: Any])?["code"] as? String
+            try require(code == "cloud_http_error", "Unrelated 403 was swallowed")
+            try require(try backend.store!.record("agents", id: cloud.agent)?["status"] as? String == "idle", "Unrelated 403 archived the agent")
+        } else {
+            if !first.isEmpty {
+                let retry = try stop()
+                let codes = [first, retry].map { ($0["error"] as? [String: Any])?["code"] as? String ?? "ok" }
+                throw GuguHostFailure(code: "service_test_failed", message: "Removed identity blocked stop: \(codes)")
+            }
+            try checkArchived()
+        }
+        return
+    }
     let admitted: Result<Void, Error> = try wait {
         scheduler.admit(agent: agent, text: "Run until stopped", id: UUID().uuidString.lowercased(), completion: $0)
     }
     try admitted.get()
     try require(model.started.wait(timeout: .now() + 5) == .success, "Pi did not start")
     try eventually("No in-flight presence") { cloud.held(.presence) }
+    if mode == .removedDuringTurn {
+        cloud.release(.presence)
+        try eventually("Running removed identity was not archived") {
+            (try? backend.store!.record("agents", id: cloud.agent)?["status"] as? String) == "archived"
+        }
+        try require(try stop().isEmpty, "Removed running agent prevented stop")
+        try checkArchived()
+        return
+    }
     let during = [.ackDuringStop, .lostDuringStop, .rejectedDuringStop, .stopBeforeSend].contains(mode)
     if !during {
         cloud.release(.presence)
@@ -206,7 +255,6 @@ private func testStop(_ mode: StopTransport.Mode, root: URL, runtime: GuguPackag
         try require(!claimed, "Claimed a second command while waiting for the terminal idle receipt")
     }
     try require(finished.wait(timeout: .now() + 5) == .success, "Stop never completed")
-    func stop() throws -> [String: Any] { try wait { service.stopHost(input, completion: $0) } }
     let failed = reply?["error"] != nil
     let expectedFailure = mode == .lostIdle || mode == .lostWithdrawal
     if failed {
