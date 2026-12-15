@@ -85,11 +85,11 @@ function MessageBodyContent({
   if (card) return <ComposerCardView card={card} messageId={msg.id} isMine={msg.is_mine} isGroup={isGroup} chatId={msg.chat_id} senderName={senderName} time={time} star={star} memberProfiles={memberProfiles} onOpenTopic={compact && onOpenTopic && card.type === 'task' ? () => onOpenTopic(msg.id) : undefined} onOpenFile={onOpenFile} />
   if (msg.content_type === 'widget') return readOnly ? <p>{parseWidgetMessage(msg.content)?.text ?? t('message.widget')}</p> : <WidgetBubble message={msg} />
   if (msg.content_type === 'attachment') {
-    if (album) return <MessageAlbumBubble members={album} isMine={msg.is_mine} chatId={msg.chat_id} senderName={senderName} onOpenFile={onOpenFile} />
+    if (album) return <MessageAlbumBubble members={album} isMine={msg.is_mine} chatId={msg.chat_id} senderName={senderName} onOpenFile={onOpenFile} mention={mention} />
     const voice = parseVoiceAttachmentContent(msg.content)
     if (voice) return <VoiceAttachmentBubble fileName={voice.fileName} durationMs={voice.durationMs} transcript={voice.transcript} isMine={msg.is_mine} />
     const media = parseAttachmentContent(msg.content, msg)
-    if (media) return <div className="contents" data-message-file={msg.id}><MediaAttachmentBubble meta={media} message={msg} isMine={msg.is_mine} onOpenFile={onOpenFile ? (file) => onOpenFile(file, msg) : undefined} senderName={senderName} chatId={msg.chat_id} /></div>
+    if (media) return <div className="contents" data-message-file={msg.id}><MediaAttachmentBubble meta={media} message={msg} isMine={msg.is_mine} onOpenFile={onOpenFile ? (file) => onOpenFile(file, msg) : undefined} senderName={senderName} chatId={msg.chat_id} mention={mention} /></div>
     return <span style={{ color: 'var(--text-link)' }}>{t('message.attachment')}</span>
   }
   return <div style={compact ? { alignSelf: 'stretch', minWidth: 0, maxWidth: '100%' } : { display: 'contents' }}>{(() => {
