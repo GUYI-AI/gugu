@@ -2723,7 +2723,7 @@ describe('session orchestration', () => {
     it('lets an agent in no group start a top-level agent in a group it names, and only with one', async () => {
       outsideEveryGroup('caller');
       await expect(runSessionAction(context, { action: 'spawn', prompt: 'x', parent_session_id: null }))
-        .rejects.toThrow('chat_id is required for a top-level agent (parent_session_id: null, listed under no session): pass the group it starts in, from group_list. To list it under you instead, leave parent_session_id out.');
+        .rejects.toThrow('chat_id is required for a top-level agent (parent_session_id: null, listed under no session): pass the group it starts in, from group_list. To list it under you instead, leave parent_session_id out; that works only when your session tree lives in a group.');
       expect(childRows()).toEqual([]);
       const top = await runSessionAction(context, { action: 'spawn', prompt: 'x', parent_session_id: null, chat_id: 'chat-9' }) as { session_id: string; chat_id: string | null; parent_session_id: string | null };
       expect(top).toMatchObject({ chat_id: 'chat-9', parent_session_id: null });
@@ -2745,7 +2745,7 @@ describe('session orchestration', () => {
     it('refuses another group than the one its tree lives in', async () => {
       await expect(runSessionAction(context, { action: 'spawn', prompt: 'x', chat_id: 'chat-9' })).rejects.toThrow(
         'a child under session:caller lives in that session\'s group (chat_id chat-7). To keep it under session:caller, omit chat_id: it starts in chat_id chat-7. '
-        + 'Only to start it in chat_id chat-9 instead, pass parent_session_id: null: it is then top-level, listed under no session (session_set_parent can move it later).',
+        + 'Only to start it in chat_id chat-9 instead, pass parent_session_id: null: it is then top-level, listed under no session (session_set_parent can reparent the listing later; its group stays).',
       );
       expect(childRows()).toEqual([]);
       expectNothingStarted();

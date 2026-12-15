@@ -15,7 +15,7 @@ export function spawnTreeHome(input: { parentSessionId: string | null; rootChatI
   const { parentSessionId, rootChatId, chatId } = input;
   if (parentSessionId === null) {
     if (chatId) return chatId;
-    throw new Error('chat_id is required for a top-level agent (parent_session_id: null, listed under no session): pass the group it starts in, from group_list. To list it under you instead, leave parent_session_id out.');
+    throw new Error('chat_id is required for a top-level agent (parent_session_id: null, listed under no session): pass the group it starts in, from group_list. To list it under you instead, leave parent_session_id out; that works only when your session tree lives in a group.');
   }
   if (!rootChatId) {
     throw new Error(
@@ -27,7 +27,7 @@ export function spawnTreeHome(input: { parentSessionId: string | null; rootChatI
     throw new Error(
       `a child under session:${parentSessionId} lives in that session's group (chat_id ${rootChatId}). To keep it under session:${parentSessionId}, `
       + `omit chat_id: it starts in chat_id ${rootChatId}. Only to start it in chat_id ${chatId} instead, pass parent_session_id: null: `
-      + 'it is then top-level, listed under no session (session_set_parent can move it later).',
+      + 'it is then top-level, listed under no session (session_set_parent can reparent the listing later; its group stays).',
     );
   }
   return rootChatId;

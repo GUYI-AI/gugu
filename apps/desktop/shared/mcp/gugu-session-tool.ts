@@ -209,7 +209,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
       title: z.string().min(1).describe('Short name; default automatic.').optional(),
       device: deviceSchema.describe(DEVICE_DESCRIPTION).optional(),
       cwd: z.string().min(1).describe('The folder on that device the child works in: one of its group\'s folders there (group_folder_list) or a folder inside one; omit: yours when it is in one, else its only one.').optional(),
-      parent_session_id: sessionIdSchema.nullable().describe('The session it is listed under: session:<id> whose tree lives in a group. Omit: under you, in your group. null: top-level, listed under no session; needs chat_id. Pass null only for a top-level agent, not just to name a group.').optional(),
+      parent_session_id: sessionIdSchema.nullable().describe('The session it is listed under: session:<id> whose tree lives in a group. Omit: under you, in the group your tree\'s root was created in; refused when that root is in no group. null: top-level, listed under no session; needs chat_id. Pass null only for a top-level agent, not just to name a group.').optional(),
       transport: z.enum(['acp', 'pty']).optional(),
       harness: z.string().describe('From session_list_harnesses; default: your sub-agent default.').optional(),
       model: z.string().describe('From session_list_models (verbatim) or model.spawn_model_id; platform: ids bill Gugu credits.').optional(),
