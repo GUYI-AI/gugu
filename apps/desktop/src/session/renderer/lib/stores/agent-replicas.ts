@@ -1,7 +1,7 @@
 import type { HarnessModelCredentialStatus } from '@gugu/session-core/agents/plugins';
 import type { AgentModelCatalogAnswer } from '@main/core/agents/platform-model-catalog-hook';
 import { readAbortSignal, refreshTag, replica } from '@/lib/replica';
-import { askAgainForAgentConfigPort, getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
+import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
 import type {
   AgentIconAsset,
@@ -100,8 +100,6 @@ export const harnessModelCredential = replica({
     return result.data;
   },
   fresh: 60_000,
-  // A port that never came holds every later read of this machine's client: a reset asks main for it again (same wait).
-  onReset: (machine: Machine) => askAgainForAgentConfigPort(machine),
 });
 
 export const agentInstallationStatus = replica({

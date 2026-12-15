@@ -2,17 +2,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
- * Review of #5696 at 9e977fee: a stalled credential read's retry dropped only the cached client, so every retry left
- * another window listener waiting for the agent-config port, and one late port built a client and sent a credential
- * request per retry. A retry now asks main for the port again on the one wait already listening, and a read that was reset
- * while it waited asks nothing when the client comes.
+ * Review of #5696: a retried credential read asked for the agent-config port again. Ports carry no request id and the host
+ * serves the latest connect, so two connects on one channel cannot be told apart: over the WebSocket host bridge (one waiter
+ * per channel) the second ask displaced the wait the client was on, and a delivered port then made no credential request.
+ * One handshake per channel now: a stalled read's retry reads again on the same handshake (❌ a second connect), and a read
+ * reset while it waited sends nothing when the client comes. Driven through the real host bridge client.
  */
-const requestWirePort = vi.hoisted(() => vi.fn(async () => {}))
 const modelCredential = vi.hoisted(() => vi.fn(async () => ({ success: true, data: 'credentialed' })))
 const clientsMade = vi.hoisted(() => ({ count: 0 }))
 
 vi.mock('@/lib/connection', () => import('../../support/quietConnection'))
-vi.mock('@renderer/lib/electron-api', () => ({ electronApi: () => ({ requestWirePort }) }))
 vi.mock('@gugu/session-wire', async (original) => ({
   ...(await original<object>()),
   domPortTransport: () => ({}),
@@ -20,50 +19,57 @@ vi.mock('@gugu/session-wire', async (original) => ({
   client: () => { clientsMade.count += 1; return { modelCredential } },
 }))
 
-import { followRendererSession, queryClient } from '@/lib/replica'
+import { createSessionHostClient, type SessionHostPipeOpener } from '../../../apps/desktop/src/session/shared/lib/ipc/session-host-client'
+import { decodeHostWsMessage, encodeHostWsMessage } from '../../../apps/desktop/src/session/shared/lib/ipc/host-ws-protocol'
+import { SESSION_HOST_BRIDGE_KEY } from '@renderer/lib/electron-api'
+import { followRendererSession, queryClient, stalledRetry } from '@/lib/replica'
 import { harnessModelCredential } from '@renderer/lib/stores/agent-replicas'
 
-const PORT_CHANNEL = 'agent-config-wire:port'
-const settle = async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); await new Promise((resolve) => setTimeout(resolve, 0)) }
+const CONNECT = 'agent-config-wire:connect'
+const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)) }
 
-let listeners = 0
-const add = window.addEventListener.bind(window)
-const remove = window.removeEventListener.bind(window)
+let host: ReturnType<typeof createSessionHostClient>
+let frames: unknown[] = []
+let toPage: Parameters<SessionHostPipeOpener>[0] | null = null
 beforeEach(() => {
   queryClient.clear()
   followRendererSession('SIGNED_IN', 'fixture-owner')
-  listeners = 0
-  requestWirePort.mockClear()
   modelCredential.mockClear()
   clientsMade.count = 0
-  vi.spyOn(window, 'addEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
-    if (type === 'message') listeners += 1
-    add(type, listener, options)
-  })
-  vi.spyOn(window, 'removeEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => {
-    if (type === 'message') listeners -= 1
-    remove(type, listener, options)
-  })
+  frames = []
+  host = createSessionHostClient(async (handlers) => {
+    toPage = handlers
+    return { send: (frame: string) => { frames.push(decodeHostWsMessage(frame)) }, close: () => {} }
+  }, { deliverPortToPage: (channel, port) => window.postMessage({ kind: channel }, '*', [port]) })
+  ;(window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY] = host.api
 })
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => {
+  host.close()
+  delete (window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY]
+})
 
-describe('a stalled credential read retried while the agent-config port has not come', () => {
-  it('asks for the port again on one wait, and a late port makes one client and one credential request', async () => {
+const connects = () => frames.filter((frame): frame is { t: 'invoke'; id: number; channel: string } =>
+  (frame as { t?: string }).t === 'invoke' && (frame as { channel?: string }).channel === CONNECT)
+
+describe('a stalled credential read retried while its agent-config port has not come', () => {
+  it('reads again on the one handshake: one connect, one client, one credential request, and the value', async () => {
     const release = harnessModelCredential.hold(null, 'claude', 'claude-model')
     await settle()
-    expect(requestWirePort).toHaveBeenCalledTimes(1)
-    expect(listeners).toBe(1)
+    expect(connects()).toHaveLength(1)
 
-    for (let retry = 0; retry < 4; retry += 1) {
+    // The retry a stalled reading offers is the entry's reset; three of them while the connect is held.
+    for (let retry = 0; retry < 3; retry += 1) {
       void harnessModelCredential.reset(null, 'claude', 'claude-model')
       await settle()
     }
-    expect(requestWirePort).toHaveBeenCalledTimes(5)
-    expect(listeners).toBe(1)
+    expect(connects()).toHaveLength(1)
+    expect(stalledRetry(harnessModelCredential.peek(null, 'claude', 'claude-model'))).toBeUndefined()
 
-    window.dispatchEvent(new MessageEvent('message', { data: { kind: PORT_CHANNEL } }))
+    // The host delivers the channel's port and answers the connect.
+    toPage!.onFrame(encodeHostWsMessage({ t: 'port', channel: 'agent-config-wire:port', port: 7 }))
+    toPage!.onFrame(encodeHostWsMessage({ t: 'result', id: connects()[0]!.id, ok: true, value: undefined }))
     await settle()
-    expect(listeners).toBe(0)
+
     expect(clientsMade.count).toBe(1)
     expect(modelCredential).toHaveBeenCalledTimes(1)
     expect(harnessModelCredential.peek(null, 'claude', 'claude-model')).toEqual(expect.objectContaining({ state: 'value', value: 'credentialed' }))

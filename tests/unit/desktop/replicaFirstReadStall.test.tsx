@@ -3,19 +3,17 @@ import { act } from 'react'
 import { onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness } from '../../support/testHarness'
-import { FIRST_READ_STALL_MS, followRendererSession, queryClient, replica, stalledRetry, useReplica, type Reading } from '@/lib/replica'
+import { FIRST_READ_STALL_MS, queryClient, replica, stalledRetry, useReplica, type Reading } from '@/lib/replica'
 
 /**
  * @@@first-read-stall: no read has a deadline of its own and a refresh only marks a first read on its way, so a first read
  * that never answers held whatever waited on it, unsaid (the new agent's first message, review of #5696). Past one deadline
- * the reading stays `unknown` with a `stalled` retry: the entry's reset (also what its read waits on, `onReset`).
+ * the reading stays `unknown` with a `stalled` retry: the entry's reset.
  */
 type Pending = { name: string; resolve: (value: string) => void; reject: (error: Error) => void }
 let pending: Pending[] = []
-const onReset = vi.fn()
 const read = vi.fn((_device: string, name: string) => new Promise<string>((resolve, reject) => { pending.push({ name, resolve, reject }) }))
-const model = replica({ name: 'first-read-stall', scope: 'device', read, onReset })
-const ofAccount = replica({ name: 'first-read-stall-account', scope: 'account', read, onReset })
+const model = replica({ name: 'first-read-stall', scope: 'device', read })
 const online = replica({ name: 'first-read-stall-online', scope: 'device', read, networkMode: 'online' })
 
 let harness: ReturnType<typeof createReactHarness>
@@ -42,7 +40,6 @@ beforeEach(() => {
   queryClient.clear()
   pending = []
   read.mockClear()
-  onReset.mockClear()
   shown = { state: 'unknown' }
   second = { state: 'unknown' }
   harness = createReactHarness()
@@ -82,7 +79,7 @@ describe('a first read that never answers becomes a stalled reading with a retry
     expect(stalledRetry(shown)).toBeTypeOf('function')
   })
 
-  it('a stalled retry kept after its entry left does nothing (❌ onReset for an entry that is gone)', async () => {
+  it('a stalled retry kept after its entry left does nothing (❌ a reset of an entry that is gone)', async () => {
     await harness.render(createNode(Reader, { name: 'j' }))
     await tick(FIRST_READ_STALL_MS)
     const kept = stalledRetry(shown)!
@@ -94,21 +91,7 @@ describe('a first read that never answers becomes a stalled reading with a retry
     const reads = read.mock.calls.length
     await act(async () => { kept() })
     await tick(0)
-    expect(onReset).not.toHaveBeenCalled()
     expect(read.mock.calls.length).toBe(reads)
-  })
-
-  it('a stalled retry kept across an account switch does nothing for the next account', async () => {
-    followRendererSession('SIGNED_IN', 'account-a')
-    await harness.render(createNode(Reader, { of: ofAccount, name: 'k' }))
-    await tick(FIRST_READ_STALL_MS)
-    const kept = stalledRetry(shown)!
-    expect(kept).toBeTypeOf('function')
-    followRendererSession('SIGNED_IN', 'account-b')
-    await tick(0)
-    await act(async () => { kept() })
-    await tick(0)
-    expect(onReset).not.toHaveBeenCalled()
   })
 
   it('a read paused for the link is not stalled (the connection says why)', async () => {
@@ -125,7 +108,6 @@ describe('a first read that never answers becomes a stalled reading with a retry
     const first = pending[0]!
     await act(async () => { stalledRetry(shown)!() })
     await tick(0)
-    expect(onReset).toHaveBeenCalledWith('c')
     expect(read).toHaveBeenCalledTimes(2)
     expect(shown).toEqual({ state: 'unknown' })
 

@@ -142,11 +142,6 @@ type Definition<A extends unknown[], V> = {
   merge?: (shown: V, next: V) => V
   /** Groups this model belongs to: `refreshTag(tag, …args)` reads every model of the group again (❌ a hand-written fan-out). */
   tags?: readonly string[]
-  /**
-   * What a `reset` of an entry also drops: something its read waits on that has not come yet (a connection still being
-   * made) and would hold the next read the same way. A stalled first read's retry is a reset (@@@first-read-stall).
-   */
-  onReset?: (...args: Later<A>) => void
 } & (
   | { read: (owner: string, ...args: A) => Promise<V>; networkRead?: never }
   /** Only for disposable network reads. IPC, local reads and work that must finish use read. */
@@ -794,18 +789,16 @@ function retryOfKey(key: QueryKey): Retry {
 
 /**
  * A stalled read's retry, bound to that query: kept by whoever drew it, it does nothing once the entry left the cache
- * (removed, rebuilt) or the account it was read for is no longer signed in, ❌ an `onReset` for an entry that is gone.
+ * (removed, rebuilt; an account switch removes the account's entries), ❌ a reset of an entry that is gone.
  */
 function stalledResetOf(query: Query): Retry {
-  const definition = definitions.get(String(query.queryKey[0]))!
   return async () => {
-    if (queryClient.getQueryCache().get(query.queryHash) !== query || query.queryKey[1] !== ownerOf(definition.scope)) return
+    if (queryClient.getQueryCache().get(query.queryHash) !== query) return
     await resetKey(query.queryKey)
   }
 }
 
 async function resetKey(key: QueryKey): Promise<void> {
-  definitions.get(String(key[0]))?.onReset?.(...key.slice(2))
   // The kept copy goes too: a reset whose read never lands must not come back at the next start.
   dropKept(key)
   lastFailure.delete(hashKey(key))
