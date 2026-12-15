@@ -1,3 +1,4 @@
+import { isDeliveryRejectedBeforeAdmission as rejectedBeforeAdmission } from './delivery-rejection';
 import { randomUUID } from 'node:crypto';
 import { sessionBootTasks } from '../boot-tasks';
 import { and, asc, eq, sql } from 'drizzle-orm';
@@ -42,10 +43,6 @@ function metadataOf(raw: string | null): DeferredMetadata | null {
   } catch {
     return null;
   }
-}
-
-function rejectedBeforeAdmission(error: unknown): boolean {
-  return (error as { deliveryRejectedBeforeAdmission?: unknown } | null)?.deliveryRejectedBeforeAdmission === true;
 }
 
 /** 存一条待附带。同一会话里同一个(已加前缀的)key 还在等的那条被它替换:总是留最新的一条。 */
