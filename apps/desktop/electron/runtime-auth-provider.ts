@@ -109,8 +109,6 @@ interface DesktopAccountChangeEffects {
   localDeviceId: () => Promise<unknown>
   handOffWechat: () => void
   refreshPlatformCredentials: () => void
-  /** Account processes (GUGU_ACCOUNT_PROCESS_MODE): follow the window's sign-in. */
-  notifyAccountProcesses: () => void
 }
 
 /** #5906 Rebind the device owner and command wake on auth changes; waiting for reconciliation can take 30 seconds. */
@@ -132,9 +130,6 @@ export function createDesktopAccountChangeHandler(effects: DesktopAccountChangeE
     })
     effects.notifyDevice()
     effects.notifyTunnels()
-    // The account processes follow the sign-in first: with accounts in their own processes, the window's device id is
-    // the one the signed-in account's process reports, so it must already be following the new account.
-    effects.notifyAccountProcesses()
     // Resolve the local device after sign-in so the window refreshes its device list.
     void effects.localDeviceId()
     void effects.handOffWechat()

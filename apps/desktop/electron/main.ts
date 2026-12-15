@@ -783,8 +783,6 @@ const onHumanAuthSessionChanged = createDesktopAccountChangeHandler({
   localDeviceId,
   handOffWechat: handOffWechatIfAny,
   refreshPlatformCredentials: () => refreshPlatformCredentials(),
-  // Never rejects: a start or sign-out that fails is shown on the window by the host itself.
-  notifyAccountProcesses: () => { void accountProcessHost?.accountChanged() },
 })
 const { refresh: refreshPlatformCredentials, watchBoot: watchPlatformCredentialsBoot } = createPlatformCredentialRefresh()
 // F33 渲染进程的协调器每接受一次会话(登录、每次续期)都写这份镜像,登出 / 会话永久丢失时清掉 ——
@@ -844,15 +842,22 @@ registerErrorSummaryReporting({
 })
 const humanAuthSessionIpc = createHumanAuthSessionIpc({
   toAuth: runtimeAuthFromSupabaseTokens,
-  set: (auth) => { state.pushedHumanAuth = auth; state.humanAuthRevision += 1; errorSummaryConsent.identityChanged() },
+  set: (auth) => {
+    state.pushedHumanAuth = auth
+    state.humanAuthRevision += 1
+    errorSummaryConsent.identityChanged()
+    // The account processes follow the window's identity the moment it changes, not once it is written to disk. Never
+    // rejects: a start that fails is shown on the window by the host itself.
+    void accountProcessHost?.accountChanged()
+  },
   revoke: () => {
     projectionDeviceRuntime.invalidate()
     teamPaymentCheckout.identityChanged(state.pushedHumanAuth && typeof state.pushedHumanAuth === 'object' ? state.pushedHumanAuth : null)
   },
   persist: (mirror: Parameters<typeof writeHumanAuthSession>[0]) => writeHumanAuthSession(mirror),
   erase: () => clearHumanAuthSession(),
-  // Accounts in their own processes: the account leaving signs out in its process before the sign-in is cleared, and a
-  // sign-out that fails fails the clear (account-process-host.ts). The window runs no sessions of its own to drain.
+  // Accounts in their own processes: signing out is recorded for the account leaving, and its process stops and its
+  // sign-in goes after (account-process-host.ts); nothing waits for it. The window runs no sessions of its own to drain.
   leaveIfChanging: accountProcessHost ? (next) => accountProcessHost.leave(next) : sessionLifeLeaveIfChanging,
   enter: sessionLifeEnter,
   changed: onHumanAuthSessionChanged,
@@ -1164,18 +1169,14 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
 }
 
 function stopDesktopOwnedResources(): Promise<void> {
-  // Both run to their end; what did not end cleanly (an account's sign-out included) goes to the quit phase.
-  return Promise.allSettled([accountProcessHost?.stopAll(), runDesktopOwnedShutdown({
+  return Promise.all([accountProcessHost?.stopAll(), runDesktopOwnedShutdown({
     projectionDeviceRuntime,
     reportShutdownPhase,
     setLocalSessionActionDispatcher,
     state,
     deviceActionsRuntimeInstance,
     tunnelEndpoint: serverTunnelHost.currentEndpoint,
-  })]).then((results) => {
-    const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : [])
-    if (failures.length > 0) throw failures.length === 1 ? failures[0] : new AggregateError(failures, 'desktop resources did not stop cleanly')
-  })
+  })]).then(() => undefined)
 }
 
 const startDesktop = createDesktopReadyStages({

@@ -4,8 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import {
-  ACCOUNT_QUIT_BUDGET_MS,
-  ACCOUNT_SIGN_OUT_BUDGET_MS,
+  ACCOUNT_STOP_TIMEOUT_MS,
   AccountProcessStoppedError,
   accountDirectory,
   createAccountProcesses,
@@ -28,6 +27,7 @@ const serve = () => setTimeout(() => {
   if (process.env.FAKE_FAIL) return fs.writeSync(3, JSON.stringify({ event: 'failed', error: 'EADDRINUSE' }) + '\\n')
   fs.writeSync(3, JSON.stringify({ event: 'ready', socket: '/run/' + input.account + '.sock' }) + '\\n')
   setTimeout(() => fs.writeSync(3, JSON.stringify({ event: 'device', deviceId: 'device-of-' + input.account + '-' + process.pid }) + '\\n'), Number(process.env.FAKE_DEVICE_MS || 0))
+  if (process.env.FAKE_CRASH_MS) setTimeout(() => process.exit(5), Number(process.env.FAKE_CRASH_MS))
 }, Number(process.env.FAKE_REPORT_MS || 0))
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (!input) {
@@ -41,10 +41,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         process.exit(7)
       }
       fs.writeFileSync(path.join(input.directory, 'sign-out-line.json'), line)
+      if (process.env.FAKE_SIGNOUT_CODE) process.exit(Number(process.env.FAKE_SIGNOUT_CODE))
       fs.rmSync(session(), { force: true })
       fs.rmSync(session() + '.next', { force: true })
       fs.writeFileSync(path.join(input.directory, 'signed-out.json'), '{}')
-      process.exit(Number(process.env.FAKE_SIGNOUT_CODE || 0))
+      process.exit(0)
     }
     fs.appendFileSync(path.join(input.directory, 'starts.log'), process.pid + '\\n')
     fs.writeFileSync(path.join(input.directory, 'first-line.json'), line)
@@ -87,7 +88,7 @@ beforeEach(() => {
     execPath: process.execPath,
     seal: { available: () => true, encrypt: (plain) => Buffer.from(`sealed:${plain}`), decrypt: (sealed) => sealed.toString().replace(/^sealed:/, '') },
     log: { info: () => undefined, error: () => undefined },
-    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '' },
+    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '' },
     readyTimeoutMs: 10_000,
   }
   processes = createAccountProcesses(deps)
@@ -103,6 +104,7 @@ const firstLine = (account: string) => JSON.parse(readFileSync(path.join(dir(acc
 const starts = (account: string) => existsSync(path.join(dir(account), 'starts.log'))
   ? readFileSync(path.join(dir(account), 'starts.log'), 'utf8').trim().split('\n') : []
 const session = (account: string) => path.join(dir(account), 'server-session.enc')
+const signedOutRecord = (account: string) => path.join(deps.userData, 'account-sign-outs', account)
 
 describe('account processes', () => {
   it('starts the account in its own directory with its sealed key, grants it when it asks, and is ready when it reports so', async () => {
@@ -288,42 +290,82 @@ describe('account processes', () => {
     expect(slow.running()).toEqual([])
   })
 
-  // Review (round 2, P1-1): quitting is final and closes: a process that ignores its stop is killed within the stop
-  // share, its sign-out still gets its own share and finishes, nothing starts afterwards, and it all fits the quit phase.
-  it('finishes a sign-out under way when quitting, even behind a process that had to be killed, and starts nothing after', async () => {
-    expect(ACCOUNT_QUIT_BUDGET_MS).toBeLessThan(DEFAULT_RUNTIME_STOP_TIMEOUT_MS)
-    expect(ACCOUNT_SIGN_OUT_BUDGET_MS).toBeLessThan(ACCOUNT_QUIT_BUDGET_MS)
+  // Review (round 3): quitting stops processes only — each within the stop timeout from the quit, an earlier stop's
+  // wait notwithstanding — waits for no sign-out, and starts nothing after.
+  it('stops every process within the stop timeout when quitting, waits for no sign-out, and starts nothing after', async () => {
+    expect(ACCOUNT_STOP_TIMEOUT_MS).toBeLessThan(DEFAULT_RUNTIME_STOP_TIMEOUT_MS)
     deps.env = { ...deps.env, FAKE_IGNORE_EOF: '1' }
-    deps.stopTimeoutMs = 10_000
-    deps.quitBudgetMs = 1_500
-    deps.signOutBudgetMs = 1_000
+    deps.stopTimeoutMs = 600
     const stubborn = createAccountProcesses(deps)
-    await stubborn.ensure(A, mint)
-    const signingOut = stubborn.signOut(A)
-    const t0 = Date.now()
-    await stubborn.stopAll()
-    expect(Date.now() - t0).toBeLessThan(1_500 + 300)
-    await expect(signingOut).resolves.toBeUndefined()
-    expect(existsSync(session(A))).toBe(false)
-    expect(existsSync(path.join(dir(A), 'signed-out.json'))).toBe(true)
-    await expect(stubborn.ensure(A, mint)).rejects.toBeInstanceOf(AccountProcessStoppedError)
-    expect(stubborn.running()).toEqual([])
-    expect(starts(A)).toHaveLength(1)
-  })
-
-  it('hands the quitter what did not end cleanly, within the quit budget', async () => {
-    deps.quitBudgetMs = 800
-    deps.signOutBudgetMs = 400
-    const quitting = createAccountProcesses(deps)
-    await quitting.ensure(B, mint)
+    await Promise.all([stubborn.ensure(A, mint), stubborn.ensure(B, mint)])
+    const stopping = stubborn.stop(A)
+    await new Promise((resolve) => setTimeout(resolve, 200))
     deps.env = { ...deps.env, FAKE_SIGNOUT_HANG: '1' }
-    const signingOut = quitting.signOut(B)
+    const signingOut = stubborn.signOut(B)
     signingOut.catch(() => undefined)
     const t0 = Date.now()
-    await expect(quitting.stopAll()).rejects.toThrow('did not end cleanly at quit')
-    expect(Date.now() - t0).toBeLessThan(800 + 300)
+    await stubborn.stopAll()
+    expect(Date.now() - t0).toBeLessThan(600 + 200)
+    expect(stubborn.running()).toEqual([])
+    await stopping
+    expect(existsSync(signedOutRecord(B))).toBe(true)
+    await expect(stubborn.ensure(A, mint)).rejects.toBeInstanceOf(AccountProcessStoppedError)
     await expect(signingOut).rejects.toThrow('did not finish in time')
-    expect(quitting.running()).toEqual([])
+  })
+
+  // Review (round 3): the sign-out is the window's own record, written the moment it is decided; the account's
+  // directory is brought to agree with it after.
+  it('records a sign-out at once, and drops the record once the sign-in is removed', async () => {
+    await processes.ensure(A, mint)
+    const signingOut = processes.signOut(A)
+    expect(existsSync(signedOutRecord(A))).toBe(true)
+    await signingOut
+    expect(existsSync(signedOutRecord(A))).toBe(false)
+    expect(existsSync(session(A))).toBe(false)
+  })
+
+  // Review (round 3): a sign-out cut short or failed is finished before the account runs again — by this window or the
+  // next one on the same directory — and the account never runs on the sign-in it was signed out of.
+  it('finishes an unfinished sign-out before the account runs again, also after a restart', async () => {
+    await processes.ensure(A, mint)
+    deps.env = { ...deps.env, FAKE_SIGNOUT_CODE: '7' }
+    await expect(processes.signOut(A)).rejects.toThrow('was not signed out')
+    await processes.stopAll()
+    const next = createAccountProcesses(deps)
+    await expect(next.ensure(A, mint)).rejects.toThrow('was not signed out: its sign-out exited with 7')
+    expect(starts(A)).toHaveLength(1)
+    expect(existsSync(session(A))).toBe(true)
+    deps.env = { ...deps.env, FAKE_SIGNOUT_CODE: '' }
+    await next.ensure(A, mint)
+    expect(existsSync(path.join(dir(A), 'signed-out.json'))).toBe(true)
+    expect(existsSync(signedOutRecord(A))).toBe(false)
+    expect(readFileSync(session(A), 'utf8')).toBe('grant-2')
+    expect(starts(A)).toHaveLength(2)
+    await next.stopAll()
+  })
+
+  // Review (round 3): A asked again while its sign-out fails: the run fails with it, it does not pass as started.
+  it('fails a run asked while the account sign-out is failing', async () => {
+    await processes.ensure(A, mint)
+    deps.env = { ...deps.env, FAKE_SIGNOUT_CODE: '7' }
+    const signingOut = processes.signOut(A)
+    signingOut.catch(() => undefined)
+    await expect(processes.ensure(A, mint)).rejects.toThrow('was not signed out')
+    await expect(signingOut).rejects.toThrow('was not signed out')
+    expect(starts(A)).toHaveLength(1)
+    expect(processes.running()).toEqual([])
+  })
+
+  // Review (round 3): a process that ends by itself after serving is ended as any other run; the next run starts anew.
+  it('ends the run of a process that exited by itself, and starts a new one for the next run', async () => {
+    deps.env = { ...deps.env, FAKE_CRASH_MS: '100' }
+    const crashing = createAccountProcesses(deps)
+    const first = await crashing.ensure(A, mint)
+    await vi.waitFor(() => expect(crashing.ready(A)).toBeNull())
+    deps.env = { ...deps.env, FAKE_CRASH_MS: '' }
+    const second = await crashing.ensure(A, mint)
+    expect(second.pid).not.toBe(first.pid)
+    await crashing.stopAll()
   })
 })
 
