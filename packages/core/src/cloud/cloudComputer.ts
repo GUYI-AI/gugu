@@ -11,6 +11,7 @@
  *
  * 不碰 node / electron:渲染层(设置 → 设备、「在哪跑」)和主进程(agent 的 session_* 跨机器)共用这一份。
  */
+import { trimmedLabel as text } from './trimmed-label';
 import { serverNow } from '../shared/serverClock'
 import { egress } from '../shared/egress'
 import type { CloudComputerPresence } from '../shared/types/deviceHost'
@@ -67,10 +68,6 @@ export function cloudComputerBaseUrl(input: { enabled?: boolean; override?: stri
   const supabaseUrl = input.supabaseUrl?.trim()
   if (supabaseUrl) return `${supabaseUrl.replace(/\/+$/, '')}/functions/v1/cloud-computer`
   return null
-}
-
-function text(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
 /** GET /state 的应答 → 快照;形状不对就抛(❌ 当成「没有云电脑」)。 */
