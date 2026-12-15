@@ -891,7 +891,7 @@ registerAccountSessionIpcHandlers({
   identityMigrationPause,
   accountId,
   humanAuthSessionIpc,
-  commitSignOut: accountProcessHost && (() => accountProcessHost.leave(null)),
+  accountProcesses: accountProcessHost !== null,
   desktopFiles,
   getLocalDeviceSelfSnapshot,
 })

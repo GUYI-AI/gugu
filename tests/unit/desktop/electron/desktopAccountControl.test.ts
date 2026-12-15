@@ -40,17 +40,36 @@ describe('the desktop account process control channel', () => {
   // lock, and refuses while an account process holds it (which it does from before any grant is written).
   it('signs out holding the account lock, and refuses while the account runs', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
-    const stored = path.join(dir, 'server-session.enc')
+    const account = path.join(dir, 'accounts', 'acct-a')
+    const stored = path.join(account, 'server-session.enc')
     const lock = { held: true, acquire: vi.fn(() => !lock.held), release: vi.fn() }
-    fs.writeFileSync(stored, 'x')
-    expect(() => signOutAlone(dir, lock)).toThrow('the account is running')
+    fs.mkdirSync(account, { recursive: true }); fs.mkdirSync(path.join(dir, 'account-sign-outs'))
+    fs.writeFileSync(stored, 'x'); fs.writeFileSync(path.join(dir, 'account-sign-outs', 'acct-a'), 'g1')
+    expect(() => signOutAlone(account, 'g1', lock)).toThrow('the account is running')
     expect(fs.existsSync(stored)).toBe(true)
     lock.held = false
-    signOutAlone(dir, lock)
+    signOutAlone(account, 'g1', lock)
     expect(fs.existsSync(stored)).toBe(false)
-    expect(lock.acquire).toHaveBeenLastCalledWith(dir)
+    expect(lock.acquire).toHaveBeenLastCalledWith(account)
     expect(lock.release).toHaveBeenCalledOnce()
-    expect(() => signOutAlone(path.join(dir, 'never-ran'), lock)).not.toThrow()
+    expect(() => signOutAlone(path.join(dir, 'accounts', 'never-ran'), 'g1', lock)).not.toThrow()
+  })
+
+  // Review (round 6): a sign-out held up before the lock is stale once a later window finished it and signed in again
+  // (the record gone) or the account signed out again (another generation): under the lock it removes nothing.
+  it('removes nothing for a sign-out whose record is gone or of another generation', () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    const account = path.join(dir, 'accounts', 'acct-a')
+    const stored = path.join(account, 'server-session.enc')
+    const record = path.join(dir, 'account-sign-outs', 'acct-a')
+    const lock = { acquire: vi.fn(() => true), release: vi.fn() }
+    fs.mkdirSync(account, { recursive: true }); fs.writeFileSync(stored, 'the new sign-in')
+    signOutAlone(account, 'g1', lock)
+    expect(fs.readFileSync(stored, 'utf8')).toBe('the new sign-in')
+    fs.mkdirSync(path.dirname(record)); fs.writeFileSync(record, 'g2')
+    signOutAlone(account, 'g1', lock)
+    expect(fs.readFileSync(stored, 'utf8')).toBe('the new sign-in')
+    expect(fs.readdirSync(account).some((name) => name.includes('signed-out'))).toBe(false)
   })
 
   // Review (round 5): whether the account's directory or its sign-in is there, and their removal, take only ENOENT as
@@ -60,7 +79,7 @@ describe('the desktop account process control channel', () => {
     const notADirectory = path.join(dir, 'file')
     fs.writeFileSync(notADirectory, 'x')
     const lock = { acquire: vi.fn(() => true), release: vi.fn() }
-    expect(() => signOutAlone(path.join(notADirectory, 'account'), lock)).toThrow(/ENOTDIR/)
+    expect(() => signOutAlone(path.join(notADirectory, 'account'), 'g1', lock)).toThrow(/ENOTDIR/)
     expect(() => signOutStored(path.join(notADirectory, 'account'))).toThrow(/ENOTDIR/)
   })
 
@@ -106,7 +125,8 @@ describe('the desktop account process control channel', () => {
   it('reads the window\'s first line: an account process with its key, or a sign-out process that needs none', () => {
     const directory = path.join(os.tmpdir(), 'userData', 'accounts', 'acct-a')
     expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, key: 'k' }))).toEqual({ account: 'acct-a', directory, key: 'k' })
-    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true }))).toEqual({ account: 'acct-a', directory, key: null })
+    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true, generation: 'g1' }))).toEqual({ account: 'acct-a', directory, key: null, generation: 'g1' })
+    expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true }))).toThrow('names its generation')
     expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory }))).toThrow('no secret key')
     expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory: path.join(os.tmpdir(), 'elsewhere', 'acct-a'), signOut: true }))).toThrow('not <userData>/accounts')
   })
