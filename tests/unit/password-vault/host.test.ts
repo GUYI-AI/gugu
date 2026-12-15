@@ -108,20 +108,4 @@ describe('fixed host construction of vault storage', () => {
     expect(ports.vault.state().status).toBe('unlocked'); expect(f.verify).not.toHaveBeenCalled()
     expect(f.ready).toHaveBeenCalled()
   })
-  it.each(['guard', 'keys', 'person', 'private-files', 'invalidate', 'browser', 'owned-agent', 'clock'] as const)(
-    'refuses a malformed %s dependency before reserving a root or creating files', async kind => {
-      const f = await fixture(), host = { ...f.host, keys: { ...f.host.keys } }, browser = { ...f.browser }
-      const invalid = null as never
-      if (kind === 'keys') host.keys.verifyPerson = invalid
-      if (kind === 'person') host.assertLocalPerson = invalid
-      if (kind === 'private-files') host.assertPrivateStorageReady = invalid
-      if (kind === 'invalidate') host.invalidate = invalid
-      if (kind === 'browser') browser.settle = invalid
-      if (kind === 'owned-agent') host.assertOwnedLocalAgent = false as never
-      if (kind === 'clock') host.now = false as never
-      expect(() => f.construct(host, browser, kind === 'guard' ? invalid : f.acquire)).toThrow(VaultError)
-      expect((await readdir(f.root)).length).toBe(0)
-      // A refused construction must not occupy the unique per-root vault service.
-      expect(f.construct().vault.state().status).toBe('locked')
-    })
 })

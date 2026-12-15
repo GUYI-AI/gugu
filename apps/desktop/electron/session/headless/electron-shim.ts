@@ -102,6 +102,17 @@ export const app = new HeadlessApp()
 let cachedKey: Buffer | null = null
 let warnedAboutKeyFile = false
 
+/**
+ * @@@host-secret-key - The desktop's account process gets its key from the desktop window, which keeps it sealed by the
+ * system keychain: it lives only in this process's memory, so nothing on disk opens the account's credentials. Set
+ * before anything encrypts; the key file below is the server's own way and is then never read or written.
+ */
+export function useHostSecretKey(key: Buffer): void {
+  if (key.length !== 32) throw new Error('The host secret key must be 32 bytes')
+  if (cachedKey !== null) throw new Error('A secret key is already in use')
+  cachedKey = key
+}
+
 function secretKey(): Buffer {
   if (cachedKey !== null) return cachedKey
   const keyPath = path.join(userDataDir(), 'task-host-secret.key')

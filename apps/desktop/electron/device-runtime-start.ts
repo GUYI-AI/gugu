@@ -25,6 +25,8 @@ import {
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import { createDesktopGuguMcpHost, type AcpMcpServer, type DesktopGuguMcpHost } from './acp-engine-utils'
 import type { ServerAuthProvider } from './server/server-auth'
+import { deviceKind } from './device-kind'
+
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type HostLoopOptions = Parameters<typeof createDeviceRuntimeHostLoop>[0]
@@ -102,6 +104,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   )
   if (deviceRuntimeHost() == null) setDeviceRuntimeHost(createDeviceRuntimeHostLoop({
     env: process.env,
+    deviceKind: deviceKind(),
     // 续上租约 = 这一轮认出了设备 id、写上了心跳:开机时没起成的远程隧道(那时还没有设备 id)在这里起。
     onRuntimeLeaseRenewed: () => { ensureServerTunnelEndpoint(); watchOwnerConnections()?.() },
     authProvider: hostAuthProvider,

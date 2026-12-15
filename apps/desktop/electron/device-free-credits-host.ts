@@ -29,7 +29,7 @@ export function registerDeviceFreeCreditsHost(currentAuthProvider: () => Runtime
     if (status) log.info({ ownerUserId, status }, 'device free credits claim')
   }
   ipcMain.handle('device:free-credits-status', async (_event, expectedUserId?: unknown) => {
-    const auth = await currentAuthProvider()?.getAuth().catch(() => null)
+    const auth = await currentAuthProvider()?.getAuth()
     return auth && (expectedUserId === undefined || expectedUserId === auth.userId)
       ? readDeviceClaimStatus(deviceClaimStore(), auth.userId)
       : null

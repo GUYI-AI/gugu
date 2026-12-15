@@ -98,7 +98,7 @@ describe('retained account resume', () => {
       expect(await runResume(['--account', 'owner', 'extra'], io, deps)).toBe(2)
       expect(called).toHaveBeenCalledOnce()
     } finally {
-      await server.close()
+      await new Promise<void>(resolve => server.server.close(() => resolve()))
       rmSync(dir, { recursive: true, force: true })
     }
   })
@@ -110,7 +110,7 @@ describe('retained account resume', () => {
       const result = await callAccountProcess({ dataDir: dir, email: null }, { type: HOST_RESUME_CALL, payload: {} }, { timeoutMs: 20 })
       expect(result).toMatchObject({ code: expect.any(Number), message: '账号进程没有及时应答' })
     } finally {
-      await server.close()
+      await new Promise<void>(resolve => server.server.close(() => resolve()))
       rmSync(dir, { recursive: true, force: true })
     }
   })
