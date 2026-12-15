@@ -246,7 +246,7 @@ export function createOutbox(deps: {
   }
 
   function restoredRow(row: OutboxItem, fences: ReadonlySet<string>): OutboxItem {
-    if (fences.size && row.dependsOn?.some(id => fences.has(id))) return withDiscardedDependency(row)
+    if (fences.size && row.dependsOn.some(id => fences.has(id))) return withDiscardedDependency(row)
     // In-flight writes are safe to replay by id. A queue this build no longer has now belongs to the host.
     if (row.state === 'sending' || (row.state as string) === 'held') return { ...row, state: 'queued' }
     // A start is itself a sign the target may be back.
@@ -274,7 +274,7 @@ export function createOutbox(deps: {
       if (row.discardFence) continue
       const item = restoredRow(row, fences)
       if (item !== row) restarted.push(item)
-      staged.push({ ...item, rev: item.rev ?? 0 })
+      staged.push(item)
     }
     await persistPages(next, restarted, stale)
     // The fence outlives every dependent write, even if this load is interrupted between batches.
