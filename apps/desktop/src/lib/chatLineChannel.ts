@@ -119,13 +119,15 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
 
 /**
  * One gapless span of the conversation's events into the store; the shared window publication shows the main stream.
- * A whisper this reader holds a row of and that changed is read again
- * (its change came as `hidden`, the channel cannot carry it).
+ * A `hidden` event's seq goes with it (@@@hidden-reach). A whisper this reader holds a row of and that changed is read
+ * again (its change came as `hidden`, the channel cannot carry it).
  */
 async function land(line: ChatLine, span: { from: number; to: number; events: readonly NumberedEvent[] }): Promise<void> {
   const { chatId, userId } = line
   const messages = span.events.flatMap(event => event.kind === 'message' ? [event.message] : [])
-  await ingestMessages(userId, { writes: messages.map(channelMessageWrite), channel: { chatId, from: span.from, to: span.to } })
+  const hidden = span.events.flatMap(event => event.kind === 'hidden' ? [event.seq] : [])
+  await ingestMessages(userId, { writes: messages.map(channelMessageWrite),
+    channel: { chatId, from: span.from, to: span.to, ...(hidden.length ? { hidden: Math.max(...hidden) } : {}) } })
   for (const message of messages) if (!message.message || message.message.retracted_at) announceMessageGone(chatId, message.seq)
   const held = messageWindow(userId, chatId) ?? []
   for (const event of span.events) {
