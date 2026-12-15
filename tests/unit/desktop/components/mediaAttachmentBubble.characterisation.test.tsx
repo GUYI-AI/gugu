@@ -113,6 +113,23 @@ it('says a read-only file is read-only', async () => {
   expect(openButton().textContent).toContain('attachmentView.readOnly')
 })
 
+it.each([
+  ['PDF', 'application/octet-stream', ''],
+  ['txt', 'application/octet-stream', ''],
+  ['notes.PDF', 'application/octet-stream', 'pdf'],
+  ['PDF', 'text/plain; charset=utf-8', 'text'],
+  ['notes', 'application/pdf', 'pdf']
+])('labels %s from a declared type or a real suffix (%s)', async (fileName, mimeType, type) => {
+  const revision = { source: 'managed-object' as const, item_id: 'minutes', file_name: fileName, content_type: mimeType, size_bytes: 808, sha256: 'a'.repeat(64) }
+  const meta: ParsedAttachment = { ...file, fileName, mimeType, fileMetadata: { status: 'ready', revision } }
+  await renderWithAppProviders(view, <MediaAttachmentBubble meta={meta} message={sent('file-type')} isMine={false} onOpenFile={vi.fn()} />)
+  expect(openButton().getAttribute('aria-label')).toBe(fileName)
+  const details = openButton().querySelector('.gg-file-row-detail')?.textContent
+  expect(details).toContain('808')
+  if (type) expect(details).toContain(`attachmentView.types.${type}`)
+  else expect(details).not.toContain('attachmentView.types.')
+})
+
 it('shows the file as it is now: its current name and size, not the ones it was sent with', async () => {
   const renamed: ParsedAttachment = { ...file, fileMetadata: { status: 'ready', revision: { source: 'managed-object', item_id: 'minutes', file_name: 'minutes-final.pdf', content_type: 'application/pdf', size_bytes: 2048, sha256: 'b'.repeat(64) } } }
   await renderWithAppProviders(view, <MediaAttachmentBubble meta={renamed} message={sent('renamed')} isMine={false} onOpenFile={vi.fn()} />)

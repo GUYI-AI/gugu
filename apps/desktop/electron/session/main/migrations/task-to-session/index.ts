@@ -28,7 +28,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { atomicWriteText } from '@gugu/core'
-import { listAgents, updateAgent, type LocalAgentRecord } from '@gugu/core/local/state/agents'
+import { cacheReplacing, listAgents, updateAgent, type LocalAgentRecord } from '@gugu/core/local/state/agents'
 import { makeTmuxSessionName, TMUX_SESSION_PREFIX } from '../../core/pty/tmux-session-name'
 import { makePtySessionId } from '../../../../../src/session/shared/core/pty/ptySessionId'
 import { BACKEND_SESSION_PREFIX, defaultTmuxBackendDeps } from '../../core/pty/tmux-backend-deps'
@@ -359,8 +359,8 @@ const defaultRoster: NonNullable<TaskToSessionDeps['roster']> = {
   list: () => listAgents(process.env, { includeGuests: true }),
   setCache: async (agent, cache) => {
     const providerSessionId = typeof agent.cache?.provider_session_id === 'string' ? agent.cache.provider_session_id : ''
-    if (agent.gugu_user_id) await updateAgent({ guguUserId: agent.gugu_user_id }, { cache })
-    else if (providerSessionId) await updateAgent({ providerSessionId }, { cache })
+    if (agent.gugu_user_id) await updateAgent({ guguUserId: agent.gugu_user_id }, { cache: cacheReplacing(agent.cache, cache) })
+    else if (providerSessionId) await updateAgent({ providerSessionId }, { cache: cacheReplacing(agent.cache, cache) })
     else throw new Error(`roster record '${agent.name}' has neither identity nor session id`)
   },
 }

@@ -3,7 +3,6 @@ import { askSourceSpec } from '../asks/sources';
 import { readAgentQuestionRecords, rememberAgentQuestion } from '../sessions/agent-question-store';
 import { deliverAgentQuestionAnswer, restoredAgentQuestion } from '../sessions/agent-question-delivery';
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
-import { conversationQueueText } from '@shared/core/sessions/conversation-queue-text';
 import { waitingMessage } from '@shared/core/sessions/session-life';
 import { type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
@@ -32,8 +31,7 @@ function attachPendingRequests(entry: TimelineEntry): void {
   entry.liveRead = read.promise;
   // The queue above the composer: the person's waiting messages (host rows), after what an older runtime still queues.
   let runtimeQueue: QueuedPrompt[] = [];
-  const syncQueue = () => entry.timeline.syncQueuedPrompts([...runtimeQueue.filter(isVisibleQueuedPrompt), ...hostWaiting(entry.conversationId)]
-    .map(prompt => ({ ...prompt, text: conversationQueueText(prompt.text) })));
+  const syncQueue = () => entry.timeline.syncQueuedPrompts([...runtimeQueue.filter(isVisibleQueuedPrompt), ...hostWaiting(entry.conversationId)]);
   const syncInserts = () => entry.timeline.syncInserts(sessionInserts(entry.conversationId));
   const stopInserts = onSessionInserts((sessionId) => {
     if (entry.disposed) stopInserts();
@@ -92,7 +90,7 @@ function restoreAgentQuestions(entry: TimelineEntry, projectId: string): void {
   void import('../asks/human-tool-wait').then(({ restoreHumanToolResults }) => restoreHumanToolResults(entry.conversationId, projectId))
     .catch((error: unknown) => log.error('Human tool results could not be restored', { conversationId: entry.conversationId, error: String(error) }));
   const saved = new Map(readAgentQuestionRecords(entry.conversationId).map(item => [item.itemId, item]));
-  for (const item of entry.timeline.getSnapshot({ limit: 1 }).settlements) {
+  for (const item of entry.timeline.getSettlements()) {
     if (!saved.has(item.itemId) && restoredAgentQuestion(item)) { rememberAgentQuestion(entry.conversationId, item); saved.set(item.itemId, item); }
   }
   for (const settlement of saved.values()) {
@@ -112,7 +110,7 @@ function restoreAgentQuestions(entry: TimelineEntry, projectId: string): void {
 
 function withdrawOrphanHostAsks(entry: TimelineEntry): void {
   const asked = hostAsks.get(entry.conversationId);
-  for (const settlement of entry.timeline.getSnapshot({ limit: 1 }).settlements) {
+  for (const settlement of entry.timeline.getSettlements()) {
     if (settlement.state !== 'pending' || !settlement.origin) continue;
     const source = askSourceSpec(settlement.origin.source);
     // An archived request can outlive the feature that created its source.

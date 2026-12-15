@@ -1,3 +1,4 @@
+import { performanceNow } from '../util/performance-now';
 import { toSerializedError, type Unsubscribe } from '@gugu/session-shared';
 import { getCurrentLogger, runWithLogger, type Logger } from '@gugu/session-shared/logger';
 import type { WireInstrumentation } from '../observability';
@@ -335,10 +336,6 @@ export function serve(
     unsubscribeDisconnect();
     close();
   };
-}
-
-function performanceNow(): number {
-  return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
 
 function createChannelId(): string {

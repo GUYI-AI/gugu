@@ -3,23 +3,38 @@ import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clickElement, createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { StandaloneBrowserPane } from './browser-pane';
+import { PreviewServerStore } from '../sessions/stores/preview-server-store';
+import { BrowserPane, StandaloneBrowserPane } from './browser-pane';
 import { browserSessionStore } from './browser-session-store';
 import { BrowserUrlResolverContext, type BrowserUrlResolver } from './browser-url-resolver';
 
 const ipc = vi.hoisted(() => ({
   registerSession: vi.fn(),
+  agentState: async () => ({ state: 'idle' }),
   navigatePage: vi.fn(),
+  listForWorkspace: vi.fn(),
   setActiveBrowser: vi.fn(),
 }));
 vi.mock('@renderer/lib/ipc', async (importOriginal) => ({
   ...await importOriginal<typeof import('@renderer/lib/ipc')>(),
   rpc: {
     browser: ipc,
+    previewServers: { listForWorkspace: ipc.listForWorkspace },
     appSettings: { getWithMeta: async () => ({ value: {}, defaults: {}, overrides: {} }) },
   },
   events: { on: () => () => undefined, emit: () => undefined },
 }));
+
+let previews: PreviewServerStore;
+vi.mock('@renderer/features/tabs/pane-context', () => ({
+  usePaneContext: () => ({ paneId: 'pane', pane: { ctx: { place: { kind: 'session' } } } }),
+}));
+vi.mock('@renderer/features/sessions/session-view-context', () => ({
+  useSessionViewContext: () => ({ projectId: 'fixture-project', sessionId: 'session' }),
+  useWorkspaceViewModel: () => ({ previewServers: previews }),
+  useWorkspaceSurface: () => ({ get previewServerUrls() { return previews.urls; } }),
+}));
+vi.mock('../sessions/pane-empty-state', () => ({ useSessionWorkspaceActions: () => [] }));
 
 vi.mock('./browser-page-surface', async () => {
   const { useLayoutEffect, useRef } = await import('react');
@@ -99,4 +114,34 @@ it('covers the native surface on a forwarding error and retries the same address
   expect(resolve.mock.calls).toEqual([[requestedUrl, browserId], [requestedUrl, browserId]]);
   expect(ipc.navigatePage).toHaveBeenCalledExactlyOnceWith({ browserId, url: forwardedUrl });
   expect(nativeSurface?.getAttribute('data-covered')).toBe('false');
+});
+
+it.each([1, 2])('recovers the local address after %i failed reads, once per visible start page', async (failures) => {
+  const ids = { projectId: 'fixture-project', workspaceId: 'fixture-workspace' };
+  const first = Promise.withResolvers<never>();
+  ipc.listForWorkspace.mockReset().mockReturnValueOnce(first.promise);
+  if (failures === 2) ipc.listForWorkspace.mockRejectedValueOnce(new Error('unavailable'));
+  ipc.listForWorkspace.mockResolvedValue([{ ...ids, id: 'local', host: 'localhost', port: 3789, protocol: 'http:', urlPath: '/' }]);
+  previews = new PreviewServerStore(ids);
+  browserSessionStore.updateSession(browserId, { currentUrl: 'about:blank' });
+  const show = (visible: boolean) => harness.render(<BrowserPane browserId={browserId} visible={visible} />);
+  try {
+    previews.start();
+    await show(failures === 1);
+    await act(async () => { first.reject(new Error('timeout')); });
+    if (failures === 2) {
+      expect(ipc.listForWorkspace).toHaveBeenCalledExactlyOnceWith(ids);
+      await show(true);
+      await show(true);
+      expect(ipc.listForWorkspace).toHaveBeenCalledTimes(2);
+      await show(false);
+      await show(true);
+    }
+    expect(harness.container.textContent).toContain('localhost:3789');
+    await show(false);
+    await show(true);
+    expect(ipc.listForWorkspace).toHaveBeenCalledTimes(failures + 1);
+  } finally {
+    previews.dispose();
+  }
 });

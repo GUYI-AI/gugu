@@ -45,9 +45,9 @@ export function DrawerContent({
           'fixed z-[var(--z-modal)] flex flex-col gap-[var(--spacing-lg)] bg-[var(--card)] bg-clip-padding text-sm shadow-[var(--shadow-modal)]',
           'transition duration-[var(--dur-slow)] ease-in-out [-webkit-app-region:no-drag] data-ending-style:opacity-0 data-starting-style:opacity-0',
           // Only the corners that face the app use the dialog radius. The docked edge sits flush.
-          'data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:rounded-t-[var(--radius-dialog)] data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem]',
-          'data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:w-3/4 data-[side=left]:rounded-r-[var(--radius-dialog)] data-[side=left]:sm:max-w-md data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem]',
-          'data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:w-3/4 data-[side=right]:rounded-l-[var(--radius-dialog)] data-[side=right]:sm:max-w-xl data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem]',
+          'data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-[var(--phone-keyboard-inset,0px)] data-[side=bottom]:h-auto data-[side=bottom]:rounded-t-[var(--radius-dialog)] data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem]',
+          'data-[side=left]:top-0 data-[side=left]:bottom-[var(--phone-keyboard-inset,0px)] data-[side=left]:left-0 data-[side=left]:w-3/4 data-[side=left]:rounded-r-[var(--radius-dialog)] data-[side=left]:sm:max-w-md data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem]',
+          'data-[side=right]:top-0 data-[side=right]:bottom-[var(--phone-keyboard-inset,0px)] data-[side=right]:right-0 data-[side=right]:w-3/4 data-[side=right]:rounded-l-[var(--radius-dialog)] data-[side=right]:sm:max-w-xl data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem]',
           'data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:rounded-b-[var(--radius-dialog)] data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem]',
           className,
         )}

@@ -167,7 +167,7 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/src/store/chat.tsx",
-    "count": 5
+    "count": 3
   },
   {
     "rule": "console-member",

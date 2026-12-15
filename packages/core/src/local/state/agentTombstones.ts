@@ -18,8 +18,8 @@ export interface ReapedAgentTombstone {
   /** 该 agent 绑定的会话页会话(有则记)。provisioning 用它拒绝为同一条会话重新开户。 */
   conversation_id?: string
   /**
-   * 删掉这个 agent 的账号(有则记)。#4277:会话不带账号,A 删过自己的 agent 只挡 A 自己为这条会话重新
-   * 开户,B 照常登记。没记账号的是老碑,对谁都挡(与立碑时的语义一致)。
+   * 删掉这个 agent 的账号(有则记):挡这个账号为这条会话重新开户。没记账号的是老碑,对谁都挡
+   * (与立碑时的语义一致)。
    */
   owner_user_id?: string
 }

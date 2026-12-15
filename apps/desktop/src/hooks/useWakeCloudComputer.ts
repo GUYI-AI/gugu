@@ -14,8 +14,8 @@ type CloudComputerWakeIssue = { kind: CloudComputerFailureKind }
  * 「你在任何一端打开它上面的会话」是叫醒它的三件事之一)。醒的过程由设备行上的 `cloud_computer` 说(正在唤醒 → 运行中),
  * 这里交出叫醒没成是哪一类(积分用完 / 连不上 / 那边出了问题…,❌ 一直「正在唤醒」)和一个「重试」:没叫起来时由人
  * 再叫一次(owner 10-17:要读它家里的东西由系统叫起来,❌ 让人先按「叫醒它」;真没叫起来才说原因、给重试)。
- * `dropped` = 这一页开着时它醒过(看到过正在唤醒 / 醒着)、又被收回了:页面说「连接断了」+ 重新连接,❌ 一直转
- * 「正在连接」,也 ❌ 自己再叫(那样页面开着它就永远收不回)。刚叫醒成功、管家那一格还没翻过来的那一下不算断。
+ * `dropped` = 睡着时可以手动重连:打开时还没读到它的状态,或看到它起来过、又被收回了。
+ * 后续刷新不自动再叫(那样页面开着它就永远收不回)。刚叫醒成功、管家那一格还没翻过来时也不让人再叫。
  */
 export function useCloudComputerWake(device: Pick<Device, 'device_id' | 'cloud_computer'> | null): { issue: CloudComputerWakeIssue | null; dropped: boolean; retry: () => void } {
   const [issue, setIssue] = useState<{ deviceId: string; issue: CloudComputerWakeIssue } | null>(null)
@@ -24,8 +24,7 @@ export function useCloudComputerWake(device: Pick<Device, 'device_id' | 'cloud_c
   const presence = device?.cloud_computer ?? null
   // 每打开一次这一页只叫一次:开着时它又睡着了 ❌ 再叫(那样它睡不着、一直扣积分)。
   const seenFor = useRef<string | null>(null)
-  // 上一次叫醒之后看到过它起来(正在唤醒 / 醒着)没有:没看到过就落回 asleep 的不是「断了」,是还没翻过来。
-  const upSinceWake = useRef(false)
+  const retryIfAsleep = useRef(false)
   const mounted = useRef(true)
   // setup 里置回「挂着」:StrictMode(产品入口包着它)开发模式下 setup → cleanup → setup,只在 cleanup 里置 false
   // 会让它一直是 false,叫醒没成的原因、「还在叫」都再也落不到页面上。
@@ -36,12 +35,12 @@ export function useCloudComputerWake(device: Pick<Device, 'device_id' | 'cloud_c
     }
   }, [])
   useEffect(() => {
-    if (presence === 'waking' || presence === 'awake') upSinceWake.current = true
+    if (presence === 'waking' || presence === 'awake') retryIfAsleep.current = true
   }, [presence])
   const wakeDevice = useCallback((target: string) => {
     setIssue(null)
     setInFlight(true)
-    upSinceWake.current = false
+    retryIfAsleep.current = false
     return wakeCloudComputer()
       .catch((error: unknown) => {
         if (!mounted.current) return
@@ -55,6 +54,7 @@ export function useCloudComputerWake(device: Pick<Device, 'device_id' | 'cloud_c
   useEffect(() => {
     if (!deviceId || seenFor.current === deviceId) return
     seenFor.current = deviceId
+    if (presence === null) retryIfAsleep.current = true
     if (presence !== 'asleep' && presence !== 'awake') return
     const wake = () => wakeDevice(deviceId)
     if (presence === 'asleep') {
@@ -74,6 +74,6 @@ export function useCloudComputerWake(device: Pick<Device, 'device_id' | 'cloud_c
   }, [deviceId, wakeDevice])
   const shownIssue = issue && issue.deviceId === device?.device_id ? issue.issue : null
   const dropped =
-    !shownIssue && !inFlight && presence === 'asleep' && deviceId !== null && seenFor.current === deviceId && upSinceWake.current
+    !shownIssue && !inFlight && presence === 'asleep' && deviceId !== null && seenFor.current === deviceId && retryIfAsleep.current
   return { issue: shownIssue, dropped, retry }
 }

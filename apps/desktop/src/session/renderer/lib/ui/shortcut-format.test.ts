@@ -22,6 +22,16 @@ describe('hotkeyMatchesQuery', () => {
     expect(hotkeyMatchesQuery('Mod+L', 'ctrl+l', 'mac')).toBe(false);
   });
 
+  it('matches spoken arrow labels without dropping or adding modifiers', () => {
+    expect(hotkeyMatchesQuery('Alt+ArrowLeft', 'Alt Left Arrow', 'windows')).toBe(true);
+    expect(hotkeyMatchesQuery('Mod+Shift+ArrowUp', 'Command Shift Up Arrow', 'mac')).toBe(true);
+    expect(hotkeyMatchesQuery('Mod+ArrowDown', 'Control Down Arrow', 'linux')).toBe(true);
+    expect(hotkeyMatchesQuery('Mod+Shift+ArrowDown', 'Control Down Arrow', 'linux')).toBe(false);
+    expect(hotkeyMatchesQuery('Mod+ArrowDown', 'Command Shift Down Arrow', 'mac')).toBe(false);
+    expect(hotkeyMatchesQuery('Mod+ArrowDown', '⌘↓', 'mac')).toBe(true);
+    expect(hotkeyMatchesQuery('Mod+ArrowDown', 'Ctrl+ArrowDown', 'windows')).toBe(true);
+  });
+
   it('modifiers alone find every key that has them; a lone separator is no key', () => {
     expect(hotkeyMatchesQuery('Mod+Shift+N', '⇧⌘', 'mac')).toBe(true);
     expect(hotkeyMatchesQuery('Mod+N', '⇧⌘', 'mac')).toBe(false);

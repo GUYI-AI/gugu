@@ -8,6 +8,7 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./agents/codex-mcp-config-key": "./src/agents/impl/codex/mcp-config-key.ts",
     "./agents/codex-auth": "./src/agents/codex-auth.ts",
     "./agents/codex-history": "./src/agents/codex-history.ts",
     "./agents/types": "./src/agents/types.ts",

@@ -18,7 +18,7 @@ import './subscriptions.css';
 
 const APP_ICON_URL = publicAssetPath('/assets/app/gugu-icon-small.png');
 
-/** Whether this device already used its free credits for this account (desktop host only). */
+/** Whether this device already used its free credits for this account (desktop host and Android). */
 const deviceFreeCredits = replica({
   name: 'deviceFreeCreditsStatus',
   scope: 'account',

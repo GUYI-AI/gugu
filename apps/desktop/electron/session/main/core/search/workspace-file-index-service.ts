@@ -1,3 +1,4 @@
+import { yieldToEventLoop } from './workspace-file-index-yield';
 import {
   type FileChange,
   type FileChangeUpdate,
@@ -337,10 +338,6 @@ export class WorkspaceFileIndexService {
     });
     return queued;
   }
-}
-
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
 }
 
 async function* filterExcluded(

@@ -2,7 +2,7 @@ import { action, makeAutoObservable, observable } from 'mobx';
 import type { SupportedLocale } from '@gugu/session-shared/format';
 import { enUSAnnotationMessages, zhCNAnnotationMessages } from '../../../localization/messages-annotations';
 import { annotationConversationKey, type AnnotationConversation } from '@shared/browser-annotation';
-import { ANNOTATION_EXCERPT_CHARS, type AnnotationSource, type TurnAnnotation } from '@gugu/core/shared/turnAnnotations';
+import { ANNOTATION_EXCERPT_CHARS, annotationFitsMessage, type AnnotationSource, type TurnAnnotation } from '@gugu/core/shared/turnAnnotations';
 import { resolveReplyDelivery, type ReplySource } from '@gugu/core/shared/replyDelivery';
 import type { MessageQuoteSource } from '@gugu/core/shared/ui/messageQuote';
 import { getRendererSession } from '@/lib/sessionPublication';
@@ -162,7 +162,18 @@ function promptCopy(locale: SupportedLocale) {
  * heading, so the agent's texts joined by a blank line read as one sectioned list.
  */
 type AnnotationAudience = { chatId: string | null; senderUserId?: string | null; whisperId?: string };
-const excerptPrefix = new RegExp(`^.{1,${ANNOTATION_EXCERPT_CHARS}}`, 'su');
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** The first whole graphemes of `text` within the excerpt's budget of code points (an emoji sequence is never cut). */
+function excerptPrefix(text: string): string {
+  let prefix = '', points = 0;
+  for (const { segment } of graphemes.segment(text)) {
+    points += [...segment].length;
+    if (points > ANNOTATION_EXCERPT_CHARS) break;
+    prefix += segment;
+  }
+  return prefix;
+}
 
 function sourceHidden(item: SessionAnnotation, audience?: AnnotationAudience): boolean {
   if (item.kind !== 'message' || !item.audience?.is_whisper) return false;
@@ -172,7 +183,7 @@ function sourceHidden(item: SessionAnnotation, audience?: AnnotationAudience): b
 
 function visibleSource(item: SessionAnnotation, text: string | undefined): AnnotationSource | undefined {
   const normalized = text?.replace(/\r\n?/g, '\n');
-  const prefix = normalized?.match(excerptPrefix)?.[0];
+  const prefix = normalized ? excerptPrefix(normalized) || undefined : undefined;
   const excerpt = prefix && normalized !== prefix ? prefix + '…' : prefix;
   if (item.kind === 'message') return item.source && excerpt ? { ...item.source, excerpt } : undefined;
   return { kind: item.kind === 'browser' ? 'web' : item.kind, ...(excerpt ? { excerpt } : {}) };
@@ -194,49 +205,61 @@ function browserAnnotationPrompt(
 ].join('\n');
 }
 
-// PostgreSQL JSONB text has one separator space after every colon and comma.
-function capVisibleSources(rows: TurnAnnotation[]): TurnAnnotation[] {
-  let spaces = 0;
-  const json = JSON.stringify(rows, (_, value: unknown) => {
-    if (value && typeof value === 'object') {
-      const fields = Object.keys(value).length;
-      spaces += Math.max(0, fields - 1) + (Array.isArray(value) ? 0 : fields);
-    }
-    return value;
-  });
-  return new TextEncoder().encode(json).length + spaces <= 64 * 1024 ? rows : rows.map(({ source: _, ...row }) => row);
-}
-
 function promptAnnotations(items: readonly SessionAnnotation[], locale: SupportedLocale, audience?: AnnotationAudience): TurnAnnotation[] {
   const copy = promptCopy(locale);
   let previousHeading: PromptKey | undefined;
-  return capVisibleSources(items.map(item => {
+  return items.map(item => {
     const hidden = sourceHidden(item, audience);
-    const text = hidden ? undefined : item.text;
-    const source = hidden ? undefined : visibleSource(item, text);
-    const evidence = text !== undefined && (text || item.kind !== 'file') ? [copy('annotations.prompt.sourceEvidence'), ...text.split(/\r?\n/).map(line => `> ${line}`), ''] : [];
     const heading: PromptKey = item.kind !== 'browser' || item.filePath ? 'annotations.prompt.allComments' : 'annotations.prompt.browserComments';
-    const target = item.kind === 'message' ? [
-      `${copy('annotations.prompt.author')} ${JSON.stringify(item.authorName)}`,
-      ...(hidden ? [] : [`${copy('annotations.prompt.messageId')} ${JSON.stringify(item.messageId)}`]),
-    ] : item.kind === 'file' ? [
-      `${copy('annotations.prompt.filePath')} ${JSON.stringify(item.file.target)}`,
-      ...item.places.map(place => `${copy('annotations.prompt.place')} ${JSON.stringify(placeLabel(place) || place.at)} ${JSON.stringify(placeTarget(item.file, place))}`),
-    ] : item.kind === 'diff' ? [
-      `${copy('annotations.prompt.filePath')} ${JSON.stringify(item.path)}`,
-      copy('annotations.prompt.patch', { patch: item.patchIndex + 1 }),
-      ...(item.oldLine === undefined ? [] : [copy('annotations.prompt.oldLine', { line: item.oldLine })]),
-      ...(item.newLine === undefined ? [] : [copy('annotations.prompt.newLine', { line: item.newLine })]),
-    ] : [];
-
-    const entry = item.kind === 'browser' ? browserAnnotationPrompt(item, item.text, copy) : [
-      copy('annotations.prompt.userComment', { number: item.number }), copy(PROMPT_KIND[item.kind]),
-      ...target, ...evidence, copy('annotations.prompt.comment'), item.annotation,
-    ].join('\n');
-    const promptText = previousHeading === heading ? entry : `${copy(heading)}\n\n${entry}`;
+    const opens = previousHeading !== heading;
     previousHeading = heading;
-    return { number: item.number, target: annotationPlace(item), comment: item.annotation, promptText, ...(source ? { source } : {}) };
-  }));
+    const row = (text: string | undefined) => promptAnnotation(item, text, hidden, opens ? heading : undefined, copy);
+    return hidden ? row(undefined) : withinMessage(row, item.text);
+  });
+}
+
+/**
+ * A comment larger than a message on its own quotes fewer of the words it is about: the quotation is cut between
+ * graphemes and marked with …; the heading, place, selector and the person's comment stay whole. A comment that still
+ * does not fit is returned as it is, for the sender to refuse (annotationFitsMessage).
+ */
+function withinMessage(row: (text: string | undefined) => TurnAnnotation, text: string | undefined): TurnAnnotation {
+  const whole = row(text);
+  if (!text || annotationFitsMessage(whole)) return whole;
+  const parts = Array.from(graphemes.segment(text), part => part.segment);
+  const quoting = (count: number) => row(`${parts.slice(0, count).join('')}…`);
+  // The longest quotation that fits: `low` always fits (or is 0), `high` never does.
+  let low = 0, high = parts.length;
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (annotationFitsMessage(quoting(mid))) low = mid; else high = mid;
+  }
+  return quoting(low);
+}
+
+function promptAnnotation(item: SessionAnnotation, text: string | undefined, hidden: boolean, heading: PromptKey | undefined,
+  copy: ReturnType<typeof promptCopy>): TurnAnnotation {
+  const source = hidden ? undefined : visibleSource(item, text);
+  const evidence = text !== undefined && (text || item.kind !== 'file') ? [copy('annotations.prompt.sourceEvidence'), ...text.split(/\r?\n/).map(line => `> ${line}`), ''] : [];
+  const target = item.kind === 'message' ? [
+    `${copy('annotations.prompt.author')} ${JSON.stringify(item.authorName)}`,
+    ...(hidden ? [] : [`${copy('annotations.prompt.messageId')} ${JSON.stringify(item.messageId)}`]),
+  ] : item.kind === 'file' ? [
+    `${copy('annotations.prompt.filePath')} ${JSON.stringify(item.file.target)}`,
+    ...item.places.map(place => `${copy('annotations.prompt.place')} ${JSON.stringify(placeLabel(place) || place.at)} ${JSON.stringify(placeTarget(item.file, place))}`),
+  ] : item.kind === 'diff' ? [
+    `${copy('annotations.prompt.filePath')} ${JSON.stringify(item.path)}`,
+    copy('annotations.prompt.patch', { patch: item.patchIndex + 1 }),
+    ...(item.oldLine === undefined ? [] : [copy('annotations.prompt.oldLine', { line: item.oldLine })]),
+    ...(item.newLine === undefined ? [] : [copy('annotations.prompt.newLine', { line: item.newLine })]),
+  ] : [];
+
+  const entry = item.kind === 'browser' ? browserAnnotationPrompt(item, text, copy) : [
+    copy('annotations.prompt.userComment', { number: item.number }), copy(PROMPT_KIND[item.kind]),
+    ...target, ...evidence, copy('annotations.prompt.comment'), item.annotation,
+  ].join('\n');
+  const promptText = heading ? `${copy(heading)}\n\n${entry}` : entry;
+  return { number: item.number, target: annotationPlace(item), comment: item.annotation, promptText, ...(source ? { source } : {}) };
 }
 
 /** One send's words and comments: the words are what the person typed, the comments travel beside them. */

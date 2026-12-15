@@ -18,7 +18,7 @@ import type { HtmlPreviewRegistration } from './HtmlPreviewFrame';
 import { registerHtmlPreview } from './html-preview-registration';
 
 /** The machine keeping a file the page asked for is off: which one (the page around the preview says so). */
-type BesideOffline = { machine: string; deviceId: string };
+type BesideOffline = { machine: string; deviceId: string; itemId?: string };
 
 /**
  * A chat folder's HTML document, previewed with its folder (chat-folder-preview.ts): its page's relative URLs show the
@@ -137,7 +137,8 @@ async function answerFor(request: PhoneRequest): Promise<PreviewAnswer> {
     if (found?.kind !== 'file') preview.beside.delete(path);
     // The whole file, never a piece: the WebView applies a range to an intercepted response itself (GuguPreviewOrigins.java).
     const answer = await answerBesideDocument(found, { path, range: null, copy: preview.copy, csp: preview.csp });
-    if (answer.offline) preview.onOffline(answer.offline);
+    // A teammate's machine is not in our device list. The page watches the adjacent item, never the HTML file.
+    if (found?.kind === 'offline') preview.onOffline({ machine: found.machine, deviceId: found.deviceId, itemId: found.itemId });
     return answer;
   } catch {
     preview.beside.delete(path);

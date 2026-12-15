@@ -1,3 +1,4 @@
+import { byteLength } from './utf8';
 import type { Logger } from '@gugu/session-shared/logger';
 import type { WireInstrumentation } from '../../observability';
 import { LiveFollower, type LiveFollowerApplyResult, type LiveMaterializer } from '../follower';
@@ -91,11 +92,7 @@ function isLiveLogDelta(value: unknown): value is LiveLogDelta {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-function byteLength(text: string): number {
-  return encoder.encode(text).byteLength;
-}
-
-function suffixFromByteOffset(text: string, offset: number): string {
+export function suffixFromByteOffset(text: string, offset: number): string {
   if (offset <= 0) return text;
   const bytes = encoder.encode(text);
   if (offset >= bytes.byteLength) return '';

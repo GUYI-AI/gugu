@@ -21,7 +21,6 @@ function loadRosterWiring() {
     loadEmdashBridge: () => bridge,
     cacheString: (cache: Record<string, string> | undefined, key: string) => cache?.[key],
     SESSION_CACHE_KEY: 'session',
-    PARKED_SESSION_CACHE_KEY: 'parked',
     PROJECT_CACHE_KEY: 'project',
     unregisterSessionpageDeliveryOwners: vi.fn(async () => {}),
     listAgents: vi.fn(async () => [activeAgent]),
@@ -61,9 +60,9 @@ describe('session agent roster wiring', () => {
     expect(f.bridge.archiveSession).not.toHaveBeenCalled()
   })
 
-  it('revokes all three cards and archives the parked task only on confirmed cloud removal', async () => {
+  it('revokes all three cards and archives the bound task only on confirmed cloud removal', async () => {
     const f = loadRosterWiring()
-    const parked = { ...activeAgent, cache: { project: 'project', parked: 'session' } }
+    const parked = { ...activeAgent, cache: { project: 'project', session: 'session' } }
     await f.host.onLocalAgentRosterRemoved(parked, 'cloud-gone')
     expect(f.bridge.archiveSession).not.toHaveBeenCalled()
     const receipt = { userId: 'agent' }

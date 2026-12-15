@@ -13,11 +13,15 @@ describe('read-only historical session binding', () => {
     expect(legacyDmBinding([record('b1', 'bob'), record('unknown', undefined)], 'alice', 's1')).toBeNull();
     expect(legacyDmBinding([record('a1', 'alice', 's2')], 'alice', 's1')).toBeNull();
   });
-  it('can read an archived parked binding without restoring or rewriting it', () => {
-    const roster = [record('a1', 'alice', '', { status: 'archived', cache: { sessionpage_owner_user_id: 'alice', sessionpage_parked_session_id: 's1' } })];
+  it('can read an archived binding without restoring or rewriting it', () => {
+    const roster = [record('a1', 'alice', 's1', { status: 'archived' })];
     const before = JSON.stringify(roster);
     expect(legacyDmBinding(roster, 'alice', 's1')).toEqual({ agentUserId: 'a1', sessionId: 's1' });
     expect(JSON.stringify(roster)).toBe(before);
+  });
+  it('does not read a binding released to another account (the legacy parked key)', () => {
+    const roster = [record('a1', 'alice', '', { status: 'archived', cache: { sessionpage_owner_user_id: 'alice', sessionpage_parked_session_id: 's1' } })];
+    expect(legacyDmBinding(roster, 'alice', 's1')).toBeNull();
   });
   it('refuses ambiguous session identities and duplicate agent bindings', () => {
     expect(() => legacyDmBinding([record('a1', 'alice'), record('a2', 'alice')], 'alice', 's1')).toThrow(/more than one/);

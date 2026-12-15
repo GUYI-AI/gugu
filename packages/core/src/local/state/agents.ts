@@ -30,6 +30,11 @@ export interface LocalAgentUpdate {
   path?: string | null
   gugu_user_id?: string | null
   prompt?: string | null
+  /**
+   * @@@cache-patch — the keys this write owns, merged into the stored cache under the roster lock; a key set to null is
+   * removed. ❌ Send a whole cache read before the lock: another writer's key that landed meanwhile is put back to its
+   * old value (a landed cloud identity went back to 'pending' and was never reconciled again). null clears the cache.
+   */
   cache?: Record<string, unknown> | null
   terminal_container?: string | null
   dm_chat_id?: string | null
@@ -206,18 +211,46 @@ export async function createAgent(
   }
 }
 
+/** A cache write that leaves exactly `next` (a migration renaming or dropping keys): the dropped keys, removed explicitly. */
+export function cacheReplacing(stored: Record<string, unknown> | null | undefined, next: Record<string, unknown>): Record<string, unknown> {
+  const dropped = Object.keys(stored ?? {}).filter((key) => !(key in next))
+  return { ...Object.fromEntries(dropped.map((key) => [key, null])), ...next }
+}
+
+function mergeCache(stored: Record<string, unknown> | null | undefined, patch: Record<string, unknown>): Record<string, unknown> | null {
+  const merged: Record<string, unknown> = { ...(stored ?? {}) }
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) delete merged[key]
+    else merged[key] = value
+  }
+  return Object.keys(merged).length ? merged : null
+}
+
 export async function updateAgent(
   selector: AgentSelector,
   updates: LocalAgentUpdate,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<LocalAgentRecord> {
+  const updated = await updateAgentIfPresent(selector, () => updates, env)
+  if (!updated) throw new Error(`Agent '${describeSelector(selector)}' does not exist`)
+  return updated
+}
+
+/** Compute a patch from the current row under the roster lock. No row returns null; storage errors still reject. */
+export async function updateAgentIfPresent(
+  selector: AgentSelector,
+  patch: (current: Readonly<LocalAgentRecord>) => LocalAgentUpdate | null,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<LocalAgentRecord | null> {
   const release = await acquireAgentsLock(env)
   try {
     const payload = await loadAgentsPayload(env)
     const matches = payload.agents.filter((item) => agentMatchesSelector(item, selector))
-    if (matches.length === 0) throw new Error(`Agent '${describeSelector(selector)}' does not exist`)
+    if (matches.length === 0) return null
     if (matches.length > 1) throw new Error(`agent selector is ambiguous: ${describeSelector(selector)}`)
     const agent = matches[0]!
+    const updates = patch(agent)
+    if (!updates) return agent
     for (const [key, value] of Object.entries(updates)) {
       if (value === undefined) continue
       if (key === 'agent_type') {
@@ -233,7 +266,7 @@ export async function updateAgent(
         rejectNullRequiredAgentField(key, value)
         agent.prompt = String(value)
       } else if (key === 'cache') {
-        agent.cache = value === null ? null : (value as Record<string, unknown>)
+        agent.cache = value === null ? null : mergeCache(agent.cache, value as Record<string, unknown>)
       } else if (key === 'terminal_container') {
         agent.terminal_container = value === null ? null : String(value)
       } else if (key === 'dm_chat_id') {
@@ -255,13 +288,15 @@ export async function updateAgent(
  * - `published`: the cloud accepted `name`; clears pending if the name is still the one published.
  * - `cloud`: the cloud identity's name observed (another device, provisioning, refusal); never
  *   replaces a pending local name.
+ * `over`: write only if the stored name is still this one (a cloud answer asked before a local rename is older than it).
  * Returns whether the stored name changed.
  */
 export async function writeAgentName(
   guguUserId: string,
   name: string,
   origin: 'local' | 'published' | 'cloud',
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  over?: string
 ): Promise<boolean> {
   const next = name.trim()
   if (!next) throw new Error(`Agent '${guguUserId}' cannot be given an empty name`)
@@ -272,6 +307,7 @@ export async function writeAgentName(
     if (!agent) throw new Error(`Agent '${guguUserId}' does not exist`)
     const pending = agent.cache?.name_pending === true
     if (origin === 'cloud' && pending) return false
+    if (over !== undefined && agent.name !== over) return false
     if (origin === 'published' && agent.name !== next) return false
     const before = agent.name
     agent.name = origin === 'published' ? agent.name : next

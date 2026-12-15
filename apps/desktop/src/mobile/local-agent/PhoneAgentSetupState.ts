@@ -1,5 +1,5 @@
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
-export type PhoneAgentSetupStep = 'host' | 'notifications' | 'background' | 'tools'
+type PhoneAgentSetupStep = 'host' | 'notifications' | 'background' | 'tools'
 export interface PhoneAgentSetupProgress { step: PhoneAgentSetupStep; dismissed: boolean; completed: boolean }
 
 const PREFIX = 'gugu.phoneAgentSetup.v1:'

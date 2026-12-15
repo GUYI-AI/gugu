@@ -13,7 +13,7 @@ import { headChannel, userChannel } from '../chatChannelNames'
 import type { ChannelState, Channels } from '../connection/channels'
 import type { Clock } from '../connection/clock'
 import type { Link } from '../connection/link'
-import { askPeople, type Identity } from '../account/displayIdentity'
+import { askingPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
 import { rendererLogger } from '../log'
 import { announceRoomChange } from '../roomChanges'
 import { cacheFate } from './access'
@@ -48,8 +48,10 @@ export type ListReadPorts = {
     /** chat.list_topics_of_chat: the ids of the group's topics that still exist. */
     topicsOf: (group: string) => Promise<readonly string[]>
   }
-  /** People an answer or an event brought: stored before the rows that name them are drawn. */
-  people: (rows: Identity[], sent?: number) => Promise<void>
+  /** People an answer brought, as of `sent`: stored before the rows that name them are drawn. */
+  people: (rows: Identity[], sent: PeopleAsk) => Promise<void>
+  /** People an event brought (@@@people-said). */
+  heard: (rows: Identity[]) => Promise<void>
   /** Named without their person (@@@unnamed). */
   unnamed: (ids: readonly string[]) => void
   /** The whole list is being read, came (with the account log's number it is as of), or could not be read. */
@@ -98,11 +100,13 @@ export function createListRead(at: ListReadPorts) {
   // ── Reads ────────────────────────────────────────────────────────────────
 
   async function read(asked: readonly string[] | null): Promise<void> {
-    const sent = table.send(), sentPeople = askPeople()
-    const { rows, people, unnamed, aliases, revision } = readMyList(await server.myList(asked))
-    if (stopped) return
-    // Without their names the rows are still right, so a store that refuses them does not hold up the list.
-    await at.people(people, sentPeople).catch((error: unknown) => log.error({ error: String(error), people: people.length }, 'the people of my list could not be stored'))
+    const sent = table.send()
+    const { rows, unnamed, aliases, revision } = await askingPeople(async (sentPeople) => {
+      const answer = readMyList(await server.myList(asked))
+      // Without their names the rows are still right, so a store that refuses them does not hold up the list.
+      if (!stopped) await at.people(answer.people, sentPeople).catch((error: unknown) => log.error({ error: String(error), people: answer.people.length }, 'the people of my list could not be stored'))
+      return answer
+    })
     if (stopped) return
     const first = !asked && startedEmpty && !wholeTaken, before = first ? new Set(heads.keys()) : null
     table.write([{ kind: 'read', asked, rows, sent },
@@ -239,7 +243,7 @@ export function createListRead(at: ListReadPorts) {
       return
     }
     const { people, unnamed } = readPeople(said.people, said.changes.map(change => change.kind === 'row' ? change.row.peer_user_id : null))
-    if (people.length) void at.people(people).catch((error: unknown) => log.error({ error: String(error) }, 'the people of an event could not be stored'))
+    if (people.length) void at.heard(people).catch((error: unknown) => log.error({ error: String(error) }, 'the people of an event could not be stored'))
     // A group's roster is said as its conversation's channel says one: the rosters, an open line and a warm window hear it.
     if (group !== null && said.roster) announceRoomChange(viewerId, group, 'roster', said.roster.v, said.roster.seats)
     const firsts = new Set(table.write(said.changes).map(({ message }) => message))

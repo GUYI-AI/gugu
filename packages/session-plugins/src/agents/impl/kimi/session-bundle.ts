@@ -934,11 +934,10 @@ const promptKeys = ['platform', 'identity'] as const;
 
 /*
  * `renderPromptBlocks`(helpers/session-prompt-blocks.ts)
- * ⚠️ 只取 `platform` 与 `identity`，**不取 `threadBootstrap`**：agent 档在**会话创建时**
- *    读一次，之后 kimi 把它快照进会话记录、续跑时原样还原（0.39.0 的
- *    `agentProfileCatalog` + `restoreSnapshot`）。而 `threadBootstrap` 是「该 thread 最近
- *    那几十条历史」，每条消息都在变 —— 放进一份只读一次的档里，等于把一份**会一直过期**
- *    的历史钉死在系统提示词里。与 codex `@@@app-server` 那条同一个道理。
+ * ⚠️ 只取 `platform` 与 `identity`：agent 档在**会话创建时**读一次，之后 kimi 把它快照进
+ *    会话记录、续跑时原样还原（0.39.0 的 `agentProfileCatalog` + `restoreSnapshot`）。每条消息
+ *    都在变的上下文放进一份只读一次的档里，等于把它**一直过期**地钉死在系统提示词里。
+ *    与 codex `@@@app-server` 那条同一个道理。
  */
 
 type AgentFileDelivery = {

@@ -94,7 +94,7 @@ it('a start: each standing reader once as it is first drawn and once when the lo
   expect(contactReads()).toEqual(STANDING)
 })
 
-it('the same with a group I manage: the requests to join it too', async () => {
+it('the same with a group I manage: the requests to join it too; a return with nothing said reads none of them', async () => {
   const mine = [{ id: 'g1', kind: 'group', name: 'g1', status: 'active', my_role: 'owner', members: [] }]
   await show('nothing', mine)
   await settled(2_000)
@@ -106,10 +106,10 @@ it('the same with a group I manage: the requests to join it too', async () => {
   await settled(60_000)
   goOnline()
   await settled(60_000)
-  expect(contactReads()).toEqual(MANAGED)
+  expect(contactReads()).toEqual({})
 })
 
-it('a return: each standing reader once; no contact, no group of contacts, no request already answered', async () => {
+it('a return: the log says what changed meanwhile, so a request said then reads the requests once, and nothing else is read', async () => {
   await show('nothing')
   listAnswers()
   await settled(10_000)
@@ -117,12 +117,13 @@ it('a return: each standing reader once; no contact, no group of contacts, no re
   goOffline()
   await settled(60_000)
   expect(contactReads()).toEqual({})
+  backend.logged.push({ event: 'friend_requests_changed', payload: {} }); backend.log += 1
   goOnline()
   await settled(60_000)
-  expect(contactReads()).toEqual(STANDING)
+  expect(contactReads()).toEqual({ 'pending requests': 1, invitations: 1 }) // the inbox of new requests: both its lists
 })
 
-it('a list of contacts: said to be loading until it is read, held for the run, and read on a return only where it shows', async () => {
+it('a list of contacts: said to be loading until it is read, held for the run, and on a return with nothing said read by nobody', async () => {
   await show('nothing')
   listAnswers()
   await settled(10_000)
@@ -142,7 +143,7 @@ it('a list of contacts: said to be loading until it is read, held for the run, a
   await settled(60_000)
   goOnline()
   await settled(60_000)
-  expect(contactReads()).toEqual(STANDING)
+  expect(contactReads()).toEqual({})
 })
 
 it('renamed while no list of contacts is shown: opened again it is read by nobody, and the name is the new one', async () => {

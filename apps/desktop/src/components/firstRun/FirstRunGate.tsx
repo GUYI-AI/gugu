@@ -14,6 +14,8 @@ import { useAuth, type AuthUser } from '../../store/auth'
 import { rendererLogger } from '../../lib/log'
 import '../../i18n/registerMainCatalog'
 import { PhoneAgentSetupGate } from '../../mobile/local-agent/PhoneAgentSetupGate'
+import { usePhoneViewport } from '../../mobile/usePhoneViewport'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from '@/lib/replica'
 import { platform } from '../../platform'
@@ -70,6 +72,8 @@ export function FirstRunGate(props: { user: AuthUser; children: ReactNode }) {
 
 function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode }) {
   const { t } = useTranslation('main')
+  // The first-run page ends above the keyboard too (@@@phone-keyboard-inset), before the product's shell is mounted.
+  usePhoneViewport(useMobileShell())
   const [state, setState] = useState<GateState>({ kind: 'loading' })
   const tourRun = useRef(0)
   const pendingTourStar = useRef<{ userId: string; offer: Promise<void> } | null>(null)
