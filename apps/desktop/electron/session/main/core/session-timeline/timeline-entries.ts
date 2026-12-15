@@ -1,3 +1,4 @@
+import { timelineFailure } from './timeline-failure';
 import { type SessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
 import { followSessionIndex } from '../session-index/session-index';
 import {
@@ -47,7 +48,7 @@ export type SessionTimelineResult<T> =
   | { ok: false; error: SessionTimelineFailure };
 
 export function fail<T>(code: string, message: string): SessionTimelineResult<T> {
-  return { ok: false, error: { code, message } };
+  return timelineFailure(code, message);
 }
 
 const opening = new Map<string, Promise<TimelineEntry>>();
