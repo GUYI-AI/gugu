@@ -142,7 +142,7 @@ const preparation = new Map<string, CodexPreparation>();
 
 async function loadAll(): Promise<Record<string, CachedCatalog>> {
   if (memory) return memory;
-  memory = store ? await store.read() : {};
+  memory = store ? await store.read().catch(() => ({})) : {};
   return memory;
 }
 
