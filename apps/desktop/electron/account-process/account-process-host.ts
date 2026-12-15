@@ -4,10 +4,10 @@ import type { RuntimeAuth } from '@gugu/core'
 import { createLogger } from '../lib/logger'
 import { cloudMintGrant } from '../server/ssh-install/system'
 import { createAccountProcesses, KeychainUnavailableError, type AccountProcesses } from './account-processes'
-import { accountProcessModeOn } from './mode'
+import { accountProcessModeOn } from '../../shared/account-process-mode'
 
 /**
- * The window's side of the account processes (mode.ts): follows the person signed in to the window. A new account
+ * The window's side of the account processes (shared/account-process-mode.ts): follows the person signed in to the window. A new account
  * starts (or reuses) its process, the one before keeps running; a sign-out signs that account out in its own process,
  * which then stops; quitting stops them all.
  */

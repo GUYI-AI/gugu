@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { app } from 'electron';
 import { inArray, sql } from 'drizzle-orm';
 import { db } from './client';
-import { accountProcessModeOn } from '../../../account-process/mode';
+import { accountProcessModeOn } from '../../../../shared/account-process-mode';
 
 // @@@machine-record - What belongs to this computer rather than to an account (device preferences, dependency choices)
 // lives in a JSON file under userData: the session database holds one account's data (session-data-dir.ts). On a computer

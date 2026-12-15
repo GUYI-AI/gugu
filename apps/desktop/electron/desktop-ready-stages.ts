@@ -25,7 +25,7 @@ type PersistedMcpHosts = Parameters<typeof startPersistedMcpHosts>[0]
 type DesktopServer = Parameters<typeof startDesktopServerRuntime>[0]
 
 interface DesktopReadyDeps {
-  /** The window's accounts run their sessions in their own processes (account-process/mode.ts): none boot here. */
+  /** The window's accounts run their sessions in their own processes (shared/account-process-mode.ts): none boot here. */
   sessionsInAccountProcesses: boolean
   hasSingleInstanceLock: boolean
   SERVER_MODE: boolean
