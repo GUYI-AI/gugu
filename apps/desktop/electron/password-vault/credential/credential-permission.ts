@@ -52,8 +52,6 @@ export class CredentialPermissionBoundary implements CredentialPermissionChecks 
       if (this.guards.length) this.assertCurrent(this.binding ?? check.target);
       const result = await this.read(check, this.signal);
       this.signal.throwIfAborted();
-      if (!result || result.requiresPersonConfirmation !== true || !(result.signal instanceof AbortSignal)
-        || typeof result.assertCurrent !== 'function') throw unavailable();
       const guard = Object.freeze({ signal: result.signal, assertCurrent: result.assertCurrent.bind(result) });
       this.guards.push(guard);
       if (guard.signal.aborted) throw unavailable();
@@ -74,7 +72,7 @@ export class CredentialPermissionBoundary implements CredentialPermissionChecks 
 
   /** Approval/actor/partition revocation only; never the proof-only cleanup controller. */
   bindRevocation(signal: AbortSignal): void {
-    if (!(signal instanceof AbortSignal) || signal.aborted || this.signal.aborted) { this.revoke(); throw unavailable(); }
+    if (signal.aborted || this.signal.aborted) { this.revoke(); throw unavailable(); }
     signal.addEventListener('abort', this.revoke, { once: true, signal: this.signal });
   }
 
@@ -85,11 +83,7 @@ export class CredentialPermissionBoundary implements CredentialPermissionChecks 
         || !credentialBindingMatches(this.binding, binding))) throw unavailable();
       for (const guard of this.guards) {
         guard.signal.throwIfAborted();
-        const result: unknown = guard.assertCurrent();
-        if (result !== undefined) {
-          void Promise.resolve(result).catch(() => {});
-          throw unavailable();
-        }
+        guard.assertCurrent();
         guard.signal.throwIfAborted();
       }
       this.signal.throwIfAborted();

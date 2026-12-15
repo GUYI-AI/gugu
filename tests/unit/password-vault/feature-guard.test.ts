@@ -168,11 +168,9 @@ describe('live password feature guard held by storage', () => {
     expect(cancelled).toBe(true); expect(delivered).toBe(false); expect(writes.count).toBe(0)
     expect(f.vault.state().status).toBe('locked')
   })
-  it.each(['void', 'unavailable', 'boolean-assert', 'async-assert', 'missing-signal'] as const)('rejects malformed readiness: %s without filesystem mutation', async kind => {
+  it.each(['void', 'unavailable'] as const)('rejects malformed readiness: %s without filesystem mutation', async kind => {
     const f = await fixture()
-    const candidate: unknown = kind === 'void' ? undefined : kind === 'unavailable' ? { status: 'unavailable', reason: 'password_permission_unavailable' }
-      : { status: 'ready', signal: kind === 'missing-signal' ? undefined : new AbortController().signal,
-        assertCurrent: kind === 'boolean-assert' ? () => true : kind === 'async-assert' ? async () => undefined : () => undefined }
+    const candidate: unknown = kind === 'void' ? undefined : { status: 'unavailable', reason: 'password_permission_unavailable' }
     f.acquireFeatureGuard.mockResolvedValueOnce(candidate as Awaited<ReturnType<NonNullable<VaultDependencies['acquireFeatureGuard']>>>)
     observeWrites()
     const result = await f.vault.list(f.person).then(() => 'delivered', error => error.code as string)

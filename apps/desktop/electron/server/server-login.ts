@@ -275,10 +275,10 @@ async function finishApprovedLogin(
   clearSignedOutMark(accountDataDir())
   if (fromGrant) {
     // The desktop supplies an SSH alias as a default, so a stored custom name takes precedence.
-    const deviceId = await deviceIdForAccount(userId, tokens.accessToken).catch(() => null)
-    if (deviceId && name) {
+    const deviceId = await deviceIdForAccount(userId, tokens.accessToken)
+    if (name) {
       const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${tokens.accessToken}` } })
-      await adoptDeviceName(client as unknown as DeviceLabelClient, deviceId, name).catch(() => false)
+      await adoptDeviceName(client as unknown as DeviceLabelClient, deviceId, name)
     }
     out(
       `${LOGIN_RESULT_MARK}${JSON.stringify({

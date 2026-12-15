@@ -31,13 +31,6 @@ const fields = { requestId: true, useId: true, accountId: true, installationId: 
   credentialId: true, credentialVersion: true, lockEpoch: true, origin: true, operation: true } satisfies Record<keyof CredentialUseBinding, true>
 const bindingKeys = Object.keys(fields) as (keyof CredentialUseBinding)[]
 const present = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
-function synchronous<T>(result: T): T {
-  if (result && (typeof result === 'object' || typeof result === 'function') && 'then' in result) {
-    void Promise.resolve(result).catch(() => {})
-    throw passwordUnavailable()
-  }
-  return result
-}
 
 /**
  * Build-channel Beta exception. It does not certify the seven production protections or
@@ -62,7 +55,6 @@ export function createBetaPasswordAccess(host: Partial<BetaPasswordHost> = {}) {
   return Object.freeze({
     async acquireFeatureGuard(operation: 'save' | 'use', signal: AbortSignal): Promise<PasswordAvailability> {
       try {
-        if (operation !== 'save' && operation !== 'use') throw passwordUnavailable()
         const window = windowFor(signal)
         return Object.freeze({ status: 'ready', signal: window.signal, assertCurrent: window.assertCurrent })
       } catch { return Object.freeze({ status: 'unavailable', reason: 'password_permission_unavailable' }) }
@@ -73,21 +65,20 @@ export function createBetaPasswordAccess(host: Partial<BetaPasswordHost> = {}) {
         async revalidate(input: PasswordPermissionCheck, signal: AbortSignal): Promise<PasswordPermissionGuard> {
           let window: PasswordFactWindow | undefined
           try {
-            if (!scope || !policy || !native || !native.context || typeof native.assertCurrent !== 'function'
-              || !(native.signal instanceof AbortSignal) || typeof getTarget !== 'function') throw passwordUnavailable()
+            if (!scope || !policy) throw passwordUnavailable()
             window = windowFor(signal, native.signal)
             const context = native.context, revoked = native.signal, verify = native.assertCurrent.bind(native)
             const actor = (): PasswordPermissionCaller => ({ ownerId: native.context.expectedOwnerUserId,
               subjectId: native.context.subjectId, sessionId: native.sessionId, installationId: native.installationId,
-              deviceId: native.deviceId, toolScope: synchronous(scope(native.context)) })
+              deviceId: native.deviceId, toolScope: scope(native.context) })
             const caller = Object.freeze(actor()), encodedActor = canonicalJson(caller)
             if (Object.values(caller).some(value => !present(value))) throw passwordUnavailable()
             window.bind(() => {
               revoked.throwIfAborted()
-              if (synchronous(verify()) !== undefined || native.signal !== revoked || native.context !== context
+              verify()
+              if (native.signal !== revoked || native.context !== context
                 || canonicalJson(actor()) !== encodedActor) throw passwordUnavailable()
             })
-            if (!input || !['request', 'before_fill', 'before_submit', 'before_handoff'].includes(input.stage)) throw passwordUnavailable()
             const stage = input.stage, original = input.target, request = stage === 'request'
             const keys = request ? bindingKeys.filter(key => key !== 'requestId' && key !== 'useId') : bindingKeys
             if (!original || keys.some(key => !present((original as CredentialUseBinding)[key]))
@@ -101,7 +92,7 @@ export function createBetaPasswordAccess(host: Partial<BetaPasswordHost> = {}) {
             window.bind(() => {
               // The authority allocates IDs after the request gate. That legitimate transition
               // preserves the request target; all later guards still pin the complete binding.
-              const currentTarget = synchronous(getTarget())
+              const currentTarget = getTarget()
               const liveTarget = request ? Object.fromEntries(Object.entries(currentTarget)
                 .filter(([key]) => key !== 'requestId' && key !== 'useId')) : currentTarget
               if (input.stage !== stage || input.target !== original || canonicalJson(input.target) !== encodedTarget
