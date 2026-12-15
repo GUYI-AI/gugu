@@ -2,6 +2,7 @@ import { EXTENSION_API_VERSION } from '@shared/extensions/bridge-protocol';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import { vi } from 'vitest';
+import * as awarenessProtocol from 'y-protocols/awareness';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { FRAME_TYPE, splitRoutingKey, type AppFileOpened } from '@shared/extensions/app-runtime-protocol';
@@ -88,6 +89,22 @@ export class FakeService {
   /** The routing keys the page has open on `docName`. */
   keysOf(docName: string): string[] {
     return [...this.keys].filter((key) => splitRoutingKey(key).docName === docName);
+  }
+
+  /** Another page on `docName` (client `clientId`) says its presence, `state` as the file service stamped it. */
+  presence(docName: string, clientId: number, state: Record<string, unknown>): void {
+    const doc = new Y.Doc();
+    doc.clientID = clientId;
+    const awareness = new awarenessProtocol.Awareness(doc);
+    awareness.setLocalState(state);
+    const update = awarenessProtocol.encodeAwarenessUpdate(awareness, [clientId]);
+    awareness.destroy();
+    for (const key of this.keysOf(docName)) {
+      this.send(key, (e) => {
+        encoding.writeVarUint(e, FRAME_TYPE.Awareness);
+        encoding.writeVarUint8Array(e, update);
+      });
+    }
   }
 
   /** A stateless message to every connection on `docName` (`compact`, `resume`). */
