@@ -1,3 +1,5 @@
+import { count as requireConversationCount } from './sync/wire'
+export { count as requireConversationCount } from './sync/wire'
 import type { ImMessageWrite } from '../session/shared/core/im-messages'
 import { chatChannel, userChannel } from './chatChannelNames'
 import { messageFromChannelRow, type ChannelMessage } from './channelMessageRow'
@@ -52,12 +54,6 @@ const log = rendererLogger('chat/conversation-channel')
 export function requireConversationRecord(value: unknown, what: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${what} is malformed`)
   return value as Record<string, unknown>
-}
-
-export function requireConversationCount(raw: Record<string, unknown>, field: string, what: string): number {
-  const value = raw[field]
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`${what} requires a numeric ${field}`)
-  return value
 }
 
 /** One event of `chat:<id>`, or one event of events_since's answer (the same shapes, its name in `event`). */
