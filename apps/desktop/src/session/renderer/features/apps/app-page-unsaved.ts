@@ -9,9 +9,13 @@ import { appViewStore } from './app-view-store';
  * A tab with unsaved edits asks before it goes, the same question for any file: save, drop, or stay. Only its page can do
  * either, and it answers by saying again whether anything is unsaved. Not saved (the disk or the machine out of reach): it stays.
  */
-export async function confirmCloseOfUnsaved(sessionId: string | null, tabId: string, filePath?: string): Promise<boolean> {
+export function confirmCloseOfUnsaved(sessionId: string | null, tabId: string, filePath?: string): true | Promise<boolean> {
   const { dirtyIn, dirtyReports } = appSurfaceStore.state(sessionId, tabId);
-  if (dirtyIn === null) return true;
+  // Clean tabs can navigate immediately, before another request reads the current page.
+  return dirtyIn === null ? true : askToSave(sessionId, tabId, filePath, dirtyIn, dirtyReports);
+}
+
+async function askToSave(sessionId: string | null, tabId: string, filePath: string | undefined, dirtyIn: number, dirtyReports: number): Promise<boolean> {
   const choice = await new Promise<'save' | 'discard' | null>((resolve) =>
     showModal('unsavedChangesModal', {
       fileName: fileBaseName(filePath ?? ''),

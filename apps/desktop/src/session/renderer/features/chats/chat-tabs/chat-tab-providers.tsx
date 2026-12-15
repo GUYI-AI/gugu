@@ -9,6 +9,7 @@ import { RailAppIcon } from '@/components/RailAppIcon';
 import { FileHostMark } from '@/components/appSlot/FileHostMark';
 import { openFileStorageSettings, useFileHost } from '@/lib/fileHost';
 import { appSurfaceStore, appTabTitle } from '@renderer/features/apps/app-surface-store';
+import { confirmCloseOfUnsaved } from '@renderer/features/apps/app-page-unsaved';
 import { appViewStore } from '@renderer/features/apps/app-view-store';
 import { LOCAL_HOST, peekInstalledAppsTracked, useInstalledApps, type InstalledApps } from '@renderer/features/apps/installed-apps';
 import { Unknown } from '@/components/ui/Unknown';
@@ -198,8 +199,14 @@ export const chatPanelTabProvider = createTabProvider<typeof CHAT_PANEL_TAB_KIND
   initialize: stateResource,
   // Closing hands back what it was opened from (a link's message), once the tab is gone.
   onBeforeClose: (entry, _resource, ctx, request) => {
-    if (!request.navigation) stageTabRestore(chatIdOfView(ctx), entry.tabId, entry.state);
-    return true;
+    const chatId = chatIdOfView(ctx);
+    const allowed = confirmCloseOfUnsaved(null, groupPageSlot(chatId, entry.tabId), entry.state.fileName ?? entry.state.title);
+    if (request.navigation) return allowed;
+    const stage = (closing: boolean) => {
+      if (closing) stageTabRestore(chatId, entry.tabId, entry.state);
+      return closing;
+    };
+    return allowed === true ? stage(true) : allowed.then(stage);
   },
   dispose: (entry, _resource, ctx) => appSurfaceStore.forget(null, groupPageSlot(chatIdOfView(ctx), entry.tabId)),
   closed: (tabId, ctx) => {

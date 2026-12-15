@@ -21,7 +21,7 @@ import { groupParticipantPanes } from '../group-participant-panes';
 import { returnToScreen } from '@renderer/app/screen-layout-actions';
 import type { StagedAppTab } from '../../apps/app-agent-stage';
 import { groupPageSlot, isWaitingItem, type PanelItem } from './chat-panel-item';
-import { keepRestore, stageTabRestore } from './chat-tab-restores';
+import { keepRestore } from './chat-tab-restores';
 import {
   CHAT_INFO_TAB_KIND,
   CHAT_PANEL_TAB_KIND,
@@ -193,11 +193,7 @@ function waitingTabOf(chatId: string, waitId: string): string | undefined {
 
 /** Leave a tab (its ×, the page's 「返回」, its App quit): to its 上一页 if open, else the engine's neighbour; the chat stays. */
 export const closeChatTab = action(function closeChatTab(chatId: string, tabId: string): void {
-  const pane = paneHolding(chatLayoutOf(chatId), tabId);
-  const entry = pane?.entries.get(tabId);
-  if (!pane || !entry || entry.kind === CHAT_TAB_KIND) return;
-  if (entry.kind === CHAT_PANEL_TAB_KIND) stageTabRestore(chatId, tabId, entry.state as PanelItem);
-  pane.closeTab(tabId);
+  paneHolding(chatLayoutOf(chatId), tabId)?.requestCloseTab(tabId);
 });
 
 /** A tab clicked or asked for: it is the one shown (beside the chat when the two are a pair). */
