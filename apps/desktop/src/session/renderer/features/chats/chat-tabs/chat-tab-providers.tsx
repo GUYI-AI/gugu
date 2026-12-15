@@ -87,7 +87,7 @@ export const chatTabProvider = createTabProvider<typeof CHAT_TAB_KIND, ChatTabSt
   keepMounted: true,
   initialize: stateResource,
   // The chat is the strip's first tab, as a task's conversation is its own: ⌘W, 「关闭全部」 leave it.
-  onBeforeClose: () => false,
+  fixed: true,
   dispose: () => {},
   TabBarItem: ChatTabItem,
   TabBarItemDragPreview: () => null,

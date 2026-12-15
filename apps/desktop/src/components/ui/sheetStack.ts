@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useRef } from 'react'
+import { isImeComposing } from '../../lib/ime'
 import { SurfaceShownContext } from '../../lib/retainedSurface'
 
 // 盖在页面上的层(Sheet、看图、菜单、手机整页、多选态),按打开顺序(挂载入栈、卸载出栈)。Escape 与安卓返回键
@@ -31,7 +32,7 @@ export function pressBack(): void {
  * 所在的面藏着时(SurfaceShownContext:分页器里没停着的那页、没打开的 PhoneLayer、藏着的保留面)不进栈:看不见的层
  * ❌ 接返回键(手机从伙伴的好友页进会话时,伙伴那页留着它往下钻的层级,它的返回层曾挡在会话页前面)。面重新露出来时再进栈。
  */
-export function useBackLayer(onBack: (() => void) | undefined, active = true): () => boolean {
+export function useBackLayer(onBack: (() => void) | undefined, active = true, escape?: 'back'): () => boolean {
   const idRef = useRef<symbol>(undefined)
   if (!idRef.current) idRef.current = Symbol('back-layer')
   const onBackRef = useRef(onBack)
@@ -47,12 +48,21 @@ export function useBackLayer(onBack: (() => void) | undefined, active = true): (
       ;(window as Window & { __guguNativeBackHandled?: boolean }).__guguNativeBackHandled = true
       onBackRef.current?.()
     }
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || isImeComposing(event) || event.defaultPrevented || sheetStack.at(-1) !== id) return
+      // Commands and the composing editor get first use of Escape. Only the top back layer can take what remains.
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      pressBack()
+    }
     window.addEventListener(NATIVE_BACK_EVENT, handleNativeBack)
+    if (escape === 'back') window.addEventListener('keydown', handleEscape)
     return () => {
+      if (escape === 'back') window.removeEventListener('keydown', handleEscape)
       window.removeEventListener(NATIVE_BACK_EVENT, handleNativeBack)
       const index = sheetStack.indexOf(id)
       if (index >= 0) sheetStack.splice(index, 1)
     }
-  }, [on])
+  }, [on, escape])
   return useCallback(() => sheetStack[sheetStack.length - 1] === idRef.current, [])
 }

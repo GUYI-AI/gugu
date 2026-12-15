@@ -79,12 +79,9 @@ describe('typing in the task page keeps its keys (shadow root)', () => {
   });
 });
 
-describe('a command with nothing to do lets the key through', () => {
-  it.each([
-    ['disabled', { enabled: false, execute: vi.fn() }],
-    ['declined', { execute: () => false as const }],
-  ])('%s: the layer underneath still receives Mod+K', async (_, command) => {
-    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.quickSwitcher', ...command }] });
+describe('only an enabled command takes the key', () => {
+  it('an explicitly disabled command leaves Mod+K alone', async () => {
+    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.quickSwitcher', enabled: false, execute: vi.fn() }] });
     const below = vi.fn((event: KeyboardEvent) => event.defaultPrevented);
     const onKey = (event: KeyboardEvent) => { if (event.key === 'k') below(event); };
     window.addEventListener('keydown', onKey);
@@ -222,8 +219,9 @@ describe('the registry', () => {
 });
 
 describe('⌘W over a modal', () => {
-  function Pane({ close }: { close: () => void }) {
-    useTabShortcuts({ setNextTabActive: vi.fn(), setPreviousTabActive: vi.fn(), closeActiveTab: close });
+  function Pane({ close, empty }: { close: () => void; empty?: boolean }) {
+    useTabShortcuts({ activeTabId: empty ? undefined : 'tool', activeTabFixed: false,
+      setNextTabActive: vi.fn(), setPreviousTabActive: vi.fn(), closeActiveTab: close });
     return null;
   }
 
@@ -239,7 +237,7 @@ describe('⌘W over a modal', () => {
     expect(commandRegistry.dispatch('session.tabClose')).toBe(true);
     expect(close).toHaveBeenCalledOnce();
     // a pane with no tab left has nothing to do with ⌘W: the key goes on to the next answer (the window)
-    close.mockReturnValue(false);
+    await act(async () => paneRoot.render(<Pane close={close} empty />));
     expect(commandRegistry.dispatch('session.tabClose')).toBe(false);
     await act(async () => paneRoot.unmount());
   });
@@ -258,6 +256,16 @@ describe('⌘W over a modal', () => {
 });
 
 describe('the shared Close shortcut across windows', () => {
+  it('consumes a matched key even when its action has no effect', async () => {
+    const tab = vi.fn(() => false);
+    const close = vi.fn();
+    provide({ scopeId: 'session-sub', getCommands: () => [{ id: 'session.tabClose', execute: tab }] });
+    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.closeWindow', execute: close }] });
+    expect(sendShortcut(document, getEffectiveHotkey('session.tabClose', {})!).defaultPrevented).toBe(true);
+    expect(tab).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+  });
+
   it('closes the focused pop-out while the main window still gives its tab priority', async () => {
     const closeTab = vi.fn();
     const closeWindow = vi.fn();
@@ -286,17 +294,17 @@ describe('the shared Close shortcut across windows', () => {
   });
 
   it('lets a pop-out close over a fixed conversation after its own closable tab is gone', async () => {
-    const provider = (kind: string, onBeforeClose?: () => boolean) => createTabProvider({
+    const provider = (kind: string) => createTabProvider({
       kind,
       resourceKey: () => kind,
       initialize: () => ({ dispose() {} }),
       dispose() {},
-      onBeforeClose,
+      fixed: kind === 'chat' ? true : undefined,
       TabBarItem: () => null,
       TabBarItemDragPreview: () => null,
       TabContent: () => null,
     });
-    const pane = new PaneStore(createTabRegistry([provider('chat', () => false), provider('tool')]), { viewId: 'pop-out' });
+    const pane = new PaneStore(createTabRegistry([provider('chat'), provider('tool')]), { viewId: 'pop-out' });
     pane.open('chat', {});
     pane.open('tool', {}, { intent: 'newTab' });
     function PopOutPane() {
@@ -321,7 +329,8 @@ describe('the shared Close shortcut across windows', () => {
       sendShortcut(popOut, binding);
       expect(closeWindow).toHaveBeenCalledOnce();
       expect(pane.activeEntry?.kind).toBe('chat');
-      expect(pane.closeActiveTab()).toBe(true);
+      pane.closeActiveTab();
+      expect(pane.activeEntry?.kind).toBe('chat');
     } finally {
       await act(async () => root.render(<KeyboardDispatcher />));
       pane.dispose();
@@ -334,6 +343,7 @@ describe('the shared Close shortcut across windows', () => {
 
 it('keeps the main focused pane shortcuts out of a pop-out', async () => {
   const pane = {
+    activeTabId: 'tool', activeTabFixed: false,
     setNextTabActive: vi.fn(), setPreviousTabActive: vi.fn(), closeActiveTab: vi.fn(),
     reopenClosedTab: vi.fn(),
   };
@@ -352,7 +362,7 @@ it('keeps the main focused pane shortcuts out of a pop-out', async () => {
   const popup = frame.contentDocument!;
   const disconnect = bridgeHotkeys(popup);
   try {
-    const bindings = commandRegistry.activeCommands.flatMap(({ id }) => id.startsWith('extension:') ? [] : [id as CommandId]);
+    const bindings = commandRegistry.commandsFor(document).flatMap(({ id }) => id.startsWith('extension:') ? [] : [id as CommandId]);
     expect(bindings).toHaveLength(11);
     const intercepted = () => bindings.filter(id => {
       const binding = getEffectiveHotkey(id, saved.keyboard);

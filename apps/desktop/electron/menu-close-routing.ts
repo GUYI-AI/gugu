@@ -13,9 +13,9 @@ export function createMenuCloseRouting() {
     release(contentsId: number): void {
       claimed.delete(contentsId);
     },
-    /** `send` asks the claiming renderer to resolve ⌘W; `close` closes the window itself. */
-    route(window: object | undefined, main: { webContents: { id: number } } | null, send: () => void, close: () => void): 'renderer' | 'closed' {
-      if (window && main && window === main && claimed.has(main.webContents.id)) {
+    /** The renderer owns the main window and its named pop-outs. Other windows have their own close policy. */
+    route(window: object | undefined, main: { webContents: { id: number } } | null, send: () => void, close: () => void, frameName?: string): 'renderer' | 'closed' {
+      if (window && main && (window === main || frameName) && claimed.has(main.webContents.id)) {
         send();
         return 'renderer';
       }

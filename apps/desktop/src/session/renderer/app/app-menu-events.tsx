@@ -1,5 +1,6 @@
 import { computerPaneReadChannel, computerPaneResultChannel } from '@shared/events/appEvents';
 import { computerChatTabs } from '@renderer/features/chats/chat-tabs/chat-layouts';
+import { readAuxLayers } from '@renderer/app/aux-layers';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { followMovedFiles } from '@renderer/features/sessions/file-view/follow-moved-files';
 import { receivedCanonicalPath } from '@gugu/session-shared/canonical-path';
@@ -261,8 +262,9 @@ export function AppMenuEvents() {
 }
 
 function bindNativeCloseMenu(): () => void {
-  const stop = events.on(menuCloseChannel, tabFirst => {
-    if (!tabFirst || !commandRegistry.dispatch('session.tabClose')) commandRegistry.dispatch('app.closeWindow');
+  const stop = events.on(menuCloseChannel, ({ tabFirst, frameName }) => {
+    const doc = frameName ? readAuxLayers().find(layer => layer.doc.defaultView?.name === frameName)?.doc : document;
+    if (doc) commandRegistry.dispatch(tabFirst ? ['session.tabClose', 'app.closeWindow'] : 'app.closeWindow', undefined, doc);
   });
   events.emit(menuCloseHandlerChannel, true);
   return () => {

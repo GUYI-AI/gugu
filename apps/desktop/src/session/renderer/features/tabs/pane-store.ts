@@ -646,6 +646,7 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     const request = ++entry.navigationRequest;
     const resource = this._resources.get(entry.tabId);
     const def = this.registry.has(entry.kind) ? this.registry.get(entry.kind) : undefined;
+    if (def?.fixed) return Promise.resolve(false);
     const allowed = resource && def?.onBeforeClose
       ? def.onBeforeClose(entry as never, resource as never, this._ctx, { alone: false, navigation: true })
       : true;
@@ -671,11 +672,13 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     if (entry.kind !== oldEntry.kind) this._layoutSplitter?.kindChanged?.(entry.tabId);
   }
 
-  /** A pop-out can close when its active tab refuses immediately, such as a fixed group conversation. */
-  closeActiveTab(yieldOnVeto = false): boolean {
-    if (!this.activeTabId) return false;
-    const result = this._requestClose(this.activeTabId);
-    return !yieldOnVeto || result !== false;
+  get activeTabFixed(): boolean {
+    const kind = this.activeEntry?.kind;
+    return !!kind && this.registry.has(kind) && this.registry.get(kind).fixed === true;
+  }
+
+  closeActiveTab(): void {
+    if (this.activeTabId) this.requestCloseTab(this.activeTabId);
   }
 
   /**
@@ -831,25 +834,14 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     void this._requestClose(tabId);
   }
 
-  private _requestClose(tabId: string, alone = true): Promise<void> | false {
+  private async _requestClose(tabId: string, alone = true): Promise<void> {
     const entry = this.entries.get(tabId);
-    if (!entry) return Promise.resolve();
+    if (!entry) return;
     const resource = this._resources.get(tabId);
-
-    if (resource && this.registry.has(entry.kind)) {
-      const def = this.registry.get(entry.kind);
-      if (def.onBeforeClose) {
-        const allowed = def.onBeforeClose(entry as never, resource as never, this._ctx, { alone });
-        if (allowed === false) return false;
-        return Promise.resolve(allowed).then((proceed) => {
-          if (proceed) runInAction(() => this.closeTab(tabId));
-        });
-      }
-    }
-
-    // 一排关的时候第二枚起是在 await 之后跑的,已经出了调用方的 action。
-    runInAction(() => this.closeTab(tabId));
-    return Promise.resolve();
+    const def = this.registry.has(entry.kind) ? this.registry.get(entry.kind) : undefined;
+    if (def?.fixed) return;
+    if (resource && def?.onBeforeClose && !await def.onBeforeClose(entry as never, resource as never, this._ctx, { alone })) return;
+    if (this.entries.get(tabId) === entry) runInAction(() => this.closeTab(tabId));
   }
 
   /** Fire resource.onActivateIntent() for a tab (called on hover/focus intent). */
@@ -1012,6 +1004,7 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
   private _closeFromHandle(entry: TabEntryImpl, opts?: { force?: boolean }): Promise<boolean> {
     const resource = this._resources.get(entry.tabId);
     const def = this.registry.has(entry.kind) ? this.registry.get(entry.kind) : undefined;
+    if (!opts?.force && def?.fixed) return Promise.resolve(false);
     // User-style close: run onBeforeClose veto.
     if (!opts?.force && resource && def?.onBeforeClose) {
       return Promise.resolve(def.onBeforeClose(entry as never, resource as never, this._ctx, { alone: false })).then((proceed) => {

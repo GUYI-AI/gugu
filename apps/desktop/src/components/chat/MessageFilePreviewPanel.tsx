@@ -15,8 +15,6 @@ import { HTML_SELECTION_EVENT, htmlSelectionRect, htmlSelections } from '../prev
 import { fileTextRange, unseen } from '../preview/file-text-range'
 import { linesPlace, selectionCite } from '../preview/quote-preview-file'
 import { useLocale } from '@/i18n'
-import { dispatchKey, registerKeyLayer } from '@renderer/lib/commands/keyboard-dispatcher'
-import { selectionKey } from '@shared/extensions/selection-menu-dom'
 import { selectionMenu } from '@shared/extensions/file-selection'
 import { ForwardMessageDialog } from './ForwardMessageDialog'
 import { useAuth } from '@/store/auth'
@@ -27,6 +25,7 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { MobileFileContextMenu } from '../preview/MobileFileContextMenu'
 import { FileTextContent, type FileTextSelection } from '../preview/FileTextContent'
 import { FileSelectionMenu, type AgentSelection } from '../preview/FileSelectionMenu'
+import { bindSelectionToolbar } from '../preview/selection-toolbar-focus'
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
 import type { DocumentPreviewKind } from './documentPreview'
 import type { MessageActionItem } from './messageActionItems'
@@ -266,12 +265,9 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
       else tap.released = true
     }, capture)
     body.ownerDocument.addEventListener('selectionchange', update, listeners)
-    const removeKeys = registerKeyLayer(event => {
-      cancel()
-      selectionKey(body.closest('aside')?.querySelector<HTMLElement>('.gg-preview-selection') ?? null, event)
-    }, body.ownerDocument)
+    body.ownerDocument.addEventListener('keydown', cancel, capture)
     body.addEventListener('scroll', update, { signal: listeners.signal, capture: true })
-    return () => { removeKeys(); listeners.abort(); dismissCommentLine(body) }
+    return () => { listeners.abort(); dismissCommentLine(body) }
   }, [active, selectionRoot, key, update, cancel])
   useEffect(() => {
     const body = selectionRoot.current, viewer = body?.closest('aside')
@@ -313,11 +309,7 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
   }
   const items = selectionMenu(conversation, true, selectable.sends, resolvedLocale, true).filter(item => item.id !== 'copy')
   const actions = agents.length ? [...items, { id: 'agent', label }] : items
-  return { dialog, key, buttons: <div className="gg-preview-selection" role="toolbar" onKeyDownCapture={cancel} onKeyDown={event => {
-    // The sheet stops navigation keys before document bubble. Give commands first refusal here, too.
-    if (!event.defaultPrevented && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
-      && !dispatchKey(event.nativeEvent, 'bubble')) selectionKey(event.currentTarget, event.nativeEvent)
-  }}>
+  return { dialog, key, buttons: <div ref={menu => menu ? bindSelectionToolbar(menu) : undefined} className="gg-preview-selection" role="toolbar">
     {actions.map(({ id, label }, i) => <Button key={id} tabIndex={i ? -1 : 0} variant="ghost" aria-label={label} data-file-selection-action={id}
       onPointerDown={event => {
         event.preventDefault()
