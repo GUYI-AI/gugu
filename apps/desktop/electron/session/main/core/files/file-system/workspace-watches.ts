@@ -12,10 +12,10 @@ import { watchPath } from '../watch-path';
 type Stop = () => void;
 const subscriptions = new Map<number, Map<string, Stop>>();
 
-export function releaseWorkspaceWatches(sender: number): void {
+export function takeWorkspaceWatches(sender: number): Iterable<Stop> {
   const watches = subscriptions.get(sender);
   subscriptions.delete(sender);
-  if (watches) for (const stop of watches.values()) stop();
+  return watches?.values() ?? [];
 }
 
 async function openWatch(projectId: string, request: WorkspaceWatch, topic: string, ended: Stop): Promise<Stop> {

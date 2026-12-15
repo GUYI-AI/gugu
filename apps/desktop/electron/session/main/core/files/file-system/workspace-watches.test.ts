@@ -3,10 +3,19 @@ import { expect, it, vi } from 'vitest';
 import { createElectronHostIpc } from '@main/lib/host-ipc';
 import { releaseSubscriptionsOf } from '../../sender-subscriptions';
 import { registerRPCRouter } from '@shared/lib/ipc/rpc';
-import { releaseWorkspaceWatches, workspaceWatches } from './workspace-watches';
+import { sessionTimelineController } from '../../session-timeline/controller';
+import { workspaceWatches } from './workspace-watches';
 
-const rig = vi.hoisted(() => ({ watch: vi.fn(), emit: vi.fn(), timeline: vi.fn() }));
-vi.mock('../../session-timeline/controller', () => ({ releaseSubscriptionsOf: rig.timeline }));
+const rig = vi.hoisted(() => ({ watch: vi.fn(), emit: vi.fn(), timeline: vi.fn(), list: vi.fn() }));
+vi.mock('../../session-timeline/service', () => ({
+  nativeAttachment: vi.fn(), readToolImage: vi.fn(),
+  subscribe: async () => ({ ok: true }),
+  subscribeSessions: async () => ({ ok: true }),
+  unsubscribe: rig.timeline,
+  unsubscribeSessions: rig.list,
+}));
+vi.mock('../../session-timeline/create-session', () => ({ createSession: vi.fn() }));
+vi.mock('../../sessions/session-conversation-read', () => ({}));
 vi.mock('../../projects/project-manager', () => ({ projectManager: {} }));
 vi.mock('../../projects/utils', () => ({ resolveWorkspace: async () => ({ path: '/workspace', watchPath: rig.watch }) }));
 vi.mock('../../runtime/runtime-manager', () => ({ runtimeManager: {} }));
@@ -41,7 +50,7 @@ it('limits delivery to the subscribing topic and drops even a pending watch on d
   rig.watch.mockReturnValueOnce(opening.promise);
   const pending = watch('two');
   await Promise.resolve();
-  releaseWorkspaceWatches(17);
+  releaseSubscriptionsOf(17);
   expect(replacement).toHaveBeenCalledOnce();
   expect(release).toHaveBeenCalledOnce();
   opening.resolve(late);
@@ -52,7 +61,8 @@ it('limits delivery to the subscribing topic and drops even a pending watch on d
 it('releases every lease of the local document on navigation, renderer loss or close', async () => {
   const handle = vi.fn();
   const host = createElectronHostIpc({ ipcMain: { handle } } as unknown as Parameters<typeof createElectronHostIpc>[0]);
-  const unsubscribe = host.onConnectionClosed!(releaseSubscriptionsOf);
+  const release = vi.fn(releaseSubscriptionsOf);
+  const unsubscribe = host.onConnectionClosed!(release);
   registerRPCRouter({ files: workspaceWatches }, host.ipcMain);
   const watch = handle.mock.calls.find(([name]) => name === 'files.watch')![1];
   const sender = Object.assign(new EventEmitter(), { id: 42 });
@@ -69,10 +79,39 @@ it('releases every lease of the local document on navigation, renderer loss or c
     expect(sender.listenerCount(event)).toBe(1);
     sender.emit(event);
     expect(stop).toHaveBeenCalledTimes(2);
-    expect(rig.timeline).toHaveBeenLastCalledWith(42);
+    expect(release).toHaveBeenLastCalledWith(42);
     expect(untouched).not.toHaveBeenCalled();
   }
   other.emit('destroyed');
   expect(untouched).toHaveBeenCalledOnce();
   unsubscribe();
+});
+
+it.each([false, true])('drains every sender subscription before reporting errors (multiple=%s)', async multiple => {
+  const handlers = new Map<string, (event: { sender: { id: number } }, ...args: unknown[]) => unknown>();
+  registerRPCRouter({ files: workspaceWatches, timeline: sessionTimelineController },
+    { handle: (name, handler) => { handlers.set(name, handler); } });
+  const call = (name: string, ...args: unknown[]) => handlers.get(name)!({ sender: { id: 70 } }, ...args);
+  const fileError = new Error('file stop failed'), timelineError = new Error('timeline stop failed');
+  const second = vi.fn();
+  rig.watch.mockResolvedValueOnce(() => { throw fileError; }).mockResolvedValueOnce(second);
+  rig.timeline.mockReset();
+  rig.list.mockReset();
+  if (multiple) rig.timeline.mockImplementationOnce(() => { throw timelineError; });
+  for (const id of ['one', 'two']) {
+    await call('files.watch', 'p', { kind: 'file', workspaceId: 'w', path: id }, id);
+  }
+  await call('timeline.sessionSubscribe', { conversationId: 'c', subscriptionId: 'thread', cursor: null });
+  await call('timeline.sessionsSubscribe', { subscriptionId: 'sessions' });
+
+  let caught: unknown;
+  try { releaseSubscriptionsOf(70); } catch (error) { caught = error; }
+  releaseSubscriptionsOf(70);
+  expect(second).toHaveBeenCalledOnce();
+  expect(rig.timeline).toHaveBeenCalledExactlyOnceWith('thread');
+  expect(rig.list).toHaveBeenCalledExactlyOnceWith('sessions');
+  if (multiple) {
+    expect(caught).toBeInstanceOf(AggregateError);
+    expect((caught as AggregateError).errors).toEqual([fileError, timelineError]);
+  } else expect(caught).toBe(fileError);
 });
