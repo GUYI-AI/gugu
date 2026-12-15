@@ -25,6 +25,11 @@ function dockRule(doc: Document, column: string): { sheet: CSSStyleSheet; rule: 
   return { sheet, rule: sheet.cssRules[sheet.insertRule(`[data-chat-dock-column="${column}"] [data-chat-dock-reads] {}`, sheet.cssRules.length)] as CSSStyleRule }
 }
 
+// A translated dock would become the containing block of the fixed, full-screen editor.
+function keyboardFollowTarget(dock: HTMLElement) {
+  return dock.querySelector('[data-phone-expanded]') ? null : dock
+}
+
 /**
  * Chat composers use the same slot frame as ACP tasks.
  *
@@ -43,7 +48,7 @@ export function ChatBottomDock({ reserve, inFlow, above, running = false, childr
   const attach = useCallback((element: HTMLDivElement | null) => { ref.current = element; setDock(element) }, [])
   // In the app a falling keyboard is reported before it moves: the dock goes down with it rather than landing under it
   // (@@@keyboard-follow). A browser resizes the page only as the keyboard goes, and the dock lands there.
-  useKeyboardFollow(mobile && Capacitor.isNativePlatform() ? dock : null, useContext(PhoneViewportContext))
+  useKeyboardFollow(mobile && Capacitor.isNativePlatform() ? dock : null, useContext(PhoneViewportContext), keyboardFollowTarget)
   const columnId = useId()
   const hasAbove = Boolean(above)
   useLayoutEffect(() => {
