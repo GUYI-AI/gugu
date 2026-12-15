@@ -14,11 +14,12 @@ import type { MintGrant } from '../server/ssh-install/runner'
  *
  * What is whose (design §15): the window owns `userData/account-keys/<id>.enc` (the account's 32-byte key, sealed by the
  * system keychain) and hands the account process `userData/accounts/<id>` as its directory; it reads and writes nothing
- * in there, but for one look: whether a sign-in is stored, to know if the process needs a sign-in grant.
+ * in there.
  *
- * The process's stdin is the window's control channel and stays open: the first line `{ account, directory, key,
- * grant? }`, later `{ op: 'sign-out' }`; its end stops the process. The process reports on file descriptor 3 when it
- * serves (`ready`, with its socket) or that it cannot (`failed`).
+ * The process's stdin is the window's control channel and stays open: the first line `{ account, directory, key }`,
+ * `{ op: 'grant', grant }` when the process asks for one, later `{ op: 'sign-out' }`; its end stops the process. The
+ * process reports on file descriptor 3: `needs-grant` when it has no sign-in of its own yet, then when it serves
+ * (`ready`, with its socket) or that it cannot (`failed`).
  */
 
 export type Seal = {
@@ -83,12 +84,6 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     const t0 = Date.now()
     const directory = accountDirectory(deps.userData, accountId)
     const key = accountKey(accountId)
-    let grant: string | undefined
-    if (!existsSync(path.join(directory, 'server-session.enc'))) {
-      const minted = await deps.mintGrant({ hostname: os.hostname(), platform: process.platform, arch: process.arch, user: os.userInfo().username })
-      if ('error' in minted) throw new Error(`The account process got no sign-in grant: ${minted.error}${minted.detail ? ` (${minted.detail})` : ''}`)
-      grant = minted.deviceCode
-    }
     const logFile = path.join(deps.userData, 'logs', `account-process-${accountId}.log`)
     mkdirSync(path.dirname(logFile), { recursive: true })
     const logFd = openSync(logFile, 'a', 0o600)
@@ -99,15 +94,22 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       stdio: ['pipe', logFd, logFd, 'pipe'],
     })
     closeSync(logFd)
-    child.stdin!.write(`${JSON.stringify({ account: accountId, directory, key, ...(grant ? { grant } : {}) })}\n`)
+    child.stdin!.write(`${JSON.stringify({ account: accountId, directory, key })}\n`)
     const exited = new Promise<void>((resolve) => child.once('exit', (code, signal) => {
       deps.log.info('account process exited', { accountId, pid: child.pid, code, signal })
       if (entries.get(accountId)?.child === child) entries.delete(accountId)
       resolve()
     }))
-    const ready = readReport(child.stdio[3] as Readable, exited, deps.readyTimeoutMs ?? 60_000).then((socket) => {
+    let granted = false
+    const grant = async (): Promise<void> => {
+      const minted = await deps.mintGrant({ hostname: os.hostname(), platform: process.platform, arch: process.arch, user: os.userInfo().username })
+      if ('error' in minted) throw new Error(`no sign-in grant: ${minted.error}${minted.detail ? ` (${minted.detail})` : ''}`)
+      child.stdin!.write(`${JSON.stringify({ op: 'grant', grant: minted.deviceCode })}\n`)
+      granted = true
+    }
+    const ready = readReport(child.stdio[3] as Readable, grant, exited, deps.readyTimeoutMs ?? 60_000).then((socket) => {
       const running = { accountId, pid: child.pid ?? -1, socket, startedMs: Date.now() - t0 }
-      deps.log.info('account process ready', { accountId, pid: running.pid, startedMs: running.startedMs, granted: grant !== undefined })
+      deps.log.info('account process ready', { accountId, pid: running.pid, startedMs: running.startedMs, granted })
       return running
     }, (error: unknown) => {
       child.stdin!.end()
@@ -186,8 +188,11 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms).unref())
 }
 
-/** The process's first report: `ready` gives its socket; `failed`, its exit first, or no report in time fail. */
-function readReport(reports: Readable, exited: Promise<void>, timeoutMs: number): Promise<string> {
+/**
+ * The process's reports until it serves: `needs-grant` is answered with a grant; `ready` gives its socket; `failed`, its
+ * exit first, a grant that cannot be had, or no `ready` in time fail.
+ */
+function readReport(reports: Readable, grant: () => Promise<void>, exited: Promise<void>, timeoutMs: number): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     const lines = readline.createInterface({ input: reports })
     const timer = setTimeout(() => finish(new Error(`no report within ${timeoutMs} ms`)), timeoutMs)
@@ -198,9 +203,10 @@ function readReport(reports: Readable, exited: Promise<void>, timeoutMs: number)
       if (typeof outcome === 'string') resolve(outcome)
       else reject(outcome)
     }
-    lines.once('line', (line) => {
+    lines.on('line', (line) => {
       const report = JSON.parse(line) as { event?: unknown; socket?: unknown; error?: unknown }
-      if (report.event === 'ready' && typeof report.socket === 'string') finish(report.socket)
+      if (report.event === 'needs-grant') grant().catch((error: unknown) => finish(error instanceof Error ? error : new Error(String(error))))
+      else if (report.event === 'ready' && typeof report.socket === 'string') finish(report.socket)
       else finish(new Error(report.event === 'failed' ? `it cannot serve: ${String(report.error)}` : `unexpected report ${line}`))
     })
     void exited.then(() => finish(new Error('it exited before it served')))

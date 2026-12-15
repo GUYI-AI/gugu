@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { followDesktopControl, reportServingToWindow } from '../../../../apps/desktop/electron/server/desktop-account-control'
+import { followDesktopControl, grantIfSignedOut, reportServingToWindow } from '../../../../apps/desktop/electron/server/desktop-account-control'
 
 const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach.sock' })
 
@@ -62,5 +62,25 @@ describe('the desktop account process control channel', () => {
     const stop = vi.fn()
     await expect(followDesktopControl(lines('{"op":"reboot"}'), '/nowhere', stop, serving)).rejects.toThrow('unknown command reboot')
     expect(stop).not.toHaveBeenCalled()
+  })
+
+  // The window reads nothing in the account's directory (design §15.1): the process says when it needs a grant.
+  it('asks the window for a grant only when no session is stored, and takes the next line as it', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    const reports: string[] = []
+    const control = lines('{"op":"grant","grant":"device-code-0123456789"}', '{"op":"sign-out"}')
+    await expect(grantIfSignedOut(control, dir, (line) => reports.push(line))).resolves.toBe('device-code-0123456789')
+    expect(reports).toEqual(['{"event":"needs-grant"}\n'])
+    expect((await control.next()).value).toBe('{"op":"sign-out"}')
+
+    fs.writeFileSync(path.join(dir, 'server-session.enc'), 'x')
+    await expect(grantIfSignedOut(lines(), dir, (line) => reports.push(line))).resolves.toBeUndefined()
+    expect(reports).toHaveLength(1)
+  })
+
+  it('has nothing to sign in for when the window goes before the grant, and refuses another line in its place', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    await expect(grantIfSignedOut(lines(), dir, () => undefined)).resolves.toBeNull()
+    await expect(grantIfSignedOut(lines('{"op":"sign-out"}'), dir, () => undefined)).rejects.toThrow('expected a grant, got sign-out')
   })
 })

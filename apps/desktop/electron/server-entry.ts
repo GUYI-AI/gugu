@@ -28,7 +28,7 @@ import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { followDesktopControl, reportServingToWindow } from './server/desktop-account-control'
+import { grantIfSignedOut, followDesktopControl, reportServingToWindow } from './server/desktop-account-control'
 import { accountServing } from './account-ready'
 
 configureNodeNetwork()
@@ -277,15 +277,16 @@ async function runDeployedAccount(args: string[]): Promise<void> {
 /**
  * @@@desktop-account - The desktop window runs each signed-in account's sessions in a process of the server's shape:
  * this command, started by the window. Its stdin is the window's control channel and stays open:
- * - the first line is `{ account, directory, key, grant? }` (never argv or the environment). `directory` is the
+ * - the first line is `{ account, directory, key }` (never argv or the environment). `directory` is the
  *   account's own directory, `<desktop userData>/accounts/<id>`: this process's data directory, the one only it writes.
- *   `key` is the account's 32-byte secret key, which the window keeps sealed by the system keychain; `grant` is an
- *   approved sign-in request, redeemed once when this account has no session of its own yet.
+ *   `key` is the account's 32-byte secret key, which the window keeps sealed by the system keychain.
+ * - when this account has no session of its own yet (none stored in its directory), it reports `needs-grant` and the
+ *   window's next line is `{ op: 'grant', grant }`, an approved sign-in request, redeemed once.
  * - each later line is a command: `{ op: 'sign-out' }` signs this account out here (as `gugu-server logout`) and stops.
  * - its end is the window gone: the process stops, so a crashed window leaves no account process behind.
  * The process is the desktop's own device (`runAccount` declares it `desktop`, device-kind.ts).
  */
-/** The desktop account process's report channel to the window (desktop-account-control.ts `reportServingToWindow`). */
+/** The desktop account process's report channel to the window (desktop-account-control.ts). */
 const WINDOW_REPORT_FD = 3
 
 async function runDesktopAccount(): Promise<void> {
@@ -294,26 +295,29 @@ async function runDesktopAccount(): Promise<void> {
   const first = await lines.next()
   if (first.done) throw new Error('desktop-account: the window sent nothing')
   const input = parseDesktopAccountInput(first.value)
+  const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
   serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
   ensurePrivateDir(input.directory)
+  const grant = await grantIfSignedOut(lines, input.directory, report)
+  // The window went away before it handed a grant: nothing is open yet (main has not loaded), so nothing to stop.
+  if (grant === null) return process.exit(0)
   void followDesktopControl(lines, input.directory, stopAccountProcess, accountServing())
-  void reportServingToWindow(accountServing(), (line) => fs.writeSync(WINDOW_REPORT_FD, line))
-  if (input.grant) {
+  void reportServingToWindow(accountServing(), report)
+  if (grant) {
     applyAccountEnv(input.account, process.env, input.directory, input.directory)
-    await redeemDesktopGrant(input.grant, input.account, input.directory)
+    await redeemDesktopGrant(grant, input.account, input.directory)
   }
   await runAccount(input.account, input.directory, 'desktop', input.directory)
 }
 
-function parseDesktopAccountInput(line: string): { account: string; directory: string; key: string; grant?: string } {
+function parseDesktopAccountInput(line: string): { account: string; directory: string; key: string } {
   const input = JSON.parse(line) as Record<string, unknown>
   if (typeof input.account !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(input.account)) throw new Error('desktop-account: no account id')
   const directory = input.directory
   if (typeof directory !== 'string' || !path.isAbsolute(directory) || path.basename(directory) !== input.account
     || path.basename(path.dirname(directory)) !== 'accounts') throw new Error('desktop-account: the directory is not <userData>/accounts/<account>')
   if (typeof input.key !== 'string') throw new Error('desktop-account: no secret key')
-  if (input.grant !== undefined && typeof input.grant !== 'string') throw new Error('desktop-account: malformed grant')
-  return { account: input.account, directory, key: input.key, ...(input.grant ? { grant: input.grant } : {}) }
+  return { account: input.account, directory, key: input.key }
 }
 
 async function startServerService(): Promise<void> {

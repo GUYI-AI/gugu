@@ -4,11 +4,13 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accountDirectory, createAccountProcesses, type AccountProcessesDeps } from '../../../../apps/desktop/electron/account-process/account-processes'
 
-// A stand-in for the server entry's `desktop-account` command, speaking its protocol: the first stdin line, then commands;
-// `ready` (or `failed`) on file descriptor 3; a sign-out removes the stored sign-in; the end of stdin stops it (143).
+// A stand-in for the server entry's `desktop-account` command, speaking its protocol: the first stdin line; `needs-grant`
+// on file descriptor 3 when no sign-in is stored and the grant as the next line; then `ready` (or `failed`); a sign-out
+// removes the stored sign-in; the end of stdin stops it (143).
 const FAKE_SERVER = `
 const fs = require('node:fs'), path = require('node:path'), readline = require('node:readline')
-let input = null
+let input = null, waitingGrant = false
+const serve = () => fs.writeSync(3, JSON.stringify(process.env.FAKE_FAIL ? { event: 'failed', error: 'EADDRINUSE' } : { event: 'ready', socket: '/run/' + input.account + '.sock' }) + '\\n')
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (!input) {
     input = JSON.parse(line)
@@ -16,11 +18,18 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     fs.writeFileSync(path.join(input.directory, 'first-line.json'), line)
     fs.writeFileSync(path.join(input.directory, 'launch.json'), JSON.stringify({ argv: process.argv.slice(2), runAsNode: process.env.ELECTRON_RUN_AS_NODE, home: process.env.GUGU_SERVER_HOME }))
     if (process.env.FAKE_EXIT) process.exit(3)
-    if (input.grant) fs.writeFileSync(path.join(input.directory, 'server-session.enc'), input.grant)
-    fs.writeSync(3, JSON.stringify(process.env.FAKE_FAIL ? { event: 'failed', error: 'EADDRINUSE' } : { event: 'ready', socket: '/run/' + input.account + '.sock' }) + '\\n')
-    return
+    if (fs.existsSync(path.join(input.directory, 'server-session.enc'))) return serve()
+    waitingGrant = true
+    return fs.writeSync(3, JSON.stringify({ event: 'needs-grant' }) + '\\n')
   }
-  if (JSON.parse(line).op === 'sign-out') fs.rmSync(path.join(input.directory, 'server-session.enc'), { force: true })
+  const command = JSON.parse(line)
+  if (waitingGrant) {
+    waitingGrant = false
+    if (command.op !== 'grant') process.exit(4)
+    fs.writeFileSync(path.join(input.directory, 'server-session.enc'), command.grant)
+    return serve()
+  }
+  if (command.op === 'sign-out') fs.rmSync(path.join(input.directory, 'server-session.enc'), { force: true })
 }).on('close', () => process.exit(143))
 `
 
@@ -60,11 +69,13 @@ afterEach(async () => {
 const firstLine = (account: string) => JSON.parse(readFileSync(path.join(accountDirectory(deps.userData, account), 'first-line.json'), 'utf8'))
 
 describe('account processes', () => {
-  it('starts the account in its own directory with its sealed key and a grant, and is ready when it reports so', async () => {
+  it('starts the account in its own directory with its sealed key, grants it when it asks, and is ready when it reports so', async () => {
     const running = await processes.ensure(A)
     expect(running.socket).toBe(`/run/${A}.sock`)
     const line = firstLine(A)
-    expect(line).toMatchObject({ account: A, directory: path.join(deps.userData, 'accounts', A), grant: 'grant-1' })
+    expect(Object.keys(line).sort()).toEqual(['account', 'directory', 'key'])
+    expect(line).toMatchObject({ account: A, directory: path.join(deps.userData, 'accounts', A) })
+    expect(readFileSync(path.join(accountDirectory(deps.userData, A), 'server-session.enc'), 'utf8')).toBe('grant-1')
     expect(Buffer.from(line.key, 'base64')).toHaveLength(32)
     expect(readFileSync(path.join(deps.userData, 'account-keys', `${A}.enc`), 'utf8')).toBe(`sealed:${line.key}`)
     const launch = JSON.parse(readFileSync(path.join(accountDirectory(deps.userData, A), 'launch.json'), 'utf8'))
@@ -111,6 +122,11 @@ describe('account processes', () => {
     await expect(createAccountProcesses(deps).ensure(A)).rejects.toThrow('exited before it served')
     deps.env = { ...deps.env, FAKE_EXIT: '', FAKE_FAIL: '1' }
     await expect(createAccountProcesses(deps).ensure(B)).rejects.toThrow('cannot serve: EADDRINUSE')
+  })
+
+  it('fails loudly when the process asks for a grant the window cannot get', async () => {
+    deps.mintGrant = async () => ({ error: 'unauthorized' })
+    await expect(createAccountProcesses(deps).ensure(A)).rejects.toThrow('no sign-in grant: unauthorized')
   })
 
   it('refuses without the system keychain', async () => {
