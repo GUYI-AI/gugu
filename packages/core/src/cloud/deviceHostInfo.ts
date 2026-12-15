@@ -167,19 +167,17 @@ function osNameOnce(platform: string, release: string, readText: (path: string) 
 }
 
 /**
- * @@@desktop-account-device - Whether this process is a Gugu server's device. The desktop runs each signed-in account's
- * sessions in a process of the server's shape (`server.js account-process`, GUGU_DESKTOP_ACCOUNT=1); that process is
- * still the desktop's device: hardware machine id, `host_kind` desktop, the same device id the desktop always had.
+ * @@@device-kind - What device a process is: a Gugu server's (`server`: an installation id, supervisor state) or a desktop's
+ * (`desktop`: the hardware machine id). The process's entry declares it and passes it in; nothing here infers it from the
+ * environment. The desktop's account process runs on the server entry and is still `desktop`.
  */
-export function isServerDevice(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.GUGU_SERVER_MODE === '1' && env.GUGU_DESKTOP_ACCOUNT !== '1'
-}
+export type DeviceKind = 'server' | 'desktop'
 
 /** Build the device heartbeat, with supervisor state only on server hosts. */
-export function resolveDeviceHostInfo(env: NodeJS.ProcessEnv = process.env, deps: DeviceHostInfoDeps = {}): DeviceHostInfo {
+export function resolveDeviceHostInfo(kind: DeviceKind, env: NodeJS.ProcessEnv = process.env, deps: DeviceHostInfoDeps = {}): DeviceHostInfo {
   const readText = deps.readText ?? defaultReadText
   const platform = (deps.platform ?? osPlatform)()
-  const isServer = isServerDevice(env)
+  const isServer = kind === 'server'
   const info: DeviceHostInfo = {
     host_kind: isServer ? 'server' : 'desktop',
     arch: (deps.arch ?? osArch)(),

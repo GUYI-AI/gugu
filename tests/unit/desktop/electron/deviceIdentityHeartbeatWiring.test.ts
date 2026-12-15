@@ -32,6 +32,7 @@ function setup(SERVER_MODE: boolean) {
     SERVER_MODE, process: { env }, serverDeviceLabel, createLocalDeviceIdResolver, announceLocalDeviceIdentity,
     BrowserWindow, state: { authProvider: { getAuth } }, deviceHeartbeatLogger, makeIdentityClient,
     createDeviceSelfHost: () => ({ localCapabilitiesOnce }), loadEmdashBridge, deviceActionsRuntime,
+    deviceKind: () => SERVER_MODE ? 'server' : 'desktop',
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const { localCapabilitiesOnce, getLocalDeviceSelfSnapshot }')

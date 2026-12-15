@@ -111,7 +111,8 @@ export async function deviceIdForAccount(userId: string, accessToken: string): P
     schema: 'identity',
     headers: { Authorization: `Bearer ${accessToken}` },
   }) as unknown as DeviceHeartbeatTableClient
-  return await resolveLocalDeviceId({ userId, heartbeatClient, env: process.env })
+  // A deployed server's own sign-in and unregistration: this is a server device.
+  return await resolveLocalDeviceId({ userId, deviceKind: 'server', heartbeatClient, env: process.env })
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))

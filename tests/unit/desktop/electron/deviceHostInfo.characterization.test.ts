@@ -5,6 +5,7 @@ import {
   resolveDeviceHostInfo,
   SERVER_UPDATE_STATE_FILE,
   SUPERVISOR_HEALTH_FILE,
+  type DeviceKind,
 } from '../../../../packages/core/src/cloud/deviceHostInfo'
 import { SERVER_ACTIVITY_STALE_MS } from '../../../../packages/core/src/cloud/serverMachineHealth'
 import { SERVER_CONNECT_VIA_FILE } from '../../../../packages/core/src/cloud/serverConnectVia'
@@ -47,10 +48,10 @@ describe('server update state', () => {
   })
 })
 
-function resolveFixture(files: Map<string, string>, overrides: NodeJS.ProcessEnv = {}) {
+function resolveFixture(files: Map<string, string>, overrides: NodeJS.ProcessEnv = {}, kind: DeviceKind = 'server') {
   const readText = vi.fn((path: string) => files.get(path) ?? null)
   const statfs = vi.fn(() => ({ bavail: 3n, blocks: 10n, bsize: 4096n }))
-  const info = resolveDeviceHostInfo({
+  const info = resolveDeviceHostInfo(kind, {
     GUGU_SERVER_MODE: '1',
     GUGU_SERVER_HOME: hostHome,
     GUGU_TASK_HOST_USER_DATA: accountHome,
@@ -120,7 +121,7 @@ describe('server capability projection', () => {
   })
 
   it('does not read server files or disk usage for a desktop', () => {
-    const { info, readText, statfs } = resolveFixture(new Map(), { GUGU_SERVER_MODE: undefined })
+    const { info, readText, statfs } = resolveFixture(new Map(), { GUGU_SERVER_MODE: undefined }, 'desktop')
     expect(info.host_kind).toBe('desktop')
     expect(info).not.toHaveProperty('runs_as_root')
     expect(info).not.toHaveProperty('tunnel_relay')
@@ -128,9 +129,10 @@ describe('server capability projection', () => {
     expect(statfs).not.toHaveBeenCalled()
   })
 
-  // The desktop's account process runs on the server entry but is the desktop's own device.
-  it('reports the desktop account process as the desktop', () => {
-    const { info, statfs } = resolveFixture(new Map(), { GUGU_DESKTOP_ACCOUNT: '1' })
+  // The kind is what the entry declared, not read from the environment: the desktop's account process runs on the server
+  // entry (GUGU_SERVER_MODE=1) and is a desktop.
+  it('takes the device kind as declared, whatever the environment says', () => {
+    const { info, statfs } = resolveFixture(new Map(), {}, 'desktop')
     expect(info.host_kind).toBe('desktop')
     expect(info).not.toHaveProperty('runs_as_root')
     expect(statfs).not.toHaveBeenCalled()

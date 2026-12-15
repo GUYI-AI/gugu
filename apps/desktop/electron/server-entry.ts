@@ -1,6 +1,7 @@
 // Server and desktop share main. Dynamically load it after the Electron shim and account paths
 // are installed; a static import runs before the CommonJS loader hook.
 import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
+import type { DeviceKind } from '@gugu/core/cloud/deviceHostInfo'
 import fs from 'node:fs'
 import Module from 'node:module'
 import readline from 'node:readline'
@@ -203,9 +204,11 @@ function prepareRuntimeInstallation(): void {
 }
 
 /** Both run and the deployed supervisor's boot probe enter this exact account body. */
-async function runAccount(userId: string, directory: string, dataDir = path.join(directory, 'data')): Promise<void> {
+async function runAccount(userId: string, directory: string, kind: DeviceKind, dataDir = path.join(directory, 'data')): Promise<void> {
   if (!fs.statSync(directory).isDirectory()) throw new Error(`Account directory is unavailable: ${directory}`)
   applyAccountEnv(userId, process.env, directory, dataDir)
+  // @@@device-kind (device-kind.ts): this entry declares what device the account's process is, before main loads.
+  process.env.GUGU_DEVICE_KIND = kind
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_RECEIPT), { force: true })
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_PENDING), { force: true })
   ensureCaBundleForChildren(dataDir)
@@ -255,7 +258,7 @@ async function runServerSupervisor(): Promise<void> {
   await runSingleServer(() => {
     tightenOwnTree()
     prepareRuntimeInstallation()
-  }, runAccount)
+  }, (userId, directory) => runAccount(userId, directory, 'server'))
 }
 
 async function runDeployedAccount(args: string[]): Promise<void> {
@@ -265,7 +268,7 @@ async function runDeployedAccount(args: string[]): Promise<void> {
     stderr(`没有这个账号:${userId ?? '(未指定)'}`)
     process.exit(2)
   }
-  await runAccount(userId, path.join(serverHome, 'accounts', userId))
+  await runAccount(userId, path.join(serverHome, 'accounts', userId), 'server')
 }
 
 /**
@@ -277,7 +280,7 @@ async function runDeployedAccount(args: string[]): Promise<void> {
  *   approved sign-in request, redeemed once when this account has no session of its own yet.
  * - each later line is a command: `{ op: 'sign-out' }` signs this account out here (as `gugu-server logout`) and stops.
  * - its end is the window gone: the process stops, so a crashed window leaves no account process behind.
- * The process is the desktop's own device (GUGU_DESKTOP_ACCOUNT, deviceHostInfo.ts).
+ * The process is the desktop's own device (`runAccount` declares it `desktop`, device-kind.ts).
  */
 async function runDesktopAccount(): Promise<void> {
   const { redeemDesktopGrant } = await import('./server/server-login')
@@ -285,7 +288,6 @@ async function runDesktopAccount(): Promise<void> {
   const first = await lines.next()
   if (first.done) throw new Error('desktop-account: the window sent nothing')
   const input = parseDesktopAccountInput(first.value)
-  process.env.GUGU_DESKTOP_ACCOUNT = '1'
   serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
   ensurePrivateDir(input.directory)
   void followDesktopControl(lines, input.directory)
@@ -293,7 +295,7 @@ async function runDesktopAccount(): Promise<void> {
     applyAccountEnv(input.account, process.env, input.directory, input.directory)
     await redeemDesktopGrant(input.grant, input.account, input.directory)
   }
-  await runAccount(input.account, input.directory, input.directory)
+  await runAccount(input.account, input.directory, 'desktop', input.directory)
 }
 
 async function followDesktopControl(lines: AsyncIterator<string>, dataDir: string): Promise<void> {
