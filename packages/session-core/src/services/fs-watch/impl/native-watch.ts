@@ -102,7 +102,7 @@ export class NativeWatch implements IDisposable {
             this.retryRequested = true;
             return;
           }
-          this.scheduleResubscribe();
+          this.invalidate();
           return;
         }
         if (events.length === 0) return;
@@ -129,7 +129,7 @@ export class NativeWatch implements IDisposable {
     }
   }
 
-  private scheduleResubscribe(): void {
+  invalidate(): void {
     if (this.retryTimer || this.disposed) return;
     if (this.restartPromise) {
       this.retryRequested = true;
@@ -148,7 +148,7 @@ export class NativeWatch implements IDisposable {
         const retry = shouldRetry || this.retryRequested;
         this.retryRequested = false;
         if (this.restartPromise === tracked) this.restartPromise = null;
-        if (retry) this.scheduleResubscribe();
+        if (retry) this.invalidate();
       });
       this.restartPromise = tracked;
       void tracked;

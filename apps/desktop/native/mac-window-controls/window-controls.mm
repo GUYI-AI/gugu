@@ -47,10 +47,82 @@ static napi_value SetSpacing(napi_env env, napi_callback_info info) {
   return nullptr;
 }
 
+// A dispatch process source delivers the kqueue EVFILT_PROC / NOTE_EXIT event.
+// Cancellation waits for the event handler before releasing its thread-safe function.
+struct Observer {
+  dispatch_source_t source;
+};
+
+static void Stop(Observer* observer) {
+  if (!observer->source) return;
+  dispatch_source_cancel(observer->source);
+  observer->source = nil;
+}
+
+static napi_value Unsubscribe(napi_env env, napi_callback_info info) {
+  void* data = nullptr;
+  napi_get_cb_info(env, info, nullptr, nullptr, nullptr, &data);
+  Stop(static_cast<Observer*>(data));
+  return nullptr;
+}
+
+static void Release(napi_env, void* data, void*) {
+  Observer* observer = static_cast<Observer*>(data);
+  Stop(observer);
+  delete observer;
+}
+
+static napi_value ObserveExit(napi_env env, napi_callback_info info) {
+  size_t count = 2;
+  napi_value args[2];
+  int32_t pid;
+  napi_valuetype type;
+  if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 2 ||
+      napi_get_value_int32(env, args[0], &pid) != napi_ok || pid <= 0 ||
+      napi_typeof(env, args[1], &type) != napi_ok || type != napi_function) {
+    napi_throw_type_error(env, nullptr, "Expected a PID and an exit callback");
+    return nullptr;
+  }
+  dispatch_source_t source = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC,
+    static_cast<uintptr_t>(pid), DISPATCH_PROC_EXIT, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+  if (!source) {
+    napi_throw_error(env, nullptr, "Cannot observe process exit");
+    return nullptr;
+  }
+  napi_value name, close;
+  napi_threadsafe_function signal;
+  napi_create_string_utf8(env, "daemonExit", NAPI_AUTO_LENGTH, &name);
+  if (napi_create_threadsafe_function(env, args[1], nullptr, name, 1, 1,
+      nullptr, nullptr, nullptr, nullptr, &signal) != napi_ok) {
+    dispatch_source_cancel(source);
+    dispatch_resume(source);
+    napi_throw_error(env, nullptr, "Cannot queue exit callback");
+    return nullptr;
+  }
+  dispatch_source_set_event_handler(source, ^{
+    napi_call_threadsafe_function(signal, nullptr, napi_tsfn_nonblocking);
+  });
+  dispatch_source_set_cancel_handler(source, ^{
+    napi_release_threadsafe_function(signal, napi_tsfn_release);
+  });
+  dispatch_resume(source);
+  Observer* observer = new Observer{source};
+  if (napi_create_function(env, "unsubscribe", NAPI_AUTO_LENGTH, Unsubscribe, observer, &close) != napi_ok ||
+      napi_add_finalizer(env, close, observer, Release, nullptr, nullptr) != napi_ok) {
+    Release(env, observer, nullptr);
+    napi_throw_error(env, nullptr, "Cannot own exit observer");
+    return nullptr;
+  }
+  return close;
+}
+
 static napi_value Init(napi_env env, napi_value exports) {
   napi_value setter;
   napi_create_function(env, "setSpacing", NAPI_AUTO_LENGTH, SetSpacing, nullptr, &setter);
   napi_set_named_property(env, exports, "setSpacing", setter);
+  napi_value observer;
+  napi_create_function(env, "observeExit", NAPI_AUTO_LENGTH, ObserveExit, nullptr, &observer);
+  napi_set_named_property(env, exports, "observeExit", observer);
   return exports;
 }
 

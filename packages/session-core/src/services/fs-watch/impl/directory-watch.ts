@@ -59,6 +59,12 @@ export class DirectoryWatch implements IDisposable {
     this.closeWatcher();
   }
 
+  invalidate(): void {
+    if (!this.watcher) return;
+    this.closeWatcher();
+    this.scheduleReattach();
+  }
+
   private closeWatcher(): void {
     const watcher = this.watcher;
     this.watcher = null;
@@ -77,9 +83,9 @@ export class DirectoryWatch implements IDisposable {
     this.retryAttempts = 0;
     const lost = (error: unknown) => {
       if (this.disposed || this.watcher !== watcher) return;
-      this.closeWatcher();
+      if (this.recover) this.invalidate();
+      else this.closeWatcher();
       this.onError('watch ' + this.root, error);
-      if (this.recover) this.scheduleReattach();
     };
     watcher.on('error', lost);
     watcher.on('close', () => lost(new Error('Directory watch closed: ' + this.root)));

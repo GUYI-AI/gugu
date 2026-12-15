@@ -4,6 +4,7 @@ import { createController, type Controller } from '@gugu/session-wire/api';
 import type { Scope } from '@gugu/session-wire/util';
 import { fsWatchContract, type FsWatchKey } from '../api';
 import type { IWatchService, WatchHandle } from '../api';
+import type { ObserveExit } from './fsevents-daemon';
 import { nativeWatchBackend } from './native-backend';
 import { createWatchService } from './watch-service';
 
@@ -11,6 +12,7 @@ type CreateFsWatchControllerOptions = {
   scope: Scope;
   onError?: (context: string, error: unknown) => void;
   service?: IWatchService;
+  observeExit?: ObserveExit;
 };
 
 type ActiveWatch = {
@@ -30,7 +32,7 @@ export function createFsWatchController(options: CreateFsWatchControllerOptions)
   const service =
     options.service ??
     createWatchService({
-      backend: nativeWatchBackend({ onError: options.onError }),
+      backend: nativeWatchBackend({ onError: options.onError, observeExit: options.observeExit }),
       scope: options.scope,
       onError: options.onError,
     });
