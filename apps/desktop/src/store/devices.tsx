@@ -54,13 +54,12 @@ const sshVersionReports = replica({
 /**
  * @@@unlisted-digest - 在线、但这里读的是它心跳摘要的机器(连不上、第一份列表没到、读失败;unlistedOnline):摘要没人推,
  * 每个心跳周期重读这几台,**只取摘要**,只写到落下那一刻仍在线、仍没有实时列表(同一个 unlistedOnline)的已有行上,
- * 且回包那一行不早于这台已知最新的那一行:缓存行的 last_seen_at 与这台已接受的定时回包的 last_seen_at 取大
- * (服务端随心跳和摘要同一次写下;后者只记在定时器里,❌ 写回缓存行)。不加行、不删行、不碰别的字段
- * (在线与否、名字、能力由修订读负责),所以在途时落下的修订、移除、下线、更新的摘要都不会被回包盖回去,两份回包也不互退。
- * 残留:服务端时间倒退(较早开始、较晚提交的事务,或时钟回拨)期间,较新的摘要会被跳过,直到行时间超过已接受的时间;
- * 修订读或整读会提前纠正。
+ * 且回包那一行的 last_seen_at 不早于缓存行的(服务端随心跳和摘要同一次写下)。不加行、不删行、不碰别的字段
+ * (在线与否、名字、能力由修订读负责),所以在途时落下的修订、移除、下线、更新的摘要都不会被回包盖回去。
+ * 残留:两份定时回包乱序落下会退一拍、下一拍纠正;服务端时间倒退(事务开始时间,十几毫秒级)或时钟回拨 Δ 时,
+ * 较新的摘要会被跳过约 Δ+60 秒。
  */
-async function readUnlistedDigests(accepted: Map<string, number>): Promise<void> {
+async function readUnlistedDigests(): Promise<void> {
   const ids = unlistedOnline(readDirectoryDevices(), liveDeviceSessions())
   if (ids.length === 0) return
   // Bound to the account asking: an answer after a switch lands nowhere.
@@ -79,9 +78,7 @@ async function readUnlistedDigests(accepted: Map<string, number>): Promise<void>
   const rows = readCachedDevices().map((row) => {
     const answer = read.get(row.device_id)
     if (!answer?.session_digest || !row.is_online || !unlisted.has(row.device_id)) return row
-    const seen = Date.parse(answer.last_seen_at)
-    if (seen < Math.max(Date.parse(row.last_seen_at), accepted.get(row.device_id) ?? -Infinity)) return row
-    accepted.set(row.device_id, seen)
+    if (Date.parse(answer.last_seen_at) < Date.parse(row.last_seen_at)) return row
     changed = true
     return { ...row, session_digest: answer.session_digest }
   })
@@ -251,11 +248,9 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   const unlisted = useDeviceSessions((live) => userId ? unlistedOnline(directoryDevices, live).length > 0 : false)
   useEffect(() => {
     if (!unlisted) return
-    // 这台已接受的定时回包时间:换号、登出、这类机器没了时跟着丢。
-    const accepted = new Map<string, number>()
-    const timer = setInterval(() => { void readUnlistedDigests(accepted) }, DEVICE_HEARTBEAT_INTERVAL_MS)
+    const timer = setInterval(() => { void readUnlistedDigests() }, DEVICE_HEARTBEAT_INTERVAL_MS)
     return () => { clearInterval(timer) }
-  }, [unlisted, userId])
+  }, [unlisted])
 
   const listBoundAgents = useCallback(async (deviceId: string) => chatService.listAgentsOnDevice(deviceId), [])
 

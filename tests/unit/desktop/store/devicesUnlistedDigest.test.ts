@@ -346,7 +346,7 @@ describe('DevicesProvider: online machines without a live list', () => {
     expect(shown('far')).toEqual(['a'])
   })
 
-  // Two heartbeat answers landing out of order: neither steps back from the other.
+  // Two heartbeat answers landing out of order: the known limit is one beat back, corrected on the next.
   const twoReads = async () => {
     await mount(device('far', { last_seen_at: at(0), session_digest: digestOf('a') }))
     const first = holdNextRead(new Map([['far', device('far', { last_seen_at: at(30), session_digest: digestOf('b') })]]))
@@ -366,11 +366,14 @@ describe('DevicesProvider: online machines without a live list', () => {
     expect(shown('far')).toEqual(['c'])
   })
 
-  it('the later heartbeat answer landing first is not stepped back by the earlier one', async () => {
+  it('the later heartbeat answer landing first steps back one beat to the earlier one, and the next beat corrects it', async () => {
     const { first, second } = await twoReads()
     await second.answer()
     expect(shown('far')).toEqual(['c'])
     await first.answer()
+    expect(shown('far')).toEqual(['b'])
+    rows.set('far', device('far', { last_seen_at: at(60), session_digest: digestOf('c') }))
+    await beat()
     expect(shown('far')).toEqual(['c'])
   })
 
