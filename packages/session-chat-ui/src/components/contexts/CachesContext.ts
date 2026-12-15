@@ -7,34 +7,16 @@
  *
  * Render leaf components that need caches (the html block, Diff.tsx, etc.) call
  * `useCaches()` to read the bundle rather than accessing module-level state.
- *
- * The context default is the module-level fallback bundle so that direct-mount
- * tests and stories that don't wrap in a Provider still work.  The fallback is
- * shared across those call sites, which is acceptable for isolated test runs.
  */
 
-import { type ChatCaches, getFallbackCaches } from '@session-chat/core/caches';
+import type { ChatCaches } from '@session-chat/core/caches';
 import { createContext, useContext } from 'solid-js';
 
-let _warnedFallback = false;
-
-export const CachesContext = createContext<ChatCaches>(
-  // Proxy to the lazily-created fallback so the heavy createChatCaches() call
-  // is deferred until the first actual usage rather than at module-load time.
-  new Proxy({} as ChatCaches, {
-    get(_target, prop: keyof ChatCaches) {
-      if (import.meta.env.DEV && !_warnedFallback) {
-        _warnedFallback = true;
-        console.warn(
-          '[chat-ui] useCaches() called without a CachesContext.Provider. ' +
-            'Wrap your component tree in <CachesContext.Provider value={caches}> ' +
-            'to use an isolated per-instance cache.'
-        );
-      }
-      return getFallbackCaches()[prop];
-    },
-  })
-);
+export const CachesContext = createContext<ChatCaches>();
 
 /** Returns the current ChatCaches bundle from the nearest CachesContext. */
-export const useCaches = (): ChatCaches => useContext(CachesContext);
+export const useCaches = (): ChatCaches => {
+  const caches = useContext(CachesContext);
+  if (!caches) throw new Error('[chat-ui] useCaches() called without a CachesContext.Provider');
+  return caches;
+};

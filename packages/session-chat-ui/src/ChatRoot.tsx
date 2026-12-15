@@ -16,8 +16,7 @@ import { latestViewerInput, resetActivityOnInput } from './state/activity-bounda
  *
  * Scheduler hardening (aligned with CodeMirror's measure cycle):
  *   - Created eagerly (before `onMount`) so tween arming never hits a null ref.
- *   - try/catch around phases; re-arm always executes in `finally`.
- *   - Visibility watchdog: `forceReconcile()` on visibilitychange and on attach.
+ *   - `forceReconcile()` on attach and model swap.
  *
  * Width invalidation (A6 — per-row dirty via fingerprint):
  *   - clearTextMeasure() is NOT called on width change. The per-block fingerprint
@@ -2104,18 +2103,6 @@ export function ChatRoot(props: ChatRootProps) {
     clickTarget.addEventListener('click', onClick);
     onCleanup(() => clickTarget.removeEventListener('click', onClick));
 
-    // Visibility watchdog: self-heal any missed wakes when pane becomes visible.
-    if (typeof document !== 'undefined') {
-      const onVisibilityChange = () => {
-        if (!document.hidden) {
-          scheduler.forceReconcile(() => {
-            frame.totalDirty = true;
-          });
-        }
-      };
-      document.addEventListener('visibilitychange', onVisibilityChange);
-      onCleanup(() => document.removeEventListener('visibilitychange', onVisibilityChange));
-    }
     // Drawn again after being skipped (@@@skipped-scroller): content-visibility moves no ResizeObserver, so this is
     // the wake for a page whose stream ended while it was away.
     const drawn = new IntersectionObserver((entries) => {
