@@ -28,7 +28,8 @@ import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { followDesktopControl } from './server/desktop-account-control'
+import { followDesktopControl, reportServingToWindow } from './server/desktop-account-control'
+import { accountServing } from './account-ready'
 
 configureNodeNetwork()
 // Login/unregister CLI commands do not load main.ts. Install before dispatching any of them.
@@ -284,6 +285,9 @@ async function runDeployedAccount(args: string[]): Promise<void> {
  * - its end is the window gone: the process stops, so a crashed window leaves no account process behind.
  * The process is the desktop's own device (`runAccount` declares it `desktop`, device-kind.ts).
  */
+/** The desktop account process's report channel to the window (desktop-account-control.ts `reportServingToWindow`). */
+const WINDOW_REPORT_FD = 3
+
 async function runDesktopAccount(): Promise<void> {
   const { redeemDesktopGrant } = await import('./server/server-login')
   const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })[Symbol.asyncIterator]()
@@ -292,7 +296,8 @@ async function runDesktopAccount(): Promise<void> {
   const input = parseDesktopAccountInput(first.value)
   serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
   ensurePrivateDir(input.directory)
-  void followDesktopControl(lines, input.directory, stopAccountProcess)
+  void followDesktopControl(lines, input.directory, stopAccountProcess, accountServing())
+  void reportServingToWindow(accountServing(), (line) => fs.writeSync(WINDOW_REPORT_FD, line))
   if (input.grant) {
     applyAccountEnv(input.account, process.env, input.directory, input.directory)
     await redeemDesktopGrant(input.grant, input.account, input.directory)

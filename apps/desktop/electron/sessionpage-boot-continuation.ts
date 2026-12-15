@@ -6,6 +6,7 @@
 import { app, type ipcMain } from 'electron'
 import { requireRuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { createLogger } from './lib/logger'
+import { markAccountServing } from './account-ready'
 import { expertSkillsForAgent, type ExpertSkillRow } from './expert-skills'
 import { makeIdentityClient } from './supabase'
 import { PROJECT_FILE_STREAM } from './projectFileHost'
@@ -122,8 +123,14 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
         if (since !== undefined) recordDeviceSleep({ since, until: Date.now(), source: 'fc-confirmed' })
         resumeAccountMessaging('controller')
       } }).then(
-        (server) => createLogger('server').info({ socket: server.socketPath }, '账号进程套接字已开(设备连接 link 与 open-url 走它)'),
-        (err: unknown) => createLogger('server').error({ err }, '账号进程套接字开不出来 —— 设备连接(link)与 open-url 不可用'),
+        (server) => {
+          createLogger('server').info({ socket: server.socketPath }, '账号进程套接字已开(设备连接 link 与 open-url 走它)')
+          markAccountServing({ ready: true, socket: server.socketPath })
+        },
+        (err: unknown) => {
+          createLogger('server').error({ err }, '账号进程套接字开不出来 —— 设备连接(link)与 open-url 不可用')
+          markAccountServing({ ready: false, error: err instanceof Error ? err.message : String(err) })
+        },
       )
       // 远程隧道:别的电脑经中转连到这里的终端 / 浏览器 / 端口(不挡启动,失败原因留给 tunnel.open 答)。
       ensureServerTunnelEndpoint()

@@ -2,7 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { followDesktopControl } from '../../../../apps/desktop/electron/server/desktop-account-control'
+import { followDesktopControl, reportServingToWindow } from '../../../../apps/desktop/electron/server/desktop-account-control'
+
+const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach.sock' })
 
 async function* lines(...values: string[]): AsyncGenerator<string> { for (const value of values) yield value }
 
@@ -15,7 +17,7 @@ describe('the desktop account process control channel', () => {
   it('stops through the process stop when the window closes the channel', async () => {
     const kill = vi.spyOn(process, 'kill')
     const stop = vi.fn()
-    await followDesktopControl(lines(), '/nowhere', stop)
+    await followDesktopControl(lines(), '/nowhere', stop, new Promise(() => undefined))
     expect(stop).toHaveBeenCalledOnce()
     expect(kill).not.toHaveBeenCalled()
   })
@@ -25,16 +27,40 @@ describe('the desktop account process control channel', () => {
     fs.writeFileSync(path.join(dir, 'server-session.enc'), 'x')
     const kill = vi.spyOn(process, 'kill')
     const stop = vi.fn()
-    await followDesktopControl(lines('{"op":"sign-out"}'), dir, stop)
+    await followDesktopControl(lines('{"op":"sign-out"}'), dir, stop, serving)
     expect(fs.existsSync(path.join(dir, 'server-session.enc'))).toBe(false)
     expect(fs.readdirSync(dir).some((name) => name.includes('signed-out'))).toBe(true)
     expect(stop).toHaveBeenCalledOnce()
     expect(kill).not.toHaveBeenCalled()
   })
 
+  // A sign-out while the sign-in grant is still being redeemed would be undone by the redemption writing the session back.
+  it('holds a sign-out until the process serves, then signs out', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    fs.writeFileSync(path.join(dir, 'server-session.enc'), 'x')
+    const stop = vi.fn()
+    const ready = Promise.withResolvers<{ ready: true; socket: string }>()
+    const following = followDesktopControl(lines('{"op":"sign-out"}'), dir, stop, ready.promise)
+    await new Promise((resolve) => setImmediate(resolve))
+    // The redemption finishes now and writes its session: the sign-out has not run yet, so it is not undone.
+    fs.writeFileSync(path.join(dir, 'server-session.enc'), 'redeemed')
+    expect(stop).not.toHaveBeenCalled()
+    ready.resolve({ ready: true, socket: '/run/pty-attach.sock' })
+    await following
+    expect(fs.existsSync(path.join(dir, 'server-session.enc'))).toBe(false)
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
+  it('reports to the window whether it serves', async () => {
+    const lines: string[] = []
+    await reportServingToWindow(serving, (line) => lines.push(line))
+    await reportServingToWindow(Promise.resolve({ ready: false, error: 'EADDRINUSE' }), (line) => lines.push(line))
+    expect(lines).toEqual(['{"event":"ready","socket":"/run/pty-attach.sock"}\n', '{"event":"failed","error":"EADDRINUSE"}\n'])
+  })
+
   it('refuses a command it does not know', async () => {
     const stop = vi.fn()
-    await expect(followDesktopControl(lines('{"op":"reboot"}'), '/nowhere', stop)).rejects.toThrow('unknown command reboot')
+    await expect(followDesktopControl(lines('{"op":"reboot"}'), '/nowhere', stop, serving)).rejects.toThrow('unknown command reboot')
     expect(stop).not.toHaveBeenCalled()
   })
 })
