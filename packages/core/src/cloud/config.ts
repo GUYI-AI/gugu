@@ -31,13 +31,8 @@ function bakedDefault(which: 'url' | 'anon'): string | undefined {
 }
 
 function readSupabaseEnv(viteKey: string, nodeKey: string): string | undefined {
-  let value: string | undefined
-  try {
-    const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-    if (metaEnv) value = metaEnv[viteKey]
-  } catch {
-    // Plain Node module evaluation: import.meta.env is absent — fall through.
-  }
+  // Plain Node module evaluation: import.meta.env is absent.
+  let value = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.[viteKey]
   if (!value && typeof process !== 'undefined' && process.env) {
     value = process.env[nodeKey] || process.env[viteKey]
   }
