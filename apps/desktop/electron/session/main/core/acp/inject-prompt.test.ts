@@ -167,7 +167,7 @@ describe('shared ACP prompt admission', () => {
       at: '2026-10-24 20:00 UTC', content,
     }));
     const deliveries = [];
-    for (const text of envelopes) deliveries.push(await injectEmdashPromptDetached('conv-1', text, { origin: 'communication' }));
+    for (const text of envelopes) deliveries.push(await injectEmdashPromptDetached('conv-1', text));
     await finish();
     await Promise.all(deliveries.map(delivery => delivery.completion));
     await harness.agent.called('prompt', 2);

@@ -18,7 +18,8 @@ function buildDetachedPrompt(prepared: string, opts?: DetachedPromptOptions, def
     ...(hiddenContext ? { hiddenContext } : {}),
     ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}),
     ...(opts?.pictureSizes ? { pictureSizes: opts.pictureSizes } : {}),
-    origin: opts?.origin ?? 'manual',
+    // Inbox callers always supply the origin. Other callers may send a plain prompt or a composed envelope.
+    origin: opts?.origin ?? (readDeliveryEnvelope(prepared) ? 'communication' : 'manual'),
     ...(opts?.coalesceKey ? { coalesceKey: opts.coalesceKey } : {}),
   };
 }
@@ -30,7 +31,6 @@ export async function injectEmdashPromptDetached(
   opts?: DetachedPromptOptions,
 ): Promise<{ outcome: 'started' | 'queued' | 'busy' | 'declined' | 'missing'; completion: Promise<Result<void, SerializedError>>; turnId?: string; reason?: string }> {
   const client = await getAcpRuntimeClient();
-  // Only deferred context placement depends on the wire format.
   // Typed turns omit hidden context; complete envelopes keep their original delivery composition.
   const separateContext = (!opts?.origin || opts.origin === 'manual') && !readDeliveryEnvelope(text);
   const result = await withDeferredMessagesBeforeAdmission(sessionId, text, (prepared, deferred) => client.promptDetached({

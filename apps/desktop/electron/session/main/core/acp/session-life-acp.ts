@@ -377,8 +377,7 @@ function sendAcpPrompt(
 ): Promise<AcpAdmission> {
   const { sessionId } = attempt;
   const { delivery } = pending.message;
-  const origin = turn.origin ?? delivery?.origin ?? deliveryPolicy(pending.sources).origin
-    ?? (pending.kind === 'session-direct' ? 'communication' : undefined);
+  const origin = turn.origin ?? delivery?.origin ?? deliveryPolicy(pending.sources).origin;
   // The host decided: steer goes into the running turn; nothing goes into the runtime's queue. Where the runtime cannot
   // take it now (an idle-only agent working, a steer while it cancels or compacts) it says busy, and the row waits for idle.
   return injectEmdashPromptDetached(sessionId, pending.message.text, {
