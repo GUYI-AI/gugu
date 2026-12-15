@@ -302,8 +302,9 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     throw new Error(`The account was not signed out: its sign-out exited with ${String(outcome.code ?? outcome.signal)} (log: ${logFile})`)
   }
 
-  /** The account's latest run, while its process is to come, coming or running: one that is over has been ended. */
+  /** The account's latest run, while its process is to come, coming or running: one that is over has been ended; none once quitting. */
   function liveRun(accountId: string): RunIntent | null {
+    if (quitting) return null
     const last = intents.get(accountId)
     return last?.kind === 'run' ? last : null
   }
@@ -411,8 +412,6 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     async stopAll(): Promise<void> {
       quitting = true
       for (const intent of intents.values()) if (intent.kind === 'run' && !intent.entry) intent.cancelled = true
-      // No run is live any more: a read of an account's process gets none, never the one stopping.
-      intents.clear()
       await Promise.all([...entries].map(([accountId, entry]) => stopEntry(accountId, entry)))
     },
 
