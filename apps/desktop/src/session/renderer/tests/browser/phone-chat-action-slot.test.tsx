@@ -535,7 +535,7 @@ it.each([347, 390])('keeps one bottom gap when the safe area closes for the keyb
 it.each([
   { height: 707, bottom: 0 },
   { height: 754, bottom: 23 },
-])('C U13: sizes the Android group rail consistently at 347×$height with $bottom px safe area', async ({ height, bottom }) => {
+])('C U13: keeps the Android group on the common 40px rail at 347×$height with $bottom px safe area', async ({ height, bottom }) => {
   const pageRoot = document.documentElement
   pageRoot.setAttribute('data-native-android', '')
   const safeArea = (bottom: number) => cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom, left: 0, right: 0 } })
@@ -548,7 +548,7 @@ it.each([
       const rail = u.get('.gg-phone-room-controls').getBoundingClientRect()
       const controls = u.get('[data-phone-composer-controls]').getBoundingClientRect()
       const icon = u.get('[data-phone-composer-controls] button svg').getBoundingClientRect()
-      expect([rail.top - bar.bottom, rail.height, icon.height, icon.top - rail.top]).toEqual([2, 28, 20, 4])
+      expect([rail.top - bar.bottom, rail.height, icon.height, icon.top - rail.top]).toEqual([0, 40, 24, 8])
       expect([controls.top, controls.bottom]).toEqual([rail.top, rail.bottom])
       expect(shell.bottom - rail.bottom).toBe(bottom)
     }

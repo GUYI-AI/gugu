@@ -61,17 +61,7 @@
 
 [data-agent-conversation] [data-slot='composer'].gg-work-permissions[data-phone-menu-row] [data-slot='composer-actions-start'] > button.gg-composer-permission-trigger { display: none; }
 
-/* Android U13: only the actual group composer uses a 28px rail separated by 2px and ends on the safe area.
+/* Android U13: the group composer keeps the common 40px rail but ends on the gesture safe area.
    The slot gutter it drops is the same gap the expanded editor and the picker floor leave below. */
-:root[data-native-android] [data-phone-group-chat] .gg-phone-chat-dock {
-  --gg-phone-room-rail-height: 28px;
-  --gg-phone-room-rail-gap: 2px;
-  --gg-phone-room-rail-icon: 20px;
-  --gg-phone-dock-gutter: 0px;
-}
+:root[data-native-android] [data-phone-group-chat] .gg-phone-chat-dock { --gg-phone-dock-gutter: 0px; }
 :root[data-native-android] [data-phone-group-chat] .gg-phone-chat-dock > :last-child { padding-bottom: 0; }
-/* The gap belongs outside the measured rail; a child margin makes the wrapper 30px tall. */
-:root[data-native-android] [data-phone-group-chat] .gg-phone-chat-dock
-[data-slot='composer']:not([data-phone-expanded], [data-phone-panel-open]) .gg-phone-room-controls {
-  margin-block-start: var(--gg-phone-room-rail-gap);
-}

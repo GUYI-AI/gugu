@@ -4,13 +4,13 @@
 [data-phone-expanded] .gg-phone-composer-controls,
 [data-phone-panel-open] .gg-phone-composer-controls { display: none; }
 /* The expanded editor covers the hidden session row; its Send and Expand keys keep their compact bottom edge. */
-[data-phone-expanded]:has(.gg-phone-composer-controls:not([hidden])) { --gg-phone-expanded-session-row: calc(var(--gg-phone-room-rail-height, 40px) + var(--gg-phone-room-rail-gap, 0px)); }
+[data-phone-expanded]:has(.gg-phone-composer-controls:not([hidden])) { --gg-phone-expanded-session-row: 40px; }
 .gg-phone-composer-controls-items {
   display: flex; align-items: center; justify-content: space-evenly;
-  width: 100%; height: var(--gg-phone-room-rail-height, 40px); min-height: 0; gap: 0;
+  width: 100%; height: 40px; min-height: 0; gap: 0;
 }
 .gg-phone-composer-controls-items .gg-phone-composer-control {
-  flex: 0 0 44px; width: 44px; min-width: 44px; height: var(--gg-phone-room-rail-height, 40px); min-height: var(--gg-phone-room-rail-height, 40px); position: relative;
+  flex: 0 0 44px; width: 44px; min-width: 44px; height: 40px; min-height: 40px; position: relative;
   padding: 0; margin: 0; border: 0; border-radius: 0; display: grid; place-items: center; isolation: isolate;
   color: var(--muted-fg); touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
@@ -24,7 +24,7 @@
   content: ""; position: absolute; z-index: -1; inset: 4px 2px; border-radius: 12px; pointer-events: none;
   background: color-mix(in oklab, var(--live) 13%, var(--bg));
 }
-.gg-phone-composer-controls-items .gg-phone-composer-control svg { display: block; width: var(--gg-phone-room-rail-icon, 24px); height: var(--gg-phone-room-rail-icon, 24px); }
+.gg-phone-composer-controls-items .gg-phone-composer-control svg { display: block; width: 24px; height: 24px; }
 .gg-phone-composer-control > * { pointer-events: none; }
 .gg-phone-composer-control-dot { position: absolute; top: 6px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--faint-fg); }
 .gg-phone-topic-count {
@@ -32,7 +32,7 @@
   border-radius: 999px; font-size: var(--font-caption); font-weight: 600; line-height: 16px; text-align: center;
   color: var(--color-white); background: var(--danger-solid); box-shadow: 0 0 0 1px var(--bg);
 }
-.gg-phone-cast { position: relative; display: grid; place-items: center; width: var(--gg-phone-room-rail-icon, 24px); height: var(--gg-phone-room-rail-icon, 24px); overflow: hidden; }
+.gg-phone-cast { position: relative; display: grid; place-items: center; width: 24px; height: 24px; overflow: hidden; }
 .gg-phone-composer-controls-items .gg-phone-composer-control[data-disconnected] { color: var(--muted-fg); opacity: .55; }
 [data-live-window-toggle][data-running]:not([data-disconnected]) .gg-phone-cast::after {
   content: ""; position: absolute; inset: 5px 4px auto; height: 2px; border-radius: 2px;
