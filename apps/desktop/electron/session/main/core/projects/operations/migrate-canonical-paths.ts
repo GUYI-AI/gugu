@@ -1,5 +1,6 @@
+import { writeProjectMigrationRecord as writeRecord } from './write-project-migration-record';
 import { copyFile, mkdir, readdir, stat } from 'node:fs/promises';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { and, eq, ne } from 'drizzle-orm';
 import { canonicalPath, type CanonicalPath } from '@gugu/session-core/files';
@@ -30,12 +31,6 @@ function readRecord(file: string): CanonicalPathMigrationRecord {
   const parsed = JSON.parse(readFileSync(file, 'utf8')) as CanonicalPathMigrationRecord;
   if (parsed?.version !== 1 || !Array.isArray(parsed.moved)) throw new Error(`${file}: not a canonical-path migration record`);
   return parsed;
-}
-
-function writeRecord(file: string, record: CanonicalPathMigrationRecord): void {
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
-  renameSync(tmp, file);
 }
 
 const canonicalOrNull = (value: string): CanonicalPath | null => {

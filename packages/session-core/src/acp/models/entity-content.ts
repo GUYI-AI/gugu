@@ -22,6 +22,11 @@ export function foldEntityContent(previous: EntityContent[], incoming: EntityCon
   return mode === 'replace' ? incoming ?? [] : [...previous, ...(incoming ?? [])];
 }
 
+/** Blocks that are nothing but text: a message's `text` (their projection) says all they say, so they are not kept. */
+export function onlyText(content: readonly EntityContent[]): boolean {
+  return content.every(block => block.type === 'text' && typeof block.text === 'string' && Object.keys(block).length === 2);
+}
+
 export function messageContentText(content: readonly EntityContent[]): string {
   return content.map(block => block.type === 'text' && typeof block.text === 'string' ? block.text : '').join('');
 }

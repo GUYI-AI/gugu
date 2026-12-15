@@ -51,8 +51,8 @@ function fixture(adapter = createMemoryLocalSyncDb()) {
   const repository = openImRepository('me', { adapter })
   let rows: MessageItem[] = []
   const io: OutboxWiringIo = { getImRepository: () => repository, user: () => ({ id: 'me', nickname: 'Me', avatarUrl: null }),
-    chats: () => [], identity: () => undefined, chatShown: (id) => id === 'destination', activeThreadRootId: () => null,
-    setMessagesAndCache: update => { rows = update(rows) }, setThreadMessages: () => {}, sent: vi.fn(), toast: vi.fn(),
+    chats: () => [], identity: () => undefined, chatShown: (id) => id === 'destination',
+    setMessagesAndCache: update => { rows = update(rows) }, sent: vi.fn(), toast: vi.fn(),
     appendMessage: row => { rows = [...rows.filter(r => r.id !== row.id), row] },
   }
   return { wiring: createOutboxWiring(io), repository, adapter, io, rows: () => rows }

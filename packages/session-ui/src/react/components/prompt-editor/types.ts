@@ -152,6 +152,8 @@ export interface PromptEditorRef {
   setText(text: string): void;
   /** Insert serialized paragraphs at a boundary, or literal inline text over the current selection. */
   insertText(text: string, position: 'start' | 'end' | 'selection'): void;
+  /** An IME composition is open: an edit to the document now would freeze its preedit. */
+  isComposing(): boolean;
   /** Imperatively insert a mention node at the current cursor position. */
   insertMention(item: MentionItem, options?: { keepSelection?: boolean }): void;
   /** Ensure a mention node exists at the start of the editor, replacing duplicates. */

@@ -210,3 +210,11 @@ describe('预览投影', () => {
     expect(entry.text.length).toBeLessThanOrEqual(70);
   });
 });
+
+it('starts the 70-unit message tail on a whole character', () => {
+  const entry = (text: string) => projectMessagePreview([turn(1, [user(envelope('207974')), said(text)])]).entries[1];
+  const tail = '后'.repeat(69);
+  expect(entry('前🌿' + tail)).toMatchObject({ text: tail, truncated: true });
+  expect(entry('🌿' + tail.slice(1))).toMatchObject({ text: '🌿' + tail.slice(1), truncated: false });
+  expect(entry('前前' + tail)).toMatchObject({ text: '前' + tail, truncated: true });
+});

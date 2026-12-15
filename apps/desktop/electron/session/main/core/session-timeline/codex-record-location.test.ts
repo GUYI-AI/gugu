@@ -2,9 +2,29 @@ import { zstdCompressSync } from 'node:zlib';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createSessionRecordSource, createSessionTimeline } from '@gugu/session-core/session-record';
 import { locateSessionRecord } from './locate';
+import { resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
+
+const requireNativeHomeRoot = () => pluginRegistry.get('codex')!.capabilities.sessionBundle!.configRoot!;
+
+// Codex's default root hangs off the account's profile folder on Windows (`harnessOsHome`, via `os.userInfo()`): keep it
+// on a fixture folder so no run reads the real user's ~/.codex.
+const profile = vi.hoisted(() => ({
+  unavailable: false,
+  dir: '',
+  error: new Error('no profile folder for this account'),
+}));
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof import('node:os')>();
+  const userInfo = (() => {
+    if (profile.unavailable) throw profile.error;
+    return { ...os.userInfo(), homedir: profile.dir || `${os.tmpdir()}/gugu-test-no-profile` };
+  }) as unknown as typeof os.userInfo;
+  return { ...os, default: { ...os, userInfo }, userInfo };
+});
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
@@ -45,6 +65,8 @@ it.each([['0172', false], ['0173', false], ['0172', true], ['0173', true]])('col
   const dir = join(root, '.codex', 'sessions', '2026', '12', '03');
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, `rollout-2026-12-03T00-00-00-${providerSessionId}.jsonl${compressed ? '.zst' : ''}`), compressed ? zstdCompressSync(bytes) : bytes);
+  profile.dir = root;
+  cleanups.push(() => { profile.dir = ''; });
   const location = locateSessionRecord({ provider: 'codex', providerSessionId, env: {}, homeDir: root });
   if (!location.supported) throw new Error(location.reason);
   expect(location.locator.recordPath).toBeUndefined();
@@ -231,4 +253,33 @@ it('loads a subagent from a legacy store while the parent uses its reported file
   cleanups.push(() => timeline.dispose());
   expect((await timeline.getSnapshot()).turns.flatMap(turn => turn.items).find(item => item.kind === 'spawn-subagent-tool-call'))
     .toMatchObject({ agentStatus: 'completed', outputText: 'CHILD_RESULT', reasoningText: 'CHILD_THOUGHT' });
+});
+
+it('reads a two-turn record from Gugu\'s managed root when the person\'s profile folder is unavailable (Windows)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'codex-no-profile-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const bytes = await readFile(new URL('./__fixtures__/codex-0173-directory-mismatch.jsonl', import.meta.url));
+  const providerSessionId = JSON.parse(bytes.toString().split('\n')[0]).payload.id;
+  const managed = join(root, 'gugu', 'agent-homes', 'codex', '.codex');
+  const dir = join(managed, 'sessions', '2026', '12', '03');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, `rollout-2026-12-03T00-00-00-${providerSessionId}.jsonl`), bytes);
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  profile.unavailable = true;
+  cleanups.push(() => { profile.unavailable = false; Object.defineProperty(process, 'platform', platform); });
+  // The managed root resolves without the profile folder; only reading the person's own root needs it.
+  const home = resolveAgentHome({ providerId: 'codex', injectionMode: 'managed-config-root', configRoot: requireNativeHomeRoot(),
+    guguHome: join(root, 'gugu'), osHomeDir: join(root, 'moved-userprofile'), sourceEnv: {} })!;
+  expect(home.configRoot).toBe(managed);
+  expect(() => home.userConfigRoot).toThrow(expect.toSatisfy((error: unknown) =>
+    error instanceof Error && error.name === 'WindowsProfileUnavailable' && error.cause === profile.error
+    && error.message === 'Could not resolve the Windows account profile'));
+  const location = locateSessionRecord({ provider: 'codex', providerSessionId, managedConfigRoot: managed, env: {}, homeDir: join(root, 'moved-userprofile') });
+  if (!location.supported) throw new Error(location.reason);
+  const timeline = await createSessionTimeline(createSessionRecordSource(location.locator, { readMode: 'snapshot' }), { sessionId: 'no-profile' });
+  cleanups.push(() => timeline.dispose());
+  const messages = (await timeline.getSnapshot()).turns.flatMap(turn => turn.items)
+    .flatMap(item => item.kind === 'message' && item.role === 'assistant' ? [item.text] : []);
+  expect(messages).toEqual(['LATEST0316-R1 完成', 'LATEST0316-R2 真排队完成']);
 });

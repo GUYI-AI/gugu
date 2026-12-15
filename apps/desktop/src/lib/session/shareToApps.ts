@@ -1,6 +1,7 @@
 import { parseAttachmentContent, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import type { ResolvedFile } from '@gugu/core/shared/fileResolver'
+import { normalizeMimeType } from '@gugu/core/shared/imageMime.mjs'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ShareToAppsPayload } from '../../platform/types'
 
@@ -17,7 +18,11 @@ export async function resolveSharePlan(plan: SharePlan, resolve: (source: Attach
   const files = await Promise.all((plan.files ?? []).map(async ({ source, name, mimeType }) => {
     const link = await resolve(source)
     if (link.status !== 'ready') throw new Error(`${name} was deleted`)
-    return { file: link, name, ...(mimeType ? { mimeType } : {}) }
+    // The file's own answer types what is shared: a message's text carries its bytes' type, which another name with the
+    // same bytes may have set (`clip.MP4` whose bytes were first `earlier.txt` says text/plain). A generic answer says no more.
+    const own = link.revision.content_type
+    const type = ['', 'application/octet-stream'].includes(normalizeMimeType(own)) ? mimeType : own
+    return { file: link, name, ...(type ? { mimeType: type } : {}) }
   }))
   return { ...(plan.text ? { text: plan.text } : {}), ...(files.length > 0 ? { files } : {}) }
 }

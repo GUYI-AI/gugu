@@ -66,7 +66,8 @@ interface ImeHold {
  * commit: one landing before the caret mid-session makes Android's IME restart its composition
  * (L1 方案 B, 真源 §4 — 8/8 whole against 1/8 with the composition hold alone). So there, the
  * whole soft-keyboard session is held: the editor focused and the page squeezed below 80% of
- * its tallest (adjustResize — a WebView cannot see the IME itself). A floating or hardware
+ * its tallest (the phone shell ends above the keyboard, and the App's frame with it — a frame cannot see
+ * the IME itself; @@@keyboard-told-to-page). A floating or hardware
  * keyboard never squeezes the page; the composition hold still covers those.
  *
  * Only on the DOM input path (WebView 113 and older: no EditContext). Where CodeMirror edits through an

@@ -577,7 +577,7 @@ async function admitPhoneInput(host, input, signal) {
 }
 
 async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) {
-  const { ownerId, env, inboxScans, resolveIdentities, store } = host
+  const { ownerId, env, inboxScans, store } = host
   const agent = registrations.find((row) => row.agentUserId === agentUserId)
   if (!agent || host.stopped || host.signingOut) return { pulled: 0, injected: 0 }
   const scanGap = host.inboxGap
@@ -592,14 +592,13 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
       inboxScans.set(agentUserId, { nextAt: performance.now() + 300_000, gap: host.rpcConnected && scanGap === host.inboxGap ? scanGap : previous?.gap ?? -1 })
     },
     deliveryTiming: () => 'idle-only',
-    resolveGuguIds: resolveIdentities,
     fetchUnread: fetchPhoneUnreadRows.bind(null, host, agentUserId, rowsById),
     markRead: ({ chatId, messageId }) => host.cloud.rpc('identity', 'mark_read_on_deliver', { p_chat_id: chatId, p_message_id: messageId, p_user_id: agentUserId }),
     inject: async (input) => {
       const row = rowsById.get(input.sourceMessageId)
       if (!row) throw new Error('inbox admission has no authoritative source row')
       const confirmation = host.actions?.confirmationForMessage(agent, row)
-      await host.admit({ id: phoneInboxJobId(store, agentUserId, input.sourceMessageId), agentUserId, prompt: input.text, ...(confirmation ? { kind: 'confirmation', ...confirmation } : {}), route: { kind: 'chat', chatId: row.chatId, sourceMessageId: row.id, senderUserId: row.senderUserId, threadRootId: row.threadRootId ?? (row.isThreadRoot ? row.id : null), whisper: row.isWhisper } })
+      await host.admit({ id: phoneInboxJobId(store, agentUserId, input.sourceMessageId), agentUserId, prompt: input.text, ...(confirmation ? { kind: 'confirmation', ...confirmation } : {}), route: { kind: 'chat', chatId: row.chatId, sourceMessageId: row.id, senderUserId: row.senderUserId, whisper: row.isWhisper } })
       return 'accepted'
     },
   })
@@ -946,7 +945,7 @@ async function disclosePhoneJobFailure(host, agent, job, error) {
   // A whispered source keeps its failure out of the public chat (it would tell the chat who was whispered to).
     const reason = agentFailureReason(error.message) ?? 'generic'
     if (!agentFailureNeedsModelChoice(reason)) {
-      const notice = deliveryDisclosureMessage({ agentUserId: agent.agentUserId, chatId: job.route.chatId, threadRootId: job.route.threadRootId ?? null, key: `turn-failure:phone:${job.id}`, reason })
+      const notice = deliveryDisclosureMessage({ agentUserId: agent.agentUserId, chatId: job.route.chatId, key: `turn-failure:phone:${job.id}`, reason })
       // Durable before it is said (a crash after the notice leaves the job failed, not interrupted). A disk that refuses
       // does not silence the chat: the notice has a stable id, so saying it again is harmless.
       await store.save().catch((failure) => host.warn(failure.message))

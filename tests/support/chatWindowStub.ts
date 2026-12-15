@@ -17,6 +17,6 @@ const conversationActions = {
   loadOlderMessages: async () => {}, loadNewerMessages: async () => {}, loadMessageAnchor: async () => {},
   returnToLatestMessages: async () => {}, setFollowingTail: () => {}, markMessageVisible: () => {},
   removeMessage: () => {}, deleteMessage: async () => {}, appendMessage: () => {},
-  openThread: () => {}, openUnreadChat: async () => {}, jumpToUnreadEntry: async () => {},
+  openUnreadChat: async () => {}, jumpToUnreadEntry: async () => {},
   unreadEntry: null,
 }

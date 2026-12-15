@@ -1,14 +1,82 @@
+import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { isWebLink } from '@/session/shared/link-menu'
 import { openWebLink } from '@renderer/lib/open-web-link'
-export { selectLinkForMenu } from '@/lib/selectLinkForMenu'
+import { openPathWithFailureToast, revealPathWithFailureToast } from '@renderer/lib/local-file-actions'
+import { platform } from '@/platform'
+import { allDirectoryRows, deviceSessionsOf, directoryDevices, liveDeviceSessions } from '@renderer/lib/remote-sessions/session-directory'
+import { homeDirectory } from '@renderer/lib/machine-paths'
+import { useReplica } from '@/lib/replica'
+import { expandHomeTilde, isAbsolutePath, isPathInsideWorkspace, resolveWorkspacePath } from '@renderer/features/sessions/stores/workspace-path'
+import type { MessageActionTarget } from './messageActionItems'
 
-/** The link rows of a message's menu (@@@link-menu) for the link under the pointer: its own click (Gugu's browser for a web
- *  link), the system browser, copy. No link ⇒ no rows. */
-export function messageLinkActions(link: HTMLAnchorElement | null, copy: (text: string) => void, close: () => void) {
-  if (!link) return {}
+/** Where the files a message names by path are: `local` only when they are on this computer (its session runs here). */
+export type LinkFilePlace = {
+  local: boolean
+  /** The working copy relative paths are read in, where it is known. */
+  root?: string
+  /** The working copy the files are in, for the default app. */
+  workspace?: { projectId: string; workspaceId: string }
+}
+
+/**
+ * The file a path names, and which of this computer's programs can take it. It must be on this computer and absolute once
+ * read (`~/` as this computer's home, a relative path in the working copy); then each action has the main process's own
+ * bound: Finder (`showItemInFolder`) only inside home, the default app (`openPath`) inside home or inside the task's
+ * working copy. A row past its bound could only fail, so it is not offered. A path that cannot be read keeps the words it
+ * was written with. Attachment card and link menu alike.
+ */
+/** Holds this computer's home folder while messages show, so the first menu on a local file already knows it. */
+export function useLinkHome(): void {
+  useReplica(homeDirectory, platform.kind === 'electron' ? [] : null)
+}
+
+export function placedFile(place: LinkFilePlace | null, named: string): { path: string; reveal: boolean; openWithApp: boolean } {
+  const home = place?.local ? homeDirectory.peekValue() : undefined
+  const path = named.startsWith('~/') ? (home ? expandHomeTilde(named, home) : named) : place ? resolveWorkspacePath(place.root, named) : named
+  const reveal = !!home && isAbsolutePath(path) && isPathInsideWorkspace(home, path)
+  const inWorkingCopy = !!place?.local && !!place.workspace && !!place.root && isAbsolutePath(path) && isPathInsideWorkspace(place.root, path)
+  return { path, reveal, openWithApp: reveal || inWorkingCopy }
+}
+
+/**
+ * A group message's files are its sender's. The message does not say which of its tasks wrote it: the files are on this
+ * computer only when every task of that agent of mine is here — and that is known only once every machine's list has been
+ * read (one still loading may hold another task of it). A relative path is read in the task's working copy, which this
+ * menu does not load: only an absolute one is offered to Finder.
+ */
+export function senderFilePlace(senderId: string | null | undefined): LinkFilePlace | null {
+  const devices = directoryDevices(), live = liveDeviceSessions()
+  const here = devices.find(device => device.is_current_device)?.device_id
+  if (!senderId || !here || platform.kind !== 'electron') return null
+  const read = devices.every(device => { const listed = deviceSessionsOf(device, live); return !listed.loading && listed.error === null })
+  const tasks = allDirectoryRows().filter(row => row.session.agent?.userId === senderId)
+  return { local: read && tasks.length > 0 && tasks.every(row => row.deviceId === here) }
+}
+
+type LinkActions = Pick<MessageActionTarget, 'linkKind' | 'onOpenLinkSystem' | 'onOpenLinkWithApp' | 'onRevealLink' | 'onCopyLink'>
+
+/**
+ * The link rows of a message's menu (@@@link-menu) for the link under the pointer, in group and task messages alike: what
+ * its click cannot do (its click opens it). A web link: the system browser, copy. A file named by its path: — only when it
+ * is on this computer — its default app and Finder, then copy the path. Any other link: copy.
+ * `placeOf` is asked only for a path. `act` wraps each row's work (closing the menu, checking the page is still there). No link ⇒ no rows.
+ */
+export function messageLinkActions(link: HTMLAnchorElement | null, placeOf: () => LinkFilePlace | null, copy: (text: string) => void,
+  act: (work: () => void) => () => void): LinkActions {
+  const href = link?.getAttribute('href')
+  if (!link || !href) return {}
+  if (isWebLink(href)) return { linkKind: 'web', onOpenLinkSystem: act(() => openWebLink(href, 'system')), onCopyLink: act(() => copy(href)) }
+  const file = classifyFileLink(href)
+  if (file.kind !== 'workspace-file') return { linkKind: 'other', onCopyLink: act(() => copy(href)) }
+  const place = placeOf()
+  const { path, reveal, openWithApp } = placedFile(place, file.path)
   return {
-    onOpenLink: () => { link.click(); close() },
-    onOpenLinkSystem: isWebLink(link.href) ? () => { openWebLink(link.href, 'system'); close() } : undefined,
-    onCopyLink: () => { copy(link.href); close() },
+    linkKind: 'path',
+    ...(openWithApp ? { onOpenLinkWithApp: act(() => void openPathWithFailureToast(path, place?.workspace)) } : {}),
+    ...(reveal ? { onRevealLink: act(() => void revealPathWithFailureToast(path)) } : {}),
+    onCopyLink: act(() => copy(path)),
   }
 }
+
+/** A chat menu's `act`: each row does its work, then closes the menu. */
+export const closingAfter = (close: () => void) => (work: () => void) => () => { work(); close() }

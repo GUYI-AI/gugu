@@ -4,7 +4,8 @@ import { expect, test, type Page } from 'playwright/test'
 const DB_NAME = 'gugu.localSync.v1'
 // #3967: the legacy database is copied into this one, then deleted once the copy reads back identical.
 const CURRENT_DB_NAME = 'gugu.localSync.v2'
-const CURRENT_STORES = ['chat', 'identity', 'migration', 'outbox', 'profile', 'retired_accounts', 'roster']
+const CURRENT_SCHEMA_VERSION = 6
+const CURRENT_STORES = ['account_epochs', 'account_reclaim', 'chat', 'identity', 'migration', 'outbox', 'profile', 'retired_accounts', 'roster']
 // Same Vite origin and real IndexedDB/modules, without booting the unrelated renderer for every row shape.
 const FIXTURE_PAGE = '/@fs/' + resolve('tests/fixtures/local-im-repository.html').replaceAll('\\', '/').replace(/^\//, '')
 
@@ -183,8 +184,8 @@ test('v2 upgrade atomically normalizes account rows and removes every legacy sto
     }
   })
 
-  // Legacy message windows are a cache the message store rebuilds (v5): they are not carried.
-  expect(result.version).toBe(5)
+  // The message store rebuilds legacy windows; local IM never carries them. V6 adds account epoch and reclaim metadata.
+  expect(result.version).toBe(CURRENT_SCHEMA_VERSION)
   expect(result.stores.sort()).toEqual(CURRENT_STORES)
   // #3967: the copy verified, so the legacy database is gone.
   expect(result.migration).toEqual({ key: 'legacy', state: 'done' })
@@ -194,6 +195,8 @@ test('v2 upgrade atomically normalizes account rows and removes every legacy sto
   expect(result.accountA).toEqual({ chat: 0, identity: 2, outbox: 1, profile: 0, roster: 0 })
   expect(result.accountB).toMatchObject({ outbox: 1 })
   expect(result.schema).toEqual({
+    account_epochs: { keyPath: null, indexes: [] },
+    account_reclaim: { keyPath: 'accountId', indexes: [] },
     chat: { keyPath: ['accountId', 'id'], indexes: [] },
     identity: { keyPath: ['accountId', 'id'], indexes: [] },
     migration: { keyPath: 'key', indexes: [] },
@@ -232,13 +235,13 @@ test('published v1 upgrades every legacy row directly into the current database'
   })
 
   expect(result.error).toBe('')
-  expect(result.version).toBe(5)
+  expect(result.version).toBe(CURRENT_SCHEMA_VERSION)
   expect(result.stores.sort()).toEqual(CURRENT_STORES)
   expect(result.counts).toEqual({ chat: 0, identity: 2, outbox: 0, profile: 0, roster: 0 })
 })
 
 // #7290 v3 → v4:老客户端存下的消息行没有指向字节的列 ⇒ 消息窗口和从它推出来的(stream、view、sync_state 游标)丢掉重取。
-// 现在的库(v5)只留身份和发件箱;会话行只接手老版本列表的形状(这里的不是),成员、在线、视图、游标不再是这一版的表。
+// 当前库保留身份与发件箱；会话行只接手旧列表形状（这里的不是）。成员、在线、视图和消息游标不再是本库的表。
 test('v3 upgrades into the current database by dropping the cached message tables and its cursors, keeping the rest', async ({ page }) => {
   await page.evaluate(async (name) => {
     const keyPaths: Record<string, string[]> = {
@@ -294,8 +297,8 @@ test('v3 upgrades into the current database by dropping the cached message table
     return { version, counts }
   })
 
-  expect(result.version).toBe(5)
-  expect(result.counts).toEqual({ chat: 0, identity: 1, migration: 1, outbox: 1, profile: 0, retired_accounts: 0, roster: 0 })
+  expect(result.version).toBe(CURRENT_SCHEMA_VERSION)
+  expect(result.counts).toEqual({ account_epochs: 0, account_reclaim: 0, chat: 0, identity: 1, migration: 1, outbox: 1, profile: 0, retired_accounts: 0, roster: 0 })
 })
 
 // The previous database is asked for its own version by opening it without one (no list of databases): on a fresh
@@ -365,7 +368,7 @@ for (const version of [1, 2] as const) {
   for (const maxSeq of [0, 99]) test(`published v${version} empty window (max seq ${maxSeq}) upgrades into the current database without it`, async ({ page }) => {
     await seedEmptyLegacy(page, version, maxSeq)
     const result = await openLegacyUpgrade(page)
-    expect(result).toMatchObject({ error: '', version: 5 })
+    expect(result).toMatchObject({ error: '', version: CURRENT_SCHEMA_VERSION })
   })
 }
 
@@ -406,7 +409,7 @@ test('a confirmed send lands in the message store, main and thread streams apart
 test('a malformed v1 message window is dropped with the legacy cache, not carried or validated', async ({ page }) => {
   await seedVersionOne(page, 'envelope-mismatch')
   const result = await openLegacyUpgrade(page)
-  expect(result).toMatchObject({ error: '', version: 5 })
+  expect(result).toMatchObject({ error: '', version: CURRENT_SCHEMA_VERSION })
 })
 
 test('a synchronous DataCloneError aborts earlier requests in the same real IDB transaction', async ({ page }) => {
@@ -472,11 +475,11 @@ for (const store of ['identity', 'profile', 'chat', 'roster'] as const) {
   })
 }
 
-// A legacy message window is a cache, dropped at the upgrade: its own malformations never abort it (v5).
+// A malformed legacy message window can be discarded without aborting the migration.
 for (const shape of ['envelope-mismatch', 'cursor-mismatch', 'duplicate-id'] as const) {
   test(`${shape} in a legacy message window upgrades into the current database without the window`, async ({ page }) => {
     await seedVersionTwo(page, shape)
-    expect(await openLegacyUpgrade(page)).toMatchObject({ error: '', version: 5 })
+    expect(await openLegacyUpgrade(page)).toMatchObject({ error: '', version: CURRENT_SCHEMA_VERSION })
   })
 }
 

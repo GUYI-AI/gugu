@@ -14,7 +14,7 @@ function setup() {
   table.restore([], new Map([[rosterKey('room'), restoredRoster({ chat_id: 'room', v: 1, seats: [seat('viewer'), seat('former')] })]]))
   const read = vi.fn<(ids: readonly string[]) => Promise<unknown>>()
   const rosters = createRosters({ table, lined: () => true, connection: { onAnswered: off, settled: () => true, answering: () => false },
-    link: { onLook: off, onReturn: off }, clock: createClock(() => true), read, people: async () => {}, unnamed: no, changed: no, moved: no, store: async () => {} })
+    link: { onLook: off, onReturn: off }, clock: createClock(() => true), read, people: async () => {}, heard: async () => {}, unnamed: no, changed: no, moved: no, store: async () => {} })
   return { rosters, read, table }
 }
 

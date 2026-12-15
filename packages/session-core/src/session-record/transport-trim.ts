@@ -1,5 +1,5 @@
 import type { TerminalState, ToolImage, ToolImageRef, ToolNode, TranscriptItem, TranscriptTurn } from '../acp/client';
-import { messageContentText } from '../acp/models/entity-content';
+import { messageContentText, onlyText } from '../acp/models/entity-content';
 import { isGuguServer } from '../acp/models/turns/opened-outputs';
 import { catalogCall, toolCallName } from '../acp/models/turns/tool-calls';
 import { foldDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
@@ -330,16 +330,13 @@ export function trimItemsForTransport(
  * (message-fold), and a message without `content` already reads as one text block of its `text`, so a page that
  * carries both carries every message twice (a real 3055-turn conversation: 12.7MB of a 62.8MB history). Blocks that
  * hold anything else — a picture, a resource, a field beside `type` and `text` — travel as they are.
- * Pages only: a patch of the running turn keeps its objects (see the note on references above).
+ * The fold no longer keeps a reply's (`onlyText`); pages strip older records' and people's. Pages only: a patch of the
+ * running turn keeps its objects (see the note on references above).
  */
 function withoutEchoedContent(item: TranscriptItem): TranscriptItem {
   if (item.kind !== 'message' && item.kind !== 'thinking') return item;
   const content = item.content;
-  if (!content) return item;
-  for (const block of content) {
-    if (block.type !== 'text' || typeof block.text !== 'string' || Object.keys(block).length !== 2) return item;
-  }
-  if (messageContentText(content) !== item.text) return item;
+  if (!content || !onlyText(content) || messageContentText(content) !== item.text) return item;
   const { content: _echo, ...rest } = item;
   return rest as TranscriptItem;
 }

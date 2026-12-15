@@ -4,14 +4,12 @@
 // session_spawn 不传 harness 时先读它,没配才继承调用方自己的 harness。❌ 从环境变量 / 机器种类推断:
 // 这是这个 agent 的设置,不是这台机器的。
 //
-// 按 Agent ID 记、不按会话 id:agent 的会话会被换掉(停放 / 改绑),设置跟着 agent 走。
+// 按 Agent ID 记、不按会话 id:agent 的会话会被换掉(改绑),设置跟着 agent 走。
 // 存在 kv 表(与 platform-model-selection.ts 同一个理由:sessions.config 的 zod schema 会静默丢掉未声明的键)。
 
 import { KV } from '@main/db/kv';
 
-type ChildHarnessRecord = { harness: string };
-
-const childHarnessKV = new KV<Record<string, ChildHarnessRecord>>('agent-child-harness-default');
+const childHarnessKV = new KV<Record<string, { harness: string }>>('agent-child-harness-default');
 
 /** 记下这个 agent 的子 agent 默认 harness。记不下就让建 agent 那一步失败 —— ❌ 建出一个设置丢了的 agent。 */
 export async function recordChildHarnessDefault(agentUserId: string, harness: string): Promise<void> {
