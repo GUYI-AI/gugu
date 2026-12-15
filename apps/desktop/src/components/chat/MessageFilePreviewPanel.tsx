@@ -295,11 +295,13 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
     const body = selectionRoot.current!
     const tap = pressed.current, click = event.nativeEvent
     // iOS may skip pointerup and report the touch as a mouse click with the same pointer ID.
-    const samePointer = 'pointerType' in click && click.pointerType
-      ? 'pointerId' in click && click.pointerId === tap?.pointerId : tap?.released
-    const action = tap?.button === event.currentTarget && samePointer ? tap : snapshot(id)
+    const pointer = 'pointerType' in click && click.pointerType
+    const samePointer = pointer ? 'pointerId' in click && click.pointerId === tap?.pointerId : tap?.released
+    // A key cancels the press. Only a keyboard or assistive click can start from the live selection.
+    const action = tap?.button === event.currentTarget && samePointer ? tap
+      : !pointer && click.detail === 0 ? snapshot(id) : null
     pressed.current = null
-    if (action?.id !== id) { setVisible(false); return }
+    if (action?.id !== id) { update(); return }
     const { pick } = action
     if (id === 'send') openCommentLine(conversation, pick.at, body, { kind: 'file', file, text: pick.text, places: pick.places }, commentContainer ?? null, 'bottom')
     if (id === 'agent') setWords(action.words)
