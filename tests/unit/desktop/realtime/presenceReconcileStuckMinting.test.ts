@@ -23,7 +23,6 @@ function hostFor(env: NodeJS.ProcessEnv, client: MemoryRuntimeIdentityClient, wa
     deviceKind: 'desktop',
     intervalMs: 15,
     superviseIntervalMs: 40,
-    safetyIntervalMs: 40,
     activityReconcileIntervalMs,
     orphanRecoveryIntervalMs: 0,
     machineIdentifier: () => MACHINE_ID,
