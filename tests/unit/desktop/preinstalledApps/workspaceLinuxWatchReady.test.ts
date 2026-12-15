@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, rmdirSync, writeFileSync } from 'node:fs'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -133,4 +133,67 @@ it.runIf(process.platform === 'linux')('keeps the reader when remounting with a 
     stop()
     await fixture.close()
   }
+}, 12_000)
+
+it.runIf(process.platform === 'linux')('follows a replaced workspace root by name without watching sibling subtrees', async () => {
+  const fixture = await watchFixture()
+  const root = canonicalPath(join(fixture.root, 'workspace'))
+  const moved = join(fixture.root, 'moved')
+  const file = join(root, 'docs/note.md')
+  mkdirSync(join(root, 'docs'), { recursive: true })
+  const heard: string[] = []
+  const stop = await watchFeed(root, root, undefined, batch => {
+    if (batch.kind === 'resync') heard.push('resync')
+    else if (batch.kind === 'changes') heard.push(...batch.changes.map(change => change.path))
+  })
+  try {
+    writeFileSync(file, 'initial')
+    await until('initial write in the named root', () => heard.includes('docs/note.md'))
+    heard.length = 0
+    renameSync(root, moved)
+    await until('the named root disappeared', () => heard.includes('resync'))
+    heard.length = 0
+    mkdirSync(join(root, 'docs'), { recursive: true })
+    await until('the replacement is ready', () => heard.includes('resync'))
+    heard.length = 0
+    writeFileSync(join(moved, 'docs/old-only.md'), 'outside the workspace')
+    writeFileSync(join(fixture.root, 'sibling.md'), 'outside the workspace')
+    writeFileSync(file, 'first new write')
+    await until('first new write', () => heard.includes('docs/note.md'))
+    const first = heard.length
+    writeFileSync(file, 'second new write')
+    await until('second new write', () => heard.length > first)
+    expect([...new Set(heard)]).toEqual(['docs/note.md'])
+  } finally {
+    stop()
+    await fixture.close()
+  }
+  expect(fixture.release).toHaveBeenCalledOnce()
+}, 12_000)
+
+it.runIf(process.platform === 'linux')('rebinds both readers after an immediate rmdir and mkdir of the workspace', async () => {
+  const fixture = await watchFixture()
+  const root = canonicalPath(join(fixture.root, 'workspace'))
+  mkdirSync(root)
+  const readers = [new Set<string>(), new Set<string>()]
+  const stops: Array<() => void> = []
+  try {
+    for (const heard of readers) {
+      stops.push(await watchFeed(root, root, undefined, batch => {
+        if (batch.kind === 'resync') heard.add('resync')
+        if (batch.kind === 'changes') for (const change of batch.changes) heard.add(change.path)
+      }))
+    }
+    rmdirSync(root)
+    mkdirSync(root)
+    await until('both readers on the replacement', () => readers.every(heard => heard.has('resync')))
+    for (const file of ['one', 'two', 'three', 'four']) {
+      writeFileSync(join(root, file), file)
+      await until('both readers receive ' + file, () => readers.every(heard => heard.has(file)))
+    }
+  } finally {
+    for (const stop of stops) stop()
+    await fixture.close()
+  }
+  expect(fixture.release).toHaveBeenCalledTimes(2)
 }, 12_000)

@@ -32,6 +32,7 @@ export type WatchOptions = {
    * derived state as stale and resync.
    */
   onResync?: () => void;
+  onError?: (error: unknown) => void;
 };
 
 export type WatchHandle = {

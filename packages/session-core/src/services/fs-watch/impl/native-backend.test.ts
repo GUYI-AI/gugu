@@ -12,6 +12,7 @@ function recordingSink() {
   const events: WatchEvent[] = [];
   let resyncs = 0;
   const sink: WatchSink = {
+    fail(error) { throw error; },
     events: (batch) => {
       events.push(...batch);
     },
