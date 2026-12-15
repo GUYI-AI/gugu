@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -338,7 +338,7 @@ describe('native V2 custody and trusted receiver',()=>{
 
 describe('account closure with sessions in a separate process', () => {
   it('holds across restart during processing and removes only the deleted account after receipt recovery', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'closure-'))
+    const root = mkdtempSync(join(realpathSync(tmpdir()), 'closure-'))
     const f = fixture()
     let signedIn = true
     const clearAuthMirror = vi.fn(async () => { signedIn = false })
@@ -409,10 +409,19 @@ describe('account closure with sessions in a separate process', () => {
       f.transform(reply => reply)
       const original = await reopened.native.discover()
       expect(original?.phase).toBe('processing')
+      // A broken parent must not count as an absent account. Keep the key and original receipt.
+      const accounts = join(root, 'accounts'), saved = join(root, 'saved')
+      renameSync(accounts, saved)
+      writeFileSync(accounts, 'not a directory')
+      await expect(reopened.native.recover(original!.handle)).rejects.toMatchObject({ code: 'ENOTDIR' })
+      expect(readFileSync(key, 'utf8')).toBe('sealed')
+      expect(clearAuthMirror).not.toHaveBeenCalled()
+      rmSync(accounts)
+      renameSync(saved, accounts)
       // A failed key removal must preserve the receipt even if the directory is already gone.
       rmSync(key)
       mkdirSync(key)
-      await expect(reopened.native.recover(original!.handle)).rejects.toThrow()
+      await expect(reopened.native.recover((await reopened.native.discover())!.handle)).rejects.toThrow()
       expect(existsSync(record)).toBe(false)
       expect(existsSync(directory)).toBe(false)
       await expect(reopened.processes.signOut(A)).rejects.toBeInstanceOf(AccountClosingError)
