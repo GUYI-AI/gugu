@@ -74,13 +74,9 @@ export class WatchStream {
         },
         resync: () => { if (live()) this.resync.emit(); },
         restart: () => { if (live()) this.restart(); },
-        fail: error => {
-          if (!live()) return;
-          this.opening = Promise.reject(error);
-          void this.opening.catch(() => {});
-          void this.close();
-          this.report(generation, error);
-        },
+        // The worker owns readiness, including the interval between a delete
+        // and a create. Keep its topic so the same readers can hear the recovery.
+        fail: error => { if (live()) this.report(generation, error); },
       }, stream);
     } catch (error) {
       if (!live()) return;

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rename, rm, rmdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Emitter, type Unsubscribe } from '@gugu/session-shared';
@@ -513,3 +513,46 @@ it.each([false, true])('reports a failed replacement to existing and new readers
     await rm(root, { recursive: true, force: true });
   }
 }, 10000);
+
+it.runIf(process.platform === 'linux')('keeps the worker topic when a subscribed root disappears between parent batches', async () => {
+  const root = realpathOrResolve(await mkdtemp(path.join(tmpdir(), 'gugu-worker-restore-')));
+  const dir = path.join(root, 'docs');
+  const host = new FakeProcessHost();
+  const service = createWatchService({ backend: processWatchBackend({ entry: 'worker', host }) });
+  const signal = callbackSignal();
+  const absent = Promise.withResolvers<unknown>();
+  let restored = false;
+  const readers = [new Set<string>(), new Set<string>(), new Set<string>()];
+  const subscribe = (files: Set<string>) => service.watch(dir, batch => {
+    for (const event of batch) files.add(event.path);
+    signal.notify();
+  }, {
+    onError: error => absent.resolve(error),
+    onResync: () => { restored = true; signal.notify(); },
+  });
+  try {
+    await mkdir(dir);
+    const parent = service.watch(root, vi.fn(), { recursive: false, debounceMs: 100 });
+    await Promise.resolve();
+    await startChild(host.process());
+    await parent.ready();
+    const a = subscribe(readers[0]!), b = subscribe(readers[1]!);
+    await Promise.all([a.ready(), b.ready()]);
+    await rmdir(dir);
+    await expect(absent.promise).resolves.toMatchObject({ code: 'ENOENT' });
+    await expect(a.ready()).rejects.toMatchObject({ code: 'ENOENT' });
+    await mkdir(dir);
+    await signal.until('the existing topic reports the replacement ready', () => restored);
+    const c = subscribe(readers[2]!);
+    await Promise.all([a.ready(), b.ready(), c.ready()]);
+    for (const name of ['one', 'two', 'three', 'four']) {
+      const file = path.join(dir, name);
+      await writeFile(file, name);
+      await signal.until('all three readers see ' + name, () => readers.every(reader => reader.has(file)));
+    }
+    await Promise.all([a.release(), b.release(), c.release(), parent.release()]);
+  } finally {
+    await service.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 12000);

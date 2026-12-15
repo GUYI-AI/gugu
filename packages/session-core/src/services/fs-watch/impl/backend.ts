@@ -7,7 +7,7 @@ export type WatchSink = {
   events(events: WatchEvent[]): void;
   resync(): void;
   restart?(): void;
-  fail?(error: unknown): void;
+  fail(error: unknown): void;
 };
 
 export type WatchOnError = (context: string, error: unknown) => void;

@@ -30,7 +30,8 @@ export function processWatchBackend(options: ProcessWatchBackendOptions): WatchB
   return {
     async confirmReady(key) {
       const handle = await worker.get();
-      await handle.client.ready(key);
+      const result = await handle.client.ready(key);
+      if (result.kind === 'error') throw watchError(result);
     },
     async subscribe(key, sink, scope) {
       const handle = await worker.get();
@@ -56,13 +57,12 @@ export function processWatchBackend(options: ProcessWatchBackendOptions): WatchB
               }
               break;
             case 'error': {
-              const error = Object.assign(new Error(event.message), event.code === undefined ? {} : { code: event.code });
+              const error = watchError(event);
               if (awaitingInitialReady) {
                 awaitingInitialReady = false;
                 ready.reject(error);
               } else {
-                if (sink.fail) sink.fail(error);
-                else onError(`watch ${keyId(key)}`, error);
+                sink.fail(error);
               }
               break;
             }
@@ -114,4 +114,8 @@ function createDeferred<T>(): {
     reject = promiseReject;
   });
   return { promise, resolve, reject };
+}
+
+function watchError(event: Extract<FsWatchStreamEvent, { kind: 'error' }>): Error {
+  return Object.assign(new Error(event.message), event.code === undefined ? {} : { code: event.code });
 }
