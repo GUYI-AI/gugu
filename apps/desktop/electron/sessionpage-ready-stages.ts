@@ -12,7 +12,7 @@ import { installLocalSessionLiveHooks, subscribeToLocalSessionStatus } from './s
 import { installSessionLifeSourceHost } from './sessionpage/life-source-host'
 import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
 import { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
-import { installDesktopSessionIdentity, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
+import { installDesktopSessionIdentity, startNativeInbox, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
 import { createDesktopOwnerConnectionRuntime } from './sessionpage/desktop-owner-connections'
 import { createDesktopSessionAdmission } from './account-closure-host'
 import { installDesktopProjectHost } from './sessionpage/desktop-project-host'
@@ -177,11 +177,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       appPresence,
       notify: notifyPasswordVault,
     })
-    const sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
-      liveState: id => emdash.emdashSessionArchivalState(id),
-      inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageArchivalTrigger(listener) })
-    state.sessionpageArchival = sessionpageArchival
-    app.once('will-quit', sessionpageArchival.stop)
     const sessionpageIdentityHost = installDesktopSessionIdentity({
       emdash,
       getSessionpageAuth,
@@ -200,14 +195,13 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
 
   function installSessionActions(emdash: EmdashBridgeModule, identity: ReturnType<typeof installDeliveryAndIdentity>) {
     const { bootOwnerWithin, sessionpageIdentityHost, sessionpageIdentityDeps } = identity
-    const { adoptSessionNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
-    state.notifyNativePublicationIdentityChanged = nativeInbox.identityChanged
+    const { adoptSessionNames } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
     const ownerConnections = createDesktopOwnerConnectionRuntime({
       emdash, getSessionpageAuth, getDeviceRuntimeHost: () => state.deviceRuntimeHost, localDeviceId,
     })
     state.watchOwnerConnections = ownerConnections.watch
     emdash.connectionLocal.setOwnerConnectionControl(ownerConnections)
-    app.once('will-quit', () => { nativeInbox.dispose(); ownerConnections.dispose() })
+    app.once('will-quit', () => { sessionDatabaseReaders?.stop(); ownerConnections.dispose() })
     emdash.setSessionAdmissionPreparation(createDesktopSessionAdmission({
       serverMode: SERVER_MODE,
       accountId,
@@ -334,12 +328,28 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     if (process.env.GUGU_SESSION_TEST_HOOKS === '1') {
       installSessionTestHooks({ emdash, createDeviceSessionpageBridge })
     }
-    return { bootOwnerWithin, adoptSessionNames }
+    return { bootOwnerWithin, adoptSessionNames, sessionpageIdentityHost }
+  }
+
+  // Started once the boot migrated the session database (bootSessionHost); stopped at quit before the owner connections.
+  let sessionDatabaseReaders: { stop(): void } | null = null
+
+  function startSessionDatabaseReaders(emdash: EmdashBridgeModule, sessionpageIdentityHost: ReturnType<typeof installDesktopSessionIdentity>) {
+    const sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
+      liveState: id => emdash.emdashSessionArchivalState(id),
+      inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageArchivalTrigger(listener) })
+    state.sessionpageArchival = sessionpageArchival
+    const nativeInbox = startNativeInbox(emdash, sessionpageIdentityHost)
+    state.notifyNativePublicationIdentityChanged = nativeInbox.identityChanged
+    sessionDatabaseReaders = { stop: () => { sessionpageArchival.stop(); nativeInbox.dispose() } }
   }
 
   function bootSessionHost(emdash: EmdashBridgeModule, actions: ReturnType<typeof installSessionActions>) {
-    const { bootOwnerWithin, adoptSessionNames } = actions
+    const { bootOwnerWithin, adoptSessionNames, sessionpageIdentityHost } = actions
     const emdashBoot = emdash.bootEmdashModule(ipcMain)
+    // The boot migrates the session database; what reads it starts after, as on the web host (session-host-boot.ts).
+    // A failed boot starts neither: `ready` below reports the failure.
+    void emdashBoot.then(() => startSessionDatabaseReaders(emdash, sessionpageIdentityHost), () => undefined)
     void emdashBoot.then(() => { state.desktopClosureBootReady = true; desktopClosureReady.resolve(); state.deviceRuntimeHost?.notifyAuthChanged(); resumeAccountClosureV2() }, error => desktopClosureReady.reject(error))
     watchPlatformCredentialsBoot(emdashBoot)
     // Task names are projected during boot; adopting names (cloud, then the one-time legacy ones) follows it.
