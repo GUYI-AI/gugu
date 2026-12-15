@@ -15,6 +15,7 @@ import { CaptureReplyTimeout, SessionAppPageCapture, type CaptureDocument } from
 import { SessionAppPageViewport } from './session-page-viewport';
 import { CHROME_ERROR_PAGE_URL, READ_CHROME_ERROR_SCRIPT, sessionAppPageLoadFailure } from './session-page-load-error';
 import { READ_FAVICONS_SCRIPT } from './session-page-favicons';
+import { isExternalHttpUrl } from './browser-window-open';
 import { standaloneBrowserLaunchFlags, type StandaloneBrowserLaunchPolicy } from './standalone-browser-launch-policy';
 
 /**
@@ -701,8 +702,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
       case 'annotate': return this.annotate(control, session);
       case 'navigate': {
         // The same pages the agent's lease may load: web pages, not this machine's own documents.
-        const protocol = (() => { try { return new URL(control.url).protocol; } catch { return ''; } })();
-        if (protocol !== 'http:' && protocol !== 'https:') throw new Error('Only web pages open here');
+        if (!isExternalHttpUrl(control.url)) throw new Error('Only web pages open here');
         await this.connection.send('Page.navigate', { url: control.url }, session);
         return;
       }
