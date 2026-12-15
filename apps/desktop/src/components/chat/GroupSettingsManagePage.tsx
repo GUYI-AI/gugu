@@ -108,7 +108,6 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
       <div className="gg-room-manage-section" style={settingsSectionLabelStyle}>{t('group.settings.sectionAgents')}</div>
       {/* @@@5856 / #5999 agent 数量线(含话题阈值)统一在群设置里管,❌ 回到成员面板。 */}
       <GroupAgentFloodSettings key={chatId} chatId={chatId} scope="group" />
-      {mobile && <GroupAgentFloodSettings key={`${chatId}:topics`} chatId={chatId} scope="topics" />}
 
       <div className="gg-room-manage-section" style={settingsSectionLabelStyle}>{t('group.settings.sectionExternal')}</div>
       <SettingsNavRow title={t('group.webhooks.title')} testId="group-settings-webhooks" onClick={onOpenWebhooks}
