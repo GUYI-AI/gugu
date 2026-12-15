@@ -34,6 +34,7 @@ export const watchErrorSchema = z.object({
 });
 
 export const fsWatchContract = defineContract({
+  ready: procedure({ input: watchKeySchema, output: z.void() }),
   events: eventStream({
     key: watchKeySchema,
     event: z.union([watchEventsBatchSchema, watchResyncSchema, watchReadySchema, watchErrorSchema]),

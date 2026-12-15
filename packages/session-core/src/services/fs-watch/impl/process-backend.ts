@@ -28,6 +28,10 @@ export function processWatchBackend(options: ProcessWatchBackendOptions): WatchB
   });
 
   return {
+    async confirmReady(key) {
+      const handle = await worker.get();
+      await handle.client.ready(key);
+    },
     async subscribe(key, sink, scope) {
       const handle = await worker.get();
       const ready = createDeferred<void>();
@@ -57,7 +61,8 @@ export function processWatchBackend(options: ProcessWatchBackendOptions): WatchB
                 awaitingInitialReady = false;
                 ready.reject(error);
               } else {
-                onError(`watch ${keyId(key)}`, error);
+                if (sink.fail) sink.fail(error);
+                else onError(`watch ${keyId(key)}`, error);
               }
               break;
             }

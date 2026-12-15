@@ -44,6 +44,11 @@ export function createFsWatchController(options: CreateFsWatchControllerOptions)
 
   return createController(fsWatchContract, {
     events,
+    ready: async key => {
+      const current = activeWatches.get(keyId(key));
+      if (!current) throw new Error('Watch no longer active');
+      await current.handle.ready();
+    },
     nudge: ({ root }) => service.nudge(root),
   });
 
@@ -63,6 +68,9 @@ export function createFsWatchController(options: CreateFsWatchControllerOptions)
           recursive: key.recursive,
           coarse: key.coarse,
           onResync: () => events.emit(key, { kind: 'resync' }),
+          onError: error => {
+            if (activeWatches.get(id) === watch) events.emit(key, { kind: 'error', message: errorMessage(error, key) });
+          },
         }
       );
       watch = { handle };

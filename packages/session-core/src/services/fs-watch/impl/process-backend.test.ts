@@ -10,9 +10,11 @@ import type {
   StdioStream,
 } from '@gugu/session-wire/process';
 import { serveWorkerProcess, type ProcessRuntimePort } from '@gugu/session-wire/util/process-runtime';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { awaitPending } from '../../../../../../tests/support/awaitFact';
 import type { IWatchService, WatchEvent, WatchHandle, WatchOptions } from '../api';
+import type { WatchSink } from './backend';
+import { realpathOrResolve } from './paths';
 import { createFsWatchController } from './controller';
 import { processWatchBackend } from './process-backend';
 import { createWatchService } from './watch-service';
@@ -427,3 +429,87 @@ class FakeManagedProcess implements ManagedProcess {
     this.exitEmitter.emit(exit);
   }
 }
+
+it.runIf(process.platform === 'linux').each([false, true])(
+  'holds a late reader until the old stream closes and ignores late events (worker=%s)', async wire => {
+    const root = realpathOrResolve(await mkdtemp(path.join(tmpdir(), 'gugu-rename-')));
+    const child = path.join(root, 'docs');
+    const started = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+    const parent: WatchSink[] = [], streams: WatchSink[] = [];
+    const sequence: string[] = [];
+    const native = createWatchService({ backend: {
+      async subscribe(key, sink, scope) {
+        if (!key.recursive) { parent.push(sink); return; }
+        const index = streams.push(sink);
+        sequence.push('open ' + index);
+        if (index === 1) scope.add(async () => {
+          sequence.push('closing');
+          started.resolve();
+          await finish.promise;
+          sequence.push('closed');
+        });
+      },
+    } });
+    const host = new FakeProcessHost();
+    const service = wire ? createWatchService({ backend: processWatchBackend({ entry: 'worker', host }) }) : native;
+    try {
+      await mkdir(child);
+      const ancestor = service.watch(root, () => {}, { recursive: false });
+      if (wire) { await Promise.resolve(); await startChild(host.process(), native); }
+      await ancestor.ready();
+      const a = service.watch(child, () => {}), b = service.watch(child, () => {});
+      await Promise.all([a.ready(), b.ready()]);
+      parent[0]!.events([{ kind: 'create', path: child }, { kind: 'create', path: child }]);
+      await started.promise;
+      const received: string[] = [];
+      const late = service.watch(child, events => received.push(...events.map(event => event.path)));
+      const ready = late.ready().then(() => sequence.push('ready'));
+      await Promise.all([a.release(), b.release()]);
+      await service.nudge(); // Round trip while disposal is still blocked.
+      expect(sequence).toEqual(['open 1', 'closing']);
+      finish.resolve();
+      await ready;
+      expect(sequence).toEqual(['open 1', 'closing', 'closed', 'open 2', 'ready']);
+      streams[0]!.events([{ kind: 'update', path: 'stale' }]);
+      streams[1]!.events([{ kind: 'update', path: 'first' }]);
+      await vi.waitFor(() => expect(received).toEqual(['first']));
+      await late.release();
+      await ancestor.release();
+    } finally {
+      finish.resolve();
+      await service.dispose();
+      if (wire) await native.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 10000
+);
+
+it.each([false, true])('reports a failed replacement to existing and new readers (worker=%s)', async wire => {
+  const root = await mkdtemp(path.join(tmpdir(), 'gugu-invalid-stream-'));
+  const host = new FakeProcessHost();
+  const streams: WatchSink[] = [];
+  const native = createWatchService({ backend: {
+    async subscribe(_key, sink) {
+      if (streams.length) throw new Error('replacement failed');
+      streams.push(sink);
+    },
+  } });
+  const service = wire ? createWatchService({ backend: processWatchBackend({ entry: 'worker', host }) }) : native;
+  const errorA = vi.fn(), errorB = vi.fn();
+  try {
+    const a = service.watch(root, vi.fn(), { onError: errorA });
+    if (wire) { await Promise.resolve(); await startChild(host.process(), native); }
+    const b = service.watch(root, vi.fn(), { onError: errorB });
+    await Promise.all([a.ready(), b.ready()]);
+    streams[0]!.restart!();
+    await vi.waitFor(() => expect(errorA).toHaveBeenCalledOnce());
+    expect(errorB).toHaveBeenCalledOnce();
+    const c = service.watch(root, vi.fn());
+    for (const handle of [a, b, c]) await expect(handle.ready()).rejects.toThrow('replacement failed');
+    await Promise.all([a.release(), b.release(), c.release()]);
+  } finally {
+    await service.dispose();
+    if (wire) await native.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 10000);

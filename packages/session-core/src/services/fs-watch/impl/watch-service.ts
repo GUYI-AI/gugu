@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs';
-import { Emitter } from '@gugu/session-shared';
+import { WatchStream } from './watch-stream';
 import { createManagedSource, createScope, type Scope } from '@gugu/session-wire/util';
 import type { IWatchService, WatchEvent } from '../api';
 import type { WatchBackend, WatchKey, WatchOnError } from './backend';
@@ -12,11 +12,6 @@ type CreateWatchServiceOptions = {
   onError?: WatchOnError;
 };
 
-type WatchChannel = {
-  events: Emitter<WatchEvent[]>;
-  resync: Emitter<void>;
-};
-
 export function createWatchService(options: CreateWatchServiceOptions): IWatchService {
   const serviceScope = options.scope
     ? options.scope.child('fs-watch-service')
@@ -24,53 +19,37 @@ export function createWatchService(options: CreateWatchServiceOptions): IWatchSe
   const consumers = new Set<Scope>();
   let disposed = false;
 
-  // A Linux recursive watcher is shared by path inside the native library. Finish
-  // closing the old stream before a parent notifies readers to acquire its replacement.
-  const roots = new Map<string, Set<WatchKey>>();
-  const deliver = async (events: Emitter<WatchEvent[]>, batch: WatchEvent[]) => {
-    const stale = new Set<WatchKey>();
+  // Only the owner of the native streams handles a name change. Replaying it
+  // after IPC or consumer batching could close a replacement that is already live.
+  const roots = new Map<string, Set<WatchStream>>();
+  const renamed = (batch: WatchEvent[]) => {
+    const stale = new Set<WatchStream>();
     for (const event of batch) {
       if (event.kind === 'update') continue;
-      for (const key of roots.get(event.path) ?? []) stale.add(key);
+      for (const stream of roots.get(event.path) ?? []) stale.add(stream);
     }
-    if (stale.size) await Promise.all([...stale].map(key => channels.invalidate(key)));
-    events.emit(batch);
+    for (const stream of stale) stream.restart();
   };
 
-  const channels = createManagedSource<WatchKey, WatchChannel>({
+  const channels = createManagedSource<WatchKey, WatchStream>({
     key: watchKey,
     scope: serviceScope,
     label: 'channels',
     graceMs: options.graceMs ?? 0,
     onError: (error, key) => options.onError?.(`watch ${key}`, error),
     create: async (key, scope) => {
-      if (process.platform === 'linux' && key.recursive && !key.coarse) {
-        const keys = roots.get(key.root) ?? new Set<WatchKey>();
-        roots.set(key.root, keys);
-        keys.add(key);
+      const linux = process.platform === 'linux' && !options.backend.confirmReady;
+      const stream = new WatchStream(scope, key, options.backend, linux && !key.recursive ? renamed : undefined, options.onError);
+      if (linux && key.recursive && !key.coarse) {
+        const active = roots.get(key.root) ?? new Set<WatchStream>();
+        roots.set(key.root, active);
+        active.add(stream);
         scope.add(() => {
-          keys.delete(key);
-          if (!keys.size) roots.delete(key.root);
+          active.delete(stream);
+          if (!active.size) roots.delete(key.root);
         });
       }
-      const events = new Emitter<WatchEvent[]>();
-      const resync = new Emitter<void>();
-      scope.add(() => {
-        events.clear();
-        resync.clear();
-      });
-      await options.backend.subscribe(
-        key,
-        {
-          events: batch => {
-            if (key.recursive || !roots.size) events.emit(batch);
-            else void deliver(events, batch).catch(error => options.onError?.('renew watched directory', error));
-          },
-          resync: () => resync.emit(),
-        },
-        scope
-      );
-      return { events, resync };
+      return stream;
     },
   });
 
@@ -87,7 +66,7 @@ export function createWatchService(options: CreateWatchServiceOptions): IWatchSe
       });
 
       let released = false;
-      const ready = lease.ready().then((channel) => {
+      const attached = lease.ready().then((channel) => {
         if (released || consumerScope.disposed) return;
         consumerScope.add(
           channel.events.subscribe(
@@ -96,10 +75,12 @@ export function createWatchService(options: CreateWatchServiceOptions): IWatchSe
         );
         if (watchOptions.onResync)
           consumerScope.add(channel.resync.subscribe(watchOptions.onResync));
+        if (watchOptions.onError) consumerScope.add(channel.errors.subscribe(watchOptions.onError));
+        return channel;
       });
 
       return {
-        ready: () => ready,
+        ready: async () => (await attached)?.ready(),
         release: async () => {
           if (released) return;
           released = true;
@@ -131,9 +112,11 @@ function normalizeWatchKey(
   recursive: boolean,
   coarse: boolean
 ): WatchKey {
-  // Both the process topic and the worker's native handle must distinguish a replacement at the same path.
+  // Explicit Linux subtrees have a stable name. The stream owns the change of
+  // inode so a new reader must join the same close before acquiring its replacement.
   const path = realpathOrResolve(root);
-  const stat = statSync(path, { throwIfNoEntry: false });
+  const namedTree = process.platform === 'linux' && recursive && !coarse;
+  const stat = namedTree ? undefined : statSync(path, { throwIfNoEntry: false });
   return {
     root: path,
     ...(stat && { identity: stat.dev + ':' + stat.ino }),

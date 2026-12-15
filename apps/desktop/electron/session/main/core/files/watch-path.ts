@@ -17,7 +17,8 @@ export async function watchPath(
   const dirs = [kind === 'folder' ? target : dirname(target)];
   // A tree watcher cannot see its own name move on Linux. Only the parent follows that one name;
   // the recursive subscription still starts at the workspace itself.
-  const anchor = process.platform === 'linux' && kind === 'folder' && target === root ? canonicalPath(dirname(root)) : root;
+  const namedRoot = process.platform === 'linux' && kind === 'folder' && target === root;
+  const anchor = namedRoot ? canonicalPath(dirname(root)) : root;
   while (dirs[0] !== anchor) {
     const parent = dirname(dirs[0]!);
     if (parent === dirs[0]) throw new Error('Watch target is outside the workspace');
@@ -31,13 +32,14 @@ export async function watchPath(
   const close = () => { closed = true; releaseFrom(0); };
   let pending: Promise<void>;
 
-  const follow = async (initial = false, replacedIndex?: number) => {
+  const follow = async (initial = false) => {
     let changed = false;
     for (const [index, dir] of dirs.entries()) {
       if (closed) return;
       const stat = lstatSync(dir, { throwIfNoEntry: false });
       const identity = stat?.isDirectory() ? stat.dev + ':' + stat.ino : undefined;
-      if (index !== replacedIndex && identity && leases[index]?.identity === identity) continue;
+      // A named Linux root has already changed streams before the parent batch arrives.
+      if (identity && leases[index] && (leases[index].identity === identity || (namedRoot && dir === root))) continue;
       changed ||= !!identity || leases.length > index;
       releaseFrom(index);
       const required = index === 0 || (initial && requireExisting);
@@ -58,10 +60,7 @@ export async function watchPath(
       if (closed || leases[index] !== lease) return;
       pending = pending.then(async () => {
         if (closed || leases[index] !== lease) return;
-        // Linux may report two creates after rmdir + mkdir and reuse the inode. This
-        // parent feed is filtered to the next name, so retire everything below it.
-        const renamed = !leaf && update.kind === 'changes' && update.changes.some(change => change.kind !== 'update');
-        const replaced = await follow(false, renamed ? index + 1 : undefined);
+        const replaced = await follow();
         if (closed) return;
         if (replaced || update.kind === 'resync') notify({ kind: 'resync' });
         else if (leaf) notify(update);
