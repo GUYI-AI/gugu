@@ -75,6 +75,7 @@ import {
   useInitialSessionState,
   type InitialSessionState,
 } from './initial-session-section';
+import { MODEL_READ_DEADLINE_MS } from './model-read-deadline';
 import { effortSourceFor, platformEffortFacts, resolveCreateEfforts, resolveEffortCatalog, resolveInitialEffort } from '@shared/core/agents/create-efforts';
 import { SessionViewControl } from './session-view-control';
 
@@ -121,6 +122,7 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   notify: vi.fn(),
   dismissNotice: vi.fn(),
+  forgetPendingAgentConfigClient: vi.fn(),
 }));
 
 vi.mock('@gugu/session-ui/react/components', () => ({
@@ -167,6 +169,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
     listConnections: async () => ({ success: true, data: [{ id: 'native', kind: 'native', name: 'CLI', current: true }] }),
     refreshAuthStatus: mocks.refreshAuthStatus,
   }),
+  forgetPendingAgentConfigRuntimeClient: mocks.forgetPendingAgentConfigClient,
 }));
 
 vi.mock('@renderer/lib/pty/terminal-image-injection', () => ({
@@ -2702,6 +2705,43 @@ describe('InitialSessionField', () => {
     expect(latestState?.modelKnown).toBe(false);
     expect(latestState?.platformNotice).toBeNull();
     expect(chatComposerProps().modelUnknown).toBe(true);
+  });
+
+  // A model reading that never answers held the first message forever, unsaid (review of the model-before-send gate).
+  it('a model reading that never answers is said past its deadline with a retry that asks again; the send stays held', async () => {
+    let answer: ((response: PlatformModelCatalogResponse) => void) | null = null;
+    mocks.invoke.mockImplementation((channel: string) => channel === SESSIONPAGE_PLATFORM_CATALOG_CHANNEL
+      ? new Promise((resolve) => { answer = resolve; })
+      : Promise.reject(new Error(`unexpected channel ${channel}`)));
+    mocks.forgetPendingAgentConfigClient.mockClear();
+    // The deadline is a timer the composer sets as it mounts: a clock that only moves when the test moves it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      await renderField();
+      const stalled = () => mocks.notify.mock.calls.map(([notice]) => notice).filter(notice => notice.title === 'harnessCatalog.readStalled|Claude Code');
+      // (`shouldAdvanceTime` also moves it with real time: a second of slack.)
+      await act(async () => { await vi.advanceTimersByTimeAsync(MODEL_READ_DEADLINE_MS - 1000); });
+      expect(stalled()).toEqual([]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(latestState?.modelKnown).toBe(false);
+      expect(stalled().at(-1)).toEqual(expect.objectContaining({ action: expect.objectContaining({ label: 'harnessCatalog.retry' }) }));
+
+      // The retry asks every reading again, past a read still on its way, and starts a new deadline.
+      const asked = mocks.invoke.mock.calls.length;
+      const retry = stalled().at(-1)!.action.onClick as () => void;
+      mocks.notify.mockClear();
+      await act(async () => { retry(); await vi.advanceTimersByTimeAsync(0); });
+      expect(mocks.forgetPendingAgentConfigClient).toHaveBeenCalledWith(null);
+      expect(mocks.invoke.mock.calls.length).toBeGreaterThan(asked);
+      expect(latestState?.modelKnown).toBe(false);
+      await act(async () => { await vi.advanceTimersByTimeAsync(MODEL_READ_DEADLINE_MS - 1000); });
+      expect(stalled()).toEqual([]);
+
+      // The read answers: the models are known, the send may go, and no deadline is said.
+      await act(async () => { answer!({ models: [GLM], agentDefault: null }); await vi.advanceTimersByTimeAsync(MODEL_READ_DEADLINE_MS); });
+      expect(latestState?.modelKnown).toBe(true);
+      expect(stalled()).toEqual([]);
+    } finally { vi.useRealTimers(); }
   });
 
   it('remembers a started platform model so the next composer opens on it', async () => {

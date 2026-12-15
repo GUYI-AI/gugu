@@ -23,9 +23,24 @@ export function getAgentConfigRuntimeClient(machine: string | null = null): Prom
   if (!promise) {
     promise = machine ? createRemoteAgentConfigRuntimeClient(machine) : createAgentConfigRuntimeClient();
     clientPromises.set(key, promise);
-    promise.catch(() => clientPromises.delete(key));
+    const made = promise;
+    pendingClients.add(made);
+    made.then(() => pendingClients.delete(made), () => { pendingClients.delete(made); if (clientPromises.get(key) === made) clientPromises.delete(key); });
   }
   return promise;
+}
+
+/** Clients whose port has not come yet. */
+const pendingClients = new Set<Promise<AgentConfigRuntimeRpcClient>>();
+
+/**
+ * A person's retry after a reading did not answer (the new agent's model readings, `useModelReadDeadline`): a client whose
+ * port never came is asked for again on the next read (its wait has no deadline); a client that came stays.
+ */
+export function forgetPendingAgentConfigRuntimeClient(machine: string | null = null): void {
+  const key = machine ?? 'local';
+  const promise = clientPromises.get(key);
+  if (promise && pendingClients.has(promise)) clientPromises.delete(key);
 }
 
 async function createAgentConfigRuntimeClient(): Promise<AgentConfigRuntimeRpcClient> {

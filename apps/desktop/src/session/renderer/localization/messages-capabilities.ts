@@ -930,6 +930,7 @@ export const enUSCapabilityMessages = {
   'harnessCatalog.probeFailedDetail':
     "Could not read {name}'s model catalog. Select a Gugu gateway model in this agent, or check your {name} sign-in and retry.",
   'harnessCatalog.retry': 'Retry',
+  'harnessCatalog.readStalled': "{name}'s models have not answered yet: sending waits for them",
   'harnessCatalog.cause.stalled': '{name} started but stopped responding.',
   'harnessCatalog.cause.exited': '{name} exited before it answered.',
   'harnessCatalog.cause.spawn': 'Could not start {name}.',
@@ -1859,6 +1860,7 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'harnessCatalog.probeFailedDetail':
     '无法读取 {name} 的模型目录。可在智能体里直接选择咕咕网关的模型，或检查 {name} 的登录状态后重试。',
   'harnessCatalog.retry': '重试',
+  'harnessCatalog.readStalled': '{name} 的模型还没读到，读到之前不能发送',
   'harnessCatalog.cause.stalled': '{name} 启动后停止了响应。',
   'harnessCatalog.cause.exited': '{name} 还没应答就退出了。',
   'harnessCatalog.cause.spawn': '无法启动 {name}。',

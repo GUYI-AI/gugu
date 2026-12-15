@@ -102,7 +102,10 @@ import { useHarnessModelCredential } from '@renderer/lib/stores/use-harness-mode
 import { resolveSignInMethod } from '@renderer/features/settings/agents-page/agent-account';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { useAgents } from '@renderer/lib/stores/use-agents';
-import { agentsMetadata, harnessModelCatalog } from '@renderer/lib/stores/agent-replicas';
+import { agentsMetadata, harnessModelCatalog, harnessModelCredential } from '@renderer/lib/stores/agent-replicas';
+import { useModelReadDeadline } from './model-read-deadline';
+import { platformModels } from '@/lib/agentModelReplicas';
+import { forgetPendingAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
 import { useTranslation } from 'react-i18next';
 import { openAgentAppDetail } from '@renderer/features/apps/agent-app-detail-navigation';
 import { managedInstallOption } from '@renderer/features/settings/agents-page/agent-source-actions';
@@ -1079,6 +1082,35 @@ function useInitialSessionHarnessNotice({
   return harnessNoticeDetail;
 }
 
+/** A model reading that never answers would hold the first message forever: said past a deadline, with a retry. */
+function useInitialSessionModelReadDeadline({ waiting, machine, providerId, sessionpageSurface, resolvedDefaultModel, agentDisplayName, translate }: {
+  waiting: boolean;
+  machine: InitialSessionState['machine'];
+  providerId: AgentProviderId | null;
+  sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
+  resolvedDefaultModel: string | null | undefined;
+  agentDisplayName: string;
+  translate: InitialSessionTranslate;
+}): void {
+  useModelReadDeadline({
+    waiting,
+    readKey: `${machine ?? 'local'}:${providerId ?? 'none'}:${sessionpageSurface}`,
+    title: translate('harnessCatalog.readStalled', { name: agentDisplayName }),
+    retryLabel: translate('harnessCatalog.retry'),
+    retry: () => {
+      if (!providerId) return;
+      // A refresh only marks a first read still on its way (read again once it answers, which this one never does):
+      // the readings not read yet are dropped and read afresh. One already read is left as it is.
+      if (platformModels.peek().state === 'unknown') void platformModels.reset();
+      if (harnessModelCatalog.peek(machine, providerId, sessionpageSurface).state === 'unknown') void harnessModelCatalog.reset(machine, providerId, sessionpageSurface);
+      if (resolvedDefaultModel && harnessModelCredential.peek(machine, providerId, resolvedDefaultModel).state === 'unknown') {
+        forgetPendingAgentConfigRuntimeClient(machine);
+        void harnessModelCredential.reset(machine, providerId, resolvedDefaultModel);
+      }
+    },
+  });
+}
+
 function useInitialSessionReadNotices({
   machine,
   providerId,
@@ -1713,6 +1745,9 @@ export function useInitialSessionState(
   const { machineUnreachable, modelKnown, guguRouteUnknown, harnessNoticeMessage, engineOutdated } = initialSessionCatalogStatus({
     providerKnown, providerId, providerError, platformCatalog, remoteHost, needsVendorLogin,
     platformModel, customSelection, customModelsAvailable, harnessCatalogState, harnessDefaultCredential, agentDisplayName, translate,
+  });
+  useInitialSessionModelReadDeadline({
+    waiting: Boolean(providerId) && !modelKnown, machine, providerId, sessionpageSurface, resolvedDefaultModel, agentDisplayName, translate,
   });
 
   // 切到一家**强制登录**的 harness 时,给一次提示并留一条退路(spec: harness-vendor-account)。
