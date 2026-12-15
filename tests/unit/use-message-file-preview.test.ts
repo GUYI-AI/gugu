@@ -385,6 +385,15 @@ describe('useMessageFilePreview', () => {
     expect(isSheetOpen()).toBe(false)
   })
 
+  it.each([
+    ['mp3', 'audio/mpeg'], ['m4a', 'audio/mp4'], ['m4a', 'audio/x-m4a'],
+    ['wav', 'audio/wav'], ['wav', 'audio/x-wav'], ['ogg', 'audio/ogg'],
+  ])('recognizes audio by .%s or %s independently', async (suffix, mime) => {
+    const { classifyDocumentPreview } = await import('@/components/chat/documentPreview')
+    expect(classifyDocumentPreview({ fileName: 'track.' + suffix.toUpperCase(), mimeType: 'application/octet-stream' })).toBe('audio')
+    expect(classifyDocumentPreview({ fileName: 'track', mimeType: mime.toUpperCase() + '; codecs=test' })).toBe('audio')
+  })
+
   it('classifies only browser-playable video containers as in-app video', async () => {
     const { classifyDocumentPreview } = await import('@/components/chat/documentPreview')
     expect(classifyDocumentPreview({ fileName: 'promo.mp4', mimeType: 'video/mp4' })).toBe('video')
