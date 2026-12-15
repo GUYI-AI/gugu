@@ -32,6 +32,7 @@ function BrowserWorkspaceStartPage({ actions, recent }: {
       <div className="mx-auto flex max-w-[720px] flex-col gap-9">
         <div className={START_TILE_GRID}>
           {ordered.map((item) => <StartTile key={item.id} icon={item.icon} label={item.label} disabled={item.disabled}
+            disabledReason={item.disabled ? item.title : undefined}
             title={shortcutTitle(item.title ?? item.label, item.shortcutSettingsKey)} onClick={item.onClick} corner={item.trailing} />)}
           <StartTile icon={<Plus className="size-3.5" />} label={translate('browser.workspaceAddApp')} onClick={() => openAppsLocation({ tab: 'market' })} />
         </div>
@@ -54,17 +55,19 @@ function BrowserWorkspaceStartPage({ actions, recent }: {
 export const START_TILE_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2';
 
 /** The start pages' one tile: icon over name. `corner` is a control that shows on hover, e.g. remove from Recent. */
-export function StartTile({ icon, label, title, disabled, onClick, corner }: {
+export function StartTile({ icon, label, title, disabled, disabledReason, onClick, corner }: {
   icon: ReactNode;
   label: string;
   title?: string;
   disabled?: boolean;
+  /** Why a disabled tile is unavailable (a disabled action's `title` is its reason), shown on hover. */
+  disabledReason?: string;
   onClick: () => void;
   corner?: ReactNode;
 }) {
   return <div className="group/tile relative min-w-0 rounded-md hover:bg-row-hover kbd-focus-within:bg-row-hover">
     <Button variant="ghost" data-region-row="" className="h-22 w-full flex-col gap-2 px-2 text-foreground hover:bg-transparent"
-      title={title} disabled={disabled} onClick={onClick}>
+      title={title} disabled={disabled} disabledReason={disabledReason} onClick={onClick}>
       {/* Action icons arrive sized for a row (size-3.5); the tile draws every one at the Recent size. An svg with no
           size class is the Button's (size-4, the more specific rule): an icon drawn here says its size. */}
       <span className="flex size-7 items-center justify-center [&_:is(svg,img,span)]:size-7">{icon}</span>
