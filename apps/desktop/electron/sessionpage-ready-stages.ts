@@ -220,7 +220,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       sessionpagePlatformRecoveryHooks: () => state.sessionpagePlatformRecoveryHooks,
       setHooks: (hooks) => { state.sessionpagePlatformRecoveryHooks = hooks },
       setRecovery: (recovery) => { state.sessionpagePlatformRecovery = recovery },
-      mainWindow: () => state.mainWindow,
       loadEmdashBridge,
       getSessionpageLocalDelivery,
     })
