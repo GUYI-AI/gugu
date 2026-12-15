@@ -1,3 +1,4 @@
+import { watchWorkspacePath } from '@renderer/features/sessions/workspace-backend/watch-directory';
 import { loadOnce } from '@/lib/loadOnce';
 import { log } from '@renderer/utils/logger';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -42,6 +43,7 @@ interface BufferModelEntry {
 
 interface DiskModelEntry {
   type: 'disk';
+  unwatch?: () => void;
   model: TextModel;
   refs: number;
   projectId: string;
@@ -91,6 +93,8 @@ export type ModelStatus = 'loading' | 'ready' | 'error' | 'too-large' | 'binary'
  * Binary files must be filtered by callers before registering (use `getFileKind` from fileKind.ts).
  */
 export class TextModelRegistry {
+  constructor(private readonly watchFile?: typeof watchWorkspacePath) {}
+
   /**
    * Unified model map. Key is the model URI string (scheme encodes entry type).
    *   file://  → BufferModelEntry
@@ -295,6 +299,15 @@ export class TextModelRegistry {
       if (timer !== undefined) {
         clearTimeout(timer);
         this.evictionTimers.delete(diskUri);
+        if (!existing.external && this.watchFile) {
+          existing.unwatch = this.watchFile(projectId, workspaceId, filePath);
+          try {
+            await this.invalidateModel(diskUri);
+          } catch (error) {
+            this.unregisterModel(diskUri);
+            throw error;
+          }
+        }
       }
       return uri;
     }
@@ -350,6 +363,7 @@ export class TextModelRegistry {
       external,
       maxBytes,
     };
+    if (!external) entry.unwatch = this.watchFile?.(projectId, workspaceId, filePath);
     this.modelMap.set(diskUri, entry);
 
     runInAction(() => this.modelStatus.set(diskUri, 'ready'));
@@ -564,6 +578,11 @@ export class TextModelRegistry {
 
     entry.refs -= 1;
     if (entry.refs > 0) return;
+
+    if (entry.type === 'disk') {
+      entry.unwatch?.();
+      entry.unwatch = undefined;
+    }
 
     // refs === 0 — start 60 s cleanup timer. If the model is re-registered before
     // the timer fires, the timer is cancelled in the register* methods above.
@@ -950,20 +969,6 @@ export class TextModelRegistry {
   }
 
   /**
-   * 这份工作区此刻在编辑器里打开着的文件(注册着 disk 模型的那几份;关掉后 60 秒的留存期内也算)。
-   * 可观察:读的是 `modelStatus`,开 / 关文件时依赖它的 reaction 会重算(#6264 别的机器上的文件监视据此决定看哪几层)。
-   */
-  openDiskPaths(workspaceId: string): string[] {
-    const paths: string[] = [];
-    for (const uri of this.modelStatus.keys()) {
-      if (!uri.startsWith('disk://')) continue;
-      const entry = this.modelMap.get(uri);
-      if (entry?.type === 'disk' && entry.workspaceId === workspaceId && !entry.external) paths.push(entry.filePath);
-    }
-    return paths;
-  }
-
-  /**
    * Return all registered disk:// URIs for the given workspace and file path.
    * Used by the FS-event invalidation bridge.
    */
@@ -971,7 +976,7 @@ export class TextModelRegistry {
     const result: string[] = [];
     const wanted = filter.filePath === undefined ? undefined : samePathKey(filter.filePath);
     for (const [uri, entry] of this.modelMap) {
-      if (entry.type !== 'disk') continue;
+      if (entry.type !== 'disk' || !entry.refs) continue;
       if (entry.workspaceId !== filter.workspaceId) continue;
       if (wanted !== undefined && samePathKey(entry.filePath) !== wanted) continue;
       result.push(uri);
@@ -1015,4 +1020,4 @@ export class TextModelRegistry {
   }
 }
 
-export const modelRegistry = new TextModelRegistry();
+export const modelRegistry = new TextModelRegistry(watchWorkspacePath);

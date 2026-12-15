@@ -66,9 +66,8 @@ export class GitRepository implements IGitRepository {
   private readonly onError: GitOnError;
   private readonly refsModel: LiveModel<GitRefsModel>;
   private readonly remotesModel: LiveModel<GitRemotesModel>;
-  private readonly commonDirWatch: WatchHandle;
-  /** `.git` 这一层(HEAD、index、packed-refs):一个目录一个 watch 的平台上,它让 checkout / commit / add 照样实时。 */
-  private readonly commonDirTopWatch: WatchHandle;
+  private readonly watcher: IWatchService;
+  private watches: WatchHandle[] = [];
   private readonly worktrees = new Map<string, WorktreeWatchRegistration>();
   private catFile: CatFileBatch | null = null;
 
@@ -94,7 +93,12 @@ export class GitRepository implements IGitRepository {
       onUnexpectedError: (error) => this.onError(`remotes ${this.gitCommonDir}`, error),
     });
 
-    this.commonDirWatch = options.watcher.watch(
+    this.watcher = options.watcher;
+  }
+
+  private watch(): void {
+    if (this.watches.length) return;
+    const common = this.watcher.watch(
       this.gitCommonDir,
       (events) => {
         const classification = classifyGitWatchEvents(events, this.layout());
@@ -118,23 +122,35 @@ export class GitRepository implements IGitRepository {
         },
       }
     );
-    this.commonDirTopWatch = options.watcher.watch(this.gitCommonDir, () => {}, { recursive: false });
+    this.watches = [common, this.watcher.watch(this.gitCommonDir, () => {}, { recursive: false })];
+    void this.ready().catch(error => this.onError(`watch ${this.gitCommonDir}`, error));
   }
 
   async ready(): Promise<void> {
-    await this.commonDirWatch.ready();
-    await this.commonDirTopWatch.ready();
+    await Promise.all(this.watches.map(handle => handle.ready()));
+  }
+
+  private async stopWatching(): Promise<void> {
+    await Promise.all(this.watches.splice(0).map(handle => handle.release()));
+  }
+
+  private releaseIfUnused(): void {
+    if (!this.worktrees.size && !this.refsModel.subscriberCount) void this.stopWatching();
   }
 
   async getRefs(): Promise<GitRefsModel> {
+    if (!this.refsModel.subscriberCount) this.refsModel.invalidate();
     return (await this.refsModel.get()).value;
   }
 
   async getRemotes(): Promise<GitRemotesModel> {
+    if (!this.remotesModel.subscriberCount) this.remotesModel.invalidate();
     return (await this.remotesModel.get()).value;
   }
 
   async getSnapshot(): Promise<GitRepoSnapshot> {
+    if (!this.refsModel.subscriberCount) return this.refresh();
+    await this.ready();
     const [refs, remotes] = await Promise.all([this.refsModel.get(), this.remotesModel.get()]);
     return { refs, remotes };
   }
@@ -174,6 +190,11 @@ export class GitRepository implements IGitRepository {
   }
 
   subscribe(cb: (update: GitRepoUpdate) => void): Unsubscribe {
+    if (!this.refsModel.subscriberCount) {
+      this.watch();
+      this.refsModel.invalidate();
+      this.remotesModel.invalidate();
+    }
     const unsubscribeRefs = this.refsModel.subscribe(({ value, sequence, generation }) =>
       cb({ kind: 'refs', model: value, sequence, generation })
     );
@@ -183,6 +204,7 @@ export class GitRepository implements IGitRepository {
     return () => {
       unsubscribeRefs();
       unsubscribeRemotes();
+      this.releaseIfUnused();
     };
   }
 
@@ -199,9 +221,11 @@ export class GitRepository implements IGitRepository {
   }
 
   registerWorktree(id: string, registration: WorktreeWatchRegistration): Unsubscribe {
+    this.watch();
     this.worktrees.set(id, registration);
     return () => {
       if (this.worktrees.get(id) === registration) this.worktrees.delete(id);
+      this.releaseIfUnused();
     };
   }
 
@@ -362,8 +386,7 @@ export class GitRepository implements IGitRepository {
   }
 
   async dispose(): Promise<void> {
-    await this.commonDirWatch.release();
-    await this.commonDirTopWatch.release();
+    await this.stopWatching();
     this.refsModel.dispose();
     this.remotesModel.dispose();
     this.worktrees.clear();

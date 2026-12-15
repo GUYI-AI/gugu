@@ -17,6 +17,7 @@ import {
   workspaceEvents,
   workspaceRpc,
 } from '@renderer/features/sessions/workspace-backend/workspace-backend';
+import { watchWorkspacePath } from '@renderer/features/sessions/workspace-backend/watch-directory';
 import { fileChangesChannel } from '@shared/core/fs/fsEvents';
 
 interface HtmlContentRendererProps {
@@ -50,7 +51,8 @@ export const HtmlContentRenderer = observer(function HtmlContentRenderer({
 
   const register = useCallback(
     (documentHtml: string): Promise<HtmlPreviewRegistration> => registerHtmlPreview(documentHtml, (content) =>
-      workspaceRpc(projectId).files.createPreview(projectId, workspaceId, filePath, content)),
+      workspaceRpc(projectId).files.createPreview(projectId, workspaceId, filePath, content),
+      path => watchWorkspacePath(projectId, workspaceId, path)),
     [projectId, workspaceId, filePath]
   );
 

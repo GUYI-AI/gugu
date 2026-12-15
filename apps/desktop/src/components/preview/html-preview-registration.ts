@@ -1,4 +1,5 @@
-import { rpc } from '@/session/renderer/lib/ipc';
+import { previewAssetChannel } from '@/session/shared/core/fs/fsEvents';
+import { events, rpc } from '@/session/renderer/lib/ipc';
 import type { HtmlPreviewRegistration } from './HtmlPreviewFrame';
 import { previewDocumentHtml } from '@/session/shared/preview/preview-link-script';
 import { platform } from '@/platform';
@@ -7,6 +8,7 @@ import { platform } from '@/platform';
 export async function registerHtmlPreview(
   html: string,
   register: (html: string) => Promise<{ success: true; data: { url: string; previewId: string } } | { success: false; error: { message?: string } | object }> = (content) => rpc.workspace.files.createDocumentPreview(content),
+  watchAsset?: (path: string) => () => void,
 ): Promise<HtmlPreviewRegistration> {
   if (platform.kind !== 'electron') {
     // 网页/手机只供正文(没有目录资源),放进 srcdoc。❌ Blob URL:opaque 沙箱里的 Blob 文档拒绝一切片段导航,
@@ -28,6 +30,11 @@ export async function registerHtmlPreview(
     return { ok: false, message };
   }
   const { url, previewId } = result.data;
+  const assets = new Map<string, () => void>();
+  const clear = () => { for (const stop of assets.values()) stop(); assets.clear(); };
+  const off = watchAsset && events.on(previewAssetChannel, path => {
+    if (!assets.has(path)) assets.set(path, watchAsset(path));
+  }, previewId);
   let revision = 0;
   return {
     ok: true,
@@ -39,8 +46,9 @@ export async function registerHtmlPreview(
     },
     update: async (html) => {
       await rpc.workspace.files.setPreviewDocument(previewId, html);
+      clear();
       return `${url}?r=${++revision}`;
     },
-    release: () => { void rpc.workspace.files.releasePreview(previewId); },
+    release: () => { off?.(); clear(); void rpc.workspace.files.releasePreview(previewId); },
   };
 }

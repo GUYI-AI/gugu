@@ -9,7 +9,7 @@ import { fileChangesChannel } from '@shared/core/fs/fsEvents';
 import { fileUrlToMachinePath } from '@shared/preview/remote-page-url';
 import { touchesPageAssets } from '@renderer/lib/editor/page-assets';
 import { workspaceEvents } from '@renderer/features/sessions/workspace-backend/workspace-backend';
-import { watchWorkspaceDirectory } from '@renderer/features/sessions/workspace-backend/watch-directory';
+import { watchWorkspacePath } from '@renderer/features/sessions/workspace-backend/watch-directory';
 import { browserControlsRegistry } from './browser-controls-registry';
 import type { WorkspaceBrowserAttachment } from '@renderer/features/sessions/workspace-backend/workspace-browser-backend';
 import type { BrowserState } from './browser-tab-provider';
@@ -94,8 +94,7 @@ export class BrowserTabResource implements TabResource {
         })
       : () => {};
 
-    // 告诉页面所在的机器「我在看这一页所在的目录」:一个目录一个 watch 的平台上,变化流只看被这样报过的目录
-    // (@@@tree-by-directories)。地址换了就换一个目录。
+    // A file URL reloads on changes to assets below the page's own directory.
     this._stopPageDirectoryWatch = workspace
       ? reaction(
           () => {
@@ -105,7 +104,7 @@ export class BrowserTabResource implements TabResource {
           },
           (dir) => {
             this._releasePageDirectory();
-            this._releasePageDirectory = dir ? watchWorkspaceDirectory(workspace.projectId, workspace.workspaceId, dir) : () => {};
+            this._releasePageDirectory = dir ? watchWorkspacePath(workspace.projectId, workspace.workspaceId, dir, 'folder') : () => {};
           },
           { fireImmediately: true }
         )

@@ -34,7 +34,7 @@ type FileTreeProjectionPush = {
 
 /**
  * Main-process projector over one path's core `FileTree`, the per-view projection hub toward renderer
- * (and, later, mobile) clients. A mounted workspace has one; a page listing a working copy has its own over the same tree.
+ * (and, later, mobile) clients. Pages listing the same working copy share a tree.
  *
  * - Subscribes once to the core tree and reduces its keyed delta stream into an inline
  *   `scope -> listing` union cache (no exported primitive; just a Map + a small reducer).

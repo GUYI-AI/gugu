@@ -45,7 +45,7 @@ it('does not acknowledge a Linux file feed until the actual directory watch can 
   const events: ExtensionFileChangeBatch[] = []
   let stop: (() => void) | undefined
   try {
-    stop = await watchFeed(fixture.root, fixture.root, () => true, rel => rel, batch => events.push(batch))
+    stop = await watchFeed(fixture.root, fixture.root, undefined, batch => events.push(batch))
     const write = fixture.attached.get(fixture.root)
     expect(write).toBeDefined()
     write!()
@@ -61,7 +61,7 @@ it('does not acknowledge a Linux file feed until the actual directory watch can 
 it('does not acknowledge a Linux file feed that has no working named watcher', async () => {
   const fixture = await watchFixture()
   try {
-    await expect(watchFeed(fixture.root, join(fixture.root, 'gone'), () => true, rel => rel, vi.fn())
+    await expect(watchFeed(fixture.root, join(fixture.root, 'gone'), undefined, vi.fn())
       .then(stop => stop())).rejects.toMatchObject({ code: 'not-found' })
     expect(fixture.attached.size).toBe(0)
     expect(fixture.release).toHaveBeenCalledOnce()

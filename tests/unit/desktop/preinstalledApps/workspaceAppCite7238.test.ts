@@ -549,11 +549,9 @@ async function openWatchedCode(id: string) {
   const registered = Promise.withResolvers<void>(), stopped = Promise.withResolvers<void>()
   const heard: ExtensionFileChangeBatch[] = []
   const diskBatches: ExtensionFileChangeBatch[] = []
-  const watchedId = (relative: string) => relative === id
-  const pathName = (relative: string) => relative
   // As when the file panel is already open, the OS watcher is shared. A real consumer proves the write has already
   // passed through the feed before the editor registers. This also rules out delayed native events as a false green.
-  const stopPanel = await watchFeed(root, root, watchedId, pathName, change => diskBatches.push(change))
+  const stopPanel = await watchFeed(root, path, id, change => diskBatches.push(change))
   const readDisk = () => readFile(path, 'utf8')
   const read = vi.fn(readDisk)
   let deliver: Parameters<GuguHost['onFilesChanged']>[0]
@@ -563,7 +561,7 @@ async function openWatchedCode(id: string) {
     if (place.id !== id) throw Error('unexpected file watch')
     started.resolve()
     await start.promise
-    stop = await watchFeed(root, root, watchedId, pathName, change => {
+    stop = await watchFeed(root, path, id, change => {
       heard.push(change)
       deliver(watchId, change)
     })

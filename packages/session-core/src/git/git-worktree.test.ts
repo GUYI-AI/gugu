@@ -186,15 +186,19 @@ describe('GitWorktree', () => {
         return false;
       },
       watch(root: string, _onEvents, options: WatchOptions = {}) {
-        subscribed.push({ root, ignore: options.ignore ?? [] });
-        return { ready: async () => {}, release: async () => {} };
+        const watch = { root, ignore: options.ignore ?? [] };
+        subscribed.push(watch);
+        return { ready: async () => {}, release: async () => { subscribed.splice(subscribed.indexOf(watch), 1); } };
       },
       dispose: async () => {},
     };
     const runtime = new GitRuntime({ watcher });
 
+    const lease = await runtime.openWorktree(repo);
     try {
-      const lease = await runtime.openWorktree(repo);
+      await lease.value.getSnapshot();
+      expect(subscribed).toHaveLength(0);
+      const { unsubscribe } = await lease.value.subscribeWithSnapshot(() => {});
       const worktreeSubscription = subscribed.find((entry) => entry.root === repo);
       expect(worktreeSubscription).toBeDefined();
       expect(worktreeSubscription?.ignore).toEqual(
@@ -212,9 +216,11 @@ describe('GitWorktree', () => {
         });
       expect(ignored('tracked.txt'), '跟踪中的文件不能被 ignore 剪掉').toBe(false);
       expect(ignored('src/tracked.txt'), '子目录里跟踪中的文件同样不能被剪掉').toBe(false);
+      unsubscribe();
+      await vi.waitFor(() => expect(subscribed).toHaveLength(0));
       expect(ignored('node_modules/pkg/index.js'), '被 git 忽略的目录必须真的剪掉').toBe(true);
-      await lease.release();
     } finally {
+      await lease.release();
       await runtime.dispose();
       await rm(repo, { recursive: true, force: true });
     }

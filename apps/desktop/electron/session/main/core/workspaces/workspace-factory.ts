@@ -1,4 +1,3 @@
-import { ok } from '@gugu/session-shared';
 import type { CanonicalPath } from '@gugu/session-core/files';
 import { LocalSessionProvider } from '@main/core/sessions/impl/local-session';
 import type { SessionProvider } from '@main/core/sessions/types';
@@ -15,18 +14,14 @@ import { runLifecycleScriptWithPolicy } from '@main/core/terminals/lifecycle-scr
 import type { TerminalProvider } from '@main/core/terminals/terminal-provider';
 import type { Workspace } from '@main/core/workspaces/workspace';
 import { LifecycleScriptService } from '@main/core/workspaces/workspace-lifecycle-service';
-import { acquireWorkspaceRuntime } from './workspace-runtime';
 import { type WorkspaceFactoryResult } from '@main/core/workspaces/workspace-registry';
-import { handleGitWorktreeUpdate } from '@main/core/workspaces/workspace-worktree-update';
-import { events } from '@main/lib/events';
-import { log } from '@main/lib/logger';
-import type { IFileSystem } from '@gugu/session-core/files';
-import { fileChangesChannel } from '@shared/core/fs/fsEvents';
+import { isFileNotFoundError, type IFileSystem } from '@gugu/session-core/files';
+import { watchPath } from '../files/watch-path';
+import { WorkspaceTreeError } from './workspace-runtime';
 import {
   PROJECT_CONFIG_FILE,
   PROJECT_CONFIG_FILE_NAMES,
 } from '@shared/core/project-settings/project-settings';
-import { gitWorktreeUpdateChannel } from '@shared/core/git/events';
 import type { MountedSession } from '@main/core/sessions/session-builder';
 import { getEffectiveSessionSettings } from '../projects/settings/effective-session-settings';
 import type { ProjectSettingsProvider } from '../projects/settings/provider';
@@ -70,15 +65,20 @@ export function createWorkspaceFactory(
 
     const ctx = new LocalExecutionContext();
 
-    const runtime = await acquireWorkspaceRuntime(context.workspaceRuntime, workDir);
-    const { fileTree, filesRuntime } = runtime;
+    const runtime = await context.workspaceRuntime.manager.acquire();
+    const filesRuntime = runtime.value.files;
     const openedFileSystem = filesRuntime.fileSystem();
     if (!openedFileSystem.success) {
       await runtime.release();
       throw new Error(`Failed to open file system: ${openedFileSystem.error.message}`);
     }
     const fileSystem = openedFileSystem.data;
-    // 新名优先,读不到再看改名前那份 —— 队友仓里可能提交的还是旧名字。
+    const folder = await fileSystem.stat(workDir);
+    if (!folder.success || folder.data.type !== 'directory') {
+      await runtime.release();
+      throw new WorkspaceTreeError(folder.success ? { type: 'not-directory', path: workDir }
+        : isFileNotFoundError(folder.error) ? { type: 'not-found', path: workDir } : folder.error);
+    }
     const configPath = await resolveWorkspaceConfigPath(fileSystem, (name) =>
       filesRuntime.path.join(workDir, name)
     );
@@ -121,32 +121,20 @@ export function createWorkspaceFactory(
     });
 
     const directoryGit = context.git ??
-      new DirectoryGit(workDir, filesRuntime.path.join(workDir, '.git'), runtime.git, fileSystem, context.settings);
-    const git = workspaceGit(directoryGit, workDir, runtime.git, (worktree) =>
-      worktree.subscribe((update) =>
-        handleGitWorktreeUpdate(workspaceId, update, (emitted) => {
-          events.emit(gitWorktreeUpdateChannel, { projectId: context.projectId, workspaceId, update: emitted });
-        })
-      )
-    );
-    let unsubscribeFileChanges: (() => void) | undefined;
-
-    const watchedDirectories = new Set<() => void>();
+      new DirectoryGit(workDir, filesRuntime.path.join(workDir, '.git'), runtime.value.git, fileSystem, context.settings);
+    const git = workspaceGit(directoryGit, workDir, runtime.value.git);
+    const watches = new Set<() => void>();
+    let disposed = false;
+    const own = async (opening: Promise<() => void>) => {
+      const stop = await opening;
+      const release = () => { if (watches.delete(release)) stop(); };
+      watches.add(release);
+      if (disposed) release();
+      return release;
+    };
     const workspace: Workspace = {
-      watchDirectory: (dirPath) => {
-        const watched = filesRuntime.watchDirectory(dirPath);
-        if (!watched.success) return watched;
-        let released = false;
-        const release = () => {
-          if (released) return;
-          released = true;
-          watchedDirectories.delete(release);
-          watched.data();
-        };
-        watchedDirectories.add(release);
-        return ok(release);
-      },
-      // A nudge is also a read of whether the directory has Git: a repository made since (`git init`) opens here.
+      watchGit: notify => own(git.subscribe(notify)),
+      watchPath: (target, kind, notify) => own(watchPath(filesRuntime, workDir, target, kind, notify)),
       nudge: async () => {
         await git.read();
         return filesRuntime.nudge(workDir);
@@ -155,16 +143,15 @@ export function createWorkspaceFactory(
       path: workDir,
       configPath,
       fileSystem,
-      fileTree,
       git: git.read,
       settings: context.settings,
       lifecycleService,
       dispose: async () => {
+        disposed = true;
+        for (const release of watches) release();
         await git.close();
         if (!context.git) await directoryGit.close();
-        unsubscribeFileChanges?.();
-        unsubscribeFileChanges = undefined;
-        for (const release of [...watchedDirectories]) release();
+        workspaceFileIndexService.onWorkspaceDeactivated(workspaceId);
         await runtime.release();
       },
     };
@@ -182,40 +169,6 @@ export function createWorkspaceFactory(
             return fs.success ? fs.data.enumerate(root, options) : fs;
           },
         });
-        // 这条变更流是共享的:编辑器里打开的任何文件(哪怕在 dist/、build/、.claude/ 下)、HTML 预览引用的资源、
-        // 项目设置、文件索引都从这里拿。所以 ❌ 拿搜索索引的边界剪它 —— 那会让 dist/ 下打开的页签永远收不到变化;
-        // 索引自己在 applyChanges 里照自己的边界再筛一遍。
-        // 只剪 .git 与 node_modules:这两处的事件量最大(一次 pnpm install、一次 git gc),而 .git 里的变化另有 git 的
-        // watcher 管。写成一条 alternation:@parcel/watcher 对每条 glob 逐 entry 各跑一遍正则。
-        // 它不是 coarse 的:Linux 上它只看打开着的文件所在的目录(workspace.watchDirectory)和展开着的目录,
-        // 不收 nudge —— 对它的消费者来说 resync 就是重载预览、重读所有页签(见 @@@tree-by-directories)。
-        const fileChanges = filesRuntime.watchChanges(workDir, (update) => {
-          events.emit(fileChangesChannel, {
-            projectId: context.projectId,
-            workspaceId,
-            update,
-          });
-          workspaceFileIndexService.onWorkspaceFileChange(workspaceId, update);
-        }, {
-          ignore: ['**/{.git,node_modules}/**'],
-        });
-        if (fileChanges.success) {
-          unsubscribeFileChanges = fileChanges.data.unsubscribe;
-          void fileChanges.data.ready().then((result) => {
-            if (!result.success) {
-              log.warn('WorkspaceFactory: file change feed failed to become ready', {
-                workspaceId,
-                error: result.error,
-              });
-            }
-          });
-        } else {
-          log.warn('WorkspaceFactory: failed to start file change feed', {
-            workspaceId,
-            error: fileChanges.error,
-          });
-        }
-
         void (async () => {
           if (scripts?.setup && (projectSettings.autoRunSetupScriptOnSessionCreation ?? true)) {
             const setupResult = await runLifecycleScriptWithPolicy({
@@ -262,7 +215,6 @@ export function createWorkspaceFactory(
 
       onDestroy: async (ws) => {
         await previewServerService.stopForWorkspace(context.projectId, workspaceId);
-        workspaceFileIndexService.onWorkspaceDeactivated(workspaceId);
         const latestProjectSettings = await context.settings.get();
         const latestSessionSettings = await getEffectiveSessionSettings({
           projectSettings: context.settings,

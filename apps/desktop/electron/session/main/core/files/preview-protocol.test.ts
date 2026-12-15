@@ -501,6 +501,8 @@ it('cancels a timed-out served remote stream and removes its pending reply liste
     await vi.advanceTimersByTimeAsync(14_001);
     expect((await response).status).toBe(504);
     expect(bus.listeners.get(remotePreviewReadResultChannel.name)?.size).toBe(0);
+    // The dependency was recorded even though the read timed out. A late reply starts no further chunk.
+    expect(bus.emitted.shift()).toEqual({ name: 'files:preview-asset', data: ROOT + '/a.css' });
     reply(pending); await vi.advanceTimersByTimeAsync(0);
     expect(bus.emitted).toEqual([]);
     const stop = answerFrom({ [ROOT + '/a.css']: 'recovered' });
