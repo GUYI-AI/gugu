@@ -1,5 +1,5 @@
 /** A main-frame load failure as the built-in browser reports it (Electron's `did-fail-load`): a numeric code and the error's name. */
-export type SessionAppPageLoadFailure = { errorCode: number; errorDescription: string };
+type SessionAppPageLoadFailure = { errorCode: number; errorDescription: string };
 
 /** Chrome's own error page is what a headless Chrome shows for a failed load; its error line is read into Electron's terms. */
 export const CHROME_ERROR_PAGE_URL = 'chrome-error://chromewebdata/';

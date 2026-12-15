@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, type RefObject, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { ORIGINAL_CHANGED } from '@gugu/core/cloud/declaredUploads'
+import { uploadFailureReason } from './uploadFailureReason'
 import { revisionSha, type FileMetadata } from '@gugu/core/shared/fileResolver'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
@@ -31,9 +31,9 @@ import { ExpiredAttachmentCard } from './ExpiredAttachmentCard'
 import { Markdown } from '../markdown/Markdown'
 import './mediaAttachmentBubble.css'
 
-/** What an upload that failed says: a file changed before its upload finished, in the reader's words; otherwise the server's. */
+/** What an upload that stopped for good says, in the reader's words (`uploadFailureReason`). */
 const failedReason = (upload: AttachmentUploadProgress | undefined, t: TFunction<'messaging'>) =>
-  upload?.failed ? upload.reason === ORIGINAL_CHANGED ? t('attachmentView.uploadOriginalChanged') : upload.reason : undefined
+  upload?.failed ? uploadFailureReason(upload.reason, t) : undefined
 
 // @@@fit-bubble 气泡正文是 align-items:flex-start 的 flex 列,子项按内容宽取 fit-content;文件名不换行,卡片的最小内容宽顶到 260px,
 // 而气泡被封顶在列宽 → 窄栏下卡片从气泡右侧冒出。max-width:100% 在布局阶段按气泡内容区截回来(卡片里的文件名随之省略)。
@@ -224,7 +224,7 @@ function unavailableInlineImage({ meta, messageId, isMine, view, holder, picture
       <FileAttachmentCard
         file={meta}
         isMine={isMine}
-        details={holder ? holderText(holder) : t('attachmentView.imageUnavailable')}
+        details={holder ? holderText(holder) : view.why ?? t('attachmentView.imageUnavailable')}
       />
     )
   }

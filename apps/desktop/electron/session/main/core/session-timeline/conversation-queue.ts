@@ -3,19 +3,18 @@ import { readAcpSessionState } from '@main/core/acp/session-summary-reader';
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract';
 import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
-import { editedConversationQueueText } from '@shared/core/sessions/conversation-queue-text';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { waitingMessage } from '@shared/core/sessions/session-life';
 
 /** The person's waiting messages the host holds (`waitingMessage`): changed in place; send now inserts one (it goes next;
  * one the person's stop held lets the stop go: session-life starts for it). */
-async function changeHostQueue(sessionId: string, action: SessionpageQueueAction, hosted: ReadonlyMap<string, string>): Promise<boolean> {
+async function changeHostQueue(sessionId: string, action: SessionpageQueueAction): Promise<boolean> {
   const life = sessionLife();
   if (action.kind === 'reorder') return life.reviseQueued(sessionId, { kind: 'order', messageIds: action.ids });
   if (action.kind === 'delete') { await life.discardRow(sessionId, action.id); return true; }
   if (action.kind === 'send-now') return life.reviseQueued(sessionId, { kind: 'insert', messageId: action.id });
   if (!action.text.trim()) throw new Error('The queued message is empty');
-  return life.reviseQueued(sessionId, { kind: 'text', messageId: action.id, text: editedConversationQueueText(hosted.get(action.id)!, action.text), queueEdit: action.queueEdit ?? null });
+  return life.reviseQueued(sessionId, { kind: 'text', messageId: action.id, text: action.text, queueEdit: action.queueEdit ?? null });
 }
 
 /** The timeline is account-scoped. A waiting message is the host's row; what an older runtime still queues stays there. */
@@ -41,7 +40,7 @@ export async function changeConversationQueue(sessionId: string, action: Session
   if (!prompt) throw new Error('The queued message is no longer available');
   if (action.kind === 'edit') {
     if (!action.text.trim()) throw new Error('The queued message is empty');
-    return requireSuccess(client.editQueuedPrompt({ sessionId, id: prompt.id, input: { text: editedConversationQueueText(prompt.text, action.text), hiddenContext: prompt.hiddenContext, attachments: prompt.attachments, annotations: prompt.annotations, origin: prompt.origin }, queueEdit: action.queueEdit ?? null }));
+    return requireSuccess(client.editQueuedPrompt({ sessionId, id: prompt.id, input: { text: action.text, hiddenContext: prompt.hiddenContext, attachments: prompt.attachments, annotations: prompt.annotations, origin: prompt.origin }, queueEdit: action.queueEdit ?? null }));
   }
   const target = { sessionId, id: prompt.id };
   if (action.kind === 'delete') return requireSuccess(client.deleteQueuedPrompt(target));
@@ -53,7 +52,7 @@ export async function changeConversationQueue(sessionId: string, action: Session
 /** The action names the host's waiting rows: changed there (true); none of them: the runtime's own queue (false). */
 async function changedHostRows(sessionId: string, action: SessionpageQueueAction): Promise<boolean> {
   const view = sessionLife().read(sessionId);
-  const hosted = new Map(view.pending.items.filter(item => waitingMessage(item)).map(item => [item.messageId, item.text]));
+  const hosted = new Set(view.pending.items.filter(item => waitingMessage(item)).map(item => item.messageId));
   const ids = action.kind === 'reorder' ? action.ids : [action.id];
   if (!ids.some(id => hosted.has(id))) return false;
   if (!ids.every(id => hosted.has(id))) throw new Error('The queue changed; reload it before reordering');
@@ -67,7 +66,7 @@ async function changedHostRows(sessionId: string, action: SessionpageQueueAction
     }
     return true;
   }
-  if (!await changeHostQueue(sessionId, action, hosted)) throw new Error('The queued message already went');
+  if (!await changeHostQueue(sessionId, action)) throw new Error('The queued message already went');
   if (action.kind === 'send-now') await cancelForQueuedInsert(sessionId, action.id, turnId, false);
   return true;
 }

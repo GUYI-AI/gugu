@@ -1,3 +1,5 @@
+import { tomlString } from './toml-string';
+import { mcpConfigKey } from './mcp-config-key';
 import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
 import { harnessPlatform } from './platform';
 import { nativeHistoryClosure, scanNativeRollouts } from './native-history-relocation';
@@ -163,7 +165,8 @@ export const CODEX_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
 const CODEX_NATIVE_HOME = {
   envVar: 'CODEX_HOME',
   userPath: '.codex',
-  evidence: 'openai/codex codex-rs find_codex_home:CODEX_HOME,否则 ~/.codex',
+  osHome: 'profile',
+  evidence: 'openai/codex codex-rs/utils/home-dir find_codex_home:CODEX_HOME,否则 dirs::home_dir()/.codex(Windows 上是 Profile 已知文件夹,不读 USERPROFILE)',
 } as const satisfies NativeHome;
 
 /**
@@ -570,29 +573,6 @@ function mcpSuffix(name: string): string {
   return mcpConfigKey(name).toUpperCase();
 }
 
-/**
- * MCP server 名 → codex 的**配置键**。
- *
- * 这个键不只是配置里的一行字:codex 用它当 server 的**标识**。宿主执行动态工具时要发
- * `mcpServer/tool/call { server: <键> }`,键对不上就是
- * `{"code":-32603,"message":"unknown MCP server '<名>'"}`(2026-08-20 实测原文)。
- *
- * ⚠️ 别拿工具名去推这个键:codex 暴露给模型的工具名是规范化过的,而 server 标识是**原始配置键**。
- * 两者不是一回事 —— 我按工具名反推过一次,得到的正是上面那条 -32603。改名成 `gugu` 后两者恰好
- * 同形(名字里没有需要归一的字符),但那是巧合,❌ 不能当成规则依赖。
- *
- * 薄适配器(`codex-app-server-acp.mjs` 的 `mcpConfig()`)一直用同一个消毒函数,
- * 这里与它对齐,让同一台 server 在两条 transport 上同名。
- */
-function mcpConfigKey(name: string): string {
-  return name.replace(/[^A-Za-z0-9_]/g, '_');
-}
-
-// The strings passed in -c key=value are TOML literals.
-function tomlString(value: string): string {
-  return JSON.stringify(value);
-}
-
 function modelArgs(
   surface: SessionMaterializationContext['surface'],
   bundle: SessionCapabilityBundle,
@@ -974,8 +954,8 @@ function codexSessionPrompt(ctx: SessionMaterializationContext, bundle: SessionC
    *
    * 写进 `developerInstructions` 的东西**此后永不更新且不报错**：`thread/resume` 收下不消费，
    * `thread/inject_items` 与 `thread/settings/update` 也盖不过它（三条写通道实测全否）。
-   * 所以 `threadBootstrap`（该 thread 最近 ≤50 条历史，每条消息都变）不能进来；它由
-   * canonical message delivery 的 `gugu_instruction` 携带。identity 是 session-stable，允许在这里一次投递。
+   * 所以每条消息都变的上下文不能进来；它由 canonical message delivery 的信封携带。
+   * identity 是 session-stable，允许在这里一次投递。
    *
    * ⚠️ 只收窄 `app-server` —— 我实测的不可变性只覆盖这一条腿。`acp` 的投递点是否同样
    * 冻结**没有测过**，对它收窄会是未经证明的宽改动。

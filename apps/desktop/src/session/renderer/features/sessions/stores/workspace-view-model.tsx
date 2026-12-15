@@ -3,7 +3,7 @@ import { closeLiveWindowConversation } from '../../live-window/use-live-window-c
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { messageForUser } from '@/lib/userFacingError';
 import type { ILifecycle } from '@gugu/session-shared';
-import { makeAutoObservable, observable, reaction, runInAction, when } from 'mobx';
+import { makeAutoObservable, observable, reaction, when } from 'mobx';
 import { DefaultSessionSeeder } from '@renderer/features/sessions/default-session-seeder';
 import { startAppPlacementSync } from '@renderer/features/apps/app-placement-sync';
 import {
@@ -19,17 +19,10 @@ import { PreviewServerStore } from '@renderer/features/sessions/stores/preview-s
 import { type SidebarTab } from '@renderer/features/sessions/types';
 import { sessionPageOnScreen } from '@renderer/app/sessions-on-screen';
 import { appState } from '@renderer/lib/stores/app-state-ref';
-import { onMachineEvent } from '@renderer/lib/ipc';
-import { machineRegistry } from '@renderer/lib/machine-routing';
 import { snapshotRegistry } from '@renderer/lib/stores/snapshot-registry';
 import { log } from '@renderer/utils/logger';
-import {
-  sessionChangedChannel,
-} from '@shared/core/sessions/sessionEvents';
-import { sessionTabKind } from '@renderer/features/sessions/session-tab-kind';
 import { drawnWithoutWorkspace } from '@renderer/features/sessions/machine-unavailable-label';
-import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
-import { closeTabsOfSession, findChatPaneId, isSessionConversationTab, sessionConversationTabId } from '../view/session-pane-policy';
+import { isSessionConversationTab, sessionConversationTabId } from '../view/session-pane-policy';
 import type { OpenedOutput } from '@gugu/session-chat-ui/opened-outputs';
 import type { TerminalShellId } from '@shared/core/terminals/terminal-settings';
 import type {
@@ -45,7 +38,6 @@ import { resolveWorkspacePath } from './workspace-path';
 import { workspaceRegistry } from './workspace-registry';
 import { makeFileLinkHandlers } from './open-file-in-file-editor';
 import { workspaceReachLabel, type WorkspaceSurface, type WorkspaceSurfaceWorkspace } from '../workspace-backend/workspace-surface';
-import { leaveSessionView } from '@renderer/features/sessions/leave-session-view';
 
 export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   sidebarTab: SidebarTab;
@@ -165,60 +157,6 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     // A task view torn down while it was the one on screen must stop being the
     // source, or the app state would keep describing panes that are gone.
     this._disposers.push(() => clearInstalledAppStateSource(this.sessionId));
-
-    // Archiving removes the task from the active list; retire its tabs through the same local cleanup, and take the
-    // person off this view in the same turn. The list drops the row on this event, while the archive call can still be
-    // finishing (removing the agent from groups and contacts): leaving only when that call returns showed the view's
-    // empty block for that long.
-    this._disposers.push(
-      onMachineEvent(machineRegistry.machineOf(projectId), sessionChangedChannel, ({ sessionId, projectId: eventProjectId, changes }) => {
-        if (eventProjectId !== projectId || sessionId !== this.sessionId) return;
-        if (!changes.archivedAt) return;
-        this._retireSessionTabs(sessionId);
-        leaveSessionView(sessionId);
-      })
-    );
-  }
-
-  /**
-   * Close every chat tab (pty conversation / acp-chat / side-chat fork) bound to a conversation that
-   * just left the session list — **deleted or archived, one rule for both verbs** — in every pane.
-   * When that emptied the chat column, move it to a session that still exists — the most recently used
-   * remaining root — so the column never idles on nothing while the task still has work in it;
-   * with no session left the empty state shows.
-   */
-  private _retireSessionTabs(sessionId: string): void {
-    // One MobX batch: closing the last tab of a pane arms that pane's auto-close, and the session pane
-    // policy would otherwise start shuffling tool tabs into the vacated chat pane before the successor
-    // is opened. The successor goes back into the SAME pane that showed the deleted session — never
-    // into whichever pane happens to have focus (a terminal pane, say).
-    runInAction(() => {
-      const { displayedInPaneId } = closeTabsOfSession(this.paneLayout, sessionId);
-      if (!displayedInPaneId || findChatPaneId(this.paneLayout)) return;
-
-      // Roots first, most recently used first. "Root" is judged against what is left, not against the
-      // stored parent edge: the main process promotes the deleted conversation's children to roots with
-      // a separate change event that lands AFTER the delete event, so at this moment they still carry
-      // the dead parent id.
-      const sessions = sessionRegistry.get(this.sessionId)?.sessions;
-      const remaining = Array.from(sessions?.values() ?? []).filter(
-        (c) => c.data.id !== sessionId
-      );
-      const isRoot = (c: (typeof remaining)[number]) => {
-        const parent = c.data.parentSessionId;
-        return !parent || parent === sessionId || !sessions?.has(parent);
-      };
-      const lastUsed = (c: (typeof remaining)[number]) =>
-        c.data.lastInteractedAt ? new Date(c.data.lastInteractedAt).getTime() : 0;
-      remaining.sort((a, b) => Number(isRoot(b)) - Number(isRoot(a)) || lastUsed(b) - lastUsed(a));
-      const next = remaining[0];
-      if (!next) return;
-      this.paneLayout.open(
-        sessionTabKind(next.data.runtime),
-        { sessionId: next.data.id },
-        { from: null, intent: 'newTab' }
-      );
-    });
   }
 
   get projectId(): string {

@@ -5,6 +5,11 @@ import { Button } from '@renderer/lib/ui/button'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { installProgressLine } from './install-progress-line'
 
+// Keep the rounded label, but only show 100% once all reported bytes have arrived.
+function installPercent(ratio: number): number {
+  return ratio < 1 ? Math.min(99, Math.round(ratio * 100)) : 100
+}
+
 /**
  * 安装进行中那一格：一句「在干什么、到哪了、多快、还要多久」＋ 取消 ＋ 一条进度条。
  *
@@ -47,7 +52,7 @@ export function InstallProgressRow({
             {compact ? (
               <>
                 {heading}
-                {ratio != null && `${metadataSeparator()}${Math.round(ratio * 100)}%`}
+                {ratio != null && `${metadataSeparator()}${installPercent(ratio)}%`}
               </>
             ) : (
               (label ?? line?.text ?? translate('agentsPage.installingToGuguHome'))
@@ -80,7 +85,7 @@ export function InstallProgressRow({
             <span
               data-testid="install-progress-determinate"
               className={`block h-full w-full origin-left ${fill} transition-transform duration-500 motion-reduce:transition-none`}
-              style={{ transform: `scaleX(${Math.round(ratio * 100) / 100})` }}
+              style={{ transform: `scaleX(${ratio})` }}
             />
           ) : (
             <span

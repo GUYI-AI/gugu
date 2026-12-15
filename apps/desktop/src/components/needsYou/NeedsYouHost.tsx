@@ -34,6 +34,7 @@ import { passwordNotifications, usePasswordVault, openPasswordRequest, openPassw
 import type { PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol'
 import { promptedRequests } from '../password/passwordModel'
 import { persistentNotices } from '@/lib/notices'
+import type { RequestsTab } from '@/lib/requestHistory'
 
 const entryRowEstimate = () => 56
 const mobileEntryRowEstimate = () => 72
@@ -114,7 +115,7 @@ function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: 
 }
 
 /** One account-owned notification list, shared by the desktop workspace and phone Messages header. */
-export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactRequests }: { onOpenContactRequests?: () => void }) {
+export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactRequests }: { onOpenContactRequests?: (tab: RequestsTab) => void }) {
   const { t } = useTranslation()
   const mobile = useMobileShell()
   const { user } = useAuth()
@@ -152,7 +153,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const openEntry = (entry: NotificationEntry) => {
     if (!mobile || entry.kind === 'group-join-request') setSidebarNotificationsOpen(false)
     markEntryRead(entry.key)
-    if (entry.kind === 'group-join-request') return onOpenContactRequests?.()
+    if (entry.kind === 'group-join-request') return onOpenContactRequests?.(entry.requestsTab ?? 'g')
     if (entry.kind === 'agent' && entry.agent) {
       const { deviceId, sessionId, userId } = entry.agent
       const session = sessions.find(row => row.deviceId === deviceId && row.session.conversationId === sessionId)

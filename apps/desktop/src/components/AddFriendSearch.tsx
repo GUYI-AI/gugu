@@ -88,7 +88,7 @@ type Status = 'friend' | 'sent' | null
 // 按下「添加」不再弹附言 Dialog:附言在这一行里展开(少一层窗),发出后这一行留在原地,按钮变成「✓ 已发送」。
 
 function ResultRow({
-  user, text, status, active, open, note, sending, error, justSent,
+  user, text, status, active, open, note, sending, error,
   onPick, onOpen, onNote, onCancel, onSend, onAgain,
 }: {
   user: ContactUser
@@ -99,7 +99,6 @@ function ResultRow({
   note: string
   sending: boolean
   error: string | null
-  justSent: boolean
   onPick: () => void
   onOpen: () => void
   onNote: (note: string) => void
@@ -155,7 +154,7 @@ function ResultRow({
           </div>
         </div>
       ) : null}
-      {justSent ? (
+      {status === 'sent' ? (
         <div className={cn(captionClass, 'flex flex-wrap items-center gap-x-3 pb-1 pl-14')}>
           {t('friendSearch.sentHint', { name: user.display_name })}
           <Button variant="ghost" size="sm" data-testid="friend-search-again" onClick={onAgain}>{t('friendSearch.searchAnother')}</Button>
@@ -218,7 +217,6 @@ export function AddFriendSearch({
   const [note, setNote] = useState('')
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
-  const [justSentId, setJustSentId] = useState<string | null>(null)
   const [showQr, setShowQr] = useState(false)
 
   useEffect(() => { setSubmitted(submissionOf(typed)) }, [typed])
@@ -244,13 +242,13 @@ export function AddFriendSearch({
   const showingTyped = !!answer && !fetching && submitted!.text === query.trim()
 
   const clearSearch = () => {
-    setQuery(''); setSettled(''); setSubmitted(null); setOpenId(null); setJustSentId(null); setActive(0)
+    setQuery(''); setSettled(''); setSubmitted(null); setOpenId(null); setActive(0)
     input.current?.focus()
   }
   const change = (value: string) => {
     setQuery(value)
     if (!composing) setSettled(value)
-    if (!value.trim()) { setSubmitted(null); setOpenId(null); setJustSentId(null) }
+    if (!value.trim()) { setSubmitted(null); setOpenId(null) }
     setActive(0)
   }
   const searchNow = () => {
@@ -261,7 +259,7 @@ export function AddFriendSearch({
   }
   const openNote = (u: ContactUser) => {
     if (statusOf(u)) return
-    setOpenId(u.id); setNote(''); setSendError(null); setJustSentId(null)
+    setOpenId(u.id); setNote(''); setSendError(null)
   }
   const closeNote = () => {
     if (sending) return
@@ -276,7 +274,6 @@ export function AddFriendSearch({
       await sendRequest(target.id, note)
       setOpenId(null)
       setNote('')
-      setJustSentId(target.id)
     } catch (err) {
       // @@@1505 反 fake success：发送失败（网络 / 重复申请约束等）就地说清，附言保留，按钮变「重试」。
       setSendError(messageOf(err))
@@ -311,7 +308,6 @@ export function AddFriendSearch({
       note={note}
       sending={sending}
       error={openId === u.id ? sendError : null}
-      justSent={justSentId === u.id}
       onPick={() => setActive(ordered.indexOf(u))}
       onOpen={() => openNote(u)}
       onNote={setNote}

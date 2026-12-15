@@ -12,6 +12,14 @@ it('keeps requested GitHub checks pending', () => {
   expect(computeCheckRunsSummary([check])).toMatchObject({ completed: 0, pending: 1, skipped: 0 })
 })
 
+it('counts GitHub startup failures as failures, not skipped checks', () => {
+  const check = (conclusion: string) => ({ status: 'COMPLETED', conclusion }) as Parameters<typeof computeCheckBucket>[0]
+  const failed = check('STARTUP_FAILURE')
+  expect(computeCheckBucket(failed)).toBe('fail')
+  expect(computeCheckRunsSummary([failed, check('SUCCESS'), check('SKIPPED'), check('CANCELLED')]))
+    .toMatchObject({ completed: 4, failed: 1, passed: 1, skipped: 1, cancelled: 1 })
+})
+
 it('shows seconds for completed sub-minute checks', () => {
   expect(formatCheckDuration('2026-11-26T00:00:00Z', '2026-11-26T00:00:42Z')).toBe('42s')
   expect(formatCheckDuration('2026-11-26T00:00:00Z', '2026-11-26T00:00:00Z')).toBe('0s')

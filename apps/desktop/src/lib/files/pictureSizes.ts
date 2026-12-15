@@ -31,9 +31,10 @@ export function rememberPictureSize(key: string, { width, height }: PictureSize)
   if (!(width > 0 && height > 0)) return
   const all = index()
   const was = all.get(key)
-  if (was?.[0] === width && was[1] === height) return
   all.delete(key)
   all.set(key, [width, height])
+  // A repeat decode refreshes eviction order; persist it with the next size change, not on every load.
+  if (was?.[0] === width && was[1] === height) return
   while (all.size > PICTURE_SIZES_MAX) all.delete(all.keys().next().value!)
   try { localStorage.setItem(KEY, JSON.stringify([...all])) } catch { /* full storage: kept for this run only */ }
 }

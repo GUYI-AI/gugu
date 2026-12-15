@@ -110,7 +110,7 @@ afterEach(() => {
   setLocalePreference(originalLocale)
   writeThemePreference(originalTheme)
 })
-type Chat = 'group' | 'topic' | 'dm' | 'thread'
+type Chat = 'group' | 'topic' | 'dm'
 type View = 'details' | 'messages' | 'empty' | 'actions' | 'textFile' | 'apps' | 'invite' | 'failure' | 'receipt' | 'allReadReceipt' | 'forward' | 'search' | 'gallery'
 type Row = ReturnType<typeof chat>
 function listedChats(active: Row, group: Row, source: Row | null = group) {
@@ -209,8 +209,7 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   const rows = fixtureMessages(active.id, view, en, !!dimensions)
   state.write(active.id, () => rows)
   const snapshot = state.conversations.read(active.id)
-  const settled: ConversationSnapshot = { ...snapshot, loading: false, openSettled: true,
-    activeThreadRootId: kind === 'thread' ? 'root' : null, threadMessages: kind === 'thread' ? rows : [] }
+  const settled: ConversationSnapshot = { ...snapshot, loading: false, openSettled: true }
   const onTogglePinned = vi.fn(done)
   const onSetNotificationLevel = vi.fn(done)
   const onOpenApp = vi.fn()
@@ -284,7 +283,7 @@ it.each(['group', 'topic', 'dm'] as const)('shows the same phone detail controls
   expect(onSetNotificationLevel).toHaveBeenCalledWith('important')
 })
 
-it.each(['group', 'topic', 'thread', 'dm'] as const)('uses the phone clock, then separates the five-minute gap in %s', async kind => {
+it.each(['group', 'topic', 'dm'] as const)('uses the phone clock, then separates the five-minute gap in %s', async kind => {
   const { host, rows } = await mount(kind, 'messages')
   const label = (index: number) => formatCalendarDay(rows[index]!.created_at, { withTime: true }, 'en-US')
   const clocks = [...host.querySelectorAll('[data-msg-id] [data-slot="chip"]')].map(el => el.textContent)
@@ -292,11 +291,11 @@ it.each(['group', 'topic', 'thread', 'dm'] as const)('uses the phone clock, then
   expect(clocks).not.toContain(label(0))
 })
 
-it.each(['group', 'topic', 'thread', 'dm'] as const)('shares the empty phone state in %s', async kind => {
+it.each(['group', 'topic', 'dm'] as const)('shares the empty phone state in %s', async kind => {
   const { host } = await mount(kind, 'empty')
   expect(host.textContent).toContain(i18n.t('messaging:chatArea.mobileEmpty.title'))
   expect(host.textContent).toContain(i18n.t('messaging:chatArea.mobileEmpty.hint'))
-  expect(!!host.querySelector('[data-testid="phone-group-empty"]')).toBe(kind === 'group' || kind === 'thread')
+  expect(!!host.querySelector('[data-testid="phone-group-empty"]')).toBe(kind === 'group')
 })
 
 it.each(['topic', 'group'] as const)('separates visible members and apps in labeled %s phone headers', async kind => {

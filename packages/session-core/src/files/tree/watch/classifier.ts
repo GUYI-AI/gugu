@@ -3,7 +3,7 @@ import type { KeyedOp } from '../../../lib';
 import type { WatchEvent } from '../../../services/fs-watch/api';
 import type { RootPathPolicy } from '../../path-policy';
 import type { TreeDirectoryReader, DirectoryEntry } from '../directory-reader';
-import { isExpandableFileNode, type FileNode, type NodeId } from '../models/tree';
+import { isExpandableFileNode, type FileNode, type FileTreeScope, type NodeId } from '../models/tree';
 import type { Tombstone } from '../node-id';
 import type { FileTreeStore } from '../tree-store';
 
@@ -11,7 +11,7 @@ type FileTreeWatchClassifierOptions = {
   pathPolicy: RootPathPolicy;
   directoryReader: TreeDirectoryReader;
   store: FileTreeStore;
-  isScopeLoaded: (scope: NodeId | null) => boolean;
+  isScopeLoaded: (scope: FileTreeScope) => boolean;
 };
 
 type FileTreeWatchClassification = {
@@ -79,7 +79,7 @@ function parentScopeFor(
   entry: DirectoryEntry,
   rootPath: string,
   store: FileTreeStore
-): NodeId | null | undefined {
+): FileTreeScope | undefined {
   const parentPath = path.dirname(entry.path);
   if (parentPath === entry.path || parentPath === rootPath) return null;
   const parent = store.getByPath(parentPath);

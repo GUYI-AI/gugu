@@ -1,13 +1,14 @@
 import type { SessionpageDeliveryTarget } from './session-injection'
+import { emdashAgentRegistry } from './emdash-agent-registry'
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents'
 
-export type LocalSessionMessage = {
+type LocalSessionMessage = {
   id: string
   text: string
   kind?: 'ordinary' | 'session-direct'
 }
 
-export type LocalSessionSender = (
+type LocalSessionSender = (
   message: LocalSessionMessage,
   beforeAdmission?: () => void,
 ) => Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }>
@@ -18,11 +19,9 @@ export type LocalSessionBinding = {
   sendMessage: LocalSessionSender
   /** Resolves once this spawn's own native session has acknowledged itself. */
   waitUntilReady?: () => Promise<void>
-  /** True while this spawn's agent is mid-turn, as the hook service reported it. */
-  isTurnInFlight?: () => boolean
 }
 
-export type OfflineLocalSessionBinding = {
+type OfflineLocalSessionBinding = {
   sessionId: string
   providerId: string
 }
@@ -49,7 +48,6 @@ export interface LocalSessionDeliveryBridge {
   boundSessionIdByAgent(agentUserId: string): string | null
   deliveryKeyForSession(sessionId: string): string | null
   waitUntilReady?(sessionId: string): Promise<void>
-  isSessionTurnInFlight?(sessionId: string): boolean
   tryInjectSessionMessage(
     sessionId: string,
     message: LocalSessionMessage,
@@ -333,7 +331,6 @@ function listLocalSessionDeliveryOwners(): Array<{
 export const localSessionDeliveryTarget: SessionpageDeliveryTarget = {
   deliveryTargetName: 'local-session-pty',
   waitUntilReady: waitForLocalSessionAdmission,
-  isSessionTurnInFlight: isLocalSessionTurnInFlight,
   // Local-session is a legacy PTY-backed target; its transport capability remains unclassified so the
   // common inbox reader does not infer a busy-turn tier from the owner registry alone.
   boundSessionIdByAgent,
@@ -345,6 +342,17 @@ export const localSessionDeliveryTarget: SessionpageDeliveryTarget = {
     return owner ? { providerId: owner.providerId, surface: 'tui' } : null
   },
   tryInjectSessionMessage: internalTryInjectSessionMessage,
+  /**
+   * A terminal that takes messages through its harness's own input (`nativeInput`) gets its inbox through the session
+   * lifecycle's durable queue, as a chat-UI session does: each unit becomes one row with an id of its own and frozen
+   * source membership, so a pull that sees the same messages again finds that row instead of making a second input,
+   * and the row is read when the harness takes it. A terminal that is typed into keeps the reader's direct injection.
+   */
+  queuesInbox(sessionId) {
+    const owner = listLocalSessionDeliveryOwners().find((candidate) => candidate.sessionId === sessionId)
+    return !!owner && !!resolveSessionpageSessionIntegration(owner.providerId, 'tui').nativeInput
+  },
+  enqueueInbox: (sessionId, unit) => emdashAgentRegistry.enqueueInbox(sessionId, unit),
 }
 
 /**
@@ -384,7 +392,6 @@ export function createLocalSessionDeliveryBridge(): LocalSessionDeliveryBridge {
     recordDeliveryFailure: recordLocalSessionDeliveryFailureForTest,
     listOwners: internalListOwners,
     waitUntilReady: waitForLocalSessionAdmission,
-    isSessionTurnInFlight: isLocalSessionTurnInFlight,
   }
 }
 
@@ -406,16 +413,4 @@ async function waitForLocalSessionAdmission(sessionId: string): Promise<void> {
   if (bindingsByAgent.get(agentUserId!) !== binding || agentsBySession.get(sessionId) !== agentUserId) {
     throw new Error(`local-session ${sessionId} owner changed during admission`)
   }
-}
-
-function isLocalSessionTurnInFlight(sessionId: string): boolean {
-  const agentUserId = agentsBySession.get(sessionId)
-  const binding = agentUserId ? bindingsByAgent.get(agentUserId) : undefined
-  // No live owner, no turn of this owner's — the same answer the app-server and serve owners give,
-  // and the only one that does not reject the coordinator's gate when a PTY exits mid-question.
-  if (!binding) return false
-  if (!binding.isTurnInFlight) {
-    throw new Error(`local-session ${sessionId} has no live turn activity source`)
-  }
-  return binding.isTurnInFlight()
 }

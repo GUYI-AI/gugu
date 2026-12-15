@@ -16,7 +16,6 @@ function setup() {
   const createSessionpagePlatformHooks = vi.fn((_input: {
     authProvider: () => object | null
     provisionDeps: object
-    ptyProvisionDeps: () => object
     sessionpagePlatformRecovery: () => unknown
   }) => hooks)
   const createReconcileSessionpagePlatformOnResume = vi.fn(() => resume)
@@ -79,7 +78,6 @@ describe('session platform recovery startup', () => {
     g.authProvider = { id: 'current' }
     expect(ports.authProvider()).toBe(g.authProvider)
     expect(ports.provisionDeps).toBe(g.sessionpageIdentityDeps)
-    expect(ports.ptyProvisionDeps()).toBe(g.sessionpageProvisionDeps)
     expect(ports.sessionpagePlatformRecovery()).toBe(g.sessionpagePlatformRecovery)
     expect(g.sessionpagePlatformRecovery?.ports.sessionpagePlatformRecoveryHooks()).toBe(f.hooks)
     expect(g.reconcileSessionpagePlatformOnResume).toBe(f.resume)

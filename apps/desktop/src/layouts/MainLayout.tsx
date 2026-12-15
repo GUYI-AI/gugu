@@ -118,6 +118,7 @@ import { setComposerVerb } from '../lib/composerVerbBridge'
 import { useEmbeddedSessionPage } from './mainLayout/useEmbeddedSessionPage'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { useOpenSettingsSection } from './mainLayout/useOpenSettingsSection'
+import type { RequestsTab } from '@/lib/requestHistory'
 
 const openChatLog = rendererLogger('chat/open-dm')
 
@@ -707,7 +708,7 @@ type ShellView = {
   phoneRootTab: SidebarTab
   watchParentTab: SidebarTab | null
   externalContact: { id: string } | undefined
-  openContactRequests: () => void
+  openContactRequests: (tab: RequestsTab) => void
   setPartnersPushed: SetState<boolean>
   handleSwitchToChat: SwitchToChat
   settingsSection: ActiveSection
@@ -1426,10 +1427,10 @@ function InnerLayout({
     setSettingsSection, mobile, setSettingsPane, setActiveTab, setSettingsModalOpen,
     shellTab, activeChatId, focusComposerForUserEntry,
   }), [setActiveTab, shellTab, activeChatId, focusComposerForUserEntry, mobile])
-  const openContactRequests = useCallback(() => {
+  const openContactRequests = useCallback((tab: RequestsTab) => {
     setExternalContact(undefined)
     shellTab.setChatFrom(null)
-    openScanRoute({ nav: 'new_requests' })
+    openScanRoute({ nav: 'new_requests', tab })
   }, [openScanRoute, shellTab])
   useTeamNavigation(useCallback((section) => {
     if (mobile && team.status === 'ready') openSettingsSection(section === 'usage' ? 'usage' : 'team')

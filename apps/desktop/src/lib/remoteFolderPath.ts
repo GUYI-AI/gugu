@@ -8,24 +8,15 @@ const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/
 
 export function pathSegments(absolutePath: string): PathSegment[] {
   if (!absolutePath) return []
-  const isHome = absolutePath.startsWith('~')
-  const trimmed = absolutePath.replace(/\/+$/, '')
-  if (isHome) {
-    const rest = trimmed.slice(1).replace(/^\/+/, '')
-    const parts = rest ? rest.split('/').filter(Boolean) : []
-    const segs: PathSegment[] = [{ label: '~', path: '~' }]
-    let acc = '~'
-    for (const part of parts) {
-      acc = acc + '/' + part
-      segs.push({ label: part, path: acc })
-    }
-    return segs
-  }
-  const parts = trimmed.split('/').filter(Boolean)
-  const segs: PathSegment[] = [{ label: '/', path: '/' }]
-  let acc = ''
+  const drive = WINDOWS_DRIVE.test(absolutePath)
+  const root = drive ? absolutePath.slice(0, 2) + '\\' : absolutePath.startsWith('~') ? '~' : '/'
+  // Only split backslashes on a drive: they can be part of a POSIX folder name.
+  const parts = drive ? absolutePath.slice(2).split(/[\\/]/) : absolutePath.slice(root === '~' ? 1 : 0).split('/')
+  const segs: PathSegment[] = [{ label: root, path: root }]
+  let acc = root
   for (const part of parts) {
-    acc = acc + '/' + part
+    if (!part) continue
+    acc = joinPath(acc, part)
     segs.push({ label: part, path: acc })
   }
   return segs
@@ -71,11 +62,16 @@ export function isEnterable(entry: DeviceFsEntry): boolean {
   return entry.kind === 'dir' || entry.kind === 'symlink'
 }
 
+// Match decomposed Mac filenames while keeping the exact remote spelling for navigation.
+function searchName(value: string): string {
+  return value.toLowerCase().normalize('NFD')
+}
+
 /** 长目录里「筛选这个文件夹」:名字里包含查询串(不分大小写)。 */
 export function filterEntries(entries: DeviceFsEntry[], query: string): DeviceFsEntry[] {
-  const q = query.trim().toLowerCase()
+  const q = searchName(query.trim())
   if (!q) return entries
-  return entries.filter((entry) => entry.name.toLowerCase().includes(q))
+  return entries.filter((entry) => searchName(entry.name).includes(q))
 }
 
 /**
@@ -98,17 +94,15 @@ export function splitCompletionDraft(draft: string): { dir: string; prefix: stri
 
 /** 补全候选:能点进去的项里,名字以前缀开头的(不分大小写),前缀完全相等的排最前。 */
 export function completionCandidates(entries: DeviceFsEntry[], prefix: string, limit = 8): DeviceFsEntry[] {
-  const p = prefix.toLowerCase()
+  const typed = prefix.toLowerCase()
+  const p = searchName(prefix)
+  const rank = (name: string) => name.toLowerCase() === typed ? 0 : searchName(name) === p ? 1 : 2
   const showHidden = p.startsWith('.')
   return entries
     .filter((entry) => isEnterable(entry))
     .filter((entry) => showHidden || !entry.name.startsWith('.'))
-    .filter((entry) => entry.name.toLowerCase().startsWith(p))
-    .sort((a, b) => {
-      const exactA = a.name.toLowerCase() === p ? 0 : 1
-      const exactB = b.name.toLowerCase() === p ? 0 : 1
-      return exactA - exactB || a.name.localeCompare(b.name)
-    })
+    .filter((entry) => searchName(entry.name).startsWith(p))
+    .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
     .slice(0, limit)
 }
 

@@ -23,7 +23,7 @@ export interface NativeRichParagraph {
   markerStyle?: Omit<NativeRichRun, 'start' | 'end'>
   tabWidth?: number
 }
-export interface NativeRichBlock {
+interface NativeRichBlock {
   start: number
   end: number
   background: NativeRichColor

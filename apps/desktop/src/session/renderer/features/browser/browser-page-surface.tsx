@@ -4,7 +4,7 @@ import { events, rpc } from '@renderer/lib/ipc';
 import { browserPageEventChannel, type BrowserPageMode } from '@shared/events/browserEvents';
 import { forgetPageFocus, guardHostFocus, notePageFocus } from './browser-host-focus';
 import { BrowserPageHandle } from './browser-page-handle';
-import { isBrowserPageOccluded, type PageRect } from './browser-page-occlusion';
+import { isBrowserPageOccluded, mayBeCovered, watchPageOcclusion, type PageRect } from './browser-page-occlusion';
 import { clippedElementBox, isElementVisible } from '@/lib/elementVisibility';
 import { followBox } from '@renderer/lib/layout/follow-box';
 
@@ -12,11 +12,6 @@ const surfaceLog = rendererLogger('browser/page-surface');
 
 /** 跟着挪的那一串量里,最多多久看一眼网页那一块上有没有浮层(见 browser-page-occlusion.ts)。 */
 const OCCLUSION_CHECK_MS = 100;
-/**
- * 页签在屏上时每隔这么久量一次:没挂到 body 上、也没换掉占位旁边那一层的浮层(采样才看得见),要靠它看到;
- * 窗口被挡住、锁屏时界面不再出帧,观察器也跟着停,agent 这时候也可能在操作这张网页,网页得有正确的大小。
- */
-const SAMPLE_MS = 250;
 /** 浮层压上来时先换上一张网页截图,最多等它这么久。 */
 const SNAPSHOT_WAIT_MS = 250;
 /** The size a picture of the page is of: the one it was taken at, or the one its box has now. */
@@ -56,7 +51,9 @@ export function BrowserPageSurface({
   const onHandleRef = useRef(onHandle);
   onHandleRef.current = onHandle;
   const initialUrlRef = useRef(initialUrl);
-  const tickRef = useRef<(() => void) | null>(null);
+  const tickRef = useRef<((sample?: boolean) => void) | null>(null);
+  /** Look at once whether anything covers the page (@@@occlusion-watch asks). */
+  const recheckRef = useRef<(() => void) | null>(null);
   const takenAt = useRef(''); // the size the page's picture was asked for at
 
   useEffect(() => {
@@ -120,7 +117,9 @@ export function BrowserPageSurface({
     for (const type of PICTURE_ON) handle.addEventListener(type, takePicture);
     element.ownerDocument.documentElement.addEventListener('pointerenter', takePicture);
 
-    const tick = () => {
+    // `sample` false: followBox saw no motion (a scroll): hit-tested at once only if something may cover the page or
+    // have stopped covering it (@@@scroll-look); else the last look is kept.
+    const tick = (sample = true) => {
       if (!mounted) return;
       const now = win.performance.now();
       const box = element.getBoundingClientRect();
@@ -131,7 +130,8 @@ export function BrowserPageSurface({
         rect.height > 0 &&
         box.right > 0 && // a cell at nothing is moved out of the window
         isElementVisible(element, { opacity: true });
-      if (onScreen && (coveredRef.current || now - lastOcclusionCheck >= OCCLUSION_CHECK_MS)) {
+      // Frames of a motion (`sample`) look at most once per OCCLUSION_CHECK_MS.
+      if (onScreen && (coveredRef.current || (sample ? now - lastOcclusionCheck >= OCCLUSION_CHECK_MS : mayBeCovered(element, rect, occluded)))) {
         lastOcclusionCheck = now;
         occluded = coveredRef.current || isBrowserPageOccluded(element, rect);
       }
@@ -183,21 +183,17 @@ export function BrowserPageSurface({
         tick();
       });
     tickRef.current = tick;
-    // 弹层挂到 body 上、页签自己那一层里的起始页 / 加载失败页挂上或撤下、拖拽开始 / 结束:当场看一眼,❌ 等下一个
-    // OCCLUSION_CHECK_MS(菜单在网页底下晚出来一下;起始页闪一下撤掉时,采样落没落进那一两帧决定网页露不露出来)。
-    const doc = element.ownerDocument;
-    const recheck = new MutationObserver(() => {
+    // Asked by @@@occlusion-watch: look now, ❌ wait for the next OCCLUSION_CHECK_MS (a menu shows up late under the
+    // page; whether a start page that flashes away is sampled in those frames decides whether the page shows).
+    recheckRef.current = () => {
       lastOcclusionCheck = -Infinity;
       tick();
-    });
-    recheck.observe(doc.body, { childList: true });
-    if (element.parentElement) recheck.observe(element.parentElement, { childList: true });
-    recheck.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-gugu-dragging'] });
+    };
 
     return () => {
       disposed = true;
       tickRef.current = null;
-      recheck.disconnect();
+      recheckRef.current = null;
       stopEvents();
       for (const type of PICTURE_ON) handle.removeEventListener(type, takePicture);
       element.ownerDocument.documentElement.removeEventListener('pointerenter', takePicture);
@@ -209,7 +205,7 @@ export function BrowserPageSurface({
 
   // 切走这个页签:画之前就报,原生视图和换上来的那一帧一起撤(❌ 多留一帧)。
   // 切到:等这一帧画完再报 —— 原生视图先于新布局上屏会盖住旁边还没让开的格子,这一帧占位上是它的画面。
-  // 只在屏上时跟着占位、按 SAMPLE_MS 量,后台页签什么都不跑。
+  // 只在屏上时跟着占位、页面一变就看有没有东西盖上来(@@@occlusion-watch),后台页签什么都不跑。
   useLayoutEffect(() => {
     const win = ref.current?.ownerDocument.defaultView;
     if (!visible || !win) return void tickRef.current?.();
@@ -218,9 +214,9 @@ export function BrowserPageSurface({
     let frame = win.requestAnimationFrame(() => {
       frame = win.requestAnimationFrame(() => { visibleRef.current = true; tickRef.current?.(); });
     });
-    const timer = win.setInterval(() => tickRef.current?.(), SAMPLE_MS);
-    const stopFollowing = followBox(ref.current!, () => tickRef.current?.());
-    return () => { win.cancelAnimationFrame(frame); win.clearInterval(timer); stopFollowing(); };
+    const stopWatching = watchPageOcclusion(ref.current!, () => recheckRef.current?.());
+    const stopFollowing = followBox(ref.current!, (moving) => tickRef.current?.(moving));
+    return () => { win.cancelAnimationFrame(frame); stopWatching(); stopFollowing(); };
   }, [visible]);
 
   return (

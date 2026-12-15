@@ -22,7 +22,7 @@ import { useChatStore } from '../store/chatContext'
 import { chatService } from '../lib/chat'
 import { rendererLogger } from '../lib/log'
 import type { ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
-import { awaitsMe, friendRequestStatusKey, type FriendRequestEntry } from '../lib/requestHistory'
+import { awaitsMe, friendRequestStatusKey, type FriendRequestEntry, type RequestsTab } from '../lib/requestHistory'
 import { RequestDetailSheet } from './requests/RequestDetailSheet'
 import { useBackLayer } from './ui/sheetStack'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
@@ -198,7 +198,7 @@ const REQ_PANEL_F = 'gg-req-panel-friends'
 const REQ_PANEL_A = 'gg-req-panel-agents'
 const requestTabLabel = (label: string, count: number) => count > 0 ? `${label} ${count}` : label
 
-export function NewFriendsPanel({ onOpenGroupChat, onBack, focusGroups }: { onOpenGroupChat?: (group: ContactGroupChat) => void; onBack?: () => void; focusGroups?: boolean }) {
+export function NewFriendsPanel({ onOpenGroupChat, onBack, focus = 'f' }: { onOpenGroupChat?: (group: ContactGroupChat) => void; onBack?: () => void; focus?: RequestsTab }) {
   const { t } = useTranslation('contacts')
   useBackLayer(onBack) // 手机整页:安卓返回键 = 左上返回
   const {
@@ -218,7 +218,7 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack, focusGroups }: { onOp
   const readAgain = () => { void refreshRequests(); void decidedRequests.refresh() }
 
   // Tab state: 'f' = 好友 (Friends), 'a' = Agent — mirrors prototype #reqtabs data-reqtab values
-  const [activeTab, setActiveTab] = useState<'f' | 'a' | 'g'>(focusGroups ? 'g' : 'f')
+  const [activeTab, setActiveTab] = useState<RequestsTab>(focus)
   // Opening 「新的请求」 reads the requests again, group join requests and the people in them with them: someone who is
   // neither a friend nor in a conversation of mine changes name or picture and nobody tells me (@@@profile-read-on-show).
   useEffect(() => { void refreshRequests() }, [refreshRequests])

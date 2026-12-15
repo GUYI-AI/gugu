@@ -15,6 +15,7 @@ import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
 import { iosCalendarPermissionsAvailable } from '../mobile/ios-calendar/iosCalendarPermissionsAvailability'
 import { iosOwnerSnapshotEntry } from './mobileRuntimeRegistry'
 import { readIOSAppVersion } from './iosAppVersion'
+import { readPhoneFreeCreditsStatus } from '../mobile/phone-free-credits/phoneFreeCreditsStatus'
 
 const push = registerPlugin<{
   requestAuthorization(input: { expectedBinding: IOSOwnerBinding }): Promise<{ visibleAlertsAllowed: boolean }>
@@ -67,6 +68,7 @@ export const iosPlatform: AppPlatform = {
   saveFile: saveToDevice,
   shareToApps,
   getAppVersion: async () => readIOSAppVersion(),
+  readDeviceFreeCreditsStatus: readPhoneFreeCreditsStatus,
   writeClipboardText: async (string) => { await Clipboard.write({ string }) },
   subscribeAppForeground(listener, onError) {
     let active = true

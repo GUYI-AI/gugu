@@ -79,7 +79,7 @@ it('a group invitation row in the contacts modal shows who invites and to which 
 
 it('opens the existing desktop Requests page from an outside request without clicking the sidebar', async () => {
   harness = createReactHarness();
-  await renderWithAppProviders(harness, <ContactsPanel scanSeed={{ route: { nav: 'new_requests' }, token: 1 }} />, { contacts: {} });
+  await renderWithAppProviders(harness, <ContactsPanel scanSeed={{ route: { nav: 'new_requests', tab: 'g' }, token: 1 }} />, { contacts: {} });
   await expect.element(page.getByTestId('new-requests')).toBeInTheDocument();
 });
 
@@ -103,7 +103,7 @@ it('opens the same Requests page in the phone Partners stack', async () => {
   document.documentElement.setAttribute('data-phone-root', '');
   const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
   harness = createReactHarness();
-  await renderWithAppProviders(harness, <PhonePartnersPage user={user} active onPushedChange={vi.fn()} scanSeed={{ route: { nav: 'new_requests' }, token: 1 }} />, { contacts: {} });
+  await renderWithAppProviders(harness, <PhonePartnersPage user={user} active onPushedChange={vi.fn()} scanSeed={{ route: { nav: 'new_requests', tab: 'g' }, token: 1 }} />, { contacts: {} });
   await expect.element(page.getByRole('tab', { name: i18n.t('contacts:friendRequests.groupTab'), selected: true })).toBeInTheDocument();
   const back = harness.container.querySelector<HTMLElement>('[data-phone-header-row] [data-phone-header-round]')!;
   const header = back.closest('[data-phone-header-row]')!.getBoundingClientRect();

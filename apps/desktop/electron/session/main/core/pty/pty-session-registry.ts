@@ -1,12 +1,11 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import { ptyDataChannel, ptyExitChannel, ptyInputChannel } from '@shared/core/pty/ptyEvents';
+import { ptyDataChannel, ptyExitChannel } from '@shared/core/pty/ptyEvents';
 import { ptyStartedChannel } from '@shared/events/appEvents';
 import type { Pty, PtyDimensions, PtyExitInfo } from './pty';
 import { forgetPtyOutput, recordPtyOutput } from './pty-output-activity';
 import { PtyScreen, type PtyScreenSnapshot, type TerminalReportColors } from './pty-screen';
-import { forgetTerminalInputSession } from './terminal-input';
 import { createProviderBlockerDetector, createProviderReviewGateDetector } from '@main/core/sessions/provider-review-gate';
 import type { ProviderBlocker, ProviderReviewGate } from '@shared/core/sessions/sessionEvents';
 
@@ -45,7 +44,6 @@ function trailingTogglePrefix(text: string): string {
 
 class PtySessionRegistry {
   private ptyMap: Map<string, Pty> = new Map();
-  private ptyInputSubscriptions: Map<string, () => void> = new Map();
   /** 每条会话的屏幕;`preserveBufferOnExit` 的会话退出后留着,供之后才打开的视图看到最后的样子。 */
   private screens: Map<string, PtyScreen> = new Map();
   private activeConsumers: Set<string> = new Set();
@@ -74,8 +72,6 @@ class PtySessionRegistry {
     const preserveBufferOnExit = options.preserveBufferOnExit ?? false;
 
     // Clear the screen and consumer of a previous PTY at this ptySessionId (respawn)
-    this.ptyInputSubscriptions.get(ptySessionId)?.();
-    this.ptyInputSubscriptions.delete(ptySessionId);
     this.pendingFlushes.delete(ptySessionId);
     this.disposeScreen(ptySessionId);
     this.activeConsumers.delete(ptySessionId);
@@ -184,23 +180,12 @@ class PtySessionRegistry {
       if (preserveBufferOnExit) {
         // Partial cleanup: keep the screen so late-connecting renderers still see the final output
         this.ptyMap.delete(ptySessionId);
-        this.ptyInputSubscriptions.get(ptySessionId)?.();
-        this.ptyInputSubscriptions.delete(ptySessionId);
         this.pendingFlushes.delete(ptySessionId);
       } else {
         this.unregister(ptySessionId);
       }
     });
 
-    const off = events.on(
-      ptyInputChannel,
-      (data) => {
-        pty.write(data);
-      },
-      ptySessionId
-    );
-
-    this.ptyInputSubscriptions.set(ptySessionId, off);
     events.emit(ptyStartedChannel, { id: ptySessionId });
   }
 
@@ -212,13 +197,10 @@ class PtySessionRegistry {
       events.emit(ptyExitChannel, exitInfo, ptySessionId);
     }
     this.ptyMap.delete(ptySessionId);
-    this.ptyInputSubscriptions.get(ptySessionId)?.();
-    this.ptyInputSubscriptions.delete(ptySessionId);
     this.pendingFlushes.delete(ptySessionId);
     this.disposeScreen(ptySessionId);
     this.activeConsumers.delete(ptySessionId);
     this.metadata.delete(ptySessionId);
-    forgetTerminalInputSession(ptySessionId);
   }
 
   get(ptySessionId: string): Pty | undefined {

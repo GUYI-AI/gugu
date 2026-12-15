@@ -66,7 +66,7 @@ export function deliveryFactsId(messageId: string): string {
 
 type DeliveryFactEntry = {
   /** Suffix of the `transcript.deliveryFact.*` translation key. */
-  key: 'at' | 'sender' | 'route' | 'whisperTo' | 'viaApp' | 'thread' | 'message' | 'listen' | 'then' | 'replyTo' | 'threadContext' | 'messageContext';
+  key: 'at' | 'sender' | 'route' | 'whisperTo' | 'viaApp' | 'message' | 'listen' | 'then' | 'replyTo' | 'messageContext';
   value: string;
 };
 
@@ -89,14 +89,12 @@ function deliveryFactEntries(facts: DeliveryReadFacts, translate: ChatTranslator
   );
   push('whisperTo', facts.whisperTo);
   push('viaApp', facts.viaApp);
-  push('thread', facts.thread);
   push('message', facts.messageId);
   push('listen', facts.listenMode);
   push('then', facts.then);
   // session-direct 只带发信方说的那条 msg(没有预览);chat 带被引用的整条。
   push('replyTo', facts.inReplyTo);
   if (facts.replyTo) push('replyTo', `${facts.replyTo.messageId} (${facts.replyTo.from ?? facts.replyTo.fromId})`);
-  push('threadContext', facts.threadContext);
   push('messageContext', facts.messageContext);
   return entries;
 }

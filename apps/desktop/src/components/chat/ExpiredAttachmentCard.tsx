@@ -12,7 +12,7 @@ import { useToast } from '../toastContext'
 import { Button } from '../ui/Button'
 import { FileAttachmentCard } from './FileAttachmentCard'
 
-/** Re-upload is an ordinary new send, with the original message's audience and thread. `children`: shown instead of the card (an image's preview). */
+/** Re-upload is an ordinary new send, with the original message's audience. `children`: shown instead of the card (an image's preview). */
 export function ExpiredAttachmentCard({ meta, messageId, isMine, children }: { meta: ParsedAttachment; messageId: string; isMine: boolean; children?: ReactNode }) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
@@ -33,8 +33,7 @@ export function ExpiredAttachmentCard({ meta, messageId, isMine, children }: { m
       if (status.status !== 'expired') throw new Error(t('attachmentView.fileUnavailable'))
       const local = picked ?? await localAttachmentCopy(status.sha256)
       if (!local) { setNeedsOriginal(true); return }
-      await sendAttachmentsToChat(original.chat_id, [new File([local], attachment.fileName, { type: attachment.mimeType })], { toUserIds: original.to_user_ids, isWhisper: original.is_whisper,
-        threadRootId: original.thread_root_id ?? (original.is_thread_root ? original.id : null) })
+      await sendAttachmentsToChat(original.chat_id, [new File([local], attachment.fileName, { type: attachment.mimeType })], { toUserIds: original.to_user_ids, isWhisper: original.is_whisper })
       await attachmentState.refresh()
     } catch (error) {
       toast(messageForUser(error, { fallback: t('attachmentView.fileUnavailable'), scope: 'chat/attachment' }), 'error')

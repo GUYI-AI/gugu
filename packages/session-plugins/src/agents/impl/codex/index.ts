@@ -1,3 +1,4 @@
+import { tomlString } from './toml-string';
 import { CODEX_AUTH_CONNECTIONS } from '../../connection-capabilities';
 import { platformModel } from './platform-model';
 import {
@@ -64,10 +65,6 @@ function parseMcpFragment(raw: string | undefined): Record<string, unknown> | nu
 
 function codexBinaryForSpawn(ctx: { cli: string; env: Record<string, string> }): string {
   return ctx.env.GUGU_CODEX_BIN?.trim() || ctx.cli;
-}
-
-function tomlString(value: string): string {
-  return JSON.stringify(value);
 }
 
 function codexAppServerPlatformArgs(platform: AcpPlatformInjection): string[] {
