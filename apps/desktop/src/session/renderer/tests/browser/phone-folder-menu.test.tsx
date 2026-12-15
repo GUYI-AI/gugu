@@ -21,6 +21,10 @@ import '@/mobile/phone-look.css'
 // The real New agent page and folder tree at phone widths; only devices, mounts, the remembered folder and the host answer.
 type Last = { deviceId: string; path: string } | undefined
 const fixture = vi.hoisted(() => ({ owner: '', devices: [] as unknown[], mounts: [] as unknown[], last: undefined as unknown, listed: [] as string[] }))
+vi.mock('@/platform', async original => {
+  const { platform } = await original<typeof import('@/platform')>()
+  return { platform: { ...platform, capabilities: { ...platform.capabilities, phoneAgentHost: true } } }
+})
 vi.mock('@/store/auth', async original => ({ ...await original<object>(), useAuth: () => ({ user: { id: fixture.owner } }) }))
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: fixture.devices, phones: [] }) }))
 vi.mock('@/components/session-watch/useMachineLabel', () => ({ useMachineLabel: () => ({ label: (device: { label: string }) => device.label, isHome: () => false }) }))
@@ -59,7 +63,7 @@ const use = () => [...sheet().querySelectorAll('button')].find(button => button.
 const inside = (inner: Element, outer: Element) => { const a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect(); return a.height > 0 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1 }
 const whole = (element: Element) => [element, ...element.querySelectorAll('*')].every(one => !(one instanceof HTMLElement) || getComputedStyle(one).textOverflow !== 'ellipsis' || one.scrollWidth <= one.clientWidth)
 
-async function open(devices: object[], { mounts = [], last, width = 360, height = 780, scale }: { mounts?: object[]; last?: Last; width?: number; height?: number; scale?: number } = {}) {
+async function open(devices: object[], { mounts = [], last, width = 360, height = 780, scale, group }: { group?: { chatId: string; name: string }; mounts?: object[]; last?: Last; width?: number; height?: number; scale?: number } = {}) {
   await page.viewport(width, height); setLocalePreference('en-US')
   Object.assign(fixture, { devices, mounts, last })
   if (scale) document.documentElement.style.setProperty('--text-scale', String(scale))
@@ -68,7 +72,7 @@ async function open(devices: object[], { mounts = [], last, width = 360, height 
   host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--ta-panel-bg)'
   root = createRoot(host)
   root.render(<ThemeProvider><LocalizationProvider><SessionUiTheme theme="light"><MessageProvider locale="en-US" translate={translateSessionMessage}>
-    <CreateSessionPage onCreated={() => {}} />
+    <CreateSessionPage agentCardGroup={group} onCreated={() => {}} />
   </MessageProvider></SessionUiTheme></LocalizationProvider></ThemeProvider>)
   await until('the folder control', () => !!part('agent-watch-create-folder'))
 }
@@ -124,6 +128,17 @@ it('with no computer online the menu does not open and the page says why', async
   await open([computer('laptop (work)', false)])
   await expect.element(page.getByTestId('phone-task-folder-missing')).toHaveTextContent('No computers are online')
   await expect.element(page.getByTestId('agent-watch-create-folder')).toBeDisabled()
+})
+
+it('shows phone setup for a standalone agent when no computer is available', async () => {
+  await open([])
+  await expect.element(page.getByTestId('agent-watch-setup-phone')).toBeVisible()
+})
+
+it('does not offer phone setup when the agent needs a group folder', async () => {
+  await open([], { group: { chatId: 'group', name: 'Project' } })
+  await expect.element(page.getByTestId('phone-task-folder-missing')).toHaveTextContent('Once one is online, choose a folder on it here.')
+  expect(part('agent-watch-setup-phone')).toBeNull()
 })
 
 it('folders used before come first, each with its computer; another folder is one fixed row under them', async () => {
