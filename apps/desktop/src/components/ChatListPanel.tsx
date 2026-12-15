@@ -465,7 +465,8 @@ export function ChatListPanel({
     const popped = poppedRow === null ? -1 : rows.findIndex((row) => row.id === poppedRow)
     const from = popped >= 0 ? popped : litAt(rows)
     const target = pick(rows, from)
-    if (!target) return false
+    // The list owns the key even when no row matches. Passing it on can scroll the chat or move the caret.
+    if (!target) return true
     if (popOut) {
       // Out of a pop-out the main window comes back to the front; a row drawn in another pop-out raises that one after it.
       raiseWindow(window)

@@ -566,8 +566,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
 
   useMarkSeenWhenShown(sessionStore, visibility.shown && !store?.isTransient, store?.sessionId);
 
-  // ⌘↑ / ⌘↓ in a focused transcript scroll it to the top / the latest message. From a text field the key is not the
-  // transcript's: the command declines and the same chord walks the conversation list (session.previous / next).
+  // Jump to latest also works from the composer. ⌘↑/⌘↓ belong to the sidebar by default.
   useCommandProvider({
     scopeId: 'session-sub',
     isActive: (element) => !!store && !!element && !!rootRef.current?.contains(element),

@@ -32,17 +32,38 @@ let harness: ReturnType<typeof createReactHarness>;
 const cleanups: Array<() => void> = [];
 afterEach(() => { cleanups.splice(0).reverse().forEach((cleanup) => cleanup()); harness?.cleanup(); raise.raiseWindow.mockClear(); });
 
-function press(doc: Document, key: 'ArrowUp' | 'ArrowDown'): void {
+function press(doc: Document, key: string, shiftKey = false): KeyboardEvent {
   const mac = isMacHost();
-  doc.body.dispatchEvent(new KeyboardEvent('keydown', { key, view: doc.defaultView, bubbles: true, cancelable: true, metaKey: mac, ctrlKey: !mac }));
+  const event = new KeyboardEvent('keydown', { key, shiftKey, view: doc.defaultView, bubbles: true, cancelable: true, metaKey: mac, ctrlKey: !mac });
+  doc.body.dispatchEvent(event);
+  return event;
 }
 
-it('walks on from the row a pop-out holds and brings the main window back', async () => {
+async function renderList(activeChatId: string) {
   const setActiveChatId = vi.fn();
   harness = createReactHarness();
   await renderWithAppProviders(harness, createNode('div', null,
     createNode(KeyboardDispatcher), createNode(ChatListPanel, { activeTab: 'chats', placement: 'page' })),
-  { chat: { chats: rows, activeChatId: 'first', setActiveChatId } });
+  { chat: { chats: rows, activeChatId, setActiveChatId } });
+
+  return setActiveChatId;
+}
+
+it.each([
+  ['first', 'ArrowUp', false],
+  ['last', 'ArrowDown', false],
+  ['middle', 'ArrowUp', true],
+  ['middle', 'ArrowDown', true],
+  ['middle', '9', false],
+] as const)('consumes a missing target from %s (Mod+%s, shift=%s)', async (activeChatId, key, shift) => {
+  const setActiveChatId = await renderList(activeChatId);
+  expect(press(document, key, shift).defaultPrevented).toBe(true);
+  expect(setActiveChatId).not.toHaveBeenCalled();
+  expect(raise.raiseWindow).not.toHaveBeenCalled();
+});
+
+it('walks on from the row a pop-out holds and brings the main window back', async () => {
+  const setActiveChatId = await renderList('first');
 
   const frame = document.body.appendChild(document.createElement('iframe'));
   cleanups.push(() => frame.remove());
