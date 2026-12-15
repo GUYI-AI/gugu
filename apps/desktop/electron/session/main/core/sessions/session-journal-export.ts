@@ -1,5 +1,5 @@
 import { existsSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type Database from 'better-sqlite3';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { JournalLine } from '@gugu/session-core/session-record';
@@ -17,7 +17,7 @@ const DONE = 'session-journal-export.done';
  * crash halfway runs it again next start, and a second run adds nothing (`mergeIntoJournal` keeps one line per id).
  * It throws when it cannot finish: the start stops before the table is dropped.
  */
-export async function exportStoredTurnsToJournals(sqlite: Database.Database, userData: string): Promise<void> {
+export async function exportStoredTurnsToJournals(sqlite: Database.Database, userData = dirname(sqlite.name)): Promise<void> {
   const done = join(userData, DONE);
   if (existsSync(done)) return;
   const table = sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_turns'").get();

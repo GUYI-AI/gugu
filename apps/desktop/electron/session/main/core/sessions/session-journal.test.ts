@@ -8,10 +8,12 @@ import { createSessionRecordSource, createSessionTimeline, emptyRecordSource } f
 
 const mocks = vi.hoisted(() => ({ userData: '', receipts: [] as unknown[] }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData } }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataDir: () => mocks.userData }));
 vi.mock('@main/db/client', () => ({ db: {} }));
 vi.mock('@main/db/schema', () => ({ sessions: {} }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('./native-prompt-receipts', () => ({ keepNativePromptReceipts: (sessionId: string, turn: unknown) => mocks.receipts.push({ sessionId, turn }) }));
+vi.mock('./session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
 const { commitLeftRunningTurns, journalCommittedTurn, journalLocator, journalTurns, keepHistoryAcrossRestart, keepRunningTurn, onJournalWritten, revertJournal } = await import('./session-journal');

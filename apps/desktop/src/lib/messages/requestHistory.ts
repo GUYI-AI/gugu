@@ -2,6 +2,9 @@ import type { FriendRequest } from '@gugu/core/shared/types/contacts'
 
 export type FriendRequestEntry = { request: FriendRequest; direction: 'received' | 'sent' }
 
+/** The tabs of 「新的请求」 on the phone: 好友 (friends), 智能体 (a request with an Agent on either side), 群聊 (groups). */
+export type RequestsTab = 'f' | 'a' | 'g'
+
 /** 等我处理 = 收到的、还待处理的;页签角标只数它。 */
 export const awaitsMe = ({ request, direction }: FriendRequestEntry) => direction === 'received' && request.status === 'pending'
 

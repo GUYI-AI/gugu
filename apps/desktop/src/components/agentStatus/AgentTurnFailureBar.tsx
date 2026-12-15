@@ -31,7 +31,6 @@ import type { MemberProfileCardModel } from '../MemberProfileCard'
 
 type AgentTurnFailureSlotProps = {
   chatId: string | null
-  threadRootId: string | null
   profiles: Record<string, { displayName?: string | null; avatar?: string | null; membership?: MemberProfileCardModel['membership'] } | undefined>
 }
 
@@ -50,8 +49,8 @@ export function AgentConversationNoticeSlot({
   )
 }
 
-function AgentTurnFailureSlot({ chatId, threadRootId, profiles }: AgentTurnFailureSlotProps) {
-  return chatId ? <AgentFailureNotice scope={{ chatId, threadRootId }} profiles={profiles} /> : null
+function AgentTurnFailureSlot({ chatId, profiles }: AgentTurnFailureSlotProps) {
+  return chatId ? <AgentFailureNotice scope={{ chatId }} profiles={profiles} /> : null
 }
 
 /**

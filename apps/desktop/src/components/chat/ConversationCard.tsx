@@ -53,7 +53,7 @@ export function ConversationCard({ avatar, name, subtitle, onRename, notify, act
           {subtitle ? <div className="flex min-w-0 items-center gap-[6px] truncate text-[length:var(--font-caption)] leading-[18px] text-[var(--muted-fg)]">{subtitle}</div> : null}
         </div>
       </div>
-      {notify ? <CardRow icon={<Bell size={16} />} label={t('conversationCard.notifications')} testId="conversation-card-notify" run={() => notify.set(!notify.on)}
+      {notify ? <CardRow icon={<Bell size={16} />} label={t('conversationCard.notifications')} testId="conversation-card-notify" className="max-[719px]:min-h-11" run={() => notify.set(!notify.on)}
         end={<DetailsSwitch on={notify.on} onChange={notify.set} label={t('conversationCard.notifications')} />} /> : null}
       {action ? <CardRow {...action} /> : null}
       <div className="mx-[10px] my-1 h-px bg-[var(--border)]" />

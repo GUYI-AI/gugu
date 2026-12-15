@@ -14,7 +14,7 @@ export function sentFileGroups(turn: TranscriptTurn, inputs = turnInputs(turn)) 
     if (!attachments.length) continue;
     for (const attachment of attachments) seen.add(attachment.messageId);
     const to = messageSendTargetOf(item, inputs);
-    const destination = (target: typeof to) => target && [target.conversationId ?? target.chatId, target.threadRootId, target.whisper];
+    const destination = (target: typeof to) => target && [target.conversationId ?? target.chatId, target.whisper];
     if (previous && to && JSON.stringify(destination(previous.to)) === JSON.stringify(destination(to))) {
       previous.attachments.push(...attachments);
       previous.last = item;

@@ -9,9 +9,9 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { app } from 'electron';
+import { sessionDataDir } from '@main/db/session-data-dir';
 
-/** 存档目录名。放在 app 自己的 userData 下，与用户的项目目录无关。 */
+/** 存档目录名。放在这个账号的会话数据目录下（session-data-dir.ts），与用户的项目目录无关。 */
 const DIRECTORY_NAME = 'session-timeline-archive';
 
 let rootDir: string | null = null;
@@ -25,7 +25,7 @@ function root(): string | null {
   if (resolved) return rootDir;
   resolved = true;
   try {
-    rootDir = join(app.getPath('userData'), DIRECTORY_NAME);
+    rootDir = join(sessionDataDir(), DIRECTORY_NAME);
   } catch {
     rootDir = null;
   }

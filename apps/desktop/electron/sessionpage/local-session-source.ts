@@ -2,11 +2,12 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createLocalSessionIndex, engineIdForAgentType, readLocalTranscript, TRANSCRIPT_SOURCE_IDS } from '@gugu/core'
 import type { LocalSessionIndex, ManagedSessions, TranscriptScanOptions, TranscriptSource } from '@gugu/core'
-import { nativeHomeRoots, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers'
+import { localOsErrorFields, nativeHomeRoots, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers'
 import { pluginRegistry, requireNativeHome } from '@gugu/session-plugins/agents'
 import type { AppSessionRead, AppSessionReadOptions } from '../../src/session/shared/extensions/app-sessions'
 import { sessionPageNumber } from '../../src/session/shared/extensions/app-sessions'
 import { createLocalSessionPreviewClient } from './local-session-preview-client'
+import { createLogger } from '../lib/logger'
 
 // @@@sessionpage 导入本机会话 (spec session-page-import)：宿主侧的实现，注入给会话页。
 //
@@ -77,13 +78,25 @@ export function transcriptScanOptions(
   for (const source of TRANSCRIPT_SOURCE_IDS) {
     const providerId = engineIdForAgentType(source)
     if (!providerId) throw new Error(`transcript source '${source}' has no engine id`)
-    nativeHomes[source] = nativeHomeRoots(requireNativeHome(providerId), env, osHomeDir)
-    const bundle = pluginRegistry.get(providerId)?.capabilities.sessionBundle
-    const managed = bundle && resolveAgentHome({
-      providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-      guguHome: env.GUGU_HOME ?? '', osHomeDir, sourceEnv: env,
-    })
-    managedHomes[source] = managed ? [managed.configRoot] : []
+    try {
+      nativeHomes[source] = nativeHomeRoots(requireNativeHome(providerId), env, osHomeDir, (error) => {
+        createLogger('sessionpage/local-sessions').warn({ source, error: error instanceof Error ? error.name : typeof error, ...localOsErrorFields(error) },
+          'Could not resolve the default configuration root; scanning the other roots')
+      })
+      const bundle = pluginRegistry.get(providerId)?.capabilities.sessionBundle
+      const managed = bundle && resolveAgentHome({
+        providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
+        guguHome: env.GUGU_HOME ?? '', osHomeDir, sourceEnv: env,
+      })
+      managedHomes[source] = managed ? [managed.configRoot] : []
+    } catch (error) {
+      // One harness whose roots cannot be resolved (no profile folder for the account) is left out of the scan, loudly;
+      // ❌ it does not stop the others or the host's start.
+      createLogger('sessionpage/local-sessions').error({ source, error: error instanceof Error ? error.message : String(error) },
+        'Could not resolve this harness\'s configuration roots; its sessions are not listed')
+      nativeHomes[source] = []
+      managedHomes[source] = []
+    }
   }
   return { nativeHomes, managedHomes }
 }

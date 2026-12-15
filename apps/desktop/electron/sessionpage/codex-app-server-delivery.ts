@@ -1822,7 +1822,6 @@ export class CodexAppServerSession {
           engineId: 'codex-app-server',
           agentUserId: this.agentKey,
           conversationId: this.sessionId,
-          threadRootId: null,
           cwd,
           command: launch.command,
           args: launch.args,
@@ -2300,7 +2299,6 @@ export class CodexAppServerSession {
           await deleteEnginePidfile(
             this.agentKey,
             this.sessionId,
-            null,
             this.pidfilePgid,
           )
         }

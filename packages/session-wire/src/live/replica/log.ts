@@ -1,3 +1,4 @@
+import { byteLength } from '../log/utf8';
 import { Emitter, type PendingLease, type Unsubscribe } from '@gugu/session-shared';
 import type { LiveLogClientHandle } from '../../api/client';
 import type { LiveLogEndpointDef, LiveLogKey } from '../../api/define';
@@ -166,11 +167,6 @@ function asReadableLogStore(store: LogSink | undefined): LogStore | undefined {
   return typeof candidate.text === 'function' ? (store as LogStore) : undefined;
 }
 
-const encoder = new TextEncoder();
-
-function byteLength(text: string): number {
-  return encoder.encode(text).byteLength;
-}
 
 export function isLiveLogReplica(value: unknown): value is LiveLogReplica {
   return (

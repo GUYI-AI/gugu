@@ -15,7 +15,7 @@ export type DirectoryPreview = {
   singleChildDirectoryChain: DirectoryPreviewSegment[];
 };
 
-export type FileNodeBase = {
+type FileNodeBase = {
   id: NodeId;
   path: string;
   name: string;

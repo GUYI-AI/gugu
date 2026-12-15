@@ -5,7 +5,7 @@
 import { TOO_OLD_CODES, cloudWakeFailureText, type Translate } from '@renderer/features/remote-hosts/connection-status';
 import type { CloudComputerWakeFailure } from '@/session/shared/remote-hosts';
 
-export type DeviceScopeNoticeKind = 'offline' | 'server-too-old' | 'unreachable' | 'failed' | 'waking';
+type DeviceScopeNoticeKind = 'offline' | 'server-too-old' | 'unreachable' | 'failed' | 'waking';
 
 export type DeviceScopeNotice = {
   kind: DeviceScopeNoticeKind;

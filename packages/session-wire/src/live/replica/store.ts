@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import type { LiveFollowerApplyResult, LiveMaterializer } from '../follower';
 import type { LiveSnapshot, LiveUpdate } from '../protocol';
 import { applyPatches, type Patch } from '../state/immer-setup';
+import { isProductionBuild } from '../../util/production-build';
 
 export interface StateStore<T> {
   reset(data: T): void;
@@ -46,7 +47,7 @@ export function createStateMaterializer<T>(
     apply(update: LiveUpdate): LiveFollowerApplyResult {
       try {
         store.apply(update.delta as Patch[]);
-        if (!schema || readNodeEnv() === 'production') return { ok: true };
+        if (!schema || isProductionBuild()) return { ok: true };
         const parsed = schema.safeParse(store.serialize());
         return parsed.success
           ? { ok: true }
@@ -56,8 +57,4 @@ export function createStateMaterializer<T>(
       }
     },
   };
-}
-
-function readNodeEnv(): string | undefined {
-  return typeof process !== 'undefined' ? process.env['NODE_ENV'] : undefined;
 }

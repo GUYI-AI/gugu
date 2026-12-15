@@ -54,6 +54,29 @@ describe('leaving an archived agent: where the person lands', () => {
     expect(appState.navigation.currentViewId).toBe('new-session');
   });
 
+  it('forgets it as the last session too, so an emptied screen cannot put it back', () => {
+    screenLayout.show(session('agent'));
+    viewing('agent');
+    leaveSessionView('agent');
+    expect(appState.navigation.viewParamsStore.session).toBeUndefined();
+  });
+
+  it('archived while the person is in a group: the last-session pointer and its parked split both let go of it', () => {
+    screenLayout.show(session('other'));
+    screenLayout.showBeside({ projectId: 'p', sessionId: 'agent' });
+    viewing('agent');
+    appState.navigation.navigate('chat', { chatId: 'group' });
+    screenLayout.show(chat('group'));
+    // Control: the split is parked with it, and the pointer still names it.
+    expect(screenLayout.parkedContents).toContainEqual(session('agent'));
+    expect((appState.navigation.viewParamsStore.session as { sessionId?: string }).sessionId).toBe('agent');
+    leaveSessionView('agent');
+    expect(screenLayout.parkedContents).not.toContainEqual(session('agent'));
+    expect(appState.navigation.viewParamsStore.session).toBeUndefined();
+    expect(blocksOn()).toEqual([chat('group')]);
+    expect(appState.navigation.currentViewId).toBe('chat');
+  });
+
   it('a screen with other blocks: only its block goes and the screen stays', () => {
     screenLayout.show(session('other'));
     screenLayout.showBeside({ projectId: 'p', sessionId: 'agent' });
