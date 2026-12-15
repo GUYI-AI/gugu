@@ -3,6 +3,8 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { until } from '../../../../../../tests/support/awaitCondition';
+import type { FileChangesEvent } from '@shared/core/fs/fsEvents';
 import { MarkdownRenderer } from '@renderer/lib/ui/markdown-renderer';
 
 vi.mock('@renderer/lib/hooks/useTheme', () => ({
@@ -24,16 +26,18 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
 // Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
 vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 
-const images = vi.hoisted(() => ({ readImage: vi.fn() }));
+const images = vi.hoisted(() => ({
+  readImage: vi.fn(),
+  watch: vi.fn(async (..._args: unknown[]) => {}),
+  unwatch: vi.fn(async () => {}),
+  listen: vi.fn((_machine: string | null, _topic: { name: string }, _receive: (event: FileChangesEvent) => void) => vi.fn()),
+}));
 vi.mock('@renderer/features/sessions/workspace-backend/workspace-backend', () => ({
-  workspaceRpc: () => ({ files: { readImage: images.readImage } }),
-  workspaceEvents: { on: () => () => {} },
+  workspaceRpc: () => ({ files: images }),
 }));
 
 vi.mock('@renderer/lib/ipc', () => ({
-  events: {
-    on: vi.fn(() => () => {}),
-  },
+  onMachineEvent: images.listen,
   rpc: {
     app: {
       openExternal: vi.fn(),
@@ -64,7 +68,7 @@ describe('MarkdownRenderer', () => {
     dom.window.close();
   });
 
-  it('a workspace image read before, its re-read failed: the image stays and the failure is said beside it', async () => {
+  it('watches a Markdown image while mounted and keeps it visible when a disk refresh fails', async () => {
     const { followRendererSession } = await import('@/lib/replica');
     const { workspaceImage } = await import('@renderer/features/sessions/workspace-backend/workspace-image');
     followRendererSession('SIGNED_IN', 'account-1');
@@ -75,10 +79,22 @@ describe('MarkdownRenderer', () => {
     expect(container.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
     expect(container.querySelector('[data-refresh-failed]')).toBeNull();
     images.readImage.mockResolvedValue({ success: false, error: 'disk gone' });
-    await act(async () => { await workspaceImage.refresh('p', 'w', 'chart.png').catch(() => undefined); });
+    expect(images.watch).toHaveBeenCalledExactlyOnceWith('p', { workspaceId: 'w', kind: 'file', path: 'chart.png' }, expect.any(String));
+    const id = images.watch.mock.calls[0]![2];
+    expect(images.listen).toHaveBeenCalledOnce();
+    const [, topic, receive] = images.listen.mock.calls[0]!;
+    expect(topic.name).toBe('files:changes.' + id);
+    await act(async () => {
+      receive({ projectId: 'p', workspaceId: 'w', update: { kind: 'resync' } });
+      await until('image reread settled', () => !workspaceImage.isFetching('p', 'w', 'chart.png'));
+    });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(container.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
     expect(container.querySelector('[data-refresh-failed]')).not.toBeNull();
+    expect(images.unwatch).not.toHaveBeenCalled();
+    act(() => root.render(null));
+    expect(images.unwatch).toHaveBeenCalledExactlyOnceWith('p', id);
+    expect(images.listen.mock.results[0]!.value).toHaveBeenCalledOnce();
   });
 
   it.each(['comfortable', 'compact'] as const)(
