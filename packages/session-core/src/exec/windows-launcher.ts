@@ -344,7 +344,7 @@ export function resolveWindowsHandoffLaunch(
   if (!env) return null;
 
   const target = expandShimDirectory(match[1]!, shimPath);
-  const exists = options.exists ?? defaultExists;
+  const exists = options.exists ?? existsSync;
   return exists(target) ? { program: target, env } : null;
 }
 
@@ -357,7 +357,7 @@ export function resolveWindowsHandoffLaunch(
  */
 export const diskWindowsShimReader: WindowsShimReader = {
   readShim: (shimPath) => defaultReadShim(shimPath),
-  exists: (candidate) => defaultExists(candidate),
+  exists: (candidate) => existsSync(candidate),
 };
 
 /**
@@ -381,13 +381,5 @@ function defaultReadShim(shimPath: string): string | null {
     return readFileSync(shimPath, 'utf8');
   } catch {
     return null;
-  }
-}
-
-function defaultExists(candidate: string): boolean {
-  try {
-    return existsSync(candidate);
-  } catch {
-    return false;
   }
 }
