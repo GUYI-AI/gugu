@@ -150,7 +150,7 @@ describe('shared ACP prompt admission', () => {
       messageId: `msg:human-${index}`, at: '2026-10-24 20:00 UTC', content,
     }));
     const deliveries = [];
-    for (const text of envelopes) deliveries.push(await injectEmdashPromptDetached('conv-1', text));
+    for (const text of envelopes) deliveries.push(await injectEmdashPromptDetached('conv-1', text, { origin: 'manual' }));
     const state = runtime.getSessionState('conv-1');
     expect(state.queuedPrompts.map(prompt => prompt.origin)).toEqual(['manual', 'manual']);
     await finish();
@@ -167,7 +167,7 @@ describe('shared ACP prompt admission', () => {
       at: '2026-10-24 20:00 UTC', content,
     }));
     const deliveries = [];
-    for (const text of envelopes) deliveries.push(await injectEmdashPromptDetached('conv-1', text));
+    for (const text of envelopes) deliveries.push(await injectEmdashPromptDetached('conv-1', text, { origin: 'communication' }));
     await finish();
     await Promise.all(deliveries.map(delivery => delivery.completion));
     await harness.agent.called('prompt', 2);
