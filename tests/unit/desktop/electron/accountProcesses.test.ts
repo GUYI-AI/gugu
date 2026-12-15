@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import { accountDirectory, createAccountProcesses, type AccountProcessesDeps } from '../../../../apps/desktop/electron/account-process/account-processes'
 
 // A stand-in for the server entry's `desktop-account` command, speaking its protocol: the first stdin line; `needs-grant`
@@ -140,7 +141,7 @@ describe('the window following its sign-in', () => {
     vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: {} }))
     const { createAccountProcessHost } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
     let signedIn: string | null = A
-    const host = createAccountProcessHost(processes, () => signedIn)
+    const host = createAccountProcessHost(processes, () => signedIn, () => { throw new Error('nothing fails here') })
     await host.accountChanged()
     signedIn = B
     await host.accountChanged()
@@ -151,5 +152,25 @@ describe('the window following its sign-in', () => {
     expect(processes.running()).toEqual([A])
     expect(existsSync(path.join(accountDirectory(deps.userData, B), 'server-session.enc'))).toBe(false)
     expect(existsSync(path.join(accountDirectory(deps.userData, A), 'server-session.enc'))).toBe(true)
+  })
+
+  // Without a keychain the account does not run, and the person is told why on the window, not only in the log.
+  it('shows on the window why an account cannot run', async () => {
+    vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: {}, dialog: {} }))
+    const { createAccountProcessHost, showAccountProcessFailure } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
+    deps.seal = { ...deps.seal, available: () => false }
+    const failures: unknown[] = []
+    await createAccountProcessHost(createAccountProcesses(deps), () => A, (_account, error) => failures.push(error)).accountChanged()
+    expect(failures).toHaveLength(1)
+    const shown: object[] = []
+    const window = { isDestroyed: () => false }
+    const copy = hostCatalog('en-US').accountProcess
+    const dialog = { showMessageBox: async (_win: unknown, options: object) => { shown.push(options); return { response: 0, checkboxChecked: false } } }
+    showAccountProcessFailure(failures[0], { window: () => window as never, copy: () => copy, dialog: dialog as never })
+    showAccountProcessFailure(new Error('no report within 60000 ms'), { window: () => window as never, copy: () => copy, dialog: dialog as never })
+    expect(shown).toEqual([
+      { type: 'error', message: copy.title, detail: copy.keychainUnavailable },
+      { type: 'error', message: copy.title, detail: 'no report within 60000 ms' },
+    ])
   })
 })

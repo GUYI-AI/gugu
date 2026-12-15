@@ -473,6 +473,8 @@ const rendererAccountKnown = Promise.withResolvers<void>()
 const accountProcessHost = createDesktopAccountProcessHost({
   accountId,
   getAuth: async () => (state.authProvider ? state.authProvider.getAuth() : null),
+  window: () => state.mainWindow,
+  copy: () => hostCopy().accountProcess,
 })
 
 const cloudComputerClient = createCloudComputerClientHost(readAuth)

@@ -48,6 +48,11 @@ export type AccountProcessesDeps = {
   stopTimeoutMs?: number
 }
 
+/** No system keychain to seal the account's key: the account process is never started without it (no plain fallback). */
+export class KeychainUnavailableError extends Error {
+  override readonly name = 'KeychainUnavailableError'
+}
+
 export type RunningAccount = { accountId: string; pid: number; socket: string; startedMs: number }
 
 type Entry = { child: ChildProcess | null; ready: Promise<RunningAccount>; exited: Promise<void> }
@@ -71,7 +76,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
 
   /** The account's key: made once, kept only sealed by the system keychain in the window's own directory. */
   function accountKey(accountId: string): string {
-    if (!deps.seal.available()) throw new Error('The system keychain is not available, so no account key can be kept')
+    if (!deps.seal.available()) throw new KeychainUnavailableError('The system keychain is not available, so no account key can be kept')
     const file = accountKeyFile(deps.userData, accountId)
     if (existsSync(file)) return deps.seal.decrypt(readFileSync(file))
     mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
