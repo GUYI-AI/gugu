@@ -1,61 +1,66 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 
-const MEASURED_PANEL_FALLBACK = 296
+const DEFAULT_PICKER_HEIGHT = 296
 
 /** A picker fills only the part of the keyboard slot that the system IME is not occupying. */
 export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, close: () => void) {
   const viewport = useContext(PhoneViewportContext)
-  const openHeight = viewport?.viewportHeight
-  const frame = useRef({ width: 0, closedHeight: 0, imeVisible: false })
+  const height = enabled ? viewport?.viewportHeight ?? 0 : 0
+  const [frame, setFrame] = useState({ width: 0, closedHeight: 0, occupiedHeight: 0 })
+  const [pickerHeight, setPickerHeight] = useState(0)
+  const [handoff, setHandoff] = useState<'waiting' | 'released' | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [heights, setHeights] = useState({ pickerHeight: MEASURED_PANEL_FALLBACK, occupiedHeight: 0 })
-  const [returning, setReturning] = useState(false)
   const resetTimer = useCallback(() => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = null
   }, [])
   const cancelReturn = useCallback(() => {
     resetTimer()
-    setReturning(false)
+    setHandoff(null)
   }, [resetTimer])
-  const completeReturn = useCallback(() => {
-    cancelReturn()
-    close()
-  }, [cancelReturn, close])
+
+  // The shell and tray must lay out in one commit: keyboardFollow reads the dock in its layout effect.
+  const width = window.innerWidth
+  const closedHeight = width === frame.width ? Math.max(frame.closedHeight, height) : height
+  const visible = viewport?.keyboardVisible ?? viewport?.inputFocused
+  // The keyboard may resize before it reports visibility, including after a tray has started to fall.
+  const occupied = visible || frame.occupiedHeight > 0 || (handoff && viewport?.inputFocused)
+  const occupiedHeight = height && occupied ? closedHeight - height : 0
+  useLayoutEffect(() => {
+    if (!height) return
+    if (width !== frame.width || closedHeight !== frame.closedHeight || occupiedHeight !== frame.occupiedHeight) {
+      setFrame({ width, closedHeight, occupiedHeight })
+    }
+    if (!handoff && visible && !panelOpen && occupiedHeight > frame.occupiedHeight) setPickerHeight(occupiedHeight)
+  }, [height, width, closedHeight, occupiedHeight, frame, handoff, visible, panelOpen])
 
   useLayoutEffect(() => {
-    if (!enabled || !openHeight) return
-    const previous = frame.current
-    const width = window.innerWidth
-    const visible = viewport?.keyboardVisible === true || (viewport?.keyboardVisible == null && !!viewport?.inputFocused)
-    const closed = width !== previous.width ? openHeight : Math.max(previous.closedHeight, openHeight)
-    // A focus/IME notification can precede the resize in either direction. Keep measuring that resize to the end.
-    // On the way back to the editor, Android may resize before it reports the keyboard.
-    const handingOff = returning && panelOpen && viewport?.inputFocused
-    const occupancy = visible || previous.imeVisible || handingOff ? Math.max(0, closed - openHeight) : 0
-    frame.current = { width, closedHeight: closed, imeVisible: visible || occupancy > 0 }
-    setHeights(current => {
-      const pickerHeight = visible && !panelOpen && occupancy > 0 ? occupancy : current.pickerHeight
-      return current.pickerHeight === pickerHeight && current.occupiedHeight === occupancy ? current : { pickerHeight, occupiedHeight: occupancy }
-    })
-  }, [enabled, openHeight, viewport?.keyboardVisible, viewport?.inputFocused, panelOpen, returning])
-
-  useLayoutEffect(() => {
-    if (returning && heights.occupiedHeight >= heights.pickerHeight - 1) completeReturn()
-  }, [returning, heights, completeReturn])
+    if (!height || !handoff) return
+    if (!occupiedHeight) {
+      if (frame.occupiedHeight || (!panelOpen && !viewport?.inputFocused)) {
+        cancelReturn()
+        if (panelOpen) close()
+      }
+      return
+    }
+    // A native report already gives the destination. The initial layout estimate is never a measured height.
+    if (panelOpen && (viewport?.keyboardMotion || occupiedHeight >= pickerHeight)) close()
+    // An interrupted transfer can expose a partial height right up to the timeout. Only remember the
+    // keyboard if it is still visible in the editor after the tray releases its slot.
+    if (handoff === 'released' && !panelOpen && visible) {
+      const next = requestAnimationFrame(() => { setPickerHeight(occupiedHeight); cancelReturn() })
+      return () => cancelAnimationFrame(next)
+    }
+  }, [height, occupiedHeight, frame.occupiedHeight, handoff, visible, viewport?.inputFocused, viewport?.keyboardMotion, panelOpen, pickerHeight, cancelReturn, close])
 
   const returnToKeyboard = useCallback(() => {
     if (!enabled || !panelOpen) return
-    // No measured IME on a browser with a hardware keyboard: a trusted focus still restores the editor.
-    if (!viewport || !frame.current.width || heights.pickerHeight === MEASURED_PANEL_FALLBACK && viewport.keyboardVisible == null) {
-      completeReturn()
-      return
-    }
-    setReturning(true)
+    if (!height) return close()
+    setHandoff('waiting')
     resetTimer()
-    timer.current = setTimeout(completeReturn, 700)
-  }, [completeReturn, enabled, heights.pickerHeight, panelOpen, resetTimer, viewport])
+    timer.current = setTimeout(() => { setHandoff('released'); close() }, 700)
+  }, [close, enabled, height, panelOpen, resetTimer])
   useEffect(() => resetTimer, [resetTimer])
-  return { ...heights, returnToKeyboard, cancelReturn }
+  return { pickerHeight: pickerHeight || DEFAULT_PICKER_HEIGHT, occupiedHeight, returnToKeyboard, cancelReturn }
 }
