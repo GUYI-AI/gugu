@@ -47,7 +47,7 @@ vi.mock('@main/core/agents/agent-home', () => ({
 }));
 vi.mock('@main/core/acp/transport/local-acp-process-host', () => ({ resolveLocalAgentCli: async () => state.codexCli }));
 vi.mock('@main/core/acp/transport/local-agent-cli', () => ({ resolveLocalAgentCli: async () => state.codexCli }));
-vi.mock('@main/core/agents/acp-bridge', () => ({ resolveHostAcpAdapterEntry: async () => undefined }));
+vi.mock('@main/core/agents/acp-bridge', () => ({ resolveHostAcpAdapterEntry: async () => undefined, resolveHostAcpCliVersion: async () => undefined }));
 vi.mock('@main/core/settings/provider-settings-service', () => ({ providerOverrideSettings: { getItem: () => state.settings } }));
 vi.mock('@gugu/core/cloud/agentIdentityReconcile', () => ({}));
 // 身份供给与投递认领不是这里问的事。

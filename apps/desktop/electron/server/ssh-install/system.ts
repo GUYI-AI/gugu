@@ -76,7 +76,7 @@ export function systemSpawnSsh(env: NodeJS.ProcessEnv): SpawnSsh {
 /** 以桌面此刻登着的身份要一条已批准的登录请求。令牌由渲染进程续期并推给主进程;这里拿到的就是最新的那份,401 即没登录。 */
 export function cloudMintGrant(getAuth: () => Promise<RuntimeAuth | null>): MintGrant {
   return async (machine) => {
-    const auth = await getAuth().catch(() => null)
+    const auth = await getAuth()
     if (!auth) return { error: 'notSignedIn' }
     let response: Response
     try {

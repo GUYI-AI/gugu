@@ -14,6 +14,8 @@ function tickFixture(commandClient = new MemoryDeviceCommandClient([])): DeviceR
     userId: OWNER,
     deviceId: DEVICE,
     commandClient,
+    instanceId: INSTANCE,
+    skipInstanceLeaseRenewal: true,
     heartbeatClient: new MemoryHeartbeatClient(),
     capabilities: CAPABILITIES,
     machineIdentifier: () => 'fixture-machine',
@@ -35,7 +37,6 @@ describe('device runtime tick phase ordering', () => {
     await expect(runDeviceRuntimeTick({
       ...tickFixture(commandClient),
       syncHeartbeat: false,
-      instanceId: INSTANCE,
       skipInstanceLeaseRenewal,
       recoverOrphanedCommands: true,
       onPhase: (phase) => { events.push(phase) },

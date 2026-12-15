@@ -1,3 +1,8 @@
+// USE THE STORED SOURCES. NEVER PARSE THE ENVELOPE TO IDENTIFY A HUMAN DM.
+// `pendingView` SETS `eager` FOR QUEUED ROWS WITH `!row.message.delivery?.queue` AND `deliveryPolicy(row.sources).whenBusy === 'now'`.
+// IN `DELIVERY_POLICY`, GROUPS AND TOPICS DEFAULT TO 'now'. `ownerDm` WAITS FOR IDLE BY DEFAULT.
+// `ownerDm` REQUIRES A NONEMPTY BATCH OF DMS. EVERY ROW MUST HAVE A SENDER ID, NO APP OR WEBHOOK AND `senderType !== 'agent'`.
+// NEVER USE `eager` AS A READ RECEIPT. SEE `receiptEffects` IN `step.ts`.
 import type {
   ExitFact, Gen, Have, PendingView, SerializedError, StageName, StageOut, Timing,
 } from '@gugu/core/local/session-life/types';

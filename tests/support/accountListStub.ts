@@ -24,7 +24,6 @@ export function createAccountListStub() {
       if (!stub.fails) publish()
       return {
         inView: () => undefined, saw: () => undefined, markRead: async () => undefined, set: async () => undefined,
-        groupOf: id => stub.rows.find(row => row.id === id && row.kind === 'topic')?.source_chat_id ?? null,
         refresh: async () => publish(), rows: async ids => stub.rows.filter(row => ids.includes(row.id)),
         opened(chat) { if (!stub.rows.some(row => row.id === chat.id)) stub.rows = [...stub.rows, chat as ChatItem]; publish() }, named: () => undefined, sent: () => undefined, stop: () => undefined,
         left(id, reason, list_v) { stub.left.push({ id, reason, list_v }); stub.rows = stub.rows.filter(row => row.id !== id); publish() },

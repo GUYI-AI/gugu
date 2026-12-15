@@ -61,7 +61,9 @@ const mocks = vi.hoisted(() => ({
   handleCreateSession: vi.fn(),
   sessionSettings: { state: 'value', value: { autoApproveByDefault: false, includeIssueContextByDefault: false }, stale: false, error: null } as
     | { state: 'value'; value: object; stale: boolean; error: null } | { state: 'error'; error: Error },
-  reloadSettings: vi.fn()
+  reloadSettings: vi.fn(),
+  // The chosen agent's models are read (`InitialSessionState.modelKnown`).
+  modelKnown: true
 }));
 
 vi.mock('@/lib/connection', () => import('../../../../../../../tests/support/quietConnection'));
@@ -156,6 +158,7 @@ vi.mock('@renderer/features/sessions/session-config/initial-session-section', ()
     }).providerId;
     return {
       provider,
+      modelKnown: mocks.modelKnown,
       prompt: mocks.prompt ?? mocks.initialPrompt ?? '',
       issueContextEditorOpen: false,
       remoteInstall: useRemoteInstallBeforeCreate(options?.remoteInstall?.machine ?? null, provider),
@@ -329,6 +332,7 @@ describe('NewSessionPage', () => {
     mocks.handleCreateSession.mockReset();
     mocks.sessionSettings = { state: 'value', value: { autoApproveByDefault: false, includeIssueContextByDefault: false }, stale: false, error: null };
     mocks.reloadSettings.mockReset();
+    mocks.modelKnown = true;
     vi.mocked(openFolderProject).mockReset().mockImplementation(async (_machine, path) => {
       const projectId = path.split('/').pop()!;
       return { projectId, folder: { projectId, workspaceId: `ws-${projectId}`, path } } as Awaited<ReturnType<typeof openFolderProject>>;
@@ -767,6 +771,25 @@ describe('NewSessionPage', () => {
       expect(mocks.handleCreateSession).not.toHaveBeenCalled();
       expect(send).not.toHaveBeenCalled();
       expect(draft.handoff?.sendWhenReady, 'left for the project box').toBe(true);
+    } finally { composerDrafts.discard('sample-test'); }
+  });
+
+  // Until the chosen agent's models are read the composer's model is null, and a send would ask for the agent's own
+  // model, which nobody chose: a Claude agent then starts on its own sign-in and fails on a computer signed out of it.
+  it('holds the send while the chosen agent\'s models are still being read, and lets it go once they are', async () => {
+    const send = vi.fn();
+    mocks.prompt = '周六下雨怎么办';
+    mocks.modelKnown = false;
+    try {
+      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: undefined, draftKey: 'sample-test', sendWithoutProject: send }))));
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+      act(() => mocks.sessionFieldProps?.onSubmit?.());
+      expect(send).not.toHaveBeenCalled();
+      mocks.modelKnown = true;
+      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: undefined, draftKey: 'sample-test', sendWithoutProject: send }))));
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+      act(() => mocks.sessionFieldProps?.onSubmit?.());
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ provider: 'codex', prompt: '周六下雨怎么办' }));
     } finally { composerDrafts.discard('sample-test'); }
   });
 

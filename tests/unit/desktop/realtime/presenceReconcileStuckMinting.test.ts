@@ -16,14 +16,14 @@ const MACHINE_ID = 'stuck-minting-machine'
 const USER_ID = 'user-1'
 const OWNER_KEY = 'sessionpage_owner_user_id'
 
-function hostFor(env: NodeJS.ProcessEnv, client: MemoryRuntimeIdentityClient, warn = vi.fn()) {
+function hostFor(env: NodeJS.ProcessEnv, client: MemoryRuntimeIdentityClient, warn = vi.fn(), activityReconcileIntervalMs = 0) {
   const onAgentRosterRemoved = vi.fn()
   const host = createDeviceRuntimeHostLoop({
     env,
     intervalMs: 15,
     superviseIntervalMs: 40,
     safetyIntervalMs: 40,
-    activityReconcileIntervalMs: 0,
+    activityReconcileIntervalMs,
     orphanRecoveryIntervalMs: 0,
     machineIdentifier: () => MACHINE_ID,
     capabilities: { terminals: [], runtimes: [] },
@@ -67,6 +67,37 @@ describe('presence reconcile and a row still marked as minting', () => {
       await reconciled(client, async () => (await cloudState(env)) === 'ready')
       expect((await getAgent({ guguUserId: TEST_AGENT_USER_ID }, env))?.cache)
         .toMatchObject({ [AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY]: 'ready', keep: 'kept', [OWNER_KEY]: USER_ID })
+    } finally {
+      await host.stop()
+    }
+  })
+
+  test('a removal hint advances the next presence check but cannot archive a live identity', async () => {
+    const env = await isolatedGuguEnv('gugu-archive-wake-')
+    await stuckMintingAgent(env)
+    const client = new MemoryRuntimeIdentityClient([], { insertError: 'insert is not used here', singleError: 'single is not used here' })
+    const { host, onAgentRosterRemoved } = hostFor(env, client, vi.fn(), 120_000)
+    try {
+      host.start()
+      await reconciled(client, async () => (await cloudState(env)) === 'ready')
+      const before = client.presenceBatchCalls
+      host.notifyAgentRemoval()
+      await vi.waitFor(() => expect(client.presenceBatchCalls).toBeGreaterThan(before))
+      expect(onAgentRosterRemoved).not.toHaveBeenCalled()
+      client.presence.set(TEST_AGENT_USER_ID, {
+        status: 'presence',
+        presence: {
+          agent_user_id: TEST_AGENT_USER_ID, account_status: 'removed', desired_status: 'offline', runtime_status: 'offline',
+          activity_status: 'idle', agent_status: null, agent_status_detail: null, recent_actions: [], last_action_at: null,
+          updated_at: '2026-12-13T13:50:00.000Z',
+        },
+      })
+      host.notifyAgentRemoval()
+      await vi.waitFor(() => expect(onAgentRosterRemoved).toHaveBeenCalledWith(
+        expect.objectContaining({ gugu_user_id: TEST_AGENT_USER_ID }), 'cloud-removed',
+        { userId: TEST_AGENT_USER_ID, removedAt: '2026-12-13T13:50:00.000Z' },
+      ))
+      expect(onAgentRosterRemoved).toHaveBeenCalledTimes(1)
     } finally {
       await host.stop()
     }

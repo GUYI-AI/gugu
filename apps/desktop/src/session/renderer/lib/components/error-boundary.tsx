@@ -41,11 +41,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   handleReload = () => {
-    void rpc.viewState.reset().finally(() => {
-      try {
-        window.location.reload();
-      } catch {}
-    });
+    void rpc.viewState.reset().finally(() => window.location.reload());
   };
 
   render() {

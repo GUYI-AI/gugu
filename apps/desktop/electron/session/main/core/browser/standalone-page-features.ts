@@ -80,7 +80,7 @@ export async function wireStandalonePageFeatures(page: FeaturePage, host: Featur
   page.on('did-fail-load', (...args: unknown[]) => host.loadFailed(args[0] as LoadFailure));
 
   page.reportNewWindows();
-  void page.announceFavicons().catch(() => undefined);
+  void page.announceFavicons();
   try {
     await page.interceptFileChoosers();
   } catch (error) {

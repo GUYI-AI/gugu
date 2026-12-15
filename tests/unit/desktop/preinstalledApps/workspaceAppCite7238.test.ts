@@ -576,7 +576,7 @@ async function openWatchedCode(id: string) {
     onFilesChanged(fn: typeof deliver) { deliver = fn; return () => {} },
     reportError: vi.fn(async () => {}),
   } as unknown as GuguHost & Record<string, unknown>
-  const api = filesApi(host, host, vi.fn(), { keydown: vi.fn(), hold: () => () => {}, remember: vi.fn(), show: vi.fn() })
+  const api = filesApi(host, host, vi.fn(), { keydown: vi.fn(), hold: () => () => {}, remember: vi.fn(), show: vi.fn(), showBar: vi.fn() })
   let unsubscribe: (() => void) | undefined
   const originalWatch = gugu.files.onChanged.getMockImplementation()!
   gugu.files.onChanged.mockImplementation((...args) => {

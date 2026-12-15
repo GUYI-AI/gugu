@@ -8,17 +8,12 @@
  *
  * Hardened invariants (aligned with CodeMirror's measure cycle):
  *
- * 1. Liveness-through-failure: phases run inside try/catch; the re-arm
- *    decision always executes in `finally` so a throwing phase cannot
- *    permanently stall the loop.
- *
- * 2. Bounded converge: if write returns true more than MAX_CONVERGE consecutive
+ * 1. Bounded converge: if write returns true more than MAX_CONVERGE consecutive
  *    frames the loop stops re-arming to prevent a spin loop. A warning is
  *    logged in development.
  *
- * 3. Force-reconcile: `forceReconcile()` marks work pending and arms the loop.
- *    Call on view (re)attach or when the viewport becomes visible after being
- *    hidden (inert / visibility:hidden) to self-heal any missed wakes.
+ * 2. Force-reconcile: `forceReconcile()` marks work pending and arms the loop.
+ *    Call on view (re)attach or model swap.
  *
  * Phases:
  *   read     — read DOM geometry once per frame into signals (shadow).
@@ -29,7 +24,7 @@
  * Usage:
  *   const scheduler = createFrameScheduler({ read, animate, write });
  *   scheduler.request();        // arm from any event handler or tween start
- *   scheduler.forceReconcile(); // re-arm + mark dirty on reattach/visibility
+ *   scheduler.forceReconcile(); // re-arm + mark dirty on reattach/model swap
  *   scheduler.dispose();        // cancel in onCleanup
  */
 
@@ -45,8 +40,7 @@ type FrameScheduler = {
   /** Arm the loop for the next frame (idempotent if already requested). */
   request: () => void;
   /**
-   * Force-dirty + arm. Call on view (re)attach or visibility regain to
-   * self-heal any stale DOM state from missed wakes while hidden/inert.
+   * Force-dirty + arm. Call on view (re)attach or model swap.
    * Invokes the provided `onForce` callback (if any) before arming.
    */
   forceReconcile: (onForce?: () => void) => void;
@@ -60,34 +54,25 @@ export function createFrameScheduler(phases: FrameSchedulerPhases): FrameSchedul
 
   const tick = () => {
     rafId = null;
-    let moreAnimate = false;
-    let moreWrite = false;
-    try {
-      phases.read();
-      moreAnimate = phases.animate();
-      moreWrite = phases.write();
-    } catch (err) {
-      if (import.meta.env.DEV) {
-        console.error('[chat-ui] frame scheduler phase error', err);
-      }
-    } finally {
-      let halted = false;
-      if (moreWrite) {
-        consecutiveWrites++;
-        if (consecutiveWrites > MAX_CONVERGE) {
-          if (import.meta.env.DEV) {
-            console.warn(
-              `[chat-ui] frame scheduler write loop restarted more than ${MAX_CONVERGE} times — halting converge.`
-            );
-          }
-          consecutiveWrites = 0;
-          halted = true;
+    phases.read();
+    const moreAnimate = phases.animate();
+    const moreWrite = phases.write();
+    let halted = false;
+    if (moreWrite) {
+      consecutiveWrites++;
+      if (consecutiveWrites > MAX_CONVERGE) {
+        if (import.meta.env.DEV) {
+          console.warn(
+            `[chat-ui] frame scheduler write loop restarted more than ${MAX_CONVERGE} times — halting converge.`
+          );
         }
-      } else {
         consecutiveWrites = 0;
+        halted = true;
       }
-      if (!halted && (moreAnimate || moreWrite)) request();
+    } else {
+      consecutiveWrites = 0;
     }
+    if (!halted && (moreAnimate || moreWrite)) request();
   };
 
   const request = () => {

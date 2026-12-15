@@ -25,6 +25,7 @@ import { log } from '@renderer/utils/logger';
 import { useSessionViewContext } from '../session-view-context';
 import { LegacyDmHistoryDialog } from '@/components/legacy-dm-history/LegacyDmHistoryEntry';
 import { useLegacyDmHistoryEntry } from '@/components/legacy-dm-history/useLegacyDmHistoryEntry';
+import { platformRecoveryChangedEvent } from '@shared/core/agents/platform-model';
 
 /**
  * 一条会话的动作在页签右键里的那一份 —— 动作表是 session/renderer/lib/session-menu.ts 那一张(与侧栏行、聊天列表里我的
@@ -170,7 +171,7 @@ export function SessionReadyGate({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     const api = findSessionHostBridge();
     if (!api) return;
-    return api.eventOn('session:platform-recovery-changed', (value) => {
+    return api.eventOn(platformRecoveryChangedEvent.name, (value) => {
       if (!value || typeof value !== 'object') return;
       const event = value as { sessionId?: unknown; status?: unknown };
       if (event.sessionId !== sessionId || event.status !== 'expired') return;

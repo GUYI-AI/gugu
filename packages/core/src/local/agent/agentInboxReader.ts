@@ -1134,18 +1134,14 @@ export async function discloseInboxRowsFailed(agentUserId: string, sources: read
   if (outcome.kind === 'failed') {
     return discloseBatchFailure(agentUserId, sources, deps, outcome.cause, agentFailureReason(errorText(outcome.cause)) ?? 'deliveryRejected', true)
   }
-  // Handed over, never resent, outcome unknown: said truthfully, then settled. A read marker that cannot land (an identity
-  // removed by the archive may not mark read) was logged and must not stop the unit from settling.
-  const said = await discloseBatchFailure(agentUserId, sources, deps, undefined, 'outcomeUnknown')
-  await settleInboxRowsOnCursor(agentUserId, sources, deps).catch((error: unknown) => {
-    if (isSqliteBusy(error)) throw error
-  })
-  return said
+  // Handed over, outcome unknown: the agent is not known to have taken it, so it is not an agent read. It stays unread,
+  // as a failed row does, and its unknown source membership keeps it from being resent.
+  return discloseBatchFailure(agentUserId, sources, deps, undefined, 'outcomeUnknown')
 }
 
 /**
- * These rows will never be handed over (their outcome is unknown, or a person let their failed row go): settled on the
- * cursor, so no later pull hands them over again. Their chats were already told.
+ * A person let these rows go: settled on the cursor, so no later pull hands them over again (letting a row go removes
+ * the local membership that kept it from being resent). Their chats were already told.
  */
 export async function settleInboxRowsOnCursor(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps): Promise<void> {
   await advanceCursor(agentUserId, sources.map((source) => ({ ...source, envelope: '' })), deps)

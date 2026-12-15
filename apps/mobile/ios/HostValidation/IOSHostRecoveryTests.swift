@@ -183,6 +183,22 @@ final class IOSHostRecoveryTests: XCTestCase {
         let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
         attachment.name = "G4-native-recovery-outcome"; attachment.lifetime = .keepAlways; add(attachment)
     }
+    func testLocalSessionWindowPreservesDeviceReplyAfterPluginUnwrap() throws {
+        let f = try fixture(); try f.configure(f.a)
+        let client = "localWindow01"
+        func window(_ channel: String, _ payload: [String: Any]) throws -> [String: Any] {
+            let plugin = try f.call(f.a, channel, [payload])
+            return try XCTUnwrap(plugin["result"] as? [String: Any])
+        }
+        let opened = try window("taskhost.open", ["client": client])
+        let result = try XCTUnwrap(opened["result"] as? [String: Any])
+        XCTAssertEqual(result["opened"] as? Bool, true)
+        XCTAssertEqual(result["protocol"] as? Int, f.service.backend.sessionHostProtocol)
+        let closed = try window("taskhost.close", ["client": client])
+        XCTAssertEqual((closed["result"] as? [String: Any])?["closed"] as? Bool, true)
+        let refused = try window("taskhost.frame", ["client": client, "seq": 0, "frames": []])
+        XCTAssertEqual((refused["error"] as? [String: Any])?["code"] as? String, "not_open")
+    }
     func testOfflineHeartbeatRecoversReadinessWithoutInventingTasks() throws {
         let f = try fixture(); try f.configure(f.a)
         f.lock.lock(); f.offline = true; f.lock.unlock()
