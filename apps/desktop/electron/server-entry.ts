@@ -28,7 +28,7 @@ import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { grantIfSignedOut, followDesktopControl, reportServingToWindow } from './server/desktop-account-control'
+import { grantIfSignedOut, followDesktopControl, reportServingToWindow, signOutStored } from './server/desktop-account-control'
 import { accountServing } from './account-ready'
 
 configureNodeNetwork()
@@ -282,7 +282,10 @@ async function runDeployedAccount(args: string[]): Promise<void> {
  *   `key` is the account's 32-byte secret key, which the window keeps sealed by the system keychain.
  * - when this account has no session of its own yet (none stored in its directory), it reports `needs-grant` and the
  *   window's next line is `{ op: 'grant', grant }`, an approved sign-in request, redeemed once.
- * - each later line is a command: `{ op: 'sign-out' }` signs this account out here (as `gugu-server logout`) and stops.
+ * - no command follows yet: a later line is an error.
+ * - a sign-out is not a command: once this account's process has stopped, the window starts one with the first line
+ *   `{ account, directory, signOut: true }` (no key), which removes the sign-in (as `gugu-server logout`), loads
+ *   nothing and exits 0.
  * - its end is the window gone: the process stops, so a crashed window leaves no account process behind.
  * The process is the desktop's own device (`runAccount` declares it `desktop`, device-kind.ts).
  */
@@ -295,13 +298,17 @@ async function runDesktopAccount(): Promise<void> {
   const first = await lines.next()
   if (first.done) throw new Error('desktop-account: the window sent nothing')
   const input = parseDesktopAccountInput(first.value)
+  if (input.key === null) {
+    signOutStored(input.directory)
+    return process.exit(0)
+  }
   const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
   serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
   ensurePrivateDir(input.directory)
   const grant = await grantIfSignedOut(lines, input.directory, report)
-  // No grant came (the window went away, or the account signed out first): nothing is open yet (main has not loaded).
+  // No grant came (the window went away): nothing is open yet (main has not loaded).
   if (grant === null) return process.exit(0)
-  void followDesktopControl(lines, input.directory, stopAccountProcess, accountServing())
+  void followDesktopControl(lines, stopAccountProcess)
   void reportServingToWindow(accountServing(), report)
   if (grant) {
     applyAccountEnv(input.account, process.env, input.directory, input.directory)
@@ -310,12 +317,14 @@ async function runDesktopAccount(): Promise<void> {
   await runAccount(input.account, input.directory, 'desktop', input.directory)
 }
 
-function parseDesktopAccountInput(line: string): { account: string; directory: string; key: string } {
+/** `key` null: the sign-out process (`signOut: true`), which opens nothing and so needs no key. */
+function parseDesktopAccountInput(line: string): { account: string; directory: string; key: string | null } {
   const input = JSON.parse(line) as Record<string, unknown>
   if (typeof input.account !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(input.account)) throw new Error('desktop-account: no account id')
   const directory = input.directory
   if (typeof directory !== 'string' || !path.isAbsolute(directory) || path.basename(directory) !== input.account
     || path.basename(path.dirname(directory)) !== 'accounts') throw new Error('desktop-account: the directory is not <userData>/accounts/<account>')
+  if (input.signOut === true) return { account: input.account, directory, key: null }
   if (typeof input.key !== 'string') throw new Error('desktop-account: no secret key')
   return { account: input.account, directory, key: input.key }
 }

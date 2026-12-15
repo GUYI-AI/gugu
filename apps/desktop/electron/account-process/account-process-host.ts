@@ -3,7 +3,7 @@ import type { HostCatalog } from '../../shared/host-localization'
 import type { RuntimeAuth } from '@gugu/core'
 import { createLogger } from '../lib/logger'
 import { cloudMintGrant } from '../server/ssh-install/system'
-import { createAccountProcesses, KeychainUnavailableError, type AccountProcesses } from './account-processes'
+import { AccountProcessStoppedError, createAccountProcesses, KeychainUnavailableError, type AccountProcesses } from './account-processes'
 import { accountProcessModeOn } from '../../shared/account-process-mode'
 
 /**
@@ -33,7 +33,8 @@ export function createAccountProcessHost(
       generation += 1
       const work: Promise<unknown>[] = []
       if (next === null && previous !== null) work.push(processes.signOut(previous).catch((error: unknown) => failed(previous, error)))
-      if (next !== null) work.push(processes.ensure(next).catch((error: unknown) => failed(next, error)))
+      // Stopped by a later change before it served: that is the change, not a failure to show.
+      if (next !== null) work.push(processes.ensure(next).catch((error: unknown) => error instanceof AccountProcessStoppedError || failed(next, error)))
       return Promise.all(work).then(() => undefined)
     },
     /**
