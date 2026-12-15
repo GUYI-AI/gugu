@@ -32,10 +32,11 @@ export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, c
     if (width !== frame.width || closedHeight !== frame.closedHeight || occupiedHeight !== frame.occupiedHeight) {
       setFrame({ width, closedHeight, occupiedHeight })
     }
-    if (!handoff) {
-      if (visible && !panelOpen && occupiedHeight > frame.occupiedHeight) setPickerHeight(occupiedHeight)
-      return
-    }
+    if (!handoff && visible && !panelOpen && occupiedHeight > frame.occupiedHeight) setPickerHeight(occupiedHeight)
+  }, [height, width, closedHeight, occupiedHeight, frame, handoff, visible, panelOpen])
+
+  useLayoutEffect(() => {
+    if (!height || !handoff) return
     if (!occupiedHeight) {
       if (frame.occupiedHeight || (!panelOpen && !viewport?.inputFocused)) {
         cancelReturn()
@@ -51,7 +52,7 @@ export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, c
       const next = requestAnimationFrame(() => { setPickerHeight(occupiedHeight); cancelReturn() })
       return () => cancelAnimationFrame(next)
     }
-  }, [height, width, closedHeight, occupiedHeight, frame, handoff, visible, viewport?.inputFocused, viewport?.keyboardMotion, panelOpen, pickerHeight, cancelReturn, close])
+  }, [height, occupiedHeight, frame.occupiedHeight, handoff, visible, viewport?.inputFocused, viewport?.keyboardMotion, panelOpen, pickerHeight, cancelReturn, close])
 
   const returnToKeyboard = useCallback(() => {
     if (!enabled || !panelOpen) return
