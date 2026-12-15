@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { TimelineBatch, TimelineRuntime, TimelineSnapshot } from '@gugu/session-core/session-record/contract'
-import { applyBatch, applySnapshot, deriveAttention, emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
+import { applyBatch, applySnapshot, deriveAttention, emptyAgentWatchTimeline, prependOlder } from '@/components/session-watch/agent-watch-store'
 import { splitActiveTurn } from '@gugu/session-core/session-record/runtime-turn'
 
 const turn = (id: string, seq: number, ended: boolean): TranscriptTurn => ({
@@ -55,5 +55,17 @@ describe('a batch', () => {
     const held = applyBatch(applyBatch(applySnapshot(emptyAgentWatchTimeline(), snapshot([])), batch(2, working)), batch(3, runtime()))
     expect(held.cursor?.seq).toBe(3)
     expect(applyBatch(held, batch(2, working)).runtime).toEqual(runtime())
+  })
+})
+
+describe('turns the host let go unwritten (its store failed)', () => {
+  it('are said to be missing, through batches and older pages, until a snapshot without them', () => {
+    const lost = applySnapshot(emptyAgentWatchTimeline(), { ...snapshot([turn('b', 600, true)]), olderLost: true })
+    expect(lost).toMatchObject({ hasOlder: false, olderLost: true })
+    expect(applyBatch(lost, batch(2))).toMatchObject({ olderLost: true })
+    const paged = prependOlder(applySnapshot(emptyAgentWatchTimeline(), { ...snapshot([turn('b', 600, true)]), hasOlder: true }),
+      { epoch: 'e', turns: [turn('a', 599, true)], hasOlder: false, olderLost: true })
+    expect(paged).toMatchObject({ hasOlder: false, olderLost: true })
+    expect(applySnapshot(lost, snapshot([turn('b', 600, true)])).olderLost).toBeUndefined()
   })
 })

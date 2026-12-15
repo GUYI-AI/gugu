@@ -4,6 +4,9 @@ import { retryableAttachmentError as retryableAttachmentFailure, type Attachment
 import { xhrAttachmentUpload } from '../attachmentUploadTransport'
 import { AttachmentDeadlineError, linkedAttachmentSignal, runAttachmentStage, type AttachmentStageOperation } from '@gugu/core/cloud/attachmentDeadline'
 
+const SLOW_SEND_MS = 2000
+const MAX_DECLARATION_ATTEMPTS = 3
+const DECLARATION_RETRY_STEP_MS = 500
 const ATTACHMENT_SEND_DEADLINES = { prepare: 120_000, commit: 20_000, readback: 5_000 }
 type AttachmentSendStage = keyof typeof ATTACHMENT_SEND_DEADLINES
 const log = rendererLogger('chat/attachments')
@@ -29,7 +32,7 @@ export function attachmentSendTiming(clientId: string, chatId: string) {
       try {
         const result = await runAttachmentStage(stage, operation, parent, { timeoutMs: options?.timeoutMs === undefined ? ATTACHMENT_SEND_DEADLINES[stage] : options.timeoutMs, timeoutError: () => new AttachmentStageTimeout(stage) })
         const elapsedMs = Math.round(performance.now() - started)
-        if (options?.logResult?.(result) !== false) log[elapsedMs > 2000 ? 'warn' : 'info']({ ...fields, elapsedMs, outcome: 'success' }, 'attachment send stage timing')
+        if (options?.logResult?.(result) !== false) log[elapsedMs > SLOW_SEND_MS ? 'warn' : 'info']({ ...fields, elapsedMs, outcome: 'success' }, 'attachment send stage timing')
         return result
       } catch (error) {
         const failure = error instanceof AttachmentDeadlineError && !(error instanceof AttachmentStageTimeout) ? new AttachmentStageTimeout(stage) : error
@@ -39,7 +42,7 @@ export function attachmentSendTiming(clientId: string, chatId: string) {
     },
     finish(outcome: 'success' | 'failed' | 'unknown', source?: string) {
       const totalMs = Math.round(performance.now() - submitted)
-      log[outcome === 'failed' || totalMs > 2000 ? 'warn' : 'info']({ clientId, chatId, totalMs, outcome, source }, 'attachment send timing')
+      log[outcome === 'failed' || totalMs > SLOW_SEND_MS ? 'warn' : 'info']({ clientId, chatId, totalMs, outcome, source }, 'attachment send timing')
     },
   }
 }
@@ -49,8 +52,8 @@ export type AttachmentSendTiming = ReturnType<typeof attachmentSendTiming>
 export async function retryAttachmentUpload<T>(run: (attempt: number) => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try { return await run(attempt) } catch (error) {
-      if (attempt >= 3 || !(error instanceof AttachmentStageTimeout || retryableAttachmentFailure(error))) throw error
-      await new Promise(resolve => setTimeout(resolve, attempt * 500))
+      if (attempt >= MAX_DECLARATION_ATTEMPTS || !(error instanceof AttachmentStageTimeout || retryableAttachmentFailure(error))) throw error
+      await new Promise(resolve => setTimeout(resolve, attempt * DECLARATION_RETRY_STEP_MS))
     }
   }
 }

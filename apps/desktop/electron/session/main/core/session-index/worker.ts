@@ -1,11 +1,9 @@
 import Database from 'better-sqlite3';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { createSessionRecordSource, createSessionTimeline, emptyRecordSource, type SessionRecordLocator, type TimelineArchive } from '@gugu/session-core/session-record';
+import { createSessionRecordSource, TurnFold, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
+import { readCheckpoint } from '../session-timeline/fold';
 import { createTurnStore } from '../session-timeline/turn-store';
 import { createSessionIndexStore, openSessionIndex, readIndexState } from './store';
 
@@ -13,8 +11,11 @@ export type IndexSource = {
   locator: SessionRecordLocator | null;
   journal: SessionRecordLocator | null;
   hostEnds?: readonly HostTurnEnd[];
-  /** The record as the fold thread last folded it, and its turn store: the index reads on from there. */
-  folded?: { archive: TimelineArchive; turns: string };
+  /**
+   * The session as the fold thread folded it just now (@@@one-fold): its checkpoint and turn store, which is all the
+   * index reads. `failure`: the fold could not read the record, as a read here would not have.
+   */
+  folded?: { checkpoint: string; turns: string; failure?: { name: string; message: string } };
 };
 
 export type IndexCommand =
@@ -41,41 +42,28 @@ async function read(job: Extract<IndexCommand, { kind: 'read' }>) {
   if (job.backfill && !active.get(sessionId)) return 'unchanged';
   const previous = readIndexState(index, sessionId);
   if (job.respectRetry && previous?.retry_at && previous.retry_at > Date.now()) return 'missing';
-  const own = locator ?? journal;
-  if (!own) return 'unchanged';
-  // From the fold's archive the record is read on from its resume point, as the fold reads it; a snapshot reads it whole.
-  const source = locator ? createSessionRecordSource(locator, folded ? undefined : { readMode: 'snapshot' }) : emptyRecordSource(own);
-  const journalSource = journal ? createSessionRecordSource(journal, { readMode: 'snapshot' }) : undefined;
+  if (!locator && !journal) return 'unchanged';
+  // The sources are only asked whether they changed (their stamp): their turns are read from the fold's store.
+  const source = locator ? createSessionRecordSource(locator, { readMode: 'snapshot' }) : null;
+  const journalSource = journal ? createSessionRecordSource(journal, { readMode: 'snapshot' }) : null;
   const stamp = async () => {
-    const [native, extra] = await Promise.all([source.stamp?.(), journalSource?.stamp?.()]);
+    const [native, extra] = await Promise.all([source?.stamp?.(), journalSource?.stamp?.()]);
     return (!locator || native) ? JSON.stringify([native, extra, hostEnds]) : null;
   };
   try {
     const before = await stamp();
     if (!job.force && before && before === previous?.stamp) return 'unchanged';
     if (job.check) return 'stale';
-    // Read on from the fold's archive and turn store. With none (a journal only, or the fold failed), settled turns
-    // go to a store of this read's own: either way the index holds one page at a time, not the conversation.
-    const ownTurns = folded ? null : await mkdtemp(join(tmpdir(), 'gugu-index-turns-'));
-    try {
-      const timeline = await createSessionTimeline(source, {
-        sessionId,
-        turnStore: createTurnStore(folded?.turns ?? ownTurns!),
-        ...(folded ? { archive: folded.archive } : {}),
-        ...(journalSource ? { journal: journalSource } : {}),
-        ...(hostEnds ? { hostTurnEnds: { read: () => hostEnds, subscribe: () => () => {} } } : {}),
-      });
-      try {
-        const kept = await store.replace(sessionId, timeline.pages());
-        const after = await stamp();
-        if (job.backfill && !active.get(sessionId)) return 'unchanged';
-        store.finish(sessionId, kept, before === after ? before : null);
-      } finally {
-        timeline.dispose();
-      }
-    } finally {
-      if (ownTurns) await rm(ownTurns, { recursive: true, force: true });
-    }
+    if (!folded) throw new Error(`session ${sessionId}: indexed only as the fold thread folds it, and it was not folded`);
+    if (folded.failure) throw Object.assign(new Error(folded.failure.message), { name: folded.failure.name });
+    const checkpoint = await readCheckpoint(folded.checkpoint);
+    if (!checkpoint) throw new Error(`session ${sessionId}: the fold wrote no checkpoint`);
+    const pages = TurnFold.readStored(checkpoint, { sessionId, turnStore: createTurnStore(folded.turns),
+      ...(hostEnds ? { hostTurnEnds: () => hostEnds } : {}) });
+    const kept = await store.replace(sessionId, pages);
+    const after = await stamp();
+    if (job.backfill && !active.get(sessionId)) return 'unchanged';
+    store.finish(sessionId, kept, before === after ? before : null);
     return 'indexed';
   } catch (error) {
     if (!(error instanceof Error) || error.name !== 'SessionRecordNotFoundError') throw error;

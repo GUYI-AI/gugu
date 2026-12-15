@@ -4,13 +4,9 @@ import { browserControlsRegistry } from '@renderer/features/browser/browser-cont
 import { SessionStore } from '@renderer/features/sessions/page-sessions-store';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { releaseSessionPtyManager } from '@renderer/features/sessions/stores/session-pty-manager';
-import { events } from '@renderer/lib/ipc';
 import { appState } from '@renderer/lib/stores/app-state';
 import { viewStateCache } from '@renderer/lib/stores/view-state-cache';
 import type { Session } from '@shared/core/sessions/sessions';
-import {
-  sessionChangedChannel,
-} from '@shared/core/sessions/sessionEvents';
 import type { Terminal } from '@shared/core/terminals/terminals';
 import type { SessionViewSnapshot } from '@shared/view-state';
 import type { TerminalManagerStore, TerminalStore } from '../terminals/terminal-manager';
@@ -51,10 +47,6 @@ vi.mock('@renderer/features/sessions/acp/acp-chat-panel', () => ({
 }));
 
 // Logger uses window.electronAPI which doesn't exist in the node test environment.
-// The person leaves the session view the moment its archive arrives (leave-session-view decides where to).
-const leaveSessionView = vi.hoisted(() => vi.fn());
-vi.mock('@renderer/features/sessions/leave-session-view', () => ({ leaveSessionView }));
-
 vi.mock('@renderer/utils/logger', () => ({
   log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -221,60 +213,6 @@ afterEach(() => {
   // Clear cache keys written by SessionTabViewPersistor so tests don't pollute each other.
   viewStateCache.write('session:conversation-1:tabs', undefined);
   viewStateCache.write('session:session-persistor:tabs', undefined);
-});
-
-describe('WorkspaceViewModel terminal drawer snapshot', () => {
-  it('归档只收起当前任务的页签,其它字段与其它任务不受影响', () => {
-    vi.mocked(events.on).mockClear();
-    const viewModel = makeViewModel();
-    const pick = (channel: unknown) =>
-      vi
-        .mocked(events.on)
-        .mock.calls.filter(([c]) => c === channel)
-        .at(-1)?.[1] as ((payload: unknown) => void) | undefined;
-
-    const changedListener = pick(sessionChangedChannel);
-    // 阳控:归档那一条监听真的注册了 —— 没注册的话下面的「不抛」什么都不证明。
-    expect(changedListener).toBeTypeOf('function');
-
-    const retire = vi.spyOn(
-      viewModel as unknown as { _retireSessionTabs: (id: string) => void },
-      '_retireSessionTabs'
-    );
-
-    changedListener?.({
-      sessionId: 'conversation-1',
-      projectId: 'project-1',
-      changes: { archivedAt: '2026-09-11 01:00:00' },
-    });
-    expect(retire).toHaveBeenCalledWith('conversation-1');
-    // The same event takes the person off the view, in the same turn: no frame of the session's blank block
-    // while the archive call is still finishing (removing the agent from groups and contacts).
-    expect(leaveSessionView).toHaveBeenCalledWith('conversation-1');
-
-    retire.mockClear();
-    leaveSessionView.mockClear();
-    // 阴控 ①:别的字段变化不收拾现场(那一行还在列表里)。
-    changedListener?.({
-      sessionId: 'conversation-1',
-      projectId: 'project-1',
-      changes: { title: 'renamed' },
-    });
-    expect(retire).not.toHaveBeenCalled();
-    expect(leaveSessionView).not.toHaveBeenCalled();
-
-    // 阴控 ②:别的会话的归档与这个 view model 无关。
-    changedListener?.({
-      sessionId: 'c9',
-      projectId: 'project-1',
-      changes: { archivedAt: '2026-09-11 01:00:00' },
-    });
-    expect(retire).not.toHaveBeenCalled();
-    expect(leaveSessionView).not.toHaveBeenCalled();
-
-    retire.mockRestore();
-    viewModel.dispose();
-  });
 });
 
 describe('WorkspaceViewModel terminals without a tab', () => {

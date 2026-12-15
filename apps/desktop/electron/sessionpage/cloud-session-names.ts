@@ -1,4 +1,8 @@
-/** Share the boot, auth-change and owned-agent refresh flight; a burst needs one trailing adoption. */
+/**
+ * One flight for the three times the tasks take their agents' cloud names: the session host booted
+ * (sessionpage-ready-stages), the account changed (runtime-auth-provider), and the window's account log said one of my
+ * agents changed or my list was read whole (main.ts `ownedAgentsChanged`, @@@owned-agents-changed). A burst needs one trailing adoption.
+ */
 export function createCloudSessionNameAdopter({ adopt, failed }: {
   adopt: () => Promise<void>
   failed: (error: unknown) => void

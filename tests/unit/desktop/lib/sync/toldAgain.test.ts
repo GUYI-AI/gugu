@@ -59,7 +59,7 @@ beforeEach(async () => {
 })
 afterEach(async () => { hide(); await account.stop(); queryClient.clear(); await wait(2_000); vi.useRealTimers() })
 
-it('one break and one return: whatever way its changes are told, what is on screen is read exactly once', async () => {
+it('one break and one return: what is on screen is read exactly once, unless the log tells its changes', async () => {
   goOffline()
   await wait(60_000)
   expect(link.state()).not.toBe('up')
@@ -67,20 +67,20 @@ it('one break and one return: whatever way its changes are told, what is on scre
   goOnline()
   await wait(60_000)
   expect(link.state()).toBe('up')
-  expect(readSince()).toEqual({ nothing: 1, log: 1, events: 1, here: 0 })
+  expect(readSince()).toEqual({ nothing: 1, log: 0, events: 1, here: 0 })
 })
 
-it('nobody looks at it: the return reads nothing and it is stale; shown again, it is read once', async () => {
+it('nobody looks at it: the return reads nothing and it is stale, unless the log tells its changes; shown again, the stale ones are read once', async () => {
   hide()
   goOffline()
   await wait(60_000)
   goOnline()
   await wait(60_000)
   expect(readSince()).toEqual(NONE)
-  expect(stale().slice(0, 3)).toEqual([true, true, true])
+  expect(stale().slice(0, 3)).toEqual([true, false, true])
   show()
   await wait(2_000)
-  expect(readSince()).toMatchObject({ nothing: 1, log: 1, events: 1 })
+  expect(readSince()).toMatchObject({ nothing: 1, log: 0, events: 1 })
   expect(stale().slice(1, 3)).toEqual([false, false])
 })
 
@@ -97,19 +97,25 @@ it('nothing broke: the app left and come back to, and a number of the log, read 
   expect(readSince()).toEqual(NONE)
 })
 
-it('one whose changes the log tells could not be read on the return: that one alone is tried again, on the clock', async () => {
-  let refuses = true
+it('one whose changes the log tells could not be read: the return tries that one alone again, then the clock does', async () => {
+  let refuses = true, tries = 0
   const other = replica({ name: 'test-log-refused-once', scope: 'account', keep: Infinity, fresh: Infinity, toldBy: 'log', read: async () => {
+    tries += 1
     if (refuses) throw new Error('refused')
     return 'read'
   } })
   shown.push(other.hold())
   goOffline()
   await wait(60_000)
-  readSince()
+  readSince(); tries = 0
   goOnline()
   await wait(30_000)
-  expect([readSince().log, other.peek().state]).toEqual([1, 'error'])
+  expect([readSince().log, tries > 0, other.peek().state]).toEqual([0, true, 'error'])
+  // Its try at the return failed too: the clock tries it again, not only the next return.
+  const atReturn = tries
+  await wait(30_000)
+  expect(tries).toBeGreaterThan(atReturn)
+  expect(link.state()).toBe('up')
   refuses = false
   await wait(60_000)
   expect(other.peek()).toMatchObject({ state: 'value', value: 'read' })

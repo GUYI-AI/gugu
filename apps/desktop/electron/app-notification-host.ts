@@ -35,7 +35,7 @@ export type AppNotification = {
   displayed: boolean
 }
 
-export type ShowAppNotificationResult = {
+type ShowAppNotificationResult = {
   success: boolean
   displayed: boolean
   unsupported?: boolean

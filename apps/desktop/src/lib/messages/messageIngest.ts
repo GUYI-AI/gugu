@@ -4,7 +4,7 @@ import type { imMessagesController } from '../../../electron/session/main/core/i
 import { createRPCClient } from '../../session/shared/lib/ipc/rpc'
 import { desktopIpc } from '../../platform/desktopIpc'
 import { createLocalMessageStore } from './localMessageStore'
-import { acceptMessageWrites, clearMessageWindows, initializeMessageWindows, messageAccountClosed, messageWindow, messageWindowGeneration, setMessageWindow } from '../messageWindows'
+import { acceptMessageWrites, clearMessageWindows, initializeMessageWindows, messageAccountClosed, messageWindow, messageWindowGeneration, messageWindowStamp, oweMessageWindow, owedMessageWindows, publishRemovals, setMessageWindow, type HeldRemovals } from '../messageWindows'
 import { MAX_WINDOW } from '../../store/chatMessageWindow'
 const commits = new Map<string, Promise<unknown>>()
 /** One store per IndexedDB factory: the page has exactly one (unit tests hand each case a fresh one). */
@@ -71,22 +71,54 @@ async function commitMessages(accountId: string, batch: ImMessageBatch | 'clear'
   if (messageAccountClosed(accountId)) throw new DOMException('Local message account is closed', 'AbortError')
   const accepted = await imMessages.ingest(accountId, batch)
   // Windows rebuilt since (the account opened again) were read from the store; they are not this write's to change.
-  if (messageWindowGeneration(accountId) !== target.generation) return accepted
-  const reads = acceptMessageWrites(accountId, accepted)
-  await publishWindows(accountId, reads.filter(read => !read.root).map(read => read.chatId), imMessages)
+  const current = () => messageWindowGeneration(accountId) === target.generation
+  if (!current()) return accepted
+  const { reads, held } = acceptMessageWrites(accountId, accepted)
+  const main = [...new Set([...reads.filter(read => !read.root).map(read => read.chatId), ...owedMessageWindows(accountId)])]
+  // @@@commit-publication: what this commit removed goes out even when its read-back fails, and the conversations it
+  // could not read back are read again with the account's next commit, whatever that commit writes.
+  try {
+    await publishWindows(accountId, main, imMessages, held, target.generation)
+  } catch (error) {
+    if (current()) for (const chatId of main) oweMessageWindow(accountId, chatId, true)
+    throw error
+  } finally {
+    for (const [chatId, ids] of held) {
+      if (!current()) break
+      publishRemovals(accountId, chatId, ids)
+    }
+  }
   for (const { chatId, root } of reads) if (root) {
+    if (!current()) break
     const page = await imMessages.page(accountId, { chatId, threadRootId: root, limit: MAX_WINDOW })
-    setMessageWindow(accountId, chatId, root, page.rows)
+    if (current()) setMessageWindow(accountId, chatId, root, page.rows)
   }
   return accepted
 }
 
-async function publishWindows(accountId: string, chatIds: string[], from = store()): Promise<void> {
+/**
+ * `held`: what the commit publishing these removed from them, published with each window (removal, then rows) and
+ * taken off the map once out. A read that a later commit to the conversation overtook is not published
+ * (@@@commit-publication): that commit publishes its own.
+ */
+async function publishWindows(accountId: string, chatIds: string[], from = store(), held?: HeldRemovals,
+  generation = messageWindowGeneration(accountId)): Promise<void> {
   if (!chatIds.length) return
+  // A per-chat stamp can stay unchanged across logout/reopen. A read started by the old view
+  // cannot publish rows, removals or retry debt into the new view unless the generation still matches.
+  const current = () => messageWindowGeneration(accountId) === generation
+  const stamps = new Map(chatIds.map(chatId => [chatId, messageWindowStamp(accountId, chatId)]))
   const rows = await from.windows(accountId, chatIds, MAX_WINDOW)
   for (const chatId of chatIds) {
+    if (!current()) return
     const window = rows.filter(row => row.chat_id === chatId)
-    setMessageWindow(accountId, chatId, null, window, await startsAcrossHole(accountId, chatId, window, from))
+    const acrossHole = await startsAcrossHole(accountId, chatId, window, from)
+    if (!current()) return
+    if (messageWindowStamp(accountId, chatId) !== stamps.get(chatId)) continue
+    if (held?.has(chatId)) { publishRemovals(accountId, chatId, held.get(chatId)!); held.delete(chatId) }
+    if (!current()) return
+    setMessageWindow(accountId, chatId, null, window, acrossHole)
+    if (current()) oweMessageWindow(accountId, chatId, false)
   }
 }
 

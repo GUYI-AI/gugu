@@ -182,6 +182,10 @@ function updateBannerLabels({ phase, version, failReason }: UpdateBannerState, t
   return { ready, downloading, manualInstall, failed, title, sub }
 }
 
+function updatePercent(percent: number): number {
+  return percent >= 100 ? 100 : Math.min(99, Math.round(percent))
+}
+
 function renderUpdateNotice(
   { phase, percent, installing, startDownload, install }: UpdateBannerState,
   { failed, ready, manualInstall, downloading, title, sub }: UpdateBannerLabels,
@@ -202,7 +206,7 @@ function renderUpdateNotice(
               data-testid="update-download-progress-bar"
               style={{
                 height: '100%',
-                width: `${percent === null ? 0 : Math.round(percent)}%`,
+                width: `${percent === null ? 0 : updatePercent(percent)}%`,
                 background: 'var(--primary)',
                 // @@@4323 这里的 width 就是数据本身(下载进度),不是布局收放。保留动 width,只把时长收编回 token。
                 transition: 'width var(--transition-normal)',
@@ -210,7 +214,7 @@ function renderUpdateNotice(
             />
           </div>
           <div style={{ fontSize: 'var(--font-caption)', textAlign: 'right' }}>
-            {percent === null ? t('shell.update.preparing') : `${Math.round(percent)}%`}
+            {percent === null ? t('shell.update.preparing') : `${updatePercent(percent)}%`}
           </div>
         </div>
       )}
@@ -240,7 +244,7 @@ function renderUpdateNotice(
 function renderUpdateRail(model: UpdateBannerState, labels: UpdateBannerLabels, t: TFunction<'main'>) {
   const { phase, version, percent, installing, install, startDownload } = model
   const { title, sub, failed, manualInstall, ready, downloading } = labels
-  const label = downloading ? `${title}${percent === null ? '' : ` ${Math.round(percent)}%`}`
+  const label = downloading ? `${title}${percent === null ? '' : ` ${updatePercent(percent)}%`}`
     : installing || ready ? updateInstallLabel(installing, t)
     : failed ? t('shell.update.retry') : manualInstall ? title : t('shell.update.download')
   return (

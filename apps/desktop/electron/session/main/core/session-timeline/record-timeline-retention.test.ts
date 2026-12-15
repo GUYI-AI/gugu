@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import * as archiveStore from './archive-store';
-import { foldRecord, type FoldRequest } from './fold';
+import { openFold, type FoldRequest } from './fold';
 import { timelineFactory } from './record-timeline';
 
 let userData: string;
@@ -17,10 +17,10 @@ vi.mock('../sessions/native-prompt-receipts', () => ({ nativePromptReceipt: () =
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn() } }));
 vi.mock('./fold-client', () => ({
   createFoldClient: () => ({
-    async fold(request: FoldRequest) {
-      const { archive, write } = await foldRecord(request);
+    async open(request: FoldRequest) {
+      const { fold, write } = await openFold(request, { live: true });
       await write();
-      return archive;
+      return fold;
     },
   }),
 }));
@@ -29,7 +29,7 @@ it('keeps every session archive when a fold completes above 512 MiB in total', a
   userData = await mkdtemp(join(tmpdir(), 'timeline-retention-'));
   onTestFinished(() => rm(userData, { recursive: true, force: true }));
   const files = ['older', 'newer'].map(id => archiveStore.timelineArchiveFile(id)!);
-  await mkdir(dirname(files[0]), { recursive: true });
+  for (const file of files) await mkdir(dirname(file), { recursive: true });
   const sizes = [256 * 1024 * 1024, 256 * 1024 * 1024 + 1];
   for (const [index, file] of files.entries()) {
     await writeFile(file, '');
@@ -45,7 +45,7 @@ it('keeps every session archive when a fold completes above 512 MiB in total', a
   await copyFile(fixture, join(project, `${sessionId}.jsonl`));
   const timeline = await timelineFactory!({ conversationId: sessionId, locator: { harness: 'claude', providerSessionId: sessionId, roots: [records] } });
   try {
-    expect(timeline.getSnapshot().turns.length).toBeGreaterThan(0);
+    expect((await timeline.getSnapshot()).turns.length).toBeGreaterThan(0);
   } finally {
     timeline.dispose();
   }

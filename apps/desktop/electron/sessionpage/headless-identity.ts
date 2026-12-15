@@ -50,7 +50,7 @@ import {
 import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, sessionpagePlatformGate } from './sessionpage-platform-catalog'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../../src/session/shared/core/agents/platform-model'
 import { clearPlatformIssueBackoff, sweepStalePlatformSettingsFiles } from './sessionpage-platform-model'
-import { adoptLegacySessionNames, emdashPrivateFolder, emdashSessionProvisionInput, emdashSessionpageSessionFacts, emdashBirthGroup, emdashBirthExpert, setSessionNamer, setSessionNameOwner } from '../session/main/embedded-boot'
+import { adoptLegacySessionNames, emdashPrivateFolder, emdashStartToBind, emdashSessionProvisionInput, emdashSessionpageSessionFacts, emdashBirthGroup, emdashBirthExpert, setSessionNamer, setSessionNameOwner } from '../session/main/embedded-boot'
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
 import { createLogger } from '../lib/logger'
@@ -108,6 +108,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
     birthGroupOf: (sessionId) => emdashBirthGroup(sessionId),
     birthExpertOf: (sessionId) => emdashBirthExpert(sessionId),
     privateFolderOf: (sessionId) => emdashPrivateFolder(sessionId),
+    startToBind: (sessionId) => emdashStartToBind(sessionId),
     sessionFacts: (target, options) => emdashSessionProvisionInput(target, options),
     listSessionFacts: () => emdashSessionpageSessionFacts(),
   })
@@ -130,21 +131,11 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
     provisionDeps: identity.provisionDeps,
   })
 
-  // 会话启动即开账号。两处都只落身份、不改启动参数:ACP 不注入 MCP(返回空表),PTY 不接管命令(返回 null)。
+  // 会话启动即开账号:ACP 与终端都在 session-life 的 identity 阶段经这一个 provisioner 开,只落身份、不改启动参数。
   // 供给失败按 fail-loud 抛出 —— 一条没有身份的会话在网页版就是一条坏会话(owner 定的产品预期:每个会话都是一个 agent)。
   setEmdashIdentityProvisioner(request => identity.provisionSessionStart({ surface: 'acp', ...request }))
   setEmdashMcpInjector(async () => ({ mcpServers: [] }))
   setEmdashPtySessionpageHook(async (info) => {
-    await identity.provisionSessionStart({
-      sessionId: info.sessionId,
-      sourceSessionId: info.sourceSessionId,
-      providerId: info.providerId,
-      surface: 'tui',
-      cwd: info.cwd,
-      projectId: info.projectId,
-      displayName: info.agentDisplayName,
-      lifecycle: info.isResuming ? 'resume' : info.forkFromProviderSessionId ? 'fork' : 'fresh',
-    })
     // 选了咕咕自营模型 ⇒ 把中转声明叠到启动参数上;没选 ⇒ 返回 null,启动参数与从前逐字相同。
     // 这里没有桌面壳那个 provider hook(sidecar/投递登记那一层),所以走「无 override」的那条分支。
     const { platform: resolved } = await platform.ptyPlatform(info)

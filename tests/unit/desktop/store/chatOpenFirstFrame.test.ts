@@ -53,7 +53,6 @@ vi.mock('../../../../apps/desktop/src/lib/sync/accountList', () => ({ createAcco
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
     getMessages: vi.fn(async (chatId: string) => { await network.promise; return messagesByChat[chatId] ?? [] }),
-    getThreadMessages: vi.fn(async () => []),
     markRead: vi.fn(async () => {}),
     sendMessage: vi.fn(async () => {}),
     getMessageById: vi.fn(async () => null),
@@ -182,6 +181,13 @@ async function mount(extra?: import('react').ReactNode) {
   return harness
 }
 const framesOf = (chatId: string) => frames.filter((frame) => frame.activeChatId === chatId)
+/**
+ * A send from history pins its window to the latest page with a load nobody awaits (chat.tsx, C3). A case that sends from
+ * history waits for that load to land: left running, its page read reaches the network in a later case and is counted there.
+ */
+const settledAtLatest = (chatId: string) => vi.waitFor(() => {
+  expect(scopedLines.get(chatId)!.messageWindow).toMatchObject({ loading: null, hasNewer: false })
+}, WAIT)
 
 describe('打开会话的第一帧', () => {
   beforeEach(async () => {
@@ -429,10 +435,12 @@ describe('打开会话的第一帧', () => {
     list.rows=[{...chatA,kind:'group'},chatB]
     const harness=await mount()
     const ack=deferred<string>(),sent=deferred<void>()
-    vi.mocked(chatService.archiveChat).mockImplementationOnce(async()=>{sent.resolve();return ack.promise})
-    const p=listActions.deleteChat('chatA')
-    await sent.promise
-    harness.cleanup()
+    let p: Promise<unknown>
+    try {
+      vi.mocked(chatService.archiveChat).mockImplementationOnce(async()=>{sent.resolve();return ack.promise})
+      p=listActions.deleteChat('chatA')
+      await sent.promise
+    } finally { harness.cleanup() }
     forgetArchivedGroups()
     try { ack.resolve('1'); await p;expect(readArchivedGroups().has('chatA')).toBe(false) }
     finally{forgetArchivedGroups()}
@@ -456,27 +464,27 @@ describe('打开会话的第一帧', () => {
   it('盘上有这条会话的窗:网络还没回,第一帧就画出盘上的内容', async () => {
     await seed([msgA1])
     const harness = await mount()
-    await act(async () => { select('chatA') })
-    const first = framesOf('chatA')[0]
-    expect(first?.messages.map((row) => row.id)).toEqual(['msgA1'])
-    expect(first?.loadingMessages).toBe(false)
-    network.resolve()
-    harness.cleanup()
+    try {
+      await act(async () => { select('chatA') })
+      const first = framesOf('chatA')[0]
+      expect(first?.messages.map((row) => row.id)).toEqual(['msgA1'])
+      expect(first?.loadingMessages).toBe(false)
+    } finally { network.resolve(); harness.cleanup() }
   })
 
   it('uses the current account cache after the committed shell activates effects', async () => {
     await seed([msgA1])
     const harness = createReactHarness()
-    const render = (active: boolean) => renderWithAppProviders(harness,
-      createElement(ChatProvider, { active, children: [createElement(Probe, { key: 'probe' }), createElement(Selector, { key: 'selector' })] }), { auth: { id: 'user1' } })
-    await render(false)
-    await render(true)
-    await vi.waitFor(() => expect(openImRepositoryMock).toHaveBeenCalled(), WAIT)
-    await act(async () => { select('chatA') })
-    expect(framesOf('chatA').at(-1)?.messages.map((row) => row.id)).toEqual(['msgA1'])
-    expect(sharedAccess.read('chatA').messageWindow.messages.map((row) => row.id)).toEqual(['msgA1'])
-    network.resolve()
-    harness.cleanup()
+    try {
+      const render = (active: boolean) => renderWithAppProviders(harness,
+        createElement(ChatProvider, { active, children: [createElement(Probe, { key: 'probe' }), createElement(Selector, { key: 'selector' })] }), { auth: { id: 'user1' } })
+      await render(false)
+      await render(true)
+      await vi.waitFor(() => expect(openImRepositoryMock).toHaveBeenCalled(), WAIT)
+      await act(async () => { select('chatA') })
+      expect(framesOf('chatA').at(-1)?.messages.map((row) => row.id)).toEqual(['msgA1'])
+      expect(sharedAccess.read('chatA').messageWindow.messages.map((row) => row.id)).toEqual(['msgA1'])
+    } finally { network.resolve(); harness.cleanup() }
   })
 
   it('finishes an invalidated first read so unread navigation reaches presentation confirmation', async () => {
@@ -576,6 +584,7 @@ describe('打开会话的第一帧', () => {
       await act(async () => { upload.reject(new Error('declaration refused')) })
       await vi.waitFor(() => expect(scopedLines.get('chatA')!.messageWindow.messages.find((row) => row.id === rowId)).toMatchObject({ local_send_state: 'failed', local_send_retryable: true }), WAIT)
       expect(uploads.commit).not.toHaveBeenCalled()
+      await settledAtLatest('chatA')
     } finally { upload.resolve('unused'); harness.cleanup() }
   })
 
@@ -598,62 +607,64 @@ describe('打开会话的第一帧', () => {
       expect(pending).toMatchObject({ local_send_state: 'sending', reply_to_message_id: 'reply-20',
         reply_to_sender_user_id: all[19]!.sender_user_id, reply_to_content: 'old 20' })
       await act(async () => { ack.resolve({ ...pending, seq: 201, local_send_state: null }) })
+      await settledAtLatest('chatA')
     } finally { harness.cleanup() }
   })
 
   it('重选当前会话:视图版本不变(不整列表重挂)', async () => {
     await seed([msgA1])
     const harness = await mount()
-    await act(async () => { select('chatA') })
-    const version = frames.at(-1)?.messageWindow?.viewVersion
-    expect(version).toBeTypeOf('number')
-    await act(async () => { select('chatA') })
-    expect(frames.at(-1)?.messageWindow?.viewVersion).toBe(version)
-    network.resolve()
-    harness.cleanup()
+    try {
+      await act(async () => { select('chatA') })
+      const version = frames.at(-1)?.messageWindow?.viewVersion
+      expect(version).toBeTypeOf('number')
+      await act(async () => { select('chatA') })
+      expect(frames.at(-1)?.messageWindow?.viewVersion).toBe(version)
+    } finally { network.resolve(); harness.cleanup() }
   })
   it('two panes and the primary selection share one reader and one channel listener for the same chat', async () => {
     const harness = await mount(createElement('div', null,
       createElement(ScopedProbe, { chatId: 'chatA' }), createElement(ScopedProbe, { chatId: 'chatA' })))
-    await act(async () => { select('chatA') })
-    await vi.waitFor(() => expect(chatService.getMessages).toHaveBeenCalledWith('chatA', 'user1', 'initialLoad', expect.any(Number)), WAIT)
-    expect(vi.mocked(chatService.getMessages).mock.calls.filter(([id]) => id === 'chatA')).toHaveLength(1)
-    // One conversation consumer, independent of pane count: one listener on the conversation's channel.
-    expect(channelListeners.get('chat:chatA|*')?.size).toBe(1)
-    await act(async () => { network.resolve() })
-    await vi.waitFor(() => expect(frames.at(-1)?.messages.map((row) => row.id)).toContain('msgA1'), WAIT)
-    expect(frames.at(-1)?.messageWindow).not.toBe(scopedLines.get('chatA')!.messageWindow)
-    expect(frames.at(-1)?.messages).toEqual(scopedLines.get('chatA')!.messages)
-    expect(scopedLines.get('chatA')!.messages.map((row) => row.id)).toEqual(['msgA1'])
-    harness.cleanup()
+    try {
+      await act(async () => { select('chatA') })
+      await vi.waitFor(() => expect(chatService.getMessages).toHaveBeenCalledWith('chatA', 'user1', 'initialLoad', expect.any(Number)), WAIT)
+      expect(vi.mocked(chatService.getMessages).mock.calls.filter(([id]) => id === 'chatA')).toHaveLength(1)
+      // One conversation consumer, independent of pane count: one listener on the conversation's channel.
+      expect(channelListeners.get('chat:chatA|*')?.size).toBe(1)
+      await act(async () => { network.resolve() })
+      await vi.waitFor(() => expect(frames.at(-1)?.messages.map((row) => row.id)).toContain('msgA1'), WAIT)
+      expect(frames.at(-1)?.messageWindow).not.toBe(scopedLines.get('chatA')!.messageWindow)
+      expect(frames.at(-1)?.messages).toEqual(scopedLines.get('chatA')!.messages)
+      expect(scopedLines.get('chatA')!.messages.map((row) => row.id)).toEqual(['msgA1'])
+    } finally { harness.cleanup() }
   })
 
   it('a topic paints the durable window on its first committed frame without selecting the primary chat', async () => {
     await seed([msgA1])
     const harness = await mount()
-    await renderWithAppProviders(harness, createElement(ChatProvider, null, createElement(Probe), createElement(ScopedProbe, { chatId: 'chatA' })), { auth: { id: 'user1' } })
-    expect(scopedFrames[0]?.ids).toEqual(['msgA1'])
-    expect(frames.every((frame) => frame.activeChatId === null)).toBe(true)
-    network.resolve()
-    harness.cleanup()
+    try {
+      await renderWithAppProviders(harness, createElement(ChatProvider, null, createElement(Probe), createElement(ScopedProbe, { chatId: 'chatA' })), { auth: { id: 'user1' } })
+      expect(scopedFrames[0]?.ids).toEqual(['msgA1'])
+      expect(frames.every((frame) => frame.activeChatId === null)).toBe(true)
+    } finally { network.resolve(); harness.cleanup() }
   })
 
   it('two scopes share publication and reopen from memory with the network pending', async () => {
     network.resolve()
     const harness = await mount(createElement('div', null, createElement(ScopedProbe, { chatId: 'chatA' }), createElement(ScopedProbe, { chatId: 'chatB' })))
-    await vi.waitFor(() => {
-      expect(scopedFrames.some((frame) => frame.chatId === 'chatA' && frame.ids.includes('msgA1'))).toBe(true)
-      expect(scopedFrames.some((frame) => frame.chatId === 'chatB' && frame.ids.includes('msgB1'))).toBe(true)
-    }, WAIT)
-    await renderWithAppProviders(harness, createElement(ChatProvider, null, createElement(Probe)), { auth: { id: 'user1' } })
-    network = deferred<void>()
-    vi.mocked(chatService.getMessages).mockClear().mockImplementation(async (id) => { await network.promise; return messagesByChat[id] ?? [] })
-    scopedFrames.length = 0
-    await renderWithAppProviders(harness, createElement(ChatProvider, null, createElement(Probe), createElement(ScopedProbe, { chatId: 'chatA' })), { auth: { id: 'user1' } })
-    expect(scopedFrames[0]?.ids).toEqual(['msgA1'])
-    expect(scopedFrames.every((frame) => frame.chatId === 'chatA' && !frame.ids.includes('msgB1'))).toBe(true)
-    network.resolve()
-    harness.cleanup()
+    try {
+      await vi.waitFor(() => {
+        expect(scopedFrames.some((frame) => frame.chatId === 'chatA' && frame.ids.includes('msgA1'))).toBe(true)
+        expect(scopedFrames.some((frame) => frame.chatId === 'chatB' && frame.ids.includes('msgB1'))).toBe(true)
+      }, WAIT)
+      await renderWithAppProviders(harness, createElement(ChatProvider, null, createElement(Probe)), { auth: { id: 'user1' } })
+      network = deferred<void>()
+      vi.mocked(chatService.getMessages).mockClear().mockImplementation(async (id) => { await network.promise; return messagesByChat[id] ?? [] })
+      scopedFrames.length = 0
+      await renderWithAppProviders(harness, createElement(ChatProvider, null, createElement(Probe), createElement(ScopedProbe, { chatId: 'chatA' })), { auth: { id: 'user1' } })
+      expect(scopedFrames[0]?.ids).toEqual(['msgA1'])
+      expect(scopedFrames.every((frame) => frame.chatId === 'chatA' && !frame.ids.includes('msgB1'))).toBe(true)
+    } finally { network.resolve(); harness.cleanup() }
   })
 
   it.each<{ reads: Record<string, number>; expected: Record<string, number> }>([
@@ -811,6 +822,22 @@ describe('打开会话的第一帧', () => {
       watermarks.resolve({ b1: 1 })
       harness.cleanup()
     }
+  })
+
+  it('a page a closed pane still waited for is not read from the network', async () => {
+    const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
+    let page!: Promise<void>
+    try {
+      await vi.waitFor(() => expect(chatService.getMessages).toHaveBeenCalledTimes(1), WAIT)
+      // Back to the latest page while the open is still out: the page waits for the open's answer.
+      await act(async () => { page = scopedLines.get('chatA')!.returnToLatestMessages() })
+    } finally {
+      // The pane closes: the conversation stops, which lets the page's wait go, and the window no longer wants the page.
+      harness.cleanup()
+    }
+    network.resolve()
+    await page
+    expect(chatService.getMessages).toHaveBeenCalledTimes(1)
   })
 
   it('retains a peer arrival while a secondary cold page is pending', async () => {

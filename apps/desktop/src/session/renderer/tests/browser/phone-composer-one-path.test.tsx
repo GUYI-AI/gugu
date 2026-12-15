@@ -20,7 +20,7 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
 
-// Every phone conversation (group, topic, thread, private chat, agent session) draws one composer: the same keys,
+// Every phone conversation (group, topic, private chat, agent session) draws one composer: the same keys,
 // glyphs, trays and their heights, with or without a draft. Only remote reads are fixtures; the surfaces draw the rest.
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
@@ -36,10 +36,9 @@ let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(() => { harness?.cleanup(); harness = undefined; document.documentElement.removeAttribute('data-phone-shell') })
 
 const chats = [
-  { name: 'group', chat: { id: 'one-group', kind: 'group', name: 'Group' }, thread: false },
-  { name: 'topic', chat: { id: 'one-topic', kind: 'topic', name: 'Topic', source_chat_id: 'one-group' }, thread: false },
-  { name: 'thread', chat: { id: 'one-thread', kind: 'group', name: 'Group' }, thread: true },
-  { name: 'dm', chat: { id: 'one-dm', kind: 'dm', name: 'Kim', peer_user_id: 'kim' }, thread: false },
+  { name: 'group', chat: { id: 'one-group', kind: 'group', name: 'Group' } },
+  { name: 'topic', chat: { id: 'one-topic', kind: 'topic', name: 'Topic', source_chat_id: 'one-group' } },
+  { name: 'dm', chat: { id: 'one-dm', kind: 'dm', name: 'Kim', peer_user_id: 'kim' } },
 ] as const
 
 // VITE_PHONE_COMPOSER_CAPTURE names a run that keeps each conversation's picture, empty and with a draft.
@@ -61,7 +60,7 @@ async function mount(name: string): Promise<HTMLElement> {
   if (line) {
     const room = chat(line.chat)
     await renderWithAppProviders(harness, phone(<ChatAreaPanel mobile imPage />), { chat: {
-      activeChat: room, activeChatId: room.id, activeThreadRootId: line.thread ? `${room.id}-root` : null,
+      activeChat: room, activeChatId: room.id,
       messages: [message({ id: `${room.id}-root`, chat_id: room.id, content: 'The same composer everywhere.' })],
     } })
   } else {
@@ -160,7 +159,7 @@ async function expandAndCollapse(root: HTMLElement, composer: HTMLElement) {
   return Math.round(jump * 10) / 10
 }
 
-it('draws one phone composer in a group, a topic, a thread, a private chat and an agent session, with and without a draft', async () => {
+it('draws one phone composer in a group, a topic, a private chat and an agent session, with and without a draft', async () => {
   const read: Record<string, NonNullable<Awaited<ReturnType<typeof readComposer>>>> = {}
   for (const name of [...chats.map(one => one.name), 'agent']) {
     const one = await readComposer(name)

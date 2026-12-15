@@ -131,9 +131,18 @@ function isBatchFor(body: Partial<SessionHostFrameBatch> & { type?: unknown }, c
   )
 }
 
-/** Phone windows share the same protocol handshake. */
-export function openPhoneSessionHostPipe(deviceId: string): SessionHostPipeOpener {
-  return openRemoteSessionHostPipe(deviceId, defaultDeps)
+/**
+ * Phone windows share the same protocol handshake. `local` gives the route to a host on this very phone when that is the
+ * device (asked at each open: the account may have changed meanwhile); the window is the same, only its line differs.
+ */
+export function openPhoneSessionHostPipe(deviceId: string, local: () => Partial<DeviceRpcDeps> | null = () => null): SessionHostPipeOpener {
+  const remote = openRemoteSessionHostPipe(deviceId, defaultDeps)
+  const opener: SessionHostPipeOpener = (handlers) => {
+    const route = local()
+    return route ? openRemoteSessionHostPipe(deviceId, { ...defaultDeps, isSshMachine: () => false, usesDeviceLink: () => false, protocol: async () => REMOTE_PROTOCOL_VERSION, ...route })(handlers) : remote(handlers)
+  }
+  opener.watchPeerRestart = remote.watchPeerRestart
+  return opener
 }
 
 /** 桌面连别的机器开的窗口:心跳兼探活(#156),那台机器没了几秒内就发现。 */

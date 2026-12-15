@@ -203,5 +203,7 @@ export function hotkeyMatchesQuery(hotkey: Hotkey, query: string, platform: Plat
   if (keys.length === 0) return true;
   const key = keys.join('');
   return parsed.modifiers.length === mods.size
-    && (key === parsed.key.toLowerCase() || key === formatShortcutKey(parsed.key, platform).toLowerCase());
+    && (key === parsed.key.toLowerCase()
+      || key === formatShortcutKey(parsed.key, platform).toLowerCase()
+      || key === SPOKEN_KEY_LABELS[parsed.key]?.replaceAll(' ', '').toLowerCase());
 }

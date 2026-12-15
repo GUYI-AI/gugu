@@ -12,7 +12,7 @@
 // WebCrypto's. An App the table does not name is installed exactly as before: its `release`, if any, is not read.
 import { z } from 'zod'
 import { compareExtensionVersions } from '../manifest'
-import { semverCore, type MarketReleaseProof } from '../market'
+import { semverCore, type MarketIndexVersion, type MarketReleaseProof } from '../market'
 import { base64ToBytes, bytesToBase64 } from '../../lib/base64'
 import type { ReleaseTrustKey, SignedRelease, verifyReleaseSignature } from './release-contract.mjs'
 import shippedTable from './release-keys.json'
@@ -24,6 +24,20 @@ export type VerifyReleaseSignature = typeof verifyReleaseSignature
 /** The largest `release.json` the market accepts (release-contract.mjs) and the size of an Ed25519 signature. */
 export const MAX_RELEASE_MANIFEST_BYTES = 512 * 1024
 export const RELEASE_SIGNATURE_BYTES = 64
+
+/** Both paths are in the index. Observe the signature error immediately, but report a manifest failure first. */
+export async function readReleaseFiles(
+  release: NonNullable<MarketIndexVersion['release']>,
+  read: (path: string, maxBytes: number) => Promise<Uint8Array>,
+) {
+  const start = async (path: string, limit: number) => read(path, limit)
+  const [raw, result] = await Promise.all([
+    start(release.manifest, MAX_RELEASE_MANIFEST_BYTES),
+    start(release.signature, RELEASE_SIGNATURE_BYTES).then(signature => ({ signature }), (error: unknown) => ({ error })),
+  ])
+  if ('error' in result) throw result.error
+  return { raw, signature: result.signature }
+}
 
 const ID = /^[a-z0-9][a-z0-9-]*$/
 /**

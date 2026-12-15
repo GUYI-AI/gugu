@@ -69,7 +69,7 @@ For what lasts a moment: a cursor, who is typing, a frame of a game.
 
 <!-- table: handle GuguPresence f.presence -->
 - `f.presence.self: { userId: string; name: string; color: string; state: unknown }`: Me, as the server says: `userId` (`user:<uuid>`), `name`, `color`, and my `state`.
-- `f.presence.others: { id: string; userId: string; name: string; color: string; state: unknown }[]`: Everyone else with the file open, one row a page.
+- `f.presence.others: { id: string; userId: string; name: string; color: string; state: unknown }[]`: Everyone else with the file open, one row a person (the page they moved in last). Your own other pages (another window) are you, not here.
 - `f.presence.set(state: unknown)`: Mine, shared at once and never saved; the latest arrives. `null`: none.
 - `f.presence.onChange(handler: (others: GuguPresence['others']) => void): Off`: Someone came, went or moved.
 <!-- /table -->

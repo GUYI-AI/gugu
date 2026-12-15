@@ -1,3 +1,4 @@
+import { isRecord } from '../../util/is-record';
 export function stableStringify(value: unknown): string {
   return JSON.stringify(sortJson(value));
 }
@@ -10,8 +11,4 @@ function sortJson(value: unknown): unknown {
       .sort()
       .map((key) => [key, sortJson(value[key])])
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

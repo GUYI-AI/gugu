@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { runInAction } from 'mobx'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { cdp, page, userEvent } from 'vitest/browser'
 import { MessageProvider } from '@gugu/session-ui/react/components'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { registerSessionLocaleResources, translateSessionMessage } from '@renderer/localization/locale-store'
@@ -30,6 +30,20 @@ vi.mock('@renderer/features/tabs/pane-context', () => ({
   PaneProvider: ({ children }: { children: React.ReactNode }) => children,
   usePaneContext: () => ({ isFocusedPane: React.useContext(SurfaceShownContext), pane: { resolvedTabs: [{ isActive: true, kind: 'acp-chat', resource: { store: active.store } }] } }),
 }))
+// A picture test holds its folder placement open: a signed-in owner, and a placement that never finishes.
+const held = vi.hoisted(() => ({ placement: false }))
+vi.mock('@/lib/sessionPublication', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/sessionPublication')>()
+  return { ...real, getRendererSession: () => held.placement ? { user: { id: 'composer-draft-test' } } as never : real.getRendererSession() }
+})
+vi.mock('@renderer/lib/shell-port', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@renderer/lib/shell-port')>()
+  return { ...real, shellPort: () => held.placement ? { ...real.shellPort(), ensureAgentAddress: async () => ({ chatId: 'composer-draft-chat' }) } as never : real.shellPort() }
+})
+vi.mock('@/lib/attachmentsEndpoint', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/attachmentsEndpoint')>()
+  return { ...real, placeFolderFile: (...args: Parameters<typeof real.placeFolderFile>) => held.placement ? new Promise<never>(() => {}) : real.placeFolderFile(...args) }
+})
 vi.mock('@renderer/lib/chat/use-session-chat-layout', () => ({ useSessionChatLayout: () => ({ preset: 'single', userGutter: 0 }) }))
 vi.mock('@renderer/features/integrations/use-connected-issue-providers', () => ({ useConnectedIssueProviders: () => ({ connectedProviders: [], isProviderUsable: () => false }) }))
 vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({ usePromptLibrary: () => ({ value: [] }) }))
@@ -99,7 +113,11 @@ async function mountChat(project = 'project', bootstrapped = true) {
 }
 
 function renderChat(shown: boolean) {
-  root!.render(<SurfaceShownContext.Provider value={shown}><LocalizationProvider><QueryClientProvider client={client!}><MessageProvider locale="en-US" translate={translateSessionMessage}><AcpChatPanel /></MessageProvider></QueryClientProvider></LocalizationProvider></SurfaceShownContext.Provider>)
+  root!.render(chatTree(shown))
+}
+
+function chatTree(shown: boolean) {
+  return (<SurfaceShownContext.Provider value={shown}><LocalizationProvider><QueryClientProvider client={client!}><MessageProvider locale="en-US" translate={translateSessionMessage}><AcpChatPanel /></MessageProvider></QueryClientProvider></LocalizationProvider></SurfaceShownContext.Provider>)
 }
 
 /** Focus lands on `element`, then the layer leaves nav (what the focusin listener / a row click does). */
@@ -432,6 +450,8 @@ describe('saved ACP text', () => {
     if (change === 'offline edit') writeNativeOfflineDraft(null, id, 'Offline edit')
     finish!()
     await send.mock.results[0]!.value.catch(() => {})
+    // A failed send puts its words back once the send has returned.
+    if (change === 'failed') await until('the failed words are saved again', () => read() === 'Send this')
     const expected = { hidden: '', unmounted: '', 'new text': 'Keep this', 'same again': 'Send this', 'clear and retype': 'Send this', 'reopened edit': 'Send this', 'offline edit': 'Offline edit', 'new account': 'Send this', failed: 'Send this' }[change]
     const savedAfterAcceptance = read()
     if (change === 'new account') {
@@ -454,6 +474,252 @@ describe('saved ACP text', () => {
       expect(editor.element().textContent).toBe('')
       expect(send.mock.calls.map(([text]) => text)).toEqual(['Send this', 'Send this'])
     }
+  })
+
+  type EditorLocator = ReturnType<typeof page.getByTestId>
+  type Step = (editor: EditorLocator) => Promise<void> | void
+  type Tiptap = { view: { dispatch(tr: unknown): void }; state: { tr: { insertText(text: string, from: number): unknown } }; commands: { focus(at: 'end'): void }; on(event: 'destroy', run: () => void): void }
+  const tiptapOf = (editor: EditorLocator) => (editor.element() as HTMLElement & { editor: Tiptap }).editor
+  const steps = (...list: Step[]): Step => async editor => { for (const step of list) await step(editor) }
+  const typeOn: Step = () => userEvent.keyboard(' and more')
+  const composing = (type: 'compositionstart' | 'compositionend'): Step => editor => {
+    editor.element().dispatchEvent(new CompositionEvent(type, { bubbles: true, data: '' }))
+  }
+  // Another writer clears the saved draft and writes these words: a version this editor never wrote.
+  const rewrite = (text: string): Step => () => {
+    writeNativeOfflineDraft(null, id, '')
+    writeNativeOfflineDraft(null, id, text)
+  }
+  // The editor is torn down a tick after the unmount.
+  const teardown: Step = async () => { closeChat(); await new Promise(resolve => setTimeout(resolve, 100)) }
+  // The same store, a new editor.
+  const remount: Step = async editor => {
+    flushSync(() => root!.render(null))
+    flushSync(() => renderChat(true))
+    await until('the new editor is up', () => !!editor.query())
+  }
+  let twin: (() => void) | null = null
+  // A second composer bound to the same store and slot.
+  const second: Step = () => {
+    const box = document.createElement('div')
+    box.style.height = '600px'
+    document.body.appendChild(box)
+    const other = createRoot(box)
+    flushSync(() => other.render(chatTree(true)))
+    twin = () => { other.unmount(); box.remove(); twin = null }
+  }
+  const switchAccount: Step = async () => {
+    const own = sessionInputs(), back = own.accountId
+    onTestFinished(() => {
+      closeChat()
+      writeNativeOfflineDraft(null, id, '')
+      Object.assign(own, { accountId: back })
+      flushSync(() => changed())
+    })
+    Object.assign(own, { accountId: 'other-composer-test' })
+    flushSync(() => changed())
+    await frames(2)
+  }
+  // Between Enter and the outbox's acceptance: what the composer holds then is a new draft, never the sent words.
+  const whileSending: Record<string, [before: Step, after: Step | null, expected: string]> = {
+    'typed on': [typeOn, null, ' and more'],
+    retyped: [async editor => { await editor.fill(''); await editor.fill('Send this again') }, null, 'Send this again'],
+    'same words rewritten elsewhere': [steps(typeOn, rewrite('Send this and more')), null, 'Send this and more'],
+    'rewritten elsewhere, then typed on': [steps(typeOn, rewrite('Send this and more'), editor => tiptapOf(editor).commands.focus('end'),
+      () => userEvent.keyboard(' later')), null, 'Send this and more later'],
+    'edited while composing': [steps(typeOn, composing('compositionstart')), steps(editor => {
+      const tiptap = tiptapOf(editor)
+      tiptap.view.dispatch(tiptap.state.tr.insertText('So', 1))
+    }, composing('compositionend'), () => new Promise(resolve => setTimeout(resolve, 400))), 'So and more'],
+    'unmounted while composing': [steps(typeOn, composing('compositionstart')), teardown, ' and more'],
+    'unmounted before acceptance': [steps(typeOn, composing('compositionstart'), teardown), null, ' and more'],
+    'remounted and retyped': [steps(typeOn, composing('compositionstart'), remount, async editor => {
+      await editor.fill('')
+      await editor.fill('Send this and more')
+    }), null, 'Send this and more'],
+    // The same, as the old editor is torn down: before anything queued by its teardown runs.
+    'remounted and retyped at teardown': [steps(typeOn, composing('compositionstart'), async editor => {
+      let retyped = false
+      tiptapOf(editor).on('destroy', () => {
+        flushSync(() => renderChat(true))
+        store!.setDraftText('')
+        store!.setDraftText('Send this and more')
+        retyped = true
+      })
+      flushSync(() => root!.render(null))
+      await until('the old editor is torn down and the words retyped', () => retyped)
+    }), null, 'Send this and more'],
+    'two editors on the slot': [steps(second, typeOn), () => twin?.(), ' and more'],
+    'account switched, then typed': [steps(typeOn, switchAccount, editor => editor.fill('Send this and more')), null, 'Send this and more'],
+  }
+
+  it.each(Object.keys(whileSending))('keeps what the composer holds when the outbox accepts: %s', async change => {
+    withDraftAccount()
+    onTestFinished(() => twin?.())
+    await mountChat()
+    const current = store!
+    await workingComposer(current)
+    const editor = page.getByTestId('prompt-editor')
+    let finish: (() => void) | undefined
+    const send = vi.spyOn(current, 'submitPrompt').mockImplementationOnce((_text, _files, _id, _notes, _insert, accepted) =>
+      new Promise<void>(resolve => { finish = () => { accepted?.(); resolve() } }))
+    await editor.fill('Send this')
+    await userEvent.keyboard('{Enter}')
+    await until('the outbox has the request', () => !!finish)
+    const [before, after, expected] = whileSending[change]!
+    await before(editor)
+    finish!()
+    await send.mock.results[0]!.value
+    await after?.(editor)
+    if (!store) await mountChat()
+    await frames(2)
+    expect({ saved: read(), shown: editor.element().textContent, store: store!.draftText }).toEqual({ saved: expected, shown: expected, store: expected })
+  })
+
+  it.each([['', 'Send this'], ['and more', 'Send this\nand more'], ['  ', 'Send this']])(
+    'empties the composer as the send leaves, and a failed send puts its words back ahead of what was typed since (%j)', async (typed, expected) => {
+      withDraftAccount()
+      await mountChat()
+      const current = store!
+      await workingComposer(current)
+      const editor = page.getByTestId('prompt-editor')
+      let fail: (() => void) | undefined
+      vi.spyOn(current, 'submitPrompt').mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { fail = () => reject(new Error('Write failed')) }))
+      await editor.fill('Send this')
+      await userEvent.keyboard('{Enter}')
+      await until('the send is on its way', () => !!fail)
+      expect([editor.element().textContent, current.draftText, read()]).toEqual(['', '', ''])
+      if (typed) await userEvent.keyboard(typed)
+      fail!()
+      await until('the words are back', () => current.draftText === expected)
+      await frames(2)
+      const lines = [...editor.element().querySelectorAll('p')].map(line => line.textContent)
+      expect({ saved: read(), lines }).toEqual({ saved: expected, lines: expected.split('\n') })
+    })
+
+  // A send the outbox turns down once `reject` is called.
+  function rejectingSend(current: InstanceType<typeof AcpChatStore>) {
+    let reject: (() => void) | undefined
+    const send = vi.spyOn(current, 'submitPrompt').mockImplementationOnce(() =>
+      new Promise<void>((_resolve, fail) => { reject = () => fail(new Error('Write failed')) }))
+    return { leaving: () => !!reject, reject: () => reject!(), returned: () => send.mock.results[0]!.value.catch(() => {}) }
+  }
+  const lines = (editor: EditorLocator) => [...editor.element().querySelectorAll('p')].map(line => line.textContent)
+
+  it.each(['pane closed', 'pane closed, slot written since', 'account switched and back'] as const)(
+    'a rejected send returns its words to the slot it left: %s', async change => {
+      const own = withDraftAccount()
+      await mountChat()
+      const current = store!
+      await workingComposer(current)
+      const editor = page.getByTestId('prompt-editor')
+      const send = rejectingSend(current)
+      await editor.fill('First words')
+      await userEvent.keyboard('{Enter}')
+      await until('the send is on its way', send.leaving)
+      const back = own.accountId
+      if (change === 'account switched and back') {
+        await switchAccount(editor)
+        await editor.fill('B words')
+      } else closeChat()
+      if (change === 'pane closed, slot written since') writeNativeOfflineDraft(null, id, 'Later')
+      send.reject()
+      await send.returned()
+      // The composer handles the rejection once the send has returned.
+      await frames(2)
+      const expected = change === 'pane closed, slot written since' ? 'First words\nLater' : 'First words'
+      if (change === 'account switched and back') {
+        expect([read(), editor.element().textContent]).toEqual(['B words', 'B words'])
+        Object.assign(own, { accountId: back })
+        flushSync(() => changed())
+      } else await mountChat()
+      await until('the words are back in their slot', () => store!.draftText === expected)
+      expect({ saved: read(), lines: lines(editor) }).toEqual({ saved: expected, lines: expected.split('\n') })
+    })
+
+  it.each([
+    ['the next word is composing', async () => {
+      await userEvent.keyboard('Next ')
+      await cdp().send('Input.imeSetComposition', { text: 'neng', selectionStart: 4, selectionEnd: 4 })
+    }, () => cdp().send('Input.insertText', { text: '能' }), ['First words', 'Next 能']],
+    ['the caret is inside the words typed since', () => userEvent.keyboard('abcd{ArrowLeft}{ArrowLeft}'), () => userEvent.keyboard('X'), ['First words', 'abXcd']],
+  ] as const)('a rejected send goes back without disturbing the live edit: %s', async (_case, during, after, expected) => {
+    withDraftAccount()
+    await mountChat()
+    const current = store!
+    await workingComposer(current)
+    const editor = page.getByTestId('prompt-editor')
+    const send = rejectingSend(current)
+    await editor.fill('First words')
+    await userEvent.keyboard('{Enter}')
+    await until('the send is on its way', send.leaving)
+    await during()
+    send.reject()
+    await send.returned()
+    await new Promise(resolve => setTimeout(resolve, 300))
+    await after()
+    await until('the words are back', () => lines(editor).length === 2)
+    await frames(2)
+    expect({ lines: lines(editor), saved: read() }).toEqual({ lines: [...expected], saved: expected.join('\n') })
+  })
+
+  // A picture whose folder placement is still running when the send leaves.
+  async function pastePicture(editor: EditorLocator) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 4
+    const png = await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/png'))
+    const data = new DataTransfer()
+    data.items.add(new File([png], 'shot.png', { type: 'image/png' }))
+    const before = editor.element().querySelectorAll('[data-inline-image-id]').length
+    editor.element().dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    await until('the picture is in the composer', () => editor.element().querySelectorAll('[data-inline-image-id]').length === before + 1)
+  }
+  function holdPlacement() {
+    held.placement = true
+    onTestFinished(() => { held.placement = false })
+  }
+
+  it.each(['pane open', 'pane closed'] as const)('a rejected send with a picture, more pasted and typed meanwhile: %s', async change => {
+    withDraftAccount()
+    holdPlacement()
+    await mountChat()
+    const current = store!
+    await workingComposer(current)
+    const editor = page.getByTestId('prompt-editor')
+    const send = rejectingSend(current)
+    await editor.click()
+    await pastePicture(editor)
+    await userEvent.keyboard('First message')
+    await userEvent.keyboard('{Enter}')
+    await until('the send is on its way', send.leaving)
+    await pastePicture(editor)
+    await userEvent.keyboard('Next words')
+    if (change === 'pane closed') closeChat()
+    send.reject()
+    await send.returned()
+    if (change === 'pane closed') {
+      // The pictures were held only by the closed composer: the words come back, in front of the words typed since, alone.
+      // Until the pane opens again the saved words still mark where the later picture was; the composer drops the mark.
+      await frames(2)
+      expect(read()).toMatch(/^First message\n!\[image\]\(gugu-attachment:[^)]+\) Next words$/)
+      await mountChat()
+      await until('the words are back in their slot', () => lines(editor).length === 2)
+      await frames(2)
+      expect({ lines: lines(editor).map(line => line?.trim()), pictures: editor.element().querySelectorAll('[data-inline-image-id]').length, saved: read() })
+        .toEqual({ lines: ['First message', 'Next words'], pictures: 0, saved: 'First message\n Next words' })
+      // Sent again, the words go without pictures.
+      const again = vi.spyOn(store!, 'submitPrompt').mockImplementationOnce(async (_text, _files, _id, _notes, _insert, accepted) => { accepted?.() })
+      await editor.click()
+      await userEvent.keyboard('{Enter}')
+      await until('the words went again', () => again.mock.calls.length === 1)
+      expect(again.mock.calls[0]![0]).not.toMatch(/gugu-attachment|\]\(/)
+      return
+    }
+    await until('both drafts are in the composer', () => lines(editor).length === 2)
+    await frames(2)
+    const words = current.draftText.replace(/!\[image\]\(gugu-attachment:[^)]+\)\s*/g, '[img]').split('\n')
+    expect({ words, pictures: editor.element().querySelectorAll('[data-inline-image-id]').length })
+      .toEqual({ words: ['[img]First message', '[img]Next words'], pictures: 2 })
   })
 })
 
@@ -524,12 +790,15 @@ describe('one task draft across remounts and writers', () => {
         if (action.startsWith('owner after remount')) {
           closeChat()
           await mountChat()
-          await until('a new store restored the submitted draft', () => store!.draftText === 'first')
+          // The sent words left with the send: a new store finds an empty slot.
+          await frames(2)
+          check('')
           machineRegistry.absorb(device, { conversationId: id, projectId: 'project' })
           expect(machineRegistry.sessionOwner(id, 'project')).toBeNull()
         }
         machineRegistry.absorb(device, { sessionId: id, projectId: 'project' })
-        await until('the draft moved', () => readNativeOfflineDraft(device, id) === 'first')
+        await frames(2)
+        check('', device)
         if (action === 'owner after remount edited') {
           await editor().fill('')
           await editor().fill('first')
@@ -537,15 +806,15 @@ describe('one task draft across remounts and writers', () => {
       } else if (action === 'remounted') {
         flushSync(() => root!.render(null))
         flushSync(() => renderChat(true))
-        await until('the new editor read the retained store', () => editor().query()?.textContent === 'first')
-        check('first')
+        await until('the new editor is up', () => !!editor().query())
+        check('')
       } else if (action === 'hidden') flushSync(() => renderChat(false))
       else if (action !== 'late seed') {
         closeChat()
         if (action !== 'closed') {
           await mountChat()
-          await until('draft restored', () => editor().element().textContent === 'first')
-          check('first')
+          await frames(2)
+          check('')
           if (action === 'edited' || action === 'rewritten') await editor().fill('second')
           if (action === 'rewritten') await editor().fill('first')
         }

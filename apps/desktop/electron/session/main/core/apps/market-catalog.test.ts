@@ -146,6 +146,29 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+it('starts both bounded release reads before the manifest settles and keeps its failure first', async () => {
+  const app = 'gugu-assistant';
+  const release = { manifest: 'release.json', signature: 'release.sig', keyId: 'fixture' };
+  const site = siteOf([appOf(app, [versionFor(new Uint8Array([1]), app, '1.0.0', { release })])]);
+  const reads: [string, number][] = [];
+  let pending = false;
+  let overlapped = false;
+  vi.spyOn(site, 'download').mockImplementation(async (file, options) => {
+    reads.push([file, options.expectedBytes]);
+    if (file === release.signature) {
+      overlapped = pending;
+      throw new Error('signature unavailable');
+    }
+    pending = true;
+    await Promise.resolve();
+    pending = false;
+    throw new Error('manifest unavailable');
+  });
+  await expect(marketOf(site).materialize(app, '1.0.0')).rejects.toThrow('manifest unavailable');
+  expect(overlapped).toBe(true);
+  expect(reads).toEqual([['release.json', 512 * 1024], ['release.sig', 64]]);
+});
+
 describe('bundleEntryRejection', () => {
   it('放行老实的相对路径', () => {
     expect(bundleEntryRejection('manifest.json')).toBeNull();

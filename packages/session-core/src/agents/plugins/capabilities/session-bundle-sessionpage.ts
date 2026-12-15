@@ -35,15 +35,17 @@ export interface SessionpageInjectionDeclaration {
  *
  * 一次提交是**两个**用户事件:先是正文,再是提交键。宿主把两者写进 harness 的 stdin 时,如果它们
  * 挨得足够近以至于 harness 一次 read 就全收走,而这家的 TUI 又拿提交键去结算一个尚未收下正文的
- * composer,那么**整条提交就没了 —— 没有报错、没有回显、什么都不留**。这不是投递层的忙闲探测,
- * 也不是「等它准备好」:正文与提交键照旧立即写出,只是保持成两个可分辨的事件。
+ * composer,那么**整条提交就没了 —— 没有报错、没有回显、什么都不留**(Codex,#4525)。反过来也一样:
+ * 提交键之后紧跟的输入被并进它要提交的那一行(OpenCode 1.18 键入时,#5588;OpenCode 终端现经 `nativeInput` 进消息,不再键入)。所以提交键与**两边**相邻的写入都
+ * 保持这个间隔。这不是投递层的忙闲探测,也不是「等它准备好」:其余字节照旧立即写出,只是让提交键
+ * 保持成一个可分辨的事件。
  *
  * 缺席 = 这家没有这条约束 ⇒ 零延迟,与今天逐字节直写完全一致。**❌ 不给通用默认值**:没有哪家
  * 该为别家的解析缺陷付延迟,谁量到谁声明。
  */
 interface SessionpageTerminalInputDeclaration {
   /**
-   * 提交键与它前一次写入之间必须保持的最小间隔(毫秒)。取值要**大于实测的失败上界**,
+   * 提交键与它前后相邻写入之间必须保持的最小间隔(毫秒)。取值要**大于实测的失败上界**,
    * 并把测量本身写进 `evidence`。
    */
   submitSeparationMs: number;
@@ -51,6 +53,18 @@ interface SessionpageTerminalInputDeclaration {
   evidence: string;
   /** 阈值是怎么量出来的、怎么重量 —— 一个带出处的常数是工程,一个裸 sleep 是迷信。 */
   measurement: string;
+}
+
+/**
+ * The terminal leg takes Gugu's messages through the harness's own input API instead of typed keys: an extension
+ * loaded into the harness holds a long poll on the host's hook server and submits each message it is handed
+ * (contract: `agents/native-input.ts`). With it nothing is written to the PTY, so a person's half-typed line and a
+ * delivered message never meet.
+ */
+interface SessionpageNativeInputDeclaration {
+  channel: 'harness-extension';
+  /** 可复核坐标(URL 或 `owner/repo@sha`):这家的扩展能在 TUI 那条会话里提交一条消息、并拿回接纳回执。 */
+  evidence: string;
 }
 
 interface SessionpagePromptInputDeclaration {
@@ -81,6 +95,8 @@ export interface SessionpageSessionIntegration {
   hostAdapter?: Exclude<SessionpageHostAdapter, 'provider-session-bundle'>;
   /** 见 {@link SessionpageTerminalInputDeclaration};只有可见终端(tui)这一行用得上。 */
   terminalInput?: SessionpageTerminalInputDeclaration;
+  /** 见 {@link SessionpageNativeInputDeclaration}:有它,这条腿就不再往 PTY 打字;与 `terminalInput` 互斥。 */
+  nativeInput?: SessionpageNativeInputDeclaration;
   /** 多行正文在可见终端中的编码；缺席保持 bracketed-paste 兼容默认。 */
   promptInput?: SessionpagePromptInputDeclaration;
   /**

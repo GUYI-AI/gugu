@@ -2,29 +2,24 @@ import type { CommandItem } from '@gugu/session-ui/react/components';
 import { advertisedCommandItems as advertisedCommands } from '@shared/advertised-command-items';
 import type { HarnessCatalogState } from '@main/core/agents/harness-model-catalog';
 
-function normalizedQuery(query: string): string {
-  return query.trim().toLowerCase();
-}
-
-function commandMatchesQuery(command: CommandItem, query: string): boolean {
-  if (!query) return true;
-  return [command.name, command.label, command.description]
-    .filter((value): value is string => !!value)
-    .some((value) => value.toLowerCase().includes(query));
+// Compare canonically equivalent text without changing the provider's token or the person's prompt.
+function searchKey(text: string): string {
+  return text.normalize().toLowerCase();
 }
 
 function matchRank(command: CommandItem, query: string): number {
-  const name = command.name.toLowerCase();
+  if (!query) return 0;
+  const name = searchKey(command.name);
   if (name === query) return 0;
   if (name.startsWith(query)) return 1;
   if (name.includes(query)) return 2;
 
-  const label = command.label?.toLowerCase();
+  const label = command.label && searchKey(command.label);
   if (label === query) return 3;
   if (label?.startsWith(query)) return 4;
   if (label?.includes(query)) return 5;
 
-  return 6;
+  return command.description && searchKey(command.description).includes(query) ? 6 : -1;
 }
 
 /**
@@ -32,17 +27,11 @@ function matchRank(command: CommandItem, query: string): number {
  * An empty query deliberately keeps the provider's advertised order.
  */
 export function filterSlashCommands(commands: readonly CommandItem[], query: string): CommandItem[] {
-  const normalized = normalizedQuery(query);
+  const normalized = searchKey(query.trim());
   return commands
-    .map((command, index) => ({ command, index }))
-    .filter(({ command }) => commandMatchesQuery(command, normalized))
-    .sort((left, right) => {
-      if (!normalized) return left.index - right.index;
-      return (
-        matchRank(left.command, normalized) - matchRank(right.command, normalized) ||
-        left.index - right.index
-      );
-    })
+    .map((command, index) => ({ command, index, rank: matchRank(command, normalized) }))
+    .filter(({ rank }) => rank >= 0)
+    .sort((left, right) => left.rank - right.rank || left.index - right.index)
     .map(({ command }) => command);
 }
 

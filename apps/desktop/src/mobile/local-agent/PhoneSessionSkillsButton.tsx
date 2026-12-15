@@ -33,7 +33,7 @@ export function PhoneSessionSkills({ deviceId, sessionId, online, busy = false, 
   return (
     <>
       {menuBar ? <Button variant="ghost" className="gg-phone-composer-choice" aria-haspopup="dialog" aria-expanded={open}
-        disabled={!online} onClick={() => setOpen(true)} data-testid="phone-session-skills-open"><BookOpen />{t('skills')}</Button>
+        disabled={!online} onClick={() => setOpen(true)} data-testid="phone-session-skills-open"><BookOpen />{t('phoneSkills.title')}</Button>
         : <IconButton size="md" aria-label={t('phoneSkills.configure')} title={online ? t('phoneSkills.configure') : t('phoneSkills.configureOffline')} disabled={!online} onClick={() => setOpen(true)} data-testid="phone-session-skills-open"><BookOpen /></IconButton>}
       {open && <PhoneSkillsManager key={`${ownerId}:${deviceId}:${sessionId}`} deviceId={deviceId} sessionId={sessionId} busy={busy || !online} onClose={() => setOpen(false)} />}
     </>

@@ -8,7 +8,6 @@ import type { ShellChatList } from '../lib/shellTab'
 import { createContext, createElement, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import type { ChatItem, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import type { AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
-import type { ThreadScope } from './threadScope'
 import type { AccountImRepository } from '../lib/imRepository'
 import type { Identity, Profile } from '../lib/displayIdentity'
 import type { CapturedUnreadEntry, ConversationOpening } from '../lib/chatUnreadLocator'
@@ -44,8 +43,6 @@ export type SendMessageOptions = {
   submittedAt?: number
   toUserIds?: string[] | null
   replyToMessageId?: string | null
-  threadRootId?: string | null
-  isThreadRoot?: boolean
   isWhisper?: boolean
   /** Stable id supplied by the caller/outbox owner; omitted when the composer allocates one. */
   clientMessageId?: string
@@ -66,8 +63,6 @@ export type SendAttachmentOptions = {
   caption?: string
   /** Comments sent beside the caption: they go on the captioned (last) file. */
   annotations?: TurnAnnotation[]
-  threadRootId?: string | null
-  isThreadRoot?: boolean
   /** Explicit presentation for a single picked sticker; not inferred from the attachment. */
   isSticker?: true
   /** The files among them sent read-only: fixed when the message is sent, never changed after. */
@@ -120,18 +115,6 @@ export interface ChatContextValue {
   // The peer a draft stays private to without a quote (an annotated whisper image); cleared on send or Send publicly.
   draftWhispers: Record<string, string>
   setDraftWhisper: (chatId: string, userId: string | null) => void
-  // @@@threads (#957) — 当前会话的话题摘要（rootId → 回复数/最后回复），驱动主线 tanchor + subtab 列表。
-  // 当前打开的话题 root 消息 id（null = 看主时间线 Chat 视图）。
-  activeThreadRootId: string | null
-  // 当前话题的消息（root + 回复，时间正序），仅 activeThreadRootId 非空时有意义。
-  threadMessages: MessageItem[]
-  loadingThread: boolean
-  // @@@1577 M3 — ThreadScope 单一对象:rootId/isOpen/scope 列表/loading 的内聚真值,由 deriveThreadScope
-  // 从上面的 granular 字段派生。新增路径应读它(而非散读 activeThreadRootId + 自己选列表),反漂移。
-  // phase 1 加性暴露;phase 2 ChatAreaPanel 迁过来后收掉冗余 granular 暴露。
-  threadScope: ThreadScope
-  // 打开/关闭话题视图：传 rootId 打开并拉取该话题消息；传 null 回到主时间线。
-  openThread: (rootId: string | null) => void
   // @@@6530 列表点开有未读的会话停在最新处;unreadEntry = 这次打开时的第一条未读(「↑ 新消息」),jumpToUnreadEntry 跳过去。
   openUnreadChat: (chatId: string, alreadyOpen?: boolean) => Promise<void>
   unreadEntry?: CapturedUnreadEntry | null
@@ -139,9 +122,7 @@ export interface ChatContextValue {
   unreadOpening?: ConversationOpening | null
   jumpToUnreadEntry: (viewport?: HTMLElement | null) => Promise<void>
   setActiveChatId: (id: string | null) => void
-  // @@@threads — threadRootId 非空时这条消息发进该话题（thread_root_id），不刷主时间线。
-  // 返回成功落库的消息 id（「新建话题」首条发完后用它 openThread 进入话题）；未发送返回 undefined。
-  // @@@threads (#1531) — isThreadRoot：新建话题首条 INSERT 即标 root，触发器据此把 agent 回复路由进本条 thread。
+  // 返回成功落库的消息 id；未发送返回 undefined。
   sendMessage: (content: string, opts?: SendMessageOptions) => Promise<string | undefined>
   /** `toUserIds`: who the copy addresses in its new chat (a forward's @), as a sent message's `to_user_ids`. */
   forwardMessage: (source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number; index: number } }) => Promise<void>
@@ -222,11 +203,6 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   setDraftQuote: () => {},
   draftWhispers: {},
   setDraftWhisper: () => {},
-  activeThreadRootId: null,
-  threadMessages: [],
-  loadingThread: false,
-  threadScope: { rootId: null, isOpen: false, messages: [], loading: false },
-  openThread: () => {},
   openUnreadChat: async () => {},
   jumpToUnreadEntry: async () => {},
   setActiveChatId: () => {},

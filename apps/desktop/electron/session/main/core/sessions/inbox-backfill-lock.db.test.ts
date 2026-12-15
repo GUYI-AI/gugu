@@ -30,7 +30,7 @@ const row: AgentInboxUnreadRow = {
   chatPublicId: 1, chatName: 'Group', chatCreatorUserId: AGENT, clientMessageId: null, listenMode: 'active', notificationLevel: 'all',
   lastReadSeq: 0, senderUserId: '00000000-0000-4000-8000-000000000003', senderType: 'human', senderDisplayName: 'Sender',
   senderGuguNumber: null, content: 'Please read during backfill', contentType: 'text', toUserIds: [AGENT], isWhisper: false,
-  replyToMessageId: null, replyToSenderUserId: null, replyToContent: null, threadRootId: null, isThreadRoot: false, createdAt: '2026-11-02T00:00:00Z',
+  replyToMessageId: null, replyToSenderUserId: null, replyToContent: null, createdAt: '2026-11-02T00:00:00Z',
 };
 
 it('admits inbox exactly once while a separate search-index writer holds the WAL write lock', async () => {

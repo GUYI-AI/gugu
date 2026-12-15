@@ -317,6 +317,19 @@ describe('App workspace file operations', () => {
     expect(backend.rpc).toHaveBeenCalledWith('workspace_copy_as', { p_item_id: DOC, p_as_user_id: PERSON, p_name: null, p_folder: null });
   });
 
+  it('keeps the adjacent item identity for the phone to notice when its holder returns', async () => {
+    const { files, resolveFile } = fixture();
+    const offline = await verifiedFileHandle(new Uint8Array([1]), {
+      source: 'local', item_id: IMAGE, host_device_id: 'peer', host_account_id: ACTOR,
+      host_project_id: 'project', relative_path: 'front.png', host_online: false,
+    });
+    const dispose = vi.spyOn(offline, 'dispose');
+    resolveFile.mockResolvedValueOnce(offline);
+    const beside = await files.besideDocument(CHAT, 'front.png', new Map());
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(beside).toMatchObject({ kind: 'offline', deviceId: 'peer', itemId: IMAGE });
+  });
+
   it('returns bounded path text and a beside-document reader for a stored image', async () => {
     const { files, resolveFile } = fixture();
     expect(await files.readAtPath(CHAT, 'notes.md', 3)).toMatchObject({ state: 'ready', content: '', totalSize: 4, truncated: true });
