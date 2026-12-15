@@ -73,6 +73,7 @@ type Wake = {
 
 /** The process's one per-owner device id resolver, as device-heartbeat-host builds it, on this fixture's client. */
 const resolverFor = (env: NodeJS.ProcessEnv, client: CountingClient) => createLocalDeviceIdResolver({
+  deviceKind: 'desktop',
   getAuth: async () => ({ accessToken: 'token', userId: USER_ID }),
   heartbeatClient: () => client as unknown as DeviceHeartbeatTableClient,
   capabilities: async () => ({ terminals: [], runtimes: [] }),
@@ -89,6 +90,7 @@ function startedHost(
   const wake: Wake = { onCommand: null, onSubscriptionLost: null, subscriptions: 0 }
   const host = createDeviceRuntimeHostLoop({
     env,
+    deviceKind: 'desktop',
     intervalMs: DRAIN_RETRY_MS,
     superviseIntervalMs: SUPERVISE_MS,
     // Keep reconciliation on this fixture's short cadence while wake is subscribed.

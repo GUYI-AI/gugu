@@ -72,7 +72,7 @@ describe('vite.config.mts 的主进程图也挂着 ASCII 输出', () => {
       const ascii = (vite) => has(vite?.plugins)
       const m = await import(${JSON.stringify(pathToFileURL(join(repoRoot, 'vite.config.mts')).href)})
       process.stdout.write('READING ' + JSON.stringify({
-        main: m.electronBuildEntries.filter((e) => [e.entry].flat().some((x) => String(Object.values(x ?? {}).join() || x).includes('main.ts'))).map((e) => ascii(e.vite)),
+        main: m.electronBuildEntries.filter((e) => [e.entry].flat().some((x) => String(Object.values(x ?? {}).join() || x).includes('window-entry.ts'))).map((e) => ascii(e.vite)),
         host: m.sessionHostBuildEntries.map((e) => ascii(e.vite)),
       }))`
     const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', code], { cwd: repoRoot, encoding: 'utf8', env: process.env })

@@ -39,9 +39,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     if (error || data?.device_id !== deviceId) throw new Error('Could not verify the current sticker owner or device')
     assertActiveStickerOwner(data, agent.agentUserId, owner)
   }
-  const stickerRpc = (name, args) => cloud.rpc('identity', name, args).catch(() => {
-    throw new Error('Personal sticker library is unavailable on the current signed-in account')
-  })
+  const stickerRpc = (name, args) => cloud.rpc('identity', name, args)
   let stickerFiles
   const stickerHost = {
     get owner() { return store.state.ownerId }, rpc: stickerRpc, checkActor: checkStickerActor,

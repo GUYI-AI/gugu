@@ -56,14 +56,12 @@ function createMobileListDiagnostics(output: (entry: Diagnostic) => void = () =>
     suppressed = 0
     queued++
     // Hash asynchronously without delaying UI work; keep original observation order and ownership.
-    let observed: Promise<Observation>
-    try { observed = Promise.resolve(input()) } catch { suppressed++; queued--; return pending }
-    pending = Promise.all([pending, observed]).then(([, observation]) => {
+    pending = Promise.all([pending, input()]).then(([, observation]) => {
       if (owner !== generation) return
       const entry = { ...observation, ...metadata } as Diagnostic
       entries.push(entry)
       if (entries.length > 80) entries.shift()
-      try { output(entry) } catch { /* Diagnostics never own navigation or list publication. */ }
+      output(entry)
     }).catch(() => { if (owner === generation) suppressed++ }).finally(() => { if (owner === generation) queued-- })
     return pending
   }

@@ -12,6 +12,7 @@ const CAPABILITIES = { terminals: [], runtimes: ['codex'] }
 function tickFixture(commandClient = new MemoryDeviceCommandClient([])): DeviceRuntimeTickInput {
   return {
     userId: OWNER,
+    deviceKind: 'desktop',
     deviceId: DEVICE,
     commandClient,
     instanceId: INSTANCE,
@@ -95,6 +96,7 @@ describe('device runtime tick phase ordering', () => {
     const capabilities = new Map<string, string>()
     const options = {
       userId: OWNER,
+      deviceKind: 'desktop' as const,
       deviceId: DEVICE,
       nowIso: () => NOW,
       capabilities: CAPABILITIES,

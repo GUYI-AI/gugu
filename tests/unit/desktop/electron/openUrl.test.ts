@@ -107,12 +107,12 @@ describe('助手脚本与会话环境($BROWSER)', () => {
 
 describe('gugu-server open-url → attach 套接字 → 账号进程', () => {
   let home: string
-  let server: { socketPath: string; close: () => Promise<void> } | null = null
+  let server: Awaited<ReturnType<typeof startPtyAttachServer>> | null = null
   beforeEach(() => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-openurl-'))
   })
   afterEach(async () => {
-    await server?.close()
+    if (server) await new Promise<void>(resolve => server!.server.close(() => resolve()))
     server = null
     fs.rmSync(home, { recursive: true, force: true })
   })
