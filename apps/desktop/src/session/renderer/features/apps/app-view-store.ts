@@ -65,7 +65,7 @@ export function residentPageKey(kind: string, place: string): string {
 let nextToken = 1;
 let nextUse = 1;
 
-function slotKey(sessionId: string | null | undefined, tabId: string): string {
+export function slotKey(sessionId: string | null | undefined, tabId: string): string {
   return `${sessionId ?? ''}\u0000${tabId}`;
 }
 
