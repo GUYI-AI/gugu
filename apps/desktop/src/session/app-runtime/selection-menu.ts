@@ -27,8 +27,9 @@ export function selectionMenuApi(host: GuguHost) {
   let held = false;
   const viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
 
+  // A press goes to the bar shown now: the same buttons told again keep their node but bring a new onPress.
   const drawBar = (current: Bar) => {
-    menu = drawSelectionBar(document, current.items, (id) => current.press(id));
+    menu = drawSelectionBar(document, current.items, (id) => bar!.press(id));
     document.body.append(menu);
     placeSelectionMenu(menu, current.rect, viewport());
   };
@@ -43,11 +44,13 @@ export function selectionMenuApi(host: GuguHost) {
     if (!shown) return;
     const items = menus.get(selectionFileKey(shown.file));
     if (!items?.length) return;
-    const current = shown;
     const title = document.querySelector<HTMLElement>('[data-file-selection-header]');
-    const located = Array.isArray(current.places) && current.places.length > 0 && current.places.length <= 8 && (current.text?.length ?? 0) <= 16 * 1024;
+    const located = Array.isArray(shown.places) && shown.places.length > 0 && shown.places.length <= 8 && (shown.text?.length ?? 0) <= 16 * 1024;
     const available = located ? items : items.filter(item => item.id === 'copy');
-    menu = drawSelectionMenu(document, available, Boolean(current.text), (action) => {
+    const rect = shown.rect;
+    // A press acts on the selection shown now: a moved one keeps this node but has its new place.
+    menu = drawSelectionMenu(document, available, Boolean(shown.text), (action) => {
+      const current = shown!;
       const viewport = { width: window.innerWidth, height: window.innerHeight };
       if (action === 'copy') void host.clipboard?.writeText(current.text ?? '');
       else void host.appFiles.selectionAction?.({ action, file: current.file, places: current.places, ...(current.text ? { text: current.text } : {}), ...(current.code ? { code: true } : {}), rect: current.rect, viewport });
@@ -55,7 +58,7 @@ export function selectionMenuApi(host: GuguHost) {
       draw();
     });
     (title ?? document.body).append(menu);
-    placeSelectionMenu(menu, current.rect, { width: window.innerWidth, height: window.innerHeight });
+    placeSelectionMenu(menu, rect, { width: window.innerWidth, height: window.innerHeight });
     if (title) title.hidden = menu.hidden || !menu.childElementCount;
   };
 
