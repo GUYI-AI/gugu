@@ -1,5 +1,7 @@
 /* global __guguMonotonic, __guguUUID, __guguNativeCancel, __guguNativeRequest, __guguNativeEvent, __guguNativeProjection */
 import 'core-js/actual/url/index.js'
+import { createAgentRuntimeStateWriter } from '../../../../packages/core/src/cloud/agentRuntimeStateReporter.ts'
+import { createPhoneAgentReporter, recordPhoneToolStart } from '../phone-agent-presence.mjs'
 import { calendarTools } from './calendar-tools.mjs'
 import { Agent } from '@earendil-works/pi-agent-core'
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
@@ -154,7 +156,28 @@ async function run(command) {
   }
 }
 
+// One publisher per owner-bound projection runtime. A queued write re-reads the
+// current agent after the preceding write completes, including a late idle edge.
+const readings = new Map()
+const report = createPhoneAgentReporter(createAgentRuntimeStateWriter({
+  rpc: async (_, args) => {
+    await native('runtimeState', args)
+    return { error: null }
+  },
+}), () => 'iOS')
+
 globalThis.GuguIOSRuntime = Object.freeze({
+  presence(id, json) {
+    const { agentUserId, status, tool } = JSON.parse(json)
+    const agent = readings.get(agentUserId) ?? { agentUserId }
+    readings.set(agentUserId, agent)
+    agent.status = status
+    if (tool) recordPhoneToolStart(agent, tool)
+    void report(agent).then(
+      () => __guguNativeProjection(id, JSON.stringify({ ok: true })),
+      error => __guguNativeProjection(id, JSON.stringify({ ok: false, code: error.code ?? 'presence_failed', message: error.message })),
+    )
+  },
   diagnostics: () => JSON.stringify({ protocolVersion: 1, piVersion: '1.4.0', engine: 'JavaScriptCore', node: typeof process !== 'undefined', communicationTools: communicationToolNames }),
   timeline(id, json) {
     void Promise.resolve().then(() => readNativeTimeline(JSON.parse(json))).then(

@@ -23,6 +23,7 @@ final class GuguIOSTaskScheduler {
     private let lifecycle: GuguIOSHostLifecycle
     private let runtime: GuguPackagedRuntime
     private let broker: GuguIOSCloudBroker
+    let projection: GuguJavaScriptRuntime
     private let messages: GuguIOSMessageBridge
     private let check: () throws -> Void
     private let executor: () -> GuguNativeToolExecutor
@@ -44,6 +45,22 @@ final class GuguIOSTaskScheduler {
         self.check = check; self.executor = executor; self.changed = changed; self.modelTransport = modelTransport
         self.sourceAuthorization = sourceAuthorization
         messages = GuguIOSMessageBridge(store: store, broker: broker, check: check)
+        // Only the owner-scoped projection can write presence. A task's JS
+        // context never receives this transport or the owner's credentials.
+        projection = try GuguJavaScriptRuntime(asset: runtime.asset, expectedSHA256: runtime.sha256, request: { request, reply in
+            do {
+                try check()
+                guard request.method == "runtimeState", let id = request.payload["p_agent_user_id"] as? String,
+                      let agent = try store.record("agents", id: id), agent["ownerId"] as? String == store.binding.ownerId,
+                      agent["deviceId"] as? String == store.binding.deviceId else {
+                    throw Self.failure("not_granted", "Presence must belong to this phone")
+                }
+                broker.perform(.runtimeState(request.payload), binding: store.binding) { result in
+                    do { _ = try result.get(); try check(); reply(["ok": true]) }
+                    catch { reply(Self.envelope(error)) }
+                }
+            } catch { reply(Self.envelope(error)) }
+        }, cancel: { _ in }, event: { _ in })
         queue.setSpecific(key: key, value: true)
         // These records were admitted by an earlier scheduler/process; they are
         // visible interrupted custody, not an instruction to replay execution.
@@ -53,13 +70,57 @@ final class GuguIOSTaskScheduler {
                 row["status"] = "interrupted"; row["error"] = "Native task process stopped; explicitly continue after checking uncertain writes"; rows[id] = row
             }
             state["inputs"] = rows
+            // A cold launch has no live turn. Never renew a killed process's busy state.
+            var agents = state["agents"] as? [String: [String: Any]] ?? [:]
+            for (id, agent) in agents where ["working", "needs_user"].contains(agent["status"] as? String ?? "") {
+                agents[id]?["status"] = "idle"
+            }
+            state["agents"] = agents
         }
     }
     func establish(_ agent: [String: Any], completion: @escaping (Result<Void, Error>) -> Void) {
         queue.async {
-            do { _ = try self.host(agent); completion(.success(())) } catch { completion(.failure(error)) }
+            do {
+                _ = try self.host(agent)
+                self.report(agent["agentUserId"] as! String, completion: completion)
+            } catch { completion(.failure(error)) }
         }
     }
+    func reportAgents() {
+        queue.async {
+            guard !self.stopped else { return }
+            do {
+                try self.check()
+                let rows = try self.store.snapshot()["agents"] as? [String: [String: Any]] ?? [:]
+                // record() reloads the entire journal. Reuse this snapshot for the sweep.
+                for (id, agent) in rows where agent["status"] as? String != "archived" { self.report(id, snapshot: agent) }
+            } catch { Self.reportFailure(error) }
+        }
+    }
+
+    private static func reportFailure(_ error: Error) {
+        NSLog("Gugu iOS presence write failed (%@)", (error as? GuguHostFailure)?.code ?? "presence_failed")
+    }
+
+    private func report(_ id: String, snapshot: [String: Any]? = nil, tool: String? = nil, completion: ((Result<Void, Error>) -> Void)? = nil) {
+        let finish: (Result<Void, Error>) -> Void = { result in
+            if let completion { completion(result) }
+            else if case .failure(let error) = result { Self.reportFailure(error) }
+        }
+        do {
+            try check()
+            guard !stopped, let status = try (snapshot ?? store.record("agents", id: id))?["status"] as? String else {
+                throw Self.failure("stale_context", "Phone agent is unavailable")
+            }
+            var input: [String: Any] = ["agentUserId": id, "status": status]
+            if let tool { input["tool"] = tool }
+            try projection.reportPresence(input) { answer in
+                if answer["ok"] as? Bool == true { finish(.success(())) }
+                else { finish(.failure(Self.failure(answer["code"] as? String ?? "presence_failed", "Phone presence write failed"))) }
+            }
+        } catch { finish(.failure(error)) }
+    }
+
     func admit(agent: [String: Any], text: String, id: String, clientMessageId: String? = nil, delivery: GuguIOSInboxDelivery? = nil,
                completion: @escaping (Result<Void, Error>) -> Void) {
         queue.async {
@@ -215,6 +276,7 @@ final class GuguIOSTaskScheduler {
                 if let running = self.running, running.sessionId == context.sessionId {
                     try self.store.update("inputs", id: running.jobId) { $0["status"] = "running" }
                     try self.store.update("agents", id: context.agentUserId) { $0["status"] = "working" }
+                    self.report(context.agentUserId)
                 }
                 completion(.success(["accepted": true, "settlement": settlement])); self.changed()
             } catch { completion(.failure(error)) }
@@ -392,15 +454,22 @@ final class GuguIOSTaskScheduler {
                 running = nil; try store.update("inputs", id: id) { $0["status"] = "failed"; $0["error"] = (error as? GuguHostFailure)?.message ?? "Native task failed to start" }
                 try store.update("agents", id: agentId) { $0["status"] = "error" }; queue.async { self.drain() }
             }
+            report(agentId)
             changed()
         } catch { cleanupError = error; changed() }
     }
     private func consume(_ event: [String: Any]) {
+        if let action = event["event"] as? [String: Any], action["type"] as? String == "tool_execution_start",
+           let tool = action["toolName"] as? String, let context = running,
+           (event["context"] as? [String: Any])?["jobId"] as? String == context.jobId {
+            report(context.agentUserId, tool: tool)
+        }
         if event["type"] as? String == "confirmation_pending", let raw = event["context"] as? [String: Any], let context = running,
            raw["jobId"] as? String == context.jobId {
             do {
                 try store.update("inputs", id: context.jobId) { $0["status"] = "needs_user" }
                 try store.update("agents", id: context.agentUserId) { $0["status"] = "needs_user" }
+                report(context.agentUserId)
             } catch { cleanupError = error }
             changed(); return
         }
@@ -410,6 +479,7 @@ final class GuguIOSTaskScheduler {
             let job = try lifecycle.journal(binding: binding).job(id), status = job["status"] as? String ?? "failed"
             try store.update("inputs", id: id) { $0["status"] = status }
             try store.update("agents", id: context.agentUserId) { $0["status"] = status == "done" || status == "cancelled" ? "idle" : "error"; $0["lastJobStatus"] = status }
+            report(context.agentUserId)
             guard let model = models[context.sessionId] else { throw Self.failure("invalid_journal", "Task model custody is missing") }
             model.finishTurn(jobId: id) { result in self.queue.async {
                 if case .failure(let error) = result {
@@ -423,7 +493,10 @@ final class GuguIOSTaskScheduler {
                         let delivered = reply["ok"] as? Bool == true
                         let code = reply["code"] as? String ?? "delivery_failed"
                         try self.store.update("inputs", id: id) { $0["replyStatus"] = delivered ? "settled" : ["delivery_uncertain", "cloud_transport_uncertain"].contains(code) ? "uncertain" : "failed"; if !delivered { $0["replyError"] = code } }
-                        if !delivered { try self.store.update("agents", id: context.agentUserId) { $0["status"] = "error"; $0["lastJobStatus"] = "delivery_failed" } }
+                        if !delivered {
+                            try self.store.update("agents", id: context.agentUserId) { $0["status"] = "error"; $0["lastJobStatus"] = "delivery_failed" }
+                            self.report(context.agentUserId)
+                        }
                     } catch { self.cleanupError = error }
                     self.completeTurn(context)
                 } }

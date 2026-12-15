@@ -96,16 +96,15 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
                 self.inboxHealthy = false; self.inboxError = nil; self.inboxRunning = false; self.commandRunning = false
                 try self.lifecycle.activate(binding: configuration.binding)
                 let store = try GuguIOSBackendStore(root: self.root.appendingPathComponent("backend"), binding: configuration.binding); self.store = store
-                let proof = try GuguJavaScriptRuntime(asset: self.runtime.asset, expectedSHA256: self.runtime.sha256,
-                    request: { _, reply in reply(Self.failure("unknown_method", "Runtime proof does not execute tasks").envelope) }, cancel: { _ in }, event: { _ in })
-                let diagnostics = try proof.diagnostics()
-                guard diagnostics["piVersion"] as? String == "1.4.0", diagnostics["engine"] as? String == "JavaScriptCore", diagnostics["node"] as? Bool == false,
-                      diagnostics["communicationTools"] as? [String] == ["profile_whoami", "message_conversations", "message_rules", "message_members", "message_history", "message_send"] else { throw Self.failure("runtime_not_ready", "Packaged native Pi and communication tools did not verify") }
-                self.proof = proof
                 let check = { try self.gate.require(epoch); try self.check(configuration.binding); try self.gate.require(epoch) }
                 let sources = GuguIOSSourceAccess(store: store, broker: self.broker, check: check); self.sources = sources
                 let scheduler = try GuguIOSTaskScheduler.open(store: store, lifecycle: self.lifecycle, runtime: self.runtime, broker: self.broker, check: check,
                     executor: { self.executorFactory(configuration.binding) }, changed: { self.queue.async { self.publish() } }, sourceAuthorization: { context, done in sources.authorize(context, completion: done) }, modelTransport: self.modelTransport); self.scheduler = scheduler
+                let proof = scheduler.projection
+                let diagnostics = try proof.diagnostics()
+                guard diagnostics["piVersion"] as? String == "1.4.0", diagnostics["engine"] as? String == "JavaScriptCore", diagnostics["node"] as? Bool == false,
+                      diagnostics["communicationTools"] as? [String] == ["profile_whoami", "message_conversations", "message_rules", "message_members", "message_history", "message_send"] else { throw Self.failure("runtime_not_ready", "Packaged native Pi and communication tools did not verify") }
+                self.proof = proof
                 let inbox = GuguIOSInboxPump(store: store, broker: self.broker, sources: sources, runtime: proof, scheduler: scheduler, check: check)
                 self.inbox = inbox
                 self.deliveryCommand = GuguIOSDeliveryCommand(store: store, broker: self.broker, pump: inbox, instanceId: self.instanceId, check: check)

@@ -8,7 +8,7 @@ extension GuguIOSNativeBackend {
             heartbeatRunning = false
             if generation == epoch, !stopped {
                 heartbeatError = error; heartbeatHealthy = error == nil
-                if error == nil { heartbeatAt = Date(); commandTick(); inboxTick() }
+                if error == nil { heartbeatAt = Date(); scheduler?.reportAgents(); commandTick(); inboxTick() }
                 publish()
             }
             let waiters = heartbeatWaiters; heartbeatWaiters.removeAll(); for waiter in waiters { waiter() }
