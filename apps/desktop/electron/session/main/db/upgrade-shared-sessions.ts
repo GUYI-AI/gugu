@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { agentOwnerUserId, agentsFile, type LocalAgentRecord } from '@gugu/core';
 import { SESSIONPAGE_SESSION_CACHE_KEY } from '@main/core/sessionpage/sessionpage-session-agent';
 import { log } from '@main/lib/logger';
+import { normalizeSessionRosterCache } from '../migrations/session-naming';
 import { CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME } from './default-path';
 import { copyAccountDatabase, messageAccounts } from './copy-account-database';
 
@@ -30,6 +31,8 @@ function ownership(root: string, current: string, db: Database.Database | undefi
     if (typeof id === 'string' && id) map.set(id, map.has(id) && map.get(id) !== owner ? null : owner);
   }
   for (const agent of roster()) {
+    // This private parse must see the same keys as the later on-disk naming migration.
+    if (agent.cache) normalizeSessionRosterCache(agent.cache);
     const owner = agentOwnerUserId(agent);
     if (!owner) continue;
     accounts.add(owner);

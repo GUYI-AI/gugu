@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { applyMigrations, bundledMigrations, initializeDatabase } from './initialize';
+import { rosterCases } from './tests/migrations/0033_roster_fixtures';
 
 const state = vi.hoisted(() => ({ root: '', owner: null as string | null, fail: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => state.root } }));
@@ -169,4 +170,30 @@ it('partitions a current WAL database and the real text index without copying cr
     expect(hits.get('Birch')).toBe(0);
     search.close();
   } finally { index.close(); source.close(); }
+});
+
+it.each(rosterCases)('partitions the $spelling roster before the naming migration runs', async ({ cache }) => {
+  legacy(['a', 'b', 'unassigned'], []);
+  const roster = join(state.root, 'agents.json');
+  const original = JSON.stringify({ agents: [
+    { cache }, { cache: { emdash_session_id: 'b', sessionpage_owner_user_id: 'B' } },
+  ] });
+  writeFileSync(roster, original);
+  expect(await boot(await open(null))).toEqual([]);
+  await open('B');
+  expect(readFileSync(roster, 'utf8')).toBe(original);
+  expect(JSON.parse(readFileSync(join(state.root, 'legacy-session-data', 'summary.json'), 'utf8')).unassigned).toBe(1);
+  for (const account of ['A', 'B']) {
+    const db = new Database(join(state.root, 'accounts', account, 'gugu4.db'), { readonly: true });
+    try {
+      expect(db.prepare('SELECT id FROM sessions').pluck().all()).toEqual([account.toLowerCase()]);
+      expect(db.prepare('SELECT session_id FROM session_turns').pluck().all()).toEqual([account.toLowerCase()]);
+    } finally { db.close(); }
+  }
+  for (const account of ['B', 'A', 'B']) {
+    const dir = await open(account), id = account.toLowerCase();
+    expect(await boot(dir)).toEqual([id]);
+    const line = JSON.parse(readFileSync(join(dir, 'session-journal', id + '.jsonl'), 'utf8'));
+    expect(line.turn.items[0].text).toBe('history-' + id);
+  }
 });
