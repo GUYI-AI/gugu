@@ -166,12 +166,14 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
             guard self.binding == expected else { completion(Self.failure("stale_context", "Native backend belongs to another owner")); return }
             self.stopping.append(completion); guard self.stopping.count == 1 else { return }
             self.stopped = true; self.generation &+= 1; self.heartbeatTimer?.cancel(); self.remoteConnected = false; self.startupComplete = false
-            self.gate.set(self.generation, active: false)
+            // Admission and heartbeats are closed. Retain this binding until
+            // cancellation and the scheduler's terminal presence writes finish.
             let group = DispatchGroup(); var first: Error?
             group.enter(); if let scheduler = self.scheduler { scheduler.stop { result in self.queue.async { if case .failure(let error) = result { first = error }; group.leave() } } } else { group.leave() }
             group.enter(); if let remote = self.remote { remote.close { group.leave() } } else { group.leave() }
             group.enter(); if self.heartbeatRunning { self.heartbeatWaiters.append { group.leave() } } else { group.leave() }
             group.notify(queue: self.queue) {
+                self.gate.set(self.generation, active: false)
                 self.withdraw(expected) { result in self.queue.async {
                     if case .failure(let error) = result, first == nil { first = error }
                     self.healthError = first; self.heartbeatHealthy = false

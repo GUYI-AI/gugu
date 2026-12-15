@@ -36,7 +36,7 @@ private final class Fixture {
     let binding: GuguIOSHostBinding, store: GuguIOSBackendStore, lifecycle: GuguIOSHostLifecycle, runtime: GuguPackagedRuntime
     let agentId = UUID().uuidString.lowercased(), sessionId = UUID().uuidString.lowercased(), calendar = CalendarFixture(), model = ModelFixture(), changed = DispatchSemaphore(value: 0)
     let working = DispatchSemaphore(value: 0), idleAfterWork = DispatchSemaphore(value: 0)
-    let waiting = DispatchSemaphore(value: 0), heartbeatIdle = DispatchSemaphore(value: 0)
+    let waiting = DispatchSemaphore(value: 0)
     private var sawWorking = false
     var actions: [String] = [], allowed = true, inboxSender: String?, inboxRules = ""
     init(_ root: URL, asset: Data) throws {
@@ -64,11 +64,9 @@ private final class Fixture {
             }
             let activity = body["p_activity_status"] as? String, status = body["p_agent_status"] as? String
             if activity == "running", status == "working" { self.sawWorking = true; self.working.signal() }
-            if status == "needs_user", body["p_agent_status_detail"] as? String == "question",
+            if status == "needs_user",
                (body["p_recent_actions"] as? [String])?.first == "calendar_create" { self.waiting.signal() }
-            if activity == "idle", status == "idle" {
-                if self.sawWorking { self.idleAfterWork.signal() } else { self.heartbeatIdle.signal() }
-            }
+            if activity == "idle", status == "idle", self.sawWorking { self.idleAfterWork.signal() }
             reply = [:]
         case "active_users": reply = [["id": self.agentId, "type": "agent", "owner_user_id": self.binding.ownerId, "device_id": self.binding.deviceId]]
         case "list_member_ids": reply = ([self.agentId] + (self.inboxSender.map { [$0] } ?? [])).map { ["user_id": $0] }
@@ -185,8 +183,6 @@ private final class Fixture {
         interrupted.model.held = true
         let recoveredScheduler = try interrupted.scheduler()
         try require(try interrupted.agent["status"] as? String == "idle", "Cold launch retained the interrupted agent's busy state")
-        recoveredScheduler.reportAgents()
-        try require(interrupted.heartbeatIdle.wait(timeout: .now() + 5) == .success, "First heartbeat did not clear the interrupted turn")
         let recovered: [String: Any] = try awaitResult { recoveredScheduler.timeline(agent: try! interrupted.agent, method: "snapshot", input: ["trim": false], completion: $0) }
         let recoveredJSON = String(decoding: try JSONSerialization.data(withJSONObject: recovered), as: UTF8.self)
         try require(recovered["ok"] as? Bool == true && recoveredJSON.contains("phoneInterruption") && recoveredJSON.contains(originalClient) && interrupted.model.calls == 0,
@@ -271,6 +267,20 @@ private final class Fixture {
         try require(try duplicateApproval.get()["accepted"] as? Bool == false && approved.calendar.writes == 1, "Exact approval did not write once")
         let approvedStop: Result<Void, Error> = try awaitResult { approvedScheduler.stop(completion: $0) }; _ = try approvedStop.get()
         cases.append("exact_native_approval_runs_one_calendar_fixture_write_and_cannot_replay")
+
+        let stopping = try Fixture(root.appendingPathComponent("stopping"), asset: asset)
+        stopping.model.held = true
+        let hostToStop = try stopping.scheduler(), stopJob = UUID().uuidString.lowercased()
+        let stopInput: Result<Void, Error> = try awaitResult { hostToStop.admit(agent: try! stopping.agent, text: "stop host", id: stopJob, completion: $0) }
+        try stopInput.get()
+        try require(stopping.model.started.wait(timeout: .now() + 5) == .success, "Stop fixture did not enter inference")
+        try require(stopping.working.wait(timeout: .now() + 5) == .success, "Stop fixture never reported working")
+        let stopRunning: Result<Void, Error> = try awaitResult { hostToStop.stop(completion: $0) }
+        try stopRunning.get()
+        try require(stopping.idleAfterWork.wait(timeout: .now()) == .success, "Host stop returned before publishing idle")
+        try require(try stopping.agent["status"] as? String == "idle", "Host stop left the durable agent busy")
+        try require(try stopping.store.record("inputs", id: stopJob)?["status"] as? String == "cancelled", "Host stop left the input active")
+        cases.append("stop_host_cancels_then_publishes_idle_before_returning")
 
         let held = try Fixture(root.appendingPathComponent("held"), asset: asset); held.model.held = true
         let heldScheduler = try held.scheduler(), heldId = UUID().uuidString.lowercased()

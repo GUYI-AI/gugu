@@ -70,14 +70,19 @@ final class GuguIOSTaskScheduler {
                 row["status"] = "interrupted"; row["error"] = "Native task process stopped; explicitly continue after checking uncertain writes"; rows[id] = row
             }
             state["inputs"] = rows
-            // A cold launch has no live turn. Never renew a killed process's busy state.
-            var agents = state["agents"] as? [String: [String: Any]] ?? [:]
-            for (id, agent) in agents where ["working", "needs_user"].contains(agent["status"] as? String ?? "") {
-                agents[id]?["status"] = "idle"
-            }
-            state["agents"] = agents
+            Self.clearBusyAgents(&state)
         }
     }
+
+    // A stopped scheduler has no live turns, including after process recovery.
+    private static func clearBusyAgents(_ state: inout [String: Any]) {
+        var agents = state["agents"] as? [String: [String: Any]] ?? [:]
+        for (id, agent) in agents where ["working", "needs_user"].contains(agent["status"] as? String ?? "") {
+            agents[id]?["status"] = "idle"
+        }
+        state["agents"] = agents
+    }
+
     func establish(_ agent: [String: Any], completion: @escaping (Result<Void, Error>) -> Void) {
         queue.async {
             do {
@@ -109,7 +114,7 @@ final class GuguIOSTaskScheduler {
         }
         do {
             try check()
-            guard !stopped, let status = try (snapshot ?? store.record("agents", id: id))?["status"] as? String else {
+            guard let status = try (snapshot ?? store.record("agents", id: id))?["status"] as? String else {
                 throw Self.failure("stale_context", "Phone agent is unavailable")
             }
             var input: [String: Any] = ["agentUserId": id, "status": status]
@@ -273,11 +278,6 @@ final class GuguIOSTaskScheduler {
                     "options": [["optionId": "approve", "name": "允许这一次", "kind": "allow_once"], ["optionId": "cancel", "name": "取消", "kind": "reject_once"]],
                     "state": "resolved", "optionId": option, "resolvedBy": self.binding.ownerId, "resolvedAt": Int64(Date().timeIntervalSince1970 * 1000)]
                 try self.store.update("requests", id: key) { $0["status"] = "completed"; $0["settlement"] = settlement }
-                if let running = self.running, running.sessionId == context.sessionId {
-                    try self.store.update("inputs", id: running.jobId) { $0["status"] = "running" }
-                    try self.store.update("agents", id: context.agentUserId) { $0["status"] = "working" }
-                    self.report(context.agentUserId)
-                }
                 completion(.success(["accepted": true, "settlement": settlement])); self.changed()
             } catch { completion(.failure(error)) }
         }
@@ -388,25 +388,40 @@ final class GuguIOSTaskScheduler {
     private func finishStop(settleRemote: Bool, completion: @escaping (Result<Void, Error>) -> Void) {
         queue.async {
             self.stopped = true
+            self.running = nil
             var first: Error?
             do { try self.lifecycle.stop(binding: self.binding) } catch { first = error }
+            let drain = DispatchGroup()
+            let finished: (Result<Void, Error>) -> Void = { result in self.queue.async {
+                if case .failure(let error) = result, first == nil { first = error }
+                drain.leave()
+            } }
             do {
-                try self.store.transaction { state in
+                let agents = try self.store.transaction { state in
                     var rows = state["inputs"] as? [String: [String: Any]] ?? [:]
                     for (id, var row) in rows where ["queued", "starting", "running", "needs_user", "settling"].contains(row["status"] as? String ?? "") {
                         row["status"] = first == nil ? "cancelled" : "interrupted"; rows[id] = row
-                    }; state["inputs"] = rows
+                    }
+                    state["inputs"] = rows
+                    Self.clearBusyAgents(&state)
+                    return state["agents"] as? [String: [String: Any]] ?? [:]
+                }
+                // Ordinary Stop joins the last write for each agent before the device
+                // withdraws. Sealed owner retirement must never use ordinary credentials.
+                if settleRemote {
+                    for (id, agent) in agents where agent["status"] as? String != "archived" {
+                        drain.enter()
+                        self.report(id, snapshot: agent, completion: finished)
+                    }
                 }
             } catch { if first == nil { first = error } }
-            let models = Array(self.models.values)
-            guard !models.isEmpty else { self.retired = first == nil; completion(first.map { .failure($0) } ?? .success(())); return }
-            var remaining = models.count
-            for model in models {
-                let done: (Result<Void, Error>) -> Void = { result in self.queue.async {
-                    if case .failure(let error) = result, first == nil { first = error }; remaining -= 1
-                    if remaining == 0 { self.retired = first == nil; completion(first.map { .failure($0) } ?? .success(())) }
-                } }
-                if settleRemote { model.stop(completion: done) } else { model.quiesce(completion: done) }
+            for model in self.models.values {
+                drain.enter()
+                if settleRemote { model.stop(completion: finished) } else { model.quiesce(completion: finished) }
+            }
+            drain.notify(queue: self.queue) {
+                self.retired = first == nil
+                completion(first.map { .failure($0) } ?? .success(()))
             }
         }
     }
@@ -459,19 +474,26 @@ final class GuguIOSTaskScheduler {
         } catch { cleanupError = error; changed() }
     }
     private func consume(_ event: [String: Any]) {
-        if let action = event["event"] as? [String: Any], action["type"] as? String == "tool_execution_start",
-           let tool = action["toolName"] as? String, let context = running,
-           (event["context"] as? [String: Any])?["jobId"] as? String == context.jobId {
-            report(context.agentUserId, tool: tool)
-        }
-        if event["type"] as? String == "confirmation_pending", let raw = event["context"] as? [String: Any], let context = running,
-           raw["jobId"] as? String == context.jobId {
-            do {
-                try store.update("inputs", id: context.jobId) { $0["status"] = "needs_user" }
-                try store.update("agents", id: context.agentUserId) { $0["status"] = "needs_user" }
-                report(context.agentUserId)
-            } catch { cleanupError = error }
-            changed(); return
+        guard !stopped else { return }
+        if let context = running, (event["context"] as? [String: Any])?["jobId"] as? String == context.jobId {
+            let action = event["event"] as? [String: Any]
+            let kind = action?["type"] as? String
+            if kind == "tool_execution_start", let tool = action?["toolName"] as? String {
+                report(context.agentUserId, tool: tool)
+            }
+            // Pi executes tools serially. It receives a result on approval, refusal
+            // and expiry, even when the owner never called sessionRespond.
+            let pending = event["type"] as? String == "confirmation_pending"
+            if pending || kind == "tool_execution_end" {
+                do {
+                    if try pending || store.record("inputs", id: context.jobId)?["status"] as? String == "needs_user" {
+                        try store.update("inputs", id: context.jobId) { $0["status"] = pending ? "needs_user" : "running" }
+                        try store.update("agents", id: context.agentUserId) { $0["status"] = pending ? "needs_user" : "working" }
+                        report(context.agentUserId)
+                    }
+                } catch { cleanupError = error }
+                changed(); return
+            }
         }
         guard let id = event["jobId"] as? String, event["type"] as? String == "task_status", let context = running, context.jobId == id,
               settling.insert(id).inserted else { changed(); return }
