@@ -31,13 +31,13 @@ export async function watchPath(
   const close = () => { closed = true; releaseFrom(0); };
   let pending: Promise<void>;
 
-  const follow = async (initial = false) => {
+  const follow = async (initial = false, replacedIndex?: number) => {
     let changed = false;
     for (const [index, dir] of dirs.entries()) {
       if (closed) return;
       const stat = lstatSync(dir, { throwIfNoEntry: false });
       const identity = stat?.isDirectory() ? stat.dev + ':' + stat.ino : undefined;
-      if (identity && leases[index]?.identity === identity) continue;
+      if (index !== replacedIndex && identity && leases[index]?.identity === identity) continue;
       changed ||= !!identity || leases.length > index;
       releaseFrom(index);
       const required = index === 0 || (initial && requireExisting);
@@ -58,7 +58,10 @@ export async function watchPath(
       if (closed || leases[index] !== lease) return;
       pending = pending.then(async () => {
         if (closed || leases[index] !== lease) return;
-        const replaced = await follow();
+        // Linux may report two creates after rmdir + mkdir and reuse the inode. This
+        // parent feed is filtered to the next name, so retire everything below it.
+        const renamed = !leaf && update.kind === 'changes' && update.changes.some(change => change.kind !== 'update');
+        const replaced = await follow(false, renamed ? index + 1 : undefined);
         if (closed) return;
         if (replaced || update.kind === 'resync') notify({ kind: 'resync' });
         else if (leaf) notify(update);

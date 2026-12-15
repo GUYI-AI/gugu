@@ -24,6 +24,19 @@ export function createWatchService(options: CreateWatchServiceOptions): IWatchSe
   const consumers = new Set<Scope>();
   let disposed = false;
 
+  // A Linux recursive watcher is shared by path inside the native library. Finish
+  // closing the old stream before a parent notifies readers to acquire its replacement.
+  const roots = new Map<string, Set<WatchKey>>();
+  const deliver = async (events: Emitter<WatchEvent[]>, batch: WatchEvent[]) => {
+    const stale = new Set<WatchKey>();
+    for (const event of batch) {
+      if (event.kind === 'update') continue;
+      for (const key of roots.get(event.path) ?? []) stale.add(key);
+    }
+    if (stale.size) await Promise.all([...stale].map(key => channels.invalidate(key)));
+    events.emit(batch);
+  };
+
   const channels = createManagedSource<WatchKey, WatchChannel>({
     key: watchKey,
     scope: serviceScope,
@@ -31,6 +44,15 @@ export function createWatchService(options: CreateWatchServiceOptions): IWatchSe
     graceMs: options.graceMs ?? 0,
     onError: (error, key) => options.onError?.(`watch ${key}`, error),
     create: async (key, scope) => {
+      if (process.platform === 'linux' && key.recursive && !key.coarse) {
+        const keys = roots.get(key.root) ?? new Set<WatchKey>();
+        roots.set(key.root, keys);
+        keys.add(key);
+        scope.add(() => {
+          keys.delete(key);
+          if (!keys.size) roots.delete(key.root);
+        });
+      }
       const events = new Emitter<WatchEvent[]>();
       const resync = new Emitter<void>();
       scope.add(() => {
@@ -40,7 +62,10 @@ export function createWatchService(options: CreateWatchServiceOptions): IWatchSe
       await options.backend.subscribe(
         key,
         {
-          events: (batch) => events.emit(batch),
+          events: batch => {
+            if (key.recursive || !roots.size) events.emit(batch);
+            else void deliver(events, batch).catch(error => options.onError?.('renew watched directory', error));
+          },
           resync: () => resync.emit(),
         },
         scope
