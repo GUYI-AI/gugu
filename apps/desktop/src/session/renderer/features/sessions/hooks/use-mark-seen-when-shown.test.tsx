@@ -25,7 +25,6 @@ describe('useMarkSeenWhenShown: unread / needs-you is cleared only on screen', (
   afterEach(() => {
     act(() => root.unmount());
     vi.unstubAllGlobals();
-    vi.useRealTimers();
   });
 
   it('a hidden retained page leaves an unseen session alone, and marks it seen once shown', () => {
@@ -34,17 +33,6 @@ describe('useMarkSeenWhenShown: unread / needs-you is cleared only on screen', (
     expect(session.markSeen).toHaveBeenCalledTimes(0);
     act(() => root.render(<Probe session={session} shown />));
     expect(session.markSeen).toHaveBeenCalledTimes(1);
-  });
-  it('retries a failed host acknowledgement only while the page stays shown', async () => {
-    vi.useFakeTimers();
-    const session = { seen: false, markSeen: vi.fn().mockResolvedValue(false) };
-    await act(async () => root.render(<Probe session={session} shown />));
-    expect(session.markSeen).toHaveBeenCalledTimes(1);
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(session.markSeen).toHaveBeenCalledTimes(2);
-    await act(async () => root.render(<Probe session={session} shown={false} />));
-    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
-    expect(session.markSeen).toHaveBeenCalledTimes(2);
   });
   it('opening a native/remote page acknowledges its exact host session before a registry store exists', async () => {
     await act(async () => root.render(<Probe sessionId="remote-session" shown={false} />));

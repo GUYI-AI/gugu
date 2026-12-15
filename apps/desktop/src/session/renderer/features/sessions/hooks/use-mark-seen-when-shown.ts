@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { rpc } from '@renderer/lib/ipc';
-import { rendererLogger } from '@/lib/log';
 
 /**
  * 「看见即已读」: a session's unread / needs-you state is cleared only while it is actually on screen.
@@ -19,16 +18,11 @@ export function useMarkSeenWhenShown(
     let retry: ReturnType<typeof setTimeout> | undefined;
     const mark = async () => {
       if (!active) return;
-      let accepted: boolean | void;
-      try {
-        // A native/remote transcript may be shown before the legacy session registry has its store.
-        // Opening still acknowledges the host's error; loading a second renderer store is not a prerequisite.
-        accepted = session ? await session.markSeen() : (await rpc.sessions.markSessionSeen(sessionId!), true);
-      } catch (error) {
-        rendererLogger('session/read').warn({ sessionId, error: String(error) }, 'Session status could not be acknowledged');
-        accepted = false;
-      }
-      if (active && (accepted === false || accepted === true && session && !session.seen)) retry = setTimeout(() => { void mark(); }, 1000);
+      // A native/remote transcript may be shown before the legacy session registry has its store.
+      // Opening still acknowledges the host's error; loading a second renderer store is not a prerequisite.
+      if (!session) { await rpc.sessions.markSessionSeen(sessionId!); return; }
+      // Accepted but a newer status arrived meanwhile (the store keeps it unseen): acknowledge that one too while shown.
+      if (await session.markSeen() && active && !session.seen) retry = setTimeout(() => { void mark(); }, 1000);
     };
     void mark();
     return () => { active = false; clearTimeout(retry); };

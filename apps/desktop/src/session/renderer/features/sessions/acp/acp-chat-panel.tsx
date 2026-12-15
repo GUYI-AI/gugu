@@ -480,7 +480,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                         .get(store.sessionId)
                         ?.restartSession(store.sessionId)
                         .then(() => store.startAfterRestart())
-                        .catch(() => {})
                         .finally(() => setRestarting(false));
                     },
                   }]
