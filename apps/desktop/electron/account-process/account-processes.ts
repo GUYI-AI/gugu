@@ -182,6 +182,10 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     device.promise.catch(noop)
     let settled = false
     const fail = (error: Error): void => {
+      // A process that did not come up, or is stopped, has no device: whoever waits for it is answered now.
+      device.reject(entry.stopping
+        ? new AccountProcessStoppedError(`The account process of ${accountId} was stopped`)
+        : new Error(`The account process has no device: ${error.message}`))
       if (settled) return
       settled = true
       clearTimeout(timer)
@@ -229,7 +233,6 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       stop() {
         entry.stopping = true
         fail(new Error('stopped'))
-        device.reject(new AccountProcessStoppedError(`The account process of ${accountId} was stopped`))
       },
     }
     void ended.then((outcome) => {

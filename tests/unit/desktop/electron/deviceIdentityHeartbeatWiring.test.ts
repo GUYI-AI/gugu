@@ -34,6 +34,9 @@ function setup(SERVER_MODE: boolean, accountProcesses = false) {
     BrowserWindow, state: { authProvider: { getAuth }, deviceRuntimeHost: null as object | null }, deviceHeartbeatLogger, makeIdentityClient,
     createDeviceSelfHost: vi.fn((_options: { runtimeReady: () => boolean }) => ({ localCapabilitiesOnce })), loadEmdashBridge, deviceActionsRuntime,
     deviceKind: () => SERVER_MODE ? 'server' : 'desktop',
+    reportAccountDevice: vi.fn((_deviceId: string) => undefined),
+    correctIpLikeDeviceLabel: vi.fn(async (_getAuth: unknown, _deviceId: string, _label: string) => undefined),
+    machineDisplayName: () => 'Studio Mac',
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const { localCapabilitiesOnce, getLocalDeviceSelfSnapshot }')
@@ -93,6 +96,10 @@ describe('device identity and heartbeat wiring', () => {
     announce('device')
     expect(f.liveWindow.webContents.send).toHaveBeenCalledExactlyOnceWith('device:self-identified', 'device')
     expect(f.destroyedWindow.webContents.send).not.toHaveBeenCalled()
+    // The account process reports its device to the window; a desktop window running its accounts itself corrects an
+    // IP-like label of its own device in the main process (no renderer write).
+    expect(f.reportAccountDevice).toHaveBeenCalledExactlyOnceWith('device')
+    expect(f.correctIpLikeDeviceLabel).toHaveBeenCalledExactlyOnceWith(expect.any(Function), 'device', 'Studio Mac')
   })
 
   // Accounts in their own processes: the device runtime is the account process's, and the id it reported is the verified
@@ -106,6 +113,10 @@ describe('device identity and heartbeat wiring', () => {
     expect(identity).not.toBe(f.resolve)
     await expect((identity as (options: { owner?: string }) => Promise<string | null>)({ owner: 'account' })).resolves.toBe('device-from-account-process')
     expect(f.resolve).not.toHaveBeenCalled()
+    // The account process names its own device: the window does not correct its label.
+    const [, announce] = f.announceLocalDeviceIdentity.mock.calls[0]
+    announce('device-from-account-process')
+    expect(f.correctIpLikeDeviceLabel).not.toHaveBeenCalled()
   })
 
   it('keeps the window\'s own runtime as the gate when it runs its accounts itself', () => {

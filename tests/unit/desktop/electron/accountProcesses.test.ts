@@ -193,8 +193,12 @@ describe('account processes', () => {
     await expect(missing.ensure(A, mint)).rejects.toThrow('could not be started')
   })
 
-  it('fails loudly when the process asks for a grant the window cannot get', async () => {
-    await expect(processes.ensure(A, async () => ({ error: 'notSignedIn' }))).rejects.toThrow('no sign-in grant: notSignedIn')
+  // A process that did not come up (here still waiting for its grant) has no device: a read waiting for one is answered.
+  it('fails loudly when the process asks for a grant the window cannot get, and answers a device read', async () => {
+    const starting = processes.ensure(A, async () => ({ error: 'notSignedIn' }))
+    const device = processes.device(A)!
+    await expect(starting).rejects.toThrow('no sign-in grant: notSignedIn')
+    await expect(device).rejects.toThrow('has no device: no sign-in grant: notSignedIn')
   })
 
   it('stops a process still starting for a sign-out, which then clears the sign-in; the stop is no start failure', async () => {
