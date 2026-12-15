@@ -472,6 +472,8 @@ const rendererAccountKnown = Promise.withResolvers<void>()
 // starts no device runtime of its own, so no two processes write one device row.
 const accountProcessHost = createDesktopAccountProcessHost({
   accountId,
+  // Resolving it announces the device the account process just reported to whoever waits (local-device-identity.ts).
+  deviceReported: () => { void localDeviceId() },
   getAuth: async () => (state.authProvider ? state.authProvider.getAuth() : null),
   window: () => state.mainWindow,
   copy: () => hostCopy().accountProcess,
@@ -1162,14 +1164,18 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
 }
 
 function stopDesktopOwnedResources(): Promise<void> {
-  return Promise.all([accountProcessHost?.stopAll(), runDesktopOwnedShutdown({
+  // Both run to their end; what did not end cleanly (an account's sign-out included) goes to the quit phase.
+  return Promise.allSettled([accountProcessHost?.stopAll(), runDesktopOwnedShutdown({
     projectionDeviceRuntime,
     reportShutdownPhase,
     setLocalSessionActionDispatcher,
     state,
     deviceActionsRuntimeInstance,
     tunnelEndpoint: serverTunnelHost.currentEndpoint,
-  })]).then(() => undefined)
+  })]).then((results) => {
+    const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : [])
+    if (failures.length > 0) throw failures.length === 1 ? failures[0] : new AggregateError(failures, 'desktop resources did not stop cleanly')
+  })
 }
 
 const startDesktop = createDesktopReadyStages({

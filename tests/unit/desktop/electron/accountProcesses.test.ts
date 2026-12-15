@@ -4,7 +4,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import {
-  ACCOUNT_STOP_TIMEOUT_MS,
+  ACCOUNT_QUIT_BUDGET_MS,
+  ACCOUNT_SIGN_OUT_BUDGET_MS,
   AccountProcessStoppedError,
   accountDirectory,
   createAccountProcesses,
@@ -15,7 +16,7 @@ import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../../../../apps/desktop/electr
 
 // A stand-in for the server entry's `desktop-account` command, speaking its protocol: the first stdin line; a sign-out
 // process (`signOut: true`) removes the stored sign-in and its renewal slot, writes the mark and exits 0
-// (FAKE_SIGNOUT_CODE otherwise, never with FAKE_SIGNOUT_HANG); `needs-grant` on file descriptor 3 when no sign-in is
+// (FAKE_SIGNOUT_CODE otherwise, 7 the first time with FAKE_SIGNOUT_FAIL_ONCE, never with FAKE_SIGNOUT_HANG); `needs-grant` on file descriptor 3 when no sign-in is
 // stored and the grant as the next line; then `ready` (or `failed`, FAKE_FAIL), FAKE_REPORT_MS later, and `device` (its
 // own pid in the id: each process is told apart) FAKE_DEVICE_MS after that. No command follows; the end of stdin stops
 // it (143), FAKE_STOP_MS later, or never (FAKE_IGNORE_EOF: it is killed). Every start appends to starts.log.
@@ -35,6 +36,10 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     if (process.env.FAKE_EXIT) process.exit(3)
     if (input.signOut) {
       if (process.env.FAKE_SIGNOUT_HANG) return setInterval(() => undefined, 1000)
+      if (process.env.FAKE_SIGNOUT_FAIL_ONCE && !fs.existsSync(path.join(input.directory, 'sign-out-failed-once'))) {
+        fs.writeFileSync(path.join(input.directory, 'sign-out-failed-once'), '')
+        process.exit(7)
+      }
       fs.writeFileSync(path.join(input.directory, 'sign-out-line.json'), line)
       fs.rmSync(session(), { force: true })
       fs.rmSync(session() + '.next', { force: true })
@@ -54,7 +59,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   fs.writeFileSync(session(), command.grant)
   serve()
 }).on('close', () => {
-  if (process.env.FAKE_IGNORE_EOF) return setInterval(() => undefined, 1000)
+  if (process.env.FAKE_IGNORE_EOF || (input && input.signOut && process.env.FAKE_SIGNOUT_HANG)) return setInterval(() => undefined, 1000)
   setTimeout(() => process.exit(143), Number(process.env.FAKE_STOP_MS || 0))
 })
 `
@@ -82,7 +87,7 @@ beforeEach(() => {
     execPath: process.execPath,
     seal: { available: () => true, encrypt: (plain) => Buffer.from(`sealed:${plain}`), decrypt: (sealed) => sealed.toString().replace(/^sealed:/, '') },
     log: { info: () => undefined, error: () => undefined },
-    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '' },
+    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '' },
     readyTimeoutMs: 10_000,
   }
   processes = createAccountProcesses(deps)
@@ -132,16 +137,17 @@ describe('account processes', () => {
   })
 
   // The socket can be open before the device row is known: the device comes in its own report, from that very process.
-  it('reports the device apart from serving, from the process that registered it', async () => {
+  // Reads never wait for it: null until it is reported, and the report is told (`deviceReported`).
+  it('reports the device apart from serving, from the process that registered it, and never makes a read wait', async () => {
+    const reported: string[] = []
     deps.env = { ...deps.env, FAKE_DEVICE_MS: '300' }
-    const later = createAccountProcesses(deps)
+    const later = createAccountProcesses({ ...deps, deviceReported: (account) => reported.push(account) })
     const running = await later.ensure(A, mint)
-    let device: string | null = null
-    void later.device(A)!.then((id) => { device = id })
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(device).toBeNull()
-    await expect(later.device(A)).resolves.toBe(`device-of-${A}-${running.pid}`)
-    await later.stopAll()
+    expect(later.device(A)).toBeNull()
+    await vi.waitFor(() => expect(reported).toEqual([A]))
+    expect(later.device(A)).toBe(`device-of-${A}-${running.pid}`)
+    await later.stop(A)
+    expect(later.device(A)).toBeNull()
   })
 
   it('signs out once its process has stopped, in a process of its own; the window never touches the stored sign-in', async () => {
@@ -193,12 +199,12 @@ describe('account processes', () => {
     await expect(missing.ensure(A, mint)).rejects.toThrow('could not be started')
   })
 
-  // A process that did not come up (here still waiting for its grant) has no device: a read waiting for one is answered.
-  it('fails loudly when the process asks for a grant the window cannot get, and answers a device read', async () => {
-    const starting = processes.ensure(A, async () => ({ error: 'notSignedIn' }))
-    const device = processes.device(A)!
-    await expect(starting).rejects.toThrow('no sign-in grant: notSignedIn')
-    await expect(device).rejects.toThrow('has no device: no sign-in grant: notSignedIn')
+  // Review (round 2, P1-3): a run that does not come up (here still waiting for its grant) is over: its process is
+  // stopped at once, it has no device, and nothing waits on it.
+  it('ends a run whose grant the window cannot get', async () => {
+    await expect(processes.ensure(A, async () => ({ error: 'notSignedIn' }))).rejects.toThrow('no sign-in grant: notSignedIn')
+    expect(processes.device(A)).toBeNull()
+    await vi.waitFor(() => expect(processes.running()).toEqual([]))
   })
 
   it('stops a process still starting for a sign-out, which then clears the sign-in; the stop is no start failure', async () => {
@@ -238,7 +244,8 @@ describe('account processes', () => {
     deps.env = { ...deps.env, FAKE_FAIL: '1' }
     const failing = createAccountProcesses(deps)
     await expect(failing.ensure(A, mint)).rejects.toThrow('cannot serve')
-    expect(failing.running()).toEqual([A])
+    // One that cannot serve is not left running.
+    await vi.waitFor(() => expect(failing.running()).toEqual([]))
     await expect(failing.signOut(A)).resolves.toBeUndefined()
     expect(existsSync(path.join(dir(A), 'signed-out.json'))).toBe(true)
     expect(failing.running()).toEqual([])
@@ -281,22 +288,42 @@ describe('account processes', () => {
     expect(slow.running()).toEqual([])
   })
 
-  // Review (P1-2): quitting ends every process and every sign-out under way within the stop timeout, kills included.
-  it('ends everything under way within one stop timeout when quitting, inside the app\'s quit phase', async () => {
-    expect(ACCOUNT_STOP_TIMEOUT_MS).toBeLessThan(DEFAULT_RUNTIME_STOP_TIMEOUT_MS)
+  // Review (round 2, P1-1): quitting is final and closes: a process that ignores its stop is killed within the stop
+  // share, its sign-out still gets its own share and finishes, nothing starts afterwards, and it all fits the quit phase.
+  it('finishes a sign-out under way when quitting, even behind a process that had to be killed, and starts nothing after', async () => {
+    expect(ACCOUNT_QUIT_BUDGET_MS).toBeLessThan(DEFAULT_RUNTIME_STOP_TIMEOUT_MS)
+    expect(ACCOUNT_SIGN_OUT_BUDGET_MS).toBeLessThan(ACCOUNT_QUIT_BUDGET_MS)
     deps.env = { ...deps.env, FAKE_IGNORE_EOF: '1' }
-    deps.stopTimeoutMs = 400
+    deps.stopTimeoutMs = 10_000
+    deps.quitBudgetMs = 1_500
+    deps.signOutBudgetMs = 1_000
     const stubborn = createAccountProcesses(deps)
-    await Promise.all([stubborn.ensure(A, mint), stubborn.ensure(B, mint)])
-    deps.env = { ...deps.env, FAKE_SIGNOUT_HANG: '1' }
-    const signingOut = stubborn.signOut(B)
-    signingOut.catch(() => undefined)
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await stubborn.ensure(A, mint)
+    const signingOut = stubborn.signOut(A)
     const t0 = Date.now()
     await stubborn.stopAll()
-    expect(Date.now() - t0).toBeLessThan(700)
+    expect(Date.now() - t0).toBeLessThan(1_500 + 300)
+    await expect(signingOut).resolves.toBeUndefined()
+    expect(existsSync(session(A))).toBe(false)
+    expect(existsSync(path.join(dir(A), 'signed-out.json'))).toBe(true)
+    await expect(stubborn.ensure(A, mint)).rejects.toBeInstanceOf(AccountProcessStoppedError)
     expect(stubborn.running()).toEqual([])
+    expect(starts(A)).toHaveLength(1)
+  })
+
+  it('hands the quitter what did not end cleanly, within the quit budget', async () => {
+    deps.quitBudgetMs = 800
+    deps.signOutBudgetMs = 400
+    const quitting = createAccountProcesses(deps)
+    await quitting.ensure(B, mint)
+    deps.env = { ...deps.env, FAKE_SIGNOUT_HANG: '1' }
+    const signingOut = quitting.signOut(B)
+    signingOut.catch(() => undefined)
+    const t0 = Date.now()
+    await expect(quitting.stopAll()).rejects.toThrow('did not end cleanly at quit')
+    expect(Date.now() - t0).toBeLessThan(800 + 300)
     await expect(signingOut).rejects.toThrow('did not finish in time')
+    expect(quitting.running()).toEqual([])
   })
 })
 
@@ -306,7 +333,7 @@ describe('the window following its sign-in', () => {
     return import('../../../../apps/desktop/electron/account-process/account-process-host')
   }
 
-  it('starts each account it signs in to, keeps the one before running, and signs out the current one before the clear', async () => {
+  it('starts each account it signs in to, keeps the one before running, and signs out the current one when the window does', async () => {
     const { createAccountProcessHost } = await hostModule()
     let signedIn: string | null = A
     const failures: unknown[] = []
@@ -317,27 +344,75 @@ describe('the window following its sign-in', () => {
     await host.accountChanged()
     expect(processes.running().sort()).toEqual([A, B])
     await host.leave(null)
-    expect(existsSync(session(B))).toBe(false)
     signedIn = null
     await host.accountChanged()
+    await vi.waitFor(() => expect(existsSync(path.join(dir(B), 'signed-out.json'))).toBe(true))
+    expect(existsSync(session(B))).toBe(false)
     expect(processes.running()).toEqual([A])
     expect(existsSync(session(A))).toBe(true)
     expect(failures).toEqual([])
   })
 
-  // Review (P1-1): the sign-out's outcome is the clear's; one that fails leaves the window signed in, with its account running.
-  it('fails the clear when the sign-out fails, and runs the account again', async () => {
+  // Review (round 2, P1-2): signing out is one way. A sign-out that fails is told to the person; the window stays signed
+  // out and the account is not brought back; the account's next run finishes the sign-out first, or does not start.
+  it('signs out one way: a failed sign-out is shown, nothing comes back, and the account\'s next run finishes it first', async () => {
     const { createAccountProcessHost } = await hostModule()
     const failures: unknown[] = []
+    let signedIn: string | null = A
+    const following = createAccountProcesses(deps)
+    const host = createAccountProcessHost(following, () => signedIn, () => mint, (_account, error) => failures.push(error))
+    await host.accountChanged()
     deps.env = { ...deps.env, FAKE_SIGNOUT_CODE: '7' }
-    const failing = createAccountProcesses(deps)
-    const failingHost = createAccountProcessHost(failing, () => A, () => mint, (_account, error) => failures.push(error))
-    await failingHost.accountChanged()
-    await expect(failingHost.leave(null)).rejects.toThrow('was not signed out: its sign-out exited with 7')
-    await vi.waitFor(() => expect(failing.running()).toEqual([A]))
-    await expect(failingHost.deviceId()).resolves.toMatch(new RegExp(`^device-of-${A}-`))
-    expect(failures).toEqual([])
-    await failing.stopAll()
+    await expect(host.leave(null)).resolves.toBeUndefined()
+    signedIn = null
+    await host.accountChanged()
+    await vi.waitFor(() => expect(failures).toHaveLength(1))
+    expect(String(failures[0])).toContain('was not signed out: its sign-out exited with 7')
+    expect(following.running()).toEqual([])
+    await expect(host.deviceId()).resolves.toBeNull()
+    // Signing in to A again while its sign-out still fails: it does not run past it.
+    signedIn = A
+    await host.accountChanged()
+    expect(failures).toHaveLength(2)
+    expect(String(failures[1])).toContain('was not signed out')
+    expect(following.running()).toEqual([])
+    expect(starts(A)).toHaveLength(1)
+    // Once the sign-out can finish, A's next run finishes it, and starts signed out (it asks for a grant of its own).
+    deps.env = { ...deps.env, FAKE_SIGNOUT_CODE: '' }
+    signedIn = null
+    await host.accountChanged()
+    signedIn = A
+    await host.accountChanged()
+    expect(existsSync(path.join(dir(A), 'signed-out.json'))).toBe(true)
+    expect(following.running()).toEqual([A])
+    expect(readFileSync(session(A), 'utf8')).toBe(`grant-${mints}`)
+    expect(mints).toBe(2)
+    expect(failures).toHaveLength(2)
+    await following.stopAll()
+  })
+
+  // Review (round 2, P1-2): a sign-out of A that fails (once) while the window signs in to B: B runs, A is not brought
+  // back, though finishing its sign-out would now succeed; its sign-in stays to be removed before A next runs.
+  it('runs only the account signed in now when the one before failed to sign out', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    const failures: unknown[] = []
+    let signedIn: string | null = A
+    const following = createAccountProcesses(deps)
+    const host = createAccountProcessHost(following, () => signedIn, () => mint, (_account, error) => failures.push(error))
+    await host.accountChanged()
+    deps.env = { ...deps.env, FAKE_SIGNOUT_FAIL_ONCE: '1' }
+    await host.leave(null)
+    signedIn = null
+    await host.accountChanged()
+    signedIn = B
+    await host.leave(B)
+    await host.accountChanged()
+    await vi.waitFor(() => expect(failures).toHaveLength(1))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(following.running()).toEqual([B])
+    expect(starts(A)).toHaveLength(1)
+    await expect(host.deviceId(A)).resolves.toBeNull()
+    await following.stopAll()
   })
 
   it('signs the account out at once while its process is starting, and shows no failure for the stop', async () => {
@@ -353,8 +428,8 @@ describe('the window following its sign-in', () => {
     signedIn = null
     await host.accountChanged()
     await starting
+    await vi.waitFor(() => expect(existsSync(path.join(dir(A), 'signed-out.json'))).toBe(true))
     expect(existsSync(session(A))).toBe(false)
-    expect(existsSync(path.join(dir(A), 'signed-out.json'))).toBe(true)
     expect(failures).toEqual([])
   })
 
@@ -369,63 +444,26 @@ describe('the window following its sign-in', () => {
     await expect(signInOf(A, getAuth)()).rejects.toThrow(`not ${A}'s`)
   })
 
-  it('lets a sign-out that fails hold up no other account', async () => {
+  // Review (round 2, P1-3): the window's device is what its account process reported, read as it is now: never waited on.
+  it('gives the window the device its account process reported, none before it did, and none once it signed out', async () => {
     const { createAccountProcessHost } = await hostModule()
-    deps.env = { ...deps.env, FAKE_EXIT: '1' }
-    const failures: unknown[] = []
+    deps.env = { ...deps.env, FAKE_DEVICE_MS: '300' }
     let signedIn: string | null = A
+    const failures: unknown[] = []
     const following = createAccountProcesses(deps)
     const host = createAccountProcessHost(following, () => signedIn, () => mint, (_account, error) => failures.push(error))
+    await expect(host.deviceId()).resolves.toBeNull()
     await host.accountChanged()
-    await expect(host.leave(null)).rejects.toThrow('was not signed out')
-    deps.env = { ...deps.env, FAKE_EXIT: '' }
-    signedIn = B
-    await host.leave(B)
-    await host.accountChanged()
-    expect(following.running()).toEqual([B])
-    await following.stopAll()
-  })
-
-  it('gives the window the device its account process reported, and none once it signed out', async () => {
-    const { createAccountProcessHost } = await hostModule()
-    let signedIn: string | null = A
-    const failures: unknown[] = []
-    const host = createAccountProcessHost(processes, () => signedIn, () => mint, (_account, error) => failures.push(error))
-    expect(await host.deviceId()).toBeNull()
-    const changing = host.accountChanged()
-    const running = processes.ready(A)!
-    await expect(host.deviceId()).resolves.toBe(`device-of-${A}-${(await running).pid}`)
-    await changing
+    const running = await following.ready(A)!
+    await expect(host.deviceId()).resolves.toBeNull()
+    await vi.waitFor(async () => expect(await host.deviceId()).toBe(`device-of-${A}-${running.pid}`))
     await expect(host.deviceId(B)).resolves.toBeNull()
-    const leaving = host.leave(null)
+    await host.leave(null)
     // From the moment the sign-out begins, the window has no device of the account leaving.
     await expect(host.deviceId()).resolves.toBeNull()
-    await leaving
     signedIn = null
     await host.accountChanged()
     await expect(host.deviceId()).resolves.toBeNull()
-    expect(failures).toEqual([])
-  })
-
-  // A read for A still waiting on A's process must not answer A's device once the sign-in moved on (also back to A).
-  it('answers no device for a read made before the sign-in changed, even back to the same account', async () => {
-    const { createAccountProcessHost } = await hostModule()
-    deps.env = { ...deps.env, FAKE_REPORT_MS: '300' }
-    const following = createAccountProcesses(deps)
-    const failures: unknown[] = []
-    let signedIn: string | null = A
-    const host = createAccountProcessHost(following, () => signedIn, () => mint, (_account, error) => failures.push(error))
-    const changes = [host.accountChanged()]
-    const toB = host.deviceId()
-    signedIn = B
-    changes.push(host.accountChanged())
-    await expect(toB).resolves.toBeNull()
-    const backToA = host.deviceId()
-    signedIn = A
-    changes.push(host.accountChanged())
-    await expect(backToA).resolves.toBeNull()
-    await expect(host.deviceId()).resolves.toMatch(new RegExp(`^device-of-${A}-`))
-    await Promise.all(changes)
     expect(failures).toEqual([])
     await following.stopAll()
   })
@@ -446,10 +484,9 @@ describe('the window following its sign-in', () => {
       signedIn = next
       changes.push(host.accountChanged())
     }
-    const device = await host.deviceId()
     await Promise.all(changes)
     const live = await slow.ready(A)!
-    expect(device).toBe(`device-of-${A}-${live.pid}`)
+    await vi.waitFor(async () => expect(await host.deviceId()).toBe(`device-of-${A}-${live.pid}`))
     expect(slow.running()).toEqual([A])
     // The first process, and the one the last sign-in started: the run cancelled in between never started.
     expect(starts(A)).toEqual([expect.any(String), String(live.pid)])

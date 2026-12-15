@@ -9,9 +9,8 @@ import { accountProcessModeOn } from '../../shared/account-process-mode'
 
 /**
  * The window's side of the account processes (shared/account-process-mode.ts): follows the person signed in to the
- * window. A new account starts (or reuses) its process, the one before keeps running; before the window's sign-in is
- * cleared, that account signs out (`leave`); quitting stops them all. The window's device id is the one the account's
- * process reports.
+ * window. A new account starts (or reuses) its process, the one before keeps running; when the window signs out, that
+ * account signs out (`leave`); quitting stops them all. The window's device id is the one the account's process reported.
  */
 export function createAccountProcessHost(
   processes: AccountProcesses,
@@ -21,29 +20,19 @@ export function createAccountProcessHost(
   failed: (accountId: string, error: unknown) => void,
 ) {
   let current: string | null = null
-  // Counts the sign-in changes: a read started under one is void once another happened, even back to the same account.
-  let generation = 0
-  const follow = (next: string | null): void => {
-    current = next
-    generation += 1
-  }
-  const host = {
+  return {
     /**
-     * Before the window's sign-in is cleared (the auth change's leave step, runtime-auth-provider.ts): the signed-in
-     * account signs out — its process stops, then a sign-out process removes its sign-in (account-processes.ts) — and the
-     * clear waits for it. A sign-out that fails fails the clear: the window stays signed in, so its account runs again.
+     * The window is signing out (the auth change's leave step, runtime-auth-provider.ts), and that is decided: the
+     * signed-in account signs out — its process stops, then a sign-out process removes its sign-in (account-processes.ts).
+     * One that fails is shown to the person (`failed`) and finished before that account runs again; it holds up nothing.
      * Switching to another account leaves the one before running.
      */
-    async leave(nextUserId: string | null): Promise<void> {
+    leave(nextUserId: string | null): Promise<void> {
       const previous = current
-      if (previous === null || nextUserId !== null) return
-      follow(null)
-      try {
-        await processes.signOut(previous)
-      } catch (error) {
-        void host.accountChanged()
-        throw error
-      }
+      if (previous === null || nextUserId !== null) return Promise.resolve()
+      current = null
+      processes.signOut(previous).catch((error: unknown) => failed(previous, error))
+      return Promise.resolve()
     },
     /**
      * Called on every change of the window's sign-in (renewals included), at once: a new account's process starts (one
@@ -53,30 +42,23 @@ export function createAccountProcessHost(
     accountChanged(): Promise<void> {
       const next = accountId()
       if (next === current) return Promise.resolve()
-      follow(next)
+      current = next
       if (next === null) return Promise.resolve()
       return processes.ensure(next, mintFor(next)).then(() => undefined, (error: unknown) => {
         if (!(error instanceof AccountProcessStoppedError)) failed(next, error)
       })
     },
     /**
-     * This computer's device under the signed-in account, as its account process registered and reported it: null when
-     * signed out (or `owner` is another account), when no process of it runs, or when it ended; waits while it is coming
-     * up, and answers null when the sign-in changed meanwhile.
+     * This computer's device under the signed-in account, as its account process reported it — null until it has, when
+     * signed out (or `owner` is another account), and when no process of it runs. Never waits: readers wait for the
+     * device's announcement (local-device-identity.ts), made when a process reports it (`deviceReported`).
      */
-    async deviceId(owner?: string): Promise<string | null> {
-      const account = current
-      const asked = generation
-      if (account === null || (owner !== undefined && owner !== account)) return null
-      const device = processes.device(account)
-      if (!device) return null
-      const deviceId = await device.catch(() => null)
-      // The sign-in changed while this account's process was coming up (A → B, or A → B → A): the answer is no longer it.
-      return generation === asked ? deviceId : null
+    deviceId(owner?: string): Promise<string | null> {
+      if (current === null || (owner !== undefined && owner !== current)) return Promise.resolve(null)
+      return Promise.resolve(processes.device(current))
     },
     stopAll: () => processes.stopAll(),
   }
-  return host
 }
 
 /**
@@ -117,6 +99,8 @@ export function signInOf(account: string, getAuth: () => Promise<RuntimeAuth | n
 /** The window's account process host: null unless GUGU_ACCOUNT_PROCESS_MODE=1. */
 export function createDesktopAccountProcessHost(options: {
   accountId: () => string | null
+  /** An account process reported its device: the window announces it (local-device-identity.ts). */
+  deviceReported: () => void
   getAuth: () => Promise<RuntimeAuth | null>
   window: () => BaseWindow | null
   copy: () => HostCatalog['accountProcess']
@@ -135,5 +119,6 @@ export function createDesktopAccountProcessHost(options: {
       decrypt: (sealed) => safeStorage.decryptString(sealed),
     },
     log: { info: (message, detail) => log.info(detail ?? {}, message), error: (message, detail) => log.error(detail ?? {}, message) },
+    deviceReported: () => options.deviceReported(),
   }), options.accountId, (account) => cloudMintGrant(signInOf(account, options.getAuth)), (_accountId, error) => showAccountProcessFailure(error, { window: options.window, copy: options.copy, dialog }))
 }

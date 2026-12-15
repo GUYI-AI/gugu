@@ -46,11 +46,13 @@ export type AccountProcessesDeps = {
   env?: NodeJS.ProcessEnv
   spawn?: typeof coreSpawn
   readyTimeoutMs?: number
-  /**
-   * How long a process may take to stop (or a sign-out to finish) before it is killed. Within the app's quit phase
-   * (runtime-quit.ts), with a second left for the kill and the exit.
-   */
+  /** How long a process may take to stop (or a sign-out to finish) before it is killed. */
   stopTimeoutMs?: number
+  /** Quitting: everything ends within this, of which the sign-outs under way keep `signOutBudgetMs` for themselves. */
+  quitBudgetMs?: number
+  signOutBudgetMs?: number
+  /** A process reported its device row (`device(accountId)` has it from now on). */
+  deviceReported?: (accountId: string) => void
 }
 
 /** No system keychain to seal the account's key: the account process is never started without it (no plain fallback). */
@@ -70,26 +72,25 @@ type Ended = { code: number | null; signal: NodeJS.Signals | null } | { spawnErr
 
 /**
  * A started account process, until it has ended. `device`: its device row once it reported it (design §12: the row's
- * only writer). `stop()` marks it stopping from now on: no grant goes to it, and its start no longer comes up.
+ * only writer), null until then. `stop()` marks it stopping from now on: no grant goes to it, and its start no longer comes up.
  */
 type Entry = {
   child: ChildProcess
   ended: Promise<Ended>
   ready: Promise<RunningAccount>
-  device: Promise<string>
+  device: string | null
   stopping: boolean
   stop(): void
 }
 
 /**
  * What was last asked of an account; each binds to its own process. `run`: the process started for it — `entry` once
- * spawned; a run asked while the account is still ending is `queued` behind that end (`after`), and an end asked before
- * it was spawned cancels it. `end`: the stop (and the sign-out) of the process of the run before it, `settled` once done.
+ * spawned, after the account's end before it (and a sign-out of it that did not finish) is done; an end asked before it
+ * was spawned cancels it. `end`: the stop (and the sign-out) of the process of the run before it, `settled` once done.
  */
 type RunIntent = {
   kind: 'run'
   entry: Entry | null
-  after: Promise<void> | null
   cancelled: boolean
   spawned: Promise<Entry>
   ready: Promise<RunningAccount>
@@ -111,17 +112,23 @@ function accountKeyFile(userData: string, accountId: string): string {
 
 const noop = (): void => undefined
 
-/** A stop (or sign-out) gets this long before the process is killed: inside the app's quit phase, with a second to spare. */
-export const ACCOUNT_STOP_TIMEOUT_MS = DEFAULT_RUNTIME_STOP_TIMEOUT_MS - 1_000
+/** A stop (or sign-out) gets this long before the process is killed. */
+export const ACCOUNT_STOP_TIMEOUT_MS = 4_000
+/** Quitting: every account ends inside the app's quit phase (runtime-quit.ts), with a second left for kills and the exit. */
+export const ACCOUNT_QUIT_BUDGET_MS = DEFAULT_RUNTIME_STOP_TIMEOUT_MS - 1_000
+/** Of the quit budget, what the sign-outs under way keep for themselves after the processes have been stopped. */
+export const ACCOUNT_SIGN_OUT_BUDGET_MS = 1_500
 
 export function createAccountProcesses(deps: AccountProcessesDeps) {
   const spawn = deps.spawn ?? coreSpawn
   const entries = new Map<string, Entry>()
   const intents = new Map<string, RunIntent | EndIntent>()
   const stopTimeoutMs = deps.stopTimeoutMs ?? ACCOUNT_STOP_TIMEOUT_MS
-  // Quitting: every stop and sign-out still under way ends by then (stopAll).
-  let deadline: number | null = null
-  const within = (ms: number): number => deadline === null ? ms : Math.max(0, Math.min(ms, deadline - Date.now()))
+  // Accounts whose sign-out did not finish: the next run of it finishes it first (clearSignIn), or does not start.
+  const unfinishedSignOuts = new Set<string>()
+  // Quitting (stopAll): final. Nothing starts any more; processes stop by `stopsBy`, sign-outs finish by `quitBy`.
+  let quit: { stopsBy: number; quitBy: number } | null = null
+  const within = (ms: number, by: 'stopsBy' | 'quitBy'): number => quit === null ? ms : Math.max(0, Math.min(ms, quit[by] - Date.now()))
 
   /** The account's key: made once, kept only sealed by the system keychain in the window's own directory. */
   function accountKey(accountId: string): string {
@@ -161,9 +168,9 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     return { child, ended, logFile }
   }
 
-  /** Waits for `ended` within `ms` (and the quit deadline), killing the child if it outstays. */
-  async function endWithin(accountId: string, child: ChildProcess, ended: Promise<Ended>, ms: number, why: string): Promise<{ outcome: Ended; killed: boolean }> {
-    const outcome = await Promise.race([ended, delay(within(ms)).then(() => null)])
+  /** Waits for `ended` within `ms` (and, quitting, its deadline), killing the child if it outstays. */
+  async function endWithin(accountId: string, child: ChildProcess, ended: Promise<Ended>, ms: number, by: 'stopsBy' | 'quitBy', why: string): Promise<{ outcome: Ended; killed: boolean }> {
+    const outcome = await Promise.race([ended, delay(within(ms, by)).then(() => null)])
     if (outcome) return { outcome, killed: false }
     deps.log.error(`account process ${why}; killing it`, { accountId, pid: child.pid })
     child.kill('SIGKILL')
@@ -178,20 +185,16 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     const t0 = Date.now()
     const { child, ended, logFile } = spawnAccount(accountId, { key: accountKey(accountId) })
     const ready = Promise.withResolvers<RunningAccount>()
-    const device = Promise.withResolvers<string>()
-    device.promise.catch(noop)
     let settled = false
+    // Not coming up (it cannot serve, no grant, no report in time): that run is over, and its process is stopped now.
     const fail = (error: Error): void => {
-      // A process that did not come up, or is stopped, has no device: whoever waits for it is answered now.
-      device.reject(entry.stopping
-        ? new AccountProcessStoppedError(`The account process of ${accountId} was stopped`)
-        : new Error(`The account process has no device: ${error.message}`))
       if (settled) return
       settled = true
       clearTimeout(timer)
       ready.reject(entry.stopping
         ? new AccountProcessStoppedError(`The account process of ${accountId} was stopped before it served`)
         : new Error(`The account process did not come up: ${error.message} (log: ${logFile})`))
+      if (!entry.stopping) void stopEntry(accountId, entry)
     }
     const timer = setTimeout(() => fail(new Error(`no report within ${deps.readyTimeoutMs ?? 60_000} ms`)), deps.readyTimeoutMs ?? 60_000)
     timer.unref()
@@ -212,7 +215,11 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       } catch {
         return fail(new Error(`unreadable report ${line.slice(0, 80)}`))
       }
-      if (report.event === 'device' && typeof report.deviceId === 'string') return device.resolve(report.deviceId)
+      if (report.event === 'device' && typeof report.deviceId === 'string') {
+        if (entry.stopping) return
+        entry.device = report.deviceId
+        return deps.deviceReported?.(accountId)
+      }
       if (report.event === 'needs-grant') return void grant().catch((error: unknown) => fail(error instanceof Error ? error : new Error(String(error))))
       if (report.event === 'ready' && typeof report.socket === 'string') {
         if (entry.stopping || settled) return fail(new Error('it reported after it was stopped'))
@@ -228,18 +235,19 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       child,
       ended,
       ready: ready.promise,
-      device: device.promise,
+      device: null,
       stopping: false,
       stop() {
         entry.stopping = true
+        entry.device = null
         fail(new Error('stopped'))
       },
     }
     void ended.then((outcome) => {
       reports.close()
       if (entries.get(accountId) === entry) entries.delete(accountId)
+      entry.device = null
       fail(new Error('spawnError' in outcome ? `it could not be started: ${outcome.spawnError.message}` : 'it exited before it served'))
-      device.reject(new Error('The account process ended'))
     })
     return entry
   }
@@ -248,7 +256,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   async function stopEntry(accountId: string, entry: Entry): Promise<void> {
     entry.stop()
     if (!entry.child.stdin!.writableEnded) entry.child.stdin!.end()
-    await endWithin(accountId, entry.child, entry.ended, stopTimeoutMs, 'did not stop when its control channel closed')
+    await endWithin(accountId, entry.child, entry.ended, stopTimeoutMs, 'stopsBy', 'did not stop when its control channel closed')
     if (entries.get(accountId) === entry) entries.delete(accountId)
   }
 
@@ -259,7 +267,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   async function clearSignIn(accountId: string): Promise<void> {
     const { child, ended, logFile } = spawnAccount(accountId, { signOut: true })
     child.stdin!.end()
-    const { outcome, killed } = await endWithin(accountId, child, ended, stopTimeoutMs, 'did not finish its sign-out')
+    const { outcome, killed } = await endWithin(accountId, child, ended, stopTimeoutMs, 'quitBy', 'did not finish its sign-out')
     if (killed) throw new Error(`The account was not signed out: its sign-out did not finish in time (log: ${logFile})`)
     if ('spawnError' in outcome) throw new Error(`The account was not signed out: its sign-out could not be started: ${outcome.spawnError.message}`)
     if (outcome.code !== 0) throw new Error(`The account was not signed out: its sign-out exited with ${String(outcome.code ?? outcome.signal)} (log: ${logFile})`)
@@ -272,39 +280,37 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   }
 
   /**
-   * The process of the account's latest run: started when there is none (or the last one has ended), or once the
-   * account's latest end is done. Every caller after the same run gets that run's process.
+   * The process of the account's latest run: started when there is none (or the last one has ended), once the account's
+   * latest end is done and a sign-out of it that did not finish has been finished (the same account never runs past
+   * it). Every caller after the same run gets that run's process. Quitting, nothing starts.
    */
   function ensure(accountId: string, mint: MintGrant): Promise<RunningAccount> {
+    if (quit) return Promise.reject(new AccountProcessStoppedError(`The app is quitting: the account process of ${accountId} is not started`))
     const live = liveRun(accountId)
     if (live) return live.ready
     const last = intents.get(accountId)
-    const intent = { kind: 'run', entry: null, after: null, cancelled: false } as unknown as RunIntent
-    const startNow = (): Entry => {
-      // Ended before it was spawned (a stop or sign-out asked meanwhile): it never starts.
-      if (intent.cancelled) throw new AccountProcessStoppedError(`The account process of ${accountId} was stopped before it started`)
+    const after = last?.kind === 'end' && !last.settled ? last.done.catch(noop) : null
+    const intent = { kind: 'run', entry: null, cancelled: false } as unknown as RunIntent
+    const stopped = () => new AccountProcessStoppedError(`The account process of ${accountId} was stopped before it started`)
+    intent.spawned = (async () => {
+      if (after) await after
+      if (intent.cancelled) throw stopped()
+      if (unfinishedSignOuts.has(accountId)) {
+        await clearSignIn(accountId)
+        unfinishedSignOuts.delete(accountId)
+        if (intent.cancelled) throw stopped()
+      }
       const entry = start(accountId, mint)
       entries.set(accountId, entry)
       intent.entry = entry
       return entry
-    }
-    if (last?.kind === 'end' && !last.settled) {
-      intent.after = last.done.catch(noop)
-      intent.spawned = intent.after.then(startNow)
-    } else {
-      try {
-        intent.spawned = Promise.resolve(startNow())
-      } catch (error) {
-        intent.spawned = Promise.reject(error)
-      }
-    }
+    })()
     intent.ready = intent.spawned.then((entry) => entry.ready)
     intents.set(accountId, intent)
     intent.spawned.catch(() => {
-      // Not started at all (no keychain, cancelled): nothing of it is left to answer a later run with.
+      // Not started at all (no keychain, cancelled, its sign-out still not done): nothing of it is left for a later run.
       if (intents.get(accountId) === intent) intents.delete(accountId)
     })
-    // One that cannot serve keeps its control channel: it is stopped as any other (stop, sign-out, quit).
     intent.ready.catch((error: unknown) => {
       if (!(error instanceof AccountProcessStoppedError)) deps.log.error('account process failed to start', { accountId, error: String(error) })
     })
@@ -323,14 +329,21 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     if (last?.kind === 'run' && last.entry) {
       entry = last.entry
       entry.stop()
-    } else if (last?.kind === 'run' && last.after) {
+    } else if (last?.kind === 'run') {
       last.cancelled = true
-      before = last.after
+      before = last.spawned.then(noop, noop)
     }
     const intent = { kind: 'end', settled: false } as EndIntent
     intent.done = before.then(async () => {
       if (entry) await stopEntry(accountId, entry)
-      if (signOut) await clearSignIn(accountId)
+      if (!signOut) return
+      try {
+        await clearSignIn(accountId)
+        unfinishedSignOuts.delete(accountId)
+      } catch (error) {
+        unfinishedSignOuts.add(accountId)
+        throw error
+      }
     }).finally(() => {
       intent.settled = true
     })
@@ -346,13 +359,9 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       return liveRun(accountId)?.ready ?? null
     },
 
-    /** The device row of the account's latest run's process, once it reports it; null as `ready`. Starts nothing. */
-    device(accountId: string): Promise<string> | null {
-      const live = liveRun(accountId)
-      if (!live) return null
-      const device = live.spawned.then((entry) => entry.device)
-      device.catch(noop)
-      return device
+    /** The device row the account's latest run's process reported: null until it has, and once it is stopped or ended. */
+    device(accountId: string): string | null {
+      return liveRun(accountId)?.entry?.device ?? null
     },
 
     /** Stops the account's process; its sign-in and data stay for its next start. */
@@ -361,11 +370,20 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     /** Stops the account's process, then signs it out (the sign-in goes, the sessions and data stay). */
     signOut: (accountId: string): Promise<void> => end(accountId, true),
 
-    /** Quitting: every account's process stops, and every stop and sign-out under way ends, within one stop timeout. */
+    /**
+     * Quitting, final: nothing starts any more; every account's process stops, and every stop and sign-out under way
+     * ends, within the quit budget (sign-outs keep their own share of it). Rejects with what did not end cleanly.
+     */
     async stopAll(): Promise<void> {
-      deadline = Date.now() + stopTimeoutMs
-      const ends = await Promise.allSettled([...new Set([...intents.keys(), ...entries.keys()])].map((accountId) => end(accountId, false)))
-      for (const result of ends) if (result.status === 'rejected') deps.log.error('account process did not end cleanly at quit', { error: String(result.reason) })
+      const now = Date.now()
+      const quitBudgetMs = deps.quitBudgetMs ?? ACCOUNT_QUIT_BUDGET_MS
+      quit = { stopsBy: now + quitBudgetMs - (deps.signOutBudgetMs ?? ACCOUNT_SIGN_OUT_BUDGET_MS), quitBy: now + quitBudgetMs }
+      // Ends already settled told their own callers how they went.
+      const underWay = [...intents.values()].flatMap((intent) => intent.kind === 'end' && !intent.settled ? [intent.done] : [])
+      const accounts = [...new Set([...intents.keys(), ...entries.keys()])]
+      const results = await Promise.allSettled([...underWay, ...accounts.map((accountId) => end(accountId, false))])
+      const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : [])
+      if (failures.length > 0) throw new AggregateError(failures, `${failures.length} account process(es) did not end cleanly at quit`)
     },
 
     running(): string[] {
