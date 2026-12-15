@@ -1,3 +1,4 @@
+import { holdAnimations } from '@gugu/session-shared/animation-visibility';
 import { useLayoutEffect, useRef, type ComponentProps, type CSSProperties, type RefObject } from 'react';
 
 /**
@@ -31,7 +32,14 @@ export function SurfaceBox(
   useLayoutEffect(() => {
     if (!host) return undefined;
     placeIn(host, box.current);
-    return () => { if (host.parentNode === box.current) placeIn(host, park.current); };
+    holdAnimations(host, false);
+    return () => {
+      if (host.parentNode !== box.current) return;
+      // moveBefore keeps animations alive. Stop them before content-visibility skips the parked
+      // subtree and defers the offscreen observer’s CSS change.
+      holdAnimations(host, true);
+      placeIn(host, park.current);
+    };
   }, [host, park]);
   return <div ref={box} {...props} />;
 }
