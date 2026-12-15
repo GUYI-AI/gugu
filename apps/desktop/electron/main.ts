@@ -259,6 +259,7 @@ import './update-quit' // load order only: used by ./update-host
 import './update-flow' // load order only: used by ./update-host
 import './update-check' // load order only: used by ./update-host
 import { createSignalExit } from './signal-exit'
+import { provideAccountStop } from './account-stop'
 import { createNativeLegReap, createStartupFailureHandler, installDesktopProcessFailureHandlers, watchDesktopChildProcesses } from './process-exit'
 import './server/activity-host' // load order only: used by ./server/desktop-server-boot
 import { installDevtoolsLock } from './devtools-lock'
@@ -984,6 +985,7 @@ const signalExit = createSignalExit({
   noteExitReason: () => noteExitReason(app.getPath('userData'), 'restart'),
   flushStorage: () => state.emdashBridgeModule?.flushViewState(),
   killEngines: (label) => killEnginesOnCrash(label),
+  completed: (label, code) => shutdownLogger.info({ label, code }, 'shutdown complete'),
   exit: (code) => process.exit(code),
   host: () => state.deviceRuntimeHost,
   stopHost: (host) => stopRuntimeHostWithTimeout(host, SERVER_SIGNAL_STOP_TIMEOUT_MS),
@@ -991,6 +993,7 @@ const signalExit = createSignalExit({
 })
 const exitOnSignal = signalExit.exitOnSignal
 signalExit.listen((signal, handler) => { process.on(signal, handler) })
+provideAccountStop(signalExit.stop)
 const serverVersionSwitchActivity = () => loadEmdashBridge()?.sessionpageVersionSwitchActivity?.()
 if (isSingleServerRun()) singleServerUpdater()?.bindRuntime({
   // A5 includes work pending hydration and authorization; do not sample activity.json.

@@ -27,6 +27,8 @@ import { SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, UNINSTALL_ARCHIVE_PEN
 import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
+import { stopAccountProcess } from './account-stop'
+import { followDesktopControl } from './server/desktop-account-control'
 
 configureNodeNetwork()
 // Login/unregister CLI commands do not load main.ts. Install before dispatching any of them.
@@ -290,24 +292,12 @@ async function runDesktopAccount(): Promise<void> {
   const input = parseDesktopAccountInput(first.value)
   serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
   ensurePrivateDir(input.directory)
-  void followDesktopControl(lines, input.directory)
+  void followDesktopControl(lines, input.directory, stopAccountProcess)
   if (input.grant) {
     applyAccountEnv(input.account, process.env, input.directory, input.directory)
     await redeemDesktopGrant(input.grant, input.account, input.directory)
   }
   await runAccount(input.account, input.directory, 'desktop', input.directory)
-}
-
-async function followDesktopControl(lines: AsyncIterator<string>, dataDir: string): Promise<void> {
-  for (let next = await lines.next(); !next.done; next = await lines.next()) {
-    const command = JSON.parse(next.value) as { op?: unknown }
-    if (command.op !== 'sign-out') throw new Error(`desktop-account: unknown command ${String(command.op)}`)
-    // Only the sign-in goes; this account's sessions and data stay for its next sign-in (as logoutServerAccount).
-    fs.rmSync(path.join(dataDir, 'server-session.enc'), { force: true })
-    writeSignedOutMark(dataDir, 'logout')
-    break
-  }
-  process.kill(process.pid, 'SIGTERM')
 }
 
 function parseDesktopAccountInput(line: string): { account: string; directory: string; key: string; grant?: string } {
