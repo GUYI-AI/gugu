@@ -8,6 +8,7 @@ import { DEVICE_STORE, FILE_CHUNK_BYTES, type FileRevision } from '@gugu/core/sh
 import { ATTACHMENTS_FOLDER } from '@gugu/core/shared/attachmentFolderLine'
 import { canonicalPath } from '@gugu/session-core/files'
 import { imagePixelSize, svgPixelSize } from '@gugu/core/shared/imagePixelSize'
+import { resolveAttachmentMimeType } from '@gugu/core/shared/imageMime.mjs'
 import { normalizeMimeType } from '@gugu/core/shared/imageMime.mjs'
 import { readWorkspaceChunk } from './sessionpage/host-api/project-files'
 import { rememberProjectFile } from './heldFileRecords'
@@ -72,7 +73,8 @@ export function createProjectFilePublisher(deps: {
     // The store as its copies are named (links resolved), so a copy's path is relative to it even when the store's own path has a link.
     const root = canonicalPath(await deps.store())
     if (!isAbsolute(file.path)) throw new Error('Choose an original file on this computer')
-    file = { ...file, path: await importProjectFile(root, file) }
+    // A device publication is typed as an upload is (`@@@upload-type`): what was declared, else what the name says.
+    file = { ...file, contentType: resolveAttachmentMimeType(file.name.split('/').at(-1)!, file.contentType), path: await importProjectFile(root, file) }
     const path = relative(root, file.path).split(sep).join('/')
     const { size, pixels, sha256 } = await hashImportedCopy(root, path, file)
     // A new file sent with its message goes where every attachment goes (the attachments service puts an uploaded one

@@ -128,28 +128,6 @@ function rosterProjectIdFor(rawProjectId: string | null | undefined, env: NodeJS
 
 export { defaultTaskAgentName, refreshAgentNamingFacts } from './agent-naming'
 
-/**
- * #5323 「这个 agent 有没有 owner 私聊」的短时记忆。
- *
- * 一次会话启动会跑**两遍**供给(ACP/PTY 钩子一遍、opencode serve/attach 这类 sidecar 再一遍;
- * `provisionSessionpageAgentForSession` 本就是幂等的)。第二遍走复用路径,而复用路径按设计要**查一次**
- * 私聊——那是给 resume 用的(owner 可能在两次会话之间自己开了私聊)。可这两遍只隔 1.4 秒,
- * 那 1.4 秒里开不出一条私聊,这一查是白白的一次云往返(真机实测 394 ms)。
- *
- * ⚠️ 只记很短一段:超过 TTL 就照旧去查,resume 的语义一个字没变。❌ 别改成进程级长缓存 ——
- * 「没有私聊」是会变的事实,记久了就把 owner 新开的私聊锚丢了。
- */
-const DIRECT_CHAT_MEMO_TTL_MS = 30_000
-const directChatMemo = new Map<string, { chatId: string; at: number }>()
-
-async function findOwnerDirectChatMemoized(accessToken: string, agentUserId: string): Promise<string> {
-  const hit = directChatMemo.get(agentUserId)
-  if (hit && Date.now() - hit.at < DIRECT_CHAT_MEMO_TTL_MS) return hit.chatId
-  const chatId = await findOwnerDirectChat(accessToken, agentUserId)
-  directChatMemo.set(agentUserId, { chatId, at: Date.now() })
-  return chatId
-}
-
 /** The slice of the session-page session-start info this module needs. */
 export interface SessionpageSessionInfo {
   sessionId: string
@@ -536,7 +514,7 @@ async function adoptSessionpageAgentIdentityLocked(
   if (!displayName) throw new Error(`session-page agent provisioning: ${guguAgentUserId} has no display name`)
   // @@@no-auto-dm — 调用方显式给了 chat(对话页建号那条路会给)就用它;否则只**查**已有私聊,查不到
   // 就是 ''(这个 agent 目前没有私聊,也不该为它凭空开一条)。
-  const chatId = info.chatId?.trim() || await findOwnerDirectChatMemoized(auth.accessToken, guguAgentUserId)
+  const chatId = info.chatId?.trim() || await findOwnerDirectChat(auth.accessToken, guguAgentUserId)
   mark('direct-chat-resolved')
   // #4277 每一行都记 owner:这个身份是拿当前账号复用的。
   // A bound identity keeps its own name; the session's pending-bind name only names a new identity.
@@ -563,6 +541,47 @@ async function adoptSessionpageAgentIdentityLocked(
   )
   mark('runtime-session-written')
   return { guguAgentUserId, chatId, displayName }
+}
+
+/** @@@one-provision - The identity the session's start bound (session-life's identity stage), for every other caller: read only. */
+export async function readSessionpageAgentBinding(
+  info: Pick<SessionpageSessionInfo, 'sessionId' | 'sourceSessionId' | 'providerId' | 'surface'>,
+  deps: Pick<SessionpageProvisionDeps, 'getAuth' | 'env' | 'birthGroupOf'>,
+  caller: string,
+  unbound?: () => Promise<void>,
+): Promise<ProvisionedSessionpageAgent | null> {
+  const { sessionId } = info
+  if ((info.sourceSessionId?.trim() || sessionId) !== sessionId || !canProvisionSessionpageAgent(info.providerId, info.surface)) return null
+  const owner = (await deps.getAuth())?.userId
+  if (!owner) throw new Error(`${caller}: session ${sessionId}: owner not authenticated`)
+  const read = await readBindingOf(info, deps, owner)
+  if (read !== undefined) return read
+  if (!unbound) throw new Error(`${caller}: session ${sessionId} has no gugu identity: only its start binds one`)
+  await unbound() // the address of a session no start has bound: it is started, and read again once bound
+  // Read again only as the account that asked: a sign-out or account change meanwhile fails the read.
+  if ((await deps.getAuth())?.userId !== owner) throw new Error(`${caller}: session ${sessionId}: the account changed while its start bound an identity`)
+  const bound = await readBindingOf(info, deps, owner)
+  if (bound === undefined) throw new Error(`${caller}: session ${sessionId} has no gugu identity after its start bound one`)
+  return bound
+}
+
+/** `undefined`: no binding of `owner` for the session; null: removed by its owner (@@@4526). */
+async function readBindingOf(
+  info: Pick<SessionpageSessionInfo, 'sessionId'>, deps: Pick<SessionpageProvisionDeps, 'env' | 'birthGroupOf'>, owner: string,
+): Promise<ProvisionedSessionpageAgent | null | undefined> {
+  const { sessionId } = info
+  const env = deps.env ?? process.env
+  const row = (await listAgents(env, { includeGuests: true })).find((agent) =>
+    cacheString(agent.cache, SESSION_CACHE_KEY) === sessionId && cacheString(agent.cache, OWNER_CACHE_KEY) === owner
+    && agent.status !== 'archived')
+  if (!row?.gugu_user_id) return (await listReapedAgentsForSession(sessionId, env, owner)).length ? null : undefined
+  const { directChatId } = resolveCachedSessionpageChats(row)
+  const seat = birthChatSeat(row, (await deps.birthGroupOf?.(sessionId))?.chatId)
+  return {
+    guguAgentUserId: row.gugu_user_id, chatId: directChatId, ...(seat ? { chatContext: seat } : {}),
+    ...(cloudStateByAgent.get(row.gugu_user_id) === 'pending' ? { agentIdentityFacts: { specialFocus: null } } : {}),
+    event: { sessionId, agentUserId: row.gugu_user_id, displayName: row.name ?? '', chatId: directChatId },
+  }
 }
 
 /**
@@ -703,9 +722,9 @@ async function reuseSessionpageAgentBinding(
     })
   }
   mark('reuse-chats-resolved')
-  // A pre-cloud roster row has no stored state; its identity already landed.
+  // A pre-cloud roster row has no stored state; its identity already landed. Only a mint not begun here or failed is retried.
   const landed = !['pending', 'failed'].includes(cacheString(existing.cache, CLOUD_STATE_CACHE_KEY))
-  if (!landed) retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing)
+  if (!landed && (cloudStateByAgent.get(existing.gugu_user_id) ?? 'failed') === 'failed') retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing)
   // Group/DM bindings belong to their writers, not to this earlier roster snapshot. Only convert legacy DM storage.
   const updated = await updateAgentIfPresent({ guguUserId: existing.gugu_user_id }, current => ({
     ...(existing.status === 'archived' && current.status === 'archived' ? { status: 'idle' } : {}),
@@ -723,11 +742,11 @@ async function reuseSessionpageAgentBinding(
   if (!updated) throw new Error(`Agent '${existing.gugu_user_id}' does not exist`)
   const directChatId = cacheString(updated.cache, DIRECT_CHAT_CACHE_KEY)
   mark('reuse-roster-updated')
-  await prepareSessionpageDeliveryOwner(deliveryOwnerKind, {
+  const prepared = await prepareSessionpageDeliveryOwner(deliveryOwnerKind, {
     guguAgentUserId: existing.gugu_user_id,
     sessionId: info.sessionId,
   }, { providerId: info.providerId })
-  mark('reuse-delivery-owner-ready')
+  mark('reuse-delivery-owner-ready', { prepared })
   const event = {
     sessionId: info.sessionId,
     agentUserId: existing.gugu_user_id,
@@ -916,8 +935,6 @@ async function provisionFreshLocalFirst(
   const displayName = uniqueAgentDisplayName(rosterNames, requested)
   noteAgentName(ownerAuth.userId, displayName, label)
   const guguAgentUserId = randomUUID()
-  // 刚铸出来的身份必然没有私聊(@@@no-auto-dm)。
-  directChatMemo.set(guguAgentUserId, { chatId: '', at: Date.now() })
   cloudStateByAgent.set(guguAgentUserId, 'pending')
   await createAgent(
     { name: displayName, agent_type: agentType, path: info.cwd || '', gugu_user_id: guguAgentUserId, prompt: '' },
@@ -1166,7 +1183,7 @@ function startReuseBackfill(job: {
         groupChatId = ''
       }
     }
-    if (!directChatId) directChatId = await findOwnerDirectChatMemoized(job.accessToken, job.agentUserId)
+    if (!directChatId) directChatId = await findOwnerDirectChat(job.accessToken, job.agentUserId)
     if (groupChatId === job.groupChatId && directChatId === job.directChatId) return
     await job.afterBinding
     // Compare and update each key independently: a late DM lookup cannot erase a group landed in the meantime,

@@ -80,11 +80,13 @@ function readRecord<T extends object>(text: string): T | undefined {
 // Do not let corrupt or stale update state fail the heartbeat; it would show a reachable machine as offline.
 export function parseServerUpdateState(text: string, nowMs: number, activityText?: string | null): DeviceServerUpdate | null {
   const data = readRecord<{ state?: unknown; version?: unknown; at?: unknown; reason?: unknown; cause?: unknown }>(text)
-  if (!data) return null
-  if (data.state !== 'downloading' && data.state !== 'ready' && data.state !== 'switching' && data.state !== 'failed') return null
-  if (typeof data.version !== 'string' || !data.version) return null
-  if (typeof data.at !== 'number' || !Number.isFinite(data.at)) return null
-  if (nowMs - data.at > serverUpdateStaleMs(data.state)) return null
+  if (
+    !data
+    || (data.state !== 'downloading' && data.state !== 'ready' && data.state !== 'switching' && data.state !== 'failed')
+    || typeof data.version !== 'string' || !data.version
+    || typeof data.at !== 'number' || !Number.isFinite(data.at)
+    || nowMs - data.at > serverUpdateStaleMs(data.state)
+  ) return null
   const update: DeviceServerUpdate = { state: data.state, version: data.version }
   if (data.state === 'failed' && (data.cause === 'boot' || data.reason === 'boot-failed')) update.reason = 'boot-failed'
   if (data.state === 'ready' && activityText) {

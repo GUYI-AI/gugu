@@ -1,9 +1,10 @@
-import { eventFromUpdate, stableStringify } from '@gugu/session-wire';
+import { keyId } from './watch-key-id';
+import { eventFromUpdate } from '@gugu/session-wire';
 import type { ProcessHost } from '@gugu/session-wire/process';
 import type { Scope } from '@gugu/session-wire/util';
 import { lazyWorker } from '@gugu/session-wire/worker';
 import { fsWatchContract, type FsWatchStreamEvent } from '../api';
-import type { WatchBackend, WatchKey, WatchOnError } from './backend';
+import type { WatchBackend, WatchOnError } from './backend';
 
 type ProcessWatchBackendOptions = {
   entry: string;
@@ -94,10 +95,6 @@ export function processWatchBackend(options: ProcessWatchBackendOptions): WatchB
       await worker.dispose();
     },
   };
-}
-
-function keyId(key: WatchKey): string {
-  return stableStringify(key);
 }
 
 function createDeferred<T>(): {

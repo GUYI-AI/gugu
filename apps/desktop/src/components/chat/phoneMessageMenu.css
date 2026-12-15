@@ -15,7 +15,7 @@
   --gg-phone-menu-ease: cubic-bezier(0.22, 1.28, 0.42, 1);
   position: relative;
   width: 100vw;
-  height: 100dvh;
+  height: calc(100dvh - var(--phone-keyboard-inset, 0px)); /* above the keyboard (@@@phone-keyboard-inset) */
   outline: none;
   pointer-events: none;
 }
