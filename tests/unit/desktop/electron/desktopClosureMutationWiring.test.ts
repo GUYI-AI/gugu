@@ -5,14 +5,14 @@ import { describe, expect, it, vi } from 'vitest'
 
 type Mutation = <T>(owner: string | null, operation: () => Promise<T>) => Promise<T>
 
-function setup(serverMode = false) {
+function setup(serverMode = false, accountProcesses = false) {
   const boot = Promise.withResolvers<void>()
   const requireAuthWrite = vi.fn(async (_owner: string) => {})
   const underAuth = vi.fn(async (operation: () => Promise<unknown>) => operation())
   const desktopClosureHost = vi.fn(() => ({ requireAuthWrite, underAuth }))
   const operation = vi.fn(async () => 'written')
   const globals = {
-    SERVER_MODE: serverMode, desktopClosureReady: boot, desktopClosureHost,
+    SERVER_MODE: serverMode, accountProcessHost: accountProcesses ? {} : null, desktopClosureReady: boot, desktopClosureHost,
     runtimeAuthFromSupabaseTokens: vi.fn(), sessionLifeLeaveIfChanging: vi.fn(),
     sessionLifeEnter: vi.fn(), onHumanAuthSessionChanged: vi.fn(),
     createClosureAuthChange: vi.fn(),
@@ -62,5 +62,10 @@ describe('desktop closure auth mutation', () => {
     const f = setup(true)
     await expect(f.mutate('next', f.operation)).resolves.toBe('written')
     expect(f.desktopClosureHost).not.toHaveBeenCalled()
+  })
+
+  // Account closure guards the sessions this process runs: none when the accounts run in their own processes.
+  it('puts no closure gate on sign-in changes when the accounts run in their own processes', () => {
+    expect(setup(false, true).mutate).toBeUndefined()
   })
 })
