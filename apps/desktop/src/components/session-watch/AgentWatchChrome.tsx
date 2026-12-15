@@ -28,6 +28,7 @@ export function AgentWatchScreen({
   bodyFill,
   bodyRef,
   centeredHeader = false,
+  phoneHeaderRow = false,
 }: {
   title: ReactNode
   onBack?: () => void
@@ -50,6 +51,7 @@ export function AgentWatchScreen({
   /** 滚动体的节点:列表页要读 / 还原滚动位置、滚到某一行。 */
   bodyRef?: Ref<HTMLDivElement>
   centeredHeader?: boolean
+  phoneHeaderRow?: boolean
 }) {
   const { t } = useTranslation('main')
   return (
@@ -63,6 +65,7 @@ export function AgentWatchScreen({
         titleLevel={onBack ? 'panel' : 'page'}
         data-testid={headerTestId}
         centered={centeredHeader}
+        data-phone-header-row={phoneHeaderRow || undefined}
         actions={actions}
         leading={onBack ? (
           <IconButton
