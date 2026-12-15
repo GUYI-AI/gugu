@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makeObservable, observable, runInAction } from 'mobx';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browserControlsRegistry } from '@renderer/features/browser/browser-controls-registry';
@@ -222,7 +224,7 @@ afterEach(() => {
 it('suspending one session keeps a sibling diff tab in the same workspace live', async () => {
   const { rpc } = await import('@renderer/lib/ipc');
   const { commitRef } = await import('@shared/core/git/utils');
-  const workspace = workspaceRegistry.acquire('project-1', 'workspace-1', '/tmp/emdash-test-workspace', { settings: {} } as never);
+  const workspace = workspaceRegistry.acquire('project-1', 'workspace-1', join(tmpdir(), crypto.randomUUID()), { settings: {} } as never);
   workspace.gitWorktree.start();
   await workspace.gitWorktree.resync();
   const first = makeProvisionedViewModel();

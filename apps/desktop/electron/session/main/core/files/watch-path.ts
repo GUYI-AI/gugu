@@ -37,37 +37,44 @@ export async function watchPath(
       if (identity && leases[index]?.identity === identity) continue;
       changed ||= !!identity || leases.length > index;
       releaseFrom(index);
+      const required = index === 0 || (initial && requireExisting);
       if (!identity) {
-        if (!index || (initial && requireExisting)) throw new Error('Not a directory: ' + dir);
+        if (required) throw new Error('Not a directory: ' + dir);
         break; // The closest existing ancestor will report when this name returns.
       }
 
-      const leaf = index === dirs.length - 1;
-      const child = dirs[index + 1] ?? target;
-      const feed = files.watchChanges(root, update => {
-        if (closed || leases[index] !== lease) return;
-        pending = pending.then(async () => {
-          if (closed || leases[index] !== lease) return;
-          const replaced = await follow();
-          if (closed) return;
-          if (replaced || update.kind === 'resync') notify({ kind: 'resync' });
-          else if (leaf) notify(update);
-        }).catch(error => log.warn('Cannot follow watched path', { dir, error }));
-      }, leaf && kind === 'folder'
-        ? { paths: [dir], ignore: ['**/{.git,node_modules}/**'] }
-        : { paths: [dir], recursive: false, exclude: path => path !== child });
-      if (!feed.success) throw new Error(feed.error.message);
-      const lease = { identity, stop: feed.data.unsubscribe };
-      leases.push(lease);
-      const ready = await feed.data.ready();
-      if (!ready.success) {
-        releaseFrom(index);
-        if (index && isFileNotFoundError(ready.error) && !(initial && requireExisting)) break;
-        throw new Error(ready.error.message);
-      }
+      if (!await attach(index, dir, identity, required)) break;
     }
     return changed;
   };
+
+  const attach = async (index: number, dir: string, identity: string, required: boolean): Promise<boolean> => {
+    const leaf = index === dirs.length - 1;
+    const child = dirs[index + 1] ?? target;
+    const feed = files.watchChanges(root, update => {
+      if (closed || leases[index] !== lease) return;
+      pending = pending.then(async () => {
+        if (closed || leases[index] !== lease) return;
+        const replaced = await follow();
+        if (closed) return;
+        if (replaced || update.kind === 'resync') notify({ kind: 'resync' });
+        else if (leaf) notify(update);
+      }).catch(error => log.warn('Cannot follow watched path', { dir, error }));
+    }, leaf && kind === 'folder'
+      ? { paths: [dir], ignore: ['**/{.git,node_modules}/**'] }
+      : { paths: [dir], recursive: false, exclude: path => path !== child });
+    if (!feed.success) throw new Error(feed.error.message);
+    const lease = { identity, stop: feed.data.unsubscribe };
+    leases.push(lease);
+    const ready = await feed.data.ready();
+    if (!ready.success) {
+      releaseFrom(index);
+      if (!required && isFileNotFoundError(ready.error)) return false;
+      throw new Error(ready.error.message);
+    }
+    return true;
+  };
+
   try {
     pending = follow(true).then(() => {});
     await pending;
