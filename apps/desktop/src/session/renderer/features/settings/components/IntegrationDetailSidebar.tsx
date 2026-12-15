@@ -219,7 +219,7 @@ function StatusDot({ tone }: { tone: StatusDotTone }) {
 function SingleAccountConnection({ integration }: { integration: IntegrationItem }) {
   const { translate } = useSessionMessages();
   const { accounts, retry } = useIntegrationAccounts(integration.id, integration.isConfigured);
-  const account = accounts.state === 'value' && accounts.value.supported ? accounts.value.accounts[0] : undefined;
+  const account = accounts.state === 'value' ? accounts.value[0] : undefined;
   // 凭据还存着、检查却不通过(令牌被撤 / 过期):说检查的原话(悬停),给「重新连接」(同一个连接弹窗)。
   const failed = integration.connectionError;
   return (
@@ -300,13 +300,11 @@ function MultiAccountConnection({ integration }: { integration: IntegrationItem 
     </div>
   ) : null;
   if (accounts.state === 'error') return failed;
-  // 那台机器比多账号老(只有这一种才回落):照旧按一个账号画。
-  if (!accounts.value.supported) return <SingleAccountConnection integration={integration} />;
   const checked = checks.state === 'value' ? new Map(checks.value.map((one) => [one.accountId, one])) : null;
   return (
     <div className="space-y-2">
       {failed}
-      {accounts.value.accounts.map((account) => (
+      {accounts.value.map((account) => (
         <AccountRow
           key={account.accountId}
           integration={integration}

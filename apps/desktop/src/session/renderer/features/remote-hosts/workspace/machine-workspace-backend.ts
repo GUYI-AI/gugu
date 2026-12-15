@@ -281,9 +281,6 @@ function backendFor(deviceId: string): WorkspaceBackend {
         } catch (error) {
           const code = remoteErrorCode(error);
           log.error('[session/vcs] set remote git identity failed', { deviceId, code });
-          if (code === 'unknown_method') {
-            return { ok: false, message: translateSessionMessage('remoteWorkspace.identity.tooOld', { device: deviceLabel(deviceId) }) };
-          }
         }
         return { ok: false, message: translateSessionMessage('remoteWorkspace.identity.failed', { device: deviceLabel(deviceId) }) };
       },

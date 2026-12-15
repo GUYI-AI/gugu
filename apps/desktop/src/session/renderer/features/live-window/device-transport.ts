@@ -39,16 +39,7 @@ export function deviceLiveWindowTransport(deviceId: string): LiveWindowTransport
       let watch: string | null = null, generation = '', switching = false;
       const body = source.type === 'task-page' ? { session: source.sessionId, page: true as const }
         : { session: source.sessionId, app: source.appId, version: source.appVersion, source: source.id };
-      let legacy = false;
-      const join = async (watchId: string, presentation?: 1) => {
-        if (!presentation || legacy) return ask(PROJECTION_REMOTE_RPC.watch, { watch: watchId, ...body });
-        try { return await ask(PROJECTION_REMOTE_RPC.watch, { watch: watchId, ...body, presentation }); }
-        catch (error) {
-          if ((error as { code?: string }).code !== 'invalid_payload') throw error;
-          legacy = true;
-          return ask(PROJECTION_REMOTE_RPC.watch, { watch: watchId, ...body });
-        }
-      };
+      const join = (watchId: string, presentation?: 1) => ask(PROJECTION_REMOTE_RPC.watch, { watch: watchId, ...body, ...(presentation ? { presentation } : {}) });
       let presentation: 1 | undefined;
       return {
         projection: {

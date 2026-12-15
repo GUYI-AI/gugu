@@ -6,7 +6,7 @@ import type { rpc } from '@renderer/lib/ipc';
 export type IntegrationAccountSummary = Awaited<ReturnType<typeof rpc.integrations.accounts>>[number];
 
 /**
- * #7240 一家集成存着的每个账号和连接状态。那台机器比这个功能老(`unknown_method`)⇒ `supported: false`,按单账号画;
+ * #7240 一家集成存着的每个账号和连接状态。
  * 此刻问不到 ⇒ `reachable` false:不去问,上次读到的照画。
  */
 export function useIntegrationAccounts(
@@ -18,7 +18,7 @@ export function useIntegrationAccounts(
   const host = keepLibraryHost(useLibraryHost());
   const reachable = host.remote?.online !== false;
   const accounts = useReplica(integrationAccounts, configured ? [host.key, integrationId] : null, { read: reachable });
-  const listed = accounts.state === 'value' && accounts.value.supported ? accounts.value.accounts : null;
+  const listed = accounts.state === 'value' ? accounts.value : null;
   const checks = useReplica(integrationAccountChecks, check && listed?.length ? [host.key, integrationId] : null, { read: reachable });
   return {
     accounts,
