@@ -1,4 +1,4 @@
-import { useImperativeHandle, useLayoutEffect, useRef, type ComponentProps } from 'react'
+import { useImperativeHandle, useRef, type ComponentProps, type CSSProperties } from 'react'
 import { PhoneViewportContext, usePhoneViewport } from './usePhoneViewport'
 import './PhoneViewportShell.css'
 
@@ -7,18 +7,11 @@ export function PhoneViewportShell({ mobile, ref, className, style, children, ..
   const root = useRef<HTMLDivElement>(null)
   useImperativeHandle(ref, () => root.current!, [])
   const viewport = usePhoneViewport(mobile)
-  useLayoutEffect(() => {
-    const element = root.current
-    if (!element) return
-    if (mobile) {
-      element.style.setProperty('--phone-viewport-height', viewport.viewportHeight === null ? '100dvh' : `${viewport.viewportHeight}px`)
-      element.style.setProperty('--phone-viewport-top', `${viewport.viewportOffsetTop}px`)
-    } else {
-      element.style.removeProperty('--phone-viewport-height')
-      element.style.removeProperty('--phone-viewport-top')
-    }
-  }, [mobile, viewport.viewportHeight, viewport.viewportOffsetTop])
+  // Written with the render, not in an effect: a box inside that follows the keyboard (@@@keyboard-follow) measures
+  // itself in its own layout effect, which runs before this shell's.
+  const geometry = mobile ? { '--phone-viewport-height': viewport.viewportHeight === null ? '100dvh' : `${viewport.viewportHeight}px`,
+    '--phone-viewport-top': `${viewport.viewportOffsetTop}px` } as CSSProperties : null
   return <PhoneViewportContext.Provider value={viewport}>
-    <div {...props} ref={root} className={mobile ? `gg-phone-viewport-shell ${className ?? ''}` : className} style={style}>{children}</div>
+    <div {...props} ref={root} className={mobile ? `gg-phone-viewport-shell ${className ?? ''}` : className} style={geometry ? { ...style, ...geometry } : style}>{children}</div>
   </PhoneViewportContext.Provider>
 }
