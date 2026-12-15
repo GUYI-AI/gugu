@@ -45,7 +45,7 @@ import { resolveHarnessConnection } from '@main/core/agents/harness-connections'
 const writeReport = vi.hoisted(() => vi.fn());
 vi.mock('../../../../../capability-report-store', () => ({ writeCapabilityLoadReport: writeReport }));
 vi.mock('../../../../../sessionpage/emdash-agent-provisioning', () => ({
-  provisionSessionpageAgentForSession: async () => null, assertSessionpageIdentityForReattach: vi.fn(),
+  readSessionpageAgentBinding: async () => null, assertSessionpageIdentityForReattach: vi.fn(),
 }));
 
 const spawnLocalPty = vi.hoisted(() => vi.fn());

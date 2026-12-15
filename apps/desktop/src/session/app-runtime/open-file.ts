@@ -1118,12 +1118,41 @@ export class OpenFile {
     this.emitPresence();
   }
 
-  others(): Peer[] {
+  /**
+   * @@@own-pages - the person's own presence: this page's, and that of every other page of theirs on the file — a
+   * pop-out, or the page the file was shown in before, kept alive and hidden for the way back (app-view-layer). Each is
+   * a replica of its own, so its client id is not this one; it is still the person, never someone else here.
+   */
+  private ownState(clientId: number, state: { user?: { id?: unknown } }): boolean {
+    if (clientId === this.doc.clientID) return true;
+    const id = state.user?.id;
+    return typeof id === 'string' && personId(id) === this.self.userId;
+  }
+
+  /**
+   * Everyone else's presence, one state a person: someone with the file open in two pages is here once, as the page they
+   * moved in last (awareness `lastUpdated`) — not a page of theirs left behind, its caret where they were. What
+   * `others()` lists and the bound editor draws cursors for.
+   */
+  private othersStates(): Map<number, Record<string, unknown>> {
     const awareness = this.provider.awareness;
-    if (!awareness) return [];
-    const peers: Peer[] = [];
+    const latest = new Map<string, { clientId: number; at: number; state: Record<string, unknown> }>();
+    if (!awareness) return new Map();
     for (const [clientId, state] of awareness.getStates()) {
-      if (clientId === this.doc.clientID || !state) continue;
+      if (!state || this.ownState(clientId, state)) continue;
+      const id = (state as { user?: { id?: unknown } }).user?.id;
+      // Not stamped yet (no user): only its page is known, so it is its own row.
+      const person = typeof id === 'string' ? personId(id) : `client:${clientId}`;
+      const at = awareness.meta.get(clientId)?.lastUpdated ?? 0;
+      const kept = latest.get(person);
+      if (!kept || at > kept.at) latest.set(person, { clientId, at, state });
+    }
+    return new Map([...latest.values()].map(({ clientId, state }) => [clientId, state]));
+  }
+
+  others(): Peer[] {
+    const peers: Peer[] = [];
+    for (const [clientId, state] of this.othersStates()) {
       const user = (state as { user?: { id?: unknown; name?: unknown; color?: unknown } }).user ?? {};
       const userId = typeof user.id === 'string' ? personId(user.id) : '';
       peers.push({
@@ -1441,7 +1470,14 @@ export class OpenFile {
     return liveObject({
       doc: { get: () => this.doc },
       text: { get: () => text() },
-      awareness: { get: () => this.provider.awareness! },
+      // The editor draws a cursor for every state but its own client's: it gets the others' states only, one a person
+      // (`othersStates`, @@@own-pages).
+      awareness: {
+        get: () => {
+          const getStates = () => this.othersStates();
+          return new Proxy(this.provider.awareness!, { get: (target, key) => (key === 'getStates' ? getStates : Reflect.get(target, key, target)) });
+        },
+      },
       readOnly: { value: this.readOnly },
       onSwap: { value: (handler: () => void) => this.onSwap(handler) },
       holdRemote: { value: () => syncLink().hold(this.docName) },

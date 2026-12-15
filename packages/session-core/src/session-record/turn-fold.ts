@@ -165,6 +165,8 @@ export class TurnFold {
   /** Both sources being folded again from their start (`refold`); `again`: one started over meanwhile. */
   private restarting: Promise<void> | null = null;
   private again = false;
+  /** What the journal sent while the record is first read (`read`): sent again into a generation that read starts over. */
+  private readJournal: RecordEntry[][] | null = null;
   /** A source started over in place: the next change says so (`changed`), or a tick later if none comes. */
   private resetPending: FoldChange['reset'] | null = null;
   private record: SessionRecordSource;
@@ -248,11 +250,13 @@ export class TurnFold {
   private async read(checkpoint: FoldCheckpoint | undefined): Promise<void> {
     let record = this.record;
     const journal = this.journalSource;
+    const journalSent: RecordEntry[][] = [];
+    this.readJournal = journalSent;
     this.suspended = true;
     try {
       // The journal first: the record's turns are then merged as they are read, and leave as they settle.
       await journal?.start({
-        onEntries: (entries) => { if (journal === this.journalSource) this.applyJournal(entries); },
+        onEntries: (entries) => { if (journal === this.journalSource) { journalSent.push(entries); this.applyJournal(entries); } },
         onReset: () => { if (journal === this.journalSource) this.reset('journal', 'source_replaced'); },
         onError: (error) => this.deps.onError?.(error),
       }, checkpoint?.journalResume ?? undefined);
@@ -267,6 +271,7 @@ export class TurnFold {
         await this.startRecord(record);
       }
     } finally {
+      if (this.readJournal === journalSent) this.readJournal = null;
       if (record === this.record) {
         this.reading = false;
         this.suspended = false;
@@ -541,6 +546,18 @@ export class TurnFold {
     this.journalSource?.stop();
   }
 
+  /**
+   * @@@written-after-dispose - Settles once the stored-turn write chain is quiet. After `dispose`, a queued segment
+   * cannot enter the write loop. A segment already in that loop can still finish or retry: wait for it before
+   * removing the store, or it can recreate the directory.
+   */
+  async whenWritten(): Promise<void> {
+    for (let seen: Promise<void> | null = null; seen !== this.writes;) {
+      seen = this.writes;
+      await seen;
+    }
+  }
+
   // ─── reading ─────────────────────────────────────────────────────────────
 
   private async restore(checkpoint: FoldCheckpoint): Promise<boolean> {
@@ -714,6 +731,10 @@ export class TurnFold {
    */
   private reset(which: 'record' | 'journal', reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void {
     if (this.disposed) return;
+    // @@@reset-in-first-read - a record that finds a fork in its first read (a rewound Claude, Qwen or Pi record) says it
+    // starts over and sends itself again at once. That read goes into a new generation with the same sources: read
+    // again by new ones (`refold`), it would find the same fork, and fold again forever, a generation each time.
+    if (which === 'record' && this.reading && this.readJournal) { this.newRead(this.readJournal); return; }
     if (this.restarting) { this.again = true; return; }
     if (this.stored.count > 0) {
       this.restarting = this.refold(reason);
@@ -754,6 +775,22 @@ export class TurnFold {
     }
   }
 
+  /** Both sources' turns gone from memory, a new generation of the store, and `journal` (sent before) folded in again. */
+  private newRead(journal: readonly RecordEntry[][]): void {
+    this.clearRecord();
+    this.journal = [];
+    this.journalKeys = new Map();
+    this.journalRevision += 1;
+    this.cover = [];
+    this.stored = { generation: this.newGeneration(), count: 0, records: 0, ends: [] };
+    this.lost = 0;
+    this.epochValue = this.stored.generation;
+    this.writing = new Map();
+    this.segments = new Map();
+    this.merged = null;
+    for (const entries of journal) this.applyJournal(entries);
+  }
+
   private clearRecord(): void {
     this.parser = new AcpTranscriptParser({ sessionId: this.deps.sessionId });
     this.parked = [];
@@ -778,17 +815,7 @@ export class TurnFold {
       const fresh = this.deps.reopen!();
       this.record = fresh.source;
       this.journalSource = fresh.journal;
-      this.clearRecord();
-      this.journal = [];
-      this.journalKeys = new Map();
-      this.journalRevision += 1;
-      this.cover = [];
-      this.stored = { generation: this.newGeneration(), count: 0, records: 0, ends: [] };
-      this.lost = 0;
-      this.epochValue = this.stored.generation;
-      this.writing = new Map();
-      this.segments = new Map();
-      this.merged = null;
+      this.newRead([]);
       try {
         await this.read(undefined);
       } catch (error) {
@@ -1112,6 +1139,9 @@ export class TurnFold {
     this.segments.delete(index);
     this.writing.set(index, built);
     this.writes = built.then(async (segment) => {
+      // A disposed fold writes no checkpoint (`checkpoint()`), so nothing would name this segment; and its owner may be
+      // removing the store (@@@written-after-dispose).
+      if (this.disposed) throw new SegmentDropped();
       for (let tries = 1; ; tries += 1) {
         try { return await store.write(generation, index, segment); } catch (error) { if (tries >= WRITE_TRIES) throw error; }
       }

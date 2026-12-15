@@ -1,3 +1,4 @@
+import { deliveryPolicy } from '@gugu/core/local/delivery/policy';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import { KeyedMutex } from '@gugu/session-core/lib';
@@ -376,8 +377,7 @@ function sendAcpPrompt(
 ): Promise<AcpAdmission> {
   const { sessionId } = attempt;
   const { delivery } = pending.message;
-  // The row carries the sender's choice; an envelope's own origin is still read from its text.
-  const origin = turn.origin ?? delivery?.origin;
+  const origin = turn.origin ?? delivery?.origin ?? deliveryPolicy(pending.sources).origin;
   // The host decided: steer goes into the running turn; nothing goes into the runtime's queue. Where the runtime cannot
   // take it now (an idle-only agent working, a steer while it cancels or compacts) it says busy, and the row waits for idle.
   return injectEmdashPromptDetached(sessionId, pending.message.text, {

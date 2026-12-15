@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
-import { app } from 'electron';
 import { resolveDefaultDatabasePath } from './database-file';
+import { sessionDataDir } from './session-data-dir';
 
 interface ResolveDatabasePathOptions {
   userDataPath?: string;
@@ -12,5 +12,5 @@ export function resolveDatabasePath(options: ResolveDatabasePathOptions = {}): s
     return resolve(explicitDbFile);
   }
 
-  return resolveDefaultDatabasePath(options.userDataPath ?? app.getPath('userData'));
+  return resolveDefaultDatabasePath(options.userDataPath ?? sessionDataDir());
 }

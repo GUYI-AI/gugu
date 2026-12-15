@@ -485,3 +485,20 @@ it('asks nothing while the system says it is offline, says a line that drops mid
     await expect(retryFileDownload(() => ({ stage: 'metadata', url: 'https://backend.example' }), async () => 'answer')).resolves.toBe('answer')
   } finally { setFileReadsOffline(() => false) }
 })
+it('times out a metadata answer whose body never ends, cancels it, and asks again (6331834388)', async () => {
+  const f = fixture(), cancelled = vi.fn()
+  f.api.mockImplementationOnce(async (_url, init) => {
+    init?.signal?.addEventListener('abort', cancelled, { once: true })
+    // Headers come, the body never ends: egress bounds only the headers.
+    return new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('{"status":')) } }), { headers: { 'content-type': 'application/json' } })
+  }).mockImplementation(async () => Response.json({ ...revision, status: 'ready' }))
+  const started = Date.now(), settled = vi.fn()
+  const work = attachmentRequest(f.endpoint, 'file-resolve', { refs: [] }); void work.then(settled, settled)
+  await vi.advanceTimersByTimeAsync(29_000)
+  expect(settled).not.toHaveBeenCalled()
+  await vi.runAllTimersAsync()
+  expect(await work).toMatchObject({ status: 'ready' })
+  expect(cancelled).toHaveBeenCalledTimes(1)
+  expect(f.api).toHaveBeenCalledTimes(2)
+  expect(Date.now() - started).toBeGreaterThanOrEqual(30_000)
+})

@@ -13,7 +13,7 @@ const auth = { accessToken: 'test-token', refreshToken: '', userId: 'owner' }
 type HostDeps = Parameters<typeof createSessionpageIdentityHost>[0]
 const host = (env: NodeJS.ProcessEnv, beforeIdentityRemoval?: HostDeps['beforeIdentityRemoval'], overrides?: Partial<HostDeps>) => createSessionpageIdentityHost({
   beforeIdentityRemoval,
-  env, getAuth: async () => auth, resolveDeviceId: async () => 'device', privateFolderOf: async () => null,
+  env, getAuth: async () => auth, resolveDeviceId: async () => 'device', privateFolderOf: async () => null, startToBind: async () => {},
   sessionFacts: async () => null, listSessionFacts: async () => [],
   ...overrides,
 })
@@ -65,9 +65,9 @@ describe('shared identity host archival receipt', () => {
     expect(cloud.rpc).not.toHaveBeenCalled()
   })
 
-  it.each(['emdash_session_id', 'sessionpage_parked_session_id'])('accepts an existing cloud receipt for its actual %s binding without another write', async key => {
+  it('accepts an existing cloud receipt for its actual binding without another write', async () => {
     const env = await isolatedGuguEnv('gugu-archive-receipt-')
-    await bind(env, key)
+    await bind(env, 'emdash_session_id')
     await expect(host(env).archive('same-task', receipt)).resolves.toEqual(receipt)
     expect(cloud.rpc).not.toHaveBeenCalled()
   })

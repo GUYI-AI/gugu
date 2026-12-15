@@ -67,3 +67,50 @@ it('does not recreate an agent address for a task deleted before its pending req
   await host.flush();
   expect(open).not.toHaveBeenCalled();
 });
+
+it('opens another address at once while one session is still binding its identity', async () => {
+  queueNativeConversationInbox('s', fixture.db);
+  let release!: (value: string) => void;
+  const open = vi.fn(({ sessionId }: { sessionId: string }) => sessionId === 's' ? new Promise<string>(resolve => { release = resolve; }) : Promise.resolve('dm-second'));
+  host = startNativeConversationInboxHost({ open, failed: error => { throw error; } });
+  queueNativeConversationInbox('second', fixture.db); publishNativeConversationInbox();
+  await vi.waitFor(() => expect(pendingNativeConversationInbox()).toEqual([{ sessionId: 's', projectId: 'p' }]));
+  publishNativeConversationInbox(); // the session still opening is not asked twice
+  release('dm'); await host.flush();
+  expect(open.mock.calls.map(([target]) => target.sessionId)).toEqual(['s', 'second']);
+  expect(pendingNativeConversationInbox()).toEqual([]);
+});
+
+it('retries each failed address 15 s after its own failure: a later failure does not push an earlier retry back', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    queueNativeConversationInbox('s', fixture.db); queueNativeConversationInbox('second', fixture.db);
+    // `s` fails at once; `second` fails 14 s later.
+    const open = vi.fn(({ sessionId }: { sessionId: string }) => sessionId === 's' ? Promise.reject(new Error('offline'))
+      : new Promise<string>((_resolve, reject) => { setTimeout(() => reject(new Error('offline')), 14_000); }));
+    host = startNativeConversationInboxHost({ open, failed: () => {} });
+    const asked = () => open.mock.calls.map(([target]) => target.sessionId);
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(asked()).toEqual(['s', 'second']);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(asked(), 's retried at 15 s, alone').toEqual(['s', 'second', 's']);
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(asked(), 'second retried at 29 s, 15 s after its own failure').toEqual(['s', 'second', 's', 'second']);
+  } finally { vi.useRealTimers(); }
+});
+
+it('a retry reads only its own request: another row is not read again', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    queueNativeConversationInbox('s', fixture.db);
+    const open = vi.fn(async (_target: { sessionId: string }): Promise<string> => { throw new Error('offline'); });
+    const failed = vi.fn();
+    host = startNativeConversationInboxHost({ open, failed });
+    await vi.advanceTimersByTimeAsync(0);
+    // A row the whole-inbox read would refuse: the retry of `s` never reads it.
+    fixture.sqlite.prepare('INSERT INTO kv(key,value,updated_at) VALUES(?,?,?)').run('native-conversation-inbox:second', JSON.stringify({ projectId: '' }), 1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(open.mock.calls.map(([target]) => target.sessionId)).toEqual(['s', 's']);
+    expect(failed).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});

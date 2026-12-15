@@ -1,8 +1,8 @@
+import { byteLength } from './utf8';
 import { Emitter, type Unsubscribe } from '@gugu/session-shared';
 import type { LiveLogDelta, LiveLogSnapshotData, LiveSnapshot, LiveUpdate } from '../protocol';
 
 const DEFAULT_MAX_BUFFER_BYTES = 1024 * 1024;
-const encoder = new TextEncoder();
 
 type RetainedChunk = {
   text: string;
@@ -91,8 +91,4 @@ export class LiveLog {
       this.truncated = true;
     }
   }
-}
-
-function byteLength(text: string): number {
-  return encoder.encode(text).byteLength;
 }
