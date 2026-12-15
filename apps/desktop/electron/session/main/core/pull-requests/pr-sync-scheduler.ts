@@ -19,16 +19,18 @@ import { syncProjectRemotes } from './project-remotes-service';
 
 const INCREMENTAL_SYNC_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 
+type ProjectSync = {
+  unsubscribe?: () => void;
+  intervals: ReturnType<typeof setInterval>[];
+  urls?: string[];
+};
+
 /**
  * Wires sync coordinator to application lifecycle events.
  * Called from project providers at mount, unmount, provision, and repository remote changes.
  */
 export class PrSyncScheduler implements IInitializable, IDisposable {
-  /** Per-project set of interval handles for light sync polling. */
-  private readonly _intervals = new Map<string, ReturnType<typeof setInterval>[]>();
-  /** Per-project set of known GitHub remote URLs (for cleanup on unmount). */
-  private readonly _projectRemoteUrls = new Map<string, string[]>();
-  private readonly _repositoryUnsubscribes = new Map<string, () => void>();
+  private readonly _projects = new Map<string, ProjectSync>();
   private _unsubscribes: Array<() => void> = [];
 
   initialize(): void {
@@ -47,46 +49,65 @@ export class PrSyncScheduler implements IInitializable, IDisposable {
   dispose(): void {
     for (const unsub of this._unsubscribes) unsub();
     this._unsubscribes = [];
-    const projectIds = new Set([
-      ...this._intervals.keys(),
-      ...this._projectRemoteUrls.keys(),
-      ...this._repositoryUnsubscribes.keys(),
-    ]);
-    for (const projectId of projectIds) this.onProjectUnmounted(projectId);
+    for (const projectId of this._projects.keys()) this.onProjectUnmounted(projectId);
   }
 
   async onProjectMounted(projectId: string): Promise<void> {
-    log.info('PrSyncScheduler: onProjectMounted', { projectId });
-    const remoteUrls = await this._syncAndGetGitHubRemotes(projectId);
-    if (remoteUrls.length === 0) {
-      log.info('PrSyncScheduler: no GitHub remotes found, skipping sync', { projectId });
-      return;
-    }
+    const project = projectManager.getProject(projectId);
+    if (!project || this._projects.has(projectId)) return;
+    const state: ProjectSync = { intervals: [] };
+    this._projects.set(projectId, state);
+    const mounted = () => this._projects.get(projectId) === state;
+    try {
+      const repository = (await project.git.open())?.repository;
+      if (!mounted() || !repository) return;
 
-    await this._subscribeToRepository(projectId);
-    log.info('PrSyncScheduler: found GitHub remotes', { projectId, remoteUrls });
-    this._projectRemoteUrls.set(projectId, remoteUrls);
-    await this._startSyncIntervals(projectId, remoteUrls);
+      // Subscribe before the first read. Serialize config changes with that read, keeping the last good
+      // remote set and its intervals if Git temporarily fails.
+      let pending = Promise.resolve();
+      const refresh = () => {
+        pending = pending.then(async () => {
+          if (!mounted()) return;
+          const remotes = await repository.getRemotes();
+          if (!mounted()) return;
+          await syncProjectRemotes(projectId, remotes);
+          const resolved = await Promise.all(remotes.map(r => githubRepositoryResolver.resolve(r.url)));
+          if (!mounted()) return;
+          const urls = resolved.flatMap(result => result.success ? [result.data.repositoryUrl] : []);
+          this._stopSync(state);
+          state.urls = urls;
+          for (const url of urls) {
+            const sync = () => this._syncRemote(projectId, url, urls);
+            state.intervals.push(setInterval(() => { void sync(); }, INCREMENTAL_SYNC_INTERVAL_MS));
+            await sync();
+            if (!mounted()) return;
+          }
+        }).catch(error => {
+          log.warn('PrSyncScheduler: failed to sync project remotes', { projectId, error: String(error) });
+        });
+        return pending;
+      };
+      const unsubscribe = await repository.subscribeRemotes(refresh);
+      if (!mounted()) return unsubscribe();
+      state.unsubscribe = unsubscribe;
+      await refresh();
+    } catch (error) {
+      if (mounted()) this.onProjectUnmounted(projectId);
+      log.warn('PrSyncScheduler: cannot watch remote configuration', { projectId, error: String(error) });
+    }
   }
 
   onProjectUnmounted(projectId: string): void {
-    const handles = this._intervals.get(projectId) ?? [];
-    log.info('PrSyncScheduler: onProjectUnmounted, clearing intervals and cancelling syncs', {
-      projectId,
-      intervals: handles.length,
-    });
-    for (const h of handles) clearInterval(h);
-    this._intervals.delete(projectId);
+    const state = this._projects.get(projectId);
+    if (!state) return;
+    this._projects.delete(projectId);
+    state.unsubscribe?.();
+    this._stopSync(state);
+  }
 
-    this._repositoryUnsubscribes.get(projectId)?.();
-    this._repositoryUnsubscribes.delete(projectId);
-
-    // Cancel in-flight syncs for all remotes of this project
-    const remoteUrls = this._projectRemoteUrls.get(projectId) ?? [];
-    for (const url of remoteUrls) {
-      prSyncEngine.cancel(url);
-    }
-    this._projectRemoteUrls.delete(projectId);
+  private _stopSync(state: ProjectSync): void {
+    for (const handle of state.intervals.splice(0)) clearInterval(handle);
+    for (const url of state.urls ?? []) prSyncEngine.cancel(url);
   }
 
   // ── Task lifecycle ─────────────────────────────────────────────────────────
@@ -105,91 +126,11 @@ export class PrSyncScheduler implements IInitializable, IDisposable {
 
   // ── Remote model changes ───────────────────────────────────────────────────
 
-  async onRemoteChanged(projectId: string): Promise<void> {
-    const oldUrls = new Set(this._projectRemoteUrls.get(projectId) ?? []);
-
-    // Re-sync project_remotes table and get new set
-    const newUrls = await this._syncAndGetGitHubRemotes(projectId);
-    const newSet = new Set(newUrls);
-
-    // Cancel syncs for removed remotes
-    for (const url of oldUrls) {
-      if (!newSet.has(url)) {
-        prSyncEngine.cancel(url);
-      }
-    }
-
-    if (!newUrls.length) {
-      this._repositoryUnsubscribes.get(projectId)?.();
-      this._repositoryUnsubscribes.delete(projectId);
-    } else await this._subscribeToRepository(projectId);
-    this._projectRemoteUrls.set(projectId, newUrls);
-    await this._restartSyncIntervals(projectId, newUrls);
-  }
-
   async onProjectSettingsChanged(projectId: string): Promise<void> {
-    const remoteUrls =
-      this._projectRemoteUrls.get(projectId) ?? (await this._getGitHubRemoteUrls(projectId));
-    if (remoteUrls.length === 0) return;
-
-    this._projectRemoteUrls.set(projectId, remoteUrls);
-    this._cancelSyncs(remoteUrls);
-    await this._syncRemotes(projectId, remoteUrls);
-  }
-
-  private async _restartSyncIntervals(projectId: string, remoteUrls: string[]): Promise<void> {
-    this._clearIntervals(projectId);
-    this._cancelSyncs(remoteUrls);
-    await this._startSyncIntervals(projectId, remoteUrls);
-  }
-
-  private async _startSyncIntervals(projectId: string, remoteUrls: string[]): Promise<void> {
-    this._clearIntervals(projectId);
-    const intervals: ReturnType<typeof setInterval>[] = [];
-
-    await this._syncRemotes(projectId, remoteUrls);
-
-    for (const url of remoteUrls) {
-      const handle = setInterval(() => {
-        void this._syncRemote(projectId, url);
-      }, INCREMENTAL_SYNC_INTERVAL_MS);
-
-      intervals.push(handle);
-    }
-
-    this._intervals.set(projectId, intervals);
-  }
-
-  private _cancelSyncs(remoteUrls: string[]): void {
-    for (const url of remoteUrls) {
-      prSyncEngine.cancel(url);
-    }
-  }
-
-  private _clearIntervals(projectId: string): void {
-    const handles = this._intervals.get(projectId) ?? [];
-    for (const h of handles) clearInterval(h);
-    this._intervals.delete(projectId);
-  }
-
-  private async _subscribeToRepository(projectId: string): Promise<void> {
-    if (this._repositoryUnsubscribes.has(projectId)) return;
-
-    const project = projectManager.getProject(projectId);
-    if (!project) return;
-    // A directory without Git has no remotes or PRs.
-    const repository = (await project.git.open())?.repository;
-    if (!repository || this._repositoryUnsubscribes.has(projectId)) return;
-
-    const unsubscribe = repository.subscribeRemotes(() => {
-      void this.onRemoteChanged(projectId).catch((error) => {
-        log.warn('PrSyncScheduler: failed to handle remote model update', {
-          projectId,
-          error: String(error),
-        });
-      });
-    });
-    this._repositoryUnsubscribes.set(projectId, unsubscribe);
+    const urls = this._projects.get(projectId)?.urls;
+    if (!urls) return;
+    for (const url of urls) prSyncEngine.cancel(url);
+    for (const url of urls) await this._syncRemote(projectId, url, urls);
   }
 
   private async _resolveAuthContext(
@@ -208,17 +149,10 @@ export class PrSyncScheduler implements IInitializable, IDisposable {
     return null;
   }
 
-  private async _syncRemote(projectId: string, remoteUrl: string): Promise<void> {
+  private async _syncRemote(projectId: string, remoteUrl: string, urls: string[]): Promise<void> {
     const authContext = await this._resolveAuthContext(projectId, remoteUrl);
-    if (!authContext) return;
-    // sync() routes to full or incremental based on cursor state.
+    if (!authContext || this._projects.get(projectId)?.urls !== urls) return;
     void prSyncEngine.sync(remoteUrl, authContext);
-  }
-
-  private async _syncRemotes(projectId: string, remoteUrls: string[]): Promise<void> {
-    for (const url of remoteUrls) {
-      await this._syncRemote(projectId, url);
-    }
   }
 
   private async _syncSingle(projectId: string, remoteUrl: string, prNumber: number): Promise<void> {
@@ -243,27 +177,8 @@ export class PrSyncScheduler implements IInitializable, IDisposable {
 
   // ── Private helpers ────────────────────────────────────────────────────────
 
-  private async _syncAndGetGitHubRemotes(projectId: string): Promise<string[]> {
-    const project = projectManager.getProject(projectId);
-    if (!project) return [];
-    try {
-      // A directory without Git has no remotes.
-      const remotes = (await (await project.git.open())?.repository.getRemotes()) ?? [];
-      await syncProjectRemotes(projectId, remotes);
-      const resolved = await Promise.all(
-        remotes.map((r) => githubRepositoryResolver.resolve(r.url))
-      );
-      return resolved.flatMap((repository) =>
-        repository.success ? [repository.data.repositoryUrl] : []
-      );
-    } catch (e) {
-      log.warn('PrSyncScheduler: failed to sync project remotes', { projectId, error: String(e) });
-      return [];
-    }
-  }
-
   private async _getGitHubRemoteUrls(projectId: string): Promise<string[]> {
-    const cached = this._projectRemoteUrls.get(projectId);
+    const cached = this._projects.get(projectId)?.urls;
     if (cached) return cached;
 
     const rows = await db

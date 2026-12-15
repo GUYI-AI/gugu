@@ -1,7 +1,7 @@
 import { log } from '@main/lib/logger';
-import { existsSync } from 'node:fs';
-import { dirname, sep } from 'node:path';
-import type { CanonicalPath, FileChangeUpdate, IFilesRuntime } from '@gugu/session-core/files';
+import { lstatSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { isFileNotFoundError, type CanonicalPath, type FileChangeUpdate, type IFilesRuntime } from '@gugu/session-core/files';
 
 /** Share the native directory handle. Only an explicit subtree subscription needs a recursive feed. */
 export async function watchPath(
@@ -11,54 +11,65 @@ export async function watchPath(
   kind: 'file' | 'folder' | 'document',
   notify: (update: FileChangeUpdate) => void
 ): Promise<() => void> {
-  if (kind === 'folder') {
-    const feed = files.watchChanges(root, notify, { paths: [target], ignore: ['**/{.git,node_modules}/**'] });
-    if (!feed.success) throw new Error(feed.error.message);
-    const ready = await feed.data.ready();
-    if (!ready.success) {
-      feed.data.unsubscribe();
-      throw new Error(ready.error.message);
-    }
-    return feed.data.unsubscribe;
+  // Each parent follows just the next name. An inode can move with its entire subtree and keep emitting
+  // events at the old spelling, even after a different directory has appeared there.
+  const dirs = [kind === 'folder' ? target : dirname(target)];
+  while (dirs[0] !== root) {
+    const parent = dirname(dirs[0]!);
+    if (parent === dirs[0]) throw new Error('Watch target is outside the workspace');
+    dirs.unshift(parent);
   }
-
-  // Follow the names on the way to a document. If a parent is absent, the next present one tells us when to descend.
-  const folders = [dirname(target)];
-  if (kind === 'document') {
-    for (let dir = dirname(target); dir !== root && dirname(dir) !== dir; dir = dirname(dir)) folders.push(dirname(dir));
-  }
-  const leases = new Map<string, () => void>();
-  let closed = false;
-  const close = () => {
-    closed = true;
-    for (const stop of leases.values()) stop();
-    leases.clear();
+  const leases: Array<{ identity: string; stop: () => void }> = [];
+  const releaseFrom = (index: number) => {
+    for (const lease of leases.splice(index).reverse()) lease.stop();
   };
-  const attach = async () => {
-    for (const dir of folders) {
-      if (closed || leases.has(dir) || (kind === 'document' && dir !== root && !existsSync(dir))) continue;
+  let closed = false;
+  const close = () => { closed = true; releaseFrom(0); };
+  let pending: Promise<void>;
+
+  const follow = async (initial = false) => {
+    let changed = false;
+    for (const [index, dir] of dirs.entries()) {
+      if (closed) return;
+      const stat = lstatSync(dir, { throwIfNoEntry: false });
+      const identity = stat?.isDirectory() ? stat.dev + ':' + stat.ino : undefined;
+      if (identity && leases[index]?.identity === identity) continue;
+      changed ||= !!identity || leases.length > index;
+      releaseFrom(index);
+      if (!identity) {
+        if (!index || (initial && kind === 'folder')) throw new Error('Not a directory: ' + dir);
+        break; // The closest existing ancestor will report when this name returns.
+      }
+
+      const leaf = index === dirs.length - 1;
+      const child = dirs[index + 1] ?? target;
       const feed = files.watchChanges(root, update => {
-        if (closed) return;
-        if (dir === dirname(target)) notify(update);
-        else void attach().then(() => { if (!closed) notify({ kind: 'resync' }); }).catch(error => {
-          log.warn('Cannot follow restored directory', { dir, error });
-        });
-      }, {
-        paths: [dir], recursive: false,
-        exclude: path => path !== target && (kind !== 'document' || !target.startsWith(path + sep)),
-      });
+        if (closed || leases[index] !== lease) return;
+        pending = pending.then(async () => {
+          if (closed || leases[index] !== lease) return;
+          const replaced = await follow();
+          if (closed) return;
+          if (replaced || update.kind === 'resync') notify({ kind: 'resync' });
+          else if (leaf) notify(update);
+        }).catch(error => log.warn('Cannot follow watched path', { dir, error }));
+      }, leaf && kind === 'folder'
+        ? { paths: [dir], ignore: ['**/{.git,node_modules}/**'] }
+        : { paths: [dir], recursive: false, exclude: path => path !== child });
       if (!feed.success) throw new Error(feed.error.message);
-      leases.set(dir, feed.data.unsubscribe);
+      const lease = { identity, stop: feed.data.unsubscribe };
+      leases.push(lease);
       const ready = await feed.data.ready();
       if (!ready.success) {
-        feed.data.unsubscribe();
-        leases.delete(dir);
+        releaseFrom(index);
+        if (index && isFileNotFoundError(ready.error) && !(initial && kind === 'folder')) break;
         throw new Error(ready.error.message);
       }
     }
+    return changed;
   };
   try {
-    await attach();
+    pending = follow(true).then(() => {});
+    await pending;
     return close;
   } catch (error) {
     close();

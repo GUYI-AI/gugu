@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 export const watchKeySchema = z.object({
   root: z.string(),
+  identity: z.string().optional(),
   ignore: z.array(z.string()),
   recursive: z.boolean(),
   coarse: z.boolean(),

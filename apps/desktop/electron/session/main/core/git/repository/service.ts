@@ -4,7 +4,6 @@ import type {
   FetchError,
   FetchPrForReviewError,
   GitCommandError,
-  GitRemotesModel,
   GitSequences,
   IGitRepository,
   PushError,
@@ -29,12 +28,8 @@ export class GitRepositoryService {
     return this.gitRepository.subscribe(cb);
   }
 
-  subscribeRemotes(cb: (update: GitRemotesModel) => void): Unsubscribe {
-    return this.gitRepository.subscribe((update) => {
-      if (update.kind === 'remotes') {
-        cb(update.model);
-      }
-    });
+  subscribeRemotes(changed: () => void): Promise<Unsubscribe> {
+    return this.gitRepository.subscribeRemotes(changed);
   }
 
   async getConfiguredRemotes(): Promise<{ baseRemote: string; pushRemote: string }> {

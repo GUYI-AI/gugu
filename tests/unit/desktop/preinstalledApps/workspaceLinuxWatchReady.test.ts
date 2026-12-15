@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -82,3 +82,55 @@ it.runIf(process.platform === 'linux')('descends after the parent returns before
     await fixture.close()
   }
 })
+
+it.runIf(process.platform === 'linux').each(['docs/sub', 'docs'])(
+  'replaces all watches below a moved %s and ignores subsequent writes to the old tree', async moved => {
+    const fixture = await watchFixture()
+    const sub = join(fixture.root, 'docs/sub')
+    const file = join(sub, 'note.md')
+    const heard = { file: [] as string[], document: [] as string[], folder: [] as string[] }
+    const stops: Array<() => void> = []
+    try {
+      mkdirSync(sub, { recursive: true })
+      writeFileSync(file, 'original')
+      for (const kind of ['file', 'folder', 'document'] as const) {
+        stops.push(await watchFile(fixture.root, kind === 'folder' ? sub : file, update => {
+          if (update.kind === 'resync') heard[kind].push('resync')
+          else if (update.changes.some(change => change.path === file)) heard[kind].push('changes')
+        }, kind))
+      }
+      const old = join(fixture.root, 'old')
+      renameSync(join(fixture.root, moved), old)
+      mkdirSync(sub, { recursive: true })
+      await until('all leases have followed the replacement', () => Object.values(heard).every(list => list.includes('resync')))
+      for (const list of Object.values(heard)) list.length = 0
+      writeFileSync(file, 'new tree')
+      await until('all readers observe a new write', () => Object.values(heard).every(list => list.includes('changes')))
+      for (const list of Object.values(heard)) list.length = 0
+      writeFileSync(join(old, moved === 'docs' ? 'sub/note.md' : 'note.md'), 'moved tree')
+      writeFileSync(join(sub, 'marker'), 'folder feed barrier')
+      // A later, separate write to the live tree has to reach all three readers.
+      writeFileSync(file, 'live again')
+      await until('second live write', () => Object.values(heard).every(list => list.includes('changes')))
+      for (const list of Object.values(heard)) expect(list).toEqual(['changes'])
+    } finally {
+      for (const stop of stops) stop()
+      await fixture.close()
+    }
+  }, 12_000)
+
+it.runIf(process.platform === 'linux')('keeps the reader when remounting with a missing parent', async () => {
+  const fixture = await watchFixture()
+  const dir = join(fixture.root, 'docs/sub'), file = join(dir, 'note.md')
+  const heard: string[] = []
+  const stop = await watchFile(fixture.root, file, update => heard.push(update.kind), 'file')
+  try {
+    mkdirSync(dir, { recursive: true })
+    await until('reopened file follows its ancestors', () => heard.includes('resync'))
+    writeFileSync(file, 'after restore')
+    await until('write after remount', () => heard.includes('changes'))
+  } finally {
+    stop()
+    await fixture.close()
+  }
+}, 12_000)

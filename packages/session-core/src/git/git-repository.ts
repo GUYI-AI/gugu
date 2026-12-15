@@ -189,6 +189,21 @@ export class GitRepository implements IGitRepository {
     return this.catFile.readText(`${ref}:${filePath}`);
   }
 
+  /** A PR reader only needs the config name, including the first remote added to an empty repository. */
+  async subscribeRemotes(changed: () => void): Promise<Unsubscribe> {
+    const refresh = () => { this.remotesModel.invalidate(); changed(); };
+    const handle = this.watcher.watch(this.gitCommonDir, events => {
+      if (classifyGitWatchEvents(events, { gitCommonDir: this.gitCommonDir, worktrees: [] }).repo.remotes) refresh();
+    }, { recursive: false, onResync: refresh });
+    try {
+      await handle.ready();
+      return () => { void handle.release(); };
+    } catch (error) {
+      await handle.release();
+      throw error;
+    }
+  }
+
   subscribe(cb: (update: GitRepoUpdate) => void): Unsubscribe {
     if (!this.refsModel.subscriberCount) {
       this.watch();

@@ -1,4 +1,4 @@
-import { reaction } from 'mobx';
+import { observable, reaction, runInAction } from 'mobx';
 import { commitRef } from '@shared/core/git/utils';
 import { getPrNumber } from '@shared/core/pull-requests/pull-requests';
 import type { GitWorktreeStore } from '../../stores/git-worktree-store';
@@ -29,16 +29,16 @@ interface DiffSession {
  * diffView from currentDiffView() — only non-null while a session is bound.
  */
 export class DiffTabManager {
-  private readonly _resources = new Set<DiffTabResource>();
+  private readonly _resources = observable.set<DiffTabResource>([], { deep: false });
   private _session: DiffSession | null = null;
   private _staleDisposer: (() => void) | null = null;
 
   acquire(resource: DiffTabResource): void {
-    this._resources.add(resource);
+    runInAction(() => this._resources.add(resource));
   }
 
   release(resource: DiffTabResource): void {
-    this._resources.delete(resource);
+    runInAction(() => this._resources.delete(resource));
   }
 
   /** Returns the bound diffView, or null between sessions. Used by onActivate(). */
@@ -51,6 +51,7 @@ export class DiffTabManager {
    * Safe to call again after unbindSession() (e.g. task re-provision).
    */
   bindSession(session: DiffSession): void {
+    this.unbindSession();
     this._session = session;
     this._staleDisposer = reaction(
       () => this._validKeys(session),
@@ -69,13 +70,16 @@ export class DiffTabManager {
   /** Full teardown — call only when the workspace is permanently removed. */
   dispose(): void {
     this.unbindSession();
-    this._resources.clear();
+    runInAction(() => this._resources.clear());
   }
 
   private _validKeys(session: DiffSession): Set<string> {
     const valid = new Set<string>();
-    for (const c of session.gitWorktree.unstagedFileChanges) valid.add(`disk:${c.path}`);
-    for (const c of session.gitWorktree.stagedFileChanges) valid.add(`staged:${c.path}`);
+    // A bound session, a fixed commit or a PR tab has no dependency on the working tree.
+    if ([...this._resources].some(r => r.diffGroup === 'disk' || r.diffGroup === 'staged')) {
+      for (const c of session.gitWorktree.unstagedFileChanges) valid.add(`disk:${c.path}`);
+      for (const c of session.gitWorktree.stagedFileChanges) valid.add(`staged:${c.path}`);
+    }
     for (const r of this._resources) {
       if (r.diffGroup !== 'pr' || r.prNumber == null) continue;
       const matchedPr = session.pr.pullRequests.find((p) => getPrNumber(p) === r.prNumber);

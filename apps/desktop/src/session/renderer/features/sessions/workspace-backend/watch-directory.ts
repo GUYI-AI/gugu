@@ -13,44 +13,52 @@ import { workspaceEvents, workspaceRpc } from './workspace-backend';
 type Stop = () => void;
 
 // One topic per active resource. The transport restores the topic on reconnect. Only its host lease needs reopening.
-function listen<T extends object>(projectId: string, request: WorkspaceWatch, event: EventDefinition<T>, changed: (data: T) => void, restored: Stop): Stop {
+function listen<T extends object>(projectId: string, request: WorkspaceWatch, event: EventDefinition<T>, changed: (data: T) => void, restored: Stop) {
   const machine = machineRegistry.machineOf(projectId);
   const client = machine ? machineClient(machine) : findSessionHostBridge()?.connection;
   const files = workspaceRpc(projectId).files;
   const id = crypto.randomUUID();
   let stopped = false;
   let generation = 0;
+  let connected = !client || client.state() === 'open';
+  let off: Stop | undefined;
   const open = (reconnected: boolean) => {
+    if (stopped || !connected) return;
     const mine = ++generation;
+    off ??= onMachineEvent<T | { ended: true }>(machine, { name: event.name + '.' + id }, data => {
+      if (stopped) return;
+      if ('ended' in data) open(true);
+      else changed(data);
+    });
     void files.watch(projectId, request, id).then(() => {
       if (!stopped && mine === generation && reconnected) restored();
-    }).catch((error: unknown) => {
-      if (!stopped && mine === generation) log.warn('Workspace watch failed', { request, error: String(error) });
+    }, (error: unknown) => {
+      if (stopped || mine !== generation) return;
+      off?.();
+      off = undefined;
+      log.warn('Workspace watch failed', { request, error: String(error) });
     });
   };
-  let connected = !client || client.state() === 'open';
-  const off = onMachineEvent<T | { ended: true }>(machine, { name: event.name + '.' + id }, data => {
-    if (stopped) return;
-    if ('ended' in data) { if (connected) open(true); }
-    else changed(data);
-  });
   const offBack = client?.onStateChange(state => {
-    if (state === 'open' && !connected) open(true);
+    const reconnect = state === 'open' && !connected;
     connected = state === 'open';
+    if (reconnect) open(true);
   });
-  if (connected) open(false);
-  return () => {
+  const stop = () => {
     stopped = true;
     offBack?.();
-    off();
-    if (generation && connected) {
+    off?.();
+    if (off && connected) {
       void files.unwatch(projectId, id).catch((error: unknown) => log.warn('Workspace unwatch failed', { error: String(error) }));
     }
   };
+  const ensure = () => { if (!off) open(generation > 0); };
+  ensure();
+  return { stop, ensure };
 }
 
 type FileReader = (data: FileChangesEvent) => void;
-const active = new Map<string, { readers: Set<FileReader>; stop: Stop }>();
+const active = new Map<string, { readers: Set<FileReader>; stop: Stop; ensure: Stop }>();
 
 export function watchWorkspacePath(projectId: string, workspaceId: string, path: string, changed: FileReader, kind: 'file' | 'folder' = 'file'): Stop {
   const key = JSON.stringify([projectId, workspaceId, path, kind]);
@@ -58,10 +66,10 @@ export function watchWorkspacePath(projectId: string, workspaceId: string, path:
   if (!held) {
     const readers = new Set<FileReader>();
     const send = (data: FileChangesEvent) => { for (const read of readers) read(data); };
-    const stop = listen(projectId, { kind, workspaceId, path }, fileChangesChannel, send,
+    const listener = listen(projectId, { kind, workspaceId, path }, fileChangesChannel, send,
       () => send({ projectId, workspaceId, update: { kind: 'resync' } }));
-    active.set(key, held = { readers, stop });
-  }
+    active.set(key, held = { readers, ...listener });
+  } else held.ensure();
   const read: FileReader = data => changed(data);
   held.readers.add(read);
   return () => {
@@ -73,13 +81,13 @@ export function watchWorkspacePath(projectId: string, workspaceId: string, path:
 }
 
 export function watchProjectConfig(projectId: string, changed: Stop): Stop {
-  return listen(projectId, { kind: 'config' }, projectSettingsChangedChannel, changed, changed);
+  return listen(projectId, { kind: 'config' }, projectSettingsChangedChannel, changed, changed).stop;
 }
 
 export function watchGit(projectId: string, workspaceId: string | undefined, resync: Stop): Stop {
   return workspaceId
-    ? listen(projectId, { kind: 'worktree', workspaceId }, gitWorktreeUpdateChannel, data => workspaceEvents.emit(gitWorktreeUpdateChannel, data), resync)
-    : listen(projectId, { kind: 'repository' }, gitRepoUpdateChannel, data => workspaceEvents.emit(gitRepoUpdateChannel, data), resync);
+    ? listen(projectId, { kind: 'worktree', workspaceId }, gitWorktreeUpdateChannel, data => workspaceEvents.emit(gitWorktreeUpdateChannel, data), resync).stop
+    : listen(projectId, { kind: 'repository' }, gitRepoUpdateChannel, data => workspaceEvents.emit(gitRepoUpdateChannel, data), resync).stop;
 }
 
 /** A one-off read has no MobX observer and owns no ongoing watch. */
