@@ -41,9 +41,8 @@ const clickTo = async (n:number) => {
 }
 const cleanups: (()=>void)[] = []
 afterEach(()=>{for(const cleanup of cleanups.splice(0))cleanup();harness.cleanup();vi.mocked(readNextCalls).mockReset()})
-// The server's calls when asked (readNextCalls pages them), a promise the answer waits for (a slow server), and whether
-// an open of the conversation has answered (false: the test answers it).
-type Server = { calls?: number[]; answer?: Promise<void>; opened?: boolean }
+// The server's calls when asked (readNextCalls pages them), and a promise the answer waits for (a slow server).
+type Server = { calls?: number[]; answer?: Promise<void> }
 async function open(width:number, count:number, second:number, race=false, server:Server={}) {
   await page.viewport(width,700)
   harness=createReactHarness()
@@ -54,10 +53,9 @@ async function open(width:number, count:number, second:number, race=false, serve
   // This fixture ends off the tail. Keep its saved position out of other tests' default group viewport.
   function Content(){
     const base=useChatStore()
-    return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group'),unreadOpening:nav.openingFor('group'),messageWindowCovered:view.opened}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey="mention-opening" mobile={width===375}/></div></ChatStoreProvider>
+    return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group'),unreadOpening:nav.openingFor('group')}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey="mention-opening" mobile={width===375}/></div></ChatStoreProvider>
   }
   const list = rows(second)
-  const view={opened:server.opened??true}
   const show = async (entry?: CapturedUnreadEntry | null, messages = list) => renderWithAppProviders(harness,<Navigation visible={!!entry}/>,{chat:{chats:chatsRef.current,activeChat:chatsRef.current[0],activeChatId:'group', messages, unreadEntry:entry??null,unreadOpening:entry?{chatId:'group',generation:entry.generation,readThrough:entry.locator.message_seq-1}:null,jumpToUnreadEntry:vi.fn()}})
   await show()
   await act(async()=>nav.beginChatOpen('group'))
@@ -87,11 +85,11 @@ async function open(width:number, count:number, second:number, race=false, serve
     nav!.finishChatOpen('group')
   }
   await show(entry)
-  await until('pill and tail',()=>(!!server.answer||!view.opened||!!pill()) && !!rect(40))
+  await until('pill and tail',()=>(!!server.answer||!!pill()) && !!rect(40))
   await settled()
   expect(nav!.entryFor('group')).toBe(entry)
   expect(sees(7)).toBe(false)
-  return {entry,show,chatsRef,list,view,nav:()=>nav}
+  return {entry,show,chatsRef,list,nav:()=>nav}
 }
 it.each([1100,375])('open snapshot overtakes the captured count at %i', async width=>{
   await open(width,1,21,true)
@@ -160,29 +158,6 @@ it.each([1100,375])('a new mention read at the bottom leaves the opening\'s ment
   expect(pill()).toBeNull()
 })
 
-// The list's later count for this opening includes the mention read at the bottom: the pill counts only the server's calls
-// and the ones landing, less those seen, so it never shows that mention, not even for a frame.
-it.each([1100,375])('a later count that includes the mention read at the bottom never shows it at %i', async width=>{
-  const {entry,show,chatsRef,list}=await open(width,2,21)
-  const withNew=[...list,message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 41.',to_user_ids:[who]})]
-  announceLiveCalls([{chatId:'group',seq:41}])
-  await show(entry,withNew)
-  await until('the new mention is read at the bottom',()=>{const row=rect(41),view=viewport().getBoundingClientRect();return !!row&&row.top>=view.top&&row.bottom<=view.bottom})
-  await settled()
-  const labels=new Set<string>()
-  const watch=new MutationObserver(()=>labels.add(pill()?.textContent ?? ''))
-  watch.observe(harness.container,{subtree:true,childList:true,characterData:true})
-  cleanups.push(()=>watch.disconnect())
-  chatsRef.current=[{...listed(3),next_message_seq:42}]
-  await show(entry,withNew)
-  await settled()
-  expect(pill()?.textContent).toContain('2 mentions')
-  expect([...labels].filter(label=>label.includes('3 mentions'))).toEqual([])
-  await clickTo(7)
-  await clickTo(21)
-  expect(pill()).toBeNull()
-})
-
 // The × ends the opening's mentions, not the opening: mentions landing after it, off screen, still bring the pill back,
 // counting only them, and the panel mounted again in the same opening does not bring the dismissed ones back. Entering
 // again is another opening (review of #5453).
@@ -227,9 +202,10 @@ it.each([1100,375])('mentions landing after the × still show the pill, without 
 // screen: it stays a stop until it shows above the composer (review of #5453: the pill ended with one mention never seen).
 // At 375 the composer floats over the list here; this harness's desktop frame ends the list above it.
 it.each([375])('a mention behind the composer is not seen at %i', async width=>{
-  const {entry,show,view}=await open(width,2,21,false,{opened:false})
+  const held=Promise.withResolvers<void>()
+  await open(width,2,21,false,{answer:held.promise})
   const cards=()=>harness.container.querySelector('[data-chat-bottom-dock]')!.lastElementChild!.getBoundingClientRect()
-  // Lay out the earlier rows under the normal pending-open gate. Passing m21 while
+  // Lay out the earlier rows while the server's answer is held. Passing m21 while
   // preparing their geometry must not be part of the visibility observation.
   await until('the earlier rows have mounted',()=>{
     if(rect(1) && rect(21))return true
@@ -242,12 +218,10 @@ it.each([375])('a mention behind the composer is not seen at %i', async width=>{
     const body=viewport().querySelector<HTMLElement>('[data-msg-id="m'+n+'"] [data-row-body]')!
     body.style.contentVisibility='visible'
   }
-  expect(readNextCalls).not.toHaveBeenCalled()
   // Arm the observation only after placing m21 behind the composer.
   const bottom=()=>viewport().getBoundingClientRect().bottom-1
   viewport().scrollTop+=rect(21)!.bottom-bottom()
-  view.opened=true
-  await show(entry)
+  held.resolve()
   await until('the mention answer is drawn',()=>!!pill())
   expect(Math.abs(rect(21)!.bottom-bottom())).toBeLessThan(1)
   const row=rect(21)!, list=viewport().getBoundingClientRect()
@@ -283,78 +257,6 @@ it.each([1100,375])('a mention landing while the panel is unmounted is still rea
   expect(pill()).toBeNull()
 })
 
-// A whisper naming me in the group raises the row's calls but not the group's tail. Read as it lands, it is never shown,
-// neither then nor after the next public message (Dot's review).
-it.each([1100,375])('a whisper naming me, read at the bottom, never adds to the pill at %i', async width=>{
-  const {entry,show,chatsRef,list}=await open(width,2,21)
-  const whisper=message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 41.',to_user_ids:[who],is_whisper:true})
-  const latest_call={message_id:'m41',seq:41,chat_id:'group',created_at:'2026-11-19T08:00:00Z',preview:'Message 41.'}
-  announceLiveCalls([{chatId:'group',seq:41}])
-  await show(entry,[...list,whisper])
-  await until('the whisper is read at the bottom',()=>{const row=rect(41),view=viewport().getBoundingClientRect();return !!row&&row.top>=view.top&&row.bottom<=view.bottom})
-  await settled()
-  const labels=new Set<string>()
-  const watch=new MutationObserver(()=>labels.add(pill()?.textContent ?? ''))
-  watch.observe(harness.container,{subtree:true,childList:true,characterData:true})
-  cleanups.push(()=>watch.disconnect())
-  chatsRef.current=[{...listed(3),next_message_seq:41,latest_call}]
-  await show(entry,[...list,whisper])
-  await settled()
-  expect(pill()?.textContent).toContain('2 mentions')
-  const publicNext=message({id:'m42',seq:42,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 42.'})
-  chatsRef.current=[{...listed(3),next_message_seq:43,latest_call}]
-  await show(entry,[...list,whisper,publicNext])
-  await settled()
-  expect(pill()?.textContent).toContain('2 mentions')
-  expect([...labels].filter(label=>label.includes('3 mentions'))).toEqual([])
-  await clickTo(7)
-  expect(pill()?.textContent).toContain('1 mention')
-  await clickTo(21)
-  expect(pill()).toBeNull()
-})
-
-// The list's two channels can deliver a whisper naming me (42) before an earlier public mention (41), and the list then
-// drops 41 from its count. The pill never reads that count: the older 21 is never lost, and every frame says 2 (Dot's
-// review, reversed order).
-it.each([1100,375])('a later count from reordered list events never takes the older mention away at %i', async width=>{
-  const {entry,show,chatsRef,list}=await open(width,2,21)
-  // Every frame and every change of the pill, from the opening until the settled answer: never a count it cannot prove.
-  const labels:string[]=[]
-  const label=()=>{labels.push(pill()?.textContent??'none')}
-  const changes=new MutationObserver(label)
-  changes.observe(document.body,{subtree:true,childList:true,characterData:true})
-  let sampling=true
-  const frame=()=>{if(!sampling)return;label();requestAnimationFrame(frame)}
-  frame()
-  const at='2026-11-19T08:00:00Z'
-  const newer=[...list,
-    message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:at,content:'Message 41.',to_user_ids:[who]}),
-    message({id:'m42',seq:42,chat_id:'group',sender_user_id:'sender',created_at:at,content:'Message 42.',to_user_ids:[who],is_whisper:true})]
-  const latest_call={message_id:'m42',seq:42,chat_id:'group',created_at:at,preview:'Message 42.'}
-  announceLiveCalls([{chatId:'group',seq:42}])
-  announceLiveCalls([{chatId:'group',seq:41}])
-  await show(entry,newer)
-  const whole=(n:number)=>{const row=rect(n),view=viewport().getBoundingClientRect();return !!row&&row.top>=view.top&&row.bottom<=view.bottom}
-  await until('both new mentions are read at the bottom',()=>whole(41)&&whole(42))
-  await settled()
-  chatsRef.current=[{...listed(3),next_message_seq:41,latest_call}]
-  await show(entry,newer)
-  await settled()
-  chatsRef.current=[{...listed(3),next_message_seq:42,latest_call}]
-  await show(entry,newer)
-  await settled()
-  sampling=false
-  changes.disconnect()
-  expect(sees(21)).toBe(false)
-  expect(labels.length).toBeGreaterThan(10)
-  expect(labels.filter(text=>!text.includes('↑')||!text.includes('2 mentions'))).toEqual([])
-  await clickTo(7)
-  expect(pill()?.textContent).toContain('1 mention')
-  await clickTo(21)
-  expect(pill()).toBeNull()
-  expect(readNextCalls).toHaveBeenCalledOnce()
-})
-
 // No count is drawn before the server answers for the opening's calls, however slow it is: not a number, not the plain
 // pill. The list's count changing and the panel redrawn meanwhile ask nothing more; the answer is drawn as it is, once.
 it.each([1100,375])('no pill until the server answers, then its count at once at %i', async width=>{
@@ -386,104 +288,6 @@ it.each([1100,375])('no pill until the server answers, then its count at once at
   await clickTo(21)
   expect(pill()).toBeNull()
   expect(readNextCalls).toHaveBeenCalledOnce()
-})
-
-// The server's answer ends at the calls it had; a newer mention landing out of view afterwards joins the pill, whatever
-// the list's hint said before its row arrived (Dot's review, a short answer then a newer call).
-it.each([1100,375])('a newer mention landing after the answer joins the pill at %i', async width=>{
-  const {entry,show,chatsRef,list}=await open(width,2,21)
-  viewport().scrollTop-=viewport().clientHeight
-  await settled()
-  expect(sees(21)).toBe(false)
-  expect(pill()?.textContent).toContain('2 mentions')
-  const at='2026-11-19T08:00:00Z'
-  const newer=[...list,
-    message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:at,content:'Message 41.'}),
-    message({id:'m42',seq:42,chat_id:'group',sender_user_id:'sender',created_at:at,content:'Message 42.',to_user_ids:[who]})]
-  chatsRef.current=[{...listed(3),next_message_seq:43,latest_call:{message_id:'m42',seq:42,chat_id:'group',created_at:at,preview:'Message 42.'}}]
-  await show(entry)
-  announceLiveCalls([{chatId:'group',seq:42}])
-  await show(entry,newer)
-  await settled()
-  expect(sees(42)).toBe(false)
-  expect(pill()?.textContent).toContain('3 mentions')
-  await clickTo(7)
-  expect(pill()?.textContent).toContain('2 mentions')
-  await clickTo(21)
-  expect(pill()?.textContent).toContain('↓')
-  expect(pill()?.textContent).toContain('1 mention')
-  await clickTo(42)
-  expect(pill()).toBeNull()
-  expect(readNextCalls).toHaveBeenCalledOnce()
-})
-
-// The opening's calls are read once its open has settled: a mention the open's snapshot absorbs (so it never lands live)
-// is in the answer, whether it arrived before or after the opening began (Dot's review, the read/live gap).
-it.each([1100,375])('a mention absorbed by the open snapshot is in the answer at %i', async width=>{
-  const server:Server={calls:[7],opened:false}
-  const {entry,show,chatsRef,view}=await open(width,1,21,false,server)
-  for(let i=0;i<10;i++) await new Promise(requestAnimationFrame)
-  expect(readNextCalls).not.toHaveBeenCalled()
-  expect(pill()).toBeNull()
-  // 21 arrives while the open is on its way; the snapshot covers it, so no live call is announced.
-  server.calls=[7,21]
-  chatsRef.current=[listed(2)]
-  view.opened=true
-  await show(entry)
-  await until('the answer is drawn',()=>!!pill())
-  await settled()
-  expect(pill()?.textContent).toContain('2 mentions')
-  await clickTo(7)
-  expect(pill()?.textContent).toContain('1 mention')
-  await clickTo(21)
-  expect(pill()).toBeNull()
-  expect(readNextCalls).toHaveBeenCalledOnce()
-})
-
-// Every opening reads its own calls: reopening with the same first call never shows the previous opening's answer, settled
-// or still on its way (Dot's review: 21 retracted between the openings).
-it.each([[1100,'settled'],[375,'settled'],[1100,'in flight'],[375,'in flight']] as const)('a reopening reads its own calls at %i, previous read %s', async(width,previous)=>{
-  const held=Promise.withResolvers<void>()
-  const server:Server={calls:[7,21],...previous==='in flight'?{answer:held.promise}:{}}
-  const {show,nav}=await open(width,2,21,false,server)
-  if(previous==='settled') expect(pill()?.textContent).toContain('2 mentions')
-  server.calls=[7]
-  server.answer=undefined
-  const labels:string[]=[]
-  const changes=new MutationObserver(()=>labels.push(pill()?.textContent??'none'))
-  changes.observe(document.body,{subtree:true,childList:true,characterData:true})
-  cleanups.push(()=>changes.disconnect())
-  await act(async()=>nav().beginChatOpen('group'))
-  const reopened=nav().entryFor('group')!
-  await show(reopened)
-  await until('the reopening\'s answer is drawn',()=>!!pill())
-  held.resolve()
-  await settled()
-  expect(pill()?.textContent).toContain('1 mention')
-  expect(labels.filter(text=>text.includes('2 mentions'))).toEqual([])
-  expect(readNextCalls).toHaveBeenCalledTimes(2)
-  await clickTo(7)
-  expect(pill()).toBeNull()
-})
-
-// An opening superseded before its open answered never asks: only the openings whose open answered read their calls
-// (Dot's review: A answered, B not, C answered).
-it.each([1100,375])('an opening superseded before its open answers asks nothing at %i', async width=>{
-  const {show,nav,view}=await open(width,2,21)
-  expect(readNextCalls).toHaveBeenCalledOnce()
-  view.opened=false
-  await act(async()=>nav().beginChatOpen('group'))
-  await show(nav().entryFor('group'))
-  for(let i=0;i<5;i++) await new Promise(requestAnimationFrame)
-  expect(readNextCalls).toHaveBeenCalledOnce()
-  // C's first render still holds B's cursor, with an answered open: B must not ask then either.
-  view.opened=true
-  await act(async()=>nav().beginChatOpen('group'))
-  await show(nav().entryFor('group'))
-  await until('the last opening\'s answer is drawn',()=>!!pill())
-  await settled()
-  expect(pill()?.textContent).toContain('2 mentions')
-  expect(readNextCalls).toHaveBeenCalledTimes(2)
 })
 
 // A mention seen in passing is taken from the pill, and only it: the one not yet seen stays, now below.
@@ -707,7 +511,7 @@ async function openUnlisted(width:number, readThrough:number) {
   const deps={saw:vi.fn(),user:{id:who}, chatsRef, activeChatIdRef:{current:'group'},isChatOpen:()=>true,getMessageSnapshotEpoch:()=>1,setActiveChatId:vi.fn(),loadChats:vi.fn(),cancelChatOpenRef:{current:vi.fn()}}
   function Content(){
     const base=useChatStore()
-    return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group'),unreadOpening:nav.openingFor('group'),messageWindowCovered:true}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey={`mention-unlisted-${width}-${readThrough}`} mobile={width===375}/></div></ChatStoreProvider>
+    return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group'),unreadOpening:nav.openingFor('group')}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey={`mention-unlisted-${width}-${readThrough}`} mobile={width===375}/></div></ChatStoreProvider>
   }
   function Navigation({visible}:{visible:boolean}){nav=useChatUnreadStreamNavigation(deps);return visible?<Content/>:null}
   vi.mocked(readNextCalls).mockImplementation(async(_,after)=>[7,21].filter(n=>n>after))

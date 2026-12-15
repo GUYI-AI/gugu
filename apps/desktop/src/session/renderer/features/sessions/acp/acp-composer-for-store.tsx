@@ -127,6 +127,7 @@ import { useCodexPreparationNotice } from '@renderer/lib/stores/use-codex-prepar
 import { useHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog';
 import { startupPlaceholderKey } from './startup-placeholder';
 import { declaredMessageKey } from '@renderer/localization/declared-message-key';
+import { platformMembershipChangedEvent } from '@shared/core/agents/platform-model';
 
 
 // ── Composer for a single store ────────────────────────────────────────────────
@@ -564,7 +565,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   useEffect(() => {
     const api = findSessionHostBridge();
     if (!api) return;
-    return api.eventOn('session:platform-membership-changed', (value) => {
+    return api.eventOn(platformMembershipChangedEvent.name, (value) => {
       if ((value as { sessionId?: unknown } | null)?.sessionId === store.sessionId) refreshPlatformCatalogRef.current();
     });
   }, [store.sessionId]);

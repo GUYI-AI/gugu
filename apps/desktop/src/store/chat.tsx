@@ -32,6 +32,7 @@ import { useChatLine, type ChatConversationAccess } from './useChatConversation'
 import { useActiveChatTransitionState } from './activeChatTransition'
 import { fetchChatHistoryPage, restoreChatHistoryAnchor, openConversationWindow, refreshConversationWindow, useChatWindowCache, type WindowObserver } from './chatWindowPublication'
 import { maxMainlineSeq } from './chatMessageWindow'
+import { openingCalls } from '../lib/messages/openingCalls'
 import type { ChatItem, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { subscribeAgentPresenceChanges, subscribeAgentPresenceRosters } from '../lib/agentPresenceStore'
 import { sendAttachmentBatch } from '../components/chat/sendAttachmentBatch'
@@ -309,17 +310,24 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   startConversationRef.current = (chatId) => {
     if (!userId) return () => undefined
     let cancelled = false
-    unreadNavigationRef.current?.beginChatOpen(chatId)
-    cache.patchView(chatId, { openSettled: false, openCovered: false, loading: !cache.get(chatId)?.length })
+    const generation = unreadNavigationRef.current?.beginChatOpen(chatId)
+    // @@@opening-calls-refresh — stored rows let this opening's calls be read before the open answers; a call its first
+    // snapshot absorbs never lands live, so that first publication reads them again. A cold open reads once.
+    let stored = !!cache.get(chatId)?.length
+    cache.patchView(chatId, { openSettled: false, loading: !stored })
     const ready = (error?: Error) => {
       if (cancelled) return
-      cache.patchView(chatId, { openSettled: true, loading: false, ...error ? {} : { openCovered: true } })
+      cache.patchView(chatId, { openSettled: true, loading: false })
       unreadNavigationRef.current?.finishChatOpen(chatId, error)
     }
     const stop = attachChatLine({
       userId, chatId, ready: getImRepository, noteCommittedMessages: inView, current: () => inView(chatId), ...memberReadPorts(chatId),
       open: () => trackMessageRead(chatId, openMessageWindow(chatId, { current: () => !cancelled,
-        painted: () => cache.patchView(chatId, { loading: false }), ready: () => ready() })),
+        painted: () => cache.patchView(chatId, { loading: false }), ready: () => {
+          if (stored && !cancelled && generation) void openingCalls.refresh(chatId, undefined, generation)
+          stored = false
+          ready()
+        } })),
       failed: (error) => {
         if (!isLifecycleCancellation(error)) console.error('[ChatStore] conversation line error', error)
         ready(error instanceof Error ? error : new Error(String(error)))
