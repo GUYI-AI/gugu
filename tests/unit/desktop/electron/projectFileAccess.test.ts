@@ -1589,11 +1589,12 @@ describe('a file this device keeps goes up when someone asks for it', () => {
     host_project_id: 'project', host_root: root, relative_path: 'file.bin', ...change })
   /** The attachments function, as the device's own account: an upload plan for bytes it already stores, and the settle route. */
   function fixture() {
-    const calls: string[] = [], settled: Record<string, unknown>[] = []
+    const calls: string[] = [], settled: Record<string, unknown>[] = [], planned: Record<string, unknown>[] = []
     const network = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const route = String(input).split('/').at(-1)!, body = JSON.parse(String(init!.body))
       calls.push(route)
       if (route === 'upload') {
+        planned.push(body)
         expect(body).toMatchObject({ sha256: revision.sha256, size_bytes: revision.size_bytes, chat_id: 'group', as: 'owner' })
         return Response.json({ status: 'stored', staging_key: 'direct/owner/stored', url: '', fields: {}, max_bytes: revision.size_bytes })
       }
@@ -1603,9 +1604,17 @@ describe('a file this device keeps goes up when someone asks for it', () => {
     const rpc = vi.fn(async () => { throw new Error('The upload is settled through the attachments function') })
     const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot,
       fetch: network as typeof fetch, rpc, env, home, deviceStore: join(home, 'project-files'), downloads: join(home, 'Downloads', '咕咕'), settings: noSettings })
-    return { upload: access.uploadHeld, calls, settled, rpc }
+    return { upload: access.uploadHeld, calls, settled, rpc, planned }
   }
   beforeEach(async () => { await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device') })
+
+  it('a video it keeps goes up typed as one (by its name), so a reader can stream it (@@@upload-type)', async () => {
+    await writeFile(join(root, 'clip.mp4'), bytes)
+    const f = fixture()
+    await f.upload(notice({ relative_path: 'clip.mp4' }))
+    expect(f.planned).toEqual([expect.objectContaining({ content_type: 'video/mp4' })])
+    expect(f.settled).toHaveLength(1)
+  })
 
   it('reads the file where the ask says it is, sends it with the ordinary uploader and settles it on the file', async () => {
     const f = fixture()

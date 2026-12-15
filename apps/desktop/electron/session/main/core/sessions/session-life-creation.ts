@@ -3,6 +3,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import type { Session } from '@shared/core/sessions/sessions';
 import { creationMessageId } from '@shared/core/sessions/session-life';
+import { log } from '@main/lib/logger';
 import { sessionLife } from './session-life';
 import { mapSessionRowToSession } from './utils';
 import { nativePublicationContext } from './native-publication-host';
@@ -32,11 +33,13 @@ type CreationTurns = Pick<Session, 'id' | 'initialQueue' | 'initialMessageId' | 
  * it) in that same host call, before anything else can start it. Opening the page never starts it. `initialQueue` is only read
  * while it never ran: that is what keeps a reprovision of an old task from sending its first message again.
  */
-export async function admitFirstMessages(sessionId: string): Promise<void> {
+export async function admitFirstMessages(sessionId: string, start = false): Promise<void> {
   const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
   if (!row) throw new Error(`Session not found: ${sessionId}`);
   const session = mapSessionRowToSession(row);
-  if (session.runtime === 'acp' && session.initialQueue?.length) await admitCreationTurns(session);
+  // `start`: createAndProvision starts it now, before its workspace is awaited, so a stop pressed meanwhile holds it.
+  if (session.runtime === 'acp' && (start || session.initialQueue?.length)) await admitCreationTurns(session);
+  else if (start) sessionLife().start(session.id, 'user-open');
 }
 
 /** The task page mounted the workspace: a start that failed for want of it is tried again with the rows it holds (the page's Retry). */
@@ -89,4 +92,32 @@ export function claimIdentityCreation(agentUserId: string): () => void {
   if (creating.has(agentUserId)) throw new Error(`agent ${agentUserId} is already being created on this device; its binding is unique`);
   creating.add(agentUserId);
   return () => { creating.delete(agentUserId); };
+}
+
+/** @@@one-provision - Opened before a creation's start; answering waits 15 s from then for its identity, else unregisters. */
+export function bindAtCreation(sessionId: string): (answering: boolean) => Promise<string | null> {
+  const begun = Date.now();
+  const { outcome, cancel } = sessionLife().awaitStartIdentity(sessionId);
+  const failed = outcome.catch((error: unknown) => `failed: ${String(error)}`);
+  return async (answering) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const result = answering ? await Promise.race([failed, new Promise<string>((resolve) => { timer = setTimeout(resolve, 15_000, 'timeout'); })]) : 'ended';
+    clearTimeout(timer);
+    if (result === 'timeout' || !answering) cancel();
+    log.info('[one-provision] creation answered', { sessionId, outcome: result, ms: Date.now() - begun });
+    return result === 'bound' || result === 'ended' ? null
+      : result === 'timeout' ? `Session ${sessionId}: its start is still binding its identity after 15 s` : result;
+  };
+}
+
+/** A session asked for its address before any start bound one (an import's first files): started now, answered once
+ *  that start bound it. A start that ended (Stop, sign-out, delete) or a refused start fails the read. */
+export async function startToBind(sessionId: string): Promise<void> {
+  const { outcome, cancel } = sessionLife().awaitStartIdentity(sessionId);
+  try { sessionLife().startIfNeverHeld(sessionId); } catch (error) { cancel(); throw error; }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const result = await Promise.race([outcome, new Promise<'timeout'>((resolve) => { timer = setTimeout(resolve, 15_000, 'timeout'); })])
+    .finally(() => clearTimeout(timer));
+  if (result === 'timeout') cancel();
+  if (result !== 'bound') throw new Error(`Session ${sessionId}: ${result === 'timeout' ? 'its start is still binding its identity after 15 s' : 'its start ended before binding an identity'}`);
 }

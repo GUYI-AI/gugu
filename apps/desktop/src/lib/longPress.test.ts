@@ -74,6 +74,18 @@ it('claims only a contextmenu on what was held', () => {
   held.remove(); other.remove()
 })
 
+it('leaves a link inside held padding its own menu: the padding hold claims nothing on it', () => {
+  const padding = document.body.appendChild(document.createElement('div'))
+  const link = padding.appendChild(document.createElement('a'))
+  link.href = 'https://example.com/'
+  const gesture = longPressGesture(vi.fn())
+  gesture.down(touch(10, 20, padding))
+  vi.advanceTimersByTime(500)
+  expect(gesture.claim(link)).toBe(false)
+  expect(gesture.claim(padding)).toBe(true)
+  padding.remove()
+})
+
 it('leaves nothing to claim once another press begins', () => {
   const open = vi.fn()
   const gesture = longPressGesture(open)
