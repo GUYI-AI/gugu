@@ -17,11 +17,7 @@ export const devicesModel = replica({
   name: 'devices',
   scope: 'account',
   // 读的那一段在 devicesRead.ts,按需载入:这个文件是很多非 React 读者的叶子模块,❌ 把聊天服务拉进它们的依赖。
-  read: async (owner) => {
-    // A whole read counts as reading every machine (@@@later-read-wins): a row that a later read already landed stays.
-    const ask = askDeviceRead()
-    return (await import('./devicesRead')).readDevices(owner, { previous: readCachedDevices, holdsList: holdsDevices, land: (rows) => landDeviceRows(ask, 'all', rows) ?? rows })
-  },
+  read: async (owner) => (await import('./devicesRead')).readDevices(owner, { previous: readCachedDevices, holdsList: holdsDevices }),
   // Kept current by its push (DevicesProvider's account-revision feed, a durable cursor that also covers the time before it
   // listened): one more surface showing the machines is no reason to read them again.
   fresh: Infinity,
@@ -60,45 +56,4 @@ export function cachedDevicesAccount(): string | null {
 export function writeCachedDevices(rows: readonly Device[]): void {
   devicesModel.set([], [...rows])
   void devicesModel.refresh()
-}
-
-/**
- * @@@later-read-wins - 同一台机器,后发出的读赢:每次会写设备列表的读(整读、修订重读、心跳重读)在发出时取一个号,
- * 按机器记已落的最大号;回包落下时逐台判,号不比那一台已落的大就只丢这一台(❌ 整包丢:一台忙的机器会把别的台饿死)。
- * 修订里不经读取直接落的移除也取一个号记在那台上,早先发出的在途读回来不会把它加回来。
- * 假设:后发出的读看到的库状态不早于先发出的 —— 按发出顺序近似服务端的读取顺序,不是严格保证。
- */
-type DeviceReadAsk = { no: number; account: string | null }
-let lastAsked = 0
-const landed: { account: string | null; no: Map<string, number> } = { account: null, no: new Map() }
-
-/** Take this read's number when it is sent (before it awaits anything). */
-export function askDeviceRead(): DeviceReadAsk {
-  lastAsked += 1
-  return { no: lastAsked, account: cachedDevicesAccount() }
-}
-
-/**
- * The list with this read's answer landed on the machines it asked about (`'all'`: every machine), in place: machine by
- * machine, only where no later read already landed. A machine asked about and not answered is gone; `removed` are gone
- * without a read. null: the account changed since the read was sent (its answer lands nowhere).
- */
-export function landDeviceRows(ask: DeviceReadAsk, asked: ReadonlySet<string> | 'all', answered: readonly Device[], removed: ReadonlySet<string> = new Set()): Device[] | null {
-  if (ask.account !== cachedDevicesAccount()) return null
-  if (landed.account !== ask.account) { landed.account = ask.account; landed.no.clear() }
-  const wins = (id: string) => (asked === 'all' || asked.has(id)) && (landed.no.get(id) ?? 0) < ask.no
-  const take = (id: string) => { landed.no.set(id, ask.no) }
-  const answers = new Map(answered.map((row) => [row.device_id, row]))
-  const current = readCachedDevices()
-  const held = new Set(current.map((row) => row.device_id))
-  const rows = current.flatMap((row) => {
-    const id = row.device_id
-    if (!wins(id)) return [row]
-    take(id)
-    const answer = removed.has(id) ? undefined : answers.get(id)
-    return answer ? [answer] : []
-  })
-  for (const id of removed) if (!held.has(id) && wins(id)) take(id)
-  for (const [id, answer] of answers) if (!held.has(id) && !removed.has(id) && wins(id)) { take(id); rows.push(answer) }
-  return rows
 }
