@@ -865,6 +865,19 @@ describe('a send whose comments one message cannot hold', () => {
     await f.wiring.commitAttachment(row, { local: new File(['bytes'], 'shot.png') }, nativeCommit('file-1', 'shot.png', { caption: 'review', annotations: review(4) }))
   }
 
+  // gugu#5530 a later comment the disk refuses after the file is the outbox's: the commit fails aloud, not quietly.
+  it('a later comment of a file the disk refuses fails the commit with an error toast', async () => {
+    vi.useFakeTimers()
+    const storage = memoryStorage()
+    reopen(storage)
+    storage.beforeWrite = async puts => { if (puts.some(item => item.id !== 'file-1')) throw new DOMException('aborted', 'AbortError') }
+    const { write } = server()
+    const f = wiringHarness('file-1')
+    await expect(sendPastedFileWithReview(f, write)).rejects.toThrow('aborted')
+    expect(f.toast).toHaveBeenCalledWith(expect.stringContaining('评论'), 'error')
+    f.wiring.dispose()
+  })
+
   // gugu#5530 Dot P2: a later comment the server refuses stays failed after a restart, and can be sent again from there:
   // the pasted file went already, only the comments are left.
   it('a refused later comment of a pasted file can be retried after a restart', async () => {

@@ -1,6 +1,7 @@
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { annotationFitsMessage, messageAnnotationBatches } from '@gugu/core/shared/turnAnnotations'
 import { messageForUser, serverDenial } from '../lib/userFacingError'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { transferBudgetFull } from '@gugu/core/cloud/transferBudget'
 import { openTopicChat } from '../hooks/useTopicSurface'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
@@ -598,8 +599,9 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         : { kind: 'nativeAttachment', commit, file: diskFileOf(prepared.local) }
       if ('local' in prepared) nativeFiles.set(message.id, prepared.local)
       const record = outboxRecordForMessage(message, operation, dependsOn)
-      if (await outbox.commitUpload(record)) await queueFollowingComments(record)
-      else nativeFiles.delete(message.id)
+      if (!await outbox.commitUpload(record)) { nativeFiles.delete(message.id); return }
+      // The file is the outbox's now: later comments it could not queue are not sent, said aloud as a text send's rejection is.
+      await queueFollowingComments(record).catch((error: unknown) => { io.toast(translateSessionMessage('annotations.laterCommentsNotSent'), 'error'); throw error })
     },
     async failAttachmentUpload(messageId, error, reason, retry) {
       // Discarded meanwhile: no row is left to retry from.
