@@ -83,15 +83,19 @@ async function answerOf(name: string, args: Record<string, unknown>): Promise<An
       return { data, error: null }
     }
     case 'list_rosters': return { data: { complete: true, people: [...new Set((args.p_chat_ids as string[]).flatMap(id => backend.rosters.get(id)?.seats.map(seat => (seat as string[])[0]!) ?? []))]
-      .map(id => ({ id, type: 'human', display_name: id })), rooms: (args.p_chat_ids as string[]).flatMap((id) => {
+      .map(id => ({ id, type: 'human', display_name: backend.people.get(id) ?? id })), rooms: (args.p_chat_ids as string[]).flatMap((id) => {
       const room = backend.rosters.get(id)
       return room ? [{ chat_id: id, complete: true, roster_v: room.v, seats: room.seats }] : []
     }) }, error: null }
     case 'is_member': return { data: server.isMember(args.p_chat_id as string), error: null }
     case 'list_topics_of_chat': return { data: server.topics(args.p_source_chat_id as string).map(id => ({ chat_id: id, source_message_id: 'm' })), error: null }
     case 'sync_since': {
-      const after = Number(args.p_after_revision)
-      return { data: { operations: backend.logged.slice(after).map((operation, i) => ({ ...operation, revision: String(after + i + 1) })), has_more: false }, error: null }
+      // As the server pages it: at most p_limit rows. A number said without its row (`backend.log` set past `logged`) is a
+      // row no reader here reads, as most of the log's are.
+      const after = Number(args.p_after_revision), last = Math.min(backend.log, after + Number(args.p_limit))
+      const operations = Array.from({ length: Math.max(0, last - after) }, (_, i) => ({
+        ...backend.logged[after + i] ?? { event: 'message_created', payload: {} }, revision: String(after + i + 1) }))
+      return { data: { operations, has_more: last < backend.log }, error: null }
     }
     case 'get_agent_presence_batch': return { data: { results: Object.fromEntries((args.p_agent_user_ids as string[]).map(id => [id, { status: 'presence', presence: {
       agent_user_id: id, account_status: 'active', updated_at: new Date().toISOString(), desired_status: 'online', device_status: 'online', agent_type: 'codex', model_name: backend.model,
@@ -142,7 +146,7 @@ export function pushOpen(chatId: string): void {
 }
 /** A row of the account log, and its number said on the account's own topic. */
 export function logs(event: string, payload: unknown): void {
-  backend.logged.push({ event, payload })
+  backend.logged[backend.log] = { event, payload } // row n at n - 1, also after `backend.log` was set past `logged`
   backend.log += 1
   push([{ channel: EVENTS, event: 'im_revision_advanced', payload: { revision: String(backend.log) } }])
 }

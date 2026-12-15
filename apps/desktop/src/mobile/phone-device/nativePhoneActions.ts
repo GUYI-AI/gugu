@@ -154,6 +154,8 @@ interface GuguPhoneActionsPlugin {
   checkPermissions(): Promise<Record<PhonePermissionAlias, PermissionState>>
   requestPermissions(options: { permissions: PhoneRuntimePermission[] }): Promise<Record<PhonePermissionAlias, PermissionState>>
   deviceInfo(input?: { ownerId: string; cachedInstallId: string | null; cachedBinding: string | null }): Promise<PhoneDeviceInfo>
+  /** 免费额度认领用的硬件标识 ANDROID_ID(重装不变);只在本机,交给云端前先哈希。 */
+  freeCreditsDeviceId(): Promise<{ id: string }>
   specialStatus(): Promise<PhoneSpecialStatus>
   openSettings(options: { target: PhoneSettingsTarget }): Promise<void>
   /** 「通知与勿扰」连着才记新通知;断开当场清空原生那边记下的。 */

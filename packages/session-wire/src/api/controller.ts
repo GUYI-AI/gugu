@@ -1,3 +1,4 @@
+import { isRecord } from '../util/is-record';
 import type { Result, Unsubscribe } from '@gugu/session-shared';
 import { z } from 'zod';
 import { isEventStreamHost, type EventStreamHost } from '../live/event-stream';
@@ -584,8 +585,4 @@ function missingLiveSource(message: string): LiveSource {
       throw new WireError('NOT_FOUND', message);
     },
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

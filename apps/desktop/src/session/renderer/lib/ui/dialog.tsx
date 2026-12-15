@@ -50,7 +50,7 @@ function DialogContent({
           }
         }}
         className={cn(
-          'fixed top-1/2 left-1/2 z-[var(--z-modal)] max-h-[calc(100dvh-2rem)] max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 duration-[var(--dur-fast)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 sm:max-w-lg',
+          'fixed top-[calc((100dvh-var(--phone-keyboard-inset,0px))/2)] left-1/2 z-[var(--z-modal)] max-h-[calc(100dvh-var(--phone-keyboard-inset,0px)-2rem)] max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 duration-[var(--dur-fast)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 sm:max-w-lg',
           DIALOG_SCROLL_BODY,
           className
         )}

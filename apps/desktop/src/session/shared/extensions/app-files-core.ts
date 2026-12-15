@@ -1600,7 +1600,8 @@ async function uploadAppFiles(runtime: AppFileRuntime, chatId: string, files: re
   const rows: ItemRow[] = [];
   for (const [index, file] of files.entries()) {
     const name = file.name.trim();
-    const contentType = file.contentType || contentTypeOf(name);
+    // Typed by its name where it is written, when it declares nothing specific (`@@@upload-type`).
+    const contentType = file.contentType;
     try {
       // A text file goes to the server, which makes it a live document by the shared classifier — as message_send's and
       // the composer's uploads do; only stored bytes are kept on a device. A read-only new file goes up: a device

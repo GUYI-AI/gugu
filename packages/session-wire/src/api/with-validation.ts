@@ -1,3 +1,4 @@
+import { isRecord } from '../util/is-record';
 import { resultSchema } from '@gugu/session-shared';
 import { z } from 'zod';
 import { liveCursorEntrySchema } from '../live/protocol';
@@ -166,8 +167,4 @@ function parseLiveModelMutationOutput(def: MutationDef, output: unknown): unknow
     z.object({ data: def.data, cursors: z.array(liveCursorEntrySchema) }),
     def.error
   ).parse(output);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

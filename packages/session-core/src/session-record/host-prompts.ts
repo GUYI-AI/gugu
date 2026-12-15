@@ -45,7 +45,7 @@ export class HostPrompts {
    */
   private readonly changedAt = new Map<string, number>();
   private restored = new WeakMap<TranscriptTurn, { version: number; complete: boolean; keys: readonly string[]; turn: TranscriptTurn }>();
-  /** The runtime's links, before the host's copy of them can be read (`learn`). */
+  /** Links learned live and user receipts read back while restoring the record. */
   private readonly linksByReceipt = new Map<string, PromptTurn[]>();
   private readonly linksByNative = new Map<string, PromptTurn>();
   /** Message ids the host's copy has no turn for (`byNative`). */
@@ -98,7 +98,13 @@ export class HostPrompts {
         const links = this.linksByReceipt.get(digest) ?? [];
         if (!links.some(one => one.turn === link.turn && one.opened === link.opened)) { this.linksByReceipt.set(digest, [...links, link]); this.changed(`r:${digest}`); }
       }
-      if (native && !this.linksByNative.has(native)) { this.linksByNative.set(native, link); this.changed(`n:${native}`); }
+      if (native) {
+        const prior = this.linksByNative.get(native);
+        if (!prior || (prior.turn === link.turn && !prior.clientMessageId && link.clientMessageId)) {
+          this.linksByNative.set(native, link);
+          this.changed(`n:${native}`);
+        }
+      }
     }
   }
 
@@ -117,7 +123,19 @@ export class HostPrompts {
       const items = turn.items.map((item) => {
         const one = this.restoreItem(item);
         if (one.unknown) { complete = false; keys.push(`d:${one.digest}`); }
-        return one.item;
+        const message = one.item;
+        // A recorded echo can reach a remote viewer while the host still draws the creation row.
+        // Only the native user item's own receipt identifies the input, even for repeated prompts.
+        if (message.kind !== 'message' || message.role !== 'user' || message._meta?.guguClientMessageId) return message;
+        const native = message._meta?.guguNativeMessageId;
+        if (typeof native !== 'string') return message;
+        const client = this.byNative(native)?.clientMessageId;
+        if (!client) {
+          complete = false;
+          keys.push(`n:${native}`);
+          return message;
+        }
+        return { ...message, _meta: { ...message._meta, guguClientMessageId: client } };
       });
       const restored = items.every((item, index) => item === turn.items[index]) ? turn : { ...turn, items };
       const found = this.nameOf(restored, keys);
@@ -184,6 +202,7 @@ export class HostPrompts {
     if (learned || this.unnamed.has(native)) return learned;
     const kept = this.turns?.byNativeId(native);
     if (!kept) this.unnamed.add(native);
+    else if (kept.clientMessageId) this.linksByNative.set(native, kept);
     return kept;
   }
 

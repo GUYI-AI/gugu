@@ -1,3 +1,4 @@
+import { performanceNow } from '../util/performance-now';
 import type { LogFields, Logger, LogLevel } from '@gugu/session-shared/logger';
 import type { Controller } from '../api/controller';
 import { serializeWireError } from '../api/protocol';
@@ -73,8 +74,4 @@ function logAt(
 function withPayload(options: WithLoggingOptions, payload: unknown, fields: LogFields): LogFields {
   if (!options.payloads) return fields;
   return { ...fields, payload: summarizePayload(payload, options) };
-}
-
-function performanceNow(): number {
-  return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
