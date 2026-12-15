@@ -127,8 +127,10 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       } }).then(
         async (server) => {
           createLogger('server').info({ socket: server.socketPath }, '账号进程套接字已开(设备连接 link 与 open-url 走它)')
-          // The account process is its device row's only writer; the window learns the id from this report (design §12).
-          markAccountServing({ ready: true, socket: server.socketPath, deviceId: await deps.localDeviceId() })
+          markAccountServing({ ready: true, socket: server.socketPath })
+          // The account process is its device row's only writer; the window learns the id once it is known (design §12):
+          // resolving it here announces it (device-heartbeat-host.ts).
+          void deps.localDeviceId()
         },
         (err: unknown) => {
           createLogger('server').error({ err }, '账号进程套接字开不出来 —— 设备连接(link)与 open-url 不可用')

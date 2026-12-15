@@ -849,7 +849,9 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
   },
   persist: (mirror: Parameters<typeof writeHumanAuthSession>[0]) => writeHumanAuthSession(mirror),
   erase: () => clearHumanAuthSession(),
-  leaveIfChanging: sessionLifeLeaveIfChanging,
+  // Accounts in their own processes: the account leaving signs out in its process before the sign-in is cleared, and a
+  // sign-out that fails fails the clear (account-process-host.ts). The window runs no sessions of its own to drain.
+  leaveIfChanging: accountProcessHost ? (next) => accountProcessHost.leave(next) : sessionLifeLeaveIfChanging,
   enter: sessionLifeEnter,
   changed: onHumanAuthSessionChanged,
   // Account closure guards the sessions this process runs: none when they run in the accounts' own processes.

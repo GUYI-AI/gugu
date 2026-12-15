@@ -72,12 +72,16 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     // Install egress before any service can open a connection.
     installHostEgress()
     if (!hasSingleInstanceLock) return false
-    startPersistedMcpHosts({
-      state,
-      stableMcpPersistence: mcpHosts.stableMcpPersistence,
-      ensureIntegrationMcpHost: mcpHosts.ensureIntegrationMcpHost,
-      getAppGatewayHost: mcpHosts.getAppGatewayHost,
-    })
+    // The MCP endpoints handed to agents belong to the sessions: with accounts in their own processes, the window runs
+    // none, so it binds none back (each account's process does, as any session host).
+    if (!deps.sessionsInAccountProcesses) {
+      startPersistedMcpHosts({
+        state,
+        stableMcpPersistence: mcpHosts.stableMcpPersistence,
+        ensureIntegrationMcpHost: mcpHosts.ensureIntegrationMcpHost,
+        getAppGatewayHost: mcpHosts.getAppGatewayHost,
+      })
+    }
     installNativeSleepActivity(powerMonitor, recordDeviceSleep)
     installNativeResumeSource(powerMonitor, notifyRendererForeground, resumeAccountMessaging)
     onElectronCloudResponse(notifyRendererCloudAnswered)

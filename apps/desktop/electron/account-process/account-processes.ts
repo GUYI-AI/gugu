@@ -2,11 +2,12 @@ import type { ChildProcess } from 'node:child_process'
 import { spawn as coreSpawn } from '@gugu/core/local/childProcess'
 import { createJsonlReader } from '@gugu/core/local/jsonl.mjs'
 import { randomBytes } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
 import type { MintGrant } from '../server/ssh-install/runner'
+import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../runtime-quit'
 
 /**
  * @@@account-processes - Each signed-in account's sessions run in a process of its own: the server entry's
@@ -20,7 +21,7 @@ import type { MintGrant } from '../server/ssh-install/runner'
  * then `{ op: 'grant', grant }` when the process asks for one; its end stops the process. A sign-out is a process of its
  * own once the account's has stopped: first line `{ account, directory, signOut: true }`, signed out when it exits 0. The
  * process reports on file descriptor 3: `needs-grant` when it has no sign-in of its own yet, then when it serves
- * (`ready`, with its socket and its device id) or that it cannot (`failed`).
+ * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known.
  */
 
 export type Seal = {
@@ -41,11 +42,14 @@ export type AccountProcessesDeps = {
   distDir: string
   execPath: string
   seal: Seal
-  mintGrant: MintGrant
   log: AccountProcessLog
   env?: NodeJS.ProcessEnv
   spawn?: typeof coreSpawn
   readyTimeoutMs?: number
+  /**
+   * How long a process may take to stop (or a sign-out to finish) before it is killed. Within the app's quit phase
+   * (runtime-quit.ts), with a second left for the kill and the exit.
+   */
   stopTimeoutMs?: number
 }
 
@@ -59,18 +63,37 @@ export class AccountProcessStoppedError extends Error {
   override readonly name = 'AccountProcessStoppedError'
 }
 
-/** `deviceId`: the account's device on this computer as its process registered it (the row's only writer). */
-export type RunningAccount = { accountId: string; pid: number; socket: string; deviceId: string | null; startedMs: number }
+export type RunningAccount = { accountId: string; pid: number; socket: string; startedMs: number }
 
-/** A started process, until it has exited; `stopping` once the window stops it. */
-type Entry = { child: ChildProcess; ready: Promise<RunningAccount>; exited: Promise<void>; stopping: boolean }
+/** How a child ended: it exited, or it could not be started at all (no `exit` follows a spawn failure). */
+type Ended = { code: number | null; signal: NodeJS.Signals | null } | { spawnError: Error }
 
 /**
- * What was last asked of an account; each binds to its own process. `run`: the process started for it (`entry` once
- * spawned; a run asked while the account is still ending starts once that end is done). `end`: the stop (and the
- * sign-out) of the process of the run before it, `settled` once done.
+ * A started account process, until it has ended. `device`: its device row once it reported it (design §12: the row's
+ * only writer). `stop()` marks it stopping from now on: no grant goes to it, and its start no longer comes up.
  */
-type RunIntent = { kind: 'run'; entry: Entry | null; spawned: Promise<Entry>; ready: Promise<RunningAccount> }
+type Entry = {
+  child: ChildProcess
+  ended: Promise<Ended>
+  ready: Promise<RunningAccount>
+  device: Promise<string>
+  stopping: boolean
+  stop(): void
+}
+
+/**
+ * What was last asked of an account; each binds to its own process. `run`: the process started for it — `entry` once
+ * spawned; a run asked while the account is still ending is `queued` behind that end (`after`), and an end asked before
+ * it was spawned cancels it. `end`: the stop (and the sign-out) of the process of the run before it, `settled` once done.
+ */
+type RunIntent = {
+  kind: 'run'
+  entry: Entry | null
+  after: Promise<void> | null
+  cancelled: boolean
+  spawned: Promise<Entry>
+  ready: Promise<RunningAccount>
+}
 type EndIntent = { kind: 'end'; done: Promise<void>; settled: boolean }
 
 function checkedAccountId(accountId: string): string {
@@ -86,11 +109,19 @@ function accountKeyFile(userData: string, accountId: string): string {
   return path.join(userData, 'account-keys', `${checkedAccountId(accountId)}.enc`)
 }
 
+const noop = (): void => undefined
+
+/** A stop (or sign-out) gets this long before the process is killed: inside the app's quit phase, with a second to spare. */
+export const ACCOUNT_STOP_TIMEOUT_MS = DEFAULT_RUNTIME_STOP_TIMEOUT_MS - 1_000
+
 export function createAccountProcesses(deps: AccountProcessesDeps) {
   const spawn = deps.spawn ?? coreSpawn
   const entries = new Map<string, Entry>()
   const intents = new Map<string, RunIntent | EndIntent>()
-  const stopTimeoutMs = deps.stopTimeoutMs ?? 15_000
+  const stopTimeoutMs = deps.stopTimeoutMs ?? ACCOUNT_STOP_TIMEOUT_MS
+  // Quitting: every stop and sign-out still under way ends by then (stopAll).
+  let deadline: number | null = null
+  const within = (ms: number): number => deadline === null ? ms : Math.max(0, Math.min(ms, deadline - Date.now()))
 
   /** The account's key: made once, kept only sealed by the system keychain in the window's own directory. */
   function accountKey(accountId: string): string {
@@ -103,67 +134,118 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     return key
   }
 
-  /** The account's process, its first line written; `exited` gives how it ended. */
-  function spawnAccount(accountId: string, first: object) {
+  /** The account's process, its first line written; `ended` settles once, however it ends. */
+  function spawnAccount(accountId: string, first: object): { child: ChildProcess; ended: Promise<Ended>; logFile: string } {
     const logFile = path.join(deps.userData, 'logs', `account-process-${accountId}.log`)
     mkdirSync(path.dirname(logFile), { recursive: true })
     const logFd = openSync(logFile, 'a', 0o600)
-    const child = spawn(deps.execPath, [
-      '--require', path.join(deps.distDir, 'server-boot.cjs'), path.join(deps.distDir, 'server.js'), 'desktop-account',
-    ], {
-      env: { ...(deps.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', GUGU_SERVER_HOME: path.join(deps.userData, 'account-processes') },
-      stdio: ['pipe', logFd, logFd, 'pipe'],
+    let child: ChildProcess
+    try {
+      child = spawn(deps.execPath, [
+        '--require', path.join(deps.distDir, 'server-boot.cjs'), path.join(deps.distDir, 'server.js'), 'desktop-account',
+      ], {
+        env: { ...(deps.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', GUGU_SERVER_HOME: path.join(deps.userData, 'account-processes') },
+        stdio: ['pipe', logFd, logFd, 'pipe'],
+      })
+    } finally {
+      // The child has its own copy: the window keeps none.
+      closeSync(logFd)
+    }
+    const ended = new Promise<Ended>((resolve) => {
+      child.once('exit', (code, signal) => resolve({ code, signal }))
+      child.once('error', (error) => resolve({ spawnError: error }))
     })
-    closeSync(logFd)
-    child.stdin!.on('error', () => undefined)
+    void ended.then((outcome) => deps.log.info('account process ended', { accountId, pid: child.pid, ...('spawnError' in outcome ? { spawnError: outcome.spawnError.message } : outcome) }))
+    child.stdin!.on('error', noop)
     child.stdin!.write(`${JSON.stringify({ account: accountId, directory: accountDirectory(deps.userData, accountId), ...first })}\n`)
-    const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => child.once('exit', (code, signal) => {
-      deps.log.info('account process exited', { accountId, pid: child.pid, code, signal })
-      resolve({ code, signal })
-    }))
-    return { child, exited, logFile }
+    return { child, ended, logFile }
   }
 
-  function start(accountId: string): Entry {
+  /** Waits for `ended` within `ms` (and the quit deadline), killing the child if it outstays. */
+  async function endWithin(accountId: string, child: ChildProcess, ended: Promise<Ended>, ms: number, why: string): Promise<{ outcome: Ended; killed: boolean }> {
+    const outcome = await Promise.race([ended, delay(within(ms)).then(() => null)])
+    if (outcome) return { outcome, killed: false }
+    deps.log.error(`account process ${why}; killing it`, { accountId, pid: child.pid })
+    child.kill('SIGKILL')
+    return { outcome: await ended, killed: true }
+  }
+
+  /**
+   * Starts the account's process. `mint`: the sign-in grant it gets if it asks for one, bound to the sign-in this run is
+   * for (the caller's), never whoever is signed in to the window by the time it asks.
+   */
+  function start(accountId: string, mint: MintGrant): Entry {
     const t0 = Date.now()
-    const { child, exited: ended, logFile } = spawnAccount(accountId, { key: accountKey(accountId) })
-    const exited = ended.then(() => {
-      if (entries.get(accountId)?.child === child) entries.delete(accountId)
-    })
+    const { child, ended, logFile } = spawnAccount(accountId, { key: accountKey(accountId) })
+    const ready = Promise.withResolvers<RunningAccount>()
+    const device = Promise.withResolvers<string>()
+    device.promise.catch(noop)
+    let settled = false
+    const fail = (error: Error): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      ready.reject(entry.stopping
+        ? new AccountProcessStoppedError(`The account process of ${accountId} was stopped before it served`)
+        : new Error(`The account process did not come up: ${error.message} (log: ${logFile})`))
+    }
+    const timer = setTimeout(() => fail(new Error(`no report within ${deps.readyTimeoutMs ?? 60_000} ms`)), deps.readyTimeoutMs ?? 60_000)
+    timer.unref()
     let granted = false
     const grant = async (): Promise<void> => {
-      const minted = await deps.mintGrant({ hostname: os.hostname(), platform: process.platform, arch: process.arch, user: os.userInfo().username })
+      const minted = await mint({ hostname: os.hostname(), platform: process.platform, arch: process.arch, user: os.userInfo().username })
       if ('error' in minted) throw new Error(`no sign-in grant: ${minted.error}${minted.detail ? ` (${minted.detail})` : ''}`)
       // Stopped meanwhile (a sign-out): nothing is signed in, and nothing will be.
       if (entry.stopping) return
       await writeLine(child, { op: 'grant', grant: minted.deviceCode })
       granted = true
     }
-    const ready = readReport(child.stdio[3] as Readable, grant, exited, deps.readyTimeoutMs ?? 60_000).then(({ socket, deviceId }) => {
-      const running = { accountId, pid: child.pid ?? -1, socket, deviceId, startedMs: Date.now() - t0 }
-      deps.log.info('account process ready', { accountId, pid: running.pid, startedMs: running.startedMs, granted })
-      return running
-    }, (error: unknown) => {
-      if (entry.stopping) throw new AccountProcessStoppedError(`The account process of ${accountId} was stopped before it served`)
-      throw new Error(`The account process did not come up: ${error instanceof Error ? error.message : String(error)} (log: ${logFile})`)
+    const reports = createJsonlReader({ input: child.stdio[3] as Readable })
+    reports.on('line', (line: string) => {
+      let report: { event?: unknown; socket?: unknown; deviceId?: unknown; error?: unknown }
+      try {
+        report = JSON.parse(line) as typeof report
+      } catch {
+        return fail(new Error(`unreadable report ${line.slice(0, 80)}`))
+      }
+      if (report.event === 'device' && typeof report.deviceId === 'string') return device.resolve(report.deviceId)
+      if (report.event === 'needs-grant') return void grant().catch((error: unknown) => fail(error instanceof Error ? error : new Error(String(error))))
+      if (report.event === 'ready' && typeof report.socket === 'string') {
+        if (entry.stopping || settled) return fail(new Error('it reported after it was stopped'))
+        settled = true
+        clearTimeout(timer)
+        const running = { accountId, pid: child.pid ?? -1, socket: report.socket, startedMs: Date.now() - t0 }
+        deps.log.info('account process ready', { accountId, pid: running.pid, startedMs: running.startedMs, granted })
+        return ready.resolve(running)
+      }
+      fail(new Error(report.event === 'failed' ? `it cannot serve: ${String(report.error)}` : `unexpected report ${line.slice(0, 80)}`))
     })
-    const entry: Entry = { child, ready, exited, stopping: false }
+    const entry: Entry = {
+      child,
+      ended,
+      ready: ready.promise,
+      device: device.promise,
+      stopping: false,
+      stop() {
+        entry.stopping = true
+        fail(new Error('stopped'))
+        device.reject(new AccountProcessStoppedError(`The account process of ${accountId} was stopped`))
+      },
+    }
+    void ended.then((outcome) => {
+      reports.close()
+      if (entries.get(accountId) === entry) entries.delete(accountId)
+      fail(new Error('spawnError' in outcome ? `it could not be started: ${outcome.spawnError.message}` : 'it exited before it served'))
+      device.reject(new Error('The account process ended'))
+    })
     return entry
   }
 
-  /** Closes the process's control channel, which stops it; killed if it outstays. Done once it has exited. */
+  /** Closes the process's control channel, which stops it; killed if it outstays. Done once it has ended. */
   async function stopEntry(accountId: string, entry: Entry): Promise<void> {
-    const { child } = entry
-    entry.stopping = true
-    if (!child.stdin!.writableEnded) child.stdin!.end()
-    if (child.exitCode === null && child.signalCode === null) {
-      const stopped = await Promise.race([entry.exited.then(() => true), delay(stopTimeoutMs).then(() => false)])
-      if (!stopped) {
-        deps.log.error('account process did not stop when its control channel closed; killing it', { accountId, pid: child.pid })
-        child.kill('SIGKILL')
-        await entry.exited
-      }
-    }
+    entry.stop()
+    if (!entry.child.stdin!.writableEnded) entry.child.stdin!.end()
+    await endWithin(accountId, entry.child, entry.ended, stopTimeoutMs, 'did not stop when its control channel closed')
     if (entries.get(accountId) === entry) entries.delete(accountId)
   }
 
@@ -172,35 +254,41 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
    * directory (the sessions and data stay) and exits; signed out only when it exits 0. It needs no key and loads nothing.
    */
   async function clearSignIn(accountId: string): Promise<void> {
-    const { child, exited, logFile } = spawnAccount(accountId, { signOut: true })
+    const { child, ended, logFile } = spawnAccount(accountId, { signOut: true })
     child.stdin!.end()
-    const outcome = await Promise.race([exited, delay(stopTimeoutMs).then(() => null)])
-    if (outcome === null) {
-      child.kill('SIGKILL')
-      await exited
-      throw new Error(`The account was not signed out: its sign-out did not finish within ${stopTimeoutMs} ms (log: ${logFile})`)
-    }
-    if (outcome.code !== 0) {
-      throw new Error(`The account was not signed out: its sign-out exited with ${String(outcome.code ?? outcome.signal)} (log: ${logFile})`)
-    }
+    const { outcome, killed } = await endWithin(accountId, child, ended, stopTimeoutMs, 'did not finish its sign-out')
+    if (killed) throw new Error(`The account was not signed out: its sign-out did not finish in time (log: ${logFile})`)
+    if ('spawnError' in outcome) throw new Error(`The account was not signed out: its sign-out could not be started: ${outcome.spawnError.message}`)
+    if (outcome.code !== 0) throw new Error(`The account was not signed out: its sign-out exited with ${String(outcome.code ?? outcome.signal)} (log: ${logFile})`)
+  }
+
+  /** The account's latest run, while its process is to come, coming or running (not one that has ended since). */
+  function liveRun(accountId: string): RunIntent | null {
+    const last = intents.get(accountId)
+    return last?.kind === 'run' && (last.entry === null || entries.get(accountId) === last.entry) ? last : null
   }
 
   /**
-   * The process of the account's latest run: started when there is none (or the last one has exited), or once the
+   * The process of the account's latest run: started when there is none (or the last one has ended), or once the
    * account's latest end is done. Every caller after the same run gets that run's process.
    */
-  function ensure(accountId: string): Promise<RunningAccount> {
+  function ensure(accountId: string, mint: MintGrant): Promise<RunningAccount> {
+    const live = liveRun(accountId)
+    if (live) return live.ready
     const last = intents.get(accountId)
-    if (last?.kind === 'run' && (last.entry === null || entries.get(accountId) === last.entry)) return last.ready
-    const intent = { kind: 'run', entry: null } as RunIntent
+    const intent = { kind: 'run', entry: null, after: null, cancelled: false } as unknown as RunIntent
     const startNow = (): Entry => {
-      const entry = start(accountId)
+      // Ended before it was spawned (a stop or sign-out asked meanwhile): it never starts.
+      if (intent.cancelled) throw new AccountProcessStoppedError(`The account process of ${accountId} was stopped before it started`)
+      const entry = start(accountId, mint)
       entries.set(accountId, entry)
       intent.entry = entry
       return entry
     }
-    if (last?.kind === 'end' && !last.settled) intent.spawned = last.done.catch(() => undefined).then(startNow)
-    else {
+    if (last?.kind === 'end' && !last.settled) {
+      intent.after = last.done.catch(noop)
+      intent.spawned = intent.after.then(startNow)
+    } else {
       try {
         intent.spawned = Promise.resolve(startNow())
       } catch (error) {
@@ -209,6 +297,10 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     }
     intent.ready = intent.spawned.then((entry) => entry.ready)
     intents.set(accountId, intent)
+    intent.spawned.catch(() => {
+      // Not started at all (no keychain, cancelled): nothing of it is left to answer a later run with.
+      if (intents.get(accountId) === intent) intents.delete(accountId)
+    })
     // One that cannot serve keeps its control channel: it is stopped as any other (stop, sign-out, quit).
     intent.ready.catch((error: unknown) => {
       if (!(error instanceof AccountProcessStoppedError)) deps.log.error('account process failed to start', { accountId, error: String(error) })
@@ -217,18 +309,23 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   }
 
   /**
-   * Ends the process of the account's latest run (waiting for it to be started if it is still to be), then, for a
-   * sign-out, clears the account's sign-in (clearSignIn). Bound to that run: a run asked later gets a process of its own,
-   * started once this end is done.
+   * Ends the process of the account's latest run (a run still queued is cancelled and never starts), then, for a
+   * sign-out, clears the account's sign-in (clearSignIn). A run asked later gets a process of its own, started once this
+   * end is done.
    */
   function end(accountId: string, signOut: boolean): Promise<void> {
     const last = intents.get(accountId)
-    const before = last?.kind === 'end' && !last.settled ? last.done.catch(() => undefined) : Promise.resolve()
-    const process = last?.kind === 'run' ? last.spawned.catch(() => null) : Promise.resolve(null)
-    // Its process is stopping from now on: no grant goes to it after this.
-    if (last?.kind === 'run' && last.entry) last.entry.stopping = true
+    let before: Promise<void> = last?.kind === 'end' && !last.settled ? last.done.catch(noop) : Promise.resolve()
+    let entry: Entry | null = null
+    if (last?.kind === 'run' && last.entry) {
+      entry = last.entry
+      entry.stop()
+    } else if (last?.kind === 'run' && last.after) {
+      last.cancelled = true
+      before = last.after
+    }
     const intent = { kind: 'end', settled: false } as EndIntent
-    intent.done = Promise.all([before, process]).then(async ([, entry]) => {
+    intent.done = before.then(async () => {
       if (entry) await stopEntry(accountId, entry)
       if (signOut) await clearSignIn(accountId)
     }).finally(() => {
@@ -243,9 +340,16 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
 
     /** The process of the account's latest run as it comes up; null when the account was last stopped or never run. Starts nothing. */
     ready(accountId: string): Promise<RunningAccount> | null {
-      const last = intents.get(accountId)
-      if (last?.kind !== 'run') return null
-      return last.entry === null || entries.get(accountId) === last.entry ? last.ready : null
+      return liveRun(accountId)?.ready ?? null
+    },
+
+    /** The device row of the account's latest run's process, once it reports it; null as `ready`. Starts nothing. */
+    device(accountId: string): Promise<string> | null {
+      const live = liveRun(accountId)
+      if (!live) return null
+      const device = live.spawned.then((entry) => entry.device)
+      device.catch(noop)
+      return device
     },
 
     /** Stops the account's process; its sign-in and data stay for its next start. */
@@ -254,15 +358,11 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     /** Stops the account's process, then signs it out (the sign-in goes, the sessions and data stay). */
     signOut: (accountId: string): Promise<void> => end(accountId, true),
 
-    /** The account is closed: its process stops, then its whole directory and its key go. */
-    async close(accountId: string): Promise<void> {
-      await end(accountId, false)
-      rmSync(accountDirectory(deps.userData, accountId), { recursive: true, force: true })
-      rmSync(accountKeyFile(deps.userData, accountId), { force: true })
-    },
-
+    /** Quitting: every account's process stops, and every stop and sign-out under way ends, within one stop timeout. */
     async stopAll(): Promise<void> {
-      await Promise.all([...new Set([...intents.keys(), ...entries.keys()])].map((accountId) => end(accountId, false)))
+      deadline = Date.now() + stopTimeoutMs
+      const ends = await Promise.allSettled([...new Set([...intents.keys(), ...entries.keys()])].map((accountId) => end(accountId, false)))
+      for (const result of ends) if (result.status === 'rejected') deps.log.error('account process did not end cleanly at quit', { error: String(result.reason) })
     },
 
     running(): string[] {
@@ -282,30 +382,4 @@ function writeLine(child: ChildProcess, line: object): Promise<void> {
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms).unref())
-}
-
-/**
- * The process's reports until it serves: `needs-grant` is answered with a grant; `ready` gives its socket; `failed`, its
- * exit first, a grant that cannot be had, or no `ready` in time fail.
- */
-function readReport(reports: Readable, grant: () => Promise<void>, exited: Promise<void>, timeoutMs: number): Promise<{ socket: string; deviceId: string | null }> {
-  return new Promise((resolve, reject) => {
-    const lines = createJsonlReader({ input: reports })
-    const timer = setTimeout(() => finish(new Error(`no report within ${timeoutMs} ms`)), timeoutMs)
-    timer.unref()
-    const finish = (outcome: Error | { socket: string; deviceId: string | null }): void => {
-      clearTimeout(timer)
-      lines.close()
-      if (outcome instanceof Error) reject(outcome)
-      else resolve(outcome)
-    }
-    lines.on('line', (line: string) => {
-      const report = JSON.parse(line) as { event?: unknown; socket?: unknown; deviceId?: unknown; error?: unknown }
-      if (report.event === 'needs-grant') grant().catch((error: unknown) => finish(error instanceof Error ? error : new Error(String(error))))
-      else if (report.event === 'ready' && typeof report.socket === 'string' && (typeof report.deviceId === 'string' || report.deviceId === null)) {
-        finish({ socket: report.socket, deviceId: report.deviceId })
-      } else finish(new Error(report.event === 'failed' ? `it cannot serve: ${String(report.error)}` : `unexpected report ${line}`))
-    })
-    void exited.then(() => finish(new Error('it exited before it served')))
-  })
 }

@@ -67,6 +67,15 @@ const accountHomeDir = (): string => path.join(accountDir(), 'home')
 /** 登录态文件名与 server-auth.ts 的 sessionPath() 一致(那边按当前进程的 userData 拼)。 */
 export const SESSION_FILE = 'server-session.enc'
 
+/**
+ * Removes an account's stored sign-in in `dataDir`: the session file and its renewal slot (`.next`, server-auth.ts
+ * reserveSessionSlot), which may hold the newer tokens. Its sessions and data stay.
+ */
+export function removeStoredSession(dataDir: string): void {
+  fs.rmSync(path.join(dataDir, SESSION_FILE), { force: true })
+  fs.rmSync(path.join(dataDir, `${SESSION_FILE}.next`), { force: true })
+}
+
 export function readServerAccount(): ServerAccount | null {
   const account = readCurrentAccount(serverHome())
   return account ? { userId: account.id, email: account.email, addedAt: account.addedAt,

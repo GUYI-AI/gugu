@@ -18,7 +18,7 @@ import {
   type RuntimeAuth,
   type RuntimeAuthProvider,
 } from '@gugu/core'
-import { clearSignedOutMark, writeSignedOutMark } from './server-layout'
+import { clearSignedOutMark, removeStoredSession, SESSION_FILE, writeSignedOutMark } from './server-layout'
 import { createLogger } from '../lib/logger'
 
 const log = createLogger('server/auth')
@@ -41,7 +41,7 @@ export type ServerAuthProvider = RuntimeAuthProvider & {
 }
 
 function sessionPath(): string {
-  return path.join(app.getPath('userData'), 'server-session.enc')
+  return path.join(app.getPath('userData'), SESSION_FILE)
 }
 
 export function readStoredServerSession(): ServerSessionTokens | null {
@@ -157,8 +157,7 @@ export function createSessionPersister(deps: {
 }
 
 export function clearStoredServerSession(): void {
-  fs.rmSync(sessionPath(), { force: true })
-  fs.rmSync(slotPath(), { force: true })
+  removeStoredSession(app.getPath('userData'))
 }
 
 export function createServerAuthProvider(input: {

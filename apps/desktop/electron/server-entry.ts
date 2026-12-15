@@ -14,6 +14,7 @@ import {
   applyAccountEnv,
   readServerAccount,
   readSignedOutMark,
+  removeStoredSession,
   supervisorDataDir,
   writeSignedOutMark,
 } from './server/server-layout'
@@ -28,8 +29,8 @@ import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { grantIfSignedOut, followDesktopControl, reportServingToWindow, signOutStored } from './server/desktop-account-control'
-import { accountServing } from './account-ready'
+import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutStored } from './server/desktop-account-control'
+import { accountServing, onAccountDevice } from './account-ready'
 
 configureNodeNetwork()
 // Login/unregister CLI commands do not load main.ts. Install before dispatching any of them.
@@ -310,23 +311,12 @@ async function runDesktopAccount(): Promise<void> {
   if (grant === null) return process.exit(0)
   void followDesktopControl(lines, stopAccountProcess)
   void reportServingToWindow(accountServing(), report)
+  onAccountDevice((deviceId) => reportDeviceToWindow(deviceId, report))
   if (grant) {
     applyAccountEnv(input.account, process.env, input.directory, input.directory)
     await redeemDesktopGrant(grant, input.account, input.directory)
   }
   await runAccount(input.account, input.directory, 'desktop', input.directory)
-}
-
-/** `key` null: the sign-out process (`signOut: true`), which opens nothing and so needs no key. */
-function parseDesktopAccountInput(line: string): { account: string; directory: string; key: string | null } {
-  const input = JSON.parse(line) as Record<string, unknown>
-  if (typeof input.account !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(input.account)) throw new Error('desktop-account: no account id')
-  const directory = input.directory
-  if (typeof directory !== 'string' || !path.isAbsolute(directory) || path.basename(directory) !== input.account
-    || path.basename(path.dirname(directory)) !== 'accounts') throw new Error('desktop-account: the directory is not <userData>/accounts/<account>')
-  if (input.signOut === true) return { account: input.account, directory, key: null }
-  if (typeof input.key !== 'string') throw new Error('desktop-account: no secret key')
-  return { account: input.account, directory, key: input.key }
 }
 
 async function startServerService(): Promise<void> {
@@ -343,7 +333,7 @@ async function logoutServerAccount(args: string[]): Promise<void> {
     return process.exit(1)
   }
   // 只删登录态,这个账号的会话记录、任务库留着:同一个人再登录,东西都还在。
-  fs.rmSync(path.join(target.dataDir, 'server-session.enc'), { force: true })
+  removeStoredSession(target.dataDir)
   writeSignedOutMark(target.dataDir, 'logout')
   const pid = lockHolder(target.dataDir)
   if (pid && process.platform === 'win32') await stopServerProcess(pid, 45_000)

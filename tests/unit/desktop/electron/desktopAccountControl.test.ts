@@ -2,9 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { followDesktopControl, grantIfSignedOut, reportServingToWindow, signOutStored } from '../../../../apps/desktop/electron/server/desktop-account-control'
+import { followDesktopControl, grantIfSignedOut, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutStored } from '../../../../apps/desktop/electron/server/desktop-account-control'
 
-const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach.sock', deviceId: 'device-a' })
+const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach.sock' })
 
 async function* lines(...values: string[]): AsyncGenerator<string> { for (const value of values) yield value }
 
@@ -26,9 +26,12 @@ describe('the desktop account process control channel', () => {
   it('signs out in its own directory, leaving the sessions and data', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
     fs.writeFileSync(path.join(dir, 'server-session.enc'), 'x')
+    fs.writeFileSync(path.join(dir, 'server-session.enc.next'), 'renewed')
     fs.writeFileSync(path.join(dir, 'gugu.db'), 'data')
     signOutStored(dir)
     expect(fs.existsSync(path.join(dir, 'server-session.enc'))).toBe(false)
+    // The renewal slot may hold the newer tokens: it goes too.
+    expect(fs.existsSync(path.join(dir, 'server-session.enc.next'))).toBe(false)
     expect(fs.readdirSync(dir).some((name) => name.includes('signed-out'))).toBe(true)
     expect(fs.readFileSync(path.join(dir, 'gugu.db'), 'utf8')).toBe('data')
   })
@@ -37,7 +40,8 @@ describe('the desktop account process control channel', () => {
     const lines: string[] = []
     await reportServingToWindow(serving, (line) => lines.push(line))
     await reportServingToWindow(Promise.resolve({ ready: false, error: 'EADDRINUSE' }), (line) => lines.push(line))
-    expect(lines).toEqual(['{"event":"ready","socket":"/run/pty-attach.sock","deviceId":"device-a"}\n', '{"event":"failed","error":"EADDRINUSE"}\n'])
+    reportDeviceToWindow('device-a', (line) => lines.push(line))
+    expect(lines).toEqual(['{"event":"ready","socket":"/run/pty-attach.sock"}\n', '{"event":"failed","error":"EADDRINUSE"}\n', '{"event":"device","deviceId":"device-a"}\n'])
   })
 
   it('refuses any command: a sign-out is no command of a running process', async () => {
@@ -69,5 +73,13 @@ describe('the desktop account process control channel', () => {
   it('takes no sign-out in the grant\'s place: the window stops the process instead', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
     await expect(grantIfSignedOut(lines('{"op":"sign-out"}'), dir, () => undefined)).rejects.toThrow('expected a grant, got sign-out')
+  })
+
+  it('reads the window\'s first line: an account process with its key, or a sign-out process that needs none', () => {
+    const directory = path.join(os.tmpdir(), 'userData', 'accounts', 'acct-a')
+    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, key: 'k' }))).toEqual({ account: 'acct-a', directory, key: 'k' })
+    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true }))).toEqual({ account: 'acct-a', directory, key: null })
+    expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory }))).toThrow('no secret key')
+    expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory: path.join(os.tmpdir(), 'elsewhere', 'acct-a'), signOut: true }))).toThrow('not <userData>/accounts')
   })
 })

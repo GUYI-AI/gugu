@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AccountReadiness } from '../account-ready'
-import { SESSION_FILE, writeSignedOutMark } from './server-layout'
+import { removeStoredSession, SESSION_FILE, writeSignedOutMark } from './server-layout'
 
 /**
  * The desktop account process's control channel after its first line (and its grant): no command is defined yet, so any
@@ -20,20 +20,24 @@ export async function followDesktopControl(lines: AsyncIterator<string>, stop: (
  * can write the sign-in back.
  */
 export function signOutStored(dataDir: string): void {
-  fs.rmSync(path.join(dataDir, SESSION_FILE), { force: true })
+  removeStoredSession(dataDir)
   writeSignedOutMark(dataDir, 'logout')
 }
 
 /**
  * What the account process tells the window, one JSON line each on its report channel (file descriptor 3; stdout and
- * stderr are its log): `needs-grant` (grantIfSignedOut) before it serves, then `ready` once it serves (with its socket
- * and its device id),
- * `failed` if it cannot.
+ * stderr are its log): `needs-grant` (grantIfSignedOut) before it serves, then `ready` once it serves (with its socket),
+ * `failed` if it cannot; `device` (reportDeviceToWindow) once its device row is known.
  */
 export function reportServingToWindow(serving: Promise<AccountReadiness>, write: (line: string) => void): Promise<void> {
   return serving.then((readiness) => write(`${JSON.stringify(readiness.ready
-    ? { event: 'ready', socket: readiness.socket, deviceId: readiness.deviceId }
+    ? { event: 'ready', socket: readiness.socket }
     : { event: 'failed', error: readiness.error })}\n`))
+}
+
+/** The account's device row, on the report channel, once known (account-ready.ts reportAccountDevice). */
+export function reportDeviceToWindow(deviceId: string, write: (line: string) => void): void {
+  write(`${JSON.stringify({ event: 'device', deviceId })}\n`)
 }
 
 /**
@@ -50,4 +54,20 @@ export async function grantIfSignedOut(lines: AsyncIterator<string>, dataDir: st
   const command = JSON.parse(next.value) as { op?: unknown; grant?: unknown }
   if (command.op !== 'grant' || typeof command.grant !== 'string') throw new Error(`desktop-account: expected a grant, got ${String(command.op)}`)
   return command.grant
+}
+
+/**
+ * The window's first line: `{ account, directory, key }` for the account's process, or `{ account, directory,
+ * signOut: true }` for its sign-out process (`key` null: it opens nothing, so it needs none). `directory` must be the
+ * account's own, `<userData>/accounts/<account>`.
+ */
+export function parseDesktopAccountInput(line: string): { account: string; directory: string; key: string | null } {
+  const input = JSON.parse(line) as Record<string, unknown>
+  if (typeof input.account !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(input.account)) throw new Error('desktop-account: no account id')
+  const directory = input.directory
+  if (typeof directory !== 'string' || !path.isAbsolute(directory) || path.basename(directory) !== input.account
+    || path.basename(path.dirname(directory)) !== 'accounts') throw new Error('desktop-account: the directory is not <userData>/accounts/<account>')
+  if (input.signOut === true) return { account: input.account, directory, key: null }
+  if (typeof input.key !== 'string') throw new Error('desktop-account: no secret key')
+  return { account: input.account, directory, key: input.key }
 }
