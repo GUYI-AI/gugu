@@ -102,7 +102,6 @@ export type LibraryHost = {
   skillLibrary: LibrarySkillRpc;
   integrations: LibraryIntegrationsRpc;
   github: LibraryGithubRpc;
-  /** 扩展(另一台咕咕桌面才有;咕咕 server 没有窗口,那一格不用它)。 */
   extensions: AppsHost;
   /** null = 本机。 */
   remote: LibraryRemoteDevice | null;

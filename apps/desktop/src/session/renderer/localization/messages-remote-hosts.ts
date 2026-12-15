@@ -123,9 +123,7 @@ export const enUSRemoteHostMessages = {
   'deviceScope.thisTooOld': 'Gugu on {device} is newer than this app. Update Gugu here first.',
   'deviceScope.retry': 'Try again',
   'deviceScope.readOnlyCache': 'Read-only copy',
-  'deviceScope.extensionsOnServer': 'The Gugu server on {device} has no window: Apps installed there open no pages; their tools and skills are for the agents on it.',
   'deviceScope.browserAuthOnDevice': 'Authorize {name} in this computer\'s browser; the connection is saved on {device}.',
-  // ── 看别的机器时各页标题下那句说明(把机器名写进句子)────────────────────────────
   // ── 机器选择器(各处同一个):名字后面那一小段 ─────────────────────────────────
   'machinePicker.offline': 'Offline',
   'machinePicker.asleep': 'Asleep',
@@ -253,7 +251,6 @@ export const zhCNRemoteHostMessages: Record<RemoteHostMessageKey, string> = {
   'deviceScope.thisTooOld': '「{device}」上的咕咕比本机的新，请先更新本机的咕咕。',
   'deviceScope.retry': '重试',
   'deviceScope.readOnlyCache': '只读缓存',
-  'deviceScope.extensionsOnServer': '「{device}」上的咕咕 server 没有窗口：安装在其上的应用无法打开页面，其工具和技能供该设备上的智能体使用。',
   'deviceScope.browserAuthOnDevice': '请在本机浏览器中授权 {name}，连接保存在「{device}」上。',
   'machinePicker.offline': '离线',
   'machinePicker.asleep': '已休眠',

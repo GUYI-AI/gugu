@@ -14,7 +14,7 @@ import { appSurfaceStore, appTabTitle } from '@renderer/features/apps/app-surfac
 import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@renderer/features/apps/installed-apps';
 import { Unknown } from '@/components/ui/Unknown';
 import { reloadAppPage } from '@renderer/features/apps/app-page-unsaved';
-import { AppsLibraryPage } from '@renderer/features/library/apps-library-page';
+import { AppsSettingsCard } from '@renderer/features/settings/components/AppsSettingsCard';
 import { LibraryHostProvider, LOCAL_LIBRARY_HOST } from '@renderer/features/library/library-host';
 import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 import { PageContent, PageLayout } from '@renderer/lib/components/page-layout';
@@ -49,7 +49,7 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
           <PageContent className="flex max-w-none flex-col px-0">
             <AppOperationsContext.Provider value={operations}>
               <LibraryHostProvider value={marketHost} key={marketHost.key}>
-                <AppsLibraryPage
+                <AppsSettingsCard
                   onOpenAgentDetail={(agentId) => setParams({
                     agentDetail: { kind: 'agent-app-detail', agentId, ...(marketHost.remote && { deviceId: marketHost.remote.deviceId }) },
                   })}
