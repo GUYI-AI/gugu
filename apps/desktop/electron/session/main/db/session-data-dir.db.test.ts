@@ -71,8 +71,8 @@ async function boot(dir: string) {
   } finally { db.close(); }
 }
 
-beforeEach(() => { state.root = mkdtempSync(join(tmpdir(), 'session-data-')); });
-afterEach(() => { state.fail = ''; rmSync(state.root, { recursive: true, force: true }); });
+beforeEach(() => { state.root = mkdtempSync(join(tmpdir(), 'session-data-')); vi.stubEnv('GUGU_SERVER_ACCOUNT', ''); });
+afterEach(() => { vi.unstubAllEnvs(); state.fail = ''; rmSync(state.root, { recursive: true, force: true }); });
 
 it('exports each legacy history before 0055 even after a signed-out boot and an old root marker', async () => {
   legacy(['a', 'b', 'missing', 'conflict'], [['a', 'A'], ['b', 'A', 'parked'], ['b', 'B'], ['conflict', 'A'], ['conflict', 'B']]);
@@ -109,6 +109,19 @@ it('keeps unbound sessions on a single-account machine', async () => {
   expect(await boot(await open('A'))).toEqual(['bound', 'unbound']);
   expect(await boot(await open('B'))).toEqual([]);
   expect(await boot(await open('A'))).toEqual(['bound', 'unbound']);
+});
+
+// An account process (server or desktop) serves the account it was started for, before any sign-in is recorded, and
+// never the last one that signed in on the machine.
+it('opens the served account directory in a process started for one account', async () => {
+  legacy(['bound', 'unbound'], [['bound', 'A']]);
+  vi.stubEnv('GUGU_SERVER_ACCOUNT', 'A');
+  vi.resetModules();
+  state.owner = 'B';
+  const host = await import('./session-data-dir');
+  expect(host.sessionDataAccountId()).toBe('A');
+  expect(await boot(host.sessionDataDir())).toEqual(['bound', 'unbound']);
+  expect(existsSync(join(state.root, 'accounts', 'signed-out'))).toBe(false);
 });
 
 it('resumes the prepared split after publishing one account even when the runtime owner changes', async () => {
