@@ -70,6 +70,31 @@ describe('recordLiveModelSwitch', () => {
     ]);
   });
 
+  it('keeps a level on the same model and drops it on a hot switch before restart', async () => {
+    fixture.sqlite.exec(`
+      UPDATE sessions SET provider = 'codex',
+        config = json_set(config, '$.model', 'gpt-6.3-astra', '$.effort', 'persistent')
+      WHERE id = 'conv-1'
+    `);
+    await recordLiveModelSwitch({ sessionId: 'conv-1', modelId: 'gpt-6.3-astra', source: 'own' });
+    expect(config().effort).toBe('persistent');
+
+    await recordLiveModelSwitch({ sessionId: 'conv-1', modelId: 'gpt-6.2-sol', source: 'own' });
+    expect(config()).toEqual({ version: '1', type: 'acp', model: 'gpt-6.2-sol', permissionMode: 'full-access' });
+    expect(mocks.emit).toHaveBeenLastCalledWith(sessionChangedChannel, {
+      sessionId: 'conv-1', projectId: 'project-1', changes: { model: 'gpt-6.2-sol', effort: null },
+    });
+  });
+
+  it('compares platform ids even when both native model keys are absent', async () => {
+    await recordLiveModelSwitch({ sessionId: 'conv-1', modelId: 'first', source: 'platform' });
+    fixture.sqlite.exec("UPDATE sessions SET config = json_set(config, '$.effort', 'high') WHERE id = 'conv-1'");
+    await recordLiveModelSwitch({ sessionId: 'conv-1', modelId: 'first', source: 'platform' });
+    expect(config().effort).toBe('high');
+    await recordLiveModelSwitch({ sessionId: 'conv-1', modelId: 'second', source: 'platform' });
+    expect(config()).not.toHaveProperty('effort');
+  });
+
   it('fails loudly for a conversation that has no record', async () => {
     await expect(
       recordLiveModelSwitch({ sessionId: 'missing', modelId: 'glm-5.3-flash', source: 'platform' }),
