@@ -1,3 +1,8 @@
+// NEVER DELAY GROUP OR TOPIC READ RECEIPTS UNTIL A TOOL BOUNDARY OR THE END OF A TURN.
+// FOR A HUMAN DM ON ACP, WAIT FOR ACP TO CONFIRM ADMISSION. ENQUEUEING ALONE DOES NOT COUNT.
+// ON 'accepted', `receiptEffects` EMITS 'mark-source-read'. THE HOST THEN CALLS `markInboxRowsRead` FOR INBOX SOURCES.
+// `goesWhileBusy` CONTROLS DISPATCH ONLY. A 'next-tool-call' CHANNEL CAN TAKE INSERTED OR EAGER ROWS MID-REPLY
+// UNLESS THEY ARE BEING EDITED OR MUST WAIT BETWEEN TURNS. SEE `pendingView` IN `session-life-adapter.ts`.
 import type {
   Destination, Effect, Event, Gen, Hold, InterruptEvent, Life, LifeShape, PendingView,
   Progress, ReceiptEvent, Seq, SerializedError, StageResult, StepContext, Transition,
