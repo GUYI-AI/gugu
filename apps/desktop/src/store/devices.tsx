@@ -95,17 +95,25 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   const cloudSnapshot = cloudSnapshotOf(cloud)
   const refused = useWakeRefusal(cloudSnapshot)
 
-  // 那几台此刻的样子(没读回来的 = 已经不在了);其余各台原样。`over`:只在发出之后列表没有再落过任何一次写(修订、整读、换号)
-  // 时才算数,否则整包丢掉 —— 在途时落下的写比它新(移除、下线连同最后一份摘要),❌ 被这份旧回包盖回去。
-  const readRows = useCallback(async (changed: ReadonlySet<string>, removed: ReadonlySet<string>, over?: { held: readonly Device[] | undefined }) => {
+  // 那几台此刻的样子(没读回来的 = 已经不在了);其余各台原样,而且在原位:写入按位置复用相等的行(replica 的 replaceEqualDeep),
+  // 没变的行保持同一个对象,下面的 `held` 才比得出「这一台落过写没有」。
+  // `held`:发出时每台要读的那一行(没有 = undefined)。回来时那一台已不是同一个对象(修订重读过、下线、改名、移除、整读换过),
+  // 在途时落下的写比这份回包新 ⇒ 只丢这一台,下一拍再读;别的台照落。
+  const readRows = useCallback(async (changed: ReadonlySet<string>, removed: ReadonlySet<string>, held?: ReadonlyMap<string, Device | undefined>) => {
     if (!userId) return
     // Bound to the account asking: rows that answer after a switch do not land in the next account's list.
     const cache = devicesModel.at()
     const listed = changed.size > 0 ? await chatService.listDevices({ includePhones: true, deviceIds: [...changed] }) : []
-    if (over && devicesModel.peekValue() !== over.held) return
-    const fresh = listed.filter((row) => changed.has(row.device_id))
-    const kept = readCachedDevices().filter((row) => !changed.has(row.device_id) && !removed.has(row.device_id))
-    const rows = [...kept, ...fresh]
+    const current = readCachedDevices()
+    const now = new Map(current.map((row) => [row.device_id, row]))
+    const landing = new Set([...changed].filter((id) => !held || now.get(id) === held.get(id)))
+    if (landing.size === 0 && removed.size === 0) return
+    const answered = new Map(listed.filter((row) => landing.has(row.device_id)).map((row) => [row.device_id, row]))
+    const rows = [
+      ...current.flatMap((row) => removed.has(row.device_id) ? []
+        : landing.has(row.device_id) ? answered.has(row.device_id) ? [answered.get(row.device_id)!] : [] : [row]),
+      ...[...answered.values()].filter((row) => !now.has(row.device_id)),
+    ]
     cache.set(rows)
     if (removed.size > 0) void desktopIpc()?.invoke(SERVER_SSH_MACHINES_CHANNELS.reconcile, { owner: userId, present: rows.map((row) => row.device_id) }).catch(() => undefined)
   }, [userId])
@@ -224,7 +232,8 @@ export function DevicesProvider({ children, active = true }: { children: React.R
     const timer = setInterval(() => {
       const ids = unlistedOnline(readDirectoryDevices(), liveDeviceSessions())
       if (ids.length === 0) return
-      readRows(new Set(ids), new Set(), { held: devicesModel.peekValue() }).catch((err: unknown) => {
+      const rows = new Map(readCachedDevices().map((row) => [row.device_id, row]))
+      readRows(new Set(ids), new Set(), new Map(ids.map((id) => [id, rows.get(id)]))).catch((err: unknown) => {
         // 下一个周期再读;本机还没认出自己时整读会补上(上面)。
         if (!isLocalDeviceUnidentified(err) && !isLifecycleCancellation(err)) devicesLog.warn({ err: errorText(err) }, 'read unlisted devices failed')
       })

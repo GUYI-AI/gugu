@@ -235,6 +235,55 @@ describe('DevicesProvider: online machines without a live list', () => {
     followRendererSession('SIGNED_IN', 'account-a')
   })
 
+  // Judged per machine: a write that landed on another machine's row while this read was out leaves this one's answer good.
+  it('a read on its way lands although another machine was revised meanwhile', async () => {
+    await mount(device('far', { session_digest: digestOf('a') }), device('busy', { session_digest: digestOf('x') }))
+    await act(async () => { listed('busy', 'x') })
+    rows.set('far', device('far', { session_digest: digestOf('a', 'b') }))
+    const held = holdNextRead(rows)
+    await beat()
+    await held.asked
+    rows.set('busy', device('busy', { label: 'busy renamed', session_digest: digestOf('x', 'y') }))
+    await act(async () => { await emitDeviceRevision('busy', false) })
+    expect(seen.find((row) => row.device_id === 'busy')?.label).toBe('busy renamed')
+    await held.answer()
+    expect(shown('far')).toEqual(['a', 'b'])
+    expect(seen.find((row) => row.device_id === 'busy')?.label).toBe('busy renamed')
+  })
+
+  it('in one read, the machine revised meanwhile is dropped and the other lands', async () => {
+    await mount(device('far', { session_digest: digestOf('a') }), device('busy', { session_digest: digestOf('x') }))
+    rows.set('far', device('far', { session_digest: digestOf('a', 'b') }))
+    rows.set('busy', device('busy', { session_digest: digestOf('x', 'stale') }))
+    const held = holdNextRead(rows)
+    await beat()
+    await held.asked
+    expect(rowReads().at(-1)?.slice().sort()).toEqual(['busy', 'far'])
+    rows.set('busy', device('busy', { is_online: false, status: 'offline', session_digest: digestOf('x', 'last') }))
+    await act(async () => { await emitDeviceRevision('busy', false) })
+    await held.answer()
+    expect(shown('far')).toEqual(['a', 'b'])
+    expect(seen.find((row) => row.device_id === 'busy')).toMatchObject({ is_online: false })
+    expect(shown('busy')).toEqual(['x', 'last'])
+  })
+
+  it('a machine changing on every beat does not keep another machine\'s reads from landing', async () => {
+    await mount(device('far', { session_digest: digestOf('a0') }), device('busy', { session_digest: digestOf('x0') }))
+    await act(async () => { listed('busy', 'x0') })
+    let landed = 0
+    for (let beatNo = 1; beatNo <= 10; beatNo += 1) {
+      rows.set('far', device('far', { session_digest: digestOf(`a${beatNo}`) }))
+      const held = holdNextRead(rows)
+      await beat()
+      await held.asked
+      rows.set('busy', device('busy', { label: `busy ${beatNo}`, session_digest: digestOf(`x${beatNo}`) }))
+      await act(async () => { await emitDeviceRevision('busy', false) })
+      await held.answer()
+      if (shown('far')?.[0] === `a${beatNo}`) landed += 1
+    }
+    expect(landed).toBe(10)
+  })
+
   it('has no timer and no request when every online machine has its live list', async () => {
     await act(async () => { listed('one', 'a'); listed('two', 'b') })
     await mount(device('one', { session_digest: digestOf('a') }), device('two', { session_digest: digestOf('b') }), device('gone', { is_online: false, status: 'offline' }))
