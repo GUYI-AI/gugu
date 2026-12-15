@@ -54,7 +54,7 @@ private final class StopTransport {
     enum Held: Hashable { case command, presence, terminal }
     let mode: Mode
     let binding: GuguIOSHostBinding
-    let agent = UUID().uuidString.lowercased()
+    let agent = UUID().uuidString.lowercased(), survivor = UUID().uuidString.lowercased()
     private let initial = UUID().uuidString.lowercased(), next = UUID().uuidString.lowercased()
     private let lock = NSRecursiveLock()
     private var replies: [Held: () -> Void] = [:]
@@ -104,6 +104,7 @@ private final class StopTransport {
                 respond([["id": next, "type": "agent.create", "device_id": binding.deviceId, "status": "pending"]])
             }
         case "set_agent_runtime_state":
+            if body["p_agent_user_id"] as? String == survivor { respond(NSNull()); return }
             guard body["p_agent_user_id"] as? String == agent, let status = body["p_agent_status"] as? String,
                   ["working": "running", "idle": "idle"][status] == body["p_activity_status"] as? String else {
                 done(nil, nil, URLError(.badServerResponse)); return
@@ -152,15 +153,18 @@ private func testStop(_ mode: StopTransport.Mode, root: URL, runtime: GuguPackag
     let cloud = StopTransport(mode, binding), model = HeldModel(), dir = root.appendingPathComponent(mode.rawValue)
     let access = GuguIOSOwnerAccess(root: dir.appendingPathComponent("owner"), verifiedIdentity: { binding },
         requireOwnerUI: {}, calendarHasFullAccess: { false }, revokeCalendarAccess: { _ in })
-    let service = try GuguIOSHostService(root: dir.appendingPathComponent("service"), runtime: runtime,
-        lifecycle: .init(root: dir.appendingPathComponent("journal"), verifiedIdentity: { binding }), ownerAccess: access,
-        configuration: .init(version: 1, supabaseUrl: "https://fixture.invalid", anonKey: "public"),
-        credentials: { expected in
-            try require(expected == binding, "Stop changed owner")
-            return .init(binding: expected, accessToken: "synthetic", expiresAt: Date().addingTimeInterval(3600))
-        }, executor: { _ in Executor() },
-        deviceMetadata: { ["label": "Phone", "hostname": "fixture", "osName": "iOS", "tier": "mobile"] },
-        brokerSend: cloud.send, socketFactory: { _ in Socket(acknowledge: false) }, modelTransport: { _ in model })
+    func makeService(reconnect: Bool) throws -> GuguIOSHostService {
+        try GuguIOSHostService(root: dir.appendingPathComponent("service"), runtime: runtime,
+            lifecycle: .init(root: dir.appendingPathComponent("journal"), verifiedIdentity: { binding }), ownerAccess: access,
+            configuration: .init(version: 1, supabaseUrl: "https://fixture.invalid", anonKey: "public"),
+            credentials: { expected in
+                try require(expected == binding, "Stop changed owner")
+                return .init(binding: expected, accessToken: "synthetic", expiresAt: Date().addingTimeInterval(3600))
+            }, executor: { _ in Executor() },
+            deviceMetadata: { ["label": "Phone", "hostname": "fixture", "osName": "iOS", "tier": "mobile"] },
+            brokerSend: cloud.send, socketFactory: { _ in Socket(acknowledge: reconnect) }, modelTransport: { _ in model })
+    }
+    let service = try makeService(reconnect: false)
     let input = ["expectedBinding": ["ownerId": binding.ownerId, "deviceId": binding.deviceId, "installationId": binding.installationId]]
     let backend = service.backend
     let _: [String: Any] = try wait { service.configure(input, completion: $0) }
@@ -186,13 +190,41 @@ private func testStop(_ mode: StopTransport.Mode, root: URL, runtime: GuguPackag
     }
     try require(cloud.committed == ["idle"], "Missing initial idle")
     func stop() throws -> [String: Any] { try wait { service.stopHost(input, completion: $0) } }
-    func checkArchived() throws {
+    func checkArchived(jobId: String? = nil) throws {
         let saved = try backend.store!.record("agents", id: cloud.agent)
         try require(saved?["status"] as? String == "archived" && saved?["sessionId"] as? String == agent["sessionId"] as? String,
                     "Removed agent was not archived with its history")
-        let reopened: [String: Any] = try wait { service.configure(input, completion: $0) }
+        let disk = try GuguIOSBackendStore(root: dir.appendingPathComponent("service/backend"), binding: binding)
+        let session = UUID().uuidString.lowercased()
+        _ = try disk.admit("agents", id: cloud.survivor, fingerprint: "survivor") {
+            ["agentUserId": cloud.survivor, "ownerId": binding.ownerId, "deviceId": binding.deviceId,
+             "sessionId": session, "contextEpoch": UUID().uuidString.lowercased(), "modelId": "catalog-id",
+             "displayName": "Active", "chatId": UUID().uuidString, "status": "idle"]
+        }
+        let restarted = try makeService(reconnect: true)
+        let reopened: [String: Any] = try wait { restarted.configure(input, completion: $0) }
         try require(reopened["ownerId"] as? String == binding.ownerId, "Unable to reopen without removed identity")
-        try require(try stop().isEmpty && cloud.refusals == 1, "Archived agent was written again")
+        try eventually("Restarted host did not become ready") { (try? restarted.backend.state(binding: binding)["ready"] as? Bool) == true }
+        let state: [String: Any] = try wait { restarted.hostState(input, completion: $0) }
+        let listed: [String: Any] = try wait { done in
+            restarted.hostCall(["expectedBinding": input["expectedBinding"]!, "id": UUID().uuidString.lowercased(),
+                              "channel": "sessionTimeline.sessionsList", "args": []], completion: done)
+        }
+        let snapshot = state["sessions"] as? [[String: Any]]
+        let timeline = (listed["result"] as? [String: Any])?["sessions"] as? [[String: Any]]
+        if let jobId {
+            let job = try restarted.backend.lifecycle.journal(binding: binding).job(jobId)
+            try require((job["context"] as? [String: Any])?["sessionId"] as? String == agent["sessionId"] as? String &&
+                        (job["events"] as? [[String: Any]])?.isEmpty == false, "Restart lost archived task history")
+        }
+        let stopped: [String: Any] = try wait { restarted.stopHost(input, completion: $0) }
+        try require(stopped.isEmpty && cloud.refusals == 1, "Archived agent was written again")
+        let retained = try disk.record("agents", id: cloud.agent)
+        try require(retained?["status"] as? String == "archived" && retained?["sessionId"] as? String == agent["sessionId"] as? String,
+                    "Restart discarded archived session history")
+        try require(snapshot?.count == 1 && snapshot?.first?["sessionId"] as? String == session &&
+                    timeline?.count == 1 && timeline?.first?["conversationId"] as? String == session,
+                    "Restart should list only the active session (hostState=\(snapshot?.count ?? -1), sessionsList=\(timeline?.count ?? -1))")
     }
     if [.removedWhileIdle, .movedWhileIdle, .otherDenial].contains(mode) {
         let first = try stop()
@@ -210,8 +242,9 @@ private func testStop(_ mode: StopTransport.Mode, root: URL, runtime: GuguPackag
         }
         return
     }
+    let jobId = UUID().uuidString.lowercased()
     let admitted: Result<Void, Error> = try wait {
-        scheduler.admit(agent: agent, text: "Run until stopped", id: UUID().uuidString.lowercased(), completion: $0)
+        scheduler.admit(agent: agent, text: "Run until stopped", id: jobId, completion: $0)
     }
     try admitted.get()
     try require(model.started.wait(timeout: .now() + 5) == .success, "Pi did not start")
@@ -222,7 +255,7 @@ private func testStop(_ mode: StopTransport.Mode, root: URL, runtime: GuguPackag
             (try? backend.store!.record("agents", id: cloud.agent)?["status"] as? String) == "archived"
         }
         try require(try stop().isEmpty, "Removed running agent prevented stop")
-        try checkArchived()
+        try checkArchived(jobId: jobId)
         return
     }
     let during = [.ackDuringStop, .lostDuringStop, .rejectedDuringStop, .stopBeforeSend].contains(mode)

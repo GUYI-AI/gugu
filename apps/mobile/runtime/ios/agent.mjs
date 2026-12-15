@@ -1,5 +1,6 @@
 /* global __guguMonotonic, __guguUUID, __guguNativeCancel, __guguNativeRequest, __guguNativeEvent, __guguNativeProjection */
 import 'core-js/actual/url/index.js'
+import { agentsForOwner } from '../../../../packages/core/src/local/state/agentOwner.ts'
 import { createAgentRuntimeStateWriter } from '../../../../packages/core/src/cloud/agentRuntimeStateReporter.ts'
 import { createPhoneAgentReporter, recordPhoneToolStart } from '../phone-agent-presence.mjs'
 import { calendarTools } from './calendar-tools.mjs'
@@ -168,6 +169,7 @@ const report = createPhoneAgentReporter((state, final) => createAgentRuntimeStat
 })(state), () => 'iOS')
 
 globalThis.GuguIOSRuntime = Object.freeze({
+  agentsForOwner,
   presence(id, json) {
     const { agentUserId, status, tool, final } = JSON.parse(json)
     const agent = readings.get(agentUserId) ?? { agentUserId }

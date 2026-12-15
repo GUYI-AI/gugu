@@ -21,7 +21,7 @@ extension GuguIOSNativeBackend {
                     result(try call.channel == "appSettings.get" ? settings.get() : settings.getWithMeta())
                 }
             case "sessionTimeline.sessionsList":
-                let project = try project(call.binding), rows = try records()
+                let project = try project(call.binding), rows = try activeRecords()
                 let summaries = rows.map { row -> [String: Any] in
                     var summary = GuguIOSProvisioner.summary(row, projectId: project["id"] as! String)
                     do { try schedulerOrThrow().authorize(agent: row) }
@@ -179,10 +179,14 @@ extension GuguIOSNativeBackend {
     func input(_ call: GuguIOSHostInvocation) throws -> [String: Any] {
         guard let input = call.arguments.first as? [String: Any] else { throw Self.failure("invalid_args", "Native task request is missing") }; return input
     }
-    func records() throws -> [[String: Any]] { Array((try store?.snapshot()["agents"] as? [String: [String: Any]] ?? [:]).values) }
+    func activeRecords() throws -> [[String: Any]] {
+        guard let store else { return [] }
+        let rows = try store.snapshot()["agents"] as? [String: [String: Any]] ?? [:]
+        return try schedulerOrThrow().projection.agentsForOwner(Array(rows.values), ownerId: store.binding.ownerId)
+    }
     func agent(_ id: String?) throws -> [String: Any] {
         guard let id, let expected = binding else { throw Self.failure("invalid_args", "Native conversation is required") }
-        guard let row = try records().first(where: { $0["sessionId"] as? String == bareSession(id) }), row["ownerId"] as? String == expected.ownerId, row["deviceId"] as? String == expected.deviceId else { throw Self.failure("SESSION_NOT_FOUND", "This phone has no bound native session") }; return row
+        guard let row = try activeRecords().first(where: { $0["sessionId"] as? String == bareSession(id) }), row["ownerId"] as? String == expected.ownerId, row["deviceId"] as? String == expected.deviceId else { throw Self.failure("SESSION_NOT_FOUND", "This phone has no bound native session") }; return row
     }
     func bareSession(_ id: String) -> String { id.hasPrefix("session:") ? String(id.dropFirst(8)) : id }
     func verify(_ agent: [String: Any], binding: GuguIOSHostBinding, completion: @escaping (Result<Void, Error>) -> Void) {

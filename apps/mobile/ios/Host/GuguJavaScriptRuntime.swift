@@ -98,6 +98,16 @@ final class GuguJavaScriptRuntime {
         }
     }
 
+    func agentsForOwner(_ agents: [[String: Any]], ownerId: String) throws -> [[String: Any]] {
+        try queue.sync {
+            guard let rows = context.objectForKeyedSubscript("GuguIOSRuntime")?
+                .invokeMethod("agentsForOwner", withArguments: [agents, ownerId])?.toArray() as? [[String: Any]] else {
+                throw GuguHostFailure(code: "runtime_not_ready", message: "Phone agent roster is unavailable")
+            }
+            return rows
+        }
+    }
+
     func start(_ command: [String: Any]) throws {
         let json = try Self.json(command)
         queue.async { [weak self] in

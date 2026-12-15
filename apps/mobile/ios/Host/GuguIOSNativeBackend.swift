@@ -211,8 +211,7 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
         let failure = healthError ?? heartbeatError ?? commandError ?? scheduler?.healthFailure() ?? missingDelivery
         let healthy = heartbeatAt.map { Date().timeIntervalSince($0) <= 60 } == true
         let ready = !stopped && startupComplete && remoteConnected && heartbeatHealthy && healthy && failure == nil
-        let agents = try store?.snapshot()["agents"] as? [String: [String: Any]] ?? [:]
-        let sessions = agents.values.map { agent -> [String: Any] in ["agentUserId": agent["agentUserId"] ?? NSNull(), "sessionId": agent["sessionId"] ?? NSNull(),
+        let sessions = try activeRecords().map { agent -> [String: Any] in ["agentUserId": agent["agentUserId"] ?? NSNull(), "sessionId": agent["sessionId"] ?? NSNull(),
             "displayName": agent["displayName"] ?? "手机任务智能体", "chatId": agent["chatId"] ?? NSNull(), "modelId": agent["modelId"] ?? NSNull(),
             "status": agent["status"] ?? "idle", "lastJobStatus": agent["lastJobStatus"] ?? NSNull()] }
         return ["ownerId": expected.ownerId, "deviceId": expected.deviceId, "status": failure != nil ? "failed" : stopped ? "stopped" : ready ? "ready" : "starting", "ready": ready,

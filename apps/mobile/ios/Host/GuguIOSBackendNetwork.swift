@@ -126,7 +126,7 @@ extension GuguIOSNativeBackend {
         guard !stopped, !inboxRunning, let expected = binding, let inbox else { return }
         inboxRunning = true; let epoch = generation
         do {
-            let agents = try records().filter { $0["status"] as? String != "archived" }.compactMap { $0["agentUserId"] as? String }.sorted()
+            let agents = try activeRecords().compactMap { $0["agentUserId"] as? String }.sorted()
             var first: Error?
             func next(_ index: Int) {
                 guard generation == epoch, !stopped else { return }
