@@ -168,7 +168,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
     listConnections: async () => ({ success: true, data: [{ id: 'native', kind: 'native', name: 'CLI', current: true }] }),
     refreshAuthStatus: mocks.refreshAuthStatus,
   }),
-  forgetPendingAgentConfigRuntimeClient: vi.fn(),
+  askAgainForAgentConfigPort: vi.fn(),
 }));
 
 vi.mock('@renderer/lib/pty/terminal-image-injection', () => ({

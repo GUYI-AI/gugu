@@ -1,7 +1,7 @@
 import type { HarnessModelCredentialStatus } from '@gugu/session-core/agents/plugins';
 import type { AgentModelCatalogAnswer } from '@main/core/agents/platform-model-catalog-hook';
-import { refreshTag, replica } from '@/lib/replica';
-import { forgetPendingAgentConfigRuntimeClient, getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
+import { readAbortSignal, refreshTag, replica } from '@/lib/replica';
+import { askAgainForAgentConfigPort, getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
 import type {
   AgentIconAsset,
@@ -91,13 +91,17 @@ export const harnessModelCredential = replica({
   ...ofMachine,
   // #4956 a failure is logged by the replica; its reader turns it into "cannot tell".
   read: async (_owner, machine: Machine, providerId: string, modelId: string): Promise<HarnessModelCredentialStatus> => {
-    const result = await (await getAgentConfigRuntimeClient(machine)).modelCredential({ providerId, modelId });
+    const signal = readAbortSignal();
+    const client = await getAgentConfigRuntimeClient(machine);
+    // A read reset while it waited for the client (a stalled read's retry) asks nothing when the client comes: the new read asks.
+    signal.throwIfAborted();
+    const result = await client.modelCredential({ providerId, modelId });
     if (!result.success) throw new Error(`modelCredential(${providerId}, ${modelId}) failed`, { cause: result.error });
     return result.data;
   },
   fresh: 60_000,
-  // A port that never came holds every later read of this machine's client: a reset asks for it again.
-  onReset: (machine: Machine) => forgetPendingAgentConfigRuntimeClient(machine),
+  // A port that never came holds every later read of this machine's client: a reset asks main for it again (same wait).
+  onReset: (machine: Machine) => askAgainForAgentConfigPort(machine),
 });
 
 export const agentInstallationStatus = replica({

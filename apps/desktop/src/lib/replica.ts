@@ -168,6 +168,20 @@ const rereads = new Map<string, number>()
 /** Entries whose last read failed (its failure already logged). */
 const failing = new Set<string>()
 
+/** The context of the read `definition.read` is being called for (set only while that call is synchronous). */
+let readStarting: { context: QueryFunctionContext; signal?: AbortSignal } | null = null
+
+/**
+ * The signal of the read being started, for a `read` that waits on something before its request (a connection still
+ * being made): aborted when that read is cancelled (a reset, nobody shows it), so it stops instead of sending a request
+ * for an attempt that is gone. Call it before the read's first await. ❌ For network reads: `networkRead` has its signal.
+ */
+export function readAbortSignal(): AbortSignal {
+  if (!readStarting) throw new Error('readAbortSignal() outside the start of a replica read')
+  // Read from the context only when asked: react-query aborts (rather than lets finish) a read whose signal was taken.
+  return (readStarting.signal ??= readStarting.context.signal)
+}
+
 const readFromKey = async (context: QueryFunctionContext) => {
   const { queryKey } = context
   const [name, owner, ...args] = queryKey as [string, string, ...unknown[]]
@@ -183,7 +197,12 @@ const readFromKey = async (context: QueryFunctionContext) => {
       signal = context.signal
       value = await definition.networkRead(replicaNetwork(signal), owner, ...args)
     } else {
-      value = await definition.read(owner, ...args)
+      const starting: NonNullable<typeof readStarting> = { context }
+      readStarting = starting
+      let reading: Promise<unknown>
+      try { reading = definition.read(owner, ...args) } finally { readStarting = null }
+      signal = starting.signal
+      value = await reading
     }
     failing.delete(hash)
     if (!overtaken()) return value
@@ -356,6 +375,9 @@ function setStalled(hash: string, retry: Retry | null): void {
 function followStall(event: ReplicaCacheEvent): void {
   const { query } = event
   if (!definitions.has(String(query.queryKey[0]))) return
+  // The time belongs to the entry's read, ❌ to a reader: another reader appearing or going, or one changing its options,
+  // leaves the running read and its stall alone. Only the read's own transitions and the entry leaving count.
+  if (event.type !== 'updated' && event.type !== 'removed') return
   const hash = query.queryHash
   const timer = stallTimers.get(hash)
   if (event.type === 'updated' && (event.action.type === 'fetch' || event.action.type === 'continue') && firstReadRunning(query)) {
@@ -364,7 +386,7 @@ function followStall(event: ReplicaCacheEvent): void {
     setStalled(hash, null)
     stallTimers.set(hash, setTimeout(() => {
       stallTimers.delete(hash)
-      if (firstReadRunning(query) && queryClient.getQueryCache().get(hash) === query) setStalled(hash, resetOfKey(query.queryKey))
+      if (firstReadRunning(query) && queryClient.getQueryCache().get(hash) === query) setStalled(hash, stalledResetOf(query))
     }, FIRST_READ_STALL_MS))
     return
   }
@@ -770,16 +792,16 @@ function retryOfKey(key: QueryKey): Retry {
   return retry
 }
 
-/** One function per entry, as `retryOfKey`: drop the entry (and what its read waits on, `onReset`), read again where shown. */
-const resets = new Map<string, Retry>()
-function resetOfKey(key: QueryKey): Retry {
-  const hash = hashKey(key)
-  let reset = resets.get(hash)
-  if (!reset) {
-    reset = () => resetKey(key)
-    resets.set(hash, reset)
+/**
+ * A stalled read's retry, bound to that query: kept by whoever drew it, it does nothing once the entry left the cache
+ * (removed, rebuilt) or the account it was read for is no longer signed in, ❌ an `onReset` for an entry that is gone.
+ */
+function stalledResetOf(query: Query): Retry {
+  const definition = definitions.get(String(query.queryKey[0]))!
+  return async () => {
+    if (queryClient.getQueryCache().get(query.queryHash) !== query || query.queryKey[1] !== ownerOf(definition.scope)) return
+    await resetKey(query.queryKey)
   }
-  return reset
 }
 
 async function resetKey(key: QueryKey): Promise<void> {
