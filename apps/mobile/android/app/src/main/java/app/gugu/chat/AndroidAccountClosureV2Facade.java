@@ -160,7 +160,6 @@ final class AndroidAccountClosureV2Facade {
             }
         });
         GuguAgentHostService.forgetClosedOwner(metadata.ownerId);
-        GuguAgentService.forgetClosedOwner(metadata.ownerId);
         return completed;
     }
     private AccountClosureOperationV2.Metadata receive(AccountClosureOperationV2 store, AccountClosureReceiptStore.Scope scope,
