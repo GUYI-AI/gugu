@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
-import { ifPresent } from '../server/stored-path'
+import { ifPresent } from './server/stored-path'
 import type { DeviceActionsCapability, DeviceActionsReadFailure } from '@gugu/core/shared/deviceActions'
 
 /** The whole machine record, including selections saved by older versions. */

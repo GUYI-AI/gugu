@@ -9,7 +9,7 @@ import type { Readable } from 'node:stream'
 import type { MachineFacts } from '../foundation/machine-facts'
 import type { MintGrant } from '../server/ssh-install/runner'
 import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../runtime-quit'
-import { ifPresent, removeStoredFile, signOutRecordBeside, storedPathPresent } from '../server/stored-path'
+import { ifPresent, removeStoredFile, signOutRecordBeside, storedPathPresent } from '../foundation/server/stored-path'
 
 /**
  * @@@account-processes - Each signed-in account's sessions run in a process of its own: the server entry's

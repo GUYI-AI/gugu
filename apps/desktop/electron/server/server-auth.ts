@@ -19,7 +19,7 @@ import {
   type RuntimeAuthProvider,
 } from '@gugu/core'
 import { clearSignedOutMark, removeStoredSession, SESSION_FILE, writeSignedOutMark } from './server-layout'
-import { storedPathPresent } from './stored-path'
+import { storedPathPresent } from '../foundation/server/stored-path'
 import { createLogger } from '../lib/logger'
 
 const log = createLogger('server/auth')

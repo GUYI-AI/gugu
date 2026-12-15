@@ -230,7 +230,7 @@ import './server/server-auth' // load order only: used by ./server/desktop-serve
 import type { ServerAuthProvider } from './server/server-auth'
 import './server/server-locale' // load order only: used by ./desktop-ready-stages
 import { SESSION_FILE } from './server/server-layout'
-import { storedPathPresent } from './server/stored-path'
+import { storedPathPresent } from './foundation/server/stored-path'
 import { EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
 import { singleServerUpdater } from './server/server-updater'
 import { markStopped } from './server/server-keeper'

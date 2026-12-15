@@ -15,7 +15,7 @@ import { parseServerConnectVia, SERVER_CONNECT_VIA_FILE } from '@gugu/core/cloud
 import { SERVER_ACTIVITY_STALE_MS } from '@gugu/core/cloud/serverMachineHealth'
 import type { DeviceConnectVia } from '@gugu/core/shared/types/deviceHost'
 import { readCurrentAccount } from './server-startup'
-import { removeStoredFile } from './stored-path'
+import { removeStoredFile } from '../foundation/server/stored-path'
 
 export type ServerAccount = {
   userId: string

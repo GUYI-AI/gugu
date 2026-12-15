@@ -3,7 +3,7 @@ import path from 'node:path'
 import { replaceMachineFacts } from '../foundation/machine-facts'
 import type { AccountReadiness } from '../account-ready'
 import { removeStoredSession, SESSION_FILE, writeSignedOutMark } from './server-layout'
-import { ifPresent, signOutRecordBeside, storedPathPresent } from './stored-path'
+import { ifPresent, signOutRecordBeside, storedPathPresent } from '../foundation/server/stored-path'
 
 /**
  * After the initial facts and any grant, each line replaces all machine facts. The end of the channel stops

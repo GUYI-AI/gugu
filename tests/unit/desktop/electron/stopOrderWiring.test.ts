@@ -71,7 +71,7 @@ describe('stop order', () => {
 describe('an account file that cannot be read is not an absent one', () => {
   // Review (round 5): only ENOENT says absent; ENOTDIR (and EACCES) are thrown, never read as signed out or removed.
   it('says absent and removes nothing only for ENOENT', async () => {
-    const { removeStoredFile, storedPathPresent } = await import('../../../../apps/desktop/electron/server/stored-path')
+    const { removeStoredFile, storedPathPresent } = await import('../../../../apps/desktop/electron/foundation/server/stored-path')
     const root = mkdtempSync(path.join(process.env.GUGU_TEST_TMP ?? tmpdir(), 'stored-path-'))
     try {
       writeFileSync(path.join(root, 'file'), '')
