@@ -36,12 +36,15 @@ export function daemonMonitor(observe: ObserveExit, onError: WatchOnError) {
   }
 
   function register(): Generation | undefined {
-    const observer = observe(() => retire(generation));
+    // Register before the birth check so an exit during verification cannot be
+    // missed. A cancelled observation can still have a queued native callback.
+    let generation: Generation | null = null;
+    const observer = observe(() => { if (generation) retire(generation); });
     let birth;
     try { birth = observer.startedAt(); }
     finally { if (birth == null) observer.stop(); }
     if (birth === null) return;
-    const generation = { observer, birth };
+    generation = { observer, birth };
     return generation;
   }
 

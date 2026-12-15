@@ -117,3 +117,25 @@ it('closes a candidate when the native module is missing', async () => {
     expect(f.directory.mock.results[0]!.value.dispose).toHaveBeenCalledOnce();
   } finally { await f.dispose(); }
 });
+
+it.each(['gone', 'denied'])('ignores queued exits from an incomplete registration (%s)', async reason => {
+  const failed = observation();
+  const denied = Object.assign(new Error('permission denied'), { code: 'EPERM' });
+  if (reason === 'gone') failed.startedAt.mockReturnValue(null);
+  else failed.startedAt.mockImplementation(() => { throw denied; });
+  const observe = vi.fn<ObserveExit>(() => observation()).mockReturnValueOnce(failed);
+  const f = fixture(observe);
+  try {
+    const first = f.watch();
+    if (reason === 'denied') await expect(first.ready()).rejects.toBe(denied);
+    else await first.ready();
+    const peer = f.watch(true);
+    await peer.ready();
+    const opens = f.directory.mock.calls.length;
+    expect(failed.stop).toHaveBeenCalledOnce();
+    expect(observe.mock.calls[0]![0]).not.toThrow();
+    await peer.ready();
+    expect(f.directory).toHaveBeenCalledTimes(opens);
+    expect(observe.mock.results.at(-1)!.value.stop).not.toHaveBeenCalled();
+  } finally { await f.dispose(); }
+});
