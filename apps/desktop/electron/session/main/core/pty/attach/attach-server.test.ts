@@ -15,6 +15,18 @@ import {
 } from './attach-protocol';
 import { serveAttachConnection, startPtyAttachServer, type AttachDeps } from './attach-server';
 
+/** A Unix socket a process listened on and never removed: the process is killed, the file stays, nobody answers. */
+async function leaveDeadSocket(socketPath: string): Promise<void> {
+  const child = spawn(process.execPath, ['-e',
+    `require('node:net').createServer().listen(${JSON.stringify(socketPath)}, () => process.stdout.write('up'))`,
+  ], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise((resolve) => child.stdout.once('data', resolve));
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  child.kill('SIGKILL');
+  await exited;
+  expect(fs.lstatSync(socketPath).isSocket()).toBe(true);
+}
+
 function fakeDeps() {
   const deps: AttachDeps = { warn: vi.fn() };
   return { deps };
@@ -155,9 +167,9 @@ describe('startPtyAttachServer(真的 unix 套接字)', () => {
     const dataDir = path.join(dir, 'data');
     const fake = fakeDeps();
     fake.deps.call = async (type, payload) => ({ type, payload });
-    // 上一个进程留下的死套接字文件
+    // 上一个进程留下的死套接字文件:一个真的 Unix 套接字,进程被杀、没来得及删(普通文件不是残留的套接字)。
     fs.mkdirSync(path.join(dataDir, 'run'), { recursive: true });
-    fs.writeFileSync(path.join(dataDir, 'run', 'pty-attach.sock'), '');
+    await leaveDeadSocket(path.join(dataDir, 'run', 'pty-attach.sock'));
     const server = await startPtyAttachServer(dataDir, fake.deps);
     let socket: net.Socket | undefined;
     try {

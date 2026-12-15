@@ -208,8 +208,7 @@ export async function startPtyAttachServer(
 
 /**
  * A socket file already at the path: a process that answers on it holds it, and this one does not start beside it; one
- * nobody answers on was left by a process that ended without removing it, and goes. A file there that is no socket at all
- * has nobody answering on it either: Linux refuses the connection (ECONNREFUSED), macOS says it is not a socket (ENOTSOCK).
+ * nobody answers on was left by a process that ended without removing it, and goes.
  */
 async function clearLeftoverSocket(socketPath: string): Promise<void> {
   if (!fs.existsSync(socketPath)) return;
@@ -217,7 +216,7 @@ async function clearLeftoverSocket(socketPath: string): Promise<void> {
     const probe = net.connect(socketPath);
     probe.once('connect', () => { probe.destroy(); resolve(true); });
     probe.once('error', (error: NodeJS.ErrnoException) => {
-      if (error.code === 'ECONNREFUSED' || error.code === 'ENOENT' || error.code === 'ENOTSOCK') resolve(false);
+      if (error.code === 'ECONNREFUSED' || error.code === 'ENOENT') resolve(false);
       else reject(error);
     });
   });
