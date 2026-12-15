@@ -1,3 +1,4 @@
+import { createRequestId } from './request-id';
 import type { Unsubscribe } from '@gugu/session-shared';
 import type { LiveSnapshot, LiveUpdate } from '../live/protocol';
 import type { WireInstrumentation } from '../observability';
@@ -411,11 +412,6 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
 
 function performanceNow(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
-}
-
-function createRequestId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
-  return `wire_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
 }
 
 function requestContext(message: RequestMessage): WireErrorContext {
