@@ -152,10 +152,7 @@ export interface Outbox {
    * caller that tells the person right away (send now, mark all read); the write itself keeps its retries.
    */
   answered(id: string): Promise<void>
-  /**
-   * A kind's target became ready: drain its lanes and send its unreachable failures again. After a failed load this loads
-   * the rows again.
-   */
+  /** A kind's target became ready: drain its lanes and send its unreachable failures again; after a failed load, it loads again. */
   kick(kind?: string, matches?: (item: OutboxItem) => boolean): void
   /** The account whose rows are loaded, once they are. */
   loaded(): Promise<string | null>
@@ -168,8 +165,6 @@ const log = rendererLogger('outbox')
 // sent again on its own when the network or its target comes back).
 const OUTBOX_BACKOFF_MS = [1_000, 4_000, 15_000] as const
 const OUTBOX_MAX_ATTEMPTS = OUTBOX_BACKOFF_MS.length + 1
-/** Waits before loading again after a failed load (the write retries' rhythm); then a return, a served request, a caller or `kick` does. */
-const LOAD_RETRY_MS = OUTBOX_BACKOFF_MS
 const DISCARDED_DEPENDENCY: OutboxFailure = { reason: 'dependency', message: 'A message it follows was discarded' }
 export const OUTBOX_TIMEOUT_MS = 20_000
 
@@ -188,8 +183,6 @@ export function createOutbox(deps: {
   const discarding = new Set<string>()
   const activeDiscards = new Map<string, Promise<boolean>>()
   const discardDecisions = new Map<string, Set<Promise<boolean>>>()
-  // Enqueue writes still on their way to disk, by account: that account's next load reads the disk after them.
-  const enqueueWrites = new Map<string, Set<Promise<unknown>>>()
   const discardFences = new Set<string>()
   let discardWork: Promise<unknown> = Promise.resolve()
   const busy = new Set<string>()
@@ -253,7 +246,7 @@ export function createOutbox(deps: {
   }
 
   function restoredRow(row: OutboxItem, fences: ReadonlySet<string>): OutboxItem {
-    if (fences.size && row.dependsOn?.some(id => fences.has(id))) return withDiscardedDependency(row)
+    if (fences.size && row.dependsOn.some(id => fences.has(id))) return withDiscardedDependency(row)
     // In-flight writes are safe to replay by id. A queue this build no longer has now belongs to the host.
     if (row.state === 'sending' || (row.state as string) === 'held') return { ...row, state: 'queued' }
     // A start is itself a sign the target may be back.
@@ -271,9 +264,6 @@ export function createOutbox(deps: {
     // A sign-out/back into the same account must not publish a parent while its discard is committing.
     const discards = discardDecisions.get(next)
     if (discards?.size) await Promise.all(discards)
-    // Switched away and back while an enqueue was being written: read the disk once it is there (or failed).
-    const writes = enqueueWrites.get(next)
-    if (writes?.size) await Promise.allSettled([...writes])
     if (stale()) return account
     const rows = await deps.storage.list(next)
     if (stale()) return account
@@ -284,7 +274,7 @@ export function createOutbox(deps: {
       if (row.discardFence) continue
       const item = restoredRow(row, fences)
       if (item !== row) restarted.push(item)
-      staged.push({ ...item, rev: item.rev ?? 0 })
+      staged.push(item)
     }
     await persistPages(next, restarted, stale)
     // The fence outlives every dependent write, even if this load is interrupted between batches.
@@ -306,7 +296,6 @@ export function createOutbox(deps: {
   function switchAccount(next: string | null): void {
     if (next === account && !disposed) return
     generation += 1
-    loadRetries = 0
     for (const controller of inflight.values()) controller.abort(new Error('account changed'))
     inflight.clear()
     discarding.clear()
@@ -324,28 +313,15 @@ export function createOutbox(deps: {
     publish()
   }
 
-  // A load that failed (its database was gone) fails the callers waiting on it, once; the next caller loads again, and
-  // so does a bounded retry: rows already accepted on disk must not wait for someone to call.
-  let loadRetry: ReturnType<typeof setTimeout> | undefined
-  let loadRetries = 0
+  // A load that failed (its database was gone) fails the callers waiting on it, once; the next caller loads again.
   function startLoad(next: string | null, gen: number): void {
-    clearTimeout(loadRetry)
     loadFailed = false
     loadAttempt += 1
-    const attempt: Promise<string | null> = load(next, gen, loadAttempt).then((loadedAccount) => {
-      if (loading === attempt) loadRetries = 0
-      return loadedAccount
-    }, (error: unknown) => {
+    const attempt: Promise<string | null> = load(next, gen, loadAttempt).catch((error: unknown) => {
       log.error({ error: String(error) }, 'outbox rows could not be loaded')
-      if (loading === attempt) {
-        loadFailed = true
-        const delay = LOAD_RETRY_MS[loadRetries++]
-        if (delay !== undefined) loadRetry = setTimeout(() => { if (loadFailed && current(gen)) void currentLoad().catch(() => undefined) }, delay)
-      }
+      if (loading === attempt) loadFailed = true
       throw error
     })
-    // Logged above; a switch that nobody awaits leaves no unhandled rejection, and callers awaiting `loading` still see it.
-    attempt.catch(() => undefined)
     loading = attempt
   }
   const currentLoad = () => {
@@ -563,9 +539,6 @@ export function createOutbox(deps: {
     const kind = kinds.get(name)
     if (!kind) throw new Error(`Outbox kind ${name} is not registered`)
     const { owner, gen } = await requireLoaded()
-    // Returning from requireLoaded takes turns of its own: an account switched away and back in them has a load that did
-    // not see this write coming. Check again, and register the write below without waiting on anything first.
-    if (!current(gen) || owner !== account) throw new Error('The account changed before the write was queued')
     const previous = items.get(id)
     if (discardFences.has(id)) throw new Error('The previous discard is still being saved')
     let item: OutboxItem
@@ -582,28 +555,13 @@ export function createOutbox(deps: {
     }
     if (discardedDependency || item.dependsOn.some(parent => discardFences.has(parent))) item = withDiscardedDependency(item)
     // Durable first: a write the disk did not take is not accepted, and nothing in memory says otherwise.
-    const written = persist(owner, [item])
-    const writes = enqueueWrites.get(owner) ?? new Set<Promise<unknown>>()
-    enqueueWrites.set(owner, writes)
-    writes.add(written)
-    try { await written } finally {
-      writes.delete(written)
-      if (!writes.size && enqueueWrites.get(owner) === writes) enqueueWrites.delete(owner)
-    }
-    const accepted = () => {
+    await persist(owner, [item])
+    if (!current(gen)) throw new Error('The account changed before the write was queued')
+    const publishItem = () => {
       // A UI update cannot undo a durable enqueue.
       try { options.beforePublish?.() } catch (error) {
         log.error({ error: String(error), kind: item.kind }, 'outbox beforePublish failed')
       }
-    }
-    // On disk under its own account the write is accepted, even if the account changed meanwhile: refusing it would have
-    // the caller write it again. That account's load waits for this write (`enqueueWrites`), so it lists and sends it.
-    if (!current(gen)) {
-      accepted()
-      return item as OutboxItem<never>
-    }
-    const publishItem = () => {
-      accepted()
       items.set(id, item)
       publish()
       notify(item)
@@ -617,14 +575,7 @@ export function createOutbox(deps: {
   }
 
   const stopAccount = deps.account.onChange((next) => switchAccount(next))
-  // Only once its retries are spent, the last one run and failed too (`loadRetries` counts each failure, so it passes the
-  // length only then; before that the timer has it), a failed load runs again when the person comes back, the link does (`recover`) or any request is
-  // served: once for the current account, merged with any caller or kick, never on a timer.
-  const loadAgainIfFailed = () => {
-    if (loadFailed && loadRetries > LOAD_RETRY_MS.length && account && !disposed) void currentLoad().catch(() => undefined)
-  }
-  const stopServed = link.onServed(() => { loadAgainIfFailed(); backendServed() })
-  const stopReturn = link.onReturn(loadAgainIfFailed)
+  const stopServed = link.onServed(backendServed)
   const stopBack = link.onBack(() => {
     returns += 1
     recover()
@@ -780,8 +731,7 @@ export function createOutbox(deps: {
       if (disposed) return
       switchAccount(null)
       disposed = true
-      clearTimeout(loadRetry)
-      stopAccount(); stopBack(); stopServed(); stopReturn(); stopWaiting()
+      stopAccount(); stopBack(); stopServed(); stopWaiting()
     },
   }
 }

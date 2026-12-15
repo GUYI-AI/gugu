@@ -22,7 +22,7 @@ export type ChatConversationAccess = {
   errorOf: (chatId: string | null) => Error | null
 }
 const EMPTY: ConversationSnapshot = {
-  messageWindow: new ChatHistoryWindow().getSnapshot(), openSettled: false, openCovered: false, loading: false, memberReadSeqs: {}, memberJoinSeqs: {},
+  messageWindow: new ChatHistoryWindow().getSnapshot(), openSettled: false, loading: false, memberReadSeqs: {}, memberJoinSeqs: {},
 }
 
 /** Every surface observes the account's same conversation, with account read state and a presenter-owned history window. */
@@ -39,7 +39,7 @@ export function useChatConversation(chatId: string | null, access: ChatConversat
   const { messageWindow, memberReadSeqs, memberJoinSeqs } = state
   const { messages, hasOlder: hasMoreOlder } = messageWindow
   return { ...actions, setFollowingTail, messages, messageWindow, memberReadSeqs, memberJoinSeqs, hasMoreOlder,
-    loadingOlder: messageWindow.loading === 'older', loadingMessages: state.loading, messageWindowReady: state.openSettled, messageWindowCovered: state.openCovered,
+    loadingOlder: messageWindow.loading === 'older', loadingMessages: state.loading, messageWindowReady: state.openSettled,
     messagesError: access.errorOf(chatId) }
 }
 /** A viewport resolves its chat independently of whether the viewer has an inbox row for it. */

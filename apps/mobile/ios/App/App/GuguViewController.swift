@@ -269,7 +269,7 @@ public final class GuguDeviceIdentityPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc public func freeCreditsDeviceId(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            // nil until the device is unlocked after a restart; the claim retries later.
+            // nil until the device is unlocked after a restart; the claim asks again on the next launch.
             guard let id = UIDevice.current.identifierForVendor?.uuidString else {
                 call.reject("identifierForVendor unavailable", "unavailable")
                 return

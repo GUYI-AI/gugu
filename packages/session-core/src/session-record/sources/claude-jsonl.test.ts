@@ -72,6 +72,14 @@ function start(source: SessionRecordSource): Promise<ContentEntry[]> {
 }
 
 describe('claude jsonl 记录源', () => {
+  it('a source stopped while its start reads the record ends that start instead of reading on through its dropped reader', async () => {
+    const { root } = await stage();
+    const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] });
+    disposers.push(() => source.stop());
+
+    await expect(source.start({ onEntries: () => source.stop(), onReset: () => {} })).resolves.toBeUndefined();
+  });
+
   it.each([
     { status: 'failed', state: 'failed' },
     { status: 'killed', state: 'stopped' },

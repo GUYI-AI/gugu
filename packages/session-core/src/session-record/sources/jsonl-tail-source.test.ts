@@ -43,6 +43,21 @@ async function fixture() {
 }
 
 describe('shared JSONL record source', () => {
+  it('a source stopped while its start reads the record before the tail stops reading, and the start ends', async () => {
+    const { file, locator, events, format, keep } = await fixture();
+    await writeFile(file, '{"id":"first"}\n');
+    const prefixes = Promise.withResolvers<[]>();
+    const source = keep(createJsonlTailSource(locator, { tailDriver: 'external' }, { ...format, prefixes: () => prefixes.promise }));
+
+    const starting = source.start(events);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    source.stop();
+    prefixes.resolve([]);
+
+    await expect(starting).resolves.toBeUndefined();
+    expect(events.onEntries).not.toHaveBeenCalled();
+  });
+
   it('waits for native readiness and reads the first available file without a reset', async () => {
     const { file, locator, order, events, format, keep } = await fixture();
     const ready = Promise.withResolvers<void>();

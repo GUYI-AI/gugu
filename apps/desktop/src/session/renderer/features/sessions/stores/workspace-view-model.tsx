@@ -298,8 +298,7 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   initialize(): void {
     if (this._snapshotDisposer) return; // already active
 
-    const workspace = this._workspace;
-    if (!workspace) return; // defensive — should always have workspace when provisioned
+    const workspace = this._workspace!;
 
     const sessionData = this._sessionPageStore.data;
     const workspaceId = this._sessionPageStore.workspaceId!;

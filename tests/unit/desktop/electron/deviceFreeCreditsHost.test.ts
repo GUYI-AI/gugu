@@ -13,7 +13,7 @@ function loadCreditsWiring() {
   const getAuth = vi.fn<() => Promise<typeof auth | null>>().mockResolvedValue(auth)
   const provider = { getAuth }
   const officialServicesEnabled = vi.fn(() => true)
-  const claimDeviceFreeCredits = vi.fn(async (_deps: DeviceClaimDeps, _auth: typeof auth) => ({ status: 'granted', answered: true }))
+  const claimDeviceFreeCredits = vi.fn(async (_deps: DeviceClaimDeps, _auth: typeof auth) => 'granted')
   const rpc = vi.fn(async () => ({ data: 'granted', error: null }))
   const schema = vi.fn(() => ({ rpc }))
   const globals = {

@@ -35,8 +35,10 @@ import {
 } from '@shared/events/browserEvents';
 import { COMMANDS, type CommandId } from '@shared/commands';
 import { effectiveAliases, getEffectiveHotkey } from '@shared/effective-hotkey';
-import { isGoogleAuthUrl, userAgentForBrowserUrl } from './browser-user-agent';
+import { userAgentForBrowserUrl } from './browser-user-agent';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
+import { decideWindowOpen, isExternalHttpUrl } from './browser-window-open';
+import { browserMenuTarget, copyTextThenNotify } from './browser-context-menu';
 
 type BrowserPlacement = { window: () => BrowserWindow | null; origin: () => { x: number; y: number } };
 
@@ -307,15 +309,15 @@ export class BrowserWebContentsRegistry {
     placement: BrowserPlacement
   ): void {
     webContents.setWindowOpenHandler((details) => {
-      if (webContents.isDestroyed() || !isSupportedBrowserNavigationUrl(details.url)) return { action: 'deny' };
-      if (details.disposition === 'new-window' && isAllowedAuthPopupUrl(details.url)) {
+      const decision = webContents.isDestroyed() ? 'deny' : decideWindowOpen(details);
+      if (decision === 'window') {
         // window.open popups (OAuth sign-in flows) need a real child window in
         // the same partition so window.opener/postMessage keep working.
         return { action: 'allow', overrideBrowserWindowOptions: BROWSER_POPUP_WINDOW_OPTIONS };
       }
       const sourceBrowserId = this.browserIdByWebContentsId.get(webContents.id);
       const keepOpened = this.keepOpenedPage;
-      if (!sourceBrowserId || !isExternalHttpUrl(details.url) || !keepOpened) return { action: 'deny' };
+      if (decision === 'deny' || !sourceBrowserId || !keepOpened) return { action: 'deny' };
       // @@@opened-page-tab - the page the site opened becomes a sibling tab, as itself: Chromium creates it in the
       // opener's browsing context, so window.opener / postMessage keep working (a sign-in popup can report back).
       // Loading the URL into a fresh tab instead cuts the opener and breaks every popup sign-in but the ones above.
@@ -389,7 +391,7 @@ export class BrowserWebContentsRegistry {
       clearWebviewSelection(webContents);
     }
 
-    const target = getBrowserContextTarget(params);
+    const target = browserMenuTarget(params);
     const openInNewTab = (url: string) => {
       const sourceBrowserId = this.browserIdByWebContentsId.get(webContents.id);
       if (sourceBrowserId) events.emit(browserOpenInNewTabChannel, { sourceBrowserId, url });
@@ -449,34 +451,13 @@ async function clearPartitionBrowsingData(
   }
 }
 
-/**
- * @@@electron44-clipboard (#4394) — electron 44 起 clipboard.writeText 返回 Promise。
- * 下面这些调用点都在**同步**的事件/菜单回调里,整条链改 async 代价过大;但两件事不能将就:
- *   · 顺序 —— 「已复制」的广播必须等写入真的落地再发,先 emit 会让 UI 报了成功而剪贴板还是旧内容;
- *   · rejection —— 裸调用的失败会变成 unhandled rejection,一声不响。
- * 所以统一走这里:成功才跑 onCopied,失败记 error。
- */
-function copyTextThenNotify(text: string, onCopied?: () => void): void {
-  void clipboard.writeText(text).then(
-    () => onCopied?.(),
-    (error: unknown) => {
-      log.error('clipboard.writeText failed', { error: String(error) });
-    },
-  );
-}
-
 function hardenBrowserPopupWindow(window: BrowserWindow): void {
   const webContents = window.webContents;
 
-  webContents.setWindowOpenHandler(({ url, disposition }) => {
-    if (!isSupportedBrowserNavigationUrl(url)) {
-      return { action: 'deny' };
-    }
-    if (disposition === 'new-window' && isAllowedAuthPopupUrl(url)) {
-      return { action: 'allow', overrideBrowserWindowOptions: BROWSER_POPUP_WINDOW_OPTIONS };
-    }
-    return { action: 'deny' };
-  });
+  webContents.setWindowOpenHandler(({ url, disposition }) =>
+    decideWindowOpen({ url, disposition, fromPopup: true }) === 'window'
+      ? { action: 'allow', overrideBrowserWindowOptions: BROWSER_POPUP_WINDOW_OPTIONS }
+      : { action: 'deny' });
 
   webContents.on('did-create-window', (child) => {
     hardenBrowserPopupWindow(child);
@@ -521,36 +502,6 @@ export function isSamePreviewNavigation(currentUrl: string, targetUrl: string): 
   } catch {
     return false;
   }
-}
-
-function isExternalHttpUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
-function isAllowedAuthPopupUrl(url: string): boolean {
-  if (isGoogleAuthUrl(url)) return true;
-  try {
-    const parsed = new URL(url);
-    if (parsed.hostname.toLowerCase() !== 'github.com') return false;
-    return parsed.pathname === '/login' || parsed.pathname === '/login/oauth/authorize';
-  } catch {
-    return false;
-  }
-}
-
-function getBrowserContextTarget(
-  params: Electron.ContextMenuParams
-): { kind: 'link' | 'image'; url: string } | null {
-  if (params.mediaType === 'image' && isExternalHttpUrl(params.srcURL)) {
-    return { kind: 'image', url: params.srcURL };
-  }
-  if (isExternalHttpUrl(params.linkURL)) return { kind: 'link', url: params.linkURL };
-  return null;
 }
 
 type ParsedShortcut = {

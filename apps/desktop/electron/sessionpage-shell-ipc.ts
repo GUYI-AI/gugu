@@ -161,7 +161,10 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     readAuth,
     ownedAgentsChanged,
   } = deps
-  ipcMain.handle('sessionpage:owned-agents-changed', () => ownedAgentsChanged())
+  ipcMain.handle('sessionpage:owned-agents-changed', (_event, change?: unknown) => {
+    if (change === 'removed') deviceRuntimeHost()?.notifyAgentRemoval()
+    return ownedAgentsChanged()
+  })
   ipcMain.handle('sessionpage:agent-context', async (_event, agentUserId: unknown) => {
     const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
     if (!target) return null

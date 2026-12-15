@@ -395,7 +395,8 @@ describe('App workspace file operations', () => {
     const { files, publishFile } = fixture();
     expect(await files.upload(CHAT, [upload], { asAgent: ACTOR, keep: 'temporary' })).toMatchObject([{ id: IMAGE, clashWith: null }]);
     expect(backend.place).toHaveBeenCalledWith(expect.objectContaining({ chat_id: CHAT, keep: 'temporary', file_name: 'front.png' }));
-    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { ...upload }, null, ACTOR);
+    // An App's upload names no folder: the top, said as "" (never left out, which is the attachments folder).
+    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { ...upload }, '', ACTOR);
 
     expect(await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedUpdatedAt: AT })).toMatchObject({ id: IMAGE, updatedAt: LATER });
     expect(backend.place).toHaveBeenCalledWith(expect.objectContaining({ item_id: IMAGE, expected_updated_at: AT }));
@@ -428,7 +429,7 @@ describe('App workspace file operations', () => {
     const { files, publishFile } = fixture();
     publishFile.mockResolvedValueOnce({ ...image, kind: 'file', updated_at: LATER });
     expect(await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedUpdatedAt: AT })).toMatchObject({ updatedAt: LATER });
-    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { name: 'front.png', contentType: 'image/png', bytes: upload.bytes }, FOLDER, ACTOR, { next: { itemId: IMAGE, expectedAt: AT } });
+    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { name: 'front.png', contentType: 'image/png', bytes: upload.bytes }, undefined, ACTOR, { next: { itemId: IMAGE, expectedAt: AT } });
     expect(backend.place).not.toHaveBeenCalled();
 
     publishFile.mockRejectedValueOnce(new Error('File revision conflict'));

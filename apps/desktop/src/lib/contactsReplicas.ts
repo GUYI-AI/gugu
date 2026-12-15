@@ -3,7 +3,7 @@ import { contactsService } from './contacts'
 import { listGroupInvitations, type GroupInvitation } from './groupInvitations'
 import { listManagedGroupJoinRequests, type ManagedGroupJoinRequest } from './groupJoinRequests'
 import { joinRequestIdentityIds } from './groupAgentJoin'
-import { askingPeople } from './displayIdentity'
+import { askPeople } from './displayIdentity'
 import { readDisplayIdentities, readRequiredDisplayIdentities } from './identityReadAdapter'
 import { openedImRepository } from './imRepository'
 import { replica, type Replica } from './replica'
@@ -17,8 +17,9 @@ import { replica, type Replica } from './replica'
  * model: a surface that asks whether one person is a friend does not read every friend's row.
  */
 /** The people these rows name, each of whom must be there (a row of one who is not cannot be drawn). */
-function readRequiredPeople(owner: string, ids: readonly string[]): Promise<void> {
-  return askingPeople(async (sent) => { await (await openedImRepository(owner)).putIdentities(await readRequiredDisplayIdentities(ids), sent) })
+async function readRequiredPeople(owner: string, ids: readonly string[]): Promise<void> {
+  const sent = askPeople()
+  await (await openedImRepository(owner)).putIdentities(await readRequiredDisplayIdentities(ids), sent)
 }
 
 /** My friends' ids. Whether one person is a friend is asked of this: ❌ the rows of all of them. */
@@ -38,12 +39,11 @@ export const friends = replica({
   toldBy: 'log',
   read: async (owner: string): Promise<string[]> => {
     const ids = await friendIds.fetch()
-    return askingPeople(async (sent) => {
-      // Legacy Agent-human friendship rows are intentionally not migrated or treated as contacts.
-      const people = (await readDisplayIdentities(ids)).filter((row) => row.type === 'human')
-      await (await openedImRepository(owner)).putIdentities(people, sent)
-      return people.map((row) => row.id)
-    })
+    const sent = askPeople()
+    // Legacy Agent-human friendship rows are intentionally not migrated or treated as contacts.
+    const people = (await readDisplayIdentities(ids)).filter((row) => row.type === 'human')
+    await (await openedImRepository(owner)).putIdentities(people, sent)
+    return people.map((row) => row.id)
   },
 })
 
@@ -128,11 +128,12 @@ export const userSearch = replica({
   name: 'userSearch',
   scope: 'account',
   keep: 0,
-  read: (owner: string, query: string): Promise<ContactUser[]> => askingPeople(async (sent) => {
+  read: async (owner: string, query: string): Promise<ContactUser[]> => {
+    const sent = askPeople()
     const found = await contactsService.searchUsers(query)
     await (await openedImRepository(owner)).putIdentities(found, sent)
     return found
-  }),
+  },
 })
 
 /**
