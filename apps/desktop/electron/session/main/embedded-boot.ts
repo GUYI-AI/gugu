@@ -55,7 +55,7 @@ export type { SessionHostCopy } from './core/host-copy'
 export { setSessionHostLocale } from './core/host-locale'
 export { startNativeConversationInboxHost } from './core/sessions/native-conversation-inbox'
 import 'node:perf_hooks' // load order only: used by ./boot-shutdown
-import { app, BrowserWindow, MessageChannelMain, webContents, type IpcMain, type WebContents } from 'electron'
+import { app, BrowserWindow, MessageChannelMain, type IpcMain } from 'electron'
 import { installDevicePaneRelay } from './host-ws/device-pane-relay'
 import { installDeviceSessionHost } from './host-ws/device-session-host'
 import {
@@ -359,16 +359,6 @@ export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
   if (HEADLESS_SERVER) setRemotePaneOpener(sharedRemotePaneRoute())
   // #1607 桌面:别的电脑正看着这台机器上的任务时,App 的任务页签也推给它们(本机面板照开)。
   else setRemoteSessionViewers(sharedRemotePaneRoute())
-  const { releaseWorkspaceWatches } = await import('./core/files/file-system/workspace-watches')
-  const followWindow = (contents: WebContents) => {
-    const sender = contents.id
-    const release = () => releaseWorkspaceWatches(sender)
-    contents.once('destroyed', release)
-    contents.on('render-process-gone', release)
-    contents.on('did-navigate', release)
-  }
-  webContents.getAllWebContents().forEach(followWindow)
-  app.on('web-contents-created', (_event, contents) => followWindow(contents))
   const electronIpc = createElectronHostIpc({ ipcMain, BrowserWindow, MessageChannelMain })
   // @@@task-web-host 方案 A:桌面 app 额外对浏览器开一个 WebSocket 口。owner 09-03 硬约束——这个口等于
   // 「操纵本机 agent 与 shell」,**对安装用户必须不可用**:打包版永远不起;dev 也要显式开关。
