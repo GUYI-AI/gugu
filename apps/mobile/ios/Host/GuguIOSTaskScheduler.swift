@@ -26,7 +26,7 @@ final class GuguIOSTaskScheduler {
     let projection: GuguJavaScriptRuntime
     private let messages: GuguIOSMessageBridge
     private let check: () throws -> Void
-    private let checkPresence: (String) throws -> Void
+    private let checkTerminalPresence: () throws -> Void
     private let executor: () -> GuguNativeToolExecutor
     private let modelTransport: (GuguNativeModelLease) throws -> GuguModelCompleting
     private let changed: () -> Void
@@ -46,26 +46,25 @@ final class GuguIOSTaskScheduler {
         self.check = check; self.executor = executor; self.changed = changed; self.modelTransport = modelTransport
         self.sourceAuthorization = sourceAuthorization
         messages = GuguIOSMessageBridge(store: store, broker: broker, check: check)
-        let authorize = { (status: String) in
-            if status == "idle" || status == "error" { try checkTerminalPresence() }
-            else { try check() }
-        }
-        self.checkPresence = authorize
+        self.checkTerminalPresence = checkTerminalPresence
         // Only the owner-scoped projection can write presence. A task's JS
         // context never receives this transport or the owner's credentials.
         projection = try GuguJavaScriptRuntime(asset: runtime.asset, expectedSHA256: runtime.sha256, request: { request, reply in
             do {
-                guard request.method == "runtimeState", let id = request.payload["p_agent_user_id"] as? String,
-                      let status = request.payload["p_agent_status"] as? String else {
+                guard request.method == "runtimeState", let args = request.payload["args"] as? [String: Any],
+                      let id = args["p_agent_user_id"] as? String, let final = request.payload["final"] as? Bool,
+                      !final || args["p_activity_status"] as? String == "idle" else {
                     throw Self.failure("invalid_args", "Invalid phone presence request")
                 }
-                try authorize(status)
                 guard let agent = try store.record("agents", id: id), agent["ownerId"] as? String == store.binding.ownerId,
                       agent["deviceId"] as? String == store.binding.deviceId else {
                     throw Self.failure("not_granted", "Presence must belong to this phone")
                 }
-                broker.perform(.runtimeState(request.payload), binding: store.binding) { result in
-                    do { _ = try result.get(); try authorize(status); reply(["ok": true]) }
+                // Gate new requests only. The broker verifies the original binding
+                // on return, even if Stop closed admission while HTTP was in flight.
+                try (final ? checkTerminalPresence : check)()
+                broker.perform(.runtimeState(args), binding: store.binding) { result in
+                    do { _ = try result.get(); reply(["ok": true]) }
                     catch { reply(Self.envelope(error)) }
                 }
             } catch { reply(Self.envelope(error)) }
@@ -116,7 +115,7 @@ final class GuguIOSTaskScheduler {
         NSLog("Gugu iOS presence write failed (%@)", (error as? GuguHostFailure)?.code ?? "presence_failed")
     }
 
-    private func report(_ id: String, snapshot: [String: Any]? = nil, tool: String? = nil, completion: ((Result<Void, Error>) -> Void)? = nil) {
+    private func report(_ id: String, snapshot: [String: Any]? = nil, tool: String? = nil, final: Bool = false, completion: ((Result<Void, Error>) -> Void)? = nil) {
         let finish: (Result<Void, Error>) -> Void = { result in
             if let completion { completion(result) }
             else if case .failure(let error) = result { Self.reportFailure(error) }
@@ -125,8 +124,8 @@ final class GuguIOSTaskScheduler {
             guard let status = try (snapshot ?? store.record("agents", id: id))?["status"] as? String else {
                 throw Self.failure("stale_context", "Phone agent is unavailable")
             }
-            try checkPresence(status)
-            var input: [String: Any] = ["agentUserId": id, "status": status]
+            try (final ? checkTerminalPresence : check)()
+            var input: [String: Any] = ["agentUserId": id, "status": status, "final": final]
             if let tool { input["tool"] = tool }
             try projection.reportPresence(input) { answer in
                 if answer["ok"] as? Bool == true { finish(.success(())) }
@@ -396,6 +395,7 @@ final class GuguIOSTaskScheduler {
     func quiesce(completion: @escaping (Result<Void, Error>) -> Void) { finishStop(settleRemote: false, completion: completion) }
     private func finishStop(settleRemote: Bool, completion: @escaping (Result<Void, Error>) -> Void) {
         queue.async {
+            if self.retired { completion(.success(())); return }
             self.stopped = true
             self.running = nil
             var first: Error?
@@ -420,7 +420,7 @@ final class GuguIOSTaskScheduler {
                 if settleRemote {
                     for (id, agent) in agents where agent["status"] as? String != "archived" {
                         drain.enter()
-                        self.report(id, snapshot: agent, completion: finished)
+                        self.report(id, snapshot: agent, final: true, completion: finished)
                     }
                 }
             } catch { if first == nil { first = error } }

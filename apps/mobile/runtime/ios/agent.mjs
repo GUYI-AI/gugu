@@ -159,21 +159,21 @@ async function run(command) {
 // One publisher per owner-bound projection runtime. A queued write re-reads the
 // current agent after the preceding write completes, including a late idle edge.
 const readings = new Map()
-const report = createPhoneAgentReporter(createAgentRuntimeStateWriter({
+const report = createPhoneAgentReporter((state, final) => createAgentRuntimeStateWriter({
   rpc: async (_, args) => {
-    await native('runtimeState', args)
+    await native('runtimeState', { args, final })
     return { error: null }
   },
-}), () => 'iOS')
+})(state), () => 'iOS')
 
 globalThis.GuguIOSRuntime = Object.freeze({
   presence(id, json) {
-    const { agentUserId, status, tool } = JSON.parse(json)
+    const { agentUserId, status, tool, final } = JSON.parse(json)
     const agent = readings.get(agentUserId) ?? { agentUserId }
     readings.set(agentUserId, agent)
     agent.status = status
     if (tool) recordPhoneToolStart(agent, tool)
-    void report(agent).then(
+    void report(agent, { final }).then(
       () => __guguNativeProjection(id, JSON.stringify({ ok: true })),
       error => __guguNativeProjection(id, JSON.stringify({ ok: false, code: error.code ?? 'presence_failed', message: error.message })),
     )

@@ -37,40 +37,56 @@ private final class Executor: GuguNativeToolExecutor {
     func validateAccess(_ control: GuguNativeToolControl) throws { try control.checkActive() }
     func execute(_ request: GuguNativeToolRequest, control: GuguNativeToolControl, completion: @escaping ([String: Any]) -> Void) { completion(["ok": false, "code": "fixture", "message": "No calendar execution in this test"]) }
 }
+private final class HeldModel: GuguModelCompleting {
+    let started = DispatchSemaphore(value: 0)
+    func complete(id: String, context: GuguHostContext, body: [String: Any], completion: @escaping ([String: Any]) -> Void) {
+        started.signal()
+    }
+    func cancel(id: String) {}
+}
+
 private final class StopTransport {
-    enum Mode: String, CaseIterable { case lostIdle, lostWithdrawal, pendingBatch }
+    enum Mode: String, CaseIterable {
+        case ackBeforeStop, ackDuringStop, lostBeforeStop, lostDuringStop, rejectedDuringStop, stopBeforeSend
+        case lostIdle, lostWithdrawal, pendingBatch
+    }
+    enum Held: Hashable { case command, presence, terminal }
     let mode: Mode
     let binding: GuguIOSHostBinding
     let agent = UUID().uuidString.lowercased()
     private let initial = UUID().uuidString.lowercased(), next = UUID().uuidString.lowercased()
     private let lock = NSRecursiveLock()
-    private var didFail = false
-    let heldCommand = DispatchSemaphore(value: 0), heldIdle = DispatchSemaphore(value: 0), claimed = DispatchSemaphore(value: 0)
-    private var releaseCommand: (() -> Void)?, releaseIdle: (() -> Void)?
-    private var armed = false
-    private(set) var idleReceipts = 0
+    private var replies: [Held: () -> Void] = [:]
+    private var writes: [String] = []
+    private var didFail = false, armed = false
+    let claimed = DispatchSemaphore(value: 0)
     init(_ mode: Mode, _ binding: GuguIOSHostBinding) { self.mode = mode; self.binding = binding }
-
+    var committed: [String] { lock.lock(); defer { lock.unlock() }; return writes }
     func arm() { lock.lock(); armed = true; lock.unlock() }
-    func release(first: Bool) {
-        lock.lock()
-        let reply = first ? releaseCommand : releaseIdle
-        if first { releaseCommand = nil } else { releaseIdle = nil }
-        lock.unlock()
+    func held(_ kind: Held) -> Bool { lock.lock(); defer { lock.unlock() }; return replies[kind] != nil }
+    func release(_ kind: Held) {
+        lock.lock(); let reply = replies.removeValue(forKey: kind); lock.unlock()
         reply?()
     }
     func send(_ request: URLRequest, _ done: @escaping (Data?, URLResponse?, Error?) -> Void) {
         lock.lock(); defer { lock.unlock() }
         let url = request.url!
         let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        func respond(_ value: Any) {
+        func respond(_ value: Any, _ status: Int = 200) {
             done(try! JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]),
-                 HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil), nil)
+                 HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil), nil)
         }
         switch url.lastPathComponent {
         case "runtime_instance_heartbeat": respond(NSNull())
         case "recover_orphaned_device_commands": respond(0)
         case "pull_agent_inbox_v2": respond([Any]())
+        case "active_users": respond([["id": agent, "type": "agent", "owner_user_id": binding.ownerId, "device_id": binding.deviceId]])
+        case "model-access":
+            if body["action"] as? String == "issue" {
+                respond(["session_id": UUID().uuidString.lowercased(), "protocol": "openai-chat-completions",
+                         "relay_url": "https://model.invalid", "token": "synthetic", "model": "fixture",
+                         "expires_at": ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))])
+            } else { respond(["ok": true]) }
         case "fetch_fair_pending_device_commands":
             guard mode == .pendingBatch, armed else { respond([Any]()); return }
             armed = false
@@ -80,17 +96,33 @@ private final class StopTransport {
             if url.query?.contains(initial) == true {
                 let row: [String: Any] = ["id": initial, "type": "agent.deliver", "device_id": binding.deviceId, "status": "done",
                     "payload": ["agent_user_id": agent], "result": ["agent_user_id": agent, "delivered": true]]
-                releaseCommand = { respond([row]) }; heldCommand.signal()
+                replies[.command] = { respond([row]) }
             } else {
                 respond([["id": next, "type": "agent.create", "device_id": binding.deviceId, "status": "pending"]])
             }
         case "set_agent_runtime_state":
-            guard body["p_agent_user_id"] as? String == agent, body["p_agent_status"] as? String == "idle" else {
+            guard body["p_agent_user_id"] as? String == agent, let status = body["p_agent_status"] as? String,
+                  ["working": "running", "idle": "idle"][status] == body["p_activity_status"] as? String else {
                 done(nil, nil, URLError(.badServerResponse)); return
             }
-            if mode == .lostIdle, !didFail { didFail = true; done(nil, nil, URLError(.timedOut)); return }
-            if mode == .pendingBatch { releaseIdle = { respond(NSNull()) }; heldIdle.signal(); return }
-            idleReceipts += 1; respond(NSNull())
+            // Commit independently of releasing the HTTP receipt.
+            if status == "working" {
+                if mode != .rejectedDuringStop { writes.append(status) }
+                replies[.presence] = { [mode] in
+                    if mode == .lostBeforeStop || mode == .lostDuringStop { done(nil, nil, URLError(.timedOut)) }
+                    else { respond(NSNull(), mode == .rejectedDuringStop ? 503 : 200) }
+                }
+            } else if writes.isEmpty {
+                writes.append(status)
+                if mode == .stopBeforeSend { replies[.presence] = { respond(NSNull()) } }
+                else { respond(NSNull()) }
+            } else if mode == .lostIdle, !didFail {
+                didFail = true; done(nil, nil, URLError(.timedOut))
+            } else {
+                writes.append(status)
+                if mode == .pendingBatch { replies[.terminal] = { respond(NSNull()) } }
+                else { respond(NSNull()) }
+            }
         case "gugu_devices":
             if request.httpMethod == "PATCH", mode == .lostWithdrawal, !didFail {
                 didFail = true; done(nil, nil, URLError(.networkConnectionLost)); return
@@ -102,7 +134,7 @@ private final class StopTransport {
 }
 
 private func testStop(_ mode: StopTransport.Mode, root: URL, runtime: GuguPackagedRuntime, binding: GuguIOSHostBinding) throws {
-    let cloud = StopTransport(mode, binding), dir = root.appendingPathComponent(mode.rawValue)
+    let cloud = StopTransport(mode, binding), model = HeldModel(), dir = root.appendingPathComponent(mode.rawValue)
     let access = GuguIOSOwnerAccess(root: dir.appendingPathComponent("owner"), verifiedIdentity: { binding },
         requireOwnerUI: {}, calendarHasFullAccess: { false }, revokeCalendarAccess: { _ in })
     let service = try GuguIOSHostService(root: dir.appendingPathComponent("service"), runtime: runtime,
@@ -113,39 +145,83 @@ private func testStop(_ mode: StopTransport.Mode, root: URL, runtime: GuguPackag
             return .init(binding: expected, accessToken: "synthetic", expiresAt: Date().addingTimeInterval(3600))
         }, executor: { _ in Executor() },
         deviceMetadata: { ["label": "Phone", "hostname": "fixture", "osName": "iOS", "tier": "mobile"] },
-        brokerSend: cloud.send, socketFactory: { _ in Socket(acknowledge: false) })
+        brokerSend: cloud.send, socketFactory: { _ in Socket(acknowledge: false) }, modelTransport: { _ in model })
     let input = ["expectedBinding": ["ownerId": binding.ownerId, "deviceId": binding.deviceId, "installationId": binding.installationId]]
     let backend = service.backend
     let _: [String: Any] = try wait { service.configure(input, completion: $0) }
     try eventually("Initial reconciliation stalled") { backend.queue.sync {
         backend.inboxHealthy && !backend.heartbeatRunning && !backend.commandRunning && !backend.inboxRunning
     } }
-    try backend.queue.sync {
+    let (scheduler, agent) = try backend.queue.sync { () throws -> (GuguIOSTaskScheduler, [String: Any]) in
         backend.heartbeatTimer?.cancel()
         _ = try backend.store!.admit("agents", id: cloud.agent, fingerprint: "test") {
             ["agentUserId": cloud.agent, "ownerId": binding.ownerId, "deviceId": binding.deviceId,
-             "sessionId": UUID().uuidString.lowercased(), "status": "working"]
+             "sessionId": UUID().uuidString.lowercased(), "contextEpoch": UUID().uuidString.lowercased(),
+             "modelId": "catalog-id", "displayName": "Fixture", "chatId": UUID().uuidString, "status": "idle"]
         }
-        if mode == .pendingBatch { cloud.arm(); backend.commandTick() }
+        return (backend.scheduler!, try backend.store!.record("agents", id: cloud.agent)!)
     }
-    func stop() throws -> [String: Any] { try wait { service.stopHost(input, completion: $0) } }
+    if mode == .stopBeforeSend {
+        // Keep Working queued behind the first idle until admission closes.
+        scheduler.establish(agent) { _ in }
+        try eventually("Initial idle was never sent") { cloud.held(.presence) }
+    } else {
+        let established: Result<Void, Error> = try wait { scheduler.establish(agent, completion: $0) }
+        try established.get()
+    }
+    try require(cloud.committed == ["idle"], "Missing initial idle")
+    let admitted: Result<Void, Error> = try wait {
+        scheduler.admit(agent: agent, text: "Run until stopped", id: UUID().uuidString.lowercased(), completion: $0)
+    }
+    try admitted.get()
+    try require(model.started.wait(timeout: .now() + 5) == .success, "Pi did not start")
+    try eventually("No in-flight presence") { cloud.held(.presence) }
+    let during = [.ackDuringStop, .lostDuringStop, .rejectedDuringStop, .stopBeforeSend].contains(mode)
+    if !during {
+        cloud.release(.presence)
+        _ = try scheduler.projection.diagnostics() // the JSC queue has handled the receipt
+    }
     if mode == .pendingBatch {
-        try require(cloud.heldCommand.wait(timeout: .now() + 5) == .success, "First command was never read")
-        let finished = DispatchSemaphore(value: 0)
-        var reply: [String: Any]?
-        service.stopHost(input) { reply = $0; finished.signal() }
-        try require(cloud.heldIdle.wait(timeout: .now() + 5) == .success, "Terminal idle was never sent")
-        cloud.release(first: true)
+        backend.queue.sync { cloud.arm(); backend.commandTick() }
+        try eventually("First command was never read") { cloud.held(.command) }
+    }
+    let finished = DispatchSemaphore(value: 0)
+    var reply: [String: Any]?
+    service.stopHost(input) { reply = $0; finished.signal() }
+    if during {
+        try eventually("Stop did not close admission") { backend.queue.sync { backend.stopped } }
+        // Cross the scheduler and JSC queues in order. Terminal idle is now
+        // queued behind the earlier write, whose HTTP response is still held.
+        _ = scheduler.healthFailure()
+        _ = try scheduler.projection.diagnostics()
+        try require(finished.wait(timeout: .now()) == .timedOut, "Stop skipped the outstanding write")
+        cloud.release(.presence)
+    }
+    if mode == .pendingBatch {
+        try eventually("Terminal idle was never sent") { cloud.held(.terminal) }
+        cloud.release(.command)
         let claimed = cloud.claimed.wait(timeout: .now() + 1) == .success
         try require(finished.wait(timeout: .now()) == .timedOut, "Stop returned without the idle receipt")
-        cloud.release(first: false)
-        try require(finished.wait(timeout: .now() + 5) == .success && reply?.isEmpty == true, "Stop did not finish after the receipt")
+        cloud.release(.terminal)
         try require(!claimed, "Claimed a second command while waiting for the terminal idle receipt")
-    } else {
-        try require(try stop()["error"] != nil, "Injected stop failure was lost")
+    }
+    try require(finished.wait(timeout: .now() + 5) == .success, "Stop never completed")
+    func stop() throws -> [String: Any] { try wait { service.stopHost(input, completion: $0) } }
+    let failed = reply?["error"] != nil
+    let expectedFailure = mode == .lostIdle || mode == .lostWithdrawal
+    if failed {
         let retried = try stop()
         try require(retried.isEmpty, "Second stop failed: \((retried["error"] as? [String: Any])?["code"] ?? "unknown")")
-        try require(cloud.idleReceipts == 1, "Missing or duplicate terminal idle receipt")
+    }
+    let trace = cloud.committed
+    try require(trace.last == "idle", "Cloud still busy after Stop (first failure=\(failed)): \(trace)")
+    try require(failed == expectedFailure, "Wrong stop result for \(mode): \(trace)")
+    if mode == .stopBeforeSend || mode == .rejectedDuringStop {
+        try require(trace == ["idle", "idle"], "Stop must commit final idle without admitting queued Working: \(trace)")
+    } else {
+        try require(trace == ["idle", "working", "idle"], "Unexpected committed states: \(trace)")
+    }
+    if expectedFailure {
         let reopened: [String: Any] = try wait { service.configure(input, completion: $0) }
         try require(reopened["ownerId"] as? String == binding.ownerId, "Stop retry did not allow restart")
         try require(try stop().isEmpty, "Reopened host could not stop")
