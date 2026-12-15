@@ -28,6 +28,29 @@ export function signOutStored(dataDir: string): void {
 }
 
 /**
+ * The sign-out process (first line `signOut: true`): a process of the account as its account process is, so it holds the
+ * account's lock while it removes the sign-in (no account process of it can be running), and its control channel's end
+ * stops it — with its window gone (or stopping it) before it began, it removes nothing (`stopped`). `windowGone`: the
+ * control channel has ended.
+ */
+export async function signOutAlone(
+  dataDir: string,
+  windowGone: () => Promise<boolean>,
+  lock: { acquire(dataDir: string): boolean; release(): void },
+): Promise<'signed-out' | 'stopped'> {
+  if (await windowGone()) return 'stopped'
+  // No directory, no sign-in stored in it.
+  if (!fs.existsSync(dataDir)) return 'signed-out'
+  if (!lock.acquire(dataDir)) throw new Error('desktop-account: the account is running, so its sign-in was not removed')
+  try {
+    signOutStored(dataDir)
+  } finally {
+    lock.release()
+  }
+  return 'signed-out'
+}
+
+/**
  * What the account process tells the window, one JSON line each on its report channel (file descriptor 3; stdout and
  * stderr are its log): `needs-grant` (grantIfSignedOut) before it serves, then `ready` once it serves (with its socket),
  * `failed` if it cannot; `device` (reportDeviceToWindow) once its device row is known.

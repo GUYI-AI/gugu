@@ -1176,14 +1176,19 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
 }
 
 function stopDesktopOwnedResources(): Promise<void> {
-  return Promise.all([accountProcessHost?.stopAll(), runDesktopOwnedShutdown({
+  // Every stop runs to its end before the quit goes on (the account processes are stopped even when another part
+  // fails); then what failed is reported.
+  return Promise.allSettled([accountProcessHost?.stopAll(), runDesktopOwnedShutdown({
     projectionDeviceRuntime,
     reportShutdownPhase,
     setLocalSessionActionDispatcher,
     state,
     deviceActionsRuntimeInstance,
     tunnelEndpoint: serverTunnelHost.currentEndpoint,
-  })]).then(() => undefined)
+  })]).then((results) => {
+    const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : [])
+    if (failures.length > 0) throw failures.length === 1 ? failures[0] : new AggregateError(failures, 'desktop resources did not stop cleanly')
+  })
 }
 
 const startDesktop = createDesktopReadyStages({

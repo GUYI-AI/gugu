@@ -47,7 +47,7 @@ export function createProcessClosureHost(input: {
   const secrets = windowClosureSecrets(input.userData, input.seal)
   return createClosureHost({
     async retireLocal(owner) {
-      // The one-shot sign-out also creates the directory. Fence it before removing the account.
+      // Fence new work and drain the account slot before removing anything the process can touch.
       await processes.markDeleted(owner)
       rmSync(signedOutRecord(input.userData, owner), { force: true })
       rmSync(accountDirectory(input.userData, owner), { recursive: true, force: true })

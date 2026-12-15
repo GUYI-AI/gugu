@@ -14,40 +14,54 @@ import {
 import type { MintGrant } from '../../../../apps/desktop/electron/server/ssh-install/runner'
 import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../../../../apps/desktop/electron/runtime-quit'
 
-// A stand-in for the server entry's `desktop-account` command, speaking its protocol: the first stdin line; a sign-out
-// process (`signOut: true`) removes the stored sign-in and its renewal slot, writes the mark and exits 0
-// (FAKE_SIGNOUT_CODE otherwise, 7 the first time with FAKE_SIGNOUT_FAIL_ONCE, never with FAKE_SIGNOUT_HANG); `needs-grant` on file descriptor 3 when no sign-in is
-// stored and the grant as the next line; then `ready` (or `failed`, FAKE_FAIL), FAKE_REPORT_MS later, and `device` (its
-// own pid in the id: each process is told apart) FAKE_DEVICE_MS after that. Machine facts may follow; the end of stdin stops
-// it (143), FAKE_STOP_MS later, or never (FAKE_IGNORE_EOF: it is killed). Every start appends to starts.log.
+// A stand-in for the server entry's `desktop-account` command, speaking its protocol: the first stdin line. An account
+// process holds the account's lock (fake.lock, its pid) while it runs; reports `needs-grant` on file descriptor 3 when no
+// sign-in is stored and takes the grant as the next line; then `ready` (or `failed`, FAKE_FAIL), FAKE_REPORT_MS later,
+// and `device` (its own pid in the id: each process is told apart) FAKE_DEVICE_MS after that, and exits by itself
+// FAKE_CRASH_MS after that if set. Machine facts may follow; the end of stdin stops it (143), FAKE_STOP_MS later, or never
+// (FAKE_IGNORE_EOF: it is killed). Every start appends to starts.log.
+// A sign-out process (`signOut: true`) writes sign-out-started, and FAKE_SIGNOUT_DELAY_MS later (a slow start) does its
+// work — unless its stdin ended meanwhile (143, nothing removed), or the account's lock is held by a live process (9):
+// removes the stored sign-in and its renewal slot, writes the mark and exits 0 (FAKE_SIGNOUT_CODE before removing
+// anything otherwise, 7 the first time with FAKE_SIGNOUT_FAIL_ONCE, never with FAKE_SIGNOUT_HANG).
 const FAKE_SERVER = `
 const fs = require('node:fs'), path = require('node:path'), readline = require('node:readline')
-let input = null, waitingGrant = false
+let input = null, waitingGrant = false, stdinEnded = false
 const session = () => path.join(input.directory, 'server-session.enc')
+const lockFile = () => path.join(input.directory, 'fake.lock')
+const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 const serve = () => setTimeout(() => {
   if (process.env.FAKE_FAIL) return fs.writeSync(3, JSON.stringify({ event: 'failed', error: 'EADDRINUSE' }) + '\\n')
   fs.writeSync(3, JSON.stringify({ event: 'ready', socket: '/run/' + input.account + '.sock' }) + '\\n')
   setTimeout(() => fs.writeSync(3, JSON.stringify({ event: 'device', deviceId: 'device-of-' + input.account + '-' + process.pid }) + '\\n'), Number(process.env.FAKE_DEVICE_MS || 0))
   if (process.env.FAKE_CRASH_MS) setTimeout(() => process.exit(5), Number(process.env.FAKE_CRASH_MS))
 }, Number(process.env.FAKE_REPORT_MS || 0))
+const signOut = (line) => {
+  if (stdinEnded) process.exit(143)
+  if (process.env.FAKE_SIGNOUT_HANG) return setInterval(() => undefined, 1000)
+  if (process.env.FAKE_SIGNOUT_FAIL_ONCE && !fs.existsSync(path.join(input.directory, 'sign-out-failed-once'))) {
+    fs.writeFileSync(path.join(input.directory, 'sign-out-failed-once'), '')
+    process.exit(7)
+  }
+  fs.writeFileSync(path.join(input.directory, 'sign-out-line.json'), line)
+  if (process.env.FAKE_SIGNOUT_CODE) process.exit(Number(process.env.FAKE_SIGNOUT_CODE))
+  if (fs.existsSync(lockFile()) && alive(Number(fs.readFileSync(lockFile(), 'utf8')))) process.exit(9)
+  fs.rmSync(session(), { force: true })
+  fs.rmSync(session() + '.next', { force: true })
+  fs.writeFileSync(path.join(input.directory, 'signed-out.json'), '{}')
+  process.exit(0)
+}
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (!input) {
     input = JSON.parse(line)
     fs.mkdirSync(input.directory, { recursive: true })
     if (process.env.FAKE_EXIT) process.exit(3)
     if (input.signOut) {
-      if (process.env.FAKE_SIGNOUT_HANG) return setInterval(() => undefined, 1000)
-      if (process.env.FAKE_SIGNOUT_FAIL_ONCE && !fs.existsSync(path.join(input.directory, 'sign-out-failed-once'))) {
-        fs.writeFileSync(path.join(input.directory, 'sign-out-failed-once'), '')
-        process.exit(7)
-      }
-      fs.writeFileSync(path.join(input.directory, 'sign-out-line.json'), line)
-      if (process.env.FAKE_SIGNOUT_CODE) process.exit(Number(process.env.FAKE_SIGNOUT_CODE))
-      fs.rmSync(session(), { force: true })
-      fs.rmSync(session() + '.next', { force: true })
-      fs.writeFileSync(path.join(input.directory, 'signed-out.json'), '{}')
-      process.exit(0)
+      fs.writeFileSync(path.join(input.directory, 'sign-out-started'), String(process.pid))
+      return setTimeout(() => signOut(line), Number(process.env.FAKE_SIGNOUT_DELAY_MS || 0))
     }
+    fs.writeFileSync(lockFile(), String(process.pid))
+    process.on('exit', () => { if (fs.readFileSync(lockFile(), 'utf8') === String(process.pid)) fs.rmSync(lockFile()) })
     fs.appendFileSync(path.join(input.directory, 'starts.log'), process.pid + '\\n')
     fs.writeFileSync(path.join(input.directory, 'first-line.json'), line)
     fs.writeFileSync(path.join(input.directory, 'launch.json'), JSON.stringify({ argv: process.argv.slice(2), runAsNode: process.env.ELECTRON_RUN_AS_NODE, home: process.env.GUGU_SERVER_HOME }))
@@ -62,6 +76,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   fs.writeFileSync(session(), command.grant)
   serve()
 }).on('close', () => {
+  stdinEnded = true
   if (process.env.FAKE_IGNORE_EOF || (input && input.signOut && process.env.FAKE_SIGNOUT_HANG)) return setInterval(() => undefined, 1000)
   setTimeout(() => process.exit(143), Number(process.env.FAKE_STOP_MS || 0))
 })
@@ -91,7 +106,7 @@ beforeEach(() => {
     execPath: process.execPath,
     seal: { available: () => true, encrypt: (plain) => Buffer.from(`sealed:${plain}`), decrypt: (sealed) => sealed.toString().replace(/^sealed:/, '') },
     log: { info: () => undefined, error: () => undefined },
-    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '' },
+    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '', FAKE_SIGNOUT_DELAY_MS: '' },
     readyTimeoutMs: 10_000,
   }
   processes = createAccountProcesses(deps)
@@ -175,18 +190,44 @@ describe('account processes', () => {
 
   it('rejects new runs and sign-outs once deletion starts, leaving the removed directory absent', async () => {
     await processes.ensure(A, mint)
+    deps.env = { ...deps.env, FAKE_SIGNOUT_DELAY_MS: '400' }
     const signingOut = processes.signOut(A)
+    await vi.waitFor(() => expect(existsSync(path.join(dir(A), 'sign-out-started'))).toBe(true))
+    expect(processes.running()).toEqual([A])
+    expect(processes.ready(A)).toBeNull()
+    processes.factsChanged()
     const deleted = processes.markDeleted(A)
     await expect(processes.ensure(A, mint)).rejects.toBeInstanceOf(AccountClosingError)
     await deleted
-    expect(existsSync(path.join(dir(A), 'sign-out-line.json'))).toBe(true)
-    await signingOut
     expect(processes.running()).toEqual([])
+    expect(existsSync(path.join(dir(A), 'sign-out-line.json'))).toBe(true)
+    expect(existsSync(path.join(dir(A), 'update.json'))).toBe(false)
+    await signingOut
     rmSync(dir(A), { recursive: true })
     await expect(processes.signOut(A)).rejects.toBeInstanceOf(AccountClosingError)
     expect(existsSync(signedOutRecord(A))).toBe(false)
     expect(existsSync(dir(A))).toBe(false)
     expect(() => processes.resume(A)).toThrow(AccountClosingError)
+  })
+
+  it('drains a pending sign-out retry at quit without starting the queued run or any later cleanup', async () => {
+    await processes.ensure(A, mint)
+    await processes.stop(A)
+    mkdirSync(path.dirname(signedOutRecord(A)), { recursive: true })
+    writeFileSync(signedOutRecord(A), '')
+    deps.env = { ...deps.env, FAKE_SIGNOUT_DELAY_MS: '2000' }
+    const queued = processes.ensure(A, mint)
+    const stopped = expect(queued).rejects.toBeInstanceOf(AccountProcessStoppedError)
+    await vi.waitFor(() => expect(existsSync(path.join(dir(A), 'sign-out-started'))).toBe(true))
+    processes.factsChanged()
+    const deleted = processes.markDeleted(A)
+    await processes.stopAll()
+    await Promise.all([stopped, deleted])
+    expect(starts(A)).toHaveLength(1)
+    expect(existsSync(signedOutRecord(A))).toBe(true)
+    await expect(processes.signOut(B)).rejects.toBeInstanceOf(AccountProcessStoppedError)
+    expect(existsSync(dir(B))).toBe(false)
+    expect(processes.running()).toEqual([])
   })
 
   it('keeps each account in its own process', async () => {
@@ -347,27 +388,37 @@ describe('account processes', () => {
     expect(slow.running()).toEqual([])
   })
 
-  // Review (round 3): quitting stops processes only — each within the stop timeout from the quit, an earlier stop's
-  // wait notwithstanding — waits for no sign-out, and starts nothing after.
-  it('stops every process within the stop timeout when quitting, waits for no sign-out, and starts nothing after', async () => {
+  // Review (rounds 3, 4): quitting stops every process of every account — account processes and a sign-out under way —
+  // each within the stop timeout from the quit (an earlier stop's wait notwithstanding), starts no sign-out and nothing
+  // else after; a stopped sign-out is no failure and keeps its record for the next start.
+  it('stops every process of every account within the stop timeout when quitting, sign-outs included, and starts nothing after', async () => {
     expect(ACCOUNT_STOP_TIMEOUT_MS).toBeLessThan(DEFAULT_RUNTIME_STOP_TIMEOUT_MS)
-    deps.env = { ...deps.env, FAKE_IGNORE_EOF: '1' }
     deps.stopTimeoutMs = 600
     const stubborn = createAccountProcesses(deps)
-    await Promise.all([stubborn.ensure(A, mint), stubborn.ensure(B, mint)])
-    const stopping = stubborn.stop(A)
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    deps.env = { ...deps.env, FAKE_IGNORE_EOF: '1' }
+    await stubborn.ensure(A, mint)
+    deps.env = { ...deps.env, FAKE_IGNORE_EOF: '' }
+    await stubborn.ensure(B, mint)
+    // A signs out, its process not yet stopped when the quit comes: its sign-out never starts.
+    const stopping = stubborn.signOut(A)
+    stopping.catch(() => undefined)
     deps.env = { ...deps.env, FAKE_SIGNOUT_HANG: '1' }
     const signingOut = stubborn.signOut(B)
     signingOut.catch(() => undefined)
+    await vi.waitFor(() => expect(existsSync(path.join(dir(B), 'sign-out-started'))).toBe(true))
+    await new Promise((resolve) => setTimeout(resolve, 200))
     const t0 = Date.now()
     await stubborn.stopAll()
     expect(Date.now() - t0).toBeLessThan(600 + 200)
     expect(stubborn.running()).toEqual([])
-    await stopping
+    await expect(stopping).rejects.toBeInstanceOf(AccountProcessStoppedError)
+    expect(existsSync(path.join(dir(A), 'sign-out-started'))).toBe(false)
+    expect(existsSync(signedOutRecord(A))).toBe(true)
+    await expect(signingOut).rejects.toBeInstanceOf(AccountProcessStoppedError)
     expect(existsSync(signedOutRecord(B))).toBe(true)
-    await expect(stubborn.ensure(A, mint)).rejects.toBeInstanceOf(AccountProcessStoppedError)
-    await expect(signingOut).rejects.toThrow('did not finish in time')
+    // An account with nothing to finish does not start either.
+    await expect(stubborn.ensure('acct-c', mint)).rejects.toBeInstanceOf(AccountProcessStoppedError)
+    expect(stubborn.running()).toEqual([])
   })
 
   // Review (round 3): the sign-out is the window's own record, written the moment it is decided; the account's
@@ -399,6 +450,54 @@ describe('account processes', () => {
     expect(readFileSync(session(A), 'utf8')).toBe('grant-2')
     expect(starts(A)).toHaveLength(2)
     await next.stopAll()
+  })
+
+  // Review (round 4): the window that began a sign-out really exits (no quit, no wait) while its sign-out process is still
+  // starting; the next window finishes the sign-out and signs in again, and the old sign-out — its control channel gone
+  // with its window — removes nothing of the new sign-in.
+  it('hands an unfinished sign-out to the next window when the one that began it exits, and the old one removes nothing new', async () => {
+    const parent = path.join(root, 'parent.mts')
+    writeFileSync(parent, `
+      import { existsSync } from 'node:fs'
+      import path from 'node:path'
+      import { createAccountProcesses } from ${JSON.stringify(path.resolve('apps/desktop/electron/account-process/account-processes'))}
+      const deps = JSON.parse(process.env.PARENT_DEPS!)
+      const processes = createAccountProcesses({ ...deps, facts: () => ({ hostDependencies: {}, deviceActions: null }), env: process.env, log: { info: () => undefined, error: () => undefined },
+        seal: { available: () => true, encrypt: (plain: string) => Buffer.from('sealed:' + plain), decrypt: (sealed: Buffer) => sealed.toString().slice(7) } })
+      await processes.ensure('${A}', async () => ({ deviceCode: 'grant-old' }))
+      process.env.FAKE_SIGNOUT_DELAY_MS = '1500'
+      void processes.signOut('${A}').catch(() => undefined)
+      const started = path.join(deps.userData, 'accounts', '${A}', 'sign-out-started')
+      while (!existsSync(started)) await new Promise((resolve) => setTimeout(resolve, 20))
+      process.exit(0)
+    `)
+    const { spawnSync } = await import('node:child_process')
+    const ran = spawnSync(path.resolve('node_modules/.bin/tsx'), ['--tsconfig', path.resolve('tsconfig.json'), parent], {
+      env: { ...process.env, ...deps.env, PARENT_DEPS: JSON.stringify({ userData: deps.userData, distDir: deps.distDir, execPath: deps.execPath }) },
+      encoding: 'utf8', timeout: 30_000,
+    })
+    expect(ran.status, ran.stderr).toBe(0)
+    expect(existsSync(signedOutRecord(A))).toBe(true)
+    const next = createAccountProcesses(deps)
+    await next.ensure(A, mint)
+    expect(readFileSync(session(A), 'utf8')).toBe('grant-1')
+    // Long past the old sign-out's slow start.
+    await new Promise((resolve) => setTimeout(resolve, 2_000))
+    expect(readFileSync(session(A), 'utf8')).toBe('grant-1')
+    expect(next.running()).toEqual([A])
+    await next.stopAll()
+  }, 30_000)
+
+  // Review (round 4): the record is the sign-out's first step; one that cannot be written fails it before anything
+  // happens, and one that cannot be read starts nothing (only its absence reads as "not signed out").
+  it('fails a sign-out whose record cannot be written, and starts no run whose record cannot be read', async () => {
+    await processes.ensure(A, mint)
+    writeFileSync(path.join(deps.userData, 'account-sign-outs'), 'not a directory')
+    expect(() => processes.signOut(A)).toThrow()
+    expect(processes.running()).toEqual([A])
+    await processes.stop(A)
+    await expect(processes.ensure(A, mint)).rejects.toThrow(/ENOTDIR/)
+    expect(starts(A)).toHaveLength(1)
   })
 
   // Review (round 3): A asked again while its sign-out fails: the run fails with it, it does not pass as started.
@@ -512,6 +611,22 @@ describe('the window following its sign-in', () => {
     expect(starts(A)).toHaveLength(1)
     await expect(host.deviceId(A)).resolves.toBeNull()
     await following.stopAll()
+  })
+
+  // Review (round 4): a sign-out whose record cannot be written fails the leave step, and the window keeps its account.
+  it('keeps the account when its sign-out cannot be recorded', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    const failures: unknown[] = []
+    const host = createAccountProcessHost(processes, () => A, () => mint, (_account, error) => failures.push(error))
+    await host.accountChanged()
+    writeFileSync(path.join(deps.userData, 'account-sign-outs'), 'not a directory')
+    await expect(host.leave(null)).rejects.toThrow()
+    expect(processes.running()).toEqual([A])
+    await vi.waitFor(async () => expect(await host.deviceId()).toMatch(new RegExp(`^device-of-${A}-`)))
+    rmSync(path.join(deps.userData, 'account-sign-outs'))
+    await host.leave(null)
+    await vi.waitFor(() => expect(existsSync(path.join(dir(A), 'signed-out.json'))).toBe(true))
+    expect(failures).toEqual([])
   })
 
   it('signs the account out at once while its process is starting, and shows no failure for the stop', async () => {

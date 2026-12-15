@@ -29,7 +29,7 @@ import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutStored } from './server/desktop-account-control'
+import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutAlone } from './server/desktop-account-control'
 import { accountServing, onAccountDevice } from './account-ready'
 
 configureNodeNetwork()
@@ -285,8 +285,9 @@ async function runDeployedAccount(args: string[]): Promise<void> {
  *   window's next line is `{ op: 'grant', grant }`, an approved sign-in request, redeemed once.
  * - each later line is `{ op: 'facts', facts }`, the new machine facts from the window.
  * - a sign-out is not a command: once this account's process has stopped, the window starts one with the first line
- *   `{ account, directory, signOut: true }` (no key), which removes the sign-in (as `gugu-server logout`), loads
- *   nothing and exits 0.
+ *   `{ account, directory, signOut: true }` (no key), which, holding the account's lock, removes the sign-in (as
+ *   `gugu-server logout`), loads nothing and exits 0; its control channel ended first (the window gone), it removes
+ *   nothing (signOutAlone).
  * - its end is the window gone: the process stops, so a crashed window leaves no account process behind.
  * The process is the desktop's own device (`runAccount` declares it `desktop`, device-kind.ts).
  */
@@ -300,8 +301,13 @@ async function runDesktopAccount(): Promise<void> {
   if (first.done) throw new Error('desktop-account: the window sent nothing')
   const input = parseDesktopAccountInput(first.value)
   if (input.key === null) {
-    signOutStored(input.directory)
-    return process.exit(0)
+    const { AccountInstanceLock } = await import('./server/server-account-instance-lock')
+    // The window keeps the control channel open while it wants this sign-out: its end already there (the window gone, or
+    // stopping it) is seen within one turn, and the sign-out does not happen.
+    const ended = lines.next().then((next) => next.done === true)
+    const windowGone = () => Promise.race([ended, new Promise<boolean>((resolve) => setImmediate(() => resolve(false)))])
+    const outcome = await signOutAlone(input.directory, windowGone, new AccountInstanceLock())
+    return process.exit(outcome === 'stopped' ? 143 : 0)
   }
   const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
   serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
@@ -332,9 +338,8 @@ async function logoutServerAccount(args: string[]): Promise<void> {
     out(target?.signedIn ? `This server is signed in as ${target.email ?? target.userId}.` : '这台机器上没有登录的账号。')
     return process.exit(1)
   }
+  // 先停 server,再删登录态:还在跑的 server 不会把续期后的登录态写回来(launchd 包装器把 143 也当正常退出,不会拉起)。
   // 只删登录态,这个账号的会话记录、任务库留着:同一个人再登录,东西都还在。
-  removeStoredSession(target.dataDir)
-  writeSignedOutMark(target.dataDir, 'logout')
   const pid = lockHolder(target.dataDir)
   if (pid && process.platform === 'win32') await stopServerProcess(pid, 45_000)
   else if (pid) {
@@ -342,6 +347,8 @@ async function logoutServerAccount(args: string[]): Promise<void> {
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error }
     if (!(await waitForPidExit(pid, 45_000))) throw new Error(`server 进程 ${pid} 尚未退出，退出登录未完成。`)
   }
+  removeStoredSession(target.dataDir)
+  writeSignedOutMark(target.dataDir, 'logout')
   return printAndExit(`已退出 ${target.email ?? target.userId}。server 已停止;账号数据保留。`)
 }
 
