@@ -719,7 +719,7 @@ async function tickPhoneCommands(host) {
     do {
       host.commandRerun = false
       if (await host.actions?.reconcile?.()) { host.publish(); for (const agent of host.agents()) await host.report(agent) }
-      const result = await processPendingDeviceCommandsOnce(host.cloud.identity, deviceId, host.handlers, { instanceId, signal: abort.signal, createClaimToken: randomUUID, resolveSettleClient: async () => host.cloud.identity, settleRetryDelaysMs: [1_000, 5_000], onCommandFailed: (command, error) => host.warn(`${command.type} 失败: ${error}`) })
+      const result = await processPendingDeviceCommandsOnce(host.cloud.identity, deviceId, host.handlers, { instanceId, signal: abort.signal, createClaimToken: randomUUID, resolveHolding: () => 'held', resolveSettleClient: async () => host.cloud.identity, settleRetryDelaysMs: [1_000, 5_000], onCommandFailed: (command, error) => host.warn(`${command.type} 失败: ${error}`) })
       if (result.some((item) => item.claimed && item.status === 'done')) host.commandRerun = true
     } while (host.commandRerun && !host.stopped && !host.signingOut)
   })().finally(() => { host.commandTick = null })

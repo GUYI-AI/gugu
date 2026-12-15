@@ -28,8 +28,6 @@ type MemberReadSeqsStore = {
 type ChatLine = MemberReadSeqsStore & {
   userId: string
   chatId: string
-  /** A topic's group (its source), if known now (@@@head-gaps). */
-  group?: () => string | null
   /** Main-stream messages that landed while the line is open (the read position may follow them). */
   noteCommittedMessages: (chatId: string, messages: readonly MessageItem[]) => void
   /** Paint what is stored, then open the conversation (open_chat); resolves with what it answered. */
@@ -97,7 +95,6 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
       openedAt = Math.max(floor, ...rows.map(row => row.seq))
     },
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
-    group: line.group,
     floor: () => rosterVersion(userId, chatId),
     ready: line.ready,
     read,

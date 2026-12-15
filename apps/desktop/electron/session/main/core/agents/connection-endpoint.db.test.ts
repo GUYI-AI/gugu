@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createServer, type Server } from 'node:http';
-import { beforeEach, afterEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
 import { automations, kv, providerAccounts, sessions, appSettings } from '@main/db/schema';
@@ -20,7 +23,11 @@ const { recordLiveSessionSetting } = await import('@main/core/sessions/record-li
 const { recordSessionPlatformModel } = await import('@main/core/sessions/platform-model-selection');
 const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
 const endpoints = [{ protocol: 'openai-responses' as const, baseUrl: 'https://provider.test/v1' }, { protocol: 'anthropic-messages' as const, baseUrl: 'https://provider.test/anthropic' }];
+// A Claude session's reviewer reads Gugu's managed config root, as the product does.
+const guguHome = mkdtempSync(join(tmpdir(), 'gugu-home-'));
+afterAll(() => rmSync(guguHome, { recursive: true, force: true }));
 beforeEach(async () => {
+  vi.stubEnv('GUGU_HOME', guguHome);
   state.fixture = await openRegistryFixture('empty');
   state.fixture.sqlite.exec("INSERT INTO projects (id, name, path) VALUES ('project','Project','/repo')");
 });

@@ -658,17 +658,13 @@ export class GitWorktree implements IGitWorktree {
   }
 
   private async getRemoteReachableCommits(): Promise<Set<string>> {
-    try {
-      const { stdout } = await this.exec.exec(['rev-list', '--remotes', `--max-count=${REMOTE_REACHABLE_MAX_COUNT}`]);
-      return new Set(
-        stdout
-          .split('\n')
-          .map((line) => line.trim())
-          .filter(Boolean)
-      );
-    } catch {
-      return new Set();
-    }
+    const { stdout } = await this.exec.exec(['rev-list', '--remotes', `--max-count=${REMOTE_REACHABLE_MAX_COUNT}`]);
+    return new Set(
+      stdout
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+    );
   }
 
   private toAbsolutePath(filePath: string): string {

@@ -15,7 +15,7 @@ export function registerDeviceFreeCreditsHost(currentAuthProvider: () => Runtime
     const auth = await provider.getAuth().catch(() => null)
     if (!auth || auth.userId !== ownerUserId) return
     const log = createLogger('billing/device-claim')
-    const outcome = await claimDeviceFreeCredits({
+    const status = await claimDeviceFreeCredits({
       machineId: resolveMachineHardwareId,
       claim: async (accessToken, deviceHash) => {
         const { data, error } = await makeIdentityClient(accessToken).schema('billing')
@@ -26,7 +26,7 @@ export function registerDeviceFreeCreditsHost(currentAuthProvider: () => Runtime
       store: deviceClaimStore(),
       warn: (message) => log.warn({ ownerUserId }, message),
     }, auth)
-    if (outcome) log.info({ ownerUserId, ...outcome }, 'device free credits claim')
+    if (status) log.info({ ownerUserId, status }, 'device free credits claim')
   }
   ipcMain.handle('device:free-credits-status', async (_event, expectedUserId?: unknown) => {
     const auth = await currentAuthProvider()?.getAuth().catch(() => null)
