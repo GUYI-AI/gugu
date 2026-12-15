@@ -27,6 +27,12 @@ export interface SessionCoordinatorDeps {
   restoreSession: (session: { access_token: string; refresh_token: string }) => Promise<{ data: { session: Session | null }; error: unknown }>
   onAuthStateChange: (listener: (event: string, session: Session | null) => void) => { data: { subscription: { unsubscribe: () => void } } }
   prepareSignOut?: () => Promise<void>
+  /**
+   * Main decides this account's sign-out before the window says anything (accounts in their own processes: the sign-out
+   * is recorded and the account's process leaves). True once main has decided it — from then on the sign-out finishes
+   * here whatever the server says; false when main has nothing to decide. Rejects when it could not: nothing changes.
+   */
+  commitSignOut?: (ownerId: string) => Promise<boolean>
   prepareIdentityMigration?: (ownerId: string) => Promise<void>
   finishIdentityMigration?: (ownerId: string) => Promise<void>
   signOut: () => Promise<{ error: unknown; signedOutSession?: Session }>
@@ -297,11 +303,19 @@ export class SessionCoordinator {
     } finally { release() }
   }
   private async performLogout(): Promise<{ success: boolean }> {
-    const session = this.snapshot.session
+    let session = this.snapshot.session
     if (!session) return { success: true }
     if (this.deps.prepareSignOut) {
       await this.deps.prepareSignOut()
       if (this.snapshot.session !== session) return { success: false }
+    }
+    // @@@commit-sign-out - Main decides first; a failure throws here and the account stays signed in, nothing announced.
+    // Once decided the sign-out is one-way: a renewal meanwhile is the same account leaving, and a server that does not
+    // revoke the session is reported, never a reason to put the account back.
+    const committed = await this.deps.commitSignOut?.(session.user.id) ?? false
+    if (committed && this.snapshot.session !== session) {
+      if (this.snapshot.session?.user.id !== session.user.id) return { success: this.snapshot.session === null }
+      session = this.snapshot.session
     }
     const work = sessionWork(this.nextGeneration(), session)
     this.logoutWork = work
@@ -323,7 +337,7 @@ export class SessionCoordinator {
     if (error && !(error instanceof AuthCallTimeoutError) && this.signOutRequested === work) this.signOutRequested = null
     if (this.logoutWork === work) this.logoutWork = null
     if (!this.workIsCurrent(work)) return { success: false }
-    if (error) {
+    if (error && !committed) {
       resetAuthSessionBoundary()
       this.scheduleRefresh(session)
       this.deps.publishSession('SESSION_RESTORED_AFTER_LOGOUT_FAILURE', session)
@@ -334,6 +348,11 @@ export class SessionCoordinator {
     await ingestMessages(session.user.id, 'clear')
     if (!await this.transitionWithoutSession('anonymous', 'SIGNED_OUT', signedOutSession ?? session))
       throw this.snapshot.error ?? new Error('Logout cleanup failed')
+    if (error) {
+      const unrevoked = errorOf(error, 'Logout failed')
+      console.error('[auth] signed out on this computer, but the server did not revoke the session', unrevoked)
+      this.setSnapshot({ ...this.snapshot, error: unrevoked })
+    }
     return { success: true }
   }
 
@@ -811,6 +830,7 @@ export const sessionCoordinator = new SessionCoordinator({
     const { prepareAndroidPushSignOut } = await import('../mobile/android-push/startAndroidPush')
     await prepareAndroidPushSignOut()
   },
+  commitSignOut: ownerId => platform.commitAccountSignOut?.(ownerId) ?? Promise.resolve(false),
   prepareIdentityMigration: owner => platform.prepareAccountIdentityMigration?.(owner) ?? Promise.resolve(),
   finishIdentityMigration: owner => platform.finishAccountIdentityMigration?.(owner) ?? Promise.resolve(),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),

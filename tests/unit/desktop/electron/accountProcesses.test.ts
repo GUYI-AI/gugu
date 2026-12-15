@@ -15,18 +15,18 @@ import type { MintGrant } from '../../../../apps/desktop/electron/server/ssh-ins
 import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../../../../apps/desktop/electron/runtime-quit'
 
 // A stand-in for the server entry's `desktop-account` command, speaking its protocol: the first stdin line. An account
-// process holds the account's lock (fake.lock, its pid) while it runs; reports `needs-grant` on file descriptor 3 when no
+// process holds the account's lock (fake.lock, its pid) from its first line, before any grant, while it runs; reports `needs-grant` on file descriptor 3 when no
 // sign-in is stored and takes the grant as the next line; then `ready` (or `failed`, FAKE_FAIL), FAKE_REPORT_MS later,
 // and `device` (its own pid in the id: each process is told apart) FAKE_DEVICE_MS after that, and exits by itself
 // FAKE_CRASH_MS after that if set. Machine facts may follow; the end of stdin stops it (143), FAKE_STOP_MS later, or never
 // (FAKE_IGNORE_EOF: it is killed). Every start appends to starts.log.
 // A sign-out process (`signOut: true`) writes sign-out-started, and FAKE_SIGNOUT_DELAY_MS later (a slow start) does its
-// work — unless its stdin ended meanwhile (143, nothing removed), or the account's lock is held by a live process (9):
-// removes the stored sign-in and its renewal slot, writes the mark and exits 0 (FAKE_SIGNOUT_CODE before removing
-// anything otherwise, 7 the first time with FAKE_SIGNOUT_FAIL_ONCE, never with FAKE_SIGNOUT_HANG).
+// work whether or not its stdin is still open — unless the account's lock is held by a live process (9): removes the
+// stored sign-in and its renewal slot, writes the mark and exits 0 (FAKE_SIGNOUT_CODE before removing anything, 7 the
+// first time with FAKE_SIGNOUT_FAIL_ONCE, never with FAKE_SIGNOUT_HANG).
 const FAKE_SERVER = `
 const fs = require('node:fs'), path = require('node:path'), readline = require('node:readline')
-let input = null, waitingGrant = false, stdinEnded = false
+let input = null, waitingGrant = false
 const session = () => path.join(input.directory, 'server-session.enc')
 const lockFile = () => path.join(input.directory, 'fake.lock')
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -37,7 +37,6 @@ const serve = () => setTimeout(() => {
   if (process.env.FAKE_CRASH_MS) setTimeout(() => process.exit(5), Number(process.env.FAKE_CRASH_MS))
 }, Number(process.env.FAKE_REPORT_MS || 0))
 const signOut = (line) => {
-  if (stdinEnded) process.exit(143)
   if (process.env.FAKE_SIGNOUT_HANG) return setInterval(() => undefined, 1000)
   if (process.env.FAKE_SIGNOUT_FAIL_ONCE && !fs.existsSync(path.join(input.directory, 'sign-out-failed-once'))) {
     fs.writeFileSync(path.join(input.directory, 'sign-out-failed-once'), '')
@@ -46,8 +45,8 @@ const signOut = (line) => {
   fs.writeFileSync(path.join(input.directory, 'sign-out-line.json'), line)
   if (process.env.FAKE_SIGNOUT_CODE) process.exit(Number(process.env.FAKE_SIGNOUT_CODE))
   if (fs.existsSync(lockFile()) && alive(Number(fs.readFileSync(lockFile(), 'utf8')))) process.exit(9)
-  fs.rmSync(session(), { force: true })
   fs.rmSync(session() + '.next', { force: true })
+  fs.rmSync(session(), { force: true })
   fs.writeFileSync(path.join(input.directory, 'signed-out.json'), '{}')
   process.exit(0)
 }
@@ -70,14 +69,15 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     return fs.writeSync(3, JSON.stringify({ event: 'needs-grant' }) + '\\n')
   }
   const command = JSON.parse(line)
+  if (input.signOut) process.exit(4)
   if (!waitingGrant && command.op === 'facts') return fs.writeFileSync(path.join(input.directory, 'update.json'), line)
   if (!waitingGrant || command.op !== 'grant') process.exit(4)
   waitingGrant = false
   fs.writeFileSync(session(), command.grant)
   serve()
 }).on('close', () => {
-  stdinEnded = true
-  if (process.env.FAKE_IGNORE_EOF || (input && input.signOut && process.env.FAKE_SIGNOUT_HANG)) return setInterval(() => undefined, 1000)
+  if (input && input.signOut) return
+  if (process.env.FAKE_IGNORE_EOF) return setInterval(() => undefined, 1000)
   setTimeout(() => process.exit(143), Number(process.env.FAKE_STOP_MS || 0))
 })
 `
@@ -211,11 +211,13 @@ describe('account processes', () => {
   })
 
   it('drains a pending sign-out retry at quit without starting the queued run or any later cleanup', async () => {
+    deps.stopTimeoutMs = 500
+    processes = createAccountProcesses(deps)
     await processes.ensure(A, mint)
     await processes.stop(A)
     mkdirSync(path.dirname(signedOutRecord(A)), { recursive: true })
     writeFileSync(signedOutRecord(A), '')
-    deps.env = { ...deps.env, FAKE_SIGNOUT_DELAY_MS: '2000' }
+    deps.env = { ...deps.env, FAKE_SIGNOUT_HANG: '1' }
     const queued = processes.ensure(A, mint)
     const stopped = expect(queued).rejects.toBeInstanceOf(AccountProcessStoppedError)
     await vi.waitFor(() => expect(existsSync(path.join(dir(A), 'sign-out-started'))).toBe(true))
@@ -453,8 +455,8 @@ describe('account processes', () => {
   })
 
   // Review (round 4): the window that began a sign-out really exits (no quit, no wait) while its sign-out process is still
-  // starting; the next window finishes the sign-out and signs in again, and the old sign-out — its control channel gone
-  // with its window — removes nothing of the new sign-in.
+  // starting; the next window finishes the sign-out and signs in again, and the old sign-out — refused by the lock the
+  // new account process holds from before its grant — removes nothing of the new sign-in.
   it('hands an unfinished sign-out to the next window when the one that began it exits, and the old one removes nothing new', async () => {
     const parent = path.join(root, 'parent.mts')
     writeFileSync(parent, `
@@ -546,7 +548,8 @@ describe('the window following its sign-in', () => {
     await host.accountChanged()
     await vi.waitFor(() => expect(existsSync(path.join(dir(B), 'signed-out.json'))).toBe(true))
     expect(existsSync(session(B))).toBe(false)
-    expect(processes.running()).toEqual([A])
+    // B's sign-out process is listed until it exits, a moment after its marker is written.
+    await vi.waitFor(() => expect(processes.running()).toEqual([A]))
     expect(existsSync(session(A))).toBe(true)
     expect(failures).toEqual([])
   })

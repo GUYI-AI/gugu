@@ -224,6 +224,8 @@ export interface AppPlatform {
   subscribeNotificationClicks?: (listener: (click: { chatId: string | null }) => void) => () => void
   prepareAccountIdentityMigration?: (ownerId: string) => Promise<void>
   finishAccountIdentityMigration?: (ownerId: string) => Promise<void>
+  /** 主进程先定下这个账号登出(账号各跑自己的进程时:记下登出、账号进程退场);定下了答 true,主进程无事可定答 false。只有 Electron 有此口。 */
+  commitAccountSignOut?: (ownerId: string) => Promise<boolean>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

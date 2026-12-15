@@ -36,25 +36,32 @@ describe('the desktop account process control channel', () => {
     expect(fs.readFileSync(path.join(dir, 'gugu.db'), 'utf8')).toBe('data')
   })
 
-  // Review (round 4): the sign-out process is a process of the account: it holds the account's lock while it removes the
-  // sign-in (refusing while an account process holds it), and removes nothing once its window is gone.
-  it('signs out holding the account lock, refuses while the account runs, and removes nothing once its window is gone', async () => {
+  // Review (rounds 4, 5): the sign-out process is a process of the account: it removes the sign-in holding the account's
+  // lock, and refuses while an account process holds it (which it does from before any grant is written).
+  it('signs out holding the account lock, and refuses while the account runs', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
     const stored = path.join(dir, 'server-session.enc')
-    const lock = { held: false, acquire: vi.fn(() => !lock.held), release: vi.fn() }
+    const lock = { held: true, acquire: vi.fn(() => !lock.held), release: vi.fn() }
     fs.writeFileSync(stored, 'x')
-    await expect(signOutAlone(dir, async () => true, lock)).resolves.toBe('stopped')
-    expect(fs.existsSync(stored)).toBe(true)
-    expect(lock.acquire).not.toHaveBeenCalled()
-    lock.held = true
-    await expect(signOutAlone(dir, async () => false, lock)).rejects.toThrow('the account is running')
+    expect(() => signOutAlone(dir, lock)).toThrow('the account is running')
     expect(fs.existsSync(stored)).toBe(true)
     lock.held = false
-    await expect(signOutAlone(dir, async () => false, lock)).resolves.toBe('signed-out')
+    signOutAlone(dir, lock)
     expect(fs.existsSync(stored)).toBe(false)
     expect(lock.acquire).toHaveBeenLastCalledWith(dir)
     expect(lock.release).toHaveBeenCalledOnce()
-    await expect(signOutAlone(path.join(dir, 'never-ran'), async () => false, lock)).resolves.toBe('signed-out')
+    expect(() => signOutAlone(path.join(dir, 'never-ran'), lock)).not.toThrow()
+  })
+
+  // Review (round 5): whether the account's directory or its sign-in is there, and their removal, take only ENOENT as
+  // absence; a path that cannot be searched is an error, never "signed out".
+  it('fails a sign-out whose directory cannot be searched, instead of passing it as done', () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    const notADirectory = path.join(dir, 'file')
+    fs.writeFileSync(notADirectory, 'x')
+    const lock = { acquire: vi.fn(() => true), release: vi.fn() }
+    expect(() => signOutAlone(path.join(notADirectory, 'account'), lock)).toThrow(/ENOTDIR/)
+    expect(() => signOutStored(path.join(notADirectory, 'account'))).toThrow(/ENOTDIR/)
   })
 
   it('reports to the window whether it serves', async () => {

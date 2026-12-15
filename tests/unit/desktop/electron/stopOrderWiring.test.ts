@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
@@ -52,5 +54,31 @@ describe('stop order', () => {
     })
     await logout([])
     expect(order).toEqual(['stop', 'stopped', 'remove sign-in', 'mark'])
+  })
+
+  // Review (round 5): the renewal being written (`.next`) goes before the sign-in itself — removed the other way round, a
+  // crash in between leaves a renewal that the next start takes as the account still signed in.
+  it('removes the renewal in flight before the sign-in', () => {
+    const removed: string[] = []
+    const removeStoredSession = sliceFunction<(dataDir: string) => void>('server/server-layout.ts', 'removeStoredSession', {
+      removeStoredFile: (file: string) => { removed.push(file) }, path, SESSION_FILE: 'session.json',
+    })
+    removeStoredSession('/data')
+    expect(removed).toEqual(['/data/session.json.next', '/data/session.json'])
+  })
+})
+
+describe('an account file that cannot be read is not an absent one', () => {
+  // Review (round 5): only ENOENT says absent; ENOTDIR (and EACCES) are thrown, never read as signed out or removed.
+  it('says absent and removes nothing only for ENOENT', async () => {
+    const { removeStoredFile, storedPathPresent } = await import('../../../../apps/desktop/electron/server/stored-path')
+    const root = mkdtempSync(path.join(process.env.GUGU_TEST_TMP ?? tmpdir(), 'stored-path-'))
+    try {
+      writeFileSync(path.join(root, 'file'), '')
+      expect(storedPathPresent(path.join(root, 'missing'))).toBe(false)
+      expect(() => removeStoredFile(path.join(root, 'missing'))).not.toThrow()
+      expect(() => storedPathPresent(path.join(root, 'file', 'session.json'))).toThrow(expect.objectContaining({ code: 'ENOTDIR' }))
+      expect(() => removeStoredFile(path.join(root, 'file', 'session.json'))).toThrow(expect.objectContaining({ code: 'ENOTDIR' }))
+    } finally { rmSync(root, { recursive: true }) }
   })
 })

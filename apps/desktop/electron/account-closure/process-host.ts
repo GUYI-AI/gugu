@@ -1,9 +1,9 @@
-import { rmSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
 import { accountDirectory, accountKeyFile, signedOutRecord, type Seal } from '../account-process/account-processes'
 import type { createAccountProcessHost } from '../account-process/account-process-host'
+import { removeStoredFile } from '../server/stored-path'
 import { removeClosureOwnerDirectory } from './owner-directory'
 import { ClosureFailure, type DesktopClosureReceiptPorts } from './receipts'
 import { createClosureHost } from './v2-service'
@@ -50,9 +50,9 @@ export function createProcessClosureHost(input: {
     async retireLocal(owner) {
       // Fence new work and drain the account slot before removing anything the process can touch.
       await processes.markDeleted(owner)
-      rmSync(signedOutRecord(input.userData, owner), { force: true })
+      removeStoredFile(signedOutRecord(input.userData, owner))
       await removeClosureOwnerDirectory(dirname(accountDirectory(input.userData, owner)), owner)
-      rmSync(accountKeyFile(input.userData, owner), { force: true })
+      removeStoredFile(accountKeyFile(input.userData, owner))
     },
     profileBinding, secrets, currentOwner,
     stopOwner: processes.hold,

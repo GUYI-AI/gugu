@@ -63,7 +63,6 @@ import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shar
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
 import { registerErrorSummaryConsent } from './error-summary-consent-host'
 import './lib/fatal-triage' // Preserve the process-failure handler's early module evaluation.
-import { existsSync } from 'fs'
 import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
@@ -231,6 +230,7 @@ import './server/server-auth' // load order only: used by ./server/desktop-serve
 import type { ServerAuthProvider } from './server/server-auth'
 import './server/server-locale' // load order only: used by ./desktop-ready-stages
 import { SESSION_FILE } from './server/server-layout'
+import { storedPathPresent } from './server/stored-path'
 import { EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
 import { singleServerUpdater } from './server/server-updater'
 import { markStopped } from './server/server-keeper'
@@ -898,6 +898,7 @@ registerAccountSessionIpcHandlers({
   identityMigrationPause,
   accountId,
   humanAuthSessionIpc,
+  commitSignOut: accountProcessHost && (() => accountProcessHost.leave(null)),
   desktopFiles,
   getLocalDeviceSelfSnapshot,
 })
@@ -1013,7 +1014,7 @@ const signalExit = createSignalExit({
   exitSignedOut: EXIT_SIGNED_OUT,
   stopActivity: () => stopServerActivity(),
   singleRun: isSingleServerRun,
-  sessionFileExists: () => existsSync(join(app.getPath('userData'), SESSION_FILE)),
+  sessionFileExists: () => storedPathPresent(join(app.getPath('userData'), SESSION_FILE)),
   supervisedBy: () => process.env.GUGU_SERVER_SUPERVISED,
   markStopped: () => markStopped(process.env.GUGU_SERVER_HOME!),
   noteExitReason: () => noteExitReason(app.getPath('userData'), 'restart'),
