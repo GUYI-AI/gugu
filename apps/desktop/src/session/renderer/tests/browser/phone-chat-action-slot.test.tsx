@@ -744,6 +744,176 @@ it.each([
   }
 })
 
+it.each(['attachments', 'expressions', 'editor'])('holds the tray until the first keyboard resize via %s', async route => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, 808)
+  const u = view(root)
+  const key = route === 'expressions' ? u.expression() : u.attach()
+  const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  await page.elementLocator(key).click()
+  await until('the unmeasured tray fills its slot', () => panel()?.getBoundingClientRect().height === 296)
+  const top = u.input.getBoundingClientRect().top
+
+  // The first native keyboard observation may arrive after the WebView has already shrunk.
+  await page.elementLocator(route === 'editor' ? u.editor : key).click()
+  await until('the original editor has focus', () => document.activeElement === u.editor)
+  expect(panel()?.inert, 'a falling tray would still occupy space above the IME').toBe(false)
+  const keyboard = route === 'attachments' ? 287 : 296
+  await page.viewport(375, 808 - keyboard)
+  await until('the phone shell has resized', () => u.get('.gg-phone-viewport-shell').getBoundingClientRect().height === 808 - keyboard)
+  expect(panel(), 'no strip of the estimated tray remains above a shorter keyboard').toBeNull()
+  expect(u.input.getBoundingClientRect().top).toBe(top + 296 - keyboard)
+})
+
+it.each(['unknown', 'hidden'])('cancels a timed-out tray fall in the first resized frame of a late keyboard (IME %s)', async ime => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, 808)
+  const u = view(root)
+  const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  const keyboard = (visible: boolean) => act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible })) })
+  if (ime === 'hidden') await keyboard(false)
+  await page.elementLocator(u.attach()).click()
+  await until('full attachment tray before the late keyboard', () => panel()?.offsetHeight === 296)
+  const top = u.input.getBoundingClientRect().top
+  await page.elementLocator(u.attach()).click()
+  await until('the no-resize timeout starts the fall', () => panel()?.dataset.phonePanelMotion === 'falls')
+  const tray = panel()!
+  const [fall] = tray.getAnimations()
+  fall.pause()
+  fall.currentTime = 50
+  expect(tray.offsetHeight).toBeGreaterThan(0)
+  expect(tray.offsetHeight).toBeLessThan(296)
+  expect(document.activeElement).toBe(u.editor)
+
+  await page.viewport(375, 521)
+  await until('the late keyboard has resized the shell', () => u.get('.gg-phone-viewport-shell').offsetHeight === 521)
+  expect.soft(u.input.getBoundingClientRect().top).toBe(top + 296 - 287)
+  expect.soft(panel() === null, 'the keyboard takes the slot even during a fall').toBe(true)
+  if (ime === 'hidden') {
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    await keyboard(true)
+  }
+  expect(panel()).toBeNull()
+})
+
+it.each([
+  { start: 'first', insets: [24] },
+  { start: 'first', insets: [128] },
+  { start: 'measured', insets: [128] },
+  { start: 'timeout', insets: [128] },
+  { start: 'measured', insets: [287, 128] },
+  { start: 'editor', insets: [128] },
+  { start: 'shorter', insets: [287] },
+])('never reuses an interrupted keyboard height for either tray ($start, insets $insets)', async ({ start, insets }) => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, 808)
+  const u = view(root)
+  const keyboard = (visible: boolean) => act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible })) })
+  const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  const resize = async (inset: number) => {
+    await page.viewport(375, 808 - inset)
+    await until(`the shell reflects ${inset}px`, () => u.get('.gg-phone-viewport-shell').offsetHeight === 808 - inset)
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  }
+  const known = start !== 'first'
+  const direct = start === 'editor' || start === 'shorter'
+  const expected = known ? 287 : 296
+  const openKeyboard = async () => {
+    await act(async () => { u.editor.focus() })
+    await keyboard(true)
+  }
+  await keyboard(false)
+  if (known) {
+    await openKeyboard()
+    await resize(start === 'shorter' ? 320 : 287)
+  }
+  if (start === 'shorter') {
+    await keyboard(false)
+    await resize(0)
+    await act(async () => { u.editor.blur() })
+    await openKeyboard()
+  }
+  if (!direct) {
+    await page.elementLocator(u.attach()).click()
+    if (known) {
+      await keyboard(false)
+      await resize(0)
+    }
+    await until('full attachment tray before the interruption', () => panel()?.offsetHeight === expected)
+  }
+  const timeout = start === 'timeout'
+  if (timeout) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    if (!direct) {
+      await page.elementLocator(u.attach()).click()
+      await keyboard(true)
+    }
+    for (const inset of insets) await resize(inset)
+    if (timeout) {
+      expect(panel()?.offsetHeight).toBe(287 - 128)
+      await act(async () => { await vi.advanceTimersByTimeAsync(701) })
+      expect(panel()).toBeNull()
+    }
+  } finally {
+    if (timeout) vi.useRealTimers()
+  }
+  await keyboard(false)
+  await resize(0)
+  await until('the interrupted keyboard has gone', () => !panel())
+
+  for (const key of [u.expression(), u.attach()]) {
+    await page.elementLocator(key).click()
+    await until('the requested tray opens', () => key.getAttribute('aria-expanded') === 'true' && !!panel())
+    await waitForEntranceSettled(panel()!)
+    expect.soft(panel()!.offsetHeight, key.dataset.testid).toBe(expected)
+  }
+})
+
+it.each(['settled', 'interrupted'])('learns the shorter keyboard after a %s tray handoff', async kind => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, 808)
+  const u = view(root)
+  const keyboard = (visible: boolean) => act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible })) })
+  const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  const resize = async (height: number) => {
+    await page.viewport(375, height)
+    await until('shell has resized', () => u.get('.gg-phone-viewport-shell').offsetHeight === height)
+  }
+  await act(async () => { u.editor.focus() })
+  await keyboard(true)
+  await resize(488)
+  await page.elementLocator(u.attach()).click()
+  await keyboard(false)
+  await resize(808)
+  await until('measured tray', () => panel()?.offsetHeight === 320)
+  await page.elementLocator(u.attach()).click()
+  await keyboard(true)
+  if (kind === 'interrupted') {
+    await resize(680)
+    await keyboard(false)
+    await resize(808)
+    await until('interrupted transfer closed', () => !panel())
+    expect(document.activeElement).toBe(u.editor)
+    await page.elementLocator(u.editor).click()
+    await keyboard(true)
+  }
+  await resize(521)
+  await until('keyboard holds the slot', () => !panel())
+  await settle()
+  await keyboard(false)
+  await resize(808)
+  for (const key of [u.expression(), u.attach()]) {
+    await page.elementLocator(key).click()
+    await until('picker reopened', () => key.getAttribute('aria-expanded') === 'true' && !!panel())
+    await waitForEntranceSettled(panel()!)
+    expect(panel()!.offsetHeight).toBe(287)
+  }
+  await page.elementLocator(u.attach()).click()
+  await keyboard(true)
+  await resize(521)
+  expect(panel(), 'the second return leaves no strip').toBeNull()
+})
+
 it('returns focus and releases the attachment tray even without a resize', async () => {
   const { root } = await mount('im', 'light', true)
   await page.viewport(375, 808)
