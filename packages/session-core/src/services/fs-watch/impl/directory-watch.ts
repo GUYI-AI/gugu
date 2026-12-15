@@ -76,16 +76,19 @@ export class DirectoryWatch implements IDisposable {
   private async start(): Promise<void> {
     // 目录不在就 fail loud —— 静默变成一个永不触发的监听,比报错难查得多。
     const identity = await fs.stat(this.root);
-    if (!this.disposed) this.attach(identity);
+    while (!this.disposed) {
+      const confirm = await this.beginStream?.();
+      if (this.disposed) return;
+      const watcher = fsWatch(this.root, { recursive: false, persistent: false });
+      if (!confirm || confirm()) {
+        this.attach(identity, watcher);
+        return;
+      }
+      watcher.close();
+    }
   }
 
-  private attach(identity: Stats): void {
-    const confirm = this.beginStream?.();
-    const watcher = fsWatch(this.root, { recursive: false, persistent: false });
-    try { confirm?.(); } catch (error) {
-      watcher.close();
-      throw error;
-    }
+  private attach(identity: Stats, watcher: FSWatcher): void {
     this.watcher = watcher;
     this.retryAttempts = 0;
     const lost = (error: unknown) => {

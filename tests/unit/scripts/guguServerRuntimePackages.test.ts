@@ -12,6 +12,7 @@ import {
   packageNameOf,
   parsePatchedDependencies,
   RUNTIME_PACKAGES,
+  serverFileWatchRuntime,
   runtimeResolvedSpecifiers,
 } from '../../../scripts/gugu-server/runtime-packages.mts';
 
@@ -220,4 +221,13 @@ describe('externalDependencySpec(server 包 package.json 里依赖写什么)', (
     );
     expect(spec).toMatch(/^npm:@gugu-acp\/claude-agent-acp@/);
   });
+});
+
+it('includes both the macOS native observer and the Node FSEvents transport in the headless bundle', () => {
+  for (const arch of ['arm64', 'x64']) {
+    const runtime = serverFileWatchRuntime('darwin', arch);
+    expect(runtime.addon).toBe(join('mac-native', arch, 'window-controls.node'));
+    expect(runtime.packages).toEqual(['fsevents']);
+  }
+  expect(serverFileWatchRuntime('linux', 'x64')).toEqual({ packages: [], addon: null });
 });

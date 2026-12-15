@@ -4,6 +4,7 @@ import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { windowControlsPath } from '../../apps/desktop/electron/foundation/mac-native'
 import { onErrorEvents } from '@gugu/session-shared'
 import { spawnFsWatchWorker } from '@gugu/session-core/services/fs-watch/worker'
 import { createSupervisedProcess } from '@gugu/session-wire/process'
@@ -40,11 +41,13 @@ async function runProbe(): Promise<void> {
   const entry = join(root, 'apps/desktop/dist-electron/fs-watch-runtime.js')
   await access(entry, constants.R_OK)
 
-  const electron = createRequire(import.meta.url)('electron') as string
-  const electronAbi = readElectronAbi(electron)
-  if (electronAbi !== '119') {
-    throw new Error(`Expected packaged Electron ABI 119, observed ${electronAbi}`)
-  }
+  const require = createRequire(import.meta.url)
+  const electron = require('electron') as string
+  const expected = require('electron/package.json').version
+  const { electron: version, modules: electronAbi } = readElectronVersions(electron)
+  if (version !== expected) throw new Error(`Expected Electron ${expected}, observed ${version}`)
+  const addon = windowControlsPath({ isPackaged: false, getAppPath: () => root })
+  await access(addon, constants.R_OK)
   const tempRoot = await mkdtemp(join(tmpdir(), 'gugu-fs-watch-shutdown-'))
   let child: ChildProcess | undefined
   let shutdownMarkers = 0
@@ -68,7 +71,7 @@ async function runProbe(): Promise<void> {
   }
 
   try {
-    watcher = spawnFsWatchWorker({ entry, host })
+    watcher = spawnFsWatchWorker({ entry, host, env: { ...process.env, GUGU_FS_WATCH_NATIVE: addon } })
     let eventCount = 0
     let resolveEvent: (() => void) | undefined
     const eventSeen = new Promise<void>((resolveEventPromise) => {
@@ -124,12 +127,12 @@ async function runProbe(): Promise<void> {
   }
 }
 
-function readElectronAbi(electron: string): string {
-  return execFileSync(electron, ['-p', 'process.versions.modules'], {
+function readElectronVersions(electron: string): NodeJS.ProcessVersions {
+  return JSON.parse(execFileSync(electron, ['-p', 'JSON.stringify(process.versions)'], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
     encoding: 'utf8',
     timeout: 5_000
-  }).trim()
+  }))
 }
 
 function spawnElectronChild(electron: string, spec: ProcessSpec): ChildProcess {

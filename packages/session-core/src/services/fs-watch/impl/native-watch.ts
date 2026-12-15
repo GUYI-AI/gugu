@@ -87,11 +87,23 @@ export class NativeWatch implements IDisposable {
 
   private async subscribe(): Promise<parcelWatcher.AsyncSubscription> {
     await fs.stat(this.root);
-    const generation = ++this.generation;
-    this.activeGeneration = generation;
+    for (;;) {
+      const confirm = await this.beginStream?.();
+      if (this.disposed) throw new Error('Watch closed while subscribing');
+      const generation = ++this.generation;
+      if (!confirm) this.activeGeneration = generation;
+      const subscription = await this.open(generation);
+      if (!confirm || confirm()) {
+        this.activeGeneration = generation;
+        return subscription;
+      }
+      await unsubscribeWithinDeadline(subscription, this.root);
+    }
+  }
+
+  private open(generation: number): Promise<parcelWatcher.AsyncSubscription> {
     const options: parcelWatcher.Options = { ignore: this.ignore };
-    const confirm = this.beginStream?.();
-    const subscription = await this.subscribeFn(
+    return this.subscribeFn(
       this.root,
       (err, events) => {
         if (this.disposed || generation !== this.activeGeneration) return;
@@ -113,12 +125,6 @@ export class NativeWatch implements IDisposable {
       },
       options
     );
-    try { confirm?.(); } catch (error) {
-      this.activeGeneration = 0;
-      await unsubscribeWithinDeadline(subscription, this.root);
-      throw error;
-    }
-    return subscription;
   }
 
   private scheduleResync(): void {

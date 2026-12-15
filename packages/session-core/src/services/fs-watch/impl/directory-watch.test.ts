@@ -200,3 +200,64 @@ it('discards a recursive stream if the replacement daemon also exited while it o
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it.each([false, true])('keeps the initial subscription across an exit during open (recursive=%s)', async recursive => {
+  const root = await mkdtemp(join(tmpdir(), 'gugu-first-exit-'));
+  const scope = createScope({ label: 'first exit' });
+  const history: number[] = [];
+  let pid = 31;
+  const observeExit = vi.fn(() => {
+    const observed = pid;
+    history.push(observed);
+    return { stop: vi.fn(), check() {
+      if (pid === 31) {
+        pid = 32;
+        throw Object.assign(new Error('gone'), { code: 'ESRCH' });
+      }
+    } };
+  });
+  const close = vi.fn(async () => {});
+  const subscribe = vi.fn(async () => ({ unsubscribe: close }));
+  const backend = nativeWatchBackend({ observeExit, subscribe });
+  const resync = vi.fn();
+  handles.length = 0;
+  try {
+    await backend.subscribe({ root, recursive, coarse: false, ignore: [] }, { events: vi.fn(), resync }, scope);
+    expect(history).toEqual([31, 32]);
+    expect(observeExit.mock.results[0]!.value.stop).toHaveBeenCalledOnce();
+    expect(recursive ? subscribe.mock.calls.length : handles.length).toBe(2);
+    expect(resync).not.toHaveBeenCalled();
+  } finally {
+    await scope.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+  expect(observeExit.mock.results[1]!.value.stop).toHaveBeenCalledOnce();
+  if (recursive) expect(close).toHaveBeenCalledTimes(2);
+});
+
+it('shares each daemon registration attempt across streams in the same gap', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gugu-shared-gap-'));
+  const scope = createScope({ label: 'shared gap' });
+  let misses = 0;
+  const observeExit = vi.fn((_exit: () => void) => {
+    if (misses) {
+      misses--;
+      throw new Error('daemon not yet running');
+    }
+    return { stop: vi.fn(), check: vi.fn() };
+  });
+  const onError = vi.fn(), resync = vi.fn();
+  const backend = nativeWatchBackend({ observeExit, onError, subscribe: async () => ({ unsubscribe: async () => {} }) });
+  try {
+    await Promise.all([false, true, true].map(recursive => backend.subscribe(
+      { root, recursive, coarse: false, ignore: [] }, { events: vi.fn(), resync }, scope)));
+    misses = 2;
+    observeExit.mock.calls[0]![0]();
+    await vi.waitFor(() => expect(resync).toHaveBeenCalledTimes(3), { timeout: 5000 });
+    expect(observeExit).toHaveBeenCalledTimes(4);
+    expect(onError).toHaveBeenCalledTimes(2);
+  } finally {
+    await scope.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});

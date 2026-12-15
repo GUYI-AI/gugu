@@ -27,8 +27,8 @@ type DirectoryBackedTree = { root: string; ignored: (target: string) => boolean;
 
 export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): WatchBackend {
   const onError = options.onError ?? (() => {});
-  const monitor = options.observeExit && daemonMonitor(options.observeExit, onError);
-  const activate = async (watch: Pick<DirectoryWatch, 'ready' | 'dispose' | 'invalidate'>, scope: Scope) => {
+  const binding = options.observeExit && daemonMonitor(options.observeExit, onError);
+  const activate = async (monitor: ReturnType<NonNullable<typeof binding>> | undefined, watch: Pick<DirectoryWatch, 'ready' | 'dispose' | 'invalidate'>, scope: Scope) => {
     scope.add(() => watch.dispose());
     if (monitor) scope.add(monitor.follow(() => watch.invalidate()));
     await watch.ready();
@@ -48,6 +48,7 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
 
   return {
     async subscribe(key, sink, scope) {
+      const monitor = binding?.();
       // 单层订阅走 node 的 fs.watch：@parcel/watcher 只会递归,拿它做单层等于把整棵树的
       // 代价付一遍(见 DirectoryWatch 的注释)。
       if (!key.recursive) {
@@ -68,7 +69,7 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
         const directory = options.directory
           ? options.directory(key.root, deliver, sink.resync, onError)
           : new DirectoryWatch(key.root, deliver, sink.resync, onError, true, monitor?.begin);
-        return activate(directory, scope);
+        return activate(monitor, directory, scope);
       }
       if (byDirectories && key.coarse) {
         const tree: DirectoryBackedTree = {
@@ -91,7 +92,7 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
         options.subscribe,
         monitor?.begin
       );
-      return activate(native, scope);
+      return activate(monitor, native, scope);
     },
     nudge(root) {
       let honored = false;
