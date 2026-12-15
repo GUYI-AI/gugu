@@ -1,3 +1,4 @@
+import { performanceNow } from '../util/performance-now';
 import { createRequestId } from './request-id';
 import type { Unsubscribe } from '@gugu/session-shared';
 import type { LiveSnapshot, LiveUpdate } from '../live/protocol';
@@ -408,10 +409,6 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
       }
     }
   }
-}
-
-function performanceNow(): number {
-  return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
 
 function requestContext(message: RequestMessage): WireErrorContext {
