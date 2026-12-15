@@ -284,6 +284,38 @@ describe('DevicesProvider: online machines without a live list', () => {
     expect(landed).toBe(10)
   })
 
+  // The later read wins, whichever path sent it: an older answer arriving last lands nowhere.
+  it('a revision read that went out earlier does not land over a later heartbeat read, nor stop it with an old offline row', async () => {
+    await mount(device('far', { session_digest: digestOf('a') }))
+    rows.set('far', device('far', { is_online: false, status: 'offline', session_digest: digestOf('a') }))
+    const held = holdNextRead(rows)
+    void emitDeviceRevision('far', false)
+    await held.asked
+    rows.set('far', device('far', { session_digest: digestOf('a', 'b') }))
+    await beat()
+    expect(shown('far')).toEqual(['a', 'b'])
+    await held.answer()
+    expect(seen[0]).toMatchObject({ is_online: true })
+    expect(shown('far')).toEqual(['a', 'b'])
+    expect(vi.getTimerCount()).toBe(1)
+    mocks.listDevices.mockClear()
+    await beat()
+    expect(rowReads()).toEqual([['far']])
+  })
+
+  it('a heartbeat read that went out earlier does not land after a revision read confirmed the same row', async () => {
+    await mount(device('far', { session_digest: digestOf('c') }))
+    rows.set('far', device('far', { session_digest: digestOf('d') }))
+    const held = holdNextRead(rows)
+    await beat()
+    await held.asked
+    rows.set('far', device('far', { session_digest: digestOf('c') }))
+    await act(async () => { await emitDeviceRevision('far', false) })
+    expect(shown('far')).toEqual(['c'])
+    await held.answer()
+    expect(shown('far')).toEqual(['c'])
+  })
+
   it('has no timer and no request when every online machine has its live list', async () => {
     await act(async () => { listed('one', 'a'); listed('two', 'b') })
     await mount(device('one', { session_digest: digestOf('a') }), device('two', { session_digest: digestOf('b') }), device('gone', { is_online: false, status: 'offline' }))

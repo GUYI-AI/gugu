@@ -17,6 +17,8 @@ type DevicesReadCache = {
   previous: () => Device[]
   /** Whether the replica holds a list now. */
   holdsList: () => boolean
+  /** The list with this read's answer landed where no later read landed (devicesCache @@@later-read-wins). */
+  land: (rows: Device[]) => Device[]
 }
 
 /** One full read of the account's machines (the devices replica's reader). */
@@ -26,7 +28,7 @@ export async function readDevices(owner: string, cache: DevicesReadCache): Promi
     const rows = await chatService.listDevices({ includePhones: true })
     // #6264 在别的电脑上被移除的远程 SSH 机器,这台电脑也忘掉它(只凭刚成功读到的完整名单对账)。
     void desktopIpc()?.invoke(SERVER_SSH_MACHINES_CHANNELS.reconcile, { owner, present: rows.map((row) => row.device_id) }).catch(() => undefined)
-    return rows
+    return cache.land(rows)
   } catch (err) {
     // Not a failure: this computer is not identified yet, so no row of this read can be told apart as its own.
     // The list on screen (its own row marked) stays; the read is repeated the moment it is identified.
