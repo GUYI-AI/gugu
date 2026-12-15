@@ -69,6 +69,7 @@ import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
+import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
 import './updaterCache' // load order only: used by ./update-host
@@ -466,6 +467,13 @@ if (SERVER_MODE) {
   state.authProvider = state.serverAuth
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
+// @@@account-processes - behind GUGU_ACCOUNT_PROCESS_MODE=1 while they are built: each signed-in account's sessions in a
+// process of its own (account-process/account-processes.ts). That process is the account's device; the window then
+// starts no device runtime of its own, so no two processes write one device row.
+const accountProcessHost = createDesktopAccountProcessHost({
+  accountId,
+  getAuth: async () => (state.authProvider ? state.authProvider.getAuth() : null),
+})
 
 const cloudComputerClient = createCloudComputerClientHost(readAuth)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
@@ -625,6 +633,7 @@ registerStickerTextIpc(() => deviceActionsRuntime().macHelper())
 
 const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   SERVER_MODE,
+  accountProcessesOwnDevice: accountProcessHost !== null,
   mainWindow: () => state.mainWindow,
   desktopAuthProvider,
   primaryGuguMcpHost: () => state.primaryGuguMcpHost,
@@ -768,6 +777,7 @@ const onHumanAuthSessionChanged = createDesktopAccountChangeHandler({
   localDeviceId,
   handOffWechat: handOffWechatIfAny,
   refreshPlatformCredentials: () => refreshPlatformCredentials(),
+  notifyAccountProcesses: () => { void accountProcessHost?.accountChanged() },
 })
 const { refresh: refreshPlatformCredentials, watchBoot: watchPlatformCredentialsBoot } = createPlatformCredentialRefresh()
 // F33 渲染进程的协调器每接受一次会话(登录、每次续期)都写这份镜像,登出 / 会话永久丢失时清掉 ——
@@ -1142,14 +1152,14 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
 }
 
 function stopDesktopOwnedResources(): Promise<void> {
-  return runDesktopOwnedShutdown({
+  return Promise.all([accountProcessHost?.stopAll(), runDesktopOwnedShutdown({
     projectionDeviceRuntime,
     reportShutdownPhase,
     setLocalSessionActionDispatcher,
     state,
     deviceActionsRuntimeInstance,
     tunnelEndpoint: serverTunnelHost.currentEndpoint,
-  })
+  })]).then(() => undefined)
 }
 
 const startDesktop = createDesktopReadyStages({

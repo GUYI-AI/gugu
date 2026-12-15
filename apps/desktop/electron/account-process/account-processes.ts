@@ -1,0 +1,208 @@
+import type { ChildProcess } from 'node:child_process'
+import { spawn as coreSpawn } from '@gugu/core/local/childProcess'
+import { randomBytes } from 'node:crypto'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import readline from 'node:readline'
+import type { Readable } from 'node:stream'
+import type { MintGrant } from '../server/ssh-install/runner'
+
+/**
+ * @@@account-processes - Each signed-in account's sessions run in a process of its own: the server entry's
+ * `desktop-account` command (server-entry.ts), started here by the desktop window with Electron run as Node.
+ *
+ * What is whose (design §15): the window owns `userData/account-keys/<id>.enc` (the account's 32-byte key, sealed by the
+ * system keychain) and hands the account process `userData/accounts/<id>` as its directory; it reads and writes nothing
+ * in there, but for one look: whether a sign-in is stored, to know if the process needs a sign-in grant.
+ *
+ * The process's stdin is the window's control channel and stays open: the first line `{ account, directory, key,
+ * grant? }`, later `{ op: 'sign-out' }`; its end stops the process. The process reports on file descriptor 3 when it
+ * serves (`ready`, with its socket) or that it cannot (`failed`).
+ */
+
+export type Seal = {
+  available(): boolean
+  encrypt(plain: string): Buffer
+  decrypt(sealed: Buffer): string
+}
+
+export type AccountProcessLog = {
+  info(message: string, detail?: Record<string, unknown>): void
+  error(message: string, detail?: Record<string, unknown>): void
+}
+
+export type AccountProcessesDeps = {
+  /** The desktop's userData directory. */
+  userData: string
+  /** The built main bundle's directory, holding server.js and server-boot.cjs. */
+  distDir: string
+  execPath: string
+  seal: Seal
+  mintGrant: MintGrant
+  log: AccountProcessLog
+  env?: NodeJS.ProcessEnv
+  spawn?: typeof coreSpawn
+  readyTimeoutMs?: number
+  stopTimeoutMs?: number
+}
+
+export type RunningAccount = { accountId: string; pid: number; socket: string; startedMs: number }
+
+type Entry = { child: ChildProcess | null; ready: Promise<RunningAccount>; exited: Promise<void> }
+
+function checkedAccountId(accountId: string): string {
+  if (!/^[A-Za-z0-9-]{1,64}$/.test(accountId)) throw new Error(`not an account id: ${accountId}`)
+  return accountId
+}
+
+export function accountDirectory(userData: string, accountId: string): string {
+  return path.join(userData, 'accounts', checkedAccountId(accountId))
+}
+
+function accountKeyFile(userData: string, accountId: string): string {
+  return path.join(userData, 'account-keys', `${checkedAccountId(accountId)}.enc`)
+}
+
+export function createAccountProcesses(deps: AccountProcessesDeps) {
+  const spawn = deps.spawn ?? coreSpawn
+  const entries = new Map<string, Entry>()
+
+  /** The account's key: made once, kept only sealed by the system keychain in the window's own directory. */
+  function accountKey(accountId: string): string {
+    if (!deps.seal.available()) throw new Error('The system keychain is not available, so no account key can be kept')
+    const file = accountKeyFile(deps.userData, accountId)
+    if (existsSync(file)) return deps.seal.decrypt(readFileSync(file))
+    mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+    const key = randomBytes(32).toString('base64')
+    writeFileSync(file, deps.seal.encrypt(key), { mode: 0o600 })
+    return key
+  }
+
+  async function start(accountId: string): Promise<{ entry: Entry; ready: Promise<RunningAccount> }> {
+    const t0 = Date.now()
+    const directory = accountDirectory(deps.userData, accountId)
+    const key = accountKey(accountId)
+    let grant: string | undefined
+    if (!existsSync(path.join(directory, 'server-session.enc'))) {
+      const minted = await deps.mintGrant({ hostname: os.hostname(), platform: process.platform, arch: process.arch, user: os.userInfo().username })
+      if ('error' in minted) throw new Error(`The account process got no sign-in grant: ${minted.error}${minted.detail ? ` (${minted.detail})` : ''}`)
+      grant = minted.deviceCode
+    }
+    const logFile = path.join(deps.userData, 'logs', `account-process-${accountId}.log`)
+    mkdirSync(path.dirname(logFile), { recursive: true })
+    const logFd = openSync(logFile, 'a', 0o600)
+    const child = spawn(deps.execPath, [
+      '--require', path.join(deps.distDir, 'server-boot.cjs'), path.join(deps.distDir, 'server.js'), 'desktop-account',
+    ], {
+      env: { ...(deps.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', GUGU_SERVER_HOME: path.join(deps.userData, 'account-processes') },
+      stdio: ['pipe', logFd, logFd, 'pipe'],
+    })
+    closeSync(logFd)
+    child.stdin!.write(`${JSON.stringify({ account: accountId, directory, key, ...(grant ? { grant } : {}) })}\n`)
+    const exited = new Promise<void>((resolve) => child.once('exit', (code, signal) => {
+      deps.log.info('account process exited', { accountId, pid: child.pid, code, signal })
+      if (entries.get(accountId)?.child === child) entries.delete(accountId)
+      resolve()
+    }))
+    const ready = readReport(child.stdio[3] as Readable, exited, deps.readyTimeoutMs ?? 60_000).then((socket) => {
+      const running = { accountId, pid: child.pid ?? -1, socket, startedMs: Date.now() - t0 }
+      deps.log.info('account process ready', { accountId, pid: running.pid, startedMs: running.startedMs, granted: grant !== undefined })
+      return running
+    }, (error: unknown) => {
+      child.stdin!.end()
+      throw new Error(`The account process did not come up: ${error instanceof Error ? error.message : String(error)} (log: ${logFile})`)
+    })
+    return { entry: { child, ready, exited }, ready }
+  }
+
+  /** Ends the process: `sign-out` first when asked, then the end of its control channel; killed if it outstays. */
+  async function end(accountId: string, signOut: boolean): Promise<void> {
+    const entry = entries.get(accountId)
+    if (!entry) return
+    await entry.ready.catch(() => undefined)
+    const current = entries.get(accountId)
+    const child = current?.child
+    if (current && child && child.exitCode === null && child.signalCode === null) {
+      if (signOut) child.stdin!.write(`${JSON.stringify({ op: 'sign-out' })}\n`)
+      child.stdin!.end()
+      const stopped = await Promise.race([current.exited.then(() => true), delay(deps.stopTimeoutMs ?? 15_000).then(() => false)])
+      if (!stopped) {
+        deps.log.error('account process did not stop when its control channel closed; killing it', { accountId, pid: child.pid })
+        child.kill('SIGKILL')
+        await current.exited
+      }
+    }
+    entries.delete(accountId)
+  }
+
+  return {
+    /** The account's running process, started when there is none. */
+    ensure(accountId: string): Promise<RunningAccount> {
+      const known = entries.get(accountId)
+      if (known) return known.ready
+      const starting = start(accountId)
+      const placeholder: Entry = {
+        child: null,
+        ready: starting.then(({ ready }) => ready),
+        exited: starting.then(({ entry }) => entry.exited, () => undefined),
+      }
+      entries.set(accountId, placeholder)
+      void starting.then(({ entry }) => { if (entries.get(accountId) === placeholder) entries.set(accountId, { ...entry, ready: placeholder.ready }) },
+        () => { if (entries.get(accountId) === placeholder) entries.delete(accountId) })
+      placeholder.ready.catch((error: unknown) => {
+        if (entries.get(accountId) === placeholder) entries.delete(accountId)
+        deps.log.error('account process failed to start', { accountId, error: String(error) })
+      })
+      return placeholder.ready
+    },
+
+    /** Stops the account's process; its sign-in and data stay for its next start. */
+    stop: (accountId: string): Promise<void> => end(accountId, false),
+
+    /** The account signs out in its own process (the sign-in goes, the data stays), which then stops. */
+    signOut: (accountId: string): Promise<void> => end(accountId, true),
+
+    /** The account is closed: its process stops, then its whole directory and its key go. */
+    async close(accountId: string): Promise<void> {
+      await end(accountId, false)
+      rmSync(accountDirectory(deps.userData, accountId), { recursive: true, force: true })
+      rmSync(accountKeyFile(deps.userData, accountId), { force: true })
+    },
+
+    async stopAll(): Promise<void> {
+      await Promise.all([...entries.keys()].map((accountId) => end(accountId, false)))
+    },
+
+    running(): string[] {
+      return [...entries.keys()]
+    },
+  }
+}
+
+export type AccountProcesses = ReturnType<typeof createAccountProcesses>
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms).unref())
+}
+
+/** The process's first report: `ready` gives its socket; `failed`, its exit first, or no report in time fail. */
+function readReport(reports: Readable, exited: Promise<void>, timeoutMs: number): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const lines = readline.createInterface({ input: reports })
+    const timer = setTimeout(() => finish(new Error(`no report within ${timeoutMs} ms`)), timeoutMs)
+    timer.unref()
+    const finish = (outcome: Error | string): void => {
+      clearTimeout(timer)
+      lines.close()
+      if (typeof outcome === 'string') resolve(outcome)
+      else reject(outcome)
+    }
+    lines.once('line', (line) => {
+      const report = JSON.parse(line) as { event?: unknown; socket?: unknown; error?: unknown }
+      if (report.event === 'ready' && typeof report.socket === 'string') finish(report.socket)
+      else finish(new Error(report.event === 'failed' ? `it cannot serve: ${String(report.error)}` : `unexpected report ${line}`))
+    })
+    void exited.then(() => finish(new Error('it exited before it served')))
+  })
+}
