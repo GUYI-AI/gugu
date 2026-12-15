@@ -18,7 +18,7 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/client';
 import type { SessionOptionGroup } from '@gugu/session-core/session-record/contract';
 import { withAutoReviewHint, type ReviewCostSource } from '../acp/auto-review-permission-hint';
 import { customModelAcceptsImages, customModelDefaultEffort, customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
-import { stalledRetry, useReplica } from '@/lib/replica';
+import { useReplica } from '@/lib/replica';
 import { customModels } from './custom-models';
 import { customComposerOptions } from './custom-model-options';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
@@ -686,7 +686,7 @@ function useInitialSessionHarnessLogin({
   //    没人调的 refresh —— 上一版留着它,是因为登录终端曾经就在本文件里弹。
   const scopedCodexModel = providerId === 'codex' && harnessCatalogState.subscriptionGroups?.some(group =>
     group.current && group.models.some(model => model.id === resolvedDefaultModel));
-  const { status: nativeCredential, stalled: credentialStalled } = useHarnessModelCredential(
+  const nativeCredential = useHarnessModelCredential(
     providerId,
     harnessCatalogState.kind === 'ready' && !scopedCodexModel ? resolvedDefaultModel : null,
   );
@@ -705,7 +705,7 @@ function useInitialSessionHarnessLogin({
   const signInMethod = resolveSignInMethod(agents?.find((agent) => agent.id === providerId)?.capabilities);
   const vendorLoginGate = resolveVendorLoginGate({ capabilities, catalogState: harnessCatalogState, signInMethod });
   const needsVendorLogin = vendorLoginGate.prompt;
-  return { harnessDefaultCredential, credentialStalled: scopedCodexModel ? undefined : credentialStalled, signInMethod, vendorLoginGate, needsVendorLogin };
+  return { harnessDefaultCredential, signInMethod, vendorLoginGate, needsVendorLogin };
 }
 
 function initialSessionPlatformSelection({
@@ -720,7 +720,7 @@ function initialSessionPlatformSelection({
 }: {
   needsVendorLogin: boolean;
   harnessCatalogState: ReturnType<typeof useHarnessModelCatalog>['state'];
-  harnessDefaultCredential: ReturnType<typeof useHarnessModelCredential>['status'];
+  harnessDefaultCredential: ReturnType<typeof useHarnessModelCredential>;
   customSelection: string | undefined;
   platformCatalog: ReturnType<typeof usePlatformModelCatalog>;
   providerId: AgentProviderId | null;
@@ -787,7 +787,7 @@ function initialSessionCatalogStatus({
   /** 用户自己的 API key 模型里有这家能跑的(清单里没置灰的那几条)。 */
   customModelsAvailable: boolean;
   harnessCatalogState: ReturnType<typeof useHarnessModelCatalog>['state'];
-  harnessDefaultCredential: ReturnType<typeof useHarnessModelCredential>['status'];
+  harnessDefaultCredential: ReturnType<typeof useHarnessModelCredential>;
   agentDisplayName: string;
   translate: InitialSessionTranslate;
 }) {
@@ -1079,29 +1079,6 @@ function useInitialSessionHarnessNotice({
   return harnessNoticeDetail;
 }
 
-/**
- * @@@model-before-send - the first message waits for the agents offered and the chosen agent's models. A reading among them
- * whose first read stalled (@@@first-read-stall: past the replica's deadline, still unknown) is said here with a retry
- * (each one's reset); the send stays held, ❌ a default picked for it.
- */
-function useInitialSessionStalledReads({ machine, providerId, sessionpageSurface, agentsStalled, modelsStalled, agentDisplayName, translate }: {
-  machine: InitialSessionState['machine'];
-  providerId: AgentProviderId | null;
-  sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
-  agentsStalled: (() => void) | undefined;
-  modelsStalled: ReadonlyArray<(() => void) | undefined>;
-  agentDisplayName: string;
-  translate: InitialSessionTranslate;
-}): void {
-  const models = modelsStalled.filter(retry => retry !== undefined);
-  const retries = agentsStalled ? [agentsStalled, ...models] : models;
-  useSessionInputNotice(`session-stalled-reads:${machine ?? 'local'}:${providerId ?? 'none'}:${sessionpageSurface}`, retries.length > 0 ? {
-    title: agentsStalled ? translate('harnessCatalog.agentsStalled') : translate('harnessCatalog.readStalled', { name: agentDisplayName }),
-    tier: 'warning',
-    action: { label: translate('harnessCatalog.retry'), onClick: () => { for (const retry of retries) retry(); } },
-  } : null);
-}
-
 function useInitialSessionReadNotices({
   machine,
   providerId,
@@ -1185,7 +1162,6 @@ function useInitialSessionOrigin(
     error: providerError,
     chosenByUser: providerChosenByUser,
     known: providerKnown,
-    stalled: providerStalled,
   } = useEffectiveProvider(
     initialProvider ?? options.preferredProvider,
     preferredSessionpageLeg,
@@ -1196,15 +1172,11 @@ function useInitialSessionOrigin(
   );
   const agentsReading = useAgents();
   const agents = agentsReading.state === 'value' ? agentsReading.value : undefined;
-  // The agent chosen waits on the agents offered, the default agent and this memory (`providerKnown`): their stalled reads.
-  const memoryStalled = stalledRetry(memorySettings);
-  const waitingStalled = providerKnown || (!providerStalled && !memoryStalled) ? undefined : () => { providerStalled?.(); memoryStalled?.(); };
   return {
     memory, updateMemory, updateMemoryAsync, lastStartedConfiguration, editingStoredRecord,
     terminalEnabled, handed, setLocalContextSelection, contextSelection, setSessionViewOverride,
     remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, setProviderOverride,
     providerError, providerChosenByUser, providerKnown, agentsReading, agents,
-    providerStalled: waitingStalled,
   };
 }
 
@@ -1681,7 +1653,7 @@ export function useInitialSessionState(
     memory, updateMemory, updateMemoryAsync, lastStartedConfiguration, editingStoredRecord,
     terminalEnabled, handed, setLocalContextSelection, contextSelection, setSessionViewOverride,
     remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, setProviderOverride,
-    providerError, providerChosenByUser, providerKnown, providerStalled, agentsReading, agents,
+    providerError, providerChosenByUser, providerKnown, agentsReading, agents,
   } = useInitialSessionOrigin(initialProvider, options, draft);
   const {
     prompt, setPrompt, mentionContext, setMentionContext, issueContext, setIssueContext,
@@ -1727,7 +1699,7 @@ export function useInitialSessionState(
     machine, providerId, lastStartedConfiguration, modelOverride, platformModelOverrides,
   });
   const platformCatalog = usePlatformModelCatalog(providerId, sessionpageSurface);
-  const { harnessDefaultCredential, credentialStalled, signInMethod, vendorLoginGate, needsVendorLogin } = useInitialSessionHarnessLogin({
+  const { harnessDefaultCredential, signInMethod, vendorLoginGate, needsVendorLogin } = useInitialSessionHarnessLogin({
     providerId, capabilities, agents, harnessCatalogState, resolvedDefaultModel,
   });
   const defaultCredential = providerId === 'codex' && !resolvedDefaultModel ? 'uncredentialed' : harnessDefaultCredential;
@@ -1741,11 +1713,6 @@ export function useInitialSessionState(
   const { machineUnreachable, modelKnown, guguRouteUnknown, harnessNoticeMessage, engineOutdated } = initialSessionCatalogStatus({
     providerKnown, providerId, providerError, platformCatalog, remoteHost, needsVendorLogin,
     platformModel, customSelection, customModelsAvailable, harnessCatalogState, harnessDefaultCredential, agentDisplayName, translate,
-  });
-  useInitialSessionStalledReads({
-    machine, providerId, sessionpageSurface, agentDisplayName, translate,
-    agentsStalled: providerStalled,
-    modelsStalled: modelKnown ? [] : [harnessCatalog.stalled, platformCatalog.stalled, credentialStalled],
   });
 
   // 切到一家**强制登录**的 harness 时,给一次提示并留一条退路(spec: harness-vendor-account)。

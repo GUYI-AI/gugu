@@ -75,7 +75,6 @@ import {
   useInitialSessionState,
   type InitialSessionState,
 } from './initial-session-section';
-import { FIRST_READ_STALL_MS } from '@/lib/replica';
 import { effortSourceFor, platformEffortFacts, resolveCreateEfforts, resolveEffortCatalog, resolveInitialEffort } from '@shared/core/agents/create-efforts';
 import { SessionViewControl } from './session-view-control';
 
@@ -308,14 +307,12 @@ vi.mock('@renderer/lib/stores/use-harness-model-credential', () => ({
   ) => {
     harnessCredentialRef.lastArgs = { providerId, modelId };
     // 与真 hook 同一口径:没有 modelId 就没有读数 —— 恒 unknown。
-    return { status: modelId ? harnessCredentialRef.current : 'unknown', stalled: undefined };
+    return modelId ? harnessCredentialRef.current : 'unknown';
   },
 }));
 
-/** The agents list's reading when a case stands it in (a first read that stalled); null = the fixture below. */
-const agentsReadingRef = vi.hoisted(() => ({ current: null as null | { state: 'unknown'; stalled?: () => Promise<void> } }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({
-  useAgents: () => agentsReadingRef.current ?? ({
+  useAgents: () => ({
     state: 'value', stale: false, error: keptReadErrors.agents,
     value: (agentFixtureRef.current ??= [
       {
@@ -639,11 +636,7 @@ vi.mock('@renderer/features/sessions/use-effective-provider', () => ({
     initialOverride?: string,
     _sessionpageSurface?: string,
     rememberedProviderId?: string | null
-  ) => agentsReadingRef.current ? {
-    // The agents list not read yet (as the real hook: no choice, its stalled read's retry).
-    providerId: null, setProviderOverride: mocks.setProviderOverride, createDisabled: true, error: null, chosenByUser: false, known: false,
-    stalled: agentsReadingRef.current.stalled ? () => void agentsReadingRef.current?.stalled?.() : undefined,
-  } : ({
+  ) => ({
     providerId: effectiveProviderRef.noProviderSelected
       ? null
       : (initialOverride ?? rememberedProviderId ?? 'claude'),
@@ -914,7 +907,6 @@ describe('useInitialSessionState', () => {
     mocks.customModels = [];
     harnessCatalog(READY_CATALOG);
     harnessCredentialRef.current = 'unknown';
-    agentsReadingRef.current = null;
     harnessCredentialRef.lastArgs = null;
     harnessCredentialRef.refresh = undefined;
     // 同上:空态是用例自己拨上去的,不还原就会漏给后面每一条。
@@ -1915,7 +1907,6 @@ describe('InitialSessionField', () => {
     harnessCatalog(READY_CATALOG);
     guguOfferRef.current = { offered: true };
     harnessCredentialRef.current = 'unknown';
-    agentsReadingRef.current = null;
     harnessCredentialRef.lastArgs = null;
     harnessCredentialRef.refresh = undefined;
     // 同上:空态是用例自己拨上去的,不还原就会漏给后面每一条。
@@ -2711,63 +2702,6 @@ describe('InitialSessionField', () => {
     expect(latestState?.modelKnown).toBe(false);
     expect(latestState?.platformNotice).toBeNull();
     expect(chatComposerProps().modelUnknown).toBe(true);
-  });
-
-  // A model reading that never answers held the first message forever, unsaid (review of the model-before-send gate).
-  it('a model reading that never answers is said past its deadline with a retry that asks again; the send stays held', async () => {
-    let answer: ((response: PlatformModelCatalogResponse) => void) | null = null;
-    mocks.invoke.mockImplementation((channel: string) => channel === SESSIONPAGE_PLATFORM_CATALOG_CHANNEL
-      ? new Promise((resolve) => { answer = resolve; })
-      : Promise.reject(new Error(`unexpected channel ${channel}`)));
-    // The deadline is a timer the composer sets as it mounts: a clock that only moves when the test moves it.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
-    try {
-      await renderField();
-      const stalled = () => mocks.notify.mock.calls.map(([notice]) => notice).filter(notice => notice.title === 'harnessCatalog.readStalled|Claude Code');
-      // (`shouldAdvanceTime` also moves it with real time: a second of slack.)
-      await act(async () => { await vi.advanceTimersByTimeAsync(FIRST_READ_STALL_MS - 1000); });
-      expect(stalled()).toEqual([]);
-      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-      expect(latestState?.modelKnown).toBe(false);
-      expect(stalled().at(-1)).toEqual(expect.objectContaining({ action: expect.objectContaining({ label: 'harnessCatalog.retry' }) }));
-
-      // The retry asks every reading again, past a read still on its way, and starts a new deadline.
-      const asked = mocks.invoke.mock.calls.length;
-      const retry = stalled().at(-1)!.action.onClick as () => void;
-      mocks.notify.mockClear();
-      await act(async () => { retry(); await vi.advanceTimersByTimeAsync(0); });
-      expect(mocks.invoke.mock.calls.length).toBeGreaterThan(asked);
-      expect(latestState?.modelKnown).toBe(false);
-      await act(async () => { await vi.advanceTimersByTimeAsync(FIRST_READ_STALL_MS - 1000); });
-      expect(stalled()).toEqual([]);
-
-      // The read answers: the models are known, the send may go, and no deadline is said.
-      await act(async () => { answer!({ models: [GLM], agentDefault: null }); await vi.advanceTimersByTimeAsync(FIRST_READ_STALL_MS); });
-      expect(latestState?.modelKnown).toBe(true);
-      expect(stalled()).toEqual([]);
-    } finally { vi.useRealTimers(); }
-  });
-
-  // The agents offered gate the send before any model does (`providerKnown`): a list that never answers held it, unsaid.
-  it('an agents list whose first read stalled is said with its retry; the send stays held', async () => {
-    const retry = vi.fn(async () => {});
-    agentsReadingRef.current = { state: 'unknown', stalled: retry };
-    platformCatalog({ models: [GLM], agentDefault: null });
-    mocks.notify.mockClear();
-    await renderField();
-
-    expect(latestState?.providerKnown).toBe(false);
-    expect(latestState?.modelKnown).toBe(false);
-    const said = mocks.notify.mock.calls.map(([notice]) => notice).filter(notice => notice.title === 'harnessCatalog.agentsStalled');
-    expect(said.at(-1)).toEqual(expect.objectContaining({ action: expect.objectContaining({ label: 'harnessCatalog.retry' }) }));
-    act(() => said.at(-1)!.action.onClick());
-    expect(retry).toHaveBeenCalledTimes(1);
-
-    // Still unknown, not stalled (the reset's read on its way): nothing said.
-    agentsReadingRef.current = { state: 'unknown' };
-    mocks.notify.mockClear();
-    await renderField();
-    expect(mocks.notify.mock.calls.some(([notice]) => notice.title === 'harnessCatalog.agentsStalled')).toBe(false);
   });
 
   it('remembers a started platform model so the next composer opens on it', async () => {

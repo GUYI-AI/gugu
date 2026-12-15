@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Switch } from '@/components/ui/Switch';
 import { Unknown } from '@/components/ui/Unknown';
-import { retryOf, stalledRetry, type Reading } from '@/lib/replica';
+import { retryOf, type Reading } from '@/lib/replica';
 import type { AppSettings, AppSettingsKey } from '@shared/core/app-settings';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AppSettingsKeyApi } from '../use-app-settings-key';
@@ -30,7 +30,7 @@ export function SettingValue<V>({ reading, placeholder, children, errorText }: {
     ? <>{children(reading.value)}{failure(true)}</>
     : <>{children(reading.value)}</>;
   if (reading.state === 'error') return failure(false);
-  return <Unknown className={placeholder} stalled={stalledRetry(reading)} />;
+  return <Unknown className={placeholder} />;
 }
 
 type BooleanField<K extends AppSettingsKey> = {

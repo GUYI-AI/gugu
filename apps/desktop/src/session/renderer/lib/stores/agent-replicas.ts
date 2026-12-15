@@ -1,6 +1,6 @@
 import type { HarnessModelCredentialStatus } from '@gugu/session-core/agents/plugins';
 import type { AgentModelCatalogAnswer } from '@main/core/agents/platform-model-catalog-hook';
-import { readAbortSignal, refreshTag, replica } from '@/lib/replica';
+import { refreshTag, replica } from '@/lib/replica';
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
 import type {
@@ -91,11 +91,7 @@ export const harnessModelCredential = replica({
   ...ofMachine,
   // #4956 a failure is logged by the replica; its reader turns it into "cannot tell".
   read: async (_owner, machine: Machine, providerId: string, modelId: string): Promise<HarnessModelCredentialStatus> => {
-    const signal = readAbortSignal();
-    const client = await getAgentConfigRuntimeClient(machine);
-    // A read reset while it waited for the client (a stalled read's retry) asks nothing when the client comes: the new read asks.
-    signal.throwIfAborted();
-    const result = await client.modelCredential({ providerId, modelId });
+    const result = await (await getAgentConfigRuntimeClient(machine)).modelCredential({ providerId, modelId });
     if (!result.success) throw new Error(`modelCredential(${providerId}, ${modelId}) failed`, { cause: result.error });
     return result.data;
   },

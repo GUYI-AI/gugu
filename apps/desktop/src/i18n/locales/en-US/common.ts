@@ -4,8 +4,7 @@ export default {
   },
   "staleRead": {
     "failed": "Could not load the latest content. Showing the last loaded version.",
-    "retry": "Retry",
-    "stalled": "Not loaded yet"
+    "retry": "Retry"
   },
   "menu": {
     "search": "Search",

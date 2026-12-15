@@ -4,8 +4,7 @@ export default {
   },
   "staleRead": {
     "failed": "无法获取最新内容，当前显示上次读取的结果。",
-    "retry": "重试",
-    "stalled": "还没读到"
+    "retry": "重试"
   },
   "menu": {
     "search": "搜索",

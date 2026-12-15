@@ -16,8 +16,7 @@ import { freezeInDev } from './freeze-in-dev'
  * mount). Not responsible for: writes (services stay where they are and hand their result to `set`), push-fed live
  * state (agent presence keeps its own store), or how a surface draws.
  *
- * A reading is `unknown`, a `value`, or an `error`. A first read that has not answered within `FIRST_READ_STALL_MS` is still
- * `unknown`, with a `stalled` retry (@@@first-read-stall). There is no default: a surface that has never read this data on
+ * A reading is `unknown`, a `value`, or an `error`. There is no default: a surface that has never read this data on
  * this device and account draws a neutral placeholder (`<Unknown/>`), never something that looks like a value — a switch
  * drawn off, a 0, an empty-list sentence, a raw id.
  *
@@ -28,12 +27,7 @@ import { freezeInDev } from './freeze-in-dev'
  */
 
 export type Reading<V> =
-  /**
-   * `stalled`: this entry's first read has been on its way longer than `FIRST_READ_STALL_MS` (@@@first-read-stall). Still
-   * unknown, so whatever waits for the value keeps waiting (❌ an `error`, which some readers take as "cannot tell" and go
-   * on with a default nobody chose); a surface that waits says so and offers this retry: the entry's `reset`.
-   */
-  | { state: 'unknown'; stalled?: Retry }
+  | { state: 'unknown' }
   /**
    * `stale`: past `fresh` (or a snapshot): a read may replace it, whether or not one is on its way.
    * `previous`: the previously asked arguments' value (`keepPrevious`), shown while these arguments' first read is on its way.
@@ -62,15 +56,6 @@ export function refreshFailure(reading: Reading<unknown>): Error | null {
 /** The value a reading shows, or undefined (unknown, or an error with nothing read). */
 export function valueOf<V>(reading: Reading<V>): V | undefined {
   return reading.state === 'value' ? reading.value : undefined
-}
-
-/**
- * The retry of the readings given whose first read stalled (@@@first-read-stall), for the surface that waits on them: it
- * resets every stalled one. undefined while none is stalled.
- */
-export function stalledRetry(...readings: Reading<unknown>[]): (() => void) | undefined {
-  const retries = readings.flatMap((reading) => (reading.state === 'unknown' && reading.stalled ? [reading.stalled] : []))
-  return retries.length > 0 ? () => { for (const retry of retries) void retry() } : undefined
 }
 
 /** The reading's own retry, for a 「重试」 drawn by hand beside its failure (none before the first answer). */
@@ -163,20 +148,6 @@ const rereads = new Map<string, number>()
 /** Entries whose last read failed (its failure already logged). */
 const failing = new Set<string>()
 
-/** The context of the read `definition.read` is being called for (set only while that call is synchronous). */
-let readStarting: { context: QueryFunctionContext; signal?: AbortSignal } | null = null
-
-/**
- * The signal of the read being started, for a `read` that waits on something before its request (a connection still
- * being made): aborted when that read is cancelled (a reset, nobody shows it), so it stops instead of sending a request
- * for an attempt that is gone. Call it before the read's first await. ❌ For network reads: `networkRead` has its signal.
- */
-export function readAbortSignal(): AbortSignal {
-  if (!readStarting) throw new Error('readAbortSignal() outside the start of a replica read')
-  // Read from the context only when asked: react-query aborts (rather than lets finish) a read whose signal was taken.
-  return (readStarting.signal ??= readStarting.context.signal)
-}
-
 const readFromKey = async (context: QueryFunctionContext) => {
   const { queryKey } = context
   const [name, owner, ...args] = queryKey as [string, string, ...unknown[]]
@@ -192,12 +163,7 @@ const readFromKey = async (context: QueryFunctionContext) => {
       signal = context.signal
       value = await definition.networkRead(replicaNetwork(signal), owner, ...args)
     } else {
-      const starting: NonNullable<typeof readStarting> = { context }
-      readStarting = starting
-      let reading: Promise<unknown>
-      try { reading = definition.read(owner, ...args) } finally { readStarting = null }
-      signal = starting.signal
-      value = await reading
+      value = await definition.read(owner, ...args)
     }
     failing.delete(hash)
     if (!overtaken()) return value
@@ -328,7 +294,6 @@ queryClient.getQueryCache().subscribe((event: ReplicaCacheEvent) => {
   // Somebody begins to look at it; its own read is begun right after.
   if (event.type === 'observerAdded' && event.query.getObserversCount() === 1) queueMicrotask(() => ask(event.query))
   if (event.type === 'updated') followReadAgain(event.query, event.action.type)
-  followStall(event)
   if (event.type === 'removed') { readAgainAfter.get(event.query.queryHash)?.settle(); readAgainAfter.delete(event.query.queryHash) }
   const name = String(event.query.queryKey[0])
   if (event.type === 'added' && definitions.has(name) && event.query.options.queryFn !== readFromKey) {
@@ -341,54 +306,6 @@ queryClient.getQueryCache().subscribe((event: ReplicaCacheEvent) => {
   }
   if (event.type === 'observerAdded' || event.type === 'observerRemoved') followWatch(event.query, event.type === 'observerAdded' ? 1 : -1)
 })
-
-/**
- * @@@first-read-stall - no read has a deadline of its own (an IPC port that never comes, a reply that never arrives), and a
- * refresh only marks a first read on its way (read again when it answers: never). So a first read running longer than this
- * is said: its reading stays `unknown` with a `stalled` retry, the entry's `reset`. One number for every model. Not timed:
- * a read paused for the link (the connection says why), an entry not read (`read: false`), a re-read over a value.
- */
-export const FIRST_READ_STALL_MS = 15_000
-
-/** Entries whose first read stalled, by query hash, and the timers of first reads on their way. */
-const stalls = new Map<string, Retry>()
-const stallTimers = new Map<string, ReturnType<typeof setTimeout>>()
-const stallListeners = new Set<() => void>()
-let stallVersion = 0
-const subscribeStalls = (listener: () => void) => { stallListeners.add(listener); return () => { stallListeners.delete(listener) } }
-const stallSnapshot = () => stallVersion
-
-const firstReadRunning = (query: Query) => query.state.data === undefined && query.state.fetchStatus === 'fetching'
-
-function setStalled(hash: string, retry: Retry | null): void {
-  if (retry ? stalls.get(hash) === retry : !stalls.has(hash)) return
-  if (retry) stalls.set(hash, retry); else stalls.delete(hash)
-  stallVersion += 1
-  for (const listener of stallListeners) listener()
-}
-
-function followStall(event: ReplicaCacheEvent): void {
-  const { query } = event
-  if (!definitions.has(String(query.queryKey[0]))) return
-  // The time belongs to the entry's read, ❌ to a reader: another reader appearing or going, or one changing its options,
-  // leaves the running read and its stall alone. Only the read's own transitions and the entry leaving count.
-  if (event.type !== 'updated' && event.type !== 'removed') return
-  const hash = query.queryHash
-  const timer = stallTimers.get(hash)
-  if (event.type === 'updated' && (event.action.type === 'fetch' || event.action.type === 'continue') && firstReadRunning(query)) {
-    // A new attempt (a reset's read, a retry, the link back) starts its own time.
-    if (timer) clearTimeout(timer)
-    setStalled(hash, null)
-    stallTimers.set(hash, setTimeout(() => {
-      stallTimers.delete(hash)
-      if (firstReadRunning(query) && queryClient.getQueryCache().get(hash) === query) setStalled(hash, stalledResetOf(query))
-    }, FIRST_READ_STALL_MS))
-    return
-  }
-  if (event.type === 'updated' && firstReadRunning(query)) return
-  if (timer) { clearTimeout(timer); stallTimers.delete(hash) }
-  setStalled(hash, null)
-}
 
 /** The feeds of `watch` models now running: one per model, owner and group, with how many surfaces hold it. */
 const watches = new Map<string, { users: number; stop: () => void }>()
@@ -788,25 +705,6 @@ function retryOfKey(key: QueryKey): Retry {
 }
 
 /**
- * A stalled read's retry, bound to that query: kept by whoever drew it, it does nothing once the entry left the cache
- * (removed, rebuilt; an account switch removes the account's entries), ❌ a reset of an entry that is gone.
- */
-function stalledResetOf(query: Query): Retry {
-  return async () => {
-    if (queryClient.getQueryCache().get(query.queryHash) !== query) return
-    await resetKey(query.queryKey)
-  }
-}
-
-async function resetKey(key: QueryKey): Promise<void> {
-  // The kept copy goes too: a reset whose read never lands must not come back at the next start.
-  dropKept(key)
-  lastFailure.delete(hashKey(key))
-  // Cancels a read on its way (its answer is not written) and reads again where the entry is shown.
-  await queryClient.resetQueries({ queryKey: key, exact: true }).catch(() => undefined)
-}
-
-/**
  * Read again every model of a group (`tags`), for the owner each is scoped to; arguments as `refresh` (left out = any).
  * The one fan-out: ❌ a function per feature that lists the models to refresh.
  */
@@ -931,7 +829,11 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
     },
     reset: async (...args) => {
       const k = key(...args)
-      if (k) await resetKey(k)
+      if (!k) return
+      // The kept copy goes too: a reset whose read never lands must not come back at the next start.
+      dropKept(k)
+      lastFailure.delete(hashKey(k))
+      await queryClient.resetQueries({ queryKey: k, exact: true }).catch(() => undefined)
     },
     refresh: async (...args) => {
       const owner = ownerOf(definition.scope)
@@ -994,9 +896,7 @@ function readingOfState(state: { data: unknown; error: Error | null } | undefine
   // A failed refresh being retried is not said yet: a transient failure recovers silently; it is said once the retries are spent.
   if (state.data !== undefined) return { state: 'value', value: state.data as never, stale, previous, error: state.error, retry: retryOfKey(key) }
   const error = state.error ?? lastFailure.get(hashKey(key))
-  if (error) return { state: 'error', error, retry: retryOfKey(key) }
-  const stalled = stalls.get(hashKey(key))
-  return stalled ? { state: 'unknown', stalled } : UNKNOWN
+  return error ? { state: 'error', error, retry: retryOfKey(key) } : UNKNOWN
 }
 
 const readingOf = <V>(result: UseQueryResult<V>, key: QueryKey): Reading<V> => readingOfState(result, result.isStale, key, result.isPlaceholderData)
@@ -1010,7 +910,6 @@ const IDLE: { queryKey: QueryKey } = { queryKey: ['read-model:idle'] }
  */
 export function useReplica<A extends unknown[], V>(model: Replica<A, V>, args: A | null, options: { read?: boolean; keepPrevious?: boolean } = {}): Reading<V> {
   const current = useSyncExternalStore(subscribeAccount, accountSnapshot)
-  useSyncExternalStore(subscribeStalls, stallSnapshot)
   const definition = definitions.get(model.name)!
   const k = args ? model.key(...args) : null
   // `read: false`: show what is there (a snapshot, another reader's value) without asking yet.
@@ -1051,7 +950,6 @@ export function useEntry<A extends unknown[], V>(model: Replica<A, V>, args: A |
 /** One reading per subject (rows of a list), in the order given. */
 export function useReplicas<A extends unknown[], V>(model: Replica<A, V>, argsList: readonly A[]): Reading<V>[] {
   const current = useSyncExternalStore(subscribeAccount, accountSnapshot)
-  useSyncExternalStore(subscribeStalls, stallSnapshot)
   const definition = definitions.get(model.name)!
   const canRead = definition.scope === DEVICE || current.live
   const keys = argsList.map((args) => model.key(...args))
