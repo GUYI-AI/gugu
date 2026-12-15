@@ -39,7 +39,7 @@ final class AndroidAccountClosure {
                 AndroidAccountClosureV2.requireNoCapturedOperation(context, scope.ownerId);
                 int state = preparation.state(scope.ownerId);
                 if (state < AccountClosurePreparation.RETIRED) throw new AccountClosureReceiptStore.Failure("closure_not_prepared");
-                if (GuguAgentHostService.ownerIsBusy(scope.ownerId)) return false;
+                if (ownerBusy(scope.ownerId)) return false;
                 if (state < AccountClosurePreparation.ERASING) preparation.set(scope.ownerId, AccountClosurePreparation.ERASING);
                 return true;
             }, steps, this::retained, (scope, capturing) -> preparation.generation(scope.ownerId));
@@ -63,11 +63,13 @@ final class AndroidAccountClosure {
         }
         // No auth lock is held while a runtime drains. Its last callbacks may
         // need that same lock; erasure itself never takes either runtime lock.
-        return GuguAgentHostService.stopOwnerAndWait(context, owner, false).thenRun(() -> {
+        CompletableFuture<Void> modern = GuguAgentHostService.stopOwnerAndWait(context, owner, false);
+        CompletableFuture<Void> legacy = GuguAgentService.stopOwnerAndWait(owner);
+        return CompletableFuture.allOf(modern, legacy).thenRun(() -> {
             synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
                 try {
                     requireCurrentOwner(owner);
-                    if (GuguAgentHostService.ownerIsBusy(owner)) throw new AccountClosureReceiptStore.Failure("closure_not_prepared");
+                    if (ownerBusy(owner)) throw new AccountClosureReceiptStore.Failure("closure_not_prepared");
                     AccountClosurePreparation.completeCaptured(expectedState, expectedGeneration,
                         preparation.state(owner), preparation.generation(owner),
                         () -> AndroidAccountClosureV2.requireNoCapturedOperation(context, owner),
@@ -83,7 +85,7 @@ final class AndroidAccountClosure {
         synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
             requireCurrentOwner(owner);
             AndroidAccountClosureV2.requireNoCapturedOperation(context, owner);
-            if (!registeredDevice.equals(expectedDeviceId) || preparation.state(owner) < AccountClosurePreparation.STOPPED || GuguAgentHostService.ownerIsBusy(owner))
+            if (!registeredDevice.equals(expectedDeviceId) || preparation.state(owner) < AccountClosurePreparation.STOPPED || ownerBusy(owner))
                 throw new AccountClosureReceiptStore.Failure("closure_not_prepared");
             // The Android adapter calls this only after the existing owner-
             // scoped device removal acknowledges success. No new HTTP API here.
@@ -100,6 +102,7 @@ final class AndroidAccountClosure {
                 preparation.set(scope.ownerId, AccountClosurePreparation.CLOSED);
             }
             GuguAgentHostService.forgetClosedOwner(scope.ownerId);
+            GuguAgentService.forgetClosedOwner(scope.ownerId);
         }
         return result;
     }
@@ -117,6 +120,7 @@ final class AndroidAccountClosure {
     private void requireCurrentOwner(String owner) throws Exception {
         if (!GuguAgentHostPolicy.owner(owner).equals(auth.owner())) throw new AccountClosureReceiptStore.Failure("wrong_local_owner");
     }
+    private static boolean ownerBusy(String owner) { return GuguAgentHostService.ownerIsBusy(owner) || GuguAgentService.ownerIsBusy(owner); }
     private static boolean nonempty(File directory) throws Exception {
         if (!directory.exists()) return false;
         File[] entries = directory.listFiles();
