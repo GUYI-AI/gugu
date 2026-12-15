@@ -12,7 +12,19 @@
 //   · 少一个 provider 映射 → 导入时拿到 undefined provider，会话建出来连不上引擎
 //   · 少一个 label        → 面板筛选里少一档，用户以为「这家没有历史」
 //   · 插件声明了 native、core 没接 → 就是 #3813 要挡的「声明了做不到」
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+// Codex's default root hangs off the account's profile folder on Windows (`harnessOsHome`), read through
+// `os.userInfo()`. Point it at the fixture home so no run reads the real user's ~/.codex.
+const profileHome = vi.hoisted(() => ({ dir: '' }))
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof import('node:os')>()
+  const userInfo = (() => {
+    if (profileHome.dir === 'unavailable') throw new Error('no profile folder for this account')
+    const info = os.userInfo()
+    return profileHome.dir ? { ...info, homedir: profileHome.dir } : info
+  }) as unknown as typeof os.userInfo
+  return { ...os, default: { ...os, userInfo }, userInfo }
+})
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -367,11 +379,13 @@ describe('扫描根来自插件的 nativeHome（B3）', () => {
     dir = await mkdtemp(join(tmpdir(), 'gugu-native-home-'))
   })
   afterEach(async () => {
+    profileHome.dir = ''
     await rm(dir, { recursive: true, force: true })
   })
 
   it('CODEX_HOME 下的 rollout 列得出来,默认目录里的旧会话也还在', async () => {
     const home = join(dir, 'home')
+    profileHome.dir = home
     const codexHome = join(dir, 'moved-codex')
     const moved = join(codexHome, 'sessions', '2026', '10', '17', 'rollout-2026-10-17T00-00-00-moved.jsonl')
     const old = join(home, '.codex', 'sessions', '2026', '01', '01', 'rollout-2026-01-01T00-00-00-old.jsonl')
@@ -387,6 +401,20 @@ describe('扫描根来自插件的 nativeHome（B3）', () => {
     const unset = (await listLocalTranscriptFiles(transcriptScanOptions({ GUGU_HOME: join(dir, 'gugu') }, home)))
       .filter((job) => job.source === 'codex').map((job) => job.path)
     expect(unset).toEqual([old])
+  })
+
+  it('账户没有 profile 目录时只跳过原生默认根，托管目录和其它渠道照常', () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    profileHome.dir = 'unavailable'
+    try {
+      const options = transcriptScanOptions({ GUGU_HOME: join(dir, 'gugu') }, join(dir, 'home'))
+      expect(options.nativeHomes.codex).toEqual([])
+      expect(options.managedHomes?.codex).toEqual([join(dir, 'gugu', 'agent-homes', 'codex', '.codex')])
+      expect(options.nativeHomes['claude-code']).toEqual([join(dir, 'home', '.claude')])
+    } finally {
+      Object.defineProperty(process, 'platform', platform)
+    }
   })
 
   it('环境变量指向默认目录时只留一份', () => {

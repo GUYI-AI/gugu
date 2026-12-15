@@ -43,9 +43,9 @@ type AgentWatchRoute =
 
 /** 看管订阅与「后台守着」常驻通知:挂在移动壳根上,切 tab 不拆。 */
 export function AgentWatchRoot() {
-  const { devices, phones = [] } = useDevicesStore()
+  const { devices, phones = [], loading, error } = useDevicesStore()
   const all = [...devices, ...phones]
-  useAgentWatchAlerts(all)
+  useAgentWatchAlerts(all, { rosterRead: !loading && error === null })
   return <><PhoneAgentGrants /><PhoneAgentActions /></>
 }
 

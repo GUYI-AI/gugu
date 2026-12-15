@@ -25,6 +25,7 @@ import { TeamAuthPane } from '@/features/team/TeamAuthPane'
 import { teamInvitation } from '@/features/team/invitation'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAuth } from '@/store/auth'
+import { usePhoneViewport } from '@/mobile/usePhoneViewport'
 
 const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
 function LoginBrandMark({ mobile, label }: { mobile: boolean; label: string }) {
@@ -55,6 +56,8 @@ function showPhoneLoginExpiry(mobile: boolean, status: string, registering: bool
 export function LoginPage() {
   const mobile = useMobileShell()
   const { status: authStatus } = useAuth()
+  // The login page is outside the product's shell: it reads the keyboard itself (@@@phone-keyboard-inset).
+  usePhoneViewport(mobile)
   const { t, i18n } = useTranslation('main')
   const { t: tTeam } = useTranslation('team')
   const invitation = useSyncExternalStore(teamInvitation.subscribe, teamInvitation.getSnapshot)

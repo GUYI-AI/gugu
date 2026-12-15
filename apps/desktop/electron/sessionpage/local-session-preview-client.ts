@@ -1,14 +1,12 @@
-import { Worker } from 'node:worker_threads';
-import { desktopWorkerPath } from '../session/main/worker-manifest';
+import type { Worker } from 'node:worker_threads';
+import { startDesktopWorker } from '../session/main/worker-manifest';
 import type { BoundedLocalPreview, LocalPreviewRequest } from './local-session-preview';
 
 type Reply = { id: number; value: BoundedLocalPreview } | { id: number; error: { name: string; message: string } };
 type Pending = { resolve(value: BoundedLocalPreview): void; reject(error: Error): void; clean(): void };
 
 /** Only paths/options cross into the thread; only a <=32KiB preview crosses back. */
-export function createLocalSessionPreviewClient(spawn = () => new Worker(desktopWorkerPath('local-session-preview'), {
-  name: 'local-session-preview', resourceLimits: { maxOldGenerationSizeMb: 64 },
-})) {
+export function createLocalSessionPreviewClient(spawn = () => startDesktopWorker('local-session-preview')) {
   let worker: Worker | null = null, disposed = false, nextId = 0;
   const pending = new Map<number, Pending>();
   const stopping = new Set<Promise<void>>();

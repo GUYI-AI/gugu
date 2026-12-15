@@ -90,6 +90,7 @@ import {
   type EmdashPtySessionpageStartInfo,
 } from './emdash-pty-sessionpage-hook';
 import {
+  type EngineInput,
   injectSessionMessageWhenReady,
   injectSystemBootstrapWhenReady,
   planSystemBootstrap,
@@ -98,7 +99,8 @@ import {
 import { ptyEngineExited } from '../pty-engine-life';
 import { LocalSessionAdmission } from './local-session-admission';
 import { guguMcpStdioRelayEntryPath } from '@main/worker-manifest';
-import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
+import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV, resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
+import { extensionInputChannels, submitThroughExtension } from './extension-input';
 import {
   replaceLiveWithOfflineForSession,
   registerLocalSessionDelivery,
@@ -166,6 +168,11 @@ function engineExited(sessionId: string, info: PtyExitInfo, cause: Error): void 
 function preserveLocalSessionDeliveryForSession(ptySessionId: string): void {
   const parsed = parsePtySessionId(ptySessionId);
   if (parsed) replaceLiveWithOfflineForSession(parsed.leafId);
+}
+
+/** This spawn starts with a first turn, and its engine reports taking it with a native `start` hook. */
+function firstTurnReportedByStart(providerId: string, isResuming: boolean, firstTurn: string | undefined): boolean {
+  return !isResuming && Boolean(firstTurn?.trim()) && providerSupportsNativeStartHook(providerId);
 }
 
 function isSessionAppPageFirstTurn(session: Session, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
@@ -280,11 +287,17 @@ export class LocalSessionProvider implements SessionProvider {
     session: Session,
     message: SessionMessage,
     beforeAdmission?: () => void,
-  ): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }> {
+    engineInput?: EngineInput,
+  ): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string; nativeReceiptId?: string }> {
     const ptySessionId = makePtySessionId(session.projectId, session.id, session.id);
     const pty = this.ptysBySession.get(ptySessionId);
     if (!pty) return { status: 'not-ready' };
-    return injectSessionMessageWhenReady({ pty, session, message, beforeAdmission });
+    if (resolveSessionpageSessionIntegration(session.providerId, 'tui').nativeInput) {
+      const source = this.hookSourcesByPtySession.get(ptySessionId);
+      if (!source) return { status: 'not-ready' };
+      return submitThroughExtension({ pty, session, sourceId: source.id, message, beforeAdmission, engineInput });
+    }
+    return injectSessionMessageWhenReady({ pty, session, message, beforeAdmission, engineInput });
   }
 
   async startSession(
@@ -658,7 +671,6 @@ export class LocalSessionProvider implements SessionProvider {
       projectId: session.projectId,
       workspaceId: this.workspaceId,
       cwd: this.sessionPath,
-      agentDisplayName: session.agentDisplayName,
       messageId: session.initialMessageId!,
       text: initialPrompt!,
       taskChatId: session.taskChatId,
@@ -921,8 +933,6 @@ export class LocalSessionProvider implements SessionProvider {
         // @@@2503 composer 选的模型来源(平台 / harness),按会话记的那条。存量会话没有记录 →
         // undefined,宿主照旧回退 agent 级配置。
         platformModel: platformModelForSpawn,
-        // spec agent-provisioning:显式命名过就用那个名字开户,没有才落到「<引擎 label> <序号>」。
-        agentDisplayName: session.agentDisplayName,
         // spec `mcp-session-toggle`:原样递,`[]` 也递 —— 归一成 undefined 会让
         // 「决定过、一台没关」与「从没碰过」同形。
         mcpDisabledServers: session.mcpDisabledServers,
@@ -1040,7 +1050,7 @@ export class LocalSessionProvider implements SessionProvider {
 
   private openLocalSessionAdmission(
     { session, plugin, forkFromProviderSessionId }: LocalStart,
-    { agentSession, storageForkedProviderSessionId }: LocalStartPreparation,
+    { agentSession, storageForkedProviderSessionId, effectiveInitialPrompt }: LocalStartPreparation,
     hookSource: HookSource,
   ): LocalSessionAdmission | undefined {
     if (plugin.capabilities.sessionBundle.sessionpage['tui']?.messageTransport === 'local-session') {
@@ -1053,6 +1063,7 @@ export class LocalSessionProvider implements SessionProvider {
         (agentSession.isResuming && !forkFromProviderSessionId) || storageForkedProviderSessionId
           ? session.providerSessionId
           : undefined,
+        firstTurnReportedByStart(session.providerId, agentSession.isResuming, effectiveInitialPrompt),
       );
     }
     return undefined;
@@ -1265,7 +1276,7 @@ export class LocalSessionProvider implements SessionProvider {
     const { session, plugin, ptySessionId } = attempt;
     // 带着首句起的、这一家报得出回合开始:首句一进去就该有 hook 回来。一条都没有 ⇒ 屏上最后几行进日志、在会话页说出来
     // (owner 10-28 e4e174ec:没接住首句,事后只剩「找不到会话记录」)。
-    if (!agentSession.isResuming && effectiveInitialPrompt?.trim() && providerSupportsNativeStartHook(session.providerId)) {
+    if (firstTurnReportedByStart(session.providerId, agentSession.isResuming, effectiveInitialPrompt)) {
       const sourceId = hookSource.id;
       attempt.stopFirstTurnWatch = watchFirstTurnTaken({
         // 只认 harness 自己打回来的 hook:宿主替终端腿发的回合边沿也走 agent:event、带同一个 sourceId,那不算它接住了首句。
@@ -1380,17 +1391,24 @@ export class LocalSessionProvider implements SessionProvider {
             `session-page local-session PTY became stale before identity binding for ${session.id}`,
           );
         }
-        registerLocalSessionDelivery(agent.gugu_user_id, {
+        const binding: Parameters<typeof registerLocalSessionDelivery>[1] = {
           sessionId: session.id,
           providerId: session.providerId,
           waitUntilReady: () => admission.waitUntilReady(),
-          isTurnInFlight: () => admission.isTurnInFlight(),
           sendMessage: (message, beforeAdmission) => this.sendMessage(session, {
             id: message.id,
             text: message.text,
             kind: message.kind,
-          }, beforeAdmission),
-        });
+          }, beforeAdmission, admission),
+        };
+        registerLocalSessionDelivery(agent.gugu_user_id, binding);
+        if (resolveSessionpageSessionIntegration(session.providerId, 'tui').nativeInput) {
+          // A message that found the extension away stayed unread; when it polls again, this live edge pulls it.
+          const forget = extensionInputChannels.track(admission.sourceId, () => {
+            if (this.ptysBySession.get(ptySessionId) === pty) registerLocalSessionDelivery(agent.gugu_user_id!, binding);
+          });
+          pty.onExit(forget);
+        }
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, ROSTER_BINDING_POLL_MS));

@@ -52,7 +52,6 @@ import {
 } from '../../cloud/deviceCommands'
 import type { DeviceOperationTimeoutOverrides } from '../../cloud/deviceOperationTimeouts'
 import { encodeTypedId } from '../../shared/typedId.mjs'
-import type { ThreadMessageRow } from './threadBootstrap'
 import { coreLogger } from '../../log'
 import { buildAgentDeliveryEnvelope, buildSystemTaskEnvelope, formatDeliveryTimestamp } from './deliveryEnvelope'
 import type { ChatKind } from '../../shared/types/chat'
@@ -115,7 +114,6 @@ export interface AgentDeliverDevicePayload {
   listen_mode?: unknown
   to_user_ids?: unknown
   is_whisper?: unknown
-  thread_root_id?: unknown
   /** 不是聊天来的:一个 App 的 id,那个 App 里的一件事(没有 chat_id,内容由它的程序给,appInbox.ts)。 */
   source?: unknown
 }
@@ -328,19 +326,12 @@ export interface HandleAgentDeliverDeviceCommandOptions {
   signal?: AbortSignal
   reportRuntimeState?: (state: AgentRuntimeStateReport) => Promise<void> | void
   onRuntimeStateReportError?: (error: unknown) => void
-  // @@@gugu-id-envelope - injected so production resolves sender 咕咕号 + display name (thread bootstrap labels)
-  resolveGuguIds?: (
-    userIds: Array<string | undefined>,
-    accessToken: string | undefined
-  ) => Promise<Map<string, GuguIdentity>>
   // @@@delivered-read-eager (#800) - injectable so cursor advance is unit-testable without a live RPC.
   markDeliveredRead?: (input: AgentDeliveredMessageRead) => Promise<void> | void
   // @@@agent-init-held (#1594) - the command's created_at, bounding the transient-infrastructure
   // held-retry window: a transient network failure re-queues (held) only within
   // AGENT_INIT_HELD_TIMEOUT_MS of creation (withinAgentInitHeldWindow), else it lands a terminal failure.
   commandCreatedAt?: string
-  // @@@1379 thread bootstrap — host 注入:取某 thread 历史(时间正序),给「首进 thread」注入上下文 seed。
-  fetchThreadMessages?: (chatId: string, threadRootId: string) => Promise<ThreadMessageRow[]>
   /** Test seam: override the reader (unit tests drive the pull deterministically). */
   pullInbox?: (agentUserId: string, deps: AgentInboxReaderDeps) => Promise<AgentInboxPullResult>
   /** Test seam: extra reader deps overrides (fetchUnread/markRead/…). */
@@ -531,7 +522,6 @@ export async function handleAgentCreateDeviceCommand(
             senderUserId: options.ownerUserId!,
             content: initialText,
             replyTo: null,
-            threadRootId: null,
           },
           await firstTurnSenderIdentity(options),
           { publicId: initialChatPublicId, name: null, kind: (initialChatKind || 'dm') as ChatKind },
@@ -644,8 +634,6 @@ export async function handleAgentDeliverDeviceCommand(
     env,
     runtimeBridge,
     ...(appSource ? { appSource } : {}),
-    fetchThreadMessages: options.fetchThreadMessages,
-    resolveGuguIds: options.resolveGuguIds,
     markDeliveredRead: options.markDeliveredRead,
     overrides: options.readerDeps,
   })
@@ -688,7 +676,7 @@ function discloseMissingAgent(
   return text(payload.source)
     ? discloseAppUndeliverable(text(payload.source), guguUserId, payload as Record<string, unknown>, options)
     : discloseUndeliverable(
-      { agentUserId: guguUserId, chatId, messageId, threadRootId: text(payload.thread_root_id) || null, isWhisper: payload.is_whisper === true },
+      { agentUserId: guguUserId, chatId, messageId, isWhisper: payload.is_whisper === true },
       options,
     )
 }
@@ -699,11 +687,6 @@ export function agentInboxDepsFromBridge(input: {
   ownerUserId?: string
   env?: NodeJS.ProcessEnv
   runtimeBridge: AgentRuntimeBridge
-  fetchThreadMessages?: (chatId: string, threadRootId: string) => Promise<ThreadMessageRow[]>
-  resolveGuguIds?: (
-    userIds: Array<string | undefined>,
-    accessToken: string | undefined,
-  ) => Promise<Map<string, GuguIdentity>>
   markDeliveredRead?: (read: AgentDeliveredMessageRead) => Promise<void> | void
   overrides?: Partial<AgentInboxReaderDeps>
   /** The App this command named: its failure to answer is this command's. */
@@ -737,8 +720,6 @@ export function agentInboxDepsFromBridge(input: {
     ...(bridge.deliveryTiming
       ? { deliveryTiming: (agentUserId: string) => bridge.deliveryTiming!(agentUserId) }
       : {}),
-    ...(input.fetchThreadMessages ? { fetchThreadMessages: input.fetchThreadMessages } : {}),
-    ...(input.resolveGuguIds ? { resolveGuguIds: input.resolveGuguIds } : {}),
     ...(input.markDeliveredRead
       ? { markRead: async (read: AgentDeliveredMessageRead) => { await input.markDeliveredRead!(read) } }
       : {}),
@@ -766,13 +747,9 @@ export async function handleAgentStopDeviceCommand(
   }
   // 下线只清引擎运行句柄。会话 / 项目 / 主人绑定与模型选择是持久状态,清掉后
   // 搬家末尾的「下线再上线」会让助理失去寻址、任务与定时都找不到自己的会话(#7199)。
-  // 停引擎可能已经更新过名册,这里重新读取,不把 stop 之前的快照写回去。
-  const current = await findLocalAgentByGuguUserId(guguUserId, env)
-  const cache = { ...(current.cache ?? {}) }
-  delete cache.provider_session_id
-  delete cache.provider_pid
+  // 只删这两个键(@@@cache-patch):停引擎期间名册里别的键可能刚被写过,❌ 拿快照整份写回去。
   await updateAgent({ guguUserId }, {
-    cache: Object.keys(cache).length ? cache : null,
+    cache: { provider_session_id: null, provider_pid: null },
     terminal_container: null,
   }, env)
   await reportAgentRuntimeState(
@@ -871,8 +848,7 @@ export async function handleAgentSetModelDeviceCommand(
 }
 
 // An account switch is a local ownership boundary. Runtime state (processes, token files, activity)
-// belongs to the previous owner and goes; roster rows are another matter (#4277 owner 拍板:会话不带
-// 账号,agent 归各自的账号):
+// belongs to the previous owner and goes; roster rows are another matter (agent 归各自的账号):
 //   · 记了 owner 的行留下 —— 它的主人回来还要用它,删了就只能再铸一个、云端攒孤儿;本账号的巡扫
 //     (标在线 / 发活动 / 刷 token / 下线)按 owner 跳过它,所以它留着也不会被写进新 owner 的 token。
 //   · 没记 owner 的老行照旧清掉 —— 归属未知,留下来就是过去那个「把新 owner 的 token 写进旧行」的口子。
@@ -886,9 +862,8 @@ export async function clearLocalAgentRuntimesForOwnerChange(
     const recordedOwner = agentOwnerUserId(agent)
     if (newOwner && recordedOwner === newOwner) continue
     if (agent.gugu_user_id) {
-      // 记了 owner 的别家行:只清它的 token / 活动文件,❌ 不 stop —— stop 会按 agent 找到会话把整个
-      // 会话 session 拆掉,而会话归设备、此刻可能正被新 owner 用着(真机:boot 时第一个标签页刚拉起
-      // 就被这一刀打黑,第二个因为晚一步逃过)。新 owner 的 hydrate 会自己把会话重新供给到自己名下。
+      // 记了 owner 的别家行:只清它的 token / 活动文件,❌ 在这里 stop —— stop 会按 agent 找到会话、
+      // 在 boot 时打黑新 owner 刚拉起的标签页(真机复现过)。别家的会话在别家的数据目录里,新 owner 看不到它。
       // 没记 owner 的老行归属未知,照旧停、清、删。
       const engineId = engineIdForAgentType(agent.agent_type)
       if (!recordedOwner && options.runtimeBridge && engineId) {
@@ -1086,7 +1061,7 @@ async function discloseAppUndeliverable(
 }
 
 async function discloseUndeliverable(
-  input: { agentUserId: string; chatId: string; messageId: string; threadRootId: string | null; isWhisper: boolean },
+  input: { agentUserId: string; chatId: string; messageId: string; isWhisper: boolean },
   options: HandleAgentDeliverDeviceCommandOptions,
 ): Promise<boolean> {
   // This row is public: saying it about a whisper would tell the chat who was whispered to. The command error stays private.
@@ -1102,7 +1077,7 @@ async function discloseUndeliverable(
     ?? ((row: Parameters<typeof postDeliveryDisclosureRow>[0]) => postDeliveryDisclosureRow(row, options.accessToken!))
   const key = `undeliverable:${input.agentUserId}:${input.messageId}`
   try {
-    await post({ agentUserId: input.agentUserId, chatId: input.chatId, threadRootId: input.threadRootId, key, reason: 'undelivered' })
+    await post({ agentUserId: input.agentUserId, chatId: input.chatId, key, reason: 'undelivered' })
     return true
   } catch (error) {
     log.error(

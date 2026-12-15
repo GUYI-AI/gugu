@@ -1,7 +1,6 @@
 import type { RuntimeAuth } from '@gugu/core'
-import { fetchThreadMessagesViaRest } from '@gugu/core/cloud/threadMessagesRest'
 import { kickAgentInboxPull, type AgentInboxReaderDeps, type AgentInboxSource } from '@gugu/core/local/agent/agentInboxReader'
-import { agentInboxDepsFromBridge, resolveGuguIds as resolveGuguIdsForInbox } from '@gugu/core/local/agent/deviceCommandRuntime'
+import { agentInboxDepsFromBridge } from '@gugu/core/local/agent/deviceCommandRuntime'
 import { createLogger } from '../lib/logger'
 import { kickInboxWhenAuthed } from './agent-inbox-kick'
 import type { SessionpageLocalDeliveryRouter } from './session-injection'
@@ -37,8 +36,6 @@ export function createSessionInboxHost({
       ownerUserId: userId,
       env: process.env,
       runtimeBridge: createDeviceSessionpageBridge(),
-      resolveGuguIds: resolveGuguIdsForInbox,
-      fetchThreadMessages: (chatId, threadRootId) => fetchThreadMessagesViaRest(chatId, threadRootId, accessToken),
       overrides: {
         onBatch: ({ agentUserId, rows, units }) => {
           if (process.env.GUGU_SESSION_TEST_HOOKS === '1') {

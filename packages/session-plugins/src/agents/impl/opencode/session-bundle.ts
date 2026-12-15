@@ -120,12 +120,29 @@ export const opencodeSessionBundleDescriptor = {
           + '(模型 opencode/mimo-v2.5-free)',
       },
     },
-    'tui': { identity: 'addressable', messageTransport: 'local-session' },
+    'tui': {
+      identity: 'addressable',
+      messageTransport: 'local-session',
+      // Gugu's messages go in through the gugu-status plugin's own `session.prompt`, not typed into the TUI, so a
+      // person's half-typed line is never touched (#5588). Measured 2026-12-14 on mac1, OpenCode 2.5.1 in a tmux TUI:
+      // a message submitted while `half typed draft XYZ` sat unsent in the input box was answered and the draft stayed
+      // as it was; a busy session answered the submit in 5 ms and took the message at its next step (19 s later).
+      nativeInput: {
+        channel: 'harness-extension',
+        evidence: 'anomalyco/opencode@d98c6c183c72 packages/plugin/src/promise/adapter.ts:711 (session.prompt), packages/protocol/src/groups/session.ts:383-402',
+      },
+      // A steered prompt goes into the running work at its next step (OpenCode promotes steers at each step boundary).
+      // Measured on the busy session above: submitted while `sleep` ran, taken when the tool finished, same turn.
+      injection: {
+        timing: 'next-tool-call',
+        evidence: 'anomalyco/opencode@d98c6c183c72 packages/core/src/session/inbox.ts:66-71 (steer promoted at a step boundary mid-work)',
+      },
+    },
   },
   runtimeCompatibility: {
     'acp': { kind: 'semver-supported-floor', supportedFloor: '1.18.0', versionArgs: ['--version'] },
-    // 1.18.23 is the first version this leg was measured on; 2.x starts the same way.
-    'tui': { kind: 'semver-supported-floor', supportedFloor: '1.18.23', versionArgs: ['--version'] },
+    // Its native input is the 2.x plugin API (`setup` with `ctx.session.prompt`); 1.x has no way in but typed keys.
+    'tui': { kind: 'semver-supported-floor', supportedFloor: '2.0.0', versionArgs: ['--version'] },
   },
   /**
    * spec `mcp-session-toggle` —— 这家怎么在会话级关掉一台 MCP server。

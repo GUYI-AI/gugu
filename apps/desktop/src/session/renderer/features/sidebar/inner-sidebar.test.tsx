@@ -318,6 +318,17 @@ describe('inner sidebar', () => {
     sidebarStore.expandedSessionIds.delete('member-only');
   });
 
+  it('「From other groups」 lists a sub-agent pulled into this group on its own row, beside its parent that is a member too', async () => {
+    // mine-elsewhere (agent-b, created in a DM) is not a member; its sub-agent was pulled into Planning. member-only's sub-agent was too.
+    state.items = [...state.items, item('elsewhere-child', 'p-y', running, 0, 'mine-elsewhere'), item('member-only-child', 'p-y', idle, 0, 'member-only')];
+    state.agents = new Map([...state.agents, ['elsewhere-child', 'agent-e-child'], ['member-only-child', 'agent-m-child']]);
+    rosters({ 'group': ['agent-a', 'agent-m', 'agent-e-child', 'agent-m-child', 'human'], 'shop-chat': ['agent-a', 'agent-m'] });
+    openChat('group');
+    await render();
+    expect(sessionRows()).toEqual(['mine-in-group']);
+    expect(joinedRows().sort()).toEqual(['elsewhere-child', 'member-only', 'member-only-child']);
+  });
+
   it('the 「From other groups」 sub-title sits below 「My agents」 in the hierarchy: same left edge, not the section-title type (owner 12-07)', async () => {
     openChat('group');
     await render();

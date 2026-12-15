@@ -1,3 +1,4 @@
+export { definedEnv } from './session-bundle-env';
 import type {
   SessionCapabilityBundle,
   SessionMcpServer,
@@ -40,12 +41,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** 只留真正有值的那些 —— 这一维（env）就是原样交给子进程。 */
-export function definedEnv(env: SessionCapabilityBundle['env']): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
-}
-
 /**
  * 读回调用方已经放在环境里的那份配置文档。
  *

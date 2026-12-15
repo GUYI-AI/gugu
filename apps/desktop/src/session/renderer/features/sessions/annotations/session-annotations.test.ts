@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { annotatedSend, SessionAnnotations, sessionAnnotations, type BrowserAnnotationSelection } from './session-annotations';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
+import { MESSAGE_ANNOTATIONS_MAX_BYTES, annotationFitsMessage, annotationsStoredBytes, messageAnnotationBatches } from '@gugu/core/shared/turnAnnotations';
 import { sendComposerInput } from '../acp/send-composer-input';
 import { publishRendererSession } from '@/lib/sessionPublication';
 import { annotationImageId, currentAnnotationImages, prepareAnnotationImages } from './annotation-images';
@@ -105,21 +106,6 @@ describe('submitted annotation language', () => {
     const same = annotatedSend('', draft.items).annotations!;
     expect(same[0]?.source).toEqual({ kind: 'session', sessionId: 'task-1', itemId: 'item-1', excerpt: 'Task evidence' });
     expect(same[1]?.source).toBeUndefined();
-  });
-
-  it('keeps the user comment when optional source would put otherwise legal JSONB over 64 KiB', () => {
-    const draft = new SessionAnnotations();
-    const note = { ...page(''), text: 'a'.repeat(360) };
-    const saved = draft.add(note);
-    const { source: _source, ...legacy } = annotatedSend('body', draft.items).annotations![0]!;
-    const baseBytes = new TextEncoder().encode(JSON.stringify([legacy])).length;
-    // The old JSONB shape writes the comment twice (comment + promptText), with seven separator spaces.
-    const comment = 'x'.repeat(Math.floor((64 * 1024 - 200 - baseBytes - 7) / 2));
-    draft.update(saved.id, comment);
-    const a = annotatedSend('body', draft.items).annotations![0]!;
-    expect(a.comment).toBe(comment);
-    expect(a.source).toBeUndefined();
-    expect(new TextEncoder().encode(JSON.stringify([a])).length).toBeLessThan(64 * 1024);
   });
 
   it.each<SupportedLocale>(['en-US', 'zh-CN'])('sends the words alone and the comments beside them, the agent text unchanged in %s', locale => {
@@ -294,19 +280,48 @@ it('names a captured HTML preview by its file path without exposing its temporar
 });
 
 
-it('keeps both comments and drops all visible sources when the JSONB budget is exceeded', () => {
+it('keeps every visible source however large the review: the chat send splits it, not this', () => {
   const draft = new SessionAnnotations();
   for (const path of ['first.ts', 'second.ts']) draft.add({ kind: 'diff', path, turnId: 'turn1', patchIndex: 0, rowIndex: 0,
-    text: '界'.repeat(360), annotation: 'note' });
-  const withSources = annotatedSend('', draft.items).annotations!;
-  const spaced = (value: typeof withSources) => JSON.stringify(value).replace(/("[a-zA-Z]+"):|,(?="|\{)/g, '$& ');
-  const size = new TextEncoder().encode(spaced(withSources)).byteLength;
-  const padding = Math.floor((64 * 1024 - size + 400) / 2);
-  draft.update(draft.items[1]!.id, 'note' + 'x'.repeat(padding));
+    text: '界'.repeat(360), annotation: 'note' + 'x'.repeat(20_000) });
   const sent = annotatedSend('', draft.items).annotations!;
-  expect(sent.map(item => !!item.source)).toEqual([false, false]);
-  expect(sent[1]!.comment.length).toBe(4 + padding);
-  expect(new TextEncoder().encode(spaced(sent)).byteLength).toBeLessThanOrEqual(64 * 1024);
+  expect(sent.map(item => !!item.source)).toEqual([true, true]);
+  const batches = messageAnnotationBatches(sent);
+  expect(batches).toEqual([[sent[0]], [sent[1]]]);
+});
+
+it('shortens only the quotation of a comment too large for a message, between graphemes; the rest of its text stays', () => {
+  // e + combining acute, then a ZWJ family: cutting by code unit or code point splits both.
+  const unit = 'e\u0301\u{1F469}\u200D\u{1F469}\u200D\u{1F467}';
+  const text = unit.repeat(9_000);
+  const draft = new SessionAnnotations();
+  draft.add({ ...page('Tighten this'), filePath: 'docs/index.html', text });
+  draft.add({ kind: 'file', file: { name: 'index.html', target: 'gugu-file://0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10' }, places: [], text, annotation: 'File note' });
+  const [browser, file] = annotatedSend('', draft.items).annotations!;
+  const quotations = [JSON.parse(browser!.promptText.match(/^Target: (".*")$/m)![1]!) as string, file!.promptText.match(/^> (.*)$/m)![1]!];
+  for (const [row, quoted] of [[browser!, quotations[0]!], [file!, quotations[1]!]] as const) {
+    expect(annotationFitsMessage(row)).toBe(true);
+    // Shortened no more than it must be.
+    expect(annotationsStoredBytes([row])).toBeGreaterThan(MESSAGE_ANNOTATIONS_MAX_BYTES - 64);
+    expect(quoted.endsWith('…')).toBe(true);
+    const kept = quoted.slice(0, -1);
+    // Ends after a whole é or a whole family, never inside one.
+    expect(text.startsWith(kept) && [0, 2].includes(kept.length % unit.length)).toBe(true);
+  }
+  expect(browser!.promptText).toContain('Target selector: "#notes"');
+  expect(browser!.promptText).toContain('Target path: "main > p#notes"');
+  expect(browser!.promptText).toContain('browser-comment.png');
+  expect(browser!.promptText.endsWith('\nComment:\nTighten this')).toBe(true);
+  expect(file!.promptText).toContain('File path: "gugu-file://0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10"');
+  expect(file!.promptText.endsWith('\nComment:\nFile note')).toBe(true);
+});
+
+it('leaves a comment longer than a message as it is, for the sender to refuse', () => {
+  const draft = new SessionAnnotations();
+  draft.add({ kind: 'file', file: { name: 'index.html', target: 'gugu-file://0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10' }, places: [], text: 'short', annotation: 'x'.repeat(33_000) });
+  const [row] = annotatedSend('', draft.items).annotations!;
+  expect(row!.comment).toBe('x'.repeat(33_000));
+  expect(annotationFitsMessage(row!)).toBe(false);
 });
 
 it('only truncates the visible source and keeps the full excerpt in the agent prompt', () => {
@@ -316,4 +331,15 @@ it('only truncates the visible source and keeps the full excerpt in the agent pr
   const row = annotatedSend('', draft.items).annotations![0]!;
   expect(row.source?.excerpt).toBe('界'.repeat(360) + '…');
   expect(row.promptText).toContain(text);
+});
+
+it('ends a card excerpt between graphemes: a joined emoji or a flag is whole or left out', () => {
+  const excerpt = (text: string) => {
+    const draft = new SessionAnnotations();
+    draft.add({ kind: 'file', file: { name: 'test.md', target: 'gugu-file://fixture' }, places: [], text, annotation: 'check the end' });
+    return annotatedSend('', draft.items).annotations![0]!.source?.excerpt;
+  };
+  expect(excerpt('a'.repeat(358) + '👩‍💻' + 'tail')).toBe('a'.repeat(358) + '…');
+  expect(excerpt('a'.repeat(359) + '🇨🇳' + 'tail')).toBe('a'.repeat(359) + '…');
+  expect(excerpt('a'.repeat(357) + '🇨🇳' + 'tail')).toBe('a'.repeat(357) + '🇨🇳' + 't…');
 });

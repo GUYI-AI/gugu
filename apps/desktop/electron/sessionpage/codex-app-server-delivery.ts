@@ -1822,7 +1822,6 @@ export class CodexAppServerSession {
           engineId: 'codex-app-server',
           agentUserId: this.agentKey,
           conversationId: this.sessionId,
-          threadRootId: null,
           cwd,
           command: launch.command,
           args: launch.args,
@@ -2300,7 +2299,6 @@ export class CodexAppServerSession {
           await deleteEnginePidfile(
             this.agentKey,
             this.sessionId,
-            null,
             this.pidfilePgid,
           )
         }
@@ -2450,11 +2448,6 @@ export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
   deliveryKeyForSession(sessionId: string): string | null {
     return [...this.byAgent.values()]
       .find((entry) => entry.session.belongsToSession(sessionId))?.session.threadId ?? null
-  }
-
-  isSessionTurnInFlight(sessionId: string): boolean {
-    return [...this.byAgent.values()]
-      .find((entry) => entry.session.belongsToSession(sessionId))?.session.isTurnInFlight() ?? false
   }
 
   /** app-server(detachedInference)拓扑可被多家选用;注入时机按这条会话上那家的声明查。 */

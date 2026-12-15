@@ -41,8 +41,8 @@ export async function resolveSessionpageAgentCard(
 ): Promise<SessionpageAgentCard | null> {
   const id = sessionId.trim()
   if (!id) return null
-  // #4277 传了 owner 就按「当下账号」看:名片是**号**的,不是会话的 —— 同一条会话在 A/B 两个账号下
-  // 各有各的号。活动行属于别家账号 ⇒ 对这个账号来说这条会话还没有名片(入口置灰),❌ 把别人的号分享出去。
+  // 传了 owner 就按「当下账号」看:活动行属于别家账号 ⇒ 对这个账号来说这条会话没有名片(入口置灰),
+  // ❌ 把别人的号分享出去。
   const agent = await localAgentForSession(id, env, ownerUserId)
   if (!agent?.gugu_user_id) return null
   const displayName = await canonicalNameFor(agent.gugu_user_id, readCanonicalIdentities)

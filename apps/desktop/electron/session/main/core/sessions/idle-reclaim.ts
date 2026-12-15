@@ -9,7 +9,7 @@
 const IDLE_RECLAIM_AFTER_MS = 10 * 60_000;
 export const IDLE_RECLAIM_TICK_MS = 60_000;
 
-export type ReclaimTarget = { projectId: string; sessionId: string };
+type ReclaimTarget = { projectId: string; sessionId: string };
 
 /** 此刻仍持有引擎进程的一条会话。 */
 export type LiveSession = ReclaimTarget & {

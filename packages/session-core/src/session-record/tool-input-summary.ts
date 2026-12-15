@@ -1,3 +1,5 @@
+import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice';
+
 /**
  * 供应商没给 `inputSummary` 时,从 `rawInput` 现推一行摘要放到行上。
  *
@@ -16,6 +18,10 @@
 
 /** 片是预览,不是全文;全文在展开后的 request 面板里一字不差。 */
 const MAX_CHARS = 200;
+
+function clip(text: string): string | undefined {
+  return text ? sliceWholeCharacters(text, 0, MAX_CHARS) : undefined;
+}
 
 function scalar(value: unknown): string | null {
   if (typeof value === 'string') return value;
@@ -48,11 +54,11 @@ export function deriveToolInputSummary(rawInput: string | undefined): string | u
     // 不是 JSON 就照原样当一行文本用 —— 供应商爱怎么序列化是它的事,
     // 读者要的是「这次调用带了什么」,原文比一句「无法解析」有用。
     const text = rawInput.replace(/\s+/g, ' ').trim();
-    return text ? text.slice(0, MAX_CHARS) : undefined;
+    return clip(text);
   }
 
   const one = scalar(parsed);
-  if (one !== null) return render(parsed).slice(0, MAX_CHARS) || undefined;
+  if (one !== null) return clip(render(parsed));
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
 
@@ -61,10 +67,9 @@ export function deriveToolInputSummary(rawInput: string | undefined): string | u
 
   // 只有一个参数时省掉键名:`{"url":"…"}` 读者要的是那个网址,不是「url」两个字母。
   if (entries.length === 1) {
-    const text = render(entries[0][1]);
-    return text ? text.slice(0, MAX_CHARS) : undefined;
+    return clip(render(entries[0][1]));
   }
 
   const text = entries.map(([key, value]) => `${key}: ${render(value)}`).join('  ');
-  return text ? text.slice(0, MAX_CHARS) : undefined;
+  return clip(text);
 }

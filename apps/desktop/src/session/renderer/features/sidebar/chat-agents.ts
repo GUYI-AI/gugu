@@ -69,14 +69,15 @@ export function myAgentsInChat<T extends ChatAgentEntry>(entries: readonly T[], 
 
 /**
  * 「其他群加入」(owner 12-05):我在别处建好、又拉进这个群的智能体 —— 它的 agent 是这个群的成员,但它不住这里(#2599 住在哪按在哪建的定)。
- * 只列它本身(顶层会话),❌ 带上它的子会话(owner 12-06):拉进来的是这一个 agent,子会话的 agent 不是这个群的成员,它们住在建它的地方。
- * 只从我的会话里挑,别人的智能体进不来。
+ * 按成员定:agent 是这个群成员的会话才列,一个子会话被拉进来也列(它的 agent 就是成员)。每一行只列它本身,❌ 挂到父会话下、
+ * ❌ 带上它的子会话(owner 12-06):拉进来的是这一个 agent,别的会话的 agent 不是这个群的成员,它们住在建它的地方。
+ * 已经列在「我的智能体」里的(myAgentsInChat,按根定住在这里)不再列。只从我的会话里挑,别人的智能体进不来。
  */
 export function myAgentsJoinedChat<T extends ChatAgentEntry>(entries: readonly T[], scope: ChatAgentScope, memberUserIds: ReadonlySet<string>): T[] {
-  const ids = new Set(entries.map((entry) => entry.id));
-  // 父会话不在这一份里(另一台没连上的机器上)时,它自己就是顶层。
-  const topLevel = (entry: T) => !entry.parentSessionId || !ids.has(entry.parentSessionId);
-  return entries.filter((entry) => topLevel(entry) && !livesIn(entry, scope) && !!entry.agentUserId && memberUserIds.has(entry.agentUserId));
+  const livesHere = new Set(myAgentsInChat(entries, scope).map((entry) => entry.id));
+  return entries
+    .filter((entry) => !livesHere.has(entry.id) && !!entry.agentUserId && memberUserIds.has(entry.agentUserId))
+    .map((entry) => ({ ...entry, parentSessionId: null }));
 }
 
 /**

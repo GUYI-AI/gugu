@@ -4,6 +4,9 @@ import { hasRendererLogBridge, rendererLogger } from '../log'
 type Layer = { id: number; kind: string; open: boolean; connected: boolean; inert: boolean }
 type EscapeTrace = { owners: string[]; decisions: string[]; bubble: boolean }
 type ObserverEntry = PerformanceEntry & { attribution?: Array<{ containerSrc?: string; containerType?: string }> }
+const MAX_EVENTS_PER_MINUTE = 50
+const MAX_TRACKED_OVERLAYS = 32
+const MAX_MUTATION_VISITS = 128
 const OVERLAYS = '[role="dialog"],[role="alertdialog"],[role="menu"],[data-slot="popover-content"],[data-slot="popover-popup"],[data-slot="sheet-popup"]'
 let current: ReturnType<typeof createLocalRendererDiagnostics> | null = null
 
@@ -27,7 +30,7 @@ export function createLocalRendererDiagnostics(win: Window & typeof globalThis, 
         windowAt = now; emitted = 0; tasks = 0; suppressed = 0; longTasksSuppressed = 0
       }
       if (fields.event === 'long-task' && tasks++ >= 10) { longTasksSuppressed++; return }
-      if (fields.event !== 'memory' && emitted++ >= 50) { suppressed++; return }
+      if (fields.event !== 'memory' && emitted++ >= MAX_EVENTS_PER_MINUTE) { suppressed++; return }
       const safe = sanitizeDiagnosticFields({ ...fields, pageId, at: fields.at ?? now })
       if (safe) output(safe)
     } catch { /* Diagnostic failures must not change rendering or event propagation. */ }
@@ -46,7 +49,7 @@ export function createLocalRendererDiagnostics(win: Window & typeof globalThis, 
     const old = layers.get(element)
     const connected = element.isConnected
     const open = connected && !element.hasAttribute('data-closed') && !element.hasAttribute('data-ending-style')
-    if (!old && (!connected || layers.size >= 32)) return
+    if (!old && (!connected || layers.size >= MAX_TRACKED_OVERLAYS)) return
     const kind = element.getAttribute('role') === 'alertdialog' ? 'alertdialog'
       : element.getAttribute('role') === 'menu' ? 'menu' : (element.getAttribute('data-slot') ?? '').startsWith('popover') ? 'popover'
         : element.getAttribute('data-slot') === 'sheet-popup' ? 'sheet' : 'dialog'
@@ -56,7 +59,7 @@ export function createLocalRendererDiagnostics(win: Window & typeof globalThis, 
     else layers.delete(element)
     if (!old || old.open !== open || old.connected !== connected) emit({ event: open ? 'overlay-open' : 'overlay-close', layerId: layer.id, layers: snapshot() })
   }
-  const scanDescendants = (root: ParentNode) => [...root.querySelectorAll(OVERLAYS)].slice(0, 32).forEach(inspect)
+  const scanDescendants = (root: ParentNode) => [...root.querySelectorAll(OVERLAYS)].slice(0, MAX_TRACKED_OVERLAYS).forEach(inspect)
   const scan = (element: Element) => {
     if (element.matches(OVERLAYS)) inspect(element)
     scanDescendants(element)
@@ -66,14 +69,14 @@ export function createLocalRendererDiagnostics(win: Window & typeof globalThis, 
     // Added subtrees only, with a bounded batch. Ordinary message updates never scan the whole page.
     let visited = 0
     for (const record of records) {
-      if (++visited > 128) break
+      if (++visited > MAX_MUTATION_VISITS) break
       if (record.type === 'attributes' && record.target instanceof win.Element && record.target.matches(OVERLAYS)) inspect(record.target)
       for (const added of record.addedNodes) {
-        if (++visited > 128) break
+        if (++visited > MAX_MUTATION_VISITS) break
         if (added instanceof win.Element) scan(added)
       }
     }
-    if (visited > 128 && rescan === null) {
+    if (visited > MAX_MUTATION_VISITS && rescan === null) {
       rescan = setTimeout(() => {
         rescan = null
         for (const ref of rootRefs) {
@@ -152,7 +155,7 @@ export function createLocalRendererDiagnostics(win: Window & typeof globalThis, 
       const trace = event ? escapes.get(event) : null
       if (trace) { trace.owners.push(owner); trace.decisions.push(decision) }
       emit({ event: 'overlay-request', owner, nextOpen, cancelled: record.isCanceled === true,
-        callers: emitted < 50 ? diagnosticStack(new Error().stack) : [], layers: snapshot() })
+        callers: emitted < MAX_EVENTS_PER_MINUTE ? diagnosticStack(new Error().stack) : [], layers: snapshot() })
     },
     stop() {
       if (stopped) return

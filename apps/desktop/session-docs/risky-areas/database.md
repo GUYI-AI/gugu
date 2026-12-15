@@ -61,14 +61,16 @@ GUGU_SESSION_DB_FILE="$session_db_scratch/session.db" \
 
 Two committed SQLite snapshots live in `tooling/fixtures/`:
 
-- `empty.db` — all migrations applied, no data
+- `empty.db` — no data
 - `baseline.db` — 2 projects, 4 tasks, conversations (see seeds in `tooling/seeds/`)
 
-Regenerate after any schema change:
-
-```bash
-pnpm session:db:fixtures   # writes .db files — no rebuild needed
-```
+**Do not regenerate them after a schema change.** `baseline.db` is a fixed fixture at its original,
+pre-rename schema: `openFixture('baseline', { through: '<tag>' })` copies it and migrates only up to
+that tag, so old migration tests (for example 0022, which inserts into `tasks`) start from the shape
+they test. A regenerated baseline is already at head, and those tests lose their starting point.
+`openFixture('empty')` builds its database by running the bundled migrations (or, with `through`,
+migrates an empty file up to the tag), so a new migration needs no fixture update.
+`pnpm session:db:fixtures` rewrites both files; it is only for deliberately changing the seed data.
 
 `session:db:fixtures` and `session:test:migrations` use an isolated copy of `better-sqlite3`
 installed under `apps/desktop/session-tooling/node-deps/` (compiled for system Node). The app's
@@ -99,10 +101,8 @@ installed under `apps/desktop/session-tooling/node-deps/` (compiled for system N
 4. **Write a migration test** in `apps/desktop/electron/session/main/db/tests/migrations/` using `openFixture('pre-XXXX')`.
    See `example.test.ts` in that directory for the pattern.
 
-5. **Regenerate fixtures** so `baseline.db` and `empty.db` include the new schema:
-   ```bash
-   pnpm session:db:fixtures
-   ```
+5. **Leave the fixture databases as they are** (see "Fixture databases" above): tests reach the new
+   schema by running the migrations, and old migration tests depend on `baseline.db`'s original schema.
 
 6. **Run migration tests**:
    ```bash
@@ -114,7 +114,7 @@ installed under `apps/desktop/session-tooling/node-deps/` (compiled for system N
    generates no SQL.
 
 7. **Commit everything together**: migration SQL (`drizzle/`), `drizzle/meta/`,
-   `pre-XXXX.db`, updated `tooling/fixtures/*.db`, the migration test.
+   `pre-XXXX.db` if you added one, the migration test.
 
 ## Versioned JSON columns
 

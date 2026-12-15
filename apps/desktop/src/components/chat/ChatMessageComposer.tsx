@@ -98,9 +98,9 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   ))
   const { sending, handleSend, planFor } = useChatMessageSend({ ...deliveryProps, disabled, disabledReason }, draft, members, annotationDraft, inputRef, mobile)
   const canSubmit = canSubmitDraft(hasWords, attachments.length, annotationDraft?.items ?? [], !!props.onSendAttachments)
-  // Never deliver an in-flight sticker to another account, conversation, thread, or whisper audience.
+  // Never deliver an in-flight sticker to another account, conversation, or whisper audience.
   const shelfOwner = props.personalStickerShelf && chatId ? currentUserId : null
-  const scope = JSON.stringify([currentUserId, chatId, props.threadRootId, privatePeer, quoteContent?.messageId,
+  const scope = JSON.stringify([currentUserId, chatId, privatePeer, quoteContent?.messageId,
     activeIds, !!props.onSendAttachments, shelfOwner])
   const expressionsEnabled = !disabled && !hidden && !takenOver && !sending
   // The dock stays in the column until the tray has fallen, so the transcript comes down with it.
@@ -218,15 +218,16 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     if (liveScope.current === scope) resumeDraft()
     return true
   }
+  const stickersSendable = !!props.onSendAttachments
   const expressionPicker = (expressionsOpen || tray.trayKind === 'expressions') &&
-    <ExpressionPicker key={`${scope}:${tray.trayTurn}`} mobile={mobile} shelfUserId={shelfOwner} accountId={currentUserId} canStage={!!props.onSendAttachments}
+    <ExpressionPicker key={`${scope}:${tray.trayTurn}`} mobile={mobile} shelfUserId={shelfOwner} accountId={currentUserId}
       onClose={closePicker}
       onEmoji={emoji => editorApiRef.current?.insertText(emoji, 'selection')}
-      onPackSticker={chatId && currentUserId ? sendPickerSticker : undefined}
-      onSticker={(id, signal) => !shelfOwner ? Promise.resolve(false) : sendPickerSticker(async current => {
+      onPackSticker={stickersSendable && chatId && currentUserId ? sendPickerSticker : undefined}
+      onSticker={stickersSendable && shelfOwner ? (id, signal) => sendPickerSticker(async current => {
         const { stageStickerFile } = await import('@/lib/stickers/stickerLibraryRepository')
         return stageStickerFile(shelfOwner, id, current)
-      }, signal)} />
+      }, signal) : undefined} />
   return <SessionUiTheme theme={theme}>
     <MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
       <div {...hintEvents} title={disabledReason} data-chat-composer-host="" data-sending={sending} hidden={hidden || takenOver}>

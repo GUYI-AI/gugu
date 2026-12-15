@@ -12,22 +12,12 @@ type PrSyncHostUnreachableError = {
   reason: string;
 };
 
-export type PrSyncApiError = {
-  type: 'api_error';
-  message: string;
-};
-
-export type PrSyncCancelledError = {
-  type: 'sync_cancelled';
-  message: string;
-};
-
 export type PrSyncEngineError =
   | RepositoryRefParseError
   | GitHubApiAuthError
   | GitHubApiOperationError
-  | PrSyncCancelledError
-  | PrSyncApiError;
+  | { type: 'sync_cancelled'; message: string }
+  | { type: 'api_error'; message: string };
 
 export function isPrSyncHostUnreachable(
   error: PrSyncEngineError

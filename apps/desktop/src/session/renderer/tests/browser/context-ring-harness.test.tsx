@@ -137,7 +137,12 @@ it.each([
   await expect.element(page.getByText(enUSMessages['composer.contextWindowThreshold'], { exact: true })).not.toBeInTheDocument();
 });
 
-it('sets a custom window on a subscription model without a catalog limit', async () => {
+it.each([
+  { text: '300k', expected: 300_000 },
+  { text: '8.001K', expected: 8_001 },
+  { text: '0.008001M', expected: 8_001 },
+  { text: '8.12500000000000001K', expected: null },
+])('accepts only whole tokens for a custom subscription window: $text', async ({ text, expected }) => {
   await page.viewport(1200, 720);
   appSettingsModel.set(['contextThresholds', LOCAL_SETTINGS_HOST_KEY], { value: {}, defaults: {}, overrides: {} });
   const selectWindow = vi.fn().mockResolvedValue(undefined);
@@ -148,9 +153,14 @@ it('sets a custom window on a subscription model without a catalog limit', async
   await page.getByRole('option', { name: 'Subscription model', exact: true }).hover();
   await page.getByRole('button', { name: 'Context window', exact: true }).click();
   const input = page.getByRole('textbox', { name: 'Enter a context window' });
-  await input.fill('300k');
+  await input.fill(text);
   await userEvent.keyboard('{Enter}');
-  expect(selectWindow).toHaveBeenCalledExactlyOnceWith({ model: 'subscription', window: 300_000 }, undefined);
+  if (expected === null) {
+    await expect.element(input).toHaveAttribute('aria-invalid', 'true');
+    expect(selectWindow).not.toHaveBeenCalled();
+  } else {
+    expect(selectWindow).toHaveBeenCalledExactlyOnceWith({ model: 'subscription', window: expected }, undefined);
+  }
 });
 
 it('only offers the compaction threshold on a model with a fixed native window', async () => {

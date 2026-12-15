@@ -23,11 +23,3 @@ export function nativeAppSurfaceMetrics(element: HTMLElement, clipElement: HTMLE
     width, height, x: box.x, y: box.y, clip: clipped };
 }
 
-/** Menus/toasts/drag layers sit below native views. Hide that view while they occlude its App. */
-export function observeNativeSurfaceOcclusion(report: () => void, doc: Document = document): () => void {
-  const observer = new MutationObserver(report);
-  observer.observe(doc.body, { childList: true });
-  observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-gugu-dragging'] });
-  const timer = window.setInterval(report, 250);
-  return () => { observer.disconnect(); window.clearInterval(timer); };
-}

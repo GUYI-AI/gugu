@@ -12,7 +12,7 @@ import { noteNativeConversationReplies } from './session-conversation-read';
 import { readCurrentTurnIdentity } from './session-activity-source';
 import { nativePublicationContext } from './native-publication-host';
 import { prepareNativePublicationTurn } from './native-publication-turn';
-import { appendJournalTurn, journalTurns } from './session-journal';
+import { appendJournalTurn, journalLinesOf, OWNER_NOTIFICATION_ID } from './session-journal';
 import { keyedSerialQueue } from './keyed-serial-queue';
 
 type OwnerNotificationInput = {
@@ -56,14 +56,14 @@ export async function commitOwnerNotification(context: Context, input: OwnerNoti
   const row = db.select().from(sessions).where(and(eq(sessions.id, context.sessionId), eq(sessions.projectId, context.projectId))).get();
   if (!row || row.archivedAt || row.workspaceId !== context.workspaceId) throw new Error('The sending native session is missing, archived, or no longer bound to this workspace');
   if (row.runtime !== 'acp') throw new Error('This PTY session does not support native owner notifications. This message was not delivered to your owner.');
-  const sourceId = `owner-notify:${input.request_id}`;
+  const sourceId = `${OWNER_NOTIFICATION_ID}${input.request_id}`;
   const requestHash = hash(Buffer.from(JSON.stringify([input.agent_user_id, input.text, input.file?.path, input.file?.name, input.file?.mime_type])));
   const receipt = (files: NonNullable<TranscriptMessage['ownerNotification']>['files']) =>
     ({ status: 'sent' as const, message_id: input.request_id, session_id: context.sessionId, ...(files?.[0] ? { file_name: files[0].name } : {}) });
   return serially(context.sessionId, async () => {
     signal?.throwIfAborted();
     await beforeCommit();
-    const existing = (await journalTurns(context.sessionId)).find(turn => turn.id === sourceId);
+    const existing = [...(await journalLinesOf(context.sessionId, id => id === sourceId)).values()][0]?.turn;
     if (existing) {
       const previous = notificationOf(existing);
       if (previous?.requestHash !== requestHash) throw new Error('Owner notification request_id was already committed with different content');
@@ -93,5 +93,6 @@ export async function commitOwnerNotification(context: Context, input: OwnerNoti
 
 /** Notification snapshots are authorized by their actual durable session message, not by arbitrary paths. */
 export async function ownerNotificationFile(sessionId: string, path: string): Promise<boolean> {
-  return (await journalTurns(sessionId)).some(turn => notificationOf(turn)?.files?.some(file => file.path === path));
+  const sent = await journalLinesOf(sessionId, id => id.startsWith(OWNER_NOTIFICATION_ID));
+  return [...sent.values()].some(({ turn }) => notificationOf(turn)?.files?.some(file => file.path === path));
 }

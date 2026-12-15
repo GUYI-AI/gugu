@@ -10,6 +10,7 @@ import {
   updateDeviceSessions,
 } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { createReactHarness, device, renderWithAppProviders } from '../../../support/testHarness'
+import { platform } from '../../../support/capacitorPlatformTestDouble'
 
 vi.mock('@/platform', () => import('../../../support/capacitorPlatformTestDouble'))
 vi.mock('@/mobile/local-agent/usePhoneAgentDirectory', () => ({ usePhoneAgentDirectory: () => undefined }))
@@ -44,7 +45,8 @@ function Probe() {
 beforeEach(() => { harness = createReactHarness() })
 afterEach(() => {
   harness.cleanup()
-  for (const id of hosts) removeDeviceSessions(id)
+  for (const id of [...hosts, 'test-here']) removeDeviceSessions(id)
+  delete (platform.capabilities as { sessionHost?: boolean }).sessionHost
 })
 
 it('ignores cached, offline and failed host snapshots while still reporting an active read', async () => {
@@ -76,4 +78,18 @@ it('ignores cached, offline and failed host snapshots while still reporting an a
   await act(async () => updateDeviceSessions('test-loading', { cached: false, loading: false }))
   expect([...result.fresh].sort()).toEqual(['test-live', 'test-loading'])
   expect(result.rows.every(row => row.deviceId === 'test-live')).toBe(true)
+})
+
+it("reads this machine's own sessions from the directory (no second subscription), keeping them through a reconnect or an error", async () => {
+  (platform.capabilities as { sessionHost?: boolean }).sessionHost = true
+  const here: DevicesContextValue = { ...devices, devices: [device('test-here', [], { is_current_device: true })] }
+  updateDeviceSessions('test-here', { cached: false, loading: false, sessions: [session('local-approval')] })
+
+  await renderWithAppProviders(harness, <DevicesContext.Provider value={here}><Probe /></DevicesContext.Provider>)
+  expect(result.rows.map(row => [row.session.conversationId, row.local])).toEqual([['local-approval', true]])
+  expect([...result.fresh]).toEqual(['test-here'])
+
+  await act(async () => updateDeviceSessions('test-here', { loading: true, error: 'host restarting' }))
+  expect(result.rows.map(row => row.session.conversationId)).toEqual(['local-approval'])
+  expect(result.error).toBe('host restarting')
 })
