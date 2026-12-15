@@ -15,8 +15,6 @@ interface IdempotentChatMessageInput {
   content: string
   contentType: string
   replyToMessageId: string | null
-  threadRootId: string | null
-  isThreadRoot: boolean
   isWhisper: boolean
   forwardedFromMessageId?: string
   annotations?: TurnAnnotation[]
@@ -41,8 +39,8 @@ export async function writeIdempotentChatMessage(
     p_content: input.content,
     p_content_type: input.contentType,
     p_reply_to_message_id: input.replyToMessageId,
-    p_thread_root_id: input.threadRootId,
-    p_is_thread_root: input.isThreadRoot,
+    p_thread_root_id: null,
+    p_is_thread_root: false,
     p_is_whisper: input.isWhisper,
     ...(input.forwardedFromMessageId ? { p_forwarded_from_message_id: input.forwardedFromMessageId } : {}),
     // Only when there are comments: a database before them has no p_annotations, and the key would miss the function.

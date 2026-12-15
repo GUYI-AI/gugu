@@ -9,7 +9,7 @@ const definitions = [
   ['message_rules', "Reads the chat's current group rules.", object(chat, ['chat_id'])],
   ['message_members', 'Reads the chat members visible to this Agent and their addressable identities.', object(chat, ['chat_id'])],
   ['message_history', "Reads chat or topic messages within this Agent's visibility.", object({ ...chat,
-    limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' }, thread_root_id: messageRef('The thread\'s root') }, ['chat_id'])],
+    limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' } }, ['chat_id'])],
   ['message_send', 'Sends the result back to the original chat. Keep the original message as the reply source; in a group, name the recipients explicitly; a whisper stays private. A retry of the same send keeps the same content and target.', object({ ...chat,
     text: string, to_user_ids: { type: 'array', items: string }, reply_to_message_id: messageRef('The message this replies to, in chat_id'), whisper: { type: 'boolean' },
   }, ['chat_id', 'text'])],

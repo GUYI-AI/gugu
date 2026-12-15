@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { canonicalPath } from '@gugu/session-core/files';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq, inArray, isNull, like, or } from 'drizzle-orm';
+import { eq, inArray, isNull, or } from 'drizzle-orm';
+import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import { db, type AppDb, type DrizzleTx } from '@main/db/client';
 import { flushViewState } from '@main/core/view-state/view-state-service';
@@ -58,7 +59,7 @@ export function noteAssistantProjectCandidate(candidate: AssistantProjectCandida
 }
 
 function storedEntries() {
-  return db.select({ value: kv.value }).from(kv).where(like(kv.key, `${PREFIX}%`)).all()
+  return db.select({ value: kv.value }).from(kv).where(kvKeyPrefix(PREFIX)).all()
     .map(row => JSON.parse(row.value) as AssistantProjectCleanupEntry);
 }
 export async function getAssistantProjectCleanupReport() {
@@ -94,7 +95,7 @@ function snapshot(projectId: string, tx: AppDb | DrizzleTx = db) {
   const buffers = tx.select().from(editorBuffers).where(eq(editorBuffers.projectId, projectId)).orderBy(editorBuffers.id).all();
   const remotes = tx.select().from(projectRemotes).where(eq(projectRemotes.projectId, projectId)).orderBy(projectRemotes.remoteName).all();
   const locations = tasks.map(row => ({ conversationId: row.id, projectId: IMPLICIT_SESSION_HOME_PROJECT_ID }));
-  const viewState = tx.select().from(kv).where(like(kv.key, 'view-state:%')).orderBy(kv.key).all().filter(row => {
+  const viewState = tx.select().from(kv).where(kvKeyPrefix('view-state:')).orderBy(kv.key).all().filter(row => {
     try { const value: unknown = JSON.parse(row.value); return alignSessionProjectReferences(value, locations) !== value; }
     catch { return false; }
   });

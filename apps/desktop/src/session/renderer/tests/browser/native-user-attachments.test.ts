@@ -18,7 +18,7 @@ afterEach(() => { dispose?.(); dispose = undefined; });
 /** The task page's wiring (agent-conversation-view): the host reads bytes, a picture opens in the shared viewer. */
 function mount(width: number, readImage: (id: string) => Promise<string>) {
   const native = nativeUserAttachmentCommands({ readImage, readPathImage: vi.fn(), openFile: vi.fn() });
-  const commands: ChatCommands = { ...native, onViewAttachment: arg => openTranscriptImage(arg.attachment, arg.thumb, native.resolveAttachment!) };
+  const commands: ChatCommands = { ...native, onViewAttachment: arg => openTranscriptImage(arg.attachment, arg.thumb, native.resolveAttachment!, arg.onPreview) };
   const opened: ImageViewerRequest[] = [];
   const unregister = registerImageViewerHost(request => { opened.push(request); });
   const host = document.createElement('div');
@@ -67,4 +67,20 @@ it('opens at once and says the picture cannot be shown when its bytes cannot be 
   chip()!.click();
   expect(opened).toHaveLength(1);
   await expect(opened[0]!.items[0]!.preview!()).rejects.toThrow();
+});
+
+it.each([375, 1280])('repairs the same failed thumbnail from the viewer read without another request at %s px', async width => {
+  const readImage = vi.fn(async () => url).mockRejectedValueOnce(new Error('temporarily offline'));
+  const { opened, chip } = mount(width, readImage);
+  await vi.waitFor(() => expect(chip()?.querySelector('.gg-file-row-icon')).toBeTruthy());
+  const original = chip()!;
+  original.click();
+  expect(opened).toHaveLength(1);
+  expect(readImage).toHaveBeenCalledOnce();
+  expect(await opened[0]!.items[0]!.preview!()).toBe(url);
+  await vi.waitFor(() => expect(original.querySelector('img')?.naturalWidth).toBe(1));
+  expect(chip()).toBe(original);
+  original.click();
+  expect(opened[1]!.items[0]).toMatchObject({ url, thumb: original.querySelector('img') });
+  expect(readImage).toHaveBeenCalledTimes(2);
 });

@@ -29,6 +29,7 @@ type Internals = {
   session: unknown;
   _history: unknown;
   _historyGeneration: number;
+  _transcriptReleased: boolean;
   _olderHistoryTurns: TranscriptTurn[];
   _olderCursor: number | null | undefined;
   _bootstrapped: boolean;
@@ -246,6 +247,52 @@ describe('a side chat pages back through its runtime', () => {
     expect(await pending).toEqual([]);
     expect(internals._olderCursor).toBe(150);
   });
+});
+
+describe('paging the host timeline', () => {
+  it('retries the first transient top-edge failure once without a second scroll', async () => {
+    const { store, internals } = makeStore();
+    const page = [turn('t0', 0)];
+    const older = vi.fn(async () => page).mockRejectedValueOnce({ code: 'timeout' });
+    internals._history = { hasOlder: true, older, close() {} };
+    vi.useFakeTimers();
+    try {
+      const pending = store.loadOlderHistory();
+      await vi.advanceTimersByTimeAsync(599);
+      expect(await store.loadOlderHistory()).toEqual([]);
+      expect(older).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await pending).toBe(page);
+      expect(older).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      store.dispose();
+    }
+  });
+
+  it.each(['permanent', 'target', 'disposed', 'reset', 'released', 'exhausted', 'persistent'])(
+    'does not spin or retry past the original page: %s', async (reason) => {
+      const { store, internals } = makeStore();
+      const older = vi.fn().mockRejectedValue({ code: reason === 'permanent' ? 'unsupported' : 'timeout' });
+      const feed = { hasOlder: true, older, close() {} };
+      internals._history = feed;
+      vi.useFakeTimers();
+      try {
+        const pending = store.loadOlderHistory(reason === 'target' ? 'far-message' : undefined);
+        await vi.advanceTimersByTimeAsync(1);
+        if (reason === 'disposed') store.dispose();
+        if (reason === 'reset') internals._resetHistoryState();
+        if (reason === 'released') internals._transcriptReleased = true;
+        if (reason === 'exhausted') feed.hasOlder = false;
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(await pending).toEqual([]);
+        expect(older).toHaveBeenCalledTimes(reason === 'persistent' ? 2 : 1);
+      } finally {
+        vi.useRealTimers();
+        if (reason !== 'disposed') store.dispose();
+      }
+    },
+  );
 
   it('the timeline pages itself: the store hands its page through and keeps nothing', async () => {
     const { store, internals } = makeStore();

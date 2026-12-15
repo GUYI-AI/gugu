@@ -39,9 +39,9 @@ test('unknown remote device state stays unknown in member directory', async () =
   assert.equal(details.items.find((item) => !item.is_self).host_online, null)
 })
 
-// @@@reply-thread — the same rule as the desktop's gugu-im-server.mjs: a reply goes into the thread of the message it
-// replies to, else onto the main timeline. The turn that woke the agent (a thread) does not choose it.
-test('a reply takes the replied-to message\'s thread, read as the agent; a whisper never goes into a thread', async () => {
+// @@@reply-thread — the same rule as the desktop's gugu-im-server.mjs: a reply goes on the chat's timeline, never into the
+// thread of the message it quotes (no screen shows a thread). The source is still read as the agent.
+test('a reply quotes the replied-to message on the chat timeline, read as the agent', async () => {
   const onMain = '21000000-0000-4000-8000-000000000001', inThread = '22000000-0000-4000-8000-000000000002', root = '20000000-0000-4000-8000-000000000009'
   const rows = [{ id: onMain, seq: 19, thread_root_id: null }, { id: inThread, seq: 21, thread_root_id: root }]
   const reads = []
@@ -51,18 +51,16 @@ test('a reply takes the replied-to message\'s thread, read as the agent; a whisp
     return rows.filter((row) => args.p_id.startsWith('#') ? `#${row.seq}` === args.p_id : row.id.startsWith(args.p_id))
   } }
   const access = createPhoneChatAccess({ agent: { agentUserId: self }, cloud, store: { state: { agents: {} } } })
-  assert.deepEqual(await access.replyTarget(`msg:${onMain}`, chat), { replyToMessageId: onMain, threadRootId: null })
-  assert.deepEqual(await access.replyTarget('#21', chat), { replyToMessageId: inThread, threadRootId: root })
-  assert.deepEqual(await access.replyTarget(inThread.slice(0, 8), chat), { replyToMessageId: inThread, threadRootId: root })
-  assert.deepEqual(await access.replyTarget(null, chat), { replyToMessageId: null, threadRootId: null })
-  await assert.rejects(access.replyTarget(`msg:${inThread}`, chat, true), /whisper can only go to the main timeline/)
-  assert.deepEqual(await access.replyTarget(`msg:${onMain}`, chat, true), { replyToMessageId: onMain, threadRootId: null })
+  assert.deepEqual(await access.replyTarget(`msg:${onMain}`, chat), { replyToMessageId: onMain })
+  assert.deepEqual(await access.replyTarget('#21', chat), { replyToMessageId: inThread })
+  assert.deepEqual(await access.replyTarget(inThread.slice(0, 8), chat), { replyToMessageId: inThread })
+  assert.deepEqual(await access.replyTarget(null, chat), { replyToMessageId: null })
   await assert.rejects(access.replyTarget('#20', chat), /No message #20/)
-  // A full id is read too: its thread is a fact of the message, never assumed.
-  assert.equal(reads.filter((id) => id === onMain).length, 2)
-  // A reference that only names a message (history's thread_root_id) still needs no read for a full id.
+  // A full id is read too: its author and privacy are facts of the message, never assumed.
+  assert.equal(reads.filter((id) => id === onMain).length, 1)
+  // A reference that only names a message (a reply source) still needs no read for a full id.
   reads.length = 0
-  assert.equal(await access.messageId(`msg:${onMain}`, chat, 'thread_root_id'), onMain)
+  assert.equal(await access.messageId(`msg:${onMain}`, chat, 'reply_to_message_id'), onMain)
   assert.deepEqual(reads, [])
 })
 

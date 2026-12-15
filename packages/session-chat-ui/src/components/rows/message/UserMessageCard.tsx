@@ -75,7 +75,8 @@ function useUserMessageTextMount(
     // A ref outlives its element: the bubble drawn before the first measure leaves its text root behind once it goes.
     const strip = stripRoot(), drawn = hasBubble(), root = drawn ? textRoot() : strip, bubble = drawn ? menuRoot() : strip, mount = textMount(), itemId = textMessageId();
     if (!props.conversation || !root || !mount) return;
-    const cleanup = mount({ root, menuRoot: bubble, itemId, message: () => props.data, sender: () => props.sender?.() ?? null, commands });
+    // The attachment strip above a bubble is the message's too: a press on one of its files is about that file (@@@menu-target).
+    const cleanup = mount({ root, menuRoot: bubble, ...(drawn && strip ? { files: strip } : {}), itemId, message: () => props.data, sender: () => props.sender?.() ?? null, commands });
     if (cleanup) onCleanup(cleanup);
   });
   return { setTextRoot, setMenuRoot, setStripRoot };
@@ -437,6 +438,7 @@ function openAttachment(
   isImage: () => boolean,
   dataUrl: () => string | undefined,
   e: MouseEvent & { currentTarget: HTMLButtonElement },
+  onPreview?: (url: string) => void,
 ) {
   e.stopPropagation();
   // A file opens where its link says; a picture opens in the viewer at once, out of the thumbnail drawn here.
@@ -449,6 +451,7 @@ function openAttachment(
     itemId: props.itemId,
     source: 'user-message',
     thumb: e.currentTarget.querySelector('img') ?? undefined,
+    ...(onPreview ? { onPreview } : {}),
   });
 }
 
@@ -463,7 +466,7 @@ function AttachmentChip(props: AttachmentChipProps) {
   const isImage = () => props.attachment.kind !== 'file';
   const box = () => fileRowBox({ kind: 'image', size: props.attachment.imageDimensions }, props.available);
   const held = () => (isImage() && !props.attachment.dataUrl ? commands().heldAttachment?.(props.attachment) ?? null : null);
-  const [resolvedDataUrl] = createResource(
+  const [resolvedDataUrl, { mutate }] = createResource(
     () => (!isImage() || props.attachment.dataUrl || held() ? null : props.attachment.id),
     async () => commands().resolveAttachment?.(props.attachment) ?? null
   );
@@ -475,6 +478,7 @@ function AttachmentChip(props: AttachmentChipProps) {
     <button
       type="button"
       data-attachment-chip
+      data-message-file={props.attachment.id}
       data-kind={isImage() ? 'image' : 'file'}
       data-fit={isImage() && !props.attachment.imageDimensions ? 'contain' : undefined}
       class="gg-file-row"
@@ -486,7 +490,11 @@ function AttachmentChip(props: AttachmentChipProps) {
         isImage() ? 'transcript.viewImage' : 'transcript.viewAttachment',
         { name: props.attachment.name }
       )}
-      onClick={(e) => openAttachment(props, commands, isImage, dataUrl, e)}
+      onClick={(e) => {
+        const button = e.currentTarget, id = props.attachment.id;
+        const restore = (url: string) => { if (button.isConnected && props.attachment.id === id) mutate(url); };
+        openAttachment(props, commands, isImage, dataUrl, e, isImage() && !dataUrl() ? restore : undefined);
+      }}
     >
       <Show
         when={isImage() && dataUrl()}

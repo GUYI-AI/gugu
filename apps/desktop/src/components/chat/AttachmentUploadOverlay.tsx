@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useAttachmentUploadProgress } from '../../lib/attachmentUploadProgress'
 import './attachmentUploadOverlay.css'
+import { uploadFailureReason } from './uploadFailureReason'
 
 const R = 15, CIRCUMFERENCE = 2 * Math.PI * R
 
@@ -14,7 +15,7 @@ export function AttachmentUploadOverlay({ messageId }: { messageId: string }) {
   const progress = useAttachmentUploadProgress(messageId)
   if (!progress) return null
   if (progress.failed) {
-    const { retry, reason } = progress
+    const { retry } = progress, reason = uploadFailureReason(progress.reason, t)
     const label = reason ?? t(retry ? 'attachmentView.uploadFailed' : 'attachmentView.senderUploadFailed')
     return <span role={retry ? 'button' : 'img'} tabIndex={retry ? 0 : undefined} aria-label={label}
       title={retry || reason ? label : undefined} data-attachment-upload="failed" className="attachment-upload-overlay"

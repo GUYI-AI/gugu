@@ -666,3 +666,25 @@ it('keeps someone who hides their agents on the roster with only the rough size,
   await openPerson('周宁')
   await expect.element(inDrawer('周宁').getByText('测试智能体')).toBeVisible()
 })
+
+it.each([['Enter', 13], ['Enter', 229], ['Escape', 27]] as const)('leaves organization search to the IME for %s (%i)', async (key, keyCode) => {
+  const close = vi.fn()
+  await mount(mockTeamApi('superadmin'), <TeamPanel initialSection="members" onClose={close} />)
+  await click('组织图')
+  const search = page.getByPlaceholder('搜索成员、部门或智能体')
+  await userEvent.fill(search, '移动小队')
+  const result = page.getByRole('group', { name: '搜索成员、部门或智能体' }).getByRole('button', { name: /^移动小队/ })
+  await expect.element(result).toBeVisible()
+  const input = search.element() as HTMLInputElement
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode, isComposing: keyCode !== 229, bubbles: true }))
+  })
+  expect(input.value).toBe('移动小队')
+  expect(document.activeElement).toBe(input)
+  expect(close).not.toHaveBeenCalled()
+  expect(result.query()).not.toBeNull()
+  await userEvent.keyboard(key === 'Enter' ? '{Enter}' : '{Escape}')
+  await until('normal shortcut clears the query', () => !input.value)
+  expect(document.querySelector<HTMLElement>('[data-testid=team-sky]')?.dataset.focus).toBe(key === 'Enter' ? 'unit-mobile' : 'root')
+  expect(close).not.toHaveBeenCalled()
+})

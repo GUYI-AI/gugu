@@ -159,6 +159,8 @@ export interface MessageItem {
   // 'read' rows), independent of the monotonic last_read_seq watermark. Drives precise directed read receipts.
   readers?: string[]
   delivery_blocks?: Array<{ agent_user_id: string; reason: MessageDeliveryRefusalReason }>
+  /** The agents this message wakes (chat.message_agent_wakes), fixed when it was written. Absent: not known yet; [] wakes none. */
+  wakes?: string[]
   local_send_state?: 'sending' | 'failed' | null
   local_send_error?: string | null
   local_send_retryable?: boolean

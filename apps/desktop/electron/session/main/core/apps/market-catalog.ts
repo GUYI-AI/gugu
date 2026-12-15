@@ -32,8 +32,7 @@ import {
 import { APP_MANIFEST_FILENAME } from './apps-service';
 import {
   firstProblem,
-  MAX_RELEASE_MANIFEST_BYTES,
-  RELEASE_SIGNATURE_BYTES,
+  readReleaseFiles,
   releaseFileProblems,
   releaseProof,
   releaseRequired,
@@ -497,8 +496,8 @@ export class CloudAppMarket {
       throw new Error(`Extension ${appId}@${version} is listed without the signed release gugu requires for it. Nothing was downloaded.`);
     }
     try {
-      const raw = await this.backend.download(row.release.manifest, { expectedBytes: MAX_RELEASE_MANIFEST_BYTES });
-      const signature = await this.backend.download(row.release.signature, { expectedBytes: RELEASE_SIGNATURE_BYTES });
+      const { raw, signature } = await readReleaseFiles(row.release, (path, expectedBytes) =>
+        this.backend.download(path, { expectedBytes }));
       const release = verifyMarketRelease(
         { appId, version, keyId: row.release.keyId, raw, signature, appZip: { sha256: row.sha256, bytes: row.bytes }, appVersion },
         this.trust

@@ -278,6 +278,8 @@ describe('gugu.markdown(): an image naming a file is drawn in its chip, read thr
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   let made = 0;
 
+  afterEach(() => { gugu.files.open.mockReset(); });
+
   beforeAll(() => {
     URL.createObjectURL = vi.fn(() => `blob:page/${++made}`);
     URL.revokeObjectURL = vi.fn();
@@ -331,6 +333,39 @@ describe('gugu.markdown(): an image naming a file is drawn in its chip, read thr
     await settle();
     expect(gugu.files.open).toHaveBeenCalledTimes(2);
     expect(box.querySelector('img.gg-md-img')).not.toBeNull();
+  });
+
+  it('retries a failed picture when Files clears the preview for a plain file and reopens the same markdown', async () => {
+    const file = doc('reopened');
+    const text = '![a](held.png) ![b](held.png)';
+    gugu.files.open.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(stored('held', file.chat));
+    const box = rendered(text, { file });
+    await settle();
+    expect(box.querySelectorAll('[data-gg-image="failed"]')).toHaveLength(2);
+    render(box, text + ' edit', { file });
+    expect(gugu.files.open).toHaveBeenCalledOnce();
+    box.replaceChildren();
+    render(box, text, { file });
+    await settle();
+    box.replaceChildren();
+    render(box, text, { file });
+    expect(box.querySelectorAll('img.gg-md-img')).toHaveLength(2);
+    expect(gugu.files.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares a pending picture across a reopen but retries a late failure just once', async () => {
+    const file = doc('late-reopen');
+    const late = Promise.withResolvers<unknown>();
+    gugu.files.open.mockReturnValueOnce(late.promise).mockRejectedValueOnce(new Error('Still offline'));
+    const box = rendered('![a](late.png)', { file });
+    box.replaceChildren();
+    render(box, '![a](late.png)', { file });
+    expect(gugu.files.open).toHaveBeenCalledOnce();
+    late.reject(new Error('Earlier failure'));
+    await settle();
+    render(box, '![a](late.png) edit', { file });
+    expect(box.textContent).toContain('Still offline');
+    expect(gugu.files.open).toHaveBeenCalledTimes(2);
   });
 
   it('a web picture, a path above the folder and a file that is no picture stay the chips they were, nothing read for the first two', async () => {

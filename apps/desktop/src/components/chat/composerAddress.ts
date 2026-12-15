@@ -59,9 +59,7 @@ export function composeDraftDelivery(input: DeliveryInput) {
   const canSubmit = route === 'attachments' || route === 'text'
   const replyId = input.replyId ?? null
   const isWhisper = !!input.whisperId
-  // Attachments carry an explicit list even when empty. Text preview uses null when no-one is named.
-  const recipients = { wire: named, preview: named.length || route === 'attachments' ? named : null }
-  return { typed, words, files, annotations: input.annotations, named, explicit: namedUsers, route, canSubmit, replyId, isWhisper, recipients }
+  return { typed, words, files, annotations: input.annotations, named, explicit: namedUsers, route, canSubmit, replyId, isWhisper }
 }
 
 export type ComposerDelivery = ReturnType<typeof composeDraftDelivery>

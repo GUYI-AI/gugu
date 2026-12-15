@@ -60,24 +60,25 @@ function reachable(control: HTMLElement, top: number, bottom: number) {
   expect(control.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))).toBe(true)
 }
 
+// A browser either shrinks only the visual viewport under the keyboard ('visual') or resizes the page itself ('resize').
 function keyboardViewport(height: number) {
   const viewport = window.visualViewport!
   const visibleHeight = vi.spyOn(viewport, 'height', 'get').mockReturnValue(height)
   const offsetTop = vi.spyOn(viewport, 'offsetTop', 'get').mockReturnValue(0)
-  const show = async (mode: 'visual' | 'adjustResize') => {
+  const show = async (mode: 'visual' | 'resize') => {
     visibleHeight.mockReturnValue(360)
     offsetTop.mockReturnValue(mode === 'visual' ? 24 : 0)
-    if (mode === 'adjustResize') await page.viewport(window.innerWidth, 360)
+    if (mode === 'resize') await page.viewport(window.innerWidth, 360)
     window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: true }))
     window.dispatchEvent(new Event('resize'))
     await until('the phone shell follows the visible viewport', () =>
       document.querySelector<HTMLElement>('[data-phone-shell]')?.style.getPropertyValue('--phone-viewport-height') === '360px')
     return mode === 'visual' ? 24 : 0
   }
-  const hide = async (mode: 'visual' | 'adjustResize') => {
+  const hide = async (mode: 'visual' | 'resize') => {
     visibleHeight.mockReturnValue(height)
     offsetTop.mockReturnValue(0)
-    if (mode === 'adjustResize') await page.viewport(window.innerWidth, height)
+    if (mode === 'resize') await page.viewport(window.innerWidth, height)
     window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false }))
     window.dispatchEvent(new Event('resize'))
     await until('the keyboard viewport is restored', () =>
@@ -87,7 +88,7 @@ function keyboardViewport(height: number) {
 }
 
 for (const width of [390, 1180]) {
-  for (const mode of ['visual', 'adjustResize'] as const) {
+  for (const mode of ['visual', 'resize'] as const) {
     for (const fit of [false, true]) {
       it(`${width}px ${mode}: ${fit ? 'fit-content' : '85dvh'} form preserves resting geometry and keeps input and action reachable`, async () => {
         await page.viewport(width, 820)
@@ -108,7 +109,7 @@ for (const width of [390, 1180]) {
         const top = await keyboard.show(mode)
         await until('the sheet is above the keyboard', () => Math.abs(box.getBoundingClientRect().bottom - (top + 360)) < 1)
         if (!fit) {
-          const expectedHeight = mode === 'adjustResize' ? 360 * 0.85 : 360
+          const expectedHeight = mode === 'resize' ? 360 * 0.85 : 360
           expect(Math.abs(box.getBoundingClientRect().height - expectedHeight)).toBeLessThanOrEqual(1)
         }
         const action = box.querySelector<HTMLButtonElement>('button[type=submit]')!
@@ -117,7 +118,7 @@ for (const width of [390, 1180]) {
         await userEvent.click(action)
         expect(apply).toHaveBeenCalledOnce()
         await keyboard.hide(mode)
-        // The sheet glides back over the phone motion (sheetKeyboardFollow.ts, #4716): its resting box is where that lands.
+        // The sheet glides back over the phone motion (@@@keyboard-follow, #4716): its resting box is where that lands.
         await waitForEntranceSettled(box.parentElement!, { subtree: true })
         const restored = box.getBoundingClientRect()
         for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(restored[key] - before[key])).toBeLessThanOrEqual(1)
@@ -165,7 +166,7 @@ async function bottomPixel(x?: number) {
 }
 
 for (const fit of [false, true]) {
-  it(`adjustResize: ${fit ? 'fit-content' : '85dvh'} keeps the card surface under the moving edge when the keyboard hides`, async () => {
+  it(`resize: ${fit ? 'fit-content' : '85dvh'} keeps the card surface under the moving edge when the keyboard hides`, async () => {
     await page.viewport(375, 720)
     const keyboard = keyboardViewport(720)
     mount(<PhoneViewportShell mobile data-phone-shell="">
@@ -176,7 +177,7 @@ for (const fit of [false, true]) {
     const box = await settled('moving-sheet')
     const ink = await bottomPixel()
     await userEvent.click(box.querySelector('input')!)
-    await keyboard.show('adjustResize')
+    await keyboard.show('resize')
     await waitForEntranceSettled(box.parentElement!, { subtree: true })
     const start = box.getBoundingClientRect().top
     // Freeze the real first paint before yielding to the runner, even if the browser is busy.
@@ -186,14 +187,14 @@ for (const fit of [false, true]) {
       if (this === box || this === box.parentElement) { animation.pause(); animation.currentTime = 0 }
       return animation
     })
-    await keyboard.hide('adjustResize')
+    await keyboard.hide('resize')
     expect(Math.abs(box.getBoundingClientRect().top - start)).toBeLessThan(1)
     expect(await bottomPixel()).toEqual(ink)
   })
 }
 
 for (const group of [true, false]) {
-  it(`adjustResize: ${group ? 'New group chat' : 'Add contact'} paints the whole visible card on every keyboard frame`, async ({ onTestFinished }) => {
+  it(`resize: ${group ? 'New group chat' : 'Add contact'} paints the whole visible card on every keyboard frame`, async ({ onTestFinished }) => {
     const rootElement = document.documentElement
     const theme = rootElement.dataset.theme
     rootElement.dataset.theme = 'light'
@@ -221,7 +222,7 @@ for (const group of [true, false]) {
     })
     for (const direction of ['show', 'hide'] as const) {
       motion = undefined
-      await keyboard[direction]('adjustResize')
+      await keyboard[direction]('resize')
       // The WebView already ends at the rising keyboard: the card's first frame lies wholly inside it, never below.
       if (direction === 'show') {
         const first = box.getBoundingClientRect()

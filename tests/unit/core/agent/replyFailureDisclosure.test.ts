@@ -7,7 +7,7 @@ vi.mock('@gugu/core/shared/egress', async original => ({ ...await original<typeo
   egress: { fetch: (input: string | URL | Request, init?: RequestInit) => fetch(input, init), webSocket: vi.fn() },
 }))
 afterEach(() => vi.unstubAllGlobals())
-const source = { agentUserId: 'agent', chatId: 'group', threadRootId: null, key: 'first', reason: 'network' as const }
+const source = { agentUserId: 'agent', chatId: 'group', key: 'first', reason: 'network' as const }
 
 describe('persisted group failure disclosure', () => {
   it('an unclassified failure carries its raw error, as written, after the fixed sentence', () => {
@@ -16,6 +16,14 @@ describe('persisted group failure disclosure', () => {
     expect(row.content.startsWith('This reply could not be completed.')).toBe(true)
     expect(turnFailureDetail(row.content)).toBe(raw)
     expect(turnFailureDetail(deliveryDisclosureMessage(source).content)).toBeNull()
+  })
+
+  it('keeps whole characters at the error detail limit', () => {
+    const detail = (text: string) => turnFailureDetail(deliveryDisclosureMessage({ ...source, reason: 'generic', detail: text }).content)
+    const prefix = 'x'.repeat(1998)
+    expect(detail(prefix + '😀')).toBe(prefix + '😀')
+    expect(detail(prefix + '😀 tail')).toBe(prefix + '😀…')
+    expect(detail(prefix + 'x😀')).toBe(prefix + 'x…')
   })
 
   it.each([

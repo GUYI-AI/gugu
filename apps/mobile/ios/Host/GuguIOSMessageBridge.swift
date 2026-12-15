@@ -123,12 +123,7 @@ final class GuguIOSMessageBridge {
                                         let limit = args["limit"] as? Int ?? 20
                                         guard (1...100).contains(limit), args["limit"] == nil || args["limit"] is Int else { throw Self.failure("invalid_args", "History limit is invalid") }
                                         if let raw = args["before_seq"], !(raw is Int) { throw Self.failure("invalid_args", "History sequence must be an integer") }
-                                        self.messageRef(args["thread_root_id"], chat: chat, agentId: context.agentUserId, authorize) { resolved in self.queue.async {
-                                            do {
-                                                let thread = try resolved.get()
-                                                self.perform(.chatHistory(chatId: chat, agentId: context.agentUserId, before: args["before_seq"] as? Int, limit: limit, thread: thread), authorize) { done($0.map { Self.typed($0, messages: true) }) }
-                                            } catch { done(.failure(error)) }
-                                        } }
+                                        self.perform(.chatHistory(chatId: chat, agentId: context.agentUserId, before: args["before_seq"] as? Int, limit: limit), authorize) { done($0.map { Self.typed($0, messages: true) }) }
                                     } catch { done(.failure(error)) }
                                 } }
                             } catch { done(.failure(error)) }
@@ -148,18 +143,16 @@ final class GuguIOSMessageBridge {
         if let raw = args["to_user_ids"], !(raw is [String]) { throw Self.failure("invalid_args", "Recipients must be typed addresses") }
         messageRow(args["reply_to_message_id"], chat: chat, agentId: context.agentUserId, authorize) { replied in self.queue.async {
         do {
-        // @@@reply-thread — a message lands in the thread of the message it replies to, else on the main timeline; the
-        // turn that woke the agent does not choose it (the desktop's gugu-im-server.mjs rule).
+        // @@@reply-thread — a reply goes on the chat's timeline, never into the thread of the message it quotes: no screen
+        // shows a message with thread_root_id (the desktop's gugu-im-server.mjs rule).
         let source = try replied.get()
         let reply = source?["id"] as? String
-        let thread = source?["thread_root_id"] as? String
         self.resolveRecipients(args["to_user_ids"] as? [String], authorize) { response in self.queue.async {
             do {
                 let recipients = try response.get()
                 if let value = args["whisper"] { guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { throw Self.failure("invalid_args", "Whisper must be a boolean") } }
                 let whisper = args["whisper"] as? Bool == true
                 guard !whisper || recipients?.count == 1 else { throw Self.failure("invalid_args", "Whisper requires exactly one recipient") }
-                if whisper, let thread { throw Self.failure("invalid_args", "A whisper can only go to the main timeline, and msg:\(reply ?? "") is in thread=msg:\(thread); to say it in that thread, set whisper:false") }
                 self.perform(.chatFacts(chatId: chat, agentId: context.agentUserId), authorize) { response in self.queue.async {
                     do {
                         let facts = try Self.row(response.get())
@@ -170,7 +163,7 @@ final class GuguIOSMessageBridge {
                                 try authorize()
                                 guard try self.store.record("inputs", id: context.jobId) != nil else { throw Self.failure("stale_context", "Original task input is unavailable") }
                                 let id = try GuguIOSStableID.values(["phone-message", context.agentUserId, context.jobId, chat, content, recipients as Any? ?? NSNull(), args["reply_to_message_id"] as Any? ?? NSNull(), whisper])
-                                let body: [String: Any] = ["p_message_id": id, "p_chat_id": chat, "p_sender_user_id": context.agentUserId, "p_to_user_ids": recipients as Any? ?? NSNull(), "p_content": content, "p_content_type": "text", "p_reply_to_message_id": reply as Any? ?? NSNull(), "p_thread_root_id": thread as Any? ?? NSNull(), "p_is_thread_root": false, "p_is_whisper": whisper]
+                                let body: [String: Any] = ["p_message_id": id, "p_chat_id": chat, "p_sender_user_id": context.agentUserId, "p_to_user_ids": recipients as Any? ?? NSNull(), "p_content": content, "p_content_type": "text", "p_reply_to_message_id": reply as Any? ?? NSNull(), "p_thread_root_id": NSNull(), "p_is_thread_root": false, "p_is_whisper": whisper]
                                 let fingerprint = try GuguHostJournal.digest(body)
                                 let saved = try self.store.admit("outbox", id: id, fingerprint: fingerprint) { ["status": "pending", "context": try GuguHostJournal.object(context), "body": body] }
                                 if saved["status"] as? String == "revoked" { throw Self.failure("not_granted", "Original message source authorization was revoked") }
@@ -202,18 +195,10 @@ final class GuguIOSMessageBridge {
         } catch { done(.failure(error)) }
         } }
     }
-    /// A message of `chat` as the agent wrote it — `msg:<id>`, its first 8+ characters, or `#<seq>` — as its full id; nil when
-    /// absent. The same contract as the desktop's idPrefix.ts: a prefix or a seq is one messages_by_id_as read among the
-    /// messages the agent can read in this chat, on any of its timelines. Bare digits are not a seq: eight of them already
-    /// read as an id prefix.
-    private func messageRef(_ value: Any?, chat: String, agentId: String, _ authorize: @escaping Authorize, _ done: @escaping (Result<String?, Error>) -> Void) {
-        if let written = (value as? String)?.trimmingCharacters(in: .whitespaces) {
-            let id = written.hasPrefix("msg:") ? String(written.dropFirst(4)) : written
-            if UUID(uuidString: id) != nil { done(.success(id)); return }
-        }
-        messageRow(value, chat: chat, agentId: agentId, authorize) { done($0.map { $0?["id"] as? String }) }
-    }
     /// The message a reference names in this chat, among what this agent may read: its row (id, thread_root_id, ...).
+    /// The same contract as the desktop's idPrefix.ts: `msg:<id>`, its first 8+ characters, or `#<seq>`, one
+    /// messages_by_id_as read among the messages the agent can read in this chat. Bare digits are not a seq: eight of them
+    /// already read as an id prefix.
     private func messageRow(_ value: Any?, chat: String, agentId: String, _ authorize: @escaping Authorize, _ done: @escaping (Result<[String: Any]?, Error>) -> Void) {
         guard let value else { done(.success(nil)); return }
         guard let raw = value as? String else { done(.failure(Self.failure("invalid_args", "A message reference is msg:<id>, its first 8+ characters, or #<seq>"))); return }

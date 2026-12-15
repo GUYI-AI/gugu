@@ -55,7 +55,7 @@ async function eventTurnContext(event: ActivityEvent, sessionId: string, key: st
     turn = turns[at];
     older ||= at > 0;
     return false;
-  }, { record: true }).catch(() => 'no-record' as const);
+  }, { record: true, slim: true }).catch(() => 'no-record' as const);
   if (read === 'no-record' || !turn) return undefined;
   return { event, context_available: true, source: 'provider_record', scope: 'event_turn', event_anchored: true,
     note: 'The turn this event recorded, as the record holds it now. Claims of completion require verification.',

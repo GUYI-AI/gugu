@@ -1,7 +1,8 @@
 import { observer } from 'mobx-react-lite';
 import { useEffect } from 'react';
 import { ImageDiffView } from '@renderer/features/sessions/diff-view/main-panel/image-diff-view';
-import { isMissingFileError } from '@renderer/features/sessions/diff-view/main-panel/missing-file-error';
+import { diskDiffReading, useDiskDiffModels } from './disk-diff-reading';
+import { retryOf, useReplica, useReplicaFetching } from '@/lib/replica';
 import type { DiffTabResource } from '@renderer/features/sessions/diff-view/stores/diff-tab-resource';
 import {
   useSessionViewContext,
@@ -16,6 +17,7 @@ import { ModelStatusOverlay } from '@renderer/lib/text-model/model-status-overla
 import { modelRegistry } from '@renderer/lib/text-model/model-registry';
 import { buildModelUri } from '@renderer/lib/text-model/model-uri';
 import { useModelStatus } from '@renderer/lib/text-model/use-model';
+import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { MarkdownRenderer } from '@renderer/lib/ui/markdown-renderer';
 import { fileLanguage } from '@gugu/session-shared/file-language';
 import { HEAD_REF, STAGED_REF } from '@shared/core/git/types';
@@ -63,6 +65,7 @@ const TextDiffRenderer = observer(function TextDiffRenderer({ tab }: DiffFileRen
   const { projectId } = useSessionViewContext();
   const workspaceId = useWorkspaceId();
   const diffView = useWorkspaceSurface().diffView;
+  const { translate } = useSessionMessages();
 
   const root = `workspace:${workspaceId}`;
   const uri = buildModelUri(root, tab.path);
@@ -89,44 +92,16 @@ const TextDiffRenderer = observer(function TextDiffRenderer({ tab }: DiffFileRen
     return uri;
   })();
 
-  const previewContentUri = modifiedUri;
+  const disk = tab.diffGroup === 'disk';
+  const deleted = tab.status === 'deleted';
+  const diskKey: [string, string, string] | null = disk && !deleted ? [projectId, workspaceId, tab.path] : null;
+  const reading = useReplica(diskDiffReading, diskKey);
+  const readingDisk = useReplicaFetching(diskDiffReading, diskKey);
+  const diskRead = deleted ? null : reading.state === 'value' ? reading.value : undefined;
+  useDiskDiffModels(disk, projectId, workspaceId, root, tab.path, language, diskRead);
 
   useEffect(() => {
-    let disposed = false;
-
     if (tab.diffGroup === 'disk') {
-      const diskUri = modelRegistry.toDiskUri(uri);
-      void (async () => {
-        if (tab.status !== 'deleted') {
-          try {
-            await modelRegistry.registerModel(
-              projectId,
-              workspaceId,
-              root,
-              tab.path,
-              language,
-              'disk'
-            );
-          } catch (err) {
-            if (!isMissingFileError(err)) throw err;
-          }
-        }
-        if (disposed) {
-          modelRegistry.unregisterModel(diskUri);
-          return;
-        }
-        await modelRegistry.registerModel(
-          projectId,
-          workspaceId,
-          root,
-          tab.path,
-          language,
-          'buffer'
-        );
-        if (disposed) {
-          modelRegistry.unregisterModel(modifiedUri);
-        }
-      })().catch(() => {});
       void modelRegistry
         .registerModel(projectId, workspaceId, root, tab.path, language, 'git', STAGED_REF)
         .catch(() => {});
@@ -156,12 +131,8 @@ const TextDiffRenderer = observer(function TextDiffRenderer({ tab }: DiffFileRen
     }
 
     return () => {
-      disposed = true;
       modelRegistry.unregisterModel(originalUri);
-      modelRegistry.unregisterModel(modifiedUri);
-      if (tab.diffGroup === 'disk') {
-        modelRegistry.unregisterModel(modelRegistry.toDiskUri(uri));
-      }
+      if (tab.diffGroup !== 'disk') modelRegistry.unregisterModel(modifiedUri);
     };
   }, [
     originalUri,
@@ -179,12 +150,18 @@ const TextDiffRenderer = observer(function TextDiffRenderer({ tab }: DiffFileRen
   ]);
 
   if (!diffView) return null;
+  if (diskKey && (reading.state === 'unknown' || (reading.state === 'error' && readingDisk))) {
+    return <div className="relative h-full"><ModelStatusOverlay status="loading" /></div>;
+  }
+  if (diskKey && reading.state !== 'unknown' && reading.error) {
+    return <ReadFailedLine className="h-full justify-center" message={translate('session.readFileFailed')} onRetry={retryOf(reading)} />;
+  }
 
   if (tab.viewMode === 'preview' && tab.renderer.kind === 'text' && tab.renderer.previewKind) {
     return (
       <DiffContentPreview
         tab={tab}
-        contentUri={previewContentUri}
+        contentUri={modifiedUri}
         previewKind={tab.renderer.previewKind}
       />
     );

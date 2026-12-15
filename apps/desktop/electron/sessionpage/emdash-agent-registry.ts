@@ -262,12 +262,6 @@ class EmdashAgentRegistry {
     return (await this.bridge?.emdashSessionSummaries())?.some((summary) => summary.sessionId === sessionId) ? sessionId : null
   }
 
-  async isSessionTurnInFlight(sessionId: string): Promise<boolean> {
-    const summary = (await this.bridge?.emdashSessionSummaries())
-      ?.find((candidate) => candidate.sessionId === sessionId)
-    return summary?.isGenerating === true
-  }
-
   /** Credential recovery waits for this after `session/load` before publishing `live`.
    * A missing or closing summary keeps the inbox admission gate closed. */
   async waitUntilReady(sessionId: string): Promise<void> {

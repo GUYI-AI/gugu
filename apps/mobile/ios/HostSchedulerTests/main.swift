@@ -108,7 +108,7 @@ private final class Fixture {
         let source = UUID().uuidString.lowercased(), chat = UUID().uuidString.lowercased(), sender = UUID().uuidString.lowercased()
         let rulesText = "Original inbox privacy rule"
         f.inboxSender = sender; f.inboxRules = rulesText
-        var sourceRow: [String: Any] = ["id": source, "chat_id": chat, "chat_kind": "group", "chat_name": "Original group", "seq": 42, "content": "Synthetic inbox input", "content_type": "text", "sender_user_id": sender, "sender_type": "human", "sender_display_name": "Original sender", "to_user_ids": [f.agentId], "is_thread_root": true, "created_at": "2026-11-08T00:00:00Z", "client_message_id": NSNull(), "named_identities": [:], "file_item_id": NSNull(), "file_blob_id": NSNull()]
+        var sourceRow: [String: Any] = ["id": source, "chat_id": chat, "chat_kind": "group", "chat_name": "Original group", "seq": 42, "content": "Synthetic inbox input", "content_type": "text", "sender_user_id": sender, "sender_type": "human", "sender_display_name": "Original sender", "to_user_ids": [f.agentId], "created_at": "2026-11-08T00:00:00Z", "client_message_id": NSNull(), "named_identities": [:], "file_item_id": NSNull(), "file_blob_id": NSNull()]
         let projectionRuntime = try GuguJavaScriptRuntime(asset: asset, expectedSHA256: f.runtime.sha256, request: { _, done in done(["ok": false, "code": "unexpected", "message": "Projection has no tools"]) }, cancel: { _ in }, event: { _ in })
         func project(_ row: [String: Any]) throws -> GuguIOSInboxDelivery {
             let result: [String: Any] = try awaitResult { done in
@@ -122,7 +122,7 @@ private final class Fixture {
         let inbox: Result<Void, Error> = try awaitResult { done in scheduler.admit(agent: try! f.agent, text: delivery.prompt, id: inboxJob, delivery: delivery) { result in
             let disk = try! GuguIOSBackendStore(root: root.appendingPathComponent("normal/backend"), binding: f.binding)
             let input = try! disk.record("inputs", id: inboxJob)!, savedAgent = try! disk.record("agents", id: f.agentId)!
-            allPartsBeforeReceipt = input["status"] as? String == "queued" && (input["route"] as? [String: Any])?["threadRootId"] as? String == source
+            allPartsBeforeReceipt = input["status"] as? String == "queued" && (input["route"] as? [String: Any])?["sourceMessageId"] as? String == source
                 && (input["usedChatIds"] as? [String]) == [chat] && (savedAgent["usedChatIds"] as? [String]) == [chat]
                 && f.model.calls == 2
             done(result)
@@ -151,7 +151,7 @@ private final class Fixture {
 
         let interrupted = try Fixture(root.appendingPathComponent("interrupted"), asset: asset)
         let original = UUID().uuidString.lowercased(), originalClient = UUID().uuidString.lowercased()
-        let originalRoute: [String: Any] = ["kind": "chat", "chatId": UUID().uuidString.lowercased(), "sourceMessageId": UUID().uuidString.lowercased(), "threadRootId": UUID().uuidString.lowercased(), "whisper": true]
+        let originalRoute: [String: Any] = ["kind": "chat", "chatId": UUID().uuidString.lowercased(), "sourceMessageId": UUID().uuidString.lowercased(), "whisper": true]
         let epoch = try interrupted.agent["contextEpoch"]!
         _ = try interrupted.store.admit("inputs", id: original, fingerprint: "previous-process-admission") {
             ["id": original, "agentId": interrupted.agentId, "sessionId": interrupted.sessionId, "contextEpoch": epoch,

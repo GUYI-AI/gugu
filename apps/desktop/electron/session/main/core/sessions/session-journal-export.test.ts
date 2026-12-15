@@ -7,9 +7,11 @@ import type { TranscriptTurn } from '@gugu/session-core/acp';
 
 const mocks = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData } }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataDir: () => mocks.userData }));
 vi.mock('@main/db/client', () => ({ db: {} }));
 vi.mock('@main/db/schema', () => ({ sessions: {} }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock('./session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: (provider?: string) => provider === 'claude' ? 'claude' : null }));
 
 const { exportStoredTurnsToJournals } = await import('./session-journal-export');

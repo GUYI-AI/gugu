@@ -91,10 +91,13 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
   const shade = useRef<HTMLDivElement | null>(null)
   const popup = useRef<HTMLDivElement | null>(null)
   const compact = !!anchor
+  // The phone shell's own height (@@@phone-keyboard-inset): in the app the keyboard does not shrink the visual viewport.
+  const shell = useContext(PhoneViewportContext)
+  const shellHeight = shell?.viewportHeight ?? null, shellTop = shell?.viewportOffsetTop ?? 0
   const measure = useCallback(() => {
     const viewport = window.visualViewport
-    const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0
-    const width = viewport?.width ?? innerWidth, height = viewport?.height ?? innerHeight
+    const left = viewport?.offsetLeft ?? 0, top = shellHeight === null ? viewport?.offsetTop ?? 0 : shellTop
+    const width = viewport?.width ?? innerWidth, height = shellHeight ?? viewport?.height ?? innerHeight
     const anchorTop = anchor?.current?.getBoundingClientRect().top ?? 0
     const rowLeft = anchor?.current?.closest('[data-phone-composer-controls]')?.getBoundingClientRect().left
     const inset = compact && rowLeft !== undefined ? Math.max(12, rowLeft - left) : 12
@@ -109,7 +112,7 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
     for (const [element, values] of geometry) {
       for (const [name, value] of Object.entries(values)) element?.style.setProperty(`--phone-control-${name}`, `${value}px`)
     }
-  }, [anchor, compact])
+  }, [anchor, compact, shellHeight, shellTop])
   const setShade = useCallback((element: HTMLDivElement | null) => { shade.current = element; measure() }, [measure])
   const setPopup = useCallback((element: HTMLDivElement | null) => { popup.current = element; measure() }, [measure])
   useBackLayer(onBack ?? onClose, open)

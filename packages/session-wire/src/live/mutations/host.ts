@@ -1,3 +1,4 @@
+import { isRecord } from '../../util/is-record';
 import { Emitter, err, ok, type Unsubscribe } from '@gugu/session-shared';
 import type {
   LiveModelKey,
@@ -212,10 +213,6 @@ function matchesPartial(candidate: unknown, partial: unknown): boolean {
     if (stableStringify(candidate[key]) !== stableStringify(expected)) return false;
   }
   return true;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function objectInput(input: unknown): Record<string, unknown> {

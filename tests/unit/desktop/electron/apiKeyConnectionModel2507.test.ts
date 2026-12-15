@@ -34,7 +34,7 @@ vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/getSession
 vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({
   SESSION_CACHE_KEY: 'emdash_session_id',
   awaitSessionpageCloudIdentity: async () => undefined,
-  provisionSessionpageAgentForSession: async () => null,
+  readSessionpageAgentBinding: async () => null,
 }))
 vi.mock('../../../../apps/desktop/electron/capability-report-store', () => ({
   noteHostInjectedModel: async () => undefined,

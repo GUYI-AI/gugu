@@ -57,7 +57,7 @@ private final class Fixture {
 @main struct HostMessageBridgeTests {
     static func main() throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1]), f = try Fixture(root.appendingPathComponent("outbox")), bridge = f.bridge()
-        // The reply source is a message in the turn's thread: the reply lands there because the source is there.
+        // The reply source is a message in the turn's thread: the reply still lands on the chat's timeline.
         let replySource = UUID().uuidString.lowercased(); f.visible = [["id": replySource, "seq": 7, "thread_root_id": f.thread]]
         let args: [String: Any] = ["chat_id": f.chat, "text": "Synthetic original reply", "to_user_ids": ["user:\(f.recipient)"], "reply_to_message_id": "msg:\(replySource)"]
         // GUYI-AI/gugu-dev#1992 group rules reach the agent as an inbox notice; sending is not gated on reading them.
@@ -69,14 +69,14 @@ private final class Fixture {
         let unknown = try f.invoke(bridge, "message_send", args)
         try require(unknown["code"] as? String == "cloud_transport_uncertain" && f.writes == 1, "Lost send ACK did not retain uncertain single effect")
         let firstID = f.sendIDs.first!, record = try f.store.record("outbox", id: firstID)
-        try require(record?["status"] as? String == "pending" && ((record?["body"] as? [String: Any])?["p_thread_root_id"] as? String) == f.thread, "Unknown send lost original stable ID or source thread")
+        try require(record?["status"] as? String == "pending" && (record?["body"] as? [String: Any])?["p_thread_root_id"] is NSNull, "Unknown send lost original stable ID or went into the source thread")
         // A new facade never sends automatically. Explicitly repeat the same tool.
         let reopened = f.bridge(); try require(f.sendIDs.count == 1, "Reopening outbox replayed unknown write")
         let known = try f.invoke(reopened, "message_send", args)
         try require(known["ok"] as? Bool == true && f.sendIDs == [firstID, firstID] && f.writes == 1, "Explicit retry generated another message effect")
         let cached = try f.invoke(reopened, "message_send", args)
         try require(cached["ok"] as? Bool == true && f.sendIDs.count == 2, "Completed outbox replay wrote again")
-        cases.append("lost_ACK_preserves_thread_and_Android_stable_ID_without_automatic_replay")
+        cases.append("lost_ACK_preserves_Android_stable_ID_without_automatic_replay")
         let unsupportedStickers: [[String: Any]] = [["sticker_id": "twemoji14-1:like", "sticker_format": "image"], ["sticker_name": "Saved cat"],
                                                    ["reuse_sticker_from": "msg:\(f.source)"]]
         for fields in unsupportedStickers {
@@ -133,20 +133,18 @@ private final class Fixture {
         try require(try replied("#21", "seq of a thread reply") as? String == inThread, "#<seq> did not find a thread reply")
         try require(try replied("#19", "seq on the main timeline") as? String == onMain, "#<seq> did not find a main-timeline message")
         try require(try replied("msg:\(onMain.prefix(8))", "id prefix") as? String == onMain, "An 8-character prefix did not resolve")
-        // @@@reply-thread: the turn came from refs.thread, yet a reply to a main-timeline message goes to the main timeline,
-        // and a reply to a message in a thread goes to that thread, as on desktop.
+        // @@@reply-thread: no screen shows a thread, so every reply goes on the chat's timeline, as on desktop: neither the
+        // turn's thread nor the quoted message's thread carries over.
         try require(try sent("msg:\(onMain)", "reply to the main timeline from a thread turn")["p_thread_root_id"] is NSNull, "A reply to a main-timeline message followed the turn's thread")
-        try require(try sent("msg:\(inThread)", "reply to a thread message")["p_thread_root_id"] as? String == refs.thread, "A reply to a thread message left its thread")
-        let whisperInThread = try refs.invoke(refsBridge, "message_send", ["chat_id": refs.chat, "text": "whisper", "to_user_ids": ["user:\(refs.recipient)"], "reply_to_message_id": "msg:\(inThread)", "whisper": true])
-        try require(whisperInThread["code"] as? String == "invalid_args", "A whisper went into a thread")
-        cases.append("reply_thread_comes_from_the_replied_message_not_the_turn")
+        try require(try sent("msg:\(inThread)", "reply to a thread message")["p_thread_root_id"] is NSNull, "A reply to a thread message went into its thread")
+        cases.append("reply_stays_on_the_chat_timeline_whatever_the_source_thread")
         let bare = try refs.invoke(refsBridge, "message_send", ["chat_id": refs.chat, "text": "bare digits", "to_user_ids": ["user:\(refs.recipient)"], "reply_to_message_id": "19"])
         try require(bare["code"] as? String == "invalid_args", "Bare digits were taken as a message reference")
         let missing = try refs.invoke(refsBridge, "message_send", ["chat_id": refs.chat, "text": "missing seq", "to_user_ids": ["user:\(refs.recipient)"], "reply_to_message_id": "#20"])
         try require(missing["code"] as? String == "invalid_args", "A seq no timeline holds was not refused")
-        let threadRead = try refs.invoke(refsBridge, "message_history", ["chat_id": refs.chat, "thread_root_id": "#19"])
-        let threadQuery = refs.requestBodies.last { $0["p_limit"] as? Int == 20 }
-        try require(threadRead["ok"] as? Bool == true && threadQuery?["p_thread_root_id"] as? String == onMain, "thread_root_id #<seq> did not read that thread")
+        let historyRead = try refs.invoke(refsBridge, "message_history", ["chat_id": refs.chat])
+        let historyQuery = refs.requestBodies.last { $0["p_limit"] as? Int == 20 }
+        try require(historyRead["ok"] as? Bool == true && historyQuery?["p_thread_root_id"] is NSNull, "History did not read the chat's main timeline")
         cases.append("message_references_take_full_id_prefix_or_seq_on_any_timeline")
         print(String(decoding: try JSONSerialization.data(withJSONObject: ["result": "pass", "kind": "native_message_outbox_APFS_with_synthetic_agent_as_HTTP", "cases": cases, "realCloudHTTPCalls": 0, "realMessagesSent": 0, "realModelCalls": 0, "iosAppRuns": 0], options: [.prettyPrinted, .sortedKeys]), as: UTF8.self))
     }

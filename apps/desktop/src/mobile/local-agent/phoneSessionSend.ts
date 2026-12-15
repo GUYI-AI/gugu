@@ -62,7 +62,7 @@ async function sendOwnedPhoneSession(ownerId: string, deviceId: string, sessionI
   const key = phoneSessionSendKey(ownerId, deviceId, sessionId)
   const pending = readPhoneSessionSend(ownerId, deviceId, sessionId, storage)
   const body = text.trim()
-  if (!body) throw new Error(sessionFlowText('errors.taskRequired'))
+  if (!body) throw new Error(sessionFlowText('errors.sessionRequired'))
   if (pending && pending.text !== body) throw new Error(sessionFlowText('errors.sendPending'))
   const request: StoredPhoneSessionSend = pending ?? { version: 1, id: crypto.randomUUID(), text: body }
   if (!pending) { storage.setItem(key, JSON.stringify(request)); changed(key) }

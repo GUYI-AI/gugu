@@ -4,10 +4,14 @@ import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { serverDenial, messageForUser } from '@/lib/userFacingError'
 import type { TransientNoticeSpec } from '@/lib/notices'
 import { folderRuleSendRefusal } from '@/lib/files/folderRuleRefusal'
+import { transferBudgetText } from '@/lib/files/transferBudgetText'
 
 /** Diagnostics stay in the send log. Only recognized failures select user copy. */
 export function chatSendFailureReason(error: unknown, t: TFunction<'messaging'>): string {
   if (serverDenial(error)) return messageForUser(error)
+  // A used-up transfer allowance (`@@@transfer-full`, a 429 too) is that, ❌ "too many sends".
+  const full = transferBudgetText(error)
+  if (full) return full
   // A sent file lands in the chat's folder, where a folder rule can refuse it: the server says which statement.
   const refused = folderRuleSendRefusal(error)
   if (refused) return refused

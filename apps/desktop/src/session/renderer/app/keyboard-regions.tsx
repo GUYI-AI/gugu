@@ -134,14 +134,53 @@ function light(next: { frame: HTMLElement; row: HTMLElement | null } | null): vo
   runInAction(() => lit.set(next));
 }
 
+/**
+ * A scrollbar or resize-handle press still held (@@@press-keeps-ring): the ring it found, what was pressed, and
+ * `passive`, where that press's own mousedown put focus: the pressed element or one round it. `early` until that
+ * press's task is through or a key comes: a later focus change is someone else's.
+ */
+let pressing: {
+  held: { frame: HTMLElement; row: HTMLElement | null }; pressed: Element; passive: HTMLElement | null; early: () => boolean;
+} | null = null;
 const watched = new WeakSet<Document>();
 function watch(doc: Document): void {
   if (watched.has(doc)) return;
   watched.add(doc);
-  doc.addEventListener('pointerdown', () => { if (lit.get()) light(null); }, true);
+  // @@@press-keeps-ring — a press on a scrollbar or a panel's resize handle only scrolls or sizes: the ring stays, else
+  // the next j/k would type into the message box. Its mousedown may still hand focus to the surface round the bar
+  // (tabindex -1) or to the list: that focus is let be, and goes back to the ring's row once the press is through. A
+  // focus taken meanwhile (Tab, a menu, the box) is kept, and the ring goes. Any other press is the pointer's: the ring
+  // goes before its focus change could light the row it lands on.
+  doc.addEventListener('pointerdown', (event) => {
+    const held = lit.get();
+    if (!held) return;
+    if (!onChrome(event)) { light(null); return; }
+    // Keys as the dispatcher counts them: a key ends the window as surely as the press's task does.
+    const keys = keysPressed(doc);
+    let task = true;
+    doc.defaultView!.setTimeout(() => { task = false; });
+    const now: NonNullable<typeof pressing> = { held, pressed: event.target as Element, passive: null, early: () => task && keysPressed(doc) === keys };
+    pressing = now;
+    const through = () => {
+      doc.removeEventListener('pointerup', through, true);
+      doc.removeEventListener('pointercancel', through, true);
+      if (pressing === now) pressing = null;
+      const home = held.row ?? held.frame, at = focused(doc);
+      if (lit.get() !== held || at === home) return;
+      // A key while held is the person moving on their own: wherever it took focus, even back to where the press put it.
+      if (at && at === now.passive && keysPressed(doc) === keys && home.isConnected) home.focus({ preventScroll: true });
+      else light(null);
+    };
+    doc.addEventListener('pointerup', through, true);
+    doc.addEventListener('pointercancel', through, true);
+  }, true);
   doc.addEventListener('focusin', (event) => {
     const now = lit.get();
     const target = event.composedPath()[0];
+    if (now && now === pressing?.held) {
+      if (pressing.early() && isDom(target, 'HTMLElement') && target.contains(pressing.pressed)) pressing.passive = target;
+      return;
+    }
     if (!now || now.frame.ownerDocument !== doc || !isDom(target, 'HTMLElement') || target.closest(OVERLAY)) return;
     if (!holds(now.frame, target) || target.closest(COMPOSER)) light(null);
     else if (target !== now.row) light({ frame: now.frame, row: target.matches(ROW) ? target : null });
