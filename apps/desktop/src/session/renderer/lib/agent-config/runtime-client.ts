@@ -34,8 +34,8 @@ export function getAgentConfigRuntimeClient(machine: string | null = null): Prom
 const pendingClients = new Set<Promise<AgentConfigRuntimeRpcClient>>();
 
 /**
- * A person's retry after a reading did not answer (the new agent's model readings, `useModelReadDeadline`): a client whose
- * port never came is asked for again on the next read (its wait has no deadline); a client that came stays.
+ * A reset of a reading that waits on this client (replica `onReset`, the retry of a stalled first read): a client whose port
+ * never came is asked for again on the next read (its wait has no deadline); a client that came stays.
  */
 export function forgetPendingAgentConfigRuntimeClient(machine: string | null = null): void {
   const key = machine ?? 'local';

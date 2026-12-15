@@ -1,6 +1,6 @@
 import { modelContextLengths } from '@gugu/session-core/models/context-threshold';
 import { useMemo } from 'react';
-import { replica, useReplica, refreshFailure } from '@/lib/replica';
+import { replica, useReplica, refreshFailure, stalledRetry } from '@/lib/replica';
 import { followCatalogChanges, platformModels } from '@/lib/agentModelReplicas';
 import type { PlatformCatalogModel } from '@/lib/agentModelSelection';
 import { useHostMachine } from '@renderer/lib/stores/host-replica';
@@ -42,6 +42,8 @@ type PlatformModelCatalogState = PlatformModelCatalog & {
   known: boolean;
   /** Read in this run (not the last run's snapshot) without a failure: an empty list here proves no retirement. */
   settled: boolean;
+  /** A reading it rests on has not answered past the replica's deadline (@@@first-read-stall): retries every such one. */
+  stalled?: () => void;
   retry: () => void;
   /**
    * 重取一次,**不先清空**:会话记录刚被改过(热切后记录跟上,#6182)时用它 ——
@@ -276,6 +278,7 @@ export function usePlatformModelCatalog(
     known,
     // ❌ `stale`: a refresh on its way (a focus, a models-changed signal) keeps what is settled (owner 11-10: a notice rising and withdrawn).
     settled: known && online && catalog.state === 'value' && !failed,
+    stalled: sessionId ? stalledRetry(catalog, harness, selection) : stalledRetry(catalog, harness),
     retry: refresh,
     refresh,
   };

@@ -5,7 +5,8 @@ import { platform } from '@/platform'
 import { Button as MarketButton } from '@renderer/lib/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group'
 import { keepLibraryHost, useLibraryHost } from '@renderer/features/library/library-host'
-import { onAccountChange, replicaAccount, retryOf, useReplica } from '@/lib/replica'
+import { Unknown } from '@/components/ui/Unknown'
+import { onAccountChange, replicaAccount, retryOf, stalledRetry, useReplica } from '@/lib/replica'
 import { rendererLogger } from '@/lib/log'
 import { useConfirm } from '@renderer/lib/modal/modal-surface'
 import { notify } from '@/lib/notices'
@@ -208,6 +209,9 @@ export function AddSkillButton() {
     if (!path) return
     await library.addFolder(path).catch(() => notify({ tier: 'error', title: t('installedManager.addSkillFailed') }))
   }
+  // The library's first read stalled (@@@first-read-stall): said where the button waits, with its retry.
+  const stalled = stalledRetry(library.list)
+  if (stalled) return <Unknown stalled={stalled} />
   // The folder picker is this computer's: another device's library takes folders on that device.
   return (
     <MarketButton size="sm" disabled={!!host.remote || library.list.state !== 'value'} onClick={() => void add()}>

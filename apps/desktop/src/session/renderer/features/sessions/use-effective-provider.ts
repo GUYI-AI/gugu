@@ -1,5 +1,6 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { useMemo, useState } from 'react';
+import { stalledRetry } from '@/lib/replica';
 import { canRepairCodex } from './codex-preflight';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { useAgentInstallationStatuses } from '@renderer/lib/stores/use-agent-installation-statuses';
@@ -38,6 +39,8 @@ type EffectiveProvider = {
   chosenByUser: boolean;
   /** Until then `providerId` is not the choice. */
   known: boolean;
+  /** While not `known`: the readings it waits on whose first read stalled (@@@first-read-stall), retried together. */
+  stalled?: () => void;
 };
 
 export function useEffectiveProvider(
@@ -95,7 +98,8 @@ export function useEffectiveProvider(
 
   if (!known || !knownProviderIds || !sessionpageProviderIds) {
     const errorMessage = agentsReading.state === 'error' ? translate('composer.agentsLoadFailed') : null;
-    return { providerId: null, setProviderOverride, createDisabled: true, error: errorMessage, chosenByUser: false, known: false };
+    return { providerId: null, setProviderOverride, createDisabled: true, error: errorMessage, chosenByUser: false, known: false,
+      stalled: stalledRetry(agentsReading, defaultAgentValueSettings) };
   }
 
   const { providerId, createDisabled, error, chosenByUser } = resolveSessionProviderSelection({

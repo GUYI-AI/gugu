@@ -7,7 +7,8 @@ import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { SearchField } from '@/components/ui/SearchField'
 import { Switch } from '@/components/ui/Switch'
 import { ChevronDown } from '@/lib/icons'
-import { useReplica, valueOf } from '@/lib/replica'
+import { stalledRetry, useReplica, valueOf } from '@/lib/replica'
+import { Unknown } from '@/components/ui/Unknown'
 import { readDepartmentDisplay } from '../../session/shared/team/departmentMemberships'
 import type { ActiveSeat, DepartmentSettings, DepartmentTree } from '../../session/shared/team/organization'
 import type { CurrentTeamContext } from '../../session/shared/team/types'
@@ -84,12 +85,13 @@ function MultipleDepartmentsDialog({ context, tree, busy, error, turnOff, openMe
 }) {
   const { t } = useTranslation('team')
   const [query, setQuery] = useState(''), [page, setPage] = useState(1), search = useDeferredValue(query.trim().normalize())
-  const everyone = valueOf(useMultipleDepartmentMembers(context, '', 1, LIST_PAGE))
+  const everyoneReading = useMultipleDepartmentMembers(context, '', 1, LIST_PAGE), everyone = valueOf(everyoneReading)
   const reading = useMultipleDepartmentMembers(context, search, page, LIST_PAGE), data = valueOf(reading)
   const total = everyone?.total_count
   return <TeamDialog title={turnOff ? t('departmentTurnOffTitle') : t('departmentMultipleMembers', { count: total ?? 0 })} onClose={() => { if (!busy) onClose() }}
     actions={turnOff ? <><Button disabled={busy} onClick={onClose}>{t('cancel')}</Button><Button variant="primary" disabled={busy || total === undefined} onClick={turnOff}>{t('departmentTurnOff')}</Button></>
       : <Button onClick={onClose}>{t('close')}</Button>}>
+    {turnOff && stalledRetry(everyoneReading) && <Unknown stalled={stalledRetry(everyoneReading)} />}
     {turnOff && total !== undefined && <p>{t(total ? 'departmentTurnOffHint' : 'departmentTurnOffHintNone', { count: total })}</p>}
     {total !== 0 && <>
       <SearchField placeholder={t('searchName')} value={query} maxLength={254} onChange={event => { setQuery(event.target.value); setPage(1) }} />

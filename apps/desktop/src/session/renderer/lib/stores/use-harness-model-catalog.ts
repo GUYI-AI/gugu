@@ -22,7 +22,7 @@ import { isAuthExpired, withAuthExpiry, withoutSignedOutSubscriptions } from './
 import { useAgentAuthStatus } from './use-agent-auth-status';
 import type { SessionpageLeg } from '@shared/core/sessions/sessions';
 import { harnessModelCatalog } from './agent-replicas';
-import { useReplica } from '@/lib/replica';
+import { stalledRetry, useReplica } from '@/lib/replica';
 import { useHostMachine } from './host-replica';
 
 /**
@@ -104,6 +104,8 @@ export function useHarnessModelCatalog(
     refresh: () => { if (providerId && online) void harnessModelCatalog.refresh(machine, providerId, leg); },
     /** The person asked again after a failed read: past the main process's cache, on this list's machine and leg. */
     retry: () => { if (providerId && online) void forceRefreshHarnessModelCatalog(providerId, leg, machine); },
+    /** The first read has not answered past the replica's deadline (@@@first-read-stall): its retry, else undefined. */
+    stalled: stalledRetry(reading),
     // 后台还在探也算「在读」—— 手上这份可能是陈的,调用方有权知道它还会变。
     isLoading: reading.state === 'unknown' || (reading.state === 'value' && reading.value.refreshing),
   };
