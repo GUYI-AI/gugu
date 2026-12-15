@@ -155,9 +155,8 @@ export function useOpenedOutputOpener({ deviceId, sessionId, onQuote, readFileCh
             const content =
               kind === 'text' || kind === 'markdown' || kind === 'html'
                 ? new TextDecoder().decode(bytes)
-                : kind === 'video' || kind === 'unsupported'
-                  ? null
-                  : await blob.arrayBuffer()
+                : kind === 'audio' ? url
+                : kind === 'video' || kind === 'unsupported' ? null : await blob.arrayBuffer()
             setPreview({ path: plan.path, file: { ...file, url, sizeBytes: bytes.length }, kind, blob, content, loading: false })
           })
           .catch((error: unknown) => {

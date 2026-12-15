@@ -206,7 +206,7 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
     if (address) return { content: null, ...address }
   }
   const { blob, acknowledged, updatedAt } = await previewBytes(file, { shown: true, progress })
-  if (kind === 'image' || kind === 'video') {
+  if (kind === 'image' || kind === 'audio' || kind === 'video') {
     const url = URL.createObjectURL(blob), release = async () => URL.revokeObjectURL(url)
     return kind === 'video' ? { content: null, videoUrl: url, expiresAt: Infinity, acknowledged, release } : { content: url, acknowledged, release }
   }

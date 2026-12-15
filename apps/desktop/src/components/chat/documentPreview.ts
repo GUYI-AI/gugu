@@ -1,7 +1,7 @@
 import type { AttachmentMeta } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 
-export type DocumentPreviewKind = 'image' | 'text' | 'markdown' | 'html' | 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'video' | 'unsupported'
+export type DocumentPreviewKind = 'image' | 'text' | 'markdown' | 'html' | 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'video' | 'audio' | 'unsupported'
 
 const TEXT_EXTENSIONS = new Set(['css', 'js', 'jsx', 'json', 'md', 'mdx', 'toml', 'ts', 'tsx', 'txt', 'xml', 'yaml', 'yml', 'csv'])
 
@@ -19,6 +19,7 @@ export function classifyDocumentPreview(file: Pick<AttachmentMeta, 'fileName' | 
   if (mime === 'text/html' || ['html', 'htm'].includes(extension)) return 'html'
   if (/^text\/|json|javascript|xml|yaml|toml|csv/.test(mime) || TEXT_EXTENSIONS.has(extension)) return 'text'
   if (/^video\/(mp4|webm|quicktime)$/.test(mime) || /^(mp4|m4v|mov|webm)$/.test(extension)) return 'video' // 三个宿主都能直接播的容器;avi、mkv 照旧交给系统应用
+  if (/^audio\/(mpeg|mp3|mp4|x-m4a|m4a|wav|x-wav|wave|vnd\.wave|ogg)$/.test(mime) || /^(mp3|m4a|wav|ogg)$/.test(extension)) return 'audio'
   return 'unsupported'
 }
 

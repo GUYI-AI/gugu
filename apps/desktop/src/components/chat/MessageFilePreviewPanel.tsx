@@ -178,6 +178,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     if (kind === 'video') return <PreviewVideo src={videoUrl} startAt={videoStartAt} onLoaded={onVideoLoaded} onWaiting={onVideoWaiting} onPlay={onVideoPlay} onError={onVideoError} />
     if (kind === 'unsupported') return <div style={statusStyle}>{t('chatArea.filePreview.unsupported')}{unreadable}</div>
     if (typeof content !== 'string') return null
+    if (kind === 'audio') return <PreviewAudio src={content} name={file.fileName} onError={() => setUndrawable(content)} />
     // A picture an agent opened in a tab (open_in_tab): drawn whole, the viewer one click away for zoom.
     if (kind === 'image') {
       const picture = <img data-testid="message-file-preview-image" src={content} alt={file.fileName} onError={() => setUndrawable(content)} className="max-h-full max-w-full object-contain" />
@@ -413,6 +414,14 @@ function htmlCommentTarget({ x, y }: { x: number; y: number }, text: string, bod
   const frame = body.ownerDocument.elementFromPoint(x, y)
   const rect = isDom(frame, 'HTMLIFrameElement') && body.contains(frame) ? htmlSelectionRect(frame, text) : null
   return { at: rect ?? new DOMRect(x, y, 0, 0), text, places: [] }
+}
+
+function PreviewAudio({ src, name, onError }: { src: string; name: string; onError: () => void }) {
+  const audio = useRef<HTMLAudioElement>(null)
+  useReleaseMediaOnUnmount(audio)
+  return <div className="p-4">
+    <audio ref={audio} aria-label={name} src={src} controls preload="metadata" onError={onError} className="block w-full" />
+  </div>
 }
 
 function PreviewVideo({ src, startAt, onLoaded, onWaiting, onPlay, onError }: { src: string | undefined; startAt?: { at: number; play: boolean }; onLoaded?: (video: HTMLVideoElement) => void; onWaiting?: (video: HTMLVideoElement) => void; onPlay?: (video: HTMLVideoElement, playing: boolean) => void; onError?: (video: HTMLVideoElement) => void }) {
