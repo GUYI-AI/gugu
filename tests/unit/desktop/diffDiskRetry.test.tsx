@@ -14,12 +14,14 @@ import { buildModelUri } from '@renderer/lib/text-model/model-uri'
 import { modelRegistry } from '@renderer/lib/text-model/model-registry'
 import { until } from '../../support/awaitCondition'
 
-const { readFile, getFileAtIndex } = vi.hoisted(() => ({
+const { readFile, getFileAtIndex, watch, unwatch } = vi.hoisted(() => ({
+  watch: vi.fn(async (_project: string, _request: unknown, _id: string) => {}),
+  unwatch: vi.fn(async (_project: string, _id: string) => {}),
   readFile: vi.fn(async (..._args: unknown[]) => ({ success: true, data: { content: 'current disk', truncated: false, totalSize: 12 } })),
   getFileAtIndex: vi.fn(async () => ({ success: true, data: { content: 'original' } })),
 }))
 vi.mock('@renderer/features/sessions/workspace-backend/workspace-backend', () => ({
-  workspaceRpc: () => ({ files: { readFile }, gitWorktree: { getFileAtIndex } }),
+  workspaceRpc: () => ({ files: { readFile, watch, unwatch }, gitWorktree: { getFileAtIndex } }),
   workspaceBackend: vi.fn(),
 }))
 vi.mock('@renderer/features/sessions/session-view-context', () => ({
@@ -69,6 +71,9 @@ beforeEach(() => {
 
 afterEach(() => {
   root.unmount()
+  expect(unwatch.mock.calls).toEqual(watch.mock.calls.map(([project, , id]) => [project, id]))
+  watch.mockClear()
+  unwatch.mockClear()
   host.remove()
   followRendererSession('SIGNED_OUT', null)
   readFile.mockReset()
@@ -85,6 +90,7 @@ it('retries the disk read from the same tab after switching views, keeping the s
   readFile.mockRejectedValueOnce(new Error('temporary'))
   const tab = mount('note.md')
   await settle(tab)
+  expect(watch).not.toHaveBeenCalled()
   for (const mode of ['preview', 'diff']) {
     const button = [...host.querySelectorAll('button')].find((b) => b.textContent === 'diff.' + mode)
     if (!button) throw new Error('missing diff toggle: ' + mode)
@@ -96,6 +102,7 @@ it('retries the disk read from the same tab after switching views, keeping the s
   expect(retry()).not.toBeNull()
   flushSync(() => retry()?.click())
   await until('same pane renders disk content', () => editor() === 'current disk')
+  expect(watch).toHaveBeenCalledExactlyOnceWith('p', { kind: 'file', workspaceId: 'w', path: tab.path }, expect.any(String))
   expect(readFile).toHaveBeenCalledTimes(2)
   expect(readFile.mock.calls[1]).toEqual(readFile.mock.calls[0])
   expect(getFileAtIndex).toHaveBeenCalledTimes(1)
