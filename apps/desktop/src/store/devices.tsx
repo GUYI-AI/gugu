@@ -123,7 +123,7 @@ export function DevicesProvider({ children, active = true }: { children: React.R
     const kept = readCachedDevices().filter((row) => !changed.has(row.device_id) && !removed.has(row.device_id))
     const rows = [...kept, ...fresh]
     cache.set(rows)
-    if (removed.size > 0) void desktopIpc()?.invoke(SERVER_SSH_MACHINES_CHANNELS.reconcile, { owner: userId, present: rows.map((row) => row.device_id) }).catch(() => undefined)
+    if (removed.size > 0) void desktopIpc()?.invoke(SERVER_SSH_MACHINES_CHANNELS.reconcile, { owner: userId, present: rows.map((row) => row.device_id) })
   }, [userId])
   // The feed of `devices` (fresh: Infinity) starts with the account: starting over rows held as current reads them once
   // (what changed while nobody listened, e.g. the shell was inactive). Rows kept from before are stale: the mount reads them.
