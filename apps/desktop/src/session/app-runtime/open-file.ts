@@ -177,7 +177,13 @@ export class OpenFile {
       color: '',
       state: null,
     };
+    if (!host.program) document.addEventListener('visibilitychange', this.shownOrHidden);
   }
+
+  /** The page was shown or hidden (@@@presence-shown): its presence goes or comes back with it. */
+  private readonly shownOrHidden = (): void => {
+    if (this.provider) this.publishPresence();
+  };
 
   /** A new handle on this file: what one `files.open(…)` hands the App. */
   handle(): object {
@@ -910,6 +916,7 @@ export class OpenFile {
       return;
     }
     this.closed = true;
+    document.removeEventListener('visibilitychange', this.shownOrHidden);
     if (openFiles.get(fileKey(this.entry)) === this) openFiles.delete(fileKey(this.entry));
     if (returning.get(this.docName) === this) returning.delete(this.docName);
     if (this.retryTimer) clearTimeout(this.retryTimer);
@@ -1094,13 +1101,18 @@ export class OpenFile {
    */
   private publishPresence(awareness = this.provider.awareness): void {
     // A program's copy is on nobody's screen: it says nothing about who is here (F16).
-    if (this.host.program) return;
+    if (this.host.program || this.closed) return;
     if (!awareness) return;
+    // @@@presence-shown - a page nobody sees is nobody here: the page a file was shown in, kept alive and hidden for the
+    // way back (app-view-layer), or one behind a pop-out. Its state goes, caret and all, and comes back when it is shown.
+    if (document.visibilityState === 'hidden') {
+      if (awareness.getLocalState() !== null) awareness.setLocalState(null);
+      return;
+    }
     // Sent at once; over its presence rate the file service passes on the latest and drops the ones between (F38).
     // One state, one frame. Setting the two fields one by one sent two awareness updates for every set — twice
     // what the file service's per-connection presence limit counts, and a frame the others apply for nothing (摩擦单 F38).
-    const state = awareness.getLocalState();
-    if (state === null) return;
+    const state = awareness.getLocalState() ?? {};
     awareness.setLocalState({ ...state, user: { id: this.self.userId, name: this.self.name, color: this.self.color }, s: this.presenceState });
   }
 
@@ -1129,12 +1141,29 @@ export class OpenFile {
     return typeof id === 'string' && personId(id) === this.self.userId;
   }
 
-  others(): Peer[] {
+  /**
+   * Everyone else's presence, one state a person: someone with the file open in two pages is here once, as the page they
+   * moved in last (awareness `lastUpdated`). What `others()` lists and the bound editor draws cursors for.
+   */
+  private othersStates(): Map<number, Record<string, unknown>> {
     const awareness = this.provider.awareness;
-    if (!awareness) return [];
-    const peers: Peer[] = [];
+    const latest = new Map<string, { clientId: number; at: number; state: Record<string, unknown> }>();
+    if (!awareness) return new Map();
     for (const [clientId, state] of awareness.getStates()) {
       if (!state || this.ownState(clientId, state)) continue;
+      const id = (state as { user?: { id?: unknown } }).user?.id;
+      // Not stamped yet (no user): only its page is known, so it is its own row.
+      const person = typeof id === 'string' ? personId(id) : `client:${clientId}`;
+      const at = awareness.meta.get(clientId)?.lastUpdated ?? 0;
+      const kept = latest.get(person);
+      if (!kept || at > kept.at) latest.set(person, { clientId, at, state });
+    }
+    return new Map([...latest.values()].map(({ clientId, state }) => [clientId, state]));
+  }
+
+  others(): Peer[] {
+    const peers: Peer[] = [];
+    for (const [clientId, state] of this.othersStates()) {
       const user = (state as { user?: { id?: unknown; name?: unknown; color?: unknown } }).user ?? {};
       const userId = typeof user.id === 'string' ? personId(user.id) : '';
       peers.push({
@@ -1452,12 +1481,12 @@ export class OpenFile {
     return liveObject({
       doc: { get: () => this.doc },
       text: { get: () => text() },
-      // The editor draws a cursor for every state but its own client's: it gets the others' states only (@@@own-pages).
+      // The editor draws a cursor for every state but its own client's: it gets the others' states only, one a person
+      // (`othersStates`, @@@own-pages).
       awareness: {
         get: () => {
-          const awareness = this.provider.awareness!;
-          const getStates = () => new Map([...awareness.getStates()].filter(([clientId, state]) => !this.ownState(clientId, state)));
-          return new Proxy(awareness, { get: (target, key) => (key === 'getStates' ? getStates : Reflect.get(target, key, target)) });
+          const getStates = () => this.othersStates();
+          return new Proxy(this.provider.awareness!, { get: (target, key) => (key === 'getStates' ? getStates : Reflect.get(target, key, target)) });
         },
       },
       readOnly: { value: this.readOnly },
