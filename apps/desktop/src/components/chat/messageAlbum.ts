@@ -28,9 +28,13 @@ export function messageRowElement(surface: HTMLElement, id: string, seq?: number
     ?.closest<HTMLElement>('[data-msg-id]')
 }
 
-/** The words a file was sent with (the rows of a send carry them on the last one, where MessageAlbumBubble draws them). */
-export function sendCaption(rows: readonly MessageItem[]): string | undefined {
-  return rows.map(row => row.content_type === 'attachment' ? parseAttachmentContent(row.content, row)?.caption : undefined).findLast(Boolean)
+/** The words a file was sent with and the row that carries them (the rows of a send carry them on the last one, where
+ *  MessageAlbumBubble draws them). */
+export function sendWords(rows: readonly MessageItem[]): { row: MessageItem; caption: string } | undefined {
+  return rows.flatMap(row => {
+    const caption = row.content_type === 'attachment' ? parseAttachmentContent(row.content, row)?.caption : undefined
+    return caption ? [{ row, caption }] : []
+  }).at(-1)
 }
 
 /** A send whose files are still arriving: its sender declared them and is uploading their bytes (the rows come within a moment). */
