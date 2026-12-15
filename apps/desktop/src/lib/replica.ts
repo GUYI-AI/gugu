@@ -185,7 +185,9 @@ export const queryClient: QueryClient = new QueryClient({ defaultOptions: { quer
  * that stands again: on screen at once, elsewhere when it is next shown. Coming back to the app is no reason to read.
  *   - nothing tells (the default): when the link is back. A value that never changes (`fresh: Infinity`) is not read again,
  *     only a read that failed.
- *   - `toldBy`: when that stands again, not before, or what is said in between is lost (lib/account: accountLog, followAccountEvents).
+ *   - `toldBy`: when that stands again, not before, or what is said in between is lost (lib/account: followAccountEvents).
+ *     The log does not fall with the link: it is read on from where it was, so what it tells of is read again only when
+ *     it skips a stretch (lib/account/accountLog, @@@jump), or when its read failed.
  * What this computer or another machine answers (`networkMode: 'always'`) is no matter of the backend's link: only a failure is read again.
  */
 export async function readToldAgain(teller: Teller | undefined, which: (query: Query) => boolean = () => true): Promise<void> {
