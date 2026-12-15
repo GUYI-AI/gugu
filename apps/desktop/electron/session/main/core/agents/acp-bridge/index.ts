@@ -10,7 +10,6 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { app } from 'electron';
 import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
-import type { AcpBridgeSource } from '@gugu/session-core/agents/plugins';
 import type { AgentRunRole } from '@gugu/session-core/agents/agent-run-context';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { appRuntimeEntryPath } from '@main/worker-manifest';
@@ -44,12 +43,7 @@ export async function resolveHostAcpAdapterEntry(
   wait?: BridgeWait
 ): Promise<string | undefined> {
   if (role !== 'acp' && role !== 'primary') return undefined;
-  let bridge: AcpBridgeSource | undefined;
-  try {
-    bridge = getPlugin(providerId).behavior.acp?.bridge;
-  } catch {
-    return undefined; // 未知的家:没有插件就没有桥,由调用方各自的「未知 provider」路径去报
-  }
+  const bridge = getPlugin(providerId).behavior.acp?.bridge;
   if (!bridge) return undefined;
   return resolveAcpBridgeEntry(bridge, { role, cli, env, ...(wait ? { wait } : {}) }, realDeps);
 }

@@ -76,8 +76,8 @@ export async function resolveLocalAgentRunContext(
     options.bridgeWait
   );
 
-  const cliVersion = await import('@main/core/agents/acp-bridge').then(({ resolveHostAcpCliVersion }) =>
-    resolveHostAcpCliVersion(providerId, cli, { ...env, ...configRootEnv, ...pinned })).catch(() => undefined);
+  const { resolveHostAcpCliVersion } = await import('@main/core/agents/acp-bridge');
+  const cliVersion = await resolveHostAcpCliVersion(providerId, cli, { ...env, ...configRootEnv, ...pinned });
 
   const connection = await resolveRunConnection(providerId, options, env, configRootEnv);
 
