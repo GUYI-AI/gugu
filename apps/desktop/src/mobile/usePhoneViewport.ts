@@ -73,20 +73,18 @@ const readers = new Set<() => void>()
 /**
  * @@@phone-keyboard-inset - How much of the page the keyboard covers, as `--phone-keyboard-inset` on the root: the one place
  * a box outside the phone shell's height reads where the page ends (a body-level sheet's `bottom`, a `100dvh` that
- * subtracts it). Written here and nowhere else, from the same record every shell ends at. In a browser the
- * keyboard resizes the page or its visual viewport itself, so it is 0 there. Present while any shell is mounted (the
- * first-run page and the product can both be); the last one gone removes it.
+ * subtracts it). Written with the shell's own height, in the same commit (usePhoneViewport), so a box that reads it never
+ * moves a frame before the shell does. In a browser the keyboard resizes the page or its visual viewport itself, so it is
+ * 0 there. Present while any shell is mounted (the first-run page and the product can both be); the last one gone removes it.
  */
-function writeKeyboardInset() {
-  const viewport = readViewport(keyboard.visible, keyboard.native)
-  const inset = Capacitor.isNativePlatform() && viewport.viewportHeight !== null ? Math.max(0, window.innerHeight - viewport.viewportHeight) : 0
+function writeKeyboardInset(viewportHeight: number | null) {
+  const inset = Capacitor.isNativePlatform() && viewportHeight !== null ? Math.max(0, window.innerHeight - viewportHeight) : 0
   document.documentElement.style.setProperty('--phone-keyboard-inset', `${inset}px`)
 }
 
 function refresh() {
   if (readers.size === 0) return
   if (document.visibilityState === 'hidden') keyboard.visible = null
-  writeKeyboardInset()
   for (const reader of readers) reader()
 }
 
@@ -155,5 +153,6 @@ export function usePhoneViewport(enabled: boolean): PhoneViewport {
       if (readers.size === 0) unlisten()
     }
   }, [enabled])
+  useLayoutEffect(() => { if (enabled) writeKeyboardInset(snapshot.viewportHeight) }, [enabled, snapshot.viewportHeight])
   return enabled ? snapshot : INACTIVE
 }
