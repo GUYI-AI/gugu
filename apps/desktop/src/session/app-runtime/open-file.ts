@@ -1118,12 +1118,23 @@ export class OpenFile {
     this.emitPresence();
   }
 
+  /**
+   * @@@own-pages - the person's own presence: this page's, and that of every other page of theirs on the file — a
+   * pop-out, or the page the file was shown in before, kept alive and hidden for the way back (app-view-layer). Each is
+   * a replica of its own, so its client id is not this one; it is still the person, never someone else here.
+   */
+  private ownState(clientId: number, state: { user?: { id?: unknown } }): boolean {
+    if (clientId === this.doc.clientID) return true;
+    const id = state.user?.id;
+    return typeof id === 'string' && personId(id) === this.self.userId;
+  }
+
   others(): Peer[] {
     const awareness = this.provider.awareness;
     if (!awareness) return [];
     const peers: Peer[] = [];
     for (const [clientId, state] of awareness.getStates()) {
-      if (clientId === this.doc.clientID || !state) continue;
+      if (!state || this.ownState(clientId, state)) continue;
       const user = (state as { user?: { id?: unknown; name?: unknown; color?: unknown } }).user ?? {};
       const userId = typeof user.id === 'string' ? personId(user.id) : '';
       peers.push({
@@ -1441,7 +1452,14 @@ export class OpenFile {
     return liveObject({
       doc: { get: () => this.doc },
       text: { get: () => text() },
-      awareness: { get: () => this.provider.awareness! },
+      // The editor draws a cursor for every state but its own client's: it gets the others' states only (@@@own-pages).
+      awareness: {
+        get: () => {
+          const awareness = this.provider.awareness!;
+          const getStates = () => new Map([...awareness.getStates()].filter(([clientId, state]) => !this.ownState(clientId, state)));
+          return new Proxy(awareness, { get: (target, key) => (key === 'getStates' ? getStates : Reflect.get(target, key, target)) });
+        },
+      },
       readOnly: { value: this.readOnly },
       onSwap: { value: (handler: () => void) => this.onSwap(handler) },
       holdRemote: { value: () => syncLink().hold(this.docName) },

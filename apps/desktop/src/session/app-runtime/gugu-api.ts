@@ -130,7 +130,7 @@ interface GuguLiveFile {
 export interface GuguPresence {
   /** Me, as the server says: `userId` (`user:<uuid>`), `name`, `color`, and my `state`. */
   readonly self: { userId: string; name: string; color: string; state: unknown };
-  /** Everyone else with the file open, one row a page. */
+  /** Everyone else with the file open, one row a page of theirs. Your own other pages (another window) are you, not here. */
   readonly others: { id: string; userId: string; name: string; color: string; state: unknown }[];
   /** Mine, shared at once and never saved; the latest arrives. `null`: none. */
   set(state: unknown): void;
