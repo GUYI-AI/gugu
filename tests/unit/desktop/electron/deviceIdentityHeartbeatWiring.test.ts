@@ -33,6 +33,7 @@ function setup(SERVER_MODE: boolean, accountProcesses = false) {
     accountProcessHost: accountProcesses ? { deviceId: vi.fn(async (owner?: string) => (owner === undefined || owner === 'account' ? 'device-from-account-process' : null)) } : null, serverDeviceLabel, createLocalDeviceIdResolver, announceLocalDeviceIdentity,
     BrowserWindow, state: { authProvider: { getAuth }, deviceRuntimeHost: null as object | null }, deviceHeartbeatLogger, makeIdentityClient,
     createDeviceSelfHost: vi.fn((_options: { runtimeReady: () => boolean }) => ({ localCapabilitiesOnce })), loadEmdashBridge, deviceActionsRuntime,
+    desktopAccountFacts: () => undefined,
     deviceKind: () => SERVER_MODE ? 'server' : 'desktop',
     reportAccountDevice: vi.fn((_deviceId: string) => undefined),
     correctIpLikeDeviceLabel: vi.fn(async (_getAuth: unknown, _deviceId: string, _label: string) => undefined),

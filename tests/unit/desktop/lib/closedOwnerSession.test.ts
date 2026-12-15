@@ -3,6 +3,11 @@ import type { Session, User } from '@supabase/supabase-js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SessionCoordinator, type SessionCoordinatorDeps } from '../../../../apps/desktop/src/lib/sessionCoordinator'
 
+// Native closure has retired the account. No session host remains to take a message RPC.
+vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({
+  ingestMessages: () => { throw new Error('message RPC after native account closure') },
+}))
+
 const stops: (() => void)[] = []
 afterEach(() => { for (const stop of stops.splice(0)) stop() })
 function session(id = 'user-a'): Session {
@@ -30,10 +35,12 @@ function harness(overrides: Partial<SessionCoordinatorDeps> = {}) {
 
 describe('trusted closure finalization preserves the active owner', () => {
   it('finalizes the closed owner locally without another live-auth logout or mirror clear', async () => {
-    const h = harness(); stops.push(h.coordinator.start()); await h.login(session())
+    const clearClosedAccountCache = vi.fn(async () => {})
+    const h = harness({ clearClosedAccountCache }); stops.push(h.coordinator.start()); await h.login(session())
     vi.mocked(h.deps.clearMirror).mockClear(); vi.mocked(h.deps.clearPersistedSession).mockClear()
     await h.coordinator.finalizeClosedOwner('user-a')
     expect(h.coordinator.getSnapshot()).toMatchObject({ status: 'anonymous', session: null })
+    expect(clearClosedAccountCache).toHaveBeenCalledExactlyOnceWith('user-a')
     expect(h.deps.clearPersistedSession).toHaveBeenCalledWith(session(), expect.any(AbortSignal))
     expect(h.deps.signOut).not.toHaveBeenCalled(); expect(h.deps.clearMirror).not.toHaveBeenCalled()
     expect(h.deps.publishSession).toHaveBeenLastCalledWith('ACCOUNT_CLOSED', null)

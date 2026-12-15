@@ -11,6 +11,8 @@ interface DesktopClosureServicePorts extends Omit<DesktopClosureReceiptPorts, 'u
   stopOwner(ownerId: string): Promise<void>
   /** Re-read native ownership proof immediately before any destructive effect. */
   recheckStopped?(ownerId: string): Promise<void>
+  /** Reapply a persisted process hold before an auth push can start that account. */
+  restoreHold?(ownerId: string): Promise<void>
 }
 const unavailable = (): never => { throw new ClosureFailure('closure_storage_unavailable') }
 const conflict = (): never => { throw new ClosureFailure('scope_conflict') }
@@ -171,7 +173,9 @@ export function createDesktopClosureService(ports: DesktopClosureServicePorts) {
     isSealed: async (owner: string) => (await readFence(owner))?.active === true,
     /** Main's auth mirror writer checks this under the same short barrier. */
     async requireAuthWrite(owner: string) {
-      if ((await readFence(owner))?.erasing) throw new ClosureFailure('closure_not_prepared')
+      const fence = await readFence(owner)
+      if (fence?.erasing) throw new ClosureFailure('closure_not_prepared')
+      if (fence?.paused) await ports.restoreHold?.(owner)
     },
   }
 }

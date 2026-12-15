@@ -1,4 +1,10 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { createProcessClosureHost } from '../../../../apps/desktop/electron/account-closure/process-host'
+import { AccountClosingError, createAccountProcesses } from '../../../../apps/desktop/electron/account-process/account-processes'
+import { createDesktopClosureAuthMutation } from '../../../../apps/desktop/electron/account-closure-host'
 import { createDesktopClosureV2Service } from '../../../../apps/desktop/electron/account-closure/v2-service'
 import { createClosureOperationRecords } from '../../../../apps/desktop/electron/account-closure/operation-record'
 import { ClosureFailure } from '../../../../apps/desktop/electron/account-closure/receipts'
@@ -49,7 +55,7 @@ function fixture() {
    stopOwner:async()=>{effects.push('stop')},steps:[{name:'first',run:async()=>{effects.push('first');return true}},{name:'second',run:async()=>{effects.push('second');return finish}}],
    retained:async()=>['workspace-files']})
   const records=createClosureOperationRecords({profileBinding:'test-profile',secrets,underAuth:local.underAuth,identity:async()=>auth&&{ownerId:auth.ownerId,sessionId:auth.sessionId}})
-  const native=createDesktopClosureV2Service({local,records,http,auth:async()=>auth,deviceId:async()=>A,retireMessages:async(owner)=>{if(retirementFails)throw new ClosureFailure('closure_storage_unavailable');expect(owner).toBe(A);effects.push('retire')},resumeOwner:async(owner)=>{if(auth?.ownerId!==owner)throw new ClosureFailure('wrong_local_owner');effects.push('resume')}})
+  const native=createDesktopClosureV2Service({local,records,http,auth:async()=>auth,deviceId:async()=>A,retireLocal:async(owner)=>{if(retirementFails)throw new ClosureFailure('closure_storage_unavailable');expect(owner).toBe(A);effects.push('retire')},resumeOwner:async(owner)=>{if(auth?.ownerId!==owner)throw new ClosureFailure('wrong_local_owner');effects.push('resume')}})
   return {native,local,records}
  }
  const original=restart()
@@ -328,4 +334,92 @@ describe('native V2 custody and trusted receiver',()=>{
   await expect(f.native.sendCode(cap.handle)).rejects.toMatchObject({code:'closure_busy'})
   release();await running
  })
+})
+
+describe('account closure with sessions in a separate process', () => {
+  it('holds across restart during processing and removes only the deleted account after receipt recovery', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'closure-'))
+    const f = fixture()
+    let signedIn = true
+    const clearAuthMirror = vi.fn(async () => { signedIn = false })
+    const seal = {
+      available: () => true,
+      encrypt: (text: string) => Buffer.from(text).reverse(),
+      decrypt: (data: Buffer) => data.reverse().toString(),
+    }
+    const start = () => {
+      const processes = createAccountProcesses({
+        userData: root, distDir: root, execPath: process.execPath, seal,
+        facts: () => ({ hostDependencies: {}, deviceActions: null }),
+        log: { info: vi.fn(), error: vi.fn() },
+        spawn: () => { throw new Error('a paused account started') },
+      })
+      const closure = createProcessClosureHost({
+        userData: root, profileBinding: root, seal, currentOwner: async () => signedIn ? A : null, clearAuthMirror,
+        processes,
+      })
+      const native = closure.createV2({
+        deviceId: async owner => {
+          if (owner !== A || processes.isHeld(owner)) throw new Error('device no longer running')
+          return B
+        },
+        resumeOwner: async owner => processes.resume(owner),
+        http: f.http, auth: async () => signedIn ? { ownerId: A, sessionId: SID, accessToken: 'fixture' } : null,
+      })
+      const mutate = createDesktopClosureAuthMutation({
+        ready: async () => {}, serverMode: false, desktopClosureHost: () => closure,
+      })
+      return { native, processes, mutate }
+    }
+    const directory = join(root, 'accounts', A)
+    const key = join(root, 'account-keys', A + '.enc')
+    try {
+      mkdirSync(directory, { recursive: true })
+      mkdirSync(join(root, 'accounts', B))
+      mkdirSync(join(root, 'account-keys'))
+      writeFileSync(key, 'sealed')
+      const first = start()
+      const prepare = async () => first.native.prepare((await first.native.sendCode((await first.native.capture()).handle)).handle)
+      await first.native.cancel((await prepare()).handle)
+      await expect(first.processes.ensure(A, vi.fn())).rejects.toBeInstanceOf(AccountClosingError)
+      await first.native.resumePausedAgents(A)
+      expect(first.processes.isHeld(A)).toBe(false)
+      const ready = await prepare()
+      expect(f.http.post.mock.calls.at(-1)?.[2]).toMatchObject({ device_id: B })
+      await expect(first.processes.ensure(A, vi.fn())).rejects.toBeInstanceOf(AccountClosingError)
+      f.transform(reply => ({ ...reply, operation: { ...reply.operation, state: 'processing' } }))
+      const pending = await first.native.confirm(ready.handle, { acknowledgeForfeit: true, code: '000000' })
+      expect(pending.phase).toBe('processing')
+      const receipt = f.http.post.mock.calls.at(-1)![1].receipt
+      expect(readFileSync(join(root, 'account-closure.enc'), 'utf8')).not.toContain(receipt)
+      const reopened = start()
+      await reopened.mutate(A, async () => {
+        await expect(reopened.processes.ensure(A, vi.fn())).rejects.toBeInstanceOf(AccountClosingError)
+      })
+      expect(existsSync(directory)).toBe(true)
+      expect(existsSync(key)).toBe(true)
+      expect(clearAuthMirror).not.toHaveBeenCalled()
+      signedIn = false
+      f.transform(reply => reply)
+      const original = await reopened.native.discover()
+      expect(original?.phase).toBe('processing')
+      // A failed key removal must preserve the receipt even if the directory is already gone.
+      rmSync(key)
+      mkdirSync(key)
+      await expect(reopened.native.recover(original!.handle)).rejects.toThrow()
+      expect(clearAuthMirror).not.toHaveBeenCalled()
+      const retry = start()
+      const deleted = await retry.native.discover()
+      expect(deleted?.phase).toBe('deleted')
+      rmSync(key, { recursive: true })
+      const done = await retry.native.recover(deleted!.handle)
+      expect(f.http.post.mock.calls.at(-1)?.slice(0, 2)).toMatchObject(['result', { receipt }])
+      expect(done.phase).toBe('local-complete')
+      expect(existsSync(directory)).toBe(false)
+      expect(existsSync(key)).toBe(false)
+      expect(existsSync(join(root, 'accounts', B))).toBe(true)
+      expect(clearAuthMirror).toHaveBeenCalledExactlyOnceWith(A)
+      expect((await retry.native.finalize(done.handle)).phase).toBe('finalized')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
 })

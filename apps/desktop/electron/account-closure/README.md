@@ -1,8 +1,16 @@
 # Desktop account-closure native custody
 
-Refs #2776 and #2777. This module adds no Settings entry. The independent V2 native receiver sends only fixed V2 HTTP requests and permits scoped local erase only after a trusted original-operation result reports `deleted`. The older local-only receipt interface remains available to its existing callers; V2 does not use it to transport cloud capabilities.
+Refs #2776 and #2777. This module adds no Settings entry. The independent V2 native receiver sends only fixed V2 HTTP requests and permits scoped local erase only after a trusted original-operation result reports `deleted`. The embedded host retains the older local-only receipt interface. It never transports V2 cloud capabilities.
 
 The renderer uses the existing `AccountClosureNative` interface. A dedicated main-frame-only IPC accepts a bounded account/opaque-operation scope, not a path, a secret-store key, or a claim that native preparation succeeded. Native receipt capture requires the current main-process account. Subsequent access requires that captured context and the same account or a signed-out main. An unknown native identity and another account both reject access.
+
+## Accounts in their own processes
+
+With `GUGU_ACCOUNT_PROCESS_MODE=1` the window runs only the V2 receiver. Its identity layer keeps the original operation, receipt and pause in a single system-encrypted `account-closure.enc` file outside the account directory. Preparation gets the device ID reported by the account process and holds that account until its process exits. A new window restores the hold before publishing sign-in. Only explicit resume after an acknowledged cancellation can restart it.
+
+Once the original operation reports `deleted`, the supervisor keeps the account stopped and removes its directory and sealed key. Failure preserves recovery custody. The window clears its own matching login mirror and waits for renderer finalization. It never opens a session database or runs the embedded cleanup steps below.
+
+## Embedded host
 
 The existing backend bundle supplies its one `EncryptedAppSecretsStore` and message database. There is no plaintext or browser-storage fallback. A missing or insecure system key store rejects custody. The protected installation binding also binds the operation to the native profile and runtime home.
 
@@ -24,7 +32,7 @@ Workspace files, device settings, provider credentials, mixed/unattributed sessi
 
 ## Independent V2 receiver
 
-`account-closure:v2` accepts only safe native commands, a bounded local handle and the confirmation code/forfeit intent. It never accepts a URL, bearer, receipt, original SID, server result, claimed preparation or deletion proof. The existing backend bundle supplies the canonical encrypted store. One atomic encrypted envelope holds each original account/SID, random capability, native generation, pending effect and local CAS revision. Safe snapshots are projected through a positive field list. A separate unexposed local cleanup scope holds only a non-authorizing marker, so the legacy public receipt getter cannot read a V2 capability.
+`account-closure:v2` accepts only safe native commands, a bounded local handle and the confirmation code/forfeit intent. It never accepts a URL, bearer, receipt, original SID, server result, claimed preparation or deletion proof. One atomic encrypted envelope holds each original account/SID, random capability, native generation, pending effect and local CAS revision. Safe snapshots are projected through a positive field list. A separate unexposed local cleanup scope holds only a non-authorizing marker, so the legacy public receipt getter cannot read a V2 capability.
 
 All active effects require the captured live owner/SID. The native identity barrier protects capture and intent/response checkpoints, not HTTP requests or runtime drains. A response arriving after B signs in cannot update A or clean B. Native generation, preparation server generation, local CAS revision and server operation revision are separate fields. Stale handles reject before effects.
 
@@ -34,7 +42,7 @@ A cancellation ACK requires closed_before_confirm, operation.can_release_prepara
 
 Windows preparation deliberately rejects any remaining relevant process-tree ledger: checking a root PID is not evidence that its children exited. The actual owning stop must retire its own record. Windows native acceptance and real macOS keychain acceptance must be reported separately from mock-keychain functionality.
 
-## Permanent IM write retirement
+## Permanent IM write retirement in the embedded host
 
 A trusted V2 deleted result retires its original account on the canonical SQLite connection before local cleanup proceeds. The forward migration adds an account retirement table. Retirement and the message/index/access/range/cursor purge commit together. Every ingest transaction checks the durable account fence before any batch write, so a second renderer, an already-captured batch, or a reopened connection cannot restore the deleted account. The store checks once per batch for early refusal. SQLite BEFORE INSERT/UPDATE triggers with a primary-key WHEN EXISTS check backstop legacy/direct writers on the message, cursor, access, range and tombstone tables; a second connection cannot bypass retirement by skipping the new store method.
 

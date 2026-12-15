@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AccountClosureV2Handle, AccountClosureV2Native, AccountClosureV2Snapshot } from '../../shared/account-closure-v2'
-import type { createClosureOperationRecords, ClosureOperationRecord } from './operation-record'
-import type { createDesktopClosureService } from './service'
+import { createClosureOperationRecords, type ClosureOperationRecord } from './operation-record'
+import { createDesktopClosureService } from './service'
 import { ClosureV2HttpFailure, isMatchingClosureRejection, type ClosureV2Auth, type ClosureV2Binding, type ClosureV2Reply, type ClosureV2Route, type createClosureV2Http } from './v2-http'
 
 interface Ports {
@@ -9,9 +9,9 @@ interface Ports {
   local: ReturnType<typeof createDesktopClosureService>
   http: ReturnType<typeof createClosureV2Http>
   auth(): Promise<ClosureV2Auth | null | undefined>
-  deviceId(): Promise<string>
+  deviceId(ownerId: string): Promise<string>
   resumeOwner(ownerId: string): Promise<void>
-  retireMessages(ownerId: string): void | Promise<void>
+  retireLocal(ownerId: string): void | Promise<void>
 }
 const fail = (code: ConstructorParameters<typeof ClosureV2HttpFailure>[0]): never => { throw new ClosureV2HttpFailure(code) }
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value)
@@ -57,6 +57,21 @@ function applyClosureReply(value: ClosureOperationRecord, o: ClosureV2Reply['ope
     }
   } else if (value.pendingEffect === 'register') {
     value.phase = 'registered'; value.pendingEffect = null; value.recoveryOnly = false
+  }
+}
+
+// Both hosts bind the V2 capability to the same protected store and identity barrier as their local fence.
+export function createClosureHost(ports: Parameters<typeof createDesktopClosureService>[0] & Pick<Ports, 'retireLocal'>) {
+  const local = createDesktopClosureService(ports)
+  return {
+    ...local,
+    createV2(input: Pick<Ports, 'auth' | 'http' | 'deviceId' | 'resumeOwner'>) {
+      const records = createClosureOperationRecords({
+        secrets: ports.secrets, profileBinding: ports.profileBinding, underAuth: local.underAuth,
+        identity: async () => { const a = await input.auth(); return a && { ownerId: a.ownerId, sessionId: a.sessionId } },
+      })
+      return createDesktopClosureV2Service({ ...input, records, local, retireLocal: ports.retireLocal })
+    },
   }
 }
 
@@ -114,10 +129,9 @@ export function createDesktopClosureV2Service(p: Ports): AccountClosureV2Native 
       await p.local.underAuth(async () => {
         const current = await p.records.readNative(r)
         if (current.revision !== r.revision || current.serverState !== 'deleted') return fail('scope_conflict')
-        // Persist retirement and purge on the same canonical SQLite connection,
-        // before the legacy local-cache step or any later renderer finalizer.
+        // Only the trusted deleted reply can retire the owner's local data.
         await p.local.beginNativeErasure(localScope(r), r.nativeGeneration)
-        await p.retireMessages(r.ownerId)
+        await p.retireLocal(r.ownerId)
       })
       const result = await p.local.native.eraseLocal(localScope(r))
       r = await update(r, value => {
@@ -202,14 +216,15 @@ export function createDesktopClosureV2Service(p: Ports): AccountClosureV2Native 
       if (r.recoveryOnly || r.pendingEffect || r.serverState !== 'open' || !r.requestId || r.serverRequestState !== 'challenge') return fail('closure_recovery_required')
       if (!r.serverRequest || r.serverRequest.id !== r.requestId || Date.parse(r.serverRequest.expiresAt) <= Date.now()) return fail('state_conflict')
       if (r.phase === 'prepared' && r.serverGeneration && r.serverPrepared) return snapshot(r)
+      // The account process is the sole source of its device id. Preparation stops it.
+      const deviceId = await p.deviceId(r.ownerId)
+      if (!uuid(deviceId)) return fail('closure_not_prepared')
       const c = await claim(r, 'prepare_device', value => { value.localPreparationStarted = true })
       r = c.record
       // This marker is not a cloud capability and its private scope is not public.
       await p.local.native.receipt.put(localScope(r), 'local-v2')
       await p.local.prepare(localScope(r), r.nativeGeneration)
       r = await update(r, value => { value.phase = 'local-prepared' })
-      const deviceId = await p.deviceId()
-      if (!uuid(deviceId)) return fail('closure_not_prepared')
       return snapshot(await request(r, 'prepare_device', { device_id: deviceId, native_generation: r.nativeGeneration }, c.auth))
     }),
     confirm: (handle, input: { acknowledgeForfeit?: unknown; code?: unknown } | null | undefined) => exclusive(async () => {

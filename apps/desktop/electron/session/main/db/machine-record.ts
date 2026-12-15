@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { inArray, sql } from 'drizzle-orm';
+import { desktopAccountFacts, HOST_DEPENDENCIES_FILE, machineChanges, readMachineFile, type MachineFacts } from '../../../foundation/machine-facts';
 import { db } from './client';
 import { accountProcessModeOn } from '../../../../shared/account-process-mode';
 
@@ -18,7 +19,15 @@ export interface MachineRecordAdoption<T> {
 export class MachineRecord<T extends Record<string, unknown>> {
   private loaded: { path: string; value: Partial<T> } | undefined;
 
-  constructor(private readonly file: string, private readonly adopt: () => MachineRecordAdoption<T>) {}
+  constructor(
+    private readonly file: string,
+    private readonly adopt: () => MachineRecordAdoption<T>,
+    private readonly replica?: (facts: MachineFacts) => Partial<T>,
+  ) {}
+
+  assertWritable(): void {
+    if (desktopAccountFacts()) throw new Error('Machine records are read-only in an account process');
+  }
 
   get<K extends keyof T & string>(key: K): T[K] | null {
     return (this.load()[key] as T[K] | undefined) ?? null;
@@ -26,6 +35,7 @@ export class MachineRecord<T extends Record<string, unknown>> {
 
   /** `undefined` deletes the key. */
   set<K extends keyof T & string>(key: K, value: T[K] | undefined): void {
+    this.assertWritable();
     const next = { ...this.load() };
     if (value === undefined) delete next[key];
     else next[key] = value;
@@ -37,12 +47,17 @@ export class MachineRecord<T extends Record<string, unknown>> {
   }
 
   private load(): Partial<T> {
+    const facts = desktopAccountFacts();
+    if (facts) {
+      if (!this.replica) throw new Error('This machine record belongs to the window');
+      return this.replica(facts);
+    }
     const path = this.path();
     if (this.loaded?.path === path) return this.loaded.value;
-    if (existsSync(path)) {
-      // A malformed file throws: the caller reports it, nothing is reset behind the person's back.
-      this.loaded = { path, value: JSON.parse(readFileSync(path, 'utf8')) as Partial<T> };
-      return this.loaded.value;
+    const value = readMachineFile<T>(path);
+    if (value !== undefined) {
+      this.loaded = { path, value };
+      return value;
     }
     const adoption = this.adopt();
     this.write(adoption.found);
@@ -56,6 +71,7 @@ export class MachineRecord<T extends Record<string, unknown>> {
     writeFileSync(`${path}.tmp`, JSON.stringify(value));
     renameSync(`${path}.tmp`, path);
     this.loaded = { path, value };
+    if (this.file === HOST_DEPENDENCIES_FILE) machineChanges.emit('dependenciesWritten');
   }
 }
 

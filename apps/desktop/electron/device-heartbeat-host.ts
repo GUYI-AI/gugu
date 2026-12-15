@@ -7,6 +7,7 @@ import { reportAccountDevice } from './account-ready'
 import { correctIpLikeDeviceLabel } from './device-label-correction'
 import { machineDisplayName } from '@gugu/core/device/machineDisplayName'
 import { makeIdentityClient } from './supabase'
+import { desktopAccountFacts } from './foundation/machine-facts'
 import { deviceKind } from './device-kind'
 
 type ResolveDeviceInputs = Parameters<typeof createLocalDeviceIdResolver>[0]
@@ -44,7 +45,10 @@ export function createDeviceHeartbeatHost(deps: DeviceHeartbeatHostDeps) {
     // 都还没有,❌ 不为此把心跳判失败(心跳是 presence 的唯一写者,拿主要的换次要的)。
     sessionDigest: (limit: number) => deps.loadEmdashBridge()?.sessionpageSessionDigest?.(limit) ?? [],
     // #7199 第二步:这台电脑能被调用的动作随心跳登记(没授权的也登记、标不可用)。
-    deviceActions: () => deps.deviceActionsRuntime().capability(),
+    deviceActions: () => {
+      const facts = desktopAccountFacts()
+      return facts ? facts.deviceActions : deps.deviceActionsRuntime().capability()
+    },
   }
 
   // 本机在当前账号下的设备 id:按 owner 记一次,第一次先登记心跳(createLocalDeviceIdResolver)。设备自查、会话页身份供给、

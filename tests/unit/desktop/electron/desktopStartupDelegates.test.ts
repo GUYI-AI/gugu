@@ -175,7 +175,7 @@ describe('desktop startup delegates', () => {
     const boot = Promise.withResolvers<void>()
     const host = {}
     const createHost = vi.fn((_deps: { auth(): Promise<unknown> }) => host)
-    const loadEmdashBridge = vi.fn(() => ({ createDesktopAccountClosureV2Host: createHost }))
+    const desktopClosureHost = vi.fn(() => ({ createV2: createHost }))
     const noop = () => undefined
     const pending = { userId: 'account' }
     const accountId = vi.fn(() => pending.userId)
@@ -186,14 +186,14 @@ describe('desktop startup delegates', () => {
       resolveGuguHome: () => '/home',
       getSupabaseUrl: () => 'https://fixture.invalid',
       getSupabaseAnonKey: () => 'anon',
-      closureV2Auth: (auth: unknown) => auth,
+      closureV2Auth: (auth: unknown) => auth, createClosureV2Http: noop,
     }
     const createFactory: typeof import('../../../../apps/desktop/electron/account-closure-host').createDesktopClosureV2Host =
       runInNewContext(outputText, { exports: {}, require: () => imports, process: { env: {} } })
     const createDesktopClosureV2Host = vi.fn(createFactory)
     const globals = {
-      createDesktopClosureV2Host, desktopClosureReady: boot, loadEmdashBridge,
-      desktopClosureHost: noop, localDeviceId: noop, bootedSessionLife: noop, accountId,
+      createDesktopClosureV2Host, desktopClosureReady: boot, accountProcessHost: null,
+      desktopClosureHost, localDeviceId: noop, bootedSessionLife: noop, accountId,
       state: { pushedHumanAuth: pending },
     }
     const read = wiring<() => Promise<object>>('desktopClosureV2Host', globals)
@@ -201,7 +201,7 @@ describe('desktop startup delegates', () => {
     expect(readDeps().humanAuthUserId).toBe(accountId)
     const first = read()
     const second = read()
-    expect(loadEmdashBridge).not.toHaveBeenCalled()
+    expect(desktopClosureHost).not.toHaveBeenCalled()
     boot.resolve()
     await expect(first).resolves.toBe(host)
     await expect(second).resolves.toBe(host)

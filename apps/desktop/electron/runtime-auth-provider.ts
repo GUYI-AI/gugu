@@ -35,7 +35,7 @@ interface HumanAuthSessionHost<Mirror extends { access_token: string; refresh_to
   erase: () => Promise<Cleared>
   /** session-life tears the old account down before its credentials are replaced or cleared (contract v3.1 #10). */
   leaveIfChanging: (nextUserId: string | null) => Promise<void>
-  enter: () => Promise<void>
+  enter?: () => Promise<void>
   /** Everyone else learns of the change after it is recorded, whether persistence succeeded or not. */
   changed: () => void
   /** Optional native account-closure barrier. Runtime drains happen before it;
@@ -69,7 +69,7 @@ export function createHumanAuthSessionIpc<Mirror extends { access_token: string;
         }
         return await (change ? change.mutate(operation) : mutate(next?.userId ?? null, operation))
       } finally {
-        if (changed) { host.changed(); await host.enter() }
+        if (changed) { host.changed(); await host.enter?.() }
       }
     },
     async clear(reason: unknown): Promise<Cleared> {

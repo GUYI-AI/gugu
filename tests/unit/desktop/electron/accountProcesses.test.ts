@@ -6,6 +6,7 @@ import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import {
   ACCOUNT_QUIT_BUDGET_MS,
   ACCOUNT_SIGN_OUT_BUDGET_MS,
+  AccountClosingError,
   AccountProcessStoppedError,
   accountDirectory,
   createAccountProcesses,
@@ -18,7 +19,7 @@ import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../../../../apps/desktop/electr
 // process (`signOut: true`) removes the stored sign-in and its renewal slot, writes the mark and exits 0
 // (FAKE_SIGNOUT_CODE otherwise, 7 the first time with FAKE_SIGNOUT_FAIL_ONCE, never with FAKE_SIGNOUT_HANG); `needs-grant` on file descriptor 3 when no sign-in is
 // stored and the grant as the next line; then `ready` (or `failed`, FAKE_FAIL), FAKE_REPORT_MS later, and `device` (its
-// own pid in the id: each process is told apart) FAKE_DEVICE_MS after that. No command follows; the end of stdin stops
+// own pid in the id: each process is told apart) FAKE_DEVICE_MS after that. Machine facts may follow; the end of stdin stops
 // it (143), FAKE_STOP_MS later, or never (FAKE_IGNORE_EOF: it is killed). Every start appends to starts.log.
 const FAKE_SERVER = `
 const fs = require('node:fs'), path = require('node:path'), readline = require('node:readline')
@@ -54,6 +55,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     return fs.writeSync(3, JSON.stringify({ event: 'needs-grant' }) + '\\n')
   }
   const command = JSON.parse(line)
+  if (!waitingGrant && command.op === 'facts') return fs.writeFileSync(path.join(input.directory, 'update.json'), line)
   if (!waitingGrant || command.op !== 'grant') process.exit(4)
   waitingGrant = false
   fs.writeFileSync(session(), command.grant)
@@ -82,6 +84,7 @@ beforeEach(() => {
   mints = 0
   mint = async () => { mints += 1; return { deviceCode: `grant-${mints}` } }
   deps = {
+    facts: () => ({ hostDependencies: {}, deviceActions: null }),
     userData: path.join(root, 'userData'),
     distDir: dist,
     execPath: process.execPath,
@@ -109,7 +112,7 @@ describe('account processes', () => {
     const running = await processes.ensure(A, mint)
     expect(running.socket).toBe(`/run/${A}.sock`)
     const line = firstLine(A)
-    expect(Object.keys(line).sort()).toEqual(['account', 'directory', 'key'])
+    expect(Object.keys(line).sort()).toEqual(['account', 'directory', 'facts', 'key'])
     expect(line).toMatchObject({ account: A, directory: path.join(deps.userData, 'accounts', A) })
     expect(readFileSync(session(A), 'utf8')).toBe('grant-1')
     expect(Buffer.from(line.key, 'base64')).toHaveLength(32)
@@ -126,8 +129,58 @@ describe('account processes', () => {
     expect(processes.running()).toEqual([])
     const again = await processes.ensure(A, mint)
     expect(again.pid).not.toBe(first.pid)
-    expect(firstLine(A)).toEqual({ account: A, directory: path.join(deps.userData, 'accounts', A), key })
+    expect(firstLine(A)).toEqual({ account: A, directory: path.join(deps.userData, 'accounts', A), key, facts: deps.facts() })
     expect(mints).toBe(1)
+  })
+
+  it('sends one full snapshot at spawn and replaces it for every account, even with a grant outstanding', async () => {
+    const initial = { hostDependencies: { selections: { codex: { kind: 'cli', command: 'codex' } } }, deviceActions: null }
+    deps.facts = () => initial
+    await processes.ensure(A, mint)
+    const grant = Promise.withResolvers<{ deviceCode: string }>()
+    const starting = processes.ensure(B, () => grant.promise)
+    await vi.waitFor(() => expect(firstLine(B).facts).toEqual(initial))
+    const update = { hostDependencies: {}, deviceActions: { v: 1, actions: [], timezone: 'Asia/Shanghai' } }
+    deps.facts = () => update
+    processes.factsChanged()
+    grant.resolve({ deviceCode: 'new-grant' })
+    await starting
+    for (const account of [A, B]) {
+      expect(firstLine(account).facts).toEqual(initial)
+      const file = path.join(dir(account), 'update.json')
+      await vi.waitFor(() => expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ op: 'facts', facts: update }))
+    }
+  })
+
+  it('holds immediately, stops the previous run and permits a new run only on explicit resume', async () => {
+    const previous = await processes.ensure(A, mint)
+    const hold = processes.hold(A)
+    expect(processes.ready(A)).toBeNull()
+    await expect(processes.ensure(A, mint)).rejects.toBeInstanceOf(AccountClosingError)
+    await hold
+    expect(processes.running()).toEqual([])
+    expect(processes.device(A)).toBeNull()
+    await processes.signOut(A)
+    expect(existsSync(session(A))).toBe(false)
+    expect(processes.isHeld(A)).toBe(true)
+    await expect(processes.ensure(A, mint)).rejects.toBeInstanceOf(AccountClosingError)
+    processes.resume(A)
+    expect((await processes.ensure(A, mint)).pid).not.toBe(previous.pid)
+  })
+
+  it('rejects new runs and sign-outs once deletion starts, leaving the removed directory absent', async () => {
+    await processes.ensure(A, mint)
+    const signingOut = processes.signOut(A)
+    const deleted = processes.markDeleted(A)
+    await expect(processes.ensure(A, mint)).rejects.toBeInstanceOf(AccountClosingError)
+    await deleted
+    expect(existsSync(path.join(dir(A), 'sign-out-line.json'))).toBe(true)
+    await signingOut
+    expect(processes.running()).toEqual([])
+    rmSync(dir(A), { recursive: true })
+    await expect(processes.signOut(A)).rejects.toBeInstanceOf(AccountClosingError)
+    expect(existsSync(dir(A))).toBe(false)
+    expect(() => processes.resume(A)).toThrow(AccountClosingError)
   })
 
   it('keeps each account in its own process', async () => {

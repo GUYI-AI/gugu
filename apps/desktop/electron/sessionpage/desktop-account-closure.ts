@@ -4,10 +4,9 @@ import { app } from 'electron'
 import { listAgents } from '@gugu/core/local/state/agents'
 import { agentOwnerUserId } from '@gugu/core/local/state/agentOwner'
 import { removeAgentRuntimeSession } from '@gugu/core/local/agent/agentRuntimeSession'
-import { clearHumanAuthSession, readHumanAuthSession } from '@gugu/core/local/identity/humanAuthSession'
 import { privatePasswordVaultDirectory } from '@gugu/core/local/state/protectedPrivateStorage'
 import { resolveGuguHome } from '@gugu/core/local/state/paths'
-import { createDesktopClosureService } from '../account-closure/service'
+import { createClosureHost } from '../account-closure/v2-service'
 import { ClosureFailure } from '../account-closure/receipts'
 import { removeClosureOwnerDirectory } from '../account-closure/owner-directory'
 import { assertNoLiveAccountEngines } from '../account-closure/foreign-runtimes'
@@ -16,7 +15,7 @@ import { eraseClosedAccountRoster } from '../account-closure/roster'
 import { eraseClosedAccountPasswordData } from '../account-closure/password-data'
 import { closePasswordVaultForAccountClosure } from '../password-vault/beta-host'
 import { encryptedAppSecretsStore } from '../session/main/core/secrets/encrypted-app-secrets-store'
-import { imMessagesController } from '../session/main/core/im-messages/controller'
+import { imMessagesController, retireNativeImMessageAccount } from '../session/main/core/im-messages/controller'
 import { flushLogWrites, setLogFileOwner } from '../session/main/lib/file-logger'
 import { sqlite } from '../session/main/db/client'
 
@@ -35,7 +34,8 @@ async function nonempty(path: string, excluding?: string): Promise<boolean> {
 /** Exported by the existing backend bundle. The protected secrets and message
  * store are the same instances as the rest of that bundle, never a second DB. */
 export function createDesktopAccountClosureHost(host: NativeHost) {
-  return createDesktopClosureService({
+  return createClosureHost({
+    retireLocal: retireNativeImMessageAccount,
     profileBinding: host.profileBinding,
     secrets: encryptedAppSecretsStore,
     currentOwner: host.currentOwner,
@@ -73,9 +73,6 @@ export function createDesktopAccountClosureHost(host: NativeHost) {
         return true
       } },
       { name: 'account-login-mirror', async run(scope) {
-        const mirror = await readHumanAuthSession()
-        if (mirror && mirror.user_id !== scope.ownerId) throw new ClosureFailure('wrong_local_owner')
-        if (mirror) await clearHumanAuthSession()
         await host.clearAuthMirror(scope.ownerId)
         return true
       } },

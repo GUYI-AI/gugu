@@ -1,10 +1,13 @@
 import { app, dialog, safeStorage, type BaseWindow } from 'electron'
 import type { HostCatalog } from '../../shared/host-localization'
 import type { RuntimeAuth } from '@gugu/core'
+import { resolveDeviceActions, type DeviceActionsSource } from '@gugu/core/cloud/deviceRuntime'
+import { join } from 'node:path'
+import { HOST_DEPENDENCIES_FILE, machineChanges, readMachineFile, type HostDependencies } from '../foundation/machine-facts'
 import { createLogger } from '../lib/logger'
 import { cloudMintGrant } from '../server/ssh-install/system'
 import type { MintGrant } from '../server/ssh-install/runner'
-import { AccountProcessStoppedError, createAccountProcesses, KeychainUnavailableError, type AccountProcesses } from './account-processes'
+import { AccountProcessStoppedError, createAccountProcesses, KeychainUnavailableError, type AccountProcesses, type Seal } from './account-processes'
 import { accountProcessModeOn } from '../../shared/account-process-mode'
 
 /**
@@ -43,7 +46,7 @@ export function createAccountProcessHost(
       const next = accountId()
       if (next === current) return Promise.resolve()
       current = next
-      if (next === null) return Promise.resolve()
+      if (next === null || processes.isHeld(next)) return Promise.resolve()
       return processes.ensure(next, mintFor(next)).then(() => undefined, (error: unknown) => {
         if (!(error instanceof AccountProcessStoppedError)) failed(next, error)
       })
@@ -57,6 +60,14 @@ export function createAccountProcessHost(
       if (current === null || (owner !== undefined && owner !== current)) return Promise.resolve(null)
       return Promise.resolve(processes.device(current))
     },
+    hold: processes.hold,
+    markDeleted: processes.markDeleted,
+    resume(owner: string) {
+      if (owner !== current || owner !== accountId()) throw new Error('Cannot resume a different account')
+      processes.resume(owner)
+      return processes.ensure(owner, mintFor(owner))
+    },
+    factsChanged: () => processes.factsChanged(),
     stopAll: () => processes.stopAll(),
   }
 }
@@ -96,29 +107,39 @@ export function signInOf(account: string, getAuth: () => Promise<RuntimeAuth | n
   }
 }
 
+export const windowSeal: Seal = {
+  // As the app's own secrets (encrypted-app-secrets-store.ts): Linux's plain-text backend is no keychain.
+  available: () => safeStorage.isEncryptionAvailable()
+    && !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'),
+  encrypt: (plain) => safeStorage.encryptString(plain),
+  decrypt: (sealed) => safeStorage.decryptString(sealed),
+}
+
 /** The window's account process host: null unless GUGU_ACCOUNT_PROCESS_MODE=1. */
 export function createDesktopAccountProcessHost(options: {
   accountId: () => string | null
   /** An account process reported its device: the window announces it (local-device-identity.ts). */
   deviceReported: () => void
   getAuth: () => Promise<RuntimeAuth | null>
+  deviceActions: DeviceActionsSource
   window: () => BaseWindow | null
   copy: () => HostCatalog['accountProcess']
 }): ReturnType<typeof createAccountProcessHost> | null {
   if (!accountProcessModeOn()) return null
   const log = createLogger('account-process')
-  return createAccountProcessHost(createAccountProcesses({
-    userData: app.getPath('userData'),
+  const userData = app.getPath('userData')
+  const host = createAccountProcessHost(createAccountProcesses({
+    facts: () => ({
+      hostDependencies: readMachineFile<HostDependencies>(join(userData, HOST_DEPENDENCIES_FILE)) ?? {},
+      deviceActions: resolveDeviceActions(options.deviceActions).actions ?? null,
+    }),
+    userData,
     distDir: __dirname,
     execPath: process.execPath,
-    seal: {
-      // As the app's own secrets (encrypted-app-secrets-store.ts): Linux's plain-text backend is no keychain.
-      available: () => safeStorage.isEncryptionAvailable()
-        && !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'),
-      encrypt: (plain) => safeStorage.encryptString(plain),
-      decrypt: (sealed) => safeStorage.decryptString(sealed),
-    },
+    seal: windowSeal,
     log: { info: (message, detail) => log.info(detail ?? {}, message), error: (message, detail) => log.error(detail ?? {}, message) },
     deviceReported: () => options.deviceReported(),
   }), options.accountId, (account) => cloudMintGrant(signInOf(account, options.getAuth)), (_accountId, error) => showAccountProcessFailure(error, { window: options.window, copy: options.copy, dialog }))
+  machineChanges.on('dependenciesWritten', host.factsChanged)
+  return host
 }

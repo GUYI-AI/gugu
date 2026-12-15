@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { HOST_DEPENDENCIES_FILE, machineChanges, type HostDependencies } from '../../../../foundation/machine-facts';
 import type {
   CustomTarget,
   DependencyId,
@@ -47,22 +49,10 @@ interface IInstallRecordStore {
   ): Promise<void>;
 }
 
-// ---------------------------------------------------------------------------
-// Local store (KV table)
-// ---------------------------------------------------------------------------
-
-type LocalHostDepKV = {
-  selections: Record<string, unknown>;
-  /** Install records for every host, keyed `<hostId>:<depId>`. */
-  installRecords: Record<string, unknown>;
-  /** 每台机器每一家上一次指定的自定义路径,keyed `<hostId>:<depId>`。 */
-  customs: Record<string, unknown>;
-};
-
-const machineDependencies = new MachineRecord<LocalHostDepKV>('host-dependencies.json', () =>
-  adoptRows<LocalHostDepKV>(kv, 'kv', {
+const machineDependencies = new MachineRecord<HostDependencies>(HOST_DEPENDENCIES_FILE, () =>
+  adoptRows<HostDependencies>(kv, 'kv', {
     'host-dep:selections': 'selections', 'host-dep:installRecords': 'installRecords', 'host-dep:customs': 'customs',
-  }));
+  }), facts => facts.hostDependencies);
 
 function installRecordKey(hostId: string, depId: DependencyId): string {
   return `${hostId}:${depId}`;
@@ -131,7 +121,7 @@ class HostDependencyStore implements IHostDependencyStore, IInstallRecordStore {
    * 那一刻才是新的**。⇒ 属主每写一笔就在这里说一声,订阅者据此把副本换掉并重探 ——
    * ❌ 不靠各处自己定时轮询:轮询窗口里报出去的就是旧账算出来的读数。
    */
-  readonly onChanged = new Emitter<{ hostId: string; depId: DependencyId }>();
+  readonly onChanged = new Emitter<{ hostId: string; depId: DependencyId | null }>();
 
   getSelection(hostId: string, depId: DependencyId): Promise<HostDependencySelection | null> {
     return this.local.getSelection(hostId, depId);
@@ -142,6 +132,7 @@ class HostDependencyStore implements IHostDependencyStore, IInstallRecordStore {
     depId: DependencyId,
     selection: HostDependencySelection
   ): Promise<void> {
+    this.kv.assertWritable();
     await this.local.setSelection(hostId, depId, selection);
     // 指定了自定义路径就记下来 —— 之后切到别的来源,它仍留在「自定义路径」那一行里(owner 2026-09-22)。
     if (
@@ -190,6 +181,7 @@ class HostDependencyStore implements IHostDependencyStore, IInstallRecordStore {
     depId: DependencyId,
     record: InstallRecord | null
   ): Promise<void> {
+    this.kv.assertWritable();
     const all = { ...this.kv.get('installRecords') };
     const key = installRecordKey(hostId, depId);
     if (record === null) {
@@ -214,3 +206,9 @@ class HostDependencyStore implements IHostDependencyStore, IInstallRecordStore {
 }
 
 export const hostDependencyStore = new HostDependencyStore();
+
+machineChanges.on('facts', (previous, next) => {
+  if (!isDeepStrictEqual(previous.hostDependencies, next.hostDependencies)) {
+    hostDependencyStore.onChanged.emit({ hostId: LOCAL_HOST_ID, depId: null });
+  }
+});

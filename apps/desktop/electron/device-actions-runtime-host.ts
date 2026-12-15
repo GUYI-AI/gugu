@@ -11,6 +11,7 @@ interface DeviceActionsRuntimeHostDeps {
   localDeviceId: () => Promise<string | null>
   deviceRuntimeHost: () => DeviceRuntimeHost | null
   SERVER_MODE: boolean
+  onGrantsChanged: () => void
 }
 
 /** Build on demand. Resource monitoring and shutdown only read the existing instance. */
@@ -62,6 +63,9 @@ function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): DeviceAc
     log,
   })
   // #7199 Advertise grants as soon as they change, so callers do not wait for the next 30-second heartbeat.
-  runtime.onGrantsChanged(() => { void deviceRuntimeHost()?.notifyHostInfoChanged() })
+  runtime.onGrantsChanged(() => {
+    deps.onGrantsChanged()
+    void deviceRuntimeHost()?.notifyHostInfoChanged()
+  })
   return runtime
 }

@@ -1,16 +1,19 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { replaceMachineFacts } from '../foundation/machine-facts'
 import type { AccountReadiness } from '../account-ready'
 import { removeStoredSession, SESSION_FILE, writeSignedOutMark } from './server-layout'
 
 /**
- * The desktop account process's control channel after its first line (and its grant): no command is defined yet, so any
- * line is an error. Its end (the window stopping this account, or gone) stops the process through `stop`, the process's
- * own stop (account-stop.ts), never a signal to itself.
+ * After the initial facts and any grant, each line replaces all machine facts. The end of the channel stops
+ * the process through its own stop (account-stop.ts), never a signal to itself.
  */
 export async function followDesktopControl(lines: AsyncIterator<string>, stop: () => void): Promise<void> {
-  const next = await lines.next()
-  if (!next.done) throw new Error(`desktop-account: unknown command ${String((JSON.parse(next.value) as { op?: unknown }).op)}`)
+  for (let next = await lines.next(); !next.done; next = await lines.next()) {
+    const command = JSON.parse(next.value) as { op?: unknown; facts?: unknown }
+    if (command.op !== 'facts') throw new Error(`desktop-account: unknown command ${String(command.op)}`)
+    replaceMachineFacts(command.facts)
+  }
   stop()
 }
 
@@ -57,7 +60,7 @@ export async function grantIfSignedOut(lines: AsyncIterator<string>, dataDir: st
 }
 
 /**
- * The window's first line: `{ account, directory, key }` for the account's process, or `{ account, directory,
+ * The window's first line: `{ account, directory, key, facts }` for the account's process, or `{ account, directory,
  * signOut: true }` for its sign-out process (`key` null: it opens nothing, so it needs none). `directory` must be the
  * account's own, `<userData>/accounts/<account>`.
  */
@@ -69,5 +72,6 @@ export function parseDesktopAccountInput(line: string): { account: string; direc
     || path.basename(path.dirname(directory)) !== 'accounts') throw new Error('desktop-account: the directory is not <userData>/accounts/<account>')
   if (input.signOut === true) return { account: input.account, directory, key: null }
   if (typeof input.key !== 'string') throw new Error('desktop-account: no secret key')
+  replaceMachineFacts(input.facts)
   return { account: input.account, directory, key: input.key }
 }

@@ -12,7 +12,6 @@ import { registerDesktopClosureIpc } from './account-closure/ipc'
 import './account-closure/v2-auth' // load order only: used by ./account-closure-host
 import { registerDesktopClosureAgentResumeIpc, registerDesktopClosureV2Ipc } from './account-closure/v2-ipc'
 import { createClosureAuthChange } from './account-closure/auth-change'
-import type { createDesktopClosureService } from './account-closure/service'
 import './browser-user-agent-bootstrap'
 import './page-navigation-bootstrap'
 import './tab-history-swipe' // load order only: used by ./main-window
@@ -69,6 +68,7 @@ import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
+import { machineChanges } from './foundation/machine-facts'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -398,7 +398,7 @@ const state = {
   humanAuthRevision: 0,
   sessionLifeBooted: false,
   desktopClosureBootReady: false,
-  desktopClosureService: undefined as ReturnType<typeof createDesktopClosureService> | undefined,
+  desktopClosureService: undefined as ReturnType<typeof getDesktopClosureHost> | undefined,
   emdashBridge: null as EmdashBridgeModule | null,
   // @@@4865 This chunk is imported at readiness. Adoption and hook registration follow synchronously.
   emdashBridgeModule: null as EmdashBridgeModule | null,
@@ -471,6 +471,7 @@ const rendererAccountKnown = Promise.withResolvers<void>()
 // process of its own (account-process/account-processes.ts). That process is the account's device; the window then
 // starts no device runtime of its own, so no two processes write one device row.
 const accountProcessHost = createDesktopAccountProcessHost({
+  deviceActions: () => deviceActionsRuntime().capability(),
   accountId,
   // Resolving it announces the device the account process just reported to whoever waits (local-device-identity.ts).
   deviceReported: () => { void localDeviceId() },
@@ -627,8 +628,10 @@ const serverTunnelHost = createServerTunnelHost({
 const { ensureServerTunnelEndpoint, tunnelRpcHandlers } = serverTunnelHost
 
 const { deviceActionsRuntime, deviceActionsRuntimeInstance } = createDeviceActionsRuntimeHost({
+  onGrantsChanged: () => accountProcessHost?.factsChanged(),
   localDeviceId: () => localDeviceId(), deviceRuntimeHost: () => state.deviceRuntimeHost, SERVER_MODE,
 })
+machineChanges.on('facts', () => { void state.deviceRuntimeHost?.notifyHostInfoChanged() })
 installResourceMonitorHost(deviceActionsRuntimeInstance)
 
 const claimFreeCreditsForOwner = registerDeviceFreeCreditsHost(() => state.authProvider)
@@ -794,12 +797,15 @@ const { refresh: refreshPlatformCredentials, watchBoot: watchPlatformCredentials
 // awaited before they are replaced or cleared (contract v3.1 #10); a renewal of the same account changes nothing.
 const desktopClosureReady = Promise.withResolvers<void>()
 void desktopClosureReady.promise.catch(() => undefined)
-// No session host boots here when the accounts run in their own processes: closing an account from here fails, said.
-if (accountProcessHost) desktopClosureReady.reject(new Error('Account closure is not available while accounts run in their own processes'))
+if (accountProcessHost) {
+  state.desktopClosureBootReady = true
+  desktopClosureReady.resolve()
+}
 function desktopClosureHost() {
   return getDesktopClosureHost({
     serverMode: SERVER_MODE,
     state,
+    accountProcessHost,
     loadEmdashBridge,
     humanAuthUserId: accountId,
     bootedSessionLife,
@@ -809,10 +815,11 @@ function desktopClosureHost() {
     onHumanAuthSessionChanged,
   })
 }
-if (!SERVER_MODE) registerDesktopClosureIpc(ipcMain, () => state.mainWindow, desktopClosureHost)
+// The public legacy eraser has no authority over an account directory. Only V2 can prove deletion.
+if (!SERVER_MODE && !accountProcessHost) registerDesktopClosureIpc(ipcMain, () => state.mainWindow, desktopClosureHost)
 const desktopClosureV2Host = createDesktopClosureV2Host(() => ({
+  accountProcessHost,
   desktopClosureReady,
-  loadEmdashBridge,
   desktopClosureHost,
   state,
   localDeviceId,
@@ -851,12 +858,11 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
   },
   persist: (mirror: Parameters<typeof writeHumanAuthSession>[0]) => writeHumanAuthSession(mirror),
   erase: () => clearHumanAuthSession(),
-  // Accounts in their own processes: the account leaving signs out in its process before the sign-in is cleared, and a
-  // sign-out that fails fails the clear (account-process-host.ts). The window runs no sessions of its own to drain.
+  // Account processes finish sign-out independently. The window only publishes its identity change.
   leaveIfChanging: accountProcessHost ? (next) => accountProcessHost.leave(next) : sessionLifeLeaveIfChanging,
-  enter: sessionLifeEnter,
+  enter: accountProcessHost ? undefined : sessionLifeEnter,
   changed: onHumanAuthSessionChanged,
-  // Account closure guards the sessions this process runs: none when they run in the accounts' own processes.
+  // Only the embedded host drains sessions on an auth change. Both windows guard identity writes.
   prepareChange: SERVER_MODE || accountProcessHost ? undefined : createClosureAuthChange({
     ready: () => desktopClosureReady.promise,
     fence: desktopClosureHost,
@@ -864,7 +870,7 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     leave: (source, next, qualify) => state.sessionLifeBooted
       ? bootedSessionLife().leaveForAuthChange(source, next, qualify) : qualify(),
   }),
-  mutate: accountProcessHost ? undefined : createDesktopClosureAuthMutation({
+  mutate: createDesktopClosureAuthMutation({
     serverMode: SERVER_MODE,
     ready: () => desktopClosureReady.promise,
     desktopClosureHost,

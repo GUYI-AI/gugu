@@ -289,8 +289,6 @@ export class SessionCoordinator {
       requireCurrent()
       if (original) await this.deps.clearPersistedSession(original, this.generationAbort.signal)
       requireCurrent()
-      await ingestMessages(ownerId, 'clear')
-      requireCurrent()
       const warning = this.deps.getPersistedSessionState().warning
       if (warning) throw Object.assign(new Error('Account closure storage cleanup is pending', { cause: warning }), { code: 'closure_storage_unavailable' })
       abortAuthSessionBoundary()

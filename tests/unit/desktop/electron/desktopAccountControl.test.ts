@@ -44,7 +44,7 @@ describe('the desktop account process control channel', () => {
     expect(lines).toEqual(['{"event":"ready","socket":"/run/pty-attach.sock"}\n', '{"event":"failed","error":"EADDRINUSE"}\n', '{"event":"device","deviceId":"device-a"}\n'])
   })
 
-  it('refuses any command: a sign-out is no command of a running process', async () => {
+  it('refuses a sign-out command in a running process', async () => {
     const stop = vi.fn()
     await expect(followDesktopControl(lines('{"op":"sign-out"}'), stop)).rejects.toThrow('unknown command sign-out')
     expect(stop).not.toHaveBeenCalled()
@@ -77,7 +77,9 @@ describe('the desktop account process control channel', () => {
 
   it('reads the window\'s first line: an account process with its key, or a sign-out process that needs none', () => {
     const directory = path.join(os.tmpdir(), 'userData', 'accounts', 'acct-a')
-    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, key: 'k' }))).toEqual({ account: 'acct-a', directory, key: 'k' })
+    const facts = { hostDependencies: {}, deviceActions: null }
+    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, key: 'k', facts }))).toEqual({ account: 'acct-a', directory, key: 'k' })
+    expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, key: 'k' }))).toThrow('invalid machine facts')
     expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true }))).toEqual({ account: 'acct-a', directory, key: null })
     expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory }))).toThrow('no secret key')
     expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory: path.join(os.tmpdir(), 'elsewhere', 'acct-a'), signOut: true }))).toThrow('not <userData>/accounts')

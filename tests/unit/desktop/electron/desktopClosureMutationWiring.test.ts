@@ -12,11 +12,11 @@ function setup(serverMode = false, accountProcesses = false) {
   const desktopClosureHost = vi.fn(() => ({ requireAuthWrite, underAuth }))
   const operation = vi.fn(async () => 'written')
   const globals = {
-    SERVER_MODE: serverMode, accountProcessHost: accountProcesses ? {} : null, desktopClosureReady: boot, desktopClosureHost,
+    SERVER_MODE: serverMode, accountProcessHost: accountProcesses ? { leave: vi.fn() } : null, desktopClosureReady: boot, desktopClosureHost,
     runtimeAuthFromSupabaseTokens: vi.fn(), sessionLifeLeaveIfChanging: vi.fn(),
     sessionLifeEnter: vi.fn(), onHumanAuthSessionChanged: vi.fn(),
     createClosureAuthChange: vi.fn(),
-    createHumanAuthSessionIpc: (hooks: { mutate: Mutation }) => hooks.mutate,
+    createHumanAuthSessionIpc: (hooks: { mutate: Mutation }) => hooks,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const humanAuthSessionIpc = createHumanAuthSessionIpc(')
@@ -29,8 +29,8 @@ function setup(serverMode = false, accountProcesses = false) {
   const helperJs = ts.transpileModule(helper.slice(helperStart), config).outputText
   const createDesktopClosureAuthMutation = runInNewContext(`${helperJs}\nexports.createDesktopClosureAuthMutation`, { exports: {} })
   const { outputText } = ts.transpileModule(`${source.slice(start, end + 3)}\nhumanAuthSessionIpc`, config)
-  const mutate = runInNewContext(outputText, { ...globals, createDesktopClosureAuthMutation }) as Mutation
-  return { boot, mutate, desktopClosureHost, requireAuthWrite, underAuth, operation }
+  const hooks = runInNewContext(outputText, { ...globals, createDesktopClosureAuthMutation }) as { mutate: Mutation }
+  return { boot, hooks, mutate: hooks.mutate, desktopClosureHost, requireAuthWrite, underAuth, operation }
 }
 
 describe('desktop closure auth mutation', () => {
@@ -64,8 +64,11 @@ describe('desktop closure auth mutation', () => {
     expect(f.desktopClosureHost).not.toHaveBeenCalled()
   })
 
-  // Account closure guards the sessions this process runs: none when the accounts run in their own processes.
-  it('puts no closure gate on sign-in changes when the accounts run in their own processes', () => {
-    expect(setup(false, true).mutate).toBeUndefined()
+  it('keeps the identity fence when account processes own the sessions', async () => {
+    const f = setup(false, true)
+    expect(f.hooks).toMatchObject({ enter: undefined, leaveIfChanging: expect.any(Function), prepareChange: undefined })
+    f.boot.resolve()
+    await f.mutate('owner', f.operation)
+    expect(f.requireAuthWrite).toHaveBeenCalledExactlyOnceWith('owner')
   })
 })

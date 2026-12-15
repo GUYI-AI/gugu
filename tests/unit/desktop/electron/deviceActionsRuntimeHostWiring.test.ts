@@ -11,6 +11,8 @@ function setup() {
   }
   const createDeviceActionsRuntime = vi.fn(() => runtime)
   const notifyHostInfoChanged = vi.fn()
+  const factsChanged = vi.fn()
+  const machineChanges = { on: vi.fn((_event: string, _listener: () => void) => {}) }
   const globals = {
     app: { getPath: vi.fn(() => '/profile'), getAppPath: vi.fn(() => '/app') },
     createDeviceActionsRuntime,
@@ -31,12 +33,12 @@ function setup() {
   if (from < 0 || to < 0) throw new Error('Missing device actions runtime wiring')
   const { outputText } = ts.transpileModule(main.slice(from, to), { compilerOptions })
   const getRuntime: () => Runtime = runInNewContext(outputText + '\ndeviceActionsRuntime', {
-    ...hostExports,
+    ...hostExports, accountProcessHost: { factsChanged }, machineChanges,
     installResourceMonitorHost: (read: () => Runtime | null) => { readRuntime = read },
     state: { deviceRuntimeHost: { notifyHostInfoChanged } },
     SERVER_MODE: false,
   })
-  return { createDeviceActionsRuntime, getRuntime, peek: () => readRuntime(), runtime, notifyHostInfoChanged }
+  return { machineChanges, factsChanged, createDeviceActionsRuntime, getRuntime, peek: () => readRuntime(), runtime, notifyHostInfoChanged }
 }
 
 describe('desktop device actions runtime wiring', () => {
@@ -50,7 +52,11 @@ describe('desktop device actions runtime wiring', () => {
     expect(f.createDeviceActionsRuntime).toHaveBeenCalledTimes(1)
     expect(f.runtime.onGrantsChanged).toHaveBeenCalledTimes(1)
     f.runtime.onGrantsChanged.mock.calls[0][0]()
+    expect(f.factsChanged).toHaveBeenCalledOnce()
     expect(f.notifyHostInfoChanged).toHaveBeenCalledTimes(1)
+    expect(f.machineChanges.on.mock.calls[0][0]).toBe('facts')
+    f.machineChanges.on.mock.calls[0][1]()
+    expect(f.notifyHostInfoChanged).toHaveBeenCalledTimes(2)
   })
 
   it('leaves the cache empty after a failed build so the next request can retry', () => {

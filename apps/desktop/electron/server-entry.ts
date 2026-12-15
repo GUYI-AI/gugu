@@ -278,12 +278,12 @@ async function runDeployedAccount(args: string[]): Promise<void> {
 /**
  * @@@desktop-account - The desktop window runs each signed-in account's sessions in a process of the server's shape:
  * this command, started by the window. Its stdin is the window's control channel and stays open:
- * - the first line is `{ account, directory, key }` (never argv or the environment). `directory` is the
+ * - the first line is `{ account, directory, key, facts }` (never argv or the environment). `directory` is the
  *   account's own directory, `<desktop userData>/accounts/<id>`: this process's data directory, the one only it writes.
  *   `key` is the account's 32-byte secret key, which the window keeps sealed by the system keychain.
  * - when this account has no session of its own yet (none stored in its directory), it reports `needs-grant` and the
  *   window's next line is `{ op: 'grant', grant }`, an approved sign-in request, redeemed once.
- * - no command follows yet: a later line is an error.
+ * - each later line is `{ op: 'facts', facts }`, the new machine facts from the window.
  * - a sign-out is not a command: once this account's process has stopped, the window starts one with the first line
  *   `{ account, directory, signOut: true }` (no key), which removes the sign-in (as `gugu-server logout`), loads
  *   nothing and exits 0.
