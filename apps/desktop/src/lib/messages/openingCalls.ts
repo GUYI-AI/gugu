@@ -7,7 +7,8 @@ import { NEXT_CALLS_BATCH, readNextCalls } from './nextCalls'
  * of the new messages names none, and the opening still has them. Keyed by the conversation, that read position and the
  * opening's generation, so every reader of one opening shares one read and its answer (a redraw, a press or hiding the
  * pill never asks again), and every later opening asks afresh. Read once the conversation shows messages past that
- * position; a call arriving later lands live (@@@live-calls). A failed read is retried; until an answer there is no pill.
+ * position; a call arriving later lands live (@@@live-calls), except one the opening's first snapshot absorbs: that
+ * publication reads this again (@@@opening-calls-refresh). A failed read is retried; until an answer there is no pill.
  */
 export const openingCalls = replica({
   name: 'openingCalls',

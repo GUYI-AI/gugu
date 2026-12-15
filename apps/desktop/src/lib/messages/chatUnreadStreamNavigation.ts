@@ -152,6 +152,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
       const entry = { chatId, epoch: getMessageSnapshotEpoch(chatId), locator: saved, calls, generation, consume: () => consumeUnreadEntry(chatId, saved) }
       setUnreadEntries((previous) => ({ ...previous, [chatId]: entry }))
     } else dropUnreadEntry(chatId) // an opening with nothing new has no first unread: an earlier opening's pill goes
+    return generation
   }, [deps.chatsRef, getMessageSnapshotEpoch, consumeUnreadEntry, dropUnreadEntry])
   const openUnreadChat = useCallback(async (chatId: string, alreadyOpen = latestDeps.current.activeChatIdRef.current === chatId): Promise<void> => {
     const deps = latestDeps.current
@@ -177,7 +178,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
 
   const beginChatOpen = useCallback((chatId: string) => {
     chatOpenInFlightRef.current.add(chatId)
-    captureUnreadEntry(chatId)
+    return captureUnreadEntry(chatId)
   }, [captureUnreadEntry])
   const finishChatOpen = useCallback((chatId: string, error?: Error) => {
     chatOpenInFlightRef.current.delete(chatId)
