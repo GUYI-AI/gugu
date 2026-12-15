@@ -293,12 +293,6 @@
 [data-phone-details='group'] [data-testid='group-settings-manage'] { margin-block-start: 5px; }
 [data-phone-details='group'] .gg-room-identity { margin-block-end: 18px; }
 [data-phone-details='group'] .gg-room-row { min-height: 49px; }
-.gg-room-manage > section > label:has(+ select) {
-  color: var(--muted-fg);
-  font-size: var(--font-caption);
-  line-height: var(--lh-caption);
-  font-weight: var(--font-weight-semibold);
-}
 [data-phone-details] .gg-room-row-end { gap: 4px !important; }
 [data-phone-details] .gg-room-notification > span { font-weight: 600; }
 [data-phone-details] .gg-room-levels { gap: 6px; }

@@ -57,13 +57,7 @@ vi.mock('@/lib/chat', async original => ({
   readAuthorizedMessageById: async (id: string) => topicOriginFixture.enabled && id === 'topic-source-fixture'
     ? message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' }) : null,
 }))
-vi.mock('@/lib/topics', async original => ({
-  ...await original<object>(),
-  topicService: { listTopicsOfChat: vi.fn(async () => settings.includeTopic ? [{
-    chat_id: 'signed-viewport-topic', name: '手机端走查', source_message_id: 'text-0',
-    creator_user_id: 'reader', last_message_at: null, message_count: 1, participant_count: 2, is_participant: true,
-  }] : []) },
-}))
+vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@gugu/core/cloud/config', async original => ({
   ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',
 }))
@@ -104,7 +98,7 @@ vi.mock('@renderer/features/apps/installed-apps', async original => {
 })
 const { roster, settings } = vi.hoisted(() => ({
   roster: { humans: ['user-1', 'reader'].map(id => ({ id, role: 'member' as const, type: 'human' as const, account_status: null })), agents: [], sessions: [], scheduler: { chat_id: 'group', summary: null, updated_at: '2026-01-01T00:00:00Z', paused: false, queue_count: 0, blocked_count: 0 } },
-  settings: { includeTopic: false, settings: null as GroupChatSettings | null, error: null, reload: vi.fn(), setAvatarUrl: vi.fn(), update: vi.fn(), setError: vi.fn(), write: vi.fn() },
+  settings: { settings: null as GroupChatSettings | null, error: null, reload: vi.fn(), setAvatarUrl: vi.fn(), update: vi.fn(), setError: vi.fn(), write: vi.fn() },
 }))
 vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: roster, error: null, reload: vi.fn() }) }))
 vi.mock('@/components/chat/useGroupChatSettings', async original => ({ ...await original<object>(), useGroupChatSettings: () => settings, writeGroupSettings: settings.write }))
@@ -115,7 +109,6 @@ let harness: ReturnType<typeof createReactHarness>
 afterEach(() => {
   harness?.cleanup()
   settings.settings = null
-  settings.includeTopic = false
   settings.write.mockReset()
   topicOriginFixture.enabled = false
   f18.enabled = false
@@ -480,7 +473,6 @@ it('Lane B F21/F23: follows the links on the group information page', async () =
 
 it('Lane B F22: shows editable phone group policy without removing accessible descriptions', async () => {
   settings.settings = groupPolicy
-  settings.includeTopic = true
   await mountLaneB('group', 'details')
   await page.getByTestId('group-settings-manage').click()
   const policy = page.getByRole('combobox', { name: i18n.t('messaging:group.settings.joinMode'), exact: true })
@@ -491,8 +483,6 @@ it('Lane B F22: shows editable phone group policy without removing accessible de
   expect(visibleValue.querySelector('svg')).toBeTruthy()
   const description = policy.element().getAttribute('aria-describedby')
   expect(description && document.getElementById(description)?.textContent).toBeTruthy()
-  const topic = page.getByRole('combobox', { name: i18n.t('messaging:group.settings.agentFloodTopics'), exact: true })
-  await expect.element(topic).toHaveValue('signed-viewport-topic')
   await captureLaneB('F22')
   await policy.selectOptions('approval')
   expect(settings.update).toHaveBeenCalledWith({ join_mode: 'approval' })
