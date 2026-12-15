@@ -1,3 +1,4 @@
+import { collapseSessionTitle as collapse } from './collapse-session-title';
 import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice';
 
 /**
@@ -83,10 +84,6 @@ function systemPrompt(instructions: string): string {
     ...(extra ? [`The user's own naming preferences, which take priority over the style rules above: ${extra}`] : []),
     ...CONTRACT_RULES,
   ].join('\n');
-}
-
-function collapse(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
 }
 
 function usableFirstUtterance(firstUtterance: string | undefined): string | null {
