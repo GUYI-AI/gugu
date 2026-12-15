@@ -9,7 +9,8 @@ export async function watchPath(
   root: CanonicalPath,
   target: string,
   kind: 'file' | 'folder' | 'document',
-  notify: (update: FileChangeUpdate) => void
+  notify: (update: FileChangeUpdate) => void,
+  requireExisting = false
 ): Promise<() => void> {
   // Each parent follows just the next name. An inode can move with its entire subtree and keep emitting
   // events at the old spelling, even after a different directory has appeared there.
@@ -37,7 +38,7 @@ export async function watchPath(
       changed ||= !!identity || leases.length > index;
       releaseFrom(index);
       if (!identity) {
-        if (!index || (initial && kind === 'folder')) throw new Error('Not a directory: ' + dir);
+        if (!index || (initial && requireExisting)) throw new Error('Not a directory: ' + dir);
         break; // The closest existing ancestor will report when this name returns.
       }
 
@@ -61,7 +62,7 @@ export async function watchPath(
       const ready = await feed.data.ready();
       if (!ready.success) {
         releaseFrom(index);
-        if (index && isFileNotFoundError(ready.error) && !(initial && kind === 'folder')) break;
+        if (index && isFileNotFoundError(ready.error) && !(initial && requireExisting)) break;
         throw new Error(ready.error.message);
       }
     }

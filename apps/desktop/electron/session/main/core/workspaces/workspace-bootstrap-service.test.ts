@@ -6,7 +6,7 @@
  * 目录 ~/.config/咕咕/task-home,不是固定 id 的隐藏任务工作区)。重启后它们在 tmux 里的 agent 6 秒内拿旧卡来敲门,
  * 那时启动时的 `openAllEmdashProjects` 还没打开这个项目 → 唤醒失败 → MCP 回 401 → 这条会话里的咕咕工具全部失效。
  */
-import { mkdtemp, rmdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path, { join } from 'node:path';
 import { canonicalPath, FilesRuntime } from '@gugu/session-core/files';
@@ -159,6 +159,26 @@ it('a home workspace watches only the requested file and drops its last native l
     await workspace.watchPath(selected, 'file', second, ended);
     await workspaceRegistry.teardown('home', 'detach');
     expect(ended).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(live.size).toBe(0));
+
+    const folder = join(home, 'temporarily-absent');
+    const remounted = await workspaceRegistry.acquire('home', 'p', create);
+    const hear = vi.fn();
+    const drop = await remounted.workspace.watchPath(folder, 'folder', hear, ended);
+    try {
+      expect([...live.keys()]).toEqual([id]);
+      await mkdir(folder);
+      live.get(id)!.events([{ kind: 'create', path: folder }]);
+      await vi.waitFor(() => expect(hear).toHaveBeenCalledWith({ kind: 'resync' }));
+      const update = { kind: 'update' as const, path: join(folder, 'memo.txt') };
+      live.get(JSON.stringify({ root: folder, recursive: true }))!.events([update]);
+      await vi.waitFor(() => expect(hear).toHaveBeenCalledWith({
+        kind: 'changes', changes: [{ ...update, entryType: 'unknown' }],
+      }));
+    } finally {
+      drop();
+      await rmdir(folder);
+    }
     await vi.waitFor(() => expect(live.size).toBe(0));
   } finally {
     await workspaceRegistry.teardown('home', 'detach');

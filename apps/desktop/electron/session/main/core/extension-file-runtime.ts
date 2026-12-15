@@ -62,7 +62,9 @@ export async function repositoryOrigin(path: string) {
 export async function watchFile(root: CanonicalPath, target: string, notify: (update: FileChangeUpdate) => void, kind: 'file' | 'folder' | 'document' = 'document') {
   const lease = await acquireRuntime();
   try {
-    const stop = await watchPath(lease.value.files, root, target, kind, notify);
+    // A new local App folder request promises readiness immediately. A held renderer topic can
+    // instead outlive a missing folder and follow its name across workspace remounts.
+    const stop = await watchPath(lease.value.files, root, target, kind, notify, kind === 'folder');
     return () => { stop(); void lease.release(); };
   } catch (error) {
     await lease.release();

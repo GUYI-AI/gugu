@@ -137,6 +137,28 @@ describe('PrSyncScheduler', () => {
     }
   });
 
+  it('keeps a known enterprise remote scheduled while its host is unreachable', async () => {
+    vi.useFakeTimers();
+    const scheduler = new PrSyncScheduler();
+    try {
+      const url = 'https://github.example.test/demo/repo';
+      const { project, emitRemotesChanged } = createProject([{ name: 'origin', url }]);
+      mocks.getProject.mockReturnValue(project);
+      mocks.resolveRepository.mockResolvedValue(ok({ repositoryUrl: url }));
+      mocks.resolveProjectGitHubAuthContext.mockResolvedValue(ok({ accountId: 'enterprise' }));
+      await scheduler.onProjectMounted('p');
+      mocks.resolveRepository.mockResolvedValueOnce(err({ type: 'host_unreachable', host: 'github.example.test', reason: 'offline' }));
+      await emitRemotesChanged();
+      expect(prSyncEngine.cancel).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(930_000);
+      expect(prSyncEngine.sync).toHaveBeenCalledTimes(4);
+    } finally {
+      scheduler.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it('discards a late open and a late config subscription after unmount', async () => {
     vi.useFakeTimers();
     const scheduler = new PrSyncScheduler();

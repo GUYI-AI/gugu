@@ -73,7 +73,13 @@ export class PrSyncScheduler implements IInitializable, IDisposable {
           await syncProjectRemotes(projectId, remotes);
           const resolved = await Promise.all(remotes.map(r => githubRepositoryResolver.resolve(r.url)));
           if (!mounted()) return;
-          const urls = resolved.flatMap(result => result.success ? [result.data.repositoryUrl] : []);
+          const urls = resolved.flatMap(result => {
+            if (result.success) return [result.data.repositoryUrl];
+            if (result.error.type === 'host_unreachable' || result.error.type === 'host_error') {
+              throw new Error(result.error.reason);
+            }
+            return [];
+          });
           this._stopSync(state);
           state.urls = urls;
           for (const url of urls) {

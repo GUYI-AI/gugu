@@ -124,7 +124,7 @@ it('delivers overlapping folder and file subscriptions exactly once to their own
 });
 
 it('provisioning two sessions starts no Git watch, and hiding the panel releases its watch', async () => {
-  const { getDiffTabManager } = await import('../diff-view/stores/diff-tab-manager');
+  const { DiffTabManager } = await import('../diff-view/stores/diff-tab-manager');
   const { DiffTabResource } = await import('../diff-view/stores/diff-tab-resource');
   const { commitRef } = await import('@shared/core/git/utils');
   const { GitWorktreeStore } = await import('../stores/git-worktree-store');
@@ -136,7 +136,7 @@ it('provisioning two sessions starts no Git watch, and hiding the panel releases
     const git = new GitWorktreeStore('p', id, null);
     const pr = { pullRequests: [], currentPr: undefined, getFiles: vi.fn() };
     const diff = new DiffViewStore(git, pr);
-    const manager = getDiffTabManager(id);
+    const manager = new DiffTabManager();
     runInAction(() => {
       git.start();
       manager.bindSession({ gitWorktree: git, diffView: diff, pr });

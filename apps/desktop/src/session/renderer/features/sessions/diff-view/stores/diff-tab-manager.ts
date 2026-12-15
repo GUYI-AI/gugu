@@ -13,7 +13,7 @@ interface DiffSession {
 }
 
 /**
- * Persistent, workspace-scoped manager for diff tab resources.
+ * Persistent, session-scoped manager for diff tab resources.
  *
  * Replaces DiffTabLifecycleStore. Manages two concerns:
  *
@@ -67,7 +67,7 @@ export class DiffTabManager {
     this._session = null;
   }
 
-  /** Full teardown — call only when the workspace is permanently removed. */
+  /** Full teardown when the session view is removed. */
   dispose(): void {
     this.unbindSession();
     runInAction(() => this._resources.clear());
@@ -112,20 +112,4 @@ export class DiffTabManager {
       }
     }
   }
-}
-
-// ---------------------------------------------------------------------------
-// Module registry — workspace-scoped, persists for the process lifetime.
-// Resources self-remove via release(); the manager empties over time.
-// ---------------------------------------------------------------------------
-
-const _registry = new Map<string, DiffTabManager>();
-
-export function getDiffTabManager(workspaceId: string): DiffTabManager {
-  let manager = _registry.get(workspaceId);
-  if (!manager) {
-    manager = new DiffTabManager();
-    _registry.set(workspaceId, manager);
-  }
-  return manager;
 }
