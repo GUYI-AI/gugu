@@ -32,12 +32,13 @@ export async function followDesktopControl(
 
 /**
  * What the account process tells the window, one JSON line each on its report channel (file descriptor 3; stdout and
- * stderr are its log): `needs-grant` (grantIfSignedOut) before it serves, then `ready` once it serves (with its socket),
+ * stderr are its log): `needs-grant` (grantIfSignedOut) before it serves, then `ready` once it serves (with its socket
+ * and its device id),
  * `failed` if it cannot.
  */
 export function reportServingToWindow(serving: Promise<AccountReadiness>, write: (line: string) => void): Promise<void> {
   return serving.then((readiness) => write(`${JSON.stringify(readiness.ready
-    ? { event: 'ready', socket: readiness.socket }
+    ? { event: 'ready', socket: readiness.socket, deviceId: readiness.deviceId }
     : { event: 'failed', error: readiness.error })}\n`))
 }
 

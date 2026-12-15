@@ -78,6 +78,8 @@ interface SessionpageBootContinuationDeps {
   bootOwnerWithin: (ms: number) => Promise<string | null>
   /** The whenReady callback's `const getSessionpageAuth`. */
   getSessionpageAuth: ReturnType<typeof createAccountAuth>['sessionpageAuth']
+  /** main.ts `localDeviceId`: this account process's device, reported to the window with its readiness. */
+  localDeviceId: () => Promise<string | null>
 }
 
 /** The fulfilment callback of `await emdashBoot.then(…)` in app.whenReady: same parameters (none), same async-ness. */
@@ -123,9 +125,10 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
         if (since !== undefined) recordDeviceSleep({ since, until: Date.now(), source: 'fc-confirmed' })
         resumeAccountMessaging('controller')
       } }).then(
-        (server) => {
+        async (server) => {
           createLogger('server').info({ socket: server.socketPath }, '账号进程套接字已开(设备连接 link 与 open-url 走它)')
-          markAccountServing({ ready: true, socket: server.socketPath })
+          // The account process is its device row's only writer; the window learns the id from this report (design §12).
+          markAccountServing({ ready: true, socket: server.socketPath, deviceId: await deps.localDeviceId() })
         },
         (err: unknown) => {
           createLogger('server').error({ err }, '账号进程套接字开不出来 —— 设备连接(link)与 open-url 不可用')

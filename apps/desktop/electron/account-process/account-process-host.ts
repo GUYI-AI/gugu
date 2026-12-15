@@ -9,7 +9,7 @@ import { accountProcessModeOn } from '../../shared/account-process-mode'
 /**
  * The window's side of the account processes (shared/account-process-mode.ts): follows the person signed in to the window. A new account
  * starts (or reuses) its process, the one before keeps running; a sign-out signs that account out in its own process,
- * which then stops; quitting stops them all.
+ * which then stops; quitting stops them all. The window's device id is the one the account's process reports.
  */
 export function createAccountProcessHost(
   processes: AccountProcesses,
@@ -17,20 +17,31 @@ export function createAccountProcessHost(
   failed: (accountId: string, error: unknown) => void,
 ) {
   let current: string | null = null
-  let queue = Promise.resolve()
   return {
-    /** Called on every change of the window's sign-in (renewals included). */
+    /**
+     * Called on every change of the window's sign-in (renewals included). Acts at once, never behind an earlier change:
+     * the account that left is signed out in its process right away (the process holds it until it has said whether it
+     * serves), the new one starts. A start or a sign-out that fails is shown to the person (`failed`) and holds up nothing.
+     */
     accountChanged(): Promise<void> {
       const next = accountId()
-      queue = queue.then(async () => {
-        if (next === current) return
-        const previous = current
-        current = next
-        if (next === null && previous !== null) await processes.signOut(previous)
-        // A process that cannot start is logged by ensure and shown to the person (`failed`); the next change goes on.
-        if (next !== null) await processes.ensure(next).then(() => undefined, (error: unknown) => failed(next, error))
-      })
-      return queue
+      if (next === current) return Promise.resolve()
+      const previous = current
+      current = next
+      const work: Promise<unknown>[] = []
+      if (next === null && previous !== null) work.push(processes.signOut(previous).catch((error: unknown) => failed(previous, error)))
+      if (next !== null) work.push(processes.ensure(next).catch((error: unknown) => failed(next, error)))
+      return Promise.all(work).then(() => undefined)
+    },
+    /**
+     * This computer's device under the signed-in account, as its account process registered it: null when signed out
+     * (or `owner` is another account), when no process of it runs, or when it could not serve; waits while it is starting.
+     */
+    async deviceId(owner?: string): Promise<string | null> {
+      const account = current
+      if (account === null || (owner !== undefined && owner !== account)) return null
+      const ready = processes.ready(account)
+      return ready ? ready.then((running) => running.deviceId, () => null) : null
     },
     stopAll: () => processes.stopAll(),
   }

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { followDesktopControl, grantIfSignedOut, reportServingToWindow } from '../../../../apps/desktop/electron/server/desktop-account-control'
 
-const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach.sock' })
+const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach.sock', deviceId: 'device-a' })
 
 async function* lines(...values: string[]): AsyncGenerator<string> { for (const value of values) yield value }
 
@@ -39,13 +39,13 @@ describe('the desktop account process control channel', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
     fs.writeFileSync(path.join(dir, 'server-session.enc'), 'x')
     const stop = vi.fn()
-    const ready = Promise.withResolvers<{ ready: true; socket: string }>()
+    const ready = Promise.withResolvers<{ ready: true; socket: string; deviceId: string }>()
     const following = followDesktopControl(lines('{"op":"sign-out"}'), dir, stop, ready.promise)
     await new Promise((resolve) => setImmediate(resolve))
     // The redemption finishes now and writes its session: the sign-out has not run yet, so it is not undone.
     fs.writeFileSync(path.join(dir, 'server-session.enc'), 'redeemed')
     expect(stop).not.toHaveBeenCalled()
-    ready.resolve({ ready: true, socket: '/run/pty-attach.sock' })
+    ready.resolve({ ready: true, socket: '/run/pty-attach.sock', deviceId: 'device-a' })
     await following
     expect(fs.existsSync(path.join(dir, 'server-session.enc'))).toBe(false)
     expect(stop).toHaveBeenCalledOnce()
@@ -55,7 +55,7 @@ describe('the desktop account process control channel', () => {
     const lines: string[] = []
     await reportServingToWindow(serving, (line) => lines.push(line))
     await reportServingToWindow(Promise.resolve({ ready: false, error: 'EADDRINUSE' }), (line) => lines.push(line))
-    expect(lines).toEqual(['{"event":"ready","socket":"/run/pty-attach.sock"}\n', '{"event":"failed","error":"EADDRINUSE"}\n'])
+    expect(lines).toEqual(['{"event":"ready","socket":"/run/pty-attach.sock","deviceId":"device-a"}\n', '{"event":"failed","error":"EADDRINUSE"}\n'])
   })
 
   it('refuses a command it does not know', async () => {

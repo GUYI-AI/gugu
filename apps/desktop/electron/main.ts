@@ -672,7 +672,7 @@ const { localCapabilitiesOnce, getLocalDeviceSelfSnapshot } = createDeviceSelfHo
 
 const { heartbeatRowSources, deviceLabelOption, localDeviceId } = createDeviceHeartbeatHost({
   serverMode: SERVER_MODE,
-  ownsDevice: accountProcessHost === null,
+  accountProcessDevice: accountProcessHost && ((options) => accountProcessHost.deviceId(options?.owner)),
   getAuth: async () => (state.authProvider ? state.authProvider.getAuth() : null),
   loadEmdashBridge,
   deviceActionsRuntime,
@@ -780,6 +780,7 @@ const onHumanAuthSessionChanged = createDesktopAccountChangeHandler({
   localDeviceId,
   handOffWechat: handOffWechatIfAny,
   refreshPlatformCredentials: () => refreshPlatformCredentials(),
+  // Never rejects: a start or sign-out that fails is shown on the window by the host itself.
   notifyAccountProcesses: () => { void accountProcessHost?.accountChanged() },
 })
 const { refresh: refreshPlatformCredentials, watchBoot: watchPlatformCredentialsBoot } = createPlatformCredentialRefresh()
@@ -1219,7 +1220,7 @@ const sessionpageReady = createSessionpageReadyStages({
     remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers, resumeAccountMessaging, recordDeviceSleep,
     ensureServerTunnelEndpoint, sshMachineStore, tunnelMachines: () => state.tunnelMachines, flushPendingGuguLinks,
     GUGU_LINK_SCHEME, appCallerSessionContext, getAppGatewayHost,
-    sessionpageActivityLogger,
+    sessionpageActivityLogger, localDeviceId: () => localDeviceId(),
   },
 })
 

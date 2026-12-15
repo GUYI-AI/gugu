@@ -19,8 +19,9 @@ const run = (command) => {
   if (command.op === 'sign-out') { fs.rmSync(session(), { force: true }); fs.writeFileSync(path.join(input.directory, 'signed-out.json'), '{}') }
 }
 const serve = () => setTimeout(() => {
-  fs.writeSync(3, JSON.stringify(process.env.FAKE_FAIL ? { event: 'failed', error: 'EADDRINUSE' } : { event: 'ready', socket: '/run/' + input.account + '.sock' }) + '\\n')
+  fs.writeSync(3, JSON.stringify(process.env.FAKE_FAIL ? { event: 'failed', error: 'EADDRINUSE' } : { event: 'ready', socket: '/run/' + input.account + '.sock', deviceId: 'device-of-' + input.account }) + '\\n')
   reported = true
+  fs.appendFileSync(path.join(input.directory, 'events.log'), 'reported\\n')
   held.splice(0).forEach(run)
   if (closed) process.exit(143)
 }, Number(process.env.FAKE_REPORT_MS || 0))
@@ -36,6 +37,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     return fs.writeSync(3, JSON.stringify({ event: 'needs-grant' }) + '\\n')
   }
   const command = JSON.parse(line)
+  if (command.op === 'sign-out') fs.appendFileSync(path.join(input.directory, 'events.log'), 'sign-out received\\n')
   if (waitingGrant) {
     waitingGrant = false
     if (command.op === 'sign-out') { run(command); process.exit(0) }
@@ -165,16 +167,22 @@ describe('account processes', () => {
     expect(again.running()).toEqual([])
   })
 
-  it('says so when a sign-out cannot reach the account process', async () => {
+  it('says so when a sign-out cannot reach the account process, and still reaches one that cannot serve', async () => {
     await expect(processes.signOut(A)).rejects.toThrow('was not signed out')
+    deps.env = { ...deps.env, FAKE_EXIT: '1' }
+    const gone = createAccountProcesses(deps)
+    await expect(gone.ensure(A)).rejects.toThrow('exited before it served')
+    await expect(gone.signOut(A)).rejects.toThrow('was not signed out')
+    deps.env = { ...deps.env, FAKE_EXIT: '' }
     await processes.ensure(B)
     await processes.stop(B)
     deps.env = { ...deps.env, FAKE_FAIL: '1' }
     const failing = createAccountProcesses(deps)
     await expect(failing.ensure(B)).rejects.toThrow('cannot serve')
-    await vi.waitFor(() => expect(failing.running()).toEqual([]))
-    await expect(failing.signOut(B)).rejects.toThrow('was not signed out')
-    expect(existsSync(path.join(accountDirectory(deps.userData, B), 'server-session.enc'))).toBe(true)
+    expect(failing.running()).toEqual([B])
+    await expect(failing.signOut(B)).resolves.toBeUndefined()
+    expect(existsSync(path.join(accountDirectory(deps.userData, B), 'server-session.enc'))).toBe(false)
+    expect(failing.running()).toEqual([])
   })
 
   it('sends no grant once the account signed out while the window was getting it', async () => {
@@ -213,6 +221,65 @@ describe('the window following its sign-in', () => {
     expect(processes.running()).toEqual([A])
     expect(existsSync(path.join(accountDirectory(deps.userData, B), 'server-session.enc'))).toBe(false)
     expect(existsSync(path.join(accountDirectory(deps.userData, A), 'server-session.enc'))).toBe(true)
+  })
+
+  // Dot's repro through the window: A starts and then cannot serve; the person signs out meanwhile.
+  it('signs the account out at once, also while its process is starting and then cannot serve', async () => {
+    vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: {} }))
+    const { createAccountProcessHost } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
+    await processes.ensure(A)
+    await processes.stop(A)
+    rmSync(path.join(accountDirectory(deps.userData, A), 'events.log'))
+    deps.env = { ...deps.env, FAKE_FAIL: '1', FAKE_REPORT_MS: '300' }
+    const failures: unknown[] = []
+    let signedIn: string | null = A
+    const host = createAccountProcessHost(createAccountProcesses(deps), () => signedIn, (_account, error) => failures.push(error))
+    const starting = host.accountChanged()
+    signedIn = null
+    await host.accountChanged()
+    await starting
+    expect(existsSync(path.join(accountDirectory(deps.userData, A), 'server-session.enc'))).toBe(false)
+    expect(existsSync(path.join(accountDirectory(deps.userData, A), 'signed-out.json'))).toBe(true)
+    expect(failures.map(String)).toEqual([expect.stringContaining('cannot serve: EADDRINUSE')])
+    // The sign-out went out when the person signed out, not behind the start's outcome.
+    expect(readFileSync(path.join(accountDirectory(deps.userData, A), 'events.log'), 'utf8').trim().split('\n'))
+      .toEqual(['sign-out received', 'reported'])
+  })
+
+  it('lets a sign-out that fails hold up no later change', async () => {
+    vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: {} }))
+    const { createAccountProcessHost } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
+    deps.env = { ...deps.env, FAKE_EXIT: '1' }
+    const failures: unknown[] = []
+    let signedIn: string | null = A
+    const following = createAccountProcesses(deps)
+    const host = createAccountProcessHost(following, () => signedIn, (_account, error) => failures.push(error))
+    await host.accountChanged()
+    signedIn = null
+    await host.accountChanged()
+    expect(failures.map(String)).toEqual([expect.stringContaining('exited before it served'), expect.stringContaining('was not signed out')])
+    deps.env = { ...deps.env, FAKE_EXIT: '' }
+    signedIn = B
+    await host.accountChanged()
+    expect(following.running()).toEqual([B])
+    expect(failures).toHaveLength(2)
+    await following.stopAll()
+  })
+
+  it('gives the window the device its account process reported, and none once it signed out', async () => {
+    vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: {} }))
+    const { createAccountProcessHost } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
+    let signedIn: string | null = A
+    const host = createAccountProcessHost(processes, () => signedIn, () => { throw new Error('nothing fails here') })
+    expect(await host.deviceId()).toBeNull()
+    const changing = host.accountChanged()
+    await expect(host.deviceId()).resolves.toBe(`device-of-${A}`)
+    await changing
+    await expect(host.deviceId(A)).resolves.toBe(`device-of-${A}`)
+    await expect(host.deviceId(B)).resolves.toBeNull()
+    signedIn = null
+    await host.accountChanged()
+    await expect(host.deviceId()).resolves.toBeNull()
   })
 
   // Without a keychain the account does not run, and the person is told why on the window, not only in the log.

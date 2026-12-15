@@ -4,7 +4,8 @@
  * window (server-entry.ts), and takes a sign-out on its control channel only from then on: a sign-out while the grant is
  * still being redeemed would be undone by the redemption writing the session back.
  */
-export type AccountReadiness = { ready: true; socket: string } | { ready: false; error: string }
+/** `deviceId`: this account's device on this computer, null when it could not be resolved. */
+export type AccountReadiness = { ready: true; socket: string; deviceId: string | null } | { ready: false; error: string }
 
 let settle: ((readiness: AccountReadiness) => void) | null = null
 const settled = new Promise<AccountReadiness>((resolve) => { settle = resolve })

@@ -19,7 +19,7 @@ import type { MintGrant } from '../server/ssh-install/runner'
  * The process's stdin is the window's control channel and stays open: the first line `{ account, directory, key }`,
  * `{ op: 'grant', grant }` when the process asks for one, later `{ op: 'sign-out' }`; its end stops the process. The
  * process reports on file descriptor 3: `needs-grant` when it has no sign-in of its own yet, then when it serves
- * (`ready`, with its socket) or that it cannot (`failed`).
+ * (`ready`, with its socket and its device id) or that it cannot (`failed`).
  */
 
 export type Seal = {
@@ -53,7 +53,8 @@ export class KeychainUnavailableError extends Error {
   override readonly name = 'KeychainUnavailableError'
 }
 
-export type RunningAccount = { accountId: string; pid: number; socket: string; startedMs: number }
+/** `deviceId`: the account's device on this computer as its process registered it (the row's only writer). */
+export type RunningAccount = { accountId: string; pid: number; socket: string; deviceId: string | null; startedMs: number }
 
 /** A started process: `signingOut` once a sign-out was written to it (no grant is sent after that). */
 type Entry = { child: ChildProcess; ready: Promise<RunningAccount>; exited: Promise<void>; signingOut: boolean }
@@ -115,8 +116,8 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       await writeLine(child, { op: 'grant', grant: minted.deviceCode })
       granted = true
     }
-    const ready = readReport(child.stdio[3] as Readable, grant, exited, deps.readyTimeoutMs ?? 60_000).then((socket) => {
-      const running = { accountId, pid: child.pid ?? -1, socket, startedMs: Date.now() - t0 }
+    const ready = readReport(child.stdio[3] as Readable, grant, exited, deps.readyTimeoutMs ?? 60_000).then(({ socket, deviceId }) => {
+      const running = { accountId, pid: child.pid ?? -1, socket, deviceId, startedMs: Date.now() - t0 }
       deps.log.info('account process ready', { accountId, pid: running.pid, startedMs: running.startedMs, granted })
       return running
     }, (error: unknown) => {
@@ -155,7 +156,10 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   }
 
   return {
-    /** The account's running process, started when there is none. One that cannot serve is stopped, a pending sign-out first. */
+    /**
+     * The account's running process, started when there is none. One that cannot serve keeps its control channel: it is
+     * stopped as any other (sign-out, stop, quit), so a sign-out still reaches it.
+     */
     ensure(accountId: string): Promise<RunningAccount> {
       const known = entries.get(accountId)
       if (known) return known.ready
@@ -167,11 +171,13 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         return Promise.reject(error)
       }
       entries.set(accountId, entry)
-      entry.ready.catch((error: unknown) => {
-        deps.log.error('account process failed to start', { accountId, error: String(error) })
-        void end(accountId, false).catch((stopError: unknown) => deps.log.error('account process could not be stopped', { accountId, error: String(stopError) }))
-      })
+      entry.ready.catch((error: unknown) => deps.log.error('account process failed to start', { accountId, error: String(error) }))
       return entry.ready
+    },
+
+    /** The account's process as it comes up, when one is running or starting; null when there is none. Starts nothing. */
+    ready(accountId: string): Promise<RunningAccount> | null {
+      return entries.get(accountId)?.ready ?? null
     },
 
     /** Stops the account's process; its sign-in and data stay for its next start. */
@@ -214,22 +220,23 @@ function delay(ms: number): Promise<void> {
  * The process's reports until it serves: `needs-grant` is answered with a grant; `ready` gives its socket; `failed`, its
  * exit first, a grant that cannot be had, or no `ready` in time fail.
  */
-function readReport(reports: Readable, grant: () => Promise<void>, exited: Promise<void>, timeoutMs: number): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
+function readReport(reports: Readable, grant: () => Promise<void>, exited: Promise<void>, timeoutMs: number): Promise<{ socket: string; deviceId: string | null }> {
+  return new Promise((resolve, reject) => {
     const lines = createJsonlReader({ input: reports })
     const timer = setTimeout(() => finish(new Error(`no report within ${timeoutMs} ms`)), timeoutMs)
     timer.unref()
-    const finish = (outcome: Error | string): void => {
+    const finish = (outcome: Error | { socket: string; deviceId: string | null }): void => {
       clearTimeout(timer)
       lines.close()
-      if (typeof outcome === 'string') resolve(outcome)
-      else reject(outcome)
+      if (outcome instanceof Error) reject(outcome)
+      else resolve(outcome)
     }
     lines.on('line', (line: string) => {
-      const report = JSON.parse(line) as { event?: unknown; socket?: unknown; error?: unknown }
+      const report = JSON.parse(line) as { event?: unknown; socket?: unknown; deviceId?: unknown; error?: unknown }
       if (report.event === 'needs-grant') grant().catch((error: unknown) => finish(error instanceof Error ? error : new Error(String(error))))
-      else if (report.event === 'ready' && typeof report.socket === 'string') finish(report.socket)
-      else finish(new Error(report.event === 'failed' ? `it cannot serve: ${String(report.error)}` : `unexpected report ${line}`))
+      else if (report.event === 'ready' && typeof report.socket === 'string' && (typeof report.deviceId === 'string' || report.deviceId === null)) {
+        finish({ socket: report.socket, deviceId: report.deviceId })
+      } else finish(new Error(report.event === 'failed' ? `it cannot serve: ${String(report.error)}` : `unexpected report ${line}`))
     })
     void exited.then(() => finish(new Error('it exited before it served')))
   })
