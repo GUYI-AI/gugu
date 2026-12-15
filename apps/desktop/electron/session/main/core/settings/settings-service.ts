@@ -8,7 +8,7 @@ import { APP_SETTINGS_SCHEMA_MAP, appSettingsSchema } from './schema';
 import { getDefaultForKey } from './settings-registry';
 import { computeDelta, computeTrueOverrides, isPlainObject, mergeDeep } from './utils';
 import { migratedNotificationSettings } from './notification-settings';
-import { devicePreferencesRecord } from './device-preferences-record';
+import { readDevicePreferencesDelta, writeDevicePreferencesDelta } from './device-preferences-record';
 
 export type { AppSettings, AppSettingsKey } from '@shared/core/app-settings';
 export const AppSettingsKeys = Object.keys(appSettingsSchema.shape) as AppSettingsKey[];
@@ -25,7 +25,7 @@ export class SettingsStore implements IInitializable {
   // better-sqlite3 is synchronous: so is this store's core, which lets the first-frame answer read and write (device-preferences.ts).
   readRaw(key: AppSettingsKey): unknown {
     // This computer's preferences are not an account's: they live in a machine file (device-preferences-record.ts).
-    if (key === 'devicePreferences') return devicePreferencesRecord.get('devicePreferences');
+    if (key === 'devicePreferences') return readDevicePreferencesDelta();
     const [row] = db.select().from(appSettings).where(eq(appSettings.key, key)).all();
     if (!row) return null;
     try {
@@ -37,7 +37,7 @@ export class SettingsStore implements IInitializable {
   }
 
   private storeRaw(key: AppSettingsKey, value: unknown): void {
-    if (key === 'devicePreferences') return devicePreferencesRecord.set('devicePreferences', value);
+    if (key === 'devicePreferences') return writeDevicePreferencesDelta(value);
     const serialized = JSON.stringify(value);
     db.insert(appSettings)
       .values({ key, value: serialized })
@@ -46,7 +46,7 @@ export class SettingsStore implements IInitializable {
   }
 
   private deleteRow(key: AppSettingsKey): void {
-    if (key === 'devicePreferences') return devicePreferencesRecord.set('devicePreferences', undefined);
+    if (key === 'devicePreferences') return writeDevicePreferencesDelta(null);
     db.delete(appSettings).where(eq(appSettings.key, key)).run();
   }
 

@@ -96,6 +96,21 @@ describe('the first-frame answer moves the old localStorage keys into main once'
     expect(dbRow('migration.device-preferences-localstorage-v1')).toBeUndefined();
   });
 
+  it('a Gugu server never opens the file: it reads the factory values and refuses a write', async () => {
+    const store = await open();
+    fixture.sqlite.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?)').run('devicePreferences', JSON.stringify({ theme: 'dark' }));
+    vi.stubEnv('GUGU_SERVER_MODE', '1');
+    try {
+      expect(await store.get('devicePreferences')).toEqual(DEVICE_PREFERENCES_FACTORY);
+      expect(() => store.updateNow('devicePreferences', { ...DEVICE_PREFERENCES_FACTORY, theme: 'dark' })).toThrow('no device preferences');
+      expect(existsSync(recordFile())).toBe(false);
+      // Nothing adopted either: the window's own first read still finds the old row.
+      expect(dbRow('devicePreferences')).toBe(JSON.stringify({ theme: 'dark' }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('a write that fails throws (the caller answers null and the keys stay)', async () => {
     const store = await open();
     vi.spyOn(store, 'updateNow').mockImplementation(() => { throw new Error('disk full'); });

@@ -5,7 +5,7 @@ import {
   type StoredPreferenceName,
   type StoredPreferenceStrings,
 } from '../../../../../shared/device-preferences';
-import { devicePreferencesRecord } from './device-preferences-record';
+import { localStorageKeysMoved, noteLocalStorageKeysMoved } from './device-preferences-record';
 import { appSettingsService, type SettingsStore } from './settings-service';
 import { isPlainObject } from './utils';
 
@@ -50,7 +50,7 @@ export function answerDevicePreferences(
   store: SettingsStore = appSettingsService
 ): { devicePreferences: DevicePreferences; settled: StoredPreferenceName[] } {
   const sent = Object.keys(stored) as StoredPreferenceName[];
-  if (sent.length === 0 || devicePreferencesRecord.get('localStorageMoved') !== null) {
+  if (sent.length === 0 || localStorageKeysMoved()) {
     return { devicePreferences: store.getWithMetaNow('devicePreferences').value, settled: sent };
   }
   const raw = store.readRaw('devicePreferences');
@@ -60,7 +60,7 @@ export function answerDevicePreferences(
   }
   const adopted = Object.keys(adoption.patch).length > 0;
   if (adopted) store.updateNow('devicePreferences', { ...store.getWithMetaNow('devicePreferences').value, ...adoption.patch });
-  devicePreferencesRecord.set('localStorageMoved', new Date().toISOString());
+  noteLocalStorageKeysMoved();
   if (adopted) devicePreferencesChanged(store);
   return { devicePreferences: store.getWithMetaNow('devicePreferences').value, settled: adoption.settled };
 }
