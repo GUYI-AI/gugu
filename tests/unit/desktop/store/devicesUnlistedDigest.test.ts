@@ -10,7 +10,7 @@ import { createNode, createReactHarness } from '../../../support/testHarness'
 import { deviceSessionsOf, liveDeviceSessions, publishDirectoryDevices, retainDeviceSessions, updateDeviceSessions } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { DEVICE_HEARTBEAT_INTERVAL_MS } from '@gugu/core/shared/enums/deviceModels'
 import type { DeviceSessionSummary } from '@gugu/core/shared/types/chat'
-import { readCachedDevices } from '../../../../apps/desktop/src/store/devicesCache'
+import { devicesModel, readCachedDevices } from '../../../../apps/desktop/src/store/devicesCache'
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 // The devices read loads its module on first use: loaded here, so its answer lands inside the render's act whatever
 // the machine's load (a first import outlasting act made React warn, which this cell reads as a failure).
@@ -76,6 +76,29 @@ const listed = (deviceId: string, ...ids: string[]) => {
   updateDeviceSessions(deviceId, { projects: [], sessions: ids.map((conversationId) => ({ conversationId, projectId: 'p', title: conversationId } as never)), cached: false, loading: false, error: null, connected: true, listedAt: Date.now() })
 }
 const beat = () => act(async () => { await vi.advanceTimersByTimeAsync(DEVICE_HEARTBEAT_INTERVAL_MS) })
+
+function emitDeviceRevision(deviceId: string, tombstone: boolean) {
+  const subscriptions = mocks.subscribeAccountRevision.mock.calls.filter(([events]) =>
+    typeof events === 'string' ? events === 'device_changed' : events.includes('device_changed'))
+  expect(subscriptions.length).toBeGreaterThan(0)
+  return Promise.all(subscriptions.map(([, listener]) => listener([
+    { revision: '9', event: 'device_changed', payload: { device_id: deviceId, kind: 'row', tombstone } },
+  ])))
+}
+
+/** The next row read answers only when `answer` is called (with the rows as they were when it was asked). */
+function holdNextRead(rows: ReadonlyMap<string, Device>) {
+  let answer: (() => void) | undefined
+  const asked = new Promise<void>((resolveAsked) => {
+    mocks.listDevices.mockImplementationOnce(async ({ deviceIds }: { deviceIds?: string[] }) => {
+      const then = [...rows.values()].filter((row) => !deviceIds || deviceIds.includes(row.device_id)).map((row) => ({ ...row }))
+      resolveAsked()
+      await new Promise<void>((resolve) => { answer = resolve })
+      return then
+    })
+  })
+  return { asked, answer: () => act(async () => { answer?.(); await Promise.resolve(); await Promise.resolve() }) }
+}
 
 /**
  * The heartbeat digest stands in for a machine whose live list this client does not have. While such a machine is
@@ -170,6 +193,46 @@ describe('DevicesProvider: online machines without a live list', () => {
     await beat()
     await beat()
     expect(mocks.listDevices).not.toHaveBeenCalled()
+  })
+
+  // A heartbeat read still on its way answers with the rows as they were when it was asked: anything that landed on the list
+  // meanwhile is newer, and the old answer is dropped (the next beat reads again).
+  it('a read on its way does not bring back a machine removed meanwhile', async () => {
+    await mount(device('far', { session_digest: digestOf('a') }), device('kept'))
+    await act(async () => { listed('kept') })
+    const held = holdNextRead(rows)
+    await beat()
+    await held.asked
+    rows.delete('far')
+    await act(async () => { await emitDeviceRevision('far', true) })
+    expect(seen.map((row) => row.device_id)).toEqual(['kept'])
+    await held.answer()
+    expect(seen.map((row) => row.device_id)).toEqual(['kept'])
+  })
+
+  it('a read on its way does not undo going offline with the last digest', async () => {
+    await mount(device('far', { session_digest: digestOf('a') }))
+    const held = holdNextRead(rows)
+    await beat()
+    await held.asked
+    rows.set('far', device('far', { is_online: false, status: 'offline', session_digest: digestOf('a', 'last') }))
+    await act(async () => { await emitDeviceRevision('far', false) })
+    expect(seen[0]).toMatchObject({ is_online: false })
+    await held.answer()
+    expect(seen[0]).toMatchObject({ is_online: false })
+    expect(shown('far')).toEqual(['a', 'last'])
+  })
+
+  it('a read on its way does not land in the next account', async () => {
+    await mount(device('far', { session_digest: digestOf('a') }))
+    const held = holdNextRead(rows)
+    await beat()
+    await held.asked
+    await act(async () => { followRendererSession('SIGNED_IN', 'account-b') })
+    devicesModel.set([], [])
+    await held.answer()
+    expect(devicesModel.peekValue()).toEqual([])
+    followRendererSession('SIGNED_IN', 'account-a')
   })
 
   it('has no timer and no request when every online machine has its live list', async () => {

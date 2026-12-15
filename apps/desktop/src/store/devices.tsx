@@ -1,4 +1,5 @@
 import { serverNow } from '@gugu/core/shared/serverClock'
+import type { Device } from '@gugu/core/shared/types/chat'
 import { useEffect, useCallback, useMemo, useLayoutEffect } from 'react'
 import { chatService } from '../lib/chat'
 import { isLifecycleCancellation } from '../lib/authBoundedFetch'
@@ -94,21 +95,23 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   const cloudSnapshot = cloudSnapshotOf(cloud)
   const refused = useWakeRefusal(cloudSnapshot)
 
-  // gugu_devices 任何增删改都落账号 revision journal。初始拉取 + durable cursor 覆盖订阅建立前与离线期间的变更。
-  // 每条带着是哪一台、是那一行还是它挂在群上的文件夹:只读变了的那一样(心跳每 30 秒一条,❌ 每条都把整个账号重读一遍)。
-  // 云电脑睡下 / 醒来,它那一行的在线与否就会翻 ⇒ 顺带再问一次管家(❌ 让它拖住设备列表的游标)。
-  // 那几台此刻的样子(没读回来的 = 已经不在了);其余各台原样。
-  const readRows = useCallback(async (changed: ReadonlySet<string>, removed: ReadonlySet<string>) => {
+  // 那几台此刻的样子(没读回来的 = 已经不在了);其余各台原样。`over`:只在发出之后列表没有再落过任何一次写(修订、整读、换号)
+  // 时才算数,否则整包丢掉 —— 在途时落下的写比它新(移除、下线连同最后一份摘要),❌ 被这份旧回包盖回去。
+  const readRows = useCallback(async (changed: ReadonlySet<string>, removed: ReadonlySet<string>, over?: { held: readonly Device[] | undefined }) => {
     if (!userId) return
     // Bound to the account asking: rows that answer after a switch do not land in the next account's list.
     const cache = devicesModel.at()
     const listed = changed.size > 0 ? await chatService.listDevices({ includePhones: true, deviceIds: [...changed] }) : []
+    if (over && devicesModel.peekValue() !== over.held) return
     const fresh = listed.filter((row) => changed.has(row.device_id))
     const kept = readCachedDevices().filter((row) => !changed.has(row.device_id) && !removed.has(row.device_id))
     const rows = [...kept, ...fresh]
     cache.set(rows)
     if (removed.size > 0) void desktopIpc()?.invoke(SERVER_SSH_MACHINES_CHANNELS.reconcile, { owner: userId, present: rows.map((row) => row.device_id) }).catch(() => undefined)
   }, [userId])
+  // gugu_devices 任何增删改都落账号 revision journal。初始拉取 + durable cursor 覆盖订阅建立前与离线期间的变更。
+  // 每条带着是哪一台、是那一行还是它挂在群上的文件夹:只读变了的那一样(心跳每 30 秒一条,❌ 每条都把整个账号重读一遍)。
+  // 云电脑睡下 / 醒来,它那一行的在线与否就会翻 ⇒ 顺带再问一次管家(❌ 让它拖住设备列表的游标)。
   const applyDeviceRevisions = useCallback(async (operations: readonly AccountRevisionOperation[]) => {
     const changed = new Set<string>()
     const removed = new Set<string>()
@@ -221,7 +224,7 @@ export function DevicesProvider({ children, active = true }: { children: React.R
     const timer = setInterval(() => {
       const ids = unlistedOnline(readDirectoryDevices(), liveDeviceSessions())
       if (ids.length === 0) return
-      readRows(new Set(ids), new Set()).catch((err: unknown) => {
+      readRows(new Set(ids), new Set(), { held: devicesModel.peekValue() }).catch((err: unknown) => {
         // 下一个周期再读;本机还没认出自己时整读会补上(上面)。
         if (!isLocalDeviceUnidentified(err) && !isLifecycleCancellation(err)) devicesLog.warn({ err: errorText(err) }, 'read unlisted devices failed')
       })
