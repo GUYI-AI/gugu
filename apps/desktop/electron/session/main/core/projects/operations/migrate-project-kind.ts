@@ -1,16 +1,11 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { writeProjectMigrationRecord as writeRecord } from './write-project-migration-record';
+import { existsSync, readFileSync } from 'node:fs';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { projects, workspaces } from '@main/db/schema';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
 import { isAppKeptDirectory, type AppKeptDirectories } from '../app-kept-directory';
 import { readProjectRegistration } from './project-registration-origin';
-
-function writeRecord(file: string, record: ProjectKindMigrationRecord): void {
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
-  renameSync(tmp, file);
-}
 
 type ProjectKindMigrationRecord = { version: 1; demoted: { id: string; path: string; at: string }[] };
 

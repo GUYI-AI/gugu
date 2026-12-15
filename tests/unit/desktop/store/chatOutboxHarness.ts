@@ -40,7 +40,7 @@ export function makeRecord(id: string, over: Partial<OutboxRecord> = {}): Outbox
     senderUserId: ACCOUNT,
     payload: {
       content: `msg-${id}`, contentType: 'text', toUserIds: null,
-      replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false,
+      replyToMessageId: null, isWhisper: false,
     },
     state: 'pending',
     attempts: 0,

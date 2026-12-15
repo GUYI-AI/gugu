@@ -253,6 +253,26 @@ it('opens a right press after a held upload was cancelled', async () => {
   } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
 });
 
+// @@@hold-claim: a padding hold is owed its own contextmenu, never one a link inside the message asks for by itself.
+it('opens a link\'s menu asked for by itself after a padding hold was closed, on the first request', async () => {
+  const { bubble } = await mountMessage(true, { text: 'Original message words [web](https://example.com/)' });
+  const link = bubble.querySelector<HTMLAnchorElement>('a[href]')!;
+  const capture = vi.fn((event: Event) => (event as CustomEvent<RendererMessageMenu>).detail);
+  window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
+  try {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    touch(bubble, 'pointerdown');
+    await vi.advanceTimersByTimeAsync(501);
+    expect(capture).toHaveBeenCalledOnce();
+    touch(bubble, 'pointerup');
+    bubble.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true }));
+    // No key, no press on the card: a request of its own (an assistive one) for the link.
+    link.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    expect(capture).toHaveBeenCalledTimes(2);
+    expect(capture.mock.results[1]!.value).toMatchObject({ about: 'link' });
+  } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
+});
+
 it('offers copying for selected text on Android and keeps its handle adjustments', async () => {
   vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
   const { text } = await mountMessage();

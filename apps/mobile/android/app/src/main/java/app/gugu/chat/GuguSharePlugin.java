@@ -93,12 +93,6 @@ public class GuguSharePlugin extends Plugin {
         }
     }
 
-    @Override
-    protected void handleOnNewIntent(Intent intent) {
-        super.handleOnNewIntent(intent);
-        if (isIncoming(intent)) receive(intent);
-    }
-
     /** Bounded frames use the existing private cache and IO queue; only a verified commit becomes a file token. */
     @PluginMethod
     public void stage(PluginCall call) {
@@ -336,7 +330,8 @@ public class GuguSharePlugin extends Plugin {
                 && ContentResolver.SCHEME_CONTENT.equals(intent.getData().getScheme());
     }
 
-    private void receive(Intent intent) {
+    /** A share that arrived while 咕咕 was running: MainActivity.onNewIntent hands it here and to no other plugin. */
+    void receive(Intent intent) {
         CharSequence rawText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
         String text = rawText == null ? null : rawText.toString();
         String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);

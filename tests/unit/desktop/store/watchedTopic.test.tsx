@@ -18,8 +18,7 @@ vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ us
 const { useChatLine } = await import('../../../../apps/desktop/src/store/useChatConversation')
 const { announceTopicLineChange } = await import('../../../../apps/desktop/src/lib/topicLineChanges')
 
-const snapshot = { messageWindow: { messages: [], hasOlder: false, loading: null }, openSettled: true, loading: false, memberReadSeqs: {},
-  activeThreadRootId: null, threadMessages: [], loadingThread: false }
+const snapshot = { messageWindow: { messages: [], hasOlder: false, loading: null }, openSettled: true, loading: false, memberReadSeqs: {} }
 const noActions = {}
 const access = {
   read: () => snapshot, subscribe: () => () => undefined, setFollowingTail: () => undefined, actions: () => noActions, errorOf: () => null,

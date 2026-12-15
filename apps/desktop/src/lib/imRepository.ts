@@ -14,6 +14,7 @@ import { initializeMessages, ingestMessages, retireClosedMessageAccount } from '
 import { messageWindow } from './messageWindows'
 import { captureMessagePosition } from '@gugu/core/shared/ui/messageTimeline'
 import {
+  AccountCacheResetError,
   IM_STORE_NAMES,
   openLocalSyncDb,
   clearLegacyChatList,
@@ -37,11 +38,15 @@ export type ForwardedCopy = { itemId: string; messageId: string }
 export type OutboxOperation =
   | { kind: 'message' }
   | { kind: 'upload' }
-  /** `file`: where a kept file is on disk, so a restart can publish it again; absent for a pasted file (bytes only). */
-  | { kind: 'nativeAttachment'; commit: Omit<CommitArgs, 'staging_key'>; file?: DiskFile }
+  /**
+   * `file`: where a kept file is on disk, so a restart can publish it again; absent for a pasted file (bytes only).
+   * `committedAt` (both file kinds): when it was sent. Its row keeps when it was staged; what was queued meanwhile and the
+   * messages that carry the rest of its comments (gugu#5530) come after this.
+   */
+  | { kind: 'nativeAttachment'; commit: Omit<CommitArgs, 'staging_key'>; file?: DiskFile; committedAt?: string }
   /** `copies`: a task card's files, each sent ahead of it as its own forward (the file, and that send's message). */
   | { kind: 'forward'; source: { kind: 'message'; id: string; copies?: ForwardedCopy[] } | { kind: 'file'; id: string } }
-  | { kind: 'attachment'; commit: CommitArgs }
+  | { kind: 'attachment'; commit: CommitArgs; committedAt?: string }
   | { kind: 'topic'; input: CreateTopicInput & { topicId: string } }
 
 export interface OutboxRecord {
@@ -56,8 +61,6 @@ export interface OutboxRecord {
     contentType: string
     toUserIds: string[] | null
     replyToMessageId: string | null
-    threadRootId: string | null
-    isThreadRoot: boolean
     isWhisper: boolean
     /** 私聊发送时对端尚未就绪:投递前由 outbox 的 prepare 解析对端并写回 toUserIds(#1554,C2)。 */
     resolveDmPeer?: boolean
@@ -228,12 +231,17 @@ function createAccountRepository(
   initial: Record<ImStoreName, LocalImRow[]>,
   ownsAdapter: boolean,
 ): AccountImRepository {
-  for (const store of IM_STORE_NAMES) {
-    if (initial[store].some(row => row.accountId !== accountId)) throw new Error(`snapshot ${store} crossed account boundary`)
+  const snapshotOf = (rows: MutableSnapshot) => {
+    for (const store of IM_STORE_NAMES) {
+      if (rows[store].some(row => row.accountId !== accountId)) throw new Error(`snapshot ${store} crossed account boundary`)
+    }
+    return freezeSnapshot(rows)
   }
-  let current = freezeSnapshot(initial)
+  let current = snapshotOf(initial)
   let closed = false
   let writeChain = Promise.resolve()
+  let generation = 0
+  let needsReload = false
   /** When what each identity and profile cell holds was asked for. */
   const asOf = { identity: new Map<string, number>(), profile: new Map<string, number>() }
   /**
@@ -268,31 +276,66 @@ function createAccountRepository(
   }
   const publish = () => { for (const subscription of subscriptions) notify(subscription) }
 
+  const reload = async () => {
+    ensureOpen()
+    const rows = await adapter.loadAccount(accountId)
+    ensureOpen()
+    current = snapshotOf(rows)
+    needsReload = false
+    publish()
+  }
+
+  const commit = async (operations: LocalImDbOperation[], next: ImRepositorySnapshot, clearSaid = false) => {
+    try { await adapter.commit(operations) } catch (error) {
+      if (error instanceof AccountCacheResetError) {
+        // Invalidate before notifying anyone: callbacks already submitted against this snapshot must not run on the new one.
+        generation++
+        needsReload = true
+        asOf.identity.clear()
+        asOf.profile.clear()
+        said.clear()
+        current = emptySnapshot()
+        publish()
+        if (!closed) await reload().catch(reason => repositoryLog.error({ error: reason }, 'account cache reload deferred'))
+      }
+      // The failed write did not commit. Recovery is for later writes, not a replay of this mutation.
+      throw error
+    }
+    current = next
+    if (clearSaid) said.clear()
+    publish()
+  }
+
+  const write = <T>(work: () => Promise<T>): Promise<T> => {
+    ensureOpen()
+    const submitted = generation
+    const run = writeChain.then(async () => {
+      if (submitted !== generation) throw new AccountCacheResetError()
+      if (needsReload) await reload()
+      return work()
+    })
+    writeChain = run.then(() => undefined, () => undefined)
+    return run
+  }
+
   const repository: AccountImRepository = {
     accountId,
     snapshot() {
       ensureOpen()
       return current
     },
-    transaction(mutate) {
-      ensureOpen()
-      const run = writeChain.then(async () => {
-        recordImTransaction()
-        const operations: LocalImDbOperation[] = []
-        const contradicted = new Map<string, number>()
-        const transaction = createTransaction(accountId, operations, current, asOf, { said, contradicted })
-        const result = await mutate(transaction)
-        validateOperations(accountId, operations)
-        const applied = applyOperations(current, operations)
-        await adapter.commit(applied.operations)
-        current = applied.snapshot
-        publish()
-        if (contradicted.size) for (const listener of contradictedListeners) listener(contradicted)
-        return result
-      })
-      writeChain = run.then(() => undefined, () => undefined)
-      return run
-    },
+    transaction: mutate => write(async () => {
+      recordImTransaction()
+      const operations: LocalImDbOperation[] = []
+      const contradicted = new Map<string, number>()
+      const transaction = createTransaction(accountId, operations, current, asOf, { said, contradicted })
+      const result = await mutate(transaction)
+      validateOperations(accountId, operations)
+      const applied = applyOperations(current, operations)
+      await commit(applied.operations, applied.snapshot)
+      if (contradicted.size) for (const listener of contradictedListeners) listener(contradicted)
+      return result
+    }),
     putIdentities(rows, sent) {
       return this.transaction((transaction) => { for (const row of rows) transaction.putIdentity(row, sent) })
     },
@@ -310,17 +353,7 @@ function createAccountRepository(
       notify(subscription)
       return () => { subscriptions.delete(subscription) }
     },
-    reset() {
-      ensureOpen()
-      const run = writeChain.then(async () => {
-        await adapter.commit([{ type: 'clearAccount', accountId }])
-        current = emptySnapshot()
-        said.clear()
-        publish()
-      })
-      writeChain = run.then(() => undefined, () => undefined)
-      return run
-    },
+    reset: () => write(() => commit([{ type: 'clearAccount', accountId }], emptySnapshot(), true)),
     close() {
       if (closed) return
       closed = true
@@ -433,8 +466,7 @@ export function storeRosters(repository: AccountImRepository, rooms: ReadonlyMap
 /** The place a new row keeps in its conversation until it is confirmed (stored with its outbox write). */
 export function outboxMessagePosition(repository: AccountImRepository, record: OutboxRecord): OutboxRecord {
   if (record.preview?.local_timeline) return record
-  const root = record.payload.threadRootId ?? null
-  const rows = messageWindow(repository.accountId, record.chatId, root) ?? []
+  const rows = messageWindow(repository.accountId, record.chatId) ?? []
   return { ...record, preview: { ...record.preview, local_timeline: captureMessagePosition(rows, record.enqueuedAt) } }
 }
 

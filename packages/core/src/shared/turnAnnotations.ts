@@ -1,3 +1,4 @@
+import { sha256 } from '@noble/hashes/sha2.js';
 import { z } from 'zod';
 
 /** Visible source excerpts are plain text. Full source/UI metadata is not part of the visible record. */
@@ -45,4 +46,62 @@ export function annotatedMessageText(words: string, annotations: readonly TurnAn
 /** The agent's one text block for a message's annotations, ahead of the person's own words. */
 export function annotationPromptText(annotations: readonly TurnAnnotation[] | undefined): string | null {
   return annotations?.length ? annotations.map(annotation => annotation.promptText).join('\n\n') : null;
+}
+
+/** chat.messages.annotations holds at most this many bytes as PostgreSQL writes it out (messages_annotations_shape). */
+export const MESSAGE_ANNOTATIONS_MAX_BYTES = 64 * 1024;
+
+/** Bytes as PostgreSQL JSONB text writes the value: JSON with one space after every colon and every comma. */
+export function annotationsStoredBytes(value: unknown): number {
+  let spaces = 0;
+  const json = JSON.stringify(value, (_, field: unknown) => {
+    if (field && typeof field === 'object') {
+      const fields = Object.keys(field).length;
+      spaces += Math.max(0, fields - 1) + (Array.isArray(field) ? 0 : fields);
+    }
+    return field;
+  });
+  return new TextEncoder().encode(json).length + spaces;
+}
+
+/** Whether one comment fits a message on its own. */
+export function annotationFitsMessage(row: TurnAnnotation): boolean {
+  return annotationsStoredBytes([row]) <= MESSAGE_ANNOTATIONS_MAX_BYTES;
+}
+
+/**
+ * A send's comments as the messages that carry them, in order: each list fits one message. A list that fits is one
+ * message; a longer review goes on in the next ones, none dropped or changed. Every comment must fit a message on its
+ * own (annotationFitsMessage); the sender checks that before it sends.
+ */
+export function messageAnnotationBatches(rows: readonly TurnAnnotation[]): TurnAnnotation[][] {
+  const batches: TurnAnnotation[][] = [];
+  let bytes = 0;
+  for (const row of rows) {
+    if (!annotationFitsMessage(row)) throw new Error(`comment ${row.number} is larger than a message can hold`);
+    // `[row]` is the row and its brackets; a row after another adds it and ", ".
+    const size = annotationsStoredBytes([row]) - 2;
+    const last = batches.at(-1);
+    if (last && bytes + 2 + size <= MESSAGE_ANNOTATIONS_MAX_BYTES) {
+      last.push(row);
+      bytes += 2 + size;
+    } else {
+      batches.push([row]);
+      bytes = 2 + size;
+    }
+  }
+  return batches;
+}
+
+/**
+ * The id of the `index`th message (1-based) that goes on with a message's comments: derived from the message's own id,
+ * so a send replayed after a lost answer or a restart writes the same messages again, never new ones. SHA-256 of the
+ * pair, written as a UUID (version 8).
+ */
+export function followingMessageId(messageId: string, index: number): string {
+  const hex = [...sha256(new TextEncoder().encode(`${messageId}#comments-${index}`)).slice(0, 16)].map(byte => byte.toString(16).padStart(2, '0'))
+  hex[6] = `8${hex[6]![1]}`;
+  hex[8] = (0x80 | (parseInt(hex[8]!, 16) & 0x3f)).toString(16);
+  const id = hex.join('');
+  return `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20, 32)}`;
 }

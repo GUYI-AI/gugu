@@ -55,7 +55,7 @@ async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, sc
     declared = native
       ? refusedOrAnswer(await native.invoke('attachments:declare', { file: { name, path, size: file.size, contentType, ...(!path ? { data: await file.arrayBuffer() } : {}) },
         chatId: scope.chat_id, as: scope.as, messageId: scope.message_id }) as DeclaredAttachment | { refused: NativeRefusal })
-      : await declareAttachment(endpoint, { bytes: file, contentType }, { chat_id: scope.chat_id, as: scope.as, request_id: scope.message_id }, signal)
+      : await declareAttachment(endpoint, { bytes: file, name, contentType }, { chat_id: scope.chat_id, as: scope.as, request_id: scope.message_id }, signal)
     signal?.throwIfAborted()
   } finally { signal?.removeEventListener('abort', drop) }
   // On desktop the native host knows where these bytes are (localAttachmentCopy asks it); elsewhere the renderer keeps them.

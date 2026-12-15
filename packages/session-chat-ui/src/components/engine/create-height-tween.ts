@@ -23,12 +23,7 @@
 
 import { createEffect, createSignal, onCleanup, untrack } from 'solid-js';
 import type { Accessor } from 'solid-js';
-
-// ── Easing ────────────────────────────────────────────────────────────────────
-
-function easeOutCubic(t: number): number {
-  return 1 - (1 - t) ** 3;
-}
+import { defaultReducedMotion, easeOutCubic } from './tween-defaults';
 
 // ── Scheduler interface ───────────────────────────────────────────────────────
 
@@ -43,13 +38,6 @@ const defaultScheduler: TweenScheduler = {
   cancel: (id) => cancelAnimationFrame(id),
   now: () => performance.now(),
 };
-
-// ── Reduced-motion detection ──────────────────────────────────────────────────
-
-function defaultReducedMotion(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
 
 // ── Global default (overridable for stories / tests) ─────────────────────────
 

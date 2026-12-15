@@ -1,3 +1,4 @@
+import { tomlString } from './toml-string';
 import { mcpConfigKey } from './mcp-config-key';
 import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
 import { harnessPlatform } from './platform';
@@ -572,11 +573,6 @@ function mcpSuffix(name: string): string {
   return mcpConfigKey(name).toUpperCase();
 }
 
-// The strings passed in -c key=value are TOML literals.
-function tomlString(value: string): string {
-  return JSON.stringify(value);
-}
-
 function modelArgs(
   surface: SessionMaterializationContext['surface'],
   bundle: SessionCapabilityBundle,
@@ -958,8 +954,8 @@ function codexSessionPrompt(ctx: SessionMaterializationContext, bundle: SessionC
    *
    * 写进 `developerInstructions` 的东西**此后永不更新且不报错**：`thread/resume` 收下不消费，
    * `thread/inject_items` 与 `thread/settings/update` 也盖不过它（三条写通道实测全否）。
-   * 所以 `threadBootstrap`（该 thread 最近 ≤50 条历史，每条消息都变）不能进来；它由
-   * canonical message delivery 的 `gugu_instruction` 携带。identity 是 session-stable，允许在这里一次投递。
+   * 所以每条消息都变的上下文不能进来；它由 canonical message delivery 的信封携带。
+   * identity 是 session-stable，允许在这里一次投递。
    *
    * ⚠️ 只收窄 `app-server` —— 我实测的不可变性只覆盖这一条腿。`acp` 的投递点是否同样
    * 冻结**没有测过**，对它收窄会是未经证明的宽改动。

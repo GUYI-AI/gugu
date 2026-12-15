@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptTurn } from '../acp/models/turns/turn';
-import { HOST_PROMPT_HASH, nativePromptMeta, type HostPrompt } from '../acp/native-prompt';
+import { HOST_PROMPT_HASH, indexPromptTurns, nativePromptMeta, type HostPrompt } from '../acp/native-prompt';
 import { HostPrompts } from './host-prompts';
 import { createSessionRecordSource, createSessionTimeline } from './index';
 
@@ -52,6 +52,36 @@ async function record(harness: 'codex' | 'claude', prompts: string[], running = 
 
 const users = (turns: readonly TranscriptTurn[]) => turns.flatMap((turn) => turn.items.flatMap((item) =>
   item.kind === 'message' && item.role === 'user' ? [{ text: item.text }] : []));
+
+it('shows one creation message when a remote reader sees the Codex record and host insert together', async () => {
+  const text = 'Organize the project';
+  const id = 'S:creation:0';
+  const root = await mkdtemp(join(tmpdir(), 'codex-creation-'));
+  roots.push(root);
+  const day = join(root, '2026', '11', '23');
+  await mkdir(day, { recursive: true });
+  const line = (type: string, payload: object) => JSON.stringify({ timestamp: '2026-11-23T00:00:01.000Z', type, payload });
+  await writeFile(join(day, `rollout-2026-11-23T00-00-00-${THREAD}.jsonl`), [
+    line('session_meta', { id: THREAD, cwd: '/w' }),
+    line('event_msg', { type: 'task_started', turn_id: 't' }),
+    line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] }),
+    line('event_msg', { type: 'item_completed', turn_id: 't', item: { type: 'UserMessage', id: 'native-first' } }),
+  ].join('\n') + '\n');
+  const links = indexPromptTurns({
+    id: 'S:source:first', referenceId: 'source:first',
+    items: [{ kind: 'message', role: 'user', _meta: { guguClientMessageId: id, guguNativeMessageId: 'native-first' } }],
+  });
+  const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'codex', providerSessionId: THREAD, roots: [root] }), {
+    sessionId: 'S',
+    promptTurns: { byReceipt: () => [], byNativeId: native => links.find(row => row.native === native)?.link },
+  });
+  try {
+    timeline.syncInserts([{ insert: { id, text, sentAt: Date.parse('2026-11-23T00:00:00Z') }, place: null }]);
+    const { turns } = await timeline.getSnapshot();
+    expect(users(turns)).toEqual([{ text }]);
+    expect(turns.map(turn => turn.id)).toEqual(['S:source:first']);
+  } finally { timeline.dispose(); }
+});
 
 describe.each(['codex', 'claude'] as const)('a %s record shows what the person sent with a picture', (harness) => {
   const providerSessionId = harness === 'codex' ? THREAD : SESSION;

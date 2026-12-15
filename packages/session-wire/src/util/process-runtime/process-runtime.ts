@@ -10,6 +10,7 @@ import type { ValidatePolicy } from '../../api/with-validation';
 import type { WireInstrumentation } from '../../observability';
 import type { ManagedProcess, ProcessHost, ProcessSpec } from '../../process/types';
 import { createScope, type Scope } from '../scope';
+import { isProductionBuild } from '../production-build';
 import { createAckPressureSender } from './ipc-pressure';
 
 const RUNTIME_SIGNAL_KIND = 'wire-runtime-signal';
@@ -322,7 +323,7 @@ export function installProcessCrashGuards(
 }
 
 export function workerValidatePolicy(env: NodeJS.ProcessEnv = process.env): ValidatePolicy {
-  return env.NODE_ENV === 'production' ? 'inputs' : 'full';
+  return isProductionBuild(env) ? 'inputs' : 'full';
 }
 
 export function forwardRuntimeLogs(

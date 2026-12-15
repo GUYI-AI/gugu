@@ -16,7 +16,13 @@ const LONG_PRESS_MOVE_CANCEL_PX = 10
  */
 /** The contextmenu was for what was held: Android aims its own at what the finger pressed (or inside it). */
 function onHeld(held: EventTarget | null, target: EventTarget | null): boolean {
-  return isDom(held, 'Node') && isDom(target, 'Node') && held.contains(target)
+  return isDom(held, 'Node') && isDom(target, 'Node') && held.contains(target) && controlOf(target) === controlOf(held)
+}
+
+/** A control answers for itself: a link inside held padding is its own target, never the padding hold's. */
+const CONTROL = 'a[href],button,input,textarea,select,[contenteditable]'
+function controlOf(node: Node): Element | null {
+  return (isDom(node, 'Element') ? node : node.parentElement)?.closest(CONTROL) ?? null
 }
 
 export function longPressGesture(onLongPress: (at: { x: number; y: number }) => void, starts: (target: EventTarget | null) => boolean = () => true) {

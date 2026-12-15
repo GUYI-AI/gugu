@@ -21,6 +21,7 @@ vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), us
 vi.mock('@/components/preview/file-place', () => ({ useFilePlace: () => null }))
 
 const { MessageFilePreview } = await import('@/components/chat/MessageFilePreview')
+const { transferBudgetText } = await import('@/lib/files/transferBudgetText')
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness(); read.calls = 0; read.videos = 0; unreadableHolder.mockClear() })
 afterEach(() => harness.cleanup())
@@ -146,7 +147,7 @@ it('a streamed video the line stopped (its link still valid) is said as the line
 
 it('a streamed video whose expired link could not be renewed over a dropped line plays on from where it stopped', async () => {
   const { videoAddress } = await import('@/lib/attachmentBytes')
-  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew: async () => { throw Object.assign(new Error('fetch failed'), { code: 'NETWORK_ERROR' }) }, release: async () => {} } })
+  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew: async () => { throw Object.assign(new Error('fetch failed'), { code: 'NETWORK_ERROR' }) }, release: async () => {}, sha256: null } })
   await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v2' } })
   const video = harness.container.querySelector('video')!
   Object.defineProperty(video, 'error', { value: { code: 2 }, configurable: true })
@@ -182,10 +183,22 @@ it('a video that stops again before it knew its place keeps the place it was to 
   expect(last.currentTime).toBe(7)
 })
 
+it.each(['account', 'group', 'global'])('a used-up %s download allowance (429) is said as that, with nothing to read again', async (scope) => {
+  // As the server answers file-download, and as desktop main hands it back (status and code kept across IPC).
+  const text = await open(Object.assign(new Error('attachments/file-download: File transfer account download quota is exhausted'), { status: 429, code: `${scope}_download_full` }))
+  expect(read.calls).toBe(1)
+  expect(text).toContain(transferBudgetText({ code: `${scope}_download_full` })!)
+  expect(text).not.toContain('attachmentView.fileUnavailable')
+  expect(text).not.toContain('chatArea.filePreview.readAgain')
+  await act(async () => { link.os(false); link.os(true) })
+  await settle()
+  expect(read.calls).toBe(1)
+})
+
 it('a played video whose renewed link reloads into nothing while offline (MEDIA_ERR_SRC_NOT_SUPPORTED) is the line\'s, and plays on from its stop', async () => {
   // As on the desktop's second drop: the link expired, its renewal answered, the element reloaded from byte 0 offline.
   const { videoAddress } = await import('@/lib/attachmentBytes')
-  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew: async () => ({ videoUrl: 'blob:renewed', expiresAt: Date.now() + 3_600_000 }), release: async () => {} } })
+  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew: async () => ({ videoUrl: 'blob:renewed', expiresAt: Date.now() + 3_600_000 }), release: async () => {}, sha256: null } })
   await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v4' } })
   const video = harness.container.querySelector('video')!
   await act(async () => { video.dispatchEvent(new Event('loadedmetadata')) }) // it played here
@@ -223,7 +236,7 @@ it('a video that never played here and fails as no source while online is still 
 
 const renewing = (renew: () => Promise<{ videoUrl: string; expiresAt: number }>) => async () => {
   const { videoAddress } = await import('@/lib/attachmentBytes')
-  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew, release: async () => {} } })
+  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew, release: async () => {}, sha256: null } })
 }
 const failWith = async (video: HTMLVideoElement, code: number, readyState = 4) => {
   Object.defineProperty(video, 'readyState', { value: readyState, configurable: true })
@@ -294,7 +307,7 @@ it('a return that came while a load ran is read again for once, even after that 
 
 it('a video on this machine that no player plays is its format, whatever the link says', async () => {
   const { videoAddress } = await import('@/lib/attachmentBytes')
-  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:local-qtrle', expiresAt: Infinity, release: async () => {} } })
+  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:local-qtrle', expiresAt: Infinity, release: async () => {}, sha256: null } })
   await open(null, { kind: 'file', fileName: 'clip.mov', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v11' } })
   link.socketEnded(true, link.proofs()) // the socket fell: the link is unknown, nothing was refused
   try {

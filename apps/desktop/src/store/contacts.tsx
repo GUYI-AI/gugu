@@ -21,8 +21,8 @@ import { readAliasChange, readContactGroupChange, type AccountRevisionOperation 
 import { renameOwnedAgent } from '../lib/archiveOwnedAgent'
 import { i18n } from '../i18n'
 import { useTranslation } from 'react-i18next'
-import { managedJoinNotification } from '../lib/groups/groupJoinNotificationModel'
-import { setManagedJoinNotifications } from '../lib/notification-center'
+import { groupInvitationNotification, managedJoinNotification, receivedFriendRequestNotification } from '../lib/requestNotificationModel'
+import { setRequestNotifications } from '../lib/notification-center'
 
 const NO_CONTACTS: ContactUser[] = []
 const NO_GROUPS: ContactGroup[] = []
@@ -91,18 +91,25 @@ export function ContactsProvider({ children, active = true }: { children: React.
     groupInvitations = requestsReading.state === 'value' ? requestsReading.value.invitations : NO_INVITATIONS,
     managedJoinRequests = joinRequestsReading.state === 'value' ? joinRequestsReading.value : NO_JOIN_REQUESTS
 
+  // The bell lists what 「新的请求」 holds for me to decide (lib/notification-center.ts): received friend requests, group
+  // invitations, join requests to groups I manage. One list from the readings that wait for an answer: while one of them is
+  // unknown or failed the bell shows none of them (null keeps their read marks). An account that manages no group has no
+  // join requests. Decided friend requests are only held (read where the contacts are shown, #1020): their outcomes join
+  // the history when they are here, and the bell never reads them.
   useEffect(() => {
     if (!userId) return
-    const rows = joinRequestsReading.state === 'value' && !joinRequestsReading.error ? joinRequestsReading.value : null
-    if (!rows?.length) {
-      setManagedJoinNotifications(userId, rows === null ? null : [])
-      return
-    }
+    const valid = <T,>(reading: Reading<T>) => reading.state === 'value' && !reading.error ? reading.value : null
+    const requests = valid(requestsReading), decided = valid(decidedReading) ?? NO_REQUESTS
+    const joins = managedGroupKey ? valid(joinRequestsReading) : NO_JOIN_REQUESTS
+    if (!requests || !joins) { setRequestNotifications(userId, null); return }
     const groupAliases = new Map(groupChats.map(group => [group.id, group.alias]))
-    setManagedJoinNotifications(userId, rows.map(row => managedJoinNotification(
-      row, id => identitiesById[id]?.display_name, groupAliases.get(row.chat_id), requestCopy,
-    )))
-  }, [userId, joinRequestsReading, identitiesById, groupChats, requestCopy])
+    const received = [...requests.pending, ...decided].filter(request => request.sender_id !== userId)
+    setRequestNotifications(userId, [
+      ...received.map(request => receivedFriendRequestNotification(request, id => identitiesById[id], requestCopy)),
+      ...requests.invitations.map(invitation => groupInvitationNotification(invitation, groupAliases.get(invitation.chat_id), requestCopy)),
+      ...joins.map(row => managedJoinNotification(row, id => identitiesById[id]?.display_name, groupAliases.get(row.chat_id), requestCopy)),
+    ])
+  }, [userId, requestsReading, decidedReading, joinRequestsReading, managedGroupKey, identitiesById, groupChats, requestCopy])
 
   const loadFriends = useCallback(async () => { await Promise.all([friendIds.refresh(), friends.refresh()]) }, [])
   const loadContacts = useCallback(async () => { await Promise.all([loadFriends(), ownedAgents.refresh(), contactAliases.refresh()]) }, [loadFriends])

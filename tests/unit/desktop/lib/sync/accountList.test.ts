@@ -4,6 +4,7 @@ import { FakeSocket, server as sockets } from '../../../../support/realtimeServe
 import { IDBFactory, IDBObjectStore as FakeObjectStore, IDBKeyRange } from 'fake-indexeddb'
 import { olderDatabase, olderRow } from './olderBuild'
 import { asked, backend, counts, goOffline, goOnline, logs, push, pushOpen, resetBackend, startAccount, wait } from './account'
+import { PAGE, PAGES } from '../../../../../apps/desktop/src/lib/account/accountLog'
 
 vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('./account')).supabaseMock())
 vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
@@ -18,11 +19,20 @@ const { imSelectors } = await import('../../../../../apps/desktop/src/lib/imRepo
 const { subscribeChatRemovals } = await import('../../../../../apps/desktop/src/lib/chatRemovalBridge')
 const { announceRoomChange, lineShown } = await import('../../../../../apps/desktop/src/lib/roomChanges')
 const { listen, listenAccount } = await import('../../../../../apps/desktop/src/lib/connection')
+const { ownedAgents } = await import('../../../../../apps/desktop/src/lib/ownedAgents')
 
 type Account = Awaited<ReturnType<typeof startAccount>>
 let disk: Awaited<ReturnType<typeof openLocalSyncDb>>
 let at: Account | null = null
 const start = async (): Promise<Account> => { at = await startAccount(disk); return at }
+
+async function drainBeforeClosingSuppliedDisk(account: Account): Promise<void> {
+  account.account.stop()
+  // This fixture owns disk. Wait behind all submitted writes before closing that connection.
+  await account.repository.transaction(() => undefined)
+  account.repository.close()
+  if (at === account) at = null
+}
 
 beforeEach(() => {
   resetBackend()
@@ -91,7 +101,7 @@ describe('what a start, a break and a push read', () => {
       await wait(1_000)
       const original = first.row('dm1')
       expect(original).toMatchObject({ last_message_preview: 'm0' })
-      await first.stop()
+      await drainBeforeClosingSuppliedDisk(first)
       await disk.commit([{ type: 'put', store: 'chat', value: { accountId: 'me', id: 'dm1', value: null } }])
       disk.close()
       disk = await openLocalSyncDb(factory)
@@ -99,12 +109,12 @@ describe('what a start, a break and a push read', () => {
       counts()
       const repaired = await start()
       expect(repaired.names()).toEqual(['g1', 'g1/a', 'g2'])
-      expect(commits).toHaveBeenCalledWith([{ type: 'delete', store: 'chat', key: ['me', 'dm1'] }])
+      expect(commits.mock.calls.filter(([ops]) => ops.some(op => op.type === 'delete'))).toEqual([[[{ type: 'delete', store: 'chat', key: ['me', 'dm1'] }], 3]])
       await wait(1_000)
       expect(counts().my_list).toBeGreaterThan(0)
       expect(repaired.row('dm1')).toEqual(original)
       goOffline()
-      await repaired.stop()
+      await drainBeforeClosingSuppliedDisk(repaired)
       disk.close()
       disk = await openLocalSyncDb(factory)
       const after = vi.spyOn(disk, 'commit')
@@ -112,7 +122,9 @@ describe('what a start, a break and a push read', () => {
       expect(reopened.names()).toEqual(first.names())
       expect(reopened.row('dm1')).toEqual(original)
       expect(after.mock.calls.flatMap(([ops]) => ops).filter(op => op.type === 'delete')).toEqual([])
-    } finally { disk.close(); vi.unstubAllGlobals() }
+    } finally {
+      try { if (at) await drainBeforeClosingSuppliedDisk(at) } finally { disk.close(); vi.unstubAllGlobals() }
+    }
   })
 
   it('started again: what was stored is drawn before anything is answered', async () => {
@@ -203,22 +215,60 @@ describe('what a start, a break and a push read', () => {
     stop()
   })
 
-  it.each([60_000, 3_600_000])('a break of %i ms with messages lost: the list twice, no page of the log, one join per channel, nothing missing', async (length) => {
+  // The list's second answer reads no page the first had read: 3 rows are one page, 900 two (PAGE 500). More than PAGES
+  // pages: PAGES of them, then the list a third time (@@@jump), on from where it stands. The first row, a rename said in
+  // the break, reaches the list's own reader of the log in every case: that person is read again by id.
+  it.each([[60_000, 3, 1, 2], [60_000, 900, 2, 2], [3_600_000, 900, 2, 2], [60_000, PAGE * PAGES + 10, PAGES, 3]])('a break of %i ms with messages lost and %i rows logged: %i pages of the log from where it was, the list %i times, one join per channel, nothing missing', async (length, rows, pages, lists) => {
     const account = await start()
     await wait(1_000)
     counts()
     goOffline()
     backend.server.message('g1', 'ann', true)
     backend.server.message('dm1', 'peer-of-dm1', false)
-    backend.log = 900
+    backend.logged[0] = { event: 'agent_changed', payload: { agent_user_id: 'peer-of-dm1' } }
+    backend.log = rows
     await wait(length)
     counts() // what a wait without a network asked for is not the return's
     goOnline()
     await wait(12_000)
     expect(account.row('g1')).toMatchObject({ calls: 1 })
     expect(account.row('dm1')).toMatchObject({ calls: 1 })
-    expect(counts()).toEqual({ my_list: 2 })
+    expect(asked.filter(({ name }) => name === 'users').map(({ ids }) => ids)).toEqual([['peer-of-dm1']])
+    expect(counts()).toEqual({ my_list: lists, sync_since: pages, users: 1 })
     expect(joins()).toEqual(['chat:g1:head', 'chat:g2:head', 'gugu:user:me:events', 'user:me'])
+  })
+
+  // @@@floor through the real list read: a jump's ask for my list joins the return's read that is out; its old answer
+  // asks again once that read is over (the clock), and a still older answer arriving later cannot take the log back.
+  it('back, the return\'s list reads held at an old number while the log is caught up past PAGES: the old answers are not taken, my list is read once more, and the log goes on', async () => {
+    const account = await start()
+    await wait(1_000)
+    goOffline()
+    await wait(60_000)
+    const holds: Array<() => void> = []
+    backend.held = holds
+    goOnline()
+    await wait(15_000)
+    expect(holds.length).toBeGreaterThan(0) // the return's list read, out as of 0
+    counts()
+    backend.log = PAGE * PAGES + 11
+    push([{ channel: 'gugu:user:me:events', event: 'im_revision_advanced', payload: { revision: String(backend.log) } }])
+    await wait(5_000)
+    expect(counts()).toEqual({ sync_since: PAGES }) // the jump joined the read that is out
+    backend.held = null
+    holds.pop()!() // only the newest old answer
+    await wait(5_000)
+    expect(counts()).toMatchObject({ my_list: 1 })
+    logs('chat_meta_changed', { chat_id: 'g2', change: 'alias', alias: 'Two' })
+    await wait(5_000)
+    expect(counts()).toMatchObject({ sync_since: 1 })
+    expect(account.row('g2')).toMatchObject({ alias: 'Two' })
+    for (const hold of holds.splice(0)) hold() // older old answers, later still
+    await wait(5_000)
+    logs('chat_meta_changed', { chat_id: 'g2', change: 'alias', alias: 'Second' })
+    await wait(5_000)
+    expect(counts()).toMatchObject({ sync_since: 1 })
+    expect(account.row('g2')).toMatchObject({ alias: 'Second' })
   })
 
   it('one group\'s channel falls and stands again: that group and its topics, in one read', async () => {
@@ -294,6 +344,56 @@ describe('the account log', () => {
     await wait(5_000)
     expect(account.row('g2')).toMatchObject({ alias: 'Two' })
     expect(counts()).toEqual({ sync_since: 1 })
+  })
+})
+
+// @@@owned-agents-changed: the main process keeps my agents' names for their tasks and follows no channel of its own.
+describe('my agents changed, as the account log says', () => {
+  const told: unknown[][] = []
+  beforeEach(() => {
+    told.length = 0
+    Object.assign(window, { electronAPI: { invoke: async (...args: unknown[]) => { if (args[0] !== 'log:write') told.push(args) }, eventOn: () => () => undefined } })
+  })
+  afterEach(async () => { Reflect.deleteProperty(window, 'electronAPI'); await ownedAgents.reset() })
+
+  it('my list read whole (a start, a return, too far behind): what the log said meanwhile is told, once', async () => {
+    await start(); await wait(1_000)
+    expect(told).toEqual([['sessionpage:owned-agents-changed']])
+  })
+
+  it('one of mine renamed: this computer\'s tasks are told once for the batch', async () => {
+    backend.myAgents.add('bot')
+    backend.people.set('bot', '数字核对')
+    await start(); await wait(1_000)
+    ownedAgents.at().set(['bot']) // My agents, as drawn
+    told.length = 0
+    logs('agent_changed', { agent_user_id: 'bot' })
+    await wait(1_000)
+    expect(told).toEqual([['sessionpage:owned-agents-changed']])
+  })
+
+  it('somebody else\'s renamed: nothing is told', async () => {
+    backend.people.set('bob', 'Robert')
+    await start(); await wait(1_000)
+    ownedAgents.at().set(['bot'])
+    told.length = 0
+    logs('agent_changed', { agent_user_id: 'bob' })
+    await wait(1_000)
+    expect(told).toEqual([])
+  })
+
+  it('one of mine not held yet (just made elsewhere) renamed: told once its read says it is mine; another\'s, never', async () => {
+    backend.myAgents.add('bot')
+    backend.people.set('bot', '数字核对'); backend.people.set('bob', 'Robert')
+    await start(); await wait(1_000)
+    ownedAgents.at().set([]) // My agents listed, neither held
+    told.length = 0
+    logs('agent_changed', { agent_user_id: 'bob' })
+    await wait(1_000)
+    expect(told).toEqual([])
+    logs('agent_changed', { agent_user_id: 'bot' })
+    await wait(1_000)
+    expect(told).toEqual([['sessionpage:owned-agents-changed']])
   })
 })
 
@@ -672,7 +772,9 @@ describe('who sits in a room', () => {
     })
 
     it('a retired owner cannot publish a roster', async () => {
-      await disk.retireAccount!('me')
+      // Retirement yields between reclaim batches; advance this fixture's fake clock while the same promise settles.
+      const retired = disk.retireAccount!('me')
+      await vi.waitFor(() => retired, { interval: 1 })
       await expect(rosterCell('me', 'g1')).rejects.toThrow('retired')
       expect(heldRoster('me', 'g1')).toBeUndefined()
     })
@@ -737,7 +839,8 @@ describe('who sits in a room', () => {
     goOnline()
     await wait(12_000)
     expect(heldRoster('me', 'g1')?.seats).toHaveLength(3)
-    expect(counts()).toEqual({ my_list: 2, list_rosters: 1 })
+    // The return reads the account log from where it was, beside my list (@@@account-log): one page, empty here.
+    expect(counts()).toEqual({ my_list: 2, list_rosters: 1, sync_since: 1 })
     stop()
 
     goOffline()
@@ -745,7 +848,7 @@ describe('who sits in a room', () => {
     counts()
     goOnline()
     await wait(12_000)
-    expect(counts()).toEqual({ my_list: 2 })
+    expect(counts()).toEqual({ my_list: 2, sync_since: 1 })
   })
 })
 
@@ -849,14 +952,15 @@ describe('my message as the server took it (冷审 12-12)', () => {
       await wait(1_000)
       account.account.sent({ id: 'mine-sticker', chat_id: 'dm1', seq: 1, created_at: new Date().toISOString(), sender_user_id: 'me',
         content: 'sticker.webp', content_type: 'attachment', is_sticker: true } as never)
-      await wait()
       goOffline()
-      await account.stop()
+      await drainBeforeClosingSuppliedDisk(account)
       disk.close()
       disk = await openLocalSyncDb(factory)
       const reopened = await start()
       expect(reopened.row('dm1')).toMatchObject({ last_message_preview: 'sticker.webp', last_message_is_sticker: true })
-    } finally { disk.close(); vi.unstubAllGlobals() }
+    } finally {
+      try { if (at) await drainBeforeClosingSuppliedDisk(at) } finally { disk.close(); vi.unstubAllGlobals() }
+    }
   })
 
   it('a sticker I sent is said as an image in the list before its push comes', async () => {
@@ -949,7 +1053,7 @@ describe('a message that cannot be read', () => {
     await wait(1_000)
     counts()
     const failed = vi.fn()
-    const stop = attachChatLine({ userId: 'me', chatId: 'g2', open: () => openConversation('me', 'g2'), failed, current: vi.fn(), threadRootId: () => null, setThreadMessages: vi.fn(),
+    const stop = attachChatLine({ userId: 'me', chatId: 'g2', open: () => openConversation('me', 'g2'), failed, current: vi.fn(),
       noteCommittedMessages: vi.fn(), setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) })
     const held = async (): Promise<string[]> => {
       let rows: string[] | null = null
@@ -999,7 +1103,7 @@ describe('a network that lets HTTP through and no socket (SPEC scenario 16)', ()
     const open = async (chatId: string) => {
       let done = false
       closing.push(attachChatLine({ userId: 'me', chatId, open: () => openConversation('me', chatId).then(opened => { done = true; return opened }), failed: vi.fn(), current: vi.fn(),
-        threadRootId: () => null, setThreadMessages: vi.fn(), noteCommittedMessages: vi.fn(), setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) }))
+        noteCommittedMessages: vi.fn(), setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) }))
       await vi.waitFor(async () => { await wait(); expect(done).toBe(true) })
     }
     const held = async (chatId: string) => {
