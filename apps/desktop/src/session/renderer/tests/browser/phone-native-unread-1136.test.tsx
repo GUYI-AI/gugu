@@ -19,7 +19,9 @@ vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({
 let harness: ReturnType<typeof createReactHarness>;
 afterEach(() => { harness?.cleanup(); markSessionSeen.mockClear(); });
 
-it('reports the real phone transcript tail to the shared DM read host as well as history pagination', async () => {
+// The phone hosting the agent itself reads its DM the same way: a DM row with no transcript alias (the welcome
+// message every new agent posts) is read by the opening, never left as an unread the page cannot show.
+it.each([false, true])('reports the real phone transcript tail to the shared DM read host as well as history pagination (phone host: %s)', async (phoneHost) => {
   await page.viewport(390, 844);
   const timeline = emptyAgentWatchTimeline();
   // A native transcript tail can have no IM aliases for the older unread DM rows.
@@ -32,7 +34,7 @@ it('reports the real phone transcript tail to the shared DM read host as well as
   const tail = vi.fn();
   harness = createReactHarness();
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column';
-  await renderWithAppProviders(harness, <><VisibilityProbe /><SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
+  await renderWithAppProviders(harness, <><VisibilityProbe /><SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" nativeRecord phoneHost={phoneHost}
     sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} onAtBottom={tail} /></>, { contacts: {} });
   await until('the phone reports its real tail to its host pagination callback', () => tail.mock.calls.length > 0);

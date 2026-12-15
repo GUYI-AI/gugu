@@ -224,6 +224,21 @@ test('a read phone failure stays an error and the next real failed turn becomes 
   } finally { await fx.close() }
 })
 
+test('the phone session list carries the owner exchange\'s latest words, as the desktop host does', async () => {
+  const fx = await fixture(async (command, hooks) => {
+    await recordTurn(command, hooks, 'OK')
+    return { status: 'done', text: 'OK' }
+  })
+  try {
+    await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: 'hi' }], randomUUID())
+    await until(() => fx.host.state().execution === null && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events)
+    const { nativeLastMessage } = (await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions[0]
+    assert.equal(nativeLastMessage?.text, 'OK')
+    assert.equal(nativeLastMessage.activityVersion, 1)
+    assert.ok(Number.isFinite(Date.parse(nativeLastMessage.at)))
+  } finally { await fx.close() }
+})
+
 test('phone presence budget does not rewrite an unchanged agent on a healthy heartbeat', async () => {
   const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
   try {
