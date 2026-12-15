@@ -557,15 +557,14 @@ it.each([
     expect([innerWidth, innerHeight]).toEqual([347, height])
     check(Math.max(8, bottom))
     await act(async () => { u.editor.focus(); window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: true })) })
-    await safeArea(0)
     await page.viewport(347, height - 320)
     await settle()
-    // The native shell reports the covered height (@@@phone-keyboard-inset); a browser never does.
+    // The native shell reports the covered height (@@@phone-keyboard-inset); a browser never does. The WebView keeps
+    // reporting the gesture safe area under the keyboard (WebView 145, API 37), so it stays set here.
     pageRoot.style.setProperty('--phone-keyboard-inset', '320px')
     check(0)
     pageRoot.style.setProperty('--phone-keyboard-inset', '0px')
     await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })); u.editor.blur() })
-    await safeArea(bottom)
     await page.viewport(347, height)
     await settle()
     check(Math.max(8, bottom))

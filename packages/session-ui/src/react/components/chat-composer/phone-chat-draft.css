@@ -138,17 +138,18 @@
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-input'][data-phone-editor-scrolled] { --gg-phone-draft-fade: 16px; }
 
-/* Fullscreen editing fills the App's visual viewport, never the native status/keyboard area. */
+/* Fullscreen editing fills the App's visual viewport, never the native status/keyboard area.
+   An open keyboard covers the bottom safe area, so the part it covers is no longer padded (@@@phone-keyboard-inset). */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-bar'] {
   top: calc(var(--phone-editor-viewport-top) + env(safe-area-inset-top));
   height: calc(var(--phone-editor-viewport-height) - env(safe-area-inset-top));
-  padding: 0 12px calc(var(--gg-phone-dock-gutter, 8px) + env(safe-area-inset-bottom) + var(--gg-phone-expanded-session-row, 0px));
+  padding: 0 12px calc(var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + var(--gg-phone-expanded-session-row, 0px));
   border-radius: 0;
   animation: none; /* growPhoneEditor moves it from the compact card */
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-phone-chat-tools'] {
   right: 16px;
-  bottom: calc(4px + var(--gg-phone-dock-gutter, 8px) + env(safe-area-inset-bottom) + var(--gg-phone-expanded-session-row, 0px));
+  bottom: calc(4px + var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + var(--gg-phone-expanded-session-row, 0px));
 }
 
 /* Paint a true circle independently of the action target. */
