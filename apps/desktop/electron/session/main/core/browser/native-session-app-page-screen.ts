@@ -8,6 +8,7 @@ import { acquireBrowserPage, type BrowserPageLease } from './browser-page-runtim
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { agentBrowserStateOf } from './agent-browser-state';
 import { heldTaskPage } from './held-task-page';
+import { isExternalHttpUrl } from './browser-window-open';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
 import { appPresentation } from '../app-pages/bridge-host';
 
@@ -113,8 +114,8 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
       // Watching a native tab does not resize the person's desktop. The picture retains its viewport and fits the phone.
       case 'resize': return;
       case 'navigate': {
-        const url = new URL(control.url); if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Only web pages open here');
-        await this.page.loadURL(url.href); return;
+        if (!isExternalHttpUrl(control.url)) throw new Error('Only web pages open here');
+        await this.page.loadURL(new URL(control.url).href); return;
       }
       case 'back': if (this.page.navigationHistory.canGoBack()) this.page.navigationHistory.goBack(); return;
       case 'forward': if (this.page.navigationHistory.canGoForward()) this.page.navigationHistory.goForward(); return;

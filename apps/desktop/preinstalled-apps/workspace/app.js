@@ -873,10 +873,6 @@ function renderChrome() {
     $(`mode-${mode}`).setAttribute('aria-label', t[mode])
   }
   labelPencil()
-  for (const fmt of ['bold', 'italic', 'code', 'link']) {
-    $(`fmt-${fmt}`).setAttribute('aria-label', t[fmt])
-    $(`fmt-${fmt}`).title = t[fmt]
-  }
   blockHandle.setAttribute('aria-label', t.blockActions)
   $('outline').setAttribute('aria-label', t.outline)
   $('doc-empty-title').textContent = t.emptyTitle
@@ -3632,10 +3628,10 @@ async function mountPlain(current) {
 }
 
 // The selected text — in the editor (the source, each range of a multiple selection) or the preview — kept as it
-// changes, with the lines it was written on and where it is on screen. What can be done with it is the host's: the page
-// shows it (`gugu.files.showSelection`, API 60) and the runtime draws the host's selection menu here — Copy, Cite, Send, as
-// the file's table says — again as the page scrolls, in the same frame. The page keeps only its editor's own tools: the
-// marks a selection in the source can be wrapped in, in a small bar above it.
+// changes, with the lines it was written on and where it is on screen. One bar is drawn over it, by the runtime, in the
+// same frame as the page scrolls: over words being read, the host's selection menu (`gugu.files.showSelection`, API 60 —
+// Copy, Cite, Comment, as the file's table says); over words being edited, only the marks they can be wrapped in
+// (`gugu.files.showSelectionBar`, API 83). While editing, Cite and Comment are the file menu's (a right click).
 let selectionEnd = null // () => the selection's end on screen, read again as the page scrolls
 let selectionStart = null
 let picksInPreview = false
@@ -3651,20 +3647,25 @@ function showSelection(picks, end, inPreview = false, start = end) {
   requestAnimationFrame(placeSelection)
 }
 
+const FORMATS = [['bold', 'bold'], ['italic', 'italic'], ['code', 'braces'], ['link', 'link']]
+
 function placeSelection() {
   const at = selectionEnd?.(), from = selectionStart?.()
   const shown = at && from && (at.top || at.bottom) ? { at, from } : null // a pane that is not shown has no place on screen
-  showToHost(shown)
-  const bar = $('sel-bar')
-  bar.hidden = !shown || picksInPreview || !state.current?.view || state.current.view.state.readOnly
-  if (bar.hidden) return
-  if (touchPane?.matches) return bar.removeAttribute('style')
-  // Above the selection: the host's menu opens under it.
-  const gap = 6
-  const above = at.top - gap - bar.offsetHeight >= gap
-  bar.style.top = `${above ? from.top - gap - bar.offsetHeight : at.bottom + gap}px`
-  bar.style.left = `${Math.max(gap, Math.min(from.left, window.innerWidth - bar.offsetWidth - gap))}px`
+  const view = state.current?.view
+  const editing = !!shown && !picksInPreview && !!view && !view.state.readOnly && document.body.dataset.kind !== 'json'
+    && document.body.dataset.state === 'doc'
+  showToHost(editing ? null : shown)
+  if (!gugu.files.showSelectionBar) return
+  gugu.files.showSelectionBar(editing ? {
+    // A finger's layout: docked at the bottom, where a thumb reaches and the keyboard does not cover the words.
+    rect: touchPane?.matches ? null : boxOf(shown),
+    items: FORMATS.map(([id, icon]) => ({ id, icon, title: state.t[id] })),
+    onPress: format,
+  } : null)
 }
+
+const boxOf = ({ at, from }) => ({ x: from.left, y: from.top, width: Math.max(0, (at.right ?? at.left) - from.left), height: Math.max(0, at.bottom - from.top) })
 
 // The selection as the host's menu takes it: the file, the words (a code file's as its lines are), the source lines of
 // each range and their box.
@@ -3681,7 +3682,7 @@ function showToHost(shown) {
     // Each range its place, as a pill's link writes lines; the host names them (「第 3–4 行」).
     places: (located ? picked : []).map(({ lines: [first, last] }) => ({ at: { lines: first === last ? `${first}` : `${first}-${last}` } })),
     ...(current.file.type === 'text' ? {} : { code: true }),
-    rect: { x: shown.from.left, y: shown.from.top, width: Math.max(0, (shown.at.right ?? shown.at.left) - shown.from.left), height: Math.max(0, shown.at.bottom - shown.from.top) },
+    rect: boxOf(shown),
   } : null)
 }
 
@@ -4713,6 +4714,8 @@ function applyMode() {
   if (mode !== 'edit' && state.current?.previewDeferred) state.current.drawPreview()
   syncBlockControls(true)
   showSyncWord()
+  // The pane a selection was in may be hidden now (reading's, once editing): its bar goes with it.
+  requestAnimationFrame(placeSelection)
 }
 
 /**
@@ -5154,11 +5157,6 @@ function start() {
   $('mode-edit').onclick = () => (state.current && copiesToChange(state.current.entry) ? void writableCopyOf(state.current.entry) : setMode('edit'))
   $('json-apply').onclick = () => state.current?.jsonApply?.()
   $('json-discard').onclick = () => state.current?.jsonDiscard?.()
-  // Keep the editor's focus and selection when a mark's button is pressed.
-  for (const button of document.querySelectorAll('#sel-bar .fmt')) {
-    button.addEventListener('pointerdown', (event) => event.preventDefault())
-    button.onclick = () => format(button.dataset.fmt)
-  }
   $('preview').addEventListener('contextmenu', (event) => contentMenu(event, true))
   $('editor').addEventListener('contextmenu', (event) => contentMenu(event, false))
   blockControls.addEventListener('pointerenter', cancelBlockHandleHide)

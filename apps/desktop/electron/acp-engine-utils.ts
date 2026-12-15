@@ -442,10 +442,10 @@ export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): 
 /** chat, file on this machine, acting agent, its message → the sent message; null when the chat does not keep files here. */
 /**
  * `next`: the folder file this is new content for, from the stamp it was read at (message_send with file and file_path).
- * `parentId`: the subfolder a new file goes in (file_put's folder); null, the top.
+ * `folder`: where a new file goes (file_put's folder), a path from the top ("" the top); not given, the attachments folder.
  */
 type ProjectFilePublish = (chatId: string, file: SelectedProjectFile, actor: string, message: ProjectFileMessage,
-  next?: ProjectFileReplacement, parentId?: string | null) => Promise<{ message?: Record<string, unknown> } | null>
+  next?: ProjectFileReplacement, folder?: string) => Promise<{ message?: Record<string, unknown> } | null>
 
 export interface BuildSocialBridgeDeps {
   webSearch?: SessionWebSearchSource

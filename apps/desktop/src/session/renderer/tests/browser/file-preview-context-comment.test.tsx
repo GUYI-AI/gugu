@@ -62,10 +62,16 @@ it.each(['markdown', 'html', 'docx'] as const)('opens the numbered draft editor 
     await until('the sandboxed iframe renders', () => !!host.querySelector('iframe'));
     const frame = host.querySelector('iframe')!;
     const box = frame.getBoundingClientRect();
+    // A press this page sees on the frame whose release only the frame sees (a cross-origin frame): the frame says when
+    // its selection is still being made, so the menu does not wait for a release here.
+    frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
     await page.elementLocator(frame).click();
     await until('the selection arrives from the sandbox', () => !!htmlSelectionRect(frame, words));
     request.htmlSelectionPoint = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    expect(document.querySelector('.gugu-selection-menu')).toBeNull();
+    // The HTML preview offers the same floating Copy · Cite · Comment bar as Markdown.
+    await until('HTML selection opens the floating menu', () => !!document.querySelector('.gugu-selection-menu [data-file-selection-action="send"]'));
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(document.querySelectorAll('.gugu-selection-menu'), 'one menu, drawn once').toHaveLength(1);
   } else if (kind === 'docx') {
     // The right-click menu is the Word file's only selection menu: the snapshot alone has to offer Comment.
     await until('docx-preview draws the paragraph', () => !!host.querySelector('.document-preview-docx-body p'));

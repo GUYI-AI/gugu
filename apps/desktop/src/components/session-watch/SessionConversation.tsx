@@ -132,7 +132,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const { theme } = useTheme()
   const visibility = useConversationVisibility(true)
   const localClient = local ? sessionTimelineClient(true) : null
-  const reading = useNativeConversationRead(deviceId, phoneHost ? undefined : sessionId, visibility.shown, () => timeline.turns)
+  const reading = useNativeConversationRead(deviceId, sessionId, visibility.shown, () => timeline.turns)
   useMarkSeenWhenShown(useMemo(() => ({
     seen: !unseen,
     markSeen: () => {

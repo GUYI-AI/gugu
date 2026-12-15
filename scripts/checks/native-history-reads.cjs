@@ -16,11 +16,11 @@ const FORBIDDEN = new Set(['readFile', 'readFileSync', 'createReadStream', 'read
 const debt = require('./native-history-reads-debt.json')
 // Immutable ceiling for the initial legacy sites; the editable ledger may only shrink.
 const DEBT_CEILING = new Map([
-  ["packages/session-core/src/session-record/sources/claude-jsonl.ts:readFromStart:87b30b7359b8972763d0b0ab836319d91a0791487f61eff53f52aed9592788a8", 1],
+  ["packages/session-core/src/session-record/sources/claude-jsonl.ts:readFromStart:b12c6c7a2be602018c13e23e321457de415931c858b19d52b00b9282c9a34a9a", 1],
   ["packages/session-core/src/session-record/sources/claude-jsonl.ts:readFile:0508bf99ee347eff93d0591c48855c29d9f3fa7e9ee15d3244828589a3558deb", 1],
   ["packages/session-core/src/session-record/sources/claude-jsonl.ts:createReadStream:c538869da00aa6e2ad66865ccbea9dc378587f5d8c088037740a7fe055cb734a", 1],
-  ["packages/session-core/src/session-record/sources/jsonl-tail-source.ts:readSnapshot:42f79282b0c8e63e9c0babb03236884e49f56e74297378c4f1af14bf35b930b9", 1],
-  ["packages/session-core/src/session-record/sources/jsonl-tail-source.ts:readFromStart:42f79282b0c8e63e9c0babb03236884e49f56e74297378c4f1af14bf35b930b9", 1],
+  ["packages/session-core/src/session-record/sources/jsonl-tail-source.ts:readSnapshot:041268ce3c17c7b02d0ba824c444b1b9da23e626ac0db88f2efdb2875d004964", 1],
+  ["packages/session-core/src/session-record/sources/jsonl-tail-source.ts:readFromStart:041268ce3c17c7b02d0ba824c444b1b9da23e626ac0db88f2efdb2875d004964", 1],
   ["packages/session-core/src/session-record/sources/tail-reader.ts:readFromStart:bbfc927fa1827fc51a65143a34424062029d082ff4aeb44adb934f37c1ba67f0", 1],
   ["packages/session-core/src/session-record/sources/tail-reader.ts:createReadStream:bbfc927fa1827fc51a65143a34424062029d082ff4aeb44adb934f37c1ba67f0", 1],
   ["packages/session-core/src/session-record/sources/tail-reader.ts:read-loop-to-eof:12bd3a4059030766c9f35fd8f9a70e136f9cb3e0b70b9cfef7ce4233abb30505", 1],

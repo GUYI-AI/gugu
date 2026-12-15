@@ -11,8 +11,8 @@ import { useReleaseMediaOnUnmount } from '@/hooks/useReleaseMediaOnUnmount'
 import { dismissCommentLine, openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { FILE_VIEWER_MENU_EVENT, type FileViewerMenuRequest } from '@/session/shared/preview/file-viewer-menu'
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
-import { htmlSelectionRect } from '../preview/html-preview-selection'
-import { fileTextRange } from '../preview/file-text-range'
+import { HTML_SELECTION_EVENT, htmlSelectionRect, htmlSelections } from '../preview/html-preview-selection'
+import { fileTextRange, unseen } from '../preview/file-text-range'
 import { linesPlace, selectionCite } from '../preview/quote-preview-file'
 import { useLocale } from '@/i18n'
 import { dispatchKey, registerKeyLayer } from '@renderer/lib/commands/keyboard-dispatcher'
@@ -26,10 +26,11 @@ import { retiredAssistant } from '@/lib/retiredAssistant'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { MobileFileContextMenu } from '../preview/MobileFileContextMenu'
 import { FileTextContent, type FileTextSelection } from '../preview/FileTextContent'
+import { FileSelectionMenu, type AgentSelection } from '../preview/FileSelectionMenu'
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
 import type { DocumentPreviewKind } from './documentPreview'
 import type { MessageActionItem } from './messageActionItems'
-import { lazy, Suspense, useCallback, useLayoutEffect, useContext, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import { lazy, Suspense, useCallback, useLayoutEffect, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { PaneContext } from '@renderer/features/tabs/pane-context'
 import { FileToolbar } from '@renderer/features/tabs/file-toolbar'
 import { Button as ToolbarButton } from '@renderer/lib/ui/button'
@@ -162,6 +163,9 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     </div>
     {(!loading && !error || file.sizeBytes !== 0) && <div style={{ padding: '0 18px 10px', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)', flexShrink: 0 }}>{formatAttachmentSize(file.sizeBytes)}{file.mimeType ? ` (${file.mimeType})` : ''}</div>}</>
   }
+  function renderDocumentMenu() {
+    return !mobile && selectable && documentKinds.has(kind) ? <DocumentSelectionMenu key={`${selection.key}:menu`} body={selectionRoot} kind={kind} content={content} selectable={selectable} agent={selection.agent} onSelection={selection.onSelection} /> : null
+  }
   function renderContent() {
     // Short local reads can finish before a loading label is useful. Keep the content area quiet until the reader exposes progress.
     if (loading) return loadingQuiet ? quietPreview : <div style={statusStyle} data-testid="message-file-preview-loading">
@@ -189,6 +193,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       {renderHeader()}
       {selection.dialog}
       {renderActions()}
+      {renderDocumentMenu()}
       <div key={selection.key} ref={element => { selectionRoot.current = element; textRef.current = isTextKind(kind) ? element : null }} data-file-selection style={{ flex: 1, minHeight: 0, overflow: 'auto', color: 'var(--fg)' }}>
         {renderContent()}
         {lazyKinds.has(kind) && !failure && <Suspense fallback={loading ? null : quietPreview}>
@@ -200,6 +205,8 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
 }
 
 const lazyKinds = new Set<DocumentPreviewKind>(['html', 'pdf', 'docx', 'pptx', 'xlsx'])
+/** Documents whose words are selected as text (an html page in its frame, a pdf's text layer): the same menu as a text file's. */
+const documentKinds = new Set<DocumentPreviewKind>(['html', 'pdf'])
 const statusStyle: React.CSSProperties = { padding: '20px 18px', color: 'var(--text-secondary)', fontSize: 'var(--font-body)', lineHeight: 1.6 }
 const quietPreview = <div style={statusStyle} data-testid="message-file-preview-loading" data-quiet="" />
 const isTextKind = (kind: DocumentPreviewKind) => kind === 'text' || kind === 'markdown'
@@ -320,6 +327,65 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
       {id === 'cite' ? <Reply /> : id === 'send' ? <MessageSquare /> : <SquareArrowRight />}<span>{label}</span>
     </Button>)}
   </div> }
+}
+
+type DocumentPick = { at: Range | DOMRect; text: string; places: [] }
+
+/** The html frame's selection, as it last told it: its words and their box here (none while it is still being made). */
+function htmlPick(body: HTMLElement): DocumentPick | null {
+  const frame = [...body.querySelectorAll<HTMLIFrameElement>('iframe[data-html-preview-frame]')].find(one => getComputedStyle(one).visibility === 'visible')
+  const told = frame && htmlSelections.get(frame)
+  const at = told && !told.held && told.text.trim() ? htmlSelectionRect(frame, told.text) : null
+  return at ? { at, text: told!.text, places: [] } : null
+}
+
+/**
+ * A selection in a document drawn here on a computer: the one selection menu over it, Copy · Cite · Comment (and Agent), as
+ * over a text file's (FileTextContent). Not while it is still being selected; not while the preview is hidden.
+ * A pdf's words are selected in this page; an html page's in its sandboxed frame, which tells them (preview-link-script.ts).
+ * A document has no lines to name: its words are the place.
+ */
+function DocumentSelectionMenu({ body, kind, content, selectable, agent, onSelection }: { body: RefObject<HTMLDivElement | null>; kind: DocumentPreviewKind
+  content: string | ArrayBuffer | null; selectable: FileTextSelection; agent?: AgentSelection; onSelection?: (active: boolean) => void }) {
+  const container = useUiPortalContainer()
+  const { resolvedLocale } = useLocale()
+  const [pick, setPick] = useState<DocumentPick | null>(null)
+  const { conversation, file, sends } = selectable
+  const items = useMemo(() => conversation ? selectionMenu(conversation, true, sends, resolvedLocale, true) : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- by value: callers hand a new object each render
+    [JSON.stringify(conversation ?? null), sends, resolvedLocale])
+  const active = !!pick
+  useLayoutEffect(() => { onSelection?.(active) }, [active, onSelection])
+  useEffect(() => {
+    const element = body.current
+    if (!element) return
+    const doc = element.ownerDocument
+    let held = false
+    const read = () => {
+      setPick(held || unseen(element) ? null : kind === 'html' ? htmlPick(element) : commentTarget(kind, element, content) as DocumentPick | null)
+    }
+    const listeners = new AbortController()
+    const signal = listeners.signal
+    // An html page's press is its frame's (the frame tells `held`): a press here on its frame may never see its release.
+    const pressedHere = (event: PointerEvent) => kind !== 'html' && event.button === 0 && isDom(event.target, 'Node') && element.contains(event.target)
+    doc.addEventListener('pointerdown', event => { if (pressedHere(event)) { held = true; setPick(null) } }, { capture: true, signal })
+    doc.addEventListener('pointerup', () => { if (held) { held = false; read() } }, { capture: true, signal })
+    doc.addEventListener('selectionchange', () => { if (kind !== 'html') read() }, { signal })
+    element.addEventListener(HTML_SELECTION_EVENT, read, { signal })
+    const hidden = new ResizeObserver(read)
+    hidden.observe(element)
+    return () => { listeners.abort(); hidden.disconnect() }
+  }, [body, kind, content])
+  if (!pick || !conversation || !file) return null
+  const clear = () => { body.current?.ownerDocument.getSelection()?.removeAllRanges(); setPick(null) }
+  return <FileSelectionMenu items={items} text={pick.text} container={container} onClose={() => setPick(null)}
+    anchor={() => pick.at instanceof DOMRect ? (body.current && kind === 'html' ? htmlPick(body.current)?.at as DOMRect | undefined : undefined) ?? pick.at : pick.at.getBoundingClientRect()}
+    agent={agent && { label: agent.label, press: () => { agent.press(pick.text); clear() } }}
+    onCite={() => { void selectable.cite(selectionCite(conversation, file, { text: pick.text, places: [] })); clear() }}
+    onSend={() => {
+      if (body.current) openCommentLine(conversation, pick.at, body.current, { kind: 'file', file, places: [], text: pick.text }, container ?? null)
+      clear()
+    }} />
 }
 
 /** Where a selection in the preview is, what it says and which places it names: what a comment on it is about. */

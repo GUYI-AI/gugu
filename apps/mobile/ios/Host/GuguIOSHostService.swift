@@ -104,7 +104,10 @@ final class GuguIOSHostService {
                     adapter.hostCall(ownerId: expected.ownerId, id: id, channel: channel, args: args, origin: .localOwnerUI, expectedBinding: expected, completion: done)
                 }
                 host.handle(channel, args.first ?? NSNull(), owner: "local-owner-ui", publish: { frames.frames?(["ownerId": expected.ownerId, "payload": $0]) }) { reply in
-                    completion(reply ?? GuguIOSNativeBackend.replyError(Self.failure("unknown_method", "Host channel is not implemented"), admission: "rejected"))
+                    // The plugin caller unwraps one result. The session pipe still needs the
+                    // entire device RPC reply, including open's protocol or a frame's error.
+                    let rpc = reply ?? GuguIOSNativeBackend.replyError(Self.failure("unknown_method", "Host channel is not implemented"), admission: "rejected")
+                    completion(["result": rpc])
                 }
                 return
             }

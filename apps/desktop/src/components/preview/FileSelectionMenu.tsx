@@ -7,9 +7,10 @@ import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
 export type AgentSelection = { label: string; press: (words: string) => void }
 
 /**
- * The host's text preview's selection menu: the same DOM an App page's runtime draws (selection-menu-dom.ts), from the
- * same table (`selectionMenu`), placed by the same rule — again as the preview scrolls, in the same frame. Copy is done
- * here; what Cite and Comment (`onSend`) do is the caller's (the conversation's composer, or its comment box).
+ * The host's previews' selection menu (a text file's, a document's): the same DOM an App page's runtime draws
+ * (selection-menu-dom.ts), from the same table (`selectionMenu`), placed by the same rule — again as the preview scrolls
+ * or the selection's box is drawn anew, in the same frame. Copy is done here; what Cite and Comment (`onSend`) do is the
+ * caller's (the conversation's composer, or its comment box).
  */
 export function FileSelectionMenu({ items, text, anchor, container, onCite, onSend, onClose, agent }: {
   items: readonly SelectionMenuItem[]
@@ -25,6 +26,9 @@ export function FileSelectionMenu({ items, text, anchor, container, onCite, onSe
   const agentLabel = agent?.label
   const latest = useRef({ text, anchor, onCite, onSend, onClose, agent })
   latest.current = { text, anchor, onCite, onSend, onClose, agent }
+  const placed = useRef<() => void>(() => undefined)
+  // Drawn again (a document in a frame tells its selection's new box): placed again, in the same frame.
+  useLayoutEffect(() => placed.current())
   useLayoutEffect(() => {
     const host = container ?? document.body
     const doc = host.ownerDocument
@@ -45,6 +49,7 @@ export function FileSelectionMenu({ items, text, anchor, container, onCite, onSe
       placeSelectionMenu(menu, { x: at.x, y: at.y, width: at.width, height: at.height }, { width: view.innerWidth, height: view.innerHeight })
     }
     place()
+    placed.current = place
     const outside = (event: PointerEvent) => { if (!event.composedPath().includes(menu)) latest.current.onClose() }
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') latest.current.onClose()
@@ -55,6 +60,7 @@ export function FileSelectionMenu({ items, text, anchor, container, onCite, onSe
     doc.addEventListener('pointerdown', outside, true)
     doc.addEventListener('keydown', keydown, true)
     return () => {
+      placed.current = () => undefined
       removeKeys()
       menu.remove()
       doc.removeEventListener('scroll', place, true)
