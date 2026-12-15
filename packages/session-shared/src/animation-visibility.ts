@@ -15,16 +15,13 @@ type WindowVisibility = {
 // Retained surfaces and blocks moved to their own window use the document that owns them.
 const windows = new WeakMap<Document, WindowVisibility>()
 const parked = new WeakSet<Element>()
-const outside = new WeakSet<Element>()
 const held = new WeakMap<Animation, number>()
 
-// A clock has one visibility decision, even if its page moves while the window is hidden.
-// Keep viewport exits while parked: there may be no new intersection when the page returns.
+// Only windows and parked surfaces hold clocks. Viewport exits remove CSS animations on
+// watched elements. CSS transitions survive that rule and must be free to finish.
 function motionFor(element: Element, inViewport = true): 'play' | 'hold' | 'off' {
-  for (let node: Element | null = element; node; node = node.parentElement) {
+  for (let node: Element | null = element; node; node = node.parentElement)
     if (parked.has(node)) return 'hold'
-    if (outside.has(node)) inViewport = false
-  }
   return inViewport && isAnimationWindowVisible(element.ownerDocument) ? 'play' : 'off'
 }
 
@@ -172,15 +169,12 @@ export function observeAnimationViewport(element: HTMLElement, changed: (visible
 /** Remove offscreen motion, including before the first intersection. A parked page holds its clocks instead. */
 export function stopAnimationsOffscreen(element: HTMLElement, rootMargin?: string, shown = true): () => void {
   const update = (intersects: boolean) => {
-    if (intersects && shown) outside.delete(element)
-    else outside.add(element)
-    element.toggleAttribute('data-animation-off', motionFor(element) === 'off')
+    element.toggleAttribute('data-animation-off', motionFor(element, intersects && shown) === 'off')
   }
   update(false)
   const stop = watchViewport(element, update, rootMargin)
   return () => {
     stop()
-    outside.delete(element)
     element.removeAttribute('data-animation-off')
   }
 }
