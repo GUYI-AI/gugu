@@ -149,10 +149,10 @@ export function createAccountList(at: {
     readOwed()
   }
   /** People an event carries (a roster seat, a row of my list): stored, as of now, when I do not hold them and no read of them
-   * is under way; one I hold who looks other there is read by id, as the event may be older than what I hold. */
+   * is under way; one I hold who looks other there, or one a read is under way for, is read by id after it. */
   const heard = (rows: readonly Identity[]): Promise<void> => {
     const held = imSelectors.identitiesById(repository.snapshot())
-    for (const row of rows) { const was = held[row.id]; if (was && (was.display_name !== row.display_name || was.avatar !== row.avatar)) owed.add(row.id) }
+    for (const row of rows) { const was = held[row.id]; if (was ? was.display_name !== row.display_name || was.avatar !== row.avatar : isBeingRead(row.id)) owed.add(row.id) }
     readOwed()
     const fresh = rows.filter(row => !held[row.id] && !isBeingRead(row.id))
     return fresh.length ? people(fresh, askPeople()) : Promise.resolve()

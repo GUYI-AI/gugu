@@ -584,6 +584,29 @@ describe('who sits in a room', () => {
         expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
       } finally { gate.resolve(); stop() }
     })
+
+    it('one nobody holds, a read of them under way that sampled the old row when a newer event brings them: the newer name stays', async () => {
+      seats(1, 'me', 'ann')
+      backend.people.set('bob', 'First'); backend.avatars.set('bob', '/first.png')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1'])
+      await rosterCell('me', 'g1')
+      const gate = Promise.withResolvers<void>()
+      try {
+        backend.peopleGate = gate.promise
+        const { readPeopleInto } = await import('../../../../../apps/desktop/src/lib/account/readPeopleInto')
+        const read = readPeopleInto(at!.repository, ['bob']) // held: it answers First below, as if sampled before the rename
+        await wait(200)
+        backend.peopleGate = null
+        backend.people.set('bob', 'Second'); backend.avatars.set('bob', '/second.png')
+        seat(2, { display_name: 'Second', avatar: '/second.png' }) // newer than what the held read will answer
+        await wait(1_000)
+        backend.people.set('bob', 'First'); backend.avatars.set('bob', '/first.png')
+        gate.resolve(); await read
+        await wait(1_000)
+        expect(identity('bob')).toMatchObject({ display_name: 'Second', avatar: '/second.png' })
+      } finally { gate.resolve(); stop() }
+    })
   })
 
   describe('the account\'s roster version never goes down (@@@roster-floor-kept)', () => {
