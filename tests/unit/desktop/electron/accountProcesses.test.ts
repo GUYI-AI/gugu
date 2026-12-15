@@ -19,7 +19,7 @@ const run = (command) => {
   if (command.op === 'sign-out') { fs.rmSync(session(), { force: true }); fs.writeFileSync(path.join(input.directory, 'signed-out.json'), '{}') }
 }
 const serve = () => setTimeout(() => {
-  fs.writeSync(3, JSON.stringify(process.env.FAKE_FAIL ? { event: 'failed', error: 'EADDRINUSE' } : { event: 'ready', socket: '/run/' + input.account + '.sock', deviceId: 'device-of-' + input.account }) + '\\n')
+  fs.writeSync(3, JSON.stringify(process.env.FAKE_FAIL ? { event: 'failed', error: 'EADDRINUSE' } : { event: 'ready', socket: '/run/' + input.account + '.sock', deviceId: 'device-of-' + input.account + (process.env.FAKE_DEVICE_TAG || '') }) + '\\n')
   reported = true
   fs.appendFileSync(path.join(input.directory, 'events.log'), 'reported\\n')
   held.splice(0).forEach(run)
@@ -76,7 +76,7 @@ beforeEach(() => {
     seal: { available: () => true, encrypt: (plain) => Buffer.from(`sealed:${plain}`), decrypt: (sealed) => sealed.toString().replace(/^sealed:/, '') },
     mintGrant: async () => { mints += 1; return { deviceCode: `grant-${mints}` } },
     log: { info: () => undefined, error: () => undefined },
-    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '' },
+    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_TAG: '' },
     readyTimeoutMs: 10_000,
   }
   processes = createAccountProcesses(deps)
@@ -210,7 +210,8 @@ describe('the window following its sign-in', () => {
     vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: {} }))
     const { createAccountProcessHost } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
     let signedIn: string | null = A
-    const host = createAccountProcessHost(processes, () => signedIn, () => { throw new Error('nothing fails here') })
+    const failures: unknown[] = []
+    const host = createAccountProcessHost(processes, () => signedIn, (_account, error) => failures.push(error))
     await host.accountChanged()
     signedIn = B
     await host.accountChanged()
@@ -221,6 +222,7 @@ describe('the window following its sign-in', () => {
     expect(processes.running()).toEqual([A])
     expect(existsSync(path.join(accountDirectory(deps.userData, B), 'server-session.enc'))).toBe(false)
     expect(existsSync(path.join(accountDirectory(deps.userData, A), 'server-session.enc'))).toBe(true)
+    expect(failures).toEqual([])
   })
 
   // Dot's repro through the window: A starts and then cannot serve; the person signs out meanwhile.
@@ -270,7 +272,8 @@ describe('the window following its sign-in', () => {
     vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: {} }))
     const { createAccountProcessHost } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
     let signedIn: string | null = A
-    const host = createAccountProcessHost(processes, () => signedIn, () => { throw new Error('nothing fails here') })
+    const failures: unknown[] = []
+    const host = createAccountProcessHost(processes, () => signedIn, (_account, error) => failures.push(error))
     expect(await host.deviceId()).toBeNull()
     const changing = host.accountChanged()
     await expect(host.deviceId()).resolves.toBe(`device-of-${A}`)
@@ -280,6 +283,7 @@ describe('the window following its sign-in', () => {
     signedIn = null
     await host.accountChanged()
     await expect(host.deviceId()).resolves.toBeNull()
+    expect(failures).toEqual([])
   })
 
   // Dot: a read for A still waiting on A's process must not answer A's device once the sign-in moved on (also back to A).
@@ -291,40 +295,64 @@ describe('the window following its sign-in', () => {
     await processes.stopAll()
     deps.env = { ...deps.env, FAKE_REPORT_MS: '300' }
     const following = createAccountProcesses(deps)
+    const failures: unknown[] = []
     let signedIn: string | null = A
-    const host = createAccountProcessHost(following, () => signedIn, () => { throw new Error('nothing fails here') })
-    void host.accountChanged()
+    const host = createAccountProcessHost(following, () => signedIn, (_account, error) => failures.push(error))
+    const changes = [host.accountChanged()]
     const toB = host.deviceId()
     signedIn = B
-    void host.accountChanged()
+    changes.push(host.accountChanged())
     await expect(toB).resolves.toBeNull()
     const backToA = host.deviceId()
-    signedIn = A
-    void host.accountChanged()
-    signedIn = null
-    void host.accountChanged()
-    signedIn = A
-    void host.accountChanged()
+    for (const next of [A, null, A]) {
+      signedIn = next
+      changes.push(host.accountChanged())
+    }
     await expect(backToA).resolves.toBeNull()
     await expect(host.deviceId()).resolves.toBe(`device-of-${A}`)
+    await Promise.all(changes)
+    expect(failures).toEqual([])
     await following.stopAll()
   })
 
-  it('runs the account again when it signs back in while its process is still stopping', async () => {
+  // Dot: choosing an account again while its process is stopping reads the process that starts next, never the leaving one.
+  it('reads the restarted process, not the stopping one, right after the account is chosen again', async () => {
     vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: {} }))
     const { createAccountProcessHost } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
+    const failures: unknown[] = []
     let signedIn: string | null = A
-    const host = createAccountProcessHost(processes, () => signedIn, () => { throw new Error('nothing fails here') })
+    const host = createAccountProcessHost(processes, () => signedIn, (_account, error) => failures.push(error))
+    deps.env = { ...deps.env, FAKE_DEVICE_TAG: '-old' }
     await host.accountChanged()
-    const before = processes.ready(A)
+    await expect(host.deviceId()).resolves.toBe(`device-of-${A}-old`)
+    deps.env = { ...deps.env, FAKE_DEVICE_TAG: '-new' }
     signedIn = null
     const signingOut = host.accountChanged()
     signedIn = A
-    await host.accountChanged()
-    await signingOut
+    const back = host.accountChanged()
+    await expect(host.deviceId()).resolves.toBe(`device-of-${A}-new`)
+    await Promise.all([signingOut, back])
     expect(processes.running()).toEqual([A])
-    expect(processes.ready(A)).not.toBe(before)
-    await expect(host.deviceId()).resolves.toBe(`device-of-${A}`)
+    expect(failures).toEqual([])
+  })
+
+  it('signs out the restarted process when the account leaves again before it came up', async () => {
+    vi.doMock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: {} }))
+    const { createAccountProcessHost } = await import('../../../../apps/desktop/electron/account-process/account-process-host')
+    const failures: unknown[] = []
+    let signedIn: string | null = A
+    const host = createAccountProcessHost(processes, () => signedIn, (_account, error) => failures.push(error))
+    await host.accountChanged()
+    const changes: Promise<void>[] = []
+    for (const next of [null, A, null]) {
+      signedIn = next
+      changes.push(host.accountChanged())
+    }
+    await Promise.all(changes)
+    expect(failures).toEqual([])
+    expect(processes.running()).toEqual([])
+    expect(existsSync(path.join(accountDirectory(deps.userData, A), 'server-session.enc'))).toBe(false)
+    expect(existsSync(path.join(accountDirectory(deps.userData, A), 'signed-out.json'))).toBe(true)
   })
 
   // Without a keychain the account does not run, and the person is told why on the window, not only in the log.

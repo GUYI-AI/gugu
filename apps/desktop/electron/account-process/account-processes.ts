@@ -78,6 +78,8 @@ function accountKeyFile(userData: string, accountId: string): string {
 export function createAccountProcesses(deps: AccountProcessesDeps) {
   const spawn = deps.spawn ?? coreSpawn
   const entries = new Map<string, Entry>()
+  // An account signed back in while its process was stopping: the process that starts once that one has gone.
+  const restarts = new Map<string, Promise<RunningAccount>>()
 
   /** The account's key: made once, kept only sealed by the system keychain in the window's own directory. */
   function accountKey(accountId: string): string {
@@ -136,6 +138,12 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
    * written (no process, or its channel already closed) is an error: the account is not signed out.
    */
   async function end(accountId: string, signOut: boolean): Promise<void> {
+    // Signed back in while stopping: the end is the restarted process's, once it has said whether it serves.
+    const restart = restarts.get(accountId)
+    if (restart) {
+      await restart.catch(() => undefined)
+      return end(accountId, signOut)
+    }
     const entry = entries.get(accountId)
     if (!entry) {
       if (signOut) throw new Error(`No process of account ${accountId} is running, so it was not signed out`)
@@ -174,8 +182,17 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
    * serve keeps its control channel: it is stopped as any other (sign-out, stop, quit), so a sign-out still reaches it.
    */
   function ensure(accountId: string): Promise<RunningAccount> {
+    const waiting = restarts.get(accountId)
+    if (waiting) return waiting
     const known = entries.get(accountId)
-    if (known?.ending) return known.ending.then(() => ensure(accountId))
+    if (known?.ending) {
+      const restart = known.ending.then(() => {
+        restarts.delete(accountId)
+        return ensure(accountId)
+      })
+      restarts.set(accountId, restart)
+      return restart
+    }
     if (known) return known.ready
     let entry: Entry
     try {
@@ -192,9 +209,15 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   return {
     ensure,
 
-    /** The account's process as it comes up, when one is running or starting; null when there is none. Starts nothing. */
+    /**
+     * The account's process as it comes up: the one running or starting, or the one to start once the one stopping has
+     * gone; never the one stopping. Null when there is none. Starts nothing.
+     */
     ready(accountId: string): Promise<RunningAccount> | null {
-      return entries.get(accountId)?.ready ?? null
+      const restart = restarts.get(accountId)
+      if (restart) return restart
+      const known = entries.get(accountId)
+      return known && !known.ending ? known.ready : null
     },
 
     /** Stops the account's process; its sign-in and data stay for its next start. */
