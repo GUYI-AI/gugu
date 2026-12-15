@@ -543,6 +543,47 @@ describe('who sits in a room', () => {
         expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
       } finally { stop() }
     })
+
+    it('one nobody holds is ranked when the event came, not when its write ran: a read asked after it wins though the write waited', async () => {
+      seats(1, 'me', 'ann')
+      backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png') // renamed: the seat event below is from before
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1'])
+      await rosterCell('me', 'g1')
+      expect(identity('bob')).toBeUndefined()
+      const block = Promise.withResolvers<void>()
+      try {
+        const busy = at!.repository.transaction(() => block.promise) // an unrelated write is slow
+        seat(2, { display_name: 'Codex 1', avatar: null })
+        await wait(200)
+        const { readPeopleInto } = await import('../../../../../apps/desktop/src/lib/account/readPeopleInto')
+        const read = readPeopleInto(at!.repository, ['bob'])
+        await wait(200)
+        block.resolve(); await busy; await read
+        await wait(1_000)
+        expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+      } finally { block.resolve(); stop() }
+    })
+
+    it('one nobody holds, a read of them under way when an older event brings them: the read fills the cell', async () => {
+      seats(1, 'me', 'ann')
+      backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1'])
+      await rosterCell('me', 'g1')
+      const gate = Promise.withResolvers<void>()
+      try {
+        backend.peopleGate = gate.promise
+        const { readPeopleInto } = await import('../../../../../apps/desktop/src/lib/account/readPeopleInto')
+        const read = readPeopleInto(at!.repository, ['bob']) // the server says tim
+        await wait(200)
+        seat(2, { display_name: 'Codex 1', avatar: null }) // from before the rename
+        await wait(1_000)
+        backend.peopleGate = null; gate.resolve(); await read
+        await wait(1_000)
+        expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+      } finally { gate.resolve(); stop() }
+    })
   })
 
   describe('the account\'s roster version never goes down (@@@roster-floor-kept)', () => {

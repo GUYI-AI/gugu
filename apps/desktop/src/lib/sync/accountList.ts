@@ -10,8 +10,8 @@ import { nativePersonalPublicationChannel } from '../../session/shared/core/sess
 import { readAliasChange, readIdentityRemoval, readRevisionResourceKey, type AccountRevisionOperation } from '../account/accountEvents'
 import { followAccountEvents } from '../account/followAccountEvents'
 import { createAccountLog, headOf, PAGE, type AccountListeners } from '../account/accountLog'
-import type { Identity, PeopleAsk } from '../account/displayIdentity'
-import { readPeopleInto } from '../account/readPeopleInto'
+import { askPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
+import { isBeingRead, readPeopleInto } from '../account/readPeopleInto'
 import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
 import { ownedAgents, placeOwnedAgents } from '../ownedAgents'
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBridge'
@@ -148,14 +148,14 @@ export function createAccountList(at: {
     for (const id of ids) if (!held[id]) owed.add(id)
     readOwed()
   }
-  /** People an event carries (a roster seat, a row of my list): stored, as of now, when I do not hold them; one I hold who
-   * looks other there is read by id, as the event may be older than what I hold. */
+  /** People an event carries (a roster seat, a row of my list): stored, as of now, when I do not hold them and no read of them
+   * is under way; one I hold who looks other there is read by id, as the event may be older than what I hold. */
   const heard = (rows: readonly Identity[]): Promise<void> => {
     const held = imSelectors.identitiesById(repository.snapshot())
     for (const row of rows) { const was = held[row.id]; if (was && (was.display_name !== row.display_name || was.avatar !== row.avatar)) owed.add(row.id) }
     readOwed()
-    const fresh = rows.filter(row => !held[row.id])
-    return fresh.length ? people(fresh) : Promise.resolve()
+    const fresh = rows.filter(row => !held[row.id] && !isBeingRead(row.id))
+    return fresh.length ? people(fresh, askPeople()) : Promise.resolve()
   }
 
   // ── What I read ──────────────────────────────────────────────────────────
