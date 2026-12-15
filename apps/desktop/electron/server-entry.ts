@@ -267,6 +267,35 @@ async function runDeployedAccount(args: string[]): Promise<void> {
   await runAccount(userId, path.join(serverHome, 'accounts', userId))
 }
 
+/**
+ * @@@desktop-account - The desktop window runs each signed-in account's sessions in a process of the server's shape:
+ * this command, started by the window with one JSON line on stdin `{ account, key, grant? }` (never argv or the
+ * environment). `key` is the account's 32-byte secret key, which the window keeps sealed by the system keychain;
+ * `grant` is an approved sign-in request, redeemed once when this account has no session of its own yet. The process
+ * is the desktop's own device (GUGU_DESKTOP_ACCOUNT, deviceHostInfo.ts) and the window is its supervisor.
+ */
+async function runDesktopAccount(): Promise<void> {
+  const { readFirstStdinLine, redeemDesktopGrant } = await import('./server/server-login')
+  const input = parseDesktopAccountInput(await readFirstStdinLine())
+  process.env.GUGU_DESKTOP_ACCOUNT = '1'
+  serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
+  const directory = path.join(serverHome, 'accounts', input.account)
+  ensurePrivateDir(path.join(directory, 'data'))
+  if (input.grant) {
+    applyAccountEnv(input.account, process.env, directory)
+    await redeemDesktopGrant(input.grant, input.account)
+  }
+  await runAccount(input.account, directory)
+}
+
+function parseDesktopAccountInput(line: string): { account: string; key: string; grant?: string } {
+  const input = JSON.parse(line) as Record<string, unknown>
+  if (typeof input.account !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(input.account)) throw new Error('desktop-account: no account id')
+  if (typeof input.key !== 'string') throw new Error('desktop-account: no secret key')
+  if (input.grant !== undefined && typeof input.grant !== 'string') throw new Error('desktop-account: malformed grant')
+  return { account: input.account, key: input.key, ...(input.grant ? { grant: input.grant } : {}) }
+}
+
 async function startServerService(): Promise<void> {
   const { restartServerAfterLogin } = await import('./server/server-service')
   restartServerAfterLogin(out)
@@ -439,6 +468,7 @@ const commands = new Map<string, (args: string[]) => void | Promise<void>>([
   ['prepare-install', prepareServerInstall],
   ['run', runServerSupervisor],
   ['run-account', runDeployedAccount],
+  ['desktop-account', runDesktopAccount],
   ['start', startServerService],
   ['login', async args => process.exit(await (await import('./server/server-login')).runServerLogin(undefined, args))],
   ['logout', logoutServerAccount],

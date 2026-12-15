@@ -120,7 +120,7 @@ type Out = (line: string) => void
 const defaultOut: Out = (l) => process.stdout.write(`${l}\n`)
 
 /** 从标准输入读第一行(桌面递进来的 device_code)。读到 EOF 还没有换行也算。 */
-async function readFirstStdinLine(): Promise<string> {
+export async function readFirstStdinLine(): Promise<string> {
   let buffered = ''
   for await (const chunk of process.stdin) {
     buffered += String(chunk)
@@ -129,6 +129,24 @@ async function readFirstStdinLine(): Promise<string> {
     if (buffered.length > 4096) break
   }
   return buffered.trim()
+}
+
+/**
+ * The desktop window's account process (`desktop-account`): the window asked server-login/grant for an approved request
+ * as the signed-in person; this process redeems it for a session chain of its own (never the window's refresh token,
+ * which rotates). The account it names must be the one the window started this process for.
+ */
+export async function redeemDesktopGrant(deviceCode: string, accountId: string): Promise<void> {
+  if (!/^[A-Za-z0-9_-]{16,256}$/.test(deviceCode)) throw new Error('The desktop handed no valid sign-in grant')
+  const polled = await postJson(functionsUrl('/poll'), { device_code: deviceCode })
+  if (polled.status !== 200 || typeof polled.data.token_hash !== 'string') {
+    throw new Error(`The sign-in grant was refused: ${String(polled.data.error ?? `http_${polled.status}`)}`)
+  }
+  const tokens = await exchangeTokenHash(polled.data.token_hash, String(polled.data.type ?? 'magiclink'))
+  const userId = userIdFromSupabaseAccessToken(tokens.accessToken)
+  if (userId !== accountId) throw new Error('The sign-in grant is for another account')
+  writeStoredServerSession(tokens)
+  clearSignedOutMark(accountDataDir())
 }
 
 /** 远程隧道暂不开放、交互登录被关掉(install.sh 据此不再补一句「登录没完成」)。 */

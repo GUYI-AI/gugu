@@ -127,4 +127,12 @@ describe('server capability projection', () => {
     expect(readText.mock.calls.every(([path]) => !path.startsWith('/fixture/'))).toBe(true)
     expect(statfs).not.toHaveBeenCalled()
   })
+
+  // The desktop's account process runs on the server entry but is the desktop's own device.
+  it('reports the desktop account process as the desktop', () => {
+    const { info, statfs } = resolveFixture(new Map(), { GUGU_DESKTOP_ACCOUNT: '1' })
+    expect(info.host_kind).toBe('desktop')
+    expect(info).not.toHaveProperty('runs_as_root')
+    expect(statfs).not.toHaveBeenCalled()
+  })
 })

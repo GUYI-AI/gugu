@@ -37,7 +37,7 @@ import {
   type DeviceCommandTableClient,
   type ProcessDeviceCommandResult,
 } from './deviceCommands'
-import { resolveDeviceHostInfo } from './deviceHostInfo'
+import { isServerDevice, resolveDeviceHostInfo } from './deviceHostInfo'
 import { registerGuguDevice, type DeviceRegistrationClient } from './deviceRegistration'
 import { readServerConnectVia } from './serverConnectVia'
 import { machineDisplayName } from '../device/machineDisplayName'
@@ -399,7 +399,7 @@ async function resolveLocalDeviceIdentity(
     throw new Error('resolveLocalDeviceIdentity requires heartbeatClient — cloud is the source of truth')
   }
   const env = options.env ?? process.env
-  const isServer = env.GUGU_SERVER_MODE === '1'
+  const isServer = isServerDevice(env)
   const timeouts = resolveDeviceOperationTimeouts(options.operationTimeouts)
   const machineId = await runDeviceOperation(
     'device machine identifier',
@@ -458,7 +458,7 @@ async function resolveMachineIdentifier(
     if (value) return value
     throw new Error('Machine identifier override returned an empty value')
   }
-  if (env.GUGU_SERVER_MODE === '1') return serverInstallationId(env, signal)
+  if (isServerDevice(env)) return serverInstallationId(env, signal)
   return cachedMachineHardwareIdentifier(signal)
 }
 
