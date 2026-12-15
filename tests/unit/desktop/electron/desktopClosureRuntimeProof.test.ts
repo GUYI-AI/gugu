@@ -3,7 +3,7 @@ import { requireClosureRuntimeProof, type ClosureRuntimeProof } from '../../../.
 import type { EnginePidRecord } from '../../../../apps/desktop/electron/enginePidReap'
 
 const record = (ownerMainPid: number, agentUserId = 'agent-A'): EnginePidRecord => ({ ownerMainPid, agentUserId, pgid: 200,
-  engineId: 'codex-app-server', conversationId: 'session', threadRootId: null, cwd: '/controlled', command: 'node', args: [], startedAt: 1 })
+  engineId: 'codex-app-server', conversationId: 'session', cwd: '/controlled', command: 'node', args: [], startedAt: 1 })
 function proof(rows: EnginePidRecord[], alive: number[]): ClosureRuntimeProof {
   return { currentMainPid: 100, ownerAgentIds: async owner => new Set([`agent-${owner}`]), records: async () => rows,
     foreignAgentIds: async () => new Set(['agent-B']),

@@ -10,10 +10,11 @@
 //
 // 这里还取一次那一页的 feed,但**不是为了拿内容**,是为了回答两个问题:
 // 这一版有没有说明(没有就别带他去),以及它的锚点是哪个。
+import { Capacitor } from '@capacitor/core'
 import { platform } from '../../platform'
 import { replica } from '../replica'
 
-declare const __GUGU_CHANGELOG_URL__: string
+declare const __GUGU_CHANGELOG_URLS__: { android: string; ios: string }
 
 const RELEASE_NOTES_SEEN_KEY = 'gugu:releaseNotes:lastSeenVersion'
 
@@ -145,6 +146,15 @@ function parseChangelog(raw: unknown): ChangelogEntry[] {
     }))
 }
 
+/**
+ * 没有宿主桥时取哪一份:iOS 壳取 ios 那份,Android 壳与 web 取 android 那份。
+ * 两个壳装的是同一份 web 产物,所以按运行时的 Capacitor 平台挑,❌ 不在构建期定。
+ */
+export function phoneChangelogUrl(capacitorPlatform: string): string {
+  if (typeof __GUGU_CHANGELOG_URLS__ !== 'object' || __GUGU_CHANGELOG_URLS__ === null) return ''
+  return capacitorPlatform === 'ios' ? __GUGU_CHANGELOG_URLS__.ios : __GUGU_CHANGELOG_URLS__.android
+}
+
 /** 去官网取一次 feed;取不到就抛错(❌ 吞成 null / 空表:「这次没取到」≠「没有更新说明」)。 */
 async function fetchChangelog(): Promise<ChangelogEntry[]> {
   // @@@5758 桌面端**必须由主进程去取**:渲染层的 origin 是 gugu-app://app,对站点是跨源。
@@ -158,8 +168,8 @@ async function fetchChangelog(): Promise<ChangelogEntry[]> {
     if (raw === null || raw === undefined) throw new Error('The host could not fetch the release notes feed')
     return parseChangelog(raw)
   }
-  // 没有宿主桥 = web / 移动端,它们的 origin 是普通 https,照旧自己取(烘的是 android 那一份)。
-  const url = typeof __GUGU_CHANGELOG_URL__ === 'string' ? __GUGU_CHANGELOG_URL__ : ''
+  // 没有宿主桥 = web / 移动端,它们的 origin 是普通 https,照旧自己取。
+  const url = phoneChangelogUrl(Capacitor.getPlatform())
   if (!url) throw new Error('This build has no release notes feed')
   const res = await fetch(url, { cache: 'no-cache' })
   if (!res.ok) throw new Error(`Release notes feed: HTTP ${res.status}`)

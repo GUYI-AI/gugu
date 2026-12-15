@@ -18,8 +18,12 @@ export function computeCheckBucket(check: CheckRun): CheckRunBucket {
   }
   if (!conclusion || conclusion === 'NEUTRAL') return 'skipping';
   if (conclusion === 'SUCCESS') return 'pass';
-  if (conclusion === 'FAILURE' || conclusion === 'TIMED_OUT' || conclusion === 'ACTION_REQUIRED')
-    return 'fail';
+  if (
+    conclusion === 'FAILURE' ||
+    conclusion === 'STARTUP_FAILURE' ||
+    conclusion === 'TIMED_OUT' ||
+    conclusion === 'ACTION_REQUIRED'
+  ) return 'fail';
   if (conclusion === 'CANCELLED' || conclusion === 'STALE') return 'cancel';
   if (conclusion === 'SKIPPED') return 'skipping';
   return 'skipping';

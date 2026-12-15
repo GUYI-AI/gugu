@@ -16,6 +16,22 @@ final class GuguIOSHostService {
         func observe(_ value: @escaping ([String: Any]) -> Void) { lock.lock(); defer { lock.unlock() }; listener = value }
         func emit(_ value: [String: Any]) { lock.lock(); let callback = listener; lock.unlock(); callback?(value) }
     }
+    /// The session host this phone's own page opens its windows on, bound to one owner binding (a new binding, a new host):
+    /// its calls are the local owner's, its pushes go to the page as `hostFrame`.
+    private final class LocalSessions {
+        private let lock = NSLock()
+        private var current: (binding: GuguIOSHostBinding, host: GuguIOSSessionHost)?
+        var frames: (([String: Any]) -> Void)?
+        func host(_ binding: GuguIOSHostBinding, protocolVersion: Int, invoke: @escaping GuguIOSSessionHost.Invoke) -> GuguIOSSessionHost {
+            lock.lock(); defer { lock.unlock() }
+            if let current, current.binding == binding { return current.host }
+            current?.host.close()
+            let host = GuguIOSSessionHost(protocolVersion: protocolVersion, invoke: invoke)
+            current = (binding, host)
+            return host
+        }
+        func changed() { lock.lock(); let host = current?.host; lock.unlock(); host?.changed() }
+    }
     let backend: GuguIOSNativeBackend
     let adapter: GuguIOSHostAdapter
     private let ownerAccess: GuguIOSOwnerAccess
@@ -23,6 +39,7 @@ final class GuguIOSHostService {
     private let retirementCleanup: GuguIOSRetirementCleanup?
     private let retirementAuthorization: GuguIOSRetirementCleanup.Authorize?
     private let events = StateEvents()
+    private let localSessions = LocalSessions()
 
     init(root: URL, runtime: GuguPackagedRuntime, lifecycle: GuguIOSHostLifecycle, ownerAccess: GuguIOSOwnerAccess,
          configuration: GuguIOSBackendConfiguration, credentials: @escaping GuguIOSCloudBroker.Credentials,
@@ -33,16 +50,17 @@ final class GuguIOSHostService {
         self.retirementAuthorization = retirementAuthorization
         retirementCleanup = try retirementAuthorization.map { try GuguIOSRetirementCleanup(root: root, configuration: configuration, authorize: $0, send: brokerSend) }
         self.ownerAccess = ownerAccess; metadata = deviceMetadata
-        let router = RemoteRouter(), events = self.events
+        let router = RemoteRouter(), events = self.events, localSessions = self.localSessions
         backend = try GuguIOSNativeBackend(root: root, runtime: runtime, lifecycle: lifecycle, ownerAccess: ownerAccess,
             configuration: configuration, credentials: credentials, executor: executor,
             remoteInvoke: { expected, channel, args, id, done in router.invoke(expected, channel, args, id, done) },
-            event: { events.emit($0) }, brokerSend: brokerSend, socketFactory: socketFactory, modelTransport: modelTransport)
+            event: { events.emit($0); localSessions.changed() }, brokerSend: brokerSend, socketFactory: socketFactory, modelTransport: modelTransport)
         adapter = GuguIOSHostAdapter(root: root.appendingPathComponent("host-calls"), backend: backend,
             currentIdentity: { try? ownerAccess.ownerBinding() }, requireOwnerUI: { try ownerAccess.requireLocalOwnerUI() })
         router.adapter = adapter
     }
     func observeState(_ listener: @escaping ([String: Any]) -> Void) { events.observe(listener) }
+    func observeFrames(_ listener: @escaping ([String: Any]) -> Void) { localSessions.frames = listener }
     func configure(_ options: [String: Any], completion: @escaping ([String: Any]) -> Void) {
         do {
             try Self.keys(options, allowed: ["expectedBinding", "device"])
@@ -80,6 +98,16 @@ final class GuguIOSHostService {
             let expected = try Self.expected(options)
             guard let id = options["id"] as? String, let channel = options["channel"] as? String, let args = options["args"] as? [Any] else { throw Self.failure("invalid_args", "Original host-call ID, channel and arguments are required") }
             guard try ownerAccess.ownerBinding() == expected else { throw Self.failure("stale_context", "Original native host-call binding changed") }
+            if channel.hasPrefix("taskhost.") {
+                let adapter = self.adapter, frames = localSessions
+                let host = localSessions.host(expected, protocolVersion: backend.sessionHostProtocol) { channel, args, id, done in
+                    adapter.hostCall(ownerId: expected.ownerId, id: id, channel: channel, args: args, origin: .localOwnerUI, expectedBinding: expected, completion: done)
+                }
+                host.handle(channel, args.first ?? NSNull(), owner: "local-owner-ui", publish: { frames.frames?(["ownerId": expected.ownerId, "payload": $0]) }) { reply in
+                    completion(reply ?? GuguIOSNativeBackend.replyError(Self.failure("unknown_method", "Host channel is not implemented"), admission: "rejected"))
+                }
+                return
+            }
             adapter.hostCall(ownerId: expected.ownerId, id: id, channel: channel, args: args, origin: .localOwnerUI, expectedBinding: expected, completion: completion)
         } catch { completion(GuguIOSNativeBackend.replyError(error, admission: "rejected")) }
     }

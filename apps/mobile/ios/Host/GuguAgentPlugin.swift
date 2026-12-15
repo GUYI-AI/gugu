@@ -17,6 +17,7 @@ final class GuguAgentPlugin: CAPPlugin, CAPBridgedPlugin {
     init(service: GuguIOSHostService) {
         self.service = service; super.init()
         service.observeState { [weak self] state in DispatchQueue.main.async { self?.notifyListeners("hostState", data: state) } }
+        service.observeFrames { [weak self] frame in DispatchQueue.main.async { self?.notifyListeners("hostFrame", data: frame) } }
     }
     private func settle(_ call: CAPPluginCall, _ value: [String: Any]) {
         if let error = value["error"] as? [String: Any] { call.reject(error["message"] as? String ?? "Native host failed", error["code"] as? String ?? "host_failed") }

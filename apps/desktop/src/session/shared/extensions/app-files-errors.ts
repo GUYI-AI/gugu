@@ -1,5 +1,6 @@
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi';
 import type { ErrorDetail } from './bridge-protocol';
+import { transferBudgetFull } from '@gugu/core/cloud/transferBudget';
 
 /** Bytes that do not match their pinned sha256 reach no App: the read fails with the code, nothing of it delivered. */
 export const integrityRefusal = (error: unknown) => new AppFileError('failed', error instanceof Error ? `${error.message}: nothing of this file was read` : 'integrity_failed');
@@ -93,6 +94,7 @@ const ATTACHMENTS_CODES: Readonly<Record<string, AppFileError['code']>> = {
 /** The code a refusal keeps on its way out: the door's own, or what attachments/* said; anything else failed. */
 export function refusalCode(error: unknown): AppFileError['code'] {
   if (error instanceof AppFileError) return error.code;
+  if (transferBudgetFull(error)) return 'unavailable';
   if (error instanceof AttachmentsError) return FOLDER_CODES[error.code] ?? ATTACHMENTS_CODES[error.code] ?? 'failed';
   return 'failed';
 }
@@ -100,5 +102,8 @@ export function refusalCode(error: unknown): AppFileError['code'] {
 /** What a refusal carries besides its code: its own detail, or a folder rule's as attachments/* passed it on. */
 export function refusalDetail(error: unknown): ErrorDetail | undefined {
   if (error instanceof AppFileError) return error.detail;
+  // A used-up transfer allowance (`@@@transfer-full`): which one, as `bridgeFailure` says it.
+  const full = transferBudgetFull(error);
+  if (full) return { reason: 'transfer-full', ...full };
   return error instanceof AttachmentsError ? folderRuleDetail(error.code, error.details) : undefined;
 }

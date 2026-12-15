@@ -10,7 +10,7 @@ import { openConversation, refreshStoredRange, type OpenedConversation } from '.
 import { seedCacheFromDisk } from './chatDiskWindow'
 import { readMessagePage } from '../lib/messageIngest'
 import { conversationOpened, heldConversationEv, reopenConversation } from '../lib/conversationChannel'
-import { messageWindow, setMessageWindow } from '../lib/messageWindows'
+import { messageWindow } from '../lib/messageWindows'
 
 import { ChatWindowCache } from './chatWindowCache'
 import type { ChatHistoryWindow, FetchHistoryPage } from './chatHistoryWindow'
@@ -67,7 +67,7 @@ export async function openConversationWindow(options: {
   commit: (rows: MessageItem[], hasMoreOlder: boolean) => void
 }): Promise<OpenedConversation> {
   const { chatId, userId, cache, observer } = options
-  const stale = () => new DOMException(`Chat ${chatId} is no longer observed`, 'AbortError')
+  const stale = () => unwanted(chatId)
   const repository = await options.getRepository()
   if (!observer.current()) throw stale()
   const disk = seedCacheFromDisk(cache, repository, chatId)
@@ -81,15 +81,21 @@ export async function openConversationWindow(options: {
   return opened
 }
 
+/** The window gave the read up: the same AbortError a closed conversation's open ends with. */
+const unwanted = (chatId: string) => new DOMException(`Chat ${chatId} is no longer observed`, 'AbortError')
+
 /**
  * @@@one-page-read — one page of the main stream, either way (older: below `beforeSeq`, newer: above `afterSeq`): the
  * stored rows when a stored range covers it and the conversation's attached channel holds it; a range behind that number
  * first reads what changed in the span since (changed_in, @@@range-ev). Uncovered, or the conversation not open: the
- * network. A conversation still opening (its open_chat confirms the stored ranges) is waited for.
+ * network. A conversation still opening (its open_chat confirms the stored ranges) is waited for. A window that no longer
+ * wants the page (`current`: closed, or another read replaced this one while it waited) sends nothing to the network.
  */
-async function readHistoryPage(userId: string, chatId: string, page: { beforeSeq?: number; afterSeq?: number; limit: number }): Promise<MessageItem[]> {
+async function readHistoryPage(userId: string, chatId: string, page: { beforeSeq?: number; afterSeq?: number; limit: number },
+  current: () => boolean = () => true): Promise<MessageItem[]> {
   await conversationOpened(userId, chatId)
   const local = await readMessagePage(userId, { chatId, ...page })
+  if (!current()) throw unwanted(chatId)
   const held = heldConversationEv(userId, chatId)
   if (local.covered && held !== null) {
     const first = local.rows[0]
@@ -110,32 +116,22 @@ export async function readMainMessageAt(userId: string, chatId: string, seq: num
 
 /** The existing history controller owns both primary and scoped pagination. */
 export function fetchChatHistoryPage(userId: string): FetchHistoryPage {
-  return (chatId, way, cursor, limit) => readHistoryPage(userId, chatId,
-    way === 'older' ? { beforeSeq: cursor, limit } : way === 'newer' ? { afterSeq: cursor, limit } : { limit })
+  return (chatId, way, cursor, limit, current) => readHistoryPage(userId, chatId,
+    way === 'older' ? { beforeSeq: cursor, limit } : way === 'newer' ? { afterSeq: cursor, limit } : { limit }, current)
 }
 
 export function restoreChatHistoryAnchor(window: ChatHistoryWindow, userId: string, messageId: string): Promise<boolean> {
-  return window.restoreAnchor(async (chatId) => {
+  return window.restoreAnchor(async (chatId, current) => {
     const stored = (await readMessagePage(userId, { ids: [messageId], limit: 1 })).rows[0]
+    if (!current()) throw unwanted(chatId)
     const anchor = stored?.chat_id === chatId ? stored : await chatService.getMessageById(messageId, userId)
     if (!anchor || anchor.chat_id !== chatId || anchor.thread_root_id) throw new Error('Saved conversation message is no longer available')
     const [older, newer] = await Promise.all([
-      readHistoryPage(userId, chatId, { beforeSeq: anchor.seq + 1, limit: 20 }),
-      readHistoryPage(userId, chatId, { afterSeq: anchor.seq, limit: 20 }),
+      readHistoryPage(userId, chatId, { beforeSeq: anchor.seq + 1, limit: 20 }, current),
+      readHistoryPage(userId, chatId, { afterSeq: anchor.seq, limit: 20 }, current),
     ])
     const messages = mergeMessagesById(older, newer, chatId)
     if (!messages.some((row) => row.id === messageId)) throw new Error('Saved conversation message is no longer visible')
     return { messages, hasNewer: newer.length === 20 }
   })
-}
-
-/** Paint the bounded local thread before its ordinary network revalidation. The caller owns its race guard. */
-export async function fetchThreadMessages(chatId: string, rootId: string, userId: string,
-  publishLocal: (rows: MessageItem[]) => void): Promise<MessageItem[]> {
-  const local = await readMessagePage(userId, { chatId, threadRootId: rootId, limit: 100 })
-  if (local.rows.length) {
-    setMessageWindow(userId, chatId, rootId, local.rows)
-    publishLocal(local.rows)
-  }
-  return chatService.getThreadMessages(chatId, rootId, userId, 100)
 }

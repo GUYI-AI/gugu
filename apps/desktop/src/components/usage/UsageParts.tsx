@@ -88,7 +88,11 @@ export function ModelBadge({ model, icon }: { model: string; icon?: ReactNode })
   return (
     <span className="na-badge" role="button" tabIndex={0} title={copied ? t('usage.na.copied') : model}
       onClick={() => { void platform.writeClipboardText(model).then(() => setCopied(true), () => {}) }}
-      onKeyDown={(e) => { if (e.key === 'Enter') void platform.writeClipboardText(model).then(() => setCopied(true), () => {}) }}>
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return
+        event.preventDefault()
+        if (!event.repeat) event.currentTarget.click()
+      }}>
       {glyph ? <span className="na-badge-icon">{glyph}</span> : <span className="na-badge-dot" style={swatch(stringToColor(model))} />}
       <span className="na-badge-label">{model}</span>
     </span>

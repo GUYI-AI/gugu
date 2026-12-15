@@ -72,8 +72,8 @@ async function draw({ attachAt, older = false, receipt = true }: { attachAt: Att
           { kind: 'message', id: 'host-answer', seq: 3, role: 'assistant', text: finalText },
         ],
       };
-      const paint = () => {
-        const snap = timeline.getSnapshot({ limit: 100 });
+      const paint = async () => {
+        const snap = (await timeline.getSnapshot({ limit: 100 }));
         const { settled, active } = splitActiveTurn(snap.turns, snap.runtime?.activeTurnId);
         return [...settled, ...(active ? [active] : [])].flatMap(turn => turn.items.flatMap(item => {
           if (item.kind === 'message') {
@@ -99,15 +99,15 @@ async function draw({ attachAt, older = false, receipt = true }: { attachAt: Att
         timeline.syncInserts(places.list());
       });
       if (opened === 0) {
-        trace.push(paint());
+        trace.push((await paint()));
         const throughBatch = await read(5);
         stream.push(throughBatch.ops.slice(before));
       }
-      trace.push(paint());
+      trace.push((await paint()));
       timeline.syncActiveTurn({ ...running, items: [...running.items, {
         kind: 'execute-tool-call', id: 'group-reply', seq: 4, toolCallId: groupReplyId, title: 'message_send', status: 'done',
       }] });
-      return [...trace, paint()];
+      return [...trace, (await paint())];
     } finally {
       timeline.dispose();
     }

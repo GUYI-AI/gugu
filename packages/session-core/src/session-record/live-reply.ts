@@ -17,7 +17,7 @@ export function liveReplyOf(turn: TranscriptTurn | null): SessionLiveReply | nul
   const delivery = readDeliveryEnvelope(input.text);
   if (!delivery || delivery.segments.length !== 1) return null;
   const facts = delivery.segments[0]?.facts;
-  if (facts?.route !== 'chat' || !facts.messageId || facts.thread) return null;
+  if (facts?.route !== 'chat' || !facts.messageId) return null;
   const item = replyItems(turn).at(-1);
   if (item && 'toolCallId' in item && item.status !== 'error') {
     const send = replySend(item, facts);

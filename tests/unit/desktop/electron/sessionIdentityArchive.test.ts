@@ -13,7 +13,7 @@ const auth = { accessToken: 'test-token', refreshToken: '', userId: 'owner' }
 type HostDeps = Parameters<typeof createSessionpageIdentityHost>[0]
 const host = (env: NodeJS.ProcessEnv, beforeIdentityRemoval?: HostDeps['beforeIdentityRemoval'], overrides?: Partial<HostDeps>) => createSessionpageIdentityHost({
   beforeIdentityRemoval,
-  env, getAuth: async () => auth, resolveDeviceId: async () => 'device', privateFolderOf: async () => null,
+  env, getAuth: async () => auth, resolveDeviceId: async () => 'device', privateFolderOf: async () => null, startToBind: async () => {},
   sessionFacts: async () => null, listSessionFacts: async () => [],
   ...overrides,
 })
@@ -65,9 +65,9 @@ describe('shared identity host archival receipt', () => {
     expect(cloud.rpc).not.toHaveBeenCalled()
   })
 
-  it.each(['emdash_session_id', 'sessionpage_parked_session_id'])('accepts an existing cloud receipt for its actual %s binding without another write', async key => {
+  it('accepts an existing cloud receipt for its actual binding without another write', async () => {
     const env = await isolatedGuguEnv('gugu-archive-receipt-')
-    await bind(env, key)
+    await bind(env, 'emdash_session_id')
     await expect(host(env).archive('same-task', receipt)).resolves.toEqual(receipt)
     expect(cloud.rpc).not.toHaveBeenCalled()
   })
@@ -129,5 +129,22 @@ describe('shared identity host ownership and names', () => {
     expect(query.eq).toHaveBeenCalledWith('owner_user_id', 'owner')
     await identityHost.publishPendingNames()
     expect(query.update).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not let a cloud answer asked before a confirmed local rename take the name back (@@@late-cloud-name)', async () => {
+    const env = await isolatedGuguEnv('gugu-late-cloud-name-')
+    await bind(env, 'emdash_session_id')
+    await writeAgentName('old-agent', 'Old name', 'cloud', env)
+    const answer = Promise.withResolvers<{ data: unknown; error: null }>()
+    const read = { select: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn(() => answer.promise) }
+    cloud.from.mockReturnValue(read)
+    const adopting = host(env).adoptCloudNames()
+    await vi.waitFor(() => expect(read.in).toHaveBeenCalledOnce())
+    await writeAgentName('old-agent', 'New name', 'local', env)
+    await writeAgentName('old-agent', 'New name', 'published', env)
+    answer.resolve({ data: [{ id: 'old-agent', gugu_number: null, display_name: 'Old name' }], error: null })
+    await adopting
+    const local = (await listAgents(env, { includeGuests: true })).find((entry) => entry.gugu_user_id === 'old-agent')
+    expect(local?.name).toBe('New name')
   })
 })

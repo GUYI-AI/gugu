@@ -30,19 +30,16 @@ export interface SessionpagePlatformHooksOptionsDeps {
   authProvider: () => RuntimeAuthProvider | null
   /** The callback's `sessionpageIdentityDeps`, a const declared before the construction. */
   provisionDeps: SessionpagePlatformHooksOptions['provisionDeps']
-  /** The callback's `sessionpageProvisionDeps`, a const declared after the construction: the thunk main.ts always passed. */
-  ptyProvisionDeps: NonNullable<SessionpagePlatformHooksOptions['ptyProvisionDeps']>
   /** main.ts `let sessionpagePlatformRecovery`: assigned after the construction, so read on each callback. */
   sessionpagePlatformRecovery: () => SessionpagePlatformRecoveryCoordinator | null
 }
 
 /** The options object `createSessionpagePlatformHooks` receives in main.ts; the callbacks run later. */
 export function sessionpagePlatformHooksOptions(deps: SessionpagePlatformHooksOptionsDeps): SessionpagePlatformHooksOptions {
-  const { authProvider, provisionDeps, ptyProvisionDeps, sessionpagePlatformRecovery } = deps
+  const { authProvider, provisionDeps, sessionpagePlatformRecovery } = deps
   return {
     authProvider,
     provisionDeps,
-    ptyProvisionDeps,
     // 两家 detachedInference 拓扑各自回答自己那台推理进程;一条 conversation 只属于其中一家。
     inferenceProcessLive: (sessionId) =>
       codexPtyProvisioning.hasLiveSession(sessionId)

@@ -34,7 +34,7 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
  */
 const OPENCODE_VERSION_LINE = /^(?:opencode\s+)?v?\d+\.\d+\.\d+\s*$/;
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
-import { opencodeCatalogProbeOverlay, opencodeIs2x } from '../../helpers/opencode-family-catalog-probe';
+import { opencodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
 import { opencodeScopedMcpAdapter } from './mcp-scopes';
 import { icon } from './icon';
 import { opencodeSubscription } from './subscription';
@@ -274,18 +274,18 @@ export const provider = registerPluginBehavior(plugin, {
     },
   },
   prompt: {
+    // The terminal runs 2.x only (its runtime floor): its first message and every later one go through the plugin.
     buildCommand: (ctx) => {
-      const is2x = opencodeIs2x(ctx.harnessVersion);
       // The permission mode and the model are in the session's config (`tuiConfigDialect`): 2.x has no flag for either.
       return buildStandardCommand(ctx, {
         // 2.x otherwise joins the machine's shared server, which has another session's config.
-        defaultArgs: is2x ? ['--standalone'] : [],
+        defaultArgs: ['--standalone'],
         extraEnv: {
           ...(ctx.isResuming && ctx.providerSessionId ? { [OPENCODE_RESUMED_SESSION_ENV]: ctx.providerSessionId } : {}),
-          ...(is2x && !ctx.isResuming && ctx.initialPrompt ? { [OPENCODE_FIRST_PROMPT_ENV]: ctx.initialPrompt } : {}),
+          ...(!ctx.isResuming && ctx.initialPrompt ? { [OPENCODE_FIRST_PROMPT_ENV]: ctx.initialPrompt } : {}),
         },
-        // 2.x: the status plugin sends it.
-        initialPromptFlag: is2x ? undefined : '--prompt',
+        // The status plugin sends it (see FIRST_PROMPT_CONTENT).
+        initialPromptFlag: undefined,
         resumeFlag: '--session',
         cliSessionIdFlag: '--session',
         cliSessionIdOnResumeOnly: true,

@@ -1,3 +1,4 @@
+import { createRequestId } from './request-id';
 import { ok, type Result, type SerializedError, type Unsubscribe } from '@gugu/session-shared';
 import { eventFromUpdate } from '../live/event-stream';
 import { createMutationId, type LiveMutationResult } from '../live/mutations';
@@ -431,11 +432,6 @@ function shouldRetryMutation(error: unknown, attempt: number, maxRetries: number
 function delay(ms: number): Promise<void> {
   if (ms <= 0) return Promise.resolve();
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function createRequestId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
-  return `wire_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
 }
 
 function addMutationId(input: unknown, mutationId: string): unknown {

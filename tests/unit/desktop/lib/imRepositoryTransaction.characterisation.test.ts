@@ -52,7 +52,7 @@ it('preserves a legacy queued send when the cache is cleared', async () => {
     clientMessageId: 'pending', chatId: 'room', senderUserId: accountId,
     payload: {
       content: 'Draft send', contentType: 'text', toUserIds: null, replyToMessageId: null,
-      threadRootId: null, isThreadRoot: false, isWhisper: false,
+      isWhisper: false,
     },
     state: 'pending', attempts: 0, lastError: null, enqueuedAt: stamp, updatedAt: stamp,
   }

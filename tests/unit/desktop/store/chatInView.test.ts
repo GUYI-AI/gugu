@@ -7,7 +7,7 @@ import { act, createElement, useLayoutEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { server as sockets } from '../../../support/realtimeServer'
 import { createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
+import { IDBDatabase, IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { olderDatabase, olderRow } from '../lib/sync/olderBuild'
 import { asked, backend, goOffline, goOnline, push, pushOpen, resetBackend, wait } from '../lib/sync/account'
 
@@ -57,7 +57,47 @@ function Conversation() {
   return null
 }
 
-const settle = (ms = 200) => act(() => wait(ms))
+function observeIdbTurns() {
+  const pending = new Set<Promise<void>>()
+  function track(target: EventTarget, end: string[]): void {
+    const finished = new Promise<void>(resolve => {
+      for (const event of end) target.addEventListener(event, () => resolve(), { once: true })
+    })
+    pending.add(finished)
+    void finished.then(() => pending.delete(finished))
+  }
+  const open = IDBFactory.prototype.open
+  const transaction = IDBDatabase.prototype.transaction
+  const opening = vi.spyOn(IDBFactory.prototype, 'open').mockImplementation(function (this: IDBFactory, ...args: Parameters<typeof open>) {
+    const request = open.apply(this, args)
+    track(request, ['success', 'error'])
+    return request
+  })
+  const transactions = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...args: Parameters<typeof transaction>) {
+    const work = transaction.apply(this, args)
+    track(work, ['complete', 'abort'])
+    return work
+  })
+  return {
+    async drain() {
+      for (;;) {
+        // A transaction's completion can submit the next one. Check after its real event loop turn.
+        await new Promise<void>(resolve => setImmediate(resolve))
+        if (!pending.size) return
+        await Promise.all(pending)
+      }
+    },
+    stop() { opening.mockRestore(); transactions.mockRestore(); pending.clear() },
+  }
+}
+// The clock advances network timers, not fake-indexeddb's real event-loop work. Let work already
+// submitted by this clock tick finish, without adding any virtual time or weakening the assertions.
+let idb: ReturnType<typeof observeIdbTurns>
+const settle = (ms = 200) => act(async () => {
+  await wait(ms)
+  await idb.drain()
+  await wait(0)
+})
 async function front(visible: boolean) {
   Object.defineProperty(document, 'visibilityState', { value: visible ? 'visible' : 'hidden', configurable: true })
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
@@ -69,6 +109,7 @@ const readAll = () => { const { seat, messages } = backend.server.chats.get('g1'
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(async () => {
+  idb = observeIdbTurns()
   resetBackend()
   badges.length = 0
   disk.adapter = createMemoryLocalSyncDb()
@@ -82,7 +123,10 @@ beforeEach(async () => {
   await vi.waitFor(async () => { await settle(); expect(isConversationCurrent('me', 'g1')).toBe(true) }, { timeout: 5_000 })
   asked.length = 0
 })
-afterEach(async () => { harness.cleanup(); await wait(2_000); vi.useRealTimers() })
+afterEach(async () => {
+  try { harness.cleanup(); await settle(2_000) }
+  finally { idb.stop(); vi.useRealTimers() }
+})
 
 describe('the group I am looking at the end of', () => {
   it('its list\'s channel first, its own second: never lit, and read', async () => {

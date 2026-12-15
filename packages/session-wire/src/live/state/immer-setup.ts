@@ -1,4 +1,5 @@
 import { applyPatches, enablePatches, produceWithPatches, setAutoFreeze, type Patch } from 'immer';
+import { isProductionBuild } from '../../util/production-build';
 
 // Enable Immer's RFC-6902 patch recording — required by both produceWithPatches
 // (server side) and applyPatches (client side). Global Immer singleton setting;
@@ -9,13 +10,6 @@ enablePatches();
 // of structurally-shared state into an immediate TypeError rather than a silent
 // drift. Disabled in prod because Object.freeze is O(N) and the invariant
 // (current is only ever replaced, never mutated in place) is enforced by design.
-// Vite's production renderer has no process global. Its build-time flag must
-// take precedence over the Node guard, even when NODE_ENV was also inlined.
-// Native Node consumers retain the same development correctness check.
-setAutoFreeze(!(import.meta.env?.PROD ?? (readNodeEnv() === 'production')));
+setAutoFreeze(!isProductionBuild());
 
 export { applyPatches, produceWithPatches, type Patch };
-
-function readNodeEnv(): string | undefined {
-  return typeof process !== 'undefined' ? process.env['NODE_ENV'] : undefined;
-}

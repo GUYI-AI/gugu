@@ -17,19 +17,18 @@ export function nativeItemId(value: string): NativeItemId {
 }
 
 /**
- * 「已读」写到哪里。云端两种流同一个 RPC(mark_stream_read:主线与 mark_read 同一条 UPDATE,话题写流读位);
+ * 「已读」写到哪里。云端主线读位走 mark_stream_read(与 mark_read 同一条 UPDATE);
  * 本机会话写宿主 journal(桌面与手机共用)。
  */
 export type ReadTarget =
   | { kind: 'main'; chatId: string; seq: ChatSeq }
-  | { kind: 'thread'; chatId: string; rootId: string; seq: ChatSeq }
   | { kind: 'native'; deviceId: string | null; conversationId: string; itemIds: readonly NativeItemId[] }
   /** 发给你的一条消息你看到了:发送方那边的逐条已读(chat.message_deliveries),与读位是两件事。 */
   | { kind: 'receipt'; chatId: string; messageId: string; readerUserId: string }
 
-/** 云端一条流的读位:没有话题根就是主线。 */
-export function cloudReadTarget(chatId: string, rootId: string | null, seq: number): ReadTarget {
-  return rootId ? { kind: 'thread', chatId, rootId, seq: chatSeq(seq) } : { kind: 'main', chatId, seq: chatSeq(seq) }
+/** 云端一条会话的主线读位。 */
+export function cloudReadTarget(chatId: string, seq: number): ReadTarget {
+  return { kind: 'main', chatId, seq: chatSeq(seq) }
 }
 
 async function nativeReadApi(deviceId: string | null) {
@@ -49,11 +48,11 @@ export async function readOwnerNotificationSnapshot(deviceId: string | null, con
  * 云端的读位进发件箱(kind `read`,id 按流):落盘即受理,写不上时本地读位不回滚(它就是事实),跨重启接着推;
  * 同一条流只留最高的那个读位(入队合并)。本机会话的读写宿主 journal,失败照抛。
  */
-export async function writeRead(target: ReadTarget, options: { answered?: boolean } = {}): Promise<void> {
+export async function writeRead(target: ReadTarget, options: { answered?: boolean; queued?: () => void } = {}): Promise<void> {
   if (target.kind === 'native') {
     const api = await nativeReadApi(target.deviceId)
     await api.sessionVisible({ conversationId: target.conversationId, itemIds: [...target.itemIds] })
     return
   }
-  await enqueueRead(target, options.answered)
+  await enqueueRead(target, options.answered, options.queued)
 }

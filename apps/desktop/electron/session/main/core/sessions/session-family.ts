@@ -243,7 +243,7 @@ export async function setSessionParent(
     .from(sessions)
     .where(eq(sessions.id, childId))
     .limit(1);
-  if (!row) throw new Error('session not found on this machine');
+  if (!row) throw Object.assign(new Error('session not found on this machine'), { code: 'session_not_found' });
   const { parentSessionId, parentRemote } = storedParent(parent);
   // 旧写法 `spawnedByRemote.nested` 也是一个父会话事实,改了父会话就不能让它再被读出来。
   const { parentRemote: _previous, ...config } = row.config ?? ({} as NonNullable<typeof row.config>);

@@ -83,7 +83,15 @@ export function deriveAcpAgentStatusActions(
   }
 
   if (next.lifecycle === 'lost') {
-    return isIdleAdapterExit(previous, next) ? [] : [errorAction(next)];
+    if (next.failure?.kind !== 'adapter-exit' || next.failure.interruptedWork === undefined) {
+      return legacyIdleAdapterExit(previous, next) ? [] : [errorAction(next)];
+    }
+    if (next.failure.interruptedWork || !quiescent(next)) return [errorAction(next)];
+    // SessionCell settles the turn before recording transport loss. Its ready snapshot can be
+    // coalesced away: project the actual turn edge, never an error just because the engine left.
+    if (previous && agentWorking(previous)) return liveStatusActions(previous, next);
+    if (next.lastTurnOutcome === 'errored' && previous?.lastTurnOutcome !== 'errored') return [errorAction(next)];
+    return [];
   }
 
   if (next.lifecycle === 'closed') {
@@ -111,9 +119,8 @@ function quiescent(summary: SessionSummary): boolean {
     && backgroundWork(summary) === 0;
 }
 
-// Losing an idle adapter is a transport fact, not a failed task. Keep the recorded successful
-// turn and its unread/done bit. Failed turns/startups and any unfinished work still require attention.
-function isIdleAdapterExit(previous: SessionSummary | undefined, next: SessionSummary): boolean {
+// Old hosts did not preserve pre-close work. Keep their conservative behavior on that wire format.
+function legacyIdleAdapterExit(previous: SessionSummary | undefined, next: SessionSummary): boolean {
   return next.failure?.kind === 'adapter-exit'
     && next.lastTurnOutcome === 'stopped'
     && next.lastStopReason !== null && normalStopReasons.has(next.lastStopReason)

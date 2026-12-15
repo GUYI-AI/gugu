@@ -47,7 +47,7 @@ export function makePendingAttachment(file: File, id: string = crypto.randomUUID
 
 const applyUpdate = <T>(u: SetStateAction<T>, prev: T): T => (typeof u === 'function' ? (u as (p: T) => T)(prev) : u)
 
-export interface ChatDraft {
+interface ChatDraft {
   /** Document edits create a new submission; failed-send rollback can retain its captured revision. */
   revisionOf: (chatId?: string | null) => object
   markEdited: (chatId?: string | null) => void

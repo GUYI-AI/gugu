@@ -19,7 +19,7 @@
 //      · `<GUGU_HOME>/runtime-fork-ownership/*.json`:`sourceConversationId` / `forkedFromConversationId` → `*SessionId`。
 //   3. 摘要写进 `<userData>/migrations/session-naming-v1.summary.json`,写 `.done`。
 //
-// 新代码只认新名字(读的时候不兼容旧名字),所以这一段必须赶在任何读者之前:调用方在 `runTaskToSessionOnce` 之后、
+// 分库早于段 2，先在内存里用同一份规则读名册归属。其余读者只认新名字，调用方在 `runTaskToSessionOnce` 之后、
 // 设置 / 名册 / 钩子服务 / 平台票结清起来之前 await 它。每一项都能重跑(旧键不在 = 已经改过);
 // 有一项失败就不写 `.done`,整趟响亮上抛,下次启动重试。读不懂的 JSON 不归这里修:原样留着,记进摘要。
 //
@@ -29,7 +29,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { atomicWriteText, resolveGuguHome } from '@gugu/core'
-import { listAgents, updateAgent, type LocalAgentRecord } from '@gugu/core/local/state/agents'
+import { cacheReplacing, listAgents, updateAgent, type LocalAgentRecord } from '@gugu/core/local/state/agents'
 import { claudeTranscriptDirFor } from '../../core/sessions/fork-lineage'
 
 export const DONE_FILE = 'session-naming-v1.done'
@@ -258,18 +258,23 @@ const ROSTER_KEYS = [
 ] as const
 const SURFACES: Record<string, string> = { 'task-tui': 'tui', 'task-acp': 'acp' }
 
+// 分库和落盘共用旧键归一化，新键已存在时保留新值。调用者传自己的 cache 副本。
+export function normalizeSessionRosterCache(cache: Json): boolean {
+  let changed = renameKeys(cache, ROSTER_KEYS)
+  const surface = cache.sessionpage_session_surface
+  if (typeof surface === 'string' && surface in SURFACES) {
+    cache.sessionpage_session_surface = SURFACES[surface]
+    changed = true
+  }
+  return changed
+}
+
 async function migrateRoster(roster: NonNullable<SessionNamingDeps['roster']>): Promise<number> {
   let count = 0
   for (const agent of await roster.list()) {
     if (!agent.cache) continue
     const cache: Json = { ...agent.cache }
-    let changed = renameKeys(cache, ROSTER_KEYS)
-    const surface = cache.sessionpage_session_surface
-    if (typeof surface === 'string' && surface in SURFACES) {
-      cache.sessionpage_session_surface = SURFACES[surface]
-      changed = true
-    }
-    if (!changed) continue
+    if (!normalizeSessionRosterCache(cache)) continue
     await roster.setCache(agent, cache)
     count += 1
   }
@@ -280,8 +285,8 @@ const defaultRoster: NonNullable<SessionNamingDeps['roster']> = {
   list: () => listAgents(process.env, { includeGuests: true }),
   setCache: async (agent, cache) => {
     const providerSessionId = typeof agent.cache?.provider_session_id === 'string' ? agent.cache.provider_session_id : ''
-    if (agent.gugu_user_id) await updateAgent({ guguUserId: agent.gugu_user_id }, { cache })
-    else if (providerSessionId) await updateAgent({ providerSessionId }, { cache })
+    if (agent.gugu_user_id) await updateAgent({ guguUserId: agent.gugu_user_id }, { cache: cacheReplacing(agent.cache, cache) })
+    else if (providerSessionId) await updateAgent({ providerSessionId }, { cache: cacheReplacing(agent.cache, cache) })
     else throw new Error(`roster record '${agent.name}' has neither identity nor session id`)
   },
 }
