@@ -25,11 +25,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 function scopeNow(): PushScope | null {
   const session = getRendererSession()
   if (!session) return null
-  try {
-    const claims = JSON.parse(atob(session.access_token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as { session_id?: string }
-    return typeof claims.session_id === 'string' && UUID.test(claims.session_id)
-      ? { ownerId: session.user.id, sessionId: claims.session_id } : null
-  } catch { return null }
+  const claims = JSON.parse(atob(session.access_token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as { session_id?: string }
+  return typeof claims.session_id === 'string' && UUID.test(claims.session_id)
+    ? { ownerId: session.user.id, sessionId: claims.session_id } : null
 }
 function scopedClient(scope: PushScope, schema: 'identity' | 'chat') {
   const current = scopeNow(); const token = getRendererSession()?.access_token

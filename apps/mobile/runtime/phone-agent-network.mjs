@@ -1,5 +1,4 @@
 import { EgressError } from '../../../packages/core/src/shared/egress.ts'
-import { setTimeout as delay } from 'node:timers/promises'
 import { anySignal } from '../../../packages/core/src/shared/anySignal.ts'
 
 const transportCodes = new Map([
@@ -60,32 +59,12 @@ export function phonePreparationFailureText(error) {
   return reason ? `This phone task could not finish: ${reason}.` : null
 }
 
-/** One deadline across verification, status reporting and model access; never replays a tool action. */
-export function createPhonePreparation({ signal, run = (action) => action(), record = () => undefined, budgetMs = 45_000, retryDelayMs = 500, now = Date.now, wait = delay, random = Math.random, recoveryProbe = false }) {
-  const deadline = now() + budgetMs
+/** One deadline across verification, status reporting and model access; a failure is not retried. */
+export function createPhonePreparation({ signal, run = (action) => action(), budgetMs = 45_000 }) {
+  const deadline = Date.now() + budgetMs
   const bounded = anySignal([signal, AbortSignal.timeout(budgetMs)])
-  return async (operation, action) => {
-    let lastError
-    try {
-      for (let attempt = 1; ; attempt++) {
-        signal.throwIfAborted()
-        if (now() >= deadline || bounded.aborted) throw lastError ?? bounded.reason ?? new DOMException('Preparation deadline exceeded', 'TimeoutError')
-        try { return await run(action, { signal: bounded, deadline }) }
-        catch (error) {
-          signal.throwIfAborted()
-          lastError = error
-          const failure = phoneRequestFailure(error)
-          const backoff = Math.min(8_000, retryDelayMs * 2 ** Math.min(attempt - 1, 8))
-          const pause = Math.max(backoff * (0.5 + random() * 0.5), (failure.retryAt ?? 0) - now())
-          const remaining = deadline - now()
-          // After suspension, a phone-wide recovery probe never opens another 45s retry burst.
-          const retry = !recoveryProbe && failure.retryable && remaining > 0 && !bounded.aborted
-          await record({ operation, attempt, ...failure, retry })
-          if (!retry) throw error
-          try { await wait(Math.min(pause, remaining), undefined, { signal: bounded }) }
-          catch { signal.throwIfAborted(); throw lastError }
-        }
-      }
-    } catch (error) { signal.throwIfAborted(); throw Object.assign(error, { phonePreparation: true }) }
+  return async (action) => {
+    try { return await run(action, { signal: bounded, deadline }) }
+    catch (error) { signal.throwIfAborted(); throw error }
   }
 }
