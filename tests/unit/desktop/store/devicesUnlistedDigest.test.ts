@@ -1,0 +1,183 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { notifyManager } from '@tanstack/react-query'
+import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
+import type { Device } from '@gugu/core/shared/types/chat'
+import { DevicesProvider } from '../../../../apps/desktop/src/store/devices'
+import { useDevicesStore } from '../../../../apps/desktop/src/store/devicesContext'
+import { createNode, createReactHarness } from '../../../support/testHarness'
+import { deviceSessionsOf, liveDeviceSessions, publishDirectoryDevices, retainDeviceSessions, updateDeviceSessions } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
+import { DEVICE_HEARTBEAT_INTERVAL_MS } from '@gugu/core/shared/enums/deviceModels'
+import type { DeviceSessionSummary } from '@gugu/core/shared/types/chat'
+import { readCachedDevices } from '../../../../apps/desktop/src/store/devicesCache'
+import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
+// The devices read loads its module on first use: loaded here, so its answer lands inside the render's act whatever
+// the machine's load (a first import outlasting act made React warn, which this cell reads as a failure).
+await import('../../../../apps/desktop/src/store/devicesRead')
+// The replica reads for the signed-in account, as the product publishes it.
+;(await import('../../../../apps/desktop/src/lib/replica')).followRendererSession('SIGNED_IN', 'account-a')
+
+const mocks = vi.hoisted(() => ({
+  listDevices: vi.fn(),
+  rereadMounts: vi.fn(async () => []),
+  subscribeAccountRevision: vi.fn<ChatContextValue['subscribeAccountRevision']>(() => () => undefined),
+  // Every subscriber to identification is kept.
+  identified: new Set<() => void>(),
+}))
+
+vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: 'account-a' } }) }))
+vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: { listDevices: mocks.listDevices } }))
+// The assistant marker's resubscription watch (retiredAssistant, signal tier) rides the account's private bus: no socket in a unit test.
+vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (importOriginal) => ({ ...(await importOriginal<object>()), useRetiredAssistant: () => ({ state: 'value', value: { agentId: null, provisionDeviceId: null }, stale: false, error: null }) }))
+vi.mock('../../../../apps/desktop/src/lib/groups/groupMounts', () => ({ myMounts: { isShown: () => true, refresh: mocks.rereadMounts, peek: () => ({ state: 'value', value: [] }) } }))
+vi.mock('../../../../apps/desktop/src/store/chatContext', () => ({
+  useChatStore: () => ({ subscribeAccountRevision: mocks.subscribeAccountRevision }),
+}))
+vi.mock('../../../../apps/desktop/src/platform', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../../../apps/desktop/src/platform')>()
+  return {
+    ...original,
+    platform: new Proxy(original.platform, {
+      get(target, key, receiver) {
+        if (key === 'subscribeLocalDeviceIdentified') {
+          return (listener: () => void) => { mocks.identified.add(listener); return () => { mocks.identified.delete(listener) } }
+        }
+        return Reflect.get(target, key, receiver)
+      },
+    }),
+  }
+})
+
+function device(id: string, extra: Partial<Device> = {}): Device {
+  return {
+    device_id: id, label: id, hostname: id, platform: 'darwin', status: 'online', last_seen_at: '2026-10-27T00:00:00Z',
+    capabilities: { runtimes: [] } as unknown as Device['capabilities'], machine_id: null, is_online: true, ...extra,
+  } as Device
+}
+
+let seen: Device[] = []
+function Probe() {
+  seen = useDevicesStore().devices
+  return null
+}
+
+const summary = (conversationId: string): DeviceSessionSummary => ({
+  conversationId, projectId: 'p', title: conversationId, harness: 'codex', agentStatus: 'idle', lastInteractedAt: '2026-12-14T00:00:00Z', supported: true,
+} as unknown as DeviceSessionSummary)
+const digestOf = (...ids: string[]) => ids.map(summary)
+/** What every reader of the directory shows for that machine (deviceSessionsOf: the session page, phone, pickers). */
+const shown = (deviceId: string) => {
+  const row = seen.find((one) => one.device_id === deviceId)
+  return row ? deviceSessionsOf(row, liveDeviceSessions()).sessions.map((session) => session.conversationId) : null
+}
+const rowReads = () => mocks.listDevices.mock.calls.flatMap(([options]) => (options as { deviceIds?: string[] }).deviceIds ? [(options as { deviceIds: string[] }).deviceIds] : [])
+const listed = (deviceId: string, ...ids: string[]) => {
+  updateDeviceSessions(deviceId, { projects: [], sessions: ids.map((conversationId) => ({ conversationId, projectId: 'p', title: conversationId } as never)), cached: false, loading: false, error: null, connected: true, listedAt: Date.now() })
+}
+const beat = () => act(async () => { await vi.advanceTimersByTimeAsync(DEVICE_HEARTBEAT_INTERVAL_MS) })
+
+/**
+ * The heartbeat digest stands in for a machine whose live list this client does not have. While such a machine is
+ * online nobody pushes its new digest: the client reads that machine's row once per heartbeat itself, and stops once it
+ * has the live list or the machine goes offline. Machines with a live list cost no request and no timer.
+ */
+describe('DevicesProvider: online machines without a live list', () => {
+  let harness: ReturnType<typeof createReactHarness>
+  let rows: Map<string, Device>
+
+  beforeEach(() => {
+    notifyManager.setScheduler((callback) => { callback() }); queryClient.clear(); followRendererSession('SIGNED_IN', 'account-a')
+    localStorage.clear()
+    seen = []
+    retainDeviceSessions([])
+    publishDirectoryDevices([])
+    mocks.subscribeAccountRevision.mockClear()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    rows = new Map()
+    mocks.listDevices.mockReset().mockImplementation(async ({ deviceIds }: { deviceIds?: string[] }) =>
+      [...rows.values()].filter((row) => !deviceIds || deviceIds.includes(row.device_id)).map((row) => ({ ...row })))
+    harness = createReactHarness()
+  })
+
+  afterEach(() => {
+    harness.cleanup()
+    vi.useRealTimers()
+    retainDeviceSessions([])
+  })
+
+  async function mount(...devices: Device[]) {
+    for (const row of devices) rows.set(row.device_id, row)
+    await harness.render(createNode(DevicesProvider, {}, createNode(Probe)))
+    await vi.waitFor(() => expect(readCachedDevices()).toHaveLength(devices.length))
+    mocks.listDevices.mockClear()
+  }
+
+  it('reads an unlisted online machine once per heartbeat, and its readers follow the new digest', async () => {
+    await mount(device('far', { session_digest: digestOf('a') }), device('near', { session_digest: digestOf('x') }))
+    await act(async () => { listed('near', 'x') })
+    expect(shown('far')).toEqual(['a'])
+
+    rows.set('far', device('far', { session_digest: digestOf('a', 'b') }))
+    rows.set('near', device('near', { session_digest: digestOf('x', 'y') }))
+    expect(rowReads()).toEqual([])
+    await beat()
+    expect(rowReads()).toEqual([['far']])
+    expect(shown('far')).toEqual(['a', 'b'])
+    expect(shown('near')).toEqual(['x'])
+
+    rows.set('far', device('far', { session_digest: digestOf('b') }))
+    await beat()
+    expect(rowReads()).toEqual([['far'], ['far']])
+    expect(shown('far')).toEqual(['b'])
+  })
+
+  it('stops once the live list is read', async () => {
+    await mount(device('far', { session_digest: digestOf('a') }))
+    await beat()
+    expect(rowReads()).toEqual([['far']])
+    await act(async () => { listed('far', 'a', 'c') })
+    mocks.listDevices.mockClear()
+    await beat()
+    await beat()
+    expect(rowReads()).toEqual([])
+    expect(shown('far')).toEqual(['a', 'c'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stops once the machine goes offline, keeping the last digest it read', async () => {
+    await mount(device('far', { session_digest: digestOf('a') }))
+    rows.set('far', device('far', { is_online: false, status: 'offline', session_digest: digestOf('a', 'last') }))
+    await beat()
+    expect(rowReads()).toEqual([['far']])
+    expect(seen[0]?.is_online).toBe(false)
+    expect(shown('far')).toEqual(['a', 'last'])
+    mocks.listDevices.mockClear()
+    await beat()
+    await beat()
+    expect(rowReads()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('reads no phone: phone hosts report no digest, so its row has nothing new', async () => {
+    const phone = (id: string, extra: Partial<Device['capabilities']>) => {
+      const row = device(id)
+      Object.assign(row.capabilities, { host_kind: 'phone', ...extra })
+      return row
+    }
+    await mount(phone('js-phone', {}), phone('node-phone', { host_runtime_capability: 1, runtimes: ['pi'] }))
+    expect(vi.getTimerCount()).toBe(0)
+    await beat()
+    await beat()
+    expect(mocks.listDevices).not.toHaveBeenCalled()
+  })
+
+  it('has no timer and no request when every online machine has its live list', async () => {
+    await act(async () => { listed('one', 'a'); listed('two', 'b') })
+    await mount(device('one', { session_digest: digestOf('a') }), device('two', { session_digest: digestOf('b') }), device('gone', { is_online: false, status: 'offline' }))
+    expect(vi.getTimerCount()).toBe(0)
+    await beat()
+    await beat()
+    expect(mocks.listDevices).not.toHaveBeenCalled()
+  })
+})

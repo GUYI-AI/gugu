@@ -20,6 +20,9 @@ export const AGENT_INIT_HELD_TIMEOUT_MS = 150_000
 // 而它两边来自两个钟(写者盖的时间戳 vs 读者的 now)。它要成立,库就得把每一次心跳都广播给每一个
 // 在线客户端好让那个时间戳保持新鲜 ⇒ 空闲流量 O(客户端数 × 时间)。现在超时只由清扫者数一遍,
 // 客户端拿到的是边沿。⇒ 这个函数只剩一行,那正是这次改动的全部内容。
+/** 一台机器多久报一次心跳(宿主的节拍;读的人照它的节拍重读那一行,store/devices @@@unlisted-digest)。 */
+export const DEVICE_HEARTBEAT_INTERVAL_MS = 30_000
+
 export function isDeviceOnline(status: DeviceStatus): boolean {
   return status === 'online'
 }

@@ -10,8 +10,8 @@ import { usePhoneHostIdentity } from '../mobile/local-agent/usePhoneHostIdentity
 import { useAuth } from './auth'
 import { useChatStore } from './chatContext'
 import { DevicesContext } from './devicesContext'
-import { publishDirectoryDevices } from '@/session/renderer/lib/remote-sessions/session-directory'
-import type { Device } from '@gugu/core/shared/types/chat'
+import { directoryDevices as readDirectoryDevices, liveDeviceSessions, publishDirectoryDevices, unlistedOnline, useDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
+import { DEVICE_HEARTBEAT_INTERVAL_MS } from '@gugu/core/shared/enums/deviceModels'
 import { readDeviceRevision, type AccountRevisionOperation } from '../lib/account/accountEvents'
 import { cachedDevicesAccount, devicesModel, readCachedDevices } from './devicesCache'
 import { replica, useReplica } from '../lib/replica'
@@ -36,6 +36,7 @@ import {
 // #1749 设备 store：list(chatService.listDevices，含本机 self-merge) + 排序 + durable revision 刷新
 // (注册/心跳状态翻转/改名/删除都重拉) + rename/remove 动作。面板与 selector 共用这一份状态。
 const devicesLog = rendererLogger('devices')
+const errorText = (err: unknown): string => err instanceof Error ? err.message : String((err as { message?: unknown } | null)?.message ?? err)
 
 // Routine heartbeats do not publish directory revisions. Read just the unresolved rows while SSH and the server may disagree.
 const sshVersionReports = replica({
@@ -96,10 +97,19 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   // gugu_devices 任何增删改都落账号 revision journal。初始拉取 + durable cursor 覆盖订阅建立前与离线期间的变更。
   // 每条带着是哪一台、是那一行还是它挂在群上的文件夹:只读变了的那一样(心跳每 30 秒一条,❌ 每条都把整个账号重读一遍)。
   // 云电脑睡下 / 醒来,它那一行的在线与否就会翻 ⇒ 顺带再问一次管家(❌ 让它拖住设备列表的游标)。
-  const applyDeviceRevisions = useCallback(async (operations: readonly AccountRevisionOperation[]) => {
+  // 那几台此刻的样子(没读回来的 = 已经不在了);其余各台原样。
+  const readRows = useCallback(async (changed: ReadonlySet<string>, removed: ReadonlySet<string>) => {
     if (!userId) return
     // Bound to the account asking: rows that answer after a switch do not land in the next account's list.
     const cache = devicesModel.at()
+    const listed = changed.size > 0 ? await chatService.listDevices({ includePhones: true, deviceIds: [...changed] }) : []
+    const fresh = listed.filter((row) => changed.has(row.device_id))
+    const kept = readCachedDevices().filter((row) => !changed.has(row.device_id) && !removed.has(row.device_id))
+    const rows = [...kept, ...fresh]
+    cache.set(rows)
+    if (removed.size > 0) void desktopIpc()?.invoke(SERVER_SSH_MACHINES_CHANNELS.reconcile, { owner: userId, present: rows.map((row) => row.device_id) }).catch(() => undefined)
+  }, [userId])
+  const applyDeviceRevisions = useCallback(async (operations: readonly AccountRevisionOperation[]) => {
     const changed = new Set<string>()
     const removed = new Set<string>()
     for (const operation of operations) {
@@ -108,23 +118,16 @@ export function DevicesProvider({ children, active = true }: { children: React.R
       else if (key.row) changed.add(key.deviceId)
     }
     if (changed.size === 0 && removed.size === 0) return
-    let listed: Device[]
     try {
-      listed = changed.size > 0 ? await chatService.listDevices({ includePhones: true, deviceIds: [...changed] }) : []
+      await readRows(changed, removed)
     } catch (err) {
       // 与整读同一条:本机还没认出自己时不算失败,认出那一刻会整读一次(上面)。
       if (isLocalDeviceUnidentified(err)) return
-      if (!isLifecycleCancellation(err)) devicesLog.error({ err: err instanceof Error ? err.message : String((err as { message?: unknown } | null)?.message ?? err) }, 'read changed devices failed')
+      if (!isLifecycleCancellation(err)) devicesLog.error({ err: errorText(err) }, 'read changed devices failed')
       // 这几台单独读不到:整份再读一次,还读不到由日志的重试钟接着读。
       return refreshStrictly(devicesModel)
     }
-    // 那几台此刻的样子(没读回来的 = 已经不在了);其余各台原样。
-    const fresh = listed.filter((row) => changed.has(row.device_id))
-    const kept = readCachedDevices().filter((row) => !changed.has(row.device_id) && !removed.has(row.device_id))
-    const rows = [...kept, ...fresh]
-    cache.set(rows)
-    if (removed.size > 0) void desktopIpc()?.invoke(SERVER_SSH_MACHINES_CHANNELS.reconcile, { owner: userId, present: rows.map((row) => row.device_id) }).catch(() => undefined)
-  }, [userId])
+  }, [readRows])
   // The feed of `devices` (fresh: Infinity) starts with the account: starting over rows held as current reads them once
   // (what changed while nobody listened, e.g. the shell was inactive). Rows kept from before are stale: the mount reads them.
   useEffect(() => {
@@ -208,6 +211,23 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   const directoryDevices = useMemo(() => [...machines, ...phones], [machines, phones])
   // 布局期发布:头像角标、收回着与否从这份读,首帧就要是这份,❌ 先画一帧旧的再翻。
   useLayoutEffect(() => { publishDirectoryDevices(directoryDevices) }, [directoryDevices])
+
+  // @@@unlisted-digest - 在线、但这里读的是它心跳摘要的机器(连不上、第一份列表没到、读失败;unlistedOnline):摘要没人推,
+  // 每个心跳周期把这几台的行重读一次。读到实时列表或下线就不在其中;一台都没有时没有定时器、没有请求。
+  // 读到实时列表的机器(常规路径)一发不多;❌ 挂在启动、切群、回前台上(那时的机器多半正在连,刚好一个周期后才读)。
+  const unlisted = useDeviceSessions((live) => userId ? unlistedOnline(directoryDevices, live).length > 0 : false)
+  useEffect(() => {
+    if (!unlisted) return
+    const timer = setInterval(() => {
+      const ids = unlistedOnline(readDirectoryDevices(), liveDeviceSessions())
+      if (ids.length === 0) return
+      readRows(new Set(ids), new Set()).catch((err: unknown) => {
+        // 下一个周期再读;本机还没认出自己时整读会补上(上面)。
+        if (!isLocalDeviceUnidentified(err) && !isLifecycleCancellation(err)) devicesLog.warn({ err: errorText(err) }, 'read unlisted devices failed')
+      })
+    }, DEVICE_HEARTBEAT_INTERVAL_MS)
+    return () => { clearInterval(timer) }
+  }, [unlisted, readRows])
 
   const listBoundAgents = useCallback(async (deviceId: string) => chatService.listAgentsOnDevice(deviceId), [])
 

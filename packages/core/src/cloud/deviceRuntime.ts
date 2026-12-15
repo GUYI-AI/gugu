@@ -261,7 +261,7 @@ export const DEVICE_COMMAND_DRAIN_RETRY_INTERVAL_MS = 2_000
  * 对账取到「没有任何事件通知过」的行时宿主响亮告警,所以它同时是丢失率的仪器,❌ 不是一个安静的兜底。
  */
 export const DEVICE_SUPERVISE_INTERVAL_MS = 30_000
-export const DEVICE_HEARTBEAT_INTERVAL_MS = 30_000
+export { DEVICE_HEARTBEAT_INTERVAL_MS } from '../shared/enums/deviceModels'
 const DEVICE_CAPABILITY_TIMEOUT_MS = 10_000
 
 export class LocalDeviceIdUnreadableError extends Error {

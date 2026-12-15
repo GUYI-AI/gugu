@@ -12,6 +12,7 @@ import { useDevicesStore } from '../../../../apps/desktop/src/store/devicesConte
 import { writeCachedDevices } from '../../../../apps/desktop/src/store/devicesCache'
 import { LocalDeviceUnidentifiedError } from '../../../../apps/desktop/src/lib/localDeviceIdentity'
 import { createNode, createReactHarness } from '../../../support/testHarness'
+import { retainDeviceSessions, updateDeviceSessions } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 // The devices read loads its module on first use: loaded here, so its answer lands inside the render's act whatever
 // the machine's load (a first import outlasting act made React warn, which this cell reads as a failure).
@@ -164,6 +165,8 @@ describe('DevicesProvider', () => {
       return []
     })
     vi.stubGlobal('electronAPI', { invoke, eventOn: () => () => {} })
+    // Their live session lists are read: no row is read for a digest (store/devices @@@unlisted-digest), only for versions.
+    for (const id of [healthy.device_id, positive, negative]) updateDeviceSessions(id, { cached: false, loading: false })
     mocks.listDevices.mockReset().mockImplementation(async ({ deviceIds }: { deviceIds?: string[] }) => {
       const rows = [healthy, reported(positive, MIN_SERVER_PROTOCOL, time), reported(negative, MIN_SERVER_PROTOCOL - 1, time)]
       return deviceIds ? rows.filter(row => deviceIds.includes(row.device_id)) : rows
@@ -196,6 +199,7 @@ describe('DevicesProvider', () => {
     } finally {
       vi.unstubAllGlobals()
       vi.useRealTimers()
+      retainDeviceSessions([])
     }
   })
 })

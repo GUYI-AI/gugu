@@ -35,6 +35,7 @@ import type { HostConnectionState } from './connection-status';
 import { findHomeProject } from './machine-home';
 import { machineSessionListClient } from './machine-session-list';
 import {
+  listedLive,
   liveDeviceSessions,
   removeDeviceSessions,
   subscribeDeviceSessions,
@@ -338,7 +339,7 @@ export class RemoteHostsStore {
   private listedOn(deviceId: string): { listed: MachineSessions | undefined; live: boolean } {
     const directory: Partial<Record<string, DeviceSessions>> = this.directory;
     const entry = directory[deviceId];
-    if (entry && !entry.cached) return { listed: this.directorySessions[deviceId], live: this.hosts.get(deviceId)?.link === 'open' };
+    if (listedLive(entry)) return { listed: this.directorySessions[deviceId], live: this.hosts.get(deviceId)?.link === 'open' };
     return { listed: this.digestSessions.get(deviceId), live: false };
   }
 

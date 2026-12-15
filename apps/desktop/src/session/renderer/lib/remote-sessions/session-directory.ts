@@ -225,14 +225,38 @@ export function useDeviceSessions<S>(select: (live: Readonly<Record<string, Devi
 }
 
 /**
+ * @@@listed-live - 这份条目是不是那台机器读到过的实时列表(❌ 本地底稿)。读者只认这一条:不是,就读那台机器的心跳摘要
+ * (deviceSessionsOf、remote-hosts-store 的 listedOn),在线期间这份摘要由 unlistedOnline 那几台自己重读(store/devices)。
+ */
+export function listedLive(entry: DeviceSessions | undefined): entry is DeviceSessions {
+  return entry !== undefined && !entry.cached
+}
+
+/**
+ * 在线、但这里读的是心跳摘要的机器(deviceSessionsOf 落到摘要那一支):它们的摘要没人推,由读的人按心跳周期自己重读那一行;
+ * 读到实时列表或下线就不在其中。手机不在其中:手机宿主不报摘要(JS 宿主的 phoneDeviceRow、Node 宿主的 phone-agent-host、
+ * iOS 原生宿主都不写 session_digest,列默认 []),重读读不出新东西。
+ */
+export function unlistedOnline(devices: readonly Device[], liveSessions: Readonly<Record<string, DeviceSessions>>): string[] {
+  return devices.filter((device) => device.is_online && !isPhoneDevice(device) && !onlineList(device, liveSessions)).map((device) => device.device_id)
+}
+
+/** 在线机器此刻的列表:读到过的实时列表;手机照它自己的那份(usePhoneAgentDirectory)。没有 = 读摘要。 */
+function onlineList(device: Device, liveSessions: Readonly<Record<string, DeviceSessions>>): DeviceSessions | undefined {
+  const live = liveSessions[device.device_id]
+  return device.is_online && live && (listedLive(live) || isPhoneDevice(device)) ? live : undefined
+}
+
+/**
  * 一台机器上的项目与会话:读到了那台机器此刻的就是它;没读到(离线、刚开还在读、一时连不上)就是它**自己上报过的那份** ——
  * 会话照心跳摘要,项目照账号上记着的那份(#113)列全(❌ 只列摘要里碰巧有会话的那几个;摘要里的会话所在的项目账号上
  * 没有,也照样列出,会话不能没有归处)。电脑的「上次的样子」只有这一份:设备行连同摘要本来就跟着设备列表存在本地,
  * ❌ 再另存一份会话底稿。在线时这一份标 cached(还没对过账,❌ 冒充此刻),读的进度与错误照实带上。
  */
 export function deviceSessionsOf(device: Device, liveSessions: Readonly<Record<string, DeviceSessions>>): DeviceSessions {
+  const listed = onlineList(device, liveSessions)
+  if (listed) return { ...listed, hostOnline: true }
   const live = liveSessions[device.device_id]
-  if (device.is_online && live && (!live.cached || isPhoneDevice(device))) return { ...live, hostOnline: true }
   // 手机的目录由手机自己的记录铺(usePhoneAgentDirectory):摘要里没有 chatId(继续真实 DM 的地址),离线也照那一份。
   // 状态由行所在机器的在线信号决定,不把旧的 working 当此刻正在运行;完整 workspace 时间线仍然 unsupported。
   if (!device.is_online && isPhoneDevice(device) && live) return { ...live, cached: true, loading: false, error: null, hostOnline: false }
