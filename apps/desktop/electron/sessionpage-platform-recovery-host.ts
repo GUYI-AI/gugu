@@ -2,7 +2,6 @@
 // hooks and of the recovery coordinator, and the resume reconcile. main.ts keeps both constructions
 // (`createSessionpagePlatformHooks(...)`, `new SessionpagePlatformRecoveryCoordinator(...)`) and the
 // `reconcileSessionpagePlatformOnResume` assignment at the places they stood.
-import type { BrowserWindow } from 'electron'
 import type { RuntimeAuthProvider } from '@gugu/core'
 import { resolveSessionpageCredentialLifecycle } from '@gugu/session-plugins/agents'
 import { createLogger } from './lib/logger'
@@ -19,6 +18,7 @@ import {
 } from './sessionpage/sessionpage-platform-model'
 import type { createSessionpagePlatformHooks, SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
+import { platformRecoveryChangedEvent } from '../src/session/shared/core/agents/platform-model'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type SessionpagePlatformHooksOptions = Parameters<typeof createSessionpagePlatformHooks>[0]
@@ -72,8 +72,6 @@ export interface SessionpagePlatformRecoveryOptionsDeps {
   emdash: EmdashBridgeModule
   /** main.ts `let sessionpagePlatformRecoveryHooks`, read on each resolve. */
   sessionpagePlatformRecoveryHooks: () => SessionpagePlatformHooks | null
-  /** main.ts `let mainWindow`, read on each state change. */
-  mainWindow: () => BrowserWindow | null
   /** main.ts function declarations. */
   loadEmdashBridge: () => EmdashBridgeModule | null
   getSessionpageLocalDelivery: () => SessionpageLocalDeliveryRouter
@@ -81,7 +79,7 @@ export interface SessionpagePlatformRecoveryOptionsDeps {
 
 /** The options object `new SessionpagePlatformRecoveryCoordinator` receives in main.ts; the callbacks run later. */
 export function sessionpagePlatformRecoveryOptions(deps: SessionpagePlatformRecoveryOptionsDeps): SessionpagePlatformRecoveryOptions {
-  const { emdash, sessionpagePlatformRecoveryHooks, mainWindow, getSessionpageLocalDelivery } = deps
+  const { emdash, sessionpagePlatformRecoveryHooks, getSessionpageLocalDelivery } = deps
   /** The conversation-keyed owner of a credential target, if it declares that target's provider × surface. */
   const credentialOwnerOf = async (target: { sessionId: string; providerId: string; surface: string }) => {
     const owner = await getSessionpageLocalDelivery().deliveryTargetForSession(target.sessionId)
@@ -117,7 +115,7 @@ export function sessionpagePlatformRecoveryOptions(deps: SessionpagePlatformReco
         ...(state.observation ? { observation: state.observation } : {}),
         ...(state.error ? { error: state.error } : {}),
       }, '平台凭据恢复状态变化')
-      mainWindow()?.webContents.send('session:platform-recovery-changed', {
+      emdash.emitSessionHostEvent(platformRecoveryChangedEvent, {
         ...target,
         status: state.status,
         ...(state.error ? { error: state.error } : {}),

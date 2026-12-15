@@ -108,15 +108,6 @@ export function setDeviceSessionHostShellHandlers(lookup: ((channel: string) => 
   installed?.setFallback(lookup ? (channel) => remoteShellHandler(channel) as ((...args: unknown[]) => unknown) | undefined : null);
 }
 
-/**
- * 壳主进程播给界面的那几条(会话开户 / agent 改名)也推给经设备连接看着这台机器的别的电脑 ——
- * 本机窗口是 webContents.send,别的电脑只能从这里收到;❌ 只播本机窗口,远端会话的身份卡就永远等不到它。
- * 没装 / 没人连着 = 无事。
- */
-export function broadcastDeviceSessionHostEvent(channel: string, data: unknown): void {
-  installed?.broadcast(channel, data);
-}
-
 /** boot 时装一份(compose 进 hostIpc)。没装 = 这台机器不接别的桌面(taskhost.open 报 unavailable)。 */
 export function installDeviceSessionHost(options: { appVersion: () => string }): FrameSessionHost {
   installed ??= new FrameSessionHost({ appVersion: options.appVersion, label: 'session-host-device' });
