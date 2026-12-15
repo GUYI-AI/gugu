@@ -470,18 +470,3 @@ export function createChatCaches(
   const parse = createParseCaches(mentionProvider);
   return { ...shared, ...parse };
 }
-
-// ── Module-level fallback ─────────────────────────────────────────────────────
-
-/**
- * Lazily-created fallback bundle for call sites that are not under a
- * CachesContext.Provider (direct test/story mounts of leaf components).
- *
- * Not used in production ChatView mounts; those supply context+state caches.
- */
-let _fallbackCaches: ChatCaches | null = null;
-
-export function getFallbackCaches(): ChatCaches {
-  if (!_fallbackCaches) _fallbackCaches = createChatCaches();
-  return _fallbackCaches;
-}
