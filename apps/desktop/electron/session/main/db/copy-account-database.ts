@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 
-// The upgrade precedes Drizzle, so the tables and columns present depend on the previous release.
+// Before Drizzle runs, the tables and columns present depend on the previous release.
 function tablesWith(db: Database.Database, column: string): string[] {
   return db.prepare(`SELECT t.name FROM pragma_table_list t
     WHERE t.schema = 'main' AND t.type = 'table'
@@ -15,67 +15,84 @@ export function messageAccounts(db: Database.Database): string[] {
   return messageTables(db).flatMap(name => db.prepare(`SELECT DISTINCT account_id FROM "${name}"`).pluck().all() as string[]);
 }
 
-function filterSessionMetadata(db: Database.Database, account: string, keep: Set<string>) {
-  const has = (name: string) => db.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(name);
-  if (has('kv')) {
-    // Copy session-keyed state and receipts. Unscoped work queues must never replay for every account.
-    db.function('keep_key', (key: string, value: string) => {
-      if (key.startsWith('native-personal-publication:')) {
-        const publication = JSON.parse(value) as { sessionId: string; ownerUserId: string };
-        return Number(publication.ownerUserId === account && keep.has(publication.sessionId));
-      }
-      if (key.startsWith('native-personal-input:') || key.startsWith('native-personal-turn:')) return Number(keep.has(JSON.parse(key.slice(key.indexOf(':') + 1))[0]));
-      if (key === 'native-personal-publication-order' || key.startsWith('fork-capture-tombstone:')) return 1;
-      const [, id] = /^(?:session[^:]*|native-prompt[^:]*|native-conversation-(?:inbox|activity|read)|view-state:session):([^:]+)/.exec(key) ?? [];
-      return Number(keep.has(id));
-    });
-    db.exec('DELETE FROM kv WHERE NOT keep_key(key, value)');
+function keepKey(key: string, value: string, account: string | undefined, keep: Set<string>) {
+  if (key.startsWith('native-personal-publication:')) {
+    const publication = JSON.parse(value) as { sessionId: string; ownerUserId: string };
+    return publication.ownerUserId === account && keep.has(publication.sessionId);
   }
-  // The palette and file indexes rebuild on boot without their version keys.
-  db.exec(`DROP TABLE IF EXISTS search_index;
-    DROP TABLE IF EXISTS workspace_file_index;
-    DROP TABLE IF EXISTS workspace_file_index_meta;
-    DROP TABLE IF EXISTS workspace_file_index_rows;`);
-  if (has('automations')) {
-    const scheduled = tablesWith(db, 'agent_session_id').includes('automations');
-    db.exec(scheduled ? 'DELETE FROM automations WHERE NOT belongs(agent_session_id)' : 'DELETE FROM automations');
+  if (key.startsWith('native-personal-input:') || key.startsWith('native-personal-turn:')) {
+    const [id] = JSON.parse(key.slice(key.indexOf(':') + 1)) as string[];
+    return keep.has(id);
   }
-  if (has('projects')) db.exec('DELETE FROM projects WHERE id NOT IN (SELECT project_id FROM sessions)');
-  if (has('workspaces')) {
-    const roots = tablesWith(db, 'repository_workspace_id').includes('projects')
-      ? 'UNION SELECT repository_workspace_id FROM projects WHERE repository_workspace_id IS NOT NULL' : '';
-    db.exec(`DELETE FROM workspaces WHERE id NOT IN
-      (SELECT workspace_id FROM sessions WHERE workspace_id IS NOT NULL ${roots})`);
-  }
-  for (const table of ['usage_token_file_cache', 'editor_buffers', 'activity_coverage', 'app_secrets', 'provider_accounts']) {
-    if (has(table)) db.exec(`DELETE FROM "${table}"`);
-  }
-  for (const table of messageTables(db)) db.prepare(`DELETE FROM "${table}" WHERE account_id <> ?`).run(account);
-  if (has('im_messages_text')) db.exec('DELETE FROM im_messages_text WHERE rowid NOT IN (SELECT rowid FROM im_messages)');
+  if (key === 'native-personal-publication-order' || key.startsWith('fork-capture-tombstone:')) return true;
+  const [, id] = /^(?:session[^:]*|native-prompt[^:]*|native-conversation-(?:inbox|activity|read)|view-state:session):([^:]+)/.exec(key) ?? [];
+  return keep.has(id);
 }
 
-/** Only edit an unpublished snapshot. VACUUM INTO includes committed WAL pages without copying a live WAL/SHM pair. */
+// Copy only attributable rows. Unscoped queues, secrets and caches stay in the original. The palette and workspace
+// indexes rebuild on boot without their version keys. Session text search has a separate index with its own version.
+function copyRows(source: Database.Database, dest: Database.Database, account?: string) {
+  const has = (name: string) => source.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(name);
+  function copy(name: string, condition: string) {
+    if (!/^[a-z_]+$/.test(name)) throw new Error('Unexpected session table during upgrade');
+    dest.exec(`INSERT INTO main."${name}" SELECT * FROM legacy."${name}" WHERE ${condition}`);
+  }
+  for (const table of tablesWith(source, 'session_id')) copy(table, 'belongs(session_id)');
+  if (!account) {
+    if (has('turn_text')) dest.exec("INSERT INTO turn_text(turn_text) VALUES ('rebuild')");
+    return;
+  }
+  copy('sessions', 'belongs(id)');
+  for (const table of messageTables(source)) copy(table, 'account_id = current_account()');
+  if (has('kv')) copy('kv', 'keep_key(key, value)');
+  for (const table of ['__drizzle_migrations', 'app_settings']) if (has(table)) copy(table, '1');
+  if (has('projects')) {
+    copy('projects', 'id IN (SELECT project_id FROM main.sessions)');
+    for (const name of ['project_remotes', 'project_settings']) if (has(name)) copy(name, 'project_id IN (SELECT id FROM main.projects)');
+    if (has('workspaces')) {
+      const roots = tablesWith(source, 'repository_workspace_id').includes('projects')
+        ? 'UNION SELECT repository_workspace_id FROM main.projects' : '';
+      copy('workspaces', `id IN (SELECT workspace_id FROM main.sessions ${roots})`);
+    }
+  }
+  if (tablesWith(source, 'agent_session_id').includes('automations')) {
+    copy('automations', 'belongs(agent_session_id)');
+    copy('automation_runs', 'automation_id IN (SELECT id FROM main.automations)');
+  }
+  // A parent, project or schedule can belong to a different account. Keep each nullable link only if its target came along.
+  for (const name of ['sessions', 'projects', 'workspaces', 'automations']) {
+    const links = source.pragma(`foreign_key_list(${name})`) as { from: string; table: string; on_delete: string }[];
+    for (const { from, table, on_delete } of links) {
+      if (on_delete !== 'SET NULL') continue;
+      if (![from, table].every(id => /^[a-z_]+$/.test(id))) throw new Error('Unexpected session reference during upgrade');
+      dest.exec(`UPDATE main."${name}" SET "${from}" = NULL WHERE "${from}" NOT IN (SELECT id FROM main."${table}")`);
+    }
+  }
+}
+
+/** @@@account-snapshot - Read the shared SQLite store including committed WAL pages, and build a fresh file.
+ * Recreate indexes and triggers after loading rows so the copy never fires activity, publication or indexing hooks. */
 export function copyAccountDatabase(source: Database.Database, path: string, ids: string[], account?: string) {
-  source.prepare('VACUUM INTO ?').run(path);
-  const copy = new Database(path, { fileMustExist: true });
+  const dest = new Database(path);
   try {
     const keep = new Set(ids);
-    copy.function('belongs', (id: string) => Number(keep.has(id)));
-    copy.pragma('foreign_keys = ON');
-    if (account) copy.exec(`DROP TRIGGER IF EXISTS session_turns_text_insert; DROP TRIGGER IF EXISTS session_turns_text_update;
-      DROP TRIGGER IF EXISTS session_turns_text_delete;`);
-    copy.transaction(() => {
-      // Cascades handle messages, receipts and parent links. Usage, activity and sidecar search rows have no FK.
-      if (account) copy.exec('DELETE FROM sessions WHERE NOT belongs(id)');
-      for (const table of tablesWith(copy, 'session_id')) {
-        if (!/^[a-z_]+$/.test(table)) throw new Error('Unexpected session table during upgrade');
-        copy.exec(`DELETE FROM "${table}" WHERE NOT belongs(session_id)`);
-      }
-      if (account) filterSessionMetadata(copy, account, keep);
-      if (account && copy.prepare('SELECT count(*) FROM sessions').pluck().get() !== ids.length) {
+    dest.function('belongs', (id: string) => Number(keep.has(id)));
+    dest.function('current_account', () => account ?? null);
+    dest.function('keep_key', (key: string, value: string) => Number(keepKey(key, value, account, keep)));
+    dest.pragma('auto_vacuum = INCREMENTAL');
+    dest.pragma('foreign_keys = OFF');
+    dest.prepare('ATTACH DATABASE ? AS legacy').run(source.name);
+    const schema = source.prepare(`SELECT s.type, s.sql FROM sqlite_schema s JOIN pragma_table_list t ON t.name = s.tbl_name
+      WHERE t.schema = 'main' AND t.type <> 'shadow' AND s.sql IS NOT NULL AND s.name NOT GLOB 'sqlite_*'
+      ORDER BY s.rowid`).all() as { type: string; sql: string }[];
+    dest.transaction(() => {
+      for (const item of schema) if (item.type === 'table') dest.exec(item.sql);
+      copyRows(source, dest, account);
+      for (const item of schema) if (item.type !== 'table') dest.exec(item.sql);
+      dest.pragma(`user_version = ${Number(source.pragma('user_version', { simple: true }))}`);
+      if (account && dest.prepare('SELECT count(*) FROM main.sessions').pluck().get() !== ids.length) {
         throw new Error('Session count changed during account upgrade');
       }
     })();
-    copy.exec('VACUUM');
-  } finally { copy.close(); }
+  } finally { dest.close(); }
 }

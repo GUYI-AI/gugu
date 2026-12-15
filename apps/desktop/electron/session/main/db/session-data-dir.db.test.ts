@@ -137,3 +137,36 @@ it('does not infer a sole owner after the other account lost its last binding', 
   expect(await boot(await open('B'))).toEqual([]);
   expect(existsSync(join(state.root, 'legacy-session-data', 'session-journal', 'unbound.jsonl'))).toBe(true);
 });
+
+it('partitions a current WAL database and the real text index without copying cross-owner links', async () => {
+  legacy(['a', 'b'], [['a', 'A', 'parked'], ['b', 'B']]);
+  const file = join(state.root, 'gugu4.db');
+  const source = new Database(file);
+  await initializeDatabase(source);
+  source.pragma('journal_mode = WAL');
+  source.exec(`UPDATE sessions SET parent_session_id = 'b' WHERE id = 'a';
+    INSERT INTO session_prompt_receipts VALUES ('a','prompt','k','A'), ('b','prompt','k','B');
+    INSERT INTO im_message_tombstones VALUES ('A','chat','ma'), ('B','chat','mb');`);
+  rmSync(file + '.session-search.sqlite');
+  const { openSessionIndex } = await import('../core/session-index/store');
+  const index = openSessionIndex(file);
+  index.exec(`INSERT INTO turn_text_rows(session_id, turn_id, item_id, role, text)
+    VALUES ('a','turn','item','user','Amber'), ('b','turn','item','user','Birch')`);
+  try {
+    const dir = await open('B');
+    expect(await boot(dir)).toEqual(['b']);
+    const other = await open('A');
+    expect(await boot(other)).toEqual(['a']);
+    const own = new Database(join(other, 'gugu4.db'));
+    expect(own.prepare('SELECT parent_session_id FROM sessions').pluck().get()).toBeNull();
+    expect(own.prepare('SELECT value FROM session_prompt_receipts').pluck().all()).toEqual(['A']);
+    expect(own.prepare('SELECT message_id FROM im_message_tombstones').pluck().all()).toEqual(['ma']);
+    expect(own.pragma('foreign_key_check')).toEqual([]);
+    own.close();
+    const search = openSessionIndex(join(other, 'gugu4.db'));
+    const hits = search.prepare('SELECT count(*) FROM turn_text WHERE turn_text MATCH ?').pluck();
+    expect(hits.get('Amber')).toBe(1);
+    expect(hits.get('Birch')).toBe(0);
+    search.close();
+  } finally { index.close(); source.close(); }
+});
