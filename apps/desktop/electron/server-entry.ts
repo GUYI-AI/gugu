@@ -3,6 +3,7 @@
 import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
 import fs from 'node:fs'
 import Module from 'node:module'
+import readline from 'node:readline'
 import path from 'node:path'
 import { packageBinary } from './server/server-account-versions'
 import { isProcessAlive } from './server/process-alive'
@@ -202,12 +203,12 @@ function prepareRuntimeInstallation(): void {
 }
 
 /** Both run and the deployed supervisor's boot probe enter this exact account body. */
-async function runAccount(userId: string, directory: string): Promise<void> {
+async function runAccount(userId: string, directory: string, dataDir = path.join(directory, 'data')): Promise<void> {
   if (!fs.statSync(directory).isDirectory()) throw new Error(`Account directory is unavailable: ${directory}`)
-  applyAccountEnv(userId, process.env, directory)
+  applyAccountEnv(userId, process.env, directory, dataDir)
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_RECEIPT), { force: true })
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_PENDING), { force: true })
-  ensureCaBundleForChildren(path.join(directory, 'data'))
+  ensureCaBundleForChildren(dataDir)
   await import('./main')
 }
 
@@ -269,31 +270,53 @@ async function runDeployedAccount(args: string[]): Promise<void> {
 
 /**
  * @@@desktop-account - The desktop window runs each signed-in account's sessions in a process of the server's shape:
- * this command, started by the window with one JSON line on stdin `{ account, key, grant? }` (never argv or the
- * environment). `key` is the account's 32-byte secret key, which the window keeps sealed by the system keychain;
- * `grant` is an approved sign-in request, redeemed once when this account has no session of its own yet. The process
- * is the desktop's own device (GUGU_DESKTOP_ACCOUNT, deviceHostInfo.ts) and the window is its supervisor.
+ * this command, started by the window. Its stdin is the window's control channel and stays open:
+ * - the first line is `{ account, directory, key, grant? }` (never argv or the environment). `directory` is the
+ *   account's own directory, `<desktop userData>/accounts/<id>`: this process's data directory, the one only it writes.
+ *   `key` is the account's 32-byte secret key, which the window keeps sealed by the system keychain; `grant` is an
+ *   approved sign-in request, redeemed once when this account has no session of its own yet.
+ * - each later line is a command: `{ op: 'sign-out' }` signs this account out here (as `gugu-server logout`) and stops.
+ * - its end is the window gone: the process stops, so a crashed window leaves no account process behind.
+ * The process is the desktop's own device (GUGU_DESKTOP_ACCOUNT, deviceHostInfo.ts).
  */
 async function runDesktopAccount(): Promise<void> {
-  const { readFirstStdinLine, redeemDesktopGrant } = await import('./server/server-login')
-  const input = parseDesktopAccountInput(await readFirstStdinLine())
+  const { redeemDesktopGrant } = await import('./server/server-login')
+  const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })[Symbol.asyncIterator]()
+  const first = await lines.next()
+  if (first.done) throw new Error('desktop-account: the window sent nothing')
+  const input = parseDesktopAccountInput(first.value)
   process.env.GUGU_DESKTOP_ACCOUNT = '1'
   serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
-  const directory = path.join(serverHome, 'accounts', input.account)
-  ensurePrivateDir(path.join(directory, 'data'))
+  ensurePrivateDir(input.directory)
+  void followDesktopControl(lines, input.directory)
   if (input.grant) {
-    applyAccountEnv(input.account, process.env, directory)
-    await redeemDesktopGrant(input.grant, input.account)
+    applyAccountEnv(input.account, process.env, input.directory, input.directory)
+    await redeemDesktopGrant(input.grant, input.account, input.directory)
   }
-  await runAccount(input.account, directory)
+  await runAccount(input.account, input.directory, input.directory)
 }
 
-function parseDesktopAccountInput(line: string): { account: string; key: string; grant?: string } {
+async function followDesktopControl(lines: AsyncIterator<string>, dataDir: string): Promise<void> {
+  for (let next = await lines.next(); !next.done; next = await lines.next()) {
+    const command = JSON.parse(next.value) as { op?: unknown }
+    if (command.op !== 'sign-out') throw new Error(`desktop-account: unknown command ${String(command.op)}`)
+    // Only the sign-in goes; this account's sessions and data stay for its next sign-in (as logoutServerAccount).
+    fs.rmSync(path.join(dataDir, 'server-session.enc'), { force: true })
+    writeSignedOutMark(dataDir, 'logout')
+    break
+  }
+  process.kill(process.pid, 'SIGTERM')
+}
+
+function parseDesktopAccountInput(line: string): { account: string; directory: string; key: string; grant?: string } {
   const input = JSON.parse(line) as Record<string, unknown>
   if (typeof input.account !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(input.account)) throw new Error('desktop-account: no account id')
+  const directory = input.directory
+  if (typeof directory !== 'string' || !path.isAbsolute(directory) || path.basename(directory) !== input.account
+    || path.basename(path.dirname(directory)) !== 'accounts') throw new Error('desktop-account: the directory is not <userData>/accounts/<account>')
   if (typeof input.key !== 'string') throw new Error('desktop-account: no secret key')
   if (input.grant !== undefined && typeof input.grant !== 'string') throw new Error('desktop-account: malformed grant')
-  return { account: input.account, key: input.key, ...(input.grant ? { grant: input.grant } : {}) }
+  return { account: input.account, directory, key: input.key, ...(input.grant ? { grant: input.grant } : {}) }
 }
 
 async function startServerService(): Promise<void> {

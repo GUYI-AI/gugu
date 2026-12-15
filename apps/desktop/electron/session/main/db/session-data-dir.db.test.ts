@@ -112,16 +112,17 @@ it('keeps unbound sessions on a single-account machine', async () => {
 });
 
 // An account process (server or desktop) serves the account it was started for, before any sign-in is recorded, and
-// never the last one that signed in on the machine.
-it('opens the served account directory in a process started for one account', async () => {
+// keeps its session data at its own userData's root: that directory is the account's (desktop: `accounts/<id>`).
+it('keeps session data at the userData root in a process started for one account', async () => {
   legacy(['bound', 'unbound'], [['bound', 'A']]);
   vi.stubEnv('GUGU_SERVER_ACCOUNT', 'A');
   vi.resetModules();
   state.owner = 'B';
   const host = await import('./session-data-dir');
   expect(host.sessionDataAccountId()).toBe('A');
+  expect(host.sessionDataDir()).toBe(state.root);
   expect(await boot(host.sessionDataDir())).toEqual(['bound', 'unbound']);
-  expect(existsSync(join(state.root, 'accounts', 'signed-out'))).toBe(false);
+  expect(existsSync(join(state.root, 'accounts'))).toBe(false);
 });
 
 it('resumes the prepared split after publishing one account even when the runtime owner changes', async () => {
