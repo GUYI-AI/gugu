@@ -430,7 +430,7 @@ it('gives a video the address it is read from in ranges', async () => {
 
   const here = preview('managed-object')
   files.localUrl.mockResolvedValueOnce({ url: 'gugu-local://video', release })
-  expect(await videoAddress(source)).toEqual({ videoUrl: 'gugu-local://video', expiresAt: Infinity, release })
+  expect(await videoAddress(source)).toEqual({ videoUrl: 'gugu-local://video', expiresAt: Infinity, release, sha256: revision.sha256 })
   expect(files.localUrl).toHaveBeenLastCalledWith(revision.sha256, 'video/mp4')
   expect(here.content).not.toHaveBeenCalled()
   expect(here.dispose).toHaveBeenCalledTimes(1)

@@ -249,14 +249,15 @@ function createHeldFileUploader(deps: {
   const upload = async (request: HeldFileUploadRequest) => {
     const { accountId, deviceId } = await deps.identity()
     const name = request.relative_path.split('/').at(-1)!
-    // The bytes alone go up: the file keeps its own name and type, and the server settles the upload with no declared type.
+    // The bytes go up typed by their name, as every upload is (`@@@upload-type`): the server keeps that type as the
+    // stored blob's, and a reader streams a video only from a video/* blob. The revision only reads them here.
     const revision: FileRevision = { source: 'local', item_id: request.item_id, chat_id: request.chat_id, file_name: name, content_type: 'application/octet-stream',
       size_bytes: request.size_bytes, sha256: request.sha256, host_account_id: accountId, host_device_id: deviceId,
       host_project_id: request.host_project_id, host_root: request.host_root, relative_path: request.relative_path }
     requireFileRevision(revision)
     const { blob: bytes } = await heldFileBytes(revision, await heldFileRoot(revision, deps.store))
     const endpoint = await deps.endpoint()
-    await withUploadedAttachment(endpoint, { bytes, name, contentType: revision.content_type, sha256: request.sha256 },
+    await withUploadedAttachment(endpoint, { bytes, name, contentType: '', sha256: request.sha256 },
       { chat_id: request.chat_id, as: accountId },
       staging_key => settleDeviceUpload(endpoint, { item_id: request.item_id, staging_key }))
   }
