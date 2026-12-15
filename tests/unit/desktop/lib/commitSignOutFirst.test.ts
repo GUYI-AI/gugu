@@ -4,6 +4,10 @@
 import type { Session, User } from '@supabase/supabase-js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionCoordinator, type SessionCoordinatorDeps } from '../../../../apps/desktop/src/lib/sessionCoordinator'
+import { ingestMessages } from '../../../../apps/desktop/src/lib/messageIngest'
+// The window's message store: in process mode it is the account process's, and that process has left (or the window
+// has no handler for it at all) — a clear of it fails.
+vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: vi.fn(async () => []) }))
 import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
 const stops: (() => void)[] = []
 afterEach(() => { stops.splice(0).forEach(stop => stop()); followRendererSession('SIGNED_OUT', null); queryClient.clear() })
@@ -27,6 +31,7 @@ function harness(over: Partial<SessionCoordinatorDeps>) {
   const coordinator = new SessionCoordinator(deps); stops.push(coordinator.start())
   return { coordinator, sequence, login: () => coordinator.acceptInteractiveSession(coordinator.beginInteractiveLogin(), a) }
 }
+afterEach(() => { vi.mocked(ingestMessages).mockReset().mockResolvedValue([]) })
 const announced = (sequence: string[]) => sequence.filter(step => step !== 'SIGNED_IN' && step !== 'INITIAL_SESSION')
 
 it('decides the sign-out in main, for the account leaving, before anything is announced', async () => {
@@ -64,4 +69,20 @@ it('keeps the account when the server refuses and main had nothing to decide', a
   await expect(h.coordinator.logout()).rejects.toThrow('network down')
   expect(announced(h.sequence)).toEqual(['prepare', 'SESSION_RESTORED_AFTER_LOGOUT_FAILURE'])
   error.mockRestore()
+})
+
+it('leaves the account\'s message store to its process once main decided the sign-out, and still signs out', async () => {
+  vi.mocked(ingestMessages).mockRejectedValue(new Error("No handler registered for 'imMessages.clearAccount'"))
+  const h = harness({ commitSignOut: async () => true })
+  await h.login(); h.sequence.length = 0
+  await expect(h.coordinator.logout()).resolves.toEqual({ success: true })
+  expect(announced(h.sequence)).toEqual(['prepare', 'server-sign-out', 'SIGNED_OUT', 'clear-mirror'])
+  expect(ingestMessages).not.toHaveBeenCalledWith('account-a', 'clear')
+})
+
+it('clears the window\'s own message store when main had nothing to decide', async () => {
+  const h = harness({ commitSignOut: async () => false })
+  await h.login()
+  await h.coordinator.logout()
+  expect(ingestMessages).toHaveBeenCalledWith('account-a', 'clear')
 })

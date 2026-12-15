@@ -16,6 +16,8 @@ import { platform } from '../platform'
 import { closedPhoneOwnerQuiesceEntry } from '../platform/mobileRuntimeRegistry'
 import type { AuthUser } from '../store/auth'
 import { ingestMessages } from './messageIngest'
+import { clearMessageWindows } from './messageWindows'
+import { rendererLogger } from './log'
 
 import type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
 export type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
@@ -344,16 +346,21 @@ export class SessionCoordinator {
       this.degrade(errorOf(error, 'Logout failed'))
       throw errorOf(error, 'Logout failed')
     }
+    await this.finishLogout(session, signedOutSession, committed, error)
+    return { success: true }
+  }
+  /** The window's end of a sign-out: its messages, then signed out here; a server that did not revoke is reported after. */
+  private async finishLogout(session: Session, signedOutSession: Session | undefined, committed: boolean, unrevoked: unknown): Promise<void> {
     if (signedOutSession && signedOutSession.user.id !== session.user.id) throw new Error('Signed out session owner changed')
-    await ingestMessages(session.user.id, 'clear')
+    // Decided in main: the account's message store is its process's data (kept with its sessions; that process has left).
+    if (committed) clearMessageWindows(session.user.id)
+    else await ingestMessages(session.user.id, 'clear')
     if (!await this.transitionWithoutSession('anonymous', 'SIGNED_OUT', signedOutSession ?? session))
       throw this.snapshot.error ?? new Error('Logout cleanup failed')
-    if (error) {
-      const unrevoked = errorOf(error, 'Logout failed')
-      console.error('[auth] signed out on this computer, but the server did not revoke the session', unrevoked)
-      this.setSnapshot({ ...this.snapshot, error: unrevoked })
-    }
-    return { success: true }
+    if (!unrevoked) return
+    const error = errorOf(unrevoked, 'Logout failed')
+    rendererLogger('auth/session').error({ error }, 'Signed out on this computer, but the server did not revoke the session')
+    this.setSnapshot({ ...this.snapshot, error })
   }
 
   /**
