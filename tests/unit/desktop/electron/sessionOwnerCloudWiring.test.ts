@@ -20,7 +20,7 @@ function setup() {
   const scope = {
     emdash, getSessionpageAuth, localDeviceId, createConnectionRuntime, deviceRuntimeHost: { instanceId: 'instance' },
     watchOwnerConnections: null,
-    nativeInbox: { dispose: vi.fn() },
+    sessionDatabaseReaders: { stop: vi.fn() },
     resolveGuguHome: () => '/gugu-home',
     subscribeDesktopOwnerBroadcast: vi.fn(() => () => {}),
     supabase: {},
@@ -61,7 +61,7 @@ function setup() {
 }
 
 describe('session owner cloud wiring', () => {
-  it('uses current owner and device facts and releases inbox before connections at quit', async () => {
+  it('uses current owner and device facts and stops the session database readers before connections at quit', async () => {
     const { scope: f, connection } = setup()
     const [ports] = f.createConnectionRuntime.mock.calls[0]
     expect(ports.getAuth).toBe(f.getSessionpageAuth)
@@ -79,7 +79,7 @@ describe('session owner cloud wiring', () => {
     const [event, stop] = f.app.once.mock.calls[0]
     expect(event).toBe('will-quit')
     stop()
-    expect(f.nativeInbox.dispose.mock.invocationCallOrder[0]).toBeLessThan(connection.dispose.mock.invocationCallOrder[0])
+    expect(f.sessionDatabaseReaders.stop.mock.invocationCallOrder[0]).toBeLessThan(connection.dispose.mock.invocationCallOrder[0])
   })
 
   it('defers assistant cleanup across an account change', async () => {

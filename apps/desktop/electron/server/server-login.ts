@@ -111,7 +111,8 @@ export async function deviceIdForAccount(userId: string, accessToken: string): P
     schema: 'identity',
     headers: { Authorization: `Bearer ${accessToken}` },
   }) as unknown as DeviceHeartbeatTableClient
-  return await resolveLocalDeviceId({ userId, heartbeatClient, env: process.env })
+  // A deployed server's own sign-in and unregistration: this is a server device.
+  return await resolveLocalDeviceId({ userId, deviceKind: 'server', heartbeatClient, env: process.env })
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -129,6 +130,26 @@ async function readFirstStdinLine(): Promise<string> {
     if (buffered.length > 4096) break
   }
   return buffered.trim()
+}
+
+/**
+ * The desktop window's account process (`desktop-account`): the window asked server-login/grant for an approved request
+ * as the signed-in person; this process redeems it for a session chain of its own (never the window's refresh token,
+ * which rotates). The account it names must be the one the window started this process for. The signed-out mark it clears
+ * is in its own directory (`dataDir`, the window's accounts/<id>): each process clears only its own, and a deployed server's
+ * account data is never touched from here.
+ */
+export async function redeemDesktopGrant(deviceCode: string, accountId: string, dataDir: string): Promise<void> {
+  if (!/^[A-Za-z0-9_-]{16,256}$/.test(deviceCode)) throw new Error('The desktop handed no valid sign-in grant')
+  const polled = await postJson(functionsUrl('/poll'), { device_code: deviceCode })
+  if (polled.status !== 200 || typeof polled.data.token_hash !== 'string') {
+    throw new Error(`The sign-in grant was refused: ${String(polled.data.error ?? `http_${polled.status}`)}`)
+  }
+  const tokens = await exchangeTokenHash(polled.data.token_hash, String(polled.data.type ?? 'magiclink'))
+  const userId = userIdFromSupabaseAccessToken(tokens.accessToken)
+  if (userId !== accountId) throw new Error('The sign-in grant is for another account')
+  writeStoredServerSession(tokens)
+  clearSignedOutMark(dataDir)
 }
 
 /** 远程隧道暂不开放、交互登录被关掉(install.sh 据此不再补一句「登录没完成」)。 */
@@ -275,10 +296,10 @@ async function finishApprovedLogin(
   clearSignedOutMark(accountDataDir())
   if (fromGrant) {
     // The desktop supplies an SSH alias as a default, so a stored custom name takes precedence.
-    const deviceId = await deviceIdForAccount(userId, tokens.accessToken).catch(() => null)
-    if (deviceId && name) {
+    const deviceId = await deviceIdForAccount(userId, tokens.accessToken)
+    if (name) {
       const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${tokens.accessToken}` } })
-      await adoptDeviceName(client as unknown as DeviceLabelClient, deviceId, name).catch(() => false)
+      await adoptDeviceName(client as unknown as DeviceLabelClient, deviceId, name)
     }
     out(
       `${LOGIN_RESULT_MARK}${JSON.stringify({

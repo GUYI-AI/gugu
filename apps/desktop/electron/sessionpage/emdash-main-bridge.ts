@@ -19,6 +19,8 @@ export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './pa
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers } from '../password-vault/beta-host'
 import { passwordVaultForHost } from '../password-vault/beta-host'
 import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
+import { events } from '@main/lib/events'
+import type { EventDefinition } from '@shared/lib/ipc/events'
 // The session backend reaches the host's vault through this port; bound when this module loads, before installPasswordBetaHost.
 bindHostPasswordVault(passwordVaultForHost)
 export { createServerPasswordAgent } from '../password-vault/server-agent'
@@ -228,7 +230,11 @@ export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser
 //  · server 模式:账号进程开本机套接字,设备连接(`gugu-server link`)与 open-url 经它到账号进程;
 //  · 桌面:宿主注入「这台机器怎么直连」(SSH 一步装好时记下的映射),会话页据此开直连终端。
 export { startSessionPtyAttachServer } from '@main/core/pty/attach/start-attach-server'
-export { broadcastDeviceSessionHostEvent, setDeviceSessionHostShellHandlers } from '@main/host-ws/device-session-host'
+export { setDeviceSessionHostShellHandlers } from '@main/host-ws/device-session-host'
+/** A host event to every session view: this window's, other desktops' over the device link, the dev browser's. */
+export function emitSessionHostEvent<T>(event: EventDefinition<T>, data: T): void {
+  events.emit(event, data)
+}
 export { setDirectTerminalResolver, type DirectTerminalResolver } from '@main/core/pty/direct-terminal/controller'
 export { sessionBootTasks } from '../session/main/core/boot-tasks'
 export { flushViewState, viewStateSnapshot } from '@main/core/view-state/view-state-service'

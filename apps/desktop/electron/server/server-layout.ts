@@ -88,9 +88,9 @@ export function writeAccountMeta(userId: string, email: string | null): void {
 }
 
 /** 把一个账号的进程环境指到它自己的目录(在加载主进程之前调用)。 */
-export function applyAccountEnv(userId: string, env: NodeJS.ProcessEnv = process.env, directory = accountDir()): void {
+export function applyAccountEnv(userId: string, env: NodeJS.ProcessEnv = process.env, directory = accountDir(), dataDir = path.join(directory, 'data')): void {
   env.GUGU_SERVER_ACCOUNT = userId
-  env.GUGU_TASK_HOST_USER_DATA = path.join(directory, 'data')
+  env.GUGU_TASK_HOST_USER_DATA = dataDir
   env.GUGU_HOME = path.join(directory, 'home')
   // tmux 按账号分 socket:同一个 Linux 用户下两个账号各有各的 tmux 服务端,
   // 一个账号回收孤儿会话时碰不到另一个账号的终端。

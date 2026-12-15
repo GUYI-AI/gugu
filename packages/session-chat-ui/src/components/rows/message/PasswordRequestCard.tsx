@@ -328,7 +328,7 @@ export function PasswordRequestCard(props: { request: PasswordRequestView }) {
   const [item, setItem] = createSignal<PasswordItem>()
   onMount(() => {
     const credentialId = props.request.kind === 'save' ? undefined : props.request.credentialId
-    if (credentialId) void ui()?.invoke({ type: 'snapshot' }).then(reply => { if (reply?.ok) setItem(reply.snapshot.items.find(entry => entry.reference.id === credentialId)) }).catch(() => {})
+    if (credentialId) void ui()?.invoke({ type: 'snapshot' }).then(reply => { if (reply?.ok) setItem(reply.snapshot.items.find(entry => entry.reference.id === credentialId)) })
   })
   onCleanup(() => setTyped({}))
   /** What an input starts with: a value the Agent gave, or a saved one that is not secret (from the person's own snapshot). */

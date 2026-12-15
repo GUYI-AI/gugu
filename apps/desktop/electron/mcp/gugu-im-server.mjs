@@ -2707,7 +2707,7 @@ async function handleProfile(args, deps) {
       myChats(deps),
     ])
     const owner = owners[0]
-    const execution = await deps.context.readExecution?.().catch(() => undefined)
+    const execution = await deps.context.readExecution?.()
     return JSON.stringify({
       ...(execution ? { execution } : {}),
       user_id: deps.context.agentId,

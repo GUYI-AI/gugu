@@ -14,7 +14,7 @@ interface SecretLease {
 }
 /** Capture trusted method identities once; later mutation of the caller's dependency object cannot replace the sink. */
 export function captureBrowserSink(sink?: VaultBrowserSink): VaultBrowserSink | undefined {
-  if (!sink || [sink.claimCredentialSink, sink.fillAndSubmit, sink.cleanup, sink.settle].some(method => typeof method !== 'function')) return undefined
+  if (!sink) return undefined
   return Object.freeze({ claimCredentialSink: sink.claimCredentialSink.bind(sink), fillAndSubmit: sink.fillAndSubmit.bind(sink),
     cleanup: sink.cleanup.bind(sink), settle: sink.settle.bind(sink) })
 }
@@ -33,7 +33,6 @@ export async function performCredentialUse(
     origin: binding.origin, ...(binding.credentialId.startsWith('typed:') ? {} : { credential: { id: binding.credentialId, version: Number(binding.credentialVersion) } }) })
   let claimed = false
   try {
-    if (typeof sink.settle !== 'function') throw new VaultError('UNAVAILABLE')
     const claim = sink.claimCredentialSink(capability, binding)
     claimed = true
     outcomes.register(capability, binding)

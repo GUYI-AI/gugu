@@ -20,9 +20,6 @@
 import { DEFAULT_LAYOUT, type ChatLayout } from './layout/preset';
 
 // ── VariantMetrics + FontConfig (measurement-side types) ──────────────────────
-//
-// Defined here (not in core/measure/fonts.ts) to avoid circular imports between
-// config.ts and fonts.ts. core/measure/fonts.ts re-exports both for back-compat.
 
 export type VariantMetrics = {
   font: string;
