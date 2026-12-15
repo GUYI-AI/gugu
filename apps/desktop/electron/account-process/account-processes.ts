@@ -55,7 +55,8 @@ export class KeychainUnavailableError extends Error {
 
 export type RunningAccount = { accountId: string; pid: number; socket: string; startedMs: number }
 
-type Entry = { child: ChildProcess | null; ready: Promise<RunningAccount>; exited: Promise<void> }
+/** A started process: `signingOut` once a sign-out was written to it (no grant is sent after that). */
+type Entry = { child: ChildProcess; ready: Promise<RunningAccount>; exited: Promise<void>; signingOut: boolean }
 
 function checkedAccountId(accountId: string): string {
   if (!/^[A-Za-z0-9-]{1,64}$/.test(accountId)) throw new Error(`not an account id: ${accountId}`)
@@ -85,7 +86,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     return key
   }
 
-  async function start(accountId: string): Promise<{ entry: Entry; ready: Promise<RunningAccount> }> {
+  function start(accountId: string): Entry {
     const t0 = Date.now()
     const directory = accountDirectory(deps.userData, accountId)
     const key = accountKey(accountId)
@@ -109,7 +110,9 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     const grant = async (): Promise<void> => {
       const minted = await deps.mintGrant({ hostname: os.hostname(), platform: process.platform, arch: process.arch, user: os.userInfo().username })
       if ('error' in minted) throw new Error(`no sign-in grant: ${minted.error}${minted.detail ? ` (${minted.detail})` : ''}`)
-      child.stdin!.write(`${JSON.stringify({ op: 'grant', grant: minted.deviceCode })}\n`)
+      // Signed out meanwhile: the sign-out took the grant's place on the channel, and nothing is signed in.
+      if (entry.signingOut) return
+      await writeLine(child, { op: 'grant', grant: minted.deviceCode })
       granted = true
     }
     const ready = readReport(child.stdio[3] as Readable, grant, exited, deps.readyTimeoutMs ?? 60_000).then((socket) => {
@@ -117,51 +120,58 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       deps.log.info('account process ready', { accountId, pid: running.pid, startedMs: running.startedMs, granted })
       return running
     }, (error: unknown) => {
-      child.stdin!.end()
       throw new Error(`The account process did not come up: ${error instanceof Error ? error.message : String(error)} (log: ${logFile})`)
     })
-    return { entry: { child, ready, exited }, ready }
+    const entry: Entry = { child, ready, exited, signingOut: false }
+    return entry
   }
 
-  /** Ends the process: `sign-out` first when asked, then the end of its control channel; killed if it outstays. */
+  /**
+   * Ends the process: a sign-out is written at once (the process holds it until it has said whether it serves, and takes
+   * it in a grant's place), then the end of its control channel; killed if it outstays. A sign-out that cannot be
+   * written (no process, or its channel already closed) is an error: the account is not signed out.
+   */
   async function end(accountId: string, signOut: boolean): Promise<void> {
     const entry = entries.get(accountId)
-    if (!entry) return
-    await entry.ready.catch(() => undefined)
-    const current = entries.get(accountId)
-    const child = current?.child
-    if (current && child && child.exitCode === null && child.signalCode === null) {
-      if (signOut) child.stdin!.write(`${JSON.stringify({ op: 'sign-out' })}\n`)
-      child.stdin!.end()
-      const stopped = await Promise.race([current.exited.then(() => true), delay(deps.stopTimeoutMs ?? 15_000).then(() => false)])
+    if (!entry) {
+      if (signOut) throw new Error(`No process of account ${accountId} is running, so it was not signed out`)
+      return
+    }
+    const { child } = entry
+    if (signOut) {
+      entry.signingOut = true
+      await writeLine(child, { op: 'sign-out' })
+    }
+    if (!child.stdin!.writableEnded) child.stdin!.end()
+    if (child.exitCode === null && child.signalCode === null) {
+      const stopped = await Promise.race([entry.exited.then(() => true), delay(deps.stopTimeoutMs ?? 15_000).then(() => false)])
       if (!stopped) {
         deps.log.error('account process did not stop when its control channel closed; killing it', { accountId, pid: child.pid })
         child.kill('SIGKILL')
-        await current.exited
+        await entry.exited
       }
     }
-    entries.delete(accountId)
+    if (entries.get(accountId) === entry) entries.delete(accountId)
   }
 
   return {
-    /** The account's running process, started when there is none. */
+    /** The account's running process, started when there is none. One that cannot serve is stopped, a pending sign-out first. */
     ensure(accountId: string): Promise<RunningAccount> {
       const known = entries.get(accountId)
       if (known) return known.ready
-      const starting = start(accountId)
-      const placeholder: Entry = {
-        child: null,
-        ready: starting.then(({ ready }) => ready),
-        exited: starting.then(({ entry }) => entry.exited, () => undefined),
-      }
-      entries.set(accountId, placeholder)
-      void starting.then(({ entry }) => { if (entries.get(accountId) === placeholder) entries.set(accountId, { ...entry, ready: placeholder.ready }) },
-        () => { if (entries.get(accountId) === placeholder) entries.delete(accountId) })
-      placeholder.ready.catch((error: unknown) => {
-        if (entries.get(accountId) === placeholder) entries.delete(accountId)
+      let entry: Entry
+      try {
+        entry = start(accountId)
+      } catch (error) {
         deps.log.error('account process failed to start', { accountId, error: String(error) })
+        return Promise.reject(error)
+      }
+      entries.set(accountId, entry)
+      entry.ready.catch((error: unknown) => {
+        deps.log.error('account process failed to start', { accountId, error: String(error) })
+        void end(accountId, false).catch((stopError: unknown) => deps.log.error('account process could not be stopped', { accountId, error: String(stopError) }))
       })
-      return placeholder.ready
+      return entry.ready
     },
 
     /** Stops the account's process; its sign-in and data stay for its next start. */
@@ -188,6 +198,13 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
 }
 
 export type AccountProcesses = ReturnType<typeof createAccountProcesses>
+
+/** One line on the process's control channel; rejects when it cannot be written (the channel closed, the process gone). */
+function writeLine(child: ChildProcess, line: object): Promise<void> {
+  const stdin = child.stdin!
+  if (!stdin.writable) return Promise.reject(new Error(`The account process's control channel is closed: ${JSON.stringify(line).slice(0, 40)} was not sent`))
+  return new Promise((resolve, reject) => stdin.write(`${JSON.stringify(line)}\n`, (error) => (error ? reject(error) : resolve())))
+}
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms).unref())

@@ -45,7 +45,8 @@ export function reportServingToWindow(serving: Promise<AccountReadiness>, write:
  * When this account has no session of its own yet (none stored in its directory), the process asks the window
  * (`needs-grant`) and the window's next line is `{ op: 'grant', grant }`: an approved sign-in request to redeem. The
  * window looks into nothing of this account's directory to know (design §15.1). `undefined`: a session is stored, no
- * grant needed; `null`: the channel ended first (the window is gone), so there is nothing to sign in for.
+ * grant needed; `null`: nothing to sign in for — the channel ended first (the window is gone), or the account signed out
+ * before its grant came (a sign-out in the grant's place: no session is stored, the signed-out mark is written).
  */
 export async function grantIfSignedOut(lines: AsyncIterator<string>, dataDir: string, write: (line: string) => void): Promise<string | null | undefined> {
   if (fs.existsSync(path.join(dataDir, SESSION_FILE))) return undefined
@@ -53,6 +54,10 @@ export async function grantIfSignedOut(lines: AsyncIterator<string>, dataDir: st
   const next = await lines.next()
   if (next.done) return null
   const command = JSON.parse(next.value) as { op?: unknown; grant?: unknown }
+  if (command.op === 'sign-out') {
+    writeSignedOutMark(dataDir, 'logout')
+    return null
+  }
   if (command.op !== 'grant' || typeof command.grant !== 'string') throw new Error(`desktop-account: expected a grant, got ${String(command.op)}`)
   return command.grant
 }

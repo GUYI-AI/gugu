@@ -29,7 +29,7 @@ function setup(SERVER_MODE: boolean) {
   const loadEmdashBridge = vi.fn<() => { sessionpageSessionDigest: typeof sessionpageSessionDigest } | null>(() => null)
   const deviceActionsRuntime = vi.fn(() => ({ capability: () => ['file-open'] }))
   const globals = {
-    SERVER_MODE, process: { env }, serverDeviceLabel, createLocalDeviceIdResolver, announceLocalDeviceIdentity,
+    SERVER_MODE, accountProcessHost: null, process: { env }, serverDeviceLabel, createLocalDeviceIdResolver, announceLocalDeviceIdentity,
     BrowserWindow, state: { authProvider: { getAuth } }, deviceHeartbeatLogger, makeIdentityClient,
     createDeviceSelfHost: () => ({ localCapabilitiesOnce }), loadEmdashBridge, deviceActionsRuntime,
     deviceKind: () => SERVER_MODE ? 'server' : 'desktop',

@@ -299,7 +299,7 @@ async function runDesktopAccount(): Promise<void> {
   serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
   ensurePrivateDir(input.directory)
   const grant = await grantIfSignedOut(lines, input.directory, report)
-  // The window went away before it handed a grant: nothing is open yet (main has not loaded), so nothing to stop.
+  // No grant came (the window went away, or the account signed out first): nothing is open yet (main has not loaded).
   if (grant === null) return process.exit(0)
   void followDesktopControl(lines, input.directory, stopAccountProcess, accountServing())
   void reportServingToWindow(accountServing(), report)

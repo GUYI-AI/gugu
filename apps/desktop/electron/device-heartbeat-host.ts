@@ -11,6 +11,11 @@ type DeviceDigestBridge = Pick<typeof import('./sessionpage/emdash-main-bridge')
 
 interface DeviceHeartbeatHostDeps {
   serverMode: boolean
+  /**
+   * This process is the device of the signed-in account. Not a window whose accounts run in their own processes: each
+   * account process is the only writer of its device row (design §12), and resolving the id registers the row.
+   */
+  ownsDevice: boolean
   getAuth: ResolveDeviceInputs['getAuth']
   loadEmdashBridge: () => DeviceDigestBridge | null
   deviceActionsRuntime: () => Pick<DeviceActionsRuntime, 'capability'>
@@ -51,7 +56,9 @@ export function createDeviceHeartbeatHost(deps: DeviceHeartbeatHostDeps) {
     warn: deps.warn,
   })
   // 认出来的那一刻告诉各个窗口(device:self-identified):登录交过来之前读的设备表分不出哪行是本机,要重读。
-  const localDeviceId = announceLocalDeviceIdentity(resolveLocalDeviceId, (deviceId) => {
+  // A window whose accounts run in their own processes knows no device id of its own: every caller already handles null
+  // as not known (signed out). Resolving would register the account's row from here, a second writer.
+  const localDeviceId = announceLocalDeviceIdentity(deps.ownsDevice ? resolveLocalDeviceId : async () => null, (deviceId) => {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('device:self-identified', deviceId)
     }

@@ -6,12 +6,24 @@ import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import { accountDirectory, createAccountProcesses, type AccountProcessesDeps } from '../../../../apps/desktop/electron/account-process/account-processes'
 
 // A stand-in for the server entry's `desktop-account` command, speaking its protocol: the first stdin line; `needs-grant`
-// on file descriptor 3 when no sign-in is stored and the grant as the next line; then `ready` (or `failed`); a sign-out
-// removes the stored sign-in; the end of stdin stops it (143).
+// on file descriptor 3 when no sign-in is stored and the grant as the next line (a sign-out in its place: nothing signed
+// in, exit); then `ready` (or `failed`, FAKE_FAIL), after FAKE_REPORT_MS. Commands wait until it has reported (as
+// desktop-account-control.ts holds a sign-out); a sign-out removes the stored sign-in and writes the mark; the end of
+// stdin stops it (143).
 const FAKE_SERVER = `
 const fs = require('node:fs'), path = require('node:path'), readline = require('node:readline')
-let input = null, waitingGrant = false
-const serve = () => fs.writeSync(3, JSON.stringify(process.env.FAKE_FAIL ? { event: 'failed', error: 'EADDRINUSE' } : { event: 'ready', socket: '/run/' + input.account + '.sock' }) + '\\n')
+let input = null, waitingGrant = false, reported = false, closed = false
+const held = []
+const session = () => path.join(input.directory, 'server-session.enc')
+const run = (command) => {
+  if (command.op === 'sign-out') { fs.rmSync(session(), { force: true }); fs.writeFileSync(path.join(input.directory, 'signed-out.json'), '{}') }
+}
+const serve = () => setTimeout(() => {
+  fs.writeSync(3, JSON.stringify(process.env.FAKE_FAIL ? { event: 'failed', error: 'EADDRINUSE' } : { event: 'ready', socket: '/run/' + input.account + '.sock' }) + '\\n')
+  reported = true
+  held.splice(0).forEach(run)
+  if (closed) process.exit(143)
+}, Number(process.env.FAKE_REPORT_MS || 0))
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (!input) {
     input = JSON.parse(line)
@@ -19,19 +31,25 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     fs.writeFileSync(path.join(input.directory, 'first-line.json'), line)
     fs.writeFileSync(path.join(input.directory, 'launch.json'), JSON.stringify({ argv: process.argv.slice(2), runAsNode: process.env.ELECTRON_RUN_AS_NODE, home: process.env.GUGU_SERVER_HOME }))
     if (process.env.FAKE_EXIT) process.exit(3)
-    if (fs.existsSync(path.join(input.directory, 'server-session.enc'))) return serve()
+    if (fs.existsSync(session())) return serve()
     waitingGrant = true
     return fs.writeSync(3, JSON.stringify({ event: 'needs-grant' }) + '\\n')
   }
   const command = JSON.parse(line)
   if (waitingGrant) {
     waitingGrant = false
+    if (command.op === 'sign-out') { run(command); process.exit(0) }
     if (command.op !== 'grant') process.exit(4)
-    fs.writeFileSync(path.join(input.directory, 'server-session.enc'), command.grant)
+    fs.writeFileSync(session(), command.grant)
     return serve()
   }
-  if (command.op === 'sign-out') fs.rmSync(path.join(input.directory, 'server-session.enc'), { force: true })
-}).on('close', () => process.exit(143))
+  if (reported) run(command)
+  else held.push(command)
+}).on('close', () => {
+  // Lines are taken in order: commands before the end still wait for the report (the end then stops it).
+  closed = true
+  if (reported || !input || waitingGrant || !held.length) { held.splice(0).forEach(run); process.exit(143) }
+})
 `
 
 const A = 'acct-a'
@@ -56,7 +74,7 @@ beforeEach(() => {
     seal: { available: () => true, encrypt: (plain) => Buffer.from(`sealed:${plain}`), decrypt: (sealed) => sealed.toString().replace(/^sealed:/, '') },
     mintGrant: async () => { mints += 1; return { deviceCode: `grant-${mints}` } },
     log: { info: () => undefined, error: () => undefined },
-    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '' },
+    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '' },
     readyTimeoutMs: 10_000,
   }
   processes = createAccountProcesses(deps)
@@ -128,6 +146,49 @@ describe('account processes', () => {
   it('fails loudly when the process asks for a grant the window cannot get', async () => {
     deps.mintGrant = async () => ({ error: 'notSignedIn' })
     await expect(createAccountProcesses(deps).ensure(A)).rejects.toThrow('no sign-in grant: notSignedIn')
+  })
+
+  // Dot's repro: a sign-out asked for while the process had not said whether it serves, and then it cannot serve.
+  it('delivers a sign-out asked for before the process reports, also when it then cannot serve', async () => {
+    await processes.ensure(A)
+    await processes.stop(A)
+    const session = path.join(accountDirectory(deps.userData, A), 'server-session.enc')
+    expect(existsSync(session)).toBe(true)
+    deps.env = { ...deps.env, FAKE_FAIL: '1', FAKE_REPORT_MS: '300' }
+    const again = createAccountProcesses(deps)
+    const starting = again.ensure(A)
+    const signedOut = again.signOut(A)
+    await expect(starting).rejects.toThrow('cannot serve: EADDRINUSE')
+    await expect(signedOut).resolves.toBeUndefined()
+    expect(existsSync(session)).toBe(false)
+    expect(existsSync(path.join(accountDirectory(deps.userData, A), 'signed-out.json'))).toBe(true)
+    expect(again.running()).toEqual([])
+  })
+
+  it('says so when a sign-out cannot reach the account process', async () => {
+    await expect(processes.signOut(A)).rejects.toThrow('was not signed out')
+    await processes.ensure(B)
+    await processes.stop(B)
+    deps.env = { ...deps.env, FAKE_FAIL: '1' }
+    const failing = createAccountProcesses(deps)
+    await expect(failing.ensure(B)).rejects.toThrow('cannot serve')
+    await vi.waitFor(() => expect(failing.running()).toEqual([]))
+    await expect(failing.signOut(B)).rejects.toThrow('was not signed out')
+    expect(existsSync(path.join(accountDirectory(deps.userData, B), 'server-session.enc'))).toBe(true)
+  })
+
+  it('sends no grant once the account signed out while the window was getting it', async () => {
+    const minted = Promise.withResolvers<{ deviceCode: string }>()
+    deps.mintGrant = () => minted.promise
+    const signing = createAccountProcesses(deps)
+    const starting = signing.ensure(A)
+    await vi.waitFor(() => expect(existsSync(path.join(accountDirectory(deps.userData, A), 'first-line.json'))).toBe(true))
+    const signedOut = signing.signOut(A)
+    minted.resolve({ deviceCode: 'grant-late' })
+    await expect(signedOut).resolves.toBeUndefined()
+    await expect(starting).rejects.toThrow('exited before it served')
+    expect(existsSync(path.join(accountDirectory(deps.userData, A), 'server-session.enc'))).toBe(false)
+    expect(existsSync(path.join(accountDirectory(deps.userData, A), 'signed-out.json'))).toBe(true)
   })
 
   it('refuses without the system keychain', async () => {

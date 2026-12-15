@@ -81,6 +81,14 @@ describe('the desktop account process control channel', () => {
   it('has nothing to sign in for when the window goes before the grant, and refuses another line in its place', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
     await expect(grantIfSignedOut(lines(), dir, () => undefined)).resolves.toBeNull()
-    await expect(grantIfSignedOut(lines('{"op":"sign-out"}'), dir, () => undefined)).rejects.toThrow('expected a grant, got sign-out')
+    await expect(grantIfSignedOut(lines('{"op":"reboot"}'), dir, () => undefined)).rejects.toThrow('expected a grant, got reboot')
+  })
+
+  // The account signed out while the window was getting its grant: the sign-out comes in the grant's place.
+  it('takes a sign-out in the grant\'s place: nothing is signed in, the signed-out mark is written', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    await expect(grantIfSignedOut(lines('{"op":"sign-out"}'), dir, () => undefined)).resolves.toBeNull()
+    expect(fs.existsSync(path.join(dir, 'server-session.enc'))).toBe(false)
+    expect(fs.readdirSync(dir).some((name) => name.includes('signed-out'))).toBe(true)
   })
 })

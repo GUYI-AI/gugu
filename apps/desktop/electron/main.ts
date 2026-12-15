@@ -672,6 +672,7 @@ const { localCapabilitiesOnce, getLocalDeviceSelfSnapshot } = createDeviceSelfHo
 
 const { heartbeatRowSources, deviceLabelOption, localDeviceId } = createDeviceHeartbeatHost({
   serverMode: SERVER_MODE,
+  ownsDevice: accountProcessHost === null,
   getAuth: async () => (state.authProvider ? state.authProvider.getAuth() : null),
   loadEmdashBridge,
   deviceActionsRuntime,
