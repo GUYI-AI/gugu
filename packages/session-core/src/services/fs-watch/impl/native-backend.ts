@@ -20,17 +20,12 @@ type NativeWatchBackendOptions = {
 };
 
 /** 一个按目录兑现的整棵树订阅(Linux):它下面哪些目录被单层盯着,它就收哪些目录的事件。 */
-type DirectoryBackedTree = { root: string; coarse: boolean; ignored: (target: string) => boolean; sink: WatchSink };
+type DirectoryBackedTree = { root: string; ignored: (target: string) => boolean; sink: WatchSink };
 
 export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): WatchBackend {
   const onError = options.onError ?? (() => {});
-  /**
-   * @@@tree-by-directories — Linux 的 inotify 一个 watch 只看一个目录,整棵树就得一个目录一个 watch,
-   * 数量跟着仓库走,撞上 max_user_watches 就整个订阅失效。所以在 Linux 上整棵树的订阅**不再遍历**:
-   * 它收的是落在它下面、本来就被单层盯着的那些目录的事件(打开着的文件、展开着的目录 —— 消费者各自
-   * 报的兴趣);声明了 coarse 的,另外在 nudge 时收一次 resync。消费者只说「我要整棵树(粗一点可以)」,不知道下面是
-   * 哪个平台;FSEvents / ReadDirectoryChangesW 一个根就看得到整棵树,照旧走原生递归。
-   */
+  // @@@tree-by-directories - Linux can synthesize coarse Git updates from active directories plus nudge.
+  // An explicit folder watch promises descendants, so only that named subtree gets a native recursive watch.
   const byDirectories = (options.platform ?? process.platform) === 'linux';
   const trees = new Set<DirectoryBackedTree>();
   const within = (target: string, root: string) => target === root || target.startsWith(root + path.sep);
@@ -66,10 +61,9 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
         await directory.ready();
         return;
       }
-      if (byDirectories) {
+      if (byDirectories && key.coarse) {
         const tree: DirectoryBackedTree = {
           root: key.root,
-          coarse: key.coarse,
           ignored: buildIgnoreFilter(key.root, key.ignore),
           sink,
         };
@@ -95,7 +89,7 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
       for (const tree of trees) {
         if (root !== undefined && !within(tree.root, root) && !within(root, tree.root)) continue;
         honored = true;
-        if (tree.coarse) tree.sink.resync();
+        tree.sink.resync();
       }
       return honored;
     },

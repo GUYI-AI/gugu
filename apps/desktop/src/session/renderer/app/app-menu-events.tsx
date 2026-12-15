@@ -17,13 +17,10 @@ import { answerMachinePreviewReads } from '@renderer/features/sessions/workspace
 import { answerAppFileWatches } from '@renderer/features/apps/app-file-watches-elsewhere';
 import { notify } from '@/lib/notices';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { machineOfProject } from '@renderer/features/remote-hosts/workspace/machine-workspace-backend';
-import { onMachineReconnected } from '@renderer/lib/machine-clients';
+import { watchWorkspacePath } from '@renderer/features/sessions/workspace-backend/watch-directory';
 import { retryServerVersionMatch } from '@/lib/serverVersionRetry';
 import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import { getSessionPageStore, getWorkspaceForSession } from '@renderer/features/sessions/stores/session-selectors';
-import { workspaceEvents, workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
-import { fileChangesChannel } from '@shared/core/fs/fsEvents';
 import { log } from '@renderer/utils/logger';
 import {
   manageSessionTabsWhenReady,
@@ -174,17 +171,7 @@ export function AppMenuEvents() {
           }
           return null;
         },
-        onFileChanges: (handler) => workspaceEvents.on(fileChangesChannel, handler),
-        watchDirectory: async ({ projectId, workspaceId }, directory) => {
-          const files = workspaceRpc(projectId).files;
-          const watched = await files.watchDirectory(projectId, workspaceId, directory);
-          if (!watched.success) throw new Error(JSON.stringify(watched.error));
-          return () => void files.releaseDirectoryWatch(projectId, workspaceId, watched.data.leaseId);
-        },
-        onMachineBack: ({ projectId }, handler) => {
-          const deviceId = machineOfProject(projectId);
-          return deviceId ? onMachineReconnected(deviceId, handler) : () => {};
-        },
+        watch: ({ projectId, workspaceId }, path, kind, changed) => watchWorkspacePath(projectId, workspaceId, path, changed, kind),
         warn: (message, data) => log.warn(message, data),
       }),
     []

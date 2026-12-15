@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { Emitter } from '@gugu/session-shared';
 import { createManagedSource, createScope, type Scope } from '@gugu/session-wire/util';
 import type { IWatchService, WatchEvent } from '../api';
@@ -105,8 +106,12 @@ function normalizeWatchKey(
   recursive: boolean,
   coarse: boolean
 ): WatchKey {
+  // Both the process topic and the worker's native handle must distinguish a replacement at the same path.
+  const path = realpathOrResolve(root);
+  const stat = statSync(path, { throwIfNoEntry: false });
   return {
-    root: realpathOrResolve(root),
+    root: path,
+    ...(stat && { identity: stat.dev + ':' + stat.ino }),
     ignore: [...(ignore ?? [])].sort(),
     recursive,
     // 单层订阅没有「粗粒度」可言:归一成 false,免得同一个目录开出两个句柄。

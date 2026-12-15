@@ -6,6 +6,7 @@ import { protocol, session, type Session } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import type { IFileSystem } from '@gugu/session-core/files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
+import { previewAssetChannel } from '@shared/core/fs/fsEvents';
 import { events } from '@main/lib/events';
 import { claimBeforeRequest } from '@main/core/shared/before-request';
 import { log } from '@main/lib/logger';
@@ -552,7 +553,10 @@ function trackServedAsset(url: URL, registration: PreviewRegistration, resolved:
   return (read: Awaited<ReturnType<typeof readPreviewBytes>>): void => {
     if (registration.generation === generation && registry.get(url.hostname) === registration && assets.get(resolved) === asset && asset.request === request) {
       if (!read.ok && read.response.status === 403) assets.delete(resolved);
-      else asset.fingerprint = previewReadFingerprint(read);
+      else {
+        if (asset.fingerprint === undefined && registration.surface === 'pane') events.emit(previewAssetChannel, resolved, url.hostname);
+        asset.fingerprint = previewReadFingerprint(read);
+      }
     }
   };
 }

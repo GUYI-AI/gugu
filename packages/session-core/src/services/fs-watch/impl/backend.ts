@@ -1,14 +1,7 @@
 import type { Scope } from '@gugu/session-wire/util';
-import type { WatchEvent } from '../api';
+import type { FsWatchKey, WatchEvent } from '../api';
 
-export type WatchKey = {
-  root: string;
-  ignore: string[];
-  /** false = 只订这一层目录的直接子项(见 WatchOptions.recursive)。 */
-  recursive: boolean;
-  /** 整棵树、粗粒度也行(见 WatchOptions.coarse)。 */
-  coarse: boolean;
-};
+export type WatchKey = FsWatchKey;
 
 export type WatchSink = {
   events(events: WatchEvent[]): void;

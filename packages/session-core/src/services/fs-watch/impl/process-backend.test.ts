@@ -1,4 +1,4 @@
-import { mkdtemp, rmdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Emitter, type Unsubscribe } from '@gugu/session-shared';
@@ -85,6 +85,31 @@ describe('processWatchBackend', () => {
       expect(childService.seenOptions.at(-1)?.recursive).toBe(true);
     } finally {
       await service.dispose();
+    }
+  });
+
+  it('opens a new worker topic when another reader still holds the old inode at the same path', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'gugu-watch-replaced-'));
+    const dir = path.join(root, 'docs');
+    await mkdir(dir);
+    const host = new FakeProcessHost();
+    const service = createWatchService({ backend: processWatchBackend({ entry: 'worker', host }) });
+    const child = new ManualWatchService();
+    try {
+      const old = service.watch(dir, () => {}, { recursive: false });
+      await Promise.resolve();
+      await startChild(host.process(), child);
+      await old.ready();
+      await rename(dir, path.join(root, 'moved'));
+      await mkdir(dir);
+      const current = service.watch(dir, () => {}, { recursive: false });
+      await current.ready();
+      expect(child.watchCount).toBe(2);
+      await old.release();
+      await current.release();
+    } finally {
+      await service.dispose();
+      await rm(root, { recursive: true, force: true });
     }
   });
 

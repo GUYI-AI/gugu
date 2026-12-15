@@ -1,5 +1,5 @@
 import { observer } from 'mobx-react-lite';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
 import {
   useSessionViewContext,
@@ -14,10 +14,9 @@ import { resolveWorkspaceResourcePath } from './workspace-resource-path';
 import { openBrowserUrlExternally } from '@renderer/features/browser/browser-toolbar-actions';
 import {
   workspaceBackend,
-  workspaceEvents,
   workspaceRpc,
 } from '@renderer/features/sessions/workspace-backend/workspace-backend';
-import { fileChangesChannel } from '@shared/core/fs/fsEvents';
+import { watchWorkspacePath } from '@renderer/features/sessions/workspace-backend/watch-directory';
 
 interface HtmlContentRendererProps {
   filePath: string;
@@ -39,18 +38,17 @@ export const HtmlContentRenderer = observer(function HtmlContentRenderer({
   const workspacePath = useWorkspace().path;
   const { pane } = usePaneContext();
   const surface = useWorkspaceSurface();
-  const subscribeChanges = useCallback(
-    (changed: (paths?: readonly string[]) => void) =>
-      workspaceEvents.on(fileChangesChannel, ({ workspaceId: changedWorkspace, update }) => {
-        if (changedWorkspace !== workspaceId) return;
-        changed(update.kind === 'resync' ? undefined : update.changes.map((change) => change.path));
-      }),
-    [workspaceId]
-  );
+  const onAssetChange = useRef<((paths?: readonly string[]) => void) | null>(null);
+  const subscribeChanges = useCallback((changed: (paths?: readonly string[]) => void) => {
+    onAssetChange.current = changed;
+    return () => { onAssetChange.current = null; };
+  }, []);
 
   const register = useCallback(
     (documentHtml: string): Promise<HtmlPreviewRegistration> => registerHtmlPreview(documentHtml, (content) =>
-      workspaceRpc(projectId).files.createPreview(projectId, workspaceId, filePath, content)),
+      workspaceRpc(projectId).files.createPreview(projectId, workspaceId, filePath, content),
+      path => watchWorkspacePath(projectId, workspaceId, path, ({ update }) =>
+        onAssetChange.current?.(update.kind === 'resync' ? undefined : [path]))),
     [projectId, workspaceId, filePath]
   );
 

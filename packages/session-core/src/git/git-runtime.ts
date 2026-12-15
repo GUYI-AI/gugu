@@ -191,12 +191,6 @@ export class GitRuntime implements IGitRuntime {
           watcher: this.watcher,
           onError: this.onError,
         });
-        try {
-          await worktree.ready();
-        } catch (error) {
-          await worktree.dispose();
-          throw error;
-        }
         return { worktree, repositoryLease };
       } catch (error) {
         await repositoryLease.release();
@@ -225,12 +219,6 @@ export class GitRuntime implements IGitRuntime {
         objectStoreMutex: this.mutex,
         onError: this.onError,
       });
-      try {
-        await repository.ready();
-      } catch (error) {
-        await repository.dispose();
-        throw error;
-      }
       return repository;
     });
   }

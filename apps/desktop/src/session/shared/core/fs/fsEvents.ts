@@ -1,6 +1,14 @@
 import type { FileChangeUpdate, FileNode, NodeId } from '@gugu/session-core/files';
 import { defineEvent } from '@shared/lib/ipc/events';
 
+export type WorkspaceWatch =
+  | { kind: 'file' | 'folder'; workspaceId: string; path: string }
+  | { kind: 'worktree'; workspaceId: string }
+  | { kind: 'repository' }
+  | { kind: 'config' };
+
+export const previewAssetChannel = defineEvent<string>('files:preview-asset');
+
 export type FileChangesEvent = {
   projectId: string;
   workspaceId: string;

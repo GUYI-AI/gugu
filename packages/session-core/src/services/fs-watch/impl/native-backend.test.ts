@@ -41,8 +41,6 @@ function directoryWatches() {
 
 const key = (root: string, over: Partial<WatchKey> = {}): WatchKey => ({ root, ignore: [], recursive: true, coarse: false, ...over });
 
-// @@@tree-by-directories:一个目录一个 watch 的平台上,整棵树的订阅只收「被单层盯着的目录」的事件,
-// coarse 的另外在 nudge 时收 resync。用 platform 选项按 Linux 的兑现方式跑(DirectoryWatch 在哪个平台都是 fs.watch)。
 describe('nativeWatchBackend on a one-watch-per-directory platform', () => {
   let root: string;
   beforeEach(async () => {
@@ -67,7 +65,7 @@ describe('nativeWatchBackend on a one-watch-per-directory platform', () => {
     const scope = createScope({ label: 'test' });
     const feed = recordingSink();
     const git = recordingSink();
-    await backend.subscribe(key(root, { ignore: ['**/node_modules/**'] }), feed.sink, scope);
+    await backend.subscribe(key(root, { ignore: ['**/node_modules/**'], coarse: true }), feed.sink, scope);
     await backend.subscribe(key(root, { ignore: ['dist/**'], coarse: true }), git.sink, scope);
     // 打开着的文件所在的目录:dist/ 与 node_modules/x
     const dist = path.join(root, 'dist');
@@ -86,7 +84,7 @@ describe('nativeWatchBackend on a one-watch-per-directory platform', () => {
   });
 
   it('nudge reaches only the coarse whole-tree subscriptions under the root', async () => {
-    const backend = nativeWatchBackend({ platform: 'linux' });
+    const backend = nativeWatchBackend({ platform: 'linux', subscribe: async () => ({ unsubscribe: async () => {} }) });
     const scope = createScope({ label: 'test' });
     const feed = recordingSink();
     const git = recordingSink();
