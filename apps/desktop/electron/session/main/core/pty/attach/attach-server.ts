@@ -167,7 +167,7 @@ function ensurePrivateDir(dir: string): void {
 export async function startPtyAttachServer(
   dataDir: string,
   deps: AttachDeps
-): Promise<{ socketPath: string; close: () => Promise<void> }> {
+): Promise<{ socketPath: string; server: net.Server }> {
   const socketPath = ptyAttachSocketPath(dataDir);
   const unix = process.platform !== 'win32';
   if (unix) {
@@ -182,8 +182,9 @@ export async function startPtyAttachServer(
       resolve();
     });
   });
-  // @@@attach-socket-owner - The socket file is this process's: it goes when the process ends (an ordinary exit as much as
-  // close), and only if it is still the one this process made — never another process's that took the path since.
+  // @@@attach-socket-owner - The socket file is this process's: it goes when the process ends, and only if it is still the
+  // one this process made — never another process's that took the path since. The listener lives as long as the process;
+  // there is no teardown of it short of the process ending.
   // Inode numbers are reused at once, so the file is known by its inode and the nanosecond it was last changed.
   const identity = (): string => { const stat = fs.lstatSync(socketPath, { bigint: true }); return `${stat.ino}:${stat.ctimeNs}`; };
   let own: string | null = null;
@@ -202,15 +203,7 @@ export async function startPtyAttachServer(
   };
   process.once('exit', removeOwn);
   server.on('error', (error) => deps.warn('pty attach server error', { error: String(error) }));
-  return {
-    socketPath,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        process.off('exit', removeOwn);
-        removeOwn();
-      }),
-  };
+  return { socketPath, server };
 }
 
 /**

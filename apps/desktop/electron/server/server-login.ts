@@ -135,7 +135,9 @@ async function readFirstStdinLine(): Promise<string> {
 /**
  * The desktop window's account process (`desktop-account`): the window asked server-login/grant for an approved request
  * as the signed-in person; this process redeems it for a session chain of its own (never the window's refresh token,
- * which rotates). The account it names must be the one the window started this process for.
+ * which rotates). The account it names must be the one the window started this process for. The signed-out mark it clears
+ * is in its own directory (`dataDir`, the window's accounts/<id>): each process clears only its own, and a deployed server's
+ * account data is never touched from here.
  */
 export async function redeemDesktopGrant(deviceCode: string, accountId: string, dataDir: string): Promise<void> {
   if (!/^[A-Za-z0-9_-]{16,256}$/.test(deviceCode)) throw new Error('The desktop handed no valid sign-in grant')

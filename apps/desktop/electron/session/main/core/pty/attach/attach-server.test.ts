@@ -171,9 +171,9 @@ describe('startPtyAttachServer(真的 unix 套接字)', () => {
       expect(frames[0]!.type).toBe(FRAME.reply);
       expect(JSON.parse(frames[0]!.payload.toString())).toEqual({ type: 'machine.openExternal', payload: { url: 'https://x' } });
     } finally {
-      // 断言失败时也先断开客户端:server.close() 要等连接都断了才返回,否则红变成挂。
+      // 断言失败时也先断开客户端:关 server 要等连接都断了才返回,否则红变成挂。
       socket?.destroy();
-      await server.close();
+      await new Promise<void>((resolve) => server.server.close(() => resolve()));
     }
     expect(fs.existsSync(server.socketPath)).toBe(false);
   });
@@ -186,7 +186,7 @@ describe('startPtyAttachServer(真的 unix 套接字)', () => {
       await expect(startPtyAttachServer(dataDir, fakeDeps().deps)).rejects.toThrow('another process is serving');
       expect(fs.existsSync(first.socketPath)).toBe(true);
     } finally {
-      await first.close();
+      await new Promise<void>((resolve) => first.server.close(() => resolve()));
     }
   });
 

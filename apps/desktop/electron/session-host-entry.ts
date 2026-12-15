@@ -7,6 +7,7 @@
 // 进程形态:用 Electron 二进制当 node 起(ELECTRON_RUN_AS_NODE=1),所以 runAsNode fuse 承重。
 // 开机顺序(先把 require('electron') 钉到替身、宿主模块一律动态 import)在 session/headless/session-host-boot.ts;
 // 这里只交进宿主侧接线,每一步都要 **动态** import(替身装好之前不许碰 electron)。
+import './desktop-device-kind'
 import { startHeadlessSessionHost } from './sessionpage/host-api/host-boot'
 
 // 用 stderr 不用 log:log 是在开机途中动态 import 的,挂在它上面会让整个启动窗口没有保护。
