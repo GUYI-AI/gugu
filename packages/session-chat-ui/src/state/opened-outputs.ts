@@ -1,3 +1,4 @@
+import { isSubagentChild } from './subagent-child';
 /**
  * agent 用 `session_open_in_tab` 给人打开过的文件与网页 —— 这一轮的「产出」(#7193)。
  *
@@ -16,11 +17,6 @@ import type { ChatItem, OpenedOutput, TranscriptItem, TranscriptTurn } from '@se
 
 export type { OpenedOutput };
 export { openedFilePath, openedOutputKey, openedOutputOf };
-
-/** 子智能体自己的调用归它自己(flatten 的 isSubagentChild),它打开的东西也不挂在主对话里。 */
-function isSubagentChild(item: ChatItem): boolean {
-  return 'parentToolCallId' in item && Boolean(item.parentToolCallId);
-}
 
 /** 一份产出,连同记下它的那条调用。 */
 export type OpenedEntry = { output: OpenedOutput; item: ChatItem };

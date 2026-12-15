@@ -23,6 +23,7 @@ mocks.managedRoot = join(mocks.userData, 'gugu-home', 'agent-homes', 'claude', '
 mocks.userRoot = join(mocks.userData, 'user-home', '.claude');
 
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData }, clipboard: {}, nativeImage: {} }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataDir: () => mocks.userData }));
 vi.mock('@main/db/client', () => ({
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');
@@ -136,6 +137,7 @@ describe('permanentlyDeleteSessions', () => {
     identityHost.history.gone = ['agent-before'];
     fixture.sqlite.prepare(`INSERT INTO workspaces (id, type) VALUES ('ws-own', 'local')`).run();
     fixture.sqlite.prepare(`INSERT INTO kv (key, value, updated_at) VALUES ('session-archival-refusal:gone:m1', 'agent_archived', 0)`).run();
+    fixture.sqlite.prepare(`INSERT INTO session_prompt_receipts (session_id, kind, key, value) VALUES ('gone', 'prompt', 'd1', '{"text":"hi"}'), ('gone', 'turn-id', 'm1', '{}')`).run();
     const journal = put(join(mocks.userData, 'session-journal', 'gone.jsonl'));
     const timeline = [
       put(join(mocks.userData, 'session-timeline-archive', 'gone', 'checkpoint.json')),
@@ -159,6 +161,8 @@ describe('permanentlyDeleteSessions', () => {
     expect(identityHost.archive).not.toHaveBeenCalled();
     expect(exists('gone')).toBe(false);
     expect(kvKeys('session-archival')).toEqual([]);
+    // The host's prompt receipts go with the row.
+    expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_prompt_receipts WHERE session_id = 'gone'").get()).toEqual({ n: 0 });
     expect(fixture.sqlite.prepare("SELECT id FROM workspaces WHERE id = 'ws-own'").get()).toBeUndefined();
     for (const file of [journal, ...timeline, ...managed]) expect(existsSync(file), file).toBe(false);
     expect(existsSync(otherSession)).toBe(true);
@@ -297,6 +301,20 @@ describe('permanentlyDeleteSessions', () => {
     expect((await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'busy' }])).deleted).toHaveLength(1);
     expect(exists('busy')).toBe(false);
     expect(await getAutomation(id)).toBeNull();
+  });
+
+  it('a local delete that fails leaves no tombstone: the session keeps its journal and receipts, and a retry deletes it', async () => {
+    insertSession('stuck', { removed: 'agent-stuck', providerSessionId: 'provider-stuck' });
+    fixture.sqlite.exec(`CREATE TRIGGER refuse_delete BEFORE DELETE ON sessions WHEN OLD.id = 'stuck' BEGIN SELECT RAISE(ABORT, 'disk said no'); END;`);
+
+    const outcome = await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'stuck' }]);
+
+    expect(outcome.failed).toEqual([{ projectId: 'p1', sessionId: 'stuck', reason: 'failed' }]);
+    expect(exists('stuck')).toBe(true);
+    expect(kvKeys('fork-capture-tombstone:')).toEqual([]);
+    fixture.sqlite.exec('DROP TRIGGER refuse_delete');
+    expect((await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'stuck' }])).deleted).toHaveLength(1);
+    expect(kvKeys('fork-capture-tombstone:').sort()).toEqual(['fork-capture-tombstone:provider-stuck', 'fork-capture-tombstone:stuck']);
   });
 
   it('reports restored, and keeps the row, when the session is restored between the cloud purge and the local delete', async () => {

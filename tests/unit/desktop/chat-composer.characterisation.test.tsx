@@ -22,6 +22,7 @@ vi.mock('../../../packages/session-ui/src/react/components/prompt-editor/prompt-
       focus: () => node.current?.focus(),
       clear: () => setText(''),
       isEmpty: () => getText() === '',
+      isComposing: () => false,
       insertText: vi.fn(),
       insertMention: vi.fn(),
       prependMention: vi.fn(),

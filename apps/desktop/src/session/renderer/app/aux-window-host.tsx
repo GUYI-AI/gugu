@@ -22,7 +22,7 @@ import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
 import { ShellTitlebarDragRegion } from '@renderer/lib/components/titlebar/shell-titlebar';
 import { log } from '@renderer/utils/logger';
-import { placeWindow, takeWindow, warmFirstSpare } from './aux-window-pool';
+import { finishOpening, placeWindow, takeWindow, warmFirstSpare } from './aux-window-pool';
 import { auxLeadingReserve } from './aux-window-chrome';
 import { auxWindows, type AuxChatTabContent, type AuxTabContent, type AuxWindow } from './aux-windows';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
@@ -145,6 +145,7 @@ function revealWhenDrawn(win: Window, name: string, id: string): () => void {
   }
   const show = () => {
     if (!win.closed) void ipc.invoke(AUX_WINDOW_SHOW, name);
+    finishOpening(win);
   };
   const bound = setTimeout(() => {
     drawn.cancel();
@@ -161,6 +162,7 @@ function revealWhenDrawn(win: Window, name: string, id: string): () => void {
   return () => {
     clearTimeout(bound);
     drawn.cancel();
+    finishOpening(win);
   };
 }
 

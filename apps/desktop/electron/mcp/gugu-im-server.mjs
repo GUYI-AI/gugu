@@ -290,7 +290,7 @@ function decodeImArgs(args) {
 async function fullMessageId(deps, id, chatId = null, chatLabel = chatId) {
   const seq = messageSeqOf(id)
   if (seq !== null) {
-    // The seq of a chat names one message on any of its timelines, thread replies included.
+    // The seq of a chat names one message in it.
     if (!chatId) throw new Error(`#${seq} names a message by its seq in a chat: pass that chat's chat_id, or the msg: id`)
     const [row] = await messagesAs(deps, `#${seq}`, { chatId })
     if (!row) throw new Error(`No message #${seq} you can read in chat ${chatLabel}; message_history lists messages with their seq`)
@@ -552,8 +552,6 @@ function buildMessageRow(context, {
   contentType,
   toUserIds,
   replyToMessageId,
-  threadRootId,
-  isThreadRoot,
   isWhisper,
 }) {
   return {
@@ -565,15 +563,16 @@ function buildMessageRow(context, {
     client_message_id: id,
     reply_to_message_id: replyToMessageId ?? null,
     to_user_ids: toUserIds ?? null,
-    thread_root_id: threadRootId ?? null,
-    is_thread_root: isThreadRoot === true,
+    thread_root_id: null,
+    is_thread_root: false,
     ...(isWhisper ? { is_whisper: true } : {}),
   }
 }
 
-function messageHistoryPage(deps, chatId, { asUserId = deps.context.agentId, threadRootId = null, beforeSeq = null, aroundSeq = null, afterSeq = null, limit = 20 } = {}) {
+function messageHistoryPage(deps, chatId, { asUserId = deps.context.agentId, beforeSeq = null, aroundSeq = null, afterSeq = null, limit = 20 } = {}) {
   return deps.restRpc('message_history_as', { p_chat_id: chatId, p_as_user_id: asUserId,
-    p_thread_root_id: threadRootId, p_before_seq: beforeSeq, p_limit: limit,
+    // The main timeline, always: the backend still takes a thread root until legacy thread rows are gone.
+    p_thread_root_id: null, p_before_seq: beforeSeq, p_limit: limit,
     ...(aroundSeq !== null ? { p_around_seq: aroundSeq } : {}), ...(afterSeq !== null ? { p_after_seq: afterSeq } : {}) })
 }
 
@@ -585,8 +584,8 @@ const searchFilters = (args) => ({
 })
 
 /**
- * The message a reply answers, read once by id as this agent on any timeline of the chat (a thread reply included). Its
- * thread is where the reply goes; its whisper parties decide who the reply may reach.
+ * The message a reply answers, read once by id as this agent on any timeline of the chat (a thread reply included). The
+ * reply goes on the chat's timeline whatever the source's thread; its whisper parties decide who the reply may reach.
  */
 async function replySourceOf(deps, chatId, messageId) {
   const source = await messageAs(deps, messageId, { chatId })
@@ -1048,7 +1047,7 @@ export async function sendAppCardOf(context, { chatId, filePath, fileName, sha25
   }
   // No mime_type: the .guguext name gives the App archive type, which is what makes the chat draw a card.
   await assertNotOwnerFriendDm(deps, chat, 'app_install', 'message_send_as_owner')
-  const out = await sendFileMessage({ file_path: filePath, file_name: fileName }, deps, { chatId: chat, messageId: randomUUID(), toUserIds: [], threadRootId: null })
+  const out = await sendFileMessage({ file_path: filePath, file_name: fileName }, deps, { chatId: chat, messageId: randomUUID(), toUserIds: [] })
   const id = String(JSON.parse(out).message_id ?? '').replace(/^msg:/, '')
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error(`the card was not sent (${out})`)
   return { messageId: id, alreadyThere: false, differs: false }
@@ -1697,8 +1696,6 @@ async function handleMessage(args, deps) {
     assertAgentMessageText(String(args.text ?? ''), writerToolName)
   }
   let socialGroup = null
-  // 会话绑定的 thread 只属于**本会话那条线**。往别的 chat 里发(contact_friend 的社交小群、
-  // topic_invite 的话题)时照搬它,消息会落进目标线里一个不存在的 thread —— 主时间线上看不见。
   if (requestedAction === 'topic-invite') {
     if (!String(args.text ?? '').trim()) {
       throw new Error('topic_invite: text is required — the message that brings people in must say why; never send an empty one')
@@ -1753,17 +1750,17 @@ async function handleMessage(args, deps) {
   }
   const chatId = target.chatId
   if (args.action === 'send') {
-    // @@@reply-thread — 一条消息落在哪条线,只由它回的那条消息决定:回 thread 里的消息就进那个 thread,
-    // 其余都在主线。agent 的会话收它所有线上的消息(thread 也在内),所以 ❌ 按会话绑定一个 thread;
-    // schema 也不收 message_send 的 thread_root_id(写类不认识的键直接拒,见 createGuguImServer)。
+    // @@@reply-thread — 发出的消息一律落在 chat_id 的时间线上:界面不显示带 thread_root_id 的消息(主时间线把它们
+    // 滤掉,也没有打开回复串的入口),所以回一条旧 thread 里的消息也 ❌ 继承它的 thread。就某条消息单开讨论是话题
+    // (topic_open,一个独立的 chat)。schema 不收 message_send 的 thread_root_id(写类不认识的键直接拒)。
     // #6835 悄悄话 = 标志位 + 只点一个人的 to_user_ids。合不合法(正好一人、不是自己、本 chat 成员)
-    // 由库的写入口判一次(chat.enforce_whisper_rule),报错原样交给模型。这里只说库说不清的那一句:悄悄话不进 thread。
+    // 由库的写入口判一次(chat.enforce_whisper_rule),报错原样交给模型。
     // 回复就是带上 reply_to_message_id 的一次发送:消息挂在那条原消息下,下面三处寻址规则按它分叉。
     const replyToMessageId = String(args.reply_to_message_id ?? '').trim() || null
     const isReply = replyToMessageId !== null
     // @@@2083 稳定幂等键 + 单一 row 对象:insert 与「发送失败落盘」复用同一 row(零 drift),补投靠稳定
     // client_message_id 走 messages_client_dedup 去重。content 初始 = 原文,群聊 @ 一致性校验后回填修补文本。
-    const row = buildMessageRow(deps.context, { id: randomUUID(), chatId, content: args.text, contentType: 'text', toUserIds: requestedRecipients, replyToMessageId, threadRootId: null })
+    const row = buildMessageRow(deps.context, { id: randomUUID(), chatId, content: args.text, contentType: 'text', toUserIds: requestedRecipients, replyToMessageId })
     // @@@2083 一次完整发送尝试(读+校验+插入)。抽成闭包以便 token 刷新后原样重放一次。
     let sentKind = null
     let fileReceipt = null
@@ -1779,10 +1776,6 @@ async function handleMessage(args, deps) {
       if (!delivery) throw new Error('message_send: cannot resolve the participants of this whisper reply')
       const { isWhisper } = delivery
       let { toUserIds } = delivery
-      row.thread_root_id = source?.thread_root_id ?? null
-      if (isWhisper && row.thread_root_id) {
-        throw new Error(`message_send: a whisper can only go to the main timeline, and msg:${replyToMessageId} is in thread=${encodeTypedId('msg', row.thread_root_id)}; to say it in that thread, set whisper:false`)
-      }
       // `to_user_ids: []` written out is stored as {}, not NULL: the database keeps NULL for "not given" (a reply to the
       // agent's own message then goes where that message went) and {} for "no one".
       row.to_user_ids = toUserIds.length || addressesNoOneExplicitly ? toUserIds : null
@@ -1872,7 +1865,7 @@ async function handleMessage(args, deps) {
           throw new Error('message_send: reuse is only available for a public image on this chat’s main timeline')
         }
         const request = { p_chat_id: chatId, p_source_message_id: reuseSticker, p_message_id: row.id,
-          p_sender_user_id: deps.context.agentId, p_to_user_ids: row.to_user_ids ?? [], p_caption: row.content || null }
+          p_sender_user_id: deps.context.agentId, p_to_user_ids: row.to_user_ids, p_caption: row.content || null }
         const outcome = await commitStickerIntent(async () => {
           const rows = await deps.restRpc('sticker_reshare_as', request)
             .catch(error => { throw expressionBackendError(error, 'sticker_reshare_as') })
@@ -1896,7 +1889,7 @@ async function handleMessage(args, deps) {
           await checkStickerActor(deps)
         }
         fileReceipt = await sendFileMessage(args, deps, { chatId, messageId: row.id, toUserIds: row.to_user_ids, replyToMessageId,
-          isWhisper, threadRootId: row.thread_root_id, caption: row.content, picture })
+          isWhisper, caption: row.content, picture })
       } else {
         await postCommandMessageRow(deps, row).catch(async (error) => { throw await recipientRefusal(error, chatId, deps) })
       }
@@ -1946,7 +1939,6 @@ async function handleMessage(args, deps) {
     const around = args.around ? await messageAs(deps, String(args.around), { chatId, as: readAs }) : null
     if (args.around && !around) throw new Error(`message_history: around names no message you can read in chat ${args.chat_id}`)
     const rows = await messageHistoryPage(deps, chatId, { asUserId: readAs,
-      threadRootId: args.thread_root_id ? String(args.thread_root_id) : null,
       beforeSeq: seqArg(args.before_seq), aroundSeq: around ? Number(around.seq) : null, afterSeq: seqArg(args.after_seq),
       limit: clampLimit(args.limit, 20, 1, 100) })
     return JSON.stringify(withinOutputBudget(await Promise.all((rows ?? []).map((row) => withCitedCards(deps, withFolderFile(row))))))
@@ -3246,11 +3238,11 @@ async function ownerNotificationFile(args, deps) {
   return { path: filePath, name, mime_type: mime }
 }
 
-function attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, caption }) {
+function attachmentMessageMeta({ toUserIds, replyToMessageId, caption }) {
   const said = String(caption ?? '').trim()
   return {
-    to_user_ids: toUserIds ?? [],
-    thread_root_id: threadRootId,
+    ...(toUserIds ? { to_user_ids: toUserIds } : {}),
+    thread_root_id: null,
     ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
     ...(said ? { caption: said } : {}),
   }
@@ -3281,13 +3273,13 @@ function sentAttachmentFields(message) {
 
 /**
  * One file message into a chat, its caption the message's text: a folder file by reference, a file kept on this machine
- * (when it keeps what it sends) and published from it, or uploaded bytes. Who it goes to, the thread, whisper and the
+ * (when it keeps what it sends) and published from it, or uploaded bytes. Who it goes to, whisper and the
  * gates (group rules, membership, addressing) are the caller's: message_send decides them for text and file alike.
  */
-async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, replyToMessageId = null, isWhisper = false, threadRootId = null, caption = '', picture }) {
+async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, replyToMessageId = null, isWhisper = false, caption = '', picture }) {
   // #2383 收件人合不合格由库判(与文字消息同一条规则);被拒时 recipientRefusal 说清是谁。
   const refused = async (error) => { throw await recipientRefusal(error, chatId, deps) }
-  const meta = attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, caption })
+  const meta = attachmentMessageMeta({ toUserIds, replyToMessageId, caption })
   if (args.files) return sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, refused })
   if (args.folder !== undefined && (!args.file_path || args.file)) {
     throw new Error('message_send: folder places a new file from file_path; a folder file you send or replace stays where it is (move it with the Files App)')
@@ -3570,8 +3562,8 @@ export const TOOL_DEFS = [
     schema: z.object({
       chat_id: chatIdSchema.describe(CHAT_ID_DESCRIPTION),
       to_user_ids: chatRecipientsSchema,
-      reply_to_message_id: z.string().min(1).optional().describe('The source message this replies to, in chat_id: its msg: id or #<seq>.'),
-      whisper: z.boolean().optional().describe('Only you and one recipient see it; no threads. Whisper replies inherit privacy; false explicitly publishes.'),
+      reply_to_message_id: z.string().min(1).optional().describe('The source message this replies to, in chat_id: its msg: id or #<seq>. The reply quotes it on the same timeline; to open a separate discussion on a message, use topic_open.'),
+      whisper: z.boolean().optional().describe('Only you and one recipient see it. Whisper replies inherit privacy; false explicitly publishes.'),
       text: chatMessageTextSchema.optional().describe(CHAT_MESSAGE_TEXT_RULES),
       reuse_sticker_from: z.string().min(1).max(90).optional().describe(STICKER_REUSE_DESCRIPTION),
       sticker_name: z.string().min(1).max(64).optional().describe('Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.'),
@@ -3682,14 +3674,13 @@ export const TOOL_DEFS = [
   {
     name: 'message_history',
     messageRows: true,
-    description: 'Read a chat\'s main timeline, or one thread with thread_root_id. Newest first, with seq. Use at most one of before_seq, after_seq, around; omit all for the latest messages. About 8 KB per call; long messages mean fewer rows.',
+    description: 'Read a chat\'s timeline. Newest first, with seq. Use at most one of before_seq, after_seq, around; omit all for the latest messages. About 8 KB per call; long messages mean fewer rows.',
     schema: z.object({
       chat_id: chatIdSchema,
-      thread_root_id: z.string().optional().describe('The thread\'s root: its msg: id or #<seq>.'),
       limit: z.number().optional(),
       before_seq: z.number().optional().describe('Only messages with seq below this value.'),
       after_seq: z.number().optional().describe('The next messages after this seq.'),
-      around: z.string().optional().describe('A message (msg: id or #<seq>) and the messages around it, in its own thread.'),
+      around: z.string().optional().describe('A message (msg: id or #<seq>) and the messages around it.'),
     }),
     handler: (args, deps) => handleMessage({ ...args, action: 'history' }, deps),
   },
@@ -4082,7 +4073,7 @@ export async function callToolWithState(context, name, args, deps, state) {
   return dispatchTool(context, name, args, deps, state)
 }
 
-/** App widgets use the same message identity, group-rules and thread boundaries as text sends, without recipients. */
+/** App widgets use the same message identity and group-rules boundaries as text sends, without recipients. */
 export async function sendWidgetOf(context, args, content, injected = {}, state = createSessionState()) {
   if (context.forkOf !== undefined) throw new Error('widget_send is unavailable in a side chat')
   const deps = createDeps(context, injected, state)
@@ -4099,7 +4090,7 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
   const result = await deps.restRpc('send_widget', {
     p_message_id: randomUUID(), p_chat_id: chatId, p_sender_user_id: context.agentId,
     p_text: widget.text, p_app: widget.app, p_view: widget.view, p_data: widget.data ?? null,
-    p_reply_to_message_id: replyToMessageId, p_thread_root_id: source?.thread_root_id ?? null,
+    p_reply_to_message_id: replyToMessageId, p_thread_root_id: null,
     ...(widget.height === undefined ? {} : { p_height: widget.height }),
     ...(widget.pin ? { p_pin: true } : {}),
   })

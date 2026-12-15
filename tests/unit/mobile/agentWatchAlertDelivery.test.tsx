@@ -76,12 +76,13 @@ function WatchingPage({ focus }: { focus: { deviceId: string; sessionId: string 
   useAgentWatchFocus(focus)
   return null
 }
-function Probe({ focus, page = true, devices = [device] }: {
+function Probe({ focus, page = true, devices = [device], rosterRead = true }: {
   focus: { deviceId: string; sessionId: string } | null
   page?: boolean
   devices?: readonly Device[]
+  rosterRead?: boolean
 }) {
-  useAgentWatchAlerts(devices)
+  useAgentWatchAlerts(devices, { rosterRead })
   return page ? createNode(WatchingPage, { focus }) : null
 }
 
@@ -188,6 +189,52 @@ describe('agent watch alert delivery', () => {
     expect(mocks.setBackgroundWatch.mock.calls.some((call) => call[0] === null), 'no tab switch may drop it').toBe(false)
     await harness.render(null)
     expect(mocks.setBackgroundWatch.mock.calls.at(-1)?.[0], 'logging out (root unmount) drops it').toBeNull()
+  })
+
+  it('a host marked offline that comes back with a session already waiting alerts once: its last reading is kept', async () => {
+    setVisibility('hidden')
+    await mount()
+    await harness.render(createNode(Probe, { focus: null, devices: [{ ...device, is_online: false } as Device] }))
+    mocks.baseline = [{ ...session('needs_approval'), unseen: true }]
+    await harness.render(createNode(Probe, { focus: null, devices: [device] }))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(mocks.showNotification).toHaveBeenCalledTimes(1)
+    // The same list again is not news.
+    await askApproval()
+    expect(mocks.showNotification).toHaveBeenCalledTimes(1)
+  })
+
+  it('the last machine removed from the account is forgotten: back with a session already waiting, its list is a first reading', async () => {
+    setVisibility('hidden')
+    await mount()
+    // A device list not read yet is empty too: that forgets nothing.
+    await harness.render(createNode(Probe, { focus: null, devices: [], rosterRead: false }))
+    await harness.render(createNode(Probe, { focus: null, devices: [], rosterRead: true }))
+    mocks.baseline = [{ ...session('needs_approval'), unseen: true }]
+    await harness.render(createNode(Probe, { focus: null, devices: [device] }))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(mocks.showNotification).not.toHaveBeenCalled()
+  })
+
+  it('a machine first seen on a cached list whose refresh failed is forgotten once a read list leaves it out', async () => {
+    setVisibility('hidden')
+    await harness.render(createNode(Probe, { focus: null, devices: [device], rosterRead: false }))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    await harness.render(createNode(Probe, { focus: null, devices: [], rosterRead: true }))
+    mocks.baseline = [{ ...session('needs_approval'), unseen: true }]
+    await harness.render(createNode(Probe, { focus: null, devices: [device] }))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(mocks.showNotification).not.toHaveBeenCalled()
+  })
+
+  it('an empty device list not read yet keeps what the machine showed', async () => {
+    setVisibility('hidden')
+    await mount()
+    await harness.render(createNode(Probe, { focus: null, devices: [], rosterRead: false }))
+    mocks.baseline = [{ ...session('needs_approval'), unseen: true }]
+    await harness.render(createNode(Probe, { focus: null, devices: [device], rosterRead: false }))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(mocks.showNotification).toHaveBeenCalledTimes(1)
   })
 
   it('keeps both online subscriptions when heartbeat order changes', async () => {

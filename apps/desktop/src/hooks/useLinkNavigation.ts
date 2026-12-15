@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import '../i18n/registerLinksCatalog'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { chatShowingFile, folderChatOf, OPEN_LINK_TARGET, OpenSuperseded, type LinkNavigation } from '../lib/guguLinks'
+import { chatShowingFile, folderChatOf, OPEN_LINK_TARGET, OpenOffline, OpenSuperseded, type LinkNavigation } from '../lib/guguLinks'
+import { link } from '../lib/connection/link'
 import { privateChatFolderChat } from '../lib/sessionConversation'
 import { askedSince, asksSoFar, beginWait, endWait, revealChatWorkspaceMessage } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
 import type { ExtensionAppDetailLink, GuguLinkTarget, LinkPlace } from '@gugu/core/shared/ui/guguLink'
@@ -14,6 +15,7 @@ import { chatFileMetadata } from '../lib/fileMetadataReplica'
 import { SERVER_LOGIN_APPROVE_EVENT } from '../lib/inAppLinks'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { readableTopic } from '../lib/readableTopic'
+import { noteOpeningGroup } from '../lib/conversationChannel'
 import { chatService } from '../lib/chat'
 import { askReveal } from './useSourceMessageReveal'
 import { resolveChatId } from '../lib/chatSummariesBridge'
@@ -68,7 +70,10 @@ function listenForLinkNavigation(readState: () => LinkNavigationState, readTrans
     const isCurrent = () => asked === generation && readState().ownerId === state.ownerId
     const done: Promise<LinkOpenResult> = routeLinkRequest(request, state, isCurrent, readTranslate).catch((error: unknown) => {
       if ((asked !== generation || owner !== readState().ownerId) && request.target.kind !== 'file') return undefined
+      // A file asked for since superseded says nothing, its failure (offline or other) included: the newer one is shown.
+      if (!isCurrent()) throw new OpenSuperseded()
       // A file that did not open is not a deleted message: say so plainly (its cause stays on the error for App pages).
+      if (error instanceof OpenOffline) throw error
       throw error instanceof OpenSuperseded ? error : targetError(request.target, error, readTranslate())
     }).finally(() => { if (opening?.done === done) opening = null })
     opening = file ? { file, done } : null
@@ -129,18 +134,13 @@ async function openFileTarget(
   const mark = asksSoFar()
   try {
     // One answer from the host: the file's chat, what it is and who opens it. The chat opens what was answered.
-    const { appsHere } = await import('../components/appSlot/appsHere')
-    if (!appsHere) throw new Error('The file opener is unavailable')
-    // Asked in a chat (an App page naming it): it must be in that chat's folder — the host reads a topic as its source.
-    const found = await appsHere.groupFileOpener(linkFileLookupArgs(request, target, request.chatId))
-    if (!isCurrent()) throw new OpenSuperseded()
-    if (!found.success || !found.data) throw Object.assign(new Error(found.error || 'File reference is unavailable'), 'code' in found && found.code ? { code: found.code } : {})
+    const opener = await askFileOpener(request, target, isCurrent)
     // Access is resolved against the file's own chat; it shows where it was asked when that conversation shows the same
     // folder (`folderChatOf`) — a conversation not listed here yet is read first, never taken for another group's.
-    const { folderOf, holderOf } = await folderLookup([here, found.data.chatId], state)
+    const { folderOf, holderOf } = await folderLookup([here, opener.chatId], state)
     if (!isCurrent()) throw new OpenSuperseded()
     // The chat that holds the file: a topic's file is its source's (asked nowhere, the source comes up, ❌ the topic).
-    const resourceChat = holderOf(found.data.chatId)
+    const resourceChat = holderOf(opener.chatId)
     const chatId = chatShowingFile(here, resourceChat, folderOf)
     // Something else was asked of that chat while the host answered (a file from an App's list, another link): it is
     // the one the chat opens.
@@ -148,7 +148,7 @@ async function openFileTarget(
     // Another chat's file (a forwarded one): nothing waits here; that chat comes up with it.
     if (wait && chatId !== here) endWait(here!, wait)
     await state.openFile(chatId, target, request, {
-      ...found.data,
+      ...opener,
       ...linkFilePlacement(request, chatId, resourceChat, { here, from, intent, wait }),
     })
     window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId } }))
@@ -157,6 +157,32 @@ async function openFileTarget(
     // Not turned into the file (failed, superseded, picked, another chat's): its waiting page goes.
     if (wait) endWait(here!, wait)
   }
+}
+
+/**
+ * Asked in a chat (an App page naming it): the file must be in that chat's folder — the host reads a topic as its source.
+ * @@@open-offline - the opener is the backend's answer: one that could not be had offline is said as that, and only that.
+ * The system offline already, it is not asked (a request there hangs until its deadline: 30 s on a phone).
+ */
+async function askFileOpener(request: LinkNavigation, target: LinkFileTarget, isCurrent: () => boolean): Promise<AppOpenWithDetail> {
+  const { appsHere } = await import('../components/appSlot/appsHere')
+  if (!appsHere) throw new Error('The file opener is unavailable')
+  // Not asked only when the system itself says offline: a link down on one unanswered request may still be answered.
+  if (!link.online()) throw new OpenOffline(new Error('offline'))
+  const found = await appsHere.groupFileOpener(linkFileLookupArgs(request, target, request.chatId)).catch((error: unknown) => {
+    throw isCurrent() && link.state() === 'down' ? new OpenOffline(error) : error
+  })
+  if (!isCurrent()) throw new OpenSuperseded()
+  if (found.success && found.data) return found.data
+  throw openerFailure(found)
+}
+
+/** A definite answer (not there, not yours, …) is that answer even if the line dropped as it came: only a failure that
+ * names nothing (`failed`, `unavailable`, no code) is the line's. */
+function openerFailure(found: { error?: string; code?: unknown }): Error {
+  const code = typeof found.code === 'string' ? found.code : undefined
+  if ((code === undefined || code === 'failed' || code === 'unavailable') && link.state() === 'down') return new OpenOffline(found)
+  return Object.assign(new Error(found.error || 'File reference is unavailable'), code ? { code } : {})
 }
 
 function linkFileContext(request: LinkNavigation) {
@@ -288,6 +314,8 @@ async function openChatTarget(
     if (!message || message.chat_id !== chat.id || message.retracted_at) throw new UnavailableChatReference('Message reference is unavailable')
   }
   if (!isCurrent()) return
+  // Its line keeps up by its group's head channel; the group read here is the line's, whatever its own read says (@@@head-gaps).
+  if (chat.kind === 'topic' && chat.source_chat_id) noteOpeningGroup(state.ownerId, chat.id, chat.source_chat_id)
   const viewportKey = state.openChat(chat.id, target.beside === true)
   if (target.messageId) {
     revealChatWorkspaceMessage(chat.id)

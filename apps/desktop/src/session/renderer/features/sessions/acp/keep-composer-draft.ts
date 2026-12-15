@@ -1,11 +1,12 @@
 import { reaction, runInAction } from 'mobx';
 import type { RefObject } from 'react';
-import type { PromptEditorRef } from '@gugu/session-ui/react/components';
-import { clearCapturedNativeDraft, moveNativeDraft, nativeDraftSnapshot, settledNativeSeed, subscribeNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
+import { withoutInlineImages, type PromptEditorRef } from '@gugu/session-ui/react/components';
+import { clearCapturedNativeDraft, moveNativeDraft, nativeDraftSnapshot, returnNativeDraft, settledNativeSeed, subscribeNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
 import { state as sessionInputs } from '@/lib/outbox/kinds/sessionInput';
 import type { AcpChatStore } from './acp-chat-store';
 
-type Binding = { account: string; machine: string | null; saved: ReturnType<typeof nativeDraftSnapshot> };
+// `closed`: its composer let go of the slot (unmounted, another account, another device).
+type Binding = { account: string; machine: string | null; saved: ReturnType<typeof nativeDraftSnapshot>; closed?: boolean };
 const bindings = new WeakMap<AcpChatStore, Binding>();
 
 function projectText(store: AcpChatStore, text: string) {
@@ -46,23 +47,32 @@ export function keepComposerDraft(store: AcpChatStore, machine: string | null | 
   const stop = reaction(() => store.draftText, text => {
     if (current() && text !== (read()?.text ?? '')) writeNativeOfflineDraft(machine, id, text);
   });
-  return () => { unsubscribe(); stop(); };
+  return () => { binding.closed = true; unsubscribe(); stop(); };
 }
 
-/** An acknowledgement targets the submitted version, not the editor that happens to be mounted. */
-export function captureComposerDraft(store: AcpChatStore, editorRef: RefObject<PromptEditorRef | null>) {
-  const editor = editorRef.current;
-  const revision = store.draftSubmissionId;
-  const binding = bindings.get(store);
-  const submitted = binding?.saved ?? revision;
-  const account = binding?.account ?? sessionInputs().accountId;
+/**
+ * Sending takes the words out of the composer at once, so whatever is typed while the send is on its way is a new draft
+ * and no later acknowledgement has anything to remove. The returned function puts a failed send back where it was
+ * written. While this composer still shows that slot, `attach` returns its pictures and the words go in front of the
+ * draft as one edit, once any IME composition has ended. Otherwise the words go in front of what that slot holds now,
+ * under the account and device the send left from; its pictures were only held by the closed composer.
+ */
+export function takeComposerDraft(store: AcpChatStore, editorRef: RefObject<PromptEditorRef | null>) {
+  const text = store.draftText;
+  const from = bindings.get(store);
   const id = store.runtimeSessionId;
-  return () => {
-    const current = bindings.get(store);
-    const target = binding ?? (current?.account === account ? current : undefined);
-    if (target && (typeof submitted !== 'string' || target.saved) &&
-        !clearCapturedNativeDraft(target.account, target.machine, id, submitted)) return;
-    if (revision === store.draftSubmissionId && current?.account === binding?.account) projectText(store, '');
-    if (editor && editorRef.current === editor && !store.draftText) editor.clear();
+  // Clearing through the saved version also marks the slot settled: an older host snapshot of these words cannot refill it.
+  if (from?.saved) clearCapturedNativeDraft(from.account, from.machine, id, from.saved);
+  projectText(store, '');
+  editorRef.current?.clear();
+  const putBack = (attach: () => void) => {
+    const now = bindings.get(store), editor = editorRef.current;
+    const shown = !!editor && (from ? !!now && !now.closed && now.account === from.account && now.machine === from.machine : !now);
+    if (shown && editor.isComposing()) { setTimeout(() => putBack(attach), 100); return; }
+    if (shown) {
+      attach();
+      if (text) editor.getText().trim() ? editor.insertText(text, 'start') : editor.setText(text);
+    } else if (from && text) returnNativeDraft(from.account, from.machine, id, withoutInlineImages(text));
   };
+  return putBack;
 }

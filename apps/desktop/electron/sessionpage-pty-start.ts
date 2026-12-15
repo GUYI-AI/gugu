@@ -8,7 +8,7 @@ import { landAgentCardFirstTurn } from './sessionpage/agent-card-first-turn'
 import { privateFolderPlace } from './sessionpage/sessionpage-identity-host'
 import {
   openOwnerDirectChatForAgent,
-  provisionSessionpageAgentForSession,
+  readSessionpageAgentBinding,
   type SessionpageProvisionDeps,
 } from './sessionpage/emdash-agent-provisioning'
 import {
@@ -147,7 +147,7 @@ export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
     // The row's own text is rendered later (renderFirstTurn); landing fixes the chat facts it renders with.
     const render: FirstTurnRender = {
       kind: 'envelope',
-      envelope: { guguUserId: input.guguAgentUserId, chatId, messageId: input.messageId, senderUserId: auth.userId, replyTo: null, threadRootId: null },
+      envelope: { guguUserId: input.guguAgentUserId, chatId, messageId: input.messageId, senderUserId: auth.userId, replyTo: null },
       identities: await envelopeSenderIdentities(auth.userId, auth.accessToken),
       chat: { publicId: null, name: null, kind: 'dm' },
       timestamp: formatDeliveryTimestamp(new Date().toISOString()),
@@ -260,19 +260,13 @@ export function createEmdashPtyChatStartupEnvelope({ sessionpageProvisionDeps, l
   landChatPageFirstTurn: ReturnType<typeof createLandChatPageFirstTurn>
 }): EmdashPtyChatStartupEnvelope {
   return async (request) => {
-    const provisioned = await provisionSessionpageAgentForSession(
-      {
-        sessionId: request.sessionId,
-        providerId: request.providerId,
-        surface: 'tui',
-        cwd: request.cwd,
-        projectId: request.projectId,
-        // spec agent-provisioning:显式命名过就用那个名字开户(与 pty hook 同一口径)。
-        displayName: request.agentDisplayName,
-      },
+    // Bound by this start's identity stage (session-life-pty), before the process stage that lands its first turn.
+    const provisioned = await readSessionpageAgentBinding(
+      { sessionId: request.sessionId, providerId: request.providerId, surface: 'tui' },
       sessionpageProvisionDeps,
+      'chat-page first turn',
     )
-    if (!provisioned?.guguAgentUserId) {
+    if (!provisioned) {
       throw new Error(`[sessionpage] chat-page first turn: no gugu identity for ${request.sessionId}`)
     }
     const delivered = await landChatPageFirstTurn({
