@@ -28,6 +28,9 @@ const olderInterface = vi.fn();
 const disclosure = vi.fn((_id: string) => 'progressive');
 const installAttachment = vi.hoisted(() => vi.fn());
 vi.mock('./app-attachment-install', () => ({ installAppFromAttachment: installAttachment }));
+// The bundle reading after an install is its own case below; elsewhere the fake service holds no bundle to read.
+const appDiagnostics = vi.hoisted(() => vi.fn<typeof import('./app-diagnostics').appDiagnostics>(async () => []));
+vi.mock('./app-diagnostics', () => ({ appDiagnostics }));
 
 // A folder install is published by the account installing it (app-identity.ts).
 const INSTALLING_ACCOUNT = vi.hoisted(() => ({ id: '0a000000-0000-4000-8000-00000000000a' }));
@@ -1519,6 +1522,7 @@ describe('app_install { market }', () => {
 describe('app_install installed bundle diagnostics', () => {
   it.each(['program', 'static', 'healthy'] as const)('reports the installed %s fixture without working a page', async (fixture) => {
     const { appProgramRegistry } = await import('./app-programs');
+    appDiagnostics.mockImplementation((await vi.importActual<typeof import('./app-diagnostics')>('./app-diagnostics')).appDiagnostics);
     const rootDir = path.join(workDir, 'installed', 'diagnostics');
     mkdirSync(rootDir, { recursive: true });
     const unsafeLookingLine = 'window.alert("fixture private source text");';
@@ -1570,6 +1574,7 @@ describe('app_install installed bundle diagnostics', () => {
         expect(tools).not.toHaveBeenCalled();
       }
     } finally {
+      appDiagnostics.mockImplementation(async () => []);
       tools.mockRestore();
       approved.mockRestore();
       registry.mockRestore();
