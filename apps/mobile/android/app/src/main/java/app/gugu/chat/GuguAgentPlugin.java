@@ -60,7 +60,7 @@ public class GuguAgentPlugin extends Plugin {
             if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机智能体宿主需要 Android 8 或更新版本");
             JSObject config = GuguAgentHostStore.configure(getContext(), call.getData());
             String owner = config.getString("ownerId");
-            var settings = GuguAgentService.permissions(getContext());
+            var settings = GuguAgentHostService.permissions(getContext());
             String previousOwner = settings.getString("owner", "");
             if (!previousOwner.isEmpty() && !previousOwner.equals(owner)) GuguAgentHostService.stopOwner(getContext(), previousOwner, true);
             var grants = config.optJSONObject("grants");
@@ -149,13 +149,6 @@ public class GuguAgentPlugin extends Plugin {
             call.resolve();
         } catch (Exception error) { call.reject(error.getMessage(), "failed"); }
     }
-    @PluginMethod public void cancelSession(PluginCall call) {
-        try {
-            String sessionId = GuguAgentHostPolicy.owner(call.getString("sessionId", ""));
-            GuguAgentHostService.cancelSession(owner(call), sessionId);
-            call.resolve(new JSObject().put("accepted", true));
-        } catch (Exception error) { call.reject(error.getMessage(), "failed"); }
-    }
     @PluginMethod public void hostCall(PluginCall call) {
         try {
             String id = GuguAgentHostPolicy.owner(call.getString("id", ""));
@@ -169,34 +162,12 @@ public class GuguAgentPlugin extends Plugin {
             });
         } catch (Exception error) { call.reject(error.getMessage(), "failed"); }
     }
-    @PluginMethod public void run(PluginCall call) {
-        try {
-            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机智能体需要 Android 8 或更新版本");
-            owner(call);
-            UUID.fromString(call.getString("sessionId", ""));
-            if (call.getString("prompt", "").trim().isEmpty()) throw new IllegalArgumentException("请先输入任务");
-            if (!call.getString("baseUrl", "").startsWith("https://")) throw new IllegalArgumentException("模型连接必须使用 HTTPS");
-            if (call.getString("apiKey", "").isEmpty() || call.getString("model", "").isEmpty()) throw new IllegalArgumentException("缺少模型凭据");
-            synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
-                AccountClosurePreparation.requireOpen(getContext(), owner(call));
-                if (!GuguAgentService.claim(owner(call))) throw new IllegalStateException("手机上还有一个正在运行的智能体");
-            }
-            try {
-                ContextCompat.startForegroundService(getContext(), new Intent(getContext(), GuguAgentService.class).putExtra("command", call.getData().toString()));
-            } catch (Exception error) { GuguAgentService.release(); throw error; }
-            call.resolve(new JSObject().put("accepted", true));
-        } catch (Exception error) { call.reject(error.getMessage(), "failed"); }
-    }
-    @PluginMethod public void state(PluginCall call) {
-        try { call.resolve(GuguAgentService.readState(getContext(), owner(call))); }
-        catch (Exception error) { call.reject(error.getMessage(), "failed"); }
-    }
     @PluginMethod public void grants(PluginCall call) {
         try {
             String owner = owner(call);
             synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
                 AndroidAccountClosureV2.requireNoCapturedOperation(getContext(), owner);
-                var grants = GuguAgentService.permissions(getContext());
+                var grants = GuguAgentHostService.permissions(getContext());
                 var editor = grants.edit();
                 if (!owner.equals(grants.getString("owner", ""))) editor.clear();
                 editor.putString("owner", owner);
@@ -210,17 +181,5 @@ public class GuguAgentPlugin extends Plugin {
             }
             call.resolve();
         } catch (Exception error) { call.reject(error.getMessage(), "failed"); }
-    }
-    @PluginMethod public void cancel(PluginCall call) {
-        try {
-            if (!GuguAgentService.isRunning()) { call.resolve(); return; }
-            if (!owner(call).equals(GuguAgentService.permissions(getContext()).getString("owner", ""))) throw new SecurityException("会话不属于当前账号");
-            getContext().startService(new Intent(getContext(), GuguAgentService.class).setAction("cancel"));
-            call.resolve();
-        } catch (Exception error) { call.reject(error.getMessage(), "failed"); }
-    }
-    @PluginMethod public void clear(PluginCall call) {
-        try { GuguAgentService.clearState(getContext(), owner(call)); call.resolve(); }
-        catch (Exception error) { call.reject(error.getMessage(), "failed"); }
     }
 }

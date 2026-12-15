@@ -21,7 +21,7 @@ test('the explicit native debug allowance admits only the emulator host and loop
   }
 })
 
-test('a real preparation fetch records its leaf operation and DNS cause, then retries without exposing credentials', async () => {
+test('a real preparation fetch records its leaf operation and DNS cause without exposing credentials', async () => {
   let issues = 0
   const failures = []
   const cloud = createPhoneAgentCloud(config, () => undefined, async (url) => {
@@ -31,15 +31,15 @@ test('a real preparation fetch records its leaf operation and DNS cause, then re
   }, { onRequestFailure: value => failures.push(value) })
   try {
     await cloud.start()
-    const prepare = createPhonePreparation({ signal: new AbortController().signal, retryDelayMs: 0, run: cloud.prepareRequest })
-    assert.equal((await prepare('model-access.issue', () => cloud.modelAccess({ action: 'issue' }))).session_id, 'issued')
-    assert.equal(issues, 2)
+    const prepare = createPhonePreparation({ signal: new AbortController().signal, run: cloud.prepareRequest })
+    await assert.rejects(prepare(() => cloud.modelAccess({ action: 'issue' })), error => error.category === 'dns')
+    assert.equal(issues, 1)
     assert.deepEqual(failures, [{ operation: 'model-access.issue', phase: 'preparing', category: 'dns', code: 'ENOTFOUND', retryable: true }])
     assert.doesNotMatch(JSON.stringify(failures), /private|https|token/)
   } finally { await cloud.close() }
 })
 
-test('a reset while reading the preparation response body retries the same request', async () => {
+test('a reset while reading the preparation response body is a preparation failure', async () => {
   let issues = 0
   const failures = []
   const cloud = createPhoneAgentCloud(config, () => undefined, async (url) => {
@@ -51,9 +51,9 @@ test('a reset while reading the preparation response body retries the same reque
   }, { onRequestFailure: value => failures.push(value) })
   try {
     await cloud.start()
-    const prepare = createPhonePreparation({ signal: new AbortController().signal, retryDelayMs: 0, run: cloud.prepareRequest })
-    assert.equal((await prepare('model-access.issue', () => cloud.modelAccess({ action: 'issue' }))).session_id, 'issued')
-    assert.equal(issues, 2)
+    const prepare = createPhonePreparation({ signal: new AbortController().signal, run: cloud.prepareRequest })
+    await assert.rejects(prepare(() => cloud.modelAccess({ action: 'issue' })), error => error.category === 'connection_reset')
+    assert.equal(issues, 1)
     assert.equal(failures[0].operation, 'model-access.issue')
     assert.equal(failures[0].category, 'connection_reset')
   } finally { await cloud.close() }

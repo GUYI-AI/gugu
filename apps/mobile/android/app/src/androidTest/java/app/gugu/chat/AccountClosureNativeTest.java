@@ -123,7 +123,7 @@ public class AccountClosureNativeTest {
         AndroidAccountClosure closure = new AndroidAccountClosure(context); ready(closure);
         AccountClosureReceiptStore.Scope old = scope("old"); closure.receipts.put(old, "opaque-old"); closure.receipts.remove(old);
         closure.cancelPreparation(old); AccountClosurePreparation.requireOpen(context, a);
-        assertFalse(GuguAgentHostService.ownerIsBusy(a)); assertFalse(GuguAgentService.ownerIsBusy(a));
+        assertFalse(GuguAgentHostService.ownerIsBusy(a));
         ready(closure); reject("scope_conflict", () -> closure.cancelPreparation(old));
         reject("closure_not_prepared", () -> AccountClosurePreparation.requireOpen(context, a));
         AccountClosurePreparation preparation = new AccountClosurePreparation(context);
@@ -134,13 +134,13 @@ public class AccountClosureNativeTest {
     }
     @Test public void anotherOwnersNativeRuntimeClaimsSurviveAsPreparationAndErase() throws Exception {
         AndroidAccountClosure closure = new AndroidAccountClosure(context);
-        GuguAgentHostService.reserveOwner(b); assertTrue(GuguAgentService.claim(b));
+        GuguAgentHostService.reserveOwner(b);
         try {
-            assertTrue(GuguAgentHostService.ownerIsBusy(b)); assertTrue(GuguAgentService.ownerIsBusy(b));
+            assertTrue(GuguAgentHostService.ownerIsBusy(b));
             ready(closure); AccountClosureReceiptStore.Scope scope = scope("only-A"); closure.receipts.put(scope, "opaque-A");
             assertEquals("complete", closure.erase(scope).status);
-            assertTrue(GuguAgentHostService.ownerIsBusy(b)); assertTrue(GuguAgentService.ownerIsBusy(b));
-        } finally { GuguAgentHostService.releaseReservation(b); GuguAgentService.release(); }
+            assertTrue(GuguAgentHostService.ownerIsBusy(b));
+        } finally { GuguAgentHostService.releaseReservation(b); }
     }
     @Test public void corruptCiphertextRejectsWithoutReplacingItOrReturningNull() throws Exception {
         AndroidAccountClosure closure = new AndroidAccountClosure(context); ready(closure); Set<String> before = protectedNames();
@@ -185,55 +185,5 @@ public class AccountClosureNativeTest {
             closure.retireDevice(a, closure.deviceId(a)); assertEquals("complete", closure.erase(scope).status);
             assertTrue(GuguAgentHostService.ownerIsBusy(b)); assertEquals(0, stoppedB.get());
         } finally { oldA.complete(null); currentB.complete(null); GuguAgentHostService.releaseReservation(b); }
-    }
-
-    private static final class AttachedLegacyService extends GuguAgentService {
-        void attach(Context context) { attachBaseContext(context); }
-    }
-    private static void field(Class<?> type, Object target, String name, Object value) throws Exception {
-        java.lang.reflect.Field field = type.getDeclaredField(name); field.setAccessible(true); field.set(target, value);
-    }
-    private static void eof(GuguAgentService service) throws Exception {
-        java.lang.reflect.Method method = GuguAgentService.class.getDeclaredMethod("recordUnexpectedExit");
-        method.setAccessible(true); method.invoke(service);
-    }
-    @Test public void legacyEofDoesNotHoldAgentLockWhileWaitingForAuthAdmission() throws Exception {
-        AttachedLegacyService service = new AttachedLegacyService(); service.attach(context);
-        field(GuguAgentService.class, service, "owner", a);
-        field(GuguAgentService.class, null, "snapshot", new com.getcapacitor.JSObject().put("ownerId", a).put("status", "running"));
-        assertTrue(GuguAgentService.claim(a));
-        java.util.concurrent.CountDownLatch authHeld = new java.util.concurrent.CountDownLatch(1), releaseAuth = new java.util.concurrent.CountDownLatch(1);
-        java.util.concurrent.atomic.AtomicBoolean attemptClaim = new java.util.concurrent.atomic.AtomicBoolean(), claimedWithoutDeadlock = new java.util.concurrent.atomic.AtomicBoolean();
-        java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<>();
-        Thread admission = new Thread(() -> {
-            synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
-                authHeld.countDown();
-                try {
-                    if (!releaseAuth.await(5, TimeUnit.SECONDS)) throw new AssertionError("Auth test gate was not released");
-                    if (attemptClaim.get()) { GuguAgentService.claim(b); claimedWithoutDeadlock.set(true); }
-                } catch (Throwable error) { failure.set(error); }
-            }
-        });
-        Thread worker = new Thread(() -> { try { eof(service); } catch (Throwable error) { failure.set(error); } });
-        java.util.concurrent.CompletableFuture<Boolean> probe = new java.util.concurrent.CompletableFuture<>();
-        Thread observer = new Thread(() -> probe.complete(GuguAgentService.isRunning()));
-        boolean lockAvailable = false;
-        try {
-            admission.start(); assertTrue(authHeld.await(5, TimeUnit.SECONDS)); worker.start();
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-            while (worker.getState() != Thread.State.BLOCKED && worker.isAlive() && System.nanoTime() < deadline) Thread.yield();
-            assertEquals(Thread.State.BLOCKED, worker.getState()); observer.start();
-            try { lockAvailable = probe.get(2, TimeUnit.SECONDS); }
-            catch (java.util.concurrent.TimeoutException expectedOldLockOrderFailure) { /* release below before failing */ }
-            attemptClaim.set(lockAvailable);
-        } finally {
-            releaseAuth.countDown(); admission.join(5000); worker.join(5000); observer.join(5000);
-            GuguAgentService.release();
-        }
-        assertTrue("EOF held the Agent monitor while blocked by auth", lockAvailable);
-        assertTrue(claimedWithoutDeadlock.get()); assertNull(failure.get());
-        assertFalse(admission.isAlive()); assertFalse(worker.isAlive()); assertFalse(observer.isAlive());
-        assertEquals("failed", GuguAgentService.readState(context, a).getString("status"));
-        GuguAgentService.forgetClosedOwner(a);
     }
 }

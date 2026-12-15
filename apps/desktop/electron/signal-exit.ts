@@ -21,6 +21,8 @@ export interface SignalExitDeps<Host> {
   /** Writes what is still held for the disk (view state is written behind): a signal skips the quit cleanup. */
   flushStorage: () => void
   killEngines: (label: ExitSignal) => void
+  /** Written last, just before the exit: the stop ran to its end (a fixed line platform checks look for). */
+  completed: (label: ExitSignal, code: number) => void
   exit: (code: number) => void
   host: () => Host | null
   /** Stops the device runtime host within its signal budget. */
@@ -45,6 +47,7 @@ export function createSignalExit<Host>(deps: SignalExitDeps<Host>) {
         deps.warn({ label, error: String(error) }, 'storage flush on signal failed')
       }
       deps.killEngines(label)
+      deps.completed(label, code)
       deps.exit(code)
     }
     const host = deps.host()
@@ -56,6 +59,9 @@ export function createSignalExit<Host>(deps: SignalExitDeps<Host>) {
   }
   return {
     exitOnSignal,
+    /** The stop SIGTERM runs, for a stop asked for inside the process: a process never signals itself (on Windows that
+     * is TerminateProcess with code 1, and no handler runs). */
+    stop: (): void => exitOnSignal('SIGTERM', SIGNAL_EXIT_CODES.SIGTERM),
     /** A signal stop is under way: periodic work must not start again. */
     stopping: () => stopping,
     /** Registers the handlers on the process: SIGINT, SIGTERM, and in server mode SIGUSR2 (restart). */

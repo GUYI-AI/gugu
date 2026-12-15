@@ -60,6 +60,7 @@ import {
 } from './deviceRuntimeSweep'
 import type { AgentStatusReading } from '../shared/agentStatus'
 import type { AgentRuntimeStateWrite } from './agentRuntimeStateReporter'
+import type { DeviceKind } from './deviceHostInfo'
 import { parseAgentPresencePayload } from './agentPresenceProtocol'
 import type { RemovedSessionIdentity } from '../shared/sessionArchival'
 import { isDeviceRemovedError } from './devices'
@@ -108,6 +109,8 @@ export type SubscribeDeviceRpc = (input: {
 
 export interface DeviceRuntimeHostOptions {
   env?: NodeJS.ProcessEnv
+  /** @@@device-kind (deviceHostInfo.ts): declared by the process's entry. */
+  deviceKind: DeviceKind
   /** 排空跟进的间隔(上一轮取到过命令却没有一条落终态时,隔多久复查)。❌ 不是轮询周期,见 spec device-runtime。 */
   intervalMs?: number
   /** 对账节拍(孤儿恢复闸 / activity 对账闸 / 订阅自检,并取一次命令)。 */
@@ -634,9 +637,9 @@ class DeviceRuntimeLoop {
   }
 
   private heartbeatOptions(userId: string, deviceId: string | undefined): DeviceHeartbeatOptions {
-    const { nowIso, capabilities, sessionDigest, deviceActions, label, capabilityTimeoutMs,
+    const { deviceKind, nowIso, capabilities, sessionDigest, deviceActions, label, capabilityTimeoutMs,
       machineIdentifier, deviceIdCacheWriter, operationTimeouts } = this.options
-    return { userId, deviceId, nowIso, capabilities, sessionDigest, deviceActions, label, capabilityTimeoutMs,
+    return { userId, deviceKind, deviceId, nowIso, capabilities, sessionDigest, deviceActions, label, capabilityTimeoutMs,
       machineIdentifier, deviceIdCacheWriter, operationTimeouts }
   }
 
