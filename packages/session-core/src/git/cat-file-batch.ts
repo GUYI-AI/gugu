@@ -44,10 +44,8 @@ export class CatFileBatch implements IDisposable {
 
   dispose(): void {
     this.disposed = true;
-    try {
-      this.proc?.stdin.end();
-      this.proc?.kill();
-    } catch {}
+    this.proc?.stdin.end();
+    this.proc?.kill();
     this.proc = null;
     this.buffer = Buffer.alloc(0);
     this.chunks = [];
@@ -117,11 +115,7 @@ export class CatFileBatch implements IDisposable {
       const proc = this.ensureProc();
       proc.stdin.write(`${item.query}\n`);
 
-      timeoutId = setTimeout(() => {
-        try {
-          this.proc?.kill();
-        } catch {}
-      }, REQUEST_TIMEOUT_MS);
+      timeoutId = setTimeout(() => this.proc?.kill(), REQUEST_TIMEOUT_MS);
 
       const line = await this.readLine();
       clearTimeout(timeoutId);
@@ -142,9 +136,7 @@ export class CatFileBatch implements IDisposable {
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
       item.reject(err);
-      try {
-        this.proc?.kill();
-      } catch {}
+      this.proc?.kill();
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
       this.queue.shift();

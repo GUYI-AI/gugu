@@ -281,18 +281,9 @@ export class GitRuntime implements IGitRuntime {
       };
     }
 
-    let remoteName: string | undefined;
-    try {
-      const { stdout } = await exec(['remote']);
-      const remotes = stdout.trim().split('\n').filter(Boolean);
-      remoteName = remotes.includes('origin') ? 'origin' : remotes[0];
-    } catch {}
-
-    let branch: string | undefined;
-    try {
-      const { stdout } = await exec(['branch', '--show-current']);
-      branch = stdout.trim() || undefined;
-    } catch {}
+    const remotes = (await exec(['remote'])).stdout.trim().split('\n').filter(Boolean);
+    const remoteName = remotes.includes('origin') ? 'origin' : remotes[0];
+    let branch = (await exec(['branch', '--show-current'])).stdout.trim() || undefined;
 
     if (!branch && remoteName) {
       try {
@@ -302,16 +293,11 @@ export class GitRuntime implements IGitRuntime {
       } catch {}
     }
 
-    let rootPath = resolvedPath;
-    try {
-      const { stdout } = await exec(['rev-parse', '--show-toplevel']);
-      const trimmed = stdout.trim();
-      if (trimmed) rootPath = realpathOrResolve(trimmed);
-    } catch {}
+    const { stdout: topLevel } = await exec(['rev-parse', '--show-toplevel']);
 
     return {
       kind: 'repository',
-      rootPath,
+      rootPath: realpathOrResolve(topLevel.trim()),
       baseRef: computeBaseRef(undefined, remoteName, branch),
     };
   }
