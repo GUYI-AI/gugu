@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
 import type { SocketEvents } from '@shared/extensions/file-sync-core';
 import { loadPage } from './fake-file-service';
