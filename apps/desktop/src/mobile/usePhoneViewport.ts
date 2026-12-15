@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core'
-import { createContext, useLayoutEffect, useState } from 'react'
+import { createContext, useInsertionEffect, useLayoutEffect, useState } from 'react'
 
 /** How the keyboard moves to where it was last told to be: the native shell's own duration (ms) and CSS easing. */
 export interface KeyboardMotion {
@@ -73,10 +73,11 @@ const keyboard: { visible: boolean | null; native: NativeKeyboard | null } = { v
 const readers = new Set<() => void>()
 
 /**
- * @@@phone-keyboard-inset - How much of the page the keyboard covers, as `--phone-keyboard-inset` on the root: the one place
- * a box outside the phone shell's height reads where the page ends (a body-level sheet's `bottom`, a `100dvh` that
- * subtracts it). Written with the shell's own height, in the same commit (usePhoneViewport), so a box that reads it never
- * moves a frame before the shell does. In a browser the keyboard resizes the page or its visual viewport itself, so it is
+ * @@@phone-keyboard-inset - How much of the page the keyboard covers, as `--phone-keyboard-inset` on the root: where a box
+ * outside the phone shell's height reads where the page ends (a body-level sheet's `bottom`, a `100dvh` that subtracts
+ * it), and where the composer stops padding the safe area the keyboard covers. Written with the shell's own height, in the
+ * same commit and before any layout effect measures (usePhoneViewport), so a box that reads it never moves a frame apart
+ * from the shell. In a browser the keyboard resizes the page or its visual viewport itself, so it is
  * 0 there. Present while any shell is mounted (the first-run page and the product can both be); the last one gone removes it.
  */
 function writeKeyboardInset(inset: number) {
@@ -155,6 +156,7 @@ export function usePhoneViewport(enabled: boolean): PhoneViewport {
       if (readers.size === 0) unlisten()
     }
   }, [enabled])
-  useLayoutEffect(() => { if (enabled) writeKeyboardInset(snapshot.keyboardInset ?? 0) }, [enabled, snapshot.keyboardInset])
+  // Before any layout effect: a box in the shell measures itself in its own (keyboard follow), which runs before this one.
+  useInsertionEffect(() => { if (enabled) writeKeyboardInset(snapshot.keyboardInset ?? 0) }, [enabled, snapshot.keyboardInset])
   return enabled ? snapshot : INACTIVE
 }
