@@ -13,7 +13,6 @@ import { ClosureFailure } from './account-closure/receipts'
 import type { PushedRuntimeAuth } from './runtime-auth-provider'
 import type { createProjectionDeviceRuntime } from './projection-device-runtime'
 import type { createNativeFileHost } from './nativeFileHost'
-import type { registerErrorSummaryConsent } from './error-summary-consent-host'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type DesktopClosureService = ReturnType<typeof createClosureHost>
@@ -30,7 +29,7 @@ export interface DesktopClosureHostDeps extends ClosureHostContext {
   loadEmdashBridge: () => EmdashBridgeModule | null
   serverMode: boolean
   state: ClosureHostContext['state'] & { readonly desktopClosureBootReady: boolean; desktopClosureService: DesktopClosureService | undefined }
-  errorSummaryConsent: () => ReturnType<typeof registerErrorSummaryConsent>
+  setPushedHumanAuth(auth: null): void
   projectionDeviceRuntime: ReturnType<typeof createProjectionDeviceRuntime>
   nativeFiles: ReturnType<typeof createNativeFileHost>
   onHumanAuthSessionChanged: () => void
@@ -38,7 +37,7 @@ export interface DesktopClosureHostDeps extends ClosureHostContext {
 
 export function getDesktopClosureHost({
   serverMode, state, loadEmdashBridge, humanAuthUserId, bootedSessionLife, accountProcessHost,
-  errorSummaryConsent, projectionDeviceRuntime, nativeFiles, onHumanAuthSessionChanged,
+  setPushedHumanAuth, projectionDeviceRuntime, nativeFiles, onHumanAuthSessionChanged,
 }: DesktopClosureHostDeps): DesktopClosureService {
   if (serverMode || !state.desktopClosureBootReady) throw new ClosureFailure('closure_storage_unavailable')
   if (state.desktopClosureService) return state.desktopClosureService
@@ -53,9 +52,7 @@ export function getDesktopClosureHost({
       const mirror = await readHumanAuthSession()
       if (mirror && mirror.user_id !== ownerId) throw new ClosureFailure('wrong_local_owner')
       if (mirror) await clearHumanAuthSession()
-      state.pushedHumanAuth = null
-      state.humanAuthRevision += 1
-      errorSummaryConsent().identityChanged()
+      setPushedHumanAuth(null)
       projectionDeviceRuntime.invalidate()
       await nativeFiles.ownerChanged(null)
       onHumanAuthSessionChanged()

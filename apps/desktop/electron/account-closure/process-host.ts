@@ -2,7 +2,7 @@ import { rmSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
-import { accountDirectory, accountKeyFile, type Seal } from '../account-process/account-processes'
+import { accountDirectory, accountKeyFile, signedOutRecord, type Seal } from '../account-process/account-processes'
 import type { createAccountProcessHost } from '../account-process/account-process-host'
 import { ClosureFailure, type DesktopClosureReceiptPorts } from './receipts'
 import { createClosureHost } from './v2-service'
@@ -49,6 +49,7 @@ export function createProcessClosureHost(input: {
     async retireLocal(owner) {
       // The one-shot sign-out also creates the directory. Fence it before removing the account.
       await processes.markDeleted(owner)
+      rmSync(signedOutRecord(input.userData, owner), { force: true })
       rmSync(accountDirectory(input.userData, owner), { recursive: true, force: true })
       rmSync(accountKeyFile(input.userData, owner), { force: true })
     },

@@ -352,7 +352,7 @@ describe('account closure with sessions in a separate process', () => {
         userData: root, distDir: root, execPath: process.execPath, seal,
         facts: () => ({ hostDependencies: {}, deviceActions: null }),
         log: { info: vi.fn(), error: vi.fn() },
-        spawn: () => { throw new Error('a paused account started') },
+        spawn: () => { throw new Error('simulated spawn failure') },
       })
       const closure = createProcessClosureHost({
         userData: root, profileBinding: root, seal, currentOwner: async () => signedIn ? A : null, clearAuthMirror,
@@ -371,6 +371,7 @@ describe('account closure with sessions in a separate process', () => {
       })
       return { native, processes, mutate }
     }
+    const record = join(root, 'account-sign-outs', A)
     const directory = join(root, 'accounts', A)
     const key = join(root, 'account-keys', A + '.enc')
     try {
@@ -392,10 +393,15 @@ describe('account closure with sessions in a separate process', () => {
       expect(pending.phase).toBe('processing')
       const receipt = f.http.post.mock.calls.at(-1)![1].receipt
       expect(readFileSync(join(root, 'account-closure.enc'), 'utf8')).not.toContain(receipt)
+      // The sign-out failed before quit. The next window must restore the hold before retrying any work.
+      await expect(first.processes.signOut(A)).rejects.toThrow('simulated spawn failure')
+      await first.processes.stopAll()
+      expect(existsSync(record)).toBe(true)
       const reopened = start()
       await reopened.mutate(A, async () => {
         await expect(reopened.processes.ensure(A, vi.fn())).rejects.toBeInstanceOf(AccountClosingError)
       })
+      expect(existsSync(record)).toBe(true)
       expect(existsSync(directory)).toBe(true)
       expect(existsSync(key)).toBe(true)
       expect(clearAuthMirror).not.toHaveBeenCalled()
@@ -407,6 +413,9 @@ describe('account closure with sessions in a separate process', () => {
       rmSync(key)
       mkdirSync(key)
       await expect(reopened.native.recover(original!.handle)).rejects.toThrow()
+      expect(existsSync(record)).toBe(false)
+      expect(existsSync(directory)).toBe(false)
+      await expect(reopened.processes.signOut(A)).rejects.toBeInstanceOf(AccountClosingError)
       expect(clearAuthMirror).not.toHaveBeenCalled()
       const retry = start()
       const deleted = await retry.native.discover()
@@ -417,6 +426,7 @@ describe('account closure with sessions in a separate process', () => {
       expect(done.phase).toBe('local-complete')
       expect(existsSync(directory)).toBe(false)
       expect(existsSync(key)).toBe(false)
+      expect(existsSync(record)).toBe(false)
       expect(existsSync(join(root, 'accounts', B))).toBe(true)
       expect(clearAuthMirror).toHaveBeenCalledExactlyOnceWith(A)
       expect((await retry.native.finalize(done.handle)).phase).toBe('finalized')

@@ -8,7 +8,9 @@ The renderer uses the existing `AccountClosureNative` interface. A dedicated mai
 
 With `GUGU_ACCOUNT_PROCESS_MODE=1` the window runs only the V2 receiver. Its identity layer keeps the original operation, receipt and pause in a single system-encrypted `account-closure.enc` file outside the account directory. Preparation gets the device ID reported by the account process and holds that account until its process exits. A new window restores the hold before publishing sign-in. Only explicit resume after an acknowledged cancellation can restart it.
 
-Once the original operation reports `deleted`, the supervisor keeps the account stopped and removes its directory and sealed key. Failure preserves recovery custody. The window clears its own matching login mirror and waits for renderer finalization. It never opens a session database or runs the embedded cleanup steps below.
+A held account may sign out. The window keeps the same `account-sign-outs/<id>` record through quit and restart until sign-out succeeds. While held, it cannot run even to retry that cleanup.
+
+Once the original operation reports `deleted`, the supervisor rejects new runs and sign-outs and waits for in-flight cleanup to end. The window removes the sign-out record before the account directory and sealed key, so a retry cannot recreate the directory. Failure preserves recovery custody. The window clears its own matching login mirror and waits for renderer finalization. It never opens a session database or runs the embedded cleanup steps below.
 
 ## Embedded host
 
