@@ -41,6 +41,8 @@ import { createPhoneSkillsRuntime } from './phone-agent-skills.mjs'
 import { createPhonePreparation, phonePreparationFailureText, phoneRequestFailure } from './phone-agent-network.mjs'
 import { deferPhonePreparation, phonePreparationExpired, phonePreparationMayRun, phonePreparationWaitError } from './phone-agent-preparation-queue.mjs'
 import { annotationPromptText } from '../../../packages/session-core/src/acp/models/turn-annotations.ts'
+import { personalConversationPreview } from '../../../packages/session-core/src/session-record/personal-conversation.ts'
+import { activityPreviewSources } from '../../../packages/session-chat-ui/src/state/activity-preview.ts'
 
 const required = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`); return value.trim() }
 const parseSession = (value) => {
@@ -542,7 +544,12 @@ async function summarizePhoneSession(host, agent) {
   const status = agent.ownershipError ? 'error' : agent.status
   const row = { conversationId: agent.sessionId, projectId, title: agent.displayName, harness: 'pi', runtime: 'acp', agentStatus: status, status: { status, detail: status === 'working' ? 'running' : status === 'needs_user' ? 'question' : status === 'error' ? null : 'plain' }, lastInteractedAt: agent.lastActiveAt ?? null, supported: false, agent: { userId: agent.agentUserId }, chatId: agent.chatId, isPinned: false, parentConversationId: agent.caller?.sessionId ?? null, spawnedByConversationId: agent.caller?.sessionId ?? null }
   row.unseen = agent.agentStatusSeen !== 1
-  try { await host.timelines.snapshot(agent, { limit: 1, trim: true }); return { ...row, supported: true } }
+  try {
+    // The list row's words for the owner's own exchange: the desktop host's projection (nativeConversationListActivity), from the newest turn.
+    const turn = (await host.timelines.snapshot(agent, { limit: 1, trim: true })).turns.at(-1)
+    const preview = turn ? personalConversationPreview(turn, activityPreviewSources) : null
+    return { ...row, supported: true, ...(preview ? { nativeLastMessage: { ...preview, at: new Date(preview.at).toISOString() } } : {}) }
+  }
   catch (error) { return { ...row, unsupportedReason: error.message } }
 }
 

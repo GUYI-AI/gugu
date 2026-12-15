@@ -82,7 +82,7 @@ export function filesApi(
 
   return Object.freeze({
     /** A page's selection in a file it opened, or null when it goes: the host's selection menu, drawn here (selection-menu.ts). */
-    ...(host.appFiles.selectionAction ? { showSelection: (selection: unknown) => selectionMenu.show(selection) } : {}),
+    ...(host.appFiles.selectionAction ? { showSelection: (selection: unknown) => selectionMenu.show(selection), showSelectionBar: (bar: unknown) => selectionMenu.showBar(bar) } : {}),
     open: (file: unknown, options?: { readOnly?: boolean }) => withRef(file, (ref) => {
       const requested = host.appFiles.open({ ref, ...(!host.program ? { deferDetails: true } : {}), ...(options?.readOnly === true ? { readOnly: true } : {}) });
       void requested.then((opened) => selectionMenu.remember(opened.entry, opened.selectionMenu), () => undefined);
