@@ -1,4 +1,5 @@
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
+import { annotationFitsMessage, followingMessageId, messageAnnotationBatches } from '@gugu/core/shared/turnAnnotations'
 import { messageForUser, serverDenial } from '../lib/userFacingError'
 import { transferBudgetFull } from '@gugu/core/cloud/transferBudget'
 import { openTopicChat } from '../hooks/useTopicSurface'
@@ -120,7 +121,7 @@ function outboxRecordToMessage(
   _user: { id: string; nickname: string; avatarUrl: string | null },
 ): MessageItem {
   return {
-    ...record.preview,
+    ...withFirstComments({ ...record.preview }),
     id: record.clientMessageId,
     chat_id: record.chatId,
     sender_user_id: record.senderUserId,
@@ -221,10 +222,31 @@ function sendRouteOf(record: OutboxRecord): 'commit' | 'forward' | 'share' {
   }
 }
 
+/**
+ * Comments as the messages that carry them (gugu#5530): the first go with the send itself, the rest of a review longer than
+ * a message holds in messages of their own right after it (queueFollowingComments). A comment too long for any message
+ * (only an older version queued one) stays with the send, for the server to refuse it where the person sees it.
+ */
+function annotationMessages(rows: TurnAnnotation[] | null | undefined): TurnAnnotation[][] {
+  if (!rows?.length) return []
+  return rows.every(annotationFitsMessage) ? messageAnnotationBatches(rows) : [rows]
+}
+
+function commentBatches(record: OutboxRecord): TurnAnnotation[][] {
+  const operation = record.operation
+  return annotationMessages(operation?.kind === 'attachment' || operation?.kind === 'nativeAttachment' ? operation.commit.annotations : record.preview?.annotations)
+}
+
+/** What goes with the send itself, over the wire and in its row: its first comments. */
+function withFirstComments<T extends { annotations?: TurnAnnotation[] | null }>(value: T): T {
+  const [first] = annotationMessages(value.annotations)
+  return first ? { ...value, annotations: first } : value
+}
+
 /** A record's file message as its route takes it. */
 function fileSendArgs(record: OutboxRecord): CommitArgs | ForwardArgs | ShareArgs {
   const operation = record.operation!
-  if (operation.kind === 'attachment') return operation.commit
+  if (operation.kind === 'attachment') return withFirstComments(operation.commit)
   if (operation.kind !== 'forward') throw new Error(`no file send for ${operation.kind}`)
   const send = record.preview?.send_group_id && record.preview.send_group_size ? { send_group_id: record.preview.send_group_id, send_group_size: record.preview.send_group_size } : {}
   if (operation.source.kind === 'file') {
@@ -365,11 +387,58 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     const members = !group ? [record] : outbox.pendingFor(record.chatId).filter(member =>
       member.clientMessageId === record.clientMessageId || member.preview?.send_group_id === group && member.state !== 'failed'
         && fileSendRoute(member) === route && !beforeDeliverHooks.has(member.clientMessageId) && !keptUploads.has(member.clientMessageId))
+    // Each file of the send goes with its first comments only once the rest of them are on disk (queueFollowingComments).
+    for (const member of members) await queueFollowingComments(member)
     const rows = await sendAttachments(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), route, members.map(fileSendArgs), signal)
     members.forEach((member, index) => {
       if (member.clientMessageId !== record.clientMessageId) sentTogether.set(member.clientMessageId, authoritativeAttachment(member, messageItemFromRow(rows[index]!, member.senderUserId)))
     })
     return rows[members.findIndex(member => member.clientMessageId === record.clientMessageId)]!
+  }
+
+  /**
+   * gugu#5530 The comments of a send that one message cannot hold, past those it carries, are messages of their own,
+   * queued right behind it under ids derived from its own, each waiting for the one before. They are on disk before the
+   * send can go, so they are delivered (and retried) as plain text sends whatever becomes of the send's own record: a lost
+   * answer, a restart, or an older version that takes the file as sent. Run again before the send is delivered, for a
+   * send whose queueing was cut short; what is queued already stays as it is.
+   */
+  function queueFollowingComments(record: OutboxRecord): Promise<void> {
+    // The send's own enqueue and its delivery may both ask at once: one queueing at a time per send.
+    const running = followingQueued.get(record.clientMessageId)
+    if (running) return running
+    const queueing = queueFollowing(record).finally(() => followingQueued.delete(record.clientMessageId))
+    followingQueued.set(record.clientMessageId, queueing)
+    return queueing
+  }
+  const followingQueued = new Map<string, Promise<void>>()
+  /** After the send itself is queued: a queueing that fails here is done again before the send is delivered. */
+  const queueFollowingLater = (record: OutboxRecord) => queueFollowingComments(record).catch((error: unknown) =>
+    rendererLogger('chat/outbox').warn({ messageId: record.clientMessageId, error: String(error) }, 'following comments not queued yet'))
+
+  async function queueFollowing(record: OutboxRecord): Promise<void> {
+    const [first, ...rest] = commentBatches(record)
+    if (!first || rest.length === 0) return
+    const user = io.user()
+    const onRows = (change: (rows: MessageItem[]) => MessageItem[]) => io.setMessagesAndCache(change, record.chatId)
+    // Their places on screen follow when the send was sent, as its record keeps it (a file's row keeps when it was staged).
+    const operation = record.operation
+    const since = Date.parse(operation?.kind === 'attachment' || operation?.kind === 'nativeAttachment' ? operation.committedAt ?? record.enqueuedAt : record.enqueuedAt)
+    let previous = record.clientMessageId
+    for (const [index, annotations] of rest.entries()) {
+      const id = followingMessageId(record.clientMessageId, index + 1)
+      if (!outbox.has(id)) {
+        // Right after the one before, in this order, however many share the send's millisecond.
+        const at = new Date(since + index + 1).toISOString()
+        const following: OutboxRecord = { clientMessageId: id, chatId: record.chatId, senderUserId: record.senderUserId,
+          payload: { ...record.payload, content: '', contentType: 'text' }, dependsOn: previous,
+          preview: { annotations }, state: 'pending', attempts: 0, lastError: null, enqueuedAt: at, updatedAt: at }
+        await outbox.enqueue(following)
+        if (active && user) onRows(rows => upsertMessageById(rows, outboxRecordToMessage(following, user)))
+      }
+      previous = id
+    }
+    if (active) onRows(rows => rows.map(row => row.id === record.clientMessageId ? { ...row, annotations: first } : row))
   }
 
   const outbox = createChatOutbox(accountOutbox(), {
@@ -400,6 +469,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       return resolveOutboxRecipients(record, (chatId, userId) => chatService.getDmPeerUserId(chatId, userId))
     },
     deliver: async (record, signal) => {
+      await queueFollowingComments(record)
       const operation = record.operation
       if (operation?.kind === 'topic') return topicService.createTopic(operation.input)
       if (operation?.kind === 'upload') throw new UploadAgainError(false)
@@ -429,7 +499,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
           toUserIds: record.payload.toUserIds, replyToMessageId: record.payload.replyToMessageId,
           isWhisper: record.payload.isWhisper,
           ...(operation?.kind === 'forward' && operation.source.kind === 'message' ? { forwardedFromMessageId: operation.source.id } : {}),
-          ...(record.preview?.annotations?.length ? { annotations: record.preview.annotations } : {}),
+          ...(record.preview?.annotations?.length ? withFirstComments({ annotations: record.preview.annotations }) : {}),
         })
     },
     onState: reflectState,
@@ -467,7 +537,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
    * again is refused once the message exists (its id is taken), so a replay whose first answer was lost reads the message
    * back instead. After a restart the File is gone: a read-back confirms it, else it is published again from its disk path.
    */
-  async function publishNativeAttachment(record: OutboxRecord, { commit, file: onDisk }: Extract<OutboxOperation, { kind: 'nativeAttachment' }>): Promise<MessageItem> {
+  async function publishNativeAttachment(record: OutboxRecord, { commit: whole, file: onDisk }: Extract<OutboxOperation, { kind: 'nativeAttachment' }>): Promise<MessageItem> {
+    const commit = withFirstComments(whole)
     const file = nativeFiles.get(record.clientMessageId)
     const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
     const readBack = async (): Promise<MessageItem | null> => {
@@ -488,7 +559,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         member.clientMessageId === record.clientMessageId || member.preview?.send_group_id === group && member.state !== 'failed'
           && member.operation?.kind === 'nativeAttachment' && member.attempts === 0 && nativeFiles.has(member.clientMessageId)) : []
       if (members.length > 1) {
-        const commits = members.map(member => ({ file: nativeFiles.get(member.clientMessageId)!, message: (member.operation as Extract<OutboxOperation, { kind: 'nativeAttachment' }>).commit }))
+        for (const member of members) await queueFollowingComments(member) // as in sendTogether
+        const commits = members.map(member => ({ file: nativeFiles.get(member.clientMessageId)!, message: withFirstComments((member.operation as Extract<OutboxOperation, { kind: 'nativeAttachment' }>).commit) }))
         const rows = await timing.stage('commit', 1, async () => publishKeptSend(commits), undefined, { timeoutMs: null })
         if (rows) {
           let own: MessageItem | undefined
@@ -545,11 +617,14 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       // The bytes stay in hand until the row is sent: a commit that finds its upload gone sends them again.
       if (uploadAgainWith) uploadRetries.set(message.id, uploadAgainWith)
       attachmentTimings.set(message.id, timing)
+      const committedAt = new Date().toISOString()
       const operation: OutboxOperation = 'staging_key' in prepared
-        ? { kind: 'attachment', commit: { ...commit, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes, ...message.image_dimensions } }
-        : { kind: 'nativeAttachment', commit, file: diskFileOf(prepared.local) }
+        ? { kind: 'attachment', commit: { ...commit, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes, ...message.image_dimensions }, committedAt }
+        : { kind: 'nativeAttachment', commit, file: diskFileOf(prepared.local), committedAt }
       if ('local' in prepared) nativeFiles.set(message.id, prepared.local)
-      if (!await outbox.commitUpload(outboxRecordForMessage(message, operation, dependsOn))) nativeFiles.delete(message.id)
+      const record = outboxRecordForMessage(message, operation, dependsOn)
+      if (await outbox.commitUpload(record)) await queueFollowingLater(record)
+      else nativeFiles.delete(message.id)
     },
     async failAttachmentUpload(messageId, error, reason, retry) {
       // Discarded meanwhile: no row is left to retry from.
@@ -661,6 +736,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         if (active) removeRow(record)
         throw err
       }
+      if (active) await queueFollowingLater(record)
     },
     restoreAndWatch() {
       if (!active) return () => {}

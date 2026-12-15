@@ -56,15 +56,21 @@ it.each([
   const pending = photos(); pending[6] = { ...pending[6], state: 'uploading', cancelable: true }
   await render(pending)
   expect(strip().hasAttribute('data-ready-photos')).toBe(false)
-  await render(photos())
+  // Resolve the pending state so the mount animation can't stand in for the new entrance.
+  const chips = [...strip().querySelectorAll<HTMLElement>('[data-slot="composer-attachment"]')]
+  expect(chips[6].getAnimations()).toEqual([])
+  // Capture the real animation at the ready commit: it may be over by the time act returns.
+  const pops: Animation[] = []
+  const observer = new MutationObserver(() => pops.push(...chips[6].getAnimations()))
+  observer.observe(strip(), { attributes: true, attributeFilter: ['data-ready-photos'] })
+  try { await render(photos()) } finally { observer.disconnect() }
   expect(strip().hasAttribute('data-ready-photos')).toBe(true)
   expect(getComputedStyle(host!.querySelector('[data-slot="composer-bar"]')!).borderRadius).toBe('20px')
   expect(host!.querySelector('[contenteditable]')).toBe(editor)
   expect(document.activeElement).toBe(editor)
   expect(selection.anchorNode).toBe(before.node)
   expect(selection.anchorOffset).toBe(before.offset)
-  const chips = [...strip().querySelectorAll<HTMLElement>('[data-slot="composer-attachment"]')]
-  expect(chips[6].getAnimations().map(pop => pop.effect!.getTiming().duration), 'a photo pops in over the signed 180ms').toEqual([180])
+  expect(pops.map(pop => pop.effect!.getTiming().duration), 'a photo pops in over the signed 180ms').toEqual([180])
   await waitForEntranceSettled(host!, { subtree: true })
   expect(chips.map(chip => chip.getBoundingClientRect().width)).toEqual(Array(7).fill(56))
   expect(chips.map(chip => chip.getBoundingClientRect().height)).toEqual(Array(7).fill(56))

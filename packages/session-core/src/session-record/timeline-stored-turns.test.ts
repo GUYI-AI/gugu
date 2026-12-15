@@ -408,6 +408,61 @@ it('parks a call that runs on: the 300 turns after it are stored as they settle,
   expect(await allPages(await open(root, { store, checkpoint: ended }))).toEqual(after);
 });
 
+it('a parked turn drawn from a journal turn read as its skeleton is written again with that turn whole', async () => {
+  const child = 'parked-journal-child';
+  const at = (second: number) => new Date(START - 60_000 + second * 1000).toISOString();
+  const line = (second: number, type: string, payload: object) => JSON.stringify({ type, timestamp: at(second), payload });
+  const { root, file } = await stage(0);
+  await writeFile(file, [
+    line(0, 'event_msg', { type: 'task_started' }),
+    line(1, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'start a long audit' }] }),
+    line(2, 'response_item', { type: 'function_call', namespace: 'collaboration', name: 'spawn_agent', call_id: 'spawn', arguments: JSON.stringify({ message: 'audit' }) }),
+    line(3, 'event_msg', { type: 'item_completed', item: { type: 'SubAgentActivity', id: 'spawn', kind: 'started', agent_thread_id: child, agent_path: '/root/audit' } }),
+    line(4, 'response_item', { type: 'function_call_output', call_id: 'spawn', output: '{}' }),
+    line(5, 'event_msg', { type: 'task_complete' }),
+  ].join('\n') + '\n' + turnLines(0, 70));
+  await writeFile(file.replace(THREAD_ID, child), [
+    line(3, 'event_msg', { type: 'task_started' }),
+    line(3, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'audit' }] }),
+  ].join('\n') + '\n');
+  // The host's journal of that turn: what only it holds, the agent's words as drawn.
+  const journalRoot = await mkdtemp(join(tmpdir(), 'parked-journal-'));
+  disposers.push(() => rm(journalRoot, { recursive: true, force: true }));
+  const startedAt = START - 60_000;
+  const turn = { id: 'host-turn', seq: 0, initiator: 'user', startedAt, endedAt: startedAt + 5_000, outcome: { kind: 'done' }, items: [
+    { kind: 'spawn-subagent-tool-call', id: 'host-turn:tool:spawn', seq: 0, toolCallId: 'spawn', title: 'spawn_agent', status: 'running' },
+    { kind: 'message', id: 'host-turn:message:note', seq: 1, role: 'assistant', text: 'JOURNAL-NOTE' },
+  ] };
+  await writeFile(join(journalRoot, 'S.jsonl'), JSON.stringify({ id: 'host-turn@1', at: startedAt, turn, recorded: true }) + '\n');
+  const journal = () => createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+  const store = memoryStore();
+  const record = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+  const foldOnce = async (checkpoint: FoldCheckpoint | null) => {
+    const timeline = await createSessionTimeline(record(), { sessionId: 'long', newEpoch: () => 'e', turnStore: store, journal: journal(), journalPrimary: true,
+      reopen: () => ({ source: record(), journal: journal() }), ...(checkpoint ? { checkpoint } : {}) });
+    const next = await timeline.archive!();
+    timeline.dispose();
+    return next!;
+  };
+  const note = (turns: TranscriptTurn[]) => turns.flatMap((one) => one.items).find((item) => item.id === 'host-turn:message:note');
+  // Read first as a restart reads it: the journal as skeletons, the turn parked as it goes to the store.
+  const first = await foldOnce(null);
+  expect(first.parked).toHaveLength(1);
+  // Kept with the turn, the checkpoint among, as the host drew it: never as its skeleton (the agent's words left out).
+  expect(first.parked[0]!.journal?.items.find((item) => item.id === 'host-turn:message:note')).toMatchObject({ text: 'JOURNAL-NOTE' });
+  // The subagent ends: the parked turn is written again at its place, with its journal turn whole.
+  await appendFile(file.replace(THREAD_ID, child), [
+    line(7, 'response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'AUDIT_DONE' }] }),
+    line(8, 'event_msg', { type: 'task_complete' }),
+  ].join('\n') + '\n');
+  const ended = await foldOnce(first);
+  expect(ended.parked).toEqual([]);
+  const reader = await createSessionTimeline(record(), { sessionId: 'long', newEpoch: () => 'e', turnStore: store, journal: journal(), journalPrimary: true,
+    reopen: () => ({ source: record(), journal: journal() }), checkpoint: ended });
+  disposers.push(() => reader.dispose());
+  expect(note(await allPages(reader))).toMatchObject({ text: 'JOURNAL-NOTE' });
+});
+
 /** The paged journal of `journalFile`, its read-backs of the turns `missing` names failing (`null` or rejected) while it says. */
 function missing(journalRoot: string, fails: (id: string) => 'null' | 'reject' | null): { source: SessionRecordSource; read: string[] } {
   const paged = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });

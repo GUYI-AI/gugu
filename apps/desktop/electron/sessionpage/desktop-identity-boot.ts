@@ -34,6 +34,7 @@ export function installDesktopSessionIdentity(deps: DesktopSessionIdentityDeps):
     birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
     birthExpertOf: (sessionId: string) => emdash.emdashBirthExpert(sessionId),
     privateFolderOf: (sessionId: string) => emdash.emdashPrivateFolder(sessionId),
+    startToBind: (sessionId: string) => emdash.emdashStartToBind(sessionId),
     sessionFacts: (target, options) => emdash.emdashSessionProvisionInput(target, options),
     listSessionFacts: () => emdash.emdashSessionpageSessionFacts(),
   })

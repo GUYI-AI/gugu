@@ -235,7 +235,7 @@ describe('0046 network sources store before they return', () => {
   })
 
   it('e2 stores the anchor and its network context before restoring a viewport', async () => {
-    const window = { restoreAnchor: async (read: (chatId: string) => Promise<unknown>) => { await read('chat'); return true } } as ChatHistoryWindow
+    const window = { restoreAnchor: async (read: Parameters<ChatHistoryWindow['restoreAnchor']>[0]) => { await read('chat', () => true); return true } } as ChatHistoryWindow
     expect(await restoreChatHistoryAnchor(window, 'account', 'message-1')).toBe(true)
     expect(stored().map(row => row.id)).toEqual(['message-1'])
   })

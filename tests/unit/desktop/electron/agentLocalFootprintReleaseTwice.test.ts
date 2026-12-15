@@ -3,7 +3,6 @@ import * as core from '@gugu/core'
 import { releaseAgentLocalFootprint } from '../../../../apps/desktop/electron/sessionpage/agent-local-footprint'
 import {
   SESSIONPAGE_SESSION_CACHE_KEY,
-  SESSIONPAGE_PARKED_SESSION_CACHE_KEY,
   SESSIONPAGE_OWNER_CACHE_KEY,
 } from '../../../../apps/desktop/electron/session/main/core/sessionpage/sessionpage-session-agent'
 import { createTestLocalAgent, isolatedGuguEnv } from '../../../support/deviceRuntimeHarness'
@@ -27,7 +26,7 @@ it('releasing a removed identity a second time leaves the roster and the first t
 
 it.each([
   ['recordReapedAgents', SESSIONPAGE_SESSION_CACHE_KEY],
-  ['removeAgents', SESSIONPAGE_PARKED_SESSION_CACHE_KEY],
+  ['removeAgents', SESSIONPAGE_SESSION_CACHE_KEY],
 ] as const)('keeps the binding recoverable when %s fails', async (step, key) => {
   const env = await isolatedGuguEnv('release-interrupted')
   const cache = { [key]: 'session-1', [SESSIONPAGE_OWNER_CACHE_KEY]: 'owner' }

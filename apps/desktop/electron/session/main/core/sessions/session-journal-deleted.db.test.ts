@@ -11,6 +11,7 @@ import type { AppDb } from '@main/db/client';
 // the session row), a real journal directory, and the recovery sweep a host runs at boot or worker restart.
 const mocks = vi.hoisted(() => ({ userData: '', db: undefined as AppDb | undefined, errors: [] as unknown[] }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData } }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataDir: () => mocks.userData }));
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('db not open'); return mocks.db; } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: (...args: unknown[]) => mocks.errors.push(args) } }));
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: () => null }));

@@ -32,6 +32,7 @@ import {
   isSessionpageAddressable,
   openOwnerDirectChatForAgent,
   provisionSessionpageAgentForSession,
+  readSessionpageAgentBinding,
   type ProvisionedSessionpageAgent,
   type SessionpageProvisionDeps,
   type SessionpageSessionInfo,
@@ -70,6 +71,8 @@ interface SessionpageIdentityHostDeps {
   birthExpertOf?: (sessionId: string) => Promise<BirthExpert | null>
   /** The folder its private chat gets when it was born outside a chat (`sessionPrivateFolder`); null: none. */
   privateFolderOf: (sessionId: string) => Promise<string | null>
+  /** Starts a session no start has bound yet, answering once its identity is bound (`startToBind`). */
+  startToBind: (sessionId: string) => Promise<void>
   sessionFacts: (target: SessionShellAgentAddressInput, options?: { includeArchived?: boolean }) => Promise<SessionpageSessionFacts | null>
   /** 这台机器侧栏上的会话(名册 session_peers 拿它对标题;名字表是那份名册的投影)。 */
   listSessionFacts: () => Promise<readonly LocalSessionFacts[]>
@@ -172,7 +175,7 @@ async function archiveSessionIdentity(deps: SessionpageIdentityHostDeps, env: No
     if (!bound?.gugu_user_id && !confirmedRemoval) return null
     throw new Error('Removing the identity needs a connection; retry, or archive without removing it.')
   }
-  const agent = await localAgentForSession(sessionId, env, auth.userId, Boolean(confirmedRemoval))
+  const agent = await localAgentForSession(sessionId, env, auth.userId)
   if (confirmedRemoval) {
     if (agent?.gugu_user_id !== confirmedRemoval.userId) throw new Error('Confirmed removal no longer matches the task identity');
     const settle = await deps.beforeIdentityRemoval?.(confirmedRemoval.userId)
@@ -260,7 +263,7 @@ async function resolveSessionAddress(
       `Session-page session ${info.sessionId} declares no addressable identity on ${info.surface}`,
     )
   }
-  const provisioned = await provisionSessionpageAgentForSession(info, provisionDeps)
+  const provisioned = await readSessionpageAgentBinding(info, provisionDeps, 'agent address', () => deps.startToBind(info.sessionId))
   if (!provisioned) {
     throw new Error(`Session-page router for ${info.sessionId} has no addressable identity`)
   }
@@ -291,7 +294,7 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
     // #5331 铸身份 + 名字去重 + 进群一次往返。
     provisionOneTrip: (input) => provisionSessionpageAgentOneTrip({ ...input, fetchImpl: egress.fetch }),
     // #4277 老名册行没记 owner 时问云端一次:identity.users 的 owner_user_id 是既有事实,RLS 下 owner
-    // 读得到自己名下的 agent 行。查询出错要抛(❌ 当「不归我」—— 那会把自己的 agent 停放掉)。
+    // 读得到自己名下的 agent 行。查询出错要抛(❌ 当「不归我」—— 那会把自己的会话当成别的账号的而拒开)。
     //
     // 这一格住在共用模块而不是各形态的接线里,是因为它**与形态无关**:它只要登录态和 identity client,
     // 两种宿主都有。留在 main.ts 就等于让网页版形态自己再接一遍 —— 而缺席这一格是**静默**的(可选字段,

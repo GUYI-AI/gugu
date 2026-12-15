@@ -1,3 +1,5 @@
+import { serverHome } from './server-home';
+export { serverHome } from './server-home';
 /**
  * One system user signs in to one Gugu account and runs one server process.
  * Installation state lives under <GUGU_SERVER_HOME>/data; account data remains
@@ -56,12 +58,6 @@ export function writeSignedOutMark(dataDir: string, reason: SignedOutMark['reaso
 
 export function clearSignedOutMark(dataDir: string): void {
   fs.rmSync(path.join(dataDir, SIGNED_OUT_FILE), { force: true })
-}
-
-export function serverHome(): string {
-  const home = process.env.GUGU_SERVER_HOME
-  if (!home) throw new Error('GUGU_SERVER_HOME 未设置(应由 server 入口设置)')
-  return home
 }
 
 export const supervisorDataDir = (): string => path.join(serverHome(), 'data')

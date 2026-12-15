@@ -21,7 +21,7 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
   const stop = () => { generation++; controls?.stop(); controls = undefined }
   const reset = () => {
     stop(); nativeGesture = false; finishing = false; touch = null; distance = 0
-    for (const property of ['border-radius', 'opacity']) page.style.removeProperty(property)
+    for (const property of ['border-radius', 'opacity', '--phone-fixed-origin']) page.style.removeProperty(property)
     if (state().shown) page.style.removeProperty('transform')
     else page.style.transform = 'scale(0)'
     for (const element of underlay()) element.style.removeProperty('transform')
@@ -33,6 +33,9 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: () => HTMLEl
   }
   const paintSlide = (x: number) => {
     distance = x
+    // @@@fixed-origin - A transform makes the page its fixed descendants' containing block: a page from the chat's right
+    // slot (rightPanelMobilePage) places itself from where this page starts on screen, not from the screen's top.
+    if (!page.style.transform) page.style.setProperty('--phone-fixed-origin', `${page.getBoundingClientRect().top}px`)
     page.style.transform = `translateX(${x}px)`
     page.style.opacity = '1'; page.style.borderRadius = '0'
     const ratio = Math.max(0, Math.min(1, x / width()))
