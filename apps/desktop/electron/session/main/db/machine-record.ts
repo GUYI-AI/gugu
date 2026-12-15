@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { app } from 'electron';
 import { inArray, sql } from 'drizzle-orm';
 import { db } from './client';
+import { accountProcessModeOn } from '../../../account-process/mode';
 
 // @@@machine-record - What belongs to this computer rather than to an account (device preferences, dependency choices)
 // lives in a JSON file under userData: the session database holds one account's data (session-data-dir.ts). On a computer
@@ -68,7 +69,9 @@ export function adoptRows<T extends Record<string, unknown>>(
   tableName: 'app_settings' | 'kv',
   rows: Record<string, keyof T & string>
 ): MachineRecordAdoption<T> {
-  if (!hasTable(tableName)) return { found: {}, remove: () => undefined };
+  // A window whose accounts run in their own processes has no session database to adopt from: an older copy sits in an
+  // account's database, which only that account's process opens (session-data-dir.ts). Its record starts empty.
+  if (accountProcessModeOn() || !hasTable(tableName)) return { found: {}, remove: () => undefined };
   const keys = Object.keys(rows);
   const found: Partial<T> = {};
   for (const row of db.select().from(table).where(inArray(table.key, keys)).all()) {
