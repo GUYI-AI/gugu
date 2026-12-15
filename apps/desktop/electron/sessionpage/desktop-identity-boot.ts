@@ -69,10 +69,13 @@ export function startSessionIdentityPublication(emdash: EmdashBridge, sessionpag
     adopt: () => sessionpageIdentityHost.adoptCloudNames().then(() => emdash.adoptLegacySessionNames()).then(() => undefined),
     failed: (error) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting cloud task names failed'),
   })
-  const nativeInbox = emdash.startNativeConversationInboxHost({
+  return { adoptSessionNames }
+}
+
+/** Personal conversation addresses: it reads and writes the session database, so it starts once the boot migrated it. */
+export function startNativeInbox(emdash: EmdashBridge, sessionpageIdentityHost: IdentityHost) {
+  return emdash.startNativeConversationInboxHost({
     open: async target => (await sessionpageIdentityHost.ensureAgentAddress(target)).chatId, publication: sessionpageIdentityHost.nativePublication,
     failed: error => createLogger('sessionpage/personal-inbox').warn({ error: String(error) }, 'Personal conversation address remains pending'),
   })
-
-  return { adoptSessionNames, nativeInbox }
 }
