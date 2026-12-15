@@ -7,11 +7,21 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
     private final class EpochGate {
         private let lock = NSLock()
         private var epoch: UInt64 = 0
-        private var active = false
-        func set(_ value: UInt64, active: Bool) { lock.lock(); defer { lock.unlock() }; epoch = value; self.active = active }
-        func require(_ value: UInt64) throws {
+        enum Phase { case active, stopping, retired }
+        private var phase = Phase.retired
+        func set(_ value: UInt64, _ phase: Phase) {
             lock.lock(); defer { lock.unlock() }
-            guard active, epoch == value else { throw GuguIOSNativeBackend.failure("stale_context", "Native backend was retired") }
+            epoch = value; self.phase = phase
+        }
+        func beginStop() {
+            lock.lock(); defer { lock.unlock() }
+            if phase == .active { phase = .stopping }
+        }
+        func require(_ value: UInt64, terminalPresence: Bool = false) throws {
+            lock.lock(); defer { lock.unlock() }
+            guard epoch == value, phase == .active || (phase == .stopping && terminalPresence) else {
+                throw GuguIOSNativeBackend.failure("stale_context", "Native backend was retired")
+            }
         }
     }
     private let gate = EpochGate()
@@ -90,16 +100,21 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
                     self.metadata = configuration.deviceMetadata; self.heartbeat(); completion(try self.snapshot(configuration.binding)); return
                 }
                 self.generation &+= 1; let epoch = self.generation
-                self.gate.set(epoch, active: true)
+                self.gate.set(epoch, .active)
                 self.binding = configuration.binding; self.metadata = configuration.deviceMetadata
                 self.stopped = false; self.startupComplete = false; self.remoteConnected = false; self.heartbeatHealthy = false; self.healthError = nil; self.heartbeatError = nil; self.commandError = nil; self.recoveredCommands = false
                 self.inboxHealthy = false; self.inboxError = nil; self.inboxRunning = false; self.commandRunning = false
                 try self.lifecycle.activate(binding: configuration.binding)
                 let store = try GuguIOSBackendStore(root: self.root.appendingPathComponent("backend"), binding: configuration.binding); self.store = store
-                let check = { try self.gate.require(epoch); try self.check(configuration.binding); try self.gate.require(epoch) }
+                let authorize = { (terminal: Bool) in
+                    try self.gate.require(epoch, terminalPresence: terminal)
+                    try self.check(configuration.binding)
+                    try self.gate.require(epoch, terminalPresence: terminal)
+                }
+                let check = { try authorize(false) }
                 let sources = GuguIOSSourceAccess(store: store, broker: self.broker, check: check); self.sources = sources
                 let scheduler = try GuguIOSTaskScheduler.open(store: store, lifecycle: self.lifecycle, runtime: self.runtime, broker: self.broker, check: check,
-                    executor: { self.executorFactory(configuration.binding) }, changed: { self.queue.async { self.publish() } }, sourceAuthorization: { context, done in sources.authorize(context, completion: done) }, modelTransport: self.modelTransport); self.scheduler = scheduler
+                    checkTerminalPresence: { try authorize(true) }, executor: { self.executorFactory(configuration.binding) }, changed: { self.queue.async { self.publish() } }, sourceAuthorization: { context, done in sources.authorize(context, completion: done) }, modelTransport: self.modelTransport); self.scheduler = scheduler
                 let proof = scheduler.projection
                 let diagnostics = try proof.diagnostics()
                 guard diagnostics["piVersion"] as? String == "1.4.0", diagnostics["engine"] as? String == "JavaScriptCore", diagnostics["node"] as? Bool == false,
@@ -135,7 +150,7 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
         }
     }
     func sealForNativeRetirement() {
-        stopped = true; generation &+= 1; gate.set(generation, active: false)
+        stopped = true; generation &+= 1; gate.set(generation, .retired)
         heartbeatTimer?.cancel(); remoteConnected = false; startupComplete = false
     }
     /// Retains the pre-confirm stop requirement without another remote request.
@@ -165,17 +180,18 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
         queue.async {
             guard self.binding == expected else { completion(Self.failure("stale_context", "Native backend belongs to another owner")); return }
             self.stopping.append(completion); guard self.stopping.count == 1 else { return }
+            // Refuse work immediately, including claims from a batch already fetched.
+            // A failed stop retains only the original epoch's final presence permission.
+            self.gate.beginStop()
             self.stopped = true; self.generation &+= 1; self.heartbeatTimer?.cancel(); self.remoteConnected = false; self.startupComplete = false
-            // Admission and heartbeats are closed. Retain this binding until
-            // cancellation and the scheduler's terminal presence writes finish.
             let group = DispatchGroup(); var first: Error?
             group.enter(); if let scheduler = self.scheduler { scheduler.stop { result in self.queue.async { if case .failure(let error) = result { first = error }; group.leave() } } } else { group.leave() }
             group.enter(); if let remote = self.remote { remote.close { group.leave() } } else { group.leave() }
             group.enter(); if self.heartbeatRunning { self.heartbeatWaiters.append { group.leave() } } else { group.leave() }
             group.notify(queue: self.queue) {
-                self.gate.set(self.generation, active: false)
                 self.withdraw(expected) { result in self.queue.async {
                     if case .failure(let error) = result, first == nil { first = error }
+                    if first == nil { self.gate.set(self.generation, .retired) }
                     self.healthError = first; self.heartbeatHealthy = false
                     let callbacks = self.stopping; self.stopping.removeAll(); for callback in callbacks { callback(first) }; self.publish()
                 } }

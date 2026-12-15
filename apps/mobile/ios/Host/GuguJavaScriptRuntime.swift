@@ -48,7 +48,14 @@ final class GuguJavaScriptRuntime {
                 guard let self else { return }
                 do {
                     let payload = try Self.object(json)
+                    // Expire the RPC promise itself. Timing out only its outer projection
+                    // would leave the per-agent publisher waiting on a missing reply.
+                    let deadline: DispatchWorkItem? = method == "runtimeState" ? DispatchWorkItem { [weak self] in
+                        self?.settle(id, ["ok": false, "code": "presence_failed", "message": "Phone presence write timed out"])
+                    } : nil
+                    if let deadline { self.queue.asyncAfter(deadline: .now() + 45, execute: deadline) }
                     self.requestHandler(GuguBridgeRequest(id: id, method: method, payload: payload)) { [weak self] reply in
+                        deadline?.cancel()
                         self?.settle(id, reply)
                     }
                 } catch {
@@ -136,10 +143,10 @@ final class GuguJavaScriptRuntime {
     }
 
     func reportPresence(_ input: [String: Any], completion: @escaping Reply) throws {
-        try project("presence", input, failure: "presence_failed", timeout: 45, completion: completion)
+        try project("presence", input, failure: "presence_failed", timeout: nil, completion: completion)
     }
 
-    private func project(_ method: String, _ input: [String: Any], failure: String, timeout: TimeInterval, completion: @escaping Reply) throws {
+    private func project(_ method: String, _ input: [String: Any], failure: String, timeout: TimeInterval?, completion: @escaping Reply) throws {
         try GuguIOSCloudBroker.rejectCredentials(input)
         let json = try Self.json(input), id = UUID().uuidString.lowercased()
         queue.async { [weak self] in
@@ -151,6 +158,7 @@ final class GuguJavaScriptRuntime {
                 self.projections.removeValue(forKey: id)?(["ok": false, "code": failure, "message": message])
             }
         }
+        guard let timeout else { return }
         queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
             self?.projections.removeValue(forKey: id)?(["ok": false, "code": failure, "message": "Native \(method) projection timed out"])
         }

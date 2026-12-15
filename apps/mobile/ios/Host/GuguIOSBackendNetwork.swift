@@ -91,6 +91,7 @@ extension GuguIOSNativeBackend {
                     try self.check(expected); guard self.generation == epoch, !self.stopped else { finish(nil); return }
                     guard let rows = try result.get() as? [[String: Any]] else { throw Self.failure("cloud_protocol_error", "Pending native commands are not an array") }
                     func next(_ index: Int) {
+                        guard self.generation == epoch, !self.stopped else { return }
                         guard index < rows.count else { finish(nil); return }
                         guard let id = rows[index]["id"] as? String else {
                             finish(Self.failure("cloud_protocol_error", "Native command has no original ID")); return

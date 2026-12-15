@@ -6,14 +6,14 @@ final class GuguIOSTaskScheduler {
     private static let custodyLock = NSLock()
     private static var schedulers: [String: GuguIOSTaskScheduler] = [:]
     static func open(store: GuguIOSBackendStore, lifecycle: GuguIOSHostLifecycle, runtime: GuguPackagedRuntime, broker: GuguIOSCloudBroker,
-                     check: @escaping () throws -> Void, executor: @escaping () -> GuguNativeToolExecutor, changed: @escaping () -> Void, sourceAuthorization: GuguInProcessHost.SourceAuthorization? = nil,
+                     check: @escaping () throws -> Void, checkTerminalPresence: (() throws -> Void)? = nil, executor: @escaping () -> GuguNativeToolExecutor, changed: @escaping () -> Void, sourceAuthorization: GuguInProcessHost.SourceAuthorization? = nil,
                      modelTransport: @escaping (GuguNativeModelLease) throws -> GuguModelCompleting = { try GuguModelTransport(lease: $0) }) throws -> GuguIOSTaskScheduler {
         custodyLock.lock(); defer { custodyLock.unlock() }
         if let existing = schedulers[store.custodyKey], !existing.sync({ existing.retired }) {
             guard existing.binding == store.binding, existing.runtime.sha256 == runtime.sha256 else { throw failure("stale_context", "Live scheduler belongs to another native binding or runtime") }
             return existing
         }
-        let scheduler = try GuguIOSTaskScheduler(store: store, lifecycle: lifecycle, runtime: runtime, broker: broker, check: check, executor: executor, changed: changed, sourceAuthorization: sourceAuthorization, modelTransport: modelTransport)
+        let scheduler = try GuguIOSTaskScheduler(store: store, lifecycle: lifecycle, runtime: runtime, broker: broker, check: check, checkTerminalPresence: checkTerminalPresence ?? check, executor: executor, changed: changed, sourceAuthorization: sourceAuthorization, modelTransport: modelTransport)
         schedulers[store.custodyKey] = scheduler; return scheduler
     }
     private let queue = DispatchQueue(label: "app.gugu.ios.task-scheduler")
@@ -26,6 +26,7 @@ final class GuguIOSTaskScheduler {
     let projection: GuguJavaScriptRuntime
     private let messages: GuguIOSMessageBridge
     private let check: () throws -> Void
+    private let checkPresence: (String) throws -> Void
     private let executor: () -> GuguNativeToolExecutor
     private let modelTransport: (GuguNativeModelLease) throws -> GuguModelCompleting
     private let changed: () -> Void
@@ -39,24 +40,32 @@ final class GuguIOSTaskScheduler {
     private var cleanupError: Error?
 
     private init(store: GuguIOSBackendStore, lifecycle: GuguIOSHostLifecycle, runtime: GuguPackagedRuntime, broker: GuguIOSCloudBroker,
-         check: @escaping () throws -> Void, executor: @escaping () -> GuguNativeToolExecutor, changed: @escaping () -> Void, sourceAuthorization: GuguInProcessHost.SourceAuthorization? = nil,
+         check: @escaping () throws -> Void, checkTerminalPresence: @escaping () throws -> Void, executor: @escaping () -> GuguNativeToolExecutor, changed: @escaping () -> Void, sourceAuthorization: GuguInProcessHost.SourceAuthorization? = nil,
          modelTransport: @escaping (GuguNativeModelLease) throws -> GuguModelCompleting = { try GuguModelTransport(lease: $0) }) throws {
         binding = store.binding; self.store = store; self.lifecycle = lifecycle; self.runtime = runtime; self.broker = broker
         self.check = check; self.executor = executor; self.changed = changed; self.modelTransport = modelTransport
         self.sourceAuthorization = sourceAuthorization
         messages = GuguIOSMessageBridge(store: store, broker: broker, check: check)
+        let authorize = { (status: String) in
+            if status == "idle" || status == "error" { try checkTerminalPresence() }
+            else { try check() }
+        }
+        self.checkPresence = authorize
         // Only the owner-scoped projection can write presence. A task's JS
         // context never receives this transport or the owner's credentials.
         projection = try GuguJavaScriptRuntime(asset: runtime.asset, expectedSHA256: runtime.sha256, request: { request, reply in
             do {
-                try check()
                 guard request.method == "runtimeState", let id = request.payload["p_agent_user_id"] as? String,
-                      let agent = try store.record("agents", id: id), agent["ownerId"] as? String == store.binding.ownerId,
+                      let status = request.payload["p_agent_status"] as? String else {
+                    throw Self.failure("invalid_args", "Invalid phone presence request")
+                }
+                try authorize(status)
+                guard let agent = try store.record("agents", id: id), agent["ownerId"] as? String == store.binding.ownerId,
                       agent["deviceId"] as? String == store.binding.deviceId else {
                     throw Self.failure("not_granted", "Presence must belong to this phone")
                 }
                 broker.perform(.runtimeState(request.payload), binding: store.binding) { result in
-                    do { _ = try result.get(); try check(); reply(["ok": true]) }
+                    do { _ = try result.get(); try authorize(status); reply(["ok": true]) }
                     catch { reply(Self.envelope(error)) }
                 }
             } catch { reply(Self.envelope(error)) }
@@ -113,10 +122,10 @@ final class GuguIOSTaskScheduler {
             else if case .failure(let error) = result { Self.reportFailure(error) }
         }
         do {
-            try check()
             guard let status = try (snapshot ?? store.record("agents", id: id))?["status"] as? String else {
                 throw Self.failure("stale_context", "Phone agent is unavailable")
             }
+            try checkPresence(status)
             var input: [String: Any] = ["agentUserId": id, "status": status]
             if let tool { input["tool"] = tool }
             try projection.reportPresence(input) { answer in

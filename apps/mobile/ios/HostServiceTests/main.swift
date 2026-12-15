@@ -37,6 +37,121 @@ private final class Executor: GuguNativeToolExecutor {
     func validateAccess(_ control: GuguNativeToolControl) throws { try control.checkActive() }
     func execute(_ request: GuguNativeToolRequest, control: GuguNativeToolControl, completion: @escaping ([String: Any]) -> Void) { completion(["ok": false, "code": "fixture", "message": "No calendar execution in this test"]) }
 }
+private final class StopTransport {
+    enum Mode: String, CaseIterable { case lostIdle, lostWithdrawal, pendingBatch }
+    let mode: Mode
+    let binding: GuguIOSHostBinding
+    let agent = UUID().uuidString.lowercased()
+    private let initial = UUID().uuidString.lowercased(), next = UUID().uuidString.lowercased()
+    private let lock = NSRecursiveLock()
+    private var didFail = false
+    let heldCommand = DispatchSemaphore(value: 0), heldIdle = DispatchSemaphore(value: 0), claimed = DispatchSemaphore(value: 0)
+    private var releaseCommand: (() -> Void)?, releaseIdle: (() -> Void)?
+    private var armed = false
+    private(set) var idleReceipts = 0
+    init(_ mode: Mode, _ binding: GuguIOSHostBinding) { self.mode = mode; self.binding = binding }
+
+    func arm() { lock.lock(); armed = true; lock.unlock() }
+    func release(first: Bool) {
+        lock.lock()
+        let reply = first ? releaseCommand : releaseIdle
+        if first { releaseCommand = nil } else { releaseIdle = nil }
+        lock.unlock()
+        reply?()
+    }
+    func send(_ request: URLRequest, _ done: @escaping (Data?, URLResponse?, Error?) -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        let url = request.url!
+        let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        func respond(_ value: Any) {
+            done(try! JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]),
+                 HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil), nil)
+        }
+        switch url.lastPathComponent {
+        case "runtime_instance_heartbeat": respond(NSNull())
+        case "recover_orphaned_device_commands": respond(0)
+        case "pull_agent_inbox_v2": respond([Any]())
+        case "fetch_fair_pending_device_commands":
+            guard mode == .pendingBatch, armed else { respond([Any]()); return }
+            armed = false
+            respond([["id": initial, "type": "agent.deliver"], ["id": next, "type": "agent.create"]])
+        case "gugu_device_commands":
+            if request.httpMethod == "PATCH" { claimed.signal(); respond([Any]()); return }
+            if url.query?.contains(initial) == true {
+                let row: [String: Any] = ["id": initial, "type": "agent.deliver", "device_id": binding.deviceId, "status": "done",
+                    "payload": ["agent_user_id": agent], "result": ["agent_user_id": agent, "delivered": true]]
+                releaseCommand = { respond([row]) }; heldCommand.signal()
+            } else {
+                respond([["id": next, "type": "agent.create", "device_id": binding.deviceId, "status": "pending"]])
+            }
+        case "set_agent_runtime_state":
+            guard body["p_agent_user_id"] as? String == agent, body["p_agent_status"] as? String == "idle" else {
+                done(nil, nil, URLError(.badServerResponse)); return
+            }
+            if mode == .lostIdle, !didFail { didFail = true; done(nil, nil, URLError(.timedOut)); return }
+            if mode == .pendingBatch { releaseIdle = { respond(NSNull()) }; heldIdle.signal(); return }
+            idleReceipts += 1; respond(NSNull())
+        case "gugu_devices":
+            if request.httpMethod == "PATCH", mode == .lostWithdrawal, !didFail {
+                didFail = true; done(nil, nil, URLError(.networkConnectionLost)); return
+            }
+            respond([["device_id": binding.deviceId, "user_id": binding.ownerId, "capabilities": ["host_kind": "phone"]]])
+        default: done(nil, nil, URLError(.unsupportedURL))
+        }
+    }
+}
+
+private func testStop(_ mode: StopTransport.Mode, root: URL, runtime: GuguPackagedRuntime, binding: GuguIOSHostBinding) throws {
+    let cloud = StopTransport(mode, binding), dir = root.appendingPathComponent(mode.rawValue)
+    let access = GuguIOSOwnerAccess(root: dir.appendingPathComponent("owner"), verifiedIdentity: { binding },
+        requireOwnerUI: {}, calendarHasFullAccess: { false }, revokeCalendarAccess: { _ in })
+    let service = try GuguIOSHostService(root: dir.appendingPathComponent("service"), runtime: runtime,
+        lifecycle: .init(root: dir.appendingPathComponent("journal"), verifiedIdentity: { binding }), ownerAccess: access,
+        configuration: .init(version: 1, supabaseUrl: "https://fixture.invalid", anonKey: "public"),
+        credentials: { expected in
+            try require(expected == binding, "Stop changed owner")
+            return .init(binding: expected, accessToken: "synthetic", expiresAt: Date().addingTimeInterval(3600))
+        }, executor: { _ in Executor() },
+        deviceMetadata: { ["label": "Phone", "hostname": "fixture", "osName": "iOS", "tier": "mobile"] },
+        brokerSend: cloud.send, socketFactory: { _ in Socket(acknowledge: false) })
+    let input = ["expectedBinding": ["ownerId": binding.ownerId, "deviceId": binding.deviceId, "installationId": binding.installationId]]
+    let backend = service.backend
+    let _: [String: Any] = try wait { service.configure(input, completion: $0) }
+    try eventually("Initial reconciliation stalled") { backend.queue.sync {
+        backend.inboxHealthy && !backend.heartbeatRunning && !backend.commandRunning && !backend.inboxRunning
+    } }
+    try backend.queue.sync {
+        backend.heartbeatTimer?.cancel()
+        _ = try backend.store!.admit("agents", id: cloud.agent, fingerprint: "test") {
+            ["agentUserId": cloud.agent, "ownerId": binding.ownerId, "deviceId": binding.deviceId,
+             "sessionId": UUID().uuidString.lowercased(), "status": "working"]
+        }
+        if mode == .pendingBatch { cloud.arm(); backend.commandTick() }
+    }
+    func stop() throws -> [String: Any] { try wait { service.stopHost(input, completion: $0) } }
+    if mode == .pendingBatch {
+        try require(cloud.heldCommand.wait(timeout: .now() + 5) == .success, "First command was never read")
+        let finished = DispatchSemaphore(value: 0)
+        var reply: [String: Any]?
+        service.stopHost(input) { reply = $0; finished.signal() }
+        try require(cloud.heldIdle.wait(timeout: .now() + 5) == .success, "Terminal idle was never sent")
+        cloud.release(first: true)
+        let claimed = cloud.claimed.wait(timeout: .now() + 1) == .success
+        try require(finished.wait(timeout: .now()) == .timedOut, "Stop returned without the idle receipt")
+        cloud.release(first: false)
+        try require(finished.wait(timeout: .now() + 5) == .success && reply?.isEmpty == true, "Stop did not finish after the receipt")
+        try require(!claimed, "Claimed a second command while waiting for the terminal idle receipt")
+    } else {
+        try require(try stop()["error"] != nil, "Injected stop failure was lost")
+        let retried = try stop()
+        try require(retried.isEmpty, "Second stop failed: \((retried["error"] as? [String: Any])?["code"] ?? "unknown")")
+        try require(cloud.idleReceipts == 1, "Missing or duplicate terminal idle receipt")
+        let reopened: [String: Any] = try wait { service.configure(input, completion: $0) }
+        try require(reopened["ownerId"] as? String == binding.ownerId, "Stop retry did not allow restart")
+        try require(try stop().isEmpty, "Reopened host could not stop")
+    }
+}
+
 @main struct HostServiceTests {
     static func main() throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1]), asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
@@ -181,6 +296,14 @@ private final class Executor: GuguNativeToolExecutor {
         let missingStopped: [String: Any] = try wait { service.stopHost(["expectedBinding": raw], completion: $0) }
         try require(missingStopped.isEmpty, "Missing-inbox scenario did not stop cleanly")
         cases.append("acknowledged_private_subscriptions_without_inbox_withhold_runtimes_and_readiness")
+        var failures: [String] = []
+        for mode in StopTransport.Mode.allCases {
+            do {
+                try testStop(mode, root: root, runtime: runtime, binding: binding)
+                cases.append("stop_\(mode.rawValue)")
+            } catch { failures.append("\(mode.rawValue): \(error)") }
+        }
+        try require(failures.isEmpty, failures.joined(separator: " | "))
         print(String(decoding: try JSONSerialization.data(withJSONObject: ["result": "pass", "kind": "actual_Pi_JSC_native_service_APFS_with_synthetic_HTTP_and_sockets", "cases": cases, "realCloudHTTPCalls": 0, "realModelCalls": 0, "iosAppRuns": 0], options: [.sortedKeys, .prettyPrinted]), as: UTF8.self))
     }
 }
