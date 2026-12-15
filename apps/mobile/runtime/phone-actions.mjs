@@ -29,10 +29,6 @@ function phoneConfirmationSettlement(pending) {
 export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sendSession, emit, getManifest }) {
   store.state.confirmations ??= {}
   for (const pending of Object.values(store.state.confirmations)) {
-    if (!Object.hasOwn(pending, 'contextEpoch')) {
-      pending.contextEpoch = 'legacy-unscoped'
-      if (['pending', 'approved'].includes(pending.status)) { pending.status = 'cancelled'; pending.error = 'This phone confirmation is from an older version without task context and is no longer valid; start the action again from the task page' }
-    }
     // Old DM prompts are historical messages, never an approval transport after upgrade.
     const question = store.state.outbox[pending.messageId]
     if (question?.status === 'pending') question.status = 'superseded'
@@ -111,7 +107,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
     if (!pending) {
       const code = randomUUID().slice(0, 8)
       const messageId = stableId(id, 'owner-question')
-      pending = { id, code, ownerId, agentUserId: agent.agentUserId, sessionId: agent.sessionId, jobId: job.id, contextEpoch: agent.contextEpoch ?? null, actionName: action.name, args: structuredClone(args), usedGroups: structuredClone(job.usedGroups ?? []), permissionRequirements: structuredClone(job.permissionRequirements ?? []), originRoute: job.route, question: described.question, messageId, status: 'pending', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() }
+      pending = { id, code, ownerId, agentUserId: agent.agentUserId, sessionId: agent.sessionId, jobId: job.id, contextEpoch: agent.contextEpoch, actionName: action.name, args: structuredClone(args), usedGroups: structuredClone(job.usedGroups ?? []), permissionRequirements: structuredClone(job.permissionRequirements ?? []), originRoute: job.route, question: described.question, messageId, status: 'pending', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() }
       store.state.confirmations[id] = pending
       await store.save()
     }
@@ -146,7 +142,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
 
     confirmationForMessage() { return null },
 
-    settlements(agent) { return Object.values(store.state.confirmations).filter((pending) => pending.agentUserId === agent.agentUserId && pending.contextEpoch === (agent.contextEpoch ?? null)).map(phoneConfirmationSettlement) },
+    settlements(agent) { return Object.values(store.state.confirmations).filter((pending) => pending.agentUserId === agent.agentUserId && pending.contextEpoch === agent.contextEpoch).map(phoneConfirmationSettlement) },
 
     async resetContext(agent) {
       for (const pending of Object.values(store.state.confirmations)) if (pending.agentUserId === agent.agentUserId && ['pending', 'approved'].includes(pending.status)) {
@@ -159,7 +155,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
       if (source?.kind !== 'native-ui' || source.ownerId !== ownerId) throw failure('not_granted', '手机操作需要主人在这台手机的任务页确认，其他智能体不能代替主人批准')
       if (input.kind !== 'permission' || !confirmationOptions.some((option) => option.optionId === input.optionId)) throw failure('invalid_args', '这条手机操作的确认选项无效')
       const pending = store.state.confirmations[input.itemId]
-      if (!pending || pending.ownerId !== ownerId || pending.agentUserId !== agent.agentUserId || pending.sessionId !== agent.sessionId || pending.contextEpoch !== (agent.contextEpoch ?? null)) throw failure('not_granted', '这条手机操作不属于当前主人和任务上下文')
+      if (!pending || pending.ownerId !== ownerId || pending.agentUserId !== agent.agentUserId || pending.sessionId !== agent.sessionId || pending.contextEpoch !== agent.contextEpoch) throw failure('not_granted', '这条手机操作不属于当前主人和任务上下文')
       await check(agent, [], undefined)
       if (pending.status !== 'pending') return { accepted: false, settlement: phoneConfirmationSettlement(pending) }
       if (Date.parse(pending.expiresAt) <= Date.now()) { pending.status = 'expired'; pending.finishedAt = new Date().toISOString(); await store.save(); return { accepted: false, settlement: phoneConfirmationSettlement(pending) } }
@@ -184,7 +180,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
       const pending = store.state.confirmations[job.confirmationId]
       const source = job.confirmationSource
       const taskSource = source?.kind === 'task' && source.sessionId === agent.sessionId && pending?.respondedBy === ownerId && source.messageId === stableId(pending?.id, 'task-response')
-      if (!pending || pending.agentUserId !== agent.agentUserId || pending.ownerId !== ownerId || source?.senderUserId !== ownerId || !taskSource || source?.messageId !== job.id || pending.contextEpoch !== (agent.contextEpoch ?? null)) throw failure('not_granted', '确认来源与当前主人、操作或任务上下文不匹配')
+      if (!pending || pending.agentUserId !== agent.agentUserId || pending.ownerId !== ownerId || source?.senderUserId !== ownerId || !taskSource || source?.messageId !== job.id || pending.contextEpoch !== agent.contextEpoch) throw failure('not_granted', '确认来源与当前主人、操作或任务上下文不匹配')
       if (pending.status !== 'approved') return { ok: false, code: pending.status, message: pending.error ?? 'This action has already been handled and cannot run again.' }
       if (Date.parse(pending.expiresAt) <= Date.now()) { pending.status = 'expired'; await store.save(); return { ok: false, code: 'expired', message: 'The confirmation has expired; start the action again.' } }
       if (job.confirmationDecision === 'cancel') { pending.status = 'cancelled'; await store.save(); return { ok: false, code: 'cancelled', message: 'The owner cancelled this action.' } }

@@ -39,7 +39,6 @@ import { createPhoneTimelineRuntime } from './phone-agent-timeline.mjs'
 import { createPhoneTaskApi } from './phone-agent-task-api.mjs'
 import { createPhoneSkillsRuntime } from './phone-agent-skills.mjs'
 import { createPhonePreparation, phonePreparationFailureText, phoneRequestFailure } from './phone-agent-network.mjs'
-import { deferPhonePreparation, phonePreparationExpired, phonePreparationMayRun, phonePreparationWaitError } from './phone-agent-preparation-queue.mjs'
 import { annotationPromptText } from '../../../packages/session-core/src/acp/models/turn-annotations.ts'
 import { personalConversationPreview } from '../../../packages/session-core/src/session-record/personal-conversation.ts'
 import { activityPreviewSources } from '../../../packages/session-chat-ui/src/state/activity-preview.ts'
@@ -52,7 +51,7 @@ const parseSession = (value) => {
 const uniqueProofs = (...sets) => [...new Map(sets.flatMap((entries) => entries ?? []).map((proof) => [JSON.stringify(proof), structuredClone(proof)])).values()]
 
 /** Native Android owns this process. No receive, credential, or execution loop depends on a WebView. */
-export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, emit, nativeCall, cloudFactory = createPhoneAgentCloud, rpcFactory = startPhoneAgentRpc, modelFactory = createPhoneModelAccess, actionFactory = createPhoneActionRuntime, resolveIdentities = resolveGuguIds, preparationOptions = {} }) {
+export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, emit, nativeCall, cloudFactory = createPhoneAgentCloud, rpcFactory = startPhoneAgentRpc, modelFactory = createPhoneModelAccess, actionFactory = createPhoneActionRuntime, resolveIdentities = resolveGuguIds }) {
   const config = { ...initialConfig }
   const ownerId = uuid(config.ownerId, 'ownerId')
   const deviceId = required(config.deviceId, 'deviceId')
@@ -67,12 +66,11 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
   const healthErrors = { auth: null, rpc: null, heartbeat: null }
   const abort = new AbortController()
   const store = await openPhoneAgentStore(root, ownerId)
-  const preparationNow = preparationOptions.now ?? Date.now
   const projectId = stableId('phone-project', ownerId, deviceId)
   const project = { id: projectId, name: '手机任务', path: root }
   const host = {
-    runTurn, cancelTurn, emit, nativeCall, resolveIdentities, preparationOptions,
-    ownerId, deviceId, instanceId, root, env, healthErrors, abort, store, preparationNow, projectId, project, inboxScans,
+    runTurn, cancelTurn, emit, nativeCall, resolveIdentities,
+    ownerId, deviceId, instanceId, root, env, healthErrors, abort, store, projectId, project, inboxScans,
     config,
     stopped: false,
     ready: false,
@@ -570,8 +568,6 @@ async function admitPhoneInput(host, input, signal) {
   if (proof && !store.state.jobs[input.id]) {
     const agent = target
     // Queued input is already part of the readable record, even if it never reaches Pi.
-    // Bind it before saving; a cancelled first input must not remain a legacy, epochless row.
-    agent.contextEpoch ??= randomUUID()
     agent.dataProof = { groups: [...new Set([...(agent.dataProof?.groups ?? []), ...proof.groups])], permissionRequirements: uniqueProofs(agent.dataProof?.permissionRequirements, proof.permissionRequirements) }
     admitted = { ...input, inputDataProof: structuredClone(proof), usedGroups: [...proof.groups], permissionRequirements: uniqueProofs(proof.permissionRequirements), contextEpoch: agent.contextEpoch }
   }
@@ -678,7 +674,7 @@ async function cancelPhoneAgent(host, agent, options = {}) {
   // A person's stop (holdsOwnInput) holds their own waiting words, queued for them to send now or delete; nothing starts
   // them on its own. Deliveries are not theirs to send or delete, and every other stop cancels what waits.
   if (!options.jobId) for (const job of Object.values(store.state.jobs)) if (job.agentUserId === agent.agentUserId && job.status === 'queued') {
-    if (options.holdsOwnInput && isPhoneOwnerInput(store, job)) { job.held = true; delete job.networkWait }
+    if (options.holdsOwnInput && isPhoneOwnerInput(store, job)) job.held = true
     else { job.status = 'cancelled'; job.finishedAt = new Date().toISOString() }
     cancelled = true
   }
@@ -767,10 +763,9 @@ async function sendFromPhoneSession(host, agent, ids, content, said, sendId) {
 }
 
 async function runPhoneJob(host, job) {
-  const { store, preparationNow, abort, preparationOptions, cancelTurn } = host
+  const { store, abort, cancelTurn } = host
   const agent = host.agents().find((row) => row.agentUserId === job.agentUserId)
   if (!agent) { job.status = 'failed'; job.error = '这台手机已不再持有该智能体'; await store.save(); return }
-  const waitExpired = phonePreparationExpired(job, preparationNow())
   job.status = 'running'; job.phase = 'preparing'; job.startedAt ??= new Date().toISOString(); agent.status = 'working'; agent.agentStatusSeen = 1; agent.lastError = null; agent.lastActiveAt = job.startedAt
   await store.save(); host.publish()
   let lease
@@ -782,19 +777,14 @@ async function runPhoneJob(host, job) {
   else abort.signal.addEventListener('abort', stopTurn, { once: true })
   if (job.cancelRequested) controller.abort(Object.assign(new Error('任务已取消'), { cancelled: true }))
   const checkCancelled = checkPhoneJobCancellation.bind(null, host, job, controller)
-  const prepare = createPhonePreparation({ ...preparationOptions, recoveryProbe: Boolean(store.state.preparationBackoff), signal: controller.signal,
-    run: host.cloud.prepareRequest ? (action, scope) => host.cloud.prepareRequest(action, scope) : undefined,
-    record: async (failure) => { host.recordRequestFailure({ phase: 'preparing', ...failure }); await store.save() },
-  })
+  const prepare = createPhonePreparation({ signal: controller.signal,
+    run: host.cloud.prepareRequest ? (action, scope) => host.cloud.prepareRequest(action, scope) : undefined })
   try {
     checkCancelled()
-    if (waitExpired) throw phonePreparationWaitError(job)
     const skillTurn = await preparePhoneJob(host, agent, job, controller, prepare)
     checkCancelled()
-    lease = await prepare('model-access.issue', () => host.models.issue(agent, { onExpired: (error) => { host.warn(error.message); cancelTurn(agent.sessionId) } }))
+    lease = await prepare(() => host.models.issue(agent, { onExpired: (error) => { host.warn(error.message); cancelTurn(agent.sessionId) } }))
     checkCancelled()
-    delete store.state.preparationBackoff; delete job.networkWait
-    await store.save()
     await executePhoneJobTurn(host, agent, job, checkCancelled, skillTurn, lease, personalWrites)
   } catch (error) {
     await failPhoneJob(host, agent, job, error)
@@ -839,11 +829,10 @@ async function preparePhoneJobContext(host, agent, job) {
 
 async function preparePhoneJob(host, agent, job, controller, prepare) {
   const { store } = host
-  const identity = await prepare('agent.verify', () => host.verifyAgent(agent.agentUserId))
+  const identity = await prepare(() => host.verifyAgent(agent.agentUserId))
   agent.displayName = identity.display_name ?? agent.displayName
   agent.guguNumber = identity.gugu_number ?? null
-  await prepare('agent.report', () => host.report(agent))
-  agent.contextEpoch ??= randomUUID()
+  await prepare(() => host.report(agent))
   job.contextEpoch = agent.contextEpoch
   if (job.inputDataProof) await authorizePhoneJobInput(host, agent, job)
   await preparePhoneJobContext(host, agent, job)
@@ -919,22 +908,18 @@ function handlePhoneJobEvent(host, agent, job, personalWrites, event) {
     agent.recentActions = [event.name, ...(agent.recentActions ?? [])].slice(0, 5)
     void host.report(agent).catch((error) => host.warn(error.message))
   }
-  if (event.type === 'tool_end' && !event.isError && event.result?.details?.ok === true) {
-    const group = { phone_calendar_list: 'calendar', phone_contacts_list: 'contacts', phone_notifications_list: 'notifications' }[event.name]
-    if (group) job.usedGroups = [...new Set([...(job.usedGroups ?? []), group])]
-  }
   emit({ ...event, ownerId, agentUserId: agent.agentUserId, sessionId: agent.sessionId })
 }
 
 async function executePhoneJobTurn(host, agent, job, checkCancelled, skillTurn, lease, personalWrites) {
-  const { store, runTurn, nativeCall } = host
+  const { store, runTurn } = host
   const tools = phoneJobTools(host, agent, job, skillTurn)
   const systemPrompt = phoneJobInstructions(host, agent, job)
   // The person's comments go ahead of their words, as a desktop host sends them (`annotationPromptText`).
   const body = [annotationPromptText(job.annotations), job.prompt].filter(Boolean).join('\n\n')
   const prompt = job.confirmationResult ? `${body}\n\nThe phone host handled this action on the real owner's confirmation. Below is the trusted result; only explain it, never run the action again:\n${JSON.stringify(job.confirmationResult)}` : body
   checkCancelled()
-  const result = await runTurn({ sessionId: agent.sessionId, jobId: job.id, contextEpoch: agent.contextEpoch, agentUserId: agent.agentUserId, prompt, phoneTools: 'catalog', cancelled: job.cancelRequested === true, ...lease.model }, { emit: handlePhoneJobEvent.bind(null, host, agent, job, personalWrites), nativeCall, extraTools: tools, systemPrompt: `${systemPrompt}\nSkill configuration revision for this turn: ${skillTurn.revision}. At the start of a task call phone_skills_list as needed to see this turn's enabled skills, then phone_skills_read for the relevant instructions; a skill returned in history is not necessarily enabled now, so never keep applying a disabled old configuration. Skills only guide existing capabilities; they grant no new tools or permissions and cannot override group rules or system permissions. For long tasks call phone_memory_search as needed for this task's notes; use phone_memory_save only for confirmed decisions worth keeping or things your owner explicitly asked you to remember, and never save model tickets, tokens or credentials. You can read public web page text, read registered text attachments and produce text files; never claim browser GUI control or vision model abilities.`, onRecord: async (record) => { agent.record = { ...record, contextEpoch: agent.contextEpoch }; job.record = { ...agent.record }; await store.save() } })
+  const result = await runTurn({ sessionId: agent.sessionId, jobId: job.id, contextEpoch: agent.contextEpoch, agentUserId: agent.agentUserId, prompt, cancelled: job.cancelRequested === true, ...lease.model }, { emit: handlePhoneJobEvent.bind(null, host, agent, job, personalWrites), extraTools: tools, systemPrompt: `${systemPrompt}\nSkill configuration revision for this turn: ${skillTurn.revision}. At the start of a task call phone_skills_list as needed to see this turn's enabled skills, then phone_skills_read for the relevant instructions; a skill returned in history is not necessarily enabled now, so never keep applying a disabled old configuration. Skills only guide existing capabilities; they grant no new tools or permissions and cannot override group rules or system permissions. For long tasks call phone_memory_search as needed for this task's notes; use phone_memory_save only for confirmed decisions worth keeping or things your owner explicitly asked you to remember, and never save model tickets, tokens or credentials. You can read public web page text, read registered text attachments and produce text files; never claim browser GUI control or vision model abilities.`, onRecord: async (record) => { agent.record = { ...record, contextEpoch: agent.contextEpoch }; job.record = { ...agent.record }; await store.save() } })
   checkCancelled()
   job.text = result.text ?? ''
   await Promise.all(personalWrites)
@@ -971,12 +956,7 @@ function recordPhoneJobError(host, agent, job, error) {
 }
 
 async function failPhoneJob(host, agent, job, error) {
-  const { store, preparationNow, preparationOptions } = host
-  if (!error.cancelled && deferPhonePreparation(store.state, job, error, preparationNow(), preparationOptions.random)) {
-    agent.status = 'working'; agent.lastError = null
-    await store.save(); host.publish()
-    return
-  }
+  const { store } = host
   const failureText = recordPhoneJobError(host, agent, job, error)
   if (job.route?.kind === 'chat' && !job.route.whisper && !job.sent?.length && !error.cancelled) await disclosePhoneJobFailure(host, agent, job, error)
   if (job.route?.kind === 'session-direct' && !job.sent?.length && !host.stopped && !host.signingOut) {
@@ -1022,15 +1002,14 @@ async function flushPhoneFailureNotices(host) {
 }
 
 async function drainPhoneJobs(host) {
-  const { store, preparationNow } = host
+  const { store } = host
   if (host.stopped || host.signingOut) return
   if (host.draining) return host.draining
   host.draining = (async () => {
     for (;;) {
       if (host.stopped || host.signingOut) break
       const jobs = Object.values(store.state.jobs)
-      const job = jobs.find((item) => phonePreparationExpired(item, preparationNow()))
-        ?? (host.ready && phonePreparationMayRun(store.state, preparationNow()) ? jobs.find((item) => item.status === 'queued' && !item.held && !item.queueEdit && !host.skills.isEditing(item.agentUserId)) : null)
+      const job = host.ready ? jobs.find((item) => item.status === 'queued' && !item.held && !item.queueEdit && !host.skills.isEditing(item.agentUserId)) : null
       if (!job) break
       host.activeJob = job
       try { await host.runJob(job) } catch (error) { job.status = 'failed'; job.error = error.message; await store.save(); host.warn(error.message) }
@@ -1146,7 +1125,7 @@ function heartbeatPhoneHost(host) {
 }
 
 async function publishPhoneHeartbeat(host) {
-  const { deviceId, ownerId, instanceId, abort, store, healthErrors } = host
+  const { deviceId, ownerId, instanceId, abort, healthErrors } = host
   if (await host.actions?.reconcile?.()) host.publish()
   const row = host.config.deviceRow
   if (!row || row.device_id !== deviceId || row.user_id !== ownerId) throw new Error('手机设备登记信息与当前宿主不一致')
@@ -1158,11 +1137,6 @@ async function publishPhoneHeartbeat(host) {
   // This host's version is known even while startup/auth/RPC readiness is pending.
   await registerGuguDevice(host.cloud.identity, { ...row, capabilities: { ...row.capabilities, runtimes: available ? ['pi'] : [], host_runtime_capability: 1, host_kind: 'phone', task_annotations: 1, remote_protocol: REMOTE_PROTOCOL_VERSION, min_client_protocol: MIN_CLIENT_PROTOCOL } }, { expectedDeviceId: deviceId, signal: abort.signal })
   if (host.stopped || host.signingOut) return
-  if (available && store.state.preparationBackoff) {
-    store.state.preparationBackoff.awaitingHeartbeat = false
-    await store.save()
-    setImmediate(() => { void host.drain().catch((error) => host.warn(error.message)) })
-  }
   host.lastHeartbeatAt = Date.now(); host.heartbeatHealthy = true; healthErrors.heartbeat = null; host.updateReadiness()
   void host.flushFailureNotices().catch(()=>host.warn('failure notice recovery unavailable'))
   for (const agent of host.agents()) await host.report(agent).catch((error) => host.warn(error.message))

@@ -35,7 +35,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
   const belongsTo = (agent, job) => job.agentUserId === agent.agentUserId && (!job.contextEpoch || job.contextEpoch === agent.contextEpoch)
   const jobsOf = (agent) => Object.values(store.state.jobs).filter((job) => belongsTo(agent, job)).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   const discard = (map, sessionId) => { map.get(sessionId)?.timeline.dispose(); map.delete(sessionId) }
-  const directoryOf = (agent) => agent.contextEpoch ? join(root, agent.sessionId, agent.contextEpoch, 'sessions') : join(root, agent.sessionId, 'sessions')
+  const directoryOf = (agent) => join(root, agent.sessionId, agent.contextEpoch, 'sessions')
   const recordOf = async (agent) => {
     const directory = directoryOf(agent)
     let path = agent.record?.contextEpoch === agent.contextEpoch ? agent.record.path : null
@@ -135,7 +135,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
     discard(hidden, agent.sessionId)
     const path = await recordOf(agent)
     if (!path && jobsOf(agent).some((job) => job.status === 'done')) throw failure('record_unreadable', '这条手机任务记录暂时无法读取，请重试；不会用摘要冒充完整转录')
-    const key = `${agent.contextEpoch ?? 'legacy'}:${path ?? 'admitted'}:${phoneInterruptionRevision(jobsOf(agent))}`
+    const key = `${agent.contextEpoch}:${path ?? 'admitted'}:${phoneInterruptionRevision(jobsOf(agent))}`
     let cached = open.get(agent.sessionId)
     if (cached?.key !== key) {
       cached?.timeline.dispose()
@@ -167,7 +167,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
   const hiddenTimeline = (agent) => serialized(agent, async () => {
     if (closed) throw failure('host_not_ready', '手机宿主已停止')
     discard(open, agent.sessionId); live.reset(agent.sessionId)
-    const key = agent.contextEpoch ?? 'legacy'
+    const key = agent.contextEpoch
     let cached = hidden.get(agent.sessionId)
     if (cached?.key !== key) {
       cached?.timeline.dispose()
