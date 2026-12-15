@@ -8,6 +8,7 @@ import { createServerActivityHost } from './activity-host'
 import { startServerUsageSync } from './usage-sync'
 import { createServerAuthProvider, type ServerAuthProvider } from './server-auth'
 import { killAccountTmuxServer } from './server-layout'
+import { stopAccountProcess } from '../account-stop'
 
 interface DesktopServerBootDeps {
   sessionHostBoot: Promise<void> | undefined
@@ -56,11 +57,6 @@ export async function startDesktopServerRuntime(deps: DesktopServerBootDeps): Pr
   activity.start()
 }
 
-function stopServerAccount(): void {
-  // Windows process.kill terminates immediately and skips the server's sign-out cleanup.
-  if (process.platform === 'win32' && process.listenerCount('SIGTERM')) process.emit('SIGTERM')
-  else process.kill(process.pid, 'SIGTERM')
-}
 
 // #6264 Stop the removed account and its own tmux server; leave other accounts running.
 export function serverDeviceRemovedHandler(auth: ServerAuthProvider): (message: string) => void {
@@ -69,7 +65,7 @@ export function serverDeviceRemovedHandler(auth: ServerAuthProvider): (message: 
     void auth.revokeAndSignOut()
       // Device removal also ends this account's tmux agents and terminals. Signing out alone would leave them running in the background.
       .finally(() => killAccountTmuxServer(process.env))
-      .finally(() => { setTimeout(stopServerAccount, 500) })
+      .finally(() => { setTimeout(stopAccountProcess, 500) })
   }
 }
 
@@ -80,7 +76,7 @@ export function createDesktopServerAuth(invalidateProjection: () => void): Serve
       invalidateProjection()
       createLogger('server/auth').error({ message }, `登录已失效,需要重新登录:${SERVER_LOGIN_ACTION}`)
       // Once this account's auth is gone, the supervisor leaves it stopped until the user signs in again.
-      setTimeout(stopServerAccount, 1_000)
+      setTimeout(stopAccountProcess, 1_000)
     },
   })
 }

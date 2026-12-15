@@ -9,7 +9,8 @@ function setup() {
   const createLogger = vi.fn(() => ({ warn }))
   const process = { pid: 77, kill: vi.fn(), env: { GUGU_SERVER_ACCOUNT: 'account' } }
   const setTimeout = vi.fn((_fn: () => void, _delay: number) => {})
-  const globals = { killAccountTmuxServer, createLogger, process, setTimeout }
+  const stopAccountProcess = vi.fn()
+  const globals = { killAccountTmuxServer, createLogger, process, setTimeout, stopAccountProcess }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(')
   const end = source.indexOf('const { localCapabilitiesOnce', start)
@@ -26,7 +27,7 @@ function setup() {
 }
 
 describe('server device removal', () => {
-  it('waits for revocation, stops this account’s tmux server, then signals the process', async () => {
+  it('waits for revocation, stops this account’s tmux server, then stops the process through its own stop, never a signal to itself', async () => {
     const f = setup()
     const revoked = Promise.withResolvers<void>()
     const stopped = Promise.withResolvers<void>()
@@ -44,8 +45,9 @@ describe('server device removal', () => {
     await vi.waitFor(() => expect(f.setTimeout).toHaveBeenCalledTimes(1))
     const [terminate, delay] = f.setTimeout.mock.calls[0]
     expect(delay).toBe(500)
-    expect(f.process.kill).not.toHaveBeenCalled()
+    expect(f.stopAccountProcess).not.toHaveBeenCalled()
     terminate()
-    expect(f.process.kill).toHaveBeenCalledExactlyOnceWith(77, 'SIGTERM')
+    expect(f.stopAccountProcess).toHaveBeenCalledOnce()
+    expect(f.process.kill).not.toHaveBeenCalled()
   })
 })

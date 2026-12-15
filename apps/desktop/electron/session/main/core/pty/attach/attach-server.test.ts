@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -170,10 +171,43 @@ describe('startPtyAttachServer(真的 unix 套接字)', () => {
       expect(frames[0]!.type).toBe(FRAME.reply);
       expect(JSON.parse(frames[0]!.payload.toString())).toEqual({ type: 'machine.openExternal', payload: { url: 'https://x' } });
     } finally {
-      // 断言失败时也先断开客户端:server.close() 要等连接都断了才返回,否则红变成挂。
+      // 断言失败时也先断开客户端:关 server 要等连接都断了才返回,否则红变成挂。
       socket?.destroy();
-      await server.close();
+      await new Promise<void>((resolve) => server.server.close(() => resolve()));
     }
     expect(fs.existsSync(server.socketPath)).toBe(false);
   });
+
+  it('does not start beside a process that is serving on the socket', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attach-'));
+    const dataDir = path.join(dir, 'data');
+    const first = await startPtyAttachServer(dataDir, fakeDeps().deps);
+    try {
+      await expect(startPtyAttachServer(dataDir, fakeDeps().deps)).rejects.toThrow('another process is serving');
+      expect(fs.existsSync(first.socketPath)).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => first.server.close(() => resolve()));
+    }
+  });
+
+  // The bug a Mac run found: an ordinary exit (SIGTERM → process.exit) never closed the server, and the socket file stayed.
+  it('removes its socket file when the process exits', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attach-'));
+    const dataDir = path.join(dir, 'data');
+    const script = path.join(dir, 'serve.mts');
+    fs.writeFileSync(script, [
+      `import { startPtyAttachServer } from ${JSON.stringify(path.join(import.meta.dirname, 'attach-server.ts'))};`,
+      `const server = await startPtyAttachServer(${JSON.stringify(dataDir)}, { warn: () => undefined });`,
+      `process.stdout.write(server.socketPath + '\\n');`,
+      `process.stdin.once('data', () => process.exit(0));`,
+    ].join('\n'));
+    const tsx = path.join(import.meta.dirname, '../../../../../../../../node_modules/.bin/tsx');
+    const child = spawn(tsx, [script], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const socketPath = await new Promise<string>((resolve) => child.stdout.once('data', (chunk) => resolve(String(chunk).trim())));
+    expect(fs.existsSync(socketPath)).toBe(true);
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    child.stdin.write('x');
+    expect(await exited).toBe(0);
+    expect(fs.existsSync(socketPath)).toBe(false);
+  }, 30_000);
 });
