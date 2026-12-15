@@ -113,7 +113,7 @@ export interface OutboxKind<P = unknown, R = unknown> {
 
 export interface OutboxStorage {
   list(accountId: string): Promise<OutboxItem[]>
-  write(accountId: string, puts: readonly OutboxItem[], removes: readonly string[], atomic?: boolean): Promise<void>
+  write(accountId: string, puts: readonly OutboxItem[], removes: readonly string[]): Promise<void>
 }
 
 /** Who is signed in. `change` fires only when the person changes (PR-A's account boundary). */
@@ -215,8 +215,8 @@ export function createOutbox(deps: {
     waiters.delete(id)
   }
   /** Writes keep their order on disk; a write that fails is logged loudly and reported to whoever awaits it. */
-  const persist = (owner: string, puts: readonly OutboxItem[], removes: readonly string[] = [], atomic = false) => {
-    const written = writer.submit(owner, puts, removes, atomic)
+  const persist = (owner: string, puts: readonly OutboxItem[], removes: readonly string[] = []) => {
+    const written = writer.submit(owner, puts, removes)
     void written.catch((error: unknown) => log.error({ error: String(error) }, 'outbox write failed'))
     return written
   }
@@ -246,7 +246,7 @@ export function createOutbox(deps: {
   }
 
   function restoredRow(row: OutboxItem, fences: ReadonlySet<string>): OutboxItem {
-    if (fences.size && row.dependsOn?.some(id => fences.has(id))) return withDiscardedDependency(row)
+    if (fences.size && row.dependsOn.some(id => fences.has(id))) return withDiscardedDependency(row)
     // In-flight writes are safe to replay by id. A queue this build no longer has now belongs to the host.
     if (row.state === 'sending' || (row.state as string) === 'held') return { ...row, state: 'queued' }
     // A start is itself a sign the target may be back.
@@ -274,7 +274,7 @@ export function createOutbox(deps: {
       if (row.discardFence) continue
       const item = restoredRow(row, fences)
       if (item !== row) restarted.push(item)
-      staged.push({ ...item, rev: item.rev ?? 0 })
+      staged.push(item)
     }
     await persistPages(next, restarted, stale)
     // The fence outlives every dependent write, even if this load is interrupted between batches.
@@ -654,7 +654,7 @@ export function createOutbox(deps: {
           failed = [...items.values()].filter(row => row.id !== id && row.dependsOn.includes(id)).map(withDiscardedDependency)
           for (const row of failed) if (!discarding.has(row.id)) { discarding.add(row.id); lockedChildren.push(row.id) }
           if (fitsOutboxBatch(item.accountId, failed, [id])) {
-            await persist(item.accountId, failed, [id], true)
+            await persist(item.accountId, failed, [id])
             committed = true
           } else {
             // A small durable replacement at the parent's key prevents a restart sending children after a partial sweep.
