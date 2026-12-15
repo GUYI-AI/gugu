@@ -160,24 +160,6 @@ export class TextModelRegistry {
    */
   readonly bufferVersions = observable.map<string, number>();
   /**
-   * 盘上这个文件变过几次(按工作区 + 路径,分隔符归一)。给不走文本模型的读者用 —— 图片、PDF 读一次字节就画,
-   * 自己收不到磁盘变化,读这个版本号、它动了就重读。和模型共用一条来源:`files:changes` → invalidation bridge。
-   */
-  private readonly diskVersions = observable.map<string, number>();
-  /** 整个工作区重扫过几次:事件可能丢了,它下面每个文件都当作变过。 */
-  private readonly diskResyncs = observable.map<string, number>();
-
-  diskVersion(workspaceId: string, filePath: string): number {
-    return (this.diskResyncs.get(workspaceId) ?? 0) + (this.diskVersions.get(`${workspaceId}\0${samePathKey(filePath)}`) ?? 0);
-  }
-
-  /** 一条盘上变化(`filePath`),或这个工作区整体重扫(不给路径)。 */
-  noteDiskChange(workspaceId: string, filePath?: string): void {
-    const [map, key] = filePath === undefined ? [this.diskResyncs, workspaceId] : [this.diskVersions, `${workspaceId}\0${samePathKey(filePath)}`];
-    runInAction(() => map.set(key, (map.get(key) ?? 0) + 1));
-  }
-
-  /**
    * 60 s TTL timers. Started in unregisterModel when refs drop to 0.
    * Cancelled if the model is re-registered before the timer fires.
    */
