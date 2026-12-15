@@ -12,7 +12,6 @@ import { createShellTabStore, ShellTabContext } from '../../apps/desktop/src/lib
 import type { SidebarTab } from '../../packages/core/src/shared/enums/sidebarTabModels'
 import type { ChatContextValue } from '../../apps/desktop/src/store/chatContext'
 import { chatWindowStub } from './chatWindowStub'
-import { deriveThreadScope } from '../../apps/desktop/src/store/threadScope'
 import { ContactsContext } from '../../apps/desktop/src/store/contactsContext'
 import type { ContactsContextValue } from '../../apps/desktop/src/store/contactsContext'
 import type { DisplayIdentity } from '../../apps/desktop/src/lib/displayIdentity'
@@ -290,11 +289,6 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     setDraftQuote: vi.fn(),
     draftWhispers: {},
     setDraftWhisper: vi.fn(),
-    activeThreadRootId: null,
-    threadMessages: [],
-    loadingThread: false,
-    threadScope: { rootId: null, isOpen: false, messages: [], loading: false },
-    openThread: vi.fn(),
     openUnreadChat: vi.fn(async () => {}),
     jumpToUnreadEntry: vi.fn(async () => {}),
     setActiveChatId: vi.fn(),
@@ -326,25 +320,11 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     markRead: vi.fn(async () => {}),
     setDraft: vi.fn(),
     keepDraft: vi.fn(),
-    holdDraft: vi.fn(() => () => {}),
     setDraftMentions: vi.fn(),
     setDraftAttachments: vi.fn(),
     ...overrides,
   }
-  // @@@1577 M3 — keep threadScope consistent with (possibly overridden) granular fields unless a test
-  // pins threadScope explicitly, so component/hook consumers reading the scope see a coherent value.
-  return {
-    ...merged,
-    threadScope:
-      overrides.threadScope ??
-      deriveThreadScope({
-        rootId: merged.activeThreadRootId,
-        messages: merged.messages,
-        threadMessages: merged.threadMessages,
-        loadingThread: merged.loadingThread,
-        loadingMessages: merged.loadingMessages,
-      }),
-  }
+  return merged
 }
 
 export function contact(overrides: Partial<ContactUser>): ContactUser {

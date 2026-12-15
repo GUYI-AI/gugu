@@ -27,7 +27,9 @@ import { automationInitialSession, executeSessionCreate } from './sessionCreate'
 const { mockAcpStartSession, life } = vi.hoisted(() => ({
   mockAcpStartSession: vi.fn(),
   // session-life (owner of ACP sessions): the launcher admits the creation turns as its first pending rows.
-  life: { enqueue: vi.fn((_input: Record<string, unknown>) => ({ seq: 1, state: 'queued' })), start: vi.fn() },
+  life: { enqueue: vi.fn((_input: Record<string, unknown>) => ({ seq: 1, state: 'queued' })), start: vi.fn(),
+    // The launcher answers once the start it sent bound the identity.
+    awaitStartIdentity: vi.fn(() => ({ outcome: Promise.resolve('bound' as const), cancel: () => {} })) },
 }));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => life }));
 

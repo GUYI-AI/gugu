@@ -13,7 +13,7 @@ import { activityPreviewSources } from '@gugu/session-chat-ui/activity-preview';
 import * as service from './service';
 
 /** Share a timeline subscription per chat and agent, with one lease per watcher. */
-export type MessagePreviewPublisher = {
+type MessagePreviewPublisher = {
   send: (payload: MessagePreviewPayload) => unknown;
   close: () => void;
 };

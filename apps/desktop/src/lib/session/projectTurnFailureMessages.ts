@@ -12,7 +12,7 @@ export function projectTurnFailureMessages(messages: readonly MessageItem[]): Tu
   const consecutive = new Map<string, { line: string; index: number }>()
   const pending = new Map<string, number[]>()
   for (const message of messages) {
-    const line = JSON.stringify([message.chat_id, message.thread_root_id ?? null])
+    const line = message.chat_id
     const key = JSON.stringify([line, message.sender_user_id])
     const reason = message.retracted_at ? null : turnFailureReason(message)
     if (isReplyFailure(reason)) {

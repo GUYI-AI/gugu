@@ -128,27 +128,27 @@ describe('a timeline shows the runtime turn in progress', () => {
       await writeFile(join(root, 'project', `${id}.jsonl`), text);
       const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: id, roots: [root] }), { sessionId: 'S' });
       try {
-        const recorded = timeline.getSnapshot({ limit: 100 }).turns.map((t) => t.id);
-        const cursor = timeline.getSnapshot().cursor;
+        const recorded = (await timeline.getSnapshot({ limit: 100 })).turns.map((t) => t.id);
+        const cursor = (await timeline.getSnapshot()).cursor;
         timeline.syncActiveTurn(turn('S:turn:9', 'a prompt the record has not seen yet', { ended: false }));
-        expect(timeline.getSnapshot({ limit: 100 }).turns.map((t) => t.id)).toEqual([...recorded, 'S:turn:9']);
-        const after = timeline.getAfter(cursor);
+        expect((await timeline.getSnapshot({ limit: 100 })).turns.map((t) => t.id)).toEqual([...recorded, 'S:turn:9']);
+        const after = (await timeline.getAfter(cursor));
         expect(after.ok && after.batch.turns.map((t) => t.id)).toEqual(['S:turn:9']);
-        const next = timeline.getSnapshot().cursor;
+        const next = (await timeline.getSnapshot()).cursor;
         // Ended by its runtime and not in the journal: it stays, however far the record was read.
         timeline.syncActiveTurn(null);
         await timeline.catchUp();
         await new Promise<void>((resolve) => setImmediate(resolve));
-        expect(timeline.getSnapshot({ limit: 100 }).turns.map((t) => t.id)).toEqual([...recorded, 'S:turn:9']);
-        const kept = timeline.getAfter(next);
+        expect((await timeline.getSnapshot({ limit: 100 })).turns.map((t) => t.id)).toEqual([...recorded, 'S:turn:9']);
+        const kept = (await timeline.getAfter(next));
         expect(kept.ok && kept.batch.removedTurnIds).toEqual([]);
         // The agent refused that prompt and the runtime took the turn back; sent again, the message opens another
         // turn. A message is in one turn: the one taken back goes, and nothing recorded later is taken for its.
         const again = turn('S:turn:10', 'a prompt the record has not seen yet', { ended: false });
         const sent = turn('S:turn:9', '', { ended: false }).items[0]!.id;
         timeline.syncActiveTurn({ ...again, items: [{ ...again.items[0]!, id: sent }] });
-        expect(timeline.getSnapshot({ limit: 100 }).turns.map((t) => t.id)).toEqual([...recorded, 'S:turn:10']);
-        const gone = timeline.getAfter(next);
+        expect((await timeline.getSnapshot({ limit: 100 })).turns.map((t) => t.id)).toEqual([...recorded, 'S:turn:10']);
+        const gone = (await timeline.getAfter(next));
         expect(gone.ok && gone.batch.removedTurnIds).toEqual(['S:turn:9']);
       } finally { timeline.dispose(); }
     } finally { await rm(root, { recursive: true, force: true }); }

@@ -9,6 +9,8 @@ import {
   setPtyStartupGate,
 } from './keystroke-injection';
 import { getPlugin } from '@main/core/agents/plugin-registry';
+import { writeTerminalInput } from '@main/core/pty/terminal-input';
+import { spawnLocalPty } from '@main/core/pty/local-pty';
 
 const agentRow = vi.hoisted(() => ({ cache: {} as Record<string, unknown> }));
 // The roster read is faked; birthChatSeat, which reads the row, is the real one.
@@ -30,19 +32,33 @@ function session(providerId: Session['providerId']): Session {
 function ptyDouble() {
   const write = vi.fn();
   let dataHandler: ((data: string) => void) | undefined;
-  let exitHandler: ((info: PtyExitInfo) => void) | undefined;
+  const exitHandlers: Array<(info: PtyExitInfo) => void> = [];
   const pty = {
+    isWritable: () => true,
     write,
     resize: vi.fn(),
     kill: vi.fn(),
     onData: (handler: (data: string) => void) => { dataHandler = handler; },
-    onExit: (handler: (info: PtyExitInfo) => void) => { exitHandler = handler; },
+    onExit: (handler: (info: PtyExitInfo) => void) => { exitHandlers.push(handler); },
   } as unknown as Pty;
   return {
     pty,
     write,
     emitData: (data: string) => dataHandler?.(data),
-    emitExit: () => exitHandler?.({ exitCode: 0, signal: undefined }),
+    emitExit: () => { for (const handler of exitHandlers) handler({ exitCode: 0, signal: undefined }); },
+  };
+}
+
+/** What the engine's hooks said: taken already, or a start still to come (`take`); `firstTurn`: it was given one. */
+function engineInput(taken = false, firstTurn = false) {
+  let take!: () => void;
+  const edge = new Promise<void>((resolve) => { take = resolve; });
+  if (taken) take();
+  return {
+    hasTakenInput: () => taken,
+    whenInputTaken: () => edge,
+    awaitsFirstTurn: () => firstTurn && !taken,
+    take: () => { taken = true; take(); },
   };
 }
 
@@ -59,7 +75,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm1', text: 'Fix the bug' },
     });
     target.emitData('ready');
@@ -72,7 +88,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm2', text: 'later message' },
     });
     target.emitData('ready');
@@ -85,7 +101,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const bootstrap = injectSystemBootstrapWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       text: 'system bootstrap',
     });
     // The roster read for the chat context resolves first; the injector then waits for a quiet TUI.
@@ -97,10 +113,12 @@ describe('injectSessionMessageWhenReady', () => {
 
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-immediate', text: 'mid-turn message' },
     });
 
+    // No quiet window to wait for; only Codex's declared separation after the bootstrap's submit key.
+    await vi.advanceTimersByTimeAsync(25);
     await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-immediate' });
     expect(target.write).toHaveBeenCalledExactlyOnceWith('mid-turn message\r');
   });
@@ -109,7 +127,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const bootstrap = injectSystemBootstrapWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       text: 'system bootstrap',
     });
     // The roster read for the chat context resolves first; the injector then waits for a quiet TUI.
@@ -119,17 +137,19 @@ describe('injectSessionMessageWhenReady', () => {
     await expect(bootstrap).resolves.toBeUndefined();
     target.write.mockClear();
 
-    await expect(injectSessionMessageWhenReady({
+    const beforeExit = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-before-exit', text: 'direct before exit' },
-    })).resolves.toEqual({ status: 'accepted', messageId: 'm-before-exit' });
+    });
+    await vi.advanceTimersByTimeAsync(25);
+    await expect(beforeExit).resolves.toEqual({ status: 'accepted', messageId: 'm-before-exit' });
     expect(target.write).toHaveBeenCalledExactlyOnceWith('direct before exit\r');
 
     target.emitExit();
     const afterExit = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-after-exit', text: 'new PTY message' },
     });
     expect(target.write).toHaveBeenCalledExactlyOnceWith('direct before exit\r');
@@ -143,7 +163,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const first = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-max-wait', text: 'first message' },
     });
     await vi.advanceTimersByTimeAsync(15_000);
@@ -152,9 +172,13 @@ describe('injectSessionMessageWhenReady', () => {
 
     const second = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-after-max-wait', text: 'second message' },
     });
+    // Right behind the first message's submit key: only Codex's declared separation stands between them.
+    await vi.advanceTimersByTimeAsync(24);
+    expect(target.write).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     await expect(second).resolves.toEqual({ status: 'accepted', messageId: 'm-after-max-wait' });
     expect(target.write).toHaveBeenCalledExactlyOnceWith('second message\r');
   });
@@ -163,7 +187,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm3', text: 'line one\nline two' },
     });
     target.emitData('ready');
@@ -204,10 +228,11 @@ describe('injectSessionMessageWhenReady', () => {
     recordPtyOutput(target.pty, Date.now() - 60_000);
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-settled', text: 'from the chat page' },
     });
-    // ⚠️ 一格时间都不推进:旧行为下这里必须是 0 次写。
+    // ⚠️ 不推进时间(只让排队的写入落下):旧行为下这里必须是 0 次写。
+    await vi.advanceTimersByTimeAsync(0);
     expect(target.write).toHaveBeenCalledExactlyOnceWith('from the chat page\r');
     await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-settled' });
   });
@@ -218,7 +243,7 @@ describe('injectSessionMessageWhenReady', () => {
     recordPtyOutput(target.pty, Date.now() - 500);
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-partial', text: 'mid startup' },
     });
     await vi.advanceTimersByTimeAsync(299);
@@ -228,13 +253,112 @@ describe('injectSessionMessageWhenReady', () => {
     await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-partial' });
   });
 
+  it('writes at once once the engine reported a turn start, though its spinner never lets the PTY go quiet', async () => {
+    const target = ptyDouble();
+    // A busy TUI whose first turn came on the command line: output every few ms, never a quiet window.
+    recordPtyOutput(target.pty, Date.now());
+    const accepted = injectSessionMessageWhenReady({
+      pty: target.pty,
+      session: session('codex'),
+      message: { id: 'm-busy', text: 'while it works' },
+      engineInput: engineInput(true),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(target.write).toHaveBeenCalledExactlyOnceWith('while it works\r');
+    await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-busy' });
+  });
+
+  it('wakes a message already waiting when the engine reports its turn start only afterwards', async () => {
+    const target = ptyDouble();
+    // Qwen's SessionStart and UserPromptSubmit are separate hooks.
+    // A message handed over between the two waits here while the spinner keeps the PTY busy.
+    recordPtyOutput(target.pty, Date.now());
+    const engine = engineInput(false);
+    const accepted = injectSessionMessageWhenReady({
+      pty: target.pty,
+      session: session('codex'),
+      message: { id: 'm-late-start', text: 'before the start' },
+      engineInput: engine,
+    });
+    const spinner = setInterval(() => target.emitData('.'), 20);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(target.write).not.toHaveBeenCalled();
+    engine.take();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(target.write).toHaveBeenCalledExactlyOnceWith('before the start\r');
+    clearInterval(spinner);
+    await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-late-start' });
+  });
+
+  it('does not take a quiet TUI for ready while the engine still has its first turn to take', async () => {
+    const target = ptyDouble();
+    // The TUI drew and went quiet before starting the turn given on its command line; what is typed
+    // into it then is cleared when that turn starts.
+    recordPtyOutput(target.pty, Date.now() - 60_000);
+    const engine = engineInput(false, true);
+    const accepted = injectSessionMessageWhenReady({
+      pty: target.pty,
+      session: session('codex'),
+      message: { id: 'm-before-first-turn', text: 'right after creation' },
+      engineInput: engine,
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(target.write).not.toHaveBeenCalled();
+    engine.take();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(target.write).toHaveBeenCalledExactlyOnceWith('right after creation\r');
+    await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-before-first-turn' });
+  });
+
+  it('fails the message visibly, writing nothing, when a first turn it awaits never starts', async () => {
+    const target = ptyDouble();
+    recordPtyOutput(target.pty, Date.now() - 60_000);
+    const engine = engineInput(false, true);
+    const accepted = injectSessionMessageWhenReady({
+      pty: target.pty,
+      session: session('codex'),
+      message: { id: 'm-never-started', text: 'to an engine that never came up' },
+      engineInput: engine,
+    });
+    const outcome = accepted.catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(15_000);
+    const error = await outcome;
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain('did not start the first turn');
+    expect((error as { deliveryRejectedBeforeAdmission?: boolean }).deliveryRejectedBeforeAdmission).toBe(true);
+    // A start that comes later does not write it after all.
+    engine.take();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(target.write).not.toHaveBeenCalled();
+  });
+
+  it('keeps the declared separation after a person\'s Enter before typing a message', async () => {
+    const target = ptyDouble();
+    recordPtyOutput(target.pty, Date.now() - 60_000);
+    const type = (data: string) => writeTerminalInput({ pty: target.pty, data, submitSeparationMs: 0 });
+    await type('x');
+    await type('\r');
+    const accepted = injectSessionMessageWhenReady({
+      pty: target.pty,
+      session: session('codex'),
+      message: { id: 'm-after-enter', text: 'message' },
+      engineInput: engineInput(true),
+    });
+    // The message keeps the declared separation (Codex: 25 ms) after the person's submit key.
+    await vi.advanceTimersByTimeAsync(24);
+    expect(target.write.mock.calls.map(([data]) => data).join('|')).toBe('x|\r');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(target.write.mock.calls.map(([data]) => data).join('|')).toBe('x|\r|message\r');
+    await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-after-enter' });
+  });
+
   it('still waits for the first byte when the PTY has produced no output at all', async () => {
     const target = ptyDouble();
     forgetPtyOutput(target.pty);
     expect(ptyOutputActivity(target.pty)).toBeNull();
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-silent', text: 'before any frame' },
     });
     // 事实缺席 = 这条 PTY 一个字节都没出过 ⇒ ❌ 不许抢跑到一个还没画出输入框的 TUI 里。
@@ -250,7 +374,7 @@ describe('injectSessionMessageWhenReady', () => {
     const target = ptyDouble();
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm4', text: 'still pending' },
     });
     target.emitExit();
@@ -259,7 +383,7 @@ describe('injectSessionMessageWhenReady', () => {
 
     const retry = injectSessionMessageWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm4-retry', text: 'retry after replacement' },
     });
     expect(target.write).not.toHaveBeenCalled();
@@ -300,6 +424,7 @@ describe('startup gate(首句走 local-session 的家:门开之前写进 pty 的
     const write = vi.fn();
     const exits: Array<(info: PtyExitInfo) => void> = [];
     const pty = {
+      isWritable: () => true,
       write,
       resize: vi.fn(),
       kill: vi.fn(),
@@ -362,7 +487,7 @@ describe('injectSystemBootstrapWhenReady chat context (#2347)', () => {
     const target = ptyDouble();
     const bootstrap = injectSystemBootstrapWhenReady({
       pty: target.pty,
-      session: { ...session('opencode'), ...(bornInChatId ? { bornInChatId } : {}) },
+      session: { ...session('codex'), ...(bornInChatId ? { bornInChatId } : {}) },
       text: 'system bootstrap',
     });
     // The roster read resolves first; the injector then waits for a quiet TUI.
@@ -448,6 +573,7 @@ describe('delivery plan and submit, on the waiting and the settled path', () => 
       message: { id: 'm-kimi-settled', text: 'marker' },
       beforeAdmission,
     });
+    await vi.advanceTimersByTimeAsync(0);
     expect(target.write.mock.calls.length).toBeGreaterThan(2);
     expect(target.write.mock.calls.every(([value]) => typeof value === 'string' && value.length <= 1)).toBe(true);
     expect(target.write.mock.calls.at(-1)?.[0]).not.toBe('\r');
@@ -481,7 +607,7 @@ describe('delivery plan and submit, on the waiting and the settled path', () => 
     const pasteAdmission = vi.fn();
     await expect(injectSessionMessageWhenReady({
       pty: paste.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-paste', text: 'one line' },
       beforeAdmission: pasteAdmission,
     })).resolves.toEqual({ status: 'accepted', messageId: 'm-paste' });
@@ -497,7 +623,7 @@ describe('delivery plan and submit, on the waiting and the settled path', () => 
     recordPtyOutput(settled.pty, Date.now() - 60_000);
     await expect(injectSessionMessageWhenReady({
       pty: settled.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-refused-settled', text: 'hello' },
       beforeAdmission: refuse,
     })).rejects.toBe(refusal);
@@ -507,7 +633,7 @@ describe('delivery plan and submit, on the waiting and the settled path', () => 
     forgetPtyOutput(waiting.pty);
     const outcome = injectSessionMessageWhenReady({
       pty: waiting.pty,
-      session: session('opencode'),
+      session: session('codex'),
       message: { id: 'm-refused-wait', text: 'hello' },
       beforeAdmission: refuse,
     }).then(() => 'accepted', (error: unknown) => error);
@@ -515,5 +641,32 @@ describe('delivery plan and submit, on the waiting and the settled path', () => 
     await vi.advanceTimersByTimeAsync(900);
     await expect(outcome).resolves.toBe(refusal);
     expect(waiting.write).not.toHaveBeenCalled();
+  });
+});
+
+describe('a message to a PTY that was just detached', () => {
+  it('answers not-ready with no bytes written, before the exit callback has come', async () => {
+    // `detachAll` kills each PTY and unregisters it at once; the exit callback comes when the process is reaped.
+    const pty = spawnLocalPty({
+      id: 'keystroke-detached',
+      command: process.execPath,
+      args: ['-e', "process.stdout.write('ready\\n'); setInterval(() => {}, 1000);"],
+      cwd: process.cwd(),
+      env: { ...process.env, TERM: 'xterm-256color' } as Record<string, string>,
+      cols: 80,
+      rows: 24,
+    });
+    await new Promise<void>((resolve) => pty.onData((data) => { if (data.includes('ready')) resolve(); }));
+    const exited = new Promise<void>((resolve) => pty.onExit(() => resolve()));
+    const write = vi.spyOn(pty, 'write');
+    pty.kill();
+    await expect(injectSessionMessageWhenReady({
+      pty,
+      session: session('codex'),
+      message: { id: 'm-detached', text: 'after detach' },
+      engineInput: engineInput(true),
+    })).resolves.toEqual({ status: 'not-ready' });
+    expect(write).not.toHaveBeenCalled();
+    await exited;
   });
 });

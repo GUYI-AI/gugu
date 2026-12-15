@@ -1,0 +1,63 @@
+import type { AgentState } from '@gugu/session-core/acp';
+import type { TranscriptTurn } from '@gugu/session-core/acp';
+import type { FoldChange, RecordLineageNode, Settlement } from '@gugu/session-core/session-record';
+import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
+import type { FoldRequest } from './fold';
+import type { FoldLane } from './fold-schedule';
+
+/**
+ * Between the main thread and the fold thread (`fold-worker.ts`, `fold-client.ts`). A fold is asked for once (`fold`:
+ * read both sources to now, write the checkpoint, for the index) or kept live (`open`: a session open on the main
+ * thread, which follows it through `FeedPush`es and asks it for what is not in its tail).
+ */
+export type FoldMessage =
+  | { id: number; fold: FoldRequest; lane: FoldLane }
+  | { id: number; open: FoldRequest }
+  | { feed: number; close: true }
+  | { feed: number; hostEnds: readonly HostTurnEnd[] }
+  /** The runtime's turn as `learnable` gives it: the record's copies of its prompts are named by it. */
+  | { feed: number; learn: TranscriptTurn }
+  | { id: number; feed: number; call: FeedCall };
+
+export type FeedCall =
+  | { segment: number }
+  /** The segment slimmed here (`slimTurn`): a reader walking every turn is sent messages and ids only. */
+  | { slimSegment: number }
+  | { toolImage: { itemId: string; index: number } }
+  /** A runtime turn's call's picture, from the record's copy of that call (`TurnFold.recordedCall`). */
+  | { recordedPicture: { toolCallId: string; index: number } }
+  | { catchUp: true };
+
+export type FoldReply =
+  | { id: number; started: { fileBytes: number | null; at: number } }
+  | { id: number; folded: true }
+  | { id: number; opened: FeedPush }
+  | { id: number; result: unknown }
+  | { id: number; error: { name: string; message: string } }
+  | { feed: number; push: FeedPush }
+  /** The live fold's sources failed (a record unreadable, a read that failed): its readers open it again. */
+  | { feed: number; failed: { name: string; message: string } }
+  | { warning: string };
+
+/**
+ * A live fold as it changed. The tail goes as the ids of its turns in order, with the turns that are new or changed
+ * since the last push (by object: a turn the fold did not touch is the same object), pictures left as `imageRefs`.
+ */
+export type FeedPush = {
+  feed: number;
+  change: FoldChange;
+  epoch: string;
+  storedCount: number;
+  lostCount: number;
+  segmentEnds: readonly (number | null)[];
+  order: readonly string[];
+  turns: readonly TranscriptTurn[];
+  /** The record's questions named in `change.questions`; all of them when the fold opened or started over. */
+  questions: readonly Settlement[];
+  recentActions: readonly { id: string; name: string; at: number }[];
+  agents: readonly AgentState[];
+  awaiting: boolean;
+  lineage: readonly RecordLineageNode[] | null;
+  /** The journal's lines not stored yet (`TurnFold.journaled`), when they changed. */
+  journalKeys?: readonly string[];
+};

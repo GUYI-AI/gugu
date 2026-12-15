@@ -6,7 +6,7 @@ import { usePanelScroll } from '../../hooks/usePanelScroll'
 // 公告·规则·描述 / 聊天(查找·通知·置顶·清空,与单聊同一份) / 群管理入口 / 离开·解散。群成员、群公告、群管理(仅群主/管理员)、
 // 规则、描述各是一页,页头同一个、返回回上一层;打开时的那一页没有上一层。所有改动即时生效,没有底部「保存」。
 // #3934 群管理下面:Webhook 列表('webhooks')与每个 Webhook 一页(`webhook:<id>`)。
-export type WebhookPage = `webhook:${string}`
+type WebhookPage = `webhook:${string}`
 export type ManagePage = 'manage' | 'webhooks' | WebhookPage
 type SettingsPage = 'main' | 'members' | 'announcement' | 'rules' | 'description' | 'folders' | ManagePage
 /** Where the group info can be opened (its members' button, a webhook's message card). */

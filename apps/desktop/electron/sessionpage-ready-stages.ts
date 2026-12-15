@@ -222,7 +222,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       // Both the runtime auth and PTY provisioning arrive later.
       authProvider: () => state.authProvider,
       provisionDeps: sessionpageIdentityDeps,
-      ptyProvisionDeps: () => sessionpageProvisionDeps,
       sessionpagePlatformRecovery: () => state.sessionpagePlatformRecovery,
       sessionpagePlatformRecoveryHooks: () => state.sessionpagePlatformRecoveryHooks,
       setHooks: (hooks) => { state.sessionpagePlatformRecoveryHooks = hooks },
@@ -317,10 +316,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // 咕咕消息,再把同一份 route=chat 信封交回去塞进这一家自己的启动槽(argv/stdin)。
     //
     // 与 ACP 腿共用 `landChatPageFirstTurn`,所以「首句怎么变成一条消息」两条腿只有一条链。
-    // 这里多出来的只有身份供给:ACP 腿的注入器本来就拿着 `provisioned`,PTY 腿的 sessionpage hook 要
-    // 等到 buildCommand 之后才跑,而信封必须在 buildCommand **之前**就位 —— 所以在这里自己解析一次。
-    // `provisionSessionpageAgentForSession` 幂等,稍后 hook 里那次会拿到同一个身份;私聊 id 也已由
-    // `openOwnerDirectChatForAgent` 写回 roster 缓存,于是那次物化能力包时读到的就是这条 DM。
+    // 信封只读这次启动 identity 阶段落下的绑定(`readSessionpageAgentBinding`),不再自己开身份。
     emdash.setEmdashPtyChatStartupEnvelope(createEmdashPtyChatStartupEnvelope({
       sessionpageProvisionDeps,
       landChatPageFirstTurn,

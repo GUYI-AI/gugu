@@ -1,8 +1,8 @@
+import { machineArg } from './history-machine-arg';
 import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { confirmArchive } from '@renderer/features/sessions/archive-session-flow';
 import { offerArchiveUndo } from '@renderer/features/sessions/archive-undo-toast';
 import { tellChildrenNotReached } from '@renderer/features/sessions/children-not-reached';
-import { leaveSessionView } from '@renderer/features/sessions/leave-session-view';
 import {
   PERMANENT_DELETE_BATCH_MAX,
   PERMANENT_DELETE_UNDO_MS,
@@ -13,7 +13,6 @@ import {
 } from '@renderer/features/sessions/permanent-delete-flow';
 import { restoreArchivedSession } from '@renderer/features/sessions/restore-session-flow';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { LOCAL_IMPORT_DEVICE } from '@renderer/features/session-import/import-source';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpcOn } from '@renderer/lib/ipc';
 import { showModal } from '@renderer/lib/modal/modal-provider';
@@ -93,10 +92,6 @@ export function useHistoryJobKind(jobs: HistoryJobs): HistoryJobKind | null {
 type HiddenRow = { sectionKey: string; status: BulkStatus };
 
 /** 一台机器的会话在那台机器上做(rpcOn 本机写 null)。 */
-function machineArg(machine: string): string | null {
-  return machine === LOCAL_IMPORT_DEVICE ? null : machine;
-}
-
 /**
  * 没做成的原因:永久删除按回执的闭集(B 的 PermanentDeleteFailure + 回执没提到 / 整批调不通);归档 / 恢复只有
  * 「出了错」一种(原文进日志)。每一种一句译好的话 —— 按 Record 列全,回执多一种原因这里编译不过。离线另看机器在不在线。
@@ -392,8 +387,6 @@ export function useHistoryBulk(deps: {
           withChildren: false,
           removeSocialIdentity,
         });
-        // 归档掉正开着的那条,屏上那一块跟着收(与 archiveSessionNow 同一步)。
-        for (const ref of outcome.archived) leaveSessionView(ref.sessionId);
         return outcome;
       },
       ({ done, failed, notAttempted }) => {

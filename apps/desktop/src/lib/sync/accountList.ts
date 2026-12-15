@@ -10,15 +10,15 @@ import { nativePersonalPublicationChannel } from '../../session/shared/core/sess
 import { readAliasChange, readIdentityRemoval, readRevisionResourceKey, type AccountRevisionOperation } from '../account/accountEvents'
 import { followAccountEvents } from '../account/followAccountEvents'
 import { createAccountLog, headOf, PAGE, type AccountListeners } from '../account/accountLog'
-import type { Identity } from '../account/displayIdentity'
-import { readPeopleInto } from '../account/readPeopleInto'
+import { askingPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
+import { readPeopleAs } from '../account/readPeopleInto'
 import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
 import { ownedAgents, placeOwnedAgents } from '../ownedAgents'
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBridge'
 import * as channels from '../connection'
 import { requests } from '../connection/clock'
 import { link } from '../connection/link'
-import { attachMyCopies, isConversationCurrent } from '../conversationChannel'
+import { attachMyCopies, conversationBehind, forgetHeadGaps, isConversationCurrent, noteConversationGroup, noteHeadGap } from '../conversationChannel'
 import { imSelectors, storeConversations, storeRosters, type AccountImRepository } from '../imRepository'
 import { IdentityWriteError } from '../localSyncDb'
 import { rendererLogger } from '../log'
@@ -36,7 +36,7 @@ import { announceTopicLineChange } from '../topicLineChanges'
 import { topicService } from '../topics'
 import { arrivalOf, createAlertClaims, notify, type AlertSettings } from './alerts'
 import { createCellTable } from './cells'
-import { isListed, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
+import { isListed, lineOf, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
 import { createInView } from './inView'
 import { forgetArchivedGroups, noteGroupArchived } from '../groups/archivedGroupsRead'
 import { aliasKey } from './listAnswers'
@@ -102,21 +102,48 @@ export function createAccountList(at: {
   let stopped = false
   const claim = createAlertClaims()
   const failed = (what: string) => (error: unknown): void => { if (!stopped) log.error({ error: String(error) }, what) }
+  // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming
+  // facts, and listens to no channel of its own: one word tells it to read them again. Said once for a batch that names an
+  // agent I hold as mine, once more when the read of ones it named that I did not hold says one is mine (a batch with both
+  // says it twice; the main process reads one at a time, and words said during a read fold into one more read after
+  // it), and once whenever my whole list was read (a start, a return, too far behind): what the log said meanwhile is
+  // told to nobody.
+  const ownedAgentsChanged = (): void => {
+    void desktopIpc()?.invoke('sessionpage:owned-agents-changed').catch(failed('my agents\' change could not reach this computer\'s tasks'))
+  }
+
   const table = createCellTable(viewerId, group => behind(group))
-  const people = (rows: Identity[], sent?: number): Promise<void> => repository.putIdentities(rows, sent)
+  const people = (rows: Identity[], sent?: PeopleAsk): Promise<void> => repository.putIdentities(rows, sent)
 
   // ── Who is read by id ────────────────────────────────────────────────────
 
   /** People I hold whose own row changed, and those an answer named without them. */
   const owed = new Set<string>()
+  /** Of those, the ones an agent_changed named that I did not hold: mine or not is known when their row is read. */
+  const maybeMine = new Set<string>()
   let readingOwed = false
+  /** The read of owed people under way, and those it settles: contradicted by an event it was asked after, kept off `owed`. */
+  let confirming: { ids: ReadonlySet<string>; sent: number } | null = null
+  const settledBy = new Set<string>()
   function readOwed(): void {
     if (stopped || readingOwed || !owed.size || requests.waiting(PEOPLE)) return
     const ids = [...owed]
     owed.clear()
     readingOwed = true
-    readPeopleInto(repository, ids).then((rows) => {
+    askingPeople(async (sent) => {
+      confirming = { ids: new Set(ids), sent }
+      try {
+        const rows = await readPeopleAs(repository, ids, sent)
+        // One it did not answer for is read again: its answer settles nothing of them.
+        const answered = new Set(rows.map(row => row.id))
+        for (const id of settledBy) if (!answered.has(id)) owed.add(id)
+        return rows
+      } finally { confirming = null; settledBy.clear() }
+    }).then((rows) => {
       placeOwnedAgents(viewerId, ids, rows)
+      // An agent_changed named one I did not hold: told only now that its row says it is mine (@@@owned-agents-changed).
+      if (rows.some(row => maybeMine.has(row.id) && row.type === 'agent' && row.owner_user_id === viewerId)) ownedAgentsChanged()
+      for (const id of ids) maybeMine.delete(id)
       if (rows.length < ids.length) log.error({ asked: ids.length, answered: rows.length }, 'people the list names have no row')
       requests.done(PEOPLE)
     }, (error: unknown) => {
@@ -132,10 +159,20 @@ export function createAccountList(at: {
     for (const id of ids) if (!held[id]) owed.add(id)
     readOwed()
   }
+  /** @@@people-said - people an event carries (a roster seat, a row of my list): the repository stores the ones I do not hold
+   * and names the ones to read again by id (held and other, or an earlier-asked answer that says other). */
+  const heard = (rows: readonly Identity[]): Promise<void> => repository.putSaid(rows)
+  const stopContradicted = repository.onContradicted((said) => {
+    for (const [id, at] of said) {
+      if (confirming && confirming.sent > at && confirming.ids.has(id)) settledBy.add(id)
+      else owed.add(id)
+    }
+    readOwed()
+  })
 
   // ── What I read ──────────────────────────────────────────────────────────
 
-  const writes = createLocalWrites({ table, commit: (id, set) => commitSeatSettings(id, viewerId, set), sendRead: (id, seq, answered) => writeRead(cloudReadTarget(id, null, seq), { answered }) })
+  const writes = createLocalWrites({ table, commit: (id, set) => commitSeatSettings(id, viewerId, set), sendRead: (id, seq, answered, queued) => writeRead(cloudReadTarget(id, seq), { answered, queued }) })
   const inView = createInView({ onScreen: isChatOnScreen, atEnd: id => writes.readsWhole(id) || at.atEnd(id), isCurrent: id => isConversationCurrent(viewerId, id), newest: at.newest, saw: writes.saw })
 
   // ── What is drawn and stored ─────────────────────────────────────────────
@@ -200,7 +237,7 @@ export function createAccountList(at: {
 
   // ── What the channels say besides my rows ────────────────────────────────
 
-  const behind = (group: string): void => announceTopicLineChange(viewerId, group, { kind: 'all' })
+  const behind = (group: string): void => { noteHeadGap(viewerId, group); announceTopicLineChange(viewerId, group, { kind: 'all' }) }
 
   function told({ group, event, payload }: ListNotice): void {
     const raw = payload as Record<string, unknown>
@@ -232,7 +269,7 @@ export function createAccountList(at: {
   // ── Reads ────────────────────────────────────────────────────────────────
 
   const list = createListRead({
-    viewerId, table, connection: channels, link, clock: requests, people, unnamed, announce, told, behind,
+    viewerId, table, connection: channels, link, clock: requests, people, heard, unnamed, announce, told, behind,
     server: {
       myList: ids => ask(chatDb.rpc('my_list', ids ? { p_chat_ids: [...ids] } : {})),
       isMember: async id => await ask(chatDb.rpc('is_member', { p_chat_id: id })) === true,
@@ -257,7 +294,7 @@ export function createAccountList(at: {
   })
 
   const rosters = createRosters({
-    table, connection: channels, link, clock: requests, unnamed,
+    table, connection: channels, link, clock: requests, unnamed, heard,
     people: (rows, sent) => people(rows, sent).catch((error: unknown) => {
       if (!(error instanceof IdentityWriteError)) throw error
       repository.snapshot() // Still open: a local cache failure does not invalidate the seats.
@@ -286,6 +323,7 @@ export function createAccountList(at: {
     const held = imSelectors.identitiesById(repository.snapshot())
     const gonePeople: Identity[] = [], gone: string[] = []
     const listed = ownedAgents.isFetching() || ownedAgents.peekValue() !== undefined
+    let mine = false
     for (const { event, payload } of operations) {
       const raw = payload as Record<string, unknown>, alias = readAliasChange(payload)
       if (alias) {
@@ -295,11 +333,14 @@ export function createAccountList(at: {
       }
       if (event !== 'agent_changed') continue
       const id = text(raw, 'agent_user_id', event), person = held[id], removed_at = readIdentityRemoval(payload)
+      const known = person?.owner_user_id === viewerId || !!ownedAgents.peekValue()?.includes(id)
+      if (known) mine = true
       if (removed_at) gone.push(id)
       if (person && removed_at) gonePeople.push({ ...person, removed_at })
-      else if (!removed_at && (person || listed)) owed.add(id)
+      else if (!removed_at && (person || listed)) { owed.add(id); if (!person && !known) maybeMine.add(id) }
     }
     if (gone.length) placeOwnedAgents(viewerId, gone, [])
+    if (mine) ownedAgentsChanged()
     readOwed()
     if (gonePeople.length) await repository.putIdentities(gonePeople)
   }
@@ -317,8 +358,20 @@ export function createAccountList(at: {
     ...stored.chat.flatMap(({ id, value, alias }) => alias === null ? [] : [[aliasKey({ chat_id: id, peer_user_id: value.peer_user_id }), { value: alias }] as const]),
   ]))
   const stops = [
-    table.subscribe((keys) => { leaving(keys); for (const key of keys) if (table.get(key)) inView(key) }),
-    at.listeners.subscribe(['agent_changed', 'friendship_changed', 'chat_meta_changed'], names, () => undefined),
+    table.subscribe((keys) => {
+      leaving(keys)
+      for (const key of keys) {
+        const c = table.get(key)
+        if (!c) continue
+        inView(key)
+        // An attached topic line learns its group when my list's row brings it (@@@head-gaps); nothing is kept for others.
+        const chat = c.chat?.value
+        if (chat?.kind === 'topic' && chat.source_chat_id) noteConversationGroup(viewerId, key, chat.source_chat_id)
+        // An open conversation follows its own channel; a message its list heard of that it has not is asked of it (@@@behind).
+        if (c.base || c.tail.length) conversationBehind(viewerId, key, lineOf(c).latest_seq)
+      }
+    }),
+    at.listeners.subscribe(['agent_changed', 'friendship_changed', 'chat_meta_changed'], names, ownedAgentsChanged),
     at.listeners.subscribe('message_file_changed', (operations) => {
       for (const { payload } of operations) { const id = readRevisionResourceKey(payload, 'message_file_changed').entityId; if (id) noteAttachmentChanged(id, 'account') }
     }, noteAttachmentChangesSkipped),
@@ -353,6 +406,8 @@ export function createAccountList(at: {
       view.flush()
       return view.rows().filter(row => ids.includes(row.id))
     },
+    /** A topic's group (its source), as my list has it; null for another kind, or one it does not hold. */
+    groupOf(id: string): string | null { const chat = table.get(id)?.chat?.value; return chat?.kind === 'topic' ? chat.source_chat_id : null },
     /** One I just made, joined or opened is drawn at once; the server's `joined` for it brings its row. */
     opened(chat: Parameters<typeof firstRow>[0]): void { table.write([{ kind: 'opened', row: firstRow(chat) }]); view.flush() },
     /** My own leaving or archiving, as the server answered it. */
@@ -376,7 +431,8 @@ export function createAccountList(at: {
       requests.done(PEOPLE)
       clearChatRemovalFacts()
       forgetArchivedGroups()
-      for (const stop of [...stops, accountLog.stop, rosters.stop, list.stop, view.stop]) stop()
+      forgetHeadGaps(viewerId)
+      for (const stop of [...stops, stopContradicted, accountLog.stop, rosters.stop, list.stop, view.stop, writes.stop]) stop()
     },
   }
 }

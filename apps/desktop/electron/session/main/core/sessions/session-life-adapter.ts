@@ -1,8 +1,8 @@
-// GROUP AND TOPIC DELIVERIES ARE `eager` (pendingView: NOT EXPLICITLY QUEUED, NOT A HUMAN DM). WHERE THE CHANNEL TAKES
-// INPUT MID-REPLY THEY STEER IN WHILE THE AGENT WORKS, AND ONCE THE CHANNEL ACCEPTS ONE, ITS SOURCES ARE MARKED READ. THEIR
-// READ STATE HAS NOTHING TO DO WITH TOOL-BOUNDARY INJECTION AND NOTHING TO DO WITH THE DAMN TURN. IF YOU ARE ABOUT TO MAKE
-// IT WAIT FOR EITHER, STOP. A PERSON'S DM (isHumanDmDelivery) IS NOT EAGER; ON ACP ITS ADMISSION CONFIRMS IT, THE SAME
-// 'accepted' RECEIPT. WHERE THE READ IS WRITTEN: receiptEffects IN step.ts.
+// USE THE STORED SOURCES. NEVER PARSE THE ENVELOPE TO IDENTIFY A HUMAN DM.
+// `pendingView` SETS `eager` FOR QUEUED ROWS WITH `!row.message.delivery?.queue` AND `deliveryPolicy(row.sources).whenBusy === 'now'`.
+// IN `DELIVERY_POLICY`, GROUPS AND TOPICS DEFAULT TO 'now'. `ownerDm` WAITS FOR IDLE BY DEFAULT.
+// `ownerDm` REQUIRES A NONEMPTY BATCH OF DMS. EVERY ROW MUST HAVE A SENDER ID, NO APP OR WEBHOOK AND `senderType !== 'agent'`.
+// NEVER USE `eager` AS A READ RECEIPT. SEE `receiptEffects` IN `step.ts`.
 import type {
   ExitFact, Gen, Have, PendingView, SerializedError, StageName, StageOut, Timing,
 } from '@gugu/core/local/session-life/types';
@@ -11,7 +11,7 @@ import type { SessionMessage, SessionMessageDelivery } from '@shared/core/sessio
 import type { QueuedPromptEdit } from '@gugu/session-core/acp/client';
 import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import type { AgentInboxSource } from '@gugu/core/local/agent/agentInboxReader';
-import { isHumanDmDelivery } from '@gugu/core/local/agent/deliveryEnvelope';
+import { deliveryPolicy } from '@gugu/core/local/delivery/policy';
 
 /** One inbox row an inbox-batch settles: marked read (with what acceptance records) when the agent accepts the batch. */
 export type PendingSource = AgentInboxSource & { readonly agentUserId: string };
@@ -89,7 +89,7 @@ export function pendingView(rows: readonly PendingRow[]): PendingView {
     dispatchingInserts: dispatching.filter(row => discardable(row) && isInserted(row)).map(row => row.seq),
     inserted: queued.filter(isInserted).map(row => row.seq),
     betweenTurns: queued.filter(row => row.message.delivery?.afterTurn || isCompact(row)).map(row => row.seq),
-    eager: queued.filter(row => !row.message.delivery?.queue && !isHumanDmDelivery(row.message.text)).map(row => row.seq),
+    eager: queued.filter(row => !row.message.delivery?.queue && deliveryPolicy(row.sources).whenBusy === 'now').map(row => row.seq),
     editing: queued.filter(row => row.message.delivery?.queueEdit).map(row => row.seq),
     ownIds: Object.fromEntries(rows.filter(row => (row.state === 'queued' || row.state === 'dispatching') && discardable(row)).map(row => [row.seq, row.message.id])),
   }

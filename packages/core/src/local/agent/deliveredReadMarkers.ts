@@ -1,8 +1,10 @@
+// DO NOT WAIT FOR A TOOL CALL OR TURN END TO WRITE A GROUP OR TOPIC READ RECEIPT.
+// FOR HUMAN DMS ON ACP, THE 'accepted' RECEIPT CONFIRMS ADMISSION. THE HOST CALLS `markInboxRowsRead`,
+// WHICH REACHES `markAgentDeliveredMessageRead` THROUGH `advanceCursor` FOR CHAT MESSAGES.
+// `settleInboxRowsOnCursor` ALSO USES THIS WRITE TO PREVENT REDELIVERY AFTER AN UNKNOWN OUTCOME OR DISCARD.
+// A READ RECEIPT ALONE DOES NOT PROVE THE ENGINE RECEIVED THE MESSAGE.
 import { createBearerSupabaseClient } from '../../cloud/bearerSupabaseClient'
 
-/**
- * The identifiers of one delivered message that an agent has just received into its terminal.
- */
 export interface AgentDeliveredMessageRead {
   chatId: string
   messageId: string
@@ -10,13 +12,9 @@ export interface AgentDeliveredMessageRead {
 }
 
 /**
- * @@@delivered-read-eager — an agent has "read" a message once the agent's channel accepted it (the session's
- * `accepted` receipt, then `markInboxRowsRead`); nothing waits for its turn or a tool call. This is the single read
- * chain, decoupled from the working-status hook (#800).
- *
- * `mark_read_on_deliver` always records this one message as read by the agent (`chat.message_deliveries`). It moves
- * the agent's `chat_members.last_read_seq` only when no earlier message that woke the agent, or was refused for it,
- * is still unread, so the watermark never claims a message the agent skipped.
+ * @@@delivered-read-eager — `identity.mark_read_on_deliver` RECORDS THE INDIVIDUAL RECEIPT IN
+ * `chat.message_deliveries` EVEN WHEN THE AGENT'S `chat_members.last_read_seq` CANNOT ADVANCE.
+ * AN EARLIER UNREAD MESSAGE THAT WOKE THE AGENT OR WAS REFUSED FOR IT CAN HOLD THAT WATERMARK BACK.
  *
  * A transient RPC failure throws to the caller, which records the accepted delivery as unsettled while
  * preserving chat order. The caller supplies the same live owner token that pulled the row; reading a
@@ -50,7 +48,7 @@ function defaultMarkRead(
       p_message_id: input.messageId,
       p_user_id: input.agentUserId
     })
-    // The HTTP status travels with the error: the reader retries only a network failure or a 5xx (agentInboxReader).
+    // The HTTP status travels with the error (0: no answer at all): the reader retries only that or a 5xx (agentInboxReader).
     if (error) throw Object.assign(new Error(error.message), { status })
   }
 }

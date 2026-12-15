@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
-  AgentHomeMigrationFailure, AgentHomeSpaceError, appendAgentHomeHistory, planAgentHomeHistory, checkAgentHomeImportSpace, diffAgentHome, hasReferableSignIn, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
+  AgentHomeMigrationFailure, AgentHomeSpaceError, appendAgentHomeHistory, localOsErrorFields, planAgentHomeHistory, checkAgentHomeImportSpace, diffAgentHome, hasReferableSignIn, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
   scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue, type AgentSignInSource,
 } from '@gugu/session-core/agents/plugins/helpers';
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
@@ -30,6 +30,32 @@ function homeFor(providerId: string) {
     guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: { ...process.env, ...loginShellEnv() } });
 }
 /**
+ * A loop over harnesses goes on past one whose person's root cannot be resolved (the account's profile folder is
+ * unavailable): that harness is reported and left for its own session start to fail loudly, ❌ recorded as prepared.
+ */
+function homeOrDefer(providerId: string): ReturnType<typeof homeFor> {
+  try {
+    return homeFor(providerId);
+  } catch (error) {
+    return deferHome(providerId, error);
+  }
+}
+
+function deferHome(providerId: string, error: unknown): null {
+  log.error('Could not resolve the person\'s configuration root; deferring this harness', { providerId, error: error instanceof Error ? error.name : typeof error, ...localOsErrorFields(error) });
+  reportAgentHomeMigrationFailure(error, 'inventory');
+  return null;
+}
+
+/** Resolve the lazy source root at the read boundary, not while obtaining a managed home. */
+function sourceRootOrDefer(home: AgentHome): string | null {
+  try {
+    return home.userConfigRoot;
+  } catch (error) {
+    return deferHome(home.providerId, error);
+  }
+}
+/**
  * 咕咕替这一家管着的配置根(`configRoot`,在 GUGU_HOME 下)和它认会话记录的规则(`historySession`)。永久删除只在
  * `configRoot` 里删引擎记录;`userConfigRoot`(用户自己的 ~/.claude、~/.codex,导入的会话原件在那里)❌ 碰。
  */
@@ -40,7 +66,7 @@ function hasOldSessions(providerId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.provider, providerId)).limit(1).all().length > 0;
 }
 
-const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean>; carried: string[] }>('agent-home-upgrade');
+const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean>; carried: string[]; carriedFromHarnessHome: string[] }>('agent-home-upgrade');
 let upgradeProfile: boolean | undefined;
 let firstInstallProfile = false;
 let upgradeStartedAt = 0;
@@ -63,8 +89,8 @@ function admitAutomaticImports(providers: ReadonlySet<string>): Promise<void> {
   spaceAdmission ??= (async () => {
     const entries = [];
     for (const providerId of providers) {
-      const home = homeFor(providerId);
-      if (home && !await readAgentHomeMarker(home)) entries.push({ home, groups: new Set(defaultAgentHomeGroups(home.importGroups)) });
+      const home = homeOrDefer(providerId);
+      if (home && !await readAgentHomeMarker(home) && sourceRootOrDefer(home) !== null) entries.push({ home, groups: new Set(defaultAgentHomeGroups(home.importGroups)) });
     }
     await checkAgentHomeImportSpace(entries);
   })().catch((error: unknown) => {
@@ -113,7 +139,7 @@ export function initializeAgentHomeUpgrade(priorProfile: boolean): void {
   upgradeProfile = priorProfile;
   upgradeStartedAt = Date.now();
   setAgentHomeUpgradePreparation(prepareAutomaticImport);
-  startNativeCodexHistoryRelocation(homeFor('codex'), migrationAbort.signal);
+  startNativeCodexHistoryRelocation(homeOrDefer('codex'), migrationAbort.signal);
   void upgradeProviders()?.then((ids) => Promise.allSettled([...ids].map(prepareAutomaticImport))).catch((error: unknown) => {
     log.error('Could not plan the managed configuration upgrade');
     reportAgentHomeMigrationFailure(error, 'inventory');
@@ -151,14 +177,13 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
       }
       // Stage plus the reason: a system error by errno and syscall (its message names absolute user paths), the
       // importer's own errors by message (it names paths relative to the configuration root).
-      const { code, syscall } = (cause ?? {}) as NodeJS.ErrnoException;
+      const fields = localOsErrorFields(cause);
       log.error('Automatic harness configuration import failed', {
         providerId,
         stage,
         error: cause instanceof Error ? cause.name : typeof cause,
-        code: code ?? null,
-        syscall: code ? syscall ?? null : null,
-        message: !code && cause instanceof Error ? cause.message : null,
+        ...fields,
+        message: !fields.code && cause instanceof Error ? cause.message : null,
       });
       reportAgentHomeMigrationFailure(cause, stage);
     }).finally(() => migrationPreparation.delete(providerId));
@@ -172,10 +197,16 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
  * `historyClosure`) are carried once from the person's root into Gugu's: earlier versions ran a harness in either root
  * depending on its import marker (regressed in #4365). Per session, by its primary file: missing or identical is added,
  * Gugu's copy that the person's append-only transcript extends is brought up to date, any other difference keeps
- * Gugu's copy. The person's root is never written.
+ * Gugu's copy. The person's root is never written. Since the person's root follows the harness's own home rule
+ * (`harnessOsHome`) the record is `carriedFromHarnessHome`; an older `carried` record counts only where that root did
+ * not move. Where it did (Codex on Windows when USERPROFILE is not the profile folder) the old carry looked in the wrong
+ * folder and found nothing, so it runs once more; the per-session rules keep that idempotent.
  */
 async function carryGuguChats(home: AgentHome): Promise<void> {
-  if (!home.historySession || (await upgradeState.get('carried'))?.includes(home.providerId)) return;
+  if (!home.historySession || (await upgradeState.get('carriedFromHarnessHome'))?.includes(home.providerId)) return;
+  // A carry recorded before `harnessOsHome` stands where the person's root did not move; where it did, it looked in
+  // the wrong place and runs once more.
+  if (home.legacyUserConfigRoot === home.userConfigRoot && (await upgradeState.get('carried'))?.includes(home.providerId)) return;
   const recorded = db.select({ id: sessions.providerSessionId }).from(sessions).where(eq(sessions.provider, home.providerId)).all()
     .flatMap(({ id }) => id ? [id] : []);
   if (recorded.length) {
@@ -185,13 +216,16 @@ async function carryGuguChats(home: AgentHome): Promise<void> {
     const selection = home.historyClosure ? await home.historyClosure(home.userConfigRoot, ids, migrationAbort.signal) : ids;
     // Every one of Gugu's own chats is carried; only free disk space bounds it (appendAgentHomeHistory checks).
     const plan = await planAgentHomeHistory(home, Number.POSITIVE_INFINITY, { sessionIds: selection, includeShared: false });
+    // A folder that could not be read may hold chats: carry what was read, but ❌ record the carry as done.
+    const unread = plan.issues.filter((issue) => issue.reason === 'unreadable').length;
     const result = plan.paths.length
       ? await appendAgentHomeHistory(home, plan.paths, { signal: migrationAbort.signal, validate: async () => {}, extend: true })
       : { added: [], preserved: [], extended: [] };
     // Codex resumes through its thread index; the manual task import prepares it the same way.
     if (home.providerId === 'codex' && plan.paths.length) await prepareManagedCodexHistory(home);
     log.info('Carried Gugu chats into the managed root', { providerId: home.providerId,
-      added: result.added.length, extended: result.extended.length, kept: result.preserved.length, overLimit: plan.skipped.length });
+      added: result.added.length, extended: result.extended.length, kept: result.preserved.length, overLimit: plan.skipped.length, unread });
+    if (unread) throw new AgentHomeMigrationFailure('history', new Error(`${unread} history paths could not be read; the carry runs again next start`));
   }
   await recordCarried(home.providerId);
 }
@@ -200,8 +234,8 @@ async function carryGuguChats(home: AgentHome): Promise<void> {
 let carriedWrites: Promise<void> = Promise.resolve();
 function recordCarried(providerId: string): Promise<void> {
   carriedWrites = carriedWrites.catch(() => undefined).then(async () => {
-    const carried = await upgradeState.get('carried') ?? [];
-    if (!carried.includes(providerId)) await upgradeState.setOrThrow('carried', [...carried, providerId]);
+    const carried = await upgradeState.get('carriedFromHarnessHome') ?? [];
+    if (!carried.includes(providerId)) await upgradeState.setOrThrow('carriedFromHarnessHome', [...carried, providerId]);
   });
   return carriedWrites;
 }
@@ -216,7 +250,9 @@ async function hasFirstInstallSource(home: AgentHome): Promise<boolean> {
   if (await readAgentHomeMarker(home)) return false;
   // Detection is read-only and does not require the original CLI to remain
   // installed. An absent or empty native directory is not an import offer.
-  const entries = await readdir(home.userConfigRoot).catch((error: NodeJS.ErrnoException) => {
+  const root = sourceRootOrDefer(home);
+  if (root === null) return false;
+  const entries = await readdir(root).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return [];
     throw error;
   });
@@ -293,8 +329,8 @@ export async function scanAgentHomes(providerIds?: readonly string[], upgradedOn
     const providerId = plugin.metadata.id;
     if (providerIds && !providerIds.includes(providerId)) continue;
     if (availableOnly && localDependencyManager.get(providerId as DependencyId)?.status !== 'available') continue;
-    const home = homeFor(providerId);
-    if (!home || (firstInstallOnly && !await hasFirstInstallSource(home))) continue;
+    const home = homeOrDefer(providerId);
+    if (!home || (firstInstallOnly ? !await hasFirstInstallSource(home) : sourceRootOrDefer(home) === null)) continue;
     const row = await scanResolvedAgentHome(home, providerId, plugin.metadata.name, upgradedOnly);
     if (row) rows.push(firstInstallOnly ? { ...row, signedIn: await hasTerminalSignIn(home, providerId) } : row);
   }
@@ -333,7 +369,7 @@ type SignInNotice = Awaited<ReturnType<typeof migrateOwnedHarnessAccounts>>;
 /** A sign-in that could not be linked or copied is one to sign in to again; the configuration is imported either way. */
 function bringDeclaredSignIn(home: AgentHome) {
   return referenceSignIn(home).catch((error: unknown) => {
-    log.warn('Could not reference the terminal sign-in', { providerId: home.providerId });
+    log.warn('Could not reference the terminal sign-in', { providerId: home.providerId, ...localOsErrorFields(error) });
     reportAgentHomeMigrationFailure(error, 'sign-in');
     return 'relogin' as const;
   });

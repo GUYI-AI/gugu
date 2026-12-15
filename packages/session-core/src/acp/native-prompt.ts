@@ -78,7 +78,7 @@ export function indexNativePrompts(messages: Iterable<{ kind: string; role?: str
  * Which turn a prompt the host sent opened, or joined while that turn ran (`@@@turn-identity` in the reducer): the
  * runtime's name for the turn, kept with the prompt's receipt so the record's copy of the turn takes that name.
  */
-export type PromptTurn = { turn: string; referenceId: string; opened: boolean };
+export type PromptTurn = { turn: string; referenceId: string; opened: boolean; clientMessageId?: string };
 
 /**
  * The id the agent itself gave a message or thinking item: on a user message, the id the agent returned for it
@@ -117,7 +117,10 @@ export function indexPromptTurns(turn: { id: string; referenceId?: string; items
       const native = item._meta?.guguNativeMessageId;
       const receipt = typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest) ? { digest } : {};
       if ('digest' in receipt || typeof native === 'string') {
-        out.push({ ...receipt, ...(typeof native === 'string' ? { native } : {}), link: { turn: turn.id, referenceId: turn.referenceId, opened } });
+        const client = item._meta?.guguClientMessageId;
+        const link: PromptTurn = { turn: turn.id, referenceId: turn.referenceId, opened };
+        if (typeof native === 'string' && typeof client === 'string' && client) link.clientMessageId = client;
+        out.push({ ...receipt, ...(typeof native === 'string' ? { native } : {}), link });
       }
       opened = false;
       continue;

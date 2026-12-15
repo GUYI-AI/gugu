@@ -143,6 +143,21 @@ public class GuguPhoneActionsPlugin extends Plugin {
         call.resolve(out);
     }
 
+    /**
+     * 免费额度认领用的本机标识(与桌面的 IOPlatformUUID / MachineGuid / machine-id 同一角色):ANDROID_ID。
+     * Android 8+ 上它按「签名密钥 × 系统用户 × 设备」取值:同一签名的更新、同一用户下卸载重装不变;
+     * 换签名(调试包与正式包)、换系统用户或工作资料、恢复出厂会变。它不是全机唯一的硬件号。
+     * 网页那一侧只把它的 sha256 交给云端(shared/device-free-credits.ts)。
+     */
+    @PluginMethod
+    public void freeCreditsDeviceId(PluginCall call) {
+        String id = Settings.Secure.getString(getContext().getContentResolver(), Settings.Secure.ANDROID_ID);
+        if (id == null || id.isEmpty()) { call.reject("ANDROID_ID unavailable", "unavailable"); return; }
+        JSObject out = new JSObject();
+        out.put("id", id);
+        call.resolve(out);
+    }
+
     /** 厂商系统名与版本(权限引导、后台常驻的说法各家不同);读不到 = null。 */
     private static String romName() {
         String[][] keys = {

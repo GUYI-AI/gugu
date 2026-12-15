@@ -1,5 +1,6 @@
+import { loadOnce } from '../../lib/loadOnce';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
-import type { ChatHighlighter, HighlightResult } from '@gugu/session-chat-ui/highlight';
+import type { HighlightResult } from '@gugu/session-chat-ui/highlight';
 import { documentToHtml } from '@gugu/session-chat-ui/markdown-html';
 import type { MarkdownTrust } from '@gugu/session-shared/markdown/dialect';
 import { APP_RUNTIME_MARKDOWN_CSS } from '@shared/extensions/app-runtime-protocol';
@@ -58,16 +59,16 @@ function optionsOf(value: unknown): RenderOptions {
 
 // ── code: the transcript's highlighter, loaded with the first page that has code ──
 
-let highlighter: Promise<{ hl: ChatHighlighter; paint: (code: HTMLElement, result: HighlightResult) => void }> | null = null;
+const highlighter = loadOnce(() => import('@gugu/session-chat-ui/highlight')
+  .then((m) => ({ hl: m.createDefaultHighlighter(), paint: m.paintHighlight })));
 const MAX_HIGHLIGHTED = 200;
 const highlighted = new Map<string, HighlightResult>();
 
-function colourCode(root: HTMLElement): void {
+function colourCode(root: HTMLElement, gugu: LinkVerbs): void {
   const blocks = [...root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')].filter((code) => !code.closest('.gg-md-figure'));
   if (blocks.length === 0) return;
-  highlighter ??= import('@gugu/session-chat-ui/highlight').then((m) => ({ hl: m.createDefaultHighlighter(), paint: m.paintHighlight }));
   // Once loaded, this runs as a microtask, before the page paints: a re-render does not flash uncoloured code.
-  void highlighter.then(({ hl, paint }) => {
+  void highlighter().then(({ hl, paint }) => {
     for (const code of blocks) {
       const lang = /language-(\S+)/.exec(code.className)?.[1];
       const text = code.textContent;
@@ -85,7 +86,7 @@ function colourCode(root: HTMLElement): void {
       };
       if (!done()) void hl.load?.(lang)?.then(done);
     }
-  });
+  }, (error: unknown) => gugu.reportError(error instanceof Error ? error.message : String(error)));
 }
 
 // ── mermaid: the renderer and the drawing the host's documents use (securityLevel strict) ──
@@ -223,7 +224,7 @@ function fill(slot: HTMLElement, picture: Picture | undefined): void {
 }
 
 /** Each chip naming a file gets its picture, or says why not; one read per file, then every chip of it is painted. */
-function paintImages({ root, gugu, options }: Rendered): void {
+function paintImages({ root, gugu, options, prior }: Rendered): void {
   for (const slot of root.querySelectorAll<HTMLElement>('a[data-gg-image=""], a[data-gg-image="loading"]')) {
     const image = imageOf(options.file, slot.getAttribute('href') ?? '');
     if (!image) {
@@ -231,6 +232,8 @@ function paintImages({ root, gugu, options }: Rendered): void {
       continue;
     }
     const key = JSON.stringify(image);
+    const cached = pictures.get(key);
+    if (cached?.failed && prior?.has(cached)) forget(key);
     if (!pictures.has(key)) {
       if (pictures.size >= MAX_PICTURES) forget(pictures.keys().next().value!);
       const picture: Picture = { settled: false };
@@ -253,7 +256,7 @@ function paintImages({ root, gugu, options }: Rendered): void {
 
 // ── render ──
 
-type Rendered = { target: Element; root: HTMLElement; text: string; options: RenderOptions; gugu: LinkVerbs };
+type Rendered = { target: Element; root: HTMLElement; text: string; options: RenderOptions; gugu: LinkVerbs; prior?: WeakSet<Picture> };
 /** Per element rendered into, and back from its root: weak, so a page that renders into many elements keeps none alive. */
 const byTarget = new WeakMap<Element, Rendered>();
 const byRoot = new WeakMap<Element, Rendered>();
@@ -277,7 +280,7 @@ function paint(entry: Rendered): void {
   }
   // Only when it is not there yet: taking the root out and back would drop the scroll position of a scrolling target.
   if (root.parentNode !== target || target.childNodes.length !== 1) target.replaceChildren(root);
-  colourCode(root);
+  colourCode(root, entry.gugu);
   drawDiagrams(root);
   paintImages(entry);
 }
@@ -344,9 +347,11 @@ export function renderer(gugu: LinkVerbs) {
       byTarget.set(target, made);
       byRoot.set(root, made);
       entry = made;
+    } else if (entry.root.parentNode !== target || entryOf(given.file) !== entryOf(entry.options.file)) {
+      // Files clears the preview when leaving for a plain file. Retry only reads from before this visit,
+      // including a pending read that fails late, never a fresh failure on each keystroke.
+      entry.prior = new WeakSet(pictures.values());
     }
-    // Another document here: a picture that could not be read is tried again (its holder may be back), not every keystroke.
-    if (entryOf(given.file) !== entryOf(entry.options.file)) for (const [key, picture] of pictures) if (picture.failed) forget(key);
     entry.text = text;
     entry.options = given;
     paint(entry);

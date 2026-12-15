@@ -14,7 +14,7 @@ import { SessionRecordNotFoundError, type SessionRecordSourceOptions } from './s
  * `recorded`: a turn the agent's record holds too, kept for how it ended when only the runtime knows that.
  *
  * It is read like any record (the same tail reader); its turns come already folded (`RecordEntry.committed`), and the
- * timeline places them among the record's turns by when they started (`withJournalTurns`).
+ * timeline places them among the record's turns by when they started (`foldJournal`).
  */
 export type JournalLine = { id: string; at: number; turn: TranscriptTurn; recorded?: true };
 
@@ -22,6 +22,7 @@ export function createGuguJournalSource(locator: SessionRecordLocator, options?:
   return createJsonlTailSource<null>(locator, options, {
     name: 'gugu',
     resumeVersion: 1,
+    committedLines: true,
     resolve: () => resolveJournal(locator),
     initial: () => null,
     decode: (line) => {

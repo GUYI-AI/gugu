@@ -63,14 +63,17 @@ export async function createGroupWithInvitations(
   const chatId = await createGroupChat(client, name, owner, direct, groupPrompt, actor === owner ? undefined : actor, newChatId)
   const admin = createGroupAdmin(client, actor)
   const result: GroupCreationResult = { chat_id: chatId, name: name.trim(), member_user_ids: [owner, ...direct], invitations: [], invitation_errors: [] }
-  for (const target of selected.filter((row) => !direct.includes(row.id))) {
-    try {
-      result.invitations.push(await admin.invite(chatId, target.id, groupInvitationNote(name.trim())))
-    } catch (error) {
-      // The group is committed. Retrying creation would duplicate it; retain its
-      // id and each failure so both callers can report the real outcome.
-      result.invitation_errors.push({ invitee_user_id: target.id, error: String((error as Error).message) })
-    }
+  const external = selected.filter((row) => !direct.includes(row.id))
+  // The owner's dialog uses the same picker as AddGroupMembers. Keep the agent
+  // tool's unbounded input serial, and collect each batch in selection order.
+  const batches = actor === owner ? [external] : external.map(target => [target])
+  for (const batch of batches) {
+    const outcomes = await Promise.allSettled(batch.map(target => admin.invite(chatId, target.id, groupInvitationNote(result.name))))
+    outcomes.forEach((outcome, index) => {
+      if (outcome.status === 'fulfilled') result.invitations.push(outcome.value)
+      // Creation already committed. Keep the chat ID and each failure rather than retrying creation.
+      else result.invitation_errors.push({ invitee_user_id: batch[index]!.id, error: String((outcome.reason as Error).message) })
+    })
   }
   return result
 }

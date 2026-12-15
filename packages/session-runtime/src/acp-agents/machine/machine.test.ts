@@ -107,3 +107,29 @@ it('keeps a queued prompt across a signal exit and reports the process failure',
   });
   expect(machine.queuedPrompts).toEqual([waiting]);
 });
+
+it('captures unfinished work before replacing the phase and clearing waits on adapter exit', () => {
+  for (const state of ['ready', 'working', 'queued', 'background', 'starting']) {
+    const machine = new SessionMachine('session');
+    if (state !== 'starting') machine.apply({ type: 'SessionReady' });
+    if (state === 'working') machine.apply({ type: 'WorkStarted' });
+    if (state === 'queued') machine.apply({ type: 'PromptQueued', prompt: prompt('waiting') });
+    if (state === 'background') machine.apply({ type: 'BackgroundCommandsChanged', taskIds: ['command'] });
+    machine.apply({ type: 'ProcessClosed', exit: { exitCode: 1, signal: null, stderrTail: '' } });
+    expect(machine.sessionState(null).failure, state).toMatchObject({
+      kind: 'adapter-exit', exitCode: 1, interruptedWork: state !== 'ready',
+    });
+  }
+});
+
+it('distinguishes a drained permission request from one resolved before disconnect', () => {
+  for (const resolved of [true, false]) {
+    const machine = new SessionMachine('session');
+    machine.apply({ type: 'SessionReady' }, { type: 'PermissionRequested', request: { requestId: 'ask', options: [] } });
+    if (resolved) machine.apply({ type: 'PermissionResolved', requestId: 'ask' });
+    machine.apply({ type: 'ProcessClosed', exit: { exitCode: 1, signal: null, stderrTail: '' } });
+    const state = machine.sessionState(null);
+    expect(state.pendingPermissions).toEqual([]);
+    expect(state.failure).toMatchObject({ kind: 'adapter-exit', interruptedWork: !resolved });
+  }
+});
