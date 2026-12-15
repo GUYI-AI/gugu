@@ -7,7 +7,7 @@ const DEFAULT_PICKER_HEIGHT = 296
 export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, close: () => void) {
   const viewport = useContext(PhoneViewportContext)
   const height = enabled ? viewport?.viewportHeight ?? 0 : 0
-  const [frame, setFrame] = useState({ width: 0, closedHeight: 0, occupiedHeight: 0 })
+  const [frame, setFrame] = useState({ width: 0, closedHeight: 0, occupiedHeight: 0, editorHeight: 0 })
   const [pickerHeight, setPickerHeight] = useState(0)
   const [handoff, setHandoff] = useState<'waiting' | 'released' | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -27,13 +27,15 @@ export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, c
   // The keyboard may resize before it reports visibility, including after a tray has started to fall.
   const occupied = visible || frame.occupiedHeight > 0 || (handoff && viewport?.inputFocused)
   const occupiedHeight = height && occupied ? closedHeight - height : 0
+  // Learn only from a keyboard owned by the editor. A tray can release the slot midway through a resize.
+  const editorHeight = visible && !panelOpen && !handoff ? occupiedHeight : 0
   useLayoutEffect(() => {
     if (!height) return
-    if (width !== frame.width || closedHeight !== frame.closedHeight || occupiedHeight !== frame.occupiedHeight) {
-      setFrame({ width, closedHeight, occupiedHeight })
+    if (width !== frame.width || closedHeight !== frame.closedHeight || occupiedHeight !== frame.occupiedHeight || editorHeight !== frame.editorHeight) {
+      setFrame({ width, closedHeight, occupiedHeight, editorHeight })
     }
-    if (!handoff && visible && !panelOpen && occupiedHeight > frame.occupiedHeight) setPickerHeight(occupiedHeight)
-  }, [height, width, closedHeight, occupiedHeight, frame, handoff, visible, panelOpen])
+    if (editorHeight > frame.editorHeight) setPickerHeight(editorHeight)
+  }, [height, width, closedHeight, occupiedHeight, editorHeight, frame])
 
   useLayoutEffect(() => {
     if (!height || !handoff) return
@@ -46,10 +48,10 @@ export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, c
     }
     // A native report already gives the destination. The initial layout estimate is never a measured height.
     if (panelOpen && (viewport?.keyboardMotion || occupiedHeight >= pickerHeight)) close()
-    // An interrupted transfer can expose a partial height right up to the timeout. Only remember the
-    // keyboard if it is still visible in the editor after the tray releases its slot.
+    // The first animation callback runs before the tray-free frame paints. Give the slot to the editor
+    // only if the same keyboard is still visible across that paint. A resize or dismissal cancels it.
     if (handoff === 'released' && !panelOpen && visible) {
-      const next = requestAnimationFrame(() => { setPickerHeight(occupiedHeight); cancelReturn() })
+      let next = requestAnimationFrame(() => { next = requestAnimationFrame(cancelReturn) })
       return () => cancelAnimationFrame(next)
     }
   }, [height, occupiedHeight, frame.occupiedHeight, handoff, visible, viewport?.inputFocused, viewport?.keyboardMotion, panelOpen, pickerHeight, cancelReturn, close])
