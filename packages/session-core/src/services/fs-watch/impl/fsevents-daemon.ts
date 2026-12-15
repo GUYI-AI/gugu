@@ -21,70 +21,54 @@ export function observeFseventsd(nativePath: string | undefined): ObserveExit {
   };
 }
 
-// Opening a stream asks launchd to start the daemon. A pending exit notification can
-// arrive after that open, so also compare the observed process birth with the open.
+// A successful open can start fseventsd on demand. Observe its exit and check
+// the birth time before allowing the shared WatchStream to publish readiness.
 export function daemonMonitor(observe: ObserveExit, onError: WatchOnError) {
-  const exits = new Emitter<Observation>();
-  let current: Observation | undefined;
-  const retire = (generation: Observation) => {
+  type Generation = { observer: Observation; birth: number };
+  const exits = new Emitter<Generation>();
+  let current: Generation | undefined;
+
+  function retire(generation: Generation) {
     if (current !== generation) return;
     current = undefined;
-    generation.stop();
+    generation.observer.stop();
     exits.emit(generation);
-  };
-  const confirm = (opened: number) => {
-    if (!current) {
-      const next = observe(() => retire(next));
-      current = next;
-    }
-    const started = current.startedAt();
-    if (started === null) retire(current);
-    else if (started <= opened) return current;
-    return undefined;
-  };
+  }
 
-  return async (scope: Scope, open: () => Stream, resync: () => void) => {
-    let stream: Stream | undefined;
-    let bound: Observation | undefined;
-    const close = async () => {
-      const previous = stream;
-      stream = undefined;
-      bound = undefined;
-      await previous?.dispose();
-    };
-    const connect = async () => {
-      while (!scope.disposed) {
-        const opened = Date.now();
-        stream = open();
-        await stream.ready();
-        if (scope.disposed) return;
-        bound = confirm(opened);
-        if (bound) return;
-        await close();
-      }
-    };
-    const off = exits.subscribe(generation => {
-      if (bound !== generation) return;
-      void close().then(connect).then(() => {
-        if (!scope.disposed && bound) resync();
-      }).catch(async error => {
-        onError('Cannot restore file watch after fseventsd exit', error);
-        await close();
-      });
-    });
-    scope.add(async () => {
-      off();
-      if (!exits.size) {
-        current?.stop();
-        current = undefined;
-      }
-      await close();
-    });
+  function register(): Generation | undefined {
+    const observer = observe(() => retire(generation));
+    let birth;
+    try { birth = observer.startedAt(); }
+    finally { if (birth == null) observer.stop(); }
+    if (birth === null) return;
+    const generation = { observer, birth };
+    return generation;
+  }
+
+  return (scope: Scope, opened: number, restart: () => void) => {
     try {
-      await connect();
+      let changed = false;
+      if (current && current.observer.startedAt() !== current.birth) {
+        retire(current);
+        changed = true;
+      }
+      // If the process disappeared during registration, resolve its successor
+      // once. Surface a second disappearance to all readers.
+      current ??= register();
+      if (!current && !changed) {
+        changed = true;
+        current = register();
+      }
+      if (!current) throw new Error('fseventsd disappeared twice during registration');
+      const bound = current;
+      const off = exits.subscribe(generation => { if (generation === bound) restart(); });
+      scope.add(() => {
+        off();
+        if (!exits.size && current) retire(current);
+      });
+      if (changed || bound.birth > opened) restart();
     } catch (error) {
       onError('Cannot open file watch with fseventsd exit monitoring', error);
-      await close();
       throw error;
     }
   };

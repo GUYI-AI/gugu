@@ -28,11 +28,11 @@ type DirectoryBackedTree = { root: string; ignored: (target: string) => boolean;
 export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): WatchBackend {
   const onError = options.onError ?? (() => {});
   const monitor = options.observeExit && daemonMonitor(options.observeExit, onError);
-  const activate = async (scope: Scope, open: () => Stream, resync: () => void) => {
-    if (monitor) return monitor(scope, open, resync);
-    const stream = open();
-    scope.add(() => stream.dispose());
+  const activate = async (scope: Scope, open: () => Stream, sink: WatchSink) => {
+    const opened = Date.now();
+    const stream = scope.use(open());
     await stream.ready();
+    if (!scope.disposed) monitor?.(scope, opened, sink.restart);
   };
   // @@@tree-by-directories - Linux can synthesize coarse Git updates from active directories plus nudge.
   // An explicit folder watch promises descendants, so only that named subtree gets a native recursive watch.
@@ -67,7 +67,7 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
             }
           : sink.events;
         const directory = options.directory ?? ((...args) => new DirectoryWatch(...args));
-        return activate(scope, () => directory(key.root, deliver, sink.resync, onError), sink.resync);
+        return activate(scope, () => directory(key.root, deliver, sink.resync, onError), sink);
       }
       if (byDirectories && key.coarse) {
         const tree: DirectoryBackedTree = {
@@ -83,7 +83,7 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
       }
       return activate(scope, () => new NativeWatch(
         key.root, key.ignore, sink.events, sink.resync, onError, options.subscribe
-      ), sink.resync);
+      ), sink);
     },
     nudge(root) {
       let honored = false;

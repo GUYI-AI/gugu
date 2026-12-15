@@ -33,6 +33,15 @@ async function main(): Promise<void> {
     return
   }
 
+  // V8's advanced IPC encoding changes across Electron and Node releases.
+  // Run both ends with the Electron shipped by this checkout.
+  if (!process.versions.electron) {
+    const electron = createRequire(import.meta.url)('electron') as string
+    execFileSync(electron, ['--import', 'tsx', process.argv[1]!], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit'
+    })
+    return
+  }
   await withDeadline(runProbe(), PROBE_TIMEOUT_MS, 'packaged fs-watch shutdown probe')
 }
 
@@ -42,9 +51,9 @@ async function runProbe(): Promise<void> {
   await access(entry, constants.R_OK)
 
   const require = createRequire(import.meta.url)
-  const electron = require('electron') as string
+  const electron = process.execPath
   const expected = require('electron/package.json').version
-  const { electron: version, modules: electronAbi } = readElectronVersions(electron)
+  const { electron: version, modules: electronAbi } = process.versions
   if (version !== expected) throw new Error(`Expected Electron ${expected}, observed ${version}`)
   const addon = windowControlsPath({ isPackaged: false, getAppPath: () => root })
   await access(addon, constants.R_OK)
@@ -125,14 +134,6 @@ async function runProbe(): Promise<void> {
       await rm(tempRoot, { recursive: true, force: true })
     }
   }
-}
-
-function readElectronVersions(electron: string): NodeJS.ProcessVersions {
-  return JSON.parse(execFileSync(electron, ['-p', 'JSON.stringify(process.versions)'], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    encoding: 'utf8',
-    timeout: 5_000
-  }))
 }
 
 function spawnElectronChild(electron: string, spec: ProcessSpec): ChildProcess {

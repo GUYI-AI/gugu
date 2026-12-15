@@ -6,7 +6,7 @@ export type WatchKey = FsWatchKey;
 export type WatchSink = {
   events(events: WatchEvent[]): void;
   resync(): void;
-  restart?(): void;
+  restart(): void;
   fail(error: unknown): void;
 };
 
