@@ -10,27 +10,21 @@ const isServerLost = (error: unknown) => error instanceof Error && error.name ==
 
 // @@@idb-unreachable - Before WebKit 3c147a6502 (iOS 26.0–26.4) the page keeps the dead factory: every later open fails
 // with the loss error until the page reloads. Two such opens in a row, from any of the page's databases, with no open
-// succeeding between them, is that state; an open that succeeds ends it. Opens are counted in the order they finish. The
-// page is told when it starts and when it ends; reloading is the person's call (their unsent text).
+// succeeding between them, is that state. Opens are counted in the order they finish. The page is told once; reloading
+// is the person's call (their unsent text).
 const UNREACHABLE_AFTER = 2
 let lostOpens = 0
-let unreachable = false
-const listeners = new Set<(unreachable: boolean) => void>()
-/** Told `true` when opening the page's databases keeps failing with the loss error, `false` when an open succeeds again. */
-export function onStorageUnreachable(listener: (unreachable: boolean) => void): () => void {
-  listeners.add(listener)
-  return () => { listeners.delete(listener) }
+const unreachable = new Set<() => void>()
+/** Called once when opening the page's databases keeps failing with the loss error. */
+export function onStorageUnreachable(listener: () => void): () => void {
+  unreachable.add(listener)
+  return () => { unreachable.delete(listener) }
 }
-const tell = (now: boolean) => {
-  if (unreachable === now) return
-  unreachable = now
-  for (const listener of [...listeners]) listener(now)
-}
-const opened = () => { lostOpens = 0; tell(false) }
+const opened = () => { lostOpens = 0 }
 const openFailed = (error: unknown) => {
   if (!isServerLost(error)) return
   lostOpens += 1
-  if (lostOpens >= UNREACHABLE_AFTER) tell(true)
+  if (lostOpens === UNREACHABLE_AFTER) for (const listener of [...unreachable]) listener()
 }
 
 /** Own a reusable handle, including the browser's lost-connection lifecycle. */

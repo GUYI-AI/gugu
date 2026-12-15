@@ -117,15 +117,13 @@ async function attachmentPreview(source: AttachmentSource, metadata?: FileMetada
  */
 export async function videoAddress(source: AttachmentSource): Promise<{
   videoUrl: string; expiresAt: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release: () => Promise<void>
-  /** The bytes this address plays: the revision the read resolved, not the one its opener knew. */
-  sha256: string | null
 } | null> {
   const preview = await attachmentPreview(source)
   if (preview.status !== 'ready') throw new Error(preview.status)
   const here = await localAttachmentUrl(preview.revision.sha256, preview.revision.content_type).catch(async (error: unknown) => { await preview.dispose(); throw error })
   if (here) {
     await preview.dispose()
-    return { videoUrl: here.url, expiresAt: Infinity, release: here.release, sha256: preview.revision.sha256 }
+    return { videoUrl: here.url, expiresAt: Infinity, release: here.release }
   }
   if (preview.revision.source === 'managed-object') {
     const renew = async () => {
@@ -133,7 +131,7 @@ export async function videoAddress(source: AttachmentSource): Promise<{
       if (content instanceof Blob) throw new Error('Expected a video link')
       return { videoUrl: content.url, expiresAt: content.expiresAt }
     }
-    try { return { ...await renew(), renew, release: preview.dispose, sha256: preview.revision.sha256 } } catch (error) { await preview.dispose(); throw error }
+    try { return { ...await renew(), renew, release: preview.dispose } } catch (error) { await preview.dispose(); throw error }
   }
   await preview.dispose()
   return null
