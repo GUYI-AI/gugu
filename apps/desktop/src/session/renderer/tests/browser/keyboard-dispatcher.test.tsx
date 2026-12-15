@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dispatchKey, KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
+import { registerKeyLayer } from '@renderer/lib/commands/key-layers';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import type { CommandProvider } from '@renderer/lib/commands/types';
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
@@ -80,6 +81,25 @@ describe('typing in the task page keeps its keys (shadow root)', () => {
 });
 
 describe('only an enabled command takes the key', () => {
+  it('notifies a capture control once, including when the key bubbles past it', async () => {
+    const pane = shadow.getElementById('pane')!;
+    pane.dataset.keyCapture = '';
+    const owners: Array<CommandId | undefined> = [];
+    disposers.push(registerKeyLayer((event, owner) => {
+      if (event.key === 'ArrowRight') owners.push(owner);
+    }));
+    focus('pane');
+    await userEvent.keyboard('{ArrowRight}');
+    expect(owners).toEqual([undefined]);
+    saved.keyboard = { 'app.navigateForward': 'Alt+ArrowRight' };
+    const forward = vi.fn();
+    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.navigateForward', execute: forward }] });
+    await act(async () => root.render(<KeyboardDispatcher key="forward" />));
+    await userEvent.keyboard('{Alt>}{ArrowRight}{/Alt}');
+    expect(forward).toHaveBeenCalledOnce();
+    expect(owners).toEqual([undefined, 'app.navigateForward']);
+  });
+
   it('an explicitly disabled command leaves Mod+K alone', async () => {
     provide({ scopeId: 'app', getCommands: () => [{ id: 'app.quickSwitcher', enabled: false, execute: vi.fn() }] });
     const below = vi.fn((event: KeyboardEvent) => event.defaultPrevented);

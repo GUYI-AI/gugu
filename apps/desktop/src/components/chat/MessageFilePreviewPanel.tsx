@@ -25,6 +25,7 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { MobileFileContextMenu } from '../preview/MobileFileContextMenu'
 import { FileTextContent, type FileTextSelection } from '../preview/FileTextContent'
 import { FileSelectionMenu, type AgentSelection } from '../preview/FileSelectionMenu'
+import { keysPressed } from '@renderer/lib/commands/keyboard-dispatcher'
 import { bindSelectionToolbar } from '../preview/selection-toolbar-focus'
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
 import type { DocumentPreviewKind } from './documentPreview'
@@ -239,7 +240,7 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
     const pick = commentTarget(kind, body, content)
     return pick && { id, pick, words: kind === 'text' ? body.ownerDocument.getSelection()!.toString() : pick.text }
   }
-  type Press = NonNullable<ReturnType<typeof snapshot>> & { button: HTMLElement; pointerId: number; released: boolean }
+  type Press = NonNullable<ReturnType<typeof snapshot>> & { button: HTMLElement; pointerId: number; released: boolean; keys: number }
   const pressed = useRef<Press | null>(null)
   useLayoutEffect(() => () => { pressed.current = null; setWords(''); setVisible(false) }, [key, kind, content, mobile])
   const update = useCallback(() => {
@@ -265,7 +266,6 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
       else tap.released = true
     }, capture)
     body.ownerDocument.addEventListener('selectionchange', update, listeners)
-    body.ownerDocument.addEventListener('keydown', cancel, capture)
     body.addEventListener('scroll', update, { signal: listeners.signal, capture: true })
     return () => { listeners.abort(); dismissCommentLine(body) }
   }, [active, selectionRoot, key, update, cancel])
@@ -293,7 +293,9 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
   if (!visible || !conversation || !file || !selectable) return { dialog, key }
   const press = async (id: string, event: React.MouseEvent<HTMLElement>) => {
     const body = selectionRoot.current!
-    const tap = pressed.current, click = event.nativeEvent
+    const click = event.nativeEvent
+    // The dispatcher counts the key even if a sheet or the editor stops it before it bubbles.
+    const tap = pressed.current?.keys === keysPressed(body.ownerDocument) ? pressed.current : null
     // iOS may skip pointerup and report the touch as a mouse click with the same pointer ID.
     const pointer = 'pointerType' in click && click.pointerType
     const samePointer = pointer ? 'pointerId' in click && click.pointerId === tap?.pointerId : tap?.released
@@ -316,7 +318,7 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
       onPointerDown={event => {
         event.preventDefault()
         const action = snapshot(id)
-        pressed.current = action && { ...action, button: event.currentTarget, pointerId: event.pointerId, released: false }
+        pressed.current = action && { ...action, button: event.currentTarget, pointerId: event.pointerId, released: false, keys: keysPressed(event.currentTarget.ownerDocument) }
       }} onClick={event => void press(id, event)}>
       {id === 'cite' ? <Reply /> : id === 'send' ? <MessageSquare /> : <SquareArrowRight />}<span>{label}</span>
     </Button>)}

@@ -1,4 +1,4 @@
-import { registerKeyLayer } from '@renderer/lib/commands/keyboard-dispatcher';
+import { registerKeyLayer } from '@renderer/lib/commands/key-layers';
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
 import { useEffect } from 'react';
 import { useShortcutOverrides } from '@renderer/lib/hooks/useKeyboardShortcuts';

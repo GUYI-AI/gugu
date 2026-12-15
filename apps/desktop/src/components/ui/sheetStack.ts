@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useRef } from 'react'
+import { registerKeyLayer } from '@renderer/lib/commands/key-layers'
 import { isImeComposing } from '../../lib/ime'
 import { SurfaceShownContext } from '../../lib/retainedSurface'
 
@@ -48,17 +49,16 @@ export function useBackLayer(onBack: (() => void) | undefined, active = true, es
       ;(window as Window & { __guguNativeBackHandled?: boolean }).__guguNativeBackHandled = true
       onBackRef.current?.()
     }
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || isImeComposing(event) || event.defaultPrevented || sheetStack.at(-1) !== id) return
+    const stop = escape === 'back' ? registerKeyLayer((event, owner) => {
+      if (owner || event.key !== 'Escape' || isImeComposing(event) || event.defaultPrevented || sheetStack.at(-1) !== id) return
       // Commands and the composing editor get first use of Escape. Only the top back layer can take what remains.
       event.preventDefault()
       event.stopImmediatePropagation()
       pressBack()
-    }
+    }) : undefined
     window.addEventListener(NATIVE_BACK_EVENT, handleNativeBack)
-    if (escape === 'back') window.addEventListener('keydown', handleEscape)
     return () => {
-      if (escape === 'back') window.removeEventListener('keydown', handleEscape)
+      stop?.()
       window.removeEventListener(NATIVE_BACK_EVENT, handleNativeBack)
       const index = sheetStack.indexOf(id)
       if (index >= 0) sheetStack.splice(index, 1)

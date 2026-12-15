@@ -10,6 +10,7 @@ import { COMMANDS, getEffectiveHotkey, isHostCommandId, type CommandId, useShort
 import { isEmbedVisible, subscribeEmbedVisibility } from '@renderer/lib/portal-container';
 import { aModalIsOpen } from '@renderer/lib/modal/modal-open';
 import { commandRegistry } from './registry';
+import { notifyKeyLayers } from './key-layers';
 import { isDom } from '@shared/dom-realm';
 
 type Overrides = ReturnType<typeof useShortcutOverrides>;
@@ -114,16 +115,6 @@ function handleKey(event: KeyboardEvent, source: KeySource): CommandId | undefin
   return id;
 }
 
-/** Stateful row navigation can clear a pending gesture on a command, but never act on its key again. */
-type KeyLayer = (event: KeyboardEvent, owner?: CommandId) => void;
-const documentLayers = new WeakMap<Document, Set<KeyLayer>>();
-export function registerKeyLayer(layer: KeyLayer, doc = document): () => void {
-  const layers = documentLayers.get(doc) ?? new Set<KeyLayer>();
-  documentLayers.set(doc, layers);
-  layers.add(layer);
-  return () => { layers.delete(layer); };
-}
-
 function install(): () => void {
   const sync = () => commandRegistry.setSessionPageVisible(isEmbedVisible());
   sync();
@@ -154,19 +145,22 @@ export function bindDocumentKeys(doc: Document, auxiliary?: (event: KeyboardEven
   // bubbles the list is already gone.
   let closesList = false;
   let captureAll = false;
+  // A control inside a sheet can request capture. Resolve its command and run its key layer in that phase only.
+  const dispatch = (event: KeyboardEvent, phase: 'capture' | 'bubble') => {
+    const owner = handleKey(event, auxiliary ? 'aux' : phase);
+    if (auxiliary && !owner && overrides?.vimNavigation && !commandRegistry.shortcutsPaused && !isImeComposing(event)) auxiliary(event);
+    notifyKeyLayers(doc, event, owner);
+  };
   const capture = (event: KeyboardEvent) => {
     const start = origin(event);
     captureAll = !!start?.closest('[data-key-capture]');
     closesList = event.key === 'Escape' && !!start?.closest('[contenteditable="true"][aria-expanded="true"]');
     if (!MODIFIER_KEY.test(event.key)) pressed.set(doc, keysPressed(doc) + 1);
-    if (captureAll) dispatchKey(event, auxiliary ? 'aux' : 'capture');
+    if (captureAll) dispatch(event, 'capture');
     else if (!auxiliary && !closesList) dispatchKey(event, 'capture');
   };
   const bubble = (event: KeyboardEvent) => {
-    if (closesList) return;
-    const owner = captureAll ? undefined : handleKey(event, auxiliary ? 'aux' : 'bubble');
-    if (auxiliary && !owner && overrides?.vimNavigation && !commandRegistry.shortcutsPaused && !isImeComposing(event)) auxiliary(event);
-    for (const layer of documentLayers.get(doc) ?? []) layer(event, owner);
+    if (!closesList && !captureAll) dispatch(event, 'bubble');
   };
   doc.addEventListener('keydown', capture, true);
   doc.addEventListener('keydown', bubble);
