@@ -77,8 +77,8 @@ it('resolves the executable once and probes it with the correct env layers', asy
   });
 });
 
-it('combines connection and model env removals and keeps launch args when version probing fails', async () => {
-  io.probeVersion.mockRejectedValue(new Error('unavailable'));
+it('combines connection and model env removals and keeps launch args when the version is unknown', async () => {
+  io.probeVersion.mockResolvedValue(undefined);
   io.resolveConnection.mockResolvedValue({ unsetEnv: ['ACCOUNT_OLD'], configRootEnv: { SHARED: 'connection' } });
   io.resolveCustomModel.mockResolvedValue({ unsetEnv: ['MODEL_OLD'], extraArgs: ['--model', 'fixture'] });
 

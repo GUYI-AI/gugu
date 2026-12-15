@@ -39,7 +39,7 @@ export function setAppHostWindowChannel(channel: AppHostWindowChannel | null): v
  */
 /** D-31 Who asks an install, for its sheet: the agent of that session, by its name here and its id (its face). */
 async function requesterOf(sessionId: string): Promise<{ name: string; agentUserId: string | null }> {
-  const agent = await appLocalSessionAgent(sessionId, process.env).catch(() => null)
+  const agent = await appLocalSessionAgent(sessionId, process.env)
   return { name: agent?.name ?? 'Agent', agentUserId: agent?.gugu_user_id ?? null }
 }
 

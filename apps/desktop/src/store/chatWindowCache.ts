@@ -7,9 +7,6 @@ import { moveSeats, type RosterSeat, type SittingSeat } from '../lib/sync/roster
 export type ConversationSnapshot = {
   messageWindow: HistoryWindow
   openSettled: boolean
-  /** An open has answered for this observation (a retry's too): its snapshot holds the conversation, and what comes after
-   * lands live. A failed open settles without it. */
-  openCovered: boolean
   loading: boolean
   memberReadSeqs: Record<string, number>
   /** Where members joined, for those the server knows it of: a message at or below it is from before they came. */
@@ -181,7 +178,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
       this.publish(chatId)
     })
     this.histories.set(chatId, { window, stop, receipts: new Set(), peopleRead: new Set(), view: {
-      messageWindow: window.getSnapshot(), openSettled: false, openCovered: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: {}, memberJoinSeqs: {},
+      messageWindow: window.getSnapshot(), openSettled: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: {}, memberJoinSeqs: {},
     } })
     super.set(chatId, window.getSnapshot().messages)
     return window

@@ -10,8 +10,8 @@ import { nativePersonalPublicationChannel } from '../../session/shared/core/sess
 import { readAliasChange, readIdentityRemoval, readRevisionResourceKey, type AccountRevisionOperation } from '../account/accountEvents'
 import { followAccountEvents } from '../account/followAccountEvents'
 import { createAccountLog, headOf, PAGE, type AccountListeners } from '../account/accountLog'
-import { askingPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
-import { readPeopleAs } from '../account/readPeopleInto'
+import { askPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
+import { isBeingRead, readPeopleInto } from '../account/readPeopleInto'
 import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
 import { ownedAgents, placeOwnedAgents } from '../ownedAgents'
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBridge'
@@ -123,24 +123,12 @@ export function createAccountList(at: {
   /** Of those, the ones an agent_changed named that I did not hold: mine or not is known when their row is read. */
   const maybeMine = new Set<string>()
   let readingOwed = false
-  /** The read of owed people under way, and those it settles: contradicted by an event it was asked after, kept off `owed`. */
-  let confirming: { ids: ReadonlySet<string>; sent: number } | null = null
-  const settledBy = new Set<string>()
   function readOwed(): void {
     if (stopped || readingOwed || !owed.size || requests.waiting(PEOPLE)) return
     const ids = [...owed]
     owed.clear()
     readingOwed = true
-    askingPeople(async (sent) => {
-      confirming = { ids: new Set(ids), sent }
-      try {
-        const rows = await readPeopleAs(repository, ids, sent)
-        // One it did not answer for is read again: its answer settles nothing of them.
-        const answered = new Set(rows.map(row => row.id))
-        for (const id of settledBy) if (!answered.has(id)) owed.add(id)
-        return rows
-      } finally { confirming = null; settledBy.clear() }
-    }).then((rows) => {
+    readPeopleInto(repository, ids).then((rows) => {
       placeOwnedAgents(viewerId, ids, rows)
       // An agent_changed named one I did not hold: told only now that its row says it is mine (@@@owned-agents-changed).
       if (rows.some(row => maybeMine.has(row.id) && row.type === 'agent' && row.owner_user_id === viewerId)) ownedAgentsChanged()
@@ -160,16 +148,15 @@ export function createAccountList(at: {
     for (const id of ids) if (!held[id]) owed.add(id)
     readOwed()
   }
-  /** @@@people-said - people an event carries (a roster seat, a row of my list): the repository stores the ones I do not hold
-   * and names the ones to read again by id (held and other, or an earlier-asked answer that says other). */
-  const heard = (rows: readonly Identity[]): Promise<void> => repository.putSaid(rows)
-  const stopContradicted = repository.onContradicted((said) => {
-    for (const [id, at] of said) {
-      if (confirming && confirming.sent > at && confirming.ids.has(id)) settledBy.add(id)
-      else owed.add(id)
-    }
+  /** People an event carries (a roster seat, a row of my list): stored, as of now, when I do not hold them and no read of them
+   * is under way; one I hold who looks other there, or one a read is under way for, is read by id after it. */
+  const heard = (rows: readonly Identity[]): Promise<void> => {
+    const held = imSelectors.identitiesById(repository.snapshot())
+    for (const row of rows) { const was = held[row.id]; if (was ? was.display_name !== row.display_name || was.avatar !== row.avatar : isBeingRead(row.id)) owed.add(row.id) }
     readOwed()
-  })
+    const fresh = rows.filter(row => !held[row.id] && !isBeingRead(row.id))
+    return fresh.length ? people(fresh, askPeople()) : Promise.resolve()
+  }
 
   // ── What I read ──────────────────────────────────────────────────────────
 
@@ -427,7 +414,7 @@ export function createAccountList(at: {
       requests.done(PEOPLE)
       clearChatRemovalFacts()
       forgetArchivedGroups()
-      for (const stop of [...stops, stopContradicted, accountLog.stop, rosters.stop, list.stop, view.stop, writes.stop]) stop()
+      for (const stop of [...stops, accountLog.stop, rosters.stop, list.stop, view.stop, writes.stop]) stop()
     },
   }
 }
