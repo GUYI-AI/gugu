@@ -11,9 +11,10 @@ function setup() {
   const migrateCustomModelConnections = vi.fn(() => { calls.push('connections') })
   const dropRemovedConnectionKeys = phase('keys')
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
+  const sqlite = { name: '/test/data/accounts/A/gugu4.db' }
   const globals = {
     app: { getPath: () => '/test/data' }, log: logger, path: posix,
-    sqlite: {}, resolveDatabasePath: () => '/test/data/sessions.db',
+    sqlite, resolveDatabasePath: () => sqlite.name,
     backupBeforeTaskToSession: phase('task-backup'),
     backupBeforeSessionNaming: phase('naming-backup'),
     loadJournalExporter: async () => ({ exportStoredTurnsToJournals }),
@@ -47,7 +48,8 @@ describe('embedded database startup', () => {
       'task-backup', 'naming-backup', 'journal', 'schema', 'connections', 'keys', 'assistant-cleanup',
       'project-kind', 'canonical-paths', 'tmux-settled', 'task-second-segment', 'naming-second-segment',
     ])
-    expect(f.exportStoredTurnsToJournals).toHaveBeenCalledExactlyOnceWith(f.sqlite, '/test/data')
+    // The exporter derives its marker from the open database. Passing the machine root would skip other accounts.
+    expect(f.exportStoredTurnsToJournals).toHaveBeenCalledExactlyOnceWith(f.sqlite)
     expect(f.runPendingAssistantProjectCleanup).toHaveBeenCalledExactlyOnceWith(true)
   })
 
