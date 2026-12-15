@@ -546,6 +546,18 @@ export class TurnFold {
     this.journalSource?.stop();
   }
 
+  /**
+   * @@@written-after-dispose - Settles once the stored-turn write chain is quiet. After `dispose`, a queued segment
+   * cannot enter the write loop. A segment already in that loop can still finish or retry: wait for it before
+   * removing the store, or it can recreate the directory.
+   */
+  async whenWritten(): Promise<void> {
+    for (let seen: Promise<void> | null = null; seen !== this.writes;) {
+      seen = this.writes;
+      await seen;
+    }
+  }
+
   // ─── reading ─────────────────────────────────────────────────────────────
 
   private async restore(checkpoint: FoldCheckpoint): Promise<boolean> {
@@ -1127,6 +1139,9 @@ export class TurnFold {
     this.segments.delete(index);
     this.writing.set(index, built);
     this.writes = built.then(async (segment) => {
+      // A disposed fold writes no checkpoint (`checkpoint()`), so nothing would name this segment; and its owner may be
+      // removing the store (@@@written-after-dispose).
+      if (this.disposed) throw new SegmentDropped();
       for (let tries = 1; ; tries += 1) {
         try { return await store.write(generation, index, segment); } catch (error) { if (tries >= WRITE_TRIES) throw error; }
       }
