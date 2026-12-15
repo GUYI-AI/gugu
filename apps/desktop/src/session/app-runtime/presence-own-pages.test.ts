@@ -80,11 +80,21 @@ describe('presence: a page nobody sees is nobody here (@@@presence-shown)', () =
     const me = Number(file.presence.self.id);
     await until(() => sentState(service.awareness, me) !== null);
     setShown(false);
-    await until(() => sentState(service.awareness, me) === null);
+    // Not a null state: the file service would not pass a removal on.
+    await until(() => JSON.stringify(sentState(service.awareness, me)) === '{"hidden":true}');
     file.presence.set({ at: 3 });
-    expect(sentState(service.awareness, me)).toBeNull();
+    expect(sentState(service.awareness, me)).toEqual({ hidden: true });
     setShown(true);
-    await until(() => sentState(service.awareness, me) !== null);
-    expect(sentState(service.awareness, me)).toMatchObject({ user: { id: 'user:a' }, s: { at: 3 } });
+    await until(() => (sentState(service.awareness, me) as { s?: unknown }).s !== undefined);
+    expect(sentState(service.awareness, me)).toEqual({ user: { id: 'user:a', name: 'A', color: '' }, s: { at: 3 } });
+  });
+
+  it("someone else's hidden page is not someone here", async () => {
+    const { open, service } = await loadPage<TextFile>('text');
+    const file = await open();
+    service.presence('item-1@1', 905, { user: { id: 'user:c', name: 'C', color: '#00a' }, hidden: true });
+    service.presence('item-1@1', 906, { user: { id: 'user:b', name: 'B', color: '#0a0' } });
+    await until(() => file.presence.others.length > 0);
+    expect(file.presence.others.map((peer) => peer.userId)).toEqual(['user:b']);
   });
 });

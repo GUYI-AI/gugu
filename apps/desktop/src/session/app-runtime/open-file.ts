@@ -1104,15 +1104,18 @@ export class OpenFile {
     if (this.host.program || this.closed) return;
     if (!awareness) return;
     // @@@presence-shown - a page nobody sees is nobody here: the page a file was shown in, kept alive and hidden for the
-    // way back (app-view-layer), or one behind a pop-out. Its state goes, caret and all, and comes back when it is shown.
+    // way back (app-view-layer), or the one a pop-out left behind. It says only `hidden` — no caret, nothing the App
+    // set — and everyone else leaves it out (`othersStates`); shown again, it is all back. Not a null state: the file
+    // service (Hocuspocus 4.7) passes on only the states an awareness frame still holds, so a removal never reaches
+    // anyone and the page would linger until its state timed out (30 s, measured on the desktop client).
     if (document.visibilityState === 'hidden') {
-      if (awareness.getLocalState() !== null) awareness.setLocalState(null);
+      if (awareness.getLocalState()?.hidden !== true) awareness.setLocalState({ hidden: true });
       return;
     }
     // Sent at once; over its presence rate the file service passes on the latest and drops the ones between (F38).
     // One state, one frame. Setting the two fields one by one sent two awareness updates for every set — twice
     // what the file service's per-connection presence limit counts, and a frame the others apply for nothing (摩擦单 F38).
-    const state = awareness.getLocalState() ?? {};
+    const { hidden: _hidden, ...state } = awareness.getLocalState() ?? {};
     awareness.setLocalState({ ...state, user: { id: this.self.userId, name: this.self.name, color: this.self.color }, s: this.presenceState });
   }
 
@@ -1143,14 +1146,15 @@ export class OpenFile {
 
   /**
    * Everyone else's presence, one state a person: someone with the file open in two pages is here once, as the page they
-   * moved in last (awareness `lastUpdated`). What `others()` lists and the bound editor draws cursors for.
+   * moved in last (awareness `lastUpdated`); a page of theirs nobody sees is not here at all (@@@presence-shown). What
+   * `others()` lists and the bound editor draws cursors for.
    */
   private othersStates(): Map<number, Record<string, unknown>> {
     const awareness = this.provider.awareness;
     const latest = new Map<string, { clientId: number; at: number; state: Record<string, unknown> }>();
     if (!awareness) return new Map();
     for (const [clientId, state] of awareness.getStates()) {
-      if (!state || this.ownState(clientId, state)) continue;
+      if (!state || state.hidden === true || this.ownState(clientId, state)) continue;
       const id = (state as { user?: { id?: unknown } }).user?.id;
       // Not stamped yet (no user): only its page is known, so it is its own row.
       const person = typeof id === 'string' ? personId(id) : `client:${clientId}`;

@@ -294,6 +294,7 @@ async function localService(feedRoot = root) {
 }
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   for (const page of pages.splice(0)) page.gone();
   await service.closeAll();
@@ -848,6 +849,8 @@ async function runtimePage(filePath: string) {
     close: () => undefined,
   });
   setSyncPortSource(async () => port);
+  // The page this runtime runs in: shown (its presence follows the page's visibility).
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
   const { openFile } = await import('../../../../../src/session/app-runtime/files-entry');
   const said: string[] = [];
   const host = {
