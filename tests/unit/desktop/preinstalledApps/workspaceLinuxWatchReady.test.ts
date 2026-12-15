@@ -134,3 +134,39 @@ it.runIf(process.platform === 'linux')('keeps the reader when remounting with a 
     await fixture.close()
   }
 }, 12_000)
+
+it.runIf(process.platform === 'linux')('follows a replaced workspace root by name without watching sibling subtrees', async () => {
+  const fixture = await watchFixture()
+  const root = canonicalPath(join(fixture.root, 'workspace'))
+  const moved = join(fixture.root, 'moved')
+  const file = join(root, 'docs/note.md')
+  mkdirSync(join(root, 'docs'), { recursive: true })
+  const heard: string[] = []
+  const stop = await watchFeed(root, root, undefined, batch => {
+    if (batch.kind === 'resync') heard.push('resync')
+    else if (batch.kind === 'changes') heard.push(...batch.changes.map(change => change.path))
+  })
+  try {
+    writeFileSync(file, 'initial')
+    await until('initial write in the named root', () => heard.includes('docs/note.md'))
+    heard.length = 0
+    renameSync(root, moved)
+    await until('the named root disappeared', () => heard.includes('resync'))
+    heard.length = 0
+    mkdirSync(join(root, 'docs'), { recursive: true })
+    await until('the replacement is ready', () => heard.includes('resync'))
+    heard.length = 0
+    writeFileSync(join(moved, 'docs/old-only.md'), 'outside the workspace')
+    writeFileSync(join(fixture.root, 'sibling.md'), 'outside the workspace')
+    writeFileSync(file, 'first new write')
+    await until('first new write', () => heard.includes('docs/note.md'))
+    const first = heard.length
+    writeFileSync(file, 'second new write')
+    await until('second new write', () => heard.length > first)
+    expect([...new Set(heard)]).toEqual(['docs/note.md'])
+  } finally {
+    stop()
+    await fixture.close()
+  }
+  expect(fixture.release).toHaveBeenCalledOnce()
+}, 12_000)
