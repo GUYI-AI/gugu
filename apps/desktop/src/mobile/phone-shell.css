@@ -62,7 +62,6 @@
   border-bottom: 1px solid var(--border);
   -webkit-font-smoothing: auto;
 }
-[data-phone-shell] [data-chat-area-header] .gg-pane-actions { gap: 4px; }
 [data-phone-shell] .gg-scroll-top-fade { mask-image: none; animation: none; }
 [data-phone-shell] .gg-pane-header[data-mobile][data-centered] .gg-phone-conversation-heading {
   display: flex;
