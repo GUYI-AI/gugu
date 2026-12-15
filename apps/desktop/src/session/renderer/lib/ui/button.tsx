@@ -7,11 +7,8 @@ import { cn } from '@renderer/utils/utils';
 const shellSafeTransition =
   '!transition-[background-color,border-color,color,opacity,box-shadow,transform,filter] !duration-[var(--dur-fast)] ease-out motion-reduce:!transition-none';
 
-// @@@disabled-title - a disabled button takes no pointer events (no hover feedback, clicks fall through), except one with
-// a title: that title is why it is disabled and must show on hover (GUYI-AI/gugu-dev#2724). `disabled` alone already stops
-// the click. Same rule as components/ui `disabledState`.
 const buttonVariants = cva(
-  `group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-sm font-normal whitespace-nowrap ${shellSafeTransition} select-none [&:disabled:not([title])]:pointer-events-none disabled:opacity-50 aria-invalid:border-border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4`,
+  `group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-sm font-normal whitespace-nowrap ${shellSafeTransition} select-none disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4`,
   {
     variants: {
       variant: {
@@ -55,19 +52,27 @@ const buttonVariants = cva(
   }
 );
 
-export type ButtonProps = ButtonPrimitive.Props & VariantProps<typeof buttonVariants>;
+export type ButtonProps = ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & {
+  /**
+   * Why this button is disabled, shown on hover. Only for a sentence that says why (a plain label stays a `title`): a
+   * disabled button otherwise takes no pointer events, so its title never shows (GUYI-AI/gugu-dev#2724).
+   */
+  disabledReason?: string;
+};
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { className, variant = 'default', size = 'default', ...props },
+  { className, variant = 'default', size = 'default', disabledReason, ...props },
   ref,
 ) {
+  const explained = props.disabled && disabledReason ? disabledReason : undefined;
   return (
     <ButtonPrimitive
       ref={ref}
       data-slot="button"
       data-variant={variant}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(buttonVariants({ variant, size, className }), explained && 'disabled:pointer-events-auto')}
       {...props}
+      {...(explained ? { title: explained } : {})}
     />
   );
 });

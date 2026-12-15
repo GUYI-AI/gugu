@@ -27,7 +27,7 @@ export function PhoneThinkingOptions({ effortOptions, selectedEffort, defaultEff
     </Button> : items.length > 0 && <div role="radiogroup" aria-label={t('effort')} className="gg-phone-thinking-levels">
       {items.map(([id, option]) => <Button key={id} variant="ghost" size="option" role="radio" aria-checked={id === effective}
         className="gg-aw-choice gg-phone-thinking-choice" disabled={disabled || option.disabled || !onEffortChange}
-        title={option.disabledReason ?? option.description} data-option-id={id}
+        title={option.description} disabledReason={option.disabledReason} data-option-id={id}
         onClick={() => { if (id !== effective) onEffortChange?.(id) }}>
         <span className="gg-aw-choice-radio" data-on={id === effective ? 'true' : undefined}>{id === effective && <Check />}</span>
         <span className="gg-aw-choice-body"><span className="gg-aw-choice-label">{option.name}</span>
