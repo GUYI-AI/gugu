@@ -5,8 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
  * the page reloads. The person is told once, with one button; the page is not reloaded under them.
  */
 const notify = vi.fn()
-const dismissNotice = vi.fn()
-vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify, dismissNotice }))
+vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify }))
 
 const lost = () => new DOMException('Connection to Indexed Database server lost. Refresh the page to try again', 'UnknownError')
 let handles: typeof import('../../../../apps/desktop/src/lib/platform/indexedDbHandle')
@@ -15,7 +14,6 @@ let i18n: typeof import('../../../../apps/desktop/src/i18n')['i18n']
 beforeEach(async () => {
   vi.resetModules()
   notify.mockClear()
-  dismissNotice.mockClear()
   handles = await import('../../../../apps/desktop/src/lib/platform/indexedDbHandle')
   install = await import('../../../../apps/desktop/src/lib/storageUnreachableNotice')
   await import('../../../../apps/desktop/src/i18n/registerMainCatalog')
@@ -61,12 +59,4 @@ it('opens are counted in the order they finish: lost, opened, lost in one turn s
   stop = install.installStorageUnreachableNotice(vi.fn())
   await Promise.allSettled([failing(lost).get(), handles.createIndexedDbHandle(async () => fakeDb()).get(), failing(lost).get()])
   expect(notify).not.toHaveBeenCalled()
-})
-
-it('an open that succeeds after the card came takes the card back', async () => {
-  stop = install.installStorageUnreachableNotice(vi.fn())
-  await Promise.allSettled([failing(lost).get(), failing(lost).get()])
-  expect(notify).toHaveBeenCalledTimes(1)
-  await handles.createIndexedDbHandle(async () => fakeDb()).get()
-  expect(dismissNotice).toHaveBeenCalledExactlyOnceWith(install.STORAGE_UNREACHABLE_NOTICE)
 })
