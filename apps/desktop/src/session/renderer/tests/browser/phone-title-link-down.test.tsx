@@ -247,7 +247,7 @@ it('offers rename and archive only for an owned agent whose profile was read', a
   const draw = (peer_user_id: string) => {
     const room = chat({ id: 'agent-chat', kind: 'dm', peer_user_id })
     return renderWithAppProviders(harness, <LocalizationProvider>
-      <ChatRowContextMenu x={24} y={110} chat={room} onClose={() => {}} onPin={() => {}} onHide={() => {}} onSetNotificationLevel={() => {}} />
+      <ChatRowContextMenu mobile x={24} y={110} chat={room} onClose={() => {}} onPin={() => {}} onHide={() => {}} onSetNotificationLevel={() => {}} />
     </LocalizationProvider>, { chat: { chats: [room] }, contacts: { contacts: [
       owned,
       { id: 'other-a-fixture', type: 'agent', owner_user_id: 'other-user', display_name: '外部助手', avatar: null },
