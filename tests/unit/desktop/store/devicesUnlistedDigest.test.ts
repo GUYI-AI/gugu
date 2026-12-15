@@ -20,6 +20,7 @@ await import('../../../../apps/desktop/src/store/devicesRead')
 ;(await import('../../../../apps/desktop/src/lib/replica')).followRendererSession('SIGNED_IN', 'account-a')
 
 const mocks = vi.hoisted(() => ({
+  account: 'account-a',
   listDevices: vi.fn(),
   rereadMounts: vi.fn(async () => []),
   subscribeAccountRevision: vi.fn<ChatContextValue['subscribeAccountRevision']>(() => () => undefined),
@@ -27,7 +28,7 @@ const mocks = vi.hoisted(() => ({
   identified: new Set<() => void>(),
 }))
 
-vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: 'account-a' } }) }))
+vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: mocks.account } }) }))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: { listDevices: mocks.listDevices } }))
 // The assistant marker's resubscription watch (retiredAssistant, signal tier) rides the account's private bus: no socket in a unit test.
 vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (importOriginal) => ({ ...(await importOriginal<object>()), useRetiredAssistant: () => ({ state: 'value', value: { agentId: null, provisionDeviceId: null }, stale: false, error: null }) }))
@@ -346,7 +347,7 @@ describe('DevicesProvider: online machines without a live list', () => {
     expect(shown('far')).toEqual(['a'])
   })
 
-  // Two heartbeat answers landing out of order: the known limit is one beat back, corrected on the next.
+  // Two heartbeat answers landing out of order: neither steps back from the other.
   const twoReads = async () => {
     await mount(device('far', { last_seen_at: at(0), session_digest: digestOf('a') }))
     const first = holdNextRead(new Map([['far', device('far', { last_seen_at: at(30), session_digest: digestOf('b') })]]))
@@ -366,15 +367,52 @@ describe('DevicesProvider: online machines without a live list', () => {
     expect(shown('far')).toEqual(['c'])
   })
 
-  it('the later heartbeat answer landing first steps back one beat to the earlier one, and the next beat corrects it', async () => {
+  it('the later heartbeat answer landing first is not stepped back by the earlier one', async () => {
     const { first, second } = await twoReads()
     await second.answer()
     expect(shown('far')).toEqual(['c'])
     await first.answer()
-    expect(shown('far')).toEqual(['b'])
-    rows.set('far', device('far', { last_seen_at: at(60), session_digest: digestOf('c') }))
-    await beat()
     expect(shown('far')).toEqual(['c'])
+  })
+
+  it('an earlier answer landing after a later one does not stay once the SSH check takes the machine offline', async () => {
+    vi.stubGlobal('electronAPI', { invoke: vi.fn(async () => ({ ok: false, reason: 'outdated' })), eventOn: () => () => {} })
+    try {
+      const { first, second } = await twoReads()
+      await second.answer()
+      await first.answer()
+      // The version check's read: the machine went offline later; its merge stops the timer and leaves the digest.
+      rows.set('far', device('far', { last_seen_at: at(90), status: 'offline', is_online: false, session_digest: digestOf('c') }))
+      await act(async () => { applyUpgradeEvent({ deviceId: 'far', phase: 'failed' }) })
+      await vi.waitFor(() => expect(readCachedDevices().find((row) => row.device_id === 'far')?.is_online).toBe(false))
+      expect(shown('far')).toEqual(['c'])
+      await beat()
+      expect(shown('far')).toEqual(['c'])
+    } finally {
+      await act(async () => { applyUpgradeEvent({ deviceId: 'far', phase: 'done' }) })
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('a time accepted for one account does not hold back the next account\'s answers', async () => {
+    await mount(device('far', { last_seen_at: at(0), session_digest: digestOf('a') }))
+    rows.set('far', device('far', { last_seen_at: at(60), session_digest: digestOf('a60') }))
+    await beat()
+    expect(shown('far')).toEqual(['a60'])
+    // The next account has a machine with the same id, seen earlier than the time the first account accepted.
+    rows.set('far', device('far', { last_seen_at: at(10), session_digest: digestOf('b10') }))
+    mocks.account = 'account-b'
+    try {
+      await act(async () => { followRendererSession('SIGNED_IN', 'account-b') })
+      await harness.render(createNode(DevicesProvider, {}, createNode(Probe)))
+      await vi.waitFor(() => expect(shown('far')).toEqual(['b10']))
+      rows.set('far', device('far', { last_seen_at: at(30), session_digest: digestOf('b30') }))
+      await beat()
+      expect(shown('far')).toEqual(['b30'])
+    } finally {
+      mocks.account = 'account-a'
+      followRendererSession('SIGNED_IN', 'account-a')
+    }
   })
 
   it('the SSH version check still merges a report whose time does not parse, as before', async () => {
