@@ -79,13 +79,20 @@ const PREVIEW_PINCH_ZOOM = `
   }, true);
 `;
 
+// The selection, again as it changes, as the page scrolls and as the press that made it ends: \`held\` while it is still
+// being made (the host draws no menu over it until then).
 const PREVIEW_SELECTION_SCRIPT = `
-  document.addEventListener('selectionchange', function(){
+  var held = false;
+  function tellSelection(){
     var selection = window.getSelection();
     var text = selection && !selection.isCollapsed && selection.rangeCount ? selection.toString() : '';
     var rect = text && text.length <= 16384 ? selection.getRangeAt(0).getBoundingClientRect() : null;
-    parent.postMessage({ type: '${PREVIEW_SELECTION_MESSAGE_TYPE}', text: rect ? text : '', rect: rect && rect.toJSON() }, '*');
-  });
+    parent.postMessage({ type: '${PREVIEW_SELECTION_MESSAGE_TYPE}', text: rect ? text : '', rect: rect && rect.toJSON(), held: held }, '*');
+  }
+  document.addEventListener('selectionchange', tellSelection);
+  window.addEventListener('scroll', function(){ var selection = window.getSelection(); if (selection && !selection.isCollapsed) tellSelection(); }, { passive: true });
+  document.addEventListener('pointerdown', function(e){ if (e.button === 0) held = true; }, true);
+  document.addEventListener('pointerup', function(){ if (held) { held = false; tellSelection(); } }, true);
 `;
 
 const PREVIEW_LINK_SCRIPT = `

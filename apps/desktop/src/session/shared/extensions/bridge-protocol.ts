@@ -229,7 +229,10 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // The page is told only the one they picked, as `context.device` (absent: this computer). An older host leaves the element empty.
 // 82 (run-script.ts): `gugu.approveScripts` and `gugu.runScript`, with `scripts:run:all-machines`. The person lets a script
 // run by its exact text; it is fed to `bash -s` here or, with `on`, over the SSH path to another machine.
-export const EXTENSION_API_VERSION = 82;
+// 83 (selection-menu-dom.ts): `files.showSelectionBar({ rect, items, onPress } | null)` draws gugu's one selection bar with the
+// page's own buttons (an editor's marks, an App's picks), in the selection menu's look and place, in its stead. An older host
+// has no such member.
+export const EXTENSION_API_VERSION = 83;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
