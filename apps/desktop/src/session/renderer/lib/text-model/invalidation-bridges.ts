@@ -36,12 +36,10 @@ export function wireModelRegistryInvalidation(registry: TextModelRegistry): () =
       for (const uri of registry.findDiskUris({ workspaceId })) {
         refresh(uri);
       }
-      registry.noteDiskChange(workspaceId);
       return;
     }
 
     for (const change of update.changes) {
-      if (change.entryType !== 'directory') registry.noteDiskChange(workspaceId, change.path);
       const uris = diskUrisForFileChange(registry, workspaceId, change);
       for (const uri of uris) {
         refresh(uri);
