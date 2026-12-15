@@ -1,3 +1,4 @@
+import { isImportRecord as isRecord } from '../../lib/import-record';
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { listOrEmpty, lstatOrNull, readPlainFile, readSkillFolder, remoteWhere, sha256, type OutsideRead } from './outside-read';
@@ -12,9 +13,6 @@ import { listOrEmpty, lstatOrNull, readPlainFile, readSkillFolder, remoteWhere, 
  */
 const MAX_JSON = 1024 * 1024;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
 const inside = (root: string, path: string) => {
   const part = relative(root, path);
