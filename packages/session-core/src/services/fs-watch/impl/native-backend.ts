@@ -32,7 +32,6 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
     scope.add(() => watch.dispose());
     if (monitor) scope.add(monitor.follow(() => watch.invalidate()));
     await watch.ready();
-    monitor?.arm();
   };
   // @@@tree-by-directories - Linux can synthesize coarse Git updates from active directories plus nudge.
   // An explicit folder watch promises descendants, so only that named subtree gets a native recursive watch.
@@ -49,10 +48,6 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
 
   return {
     async subscribe(key, sink, scope) {
-      const resync = () => {
-        monitor?.arm();
-        sink.resync();
-      };
       // 单层订阅走 node 的 fs.watch：@parcel/watcher 只会递归,拿它做单层等于把整棵树的
       // 代价付一遍(见 DirectoryWatch 的注释)。
       if (!key.recursive) {
@@ -70,7 +65,9 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
               forwardToTrees(events);
             }
           : sink.events;
-        const directory = (options.directory ?? ((...args) => new DirectoryWatch(...args)))(key.root, deliver, resync, onError);
+        const directory = options.directory
+          ? options.directory(key.root, deliver, sink.resync, onError)
+          : new DirectoryWatch(key.root, deliver, sink.resync, onError, true, monitor?.begin);
         return activate(directory, scope);
       }
       if (byDirectories && key.coarse) {
@@ -89,9 +86,10 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
         key.root,
         key.ignore,
         sink.events,
-        resync,
+        sink.resync,
         onError,
-        options.subscribe
+        options.subscribe,
+        monitor?.begin
       );
       return activate(native, scope);
     },

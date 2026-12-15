@@ -2,6 +2,7 @@ import { existsSync, statSync, watch as fsWatch, type FSWatcher, type Stats } fr
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { IDisposable } from '@gugu/session-shared';
+import type { BeginStream } from './fsevents-daemon';
 import type { WatchEvent } from '../api';
 import { MAX_RESUBSCRIBE_DELAY_MS, RESUBSCRIBE_DELAY_MS } from './native-watch';
 
@@ -36,7 +37,8 @@ export class DirectoryWatch implements IDisposable {
     resync: () => void,
     onError: (context: string, error: unknown) => void,
     /** Record streams fail at a real watch failure; they must never fall back to a retry clock. */
-    private readonly recover = true
+    private readonly recover = true,
+    private readonly beginStream?: BeginStream
   ) {
     this.root = root;
     this.deliver = deliver;
@@ -78,7 +80,12 @@ export class DirectoryWatch implements IDisposable {
   }
 
   private attach(identity: Stats): void {
+    const confirm = this.beginStream?.();
     const watcher = fsWatch(this.root, { recursive: false, persistent: false });
+    try { confirm?.(); } catch (error) {
+      watcher.close();
+      throw error;
+    }
     this.watcher = watcher;
     this.retryAttempts = 0;
     const lost = (error: unknown) => {
@@ -131,6 +138,7 @@ export class DirectoryWatch implements IDisposable {
       this.scheduleReattach();
       return;
     }
+    if (!this.watcher) return;
     // 断开期间的事件是真丢了,只有重列一次才能对上账。
     try {
       this.resync();

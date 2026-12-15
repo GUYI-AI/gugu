@@ -73,7 +73,7 @@ it('shares the daemon observer, rebuilds shallow and recursive streams and relea
   const root = await mkdtemp(join(tmpdir(), 'gugu-daemon-'));
   const scope = createScope({ label: 'daemon' });
   const shallow = scope.child('directory');
-  const observeExit = vi.fn((_exit: () => void) => vi.fn());
+  const observeExit = vi.fn((_exit: () => void) => ({ stop: vi.fn(), check: vi.fn() }));
   const unsubscribe = vi.fn(async () => {});
   const subscribe = vi.fn(async () => ({ unsubscribe }));
   const onError = vi.fn();
@@ -89,7 +89,7 @@ it('shares the daemon observer, rebuilds shallow and recursive streams and relea
     expect(observeExit).toHaveBeenCalledOnce();
     const firstExit = observeExit.mock.calls[0]![0];
     firstExit();
-    expect(observeExit.mock.results[0]!.value).toHaveBeenCalledOnce();
+    expect(observeExit.mock.results[0]!.value.stop).toHaveBeenCalledOnce();
     await vi.waitFor(() => {
       expect(directory.resync).toHaveBeenCalledOnce();
       expect(tree.resync).toHaveBeenCalledOnce();
@@ -103,7 +103,7 @@ it('shares the daemon observer, rebuilds shallow and recursive streams and relea
     expect(directory.events).toHaveBeenCalledExactlyOnceWith([{ kind: 'update', path: join(root, 'new') }]);
     await shallow.dispose();
     firstExit(); // A queued callback cannot retire the new observer.
-    expect(observeExit.mock.results[1]!.value).not.toHaveBeenCalled();
+    expect(observeExit.mock.results[1]!.value.stop).not.toHaveBeenCalled();
     observeExit.mock.calls[1]![0]();
     await vi.waitFor(() => expect(tree.resync).toHaveBeenCalledTimes(2), { timeout: 5000 });
     expect(handles).toHaveLength(2);
@@ -113,18 +113,88 @@ it('shares the daemon observer, rebuilds shallow and recursive streams and relea
     await rm(root, { recursive: true, force: true });
   }
   expect(observeExit).toHaveBeenCalledTimes(3);
-  for (const result of observeExit.mock.results) expect(result.value).toHaveBeenCalledOnce();
+  for (const result of observeExit.mock.results) expect(result.value.stop).toHaveBeenCalledOnce();
   expect(unsubscribe).toHaveBeenCalledTimes(3);
 });
 
-it('reports a missing native module through the worker diagnostic while the directory is readable', async () => {
+it('reports a missing native module and rejects an unprotected subscription', async () => {
   const root = await mkdtemp(join(tmpdir(), 'gugu-no-addon-'));
   const scope = createScope({ label: 'missing addon' });
   const onError = vi.fn();
   const backend = nativeWatchBackend({ observeExit: observeFseventsd(join(root, 'window-controls.node')), onError });
   try {
-    await backend.subscribe({ root, recursive: false, coarse: false, ignore: [] }, { events: vi.fn(), resync: vi.fn() }, scope);
+    await expect(backend.subscribe({ root, recursive: false, coarse: false, ignore: [] },
+      { events: vi.fn(), resync: vi.fn() }, scope)).rejects.toMatchObject({ code: 'MODULE_NOT_FOUND' });
     expect(onError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('fseventsd'), expect.objectContaining({ code: 'MODULE_NOT_FOUND' }));
+  } finally {
+    await scope.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('keeps a shallow watch in recovery while there is no daemon to observe', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gugu-daemon-gap-'));
+  const scope = createScope({ label: 'gap' });
+  const resync = vi.fn(), onError = vi.fn();
+  const absent = new Error('no daemon');
+  let gap = false;
+  const observeExit = vi.fn((_exit: () => void) => {
+    if (gap) throw absent;
+    return { stop: vi.fn(), check: vi.fn() };
+  });
+  const backend = nativeWatchBackend({ observeExit, onError });
+  handles.length = 0;
+  try {
+    await backend.subscribe({ root, recursive: false, coarse: false, ignore: [] }, { events: vi.fn(), resync }, scope);
+    gap = true;
+    observeExit.mock.calls[0]![0]();
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(expect.any(String), absent), { timeout: 5000 });
+    expect(handles).toHaveLength(1);
+    expect(resync).not.toHaveBeenCalled();
+    gap = false;
+    await vi.waitFor(() => expect(resync).toHaveBeenCalledOnce(), { timeout: 5000 });
+    expect(handles).toHaveLength(2);
+  } finally {
+    await scope.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('discards a recursive stream if the replacement daemon also exited while it opened', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gugu-double-exit-'));
+  const scope = createScope({ label: 'double exit' });
+  const history: string[] = [];
+  let pid = 10;
+  const observeExit = vi.fn((_exit: () => void) => {
+    const observed = pid;
+    history.push('observe ' + observed);
+    return {
+      stop: () => history.push('stop ' + observed),
+      check: () => { if (observed !== pid) throw new Error('daemon is gone'); },
+    };
+  });
+  const backend = nativeWatchBackend({
+    observeExit,
+    subscribe: async () => {
+      const opened = pid;
+      history.push('open ' + opened);
+      if (pid === 11) pid = 12; // The exit notification for 11 is still queued.
+      return { unsubscribe: async () => { history.push('close ' + opened); } };
+    },
+  });
+  try {
+    await backend.subscribe({ root, recursive: true, coarse: false, ignore: [] }, {
+      events: vi.fn(), resync: () => history.push('resync ' + pid),
+    }, scope);
+    pid = 11;
+    observeExit.mock.calls[0]![0]();
+    await vi.waitFor(() => expect(history).toContain('resync 12'), { timeout: 5000 });
+    observeExit.mock.calls[1]![0]();
+    expect(history).toEqual([
+      'observe 10', 'open 10', 'stop 10', 'close 10',
+      'observe 11', 'open 11', 'stop 11', 'close 11',
+      'observe 12', 'open 12', 'resync 12',
+    ]);
   } finally {
     await scope.dispose();
     await rm(root, { recursive: true, force: true });

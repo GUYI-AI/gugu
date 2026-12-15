@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import type { IDisposable } from '@gugu/session-shared';
 import parcelWatcher from '@parcel/watcher';
+import type { BeginStream } from './fsevents-daemon';
 import type { WatchEvent } from '../api';
 import { createFseventsSubscribe } from './fsevents-transport';
 
@@ -51,7 +52,8 @@ export class NativeWatch implements IDisposable {
     deliver: (events: WatchEvent[]) => void,
     resync: () => void,
     onError: (context: string, error: unknown) => void,
-    subscribeFn: ParcelSubscribeFn = defaultSubscribeFn
+    subscribeFn: ParcelSubscribeFn = defaultSubscribeFn,
+    private readonly beginStream?: BeginStream
   ) {
     this.root = root;
     this.ignore = ignore;
@@ -88,7 +90,8 @@ export class NativeWatch implements IDisposable {
     const generation = ++this.generation;
     this.activeGeneration = generation;
     const options: parcelWatcher.Options = { ignore: this.ignore };
-    return this.subscribeFn(
+    const confirm = this.beginStream?.();
+    const subscription = await this.subscribeFn(
       this.root,
       (err, events) => {
         if (this.disposed || generation !== this.activeGeneration) return;
@@ -110,6 +113,12 @@ export class NativeWatch implements IDisposable {
       },
       options
     );
+    try { confirm?.(); } catch (error) {
+      this.activeGeneration = 0;
+      await unsubscribeWithinDeadline(subscription, this.root);
+      throw error;
+    }
+    return subscription;
   }
 
   private scheduleResync(): void {
@@ -130,6 +139,8 @@ export class NativeWatch implements IDisposable {
   }
 
   invalidate(): void {
+    if (this.resyncTimer) clearTimeout(this.resyncTimer);
+    this.resyncTimer = null;
     if (this.retryTimer || this.disposed) return;
     if (this.restartPromise) {
       this.retryRequested = true;
@@ -185,6 +196,7 @@ export class NativeWatch implements IDisposable {
     }
     this.retryAttempts = 0;
     if (this.disposed) return false;
+    if (this.retryRequested) return true;
     this.signalResync();
     return false;
   }
