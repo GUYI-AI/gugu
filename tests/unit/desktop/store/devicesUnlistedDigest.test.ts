@@ -11,6 +11,7 @@ import { deviceSessionsOf, liveDeviceSessions, publishDirectoryDevices, retainDe
 import { DEVICE_HEARTBEAT_INTERVAL_MS } from '@gugu/core/shared/enums/deviceModels'
 import type { DeviceSessionSummary } from '@gugu/core/shared/types/chat'
 import { devicesModel, readCachedDevices } from '../../../../apps/desktop/src/store/devicesCache'
+import { applyUpgradeEvent } from '../../../../apps/desktop/src/lib/sshLinkChannel'
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 // The devices read loads its module on first use: loaded here, so its answer lands inside the render's act whatever
 // the machine's load (a first import outlasting act made React warn, which this cell reads as a failure).
@@ -66,6 +67,8 @@ const summary = (conversationId: string): DeviceSessionSummary => ({
   conversationId, projectId: 'p', title: conversationId, harness: 'codex', agentStatus: 'idle', lastInteractedAt: '2026-12-14T00:00:00Z', supported: true,
 } as unknown as DeviceSessionSummary)
 const digestOf = (...ids: string[]) => ids.map(summary)
+/** A server-stamped `last_seen_at`, `n` seconds after the base. */
+const at = (n: number) => new Date(Date.parse('2026-10-27T00:00:00Z') + n * 1000).toISOString()
 /** What every reader of the directory shows for that machine (deviceSessionsOf: the session page, phone, pickers). */
 const shown = (deviceId: string) => {
   const row = seen.find((one) => one.device_id === deviceId)
@@ -196,8 +199,9 @@ describe('DevicesProvider: online machines without a live list', () => {
     expect(mocks.listDevices).not.toHaveBeenCalled()
   })
 
-  // A heartbeat read writes only the digest, only onto a row still here, online and without a live list when it lands:
-  // what landed meanwhile (a removal, going offline, another machine's revision) stays.
+  // A heartbeat read writes only the digest, only onto a row still here, online and without a live list when it lands,
+  // and only from a row no older than the cached one: what landed meanwhile (a removal, going offline, another machine's
+  // revision, a newer digest) stays.
   it('a read on its way does not bring back a machine removed meanwhile', async () => {
     await mount(device('far', { session_digest: digestOf('a') }), device('kept'))
     await act(async () => { listed('kept') })
@@ -272,11 +276,11 @@ describe('DevicesProvider: online machines without a live list', () => {
     await act(async () => { listed('busy', 'x0') })
     let landed = 0
     for (let beatNo = 1; beatNo <= 10; beatNo += 1) {
-      rows.set('far', device('far', { session_digest: digestOf(`a${beatNo}`) }))
+      rows.set('far', device('far', { last_seen_at: at(beatNo), session_digest: digestOf(`a${beatNo}`) }))
       const held = holdNextRead(rows)
       await beat()
       await held.asked
-      rows.set('busy', device('busy', { label: `busy ${beatNo}`, session_digest: digestOf(`x${beatNo}`) }))
+      rows.set('busy', device('busy', { label: `busy ${beatNo}`, last_seen_at: at(beatNo), session_digest: digestOf(`x${beatNo}`) }))
       await act(async () => { await emitDeviceRevision('busy', false) })
       await held.answer()
       if (shown('far')?.[0] === `a${beatNo}`) landed += 1
@@ -284,19 +288,76 @@ describe('DevicesProvider: online machines without a live list', () => {
     expect(landed).toBe(10)
   })
 
-  // The one thing left: an older digest arriving late lands for one beat; the machine is still read, the next beat corrects it.
-  it('an older digest arriving late lands for one beat and the next beat corrects it', async () => {
-    await mount(device('far', { session_digest: digestOf('c') }))
-    rows.set('far', device('far', { session_digest: digestOf('d') }))
+  it('a read on its way does not cover a newer digest a revision brought meanwhile', async () => {
+    await mount(device('far', { last_seen_at: at(0), session_digest: digestOf('a') }))
+    rows.set('far', device('far', { last_seen_at: at(30), session_digest: digestOf('b') }))
     const held = holdNextRead(rows)
     await beat()
     await held.asked
-    rows.set('far', device('far', { session_digest: digestOf('c') }))
+    rows.set('far', device('far', { last_seen_at: at(60), session_digest: digestOf('b', 'c') }))
     await act(async () => { await emitDeviceRevision('far', false) })
-    expect(shown('far')).toEqual(['c'])
     await held.answer()
-    expect(shown('far')).toEqual(['d'])
+    expect(shown('far')).toEqual(['b', 'c'])
+  })
+
+  it('a read on its way does not cover a later row with the same digest it started from', async () => {
+    await mount(device('far', { last_seen_at: at(0), session_digest: digestOf('c') }))
+    rows.set('far', device('far', { last_seen_at: at(30), session_digest: digestOf('d') }))
+    const held = holdNextRead(rows)
     await beat()
+    await held.asked
+    rows.set('far', device('far', { last_seen_at: at(60), session_digest: digestOf('c') }))
+    await act(async () => { await emitDeviceRevision('far', false) })
+    await held.answer()
+    expect(shown('far')).toEqual(['c'])
+  })
+
+  it('a read on its way does not land on a row the SSH version check has since seen later', async () => {
+    vi.stubGlobal('electronAPI', { invoke: vi.fn(async () => ({ ok: false, reason: 'outdated' })), eventOn: () => () => {} })
+    try {
+      await mount(device('far', { last_seen_at: at(0), session_digest: digestOf('a') }))
+      rows.set('far', device('far', { last_seen_at: at(30), session_digest: digestOf('stale') }))
+      const held = holdNextRead(rows)
+      await beat()
+      await held.asked
+      // The version check's own read lands first: a later heartbeat, which it merges (time, status) without the digest.
+      rows.set('far', device('far', { last_seen_at: at(60), session_digest: digestOf('a') }))
+      await act(async () => { applyUpgradeEvent({ deviceId: 'far', phase: 'failed' }) })
+      await vi.waitFor(() => expect(seen.find((row) => row.device_id === 'far')?.last_seen_at).toBe(at(60)))
+      await held.answer()
+      expect(shown('far')).toEqual(['a'])
+    } finally {
+      await act(async () => { applyUpgradeEvent({ deviceId: 'far', phase: 'done' }) })
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('a read on its way does not land on a machine whose live list came meanwhile', async () => {
+    await mount(device('far', { last_seen_at: at(0), session_digest: digestOf('a') }))
+    rows.set('far', device('far', { last_seen_at: at(30), session_digest: digestOf('b') }))
+    const held = holdNextRead(rows)
+    await beat()
+    await held.asked
+    await act(async () => { listed('far', 'live') })
+    await held.answer()
+    expect(shown('far')).toEqual(['live'])
+    // The live list drops: readers fall back to the digest the cache had, not the answer that came while it was listed.
+    await act(async () => { retainDeviceSessions([]) })
+    expect(shown('far')).toEqual(['a'])
+  })
+
+  // What is left: two heartbeat reads answered out of order (the later one with the earlier row) only ever move forward.
+  it('two heartbeat reads answered out of order never step back', async () => {
+    await mount(device('far', { last_seen_at: at(0), session_digest: digestOf('a') }))
+    const first = holdNextRead(new Map([['far', device('far', { last_seen_at: at(60), session_digest: digestOf('c') })]]))
+    await beat()
+    await first.asked
+    const second = holdNextRead(new Map([['far', device('far', { last_seen_at: at(30), session_digest: digestOf('b') })]]))
+    await beat()
+    await second.asked
+    await second.answer()
+    expect(shown('far')).toEqual(['b'])
+    await first.answer()
     expect(shown('far')).toEqual(['c'])
   })
   it('has no timer and no request when every online machine has its live list', async () => {

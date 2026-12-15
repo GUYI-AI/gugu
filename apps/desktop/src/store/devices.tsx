@@ -53,11 +53,16 @@ const sshVersionReports = replica({
 
 /**
  * @@@unlisted-digest - 在线、但这里读的是它心跳摘要的机器(连不上、第一份列表没到、读失败;unlistedOnline):摘要没人推,
- * 每个心跳周期重读这几台,**只取摘要**,只写到落下那一刻仍在这里、仍在线的那几行上。不加行、不删行、不碰别的字段
- * (在线与否、名字、能力由修订读负责),所以在途时落下的修订、移除、下线都不会被这份回包盖回去。在途时读到了实时列表的
- * 那台照样写:读者那时读实时列表,不读摘要。
- * 残留:在线期间一份较旧的摘要晚到会落一拍,机器还在其中,下一拍纠正。
+ * 每个心跳周期重读这几台,**只取摘要**,只写到落下那一刻仍在线、仍没有实时列表(同一个 unlistedOnline)的已有行上,
+ * 且回包那一行不比缓存里的旧(last_seen_at:服务端随心跳和摘要同一次写下)。不加行、不删行、不碰别的字段
+ * (在线与否、名字、能力由修订读负责),所以在途时落下的修订、移除、下线、更新的摘要都不会被这份回包盖回去。
+ * 残留:两次定时读之间服务端乱序(后发出的读拿到更早的行)时会落一拍旧摘要,下一拍纠正。
  */
+/** Server-stamped `last_seen_at`: `a` was written before `b`. */
+function seenBefore(a: Pick<Device, 'last_seen_at'>, b: Pick<Device, 'last_seen_at'>): boolean {
+  return Date.parse(a.last_seen_at) < Date.parse(b.last_seen_at)
+}
+
 async function readUnlistedDigests(): Promise<void> {
   const ids = unlistedOnline(readDirectoryDevices(), liveDeviceSessions())
   if (ids.length === 0) return
@@ -71,13 +76,14 @@ async function readUnlistedDigests(): Promise<void> {
     if (!isLocalDeviceUnidentified(err) && !isLifecycleCancellation(err)) devicesLog.warn({ err: err instanceof Error ? err.message : String(err) }, 'read unlisted digests failed')
     return
   }
-  const digests = new Map(listed.flatMap((row) => row.session_digest === undefined ? [] : [[row.device_id, row.session_digest] as const]))
+  const read = new Map(listed.map((row) => [row.device_id, row] as const))
+  const unlisted = new Set(unlistedOnline(readDirectoryDevices(), liveDeviceSessions()))
   let changed = false
   const rows = readCachedDevices().map((row) => {
-    const digest = digests.get(row.device_id)
-    if (!digest || !row.is_online) return row
+    const answer = read.get(row.device_id)
+    if (!answer?.session_digest || !row.is_online || !unlisted.has(row.device_id) || seenBefore(answer, row)) return row
     changed = true
-    return { ...row, session_digest: digest }
+    return { ...row, session_digest: answer.session_digest }
   })
   if (changed) cache.set(rows)
 }
@@ -203,7 +209,7 @@ export function DevicesProvider({ children, active = true }: { children: React.R
     const newer = new Map(heartbeats.map(row => [row.device_id, row]))
     const rows = current.map(device => {
       const report = newer.get(device.device_id)
-      if (!report || Date.parse(report.last_seen_at) <= Date.parse(device.last_seen_at)) return device
+      if (!report || !seenBefore(device, report)) return device
       // Keep concurrent edits and the projects read separately from this heartbeat.
       return { ...device, last_seen_at: report.last_seen_at, status: report.status, is_online: report.is_online, capabilities: report.capabilities }
     })
