@@ -1,14 +1,12 @@
 import { agentHomeOperationSchema } from '@gugu/session-core/workspace-server/agent-config'
 import { AGENT_HOME_CALL, ATTACH_EXIT } from '../foundation/server/attach-protocol'
-import { accountRequestError, callAccountProcess } from './account-call'
-import { readServerAccount } from './server-layout'
+import { accountRequestError, callAccountProcess, cliAccount } from './account-call'
 
 const usage = 'Usage: gugu-server agent-home status | import <provider> [--groups settings,mcp,...] | skip <provider>'
 
 export async function runAgentHome(
   args: readonly string[],
   io: { stdout: NodeJS.WritableStream; stderr: NodeJS.WritableStream } = process,
-  deps = { account: readServerAccount, call: callAccountProcess },
 ): Promise<number> {
   const [action, providerId, option, value]: readonly (string | undefined)[] = args
   if (action === '--help' || action === '-h') { io.stdout.write(`${usage}\n`); return 0 }
@@ -19,13 +17,13 @@ export async function runAgentHome(
   const request = agentHomeOperationSchema.safeParse({ action, providerId, groups: groups?.split(',') })
   if (!validLength || !request.success) { io.stderr.write(`${usage}\n`); return 2 }
 
-  const account = deps.account()
+  const account = cliAccount()
   const accountError = accountRequestError(account, process.env.GUGU_SERVER_ACCOUNT?.trim() ?? null)
   if (accountError || !account) {
     io.stderr.write(`${accountError} Run gugu-server login and gugu-server start.\n`)
     return ATTACH_EXIT.notSignedIn
   }
-  const outcome = await deps.call(account, { type: AGENT_HOME_CALL, payload: request.data })
+  const outcome = await callAccountProcess(account, { type: AGENT_HOME_CALL, payload: request.data })
   if ('code' in outcome) { io.stderr.write(`${outcome.message}\n`); return outcome.code }
   let response: { result?: unknown; error?: { message?: string } }
   try { response = JSON.parse(outcome.reply.toString('utf8')) }

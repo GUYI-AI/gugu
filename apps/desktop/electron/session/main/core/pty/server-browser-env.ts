@@ -10,7 +10,7 @@
  *  · 不冒名 xdg-open:Node 的 `open` 包(自带的 xdg-open)、`vite --open`、gh、Python / Rust 的 webbrowser 都认 `$BROWSER`;
  *    直接 exec xdg-open 的程序在 server 上找不到它,自己把网址打印出来。
  *
- * 只在 server 模式装;桌面版本机的 agent 本来就在人眼前,`BROWSER` 不动。
+ * 账号进程监听成功才装。桌面账号没有独立部署的 server，命令行直接继承同一个套接字。
  */
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -21,7 +21,7 @@ const BROWSER_HELPER = 'gugu-browser';
 /** 旧版装过的冒名 xdg-open:启动时删掉(gugu-node 把这个目录放在 PATH 上)。 */
 const RETIRED_XDG_OPEN = 'xdg-open';
 
-type Helpers = { dir: string; account: string };
+type Helpers = { dir: string; account: string; socket?: string };
 let helpers: Helpers | null = null;
 
 export function setServerBrowserHelpers(next: Helpers | null): void {
@@ -40,6 +40,7 @@ export function sessionBrowserEnv(sessionId: string): Record<string, string> {
   return {
     BROWSER: path.join(helpers.dir, BROWSER_HELPER),
     GUGU_SERVER_ACCOUNT: helpers.account,
+    ...(helpers.socket ? { GUGU_DEVICE_KIND: 'desktop', GUGU_ACCOUNT_SOCKET: helpers.socket } : {}),
     GUGU_TASK_ID: sessionId,
   };
 }
@@ -121,6 +122,7 @@ function sameContent(file: string, body: string, fsImpl: HelperFs): boolean {
 export function installServerBrowserHelpers(options: {
   serverHome: string;
   account: string;
+  socket?: string;
   /** 开发构建的起法(没有 current/bin/gugu-server 时用)。 */
   fallbackLauncher: readonly string[];
   fsImpl?: HelperFs;
@@ -131,6 +133,6 @@ export function installServerBrowserHelpers(options: {
   const launcher = fsImpl.existsSync(installed) ? [installed] : options.fallbackLauncher;
   writeHelperScripts(dir, browserHelperScripts(launcher), fsImpl);
   fsImpl.rmSync(path.join(dir, RETIRED_XDG_OPEN), { force: true });
-  setServerBrowserHelpers({ dir, account: options.account });
+  setServerBrowserHelpers({ dir, account: options.account, socket: options.socket });
   return dir;
 }

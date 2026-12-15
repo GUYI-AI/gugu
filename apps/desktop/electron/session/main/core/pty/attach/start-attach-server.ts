@@ -12,7 +12,7 @@ import { AGENT_HOME_CALL, HOST_RESUME_CALL, OPEN_EXTERNAL_CALL } from './attach-
  * #6264 会话里的程序要「打开网页」:装上助手脚本(`$BROWSER`),之后起的会话进程都带上(server-browser-env.ts);
  * 脚本经这个套接字把网址交回来(remote-open-external.ts)。装不上只少了这一样,响亮记一笔、不挡别的。
  */
-function installBrowserHelpers(): void {
+function installBrowserHelpers(socket: string): void {
   const serverHome = process.env.GUGU_SERVER_HOME;
   const account = process.env.GUGU_SERVER_ACCOUNT;
   if (!serverHome || !account) return;
@@ -20,7 +20,8 @@ function installBrowserHelpers(): void {
     const dir = installServerBrowserHelpers({
       serverHome,
       account,
-      fallbackLauncher: [process.execPath, ...(process.argv[1] ? [process.argv[1]] : [])],
+      socket: process.env.GUGU_DEVICE_KIND === 'desktop' ? socket : undefined,
+      fallbackLauncher: [...(process.versions.electron ? ['env', 'ELECTRON_RUN_AS_NODE=1'] : []), process.execPath, ...(process.argv[1] ? [process.argv[1]] : [])],
     });
     log.info('server: browser helpers installed', { dir });
   } catch (error) {
@@ -34,11 +35,10 @@ function installBrowserHelpers(): void {
  * @param options.link 设备连接(远程 SSH 的机器上桌面与它之间的一切):由主进程装配 —— 它手里有与云端设备 RPC
  *   同一张处理表(经会话页桥建),这里只负责把连接交给它。不给 = 不接设备连接。
  */
-export function startSessionPtyAttachServer(dataDir: string, options: { link?: AttachDeps['link']; resume?: (suspendedSince?: number) => void; timeZone?: (context: unknown) => void; serverUpdate?: (type: string, payload: unknown) => unknown } = {}) {
-  installBrowserHelpers();
-  return startPtyAttachServer(dataDir, {
+export async function startSessionPtyAttachServer(dataDir: string, options: { link?: AttachDeps['link']; resume?: (suspendedSince?: number) => void; timeZone?: (context: unknown) => void; serverUpdate?: (type: string, payload: unknown) => unknown } = {}) {
+  const listening = await startPtyAttachServer(dataDir, {
     warn: (message, fields) => log.warn(message, fields),
-    // 一问一答只接这台机器上的程序「打开网页」(只走本机套接字);桌面与这台机器之间的一切走设备连接(link)。
+    // 本机 CLI 的单次请求走 call，设备连接走 link。
     call: async (type, payload) => {
       if (SERVER_UPDATE_CONTROL_RPCS.has(type) && options.serverUpdate) return options.serverUpdate(type, payload);
       if (type === HOST_RESUME_CALL && options.resume) {
@@ -68,4 +68,6 @@ export function startSessionPtyAttachServer(dataDir: string, options: { link?: A
     },
     ...(options.link ? { link: options.link } : {}),
   });
+  installBrowserHelpers(listening.socketPath);
+  return listening;
 }

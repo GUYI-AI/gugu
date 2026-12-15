@@ -29,6 +29,8 @@ import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
 import { grantIfSignedOut, followDesktopControl, reportServingToWindow, signOutStored } from './server/desktop-account-control'
+import { isDesktopCli } from './server/account-call'
+import { upgradeDesktopAccounts } from './sessionpage/desktop-account-upgrade'
 import { accountServing } from './account-ready'
 
 configureNodeNetwork()
@@ -63,11 +65,12 @@ process.env.GUGU_SERVER_MODE = '1'
 // Even login without main needs the correct device tier. Preserve explicit developer overrides.
 declare const __GUGU_TIER__: string
 if (!process.env.GUGU_TIER) process.env.GUGU_TIER = __GUGU_TIER__
+const desktopCli = isDesktopCli(process.env) && ['link', 'agent-home', 'resume', 'open-url'].includes(process.argv[2])
 const serverHome = resolveServerHome()
 process.env.GUGU_SERVER_HOME = serverHome
 // Protect server data without changing the umask inherited by agents working in user projects.
 try {
-  ensurePrivateDir(serverHome)
+  if (!desktopCli) ensurePrivateDir(serverHome)
 } catch (error) {
   stderr(`[server] 数据目录 ${serverHome} 不能用:${error instanceof Error ? error.message : String(error)}`)
   process.exit(1)
@@ -207,13 +210,16 @@ function prepareRuntimeInstallation(): void {
 }
 
 /** Both run and the deployed supervisor's boot probe enter this exact account body. */
-async function runAccount(userId: string, directory: string, kind: DeviceKind, dataDir = path.join(directory, 'data')): Promise<void> {
+async function runServerAccount(userId: string, directory: string): Promise<void> {
   if (!fs.statSync(directory).isDirectory()) throw new Error(`Account directory is unavailable: ${directory}`)
-  applyAccountEnv(userId, process.env, directory, dataDir)
-  // @@@device-kind (device-kind.ts): this entry declares what device the account's process is, before main loads.
-  process.env.GUGU_DEVICE_KIND = kind
+  applyAccountEnv(userId, process.env, directory)
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_RECEIPT), { force: true })
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_PENDING), { force: true })
+  await runAccount('server', path.join(directory, 'data'))
+}
+
+async function runAccount(kind: DeviceKind, dataDir: string): Promise<void> {
+  process.env.GUGU_DEVICE_KIND = kind
   ensureCaBundleForChildren(dataDir)
   await import('./main')
 }
@@ -261,7 +267,7 @@ async function runServerSupervisor(): Promise<void> {
   await runSingleServer(() => {
     tightenOwnTree()
     prepareRuntimeInstallation()
-  }, (userId, directory) => runAccount(userId, directory, 'server'))
+  }, runServerAccount)
 }
 
 async function runDeployedAccount(args: string[]): Promise<void> {
@@ -271,7 +277,7 @@ async function runDeployedAccount(args: string[]): Promise<void> {
     stderr(`没有这个账号:${userId ?? '(未指定)'}`)
     process.exit(2)
   }
-  await runAccount(userId, path.join(serverHome, 'accounts', userId), 'server')
+  await runServerAccount(userId, path.join(serverHome, 'accounts', userId))
 }
 
 /**
@@ -293,7 +299,6 @@ async function runDeployedAccount(args: string[]): Promise<void> {
 const WINDOW_REPORT_FD = 3
 
 async function runDesktopAccount(): Promise<void> {
-  const { redeemDesktopGrant } = await import('./server/server-login')
   const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })[Symbol.asyncIterator]()
   const first = await lines.next()
   if (first.done) throw new Error('desktop-account: the window sent nothing')
@@ -304,6 +309,14 @@ async function runDesktopAccount(): Promise<void> {
   }
   const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
   serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
+  const previousHome = process.env.GUGU_HOME
+  applyAccountEnv(input.account, process.env, input.directory, input.directory)
+  try {
+    await upgradeDesktopAccounts(serverHome, input.account, input.directory, previousHome)
+  } catch (error) {
+    await reportServingToWindow(Promise.resolve({ ready: false, error: error instanceof Error ? error.message : String(error) }), report)
+    throw error
+  }
   ensurePrivateDir(input.directory)
   const grant = await grantIfSignedOut(lines, input.directory, report)
   // No grant came (the window went away): nothing is open yet (main has not loaded).
@@ -311,10 +324,10 @@ async function runDesktopAccount(): Promise<void> {
   void followDesktopControl(lines, stopAccountProcess)
   void reportServingToWindow(accountServing(), report)
   if (grant) {
-    applyAccountEnv(input.account, process.env, input.directory, input.directory)
+    const { redeemDesktopGrant } = await import('./server/server-login')
     await redeemDesktopGrant(grant, input.account, input.directory)
   }
-  await runAccount(input.account, input.directory, 'desktop', input.directory)
+  await runAccount('desktop', input.directory)
 }
 
 /** `key` null: the sign-out process (`signOut: true`), which opens nothing and so needs no key. */
@@ -530,7 +543,7 @@ const commands = new Map<string, (args: string[]) => void | Promise<void>>([
 async function runCommand(command: string | undefined, args: string[]): Promise<void> {
   if (['start', 'run-account', 'login', 'logout', 'unregister', 'revoke-login', 'resume', 'match-version'].includes(command ?? '')
     || (command === 'service' && args[0] === 'install')) {
-    prepareRuntimeInstallation()
+    if (!desktopCli) prepareRuntimeInstallation()
   }
   const handler = commands.get(command ?? 'run')
   if (handler) return handler(args)

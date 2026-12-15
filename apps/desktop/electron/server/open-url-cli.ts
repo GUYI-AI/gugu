@@ -13,8 +13,7 @@
  * ⚠️ 只在 CLI 里跑:不碰 electron、不加载主进程,起得快。
  */
 import { ATTACH_EXIT, OPEN_EXTERNAL_CALL } from '../foundation/server/attach-protocol'
-import { callAccountProcess, accountRequestError } from './account-call'
-import { readServerAccount } from './server-layout'
+import { callAccountProcess, accountRequestError, cliAccount } from './account-call'
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 
@@ -48,8 +47,6 @@ export async function runOpenUrl(
   deps: {
     env?: NodeJS.ProcessEnv
     cwd?: () => string
-    account?: typeof readServerAccount
-    call?: typeof callAccountProcess
   } = {},
 ): Promise<number> {
   const env = deps.env ?? process.env
@@ -61,13 +58,13 @@ export async function runOpenUrl(
   const fallback = (why: string) => {
     io.stderr.write(`${why}\n  ${parsed.target}\n`)
   }
-  const account = (deps.account ?? readServerAccount)()
+  const account = cliAccount(env)
   const accountError = accountRequestError(account, parsed.account)
   if (accountError || !account) {
     fallback('咕咕:无法转到你的电脑上打开,请手动打开此地址 / Gugu could not open this on your computer. Open it manually:')
     return ATTACH_EXIT.notSignedIn
   }
-  const outcome = await (deps.call ?? callAccountProcess)(account, {
+  const outcome = await callAccountProcess(account, {
     type: OPEN_EXTERNAL_CALL,
     payload: { target: parsed.target, cwd: (deps.cwd ?? process.cwd)(), sessionId: env.GUGU_TASK_ID ?? '' },
   })

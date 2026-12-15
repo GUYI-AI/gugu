@@ -1,6 +1,5 @@
 import { ATTACH_EXIT, HOST_RESUME_CALL } from '../foundation/server/attach-protocol'
-import { callAccountProcess, accountRequestError } from './account-call'
-import { readServerAccount } from './server-layout'
+import { callAccountProcess, accountRequestError, cliAccount } from './account-call'
 import { ownerTimeZoneFromEnvironment } from './owner-timezone'
 
 /** Controller -> local account socket. No remote device action, process restart,
@@ -8,7 +7,7 @@ import { ownerTimeZoneFromEnvironment } from './owner-timezone'
 export async function runResume(
   args: readonly string[],
   io: { stdout: NodeJS.WritableStream; stderr: NodeJS.WritableStream } = process,
-  deps = { account: readServerAccount, call: callAccountProcess },
+  deps = { account: cliAccount, call: callAccountProcess },
 ): Promise<number> {
   const rest = [...args]
   let requested: string | null = null

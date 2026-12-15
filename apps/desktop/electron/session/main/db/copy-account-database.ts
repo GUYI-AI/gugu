@@ -31,7 +31,7 @@ function keepKey(key: string, value: string, account: string | undefined, keep: 
 
 // Copy only attributable rows. Unscoped queues, secrets and caches stay in the original. The palette and workspace
 // indexes rebuild on boot without their version keys. Session text search has a separate index with its own version.
-function copyRows(source: Database.Database, dest: Database.Database, account?: string) {
+function copyRows(source: Database.Database, dest: Database.Database, connections: boolean, account?: string) {
   const has = (name: string) => source.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(name);
   function copy(name: string, condition: string) {
     if (!/^[a-z_]+$/.test(name)) throw new Error('Unexpected session table during upgrade');
@@ -44,7 +44,12 @@ function copyRows(source: Database.Database, dest: Database.Database, account?: 
   }
   copy('sessions', 'belongs(id)');
   for (const table of messageTables(source)) copy(table, 'account_id = current_account()');
-  if (has('kv')) copy('kv', 'keep_key(key, value)');
+  if (has('kv')) copy('kv', connections ? "keep_key(key, value) OR key GLOB 'agent-home-upgrade:*'" : 'keep_key(key, value)');
+  // The first account inherits the installed CLI connections. Copy their sealed values by reference only.
+  if (connections && has('provider_accounts')) {
+    copy('provider_accounts', "provider_id GLOB 'harness:*' OR provider_id = 'models:custom'");
+    if (has('app_secrets')) copy('app_secrets', 'key IN (SELECT credential_ref FROM main.provider_accounts)');
+  }
   for (const table of ['__drizzle_migrations', 'app_settings']) if (has(table)) copy(table, '1');
   if (has('projects')) {
     copy('projects', 'id IN (SELECT project_id FROM main.sessions)');
@@ -72,7 +77,7 @@ function copyRows(source: Database.Database, dest: Database.Database, account?: 
 
 /** @@@account-snapshot - Read the shared SQLite store including committed WAL pages, and build a fresh file.
  * Recreate indexes and triggers after loading rows so the copy never fires activity, publication or indexing hooks. */
-export function copyAccountDatabase(source: Database.Database, path: string, ids: string[], account?: string) {
+export function copyAccountDatabase(source: Database.Database, path: string, ids: string[], account?: string, connections = false) {
   const dest = new Database(path);
   try {
     const keep = new Set(ids);
@@ -87,7 +92,7 @@ export function copyAccountDatabase(source: Database.Database, path: string, ids
       ORDER BY s.rowid`).all() as { type: string; sql: string }[];
     dest.transaction(() => {
       for (const item of schema) if (item.type === 'table') dest.exec(item.sql);
-      copyRows(source, dest, account);
+      copyRows(source, dest, connections, account);
       for (const item of schema) if (item.type !== 'table') dest.exec(item.sql);
       dest.pragma(`user_version = ${Number(source.pragma('user_version', { simple: true }))}`);
       if (account && dest.prepare('SELECT count(*) FROM main.sessions').pluck().get() !== ids.length) {

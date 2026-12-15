@@ -4,12 +4,20 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { applyMigrations, bundledMigrations, initializeDatabase } from './initialize';
+import { upgradeDesktopAccounts } from '../../../sessionpage/desktop-account-upgrade';
 import { rosterCases } from './tests/migrations/0033_roster_fixtures';
 
-const state = vi.hoisted(() => ({ root: '', owner: null as string | null, fail: '' }));
+const state = vi.hoisted(() => ({ root: '', owner: null as string | null, fail: '', opened: [] as string[] }));
+vi.mock('better-sqlite3', async (original) => {
+  const { default: Sqlite } = await original<{ default: typeof Database }>();
+  return { default: new Proxy(Sqlite, { construct(target, args) {
+    state.opened.push(args[0]);
+    return Reflect.construct(target, args);
+  } }) };
+});
 vi.mock('electron', () => ({ app: { getPath: () => state.root } }));
 vi.mock('@gugu/core', async () => ({
-  readDeviceRuntimeOwner: () => state.owner, agentsFile: () => join(state.root, 'agents.json'),
+  readDeviceRuntimeOwner: () => state.owner, agentsFile: (env?: NodeJS.ProcessEnv) => join(env?.GUGU_HOME ?? state.root, 'agents.json'),
   agentOwnerUserId: (await import('@gugu/core/local/state/agentOwner')).agentOwnerUserId,
 }));
 vi.mock('node:fs', async (original) => {
@@ -128,11 +136,14 @@ it('keeps session data at the userData root in a process started for one account
 // One database is never open in two processes: a window whose accounts run in their own processes opens none, while
 // the account process it starts (GUGU_SERVER_ACCOUNT) keeps its own.
 it('opens no session data in a window whose accounts run in their own processes', async () => {
+  legacy(['a'], [['a', 'A']]);
+  state.opened.length = 0;
   vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
   vi.resetModules();
   state.owner = 'A';
   const host = await import('./session-data-dir');
   expect(() => host.sessionDataDir()).toThrow('opens no session data of its own');
+  expect(state.opened).toEqual([]);
   expect(existsSync(join(state.root, 'accounts'))).toBe(false);
   vi.stubEnv('GUGU_SERVER_ACCOUNT', 'A');
   vi.resetModules();
@@ -224,4 +235,81 @@ it.each(rosterCases)('partitions the $spelling roster before the naming migratio
     const line = JSON.parse(readFileSync(join(dir, 'session-journal', id + '.jsonl'), 'utf8'));
     expect(line.turn.items[0].text).toBe('history-' + id);
   }
+});
+
+function desktop(account: string, previousHome = state.root) {
+  const directory = join(state.root, 'accounts', account);
+  return upgradeDesktopAccounts(join(state.root, 'account-processes'), account, directory, previousHome);
+}
+
+it('partitions one shared store under concurrent account starts and pins CLI connections to the first account', async () => {
+  legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
+  const old = new Database(join(state.root, 'gugu4.db'));
+  old.exec(`INSERT INTO provider_accounts (id, provider_id, account_id, credential_ref, created_at, updated_at) VALUES
+    ('c', 'harness:codex', 'work', 'sub', 1, 1), ('m', 'models:custom', 'custom', 'ref', 1, 1),
+    ('x', 'other', 'other', 'other', 1, 1);
+    INSERT INTO app_secrets VALUES ('ref', 'sealed'), ('other', 'unrelated');
+    INSERT INTO kv (key, value) VALUES ('agent-home-upgrade:providers', '["codex"]');`);
+  old.close();
+  const managed = join(state.root, 'agent-homes', 'codex');
+  const connections = join(state.root, 'harness-connections', 'codex');
+  for (const root of [managed, connections]) {
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, 'fixture'), 'first');
+  }
+  state.opened.length = 0;
+  await Promise.all([desktop('B'), desktop('A')]);
+  expect(state.opened.filter(path => path === join(state.root, 'gugu4.db'))).toHaveLength(1);
+  const summary = join(state.root, 'account-processes', 'legacy-session-data', 'summary.json');
+  expect(JSON.parse(readFileSync(summary, 'utf8')).accounts).toEqual(['B', 'A']);
+  for (const account of ['A', 'B']) {
+    const dir = join(state.root, 'accounts', account);
+    const roster = JSON.parse(readFileSync(join(dir, 'home', 'agents.json'), 'utf8'));
+    expect(roster.agents.map((agent: { cache: unknown }) => agent.cache)).toEqual([
+      { emdash_session_id: account.toLowerCase(), sessionpage_owner_user_id: account },
+    ]);
+    const db = new Database(join(dir, 'gugu4.db'), { readonly: true });
+    try {
+      expect(db.prepare('SELECT id FROM sessions').pluck().all()).toEqual([account.toLowerCase()]);
+      expect(db.prepare('SELECT id FROM provider_accounts ORDER BY id').pluck().all()).toEqual(account === 'B' ? ['c', 'm'] : []);
+      expect(db.prepare('SELECT key FROM app_secrets').pluck().all()).toEqual(account === 'B' ? ['ref'] : []);
+      expect(db.prepare("SELECT count(*) FROM kv WHERE key LIKE 'agent-home-upgrade:%'").pluck().get()).toBe(account === 'B' ? 1 : 0);
+    } finally { db.close(); }
+    for (const root of [join(dir, 'home', 'agent-homes'), join(dir, 'harness-connections')]) {
+      expect(existsSync(join(root, 'codex', 'fixture'))).toBe(account === 'B');
+    }
+  }
+  writeFileSync(join(state.root, 'agents.json'), 'must never be read again');
+  await desktop('A');
+});
+
+it('upgrades just the homes beside existing account databases and resumes an interrupted publish under another owner', async () => {
+  const home = join(state.root, 'legacy');
+  mkdirSync(home);
+  const cache = rosterCases[1].cache;
+  const roster = JSON.stringify({ agents: [{ cache }, { ownerId: 'B' }, { name: 'unknown' }] });
+  writeFileSync(join(home, 'agents.json'), roster);
+  const dir = join(state.root, 'accounts', 'B');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'gugu4.db'), 'already split');
+  state.fail = join(dir, 'home');
+  await expect(desktop('A', home)).rejects.toThrow('interrupted');
+  expect(existsSync(join(state.root, 'account-processes', 'legacy-session-data'))).toBe(false);
+  state.fail = '';
+  await desktop('B', home);
+  expect(readFileSync(join(dir, 'gugu4.db'), 'utf8')).toBe('already split');
+  expect(readFileSync(join(home, 'agents.json'), 'utf8')).toBe(roster);
+  const rows = (id: string) => JSON.parse(readFileSync(join(state.root, 'accounts', id, 'home', 'agents.json'), 'utf8')).agents;
+  expect(rows('A')).toEqual([{ cache: rosterCases[0].cache }]);
+  expect(rows('B')).toEqual([{ ownerId: 'B' }]);
+});
+
+it('leaves existing private homes and the originals untouched on conflict', async () => {
+  const home = join(state.root, 'accounts', 'A', 'home');
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, 'agents.json'), 'private');
+  writeFileSync(join(state.root, 'agents.json'), JSON.stringify({ agents: [{ ownerId: 'A' }] }));
+  await expect(desktop('A')).rejects.toThrow('would overwrite');
+  expect(readFileSync(join(home, 'agents.json'), 'utf8')).toBe('private');
+  expect(existsSync(join(state.root, '.session-upgrade'))).toBe(false);
 });

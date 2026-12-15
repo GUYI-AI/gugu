@@ -5,7 +5,8 @@
  * 起它,它把自己的标准输入输出**原样**接到这个账号的 attach 套接字上(先发一帧 L 打招呼,见 attach-protocol.ts)。
  * 之后桌面与账号进程直接说帧,这里只搬字节,不解析 —— 一条连接一直开着,上面并发多问、推送事件。
  *
- * 标准输出:先是一行 LINK_READY_MARK(之前的任何字节是用户 rc 打的,桌面丢掉),之后全是二进制帧。
+ * 桌面会话里的命令继承账号进程已经监听的套接字，只说帧，不登记 SSH，也不等部署服务重启。
+ * SSH 标准输出:先是一行 LINK_READY_MARK(之前的任何字节是用户 rc 打的,桌面丢掉),之后全是二进制帧。
  *
  * --adopt-ssh:装这台机器的那台桌面接上来时带着。这个账号还没记「是怎么登上的」(老版本装的)就记成远程 SSH ——
  *   设备列表据此标它的连法、机器上限据此不把它算进远程隧道那一档。已经记着的不改(见 server-layout.writeServerConnectVia)。
@@ -33,11 +34,10 @@ import {
   LINK_PROTOCOL_MISMATCH_MARK,
   LINK_READY_MARK,
   parseJson,
-  ptyAttachSocketPath,
   type AttachError,
 } from '../foundation/server/attach-protocol'
-import { describeConnectError, accountRequestError } from './account-call'
-import { readServerAccount, writeServerConnectVia, type ServerAccount } from './server-layout'
+import { describeConnectError, accountRequestError, cliAccount, cliSocket } from './account-call'
+import { writeServerConnectVia, type ServerAccount } from './server-layout'
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 
@@ -115,7 +115,7 @@ export async function runLink(
   args: readonly string[],
   io: Io = process,
   deps: {
-    account?: () => ServerAccount | null
+    account?: typeof cliAccount
     adopt?: (account: ServerAccount) => void
     connect?: (socketPath: string) => net.Socket
     retryWhileWaiting?: RetryWhileWaiting
@@ -127,13 +127,18 @@ export async function runLink(
     io.stderr.write(`${parsed.error}\n`)
     return LINK_EXIT.usage
   }
-  const account = (deps.account ?? readServerAccount)()
+  const account = (deps.account ?? cliAccount)()
   const accountError = accountRequestError(account, parsed.account)
   if (accountError || !account) {
     io.stderr.write(`${accountError}\n`)
     return LINK_EXIT.notSignedIn
   }
+  const local = 'socket' in account
   if (parsed.adoptSsh) {
+    if (local) {
+      io.stderr.write('A desktop account cannot be adopted over SSH.\n')
+      return LINK_EXIT.usage
+    }
     try {
       const adopt = deps.adopt ?? ((a: ServerAccount) => void writeServerConnectVia(a.dataDir, 'ssh', { onlyIfUnknown: true }))
       adopt(account)
@@ -144,7 +149,7 @@ export async function runLink(
   }
 
   return new Promise<number>((resolve) => {
-    const socketPath = ptyAttachSocketPath(account.dataDir)
+    const socketPath = cliSocket(account)
     const connect = deps.connect ?? ((p) => net.connect(p))
     let socket: net.Socket | null = null
     let acked = false
@@ -220,7 +225,7 @@ export async function runLink(
         acked = true
         stopWaiting()
         pending = Buffer.alloc(0)
-        io.stdout.write(`\n${LINK_PROTOCOL_MARK} ${REMOTE_PROTOCOL_VERSION}\n${LINK_READY_MARK}\n`)
+        if (!local) io.stdout.write(`\n${LINK_PROTOCOL_MARK} ${REMOTE_PROTOCOL_VERSION}\n${LINK_READY_MARK}\n`)
         if (ack.rest.length) io.stdout.write(ack.rest)
         io.stdin.on('data', (data: Buffer | string) => {
           if (!current.write(typeof data === 'string' ? Buffer.from(data, 'utf8') : data)) {
@@ -238,7 +243,7 @@ export async function runLink(
         socket = null
         if (!error) return notRunning('账号进程没有应答就断开了')
         current.destroy()
-        if (error.code && NOT_LISTENING.has(error.code)) return waitForServer(error)
+        if (!local && error.code && NOT_LISTENING.has(error.code)) return waitForServer(error)
         notRunning(describeConnectError(error, account.email))
       }
       current.on('error', disconnected)

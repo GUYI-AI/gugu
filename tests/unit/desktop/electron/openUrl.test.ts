@@ -26,7 +26,6 @@ import type { SessionpagePaneOpenEvent } from '@gugu/session-core/session-record
 import { quoteShellArg as shQuote } from '../../../../apps/desktop/electron/foundation/shell-escape'
 import { answerOpenExternal, type OpenExternalDeps } from '../../../../apps/desktop/electron/session/main/core/session-timeline/remote-open-external'
 import { parseOpenUrlArgs, runOpenUrl } from '../../../../apps/desktop/electron/server/open-url-cli'
-import type { ServerAccount } from '../../../../apps/desktop/electron/server/server-layout'
 
 const ACCOUNT = '0f8fad5b-d9cb-469f-a165-70867728950e'
 
@@ -117,17 +116,6 @@ describe('gugu-server open-url → attach 套接字 → 账号进程', () => {
     fs.rmSync(home, { recursive: true, force: true })
   })
 
-  const account = (): ServerAccount => ({
-    userId: ACCOUNT,
-    email: 'a@example.com',
-    addedAt: null,
-    dir: home,
-    dataDir: home,
-    homeDir: home,
-    signedIn: true,
-    signedOut: null,
-  })
-
   async function serve(deps: OpenExternalDeps) {
     const attachDeps: AttachDeps = {
       warn: vi.fn(),
@@ -164,9 +152,8 @@ describe('gugu-server open-url → attach 套接字 → 账号进程', () => {
   async function openUrl(target: string, env: NodeJS.ProcessEnv) {
     const err = sink()
     const code = await runOpenUrl([target], { stdout: sink().stream, stderr: err.stream }, {
-      env: { GUGU_SERVER_ACCOUNT: ACCOUNT, ...env },
+      env: { GUGU_SERVER_ACCOUNT: ACCOUNT, GUGU_ACCOUNT_SOCKET: server!.socketPath, ...env },
       cwd: () => '/srv/app',
-      account: () => account(),
     })
     return { code, stderr: err.text() }
   }
@@ -214,9 +201,7 @@ describe('gugu-server open-url → attach 套接字 → 账号进程', () => {
   it('fails with exit 1 and the URL when the account process is not running', async () => {
     const err = sink()
     const code = await runOpenUrl(['https://x.test/'], { stdout: sink().stream, stderr: err.stream }, {
-      env: {},
-      cwd: () => '/',
-      account: () => (account()),
+      env: { GUGU_SERVER_ACCOUNT: ACCOUNT, GUGU_ACCOUNT_SOCKET: path.join(home, 'absent.sock') },
     })
     expect(code).toBe(1)
     expect(err.text()).toContain('https://x.test/')

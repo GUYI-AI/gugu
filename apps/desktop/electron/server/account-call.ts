@@ -14,10 +14,29 @@ import {
   ptyAttachSocketPath,
   type AttachError,
 } from '../foundation/server/attach-protocol'
-import type { ServerAccount } from './server-layout'
+import { readServerAccount, type ServerAccount } from './server-layout'
+
+type Target = { dataDir: string } | { socket: string }
+type CliAccount = ServerAccount | { userId: string; email: null; signedIn: true; socket: string }
+
+export function isDesktopCli(env: NodeJS.ProcessEnv): boolean {
+  return env.GUGU_DEVICE_KIND === 'desktop' || env.GUGU_ACCOUNT_SOCKET !== undefined
+}
+
+/** A desktop session inherits the listening endpoint, never a pointer into either the window or a server installation. */
+export function cliAccount(env: NodeJS.ProcessEnv = process.env): CliAccount | null {
+  if (!isDesktopCli(env)) return readServerAccount()
+  const userId = env.GUGU_SERVER_ACCOUNT
+  const socket = env.GUGU_ACCOUNT_SOCKET
+  return userId && socket ? { userId, socket, email: null, signedIn: true } : null
+}
+
+export function cliSocket(account: Target): string {
+  return 'socket' in account ? account.socket : ptyAttachSocketPath(account.dataDir)
+}
 
 /** Released CLI callers may name the current identity, but cannot select a directory. */
-export function accountRequestError(account: ServerAccount | null, requested: string | null): string | null {
+export function accountRequestError(account: CliAccount | null, requested: string | null): string | null {
   if (!account?.signedIn) return '这台机器上尚未登录咕咕账号。'
   if (requested && requested !== account.userId) return `当前账号是 ${account.email ?? account.userId}，与请求的账号 ${requested} 不符。`
   return null
@@ -36,12 +55,12 @@ export function describeConnectError(error: NodeJS.ErrnoException, email: string
  * 拿到应答 = 原样字节;否则给退出码 + 一句人话。
  */
 export function callAccountProcess(
-  account: { dataDir: string; email: string | null },
+  account: Target & { email: string | null },
   request: { type: string; payload: unknown },
   options: { timeoutMs?: number } = {},
 ): Promise<{ reply: Buffer } | { code: number; message: string }> {
   return new Promise((resolve) => {
-    const socket = net.connect(ptyAttachSocketPath(account.dataDir))
+    const socket = net.connect(cliSocket(account))
     const decoder = new FrameDecoder()
     let settled = false
     const timer = options.timeoutMs === undefined ? null : setTimeout(() => {

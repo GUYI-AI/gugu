@@ -86,6 +86,16 @@ it.each([
   expect(mocks.prepareInstallation).not.toHaveBeenCalled()
 })
 
+it.each(['absent.sock', undefined])('desktop resume leaves the installation alone with endpoint %s', async endpoint => {
+  vi.stubEnv('GUGU_SERVER_HOME', path.join(home, 'unused'))
+  vi.stubEnv('GUGU_SERVER_ACCOUNT', 'A')
+  vi.stubEnv('GUGU_DEVICE_KIND', 'desktop')
+  vi.stubEnv('GUGU_ACCOUNT_SOCKET', endpoint && path.join(home, endpoint))
+  expect(await invoke('resume', '--account', 'B')).toMatchObject({ code: 5 })
+  expect(mocks.prepareInstallation).not.toHaveBeenCalled()
+  expect(fs.existsSync(path.join(home, 'unused'))).toBe(false)
+})
+
 it('reports an unknown command to stderr and exits 2', async () => {
   const result = await invoke('not-a-command')
   expect(result).toMatchObject({ code: 2, stdout: '', stderr: expect.stringContaining('not-a-command') })
