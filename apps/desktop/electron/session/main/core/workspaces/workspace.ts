@@ -13,8 +13,8 @@ export interface Workspace {
   readonly fileSystem: IFileSystem;
   /** This workspace's Git (worktree, repository, fetch), or undefined while its directory is not a repository (@@@disk-decides-git). */
   git(): Promise<WorkspaceGit | undefined>;
-  watchGit(notify: (update: GitWorktreeUpdate) => void): Promise<() => void>;
-  watchPath(target: string, kind: 'file' | 'folder', notify: (update: FileChangeUpdate) => void): Promise<() => void>;
+  watchGit(notify: (update: GitWorktreeUpdate) => void, ended: () => void): Promise<() => void>;
+  watchPath(target: string, kind: 'file' | 'folder', notify: (update: FileChangeUpdate) => void, ended: () => void): Promise<() => void>;
   readonly settings: ProjectSettingsProvider;
   readonly lifecycleService: LifecycleScriptService;
   /**

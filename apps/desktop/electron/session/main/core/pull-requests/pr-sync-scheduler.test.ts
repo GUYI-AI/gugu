@@ -110,6 +110,15 @@ describe('PrSyncScheduler', () => {
     vi.clearAllMocks();
   });
 
+  it('does not observe a repository with no GitHub remotes', async () => {
+    const { project } = createProject([]);
+    mocks.getProject.mockReturnValue(project);
+    const scheduler = new PrSyncScheduler();
+    await scheduler.onProjectMounted('local-only');
+    expect(project.gitRepository.subscribeRemotes).not.toHaveBeenCalled();
+    scheduler.dispose();
+  });
+
   it('resyncs when repository remotes change', async () => {
     vi.useFakeTimers();
     try {

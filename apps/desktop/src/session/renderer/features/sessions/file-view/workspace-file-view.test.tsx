@@ -18,11 +18,14 @@ const h = vi.hoisted(() => {
 
 vi.mock('../workspace-backend/workspace-backend', () => ({
   workspaceBackend: () => ({ elsewhere: true }),
-  workspaceEvents: { on: (_channel: unknown, listener: (event: unknown) => void) => { h.listeners.add(listener); return () => h.listeners.delete(listener); } },
   workspaceRpc: vi.fn(),
 }));
 vi.mock('../workspace-backend/watch-directory', () => ({
-  watchWorkspacePath: (...args: unknown[]) => { h.watchDirectory(...args); return h.releaseDirectoryWatch; },
+  watchWorkspacePath: (p: string, w: string, path: string, listener: (event: unknown) => void) => {
+    h.watchDirectory(p, w, path);
+    h.listeners.add(listener);
+    return () => { h.listeners.delete(listener); void h.releaseDirectoryWatch(); };
+  },
 }));
 vi.mock('@/components/chat/MessageFilePreview', () => ({
   MessageFilePreview: ({ file }: { file: HostedPreviewFile }) => { h.source = file.source; return <div data-key={file.source.key} />; },
@@ -88,17 +91,10 @@ it('names a selection\'s file by its path on its machine, in the session\'s conv
   expect(h.source?.selectable?.conversation).toBeNull();
 });
 
-it('invalidates the preview on a workspace resync and ignores unrelated file changes', async () => {
+it('invalidates the preview on a workspace resync', async () => {
   await draw(true);
   const before = h.source?.key;
   expect(before).toBe('w:/home/task/hw1.pdf@0');
-  await act(async () => {
-    for (const listener of h.listeners) {
-      listener({ workspaceId: 'other', update: { kind: 'resync' } });
-      listener({ workspaceId: 'w', update: { kind: 'changes', changes: [{ kind: 'update', path: '/home/task/other.pdf' }] } });
-    }
-  });
-  expect(h.source?.key).toBe(before);
   await act(async () => {
     for (const listener of h.listeners) listener({ workspaceId: 'w', update: { kind: 'resync' } });
   });

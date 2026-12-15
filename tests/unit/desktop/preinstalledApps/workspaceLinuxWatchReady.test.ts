@@ -1,18 +1,15 @@
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { canonicalPath, FilesRuntime } from '@gugu/session-core/files'
-import { DirectoryWatch } from '../../../../packages/session-core/src/services/fs-watch/impl/directory-watch'
 import { nativeWatchBackend } from '../../../../packages/session-core/src/services/fs-watch/impl/native-backend'
 import { createWatchService } from '../../../../packages/session-core/src/services/fs-watch/impl/watch-service'
-import { watchFeed } from '../../../../apps/desktop/electron/session/main/core/extension-file-runtime'
+import { watchFeed, watchFile } from '../../../../apps/desktop/electron/session/main/core/extension-file-runtime'
 import type { ExtensionFileChangeBatch } from '../../../../apps/desktop/src/session/shared/extensions/bridge-protocol'
 import { until } from '../../../support/awaitCondition'
 
-// Exercise the Linux watch topology even when this suite runs on macOS; the directory uses the real Node filesystem watch.
-vi.mock('node:os', async original => ({ ...await original<typeof import('node:os')>(), platform: () => 'linux' }))
 const { acquire } = vi.hoisted(() => ({ acquire: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/session/main/core/runtime/runtime-manager', () => ({ runtimeManager: { acquire } }))
 vi.mock('../../../../apps/desktop/electron/session/main/lib/logger', () => ({ log: { info: vi.fn() } }))
@@ -20,16 +17,12 @@ vi.mock('../../../../apps/desktop/electron/session/main/lib/logger', () => ({ lo
 async function watchFixture() {
   const root = canonicalPath(await realpath(await mkdtemp(join(tmpdir(), 'linux-watch-contract-'))))
   const attached = new Map<string, () => void>()
-  const service = createWatchService({ backend: nativeWatchBackend({ platform: 'linux', directory: (dir, deliver, ...rest) => {
-    const directory = new DirectoryWatch(dir, deliver, ...rest)
-    void directory.ready().then(() => attached.set(dir, () => {
-      const path = join(dir, 'landmark.txt')
-      // Only Linux can exercise inotify. Elsewhere inject its event, not the host's FSEvents latency.
-      if (process.platform === 'linux') writeFileSync(path, 'written just after acknowledgement')
-      else deliver([{ kind: 'create', path }])
-    }), () => undefined)
-    return directory
-  } }) })
+  const service = createWatchService({ backend: nativeWatchBackend({ platform: 'linux',
+    subscribe: process.platform === 'linux' ? undefined : async (dir, deliver) => {
+      attached.set(dir, () => deliver(null, [{ type: 'create', path: join(dir, 'sub', 'landmark.txt') }]))
+      return { unsubscribe: async () => {} }
+    },
+  }) })
   const files = new FilesRuntime({ watcher: service })
   const release = vi.fn(async () => {})
   acquire.mockResolvedValue({ value: { files }, release })
@@ -45,12 +38,16 @@ it('does not acknowledge a Linux file feed until the actual directory watch can 
   const events: ExtensionFileChangeBatch[] = []
   let stop: (() => void) | undefined
   try {
-    stop = await watchFeed(fixture.root, fixture.root, undefined, batch => events.push(batch))
-    const write = fixture.attached.get(fixture.root)
-    expect(write).toBeDefined()
-    write!()
+    const docs = join(fixture.root, 'docs')
+    mkdirSync(join(docs, 'sub'), { recursive: true })
+    stop = await watchFeed(fixture.root, docs, undefined, batch => events.push(batch))
+    if (process.platform === 'linux') {
+      writeFileSync(join(fixture.root, 'unrelated'), 'outside')
+      writeFileSync(join(docs, 'sub', 'landmark.txt'), 'written after acknowledgement')
+    } else fixture.attached.get(docs)!()
     await until('the change after acknowledgement reaches the feed', () => events.some(batch =>
-      batch.kind === 'changes' && batch.changes.some(change => change.path === 'landmark.txt')))
+      batch.kind === 'changes' && batch.changes.some(change => change.path === 'docs/sub/landmark.txt')))
+    expect(JSON.stringify(events)).not.toContain('unrelated')
   } finally {
     stop?.()
     await fixture.close()
@@ -69,3 +66,19 @@ it('does not acknowledge a Linux file feed that has no working named watcher', a
     await fixture.close()
   }
 }, 12_000)
+
+it.runIf(process.platform === 'linux')('descends after the parent returns before a missing document', async () => {
+  const fixture = await watchFixture()
+  const folder = join(fixture.root, 'docs'), file = join(folder, 'note.md')
+  const heard: string[] = []
+  const stop = await watchFile(fixture.root, file, update => heard.push(update.kind))
+  try {
+    mkdirSync(folder)
+    await vi.waitFor(() => expect(heard).toContain('resync'), { timeout: 5000 })
+    writeFileSync(file, 'returned in a later batch')
+    await vi.waitFor(() => expect(heard).toContain('changes'), { timeout: 5000 })
+  } finally {
+    stop()
+    await fixture.close()
+  }
+})

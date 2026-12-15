@@ -1,4 +1,4 @@
-import { platform } from 'node:os';
+import { log } from '@main/lib/logger';
 import { existsSync } from 'node:fs';
 import { dirname, sep } from 'node:path';
 import type { CanonicalPath, FileChangeUpdate, IFilesRuntime } from '@gugu/session-core/files';
@@ -11,35 +11,57 @@ export async function watchPath(
   kind: 'file' | 'folder' | 'document',
   notify: (update: FileChangeUpdate) => void
 ): Promise<() => void> {
-  const folder = kind === 'folder';
-  const directory = folder ? target : dirname(target);
-  // A removed folder can be reported only by its parent. Keep those exact names, including the nearest existing
-  // parent of a deleted file whose open document is waiting for it to come back.
-  const paths = [directory];
-  if (kind === 'document') {
-    for (let dir = directory; dir !== root && dirname(dir) !== dir; dir = dirname(dir)) paths.push(dirname(dir));
+  if (kind === 'folder') {
+    const feed = files.watchChanges(root, notify, { paths: [target], ignore: ['**/{.git,node_modules}/**'] });
+    if (!feed.success) throw new Error(feed.error.message);
+    const ready = await feed.data.ready();
+    if (!ready.success) {
+      feed.data.unsubscribe();
+      throw new Error(ready.error.message);
+    }
+    return feed.data.unsubscribe;
   }
-  const watched = kind !== 'document' ? paths : paths.filter(dir => dir === root || existsSync(dir));
-  if (!watched.length) throw new Error('No watchable parent directory');
-  const feed = files.watchChanges(root, notify, {
-    paths: watched,
-    recursive: folder,
-    ...(folder ? { ignore: ['**/{.git,node_modules}/**'] } : { exclude: (path: string) => path !== target && (kind !== 'document' || !target.startsWith(path + sep)) }),
-  });
-  if (!feed.success) throw new Error(feed.error.message);
-  // Linux recursive feeds receive changes from the directories that have a single-level watch.
-  const layer = folder && platform() === 'linux' ? files.watchDirectory(directory) : undefined;
-  const stop = () => {
-    if (layer?.success) layer.data();
-    feed.data.unsubscribe();
+
+  // Follow the names on the way to a document. If a parent is absent, the next present one tells us when to descend.
+  const folders = [dirname(target)];
+  if (kind === 'document') {
+    for (let dir = dirname(target); dir !== root && dirname(dir) !== dir; dir = dirname(dir)) folders.push(dirname(dir));
+  }
+  const leases = new Map<string, () => void>();
+  let closed = false;
+  const close = () => {
+    closed = true;
+    for (const stop of leases.values()) stop();
+    leases.clear();
+  };
+  const attach = async () => {
+    for (const dir of folders) {
+      if (closed || leases.has(dir) || (kind === 'document' && dir !== root && !existsSync(dir))) continue;
+      const feed = files.watchChanges(root, update => {
+        if (closed) return;
+        if (dir === dirname(target)) notify(update);
+        else void attach().then(() => { if (!closed) notify({ kind: 'resync' }); }).catch(error => {
+          log.warn('Cannot follow restored directory', { dir, error });
+        });
+      }, {
+        paths: [dir], recursive: false,
+        exclude: path => path !== target && (kind !== 'document' || !target.startsWith(path + sep)),
+      });
+      if (!feed.success) throw new Error(feed.error.message);
+      leases.set(dir, feed.data.unsubscribe);
+      const ready = await feed.data.ready();
+      if (!ready.success) {
+        feed.data.unsubscribe();
+        leases.delete(dir);
+        throw new Error(ready.error.message);
+      }
+    }
   };
   try {
-    if (layer && !layer.success) throw new Error(layer.error.message);
-    const [ready] = await Promise.all([feed.data.ready(), layer?.data.ready()]);
-    if (!ready.success) throw new Error(ready.error.message);
-    return stop;
+    await attach();
+    return close;
   } catch (error) {
-    stop();
+    close();
     throw error;
   }
 }

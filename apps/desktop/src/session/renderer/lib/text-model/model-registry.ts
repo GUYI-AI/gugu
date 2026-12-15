@@ -85,15 +85,22 @@ export type ModelStatus = 'loading' | 'ready' | 'error' | 'too-large' | 'binary'
  * for 60 s after the last `unregisterModel` call, then evicted. Re-registering before the timer
  * fires cancels the eviction.
  *
- * **Invalidation**: the registry is a pure SWR cache — it does not subscribe to any events.
- * Callers must wire external invalidation bridges (see `invalidation-bridges.ts`) that translate
- * FS/git events into `invalidateModel(uri)` calls. Use `findGitUris` / `findDiskUris` to query
- * which URIs are affected by a given event.
+ * **Invalidation**: disk entries follow their own paths while referenced. The Git bridge refreshes snapshots
+ * for the affected repository or worktree.
  *
  * Binary files must be filtered by callers before registering (use `getFileKind` from fileKind.ts).
  */
 export class TextModelRegistry {
   constructor(private readonly watchFile?: typeof watchWorkspacePath) {}
+
+  private followDisk(entry: DiskModelEntry, uri: string): void {
+    if (entry.external) return;
+    entry.unwatch = this.watchFile?.(entry.projectId, entry.workspaceId, entry.filePath, () => {
+      if (entry.refs && this.modelMap.get(uri) === entry) {
+        void this.invalidateModel(uri).catch(error => log.error('Failed to refresh editor model', { uri, error }));
+      }
+    });
+  }
 
   /**
    * Unified model map. Key is the model URI string (scheme encodes entry type).
@@ -300,7 +307,7 @@ export class TextModelRegistry {
         clearTimeout(timer);
         this.evictionTimers.delete(diskUri);
         if (!existing.external && this.watchFile) {
-          existing.unwatch = this.watchFile(projectId, workspaceId, filePath);
+          this.followDisk(existing, diskUri);
           try {
             await this.invalidateModel(diskUri);
           } catch (error) {
@@ -363,7 +370,7 @@ export class TextModelRegistry {
       external,
       maxBytes,
     };
-    if (!external) entry.unwatch = this.watchFile?.(projectId, workspaceId, filePath);
+    this.followDisk(entry, diskUri);
     this.modelMap.set(diskUri, entry);
 
     runInAction(() => this.modelStatus.set(diskUri, 'ready'));

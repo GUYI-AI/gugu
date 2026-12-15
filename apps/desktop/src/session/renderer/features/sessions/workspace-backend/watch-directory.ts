@@ -1,5 +1,5 @@
 import { onBecomeObserved, onBecomeUnobserved } from 'mobx';
-import { fileChangesChannel, type WorkspaceWatch } from '@shared/core/fs/fsEvents';
+import { fileChangesChannel, type FileChangesEvent, type WorkspaceWatch } from '@shared/core/fs/fsEvents';
 import { gitRepoUpdateChannel, gitWorktreeUpdateChannel } from '@shared/core/git/events';
 import { projectSettingsChangedChannel } from '@shared/core/projects/projectEvents';
 import type { EventDefinition } from '@shared/lib/ipc/events';
@@ -13,12 +13,11 @@ import { workspaceEvents, workspaceRpc } from './workspace-backend';
 type Stop = () => void;
 
 // One topic per active resource. The transport restores the topic on reconnect. Only its host lease needs reopening.
-function listen<T>(projectId: string, request: WorkspaceWatch, event: EventDefinition<T>, changed: (data: T) => void, restored: Stop): Stop {
+function listen<T extends object>(projectId: string, request: WorkspaceWatch, event: EventDefinition<T>, changed: (data: T) => void, restored: Stop): Stop {
   const machine = machineRegistry.machineOf(projectId);
   const client = machine ? machineClient(machine) : findSessionHostBridge()?.connection;
   const files = workspaceRpc(projectId).files;
   const id = crypto.randomUUID();
-  const off = onMachineEvent<T>(machine, { name: event.name + '.' + id }, changed);
   let stopped = false;
   let generation = 0;
   const open = (reconnected: boolean) => {
@@ -30,6 +29,11 @@ function listen<T>(projectId: string, request: WorkspaceWatch, event: EventDefin
     });
   };
   let connected = !client || client.state() === 'open';
+  const off = onMachineEvent<T | { ended: true }>(machine, { name: event.name + '.' + id }, data => {
+    if (stopped) return;
+    if ('ended' in data) { if (connected) open(true); }
+    else changed(data);
+  });
   const offBack = client?.onStateChange(state => {
     if (state === 'open' && !connected) open(true);
     connected = state === 'open';
@@ -45,23 +49,23 @@ function listen<T>(projectId: string, request: WorkspaceWatch, event: EventDefin
   };
 }
 
-const active = new Map<string, { users: number; stop: Stop }>();
+type FileReader = (data: FileChangesEvent) => void;
+const active = new Map<string, { readers: Set<FileReader>; stop: Stop }>();
 
-export function watchWorkspacePath(projectId: string, workspaceId: string, path: string, kind: 'file' | 'folder' = 'file'): Stop {
+export function watchWorkspacePath(projectId: string, workspaceId: string, path: string, changed: FileReader, kind: 'file' | 'folder' = 'file'): Stop {
   const key = JSON.stringify([projectId, workspaceId, path, kind]);
   let held = active.get(key);
   if (!held) {
-    const stop = listen(projectId, { kind, workspaceId, path }, fileChangesChannel,
-      data => workspaceEvents.emit(fileChangesChannel, data),
-      () => workspaceEvents.emit(fileChangesChannel, { projectId, workspaceId, update: { kind: 'resync' } }));
-    active.set(key, held = { users: 0, stop });
+    const readers = new Set<FileReader>();
+    const send = (data: FileChangesEvent) => { for (const read of readers) read(data); };
+    const stop = listen(projectId, { kind, workspaceId, path }, fileChangesChannel, send,
+      () => send({ projectId, workspaceId, update: { kind: 'resync' } }));
+    active.set(key, held = { readers, stop });
   }
-  held.users++;
-  let released = false;
+  const read: FileReader = data => changed(data);
+  held.readers.add(read);
   return () => {
-    if (released) return;
-    released = true;
-    if (--held.users === 0) {
+    if (held.readers.delete(read) && !held.readers.size) {
       active.delete(key);
       held.stop();
     }

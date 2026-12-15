@@ -125,16 +125,16 @@ export function createWorkspaceFactory(
     const git = workspaceGit(directoryGit, workDir, runtime.value.git);
     const watches = new Set<() => void>();
     let disposed = false;
-    const own = async (opening: Promise<() => void>) => {
+    const own = async (opening: Promise<() => void>, ended: () => void) => {
       const stop = await opening;
-      const release = () => { if (watches.delete(release)) stop(); };
-      watches.add(release);
-      if (disposed) release();
-      return release;
+      const finish = () => { if (watches.delete(finish)) { stop(); ended(); } };
+      watches.add(finish);
+      if (disposed) finish();
+      return () => { if (watches.delete(finish)) stop(); };
     };
     const workspace: Workspace = {
-      watchGit: notify => own(git.subscribe(notify)),
-      watchPath: (target, kind, notify) => own(watchPath(filesRuntime, workDir, target, kind, notify)),
+      watchGit: (notify, ended) => own(git.subscribe(notify), ended),
+      watchPath: (target, kind, notify, ended) => own(watchPath(filesRuntime, workDir, target, kind, notify), ended),
       nudge: async () => {
         await git.read();
         return filesRuntime.nudge(workDir);
@@ -148,7 +148,7 @@ export function createWorkspaceFactory(
       lifecycleService,
       dispose: async () => {
         disposed = true;
-        for (const release of watches) release();
+        for (const finish of watches) finish();
         await git.close();
         if (!context.git) await directoryGit.close();
         workspaceFileIndexService.onWorkspaceDeactivated(workspaceId);

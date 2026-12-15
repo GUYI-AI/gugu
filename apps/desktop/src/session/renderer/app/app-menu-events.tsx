@@ -21,8 +21,6 @@ import { watchWorkspacePath } from '@renderer/features/sessions/workspace-backen
 import { retryServerVersionMatch } from '@/lib/serverVersionRetry';
 import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import { getSessionPageStore, getWorkspaceForSession } from '@renderer/features/sessions/stores/session-selectors';
-import { workspaceEvents } from '@renderer/features/sessions/workspace-backend/workspace-backend';
-import { fileChangesChannel } from '@shared/core/fs/fsEvents';
 import { log } from '@renderer/utils/logger';
 import {
   manageSessionTabsWhenReady,
@@ -173,8 +171,7 @@ export function AppMenuEvents() {
           }
           return null;
         },
-        onFileChanges: (handler) => workspaceEvents.on(fileChangesChannel, handler),
-        watch: ({ projectId, workspaceId }, path, kind) => watchWorkspacePath(projectId, workspaceId, path, kind),
+        watch: ({ projectId, workspaceId }, path, kind, changed) => watchWorkspacePath(projectId, workspaceId, path, changed, kind),
         warn: (message, data) => log.warn(message, data),
       }),
     []

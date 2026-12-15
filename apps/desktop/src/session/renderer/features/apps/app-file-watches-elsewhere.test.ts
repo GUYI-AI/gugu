@@ -10,13 +10,15 @@ function rig(located = true) {
   const feeds = new Set<(event: FileChangesEvent) => void>();
   const heard: AppFileHeard[] = [];
   const letGo = vi.fn();
-  const watch = vi.fn(() => letGo);
+  const watch = vi.fn((_workspace: unknown, _path: string, _kind: string, cb: (event: FileChangesEvent) => void) => {
+    feeds.add(cb);
+    return () => { feeds.delete(cb); letGo(); };
+  });
   const warn = vi.fn();
   answerAppFileWatches({
     onRequest: (handler) => { request = handler; return () => {}; },
     reply: (one) => heard.push(one),
     locate: () => (located ? { projectId: 'remote:d', workspaceId: 'w', root: '/srv/a' as CanonicalPath } : null),
-    onFileChanges: (handler) => { feeds.add(handler); return () => feeds.delete(handler); },
     watch,
     warn,
   });
@@ -40,7 +42,7 @@ describe('a page hearing one folder on another machine', () => {
     const r = rig();
     r.request({ key: 'k', sessionId: 's', folder: 'docs', on: true });
     await flush();
-    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/docs', 'folder');
+    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/docs', 'folder', expect.any(Function));
     r.fire(r.change('update', '/srv/a/docs2/a.md'));
     r.fire(r.change('update', '/srv/a/docs/a.md'));
     expect(r.heard).toEqual([{ key: 'k', change: { kind: 'changes', changes: [{ kind: 'update', path: 'docs/a.md' }] } }]);
@@ -76,7 +78,7 @@ describe('a page hearing one file on another machine', () => {
     const r = rig();
     r.request({ key: 'k', sessionId: 's', file: '/srv/a/docs/a.md', on: true });
     await flush();
-    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/docs/a.md', 'file');
+    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/docs/a.md', 'file', expect.any(Function));
     r.request({ key: 'k', sessionId: 's', file: '/srv/a/docs/a.md', on: false });
     expect(r.letGo).toHaveBeenCalled();
     expect(r.feeds.size).toBe(0);
@@ -94,7 +96,7 @@ describe('a page hearing one file on another machine', () => {
     const r = rig();
     r.request({ key: 'k', sessionId: 's', file: 'a.md', on: true });
     await flush();
-    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/a.md', 'file');
+    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/a.md', 'file', expect.any(Function));
     r.watch.mockClear();
     r.request({ key: 'o', sessionId: 's', file: '/tmp/outside.md', on: true });
     await flush();

@@ -139,8 +139,9 @@ it('a home workspace watches only the requested file and drops its last native l
     const selected = join(home, 'selected.md');
     const first = vi.fn();
     const second = vi.fn();
-    const off = await workspace.watchPath(selected, 'file', first);
-    const last = await workspace.watchPath(selected, 'file', second);
+    const ended = vi.fn();
+    const off = await workspace.watchPath(selected, 'file', first, ended);
+    const last = await workspace.watchPath(selected, 'file', second, ended);
     const id = JSON.stringify({ root: home, recursive: false });
     expect([...live.keys()]).toEqual([id]);
     off();
@@ -153,6 +154,11 @@ it('a home workspace watches only the requested file and drops its last native l
     expect(second).toHaveBeenCalledWith({ kind: 'changes', changes: [{ path: selected, kind: 'delete', entryType: 'unknown' }] });
     expect(first).not.toHaveBeenCalled();
     last();
+    await vi.waitFor(() => expect(live.size).toBe(0));
+    expect(ended).not.toHaveBeenCalled();
+    await workspace.watchPath(selected, 'file', second, ended);
+    await workspaceRegistry.teardown('home', 'detach');
+    expect(ended).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(live.size).toBe(0));
   } finally {
     await workspaceRegistry.teardown('home', 'detach');

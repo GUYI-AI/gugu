@@ -18,7 +18,7 @@ export function releaseWorkspaceWatches(sender: number): void {
   if (watches) for (const stop of watches.values()) stop();
 }
 
-async function openWatch(projectId: string, request: WorkspaceWatch, topic: string): Promise<Stop> {
+async function openWatch(projectId: string, request: WorkspaceWatch, topic: string, ended: Stop): Promise<Stop> {
   if (request.kind === 'repository' || request.kind === 'config') {
     const { projectManager } = await import('../../projects/project-manager');
     const project = projectManager.getProject(projectId);
@@ -49,12 +49,12 @@ async function openWatch(projectId: string, request: WorkspaceWatch, topic: stri
   if (request.kind === 'worktree') {
     const { handleGitWorktreeUpdate } = await import('../../workspaces/workspace-worktree-update');
     return workspace.watchGit(update => handleGitWorktreeUpdate(workspaceId, update, emitted =>
-      events.emit(gitWorktreeUpdateChannel, { projectId, workspaceId, update: emitted }, topic)));
+      events.emit(gitWorktreeUpdateChannel, { projectId, workspaceId, update: emitted }, topic)), ended);
   }
   const resolved = resolveWorkspacePath(workspace.path, request.path, { allowEmpty: request.kind === 'folder' });
   if (!resolved.success) throw new Error(resolved.error.message);
   return workspace.watchPath(resolved.data.path, request.kind, update =>
-    events.emit(fileChangesChannel, { projectId, workspaceId, update }, topic));
+    events.emit(fileChangesChannel, { projectId, workspaceId, update }, topic), ended);
 }
 
 function release(sender: number, id: string): void {
@@ -71,12 +71,17 @@ export const workspaceWatches = {
     if (!watches) subscriptions.set(sender, watches = new Map());
     if (watches.has(id)) throw new Error('Duplicate workspace subscription');
     let closed = false;
-    const cancel = () => { closed = true; };
-    watches.set(id, cancel);
+    let stop: Stop | undefined;
+    watches.set(id, () => { closed = true; stop?.(); });
+    const ended = () => {
+      if (closed) return;
+      release(sender, id);
+      const channel = request.kind === 'worktree' ? gitWorktreeUpdateChannel : fileChangesChannel;
+      events.emit<{ ended: true }>({ name: channel.name }, { ended: true }, id);
+    };
     try {
-      const stop = await openWatch(projectId, request, id);
+      stop = await openWatch(projectId, request, id, ended);
       if (closed) stop();
-      else watches.set(id, stop);
     } catch (error) {
       if (!closed) release(sender, id);
       throw error;

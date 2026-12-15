@@ -58,13 +58,12 @@ export class PrSyncScheduler implements IInitializable, IDisposable {
   async onProjectMounted(projectId: string): Promise<void> {
     log.info('PrSyncScheduler: onProjectMounted', { projectId });
     const remoteUrls = await this._syncAndGetGitHubRemotes(projectId);
-    await this._subscribeToRepository(projectId);
-
     if (remoteUrls.length === 0) {
       log.info('PrSyncScheduler: no GitHub remotes found, skipping sync', { projectId });
       return;
     }
 
+    await this._subscribeToRepository(projectId);
     log.info('PrSyncScheduler: found GitHub remotes', { projectId, remoteUrls });
     this._projectRemoteUrls.set(projectId, remoteUrls);
     await this._startSyncIntervals(projectId, remoteUrls);
@@ -120,6 +119,10 @@ export class PrSyncScheduler implements IInitializable, IDisposable {
       }
     }
 
+    if (!newUrls.length) {
+      this._repositoryUnsubscribes.get(projectId)?.();
+      this._repositoryUnsubscribes.delete(projectId);
+    } else await this._subscribeToRepository(projectId);
     this._projectRemoteUrls.set(projectId, newUrls);
     await this._restartSyncIntervals(projectId, newUrls);
   }

@@ -5,10 +5,7 @@ import type { TabEntry, TabHandle, TabResource } from '@renderer/features/tabs/c
 import { events, rpc } from '@renderer/lib/ipc';
 import type { BrowserSessionSnapshot } from '@shared/browser';
 import { browserOpenInNewTabChannel, browserPageEventChannel } from '@shared/events/browserEvents';
-import { fileChangesChannel } from '@shared/core/fs/fsEvents';
 import { fileUrlToMachinePath } from '@shared/preview/remote-page-url';
-import { touchesPageAssets } from '@renderer/lib/editor/page-assets';
-import { workspaceEvents } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 import { watchWorkspacePath } from '@renderer/features/sessions/workspace-backend/watch-directory';
 import { browserControlsRegistry } from './browser-controls-registry';
 import type { WorkspaceBrowserAttachment } from '@renderer/features/sessions/workspace-backend/workspace-browser-backend';
@@ -33,8 +30,7 @@ export class BrowserTabResource implements TabResource {
   private readonly _disposeSessionSync: () => void;
   private readonly _unsubscribePageState: () => void;
   private readonly _stopLiveReload: () => void;
-  private readonly _stopPageDirectoryWatch: () => void;
-  private _releasePageDirectory: () => void = () => {};
+  private _releasePage: () => void = () => {};
   /** 会话在别的机器上时,那台机器的那一半(端口转发 / 网页预览 / ssh 提问);这台电脑 = null。 */
   readonly attachment: WorkspaceBrowserAttachment | null;
 
@@ -79,32 +75,15 @@ export class BrowserTabResource implements TabResource {
       }
     );
 
-    // 开着会话目录里的 `file:` 网页时:那一页或它旁边的资源在盘上变了 ⇒ 重载(照 VS Code Live Preview 存盘即刷新)。
-    // 这台电脑与别的机器同一条:变化都从这个工作区的 `files:changes` 来,地址栏里显示的都是那台机器上的 `file:` 地址。
+    // Navigation replaces the lease on the page itself. Loading a file at the top of a home folder never watches it recursively.
     this._stopLiveReload = workspace
-      ? workspaceEvents.on(fileChangesChannel, (event) => {
-          if (event.workspaceId !== workspace.workspaceId) return;
-          const current = browserSessionStore.getSession(this.browserId)?.currentUrl ?? '';
-          const page = current.startsWith('file:') ? fileUrlToMachinePath(current) : null;
-          if (!page) return;
-          const touched =
-            event.update.kind === 'resync' ||
-            touchesPageAssets(page, event.update.changes.map((change) => change.path));
-          if (touched) browserControlsRegistry.get(this.browserId)?.adapter?.reload();
-        })
-      : () => {};
-
-    // A file URL reloads on changes to assets below the page's own directory.
-    this._stopPageDirectoryWatch = workspace
       ? reaction(
-          () => {
-            const current = browserSessionStore.getSession(this.browserId)?.currentUrl ?? '';
-            const page = current.startsWith('file:') ? fileUrlToMachinePath(current) : null;
-            return page ? page.slice(0, page.lastIndexOf('/')) || null : null;
-          },
-          (dir) => {
-            this._releasePageDirectory();
-            this._releasePageDirectory = dir ? watchWorkspacePath(workspace.projectId, workspace.workspaceId, dir, 'folder') : () => {};
+          () => browserSessionStore.getSession(this.browserId)?.currentUrl ?? '',
+          url => {
+            this._releasePage();
+            const page = url.startsWith('file:') ? fileUrlToMachinePath(url) : null;
+            this._releasePage = page ? watchWorkspacePath(workspace.projectId, workspace.workspaceId, page,
+              () => browserControlsRegistry.get(this.browserId)?.adapter?.reload()) : () => {};
           },
           { fireImmediately: true }
         )
@@ -125,8 +104,7 @@ export class BrowserTabResource implements TabResource {
   dispose(): void {
     this.attachment?.dispose();
     this._stopLiveReload();
-    this._stopPageDirectoryWatch();
-    this._releasePageDirectory();
+    this._releasePage();
     this._unsubscribeOpenInNewTab();
     this._disposeSessionSync();
     this._unsubscribePageState();

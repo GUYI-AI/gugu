@@ -4,7 +4,7 @@ import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protoco
 
 /**
  * A page's `files.onChanged` on one file or one folder of a session on another machine. That machine's file changes reach
- * this window as they reach the file panel (`workspaceEvents`, `fileChangesChannel`), and only this window: main asks here,
+ * this window on their own subscription: main asks here,
  * and hears back. The shared workspace watch owns reconnect and release.
  */
 export type AppFileWatchRequest = { key: string; sessionId: string; on: boolean } & ({ file: string } | { folder: string });
@@ -16,8 +16,7 @@ type AppFileWatchDeps = {
   reply: (heard: AppFileHeard) => void;
   /** The session's working copy as this window has it; null: this window does not hold it. */
   locate: (sessionId: string) => WatchedWorkspace | null;
-  onFileChanges: (handler: (event: FileChangesEvent) => void) => () => void;
-  watch: (workspace: WatchedWorkspace, path: string, kind: 'file' | 'folder') => () => void;
+  watch: (workspace: WatchedWorkspace, path: string, kind: 'file' | 'folder', changed: (event: FileChangesEvent) => void) => () => void;
   warn: (message: string, data: Record<string, unknown>) => void;
 };
 
@@ -60,7 +59,10 @@ export function answerAppFileWatches(deps: AppFileWatchDeps): () => void {
       return;
     }
     const { nameOf, target } = 'file' in request ? ofFile(workspace.root, request.file) : ofFolder(workspace.root, request.folder);
-    const unsubscribe = deps.onFileChanges(({ workspaceId, update }) => {
+    watches.get(key)?.();
+    watches.delete(key);
+    if (!target) return;
+    const release = deps.watch(workspace, target, 'file' in request ? 'file' : 'folder', ({ workspaceId, update }) => {
       if (workspaceId !== workspace.workspaceId) return;
       if (update.kind === 'resync') return deps.reply({ key, change: { kind: 'resync' } });
       const changes = update.changes.flatMap(({ kind, path }) => {
@@ -69,9 +71,7 @@ export function answerAppFileWatches(deps: AppFileWatchDeps): () => void {
       });
       if (changes.length > 0) deps.reply({ key, change: { kind: 'changes', changes } });
     });
-    const release = target ? deps.watch(workspace, target, 'file' in request ? 'file' : 'folder') : undefined;
-    watches.get(key)?.();
-    watches.set(key, () => { unsubscribe(); release?.(); });
+    watches.set(key, release);
   };
   const stopRequests = deps.onRequest((request) => {
     if (request.on) return start(request);

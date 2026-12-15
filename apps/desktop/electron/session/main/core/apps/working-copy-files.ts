@@ -292,10 +292,7 @@ export async function writeWorkingCopyChunk(place: WorkspacePlace, chunk: Worksp
 
 /**
  * `files.onChanged({ workspace, folder? }, fn)`: what changed in the working copy — below `folder` when one is named —
- * by its path there. Where a whole tree is watched one
- * directory at a time (Linux, `@@@tree-by-directories`) the feed only carries directories someone watches, so the folder
- * named is watched here and what a page has listed is watched by its tree; deeper changes reach a page on Linux only
- * from there. A session's working copy on another machine is heard through the window that holds the session.
+ * by its path there. A session's working copy on another machine is heard through the window that holds the session.
  */
 export async function watchWorkingCopy(place: WorkspacePlace, folder: string | undefined, hear: (change: ExtensionFileChangeBatch) => void): Promise<() => void> {
   const session = workspaceSession(place);
