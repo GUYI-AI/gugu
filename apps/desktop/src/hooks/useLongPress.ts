@@ -11,10 +11,11 @@ export function useLongPress(onLongPress: (at: { x: number; y: number }) => void
     onPointerDown: (event: Pick<PointerEvent, 'pointerType' | 'pointerId' | 'clientX' | 'clientY' | 'target'>) => gesture.down(event),
     onPointerMove: (event: Pick<PointerEvent, 'clientX' | 'clientY'>) => gesture.move(event),
     onPointerUp: gesture.clear,
-    onPointerCancel: gesture.clear,
+    onPointerCancel: gesture.cancel,
     onPointerLeave: gesture.clear,
     onClickCapture: ({ nativeEvent }: ReactMouseEvent) => gesture.click(nativeEvent),
     onTouchStart: (event: ReactTouchEvent) => gesture.touchStart(event.nativeEvent),
     onTouchEnd: (event: ReactTouchEvent) => gesture.touchEnd(event.nativeEvent),
+    onTouchCancel: gesture.cancel,
   }
 }
