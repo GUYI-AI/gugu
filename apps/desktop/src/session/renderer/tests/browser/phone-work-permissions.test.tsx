@@ -232,7 +232,7 @@ it('keeps one permission control in Work while editing, blurring and clearing th
   expect(bottomPermissionShown()).toBe(false)
 
   await userEvent.click(editor)
-  await userEvent.keyboard('{Control>}a{/Control}{Backspace}')
+  await userEvent.keyboard(navigator.platform.includes('Mac') ? '{Meta>}a{/Meta}{Backspace}' : '{Control>}a{/Control}{Backspace}')
   await until('the draft is empty', () => !editor.textContent?.trim())
   editor.blur()
   expect(workShown()).toBe(true)
