@@ -285,9 +285,9 @@ async function runDeployedAccount(args: string[]): Promise<void> {
  *   window's next line is `{ op: 'grant', grant }`, an approved sign-in request, redeemed once.
  * - each later line is `{ op: 'facts', facts }`, the new machine facts from the window.
  * - a sign-out is not a command: once this account's process has stopped, the window starts one with the first line
- *   `{ account, directory, signOut: true }` (no key), which, holding the account's lock, removes the sign-in (as
- *   `gugu-server logout`), loads nothing and exits 0 (signOutAlone). The account process takes that lock before it
- *   writes a grant, so the two never overlap.
+ *   `{ account, directory, signOut: true, generation }` (no key), which, holding the account's lock, removes the sign-in
+ *   (as `gugu-server logout`) if the window's record of that sign-out is still there with that generation, loads
+ *   nothing and exits 0 (signOutAlone). The account process takes that lock before it writes a grant.
  * - its end is the window gone: the process stops, so a crashed window leaves no account process behind.
  * The process is the desktop's own device (`runAccount` declares it `desktop`, device-kind.ts).
  */
@@ -302,7 +302,7 @@ async function runDesktopAccount(): Promise<void> {
   const input = parseDesktopAccountInput(first.value)
   if (input.key === null) {
     const { AccountInstanceLock } = await import('./server/server-account-instance-lock')
-    signOutAlone(input.directory, new AccountInstanceLock())
+    signOutAlone(input.directory, input.generation, new AccountInstanceLock())
     return process.exit(0)
   }
   const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)

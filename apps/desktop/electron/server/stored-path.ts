@@ -1,26 +1,24 @@
 import fs from 'node:fs'
+import path from 'node:path'
+
 /**
- * Whether an account's file or directory is there: only its absence (ENOENT) says no. Any other error (a parent that
- * cannot be searched) is thrown — ❌ `existsSync`, which reads every error as absent.
+ * Reads an account's file: its absence (ENOENT) alone gives `undefined`; any other error (a parent that is not a
+ * directory, a permission error) is thrown — ❌ `existsSync`, `statSync({ throwIfNoEntry: false })`, which read those as
+ * absent.
  */
-export function storedPathPresent(file: string): boolean {
+export function ifPresent<T>(read: () => T): T | undefined {
   try {
-    fs.statSync(file)
-    return true
+    return read()
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
   }
 }
 
-/**
- * Removes an account's file; only its absence (ENOENT) is no error, written out here rather than left to `force: true`
- * (on Node 24.14 that also ignores ENOENT only, but it is not this code's contract to keep).
- */
-export function removeStoredFile(file: string): void {
-  try {
-    fs.rmSync(file)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-  }
-}
+export const storedPathPresent = (file: string): boolean => ifPresent(() => fs.statSync(file)) !== undefined
+
+export const removeStoredFile = (file: string): void => ifPresent(() => fs.rmSync(file))
+
+/** The window's record that an account was signed out: `<userData>/account-sign-outs/<id>`, beside its directory `<userData>/accounts/<id>`. */
+export const signOutRecordBeside = (directory: string): string =>
+  path.join(path.dirname(path.dirname(directory)), 'account-sign-outs', path.basename(directory))

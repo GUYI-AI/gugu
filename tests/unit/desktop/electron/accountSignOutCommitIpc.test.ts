@@ -11,33 +11,39 @@ const window = { isDestroyed: () => false, webContents }
 const own = { sender: webContents, senderFrame: webContents.mainFrame }
 beforeEach(() => handlers.clear())
 
-async function register(commitSignOut: ((owner: string) => Promise<void>) | null, signedIn = 'account-a') {
+async function register(accountProcesses: boolean, clear: (reason: unknown) => Promise<void> = async () => {}, signedIn = 'account-a') {
   const { registerAccountSessionIpcHandlers } = await import('../../../../apps/desktop/electron/account-session-ipc')
+  const forgetAccount = vi.fn(async () => {})
   registerAccountSessionIpcHandlers({
     state: { mainWindow: window as never, mainRendererDocument: 1, deviceRuntimeHost: null },
     identityMigrationPause: {} as never, accountId: () => signedIn,
-    humanAuthSessionIpc: { write: async () => {}, clear: async () => {} }, commitSignOut,
-    desktopFiles: { forgetAccount: async () => {} }, getLocalDeviceSelfSnapshot: async () => null,
+    humanAuthSessionIpc: { write: async () => {}, clear }, accountProcesses,
+    desktopFiles: { forgetAccount }, getLocalDeviceSelfSnapshot: async () => null,
   })
-  return handlers.get('account-sign-out:commit')!
+  return { handle: handlers.get('account-sign-out:commit')!, forgetAccount }
 }
 
-it('decides the sign-out of the account signed in here, and says so', async () => {
-  const commit = vi.fn(async () => {})
-  await expect((await register(commit))(own, 'account-a')).resolves.toBe(true)
-  expect(commit).toHaveBeenCalledWith('account-a')
+// The decision is the same leave as a sign-out's clear (the account process host's leave, the mirror gone), done once.
+it('decides the sign-out of the account signed in here as its clear, and says so', async () => {
+  const clear = vi.fn(async () => {})
+  const { handle, forgetAccount } = await register(true, clear)
+  await expect(handle(own, 'account-a')).resolves.toBe(true)
+  expect(clear).toHaveBeenCalledExactlyOnceWith('signed-out')
+  expect(forgetAccount).toHaveBeenCalledWith('account-a')
 })
 
 it('refuses another account, a failed decision, and another sender, deciding nothing', async () => {
-  const commit = vi.fn(async () => {})
-  const handle = await register(commit)
+  const clear = vi.fn(async () => {})
+  const { handle } = await register(true, clear)
   await expect(handle(own, 'account-b')).rejects.toThrow('not the one signed in here')
   await expect(handle({ sender: {}, senderFrame: {} }, 'account-a')).rejects.toThrow()
-  expect(commit).not.toHaveBeenCalled()
-  const failing = await register(async () => { throw new Error('sign-out record not written') })
-  await expect(failing(own, 'account-a')).rejects.toThrow('sign-out record not written')
+  expect(clear).not.toHaveBeenCalled()
+  const failing = await register(true, async () => { throw new Error('sign-out record not written') })
+  await expect(failing.handle(own, 'account-a')).rejects.toThrow('sign-out record not written')
 })
 
 it('has nothing to decide when the accounts run in this process', async () => {
-  await expect((await register(null))(own, 'account-a')).resolves.toBe(false)
+  const clear = vi.fn(async () => {})
+  await expect((await register(false, clear)).handle(own, 'account-a')).resolves.toBe(false)
+  expect(clear).not.toHaveBeenCalled()
 })

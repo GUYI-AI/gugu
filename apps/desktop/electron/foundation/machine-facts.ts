@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
+import { ifPresent } from '../server/stored-path'
 import type { DeviceActionsCapability, DeviceActionsReadFailure } from '@gugu/core/shared/deviceActions'
 
 /** The whole machine record, including selections saved by older versions. */
@@ -22,12 +23,8 @@ export const machineChanges = new EventEmitter<{
 
 /** Only a missing file admits adoption. A malformed record must be reported. */
 export function readMachineFile<T>(path: string): Partial<T> | undefined {
-  let text: string
-  try { text = readFileSync(path, 'utf8') }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-    throw error
-  }
+  const text = ifPresent(() => readFileSync(path, 'utf8'))
+  if (text === undefined) return undefined
   const value = JSON.parse(text) as Partial<T>
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`Invalid machine record: ${path}`)
   return value

@@ -21,9 +21,10 @@ import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../../../../apps/desktop/electr
 // FAKE_CRASH_MS after that if set. Machine facts may follow; the end of stdin stops it (143), FAKE_STOP_MS later, or never
 // (FAKE_IGNORE_EOF: it is killed). Every start appends to starts.log.
 // A sign-out process (`signOut: true`) writes sign-out-started, and FAKE_SIGNOUT_DELAY_MS later (a slow start) does its
-// work whether or not its stdin is still open — unless the account's lock is held by a live process (9): removes the
-// stored sign-in and its renewal slot, writes the mark and exits 0 (FAKE_SIGNOUT_CODE before removing anything, 7 the
-// first time with FAKE_SIGNOUT_FAIL_ONCE, never with FAKE_SIGNOUT_HANG).
+// work whether or not its stdin is still open — unless the account's lock is held by a live process (9): if the
+// window's record is still there with its generation, removes the stored sign-in and its renewal slot and writes the
+// mark; exits 0 (FAKE_SIGNOUT_CODE before removing anything, 7 the first time with FAKE_SIGNOUT_FAIL_ONCE, never with
+// FAKE_SIGNOUT_HANG).
 const FAKE_SERVER = `
 const fs = require('node:fs'), path = require('node:path'), readline = require('node:readline')
 let input = null, waitingGrant = false
@@ -45,6 +46,8 @@ const signOut = (line) => {
   fs.writeFileSync(path.join(input.directory, 'sign-out-line.json'), line)
   if (process.env.FAKE_SIGNOUT_CODE) process.exit(Number(process.env.FAKE_SIGNOUT_CODE))
   if (fs.existsSync(lockFile()) && alive(Number(fs.readFileSync(lockFile(), 'utf8')))) process.exit(9)
+  const record = path.join(path.dirname(path.dirname(input.directory)), 'account-sign-outs', input.account)
+  if (!fs.existsSync(record) || fs.readFileSync(record, 'utf8') !== input.generation) process.exit(0)
   fs.rmSync(session() + '.next', { force: true })
   fs.rmSync(session(), { force: true })
   fs.writeFileSync(path.join(input.directory, 'signed-out.json'), '{}')
@@ -190,24 +193,47 @@ describe('account processes', () => {
 
   it('rejects new runs and sign-outs once deletion starts, leaving the removed directory absent', async () => {
     await processes.ensure(A, mint)
+    await processes.hold(A)
     deps.env = { ...deps.env, FAKE_SIGNOUT_DELAY_MS: '400' }
-    const signingOut = processes.signOut(A)
+    const first = processes.signOut(A)
+    const previous = readFileSync(signedOutRecord(A), 'utf8')
     await vi.waitFor(() => expect(existsSync(path.join(dir(A), 'sign-out-started'))).toBe(true))
     expect(processes.running()).toEqual([A])
     expect(processes.ready(A)).toBeNull()
     processes.factsChanged()
+    const second = processes.signOut(A)
+    const generation = readFileSync(signedOutRecord(A), 'utf8')
+    expect(generation).not.toBe(previous)
     const deleted = processes.markDeleted(A)
     await expect(processes.ensure(A, mint)).rejects.toBeInstanceOf(AccountClosingError)
+    await first
+    expect(readFileSync(signedOutRecord(A), 'utf8')).toBe(generation)
+    expect(existsSync(session(A))).toBe(true)
     await deleted
     expect(processes.running()).toEqual([])
-    expect(existsSync(path.join(dir(A), 'sign-out-line.json'))).toBe(true)
+    expect(JSON.parse(readFileSync(path.join(dir(A), 'sign-out-line.json'), 'utf8')).generation).toBe(generation)
+    expect(existsSync(session(A))).toBe(false)
     expect(existsSync(path.join(dir(A), 'update.json'))).toBe(false)
-    await signingOut
+    await second
     rmSync(dir(A), { recursive: true })
     await expect(processes.signOut(A)).rejects.toBeInstanceOf(AccountClosingError)
     expect(existsSync(signedOutRecord(A))).toBe(false)
     expect(existsSync(dir(A))).toBe(false)
     expect(() => processes.resume(A)).toThrow(AccountClosingError)
+    await processes.stopAll()
+    await expect(processes.signOut(A)).rejects.toBeInstanceOf(AccountClosingError)
+    expect(existsSync(signedOutRecord(A))).toBe(false)
+  })
+
+  it('does not start a retry for a run cancelled by deletion while the first sign-out failed', async () => {
+    await processes.ensure(A, mint)
+    deps.env = { ...deps.env, FAKE_SIGNOUT_FAIL_ONCE: '1' }
+    const failed = expect(processes.signOut(A)).rejects.toThrow('was not signed out')
+    const stopped = expect(processes.ensure(A, mint)).rejects.toBeInstanceOf(AccountProcessStoppedError)
+    await processes.markDeleted(A)
+    await Promise.all([failed, stopped])
+    expect(existsSync(signedOutRecord(A))).toBe(true)
+    expect(existsSync(path.join(dir(A), 'sign-out-line.json'))).toBe(false)
   })
 
   it('drains a pending sign-out retry at quit without starting the queued run or any later cleanup', async () => {
@@ -216,17 +242,19 @@ describe('account processes', () => {
     await processes.ensure(A, mint)
     await processes.stop(A)
     mkdirSync(path.dirname(signedOutRecord(A)), { recursive: true })
-    writeFileSync(signedOutRecord(A), '')
+    const generation = 'a'.repeat(32)
+    writeFileSync(signedOutRecord(A), generation)
     deps.env = { ...deps.env, FAKE_SIGNOUT_HANG: '1' }
     const queued = processes.ensure(A, mint)
     const stopped = expect(queued).rejects.toBeInstanceOf(AccountProcessStoppedError)
     await vi.waitFor(() => expect(existsSync(path.join(dir(A), 'sign-out-started'))).toBe(true))
     processes.factsChanged()
-    const deleted = processes.markDeleted(A)
-    await processes.stopAll()
-    await Promise.all([stopped, deleted])
+    const quitting = processes.stopAll()
+    await processes.markDeleted(A)
+    expect(processes.running()).toEqual([])
+    await Promise.all([stopped, quitting])
     expect(starts(A)).toHaveLength(1)
-    expect(existsSync(signedOutRecord(A))).toBe(true)
+    expect(readFileSync(signedOutRecord(A), 'utf8')).toBe(generation)
     await expect(processes.signOut(B)).rejects.toBeInstanceOf(AccountProcessStoppedError)
     expect(existsSync(dir(B))).toBe(false)
     expect(processes.running()).toEqual([])
@@ -261,7 +289,7 @@ describe('account processes', () => {
     expect(processes.running()).toEqual([])
     expect(existsSync(dir(A))).toBe(true)
     const line = JSON.parse(readFileSync(path.join(dir(A), 'sign-out-line.json'), 'utf8'))
-    expect(line).toEqual({ account: A, directory: path.join(deps.userData, 'accounts', A), signOut: true })
+    expect(line).toEqual({ account: A, directory: path.join(deps.userData, 'accounts', A), signOut: true, generation: expect.stringMatching(/^[0-9a-f]{32}$/) })
   })
 
   // Review (P1-b): a process killed for outstaying its stop leaves its sign-in on disk; the sign-out still removes it.
@@ -423,6 +451,28 @@ describe('account processes', () => {
     expect(stubborn.running()).toEqual([])
   })
 
+  // Review (round 6): a sign-out asked while an earlier one is under way records a new generation; the earlier one then
+  // removes nothing, and the window keeps the later record for the later sign-out, which removes the sign-in.
+  it('keeps a later sign-out\'s record when an earlier one finds it and removes nothing', async () => {
+    deps.env = { ...deps.env, FAKE_SIGNOUT_DELAY_MS: '300' }
+    const slow = createAccountProcesses(deps)
+    await slow.ensure(A, mint)
+    const first = slow.signOut(A)
+    await vi.waitFor(() => expect(existsSync(path.join(dir(A), 'sign-out-started'))).toBe(true))
+    const second = slow.signOut(A)
+    await Promise.all([first, second])
+    expect(existsSync(session(A))).toBe(false)
+    expect(existsSync(signedOutRecord(A))).toBe(false)
+  })
+
+  // Review (round 6): after the quit no run is live: a read of the account's process gets none, not the stopped one.
+  it('answers no process for an account once the quit has stopped it', async () => {
+    await processes.ensure(A, mint)
+    await processes.stopAll()
+    expect(processes.ready(A)).toBeNull()
+    expect(processes.device(A)).toBeNull()
+  })
+
   // Review (round 3): the sign-out is the window's own record, written the moment it is decided; the account's
   // directory is brought to agree with it after.
   it('records a sign-out at once, and drops the record once the sign-in is removed', async () => {
@@ -455,8 +505,8 @@ describe('account processes', () => {
   })
 
   // Review (round 4): the window that began a sign-out really exits (no quit, no wait) while its sign-out process is still
-  // starting; the next window finishes the sign-out and signs in again, and the old sign-out — refused by the lock the
-  // new account process holds from before its grant — removes nothing of the new sign-in.
+  // starting; the next window finishes the sign-out, signs in again and stops (round 6: no lock left to refuse it), and
+  // the old sign-out, let go only then, removes nothing of the new sign-in: under the lock, its record is gone.
   it('hands an unfinished sign-out to the next window when the one that began it exits, and the old one removes nothing new', async () => {
     const parent = path.join(root, 'parent.mts')
     writeFileSync(parent, `
@@ -483,11 +533,11 @@ describe('account processes', () => {
     const next = createAccountProcesses(deps)
     await next.ensure(A, mint)
     expect(readFileSync(session(A), 'utf8')).toBe('grant-1')
+    expect(next.running()).toEqual([A])
+    await next.stopAll()
     // Long past the old sign-out's slow start.
     await new Promise((resolve) => setTimeout(resolve, 2_000))
     expect(readFileSync(session(A), 'utf8')).toBe('grant-1')
-    expect(next.running()).toEqual([A])
-    await next.stopAll()
   }, 30_000)
 
   // Review (round 4): the record is the sign-out's first step; one that cannot be written fails it before anything
@@ -708,7 +758,7 @@ describe('the window following its sign-in', () => {
     // The first process, and the one the last sign-in started: the run cancelled in between never started.
     expect(starts(A)).toEqual([expect.any(String), String(live.pid)])
     expect(existsSync(session(A))).toBe(true)
-    expect(failures).toEqual([])
+    expect(failures.map(String)).toEqual([])
     await slow.stopAll()
   })
 

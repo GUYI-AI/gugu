@@ -36,13 +36,15 @@ function harness(overrides: Partial<SessionCoordinatorDeps> = {}) {
 describe('trusted closure finalization preserves the active owner', () => {
   it('finalizes the closed owner locally without another live-auth logout or mirror clear', async () => {
     const clearClosedAccountCache = vi.fn(async () => {})
-    const h = harness({ clearClosedAccountCache, commitSignOut: vi.fn(async () => true) }); stops.push(h.coordinator.start()); await h.login(session())
+    const decidedSignOut = { commit: vi.fn(async () => true), revoke: vi.fn(async () => ({ error: null })) }
+    const h = harness({ clearClosedAccountCache, decidedSignOut }); stops.push(h.coordinator.start()); await h.login(session())
     vi.mocked(h.deps.clearMirror).mockClear(); vi.mocked(h.deps.clearPersistedSession).mockClear()
     await h.coordinator.finalizeClosedOwner('user-a')
     expect(h.coordinator.getSnapshot()).toMatchObject({ status: 'anonymous', session: null })
     expect(clearClosedAccountCache).toHaveBeenCalledExactlyOnceWith('user-a')
     expect(h.deps.clearPersistedSession).toHaveBeenCalledWith(session(), expect.any(AbortSignal))
-    expect(h.deps.commitSignOut).not.toHaveBeenCalled()
+    expect(decidedSignOut.commit).not.toHaveBeenCalled()
+    expect(decidedSignOut.revoke).not.toHaveBeenCalled()
     expect(h.deps.signOut).not.toHaveBeenCalled(); expect(h.deps.clearMirror).not.toHaveBeenCalled()
     expect(h.deps.publishSession).toHaveBeenLastCalledWith('ACCOUNT_CLOSED', null)
   })

@@ -9,7 +9,7 @@ import type { Readable } from 'node:stream'
 import type { MachineFacts } from '../foundation/machine-facts'
 import type { MintGrant } from '../server/ssh-install/runner'
 import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../runtime-quit'
-import { removeStoredFile, storedPathPresent } from '../server/stored-path'
+import { ifPresent, removeStoredFile, signOutRecordBeside, storedPathPresent } from '../server/stored-path'
 
 /**
  * @@@account-processes - Each signed-in account's sessions run in a process of its own: the server entry's
@@ -20,9 +20,9 @@ import { removeStoredFile, storedPathPresent } from '../server/stored-path'
  * removed), and hands the account process `userData/accounts/<id>` as its directory; it reads and writes nothing in there.
  *
  * The process's stdin is the window's control channel and stays open: the first line `{ account, directory, key, facts }`,
- * then `{ op: 'grant', grant }` when requested, then whole `{ op: 'facts', facts }` updates. EOF stops it. A sign-out is a process of its
- * own once the account's has stopped: first line `{ account, directory, signOut: true }`, signed out when it exits 0. The
- * process reports on file descriptor 3: `needs-grant` when it has no sign-in of its own yet, then when it serves
+ * then `{ op: 'grant', grant }` when requested, then whole `{ op: 'facts', facts }` updates. EOF stops it.
+ * A separate sign-out process takes `{ account, directory, signOut: true, generation }` after the account stops.
+ * The account process reports on file descriptor 3: `needs-grant` when it has no sign-in of its own yet, then when it serves
  * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known.
  */
 
@@ -124,9 +124,12 @@ export function accountKeyFile(userData: string, accountId: string): string {
   return path.join(userData, 'account-keys', `${checkedAccountId(accountId)}.enc`)
 }
 
-/** The window's record that the account was signed out; it goes once the account's sign-in is removed (clearSignIn). */
-export function signedOutRecord(userData: string, accountId: string): string {
-  return path.join(userData, 'account-sign-outs', checkedAccountId(accountId))
+/**
+ * The window's record that the account was signed out, holding that sign-out's generation; it goes once the account's
+ * sign-in is removed (clearSignIn).
+ */
+function signedOutRecord(userData: string, accountId: string): string {
+  return signOutRecordBeside(accountDirectory(userData, accountId))
 }
 
 const noop = (): void => undefined
@@ -286,12 +289,21 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
    * the account's next run does it. Quitting, none starts.
    */
   async function clearSignIn(accountId: string): Promise<void> {
+    // The sign-out removes the sign-in only while this record, of this generation, is still there (signOutAlone).
+    const record = signedOutRecord(deps.userData, accountId)
+    const generation = ifPresent(() => readFileSync(record, 'utf8'))
+    // None: a sign-out queued before it already removed the sign-in for it.
+    if (generation === undefined) return
     if (quitting) throw new AccountProcessStoppedError(`The app is quitting: the sign-out of ${accountId} is done at its next start`)
-    const { child, ended, logFile } = spawnAccount(accountId, { signOut: true })
+    const { child, ended, logFile } = spawnAccount(accountId, { signOut: true, generation })
     const signOut: Proc = { child, ended, stopping: false, stop() { signOut.stopping = true } }
     entries.set(accountId, signOut)
     const { outcome, killed } = await finishEntry(accountId, signOut, 'did not finish its sign-out')
-    if (!killed && !('spawnError' in outcome) && outcome.code === 0) return removeStoredFile(signedOutRecord(deps.userData, accountId))
+    if (!killed && !('spawnError' in outcome) && outcome.code === 0) {
+      // A later sign-out's record (another generation) is that one's to drop.
+      if (ifPresent(() => readFileSync(record, 'utf8')) === generation) removeStoredFile(record)
+      return
+    }
     if (signOut.stopping) throw new AccountProcessStoppedError(`The sign-out of ${accountId} was stopped: it is done at its next start`)
     if (killed) throw new Error(`The account was not signed out: its sign-out did not finish in time (log: ${logFile})`)
     if ('spawnError' in outcome) throw new Error(`The account was not signed out: its sign-out could not be started: ${outcome.spawnError.message}`)
@@ -301,7 +313,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   /** The account's latest run, while its process is to come, coming or running: one that is over has been ended. */
   function liveRun(accountId: string): RunIntent | null {
     const last = intents.get(accountId)
-    return last?.kind === 'run' ? last : null
+    return !quitting && last?.kind === 'run' ? last : null
   }
 
   /**
@@ -324,12 +336,13 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       if (intents.get(accountId) === intent) end(accountId, 'stop').catch(noop)
     }
     intent.spawned = (async () => {
-      if (after) await after
-      if (intent.cancelled) throw stopped()
-      if (storedPathPresent(signedOutRecord(deps.userData, accountId))) {
-        await clearSignIn(accountId)
+      if (after) {
+        await after
         if (intent.cancelled) throw stopped()
       }
+      // A sign-out the window recorded and did not finish: done first, or this run fails (never runs on the old sign-in).
+      await clearSignIn(accountId)
+      if (intent.cancelled) throw stopped()
       const entry = start(accountId, mint, over)
       entries.set(accountId, entry)
       intent.entry = entry
@@ -428,7 +441,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       if (intents.get(accountId)?.kind === 'deleted') return Promise.reject(new AccountClosingError('This account has been deleted'))
       const record = signedOutRecord(deps.userData, accountId)
       mkdirSync(path.dirname(record), { recursive: true, mode: 0o700 })
-      writeFileSync(record, '', { mode: 0o600 })
+      writeFileSync(record, randomBytes(16).toString('hex'), { mode: 0o600 })
       return end(accountId, 'signOut')
     },
 
@@ -439,6 +452,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     async stopAll(): Promise<void> {
       quitting = true
       for (const intent of intents.values()) if (intent.kind === 'run' && !intent.entry) intent.cancelled = true
+      // liveRun hides stopping processes. Keep the chain so deletion can still drain a sign-out and stay final.
       await Promise.all([...entries].map(([accountId, entry]) => stopEntry(accountId, entry)))
     },
 

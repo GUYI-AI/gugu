@@ -97,8 +97,9 @@ export class AccountInstanceLock {
   private held: { fd: number; file: string; pending: string; guard: DatabaseSync } | null = null
   get acquired(): boolean { return this.held !== null }
 
+  /** Held already: true for its own directory (the desktop account process takes it before its server starts), false for another. */
   acquire(dataDir: string): boolean {
-    if (this.held) return false
+    if (this.held) return this.held.file === path.join(dataDir, 'server.lock')
     // Status/link commands never acquire this lock. Load the built-in only for
     // account startup, without introducing a native addon or CLI startup warning.
     const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite')

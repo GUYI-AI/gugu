@@ -62,20 +62,10 @@ const instanceLock = new AccountInstanceLock()
  * 被 kill -9 之后不能让下一次启动永远起不来(见 CLAUDE.md 里那次 mkdir 目录锁的事故)。
  */
 function requestSingleInstanceLock(): boolean {
-  const dataDir = headless.app.getPath('userData')
-  if (heldEarly === dataDir) {
-    heldEarly = null
-    return true
-  }
-  return instanceLock.acquire(dataDir)
+  return instanceLock.acquire(headless.app.getPath('userData'))
 }
 /** The desktop account process takes its account's lock before it writes a grant there (server-entry.ts). */
-let heldEarly: string | null = null
-export function holdAccountLock(dataDir: string): boolean {
-  if (!instanceLock.acquire(dataDir)) return false
-  heldEarly = dataDir
-  return true
-}
+export const holdAccountLock = (dataDir: string): boolean => instanceLock.acquire(dataDir)
 
 function releaseSingleInstanceLock(): void {
   instanceLock.release()

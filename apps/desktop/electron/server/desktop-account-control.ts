@@ -1,8 +1,9 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { replaceMachineFacts } from '../foundation/machine-facts'
 import type { AccountReadiness } from '../account-ready'
 import { removeStoredSession, SESSION_FILE, writeSignedOutMark } from './server-layout'
-import { storedPathPresent } from './stored-path'
+import { ifPresent, signOutRecordBeside, storedPathPresent } from './stored-path'
 
 /**
  * After the initial facts and any grant, each line replaces all machine facts. The end of the channel stops
@@ -28,16 +29,18 @@ export function signOutStored(dataDir: string): void {
 }
 
 /**
- * The sign-out process (first line `signOut: true`): a process of the account as its account process is. It removes the
- * sign-in holding the account's lock, and refuses while a process of the account holds it — the account process takes
- * the lock before it writes a grant there, so no sign-out started by an earlier window can remove a later sign-in.
+ * The sign-out process (first line `signOut: true` with the sign-out's `generation`): a process of the account as its
+ * account process is. Holding the account's lock (refused while a process of the account holds it — the account process
+ * takes it before it writes a grant), it removes the sign-in only if the window's record of that sign-out is still there
+ * with that generation. A stale one — the record gone because a later window finished the sign-out and signed in again,
+ * or replaced by a later sign-out — removes nothing, decided under the lock from that record alone.
  */
-export function signOutAlone(dataDir: string, lock: { acquire(dataDir: string): boolean; release(): void }): void {
+export function signOutAlone(dataDir: string, generation: string, lock: { acquire(dataDir: string): boolean; release(): void }): void {
   // No directory, no sign-in stored in it.
   if (!storedPathPresent(dataDir)) return
   if (!lock.acquire(dataDir)) throw new Error('desktop-account: the account is running, so its sign-in was not removed')
   try {
-    signOutStored(dataDir)
+    if (ifPresent(() => fs.readFileSync(signOutRecordBeside(dataDir), 'utf8')) === generation) signOutStored(dataDir)
   } finally {
     lock.release()
   }
@@ -77,16 +80,19 @@ export async function grantIfSignedOut(lines: AsyncIterator<string>, dataDir: st
 
 /**
  * The window's first line: `{ account, directory, key, facts }` for the account's process, or `{ account, directory,
- * signOut: true }` for its sign-out process (`key` null: it opens nothing, so it needs none). `directory` must be the
+ * signOut: true, generation }` for its sign-out process (`key` null: it opens nothing, so it needs none). `directory` must be the
  * account's own, `<userData>/accounts/<account>`.
  */
-export function parseDesktopAccountInput(line: string): { account: string; directory: string; key: string | null } {
+export function parseDesktopAccountInput(line: string): { account: string; directory: string } & ({ key: string } | { key: null; generation: string }) {
   const input = JSON.parse(line) as Record<string, unknown>
   if (typeof input.account !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(input.account)) throw new Error('desktop-account: no account id')
   const directory = input.directory
   if (typeof directory !== 'string' || !path.isAbsolute(directory) || path.basename(directory) !== input.account
     || path.basename(path.dirname(directory)) !== 'accounts') throw new Error('desktop-account: the directory is not <userData>/accounts/<account>')
-  if (input.signOut === true) return { account: input.account, directory, key: null }
+  if (input.signOut === true) {
+    if (typeof input.generation !== 'string' || !input.generation) throw new Error('desktop-account: a sign-out names its generation')
+    return { account: input.account, directory, key: null, generation: input.generation }
+  }
   if (typeof input.key !== 'string') throw new Error('desktop-account: no secret key')
   replaceMachineFacts(input.facts)
   return { account: input.account, directory, key: input.key }
