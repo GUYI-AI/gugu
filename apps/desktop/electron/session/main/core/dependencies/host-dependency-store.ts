@@ -7,7 +7,8 @@ import type {
 import { INSTALL_METHODS } from '@gugu/session-core/deps';
 import { Emitter } from '@gugu/session-shared';
 import { normalizeSelection } from '@gugu/session-core/deps/runtime';
-import { KV } from '@main/db/kv';
+import { adoptRows, MachineRecord } from '@main/db/machine-record';
+import { kv } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 
 const LOCAL_HOST_ID = 'local';
@@ -34,7 +35,8 @@ export interface IHostDependencyStore {
  * when explicitly pinned, the npm registry an install command used. Neither is reliably present
  * on disk after a vendor installer or global npm install completes.
  *
- * Lives in the app's KV, keyed `<hostId>:<depId>` (only `local` exists since SSH remote was removed, #6264).
+ * Keyed `<hostId>:<depId>` (only `local` exists since SSH remote was removed, #6264). Kept with the selections in this
+ * computer's record (`host-dependencies.json`, machine-record.ts): what is installed here is not an account's.
  */
 interface IInstallRecordStore {
   getInstallRecord(hostId: string, depId: DependencyId): Promise<InstallRecord | null>;
@@ -56,6 +58,11 @@ type LocalHostDepKV = {
   /** 每台机器每一家上一次指定的自定义路径,keyed `<hostId>:<depId>`。 */
   customs: Record<string, unknown>;
 };
+
+const machineDependencies = new MachineRecord<LocalHostDepKV>('host-dependencies.json', () =>
+  adoptRows<LocalHostDepKV>(kv, 'kv', {
+    'host-dep:selections': 'selections', 'host-dep:installRecords': 'installRecords', 'host-dep:customs': 'customs',
+  }));
 
 function installRecordKey(hostId: string, depId: DependencyId): string {
   return `${hostId}:${depId}`;
@@ -82,11 +89,11 @@ function parseInstallRecord(raw: unknown): InstallRecord | null {
 }
 
 class LocalHostDependencyStore implements IHostDependencyStore {
-  private readonly kv = new KV<LocalHostDepKV>('host-dep');
+  private readonly kv = machineDependencies;
 
   async getSelection(hostId: string, depId: DependencyId): Promise<HostDependencySelection | null> {
     if (hostId !== LOCAL_HOST_ID) return null;
-    const all = await this.kv.get('selections');
+    const all = this.kv.get('selections');
     const raw = all?.[depId];
     // normalizeSelection handles both new discriminated-union and legacy {usedId,path?,cli?} format
     return normalizeSelection(raw);
@@ -98,14 +105,14 @@ class LocalHostDependencyStore implements IHostDependencyStore {
     selection: HostDependencySelection
   ): Promise<void> {
     if (hostId !== LOCAL_HOST_ID) return;
-    const all = (await this.kv.get('selections')) ?? {};
+    const all = { ...this.kv.get('selections') };
     if (selection === null) {
       // null = auto: remove the entry rather than storing {kind:'auto'}
       delete all[depId];
     } else {
       all[depId] = selection;
     }
-    await this.kv.set('selections', all);
+    this.kv.set('selections', all);
   }
 }
 
@@ -115,7 +122,7 @@ class LocalHostDependencyStore implements IHostDependencyStore {
 
 class HostDependencyStore implements IHostDependencyStore, IInstallRecordStore {
   private readonly local = new LocalHostDependencyStore();
-  private readonly kv = new KV<LocalHostDepKV>('host-dep');
+  private readonly kv = machineDependencies;
 
   /**
    * 账本改了(#6101)。
@@ -141,12 +148,12 @@ class HostDependencyStore implements IHostDependencyStore, IInstallRecordStore {
       (selection?.kind === 'path' && selection.path) ||
       (selection?.kind === 'cli' && selection.command)
     ) {
-      const customs = (await this.kv.get('customs')) ?? {};
+      const customs = { ...this.kv.get('customs') };
       customs[installRecordKey(hostId, depId)] =
         selection.kind === 'path'
           ? { kind: 'path', path: selection.path }
           : { kind: 'cli', command: selection.command };
-      await this.kv.set('customs', customs);
+      this.kv.set('customs', customs);
     }
     // 账本的每一笔都落一行(#6101)。`warn` 是因为会话页这半边默认只落 warn 及以上
     // (见 `HostDependencyManager.logReading`);而「用户换了哪一份 / 咕咕记下了哪一份」正是
@@ -162,7 +169,7 @@ class HostDependencyStore implements IHostDependencyStore, IInstallRecordStore {
   }
 
   async getLastCustom(hostId: string, depId: DependencyId): Promise<CustomTarget | null> {
-    const all = await this.kv.get('customs');
+    const all = this.kv.get('customs');
     const raw = all?.[installRecordKey(hostId, depId)] as Record<string, unknown> | undefined;
     if (raw?.['kind'] === 'path' && typeof raw['path'] === 'string' && raw['path']) {
       return { kind: 'path', path: raw['path'] };
@@ -174,7 +181,7 @@ class HostDependencyStore implements IHostDependencyStore, IInstallRecordStore {
   }
 
   async getInstallRecord(hostId: string, depId: DependencyId): Promise<InstallRecord | null> {
-    const all = await this.kv.get('installRecords');
+    const all = this.kv.get('installRecords');
     return parseInstallRecord(all?.[installRecordKey(hostId, depId)]);
   }
 
@@ -183,7 +190,7 @@ class HostDependencyStore implements IHostDependencyStore, IInstallRecordStore {
     depId: DependencyId,
     record: InstallRecord | null
   ): Promise<void> {
-    const all = (await this.kv.get('installRecords')) ?? {};
+    const all = { ...this.kv.get('installRecords') };
     const key = installRecordKey(hostId, depId);
     if (record === null) {
       if (!(key in all)) return;
@@ -191,7 +198,7 @@ class HostDependencyStore implements IHostDependencyStore, IInstallRecordStore {
     } else {
       all[key] = record;
     }
-    await this.kv.set('installRecords', all);
+    this.kv.set('installRecords', all);
     log.warn('[HostDependencyStore] install record written', {
       scope: 'host-dependency',
       host: hostId,

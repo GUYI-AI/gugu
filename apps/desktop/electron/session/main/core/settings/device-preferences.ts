@@ -1,6 +1,3 @@
-import { eq, sql } from 'drizzle-orm';
-import { db } from '@main/db/client';
-import { appSettings } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import {
   adoptStoredPreferences,
@@ -8,7 +5,7 @@ import {
   type StoredPreferenceName,
   type StoredPreferenceStrings,
 } from '../../../../../shared/device-preferences';
-import { getDefaultForKey } from './settings-registry';
+import { devicePreferencesRecord } from './device-preferences-record';
 import { appSettingsService, type SettingsStore } from './settings-service';
 import { isPlainObject } from './utils';
 
@@ -35,33 +32,25 @@ export function devicePreferencesChanged(store: SettingsStore = appSettingsServi
   }
 }
 
-/** The first start has no settings table until its migrations ran: nothing is stored yet. */
-function hasSettingsTable(): boolean {
-  return db.all(sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_settings'`).length > 0;
-}
-
 /** What the host applies at startup. */
 export function devicePreferencesNow(store: SettingsStore = appSettingsService): DevicePreferences {
-  return hasSettingsTable() ? store.getWithMetaNow('devicePreferences').value : getDefaultForKey('devicePreferences');
+  return store.getWithMetaNow('devicePreferences').value;
 }
-
-/** The move runs once: recorded with the adopted values, in one transaction (keys still there later are only deleted). */
-const MOVED_KEY = 'migration.device-preferences-localstorage-v1';
 
 /**
  * Preload's first-frame request: adopt what the old keys hold where main has no value of its own, then answer. A key
- * main cannot read is said and settled (it would be refused again on every start); without a settings table nothing is
- * settled, so the keys stay for the next start. A failed write throws: the caller answers null and the keys stay.
- * Keys that come again after the move (preload's deletion is a localStorage write, lost if the app is killed before it
- * reaches the disk) are settled without being read: a value chosen since then stays.
+ * main cannot read is said and settled (it would be refused again on every start). The move runs once: the record notes
+ * it after the adopted values (killed in between, the next start adopts nothing new: main has those fields by then).
+ * A failed write throws: the caller answers null and the keys stay. Keys that come again after the move (preload's
+ * deletion is a localStorage write, lost if the app is killed before it reaches the disk) are settled without being
+ * read: a value chosen since then stays.
  */
 export function answerDevicePreferences(
   stored: StoredPreferenceStrings,
   store: SettingsStore = appSettingsService
 ): { devicePreferences: DevicePreferences; settled: StoredPreferenceName[] } {
-  if (!hasSettingsTable()) return { devicePreferences: getDefaultForKey('devicePreferences'), settled: [] };
   const sent = Object.keys(stored) as StoredPreferenceName[];
-  if (sent.length === 0 || db.select({ key: appSettings.key }).from(appSettings).where(eq(appSettings.key, MOVED_KEY)).all().length > 0) {
+  if (sent.length === 0 || devicePreferencesRecord.get('localStorageMoved') !== null) {
     return { devicePreferences: store.getWithMetaNow('devicePreferences').value, settled: sent };
   }
   const raw = store.readRaw('devicePreferences');
@@ -70,10 +59,8 @@ export function answerDevicePreferences(
     log.error('an old device preference is unreadable; it is dropped and the setting keeps its value', { name, stored: stored[name] });
   }
   const adopted = Object.keys(adoption.patch).length > 0;
-  db.transaction(() => {
-    if (adopted) store.updateNow('devicePreferences', { ...store.getWithMetaNow('devicePreferences').value, ...adoption.patch });
-    db.insert(appSettings).values({ key: MOVED_KEY, value: new Date().toISOString() }).run();
-  });
+  if (adopted) store.updateNow('devicePreferences', { ...store.getWithMetaNow('devicePreferences').value, ...adoption.patch });
+  devicePreferencesRecord.set('localStorageMoved', new Date().toISOString());
   if (adopted) devicePreferencesChanged(store);
   return { devicePreferences: store.getWithMetaNow('devicePreferences').value, settled: adoption.settled };
 }
