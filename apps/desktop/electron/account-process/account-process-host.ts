@@ -8,8 +8,8 @@ import { accountProcessModeOn } from '../../shared/account-process-mode'
 
 /**
  * The window's side of the account processes (shared/account-process-mode.ts): follows the person signed in to the window. A new account
- * starts (or reuses) its process, the one before keeps running; a sign-out signs that account out in its own process,
- * which then stops; quitting stops them all. The window's device id is the one the account's process reports.
+ * starts (or reuses) its process, the one before keeps running; a sign-out stops that account's process, then signs it
+ * out in a process of its own; quitting stops them all. The window's device id is the one the account's process reports.
  */
 export function createAccountProcessHost(
   processes: AccountProcesses,
@@ -22,8 +22,8 @@ export function createAccountProcessHost(
   return {
     /**
      * Called on every change of the window's sign-in (renewals included). Acts at once, never behind an earlier change:
-     * the account that left is signed out in its process right away (the process holds it until it has said whether it
-     * serves), the new one starts. A start or a sign-out that fails is shown to the person (`failed`) and holds up nothing.
+     * the account that left is signed out right away (its process stops, then a sign-out process of its own removes the
+     * sign-in: account-processes.ts), the new one starts. A start or a sign-out that fails is shown to the person (`failed`) and holds up nothing.
      */
     accountChanged(): Promise<void> {
       const next = accountId()
