@@ -136,7 +136,8 @@ export class OpenFile {
   private unsynced = 0;
   private progressAt = 0;
   private stallTimer: ReturnType<typeof setTimeout> | null = null;
-  private stallSaid = false;
+  /** What this stall told the tab (`stalled`), until the file syncs again and takes it back. */
+  private stallSaid: string | null = null;
   /** Per position of the JSON, writes per second over the last BUSY_SECONDS (the last entry is the second now), and whether the hint was given. */
   private writesAt = new Map<string, number[]>();
   private writesSecond = 0;
@@ -272,7 +273,9 @@ export class OpenFile {
         // Nothing else says online — a connected socket is not a file the service is keeping (摩擦单 F46).
         this.stage = 'ready';
         this.everReady = true;
-        this.stallSaid = false;
+        // Back online: the tab's red dot for this stall goes, and only if it is still this stall's (a later error stays).
+        if (this.stallSaid) void this.host.reportError(this.stallSaid, { level: 'resolved' });
+        this.stallSaid = null;
         this.retryMs = 0;
         // MAX_REOPENS bounds reopens that never get anywhere, not a file's whole life: synced, the count starts again.
         this.reopens = 0;
@@ -511,13 +514,14 @@ export class OpenFile {
   /**
    * Said out loud, once per stall: the App's error record names what it waited for, `status` goes
    * `offline` (`onStatus` fires), and the file connects again the way it does after the service closed
-   * it — what this replica has that the open file lacks goes out with the next sync.
+   * it — what this replica has that the open file lacks goes out with the next sync. Synced again, the error is taken
+   * back (`level: 'resolved'`).
    */
   private stalled(waiting: 'sync' | 'confirmation'): void {
     if (!this.stallSaid) {
-      this.stallSaid = true;
       const what = waiting === 'sync' ? 'sync' : 'confirmation of a change';
-      void this.host.reportError(`gugu: ${this.entry.name}: the file service did not answer for ${STALL_MS / 1000} s (waiting for: ${what}); offline, connecting again`);
+      this.stallSaid = `gugu: ${this.entry.name}: the file service did not answer for ${STALL_MS / 1000} s (waiting for: ${what}); offline, connecting again`;
+      void this.host.reportError(this.stallSaid);
     }
     // What the provider does when the service closes a document connection, for one that went silent.
     this.provider.onClose();
@@ -866,7 +870,6 @@ export class OpenFile {
     this.docName = opened.docName;
     // The one way out of `gone`: from here it is a file opening, and online once it has synced.
     this.status = 'offline';
-    this.stallSaid = false;
     // Filling the new replica is not a change the App sees, as in a swap: one change below says what really changed. Only
     // the service's transactions: what the App writes meanwhile is its own, heard and kept as ever (`filling`).
     this.filling = true;

@@ -84,6 +84,7 @@ function start(capabilities: PhoneAppBinding['capabilities'], widget?: PhoneAppB
       },
       openWith: vi.fn(),
       chrome: vi.fn(),
+      resolveError: vi.fn(),
     },
   )
 }

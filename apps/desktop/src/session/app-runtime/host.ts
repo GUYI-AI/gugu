@@ -55,8 +55,11 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
   readonly theme?: 'light' | 'dark';
   /** With `theme`, the person's color theme for that first paint (`ExtensionHostContext.themeColors`). */
   readonly themeColors?: Readonly<Record<string, string>>;
-  /** `level: 'hint'` (摩擦单 F62): for the App's author, not a sign it is broken — recorded, but no red dot. Default `error`. */
-  reportError(message: string, options?: { level?: 'error' | 'hint' }): Promise<void>;
+  /**
+   * `level: 'hint'` (摩擦单 F62): for the App's author, not a sign it is broken — recorded, but no red dot. Default `error`.
+   * `level: 'resolved'`: an error this page reported is over — its red dot goes if the tab still shows that very message.
+   */
+  reportError(message: string, options?: { level?: 'error' | 'hint' | 'resolved' }): Promise<void>;
   onFilesChanged(handler: (watchId: string, change: ExtensionFileChangeBatch) => void): () => void;
   /** Every call names where its file is (`AppPlace`, `AppFileRef`, 真源原则 13). */
   readonly appFiles: {

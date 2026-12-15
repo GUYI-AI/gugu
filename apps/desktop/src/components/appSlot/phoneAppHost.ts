@@ -137,6 +137,8 @@ export function hostAppFrame(
     peek?(target: PeekTarget): void
     /** `setTabTitle` / `setTabBadge`: drawn on the header of the slot the App is in (摩擦单 F13). */
     chrome(detail: { title?: string | null; badge?: string | number | null; error?: string | null }): void
+    /** `reportError` level `resolved`: the slot's error goes, only if it is still this message. */
+    resolveError(message: string): void
     /** The document has painted its first content. */
     painted?(): void
   },
@@ -407,10 +409,15 @@ export function hostAppFrame(
         return (chat !== undefined ? Promise.resolve() : readMembers()).then(contextOf)
       case 'reportError': {
         const message = String(args.message ?? '').slice(0, 500)
-        const hint = args.level === 'hint'
-        log.error({ extensionId: hosted.binding.extensionId, message, level: hint ? 'hint' : 'error' }, 'App reported an error')
+        const level = args.level === 'hint' || args.level === 'resolved' ? args.level : 'error'
+        // Taken back (`resolved`): the slot's error goes if it is still this one, as on the desktop.
+        if (level === 'resolved') {
+          hooks.resolveError(message)
+          return Promise.resolve(undefined)
+        }
+        log.error({ extensionId: hosted.binding.extensionId, message, level }, 'App reported an error')
         // The slot says the App has an error, as on the desktop (摩擦单 F63) — not for a hint (F62).
-        if (!hint) hooks.chrome({ error: message })
+        if (level === 'error') hooks.chrome({ error: message })
         return Promise.resolve(undefined)
       }
       case 'setTabTitle':

@@ -99,13 +99,15 @@ export async function sayAboutPage(binding: SurfaceBinding, action: AppHostActio
 }
 
 /** What a page, the background page or a program reports (`gugu.reportError`, or the host for it) — the one way it goes. */
-export async function reportFrom(caller: AppSurfaceCaller, message: string, level: 'error' | 'hint'): Promise<void> {
+export async function reportFrom(caller: AppSurfaceCaller, message: string, level: 'error' | 'hint' | 'resolved'): Promise<void> {
   // Any context may report (摩擦单 F13). A page's stay with it while its document lives, for the agent that works it
   // (`getLogs`): most of them come as it loads, before anyone borrows it. A hint (F62) is for the App's author only.
-  log.warn('Extension reported an error', { extensionId: caller.extensionId, chatId: caller.binding?.conversation ?? null, message });
+  log.warn(level === 'resolved' ? 'Extension resolved an error' : 'Extension reported an error', { extensionId: caller.extensionId, chatId: caller.binding?.conversation ?? null, message });
   if (caller.binding) caller.binding.reports = [...caller.binding.reports, `${level}: ${message}`].slice(-REPORTS_MAX);
-  // Its tab or slot says the App has an error (摩擦单 F63), without stopping anyone.
-  if (level === 'error' && caller.binding) await sayAboutPage(caller.binding, { kind: 'reportError', message });
+  if (!caller.binding) return;
+  // Its tab or slot says the App has an error (摩擦单 F63), without stopping anyone — until the page takes that error back.
+  if (level === 'error') await sayAboutPage(caller.binding, { kind: 'reportError', message });
+  if (level === 'resolved') await sayAboutPage(caller.binding, { kind: 'resolveError', message });
 }
 
 /**

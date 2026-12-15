@@ -86,6 +86,7 @@ class AppSurfaceStore {
     makeObservable(this, {
       say: action,
       sayOfPage: action,
+      resolveError: action,
       setWebContentsId: action,
       reportDirty: action,
       clearDirtyOfPage: action,
@@ -109,6 +110,11 @@ class AppSurfaceStore {
     const page = appViewStore.pageOfSlot(sessionId, tabId);
     if (page) this.patchShared(page, patch);
     else this.patch(sessionId, tabId, patch);
+  }
+
+  /** A page's error is over (`reportError` level `resolved`): gone only if the slot still shows that very one — a later error stays. */
+  resolveError(sessionId: string | null, tabId: string, message: string): void {
+    if (this.said(sessionId, tabId).error === message) this.say(sessionId, tabId, { error: null });
   }
 
   /** What the host itself says about a resident page (its document did not load, it threw): kept as that page's error. */

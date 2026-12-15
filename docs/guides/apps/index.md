@@ -69,7 +69,7 @@ what it needs. All are asynchronous. "Not on a phone", "a page only" and the lik
 
 <!-- table: calls apiVersion reportError -->
 - `gugu.apiVersion: number`: The API this gugu speaks.
-- `gugu.reportError(message: string, options?: { level?: 'error' | 'hint' })`: Shown on your tab, and to an agent that works it. `level: 'hint'`: a note for the author only.
+- `gugu.reportError(message: string, options?: { level?: 'error' | 'hint' | 'resolved' })`: Shown on your tab, and to an agent that works it. `level: 'hint'`: a note for the author only. `level: 'resolved'`: an error you reported is over — the tab stops showing it if it is still that very message.
 <!-- /table -->
 
 ## Every page

@@ -1571,7 +1571,7 @@ const pageDispatchHandlers = {
     return undefined;
   },
   async reportError(caller, args) {
-    await reportFrom(caller, String(args.message ?? '').slice(0, 500), args.level === 'hint' ? 'hint' : 'error');
+    await reportFrom(caller, String(args.message ?? '').slice(0, 500), args.level === 'hint' || args.level === 'resolved' ? args.level : 'error');
     return undefined;
   },
   async sendToBackground(caller, args) {

@@ -67,6 +67,8 @@ export type AppHostAction =
   | { kind: 'openBrowserTab'; url: string }
   | { kind: 'openFolderTerminal'; chatId: string; deviceId: string | null; path: string; name: string }
   | { kind: 'reportError'; message: string }
+  /** The page's own error is over: the tab's goes, only if it is still this message. */
+  | { kind: 'resolveError'; message: string }
   /** The page loaded another document (a reload, another of the App's pages): what the old one said about itself goes. */
   | { kind: 'newDocument' }
   /** `gugu.dispatch` with `draft`: into the composer of the chat (the window brings it up), or of that agent's session. */

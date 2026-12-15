@@ -135,6 +135,7 @@ export function PhoneAppFrame({
         peek: (target) => peekStore.open(null, bindingRef.current.tabId, target),
         // The phone's host is this page: what the App says about itself goes where main's relay puts it on the desktop.
         chrome: (next) => appSurfaceStore.say(null, bindingRef.current.tabId, next),
+        resolveError: (message) => appSurfaceStore.resolveError(null, bindingRef.current.tabId, message),
         // Its first paint, not the frame's `load`: a preloaded page loads off screen and may not have drawn yet when it comes in.
         painted: () => setLoaded(`${app.version}:${app.src}`),
       },

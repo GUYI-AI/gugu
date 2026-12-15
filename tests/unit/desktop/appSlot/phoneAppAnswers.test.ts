@@ -53,6 +53,7 @@ beforeEach(() => {
     openWith,
     peek,
     chrome: vi.fn(),
+    resolveError: vi.fn(),
   })
   hello()
 })

@@ -28,6 +28,7 @@ const fn = vi.hoisted(() => ({
   peekInstalledApps: vi.fn(),
   fetchInstalledApps: vi.fn(),
   say: vi.fn(),
+  resolveError: vi.fn(),
   reportDirty: vi.fn(),
   clearDirtyOfPage: vi.fn(),
   peekOpen: vi.fn(),
@@ -100,7 +101,7 @@ vi.mock('./installed-apps', async (importOriginal) => ({
   fetchInstalledApps: fn.fetchInstalledApps,
 }));
 vi.mock('./app-surface-store', () => ({
-  appSurfaceStore: { say: fn.say, reportDirty: fn.reportDirty, clearDirtyOfPage: fn.clearDirtyOfPage },
+  appSurfaceStore: { say: fn.say, resolveError: fn.resolveError, reportDirty: fn.reportDirty, clearDirtyOfPage: fn.clearDirtyOfPage },
 }));
 vi.mock('./peek-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./peek-store')>()),
@@ -421,6 +422,8 @@ describe('what a page says about itself', () => {
     expect(fn.say).toHaveBeenLastCalledWith(null, 'slot', { badge: 3 });
     run({ kind: 'reportError', message: 'oops' });
     expect(fn.say).toHaveBeenLastCalledWith('S1', 'T1', { error: 'oops' });
+    run({ kind: 'resolveError', message: 'oops' });
+    expect(fn.resolveError).toHaveBeenLastCalledWith('S1', 'T1', 'oops');
     run({ kind: 'setTabDirty', tabId: 'T9', dirty: true, webContentsId: 12 });
     expect(fn.reportDirty).toHaveBeenCalledWith('S1', 'T9', true, 12);
   });

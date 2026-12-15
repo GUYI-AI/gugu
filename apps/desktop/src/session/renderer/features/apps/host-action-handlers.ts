@@ -172,6 +172,9 @@ function perform(sessionId: string | null, tabId: string, action: AppHostAction,
     case 'reportError':
       appSurfaceStore.say(sessionId, tabId, { error: action.message });
       return;
+    case 'resolveError':
+      appSurfaceStore.resolveError(sessionId, tabId, action.message);
+      return;
     case 'newDocument':
       appSurfaceStore.say(sessionId, tabId, { title: null, badge: null, error: null });
       appSurfaceStore.clearDirtyOfPage(sessionId);

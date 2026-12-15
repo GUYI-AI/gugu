@@ -75,6 +75,7 @@ describe('a page the App moves to in its own frame on the phone gets a sync port
       showSession: () => ({ shown: true }),
       openWith: vi.fn(),
       chrome: vi.fn(),
+      resolveError: vi.fn(),
     })
     fromFrame({ t: 'hello' })
     await openNotes()
@@ -93,6 +94,7 @@ describe('a page the App moves to in its own frame on the phone gets a sync port
       showSession: () => ({ shown: true }),
       openWith: vi.fn(),
       chrome: vi.fn(),
+      resolveError: vi.fn(),
     })
     fromFrame({ t: 'hello' })
     await openNotes()

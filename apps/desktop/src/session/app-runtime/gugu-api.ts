@@ -396,8 +396,11 @@ export interface GuguApi {
   getContext(): Promise<Context>;
   /** Theme, language, size, visibility or place changed. */
   onContextChanged(handler: (context: Context) => void): Off;
-  /** Shown on your tab, and to an agent that works it. `level: 'hint'`: a note for the author only. */
-  reportError(message: string, options?: { level?: 'error' | 'hint' }): Promise<void>;
+  /**
+   * Shown on your tab, and to an agent that works it. `level: 'hint'`: a note for the author only. `level: 'resolved'`:
+   * an error you reported is over — the tab stops showing it if it is still that very message.
+   */
+  reportError(message: string, options?: { level?: 'error' | 'hint' | 'resolved' }): Promise<void>;
 
   /** The tab's title, up to 48 characters; a file's tab shows it on hover. */
   setTabTitle(title: string): Promise<unknown>;

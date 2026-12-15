@@ -58,8 +58,9 @@ export const HOST_CALLS = {
   chooseDevice: { verb: 'chooseDevice' },
   getAppState: { verb: 'getAppState' },
   openBrowserTab: { verb: 'openBrowserTab', pack: (url: string, options?: { external?: boolean }) => ({ url, ...(options?.external === true ? { external: true } : {}) }) },
-  /** `level: 'hint'` (摩擦单 F62): a note for the App's author, recorded, no red dot. */
-  reportError: { verb: 'reportError', pack: (message: string, options?: { level?: 'error' | 'hint' }) => ({ message, ...(options?.level === 'hint' ? { level: 'hint' } : {}) }) },
+  /** `level: 'hint'` (摩擦单 F62): a note for the App's author, recorded, no red dot. `resolved`: that error is over. */
+  reportError: { verb: 'reportError', pack: (message: string, options?: { level?: 'error' | 'hint' | 'resolved' }) =>
+    ({ message, ...(options?.level === 'hint' || options?.level === 'resolved' ? { level: options.level } : {}) }) },
   /** How wide the answer is was settled at install, never at the call: no scope argument (behavior tab-extensions). */
   listAgents: { verb: 'listAgents', pack: (options?: { report?: boolean }) => options?.report === true ? { report: true } : {} },
   readAgentHistory: { verb: 'readAgentHistory', pack: (agentId: string, before?: number) => ({ agentId, ...(before === undefined ? {} : { before }) }) },
