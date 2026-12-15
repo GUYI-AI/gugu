@@ -19,6 +19,7 @@ import {
   type RuntimeAuthProvider,
 } from '@gugu/core'
 import { clearSignedOutMark, removeStoredSession, SESSION_FILE, writeSignedOutMark } from './server-layout'
+import { storedPathPresent } from './stored-path'
 import { createLogger } from '../lib/logger'
 
 const log = createLogger('server/auth')
@@ -46,7 +47,7 @@ function sessionPath(): string {
 
 export function readStoredServerSession(): ServerSessionTokens | null {
   const file = sessionPath()
-  if (!fs.existsSync(file)) return null
+  if (!storedPathPresent(file)) return null
   const plain = safeStorage.decryptString(fs.readFileSync(file))
   const parsed = JSON.parse(plain) as Partial<ServerSessionTokens>
   if (typeof parsed.accessToken !== 'string' || typeof parsed.refreshToken !== 'string') {

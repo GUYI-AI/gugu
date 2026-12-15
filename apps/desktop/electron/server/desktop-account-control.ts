@@ -1,7 +1,7 @@
-import fs from 'node:fs'
 import path from 'node:path'
 import type { AccountReadiness } from '../account-ready'
 import { removeStoredSession, SESSION_FILE, writeSignedOutMark } from './server-layout'
+import { storedPathPresent } from './stored-path'
 
 /**
  * The desktop account process's control channel after its first line (and its grant): no command is defined yet, so any
@@ -25,26 +25,31 @@ export function signOutStored(dataDir: string): void {
 }
 
 /**
- * The sign-out process (first line `signOut: true`): a process of the account as its account process is, so it holds the
- * account's lock while it removes the sign-in (no account process of it can be running), and its control channel's end
- * stops it — with its window gone (or stopping it) before it began, it removes nothing (`stopped`). `windowGone`: the
- * control channel has ended.
+ * The sign-out process (first line `signOut: true`): a process of the account as its account process is. It holds the
+ * account's lock (refusing while an account process of it holds it), tells the window it is ready (`sign-out-ready` on
+ * the report channel), and removes the sign-in only on the window's answer `{ op: 'sign-out' }`. A window that is gone
+ * (or stops it) never answers: the control channel ends, and it removes nothing (`stopped`).
  */
 export async function signOutAlone(
   dataDir: string,
-  windowGone: () => Promise<boolean>,
+  lines: AsyncIterator<string>,
+  report: (line: string) => void,
   lock: { acquire(dataDir: string): boolean; release(): void },
 ): Promise<'signed-out' | 'stopped'> {
-  if (await windowGone()) return 'stopped'
   // No directory, no sign-in stored in it.
-  if (!fs.existsSync(dataDir)) return 'signed-out'
+  if (!storedPathPresent(dataDir)) return 'signed-out'
   if (!lock.acquire(dataDir)) throw new Error('desktop-account: the account is running, so its sign-in was not removed')
   try {
+    report(`${JSON.stringify({ event: 'sign-out-ready' })}\n`)
+    const next = await lines.next()
+    if (next.done) return 'stopped'
+    const op = (JSON.parse(next.value) as { op?: unknown }).op
+    if (op !== 'sign-out') throw new Error(`desktop-account: unknown command ${String(op)}`)
     signOutStored(dataDir)
+    return 'signed-out'
   } finally {
     lock.release()
   }
-  return 'signed-out'
 }
 
 /**
@@ -70,7 +75,7 @@ export function reportDeviceToWindow(deviceId: string, write: (line: string) => 
  * grant needed; `null`: nothing to sign in for — the channel ended first (the window stopped this account, or is gone).
  */
 export async function grantIfSignedOut(lines: AsyncIterator<string>, dataDir: string, write: (line: string) => void): Promise<string | null | undefined> {
-  if (fs.existsSync(path.join(dataDir, SESSION_FILE))) return undefined
+  if (storedPathPresent(path.join(dataDir, SESSION_FILE))) return undefined
   write(`${JSON.stringify({ event: 'needs-grant' })}\n`)
   const next = await lines.next()
   if (next.done) return null

@@ -2,12 +2,13 @@ import type { ChildProcess } from 'node:child_process'
 import { spawn as coreSpawn } from '@gugu/core/local/childProcess'
 import { createJsonlReader } from '@gugu/core/local/jsonl.mjs'
 import { randomBytes } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
 import type { MintGrant } from '../server/ssh-install/runner'
 import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../runtime-quit'
+import { removeStoredFile, storedPathPresent } from '../server/stored-path'
 
 /**
  * @@@account-processes - Each signed-in account's sessions run in a process of its own: the server entry's
@@ -121,16 +122,6 @@ function signedOutRecord(userData: string, accountId: string): string {
   return path.join(userData, 'account-sign-outs', checkedAccountId(accountId))
 }
 
-/** Whether the record is there: only its absence (ENOENT) says no; a record that cannot be read is an error. */
-function recordedSignedOut(userData: string, accountId: string): boolean {
-  try {
-    statSync(signedOutRecord(userData, accountId))
-    return true
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
-    throw error
-  }
-}
 
 const noop = (): void => undefined
 
@@ -149,7 +140,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   function accountKey(accountId: string): string {
     if (!deps.seal.available()) throw new KeychainUnavailableError('The system keychain is not available, so no account key can be kept')
     const file = accountKeyFile(deps.userData, accountId)
-    if (existsSync(file)) return deps.seal.decrypt(readFileSync(file))
+    if (storedPathPresent(file)) return deps.seal.decrypt(readFileSync(file))
     mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
     const key = randomBytes(32).toString('base64')
     writeFileSync(file, deps.seal.encrypt(key), { mode: 0o600 })
@@ -280,8 +271,9 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
 
   /**
    * Makes the account's directory agree with the window's record that it was signed out, once no process of the account
-   * runs: a process of its own removes the account's sign-in there (the sessions and data stay) and exits; only when it
-   * exits 0 is the record dropped. It needs no key and loads nothing. It is a process of the account as any other: in
+   * runs: a process of its own takes the account's lock, says it is ready (`sign-out-ready`), and on the window's answer
+   * removes the account's sign-in there (the sessions and data stay) and exits; only when it exits 0 is the record
+   * dropped. It needs no key and loads nothing. It is a process of the account as any other: in
    * `entries` while it runs, stopped as the others (quitting) — a stopped sign-out is not a failure, its record stays and
    * the account's next run does it. Quitting, none starts.
    */
@@ -290,9 +282,15 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     const { child, ended, logFile } = spawnAccount(accountId, { signOut: true })
     const signOut: Proc = { child, ended, stopping: false, stop() { signOut.stopping = true } }
     entries.set(accountId, signOut)
+    const reports = createJsonlReader({ input: child.stdio[3] as Readable })
+    reports.on('line', (line: string) => {
+      // The answer it waits for: from a window that still wants this sign-out (one stopping it closes the channel instead).
+      if ((JSON.parse(line) as { event?: unknown }).event === 'sign-out-ready' && !signOut.stopping) writeLine(child, { op: 'sign-out' }).catch(noop)
+    })
+    void ended.then(() => reports.close())
     const { outcome, killed } = await endWithin(accountId, child, ended, stopTimeoutMs, 'did not finish its sign-out')
     if (entries.get(accountId) === signOut) entries.delete(accountId)
-    if (!killed && !('spawnError' in outcome) && outcome.code === 0) return rmSync(signedOutRecord(deps.userData, accountId), { force: true })
+    if (!killed && !('spawnError' in outcome) && outcome.code === 0) return removeStoredFile(signedOutRecord(deps.userData, accountId))
     if (signOut.stopping) throw new AccountProcessStoppedError(`The sign-out of ${accountId} was stopped: it is done at its next start`)
     if (killed) throw new Error(`The account was not signed out: its sign-out did not finish in time (log: ${logFile})`)
     if ('spawnError' in outcome) throw new Error(`The account was not signed out: its sign-out could not be started: ${outcome.spawnError.message}`)
@@ -326,7 +324,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     intent.spawned = (async () => {
       if (after) await after
       if (intent.cancelled) throw stopped()
-      if (recordedSignedOut(deps.userData, accountId)) {
+      if (storedPathPresent(signedOutRecord(deps.userData, accountId))) {
         await clearSignIn(accountId)
         if (intent.cancelled) throw stopped()
       }

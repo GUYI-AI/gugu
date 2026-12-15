@@ -254,6 +254,11 @@ export const electronPlatform: AppPlatform = {
     if (!api?.finishAccountIdentityMigration) throw unavailable('Account identity migration')
     await api.finishAccountIdentityMigration(ownerId)
   },
+  async commitAccountSignOut(ownerId: string) {
+    const api = electronApi()
+    if (!api?.commitAccountSignOut) throw unavailable('Account sign-out')
+    return api.commitAccountSignOut(ownerId)
+  },
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()
     if (!api?.writeHumanAuthSession) throw unavailable('Local human auth session')

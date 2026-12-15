@@ -15,6 +15,7 @@ import { parseServerConnectVia, SERVER_CONNECT_VIA_FILE } from '@gugu/core/cloud
 import { SERVER_ACTIVITY_STALE_MS } from '@gugu/core/cloud/serverMachineHealth'
 import type { DeviceConnectVia } from '@gugu/core/shared/types/deviceHost'
 import { readCurrentAccount } from './server-startup'
+import { removeStoredFile } from './stored-path'
 
 export type ServerAccount = {
   userId: string
@@ -57,7 +58,7 @@ export function writeSignedOutMark(dataDir: string, reason: SignedOutMark['reaso
 }
 
 export function clearSignedOutMark(dataDir: string): void {
-  fs.rmSync(path.join(dataDir, SIGNED_OUT_FILE), { force: true })
+  removeStoredFile(path.join(dataDir, SIGNED_OUT_FILE))
 }
 
 export const supervisorDataDir = (): string => path.join(serverHome(), 'data')
@@ -68,13 +69,15 @@ const accountHomeDir = (): string => path.join(accountDir(), 'home')
 export const SESSION_FILE = 'server-session.enc'
 
 /**
- * Removes an account's stored sign-in in `dataDir`: the session file and its renewal slot (`.next`, server-auth.ts
- * reserveSessionSlot), which may hold the newer tokens. Its sessions and data stay.
+ * Removes an account's stored sign-in in `dataDir`: its renewal slot (`.next`, server-auth.ts reserveSessionSlot), which
+ * may hold the newer tokens, then the session file — last, as it is what says the account is signed in, so a removal cut
+ * short still reads as signed in and is done again. Its sessions and data stay.
  */
 export function removeStoredSession(dataDir: string): void {
-  fs.rmSync(path.join(dataDir, SESSION_FILE), { force: true })
-  fs.rmSync(path.join(dataDir, `${SESSION_FILE}.next`), { force: true })
+  removeStoredFile(path.join(dataDir, `${SESSION_FILE}.next`))
+  removeStoredFile(path.join(dataDir, SESSION_FILE))
 }
+
 
 export function readServerAccount(): ServerAccount | null {
   const account = readCurrentAccount(serverHome())

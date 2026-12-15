@@ -285,9 +285,9 @@ async function runDeployedAccount(args: string[]): Promise<void> {
  *   window's next line is `{ op: 'grant', grant }`, an approved sign-in request, redeemed once.
  * - no command follows yet: a later line is an error.
  * - a sign-out is not a command: once this account's process has stopped, the window starts one with the first line
- *   `{ account, directory, signOut: true }` (no key), which, holding the account's lock, removes the sign-in (as
- *   `gugu-server logout`), loads nothing and exits 0; its control channel ended first (the window gone), it removes
- *   nothing (signOutAlone).
+ *   `{ account, directory, signOut: true }` (no key), which takes the account's lock, reports `sign-out-ready` and, on
+ *   the window's `{ op: 'sign-out' }`, removes the sign-in (as `gugu-server logout`) and exits 0; its control channel
+ *   ended instead (the window gone), it removes nothing (signOutAlone). It loads nothing.
  * - its end is the window gone: the process stops, so a crashed window leaves no account process behind.
  * The process is the desktop's own device (`runAccount` declares it `desktop`, device-kind.ts).
  */
@@ -300,16 +300,12 @@ async function runDesktopAccount(): Promise<void> {
   const first = await lines.next()
   if (first.done) throw new Error('desktop-account: the window sent nothing')
   const input = parseDesktopAccountInput(first.value)
+  const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
   if (input.key === null) {
     const { AccountInstanceLock } = await import('./server/server-account-instance-lock')
-    // The window keeps the control channel open while it wants this sign-out: its end already there (the window gone, or
-    // stopping it) is seen within one turn, and the sign-out does not happen.
-    const ended = lines.next().then((next) => next.done === true)
-    const windowGone = () => Promise.race([ended, new Promise<boolean>((resolve) => setImmediate(() => resolve(false)))])
-    const outcome = await signOutAlone(input.directory, windowGone, new AccountInstanceLock())
+    const outcome = await signOutAlone(input.directory, lines, report, new AccountInstanceLock())
     return process.exit(outcome === 'stopped' ? 143 : 0)
   }
-  const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
   serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
   ensurePrivateDir(input.directory)
   const grant = await grantIfSignedOut(lines, input.directory, report)

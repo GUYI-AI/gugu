@@ -21,11 +21,12 @@ import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../../../../apps/desktop/electr
 // (FAKE_IGNORE_EOF: it is killed). Every start appends to starts.log.
 // A sign-out process (`signOut: true`) writes sign-out-started, and FAKE_SIGNOUT_DELAY_MS later (a slow start) does its
 // work — unless its stdin ended meanwhile (143, nothing removed), or the account's lock is held by a live process (9):
-// removes the stored sign-in and its renewal slot, writes the mark and exits 0 (FAKE_SIGNOUT_CODE before removing
+// reports `sign-out-ready` and, on the window's `{ op: 'sign-out' }`, removes the stored sign-in and its renewal slot,
+// writes the mark and exits 0 (its stdin ending instead: 143, nothing removed; FAKE_SIGNOUT_CODE before removing
 // anything otherwise, 7 the first time with FAKE_SIGNOUT_FAIL_ONCE, never with FAKE_SIGNOUT_HANG).
 const FAKE_SERVER = `
 const fs = require('node:fs'), path = require('node:path'), readline = require('node:readline')
-let input = null, waitingGrant = false, stdinEnded = false
+let input = null, waitingGrant = false, stdinEnded = false, awaitingGo = false
 const session = () => path.join(input.directory, 'server-session.enc')
 const lockFile = () => path.join(input.directory, 'fake.lock')
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -45,8 +46,12 @@ const signOut = (line) => {
   fs.writeFileSync(path.join(input.directory, 'sign-out-line.json'), line)
   if (process.env.FAKE_SIGNOUT_CODE) process.exit(Number(process.env.FAKE_SIGNOUT_CODE))
   if (fs.existsSync(lockFile()) && alive(Number(fs.readFileSync(lockFile(), 'utf8')))) process.exit(9)
-  fs.rmSync(session(), { force: true })
+  awaitingGo = true
+  fs.writeSync(3, JSON.stringify({ event: 'sign-out-ready' }) + '\\n')
+}
+const finishSignOut = () => {
   fs.rmSync(session() + '.next', { force: true })
+  fs.rmSync(session(), { force: true })
   fs.writeFileSync(path.join(input.directory, 'signed-out.json'), '{}')
   process.exit(0)
 }
@@ -69,6 +74,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     return fs.writeSync(3, JSON.stringify({ event: 'needs-grant' }) + '\\n')
   }
   const command = JSON.parse(line)
+  if (input.signOut) return awaitingGo && command.op === 'sign-out' ? finishSignOut() : process.exit(4)
   if (!waitingGrant || command.op !== 'grant') process.exit(4)
   waitingGrant = false
   fs.writeFileSync(session(), command.grant)
@@ -463,7 +469,8 @@ describe('the window following its sign-in', () => {
     await host.accountChanged()
     await vi.waitFor(() => expect(existsSync(path.join(dir(B), 'signed-out.json'))).toBe(true))
     expect(existsSync(session(B))).toBe(false)
-    expect(processes.running()).toEqual([A])
+    // B's sign-out process is listed until it exits, a moment after its marker is written.
+    await vi.waitFor(() => expect(processes.running()).toEqual([A]))
     expect(existsSync(session(A))).toBe(true)
     expect(failures).toEqual([])
   })

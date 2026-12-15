@@ -19,6 +19,8 @@ interface AccountSessionIpcDeps {
     write(mirror: Parameters<typeof writeHumanAuthSession>[0]): Promise<unknown>
     clear(reason: unknown): Promise<unknown>
   }
+  /** Accounts in their own processes: decides the leaving account's sign-out (account-process-host.ts `leave`). */
+  commitSignOut: ((ownerId: string) => Promise<void>) | null
   desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'forgetAccount'>
   getLocalDeviceSelfSnapshot: () => Promise<unknown>
 }
@@ -38,6 +40,14 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
   ipcMain.handle('account-identity-migration:finish', async (event, ownerId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow) || typeof ownerId !== 'string') return
     await deps.identityMigrationPause.finish(ownerId)
+  })
+  // The window's sign-out is decided here first, for the account it names; false: this process has nothing to decide.
+  ipcMain.handle('account-sign-out:commit', async (event, ownerId: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    if (!deps.commitSignOut) return false
+    if (typeof ownerId !== 'string' || ownerId !== deps.accountId()) throw new Error('The account signing out is not the one signed in here')
+    await deps.commitSignOut(ownerId)
+    return true
   })
   ipcMain.handle('human-auth-session:write', async (event, session: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
