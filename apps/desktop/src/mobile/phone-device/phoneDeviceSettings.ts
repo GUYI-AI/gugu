@@ -3,6 +3,7 @@
  * `enabled` retains the installation-bound consent gate for existing grants; the
  * UI enables it only with an explicit category choice. It never permits remote actions.
  */
+import { subscribeSetWithRemoval } from '@gugu/core/shared/subscribeSet';
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useSyncExternalStore } from 'react'
 import { PHONE_ACTION_GROUPS, type PhoneActionGroup, type PhoneGroupGrants } from './phoneActionCatalog'
@@ -93,8 +94,7 @@ export function connectPhoneActionGroupChoice(userId: string, group: PhoneAction
 }
 
 export function subscribePhoneDeviceSettings(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  return subscribeSetWithRemoval(listeners, listener)
 }
 
 export function usePhoneDeviceSettings(userId: string | null): PhoneDeviceSettings {
