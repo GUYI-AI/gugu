@@ -73,8 +73,6 @@ export async function prepareThenStartCliLogin<Start>(
         result = answer;
       } catch (error) {
         if (cancelled()) return null;
-        // 旧版本的那台不认这一问:照旧直接起登录(装和起登录还在同一次调用里)。
-        if (doesNotKnowPrepare(error)) break;
         if (isConnectionActionRefusal(error)) throw error;
         if (now() - lastAnswer >= CLI_PREPARE_LINK_BUDGET_MS) throw error;
         await sleep(RETRY_DELAY_MS);
@@ -87,10 +85,4 @@ export async function prepareThenStartCliLogin<Start>(
   }
   if (cancelled()) return null;
   return api.cliLoginStart(integrationId);
-}
-
-function doesNotKnowPrepare(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
-  const message = error instanceof Error ? error.message : '';
-  return code === 'unknown_method' || message.startsWith('No handler registered for ');
 }

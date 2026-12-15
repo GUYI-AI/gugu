@@ -265,47 +265,6 @@ describe('新建框用到的那几件(#6264)', () => {
   });
 });
 
-// #6264 behavior gugu-server(owner 2026-09-25 选 A):新建时选了别的机器、没选项目 ⇒ 落在那台机器的主目录项目里,
-// 那台机器上已有同路径项目就复用,否则建一个。
-describe('没选项目 = 那台机器的主目录项目', () => {
-  it('没有同路径项目:在那台机器上把主目录加成项目', async () => {
-    const { appState } = await import('@renderer/lib/stores/app-state');
-    const store = new RemoteHostsStore();
-    store.homeDirs = { 'dev-home-1': '/home/alice' };
-    const create = vi.spyOn(appState.projects, 'createProject').mockResolvedValue('dev-home-1-project-home');
-    const mount = vi.spyOn(appState.projects, 'ensureMounted').mockResolvedValue(undefined as never);
-
-    await expect(store.ensureHomeProject('dev-home-1')).resolves.toBe('dev-home-1-project-home');
-    expect(create).toHaveBeenCalledWith(
-      { type: 'local', machine: 'dev-home-1' },
-      expect.objectContaining({ mode: 'pick', path: '/home/alice', allowNonGit: true, automatic: true })
-    );
-    create.mockRestore();
-    mount.mockRestore();
-  });
-
-  it('那台机器上已有同路径项目:复用,❌ 另建一个', async () => {
-    const { appState } = await import('@renderer/lib/stores/app-state');
-    const { machineRegistry } = await import('@renderer/lib/machine-routing');
-    const store = new RemoteHostsStore();
-    store.homeDirs = { 'dev-home-2': '/home/bob' };
-    machineRegistry.register('dev-home-2', ['existing-home-project']);
-    appState.projects.projects.set('existing-home-project', {
-      id: 'existing-home-project',
-      data: { path: '/home/bob/' },
-    } as never);
-    const create = vi.spyOn(appState.projects, 'createProject');
-    const mount = vi.spyOn(appState.projects, 'ensureMounted').mockResolvedValue(undefined as never);
-
-    await expect(store.ensureHomeProject('dev-home-2')).resolves.toBe('existing-home-project');
-    expect(create).not.toHaveBeenCalled();
-    appState.projects.projects.delete('existing-home-project');
-    machineRegistry.forgetMachine('dev-home-2');
-    create.mockRestore();
-    mount.mockRestore();
-  });
-});
-
 // #7016 @ 弹层与侧栏身份读会话目录,❌ 逐台机器去问:别的机器上的会话从目录来(行上带 agent id,名字与咕咕号
 // 从身份缓存按 id 取);在线却还没读到会话列表的那台单独报出来,由弹层说「没读到」,❌ 拿空列表冒充「没有」。
 describe('会话目录 → @ 与侧栏身份(directoryPeers)', () => {

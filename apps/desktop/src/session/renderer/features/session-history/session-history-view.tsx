@@ -570,9 +570,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
     sort,
     before,
   };
-  // 旧版本的机器不认 `before`、照旧全给:要动手的这一刻按同一个判据再筛一遍,❌ 把一个月内的也选进去。
-  const keepForSelection = (entry: HistoryEntry) =>
-    matchesSessionHistoryFilters(entry, { before }) && !bulk.hidden.has(entry.key) && !bulk.busyKeys.has(entry.key);
+  const keepForSelection = (entry: HistoryEntry) => !bulk.hidden.has(entry.key) && !bulk.busyKeys.has(entry.key);
   const fetchSectionRows = async (section: HistorySection): Promise<SelectedSession[]> => {
     const pages = await Promise.all(
       section.members.map(({ machine, directory }) =>
