@@ -16,6 +16,7 @@ import { messageFailureNotice } from '@/lib/messageFailureNotice'
 import { useLocale } from '@/i18n'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { annotatedSend, type SessionAnnotations, type SessionAnnotation } from '@renderer/features/sessions/annotations/session-annotations'
+import { annotationFitsMessage } from '@gugu/core/shared/turnAnnotations'
 
 const EMPTY_COMMENTS: readonly SessionAnnotation[] = []
 
@@ -72,6 +73,13 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     if (!delivery.canSubmit) return
 
     const { annotations } = annotatedSend(words, annotated, resolvedLocale, { chatId: draftChatId, senderUserId: currentUserId, whisperId: whisperTarget?.userId })
+    // Its quotation is already as short as it goes: the comment itself is longer than a message holds. The draft stays.
+    // A longer review is one send all the same: the outbox delivers it as several messages (chatOutboxWiring).
+    const oversized = annotations?.find(row => !annotationFitsMessage(row))
+    if (oversized) {
+      toast(translateSessionMessage('annotations.commentTooLong', { number: oversized.number }), 'error')
+      return
+    }
     const annotationFields = annotations ? { annotations } : {}
     const content = contentWithQuote(words, quoteContent)
     sendingRef.current = true

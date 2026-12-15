@@ -32,6 +32,7 @@ import {
   isSessionpageAddressable,
   openOwnerDirectChatForAgent,
   provisionSessionpageAgentForSession,
+  readSessionpageAgentBinding,
   type ProvisionedSessionpageAgent,
   type SessionpageProvisionDeps,
   type SessionpageSessionInfo,
@@ -70,6 +71,8 @@ interface SessionpageIdentityHostDeps {
   birthExpertOf?: (sessionId: string) => Promise<BirthExpert | null>
   /** The folder its private chat gets when it was born outside a chat (`sessionPrivateFolder`); null: none. */
   privateFolderOf: (sessionId: string) => Promise<string | null>
+  /** Starts a session no start has bound yet, answering once its identity is bound (`startToBind`). */
+  startToBind: (sessionId: string) => Promise<void>
   sessionFacts: (target: SessionShellAgentAddressInput, options?: { includeArchived?: boolean }) => Promise<SessionpageSessionFacts | null>
   /** 这台机器侧栏上的会话(名册 session_peers 拿它对标题;名字表是那份名册的投影)。 */
   listSessionFacts: () => Promise<readonly LocalSessionFacts[]>
@@ -260,7 +263,7 @@ async function resolveSessionAddress(
       `Session-page session ${info.sessionId} declares no addressable identity on ${info.surface}`,
     )
   }
-  const provisioned = await provisionSessionpageAgentForSession(info, provisionDeps)
+  const provisioned = await readSessionpageAgentBinding(info, provisionDeps, 'agent address', () => deps.startToBind(info.sessionId))
   if (!provisioned) {
     throw new Error(`Session-page router for ${info.sessionId} has no addressable identity`)
   }

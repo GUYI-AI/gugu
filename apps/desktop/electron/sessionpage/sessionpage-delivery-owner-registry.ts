@@ -71,6 +71,14 @@ function nativeOwnerHoldsSessionpageDeliveryClaim(claim: SessionpageDeliveryClai
     .some((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId)
 }
 
+/** Already prepared: a live native self-claim, or the owner this prepare leaves as the agent's sole claimant. */
+function sessionpageDeliveryClaimPrepared(ownerKind: SessionpageDeliveryOwnerKind, claim: SessionpageDeliveryClaim): boolean {
+  if (ownerKind !== 'emdash' && nativeOwnerHoldsSessionpageDeliveryClaim(claim)) return true
+  const holders = registeredTargets.filter((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) !== null)
+  const owner: SessionpageDeliveryTarget = ownerKind === 'emdash' ? emdashAgentRegistry : localSessionDeliveryTarget
+  return holders.length === 1 && holders[0] === owner && owner.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId
+}
+
 // 内核角色在此登记;各 harness 的原生认领者(claude rendezvous / codex app-server / 未来新家)
 // 在各自模块里自注册。
 registerSessionpageDeliveryTarget(emdashAgentRegistry)
@@ -109,7 +117,7 @@ export async function prepareSessionpageDeliveryOwner(
   ownerKind: SessionpageDeliveryOwnerKind,
   blocker: EmdashAgentRegistration,
   options: { providerId?: string } = {},
-): Promise<void> {
+): Promise<boolean> {
   // 交接只在**属主的种类要变**的时候才发生。这条 claim 的原生控制通道已经 live,而这一趟要装的
   // 又正是原生属主(`native`)、或只是个离线占位(`none`)⇒ 什么都不变,整趟不发生:
   // 先装离线 blocker 再清 live 认领者,跑在自己身上就是把自己那条会话处置掉
@@ -123,7 +131,7 @@ export async function prepareSessionpageDeliveryOwner(
   // ⚠️ `emdash` 不在此列:那是**真的换种类**(编程腿 → 通用腿)。`switchSessionRuntime` 走的
   // `dehydrateSession` 只 detach、按契约**不处置** app-server(留着重开复用),所以到这里时
   // 原生属主还活着 —— 那一支必须照旧把它降级,并把兼容 owner 装在它自己的释放点上。
-  if (ownerKind !== 'emdash' && nativeOwnerHoldsSessionpageDeliveryClaim(blocker)) return
+  if (sessionpageDeliveryClaimPrepared(ownerKind, blocker)) return false
   if (ownerKind === 'none') {
     if (options.providerId) {
       // Reserve local-session ownership before the PTY roster binding exists. The live PTY registration
@@ -137,7 +145,7 @@ export async function prepareSessionpageDeliveryOwner(
     // The blocker is installed before this await. Any old ACP/native owner is then removed without
     // exposing an owner=0 window; a transient duplicate is rejected by router cardinality checks.
     await releaseSessionpageDeliveryClaimsExcept(blocker)
-    return
+    return true
   }
   if (ownerKind === 'native') {
     if (!options.providerId) {
@@ -153,7 +161,7 @@ export async function prepareSessionpageDeliveryOwner(
       providerId: options.providerId,
     })
     await releaseSessionpageDeliveryClaimsExcept(blocker)
-    return
+    return true
   }
   // ownerKind === 'emdash':把 ACP 兼容 owner 装到旧认领者的**同步释放点**上。
   const agentUserId = blocker.guguAgentUserId
@@ -183,6 +191,7 @@ export async function prepareSessionpageDeliveryOwner(
   await Promise.all(asyncClaimants.map((target) =>
     target.unregisterAgent!(agentUserId, target === holder ? installCompatibilityOwner : undefined),
   ))
+  return true
 }
 
 /** Native registration and blocker removal share one synchronous turn, so no delivery can observe zero owners. */

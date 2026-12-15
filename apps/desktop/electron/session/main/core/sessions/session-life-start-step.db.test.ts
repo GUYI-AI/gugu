@@ -18,8 +18,8 @@ beforeEach(async () => {
 });
 afterEach(() => { fixture.close(); mocks.db = undefined; });
 
-/** The `channel` stage waits until the test opens it; the leg reports its steps through `report`. */
-function rig() {
+/** The `channel` stage (or `holdAt`) waits until the test opens it; the leg reports its steps through `report`. */
+function rig(holdAt: StageName = 'channel') {
   const channel = Promise.withResolvers<void>();
   let report: ((step: LegStartStep) => void) | null = null;
   const unsubscribed = vi.fn();
@@ -28,7 +28,7 @@ function rig() {
   const owner = new SessionLife({ logger: noopLogger, sessions: () => ['s'], store: () => lifeStore,
     adapter: () => ({ leg: 'acp', timing: 'next-tool-call',
       async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
-        if (at === 'channel') await channel.promise;
+        if (at === holdAt) await channel.promise;
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' }
           : at === 'channel' ? { gen: ctx.gen, timing: 'next-tool-call', nativeSession: null }
             : { at, gen: ctx.gen }) as StageOut[K];
@@ -108,6 +108,70 @@ it('lets a caller of startAndAwait go on once the engine is up, before its deliv
   expect(r.owner.read('s').kind).toBe('ready');
   // A run already up answers at once.
   await r.owner.startAndAwait('s');
+  await r.owner.signOut();
+});
+
+it('lets a creation go on once the start it sent passed identity, the later stages still running', async () => {
+  const r = rig('process'); await r.owner.signIn('A');
+  const bound = r.owner.awaitStartIdentity('s').outcome;
+  r.owner.start('s');
+  await expect(bound).resolves.toBe('bound');
+  // Answered on the way: the engine is not up yet (its process stage is held).
+  expect(r.owner.read('s').kind).toBe('starting');
+  r.channel.resolve();
+  await r.owner.quiescent('s');
+  await expect(r.owner.awaitStartIdentity('s').outcome).resolves.toBe('bound');
+  await r.owner.signOut();
+});
+
+it('answers a creation with the cause when its start fails to bind the identity', async () => {
+  const r = rig('identity'); await r.owner.signIn('A');
+  const bound = r.owner.awaitStartIdentity('s').outcome;
+  r.owner.start('s');
+  r.channel.reject(new Error('identity unavailable'));
+  await expect(bound).rejects.toThrow('identity unavailable');
+  await r.owner.signOut();
+});
+
+it('follows the run its creation sent: a stop ends it, and a later run is not followed', async () => {
+  const r = rig('identity'); await r.owner.signIn('A');
+  const bound = r.owner.awaitStartIdentity('s').outcome;
+  r.owner.start('s');
+  await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('starting'));
+  await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
+  await expect(bound).resolves.toBe('ended');
+  await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('dormant'));
+  // The late answer (its workspace came back after the stop) sends no start.
+  await expect(r.owner.awaitStartIdentity('s').outcome).resolves.toBe('ended');
+  expect(r.owner.read('s').kind).toBe('dormant');
+  await r.owner.signOut();
+});
+
+it('drops a cancelled creation wait, and ends one when the session is deleted, leaving no waiter', async () => {
+  const r = rig('identity'); await r.owner.signIn('A');
+  const waiters = () => (r.owner as unknown as { startWaiters: Map<string, Set<unknown>> }).startWaiters.has('s');
+  r.owner.awaitStartIdentity('s').cancel();
+  expect(waiters()).toBe(false);
+  const deleted = r.owner.awaitStartIdentity('s').outcome;
+  r.owner.start('s');
+  await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('starting'));
+  const deleting = r.owner.interrupt('s', { k: 'interrupt', reason: 'delete' });
+  r.channel.resolve();
+  await deleting;
+  await expect(deleted).resolves.toBe('ended');
+  expect(waiters()).toBe(false);
+  await r.owner.signOut();
+});
+
+it('starts a session that never started for its address, never one a person stopped', async () => {
+  const r = rig('identity'); await r.owner.signIn('A');
+  r.owner.startIfNeverHeld('s');
+  await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('starting'));
+  await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
+  await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('dormant'));
+  r.owner.startIfNeverHeld('s');
+  await expect(r.owner.awaitStartIdentity('s').outcome).resolves.toBe('ended');
+  expect(r.owner.read('s').kind).toBe('dormant');
   await r.owner.signOut();
 });
 

@@ -1,3 +1,4 @@
+import { tomlString } from './toml-string';
 import { mcpConfigKey } from './mcp-config-key';
 import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
 import { harnessPlatform } from './platform';
@@ -570,11 +571,6 @@ function authorization(
 
 function mcpSuffix(name: string): string {
   return mcpConfigKey(name).toUpperCase();
-}
-
-// The strings passed in -c key=value are TOML literals.
-function tomlString(value: string): string {
-  return JSON.stringify(value);
 }
 
 function modelArgs(

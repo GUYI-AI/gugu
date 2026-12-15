@@ -9,7 +9,7 @@ import { liveTmuxSessionIds } from '../../../../apps/desktop/electron/sessionpag
 
 // Exercise the actual provider, materializer, exit registry and desktop shutdown. No account or engine.
 vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({
-  provisionSessionpageAgentForSession: async () => null, assertSessionpageIdentityForReattach: vi.fn(),
+  readSessionpageAgentBinding: async () => null, assertSessionpageIdentityForReattach: vi.fn(),
 }))
 vi.mock('../../../../apps/desktop/electron/foundation/mise-process', () => ({ killAllMiseProcessesSync: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/detached-runtime', () => ({ liveTmuxSessionIds: vi.fn() }))

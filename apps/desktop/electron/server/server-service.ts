@@ -1,3 +1,4 @@
+import { serverHome } from './server-home';
 /**
  * Keep the server running across disconnects and reboots. Windows registers a limited startup task.
  * POSIX services use current,
@@ -27,12 +28,6 @@ const names = (home = process.env.GUGU_SERVER_HOME ?? '') => installationServerN
 const isCronLine = (line: string): boolean => line.trimEnd().endsWith(` ${names().cronMark}`)
 
 type Out = (line: string) => void
-
-function serverHome(): string {
-  const home = process.env.GUGU_SERVER_HOME
-  if (!home) throw new Error('GUGU_SERVER_HOME 未设置(应由 server 入口设置)')
-  return home
-}
 
 /** 服务要跑的那个可执行文件:装过(有 current)就用 current,否则用当前这份。 */
 function serviceExecutable(): string {

@@ -1,3 +1,4 @@
+import { yieldToEventLoop } from './workspace-file-index-yield';
 import { basename } from 'node:path';
 import type BetterSqlite3 from 'better-sqlite3';
 import { sqlite } from '@main/db/client';
@@ -419,8 +420,4 @@ function isFileIndexStatus(value: string): value is FileIndexStatus {
 
 function isFileIndexTruncateReason(value: string | null): value is FileIndexTruncateReason {
   return value === 'maxEntries' || value === 'timeBudget';
-}
-
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
 }

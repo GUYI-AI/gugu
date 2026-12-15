@@ -52,7 +52,7 @@ vi.mock('@main/core/settings/provider-settings-service', () => ({ providerOverri
 vi.mock('@gugu/core/cloud/agentIdentityReconcile', () => ({}));
 // 身份供给与投递认领不是这里问的事。
 vi.mock('../../../../sessionpage/emdash-agent-provisioning', () => ({
-  provisionSessionpageAgentForSession: vi.fn(async (input: { sessionId: string }) => ({
+  readSessionpageAgentBinding: vi.fn(async (input: { sessionId: string }) => ({
     guguAgentUserId: `agent-${input.sessionId}`,
     chatId: null,
     event: { sessionId: input.sessionId, agentUserId: `agent-${input.sessionId}`, displayName: 'Codex 1', chatId: null },

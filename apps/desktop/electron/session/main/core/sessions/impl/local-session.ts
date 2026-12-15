@@ -671,7 +671,6 @@ export class LocalSessionProvider implements SessionProvider {
       projectId: session.projectId,
       workspaceId: this.workspaceId,
       cwd: this.sessionPath,
-      agentDisplayName: session.agentDisplayName,
       messageId: session.initialMessageId!,
       text: initialPrompt!,
       taskChatId: session.taskChatId,
@@ -934,8 +933,6 @@ export class LocalSessionProvider implements SessionProvider {
         // @@@2503 composer 选的模型来源(平台 / harness),按会话记的那条。存量会话没有记录 →
         // undefined,宿主照旧回退 agent 级配置。
         platformModel: platformModelForSpawn,
-        // spec agent-provisioning:显式命名过就用那个名字开户,没有才落到「<引擎 label> <序号>」。
-        agentDisplayName: session.agentDisplayName,
         // spec `mcp-session-toggle`:原样递,`[]` 也递 —— 归一成 undefined 会让
         // 「决定过、一台没关」与「从没碰过」同形。
         mcpDisabledServers: session.mcpDisabledServers,
