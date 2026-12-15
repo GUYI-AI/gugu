@@ -5,7 +5,7 @@ import { archiveAgents, listAgents, restoreArchivedAgents, type LocalAgentRecord
 import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
 import { agentSessionArchivalRevision, syncAgentSessionArchival, type AgentSessionArchivalOperation } from '@gugu/core/cloud/sessionArchival'
 import type { SessionArchivalState } from '@gugu/core/shared/sessionArchival'
-import { OWNER_CACHE_KEY, SESSION_CACHE_KEY, PARKED_SESSION_CACHE_KEY } from './emdash-agent-provisioning'
+import { OWNER_CACHE_KEY, SESSION_CACHE_KEY } from './emdash-agent-provisioning'
 import { cacheString } from './roster-cache'
 import { createLogger } from '../lib/logger'
 
@@ -39,7 +39,7 @@ export interface SessionpageArchivalSyncDeps {
 }
 
 function boundSessionId(agent: LocalAgentRecord): string {
-  return cacheString(agent.cache, SESSION_CACHE_KEY) || cacheString(agent.cache, PARKED_SESSION_CACHE_KEY)
+  return cacheString(agent.cache, SESSION_CACHE_KEY)
 }
 
 /**
