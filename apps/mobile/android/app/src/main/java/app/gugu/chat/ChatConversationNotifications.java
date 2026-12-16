@@ -167,6 +167,7 @@ final class ChatConversationNotifications {
                 .setKey("gugu-self-" + ChatConversationNotification.ownerKey(accountId))
                 .build();
             NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(self);
+            // Android 11+ draws a conversation's title from its shortcut, so the total is the card's number (the app badge).
             if (top.group) style.setConversationTitle(top.title).setGroupConversation(true);
             for (ChatInbox.Message message : top.latest) {
                 Person.Builder author = new Person.Builder().setName(message.authorName).setKey(message.personKey);
@@ -177,7 +178,6 @@ final class ChatConversationNotifications {
                 style.addMessage(new NotificationCompat.MessagingStyle.Message(message.body, message.sentAt, author.build()));
             }
             builder.setStyle(style).setContentText(latest.body);
-            if (total > 1) builder.setSubText(labels.messages(total));
             // Before Android 9 the conversation's face is the large icon; later versions draw it from the shortcut.
             if (shown != null) builder.setLargeIcon(shown.conversation != null ? shown.conversation : unavailableFace());
             if (shown == null || shown.shortcut) builder.setShortcutId(top.shortcutId).setLocusId(new LocusIdCompat(top.shortcutId));
