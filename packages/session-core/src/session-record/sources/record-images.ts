@@ -1,8 +1,7 @@
 import { Readable } from 'node:stream';
 import { createZstdDecompress } from 'node:zlib';
 
-import type { ToolImage } from '../../acp/models/turns/tool-calls';
-import type { TranscriptItem, TranscriptTurn } from '../../acp/models/turns/turn';
+import { forEachImage } from '../../acp/models/turns/tool-calls';
 import type { RecordEntry, RecordImageRef } from '../contract';
 import { openWindowByteSource } from '../window-cache/file-source';
 import type { WindowByteSource } from '../window-cache/types';
@@ -60,18 +59,6 @@ export function locateImages(entries: RecordEntry[], line: string, lineStart: nu
       };
     });
   }
-}
-
-/** Every tool picture the turns hold, nested ones too, in the order drawn. */
-export function forEachImage(turns: readonly TranscriptTurn[], visit: (data: string) => void): void {
-  const walk = (items: readonly TranscriptItem[]): void => {
-    for (const item of items) {
-      const node = item as unknown as { images?: ToolImage[]; children?: TranscriptItem[] };
-      for (const image of node.images ?? []) visit(image.data);
-      if (node.children) walk(node.children);
-    }
-  };
-  for (const turn of turns) walk(turn.items);
 }
 
 async function* compressedChunks(source: WindowByteSource, limit: number) {

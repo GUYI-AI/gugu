@@ -11,13 +11,12 @@ import type { NormalizedEvent } from '../acp/reducer/normalized-event';
 import type { ParserState } from '../acp/reducer/reducer';
 import type { AgentState } from '../acp/models/agents';
 import { AcpTranscriptParser } from '../acp/reducer';
-import { toolCallName, type ToolImage, type ToolImageRef, type ToolNode } from '../acp/models/turns/tool-calls';
+import { forEachImage, toolCallName, type ToolImage, type ToolImageRef, type ToolNode } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/models/turns/turn';
 import { RECENT_ACTION_MAX_ENTRIES, recentActionName } from '../acp/recent-actions';
 import { upstreamSaid } from '../acp/upstream-said';
 import { redactSecrets } from '@gugu/session-shared/logger';
 import { questionAnswered, readQuestion } from './sources/question-tools';
-import { forEachImage } from './sources/record-images';
 import type {
   RecordBoundary,
   RecordEntry,
