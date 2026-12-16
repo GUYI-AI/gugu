@@ -1,4 +1,5 @@
 import { homedir } from 'node:os'
+import { realpathSync } from 'node:fs'
 import { mkdir, readdir, stat } from 'node:fs/promises'
 import { basename, isAbsolute, resolve } from 'node:path'
 import type { DeviceRpcResponse } from './deviceRpcProtocol'
@@ -32,18 +33,22 @@ export async function listDeviceDirectory(
     return { error: { code: 'invalid_path', message: 'path is required' } }
   }
 
-  const home = (options?.homedir ?? homedir)()
-  const expanded = expandHome(rawPath, home)
-  const resolvedPath = isAbsolute(expanded) ? resolve(expanded) : resolve(home, expanded)
+  const namedHome = (options?.homedir ?? homedir)()
+  const expanded = expandHome(rawPath, namedHome)
+  const resolvedPath = isAbsolute(expanded) ? resolve(expanded) : resolve(namedHome, expanded)
 
   try {
     const dirStat = await stat(resolvedPath)
     if (!dirStat.isDirectory()) {
       return { error: { code: 'not_a_directory', message: `not a directory: ${resolvedPath}` } }
     }
+    // @@@canonical-path - the folder picked here becomes a group mount; agents in it run in a project whose path the host
+    // wrote canonical (session-core canonicalPath: a folder resolved whole, realpath.native). Hand back the same spelling,
+    // so a mount and its project are the same folder by plain equality. Home too, so the picker still shortens to ~.
+    const path = realpathSync.native(resolvedPath)
 
     const showHidden = payload.show_hidden === true
-    const dirents = await readdir(resolvedPath, { withFileTypes: true })
+    const dirents = await readdir(path, { withFileTypes: true })
     const entries: DeviceFsEntry[] = []
     let truncated = false
     for (const dirent of dirents) {
@@ -55,7 +60,8 @@ export async function listDeviceDirectory(
       entries.push({ name: dirent.name, kind: direntKind(dirent) })
     }
 
-    const result: DeviceFsListResult = { path: resolvedPath, entries, home }
+    const home = canonicalHome(namedHome)
+    const result: DeviceFsListResult = home === null ? { path, entries } : { path, entries, home }
     if (truncated) {
       return {
         result,
@@ -75,6 +81,19 @@ export async function listDeviceDirectory(
       return { error: { code: 'permission_denied', message: `permission denied: ${resolvedPath}` } }
     }
     return { error: { code: 'internal_error', message: (error as Error)?.message ?? String(error) } }
+  }
+}
+
+/**
+ * Home as this machine spells it, or null when the named home is no folder (a service user, an unexpanded variable):
+ * the listing still answers, it just does not say a home — the picker then reads `~` itself.
+ */
+function canonicalHome(named: string): string | null {
+  try {
+    return realpathSync.native(named)
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP'].includes(errnoCode(error))) return null
+    throw error
   }
 }
 
