@@ -704,3 +704,29 @@ for (const how of ['healthy', 'failed'] as const) {
       .toEqual({ recentActions: shown.recentActions, lastActionAt: shown.lastActionAt });
   });
 }
+
+it('rereads the journal prefix when a first-pass record rewind discards the generation it went into', async () => {
+  const { root, file } = await stage(90);
+  const at = (i: number) => START + i * 60_000 + 30_000;
+  const journalRoot = await journalFile(90, at);
+  const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+  const notes = () => createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+  const store = memoryStore();
+  const read = (checkpoint?: FoldCheckpoint) => createSessionTimeline(source(), {
+    sessionId: 'long', turnStore: store, journal: notes(), checkpoint,
+    reopen: () => ({ source: source(), journal: notes() }),
+  });
+  const first = await read();
+  const checkpoint = (await first.archive!())!;
+  first.dispose();
+  expect(checkpoint.stored.count).toBeGreaterThan(64);
+  await appendFile(join(journalRoot, 'S.jsonl'), journalLines(90, 91, at));
+  // Shortening the record invalidates its resume after the journal has already read only the last line.
+  await writeFile(file, turnLines(0, 4));
+  const restarted = await read(checkpoint);
+  disposers.push(() => restarted.dispose());
+  const turns = await allPages(restarted);
+  const expected = await allPages(await open(root, { journal: notes() }));
+  expect(turns).toEqual(expected);
+  expect(turns.filter(t => t.id.startsWith('note-'))).toHaveLength(91);
+});

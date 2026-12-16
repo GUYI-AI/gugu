@@ -6,14 +6,19 @@
  * 目录 ~/.config/咕咕/task-home,不是固定 id 的隐藏任务工作区)。重启后它们在 tmux 里的 agent 6 秒内拿旧卡来敲门,
  * 那时启动时的 `openAllEmdashProjects` 还没打开这个项目 → 唤醒失败 → MCP 回 401 → 这条会话里的咕咕工具全部失效。
  */
-import { mkdtemp, rmdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import path, { join } from 'node:path';
 import { canonicalPath, FilesRuntime } from '@gugu/session-core/files';
+import { createWatchService } from '../../../../../../../packages/session-core/src/services/fs-watch/impl/watch-service';
+import type { WatchSink } from '../../../../../../../packages/session-core/src/services/fs-watch/impl/backend';
 import { describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ open: new Map<string, unknown>(), acquire: vi.fn() }));
 
+vi.mock('@main/core/search/workspace-file-index-service', () => ({
+  workspaceFileIndexService: { onWorkspaceActivated: vi.fn(), onWorkspaceDeactivated: vi.fn() },
+}));
 vi.mock('@main/db/client', () => ({ db: {} }));
 vi.mock('@main/core/projects/project-manager', () => ({
   projectManager: { getProject: (id: string) => mocks.open.get(id) },
@@ -78,7 +83,7 @@ describe('ensureWorkspaceSetupForSession on a machine that was just upgraded and
   });
 });
 
-it('returns the actual missing workspace path after the real filesystem rejects opening its tree', async () => {
+it('returns the actual missing workspace path after the real filesystem rejects the directory', async () => {
   const directory = canonicalPath(await mkdtemp(join(tmpdir(), 'gugu-workspace-gone-')));
   await rmdir(directory);
   const files = new FilesRuntime();
@@ -96,5 +101,89 @@ it('returns the actual missing workspace path after the real filesystem rejects 
   } finally {
     await files.dispose();
     mocks.acquire.mockReset();
+  }
+});
+
+it('a home workspace watches only the requested file and drops its last native lease', async () => {
+  const { createWorkspaceFactory } = await import('./workspace-factory');
+  const home = canonicalPath(await mkdtemp(join(tmpdir(), 'workspace-home-')));
+  const live = new Map<string, WatchSink>();
+  const watcher = createWatchService({ backend: {
+    async subscribe(key, sink, scope) {
+      const id = JSON.stringify({ root: key.root, recursive: key.recursive });
+      live.set(id, sink);
+      scope.add(() => { live.delete(id); });
+    },
+  } });
+  const files = Object.assign(new FilesRuntime({ watcher }), { path });
+  const release = vi.fn();
+  const create = createWorkspaceFactory('home', {
+    session: { id: 's', title: 'Home' }, projectId: 'p', projectPath: home, workDir: home,
+    workspaceRuntime: { manager: { acquire: async () => ({ value: { files }, release }) } },
+    settings: { get: async () => ({}), getDefaultBranch: async () => 'main' },
+  } as unknown as import('./workspace-factory').WorkspaceFactoryContext);
+  const { workspaceRegistry } = await import('./workspace-registry');
+  const { workspaceFileIndexService } = await import('../search/workspace-file-index-service');
+  const { workspace } = await workspaceRegistry.acquire('home', 'p', create, { retain: false });
+  try {
+    expect(workspaceRegistry.refCount('home')).toBe(0);
+    expect(workspaceFileIndexService.onWorkspaceActivated).not.toHaveBeenCalled();
+    await workspace.fileSystem.exists(join(home, 'read-once'));
+    expect(await workspace.git()).toBeUndefined();
+    expect([...live.keys()]).toEqual([]);
+
+    const mounted = await workspaceRegistry.acquire('home', 'p', create);
+    expect(mounted.workspace).toBe(workspace);
+    expect(workspaceFileIndexService.onWorkspaceActivated).toHaveBeenCalledOnce();
+    expect(live.size).toBe(0);
+    const selected = join(home, 'selected.md');
+    const first = vi.fn();
+    const second = vi.fn();
+    const ended = vi.fn();
+    const off = await workspace.watchPath(selected, 'file', first, ended);
+    const last = await workspace.watchPath(selected, 'file', second, ended);
+    const id = JSON.stringify({ root: home, recursive: false });
+    expect([...live.keys()]).toEqual([id]);
+    off();
+    const sink = live.get(id)!;
+    for (let batch = 0; batch < 100; batch++) {
+      sink.events(Array.from({ length: 1000 }, (_, i) => ({ kind: 'create' as const, path: join(home, 'temporary-' + batch + '-' + i) })));
+    }
+    sink.events([{ kind: 'delete', path: selected }]);
+    await vi.waitFor(() => expect(second).toHaveBeenCalledOnce(), { timeout: 5000 });
+    expect(second).toHaveBeenCalledWith({ kind: 'changes', changes: [{ path: selected, kind: 'delete', entryType: 'unknown' }] });
+    expect(first).not.toHaveBeenCalled();
+    last();
+    await vi.waitFor(() => expect(live.size).toBe(0));
+    expect(ended).not.toHaveBeenCalled();
+    await workspace.watchPath(selected, 'file', second, ended);
+    await workspaceRegistry.teardown('home', 'detach');
+    expect(ended).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(live.size).toBe(0));
+
+    const folder = join(home, 'temporarily-absent');
+    const remounted = await workspaceRegistry.acquire('home', 'p', create);
+    const hear = vi.fn();
+    const drop = await remounted.workspace.watchPath(folder, 'folder', hear, ended);
+    try {
+      expect([...live.keys()]).toEqual([id]);
+      await mkdir(folder);
+      live.get(id)!.events([{ kind: 'create', path: folder }]);
+      await vi.waitFor(() => expect(hear).toHaveBeenCalledWith({ kind: 'resync' }));
+      const update = { kind: 'update' as const, path: join(folder, 'memo.txt') };
+      live.get(JSON.stringify({ root: folder, recursive: true }))!.events([update]);
+      await vi.waitFor(() => expect(hear).toHaveBeenCalledWith({
+        kind: 'changes', changes: [{ ...update, entryType: 'unknown' }],
+      }));
+    } finally {
+      drop();
+      await rmdir(folder);
+    }
+    await vi.waitFor(() => expect(live.size).toBe(0));
+  } finally {
+    await workspaceRegistry.teardown('home', 'detach');
+    await files.dispose();
+    await watcher.dispose();
+    await rmdir(home);
   }
 });

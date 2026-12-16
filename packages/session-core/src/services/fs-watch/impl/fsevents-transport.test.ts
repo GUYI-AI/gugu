@@ -5,7 +5,7 @@ import { createFseventsSubscribe } from './fsevents-transport';
 function fakeFsevents() {
   let emit: ((eventPath: string, flags: number) => void) | null = null;
   return {
-    emit: (eventPath: string) => emit?.(eventPath, 0),
+    emit: (eventPath: string, flags = 0) => emit?.(eventPath, flags),
     module: {
       watch(_target: string, handler: (eventPath: string, flags: number) => void) {
         emit = handler;
@@ -40,6 +40,18 @@ async function delivered(root: string, ignore: string[], paths: string[]): Promi
   await sub.unsubscribe();
   return seen;
 }
+
+it('marks a moved root for resubscription even when a scan is also requested', async () => {
+  const fake = fakeFsevents();
+  const errors: string[] = [];
+  const sub = await createFseventsSubscribe(() => fake.module)('/repo', error => {
+    if (error) errors.push(error.message);
+  }, {});
+  fake.emit('/repo', 1);
+  fake.emit('/repo', 3);
+  expect(errors).toEqual([expect.stringContaining('File system must be re-scanned'), 'FSEvents root changed']);
+  await sub.unsubscribe();
+});
 
 describe('fsevents transport ignore', () => {
   const ignore = ['**/{tmp,.worktrees,node_modules}/**'];

@@ -1,3 +1,4 @@
+import type { DiffTabManager } from '@renderer/features/sessions/diff-view/stores/diff-tab-manager';
 import type { TabViewContext } from '@renderer/features/tabs/core/tab-provider';
 
 /**
@@ -17,6 +18,7 @@ export interface SessionTabContext extends TabViewContext {
   workspaceId: string;
   sessionId: string;
   workspacePath?: string;
+  readonly diffTabs: DiffTabManager;
   /** Workspace-scoped prefix for text model URIs: `workspace:<workspaceId>`. */
   modelRootPath: string;
 }

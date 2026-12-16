@@ -1,4 +1,3 @@
-import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -74,50 +73,8 @@ describe('WorkspaceFileIndexService', () => {
     ]);
   });
 
-  it('applies path-changing file events incrementally', async () => {
+  it('reconciles unwatched paths when the mention picker opens', async () => {
     loadedService = await loadService();
-    const { service, sqlite } = loadedService;
-
-    await service.onWorkspaceActivated('ws-1', {
-      rootPath: '/repo',
-      enumerate: enumerator(() => ['/repo/src/changed.ts', '/repo/src/old.ts']),
-    });
-
-    await service.onWorkspaceFileChange('ws-1', {
-      kind: 'changes',
-      changes: [
-        { kind: 'create', path: '/repo/src/new.ts' as CanonicalPath, entryType: 'file' },
-        { kind: 'update', path: '/repo/src/changed.ts' as CanonicalPath, entryType: 'file' },
-        { kind: 'update', path: '/repo/src/missing.ts' as CanonicalPath, entryType: 'file' },
-        { kind: 'delete', path: '/repo/src/old.ts' as CanonicalPath, entryType: 'file' },
-      ],
-    });
-
-    expect(indexedPaths(sqlite)).toEqual(['/repo/src/changed.ts', '/repo/src/new.ts']);
-    expect(indexMeta(sqlite)).toMatchObject({ status: 'complete', file_count: 2 });
-  });
-
-  it('removes descendants when a directory-like path is deleted', async () => {
-    loadedService = await loadService();
-    const { service, sqlite } = loadedService;
-
-    await service.onWorkspaceActivated('ws-1', {
-      rootPath: '/repo',
-      enumerate: enumerator(() => ['/repo/other.ts', '/repo/src/a.ts', '/repo/src/nested/b.ts']),
-    });
-
-    await service.onWorkspaceFileChange('ws-1', {
-      kind: 'changes',
-      changes: [{ kind: 'delete', path: '/repo/src' as CanonicalPath, entryType: 'unknown' }],
-    });
-
-    expect(indexedPaths(sqlite)).toEqual(['/repo/other.ts']);
-    expect(indexMeta(sqlite)).toMatchObject({ status: 'complete', file_count: 1 });
-  });
-
-  it('reindexes from core enumeration on resync', async () => {
-    vi.useFakeTimers();
-    loadedService = await loadService({ reindexDebounceMs: 1 });
     const { service, sqlite } = loadedService;
     let paths = ['/repo/stale.ts'];
 
@@ -128,8 +85,7 @@ describe('WorkspaceFileIndexService', () => {
     expect(indexedPaths(sqlite)).toEqual(['/repo/stale.ts']);
 
     paths = ['/repo/fresh.ts'];
-    service.onWorkspaceFileChange('ws-1', { kind: 'resync' });
-    await vi.advanceTimersByTimeAsync(1);
+    await service.reindex('ws-1');
 
     expect(indexedPaths(sqlite)).toEqual(['/repo/fresh.ts']);
     expect(indexMeta(sqlite)).toMatchObject({ status: 'complete', file_count: 1 });
@@ -152,13 +108,6 @@ describe('WorkspaceFileIndexService', () => {
       truncate_reason: 'maxEntries',
     });
 
-    await service.onWorkspaceFileChange('ws-1', {
-      kind: 'changes',
-      changes: [{ kind: 'create', path: '/repo/d.ts' as CanonicalPath, entryType: 'file' }],
-    });
-
-    expect(indexedPaths(sqlite)).toEqual(['/repo/a.ts', '/repo/b.ts']);
-    expect(indexMeta(sqlite)).toMatchObject({ status: 'truncated', file_count: 2 });
   });
 
   it('rebuilds a truncated snapshot on activation to refresh its contents', async () => {
@@ -186,75 +135,6 @@ describe('WorkspaceFileIndexService', () => {
     expect(enumerations).toBe(2);
   });
 
-  it('serializes unawaited watcher updates for one workspace', async () => {
-    loadedService = await loadService({ maxFiles: 2_000, reindexDebounceMs: 0 });
-    const { service, sqlite } = loadedService;
-    await service.onWorkspaceActivated('ws-1', {
-      rootPath: '/repo',
-      enumerate: enumerator(() => []),
-    });
-
-    const creates = Array.from({ length: 751 }, (_, index) => ({
-      kind: 'create' as const,
-      path: `/repo/${index === 0 ? 'a' : `file-${index}`}.ts` as CanonicalPath,
-      entryType: 'file' as const,
-    }));
-    const first = service.onWorkspaceFileChange('ws-1', { kind: 'changes', changes: creates });
-    const second = service.onWorkspaceFileChange('ws-1', {
-      kind: 'changes',
-      changes: [{ kind: 'delete', path: '/repo/a.ts' as CanonicalPath, entryType: 'file' }],
-    });
-    await Promise.all([first, second]);
-
-    expect(indexedPaths(sqlite)).not.toContain('/repo/a.ts');
-    expect(indexedPaths(sqlite)).toHaveLength(750);
-  });
-
-  it('lets a queued reindex finish before a queued incremental update', async () => {
-    loadedService = await loadService({ maxFiles: 2_000, reindexDebounceMs: 0 });
-    const { service, sqlite } = loadedService;
-    let paths = ['/repo/old.ts'];
-    let reindexing = false;
-    let releaseReindex: (() => void) | undefined;
-    let reindexStarted: (() => void) | undefined;
-    const started = new Promise<void>((resolve) => {
-      reindexStarted = resolve;
-    });
-    const gate = new Promise<void>((resolve) => {
-      releaseReindex = resolve;
-    });
-    await service.onWorkspaceActivated('ws-1', {
-      rootPath: '/repo',
-      enumerate: () => {
-        if (!reindexing) {
-          return enumerator(() => paths)('/repo');
-        }
-        return {
-          success: true as const,
-          data: (async function* () {
-            reindexStarted?.();
-            await gate;
-            yield* paths;
-          })(),
-        };
-      },
-    });
-
-    paths = ['/repo/fresh.ts'];
-    reindexing = true;
-    const resync = service.onWorkspaceFileChange('ws-1', { kind: 'resync' });
-    await resync;
-    await started;
-    const update = service.onWorkspaceFileChange('ws-1', {
-      kind: 'changes',
-      changes: [{ kind: 'create', path: '/repo/after.ts' as CanonicalPath, entryType: 'file' }],
-    });
-    releaseReindex?.();
-    await update;
-
-    expect(indexedPaths(sqlite)).toEqual(['/repo/after.ts', '/repo/fresh.ts']);
-  });
-
   it('yields to the event loop between sync batches', async () => {
     loadedService = await loadService({ maxFiles: 2_000 });
     const { service } = loadedService;
@@ -274,24 +154,6 @@ describe('WorkspaceFileIndexService', () => {
     activation.then(() => order.push('resolve'));
     await Promise.all([activation, probe]);
     expect(order[0]).toBe('probe');
-  });
-
-  it('does not grow a complete index past the file cap', async () => {
-    loadedService = await loadService({ maxFiles: 2 });
-    const { service, sqlite } = loadedService;
-
-    await service.onWorkspaceActivated('ws-1', {
-      rootPath: '/repo',
-      enumerate: enumerator(() => ['/repo/a.ts', '/repo/b.ts']),
-    });
-
-    await service.onWorkspaceFileChange('ws-1', {
-      kind: 'changes',
-      changes: [{ kind: 'create', path: '/repo/c.ts' as CanonicalPath, entryType: 'file' }],
-    });
-
-    expect(indexedPaths(sqlite)).toEqual(['/repo/a.ts', '/repo/b.ts']);
-    expect(indexMeta(sqlite)).toMatchObject({ status: 'stale', file_count: 2 });
   });
 
   it('keeps path identity in a keyed table rather than the FTS virtual table', async () => {

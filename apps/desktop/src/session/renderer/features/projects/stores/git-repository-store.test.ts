@@ -1,6 +1,6 @@
 import type { GitRefsModel, GitRemotesModel } from '@gugu/session-core/git';
 import { err, ok } from '@gugu/session-shared';
-import { when } from 'mobx';
+import { autorun, when } from 'mobx';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gitRepoUpdateChannel, type GitRepoUpdateEvent } from '@shared/core/git/events';
 import { GitRepositoryStore } from './git-repository-store';
@@ -11,19 +11,20 @@ const mocks = vi.hoisted(() => ({
   getDefaultBranch: vi.fn(),
   resolveProviderRepository: vi.fn(),
   eventOn: vi.fn(),
+  watch: vi.fn(async (..._args: unknown[]) => {}),
+  unwatch: vi.fn(async () => {}),
 }));
 
 vi.mock('@renderer/lib/ipc', () => ({
   rpc: {
+    workspace: { files: { watch: mocks.watch, unwatch: mocks.unwatch } },
     gitRepository: {
       getRepoSnapshot: mocks.getRepoSnapshot,
       getDefaultBranch: mocks.getDefaultBranch,
       resolveProviderRepository: mocks.resolveProviderRepository,
     },
   },
-  events: {
-    on: mocks.eventOn,
-  },
+  onMachineEvent: mocks.eventOn,
 }));
 
 function refs(ahead: number): GitRefsModel {
@@ -77,17 +78,30 @@ function createWorkspaceStore(): GitRepositoryStore {
 }
 
 describe('GitRepositoryStore', () => {
-  let repoHandlers: Array<(event: GitRepoUpdateEvent) => void>;
+  const repoHandlers = new Set<(event: GitRepoUpdateEvent) => void>();
+
+  // A visible reader keeps the scoped repository topic alive after the initial snapshot resolves.
+  async function observeBranch(store: GitRepositoryStore, ahead: number) {
+    const stop = autorun(() => { void store.getBranchDivergence('feature/push-button'); });
+    await hydrated(store, ahead);
+    expect(repoHandlers.size).toBe(1);
+    expect(mocks.watch).toHaveBeenCalledExactlyOnceWith('project-1', { kind: 'repository' }, expect.any(String));
+    return () => {
+      stop();
+      expect(repoHandlers.size).toBe(0);
+      expect(mocks.unwatch).toHaveBeenCalledExactlyOnceWith('project-1', mocks.watch.mock.calls[0]![2]);
+    };
+  }
 
   beforeEach(() => {
-    repoHandlers = [];
+    repoHandlers.clear();
     mocks.getRepoSnapshot.mockReset();
     mocks.getDefaultBranch.mockReset();
     mocks.resolveProviderRepository.mockReset();
     mocks.eventOn.mockReset();
-    mocks.eventOn.mockImplementation((channel, handler) => {
-      if (channel === gitRepoUpdateChannel) repoHandlers.push(handler);
-      return vi.fn();
+    mocks.eventOn.mockImplementation((_machine, channel, handler) => {
+      if (channel.name.startsWith(gitRepoUpdateChannel.name + '.')) repoHandlers.add(handler);
+      return () => repoHandlers.delete(handler);
     });
     mocks.getRepoSnapshot.mockResolvedValue(snapshot(refs(0)));
     mocks.getDefaultBranch.mockResolvedValue(ok({ defaultBranch: 'main' }));
@@ -101,7 +115,7 @@ describe('GitRepositoryStore', () => {
   it('hydrates branch divergence from the repo snapshot and applies pushed refs', async () => {
     const store = createWorkspaceStore();
 
-    await hydrated(store, 0);
+    const stop = await observeBranch(store, 0);
 
     for (const handler of repoHandlers) {
       handler({
@@ -111,13 +125,14 @@ describe('GitRepositoryStore', () => {
     }
 
     expect(store.getBranchDivergence('feature/push-button')?.ahead).toBe(2);
+    stop();
     store.dispose();
   });
 
   it('ignores repo updates for other projects', async () => {
     const store = createWorkspaceStore();
 
-    await hydrated(store, 0);
+    const stop = await observeBranch(store, 0);
 
     for (const handler of repoHandlers) {
       handler({
@@ -127,6 +142,7 @@ describe('GitRepositoryStore', () => {
     }
 
     expect(store.getBranchDivergence('feature/push-button')?.ahead).toBe(0);
+    stop();
     store.dispose();
   });
 
@@ -134,7 +150,7 @@ describe('GitRepositoryStore', () => {
     mocks.getRepoSnapshot.mockResolvedValue(snapshot(refs(3), 3));
     const store = createWorkspaceStore();
 
-    await hydrated(store, 3);
+    const stop = await observeBranch(store, 3);
 
     for (const handler of repoHandlers) {
       handler({
@@ -144,6 +160,7 @@ describe('GitRepositoryStore', () => {
     }
 
     expect(store.getBranchDivergence('feature/push-button')?.ahead).toBe(3);
+    stop();
     store.dispose();
   });
 

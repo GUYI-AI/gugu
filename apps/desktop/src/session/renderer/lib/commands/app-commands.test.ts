@@ -5,7 +5,6 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   showModal: vi.fn(),
   register: vi.fn(),
-  keyEventWindow: vi.fn(),
   aModalIsOpen: vi.fn(),
   dismissOpenModal: vi.fn(),
   navigation: {
@@ -34,7 +33,6 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
 vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ showModal: mocks.showModal }));
 vi.mock('@renderer/lib/modal/modal-open', () => ({ aModalIsOpen: mocks.aModalIsOpen, dismissOpenModal: mocks.dismissOpenModal }));
-vi.mock('./keyboard-dispatcher', () => ({ keyEventWindow: mocks.keyEventWindow }));
 vi.mock('./registry', () => ({ commandRegistry: { register: mocks.register } }));
 vi.mock('@renderer/lib/components/nav-buttons', () => ({ applyHistoryEntry: vi.fn() }));
 vi.mock('@renderer/lib/open-shell-settings', () => ({ openShellSettings: vi.fn() }));
@@ -43,10 +41,10 @@ vi.mock('@renderer/lib/theme/host-theme', () => ({ toggleHostTheme: vi.fn() }));
 
 import { setupAppCommandProvider } from './app-commands';
 
-function appCommands(): AppCommand[] {
+function appCommands(doc?: Document): AppCommand[] {
   setupAppCommandProvider();
   const provider = mocks.register.mock.calls.at(-1)?.[0] as CommandProvider;
-  return provider.getCommands();
+  return provider.getCommands(doc);
 }
 
 describe('app.newTask (⌘N / command palette "New Task")', () => {
@@ -79,24 +77,17 @@ describe('app.newTask (⌘N / command palette "New Task")', () => {
 });
 
 it('closes a pop-out even if the main window has an open sheet', () => {
-  const main = {};
-  const popOut = { close: vi.fn() };
-  vi.stubGlobal('window', main);
-  mocks.keyEventWindow.mockReturnValue(popOut);
-  mocks.aModalIsOpen.mockReturnValue(true);
+  const popOut = { defaultView: { close: vi.fn() } } as unknown as Document;
+  mocks.aModalIsOpen.mockImplementation(doc => doc === globalThis.document);
   try {
-    const closeWindow = appCommands().find((command) => command.id === 'app.closeWindow')!;
-    closeWindow.execute();
-    expect(popOut.close).toHaveBeenCalledOnce();
+    appCommands(popOut).find(command => command.id === 'app.closeWindow')!.execute();
+    expect(popOut.defaultView!.close).toHaveBeenCalledOnce();
     expect(mocks.dismissOpenModal).not.toHaveBeenCalled();
 
-    mocks.keyEventWindow.mockReturnValue(main);
-    closeWindow.execute();
+    appCommands().find(command => command.id === 'app.closeWindow')!.execute();
     expect(mocks.dismissOpenModal).toHaveBeenCalledOnce();
-    expect(popOut.close).toHaveBeenCalledOnce();
+    expect(popOut.defaultView!.close).toHaveBeenCalledOnce();
   } finally {
-    vi.unstubAllGlobals();
-    mocks.keyEventWindow.mockReset();
     mocks.aModalIsOpen.mockReset();
     mocks.dismissOpenModal.mockReset();
   }

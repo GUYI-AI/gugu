@@ -220,8 +220,8 @@ export type RecordImageRef = {
 export interface SessionRecordSourceEvents {
   /** 新解码出的记录，按记录里的先后顺序。 */
   onEntries(entries: RecordEntry[]): void;
-  /** 记录整份换掉了（分叉、被删重建、库被重置）。收到后 timeline 必须换 epoch 并整份重读。 */
-  onReset(reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void;
+  /** 记录整份换掉了（分叉、被删重建、库被重置）。首次读取发现分叉时，须等重置完成才交付重读的条目。 */
+  onReset(reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void | Promise<void>;
   /** A live source can no longer follow its record. Keep existing history and expose the failure. */
   onError?(error: unknown): void;
 }

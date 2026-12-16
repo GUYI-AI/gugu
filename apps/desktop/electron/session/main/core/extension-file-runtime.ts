@@ -1,4 +1,5 @@
-import { platform } from 'node:os';
+import { watchPath } from './files/watch-path';
+import type { FileChangeUpdate } from '@gugu/session-core/files';
 import { isAbsolute } from 'node:path';
 import { canonicalPath, placeUnder, type CanonicalPath } from '@gugu/session-core/files';
 import type { IGitWorktree } from '@gugu/session-core/git';
@@ -58,45 +59,29 @@ export async function repositoryOrigin(path: string) {
   } finally { await runtime.release(); }
 }
 
-export async function watchFolder(folder: string): Promise<() => void> {
+export async function watchFile(root: CanonicalPath, target: string, notify: (update: FileChangeUpdate) => void, kind: 'file' | 'folder' | 'document' = 'document') {
   const lease = await acquireRuntime();
-  const watched = lease.value.files.watchDirectory(folder);
-  if (!watched.success) {
+  try {
+    // A new local App folder request promises readiness immediately. A held renderer topic can
+    // instead outlive a missing folder and follow its name across workspace remounts.
+    const stop = await watchPath(lease.value.files, root, target, kind, notify, kind === 'folder');
+    return () => { stop(); void lease.release(); };
+  } catch (error) {
     await lease.release();
-    throw new Error(`${folder} cannot be watched: ${watched.error.message}`);
+    throw error;
   }
-  return () => { watched.data(); void lease.release(); };
 }
 
-/** The file panel's feed under `root`, with `named` watched (`@@@tree-by-directories`). */
-export async function watchFeed(root: CanonicalPath, named: string, wanted: (rel: string) => boolean, nameOf: (rel: string) => string, hear: (change: ExtensionFileChangeBatch) => void): Promise<() => void> {
-  const cannotWatch = () => new AppFileError('not-found', 'This folder cannot be watched on its computer');
-  const lease = await acquireRuntime();
-  const feed = lease.value.files.watchChanges(root, (update) => {
-    if (update.kind === 'resync') return hear({ kind: 'resync' });
-    const changes = update.changes.flatMap((change) => {
+/** The App names one file or a subtree. Subscribe there even when the working copy itself is much larger. */
+export async function watchFeed(root: CanonicalPath, target: string, file: string | undefined, hear: (change: ExtensionFileChangeBatch) => void) {
+  return watchFile(root, target, update => {
+    if (update.kind === 'resync') return hear(update);
+    const changes = update.changes.flatMap(change => {
       const rel = placeUnder(root, change.path);
-      return rel && wanted(rel) ? [{ kind: change.kind, path: nameOf(rel) }] : [];
+      return rel ? [{ kind: change.kind, path: file ?? rel }] : [];
     });
-    if (changes.length > 0) hear({ kind: 'changes', changes });
-  }, { ignore: ['**/{.git,node_modules}/**'] });
-  if (!feed.success) {
-    await lease.release();
-    throw cannotWatch();
-  }
-  const directory = lease.value.files.watchDirectory(named);
-  const stop = () => {
-    if (directory.success) directory.data();
-    feed.data.unsubscribe();
-    void lease.release();
-  };
-  try {
-    if (!directory.success || !(await feed.data.ready()).success) throw cannotWatch();
-    // On Linux the root feed receives events from the named directory's own inotify watch.
-    if (platform() === 'linux') await directory.data.ready();
-    return stop;
-  } catch {
-    stop();
-    throw cannotWatch();
-  }
+    if (changes.length) hear({ kind: 'changes', changes });
+  }, file === undefined ? 'folder' : 'file').catch((error: unknown) => {
+    throw new AppFileError('not-found', 'This folder cannot be watched: ' + String(error));
+  });
 }

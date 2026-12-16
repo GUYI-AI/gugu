@@ -14,20 +14,17 @@ export type AppCommand = ({ id: CommandId; label?: string } | { id: `extension:$
    * handled by dedicated UI controls and would be redundant in the palette.
    */
   hideFromPalette?: boolean;
-  execute: (session?: { projectId: string; sessionId: string }) => void | boolean;
+  execute: (session?: { projectId: string; sessionId: string }) => void;
 }
 
 export interface CommandProvider {
   scopeId: ScopeId;
   /** 'shell' = drawn by the gugu shell, outside the task page: it keeps answering while the task page is hidden. */
   surface?: 'shell';
-  /**
-   * Called inside commandRegistry's @computed activeCommands — any MobX
-   * observable read here is automatically tracked and causes activeCommands
-   * to recompute when it changes.
-   */
+  /** Scoped to the last content surface in the requesting document. */
   isActive?: (element: HTMLElement | null) => boolean;
-  getCommands(): AppCommand[];
+  /** The requesting document also identifies a pop-out when the native menu supplies no DOM event. */
+  getCommands(doc?: Document, event?: KeyboardEvent): AppCommand[];
 }
 
 /**

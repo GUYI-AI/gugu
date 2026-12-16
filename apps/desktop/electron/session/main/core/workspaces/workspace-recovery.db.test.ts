@@ -52,7 +52,7 @@ describe('workspace operations after the host process loses its cache', () => {
       return {
         workspace: {
           id, path: context.workDir, fileSystem: new FileSystem(),
-          fileTree: { dispose: vi.fn() }, lifecycleService: { dispose: vi.fn() },
+          lifecycleService: { dispose: vi.fn() },
           git: async () => ({ worktree: { getSnapshot: async () => ({ head: 'recorded-head' }) } }),
           dispose: vi.fn(),
         },
@@ -75,6 +75,17 @@ describe('workspace operations after the host process loses its cache', () => {
     expect(path.dirname(root)).toBe(await realpath(os.tmpdir()));
     expect(path.basename(root)).toMatch(/^gugu-workspace-recovery-/);
     await rm(root, { recursive: true, force: true });
+  });
+
+  it.each([0, 1])('reading settings leaves a home workspace with %i archived sessions and no active session unmounted', async archived => {
+    fixture.sqlite.exec("UPDATE projects SET kind = 'workspace'; UPDATE sessions SET provider = 'claude', archived_at = CURRENT_TIMESTAMP");
+    if (!archived) fixture.sqlite.exec('DELETE FROM sessions');
+    const { resolveAllProjectSettingsTargets } = await import('../projects/settings/sharing/project-settings-target-resolver');
+    const { getProjectWorkspaces } = await import('../sessions/operations/getProjectWorkspaces');
+    const project = Object.assign(h.project!, { fileSystem: new FileSystem(), projectConfigPath: path.join(root, '.gugu.json') });
+    expect(await resolveAllProjectSettingsTargets(project)).toEqual([expect.objectContaining({ type: 'project', path: root })]);
+    expect(await getProjectWorkspaces('p')).toMatchObject([{ id: 'ws', kind: 'project-root', isLive: false, linkedSessionCount: 0 }]);
+    expect(h.factory).not.toHaveBeenCalled();
   });
 
   it('saves through the existing file RPC immediately, opening the recorded project on demand', async () => {

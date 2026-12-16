@@ -1,11 +1,9 @@
 import type { Result } from '@gugu/session-shared';
 import { onMachineEvent, rpc } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
-import { workspaceEvents } from '@renderer/features/sessions/workspace-backend/workspace-backend';
+import { watchProjectConfig, whileObserved } from '@renderer/features/sessions/workspace-backend/watch-directory';
 import { Resource } from '@renderer/lib/stores/resource';
-import { fileChangesChannel } from '@shared/core/fs/fsEvents';
 import {
-  isProjectConfigPath,
   type ProjectSettings,
   type ProjectSettingsOverrideState,
   type ProjectSettingsPage,
@@ -33,16 +31,8 @@ export class ProjectSettingsStore {
       return result.data;
     }, [{ kind: 'demand' }]);
 
-    this._unsubscribeConfigWatch = workspaceEvents.on(fileChangesChannel, (data) => {
-      if (data.projectId !== projectId) return;
-      if (
-        data.update.kind === 'resync' ||
-        data.update.changes.some((change) => isProjectConfigPath(change.path))
-      ) {
-        this.pageData.invalidate();
-      }
-    });
-
+    this._unsubscribeConfigWatch = whileObserved([this.pageData], 'data', () =>
+      watchProjectConfig(projectId, () => this.pageData.invalidate()));
     this._unsubscribeSettingsChanged = onMachineEvent(machineRegistry.machineOf(projectId), projectSettingsChangedChannel, (data) => {
       if (data.projectId === projectId) {
         this.pageData.invalidate();

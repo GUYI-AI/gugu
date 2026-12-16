@@ -21,7 +21,7 @@ export type JournalLine = { id: string; at: number; turn: TranscriptTurn; record
 export function createGuguJournalSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions): SessionRecordSource {
   return createJsonlTailSource<null>(locator, options, {
     name: 'gugu',
-    resumeVersion: 1,
+    resumeVersion: 2,
     committedLines: true,
     resolve: () => resolveJournal(locator),
     initial: () => null,
@@ -45,5 +45,7 @@ async function resolveJournal(locator: SessionRecordLocator): Promise<string> {
   for (const path of paths) {
     if (await isFile(path)) return path;
   }
+  // A missing journal has no prefix left. TailReader starts at zero and follows the file when it appears.
+  if (paths[0]) return paths[0];
   throw new SessionRecordNotFoundError(`no gugu journal: sessionId=${locator.providerSessionId}`, paths);
 }
