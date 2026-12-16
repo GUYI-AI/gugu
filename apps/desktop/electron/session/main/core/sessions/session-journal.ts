@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import { markHistoryReverted, type TranscriptTurn } from '@gugu/session-core/acp';
 import type { JournalLine, SessionRecordLocator } from '@gugu/session-core/session-record';
@@ -9,6 +9,8 @@ import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { sessionDataDir } from '@main/db/session-data-dir';
+import { timelineArchiveFile } from '../session-timeline/archive-store';
+import { publishCheckpoint, withCheckpointWrite } from '../session-timeline/checkpoint-write';
 import { sessionRecordHarnessForProvider } from '../session-timeline/locate';
 import { keepNativePromptReceipts } from './native-prompt-receipts';
 import { keyedSerialQueue } from './keyed-serial-queue';
@@ -22,9 +24,8 @@ import { log } from '@main/lib/logger';
  * A line is `{ id, at, turn }`; a later line with the same id is that turn again, changed (a late tail, a revision),
  * and takes its place.
  *
- * Writes for one session go one after another; a revert rewrites the file whole (temp file, then rename), which the
- * reader sees as a replaced file and reads again. A turn committed again unchanged (a reconnect commits its turns once
- * more) writes nothing: only a changed turn is a new line.
+ * Writes for one session run in order. A replacement invalidates the checkpoint before the rename, so both
+ * live readers and readers reopening the session start over. Recommitting an unchanged turn writes nothing.
  */
 const DIRECTORY = 'session-journal';
 
@@ -63,17 +64,7 @@ function journalClosed(sessionId: string): boolean {
 }
 
 export function journalLocator(sessionId: string): SessionRecordLocator {
-  const path = fileOf(sessionId);
-  const accounts = dirname(sessionDataDir());
-  const locator: SessionRecordLocator = { harness: 'gugu', providerSessionId: sessionId, roots: [dirname(path)] };
-  if (basename(accounts) === 'accounts') {
-    const prior = dirname(accounts);
-    locator.legacyJournal = {
-      original: join(prior, DIRECTORY, basename(path)),
-      backup: join(prior, 'legacy-session-data', DIRECTORY, basename(path)),
-    };
-  }
-  return locator;
+  return { harness: 'gugu', providerSessionId: sessionId, roots: [root()] };
 }
 
 /** The line id of a turn: the runtime's turn id and when it started (runtime ids restart with the runtime). */
@@ -175,13 +166,22 @@ async function readLines(sessionId: string): Promise<Map<string, JournalLine>> {
   return lines;
 }
 
+/** Invalidate before rename. Even a crash between the two can then only cost a reread. */
+async function replaceJournal(sessionId: string, tmp: string): Promise<void> {
+  const file = fileOf(sessionId);
+  const checkpoint = timelineArchiveFile(sessionId);
+  await withCheckpointWrite(checkpoint, async () => {
+    if (checkpoint) await publishCheckpoint(checkpoint, null);
+    await rename(tmp, file);
+    lastLines.delete(file);
+  });
+}
+
 async function rewrite(sessionId: string, lines: Iterable<JournalLine>): Promise<void> {
   if (journalClosed(sessionId)) return;
-  lastLines.delete(fileOf(sessionId));
-  const file = fileOf(sessionId);
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = `${fileOf(sessionId)}.${process.pid}.tmp`;
   await writeFile(tmp, [...lines].map((line) => `${JSON.stringify(line)}\n`).join(''), 'utf8');
-  await rename(tmp, file);
+  await replaceJournal(sessionId, tmp);
 }
 
 /** Keep the old timeline under its original turn IDs before the session row moves to a new engine record. */
@@ -215,8 +215,7 @@ export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: s
       } finally {
         await output.close();
       }
-      await rename(tmp, file);
-      lastLines.delete(file);
+      await replaceJournal(sessionId, tmp);
     } finally {
       await rm(tmp, { force: true });
     }

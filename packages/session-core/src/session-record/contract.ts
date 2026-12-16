@@ -77,8 +77,6 @@ export type SessionRecordLocator = {
    * ⚠️ 是**列表**:各家的环境变量是覆盖不是替换，只认一个 ⇒ 挪过家的机器上旧会话在手机上静默消失。
    */
   roots: string[];
-  /** Host-known previous journal and the retained original. Only for proving an old un-hashed cursor. */
-  legacyJournal?: { original: string; backup: string };
   /** A native file receipt identifying this thread's authoritative store. Never search another store for its tail. */
   recordPath?: string;
   /**

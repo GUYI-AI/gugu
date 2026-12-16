@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { appendFile, copyFile, mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, mkdtemp, stat, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -54,86 +53,36 @@ it('a named turn keeps its own id; an unnamed one goes by its line id', async ()
   expect(entries.map((entry) => entry.committed?.id)).toEqual(['S:source:r1', 'S:turn:0@2000']);
 });
 
-async function journal() {
-  const dir = await mkdtemp(join(tmpdir(), 'move-journal-'));
-  cleanups.push(() => rm(dir, { recursive: true, force: true }));
-  const original = join(dir, 'S.jsonl');
-  const backup = join(dir, 'legacy', 'S.jsonl');
-  await mkdir(join(dir, 'legacy'));
+it('rebuilds v1 once and carries only the complete-line offset across a move', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'move-journal-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'S.jsonl');
   const first = line('one', 1, [{ kind: 'message', text: '汉'.repeat(90_000) }]);
   const next = line('two', 2, []);
-  await writeFile(original, first);
-  const { ino, size, mtimeMs } = await stat(original);
-  const v1 = { data: { version: 1, path: original, tail: { ino, size, mtimeMs, lineOffset: size } }, fingerprint: 'v1' };
-  async function read(root: string, saved?: SessionRecordResume) {
-    const source = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [root],
-      legacyJournal: { original, backup } }, { tailDriver: 'external' });
+  const read = async (dir: string, resume: SessionRecordResume) => {
+    const source = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [dir] }, { tailDriver: 'external' });
     cleanups.push(() => source.stop());
     const keys: string[] = [];
-    await source.start({ onEntries: entries => keys.push(...entries.map(e => e.key)), onReset: () => { keys.push('reset'); } }, saved);
-    return { source, keys, point: (await source.resumePoint!())! };
-  }
-  const account = join(dir, 'account');
-  await mkdir(account);
-  return { dir, account, original, backup, current: join(account, 'S.jsonl'), v1, first, next, read };
-}
-
-it.each(['move', 'copy'])('upgrades a v1 cursor on %s and carries it across a second move without the old tree', async mode => {
-  const { dir, account, original, backup, current, v1, first, next, read } = await journal();
-  if (mode === 'move') await rename(original, current);
-  else { await rename(original, backup); await copyFile(backup, current); }
-  await appendFile(current, next);
-  const { keys, point } = await read(account, v1);
-  expect(keys).toEqual(mode === 'move' ? ['reset', 'gugu:one', 'gugu:two'] : ['gugu:two']);
-  expect(point.data).toEqual({ version: 2, file: 'S.jsonl', lineOffset: Buffer.byteLength(first + next) });
-  expect(JSON.stringify(point)).not.toContain(dir);
-  if (mode === 'copy') await rm(backup);
-  const moved = join(dir, 'moved');
+    await source.start({ onEntries: entries => keys.push(...entries.map(e => e.key)), onReset: () => { keys.push('reset'); } }, resume);
+    return { keys, point: await source.resumePoint!(), stamp: await source.stamp!() };
+  };
+  await writeFile(file, first + next.slice(0, -1));
+  const { ino, size, mtimeMs } = await stat(file);
+  const v1 = { data: { version: 1, path: file, tail: { ino, size, mtimeMs, lineOffset: size } }, fingerprint: 'v1' };
+  const { keys, point } = await read(root, v1);
+  expect(keys).toEqual(['reset', 'gugu:one']);
+  expect(point!.data).toEqual({ version: 2, file: 'S.jsonl', lineOffset: Buffer.byteLength(first) });
+  expect(JSON.stringify(point)).not.toContain(root);
+  const moved = join(root, 'account');
   await mkdir(moved);
-  await copyFile(current, join(moved, 'S.jsonl'));
-  expect((await read(moved, point)).keys).toEqual([]);
-  // A replacement that keeps the length and ending can still differ in the middle.
-  await writeFile(current, first.replace('汉', '字') + next);
-  expect((await read(account, point)).keys).toEqual(['reset', 'gugu:one', 'gugu:two']);
-});
-
-it('never trusts a migrated offset without the original prefix, even when a valid tail follows it', async () => {
-  const { account, original, backup, current, v1, first, next, read } = await journal();
-  await rename(original, backup);
-  await writeFile(current, first.replace('one', 'bad') + next);
-  expect((await read(account, v1)).keys).toEqual(['reset', 'gugu:bad', 'gugu:two']);
-  await rm(backup);
-  await writeFile(current, first + next);
-  expect((await read(account, v1)).keys).toEqual(['reset', 'gugu:one', 'gugu:two']);
-});
-
-it('hashes only through the last newline, including after a live append split across reads', async () => {
-  const { dir, original, first, next, read } = await journal();
-  const { source, point } = await read(dir);
-  await appendFile(original, next.slice(0, -1));
-  await source.catchUp!();
-  expect(await source.resumePoint!()).toEqual(point);
-  await appendFile(original, '\n');
-  await source.catchUp!();
-  const after = (await source.resumePoint!())!;
-  expect((await read(dir, point)).keys).toEqual(['gugu:two']);
-  expect((await read(dir, after)).keys).toEqual([]);
-  await writeFile(original, first);
-  expect((await read(dir, after)).keys).toEqual(['reset', 'gugu:one']);
-});
-
-it('fingerprints the exact complete input, including blank lines and CRLF, and resets on truncation', async () => {
-  const { dir, first, original, next, read } = await journal();
-  const complete = '  \r\n' + first.trimEnd() + '\r\n\n';
-  await writeFile(original, complete + next.slice(0, -1));
-  const { point, source } = await read(dir);
-  expect(point.fingerprint).toBe(createHash('sha256').update(complete).digest('hex'));
-  await appendFile(original, '\n');
-  await source.catchUp!();
-  expect((await source.resumePoint!())?.fingerprint).toBe(createHash('sha256').update(complete + next).digest('hex'));
-  await writeFile(original, '');
-  await source.catchUp!();
-  const empty = (await source.resumePoint!())!;
-  expect(empty.fingerprint).toBe(createHash('sha256').digest('hex'));
-  expect((await read(dir, empty)).keys).toEqual([]);
+  await copyFile(file, join(moved, 'S.jsonl'));
+  await appendFile(join(moved, 'S.jsonl'), '\n');
+  expect((await read(moved, point!)).keys).toEqual(['gugu:two']);
+  await writeFile(file, next);
+  expect((await read(root, point!)).keys).toEqual(['reset', 'gugu:two']);
+  await rm(file);
+  const absent = await read(root, point!);
+  expect(absent).toMatchObject({ keys: ['reset'], point: { data: { lineOffset: 0 } }, stamp: null });
+  await writeFile(file, next);
+  expect((await read(root, absent.point!)).keys).toEqual(['gugu:two']);
 });

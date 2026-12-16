@@ -4,7 +4,6 @@ import { withoutRetiredNotices } from '../../acp/models/turns/session-notice';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from '../contract';
 import { isFile } from './find-file';
-import { JournalCursor } from './journal-cursor';
 import { createJsonlTailSource } from './jsonl-tail-source';
 import { SessionRecordNotFoundError, type SessionRecordSourceOptions } from './shared';
 
@@ -23,7 +22,7 @@ export function createGuguJournalSource(locator: SessionRecordLocator, options?:
   return createJsonlTailSource<null>(locator, options, {
     name: 'gugu',
     resumeVersion: 2,
-    journal: new JournalCursor(locator.legacyJournal),
+    committedLines: true,
     resolve: () => resolveJournal(locator),
     initial: () => null,
     decode: (line) => {
@@ -46,5 +45,7 @@ async function resolveJournal(locator: SessionRecordLocator): Promise<string> {
   for (const path of paths) {
     if (await isFile(path)) return path;
   }
+  // A missing journal has no prefix left. TailReader starts at zero and follows the file when it appears.
+  if (paths[0]) return paths[0];
   throw new SessionRecordNotFoundError(`no gugu journal: sessionId=${locator.providerSessionId}`, paths);
 }

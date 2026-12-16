@@ -9,9 +9,9 @@ import type {
 import { locateImages } from './record-images';
 import { initialTree, keepNode, markTurn, type RecordNode, type TreeState } from './record-tree';
 import { emitJsonLines, pollInterval, SessionRecordNotWrittenError, warnOf, type SessionRecordSourceOptions } from './shared';
-import type { JournalCursor } from './journal-cursor';
 import { TailReader, type TailResume } from './tail-reader';
 import { open, stat } from 'node:fs/promises';
+import { basename } from 'node:path';
 import type { CodexRecordEvents } from './codex-record-events';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 
@@ -54,13 +54,22 @@ type JsonlTailFormat<S> = {
    * Its lines are whole committed turns, decoded without state: each such entry says where its line is
    * (`RecordEntry.line`), and the source reads it back (`readCommitted`), so a reader need not hold the turn.
    */
-  journal?: JournalCursor;
+  committedLines?: true;
 };
 
 /** The format's own state and the tree's, read and resumed together. */
 type Tracked<S> = { format: S; tree: TreeState };
 
 type ResumeData<S> = { version: number; path: string; tail: TailResume; state: Tracked<S>; prefixBytes?: number };
+
+type JournalPoint = { version: number; file: string; lineOffset: number };
+
+function statIfPresent(path: string) {
+  return stat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+}
 
 export function createJsonlTailSource<S>(
   locator: SessionRecordLocator,
@@ -182,8 +191,7 @@ class JsonlTailSource<S> {
   constructor(private readonly options: SessionRecordSourceOptions | undefined, private readonly adapter: JsonlTailFormat<S>) {
     this.warn = warnOf(options);
     this.format = tracked(adapter, () => this.seed);
-    const sink = adapter.journal ? Object.assign(this.emit, { onBytes: adapter.journal.consume.bind(adapter.journal) }) : this.emit;
-    this.record = createJsonlReadState(this.format, options, this.warn, sink, (found) => this.streamPrefixes(found));
+    this.record = createJsonlReadState(this.format, options, this.warn, this.emit, (found) => this.streamPrefixes(found));
   }
 
   source(locator: SessionRecordLocator): SessionRecordSource {
@@ -194,11 +202,12 @@ class JsonlTailSource<S> {
       catchUp: () => this.catchUp(source),
       ...(adapter.awaitsRecord ? { awaiting: () => this.awaiting } : {}),
       recordPath: () => format.resolve().catch(() => null),
-      ...(adapter.journal ? { readCommitted: (line: RecordLine) => this.readCommitted(line) } : {}),
+      ...(adapter.committedLines ? { readCommitted: (line: RecordLine) => this.readCommitted(line) } : {}),
       async stamp() {
         const found = await format.resolve().catch(() => null);
         if (!found) return null;
-        const info = await stat(found);
+        const info = await statIfPresent(found);
+        if (!info) return null;
         return `${found}:${info.ino}:${info.size}:${info.mtimeMs}`;
       },
       resumePoint: () => this.resumePoint(),
@@ -219,7 +228,7 @@ class JsonlTailSource<S> {
     if (this.record.stopped || !this.record.sink) return;
     const { format, warn } = this;
     const events = this.record.sink;
-    const committedLines = this.adapter.journal;
+    const committedLines = this.adapter.committedLines;
     emitJsonLines(lines, format.name, warn, (entries) => events.onEntries(entries), (record) => format.decode(record, this.record.state),
       file ? (entries, index) => {
         locateImages(entries, lines[index], offsets[index], file);
@@ -280,6 +289,24 @@ class JsonlTailSource<S> {
     }
   }
 
+  /** Only the live reader needs local file identity. The journal writer invalidates the checkpoint on rewrite. */
+  private async journalResume(resume: SessionRecordResume, events: SessionRecordSourceEvents): Promise<SessionRecordResume | undefined> {
+    const point = resume.data as JournalPoint | undefined;
+    const path = await this.format.resolve();
+    if (point?.version === this.format.resumeVersion && point.file === basename(path)) {
+      const { lineOffset } = point;
+      // An empty prefix always starts at zero, even before the journal is created. No saved turn is lost.
+      if (lineOffset === 0) return;
+      const info = await statIfPresent(path);
+      if (info && Number.isSafeInteger(lineOffset) && lineOffset > 0 && lineOffset <= info.size) {
+        const tail = { ino: info.ino, size: lineOffset, mtimeMs: info.mtimeMs, lineOffset };
+        const data: ResumeData<S> = { version: point.version, path, tail, state: this.format.initial() };
+        return { data, fingerprint: resume.fingerprint };
+      }
+    }
+    if (!this.record.stopped) await events.onReset('source_replaced');
+  }
+
   // A whole read (initial, snapshot or resume) ends first; only then is the record read again, at most once more.
   // Keep the legacy decoding/read unit unchanged: only the live Codex source owns this event barrier/driver.
   private async startWithRecordEvents(source: SessionRecordSource, events: SessionRecordSourceEvents, resume?: SessionRecordResume) {
@@ -288,18 +315,9 @@ class JsonlTailSource<S> {
     this.recordEvents = options?.readMode === 'snapshot' ? null : adapter.watch?.(this.failed) ?? null;
     try {
       await this.recordEvents?.ready();
-      if (adapter.journal && resume) {
-        const path = await adapter.resolve();
-        const tail = await adapter.journal.restore(path, resume);
+      if (adapter.committedLines && resume) {
+        resume = await this.journalResume(resume, events);
         if (this.record.stopped) return;
-        if (tail) {
-          // Only the running TailReader needs a local file identity. The journal decodes each line independently.
-          const data: ResumeData<S> = { version: adapter.resumeVersion, path, tail, state: this.format.initial() };
-          resume = { data, fingerprint: resume.fingerprint };
-        } else {
-          await events.onReset('source_replaced');
-          resume = undefined;
-        }
       }
       try {
         await this.record.start(events, resume);
@@ -361,12 +379,18 @@ class JsonlTailSource<S> {
   }
 
   private async resumePoint() {
-    if (!this.record.reader || !this.record.path || this.options?.readMode === 'snapshot') return null;
-    const tail = await this.record.reader.resumePoint();
+    const { reader, path } = this.record;
+    if (!reader || !path || this.options?.readMode === 'snapshot') return null;
+    const tail = await reader.resumePoint();
+    if (this.adapter.committedLines) {
+      // A missing journal has no file identity. Save its empty prefix once so the record can still resume.
+      if (!tail && reader.consumedBytes !== 0) return null;
+      const data: JournalPoint = { version: this.format.resumeVersion, file: basename(path), lineOffset: reader.consumedBytes };
+      return { data, fingerprint: `${this.format.name}:${data.file}:${data.lineOffset}` };
+    }
     if (!tail) return null;
-    if (this.adapter.journal) return this.adapter.journal.save(this.record.path, tail);
-    const data: ResumeData<S> = { version: this.format.resumeVersion, path: this.record.path, tail, state: structuredClone(this.record.state), ...(this.record.prefixBytes ? { prefixBytes: this.record.prefixBytes } : {}) };
-    return { data, fingerprint: `${this.format.name}:${this.record.path}:${tail.ino}:${tail.size}:${tail.mtimeMs}` } satisfies SessionRecordResume;
+    const data: ResumeData<S> = { version: this.format.resumeVersion, path, tail, state: structuredClone(this.record.state), ...(this.record.prefixBytes ? { prefixBytes: this.record.prefixBytes } : {}) };
+    return { data, fingerprint: `${this.format.name}:${path}:${tail.ino}:${tail.size}:${tail.mtimeMs}` } satisfies SessionRecordResume;
   }
 
   private stop() {

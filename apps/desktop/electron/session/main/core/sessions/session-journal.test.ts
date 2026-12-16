@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, rmdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -312,4 +312,50 @@ it.each([
     const items = (await timeline.getSnapshot()).turns.flatMap(t => t.items.map(i => i.kind === 'message' ? i.text : i.kind));
     expect(items).toEqual(['U0', 'A0', 'context-reset', 'U1', 'A1', ...(held === 2 ? ['U2', 'A2'] : [])]);
   } finally { timeline.dispose(); }
+});
+
+it.each(['revert', 'cut', 'merge', 'restart'])('invalidates a checkpoint before a longer journal replaces the original on %s', async mode => {
+  vi.resetModules();
+  const journal = await import('./session-journal');
+  const { timelineArchiveFile, timelineTurnsDir } = await import('../session-timeline/archive-store');
+  const { openFold } = await import('../session-timeline/fold');
+  const request = { sessionId: 'S', locator: null, journal: journal.journalLocator('S'), journalPrimary: true,
+    checkpoint: timelineArchiveFile('S')!, turns: timelineTurnsDir('S')! };
+  const warnings: string[] = [];
+  const read = async () => {
+    const { fold, write } = await openFold(request, { live: false, warn: message => warnings.push(message) });
+    try {
+      const turns: TranscriptTurn[] = [];
+      for await (const page of fold.pages()) turns.push(...page);
+      await write();
+      return { turns, generation: fold.generation };
+    } finally { fold.dispose(); }
+  };
+  const file = join(mocks.userData, 'session-journal', 'S.jsonl');
+  const one = committed(undefined);
+  await journal.appendJournalTurn('S', one);
+  const first = await read();
+  expect(first.turns).toHaveLength(1);
+  const size = (await stat(file)).size;
+  const two = { ...one, id: 'S:turn:8', startedAt: 6000, items: [{ ...one.items[0], revertAnchor: 'back' }] } as TranscriptTurn;
+  if (mode === 'revert') {
+    await journal.appendJournalTurn('S', two);
+    await journal.revertJournal('S', 'back');
+  } else if (mode === 'cut') {
+    await journal.appendJournalTurn('S', { ...one, items: [{ ...one.items[0], text: 'revised'.repeat(200) }] } as TranscriptTurn);
+    await journal.appendJournalTurn('S', two);
+    await journal.revertJournal('S', 'external', 6000);
+  } else if (mode === 'merge') {
+    await journal.mergeIntoJournal('S', [{ id: 'earlier', at: 10, turn: { ...two, startedAt: 10 } }]);
+  } else {
+    await journal.keepHistoryAcrossRestart('S', 'old', (async function* () { yield [one]; })());
+  }
+  expect((await stat(file)).size).toBeGreaterThan(size);
+  const rebuilt = await read();
+  expect(rebuilt.generation).not.toBe(first.generation);
+  expect(rebuilt.turns.map(t => t.id)).toEqual((await journal.journalTurns('S')).map(t => t.id));
+  if (mode === 'revert') expect(rebuilt.turns[0]!.items.at(-1)).toMatchObject({ code: 'history-reverted' });
+  if (mode === 'cut') expect(rebuilt.turns[0]!.items[0]).toMatchObject({ text: 'revised'.repeat(200) });
+  expect(await read()).toEqual(rebuilt);
+  expect(warnings).toEqual([expect.stringContaining('checkpoint not resumed')]);
 });
