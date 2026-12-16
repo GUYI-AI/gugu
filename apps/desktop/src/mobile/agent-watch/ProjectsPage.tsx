@@ -79,7 +79,7 @@ export const ProjectsPage = observer(function ProjectsPage({
   /** 页头右上角的 +:进新建页(项目、机器两行带默认值)。 */
   onCreate?: () => void
   /** 点名定位只滚到可见的行或所属分区,不改变手动折叠状态。 */
-  reveal?: { deviceId: string; sessionId: string } | { projectId: string }
+  reveal?: { deviceId: string; sessionId: string } | { deviceId: string; folder: string }
   /** 滚动位置的存放处:进时间线再回来要还在原处,页面自己在返回时是重新挂的。 */
   scrollMemo: MutableRefObject<number>
 }) {
@@ -127,7 +127,7 @@ export const ProjectsPage = observer(function ProjectsPage({
   const located = useMemo(() => {
     if (!reveal) return null
     const all = sessionSections(sectionMachines, rows, homeIds, { expanded: ALL_OPEN, online })
-    if ('projectId' in reveal) { const section = all.find((item) => item.projectIds.includes(reveal.projectId)); return section ? { section, ancestors: [] } : null }
+    if ('folder' in reveal) { const section = all.find((item) => item.deviceId === reveal.deviceId && item.project?.path === reveal.folder); return section ? { section, ancestors: [] } : null }
     return locateSession(all, reveal.sessionId)
   }, [reveal, sectionMachines, rows, homeIds, online])
   const revealed = useRef<typeof reveal>(undefined)
@@ -136,7 +136,7 @@ export const ProjectsPage = observer(function ProjectsPage({
     if (!reveal || !located || revealed.current === reveal) return
     revealed.current = reveal
     const ancestor = located.ancestors.find((id) => collapsed.has(id))
-    if ('projectId' in reveal) setScrollTarget({ attribute: 'data-section-key', id: located.section.key })
+    if ('folder' in reveal) setScrollTarget({ attribute: 'data-section-key', id: located.section.key })
     else if (collapsed.has(located.section.key) || !locateSession(sections, reveal.sessionId)) {
       setScrollTarget({ attribute: 'data-section-key', id: located.section.key })
     } else setScrollTarget({ attribute: 'data-session-id', id: ancestor ?? reveal.sessionId })

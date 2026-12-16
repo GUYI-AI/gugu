@@ -50,10 +50,10 @@ vi.mock('../../../apps/desktop/src/mobile/agent-watch/ProjectsPage', async () =>
     }: {
       onOpenSession: (deviceId: string, next: SessionpageSessionSummary) => void
       onCreate?: () => void
-      reveal?: { deviceId: string; sessionId: string } | { projectId: string }
+      reveal?: { deviceId: string; sessionId: string } | { deviceId: string; folder: string }
     }) => React.createElement(
       'div',
-      { 'data-testid': 'projects', 'data-reveal': reveal ? ('projectId' in reveal ? reveal.projectId : `${reveal.deviceId}|${reveal.sessionId}`) : undefined },
+      { 'data-testid': 'projects', 'data-reveal': reveal ? ('folder' in reveal ? `${reveal.deviceId}|${reveal.folder}` : `${reveal.deviceId}|${reveal.sessionId}`) : undefined },
       React.createElement('button', { type: 'button', 'data-testid': 'open-session', onClick: () => onOpenSession('device-1', session) }, 'open'),
       // 跨机器的子会话:画在父会话的项目分区里,住在另一台机器上。
       React.createElement('button', { type: 'button', 'data-testid': 'open-remote-child', onClick: () => onOpenSession('device-2', { ...session, conversationId: 'child-on-2' }) }, 'open child'),
@@ -156,11 +156,11 @@ describe('AgentWatchPage native back routing', () => {
     }
   })
 
-  it('keeps explicit project location requests on Projects', async () => {
+  it('keeps a group folder request on Projects', async () => {
     const props = { active: true, onExit: vi.fn(), onRouteChange: vi.fn() }
     await harness.render(createNode(AgentWatchPage, { ...props, openRequest: null }))
-    await harness.render(createNode(AgentWatchPage, { ...props, openRequest: { projectId: 'project-1' } }))
-    expect(harness.container.querySelector('[data-testid="projects"]')?.getAttribute('data-reveal')).toBe('project-1')
+    await harness.render(createNode(AgentWatchPage, { ...props, openRequest: { deviceId: 'device-1', folder: '/srv/work/repo' } }))
+    expect(harness.container.querySelector('[data-testid="projects"]')?.getAttribute('data-reveal')).toBe('device-1|/srv/work/repo')
     expect(harness.container.querySelector('[data-testid="timeline-back"]')).toBeNull()
     expect(props.onRouteChange).toHaveBeenLastCalledWith('projects')
   })

@@ -496,7 +496,7 @@ describe('ProjectsPage — 所有机器一页', () => {
     }
   })
 
-  it('定位子会话保留祖先折叠,定位项目也不改写偏好', async () => {
+  it('定位子会话保留祖先折叠,定位文件夹也不改写偏好', async () => {
     const folded = JSON.stringify(['parent'])
     const more = JSON.stringify(['another-project'])
     writeInterface('gugu.agent-watch.collapsed.projects', JSON.parse(folded))
@@ -511,7 +511,7 @@ describe('ProjectsPage — 所有机器一页', () => {
       expect(row(harness.container, 'wanted')).toBeNull()
       expect(row(harness.container, 'parent')).not.toBeNull()
       expect(scrollIntoView.mock.contexts.at(-1)).toBe(row(harness.container, 'parent'))
-      await renderPage([device()], { reveal: { projectId: 'p1' } })
+      await renderPage([device()], { reveal: { deviceId: 'device-1', folder: '/repo' } })
       expect(projectSection()?.getAttribute('data-collapsed')).toBe('false')
       expect(JSON.stringify(readInterface('gugu.agent-watch.collapsed.projects'))).toBe(folded)
       expect(JSON.stringify(readInterface('gugu.agent-watch.more.projects'))).toBe(more)
@@ -534,7 +534,7 @@ describe('ProjectsPage — 所有机器一页', () => {
     expect(saved && JSON.parse(saved)).toEqual(['another-project', 'device-1|p1'])
     harness.cleanup()
     harness = createReactHarness()
-    await renderPage([device()], { reveal: { projectId: 'p1' } })
+    await renderPage([device()], { reveal: { deviceId: 'device-1', folder: '/repo' } })
     expect(row(harness.container, 'idle-0')).not.toBeNull()
     expect(JSON.stringify(readInterface('gugu.agent-watch.more.projects'))).toBe(saved)
   })

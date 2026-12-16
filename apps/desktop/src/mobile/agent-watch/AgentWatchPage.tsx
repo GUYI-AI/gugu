@@ -34,8 +34,8 @@ const CreateSessionPage = createSessionPage.View
 /** 「项目」标签页自己管理返回栈，根页上可以打开时间线或新建任务。 */
 // 「我的」须用这页替换 detail 壳，避免与 PaneHeader 叠成两个返回键，其中一个会直接退回「我的」。
 type AgentWatchRoute =
-  /** reveal 把外部点名的项目或不可打开的会话定位到根页。 */
-  | { name: 'projects'; reveal?: { deviceId: string; sessionId: string } | { projectId: string } }
+  /** reveal 把外部点名的文件夹或不可打开的会话定位到根页。 */
+  | { name: 'projects'; reveal?: { deviceId: string; sessionId: string } | { deviceId: string; folder: string } }
   /** `deviceId` = 会话所在的机器(跨机器的子会话在它自己那台上打开)。 */
   | { name: 'timeline'; deviceId: string; session: SessionpageSessionSummary; firstPrompt?: FirstPrompt; appKind?: string; draft?: { text: string }; innerSidebarEntry?: string }
   /** 新建任务(DESIGN 点击路径 4a):根页的 + 直接进来,项目与机器是页上带默认值的两行,❌ 先选机器。 */
@@ -176,7 +176,7 @@ export function AgentWatchPage({
 }
 
 function agentWatchRequestedRoute(openRequest: AppShowSessionDetail): AgentWatchRoute {
-  if ('projectId' in openRequest) return { name: 'projects', reveal: openRequest }
+  if ('folder' in openRequest) return { name: 'projects', reveal: openRequest }
   const { deviceId, session, tabKind, draft, innerSidebarEntry } = openRequest
   return rowOpens(session)
     ? { name: 'timeline', deviceId, session, innerSidebarEntry, ...(tabKind ? { appKind: tabKind } : {}), ...(draft ? { draft } : {}) }
