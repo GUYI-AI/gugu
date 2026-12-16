@@ -8,7 +8,7 @@ import { enUSRemoteHostMessages, zhCNRemoteHostMessages } from './messages-remot
 import { enUSRemotePortMessages, zhCNRemotePortMessages } from './messages-remote-ports';
 import { enUSSubscriptionMessages, zhCNSubscriptionMessages } from './messages-subscriptions';
 import { enUSSessionWorkflowMessages, zhCNSessionWorkflowMessages } from './messages-session-workflows';
-import { enUSLegacyDmMessages, zhCNLegacyDmMessages } from './messages-legacy-dm';
+import { enUSConversationMessages, zhCNConversationMessages } from './messages-conversations';
 import { enUSSessionHistoryBatchMessages, zhCNSessionHistoryBatchMessages } from './messages-session-history-batch';
 import { enUSSessionScheduleMessages, zhCNSessionScheduleMessages } from './messages-session-schedules';
 import { enUSAgentStatusMessages, zhCNAgentStatusMessages } from './messages-agent-status';
@@ -2776,7 +2776,7 @@ export const enUSMessages = {
   ...enUSAnnotationMessages,
   ...enUSSessionWorkflowMessages,
   ...enUSSessionHistoryBatchMessages,
-  ...enUSLegacyDmMessages,
+  ...enUSConversationMessages,
   ...enUSProjectMessages,
   ...enUSCapabilityMessages,
   ...enUSSharedMessages,
@@ -2805,7 +2805,7 @@ export const zhCNMessages: Record<SessionMessageKey, string> = {
   ...zhCNAnnotationMessages,
   ...zhCNSessionWorkflowMessages,
   ...zhCNSessionHistoryBatchMessages,
-  ...zhCNLegacyDmMessages,
+  ...zhCNConversationMessages,
   ...zhCNProjectMessages,
   ...zhCNCapabilityMessages,
   ...zhCNSharedMessages,
