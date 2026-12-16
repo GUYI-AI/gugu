@@ -26,8 +26,8 @@ import { AccountDeletionSettings } from './accountDeletion/AccountDeletionSettin
 
 import { ReferralAccountPreview } from '../referralPreview/ReferralPreview'
 import { TeamAccountMembership, TeamAccountMethods } from '@/features/team/TeamAccount'
-import { hasTeamAccountMarker } from '@/features/team/accountKind'
 import { AccountIdentityMigration } from '@/features/team/AccountIdentityMigration'
+import { useTeamAccount } from '@/features/team/context'
 import { isImeComposing } from '@/lib/ime'
 
 const log = rendererLogger('settings/account')
@@ -61,7 +61,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   const { t } = useTranslation('settings')
   const { t: tMain } = useTranslation('main')
   const { t: tTeam } = useTranslation('team')
-  const teamAccount = hasTeamAccountMarker(user)
+  const teamAccount = useTeamAccount()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Edits not saved yet live in the view-state table (memory only): closing Settings and opening it again keeps them;

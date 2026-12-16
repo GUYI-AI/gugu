@@ -7,7 +7,7 @@
 - [Community development setup](guides/ONBOARDING.md)
 - [Development tools](guides/development-tools.md)
 - [Run Gugu yourself](guides/self-hosting.md) · [自己部署咕咕](guides/self-hosting.zh-CN.md)
-- [Optional official service providers](guides/optional-cloud-services.md)
+- [Optional official services](guides/optional-cloud-services.md)
 - [Write an App](guides/writing-a-tab-extension.md) · [App API](guides/apps/) · [Publish an App](https://github.com/GUYI-AI/gugu-apps#publish-a-local-app)
 - [Main-process logging](guides/logging.md)
 - [Agent ACP A-gate runbook](guides/agent-acp-e2e-runbook.md)

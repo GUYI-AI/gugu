@@ -12,8 +12,7 @@ import { FileStorageSection } from './settings/FileStorageSection'
 import { GeneralSection } from './settings/GeneralSection'
 import { ModelSection } from './settings/ModelSection'
 import { UsageSection } from './usage/UsageSection'
-import { hasTeamAccountMarker } from '@/features/team/accountKind'
-import { useTeamSession } from '@/features/team/context'
+import { useTeamAccount, useTeamSession } from '@/features/team/context'
 import { TeamMobilePage } from '@/features/team/TeamMobilePage'
 import { PermissionsSection } from './settings/PermissionsSection'
 import { SettingsDetailNavigation, type SettingsDetailState } from './settings/SettingsDetailNavigation'
@@ -92,10 +91,10 @@ export function SettingsPanel({
   onPaneChange?: (pane: 'nav' | 'detail') => void
 }) {
   const { user, updateUser, logout } = useAuth()
-  const teamAccount = hasTeamAccountMarker(user), teamName = useTeamSession().context?.team_name
+  const teamAccount = useTeamAccount(), teamName = useTeamSession().context?.team_name
   const { t } = useTranslation('main')
   const platformSections = mobile ? MOBILE_SECTIONS_FOR_PLATFORM : DESKTOP_SECTIONS_FOR_PLATFORM
-  const sections = settingsSectionsForAccount(platformSections, user, mobile)
+  const sections = settingsSectionsForAccount(platformSections, teamAccount, mobile)
 
   // @@@1507 初始 section 可由调用方指定(如侧栏「额度」直接开到 quota);缺省 account。
   const [internalSection, setInternalSection] = useState<ActiveSection>(initialSection)

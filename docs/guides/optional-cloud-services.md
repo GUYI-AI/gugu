@@ -17,14 +17,19 @@ A community installation answers no capabilities, so every entry below is absent
 | `platform_models` | Official model catalog and credentials, voice input, account tools |
 | `cloud_computer` | Cloud computer and platform-held connection credentials |
 | `billing` | Membership, credits and usage, referral prompts, device free credits, team credits and top-up, team model funding |
-| `team_org` | Account migration into a team; team read tools for agents (also need `billing`) |
+| `team_org` | Team accounts: team context, team panel and settings, team menu credits; account migration into a team; team read tools for agents (also need `billing`). Without it a team-marked account is served as a personal one |
 | `mobile_push` | iOS and Android push registration |
 
-Code reads capabilities through `packages/core/src/cloud/optionalServices.ts`: `useCapability(name)` in React
-(`apps/desktop/src/lib/installationCapabilities.ts`), `capabilityOffered(name)` on async paths, `hasCapability(name)` on
-sync paths. Until the first answer arrives nothing optional is offered; a failed read is logged and retried, never guessed.
+Code reads capabilities through `packages/core/src/cloud/optionalServices.ts`: `useCapability(name)` (or
+`useCapabilityAnswer(name)` where "not answered yet" must wait) in React (`apps/desktop/src/lib/installationCapabilities.ts`),
+`capabilityOffered(name)` on async paths, which waits for the answer. A sync check (`hasCapability`) is false until the
+answer arrives, so it belongs only where it is asked again later: at a call, or under a subscription
+(`followInstallationCapabilities`). Nothing reads it once at startup and keeps the result. A failed read is logged and
+retried, never guessed.
 
-Every call to an Edge Function that the community backend does not ship must pass one of these checks;
-`tests/unit/core/optionalServiceGates.test.ts` enforces that for the list of official-only functions.
+Every call to an Edge Function that the community backend does not ship must pass one of these checks.
+`tests/unit/core/optionalServiceGates.test.ts` finds every call site in every client language (TypeScript, JavaScript,
+Swift, Kotlin, Java): an official function named as a string or a path, or a function name built at run time. Each site
+must be listed with the check that admits it, placed just above the call or named in the one entry that reaches it.
 
 Feature names decide visibility only. The server still checks every operation and remains authoritative for paid access.

@@ -1,5 +1,6 @@
 import type { Session } from '@supabase/supabase-js'
 import { dataClient } from '@/lib/supabase'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 
 export interface MigrationStatus { kind: string; can_migrate_back: boolean; previous_teams: { round_id: string; team_name: string }[] }
 export interface MigrationQuote { quote_id: string; direction: 'enter' | 'leave'; personal_credits: string; team_cny: string;
@@ -20,6 +21,7 @@ export class AccountMigrationError extends Error {
 }
 
 async function call(input: Record<string, unknown>): Promise<unknown> {
+  if (!await capabilityOffered('team_org')) throw new AccountMigrationError('Team organization is not offered by this installation', 'not_offered')
   const result: { data: MigrationEnvelope | null; error: unknown } = await dataClient.functions.invoke('account-migration', { body: input })
   let response = result.data
   if (result.error) {

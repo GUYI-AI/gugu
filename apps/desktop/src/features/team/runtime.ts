@@ -3,11 +3,14 @@ import { createTeamApi, type TeamTransport } from '../../session/shared/team/api
 import { TeamApiError } from '../../session/shared/team/errors'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { anySignal } from '@gugu/core/shared/anySignal'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 
 const PUBLIC_ACTIONS = new Set(['email_challenge', 'email_verify', 'create', 'sign_in', 'accept_invitation', 'invitation_info', 'google_sign_in'])
 
 /** Existing regional data client publishes the actor token; no second auth refresh loop. */
 const teamHttpTransport: TeamTransport = async ({ endpoint, action, method, body, signal, authorization }) => {
+  // `team-billing` (team context, credits, top-up) runs only where the installation offers team organization.
+  if (endpoint === 'team-billing' && !await capabilityOffered('team_org')) throw new TeamApiError('billing_unavailable')
   // Proof/anonymous auth is isolated from the signed-in data client's 401 recovery and session boundary.
   if (endpoint === 'team-accounts' && PUBLIC_ACTIONS.has(action)) {
     const response = await fetch(`${getSupabaseUrl()}/functions/v1/team-accounts`, {

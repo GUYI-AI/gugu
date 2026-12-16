@@ -7,7 +7,7 @@
 // 用 0 之类的假数字顶上。
 import { useMemo, useSyncExternalStore } from 'react'
 import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
-import { useCapability } from '../installationCapabilities'
+import { followInstallationCapabilities, useCapability } from '../installationCapabilities'
 import { deriveSpendingPower, quotaSpendWindows, type SpendingPower } from '@gugu/core/billing'
 import { link } from '../connection/link'
 import { listenAccount } from '../connection'
@@ -121,7 +121,15 @@ const readOnReturn = (): (() => void) => link.onReturn(readNow)
  * credits are read on every return to the app, whether or not a surface shows them.
  */
 export function onPlanChange(listener: () => void): () => void {
-  if (!officialServicesEnabled()) return () => undefined
+  // Plans exist only where the installation runs billing; followed from the moment it says so, however late that is.
+  let stopFollowing: (() => void) | null = null
+  const follow = () => { if (!stopFollowing && officialServicesEnabled()) stopFollowing = followPlan(listener) }
+  const stopCapabilities = followInstallationCapabilities(follow)
+  follow()
+  return () => { stopCapabilities(); stopFollowing?.() }
+}
+
+function followPlan(listener: () => void): () => void {
   const planOf = (reading: ReturnType<typeof creditAccount.peek>): string | null =>
     (reading.state === 'value' ? JSON.stringify(reading.value.plan ?? null) : null)
   let seen = planOf(creditAccount.peek())
