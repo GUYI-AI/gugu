@@ -2856,7 +2856,7 @@ describe('session orchestration', () => {
 
   it('reads the calling session and its preview when local get omits the target', async () => {
     await expect(runSessionAction(context, { action: 'get' })).resolves.toMatchObject({ session_id: 'caller' });
-    expect(mocks.readSessionPreview).toHaveBeenCalledWith('caller');
+    expect(mocks.readSessionPreview).toHaveBeenCalledWith('caller', undefined, { once: true });
   });
 
   it('returns the same cache-only execution from both tools, and none for another target or legacy profile', async () => {
@@ -3113,7 +3113,7 @@ describe('session orchestration', () => {
       ]);
       expect(batch).toHaveBeenCalledExactlyOnceWith(['selected', 'missing']);
       expect(single).not.toHaveBeenCalled();
-      expect(mocks.readSessionPreview).toHaveBeenCalledExactlyOnceWith('selected');
+      expect(mocks.readSessionPreview).toHaveBeenCalledExactlyOnceWith('selected', undefined, { once: true });
       await expect(runSessionAction(context, { action: 'get_many', session_ids: Array.from({ length: 33 }, (_, i) => `id-${i}`) })).rejects.toThrow('at most 32');
     } finally { single.mockRestore(); batch.mockRestore(); }
   });
