@@ -220,21 +220,9 @@ export class AgentVoiceCall {
         this.stopAudio()
         break
       case 'report-audio':
-        if (event.attemptId !== this.binaryAttempt) break
-        this.reports.audio()
-        this.play({ id: this.id, pcm: event.pcm, sampleRate: 24_000 })
-        break
       case 'report-end':
-        if (event.attemptId !== this.binaryAttempt) break
-        clearTimeout(this.reportDeadline)
-        if (!this.reports.end()) { this.resetReportAttempt(); this.deferReport(1_000); break }
-        this.reportPlaybackDrained()
-        break
       case 'report-failed':
-        if (event.attemptId !== this.binaryAttempt) break
-        this.resetReportAttempt()
-        this.stopAudio()
-        this.deferReport(1_000)
+        this.handleReportEvent(event)
         break
       case 'speech-end':
         this.reports.speechEnded()
@@ -254,6 +242,26 @@ export class AgentVoiceCall {
         this.deferReport(250)
         break
       case 'tool': this.handleRealtimeTool(event); break
+    }
+  }
+
+  private handleReportEvent(event: Extract<RealtimeVoiceEvent, { attemptId: string }>): void {
+    if (event.attemptId !== this.binaryAttempt) return
+    switch (event.type) {
+      case 'report-audio':
+        this.reports.audio()
+        this.play({ id: this.id, pcm: event.pcm, sampleRate: 24_000 })
+        break
+      case 'report-end':
+        clearTimeout(this.reportDeadline)
+        if (!this.reports.end()) { this.resetReportAttempt(); this.deferReport(1_000); break }
+        this.reportPlaybackDrained()
+        break
+      case 'report-failed':
+        this.resetReportAttempt()
+        this.stopAudio()
+        this.deferReport(1_000)
+        break
     }
   }
 

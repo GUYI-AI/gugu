@@ -274,7 +274,10 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       const authorized = () => accountId() === envelope.user_id
       if (!asker || !authorized()) return { error: { code: 'forbidden', message: 'Voice call unavailable' } }
       const owner = `${envelope.user_id}:${asker.id}`
-      if (payload && typeof payload === 'object' && 'type' in payload && payload.type === 'realtime') {
+      function isRealtimePayload(value: unknown): value is { type: 'realtime' } {
+        return !!value && typeof value === 'object' && 'type' in value && value.type === 'realtime'
+      }
+      const handleRealtimePayload = async (payload: object) => {
         const raw = z.object({ command: z.record(z.string(), z.unknown()) }).parse(payload).command
         if (raw.type === 'audio') raw.pcm = Buffer.from(z.string().max(5120).base64().parse(raw.pcm), 'base64')
         const command = realtimeRequest.parse(raw)
@@ -306,6 +309,9 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
           },
         })
         return { result: true }
+      }
+      if (isRealtimePayload(payload)) {
+        return handleRealtimePayload(payload)
       }
       const request = requestSchema.safeParse(payload)
       const data = request.success ? request.data : uploadSchema.parse(payload)

@@ -124,6 +124,15 @@ type SessionOutputs = ReturnType<typeof useSessionConversationOutputs>
 type ComposerQueue = ReturnType<typeof useConversationQueue>
 type ReceivedInputs = ReturnType<typeof useSessionReceivedInputs>
 
+function mobileCallState(timeline: AgentWatchTimeline, agentWorking: boolean) {
+  return {
+    idle: timeline.runtime?.generating === false && !agentWorking && !timeline.runtime.activeTurnId && !timeline.liveReply,
+    queued: timeline.queuedPrompts,
+    activeTurnId: timeline.runtime?.activeTurnId,
+    waiting: Object.values(timeline.settlements).some(item => item.state === 'pending'),
+  }
+}
+
 /** The phone supplies session data and RPC actions to the same project conversation UI. */
 export function SessionConversation({ timeline, deviceId, sessionId, projectId, agentName, agentUserId, harness, draft, onDraftApplied, startupPrompt, phoneHost = false, local = false, nativeRecord = false, hostReachable = true,
   machineLabel, sessionRuntime, respondingItemId, onRespond, onSend, onVoiceSend, pendingSends, sending, agentWorking,
@@ -207,8 +216,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
       receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview,
       phoneTray,
       voiceCall: onVoiceSend ? <VoiceCallEntry key={`${deviceId}/${sessionId}`} sessionId={sessionId} deviceId={deviceId} agentId={agentUserId} agentName={agentName}
-        mobileState={{ idle: timeline.runtime?.generating === false && !agentWorking && !timeline.runtime.activeTurnId && !timeline.liveReply,
-          queued: timeline.queuedPrompts, activeTurnId: timeline.runtime?.activeTurnId, waiting: Object.values(timeline.settlements).some(item => item.state === 'pending') }}
+        mobileState={mobileCallState(timeline, agentWorking)}
         eligible={visibility.shown && hostReachable && !timelineUnavailable} turns={timeline.turns} panelRef={visibility.ref} send={onVoiceSend} /> : undefined },
   )
   return <SessionUiTheme theme={theme}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
