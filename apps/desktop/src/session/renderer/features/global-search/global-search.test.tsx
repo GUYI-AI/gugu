@@ -78,7 +78,7 @@ let host: HTMLDivElement
 let root: Root
 let closed = 0
 function setNetwork(online: boolean) {
-  Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online })
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
   window.dispatchEvent(new Event(online ? 'online' : 'offline'))
   onlineManager.setOnline(online)
   link.os(online)
@@ -126,6 +126,7 @@ afterEach(async () => {
     publishIdentityDirectory(null, null)
     runInAction(() => sessionAgentBindings.bindings.clear())
   } finally {
+    vi.restoreAllMocks()
     vi.clearAllTimers()
     vi.useRealTimers()
   }

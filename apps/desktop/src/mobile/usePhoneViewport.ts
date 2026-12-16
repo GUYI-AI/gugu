@@ -5,6 +5,8 @@ import { createContext, useInsertionEffect, useLayoutEffect, useState } from 're
 export interface KeyboardMotion {
   duration: number
   easing: string
+  /** A cancelled animation can leave the IME partway through its travel. */
+  interrupted?: boolean
 }
 
 export interface PhoneViewport {
@@ -96,9 +98,14 @@ function onKeyboard(event: Event) {
   if (document.visibilityState === 'hidden') return
   if (typeof visible === 'boolean') keyboard.visible = visible
   // A keyboard at rest where the page already ends ("settled" after a "target") leaves the page's own move running.
-  const arrived = phase !== 'target' && inset === keyboard.native?.inset
+  const interrupted = phase === 'interrupted'
+  const arrived = phase !== 'target' && inset === keyboard.native?.inset && interrupted === keyboard.native?.motion.interrupted
   if (typeof inset === 'number' && Number.isFinite(inset) && inset >= 0 && !arrived) {
-    keyboard.native = { inset, motion: { duration: typeof duration === 'number' && duration > 0 ? duration : 0, easing: typeof easing === 'string' ? easing : 'linear' } }
+    keyboard.native = { inset, motion: {
+      duration: typeof duration === 'number' && duration > 0 ? duration : 0,
+      easing: typeof easing === 'string' ? easing : 'linear',
+      interrupted,
+    } }
   }
   refresh()
 }
