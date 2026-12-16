@@ -107,7 +107,8 @@ function integerKey(db: Database.Database, schema: string, table: string): strin
  * to them, in one transaction that throws on any conflict. A project or workspace the account already has (same id, path
  * or key) is reused, and the merged rows point at it. Integer keys (event and queue sequences) move past the account's
  * own, and references to them move along. Triggers are off for the copy, as in a fresh copy. Both files must be at the
- * same schema: each copied table is compared column by column. Returns the merged session ids. */
+ * same schema: each copied table is compared column by column, and one the account lacks may hold none of their rows.
+ * Returns the merged session ids. */
 export function mergeAccountSessions(source: Database.Database, path: string, account: string): string[] {
   const dest = new Database(path, { fileMustExist: true });
   try {
@@ -131,7 +132,10 @@ export function mergeAccountSessions(source: Database.Database, path: string, ac
     const copy = (name: string, condition: string) => {
       if (!/^[a-z_]+$/.test(name)) throw new Error('Unexpected session table during merge');
       const names = columns('legacy', name);
-      if (names.join() !== columns('main', name).join()) throw new Error(`Session table ${name} differs between the databases being merged`);
+      const kept = columns('main', name);
+      // A leftover table the account no longer has (a finished migration's) may come along only empty.
+      if (!kept.length && !dest.prepare(`SELECT 1 FROM legacy."${name}" WHERE ${condition}`).get()) return;
+      if (names.join() !== kept.join()) throw new Error(`Session table ${name} differs between the databases being merged`);
       const key = integerKey(dest, 'legacy', name);
       const links = new Map((source.pragma(`foreign_key_list(${name})`) as { from: string; table: string }[])
         .filter(link => integerKey(dest, 'legacy', link.table)).map(link => [link.from, link.table]));

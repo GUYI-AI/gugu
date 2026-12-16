@@ -140,7 +140,8 @@ async function rootAfterSplit() {
     INSERT INTO messages (id, session_id, content, sender) VALUES ('mn', 'n', 'new', 'user');
     INSERT INTO session_pending (session_id, message_id, kind, state) VALUES ('n', 'mn', 'ordinary', 'queued');
     INSERT INTO session_pending_source (seq, session_id, source_message_id) VALUES (1, 'n', 'chat-n');
-    INSERT INTO kv (key, value) VALUES ('session-outputs:n', '[]')`);
+    INSERT INTO kv (key, value) VALUES ('session-outputs:n', '[]');
+    CREATE TABLE leftover_task_map (task_id TEXT, session_id TEXT)`);
   mkdirSync(join(state.root, 'session-journal', 'running'), { recursive: true });
   writeFileSync(join(state.root, 'session-journal', 'n.jsonl'), 'journal-n');
   writeFileSync(join(state.root, 'session-journal', 'running', 'n.json'), '{}');
@@ -172,6 +173,14 @@ it('merges the sessions a build kept at the userData root back into the account 
   // The next start finds nothing at the root to merge.
   expect(await boot(await served('A'))).toEqual(['a', 'n']);
   expect(readdirSync(state.root).filter(name => name.startsWith('gugu4.db'))).toEqual([]);
+});
+
+it('refuses to drop rows of a merged session kept in a table the account does not have', async () => {
+  const root = await rootAfterSplit();
+  root.exec("INSERT INTO leftover_task_map VALUES ('t', 'n')");
+  root.close();
+  await expect(served('A')).rejects.toThrow(/leftover_task_map differs/);
+  expect(existsSync(join(state.root, 'gugu4.db'))).toBe(true);
 });
 
 it('stops loudly and leaves both databases as they were when the merge fails midway', async () => {
