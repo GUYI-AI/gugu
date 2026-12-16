@@ -37,7 +37,7 @@ import '@/i18n/registerMessagingCatalog'
 vi.mock('@/lib/chat', async original => ({
   ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
 }))
-// With photos to show, the attachment tray takes the whole keyboard slot.
+// Photo fixtures are read when the attachment sheet opens.
 const recentPhotos = vi.hoisted(() => ({ count: 1 }))
 vi.mock('@/mobile/phone-device/recentPhotos', () => ({
   recentPhotosAvailable: () => true, askForRecentPhotosOnce: async () => {},
@@ -197,7 +197,7 @@ function view(root: HTMLElement) {
   }
   const snapshot = () => ({
     height: height(), left: getComputedStyle(input).paddingLeft, width: editor.getBoundingClientRect().width,
-    mic: center(mic), expression: center(expression()), paperclip: center(attach()), send: center(send()),
+    mic: center(mic), expression: center(expression()), plus: center(attach()), send: center(send()),
     micTranslate: getComputedStyle(mic.querySelector('svg')!).translate, editorLineHeight: getComputedStyle(editor).lineHeight,
   })
   return { get, editor, input, mic, expression, send, attach, snapshot }
@@ -266,10 +266,10 @@ it('C F38–40: captures the draft and both real pickers at the 348 × 694 measu
   await page.elementLocator(u.attach()).click()
   const panel = page.getByTestId('chat-composer-attach-panel')
   await expect.element(panel).toBeVisible()
-  await waitForEntranceSettled(page.getByTestId('chat-composer-phone-panel').element())
+  await waitForEntranceSettled(panel.element())
   for (const entry of ['photos', 'camera', 'file']) await expect.element(page.getByTestId('chat-composer-attach-' + entry)).toBeVisible()
-  const grid = panel.element().querySelector<HTMLElement>('.gg-phone-recent-grid')!
-  expect(getComputedStyle(grid).gridTemplateColumns.split(' ')).toHaveLength(4)
+  const grid = panel.element().querySelector<HTMLElement>('.gg-phone-recent-strip')!
+  expect(grid.scrollWidth).toBeGreaterThan(grid.clientWidth)
   expect(grid.querySelectorAll('button')).toHaveLength(12)
   await capture('C-F40-348x694')
 })
@@ -325,36 +325,36 @@ it.each([
   await shot('empty')
   expect(compact.height).toBe(48)
   expect(u.send()).toBeNull()
-  const paperclip = u.attach()
+  const plus = u.attach()
   expect(getComputedStyle(u.mic.querySelector('svg')!).translate).toBe('none')
   const muted = theme === 'dark' ? 'rgb(161, 161, 161)' : 'rgb(104, 105, 107)'
-  for (const button of [u.mic, paperclip!, u.expression()]) {
+  for (const button of [u.mic, plus!, u.expression()]) {
     expect(getComputedStyle(button).color).toBe(muted)
     const box = button.getBoundingClientRect()
     const icon = button.querySelector('svg')!.getBoundingClientRect()
     expect(icon.x + icon.width / 2).toBe(box.x + box.width / 2)
     expect(icon.y + icon.height / 2).toBe(box.y + box.height / 2)
-    expect(getComputedStyle(button.querySelector('svg path')!).strokeWidth).toBe('1.75px')
+    expect(getComputedStyle(button.querySelector('svg path')!).strokeWidth).toBe(button === plus ? '1.8px' : '1.75px')
   }
   expect(getComputedStyle(u.editor).getPropertyValue('-webkit-font-smoothing')).toBe('auto')
   expect(u.expression().querySelector('svg circle')!.getAttribute('r')).toBe('10')
   expect(u.expression().querySelector('svg path')!.getAttribute('d')).toBe('M8 14s1.5 2 4 2 4-2 4-2')
-  expect(paperclip!.querySelector('svg path')!.getAttribute('d')).toContain('m16 6-8.41 8.59')
+  expect(plus!.querySelector('svg path')!.getAttribute('d')).toContain('M12 5v14M5 12h14')
   await setText(u.editor, one)
   expect(topicControl.getBoundingClientRect().height).toBe(40)
-  expect(u.attach()).toBe(paperclip)
+  expect(u.attach()).toBe(plus)
   expect(u.send()).not.toBeNull()
   expect(u.snapshot().height).toBe(48)
   const independentActions = u.get('[data-slot="composer-phone-chat-tools"]')
-  expect([...independentActions.querySelectorAll(':scope > button')]).toEqual([u.mic, u.expression(), paperclip, u.send()])
-  for (const button of [paperclip, u.send()]) expect(button.getAttribute('aria-label')).toBeTruthy()
+  expect([...independentActions.querySelectorAll(':scope > button')]).toEqual([u.mic, u.send()])
+  for (const button of [plus, u.send()]) expect(button.getAttribute('aria-label')).toBeTruthy()
   expect(getComputedStyle(u.send()!.querySelector('svg path')!).strokeWidth).toBe('2.5px')
   expect(u.send()!.querySelector('svg path')!.getAttribute('d')).toBe('m5 12 7-7 7 7')
   await shot('one')
   await setText(u.editor, '第一行<br>第二行<br>第三行')
   const stacked = u.snapshot()
   expect(topicControl.getBoundingClientRect().height).toBe(40)
-  expect([...independentActions.querySelectorAll(':scope > button')]).toEqual([u.mic, u.expression(), paperclip, u.send()])
+  expect([...independentActions.querySelectorAll(':scope > button')]).toEqual([u.mic, u.send()])
   expect(stacked.height).toBe(132)
   expect(stacked.width).toBe(width - 56)
   expect(stacked.width).toBeGreaterThan(compact.width)
@@ -446,48 +446,54 @@ it('agent: a recent photo is ticked exactly while its file is in the draft', asy
   const { root, onAgentSend } = await mount('agent', 'light', true)
   const u = view(root)
   await page.elementLocator(u.attach()).click()
-  const photo = () => root.querySelector<HTMLButtonElement>('.gg-phone-recent-photo')
+  const photo = () => document.querySelector<HTMLButtonElement>('.gg-phone-recent-photo')
   await until('the recent photo in the tray', () => !!photo())
   const chips = () => root.querySelectorAll('[data-slot="composer-attachment"]').length
   const ticked = (on: boolean, count: number, why: string) => until(why, () => photo()?.getAttribute('aria-pressed') === String(on) && chips() === count)
   await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked: ticked and in the draft')
   await page.elementLocator(photo()!).click(); await ticked(false, 0, 'unticked: out of the draft')
   await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked again')
+  await page.getByTestId('chat-composer-attach-panel-close').click()
   await page.elementLocator(root.querySelector<HTMLElement>('[data-slot="composer-attachment-remove"]')!).click()
+  await page.getByTestId('chat-composer-attach-menu').click()
   await ticked(false, 0, 'its chip removed: the tick goes with it')
   await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked once more, to edit')
+  await page.getByTestId('chat-composer-attach-panel-close').click()
   const opened = vi.fn<(item: ImageViewerItem) => void>()
   const unregister = registerImageViewerHost(({ items, index }) => opened(items[index]!))
   try {
     await page.elementLocator(root.querySelector<HTMLElement>('[data-slot="composer-attachment"]')!).click()
     await act(async () => { await opened.mock.lastCall![0].replace!(new File(['edited bytes'], 'edited.png', { type: 'image/png' }), '') })
   } finally { unregister() }
+  await page.getByTestId('chat-composer-attach-menu').click()
   await ticked(true, 1, 'edited: still ticked')
   await page.elementLocator(photo()!).click(); await ticked(false, 0, 'the edit taken back by its tile, with no original left behind')
   expect(read).toHaveBeenCalledTimes(3)
   await page.elementLocator(photo()!).click(); await ticked(true, 1, 'a fresh pick of the same photo')
+  await page.getByTestId('chat-composer-attach-panel-close').click()
   await until('the photo is uploaded and Send is ready', () => !!root.querySelector('[data-slot="composer-attachment"][data-state="done"]') && u.send()?.disabled === false)
   await page.elementLocator(u.send()).click()
   await vi.waitFor(() => expect(onAgentSend).toHaveBeenCalledOnce())
+  await page.getByTestId('chat-composer-attach-menu').click()
   await ticked(false, 0, 'sent: the draft and the tick are empty')
   expect(read).toHaveBeenCalledTimes(4)
   read.mockReset()
 })
 
-it('the independent send action sends accepted files or text once without removing the paperclip', async () => {
+it('the independent send action sends accepted files or text once without removing the plus', async () => {
   const { root, onImSend, onImFiles } = await mount('im', 'light', true)
   const u = view(root)
   await setText(u.editor, '   ')
   expect(u.send()).toBeNull()
   expect(u.attach()).not.toBeNull()
   await putPhoto(root)
-  await until('the accepted file enables send beside the paperclip', () => !!u.send()?.isConnected && !!u.attach())
+  await until('the accepted file enables send beside the plus', () => !!u.send()?.isConnected && !!u.attach())
   await page.elementLocator(u.send()).click()
   await vi.waitFor(() => expect(onImFiles).toHaveBeenCalledOnce())
   expect(onImSend).not.toHaveBeenCalled()
   await until('after send, the empty draft restores Attach', () => !!u.attach() && !u.send())
   await setText(u.editor, one)
-  await until('text enables the same send beside the paperclip', () => !!u.send()?.isConnected && !!u.attach())
+  await until('text enables the same send beside the plus', () => !!u.send()?.isConnected && !!u.attach())
   await page.elementLocator(u.send()).click()
   await vi.waitFor(() => expect(onImSend).toHaveBeenCalledOnce())
   expect(onImSend.mock.calls[0]?.[0]).toBe(one)
@@ -576,7 +582,7 @@ it.each([
 })
 
 // Input keys stay inside the card. Conversation controls occupy their own row.
-it.each((['im', 'agent'] as const).flatMap(surface => ['首页这版按你说的改', '首页这版按你说的改<br>其余的我自己定', '第一行<br>第二行<br>第三行'].map(draft => ({ surface, draft }))))('$surface: keeps every key of the signed chat in one row for $draft', async ({ surface, draft }) => {
+it.each((['im', 'agent'] as const).flatMap(surface => ['首页这版按你说的改', '首页这版按你说的改<br>其余的我自己定', '第一行<br>第二行<br>第三行'].map(draft => ({ surface, draft }))))('$surface: keeps only the mic and Send inside the draft for $draft', async ({ surface, draft }) => {
   const { root } = await mount(surface, 'light', true)
   await page.viewport(347, 704)
   const u = view(root)
@@ -585,7 +591,8 @@ it.each((['im', 'agent'] as const).flatMap(surface => ['首页这版按你说的
   const bar = u.get('[data-slot="composer-bar"]')
   await waitForEntranceSettled(bar, { subtree: true })
   const bottom = bar.getBoundingClientRect().bottom
-  for (const key of [u.mic, u.expression(), u.attach(), u.send()!]) expect(bottom - key.getBoundingClientRect().bottom).toBe(4)
+  for (const key of [u.expression(), u.attach()]) expect(key.getBoundingClientRect().top).toBe(bottom)
+  for (const key of [u.mic, u.send()!]) expect(bottom - key.getBoundingClientRect().bottom).toBe(4)
 })
 
 it.each(['im', 'agent'] as const)('%s: ends the one-line field where its keys begin', async surface => {
@@ -606,7 +613,7 @@ it.each(['im', 'agent'] as const)('%s: a line too wide beside the keys but not u
   await page.viewport(347, 704)
   const u = view(root)
   const composer = u.get('[data-slot="composer"]')
-  await setText(u.editor, '好的，就按这个方向往下做吧')
+  await setText(u.editor, '好的，就按这个方向继续往下做吧')
   await until('the draft has its keys', () => !!u.send())
   await until('two rows', () => composer.hasAttribute('data-phone-multiline'))
   for (let frame = 0; frame < 20; frame++) {
@@ -803,13 +810,11 @@ it.each([
   await until('return to original editor', () => !root.querySelector('[data-testid="chat-composer-phone-panel"]'))
   expect(document.activeElement).toBe(u.editor)
   await page.elementLocator(u.attach()).click()
-  await until('in-flow attachment action row', () => !!root.querySelector('.gg-phone-attach-bar'))
-  await waitForEntranceSettled(u.get('.gg-phone-composer-panel'))
-  const attachBar = u.get('.gg-phone-attach-bar')
-  expect(getComputedStyle(attachBar).backgroundColor).toBe(panelBackground())
-  expect(attachBar.getBoundingClientRect().width).toBe(width)
-  expect(attachBar.getBoundingClientRect().height).toBe(40)
-  const photos = u.get('[data-testid="chat-composer-attach-photos"]')
+  const sheet = page.getByTestId('chat-composer-attach-panel').element()
+  await waitForEntranceSettled(sheet)
+  expect(sheet.querySelector('.gg-phone-bottom-sheet-header')).not.toBeNull()
+  expect(sheet.getBoundingClientRect().width).toBe(width - 16)
+  const photos = page.getByTestId('chat-composer-attach-photos').element()
   const { x, y, width: hitWidth, height: hitHeight } = photos.getBoundingClientRect()
   expect(photos.contains(document.elementFromPoint(x + hitWidth / 2, y + hitHeight / 2))).toBe(true)
 })
@@ -817,7 +822,7 @@ it.each([
 it.each([
   { width: 347, ime: 'first' }, { width: 390, ime: 'first' },
   { width: 375, ime: 'late' }, { width: 375, ime: 'absent' },
-])('folds only the session row when the keyboard slot becomes either picker at $width px (IME $ime)', async ({ width, ime }) => {
+])('keeps the controls in place when expressions replace the keyboard at $width px (IME $ime)', async ({ width, ime }) => {
   const { root } = await mount('im', 'light', true)
   const native = cdp()
   const safeArea = (bottom: number) => native.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom, left: 0, right: 0 } })
@@ -846,13 +851,10 @@ it.each([
     await safeArea(24)
     await until('measured picker fills the released 320px keyboard slot', () => panel()?.getBoundingClientRect().height === 320)
     const controls = u.get('[data-phone-composer-controls]')
-    await until('the session controls are folded', () => controls.getBoundingClientRect().height === 0)
-    expect(panel()!.getBoundingClientRect().top - u.input.getBoundingClientRect().bottom).toBe(8)
-    expect(top()).toBe(keyboardTop + 40)
-    await page.elementLocator(u.attach()).click()
-    await until('attachment content replaces the emoji content', () => !!root.querySelector('[data-testid="chat-composer-attach-panel"]'))
-    expect(top()).toBe(keyboardTop + 40)
-    await page.elementLocator(u.attach()).click()
+    expect(controls.getBoundingClientRect().height).toBe(40)
+    expect(panel()!.getBoundingClientRect().top - controls.getBoundingClientRect().bottom).toBe(8)
+    expect(top()).toBe(keyboardTop)
+    await page.elementLocator(u.expression()).click()
     await until('original editor regains focus', () => document.activeElement === u.editor)
     if (ime === 'first') await keyboard(true)
     await page.viewport(width, 488)
@@ -869,7 +871,7 @@ it.each([
   }
 })
 
-it('C F40 motion: one picker height replaces the session row on the measured viewport', async () => {
+it('C F40 motion: the picker rises below the session row on the measured viewport', async () => {
   const { root } = await mount('im', 'light', true, { width: 348, height: 694 })
   expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
   const u = view(root)
@@ -892,8 +894,8 @@ it('C F40 motion: one picker height replaces the session row on the measured vie
       move.currentTime = time
       const size = tray.getBoundingClientRect().height
       samples.push(size)
-      expect(row.getBoundingClientRect().height).toBe(0)
-      expect(top() + size).toBeCloseTo(home + 40, 0)
+      expect(row.getBoundingClientRect().height).toBe(40)
+      expect(top() + size).toBeCloseTo(home, 0)
       await capture(`C-F40-motion-${name}-${Math.round(time)}ms-348x694`)
     }
     expect(samples[0]).toBeCloseTo(start, 0)
@@ -902,40 +904,28 @@ it('C F40 motion: one picker height replaces the session row on the measured vie
     expect(samples[1]).toBeLessThan(Math.max(start, end))
     move.finish()
   }
-  await track('01-open', 40, 296)
+  await track('01-open', 0, 296)
   await until('emoji tray reached its final height', () => panel()?.getBoundingClientRect().height === 296)
   await act(async () => { pressBack() })
-  await track('02-close', 296, 40)
-  await until('the row retakes the slot after the last frame', () => !panel() && row.getBoundingClientRect().height === 40)
+  await track('02-close', 296, 0)
+  await until('the row stays visible through the final frame', () => !panel() && row.getBoundingClientRect().height === 40)
   expect(top()).toBeCloseTo(home, 0)
   await capture('C-F40-motion-03-closed-348x694')
 })
 
-it('returns focus and releases the attachment tray even without a resize', async () => {
+it('opens attachments without resizing the composer and dismisses with Android Back', async () => {
   const { root } = await mount('im', 'light', true)
-  await page.viewport(375, 808)
   const u = view(root)
-  const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
-  await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })) })
-  await settle()
-  const top = () => u.input.getBoundingClientRect().top
-  const rest = top()
-  await act(async () => { u.attach().click() })
-  const rise = panel()?.getAnimations()[0]
-  expect(rise).toBeDefined()
-  if (rise) {
-    rise.pause()
-    rise.currentTime = 0
-    // The picker replaces the session keys at the first frame; it must not briefly drop the input.
-    expect(top()).toBeCloseTo(rest, 0)
-    rise.play()
-  }
-  await until('attachment tray is up', () => panel()?.getBoundingClientRect().height === 296)
+  const top = u.input.getBoundingClientRect().top
   await page.elementLocator(u.attach()).click()
-  await until('hardware keyboard releases the tray', () => !panel())
-  expect(document.activeElement).toBe(u.editor)
+  const sheet = page.getByTestId('chat-composer-attach-panel')
+  await expect.element(sheet).toBeVisible()
+  expect(u.input.getBoundingClientRect().top).toBe(top)
+  expect(root.querySelector('.gg-phone-composer-panel')).toBeNull()
+  await act(async () => { pressBack() })
+  await expect.element(sheet).not.toBeInTheDocument()
+  expect(u.input.getBoundingClientRect().top).toBe(top)
 })
-
 
 it.each(['light', 'dark'] as const)('keeps the signed image removal contrast and target in %s', async theme => {
   const { root } = await mount('im', theme, true)
@@ -977,7 +967,7 @@ it.each(phones)('$surface: keeps session controls below a full-width card and ab
       expect(row.top).toBe(bar.bottom)
       expect(row.bottom).toBe(height - 8)
       expect(u.editor.getBoundingClientRect().left).toBe(bar.left + 16)
-      const keys = [u.mic, u.expression(), u.attach(), ...(raised ? [u.send()] : [])]
+      const keys = [u.mic, ...(raised ? [u.send()] : [])]
       expect([...u.get('[data-slot="composer-phone-chat-tools"]').querySelectorAll(':scope > button')]).toEqual(keys)
       let edge = bar.left
       for (const button of keys) {
@@ -989,14 +979,14 @@ it.each(phones)('$surface: keeps session controls below a full-width card and ab
         edge = box.right
       }
       expect(edge).toBe(bar.right - 4)
-      const actions = surface === 'im' ? [topics, agents] : [work()]
+      const actions = [...(surface === 'im' ? [topics, agents] : [work()]), u.expression(), u.attach()]
       const gap = (row.width - 44 * actions.length) / (actions.length + 1)
       for (const [index, button] of actions.entries()) {
         const box = button.getBoundingClientRect()
         expect(box.left).toBeCloseTo(row.left + gap * (index + 1) + 44 * index, 1)
         expect([box.width, box.height, box.top]).toEqual([44, 40, row.top])
         const icon = button.querySelector('svg')!.getBoundingClientRect()
-        expect([icon.width, icon.height, icon.top - row.top]).toEqual([24, 24, 8])
+        expect([icon.width, icon.height, icon.top - row.top]).toEqual(button === u.attach() ? [28, 28, 6] : [24, 24, 8])
         expect(button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))).toBe(true)
       }
       if (surface === 'agent') expect(permission.checkVisibility()).toBe(false)
@@ -1009,7 +999,8 @@ it.each(phones)('$surface: keeps session controls below a full-width card and ab
     expect(topics.getAttribute('aria-label')).toBe('话题')
     expect(agents.getAttribute('aria-label')).toBe('智能体')
     await page.elementLocator(topics).click()
-    const menu = document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
+    await expect.element(page.getByTestId('phone-room-controls-sheet')).toBeVisible()
+    const menu = page.getByTestId('phone-room-controls-sheet').element()
     await waitForEntranceSettled(menu)
     expect(topics.getAttribute('aria-expanded')).toBe('true')
     expect(menu.getBoundingClientRect().bottom).toBeCloseTo(u.get('[data-slot="composer-bar"]').getBoundingClientRect().top - 8, 0)

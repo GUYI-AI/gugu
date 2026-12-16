@@ -57,8 +57,7 @@ for (const width of [320, 390]) for (const theme of ['dark', 'light'] as const) 
     const mic = () => composer.querySelector<HTMLElement>('[data-voice-microphone]')!
     const checkKeys = async (multiline: boolean) => {
       await until('Send has finished entering', () => !composer.querySelector('[data-phone-send-motion]'))
-      const controls = [mic(), composer.querySelector<HTMLElement>('[data-phone-expressions]')!, composer.querySelector<HTMLElement>('[data-phone-attachment]')!,
-        composer.querySelector<HTMLElement>('[data-phone-send]')!]
+      const controls = [mic(), composer.querySelector<HTMLElement>('[data-phone-send]')!]
       const keys = controls.map(node => node.getBoundingClientRect())
       const inputBox = input.getBoundingClientRect()
       const bandTop = inputBox.bottom - Number.parseFloat(getComputedStyle(input).borderBottomWidth)

@@ -8,7 +8,7 @@ const recentList = replica({
   read: (_owner, _composer: string) => readRecentPhotos(),
 })
 
-/** Read with the composer, before the tray opens: with no photos to show the tray is only its action row. */
+/** Read before opening so a populated sheet starts at its final height. */
 export function useRecentPhotos(composer: string | null): readonly RecentPhoto[] {
   return valueOf(useReplica(recentList, composer && recentPhotosAvailable() ? [composer] : null)) ?? []
 }

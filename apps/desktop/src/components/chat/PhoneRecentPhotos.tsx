@@ -12,7 +12,7 @@ const recentThumbnail = replica({
   scope: 'device',
   fresh: Infinity,
   keep: 0,
-  read: (_owner, _panel: string, id: string, _version: string) => readRecentPhotoThumbnail(id),
+  read: (_owner, _panel: string, id: string, _version: string, edge: number) => readRecentPhotoThumbnail(id, edge),
 })
 
 function RecentPhotoButton({ photo, selected, scope, onClick }: {
@@ -23,9 +23,15 @@ function RecentPhotoButton({ photo, selected, scope, onClick }: {
 }) {
   const button = useRef<HTMLButtonElement>(null)
   const visible = useNearViewport(button, true, '0px')
-  const thumbnail = valueOf(useReplica(recentThumbnail, visible ? [scope, photo.id, photo.version] : null))
+  // MediaStore can cap square previews at 160px. For a non-square source request enough
+  // pixels along its long side to fill the square after object-fit: cover.
+  const edge = Math.min(64, Math.floor(160 / window.devicePixelRatio))
+  const { width, height } = photo
+  const aspect = width && height ? Math.max(width / height, height / width) : 1
+  const pixels = Math.ceil(edge * window.devicePixelRatio * aspect)
+  const thumbnail = valueOf(useReplica(recentThumbnail, visible ? [scope, photo.id, photo.version, pixels] : null))
   return <Button ref={button} variant="ghost" className="gg-phone-recent-photo" aria-label={photo.name}
-    aria-pressed={selected} onClick={onClick}>
+    style={{ width: edge, height: edge }} aria-pressed={selected} onClick={onClick}>
     {thumbnail ? <img src={thumbnail} alt="" /> : <PhoneChatImage aria-hidden />}
     {selected && <span className="gg-phone-recent-check" aria-hidden><PhoneChatCheck /></span>}
   </Button>
@@ -74,7 +80,8 @@ export function PhoneRecentPhotos({ photos, selected, onSelect, onRemove }: {
 
   if (!photos.length) return null
   return <section className="gg-phone-recent-photos" aria-label={t('composer.recentPhotos')}>
-    <div className="gg-phone-recent-grid">
+    <h3>{t('composer.recentPhotos')}</h3>
+    <div className="gg-phone-recent-strip">
       {photos.map(photo => <RecentPhotoButton key={photo.version} scope={scope} photo={photo}
         selected={selected.has(photo.id)} onClick={() => { void toggle(photo) }} />)}
     </div>

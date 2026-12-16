@@ -17,7 +17,6 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
 
-// With photos to show, the attachment tray takes the whole keyboard slot.
 vi.mock('@/mobile/phone-device/recentPhotos', () => ({
   recentPhotosAvailable: () => true, askForRecentPhotosOnce: async () => {}, readRecentPhotoThumbnail: async () => null,
   readRecentPhotos: async () => [{ id: '1', version: '1', name: 'photo-1.png', mime_type: 'image/png' }], readRecentPhotoFile: vi.fn(),
@@ -101,7 +100,7 @@ it('panel search keeps focus while the composer menu stays put', async () => {
   expect(harness.container.querySelector('[contenteditable]')?.textContent?.trim()).toBe('')
 })
 
-it.each([347, 390])('uses the same measured 280px slot for the keyboard, emoji and attachment at %spx', async width => {
+it.each([347, 390])('uses the measured 280px keyboard slot for emoji and opens attachments separately at %spx', async width => {
   await page.viewport(width, 844)
   document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
@@ -150,11 +149,7 @@ it.each([347, 390])('uses the same measured 280px slot for the keyboard, emoji a
   await page.viewport(width, 844)
   await until('the emoji picker takes the released slot', () => panel()?.getBoundingClientRect().height === 280)
   expect(top()).toBeCloseTo(keyboardTop, 0)
-  await attach.click()
-  await until('the attachment picker takes the same slot', () => !!node('[data-testid="chat-composer-attach-panel"]'))
-  expect(panel()!.getBoundingClientRect().height).toBe(280)
-  expect(top()).toBeCloseTo(keyboardTop, 0)
-  await attach.click()
+  await emoji.click()
   await until('the trusted click restores focus', () => document.activeElement === node('[contenteditable]'))
   expect(panel()).not.toBeNull()
   keyboard(true)
@@ -168,4 +163,7 @@ it.each([347, 390])('uses the same measured 280px slot for the keyboard, emoji a
   visibleSend()
   draft('<p></p>')
   await until('empty draft hides Send', () => !send())
+  await attach.click()
+  await expect.element(page.getByTestId('chat-composer-attach-panel')).toBeVisible()
+  expect(panel()).toBeNull()
 })

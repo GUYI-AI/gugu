@@ -21,7 +21,7 @@ import '@/mobile/phone-look.css'
 
 // Stand-ins for the tray's two keys, at a key's size.
 const key = { boxSizing: 'border-box', width: 44, height: 44, padding: 0, border: 0 } as const
-const phoneKeys = { expressions: <button type="button" aria-label="Expressions" style={key} />, attachment: <button type="button" aria-label="Attach" style={key} /> }
+const phoneKeys = () => <><button type="button" aria-label="Expressions" style={key} /><button type="button" aria-label="Attach" style={key} /></>
 
 vi.mock('@/components/chat/useConversationOptions', () => ({ useConversationOptions: () => ({
   props: { permissionModeOptions: { full: { name: '完全访问' } }, selectedPermissionMode: 'full', modelOptions: { default: { name: 'Default' } }, selectedModel: 'default' },

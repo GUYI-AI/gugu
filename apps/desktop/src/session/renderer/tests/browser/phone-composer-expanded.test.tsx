@@ -26,7 +26,7 @@ async function mount(width = 390, isGroupChat = false) {
   return { editor: host.querySelector<HTMLElement>('[contenteditable]')!, send }
 }
 
-it.each([320, 390, 600])('%ipx: the text fills four lines above the row of all four keys', async (width) => {
+it.each([320, 390, 600])('%ipx: the text fills four lines above the microphone and Send', async (width) => {
   const { editor } = await mount(width)
   const input = host!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   expect(host!.querySelector('[data-testid="chat-composer-attach-menu"]')).not.toBeNull()
@@ -51,9 +51,13 @@ it.each([320, 390, 600])('%ipx: the text fills four lines above the row of all f
   expect(sendStyle.backgroundClip).toBe('padding-box')
   expect(send.getBoundingClientRect().width - 2 * parseFloat(sendStyle.borderLeftWidth)).toBe(32)
   expect(attachment).not.toBeNull()
-  // The group's composer: the keys are a row under the input, inside the card.
   const card = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!.getBoundingClientRect()
-  const controls = [mic, emoji, attachment, send]
+  for (const key of [emoji, attachment]) {
+    const box = key.getBoundingClientRect()
+    expect([box.width, box.height, box.top]).toEqual([44, 40, card.bottom])
+    expect(key.contains(document.elementFromPoint(box.left + 22, box.top + 20))).toBe(true)
+  }
+  const controls = [mic, send]
   const keyBounds = controls.map(control => control.getBoundingClientRect())
   const text = editor.getBoundingClientRect()
   const bandTop = bounds.bottom - Number.parseFloat(getComputedStyle(input).borderBottomWidth)
@@ -199,6 +203,7 @@ it('sending a long group draft without compositionend restores the empty capsule
   await until('the long draft has an expand button', () => !!composer.querySelector('[data-phone-editor-toggle]'))
   expect(input.getBoundingClientRect().height).toBeGreaterThan(emptyHeight)
   expect(document.activeElement).toBe(editor)
+  await waitForEntranceSettled(composer, { subtree: true })
   const ended = vi.fn()
   editor.addEventListener('compositionend', ended, { once: true })
   editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))

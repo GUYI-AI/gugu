@@ -1,18 +1,10 @@
-/* The shared host exposes the session row's space to its one tray. During IME overlap the tray body can
-   be hidden, but opening and closing still hand off that space using the same keyboard motion. */
-:has(> .gg-phone-composer-panel):has(> [data-slot='composer'][data-phone-panel-open] [data-phone-composer-controls]:not([hidden])) {
-  /* The picker keeps its 8px upper gap; the rail and the slot gutter below it hand over their space without a jump. */
-  --gg-phone-picker-row-floor: calc(40px + var(--gg-phone-dock-gutter, 8px) - 8px);
-}
-
-/* The keyboard's slot, measured: both pickers fill the same height (use-phone-picker-transition.ts). */
 .gg-phone-composer-panel {
   display: flex;
   flex-direction: column;
   flex: none;
   box-sizing: border-box;
-  --gg-phone-picker-rest: calc(var(--gg-phone-picker-row-floor, 0px) + env(safe-area-inset-bottom, 0px));
-  block-size: max(var(--gg-phone-picker-row-floor, 0px), calc(var(--gg-phone-picker-height) - var(--gg-phone-picker-occupied)));
+  --gg-phone-picker-rest: env(safe-area-inset-bottom, 0px);
+  block-size: max(0px, calc(var(--gg-phone-picker-height) - var(--gg-phone-picker-occupied)));
   /* Bleed the panel to the viewport edges. */
   margin-inline: calc(-1 * var(--phone-chat-dock-inline-inset, 0px));
   padding-bottom: env(safe-area-inset-bottom);
@@ -26,11 +18,6 @@
   flex: 1;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-}
-
-/* A keyboard glyph replaces the picker trigger, without the open/hover ghost fill. */
-[data-phone-shell] [data-chat-composer-host] .gg-ghost[data-phone-keyboard] {
-  background: transparent;
 }
 
 /* Opened with no keyboard up, the tray rises like one: from the safe area the closed dock already left below the editor. */

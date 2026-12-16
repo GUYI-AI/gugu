@@ -1,4 +1,4 @@
-import { useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
@@ -11,7 +11,16 @@ import { PhoneViewportContext } from '../usePhoneViewport'
 import '../../components/session-watch/create-controls-catalog'
 import './phone-composer-controls.css'
 
+const DraftKeys = createContext<ReactNode>(null)
+
+/** A DM has no room or session controls, so it only needs the draft keys. */
+export function PhoneComposerActions({ controls, children }: { controls: ReactNode; children: ReactNode }) {
+  return controls ? <DraftKeys.Provider value={children}>{controls}</DraftKeys.Provider>
+    : <PhoneComposerControlRow>{children}</PhoneComposerControlRow>
+}
+
 export function PhoneComposerControlRow({ children, conversationKey }: { children: ReactNode; conversationKey?: string }) {
+  const draftKeys = useContext(DraftKeys)
   const row = useRef<HTMLDivElement>(null)
   const [empty, setEmpty] = useState(false)
   // Some capabilities render nothing. Do not leave an empty band or hide the fallback permission key.
@@ -29,7 +38,7 @@ export function PhoneComposerControlRow({ children, conversationKey }: { childre
     return () => { observer.disconnect(); composer?.removeAttribute('data-phone-menu-row') }
   }, [conversationKey])
   return <div className="gg-phone-composer-controls" data-phone-composer-controls="" hidden={empty}>
-    <div key={conversationKey} ref={row} className="gg-phone-composer-controls-items">{children}</div>
+    <div key={conversationKey} ref={row} className="gg-phone-composer-controls-items">{children}{draftKeys}</div>
   </div>
 }
 

@@ -491,11 +491,11 @@ export default {
     "exitWhisper": "改为公开发送",
     "replyUnavailable": "原消息不可用，取消回复后可发送新消息。",
     "file": "文件",
-    "photos": "照片",
+    "photos": "相册",
     "recentPhotos": "最近照片",
     "originalPhotos": "原图",
     "recentPhotoReadFailed": "无法读取这张照片",
-    "camera": "拍摄",
+    "camera": "拍照",
     "memberType": {
       "all": "全员"
     },

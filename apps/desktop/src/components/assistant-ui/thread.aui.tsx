@@ -337,7 +337,7 @@ function useThreadPhoneTray({ mobile, disabled, attachable, editor, picker, addF
   const slot = useComposerPhoneTray();
   const tray = useSessionPhoneTray({ mobile, enabled: mobile && !disabled && (slot?.enabled ?? true), shown: true,
     session: slot?.scope ?? 'thread', editor, fileInput: picker, addFiles, draft: { files, remove } });
-  const actions = mobile ? { ...tray.actions, roomControls: slot?.controls, attachment: attachable ? tray.actions.attachment : undefined } : undefined;
+  const actions = mobile ? () => tray.actions(slot?.controls, attachable) : undefined;
   return { ...tray, actions };
 }
 
