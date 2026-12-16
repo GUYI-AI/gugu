@@ -48,7 +48,7 @@ it('indexes an imported session nobody opened yet from its own record file, and 
   cleanups.push(() => rm(sessionIndexPath(fixture.sqlite.name), { force: true }));
   cleanups.push(() => index.close());
   fixture.sqlite.prepare('ATTACH DATABASE ? AS history_search').run(index.name);
-  // As the index reads it: folded on the fold thread to its checkpoint and store, then read from those alone.
+  // As the index reads it: folded in the fold process to its checkpoint and store, then read from those alone.
   const turns = join(root, 'archive', `${SESSION}.turns`);
   const checkpoint = join(root, 'archive', `${SESSION}.json`);
   const { fold, write } = await openFold({ locator: location.locator, journal: null, sessionId: SESSION, checkpoint, turns }, { live: false });

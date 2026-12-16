@@ -183,7 +183,7 @@ export async function createSessionTimeline(source: SessionRecordSource, deps: S
   return createFeedTimeline(fold, deps);
 }
 
-/** A timeline over a fold that is folding already (`TurnFeed`): the chat's, following the fold thread. */
+/** A timeline over a fold that is folding already (`TurnFeed`): the chat's, following the fold process. */
 export function createFeedTimeline(feed: TurnFeed, deps: Omit<SessionTimelineDeps, 'journal' | 'turnStore' | 'checkpoint'>): SessionTimeline {
   return new RecordTimeline(feed, deps);
 }

@@ -2,7 +2,7 @@
  * Where each session's timeline checkpoint lives: one folder per session, its checkpoint (the record's and the journal's
  * cursors) and its stored turns in it.
  *
- * Opening a session folds its record on the fold thread from the last checkpoint (`fold.ts`), which reads it, checks
+ * Opening a session folds its record in the fold process from the last checkpoint (`fold.ts`), which reads it, checks
  * it (version, resume point; anything off means a fold from the start) and writes the next one atomically. A
  * checkpoint is derived data: deleting one only costs the next open a whole fold, on that thread.
  */
@@ -41,7 +41,7 @@ function folderFor(sessionId: string): string | null {
   return join(dir, sessionId);
 }
 
-/** Where a session's checkpoint lives; the fold thread reads and writes it there too (`fold.ts`). */
+/** Where a session's checkpoint lives; the fold process reads and writes it there too (`fold.ts`). */
 export function timelineArchiveFile(sessionId: string): string | null {
   const folder = folderFor(sessionId);
   return folder && join(folder, 'checkpoint.json');
