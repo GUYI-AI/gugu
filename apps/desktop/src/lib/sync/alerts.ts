@@ -80,3 +80,25 @@ export async function notify(message: MessageArrival, chat: ChatItem, at: {
   void presented?.refresh?.then(presentation => at.isCurrent() ? platform.showNotification({ ...payload, presentation }) : undefined)
     .catch(failed('chat notification picture refresh failed'))
 }
+
+/**
+ * @@@card-reads - Android's message card counts announced messages until their conversation is read (here or on another
+ * device). It is told which conversations were read to their end: once the server has answered my whole list, every read
+ * one (the card may still count conversations from before this run), and from then on each one as it goes from unread to
+ * read. A conversation the card does not count is ignored there.
+ */
+export function createCardReads(accountId: string): (rows: readonly ChatItem[]) => void {
+  let unread: Set<string> | null = null
+  return (rows) => {
+    const tell = platform.readChatNotifications
+    if (!tell) return
+    const read: string[] = []
+    const next = new Set<string>()
+    for (const row of rows) {
+      if (row.first_unread) next.add(row.id)
+      else if (unread === null || unread.has(row.id)) read.push(row.id)
+    }
+    unread = next
+    if (read.length) void tell(accountId, read).catch((error: unknown) => log.error({ error: error instanceof Error ? error.name : 'unknown' }, 'the message card could not be told of reads'))
+  }
+}

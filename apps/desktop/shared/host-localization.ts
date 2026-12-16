@@ -100,6 +100,14 @@ const HOST_CATALOG = {
       alerts: '提醒',
       quiet: '静音提醒',
     },
+    /** 安卓那张合起来的消息卡:所有会话的新消息一张卡,标题是总数,展开后的小字是来自几个会话;群那一行写谁说的。{count}、{author}、{body} 由原生填。 */
+    chatCard: {
+      messagesOne: '{count} 条新消息',
+      messagesOther: '{count} 条新消息',
+      conversationsOne: '来自 {count} 个会话',
+      conversationsOther: '来自 {count} 个会话',
+      authorSaid: '{author}：{body}',
+    },
     /**
      * 「后台守着」那条常驻通知的第二行(product spec)。标题由渲染层给(在看管几台机器),
      * 这一行回答「它凭什么常驻在我的通知栏里」—— 说给用户的好处,不说前台服务这类机制。
@@ -286,6 +294,13 @@ const HOST_CATALOG = {
     notificationChannels: {
       alerts: 'Alerts',
       quiet: 'Silent alerts',
+    },
+    chatCard: {
+      messagesOne: '{count} new message',
+      messagesOther: '{count} new messages',
+      conversationsOne: 'From {count} conversation',
+      conversationsOther: 'From {count} conversations',
+      authorSaid: '{author}: {body}',
     },
     /** 见 zh-CN 那条的说明:插件不给正文就会填一句英文默认句,所以这一行必须自己写。 */
     backgroundWatch: {

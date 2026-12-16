@@ -34,7 +34,7 @@ import { commitSeatSettings } from '../seatSettings'
 import { chatDb, dataClient } from '../supabase'
 import { announceTopicLineChange } from '../topicLineChanges'
 import { topicService } from '../topics'
-import { arrivalOf, createAlertClaims, notify, type AlertSettings } from './alerts'
+import { arrivalOf, createAlertClaims, createCardReads, notify, type AlertSettings } from './alerts'
 import { createCellTable } from './cells'
 import { isListed, lineOf, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
 import { createInView } from './inView'
@@ -101,6 +101,7 @@ export function createAccountList(at: {
   const viewerId = repository.accountId
   let stopped = false
   const claim = createAlertClaims()
+  const cardReads = createCardReads(viewerId)
   const failed = (what: string) => (error: unknown): void => { if (!stopped) log.error({ error: String(error) }, what) }
   // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming
   // facts, and listens to no channel of its own: one word tells it to read them again. Said once for a batch that names an
@@ -167,13 +168,20 @@ export function createAccountList(at: {
 
   /** The server answered my whole list in this run. */
   let answered = false
+  /** The list as last published. */
+  let shown: readonly ChatItem[] = []
   const load = { read: false, state: 'idle' as ListLoad['state'] }
   const say = (next: Partial<ListLoad>): void => { Object.assign(load, next); at.load({ ...load }) }
 
   const view = createListView({
     table,
     quote: previews => messagePreviewLines(previews.map(preview => ({ preview: optionalText(preview, 'preview'), source: optionalText(preview, 'preview_source'), truncated: preview.preview_source_truncated === true }))),
-    publish: (rows) => { if (!stopped) at.publish(rows) },
+    publish: (rows) => {
+      if (stopped) return
+      shown = rows
+      at.publish(rows)
+      if (answered) cardReads(rows)
+    },
     store: cells => void storeConversations(repository, cells).catch(failed('my list could not be stored')),
     keeps: id => list.isUndecided(id),
   })
@@ -267,6 +275,7 @@ export function createAccountList(at: {
       if (state === 'reading') { if (!load.read) say({ state: 'loading' }); return }
       if (state === 'failed') { say({ state: 'failed' }); return }
       view.flush()
+      if (!answered) cardReads(shown)
       answered = true
       say({ read: true, state: 'idle' })
       accountLog.whole(state.revision)

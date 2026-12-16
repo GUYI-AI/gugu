@@ -277,7 +277,7 @@ vi.mock('../../../../apps/desktop/src/store/contactsContext', async () => {
 // gugu-dev#181 桌面上打开一条对话 = 请会话页摆出它那块(会话页装的那座桥,这里装一份假的、只记下请求)。
 const sessionPageViewRequests = { openChat: vi.fn(), openSession: vi.fn() }
 const notificationClicks = vi.hoisted(() => ({
-  listener: null as ((click: { chatId: string | null }) => void) | null,
+  listener: null as ((click: { chatId: string | null; unread?: true }) => void) | null,
   unsubscribe: vi.fn(),
 }))
 const initialDraftAttachments = vi.hoisted((): Record<string, DraftAttachment[]> => ({}))
@@ -286,7 +286,7 @@ const { platformMock, chatStoreMock, chatServiceMock, draftValues } = vi.hoisted
     kind: 'electron',
     capabilities: { notifications: false, appUpdates: false, sessionHost: true },
     showNotification: vi.fn(),
-    subscribeNotificationClicks: vi.fn((listener: (click: { chatId: string | null }) => void) => {
+    subscribeNotificationClicks: vi.fn((listener: (click: { chatId: string | null; unread?: true }) => void) => {
       let active = true
       notificationClicks.listener = (click) => { if (active) listener(click) }
       return () => { active = false; notificationClicks.unsubscribe() }
@@ -1484,6 +1484,19 @@ describe('MainLayout: opening a topic on the desktop', () => {
     chatStoreMock.setActiveChatId.mockClear()
     sessionPageViewRequests.openChat.mockClear()
     await act(async () => { notificationClicks.listener!({ chatId: null }) })
+    expect(chatStoreMock.setActiveChatId).not.toHaveBeenCalled()
+    expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
+  })
+  it('opens the unread list for the message card holding several conversations', async () => {
+    platformMock.kind = 'capacitor'
+    platformMock.capabilities.sessionHost = false
+    await renderMainLayoutWithToast()
+    chatStoreMock.setActiveChatId.mockClear()
+    sessionPageViewRequests.openChat.mockClear()
+    const filters = '__GUGU_SIDEBAR_SELECTED_FILTERS__'
+    ;(window as unknown as Record<string, unknown>)[filters] = ['group']
+    await act(async () => { notificationClicks.listener!({ chatId: null, unread: true }) })
+    expect((window as unknown as Record<string, unknown>)[filters]).toEqual(['unread'])
     expect(chatStoreMock.setActiveChatId).not.toHaveBeenCalled()
     expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
   })

@@ -91,6 +91,9 @@ export type DeviceFreeCreditsStatus = 'granted' | 'already_claimed' | 'device_fu
  * state, never another identity's face). Names and faces are resolved on this device from the identity directory and
  * are never part of what a push provider is sent.
  */
+/** A tap on a system notification: the conversation it opens, or (Android's message card holding several) the unread list. */
+export type NotificationTap = { chatId: string | null; unread?: true }
+
 export type ChatNotificationPresentation = {
   accountId: string
   messageId: string
@@ -221,7 +224,9 @@ export interface AppPlatform {
   /** 系统交给 App 打开的 https 链接(安卓 App Links);拉起 App 的那一条在第一次订阅时补发。只有安卓壳有这个口。 */
   subscribeOpenedLinks?: (listener: (url: string) => void, onError: (error: unknown) => void) => () => void
   /** 用户点了咕咕发的系统通知;拉起 App 的那一次在首次订阅时补发。只有安卓壳有此口,桌面走 notificationClicked。 */
-  subscribeNotificationClicks?: (listener: (click: { chatId: string | null }) => void) => () => void
+  subscribeNotificationClicks?: (listener: (click: NotificationTap) => void) => () => void
+  /** Android's message card: these conversations were read to their end, so they leave its count. */
+  readChatNotifications?: (accountId: string, chatIds: string[]) => Promise<void>
   prepareAccountIdentityMigration?: (ownerId: string) => Promise<void>
   finishAccountIdentityMigration?: (ownerId: string) => Promise<void>
   /**

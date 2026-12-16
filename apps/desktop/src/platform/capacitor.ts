@@ -4,7 +4,7 @@ import { nativeAndroidAccountClosure } from './androidAccountClosure'
 import { nativeAndroidAccountClosureV2 } from './androidAccountClosureV2'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
 import { schedulePhoneNotification } from './phoneNotificationOutlet'
-import { conversationNotificationsAvailable, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
+import { conversationNotificationsAvailable, readConversationNotifications, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
 import { registerPlugin, type PermissionState } from '@capacitor/core'
 import { nativeTextSelection } from './nativeTextSelection'
 import { BackgroundMode } from '@anuradev/capacitor-background-mode'
@@ -287,7 +287,7 @@ export const capacitorPlatform: AppPlatform = {
     const quietChannelId = await ensureNotificationChannels()
     // #3416 A chat message that says who spoke is drawn by the native conversation presenter.
     if (payload.presentation && conversationNotificationsAvailable()) {
-      return showConversationNotification(payload, payload.presentation, payload.silent ? quietChannelId : ALERT_CHANNEL_ID)
+      return showConversationNotification(payload, payload.presentation, payload.silent ? quietChannelId : ALERT_CHANNEL_ID, hostCatalog(resolvedLocale()).chatCard)
     }
     return schedulePhoneNotification(payload, {
       channelId: payload.silent ? quietChannelId : ALERT_CHANNEL_ID,
@@ -295,6 +295,9 @@ export const capacitorPlatform: AppPlatform = {
       // Never request exact-alarm permission for an immediate notification.
       isExactNotification: false,
     })
+  },
+  async readChatNotifications(accountId, chatIds) {
+    if (conversationNotificationsAvailable()) await readConversationNotifications(accountId, chatIds)
   },
   androidNotificationSettings: {
     read: (silent) => notificationChannels.readStatus({ alertChannelId: ALERT_CHANNEL_ID, silent }),

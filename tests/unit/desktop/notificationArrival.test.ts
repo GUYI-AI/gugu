@@ -5,10 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createChatNotificationPayload, shouldNotify, type MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 
-const { showNotification } = vi.hoisted(() => ({ showNotification: vi.fn<(payload: { body: string }) => Promise<void>>().mockResolvedValue(undefined) }))
-vi.mock('../../../apps/desktop/src/platform', () => ({ platform: { capabilities: { notifications: true }, showNotification } }))
-const { createAlertClaims, notify } = await import('../../../apps/desktop/src/lib/sync/alerts')
-beforeEach(() => showNotification.mockClear())
+const { showNotification, readChatNotifications } = vi.hoisted(() => ({
+  showNotification: vi.fn<(payload: { body: string }) => Promise<void>>().mockResolvedValue(undefined),
+  readChatNotifications: vi.fn<(accountId: string, chatIds: string[]) => Promise<void>>().mockResolvedValue(undefined),
+}))
+vi.mock('../../../apps/desktop/src/platform', () => ({ platform: { capabilities: { notifications: true }, showNotification, readChatNotifications } }))
+const { createAlertClaims, createCardReads, notify } = await import('../../../apps/desktop/src/lib/sync/alerts')
+beforeEach(() => { showNotification.mockClear(); readChatNotifications.mockClear() })
 
 const chat = (over: Partial<ChatItem> = {}) => ({ id: 'c-1', kind: 'group', is_muted: false, last_read_seq: 4, ...over }) as ChatItem
 const arrival = (over: Partial<MessageArrival> = {}): MessageArrival => ({ id: 'm', chat_id: 'c-1', seq: 5, sender_user_id: 'peer',
@@ -76,5 +79,28 @@ describe('delivery of chat notifications', () => {
     await deliver(claim, part('a2', 6))
     await deliver(claim, part('a3', 7))
     expect(showNotification).toHaveBeenCalledTimes(1)
+  })
+})
+
+// Android's message card counts a conversation until it is read; the list says when, for reads here and on other devices.
+describe('the message card is told of reads', () => {
+  const row = (id: string, unread: boolean) => ({ id, first_unread: unread ? { id: `${id}-m`, seq: 1 } : null }) as unknown as ChatItem
+
+  it('first every read conversation (the card may count ones from before this run), then each that goes from unread to read', () => {
+    const reads = createCardReads('me')
+    reads([row('a', true), row('b', false), row('c', true)])
+    expect(readChatNotifications).toHaveBeenLastCalledWith('me', ['b'])
+    readChatNotifications.mockClear()
+    reads([row('a', true), row('b', false), row('c', true)])
+    expect(readChatNotifications).not.toHaveBeenCalled()
+    reads([row('a', false), row('b', false), row('c', true), row('d', false)])
+    expect(readChatNotifications).toHaveBeenCalledExactlyOnceWith('me', ['a'])
+  })
+
+  it('says nothing while every conversation is unread or stays read', () => {
+    const reads = createCardReads('me')
+    reads([row('a', true)])
+    reads([row('a', true), row('b', false)])
+    expect(readChatNotifications).not.toHaveBeenCalled()
   })
 })
