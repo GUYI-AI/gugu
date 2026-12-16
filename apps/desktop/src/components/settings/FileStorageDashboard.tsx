@@ -1,9 +1,13 @@
-import { useState, type ReactNode } from 'react'
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
+import { useId, useState, type ReactNode } from 'react'
 import { replica, useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
 import { formatBytes } from '@gugu/core/cloud/serverMachineHealth'
-import { Monitor } from '@/lib/icons'
+import { Info, Monitor } from '@/lib/icons'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import { IconButton } from '../ui/IconButton'
+import { Sheet } from '../ui/Sheet'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import { messageForUser } from '@/lib/userFacingError'
 import { markFileStorage, readFileStorageOverview, type FileStorageClass, type FileStorageOverview } from '../../lib/fileStorage'
@@ -40,6 +44,9 @@ const fileStorageOverview = replica({
 
 export function FileStorageDashboard() {
   const { t } = useTranslation('settings')
+  const mobile = useMobileShell()
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const rulesTitleId = useId()
   const reading = useReplica(fileStorageOverview, [])
   const overview = reading.state === 'value' ? reading.value : null
   const [actionFailed, setFailed] = useState('')
@@ -85,17 +92,23 @@ export function FileStorageDashboard() {
       .finally(() => setBusy(false))
   }
 
+  const rulesLabel = t('fileStorage.dashboard.keptRuleLabel')
+  const rules = overview.expiry ? t('fileStorage.dashboard.keptRule', { size: size(overview.expiry.large_file_bytes), days: Math.round(overview.expiry.idle_seconds / 86400) })
+    : t('fileStorage.dashboard.keptRuleNoExpiry')
+  const closeRules = () => setRulesOpen(false)
   const segments = storageBarSegments(overview)
   // A machine that keeps no file has nothing to say here.
   const machines = overview.machines.filter((machine) => Number(machine.files) > 0)
   return (
     <div className="gg-usage" data-testid="file-storage-dashboard">
       <SessionUiTheme theme={theme} skin>
-      <section data-testid="file-storage-usage">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
+      <section className="gg-phone-file-meter" data-testid="file-storage-usage">
+        <span className="gg-phone-file-caption">{t('fileStorage.dashboard.title')}</span>
+        <div className="gg-phone-file-summary flex flex-wrap items-end justify-between gap-4">
+          <div className="gg-phone-file-totals min-w-0">
+            <span className="gg-phone-file-label">{t('fileStorage.dashboard.title')}</span>
             <span className="text-[length:var(--font-heading)] leading-7 font-semibold text-[var(--fg)]" data-testid="file-storage-total">{size(overview.total_bytes)}</span>
-            <span className="ml-[6px] text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('fileStorage.dashboard.total', { count: overview.count })}</span>
+            <span className="gg-phone-file-count ml-[6px] text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('fileStorage.dashboard.total', { count: overview.count })}</span>
           </div>
           <Popover.Root open={cleaning} onOpenChange={(open) => { setCleaning(open); if (open) setPicked(true) }}>
             <Popover.Trigger disabled={!canClean}
@@ -124,26 +137,34 @@ export function FileStorageDashboard() {
           </Popover.Root>
         </div>
         {/* One bar split by class, widths in proportion to bytes; a 2-unit gap between segments. */}
-        <svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden className="mt-[10px] block h-[10px] w-full overflow-hidden rounded-full bg-[var(--muted)]">
+        <svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden className="gg-phone-file-bar mt-[10px] block h-[10px] w-full overflow-hidden rounded-full bg-[var(--muted)]">
           {segments.map(({ name, x, width }) => (
             <rect key={name} data-testid={`file-storage-bar-${name}`} x={x} y={0} width={width} height={10} className={FILL[name]} />
           ))}
         </svg>
-        <div className="mt-[10px] flex flex-wrap gap-5 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
+        <div className="gg-phone-file-legend mt-[10px] flex flex-wrap gap-5 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
           {CLASSES.map((name) => (
             <span key={name} data-testid={`file-storage-legend-${name}`} className="inline-flex items-center">
               <span aria-hidden className={`mr-[6px] size-2 rounded-full ${SWATCH[name]}`} />
-              {classLabel(name)}
-              {name === 'kept' && <span className="ml-1 inline-flex"><InfoTooltip label={t('fileStorage.dashboard.keptRuleLabel')} contentClassName="max-w-sm"
-                content={overview.expiry ? t('fileStorage.dashboard.keptRule', { size: size(overview.expiry.large_file_bytes), days: Math.round(overview.expiry.idle_seconds / 86400) })
-                  : t('fileStorage.dashboard.keptRuleNoExpiry')} /></span>}
-              <b className="ml-1 font-medium text-[var(--fg)]">{size(overview.classes[name].bytes)}</b>
-              <span className="ml-1">{t('fileStorage.dashboard.files', { count: overview.classes[name].count })}</span>
+              <span className="gg-phone-file-class-name">{classLabel(name)}</span>
+              {name === 'kept' && <span className="gg-phone-file-rules-trigger ml-1 inline-flex">{mobile
+                ? <IconButton size="sm" className="gg-phone-settings-info-button" aria-label={rulesLabel} data-testid="file-storage-rules-open" onClick={() => setRulesOpen(true)}><Info /></IconButton>
+                : <InfoTooltip label={rulesLabel} contentClassName="max-w-sm" content={rules} />}</span>}
+              <span className="gg-phone-file-facts">
+                <b className="ml-1 font-medium text-[var(--fg)]">{size(overview.classes[name].bytes)}</b>
+                <span className="ml-1">{t('fileStorage.dashboard.files', { count: overview.classes[name].count })}</span>
+              </span>
             </span>
           ))}
         </div>
       </section>
 
+      {mobile && <Sheet open={rulesOpen} onClose={closeRules} mobileFitContent mobileViewportRoot dimNested focusFrame testId="file-storage-rules-sheet" titleId={rulesTitleId}>
+        <PhoneBottomSheetHeader title={rulesLabel} titleId={rulesTitleId} onClose={closeRules} closeButtonProps={{ 'data-testid': 'file-storage-rules-close' }} />
+        <div className="gg-phone-settings-info-body">
+          <p>{rules}</p>
+        </div>
+      </Sheet>}
       {renderExpiringFiles(overview.expiring)}
 
       {machines.length > 0 && dashboardSection(t('fileStorage.dashboard.machinesTitle'), t('fileStorage.dashboard.machinesNote'),
@@ -205,8 +226,8 @@ export function FileStorageDashboard() {
                   <span className="truncate">{file.file_name ?? classLabel(file.class)}</span>
                 </span></td>
                 <td data-field="group" className="text-[var(--muted-fg)]">{groupName(file.chat_id)}</td>
-                <td className="text-right tabular-nums">{size(file.bytes)}</td>
-                <td className={left <= 2 ? 'text-right tabular-nums text-[var(--warn-fg)]' : 'text-right tabular-nums'}>
+                <td data-field="size" className="text-right tabular-nums">{size(file.bytes)}</td>
+                <td data-field="expires" className={left <= 2 ? 'text-right tabular-nums text-[var(--warn-fg)]' : 'text-right tabular-nums'}>
                   {left === 0 ? t('fileStorage.dashboard.today') : t('fileStorage.dashboard.daysLeft', { count: left })}
                 </td>
               </tr>
