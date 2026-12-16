@@ -1,34 +1,78 @@
-import { mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, rm, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { TimelineSegment, TimelineTurnStore } from '@gugu/session-core/session-record';
+import { SegmentParts, type TimelineSegment, type TimelineTurnStore } from '@gugu/session-core/session-record';
+
+/** How much of a segment file is read at a time: a line longer than this is gathered across reads. */
+const READ_CHUNK = 1 << 20;
 
 /**
- * A session's stored turns (`TimelineTurnStore`), beside its checkpoint: `<dir>/<generation>/<segment>.json`. Only the
- * fold thread writes here; a segment is written whole by rename, so a reader (the index worker) may read it at any time.
+ * A session's stored turns (`TimelineTurnStore`), beside its checkpoint: `<dir>/<generation>/<segment>.jsonl`, one turn
+ * or one item's pictures a line. Only the fold thread writes here; a reader (the index worker) may read at any time.
+ * @@@segment-lines - a line is there once its newline is: a reader leaves out a last line without one (still being
+ * written, or cut by a crash), and the next append removes such a line before it adds its own. Nothing past the
+ * checkpoint's count is read, so a line lost that way is folded again.
  */
 export function createTurnStore(dir: string): TimelineTurnStore {
   return {
-    async write(generation, segment, data) {
-      const target = join(dir, generation, `${segment}.json`);
+    async append(generation, segment, data) {
       await mkdir(join(dir, generation), { recursive: true });
-      // Beside the target, so the rename is atomic.
-      const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-      await writeFile(tmp, JSON.stringify(data), 'utf8');
-      await rename(tmp, target);
+      const handle = await open(join(dir, generation, `${segment}.jsonl`), 'a+');
+      try {
+        await cutUnfinishedLine(handle);
+        for (const turn of data.turns) await handle.write(`${JSON.stringify({ turn })}\n`);
+        for (const image of data.images) await handle.write(`${JSON.stringify({ image })}\n`);
+      } finally {
+        await handle.close();
+      }
     },
     async read(generation, segment) {
-      // One positional read of the size it has: a segment is written whole by rename, never appended.
-      const handle = await open(join(dir, generation, `${segment}.json`), 'r');
+      const handle = await open(join(dir, generation, `${segment}.jsonl`), 'r');
       try {
-        const { size } = await handle.stat();
-        const { bytesRead, buffer } = await handle.read(Buffer.allocUnsafe(size), 0, size, 0);
-        if (bytesRead !== size) throw new Error(`turn segment read ${bytesRead} of ${size} bytes`);
-        return JSON.parse(buffer.toString('utf8')) as TimelineSegment;
+        const parts = new SegmentParts();
+        for await (const line of finishedLines(handle)) {
+          const one = JSON.parse(line) as { turn?: TimelineSegment['turns'][number]; image?: TimelineSegment['images'][number] };
+          parts.add({ turns: one.turn ? [one.turn] : [], images: one.image ? [one.image] : [] });
+        }
+        return parts.segment;
       } finally {
         await handle.close();
       }
     },
   };
+}
+
+/** The file's lines that end in a newline, one at a time. */
+async function* finishedLines(handle: FileHandle): AsyncGenerator<string> {
+  let pending: Buffer[] = [];
+  let position = 0;
+  for (;;) {
+    const { bytesRead, buffer } = await handle.read(Buffer.allocUnsafe(READ_CHUNK), 0, READ_CHUNK, position);
+    if (bytesRead === 0) return;
+    position += bytesRead;
+    const chunk = buffer.subarray(0, bytesRead);
+    let start = 0;
+    for (let end = chunk.indexOf(10); end !== -1; end = chunk.indexOf(10, start)) {
+      pending.push(chunk.subarray(start, end));
+      yield Buffer.concat(pending).toString('utf8');
+      pending = [];
+      start = end + 1;
+    }
+    if (start < chunk.length) pending.push(Buffer.from(chunk.subarray(start)));
+  }
+}
+
+/** A last line without its newline is removed: the append that wrote it did not finish. */
+async function cutUnfinishedLine(handle: FileHandle): Promise<void> {
+  const { size } = await handle.stat();
+  let end = size;
+  while (end > 0) {
+    const from = Math.max(0, end - READ_CHUNK);
+    const { buffer, bytesRead } = await handle.read(Buffer.allocUnsafe(end - from), 0, end - from, from);
+    const newline = buffer.subarray(0, bytesRead).lastIndexOf(10);
+    if (newline !== -1) { end = from + newline + 1; break; }
+    end = from;
+  }
+  if (end !== size) await handle.truncate(end);
 }
 
 /** Removes every generation but `keep`: only the checkpoint's generation is read again. */
