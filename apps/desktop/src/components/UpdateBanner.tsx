@@ -77,13 +77,10 @@ function useUpdateBannerState(placement: UpdatePlacement) {
       switch (detail?.status) {
         case 'not-available':
         case 'error': {
-          // The host already filters transient check failures while staged.
-          // Only a user-visible operation needs a retry action.
-          const retry = detail.status === 'error' &&
-            (installInFlight.current || phaseRef.current === 'downloading' || phaseRef.current === 'failed')
-          phaseRef.current = retry ? 'failed' : 'idle'
+          const failure = updateFailure(detail, phaseRef.current, installInFlight.current)
+          phaseRef.current = failure ? 'failed' : 'idle'
           setPhase(phaseRef.current)
-          setFailReason(retry ? classifyUpdateError(typeof detail.message === 'string' ? detail.message : '') : null)
+          setFailReason(failure)
           installInFlight.current = false
           setInstalling(false)
           break
@@ -141,6 +138,14 @@ function useUpdateBannerState(placement: UpdatePlacement) {
       .catch(() => { installInFlight.current = false; setInstalling(false) })
   }
   return { phase, version, installing, percent, failReason, install, startDownload }
+}
+
+// The host filters transient check failures while staged. Only a failed
+// user-visible operation needs a retry action when the host clears readiness.
+function updateFailure(detail: UpdateStatusDetail, phase: UpdatePhase, installing: boolean) {
+  if (detail.status !== 'error') return null
+  if (!installing && phase !== 'downloading' && phase !== 'failed') return null
+  return classifyUpdateError(typeof detail.message === 'string' ? detail.message : '')
 }
 
 // @@@5576 The About rail can show background progress. The floating banner stays quiet
