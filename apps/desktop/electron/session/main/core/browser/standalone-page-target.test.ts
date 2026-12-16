@@ -268,3 +268,17 @@ describe('a standalone page: it has the size of its pane', () => {
     await expect(f.target.sized()).rejects.toThrow('closed');
   });
 });
+
+it('answers an intercepted navigation before Chrome confirms the first viewport', async () => {
+  const layout = Promise.withResolvers<void>();
+  const f = await fixture({ 'Emulation.setDeviceMetricsOverride': () => layout.promise });
+  const pending = f.target.control({ action: 'resize', width: 810, height: 600, scale: 1 });
+  await Promise.resolve();
+  expect(f.sentMethods('Emulation.setDeviceMetricsOverride')).toHaveLength(1);
+  const continued = f.target.hostCommand('Fetch.continueRequest', { requestId: 'navigation' });
+  await Promise.resolve();
+  const sent = f.sentMethods('Fetch.continueRequest');
+  layout.resolve();
+  await Promise.all([pending, continued]);
+  expect(sent).toHaveLength(1);
+});

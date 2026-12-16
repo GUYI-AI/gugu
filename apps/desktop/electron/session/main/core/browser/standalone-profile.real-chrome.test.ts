@@ -27,7 +27,7 @@ it.skipIf(!executable)('keeps a local site preference through a second tab and a
       started();
       return createServerSessionBrowser({
         binary: () => null, profile, log: { info: vi.fn(), warn: vi.fn() },
-        standalone: { executable: { path: executable, version }, credentialStore: 'mock-keychain' },
+        standalone: { executable: { path: executable, version } },
       });
     },
   });

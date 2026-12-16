@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStandaloneSurfaceState, mountStandaloneBrowserSurface } from './standalone-browser-surface-lifetime';
 
 const mocks = vi.hoisted(() => ({
@@ -31,12 +31,55 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 });
 
+afterEach(() => vi.useRealTimers());
+
 describe('standalone page stream lifetime', () => {
+  it('stops waiting for a late mount and never promotes its stale reply', async () => {
+    vi.useFakeTimers();
+    const pending = deferred<typeof mounted>();
+    mocks.mountPage.mockReturnValueOnce(pending.promise);
+    const view = start();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(view.changes.get()).toMatchObject({ state: 'closed', timedOut: true });
+    pending.resolve(mounted);
+    await flush();
+    expect(view.onHandle.mock.calls).toEqual([[null]]);
+    expect(mocks.mountProjection).not.toHaveBeenCalled();
+    expect(mocks.off).toHaveBeenCalledOnce();
+  });
+
+  it('fails a stalled first frame without timing out a hidden tab or a live retry', async () => {
+    vi.useFakeTimers();
+    mocks.mountPage.mockResolvedValue(mounted);
+    const close = vi.fn(async () => {});
+    mocks.mountProjection.mockResolvedValue({ close });
+    const view = start();
+    await flush();
+    view.lifetime.setVisible(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(view.changes.get().timedOut).toBe(false);
+    view.lifetime.setVisible(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(view.changes.get().timedOut).toBe(true);
+    expect(close).toHaveBeenCalledTimes(2);
+    mocks.mountProjection.mock.calls[1][3].state('live');
+    expect(view.changes.get().state).toBe('closed');
+    const retry = start();
+    await flush();
+    mocks.mountProjection.mock.calls[2][3].state('live');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(retry.changes.get()).toMatchObject({ state: 'live', timedOut: false });
+    retry.lifetime.close();
+  });
+
+
   it('offers installation without opening a second kind of browser', async () => {
+    vi.useFakeTimers();
     mocks.mountPage.mockResolvedValueOnce({ success: false, error: 'install-chrome' });
     const view = start();
     await flush();
-    expect(view.changes.get().install).toBe(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(view.changes.get()).toMatchObject({ install: true, timedOut: false });
     expect(mocks.mountProjection).not.toHaveBeenCalled();
     view.lifetime.close();
   });
@@ -75,6 +118,25 @@ describe('standalone page stream lifetime', () => {
     expect(view.changes.get()).toMatchObject({ state: 'live', frame: { width: 800, height: 600 } });
     view.lifetime.close();
     expect(newClose).toHaveBeenCalledOnce();
+  });
+
+  it('releases a pending connection on timeout before the host replies', async () => {
+    vi.useFakeTimers();
+    mocks.mountPage.mockResolvedValueOnce(mounted);
+    const pending = deferred<void>();
+    mocks.watch.mockReturnValueOnce(pending.promise);
+    mocks.mountProjection.mockImplementationOnce(async host => {
+      await host.projection.watch({ watchId: 'pending' });
+      return { close: () => host.projection.unwatch({ watchId: 'pending' }) };
+    });
+    const view = start();
+    await vi.advanceTimersByTimeAsync(30_000);
+    const removed = mocks.unwatch.mock.calls.length;
+    pending.resolve();
+    await flush();
+    expect(view.changes.get().timedOut).toBe(true);
+    expect(removed).toBe(1);
+    expect(mocks.unwatch).toHaveBeenCalledExactlyOnceWith('pending');
   });
 
   it('sends the pane size before the watch can start capturing', async () => {

@@ -288,7 +288,8 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
       if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
       return this.connection.send(method, params, this.watchSession, { signal });
     }
-    await this.viewport.ready();
+    // A resize can wait for navigation. That navigation cannot commit until we answer Fetch.
+    if (!method.startsWith('Fetch.')) await this.viewport.ready();
     if (method === 'Page.captureScreenshot' && this.standalone) return this.captureScreenshot(params);
     if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
     if (method === 'Page.reload') this.reloadAsked = true;

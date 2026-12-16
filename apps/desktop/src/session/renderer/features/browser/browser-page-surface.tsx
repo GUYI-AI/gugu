@@ -1,6 +1,7 @@
 import { useReducer, useEffect, useMemo, useRef } from 'react';
 import { useSelect } from '@/lib/selectStore';
 import { messageForUser } from '@/lib/userFacingError';
+import { Button } from '@renderer/lib/ui/button';
 import { rpc } from '@renderer/lib/ipc';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { BrowserKernelSettingsConnected } from '../settings/components/BrowserKernelSettingsConnected';
@@ -39,7 +40,10 @@ export function BrowserPageSurface({ browserId, partition, initialUrl, visible, 
   return <div ref={viewport} data-browser-page={browserId} className="absolute inset-0 overflow-hidden bg-background"
     onPointerDown={() => { void rpc.browser.setActiveBrowser(browserId); }}>
     <BrowserPictureFrame viewport={view.viewport} frame={view.frame}><div ref={root} className="absolute inset-0" /></BrowserPictureFrame>
-    {view.install ? <div className="absolute inset-0 flex items-center justify-center bg-background p-4">
+    {view.timedOut ? <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-4 text-center text-sm">
+      <p>{translate('browser.chromeTimeout')}</p>
+      <Button size="sm" variant="outline" onClick={retry}>{translate('browser.retryPage')}</Button>
+    </div> : view.install ? <div className="absolute inset-0 flex items-center justify-center bg-background p-4">
       <div className="w-full max-w-md"><BrowserKernelSettingsConnected onInstalled={retry} /></div>
     </div> : (view.error != null || view.state !== 'live' && view.state !== 'input-paused') && <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4 text-sm text-foreground-muted">
       {view.error != null ? messageForUser(view.error) : translate(view.state === 'closed' ? 'browser.sessionUnavailable' : 'browser.preparingSession')}

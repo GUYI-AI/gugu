@@ -51,6 +51,8 @@ export const enUSProjectMessages = {
   // ── browser: pane, tab, start page, diagnostics ────────────────────────
   'browser.sessionUnavailable': 'Browser session unavailable',
   'browser.preparingSession': 'Preparing browser session',
+  'browser.chromeTimeout': 'Chrome didn’t respond in time. Check for a system prompt, then try again.',
+  'browser.retryPage': 'Try again',
   'browser.tabFallbackTitle': 'New tab',
   'browser.newPage': 'New page',
   'browser.localServers': 'Local servers',
@@ -164,6 +166,8 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   // ── browser: pane, tab, start page, diagnostics ────────────────────────
   'browser.sessionUnavailable': '浏览器会话不可用',
   'browser.preparingSession': '正在准备浏览器会话',
+  'browser.chromeTimeout': 'Chrome 未能及时响应。请检查系统是否在等待确认，然后重试。',
+  'browser.retryPage': '重试',
   'browser.tabFallbackTitle': '新标签页',
   'browser.newPage': '新建页面',
   'browser.localServers': '本地服务',
