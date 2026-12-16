@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { readSharedUserDataPointer } from '../../foundation/shared-user-data'
+import { deviceKind } from '../../../shared/device-kind'
 
 let cachedUserData: string | null = null
 /** 上一次解析走的是哪条分支 —— 供启动时打一行,「为什么还是两份数据」才查得出来。 */
@@ -42,7 +43,11 @@ function userDataDir(): string {
         userDataOrigin = 'standalone-default'
       }
     }
-    fs.mkdirSync(cachedUserData, { recursive: true })
+    // A desktop account's directory is made by the window alone, under its root's lock (session-data-dir.ts
+    // makeAccountDirectory); a process serving that account opens it only once made, and never makes it.
+    if (process.env.GUGU_SERVER_ACCOUNT && deviceKind() === 'desktop') {
+      if (!fs.existsSync(cachedUserData)) throw new Error(`The account's directory ${cachedUserData} was not made by the window; a process serving it never makes it`)
+    } else fs.mkdirSync(cachedUserData, { recursive: true })
   }
   return cachedUserData
 }

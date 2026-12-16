@@ -444,6 +444,34 @@ it('refuses a directly launched web host with an inherited account while its dir
   expect(account.acquire(dir)).toBe(false);
 });
 
+// Review (round 14, P2-6): the window holds the root and is publishing the split it prepared when a host serving the
+// desktop account starts on that account's directory. The host makes nothing there and opens nothing: a directory it made
+// would be empty, taken before the publish, and the publish would then fail for good with the sessions left in the plan.
+it('opens no account directory the window has not made, so the window\'s upgrade still publishes it', async () => {
+  legacy(['a'], [['a', 'A']]);
+  const dir = join(state.root, 'accounts', 'A');
+  state.fail = dir;
+  await expect(open('A')).rejects.toThrow('interrupted');
+  state.fail = '';
+  expect(existsSync(join(state.root, '.session-upgrade'))).toBe(true);
+  vi.stubEnv('GUGU_SERVER_ACCOUNT', 'A');
+  vi.stubEnv('GUGU_DEVICE_KIND', 'desktop');
+  vi.stubEnv('GUGU_TASK_HOST_USER_DATA', dir);
+  vi.resetModules();
+  const shim = await import('../../headless/electron-shim');
+  expect(() => shim.resolvedUserData()).toThrow('was not made by the window');
+  expect(existsSync(dir)).toBe(false);
+  state.userData = dir;
+  await expect(served('A', 'desktop')).rejects.toThrow('was not made by the window');
+  expect(existsSync(dir)).toBe(false);
+  state.userData = '';
+  vi.stubEnv('GUGU_SERVER_ACCOUNT', '');
+  expect(await boot(await open('A'))).toEqual(['a']);
+  expect(existsSync(join(state.root, '.session-upgrade'))).toBe(false);
+  state.userData = dir;
+  expect(await served('A', 'desktop')).toBe(dir);
+});
+
 // Review (round 14): a move runs only under the locks of both its ends. A server that holds its root merges nothing into
 // an account directory another process holds, and leaves the root's sessions where they were.
 it('merges nothing into an account directory another process holds', async () => {

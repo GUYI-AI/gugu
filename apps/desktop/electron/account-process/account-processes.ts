@@ -45,9 +45,9 @@ export type AccountProcessesDeps = {
   execPath: string
   seal: Seal
   log: AccountProcessLog
-  /** Before an account's process starts (its directory may be made by it): the desktop's shared session data split per
-   * account, or that split resumed (session-data-dir.ts `upgradeDesktopSessions`). */
-  upgradeSessions: (accountId: string) => void
+  /** Before an account's process starts: its directory made, under the root's lock, after the desktop's shared session
+   * data was split per account (session-data-dir.ts `makeAccountDirectory`). The process never makes it. */
+  makeDirectory: (accountId: string) => void
   env?: NodeJS.ProcessEnv
   spawn?: typeof coreSpawn
   readyTimeoutMs?: number
@@ -154,7 +154,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
 
   /** The account's process, its first line written; `ended` settles once, however it ends. */
   function spawnAccount(accountId: string, first: object): { child: ChildProcess; ended: Promise<Ended>; logFile: string } {
-    deps.upgradeSessions(accountId)
+    deps.makeDirectory(accountId)
     const logFile = path.join(deps.userData, 'logs', `account-process-${accountId}.log`)
     mkdirSync(path.dirname(logFile), { recursive: true })
     const logFd = openSync(logFile, 'a', 0o600)

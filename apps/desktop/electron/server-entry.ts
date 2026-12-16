@@ -20,7 +20,7 @@ import {
 } from './server/server-layout'
 import * as serverShim from './server/server-electron-shim'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
-import { ensurePrivateDir, summarizeChanges, tightenServerTree } from './server/server-permissions'
+import { ensurePrivateDir, requirePrivateDir, summarizeChanges, tightenServerTree } from './server/server-permissions'
 import { assertRuntimeBackend, ownPackageIdentity, packageBackend, packageIdentity, prepareInstallation } from './server/server-package-environment.mts'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { resolveServerHome } from './server/server-installation'
@@ -307,7 +307,8 @@ async function runDesktopAccount(): Promise<void> {
   }
   const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
   serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
-  ensurePrivateDir(input.directory)
+  // The window made the account's directory before it started this process (session-data-dir.ts makeAccountDirectory).
+  requirePrivateDir(input.directory)
   // Held from before a grant is written here to the process's end (the server's start finds it held).
   if (!serverShim.holdAccountLock(input.directory)) throw new Error('desktop-account: the account is already running')
   const grant = await grantIfSignedOut(lines, input.directory, report)

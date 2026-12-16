@@ -50,6 +50,8 @@ function installElectronShim(): void {
 /** 开机:钉替身 → 出口 → 懒加载(WS 服务、boot)→ 「咕咕提供」工具 → logger → user data 读数 → 起 WS → boot → 身份 → 就绪。只调一次。 */
 export async function startHeadlessSessionHost(host: HeadlessSessionHostSteps): Promise<void> {
   installElectronShim()
+  // Its data directory first, before anything can write under it (electron-shim.ts userDataDir).
+  electronShim.resolvedUserData()
   await host.installEgress()
   await host.wireAccountDirectoryLock()
   const { startSessionHostWsServer } = await import('../main/host-ws/server')

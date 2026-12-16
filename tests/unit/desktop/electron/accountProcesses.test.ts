@@ -89,7 +89,7 @@ const B = 'acct-b'
 let root: string
 let deps: AccountProcessesDeps
 let mints: number
-let upgrades: [string, boolean][]
+let made: [string, boolean][]
 let mint: MintGrant
 let processes: ReturnType<typeof createAccountProcesses>
 
@@ -100,7 +100,7 @@ beforeEach(() => {
   writeFileSync(path.join(dist, 'server-boot.cjs'), '')
   writeFileSync(path.join(dist, 'server.js'), FAKE_SERVER)
   mints = 0
-  upgrades = []
+  made = []
   mint = async () => { mints += 1; return { deviceCode: `grant-${mints}` } }
   deps = {
     userData: path.join(root, 'userData'),
@@ -108,7 +108,7 @@ beforeEach(() => {
     execPath: process.execPath,
     seal: { available: () => true, encrypt: (plain) => Buffer.from(`sealed:${plain}`), decrypt: (sealed) => sealed.toString().replace(/^sealed:/, '') },
     log: { info: () => undefined, error: () => undefined },
-    upgradeSessions: (id) => { upgrades.push([id, existsSync(path.join(root, 'userData', 'accounts', id))]) },
+    makeDirectory: (id) => { made.push([id, existsSync(path.join(root, 'userData', 'accounts', id))]) },
     env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '', FAKE_SIGNOUT_DELAY_MS: '' },
     readyTimeoutMs: 10_000,
   }
@@ -407,7 +407,7 @@ describe('account processes', () => {
       import path from 'node:path'
       import { createAccountProcesses } from ${JSON.stringify(path.resolve('apps/desktop/electron/account-process/account-processes'))}
       const deps = JSON.parse(process.env.PARENT_DEPS!)
-      const processes = createAccountProcesses({ ...deps, env: process.env, log: { info: () => undefined, error: () => undefined }, upgradeSessions: () => undefined,
+      const processes = createAccountProcesses({ ...deps, env: process.env, log: { info: () => undefined, error: () => undefined }, makeDirectory: () => undefined,
         seal: { available: () => true, encrypt: (plain: string) => Buffer.from('sealed:' + plain), decrypt: (sealed: Buffer) => sealed.toString().slice(7) } })
       await processes.ensure('${A}', async () => ({ deviceCode: 'grant-old' }))
       process.env.FAKE_SIGNOUT_DELAY_MS = '1500'
@@ -675,9 +675,9 @@ describe('the window following its sign-in', () => {
   })
 })
 
-// Review (round 10): the desktop's shared session data is split per account before an account's process can make its
-// directory, so the process opens the account's sessions where the window would.
-it('splits the desktop\'s shared session data before an account\'s process makes its directory', async () => {
+// Review (round 10, round 14): the window makes an account's directory (its shared session data split first) before the
+// account's process starts; the process never makes it, so it opens the account's sessions where the window would.
+it('makes an account\'s directory before its process starts', async () => {
   await processes.ensure(A, mint)
-  expect(upgrades[0]).toEqual([A, false])
+  expect(made[0]).toEqual([A, false])
 })

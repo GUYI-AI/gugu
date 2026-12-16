@@ -17,15 +17,17 @@ import { isAccountSessionDir, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR, sessionD
 // - The window serves the account that signed in last (device-runtime-owner.json); signing in as another one relaunches
 //   into that account's directory (device-runtime-start.ts). Whatever the desktop kept shared goes through the per-account
 //   upgrade (@@@session-upgrade) before an account's directory is first made: by the window here, and by the window
-//   before it starts an account's process (`upgradeDesktopSessions`).
-// - The desktop's account process opens the directory the window handed it (its userData) as is.
+//   before it starts an account's process (`makeAccountDirectory`).
+// - An account's directory is made in one place, `makeAccountDirectory`, under its root's lock. The desktop's account
+//   process opens the directory the window made and handed it (its userData) as is; no process serving an account
+//   makes its own directory (electron-shim.ts, server-entry.ts `runDesktopAccount`).
 // - A window whose accounts run in their own processes (shared/account-process-mode.ts) opens no account's session data.
 // - Every process opens its directory under the directory's account lock, held for as long as the process runs: a
 //   window, a web host, an account process (which finds the lock it took at its start). One database is never open in
 //   two processes, and no process picks between two candidate directories.
 // - Session data moves only under the locks of both its ends: the root it leaves (userData) and the account directory
-//   it goes to. A directory the upgrade makes does not exist until one rename publishes it whole; a directory that
-//   exists is taken before anything is merged into it. No move starts before its locks are held.
+//   it goes to. A directory the upgrade makes does not exist until one rename publishes it whole, and nothing else
+//   makes it meanwhile (above); a directory that exists is taken before anything is merged into it.
 // - A deployed server's account process merges back what one build kept at its data directory's root (@@@root-sessions).
 
 let opened: { accountId: string | null; dir: string } | undefined;
@@ -37,9 +39,14 @@ export function setAccountDirectoryLock(take: (dir: string) => boolean): void {
   takeAccountDirectory = take;
 }
 
-/** Before an account's directory is first made on the desktop: split whatever the desktop kept shared, or resume it. */
-export function upgradeDesktopSessions(userData: string, accountId: string): void {
-  upgradeSharedSessions(userData, accountId);
+/** The one place an account's session directory is made: under its root's lock, after whatever the root kept shared
+ * was split per account (or that split resumed). Returns the directory. */
+export function makeAccountDirectory(root: string, accountId: string | null): string {
+  hold(root);
+  if (accountId) upgradeSharedSessions(root, accountId);
+  const dir = sessionDataDirFor(root, accountId);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
 }
 
 /** The account whose session data this process opened; null when no account has signed in on this machine yet. */
@@ -54,7 +61,6 @@ export function sessionDataDir(): string {
 function open(): { accountId: string | null; dir: string } {
   if (opened) return opened;
   const { accountId, dir } = locate(app.getPath('userData'));
-  mkdirSync(dir, { recursive: true });
   hold(dir);
   opened = { accountId, dir };
   return opened;
@@ -72,13 +78,12 @@ function locate(userData: string): { accountId: string | null; dir: string } {
   if (served) {
     const desktop = deviceKind() === 'desktop';
     if (desktop && !isAccountSessionDir(userData, served)) throw new Error(`A desktop account process runs in its account's directory, not ${userData}`);
-    if (!desktop) returnRootSessions(userData, served);
-    return { accountId: served, dir: desktop ? userData : sessionDataDirFor(userData, served) };
+    if (desktop && !existsSync(userData)) throw new Error(`The account's directory ${userData} was not made by the window; a process serving it never makes it`);
+    return { accountId: served, dir: desktop ? userData : returnRootSessions(userData, served) };
   }
   if (accountProcessModeOn()) throw new Error('This window runs its accounts in their own processes and opens no session data of its own');
   const accountId = readDeviceRuntimeOwner();
-  if (accountId) upgradeDesktopSessions(userData, accountId);
-  return { accountId, dir: sessionDataDirFor(userData, accountId) };
+  return { accountId, dir: makeAccountDirectory(userData, accountId) };
 }
 
 const databases = [CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME];
@@ -207,15 +212,15 @@ function upgradeSharedSessions(root: string, current: string) {
 // directory that holds them. Its sessions are merged into the account's database and its journals move along; then the
 // root's files go to a backup that nothing reads, so the next boot finds nothing to merge. Each step can rerun after an
 // interruption: the merge adds only sessions the account lacks, and the database file moves last.
-function returnRootSessions(root: string, account: string) {
+function returnRootSessions(root: string, account: string): string {
   hold(root);
   const target = sessionDataDirFor(root, account);
   // An upgrade under way (its plan still there, whether or not this account's directory is published yet), or none made
   // yet: the upgrade resumes or makes it before anything else is judged.
-  if (existsSync(join(root, '.session-upgrade')) || !existsSync(target)) return upgradeSharedSessions(root, account);
+  if (existsSync(join(root, '.session-upgrade')) || !existsSync(target)) return makeAccountDirectory(root, account);
   hold(target);
   const present = data.filter(name => existsSync(join(root, name)));
-  if (!present.length) return;
+  if (!present.length) return target;
   const names = databases.filter(name => existsSync(join(root, name)));
   if (names.length > 1) throw new Error('Both legacy session databases exist at the root. Keep both until the conflict is resolved.');
   let merged: string[] = [], sessions: string[] = [];
@@ -246,4 +251,5 @@ function returnRootSessions(root: string, account: string) {
   // Sidecars and journals first: a root database still in place means the move is unfinished.
   for (const name of [...present].reverse()) moveOnce(join(root, name), join(backup, name));
   log.info('Root session data merged into the account', { merged: merged.length, journalsLeftInBackup: left, backup });
+  return target;
 }
