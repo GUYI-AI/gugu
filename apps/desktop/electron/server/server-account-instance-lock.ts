@@ -171,8 +171,7 @@ const processLocks = new Map<string, AccountInstanceLock>()
 /** Takes a directory's account lock for this process until it exits, or finds it already held here. */
 export function holdDirectory(dataDir: string): boolean {
   const key = path.resolve(dataDir)
-  if (processLocks.get(key)?.acquired) return true
-  const lock = new AccountInstanceLock()
+  const lock = processLocks.get(key) ?? new AccountInstanceLock()
   if (!lock.acquire(key)) return false
   processLocks.set(key, lock)
   return true
