@@ -17,6 +17,7 @@ import '@gugu/session-ui/theme/semantic.css';
 import '@/styles/tokens.css';
 
 vi.mock('@renderer/lib/ipc', () => ({
+  rpc: { browser: {} },
   events: { on: () => () => {} },
   // The theme's device-preference store links the settings client (unused here: a web shell, no first-frame answer).
   rpcOn: () => ({}),
