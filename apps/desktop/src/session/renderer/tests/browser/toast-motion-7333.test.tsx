@@ -7,6 +7,7 @@ import { ToastProvider } from '@/components/Toast'
 import { useToast, type ToastType } from '@/components/toastContext'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { dismissNotice, notify } from '@/lib/notices'
+import { toast as sonner } from 'sonner'
 import '@/styles/tokens.css'
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }))
@@ -27,6 +28,8 @@ function Controls() {
 let harness: ReturnType<typeof createReactHarness>
 afterEach(async () => {
   harness?.cleanup()
+  // Toasts live in sonner's module state, and a Toaster that mounts replays the ones still open: each case starts clean.
+  sonner.dismiss()
   await emulate(null)
 })
 async function mount() {
