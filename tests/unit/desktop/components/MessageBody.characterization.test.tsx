@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { MessageBody } from '@/components/chat/MessageBody'
 import { i18n } from '@/i18n'
 import '@/i18n/registerMessagingCatalog'
-import { serializeWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { createReactHarness, message, renderWithAppProviders } from '../../../support/testHarness'
 
