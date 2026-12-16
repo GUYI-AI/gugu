@@ -116,19 +116,21 @@ it.each([
   await page.screenshot({ path: `phone-tabbar-${theme}-partners.png` })
 })
 
-it('centers each tab slot and raises the painted label to the signed baseline', async () => {
+it('centers the icon and label inside each tab, where the selection pill sits', async () => {
   const { items } = await mountBar('dark')
   for (const item of items) {
     const box = item.getBoundingClientRect()
     const icon = item.querySelector<HTMLElement>('.gg-phone-nav-icon')!.getBoundingClientRect()
     const label = item.querySelector<HTMLElement>(':scope > span:last-child')!
-    const offset = new DOMMatrixReadOnly(getComputedStyle(label).transform).m42
-    expect(offset).toBe(-5)
+    // The phone-wide gap remap must not replace the tab's own gap, and nothing may nudge the label back into place.
+    expect(getComputedStyle(item).rowGap).toBe('2px')
+    expect(getComputedStyle(label).transform).toBe('none')
     expect(label.getBoundingClientRect().height).toBe(14)
     expect(getComputedStyle(label).lineHeight).toBe('14px')
     expect(getComputedStyle(label).flexShrink).toBe('0')
     const above = icon.top - box.top
-    const below = box.bottom - (label.getBoundingClientRect().bottom - offset)
+    const below = box.bottom - label.getBoundingClientRect().bottom
+    expect(above, 'the icon stays inside the pill').toBeGreaterThan(0)
     expect(Math.abs(above - below), `top ${above} / bottom ${below}`).toBeLessThanOrEqual(1)
   }
   await page.screenshot({ path: 'phone-tabbar-chats.png' })
