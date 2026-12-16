@@ -137,7 +137,7 @@ export type SessionHistoryPage = {
   /** 出现过的目录及条数,按条数倒序 —— 目录下拉的候选;`directory: null` 那条是「没有目录」的会话。 */
   directories: Array<{ directory: string | null; projectName: string | null; count: number }>;
   /** 本机索引进度;宿主没接本机来源(web)时为 null,此时只有咕咕自己的会话。 */
-  local: { discovered: number; indexed: number; pending: number; stale: boolean } | null;
+  local: { discovered: number; indexed: number; pending: number; stale: boolean; codexUnavailable?: boolean } | null;
 };
 
 /**

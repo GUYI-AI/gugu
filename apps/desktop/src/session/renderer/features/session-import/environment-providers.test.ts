@@ -242,3 +242,17 @@ it('keeps preflight exclusions in the row but counts only attempted failures in 
   })));
   expect(translate).toHaveBeenCalledWith('settings.dataImport.partialSummary', { count: 0, failed: 3 });
 });
+
+it('queues Codex tasks offered by the host even when the same revision was previously attempted', async () => {
+  const provider = withCodexTaskImport(transcript());
+  const rows = [{ id: 'interrupted', revision: 'r1', title: 'Failed copy' }, { id: 'lost', revision: 'r2', title: 'Lost copy' }];
+  calls.scanSessions.mockResolvedValueOnce({ status: 'ready', rows, blocked: [] });
+  calls.sessions.mockResolvedValueOnce({ items: [] });
+  await provider.scan(null);
+  enqueueImport('fixture-owner', {
+    provider, automatic: true, seen: { interrupted: 'r1', lost: 'r2' },
+    devices: [{ deviceId: null, deviceName: 'fixture', count: 2 }],
+  }, ((key: string) => key) as unknown as TFunction<'main'>);
+  await vi.waitFor(() => expect(calls.sessions).toHaveBeenCalled());
+  expect(calls.sessions.mock.calls[0][0]).toEqual(rows.map(({ id, revision }) => ({ id, revision, automatic: true })));
+});

@@ -966,6 +966,12 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
           ) : null}
 
           <MachineConnectionNotice hidden={allUnavailable} issues={machineIssues} content="sessions" className="mt-6" onRetry={retryHistoryIssues} />
+          {states.some(state => state?.page?.local?.codexUnavailable) && (
+            <div className="mt-6 flex items-center gap-2" role="alert">
+              <p>{translate('sessionImport.error.codexIndexUnreadable')}</p>
+              <Button size="sm" variant="outline" onClick={refreshAll}>{translate('common.retry')}</Button>
+            </div>
+          )}
           {localFailed && !allUnavailable && (
             <div className="mt-6 flex items-center gap-2" role="alert">
               <p>{describe(byMachine[LOCAL_IMPORT_DEVICE]?.cause, 'list', LOCAL_IMPORT_DEVICE)}</p>

@@ -19,6 +19,7 @@ const IMPORT_ERROR_COPY = {
   'codex-import-unavailable': 'sessionImport.error.codexUnavailable',
   'codex-import-busy': 'sessionImport.error.codexBusy',
   'codex-import-selection-required': 'sessionImport.error.codexSelectionRequired',
+  'codex-import-not-indexed': 'sessionImport.error.codexNotIndexed',
   'codex-import-index-unreadable': 'sessionImport.error.codexIndexUnreadable',
   'codex-import-source-changed': 'sessionImport.error.codexSourceChanged',
   'codex-import-copy-changed': 'sessionImport.error.codexCopyChanged',

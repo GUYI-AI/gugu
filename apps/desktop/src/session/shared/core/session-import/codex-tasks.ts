@@ -14,6 +14,7 @@ export type CodexTaskSourceRow = {
   updatedAt: number;
   sizeBytes: number;
   revision: string;
+  manualOnly?: boolean;
   /** Current rollout plus every immutable ancestor needed for native resume. */
   files: CodexTaskHistoryFile[];
 };
@@ -26,7 +27,7 @@ export type CodexTaskScan = {
   blocked: { id: string; title: string; reason: 'missing-original' | 'missing-history' | 'invalid-history' }[];
   rows: CodexTaskSourceRow[];
 };
-export type ImportCodexTaskParams = { id: string; revision: string };
+export type ImportCodexTaskParams = { id: string; revision: string; automatic?: true };
 export type CodexTaskImportResult = {
   items: ({ id: string } & ({ status: 'imported' | 'existing'; projectId: string; sessionId: string }
     | { status: 'changed' | 'missing' | 'failed'; message?: string }))[];

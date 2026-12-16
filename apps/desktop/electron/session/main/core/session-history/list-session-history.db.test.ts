@@ -15,7 +15,7 @@ import { SESSION_HOME_SECTION_KEY, displaySessionTitle } from '@shared/core/sess
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
   hasLocal: true,
-  importedCodexTasks: vi.fn(),
+  codexImportIdentities: vi.fn(),
   localRows: [] as LocalSessionRow[],
   list: vi.fn(),
   /** 假磁盘:目录 → 它所在 git 仓库的根(按前缀,worktree 可以映射到别处的主仓)。 */
@@ -31,7 +31,7 @@ const mocks = vi.hoisted(() => ({
   /** 这台机器上的项目群绑定:本地项目 id → 项目群 chat id(没写的 = 不在任何项目群里)。 */
 }));
 
-vi.mock('@main/core/session-import/codex-tasks', () => ({ importedCodexTasks: mocks.importedCodexTasks }));
+vi.mock('@main/core/session-import/codex-import-identity', () => ({ codexImportIdentities: mocks.codexImportIdentities }));
 vi.mock('@main/db/client', () => ({
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');
@@ -88,7 +88,7 @@ describe('listSessionHistory', () => {
   beforeEach(async () => {
     fixture = await openFixture('empty');
     mocks.db = fixture.db;
-    mocks.importedCodexTasks.mockResolvedValue(new Map());
+    mocks.codexImportIdentities.mockResolvedValue(new Map());
     mocks.hasLocal = true;
     mocks.list.mockReset();
     mocks.repoRoots = { '/repo': '/repo' };
@@ -133,10 +133,19 @@ describe('listSessionHistory', () => {
 
   it('keeps the original Codex file selectable until the bound session has a managed rollout', async () => {
     fixture.sqlite.prepare("UPDATE sessions SET provider = 'codex', provider_session_id = 'L2' WHERE id = 'a'").run();
-    mocks.importedCodexTasks.mockResolvedValueOnce(new Map());
+    mocks.codexImportIdentities.mockResolvedValueOnce(new Map());
     expect((await listSessionHistory({ source: 'codex' })).rows.map(row => row.providerSessionId)).toEqual(['L2']);
-    mocks.importedCodexTasks.mockResolvedValueOnce(new Map([['L2', { sessionId: 'a', projectId: 'p1' }]]));
+    mocks.codexImportIdentities.mockImplementationOnce(async rows => new Map([[rows[0], { imported: true }]]));
     expect((await listSessionHistory({ source: 'codex' })).rows).toEqual([]);
+  });
+
+  it.each(['gugu', 'claude-code', undefined] as const)('keeps %s history usable and reports a Codex index failure', async source => {
+    mocks.codexImportIdentities.mockRejectedValue(new Error('codex-import-index-unreadable:'));
+    for (const page of [await listSessionHistory({ source }), await listSessionHistoryDirectories({ source })]) {
+      expect(page.rows.length).toBeGreaterThan(0);
+      expect(page.local).toMatchObject({ codexUnavailable: true });
+      expect(page.countsBySource.codex).toBe(0);
+    }
   });
 
   const keys = (rows: Array<{ key: string }>) => rows.map((row) => row.key);

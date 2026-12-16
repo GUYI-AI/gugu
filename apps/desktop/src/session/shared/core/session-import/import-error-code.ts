@@ -28,6 +28,7 @@ export const IMPORT_ERROR_CODES = [
   'codex-import-busy',
   'codex-import-selection-required',
   'codex-import-index-unreadable',
+  'codex-import-not-indexed',
   'codex-import-source-changed',
   'codex-import-copy-changed',
   'codex-import-task-failed',

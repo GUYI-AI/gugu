@@ -21,6 +21,10 @@ import {
 } from '@shared/core/session-import/session-import';
 import { importError, type ImportErrorCode } from '@shared/core/session-import/import-error-code';
 import { buildWorkspaceConfigFromPreset } from '@shared/core/workspaces/build-workspace-config-from-preset';
+import { clearProviderSessionMissing } from '../sessions/mark-provider-session-missing';
+import { setProviderSessionId } from '../sessions/set-session-id';
+import type { CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
+import { codexImportIdentities, commitCodexImport } from './codex-import-identity';
 import { projectFailureCode } from './project-failure-reason';
 
 // @@@sessionpage 导入本机已有会话 (spec session-page-import)。
@@ -115,6 +119,7 @@ const importClaims = new KeyedMutex();
 export async function bindLocalSession(
   params: ImportLocalSessionParams,
   preview: Pick<LocalSessionPreview, 'providerSessionId' | 'title' | 'cwd'>,
+  prepared?: { row: CodexTaskSourceRow; signal: AbortSignal; automatic: boolean },
 ): Promise<ImportLocalSessionResult> {
   const providerSessionId = preview.providerSessionId.trim();
   if (!providerSessionId) {
@@ -130,25 +135,28 @@ export async function bindLocalSession(
   const runtime = params.sessionView === 'code' ? 'pty' : 'acp';
 
   return importClaims.runExclusive(JSON.stringify([provider, providerSessionId]), async () => {
-    // 同一条会话只接进来一次：再次导入直接回到已有的那个会话，不建重复的。
-    const [existing] = await db
-      .select({
-        id: sessions.id,
-        projectId: sessions.projectId,
-      })
-      .from(sessions)
-      .where(and(
-        eq(sessions.provider, provider),
-        eq(sessions.providerSessionId, providerSessionId),
-      ))
-      .limit(1);
-    if (existing) {
-      return {
-        projectId: existing.projectId,
-        sessionId: existing.id,
-        workingDirectory,
-        alreadyImported: true,
-      };
+    if (params.engine === 'codex') {
+      if (!prepared || prepared.row.id !== providerSessionId) throw importError('codex-import-source-changed');
+      const { row, signal, automatic } = prepared;
+      const claim = (await codexImportIdentities([row], signal)).get(row);
+      signal.throwIfAborted();
+      if (claim) {
+        if (!claim.sourcePresent) throw importError('codex-import-source-changed');
+        const { sessionId, projectId, currentId } = claim;
+        // A route fork owns its current thread. Only an explicit import can reattach a verified original.
+        if (!claim.currentPresent) {
+          if (automatic || !(await setProviderSessionId(sessionId, row.id, currentId)).success) {
+            throw importError('codex-import-source-changed');
+          }
+        }
+        await clearProviderSessionMissing(sessionId, claim.currentPresent ? currentId! : row.id);
+        await commitCodexImport(row, sessionId);
+        return { projectId, sessionId, workingDirectory, alreadyImported: true };
+      }
+    } else {
+      const [existing] = await db.select({ id: sessions.id, projectId: sessions.projectId }).from(sessions)
+        .where(and(eq(sessions.provider, provider), eq(sessions.providerSessionId, providerSessionId))).limit(1);
+      if (existing) return { projectId: existing.projectId, sessionId: existing.id, workingDirectory, alreadyImported: true };
     }
 
     const project = await resolveImportProject(workingDirectory);
@@ -185,6 +193,7 @@ export async function bindLocalSession(
       throw importFailure('session-create-failed', '', { engine: params.engine, type: created.error.type });
     }
 
+    if (prepared) await commitCodexImport(prepared.row, sessionId);
     return {
       projectId: project.id,
       sessionId,

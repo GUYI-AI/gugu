@@ -7,7 +7,8 @@ import { createZstdDecompress } from 'node:zlib';
 import Database from 'better-sqlite3';
 import type { CodexTaskHistoryFile, CodexTaskScan, CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
 
-export type CodexTaskSelection = { ids: string[] } | { id: string; filePath: string; cwd: string; title: string };
+export type CodexFileSelection = { id: string; filePath: string; cwd: string; title: string };
+export type CodexTaskSelection = { ids: string[] } | CodexFileSelection | { files: CodexFileSelection[] };
 
 type IndexedTask = { id: string; title: string; cwd: string; rollout_path: string; updated_at: number };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
@@ -89,7 +90,7 @@ async function indexCodexRollouts(root: string): Promise<Map<string, string[]>> 
 /** A closed WAL database may need sidecars even for a read-only connection.
  * Read that case in a disposable directory, never create sidecars in the source.
  * A live WAL remains SQLite's authority; never ignore it with immutable=1. */
-async function readSessionIndex(path: string): Promise<IndexedTask[]> {
+async function readSessionIndex(path: string, managedIds?: string[]): Promise<IndexedTask[]> {
   const before = await lstat(path);
   if (!before.isFile() || before.isSymbolicLink()) throw new Error('Invalid source index');
   const hasWal = async () => {
@@ -115,6 +116,11 @@ async function readSessionIndex(path: string): Promise<IndexedTask[]> {
     }
     database = new Database(readable, { readonly: true, fileMustExist: true });
     database.pragma('query_only = ON');
+    // A provider fork can be a live thread with a null thread_source. The user-task filter only applies to discovery.
+    if (managedIds) {
+      const query = database.prepare('SELECT id, title, cwd, rollout_path, updated_at FROM threads WHERE id = ?');
+      return managedIds.flatMap(id => query.all(id) as IndexedTask[]);
+    }
     return database.prepare("SELECT id, title, cwd, rollout_path, updated_at FROM threads WHERE thread_source = 'user' AND archived = 0 ORDER BY updated_at DESC, id").all() as IndexedTask[];
   } finally {
     database?.close();
@@ -128,20 +134,19 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
   let root: string;
   try { root = await realpath(sourceRoot); }
   catch (error) { if (missing(error)) return { ...result, status: 'unavailable', reason: 'missing-index' }; throw error; }
+  // Every entry point reads the same native metadata, including title and updated_at.
+  // A preview selects an exact indexed file; it never supplies revision inputs.
+  const picks = selection && !('ids' in selection) ? ('files' in selection ? selection.files : [selection]) : undefined;
   let rows: IndexedTask[];
-  if (selection && 'filePath' in selection) {
-    // A file picked in Agent history can predate the native SQLite index. Validate its header and ancestry as for an indexed row.
-    rows = [{ id: selection.id, title: selection.title, cwd: selection.cwd, rollout_path: selection.filePath, updated_at: 0 }];
-  } else {
-    try {
-      rows = await readSessionIndex(join(root, 'state_5.sqlite'));
-    } catch (error) {
-      return { ...result, status: 'unavailable', reason: missing(error) ? 'missing-index' : 'unsupported-index' };
-    }
-    if (selection) {
-      const ids = new Set(selection.ids);
-      rows = rows.filter(row => ids.has(row.id));
-    }
+  try {
+    rows = await readSessionIndex(join(root, 'state_5.sqlite'), selection && 'ids' in selection ? selection.ids : undefined);
+  } catch (error) {
+    return { ...result, status: 'unavailable', reason: missing(error) ? 'missing-index' : 'unsupported-index' };
+  }
+  const wanted = picks && new Map(picks.map(item => [resolve(item.filePath), item]));
+  if (picks) {
+    const ids = new Set(picks.map(item => item.id));
+    rows = rows.filter(row => ids.has(row.id));
   }
   result.indexed = rows.length;
   let index: Promise<Map<string, string[]>> | undefined;
@@ -160,6 +165,10 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
       catch (error) {
         if (!missing(error) || row.rollout_path.endsWith('.zst')) throw error;
         file = await transcript(root, `${row.rollout_path}.zst`, false, sourceRoot);
+      }
+      if (wanted) {
+        const pick = wanted.get(file.path) ?? wanted.get(resolve(sourceRoot, file.relativePath));
+        if (!pick || pick.id !== row.id || pick.cwd !== row.cwd) continue;
       }
       const meta = await sessionMeta(file);
       if (meta.id !== row.id || meta.cwd !== row.cwd) throw new Error('Index and rollout disagree');

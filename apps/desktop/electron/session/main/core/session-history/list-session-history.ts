@@ -1,7 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
-import { importedCodexTasks } from '@main/core/session-import/codex-tasks';
+import { codexImportIdentities } from '@main/core/session-import/codex-import-identity';
+import { log } from '@main/lib/logger';
 import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
@@ -198,9 +199,15 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
     if (session.provider !== 'codex' && session.providerSessionId) imported.add(session.providerSessionId);
   }
   const originals = localPage?.rows ?? [];
-  const codex = await importedCodexTasks(originals.filter(row => row.engine === 'codex').map(row => row.providerSessionId));
+  const codex = originals.filter(row => row.engine === 'codex');
+  let codexUnavailable = false;
+  const importedCodex = await codexImportIdentities(codex, new AbortController().signal).catch((error: unknown) => {
+    log.warn('[session-history] Could not check Codex imports', { error });
+    codexUnavailable = true;
+    return null;
+  });
   const localRows = originals
-    .filter(row => row.engine === 'codex' ? !codex.has(row.providerSessionId) : !imported.has(row.providerSessionId))
+    .filter(row => row.engine === 'codex' ? importedCodex && !importedCodex.get(row)?.imported : !imported.has(row.providerSessionId))
     .map(toLocalRow);
 
   const all = [...guguRows, ...localRows];
@@ -265,6 +272,7 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
           indexed: localPage.indexed,
           pending: localPage.pending,
           stale: localPage.stale,
+          ...(codexUnavailable ? { codexUnavailable: true } : {}),
         }
       : null,
     groupOf,
