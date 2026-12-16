@@ -29,7 +29,7 @@ interface CallOptions {
   error: (message: 'mic' | 'connect' | 'realtimeFailed' | 'transcribe' | 'playback' | 'send' | CallSessionFailure, detail?: string) => void
   closed: () => void
   activity: (level: number) => void
-  realtime?: { acknowledgement: (task: string) => string; cancel: (id: string, turnId?: string) => Promise<{ message: string; removed?: boolean }>; needsPermission: (turnId: string) => boolean }
+  realtime?: { turnIds: 'timeline' | 'reference'; acknowledgement: (task: string) => string; cancel: (id: string, turnId?: string) => Promise<{ message: string; removed?: boolean }>; needsPermission: (turnId: string) => boolean }
 }
 
 export class AgentVoiceCall {

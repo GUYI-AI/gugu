@@ -207,6 +207,7 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, agentId, agentNa
         },
         send: (transcript, id) => sendRef.current(transcript, id),
         realtime: dual ? {
+          turnIds: store ? 'reference' : 'timeline',
           acknowledgement: createWaitPhrasePicker(translate),
           needsPermission: turnId => {
             if (!store) return mobileRef.current?.activeTurnId === turnId && mobileRef.current.waiting

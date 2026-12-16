@@ -9,6 +9,8 @@ export class RealtimeTask {
   private readonly observedTurns = new Set<string>()
 
   constructor(private readonly options: {
+    // Phone runtime.activeTurnId uses the timeline ID. Desktop sessionState uses the original turn reference.
+    turnIds: 'timeline' | 'reference'
     translate: import('@renderer/localization/use-session-messages').SessionTranslate
     onDelegated: (task: string) => void
     submit: (text: string, id: string) => Promise<unknown>
@@ -107,7 +109,7 @@ export class RealtimeTask {
     this.fallback = { timer, turnId, text: last.text }
   }
 
-  private identity(turn: TranscriptTurn): string { return turn.referenceId ?? turn.id }
+  private identity(turn: TranscriptTurn): string { return this.options.turnIds === 'timeline' ? turn.id : turn.referenceId ?? turn.id }
 
   private matches(turn: TranscriptTurn, task: Task): boolean {
     const user = turn.items.find(item => item.kind === 'message' && item.role === 'user')
@@ -127,7 +129,7 @@ export class RealtimeTask {
   observe(turn: TranscriptTurn, ended: boolean): void {
     const task = this.pending
     if (!task || (!this.matches(turn, task) && !this.isCandidate(turn, task, ended))) return
-    task.turnId = turn.referenceId ?? turn.id
+    task.turnId = this.identity(turn)
     // The committed timeline can contain the optimistic user message before the Agent finishes.
     if (!ended || !turn.outcome) return
     this.pending = undefined
