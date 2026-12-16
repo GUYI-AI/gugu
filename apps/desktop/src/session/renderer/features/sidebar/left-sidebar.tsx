@@ -1,3 +1,4 @@
+import { readShellSlots } from '@/lib/shellSlots';
 import { SidebarConversationFilters } from './sidebar-conversation-filters';
 import { observer } from 'mobx-react-lite';
 import React from 'react';
@@ -64,6 +65,28 @@ function useSidebarListPaint() {
     return () => observer.disconnect();
   }, [paint, scrollRef]);
   return { scrollRef, clipId, clip, labelId, label };
+}
+
+function setCallSlot(element: HTMLDivElement | null) {
+  if (!element) return;
+  const slots = readShellSlots();
+  slots?.setSlot('sidebar-voice-call', element);
+  // Commit the new layout once, then slide the filters and list from their previous positions.
+  let height = element.offsetHeight;
+  const observer = new MutationObserver(() => {
+    const next = element.offsetHeight;
+    const delta = height - next;
+    height = next;
+    if (!delta || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    for (let row = element.nextElementSibling; row; row = row.nextElementSibling) {
+      row.animate([{ translate: `0 ${delta}px` }, { translate: '0 0' }], { duration: 300, easing: 'ease-out' });
+    }
+  });
+  observer.observe(element, { childList: true });
+  return () => {
+    observer.disconnect();
+    slots?.setSlot('sidebar-voice-call', null);
+  };
 }
 
 /** The rail is the sidebar's attribute, written in the frame the edge lands with the layer's width, not by a re-render. */
@@ -185,6 +208,8 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
       <SidebarContainer className="min-h-0 w-full flex-1 border-r-0">
         <SidebarContent className="flex flex-col">
           <SidebarOneListTop collapsed={railed} onCreateAgent={handleNewSession} />
+          <div ref={setCallSlot} data-call-slot="" data-compact={railLayout || undefined}
+            className="h-0 shrink-0 overflow-hidden px-3 has-[button]:h-13" />
           {!railLayout && <SidebarConversationFilters />}
           {/* @@@sidebar-single-scroller — the list's one scroll container, with one content layer in it: the chat list
               (ChatListPanel, @@@sidebar-chat-window) virtualises its lines against these two. It must be a **block**: as a
