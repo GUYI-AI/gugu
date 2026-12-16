@@ -13,7 +13,7 @@ import type { CodexTaskScan, CodexTaskImportResult, CodexTaskSourceRow, ImportCo
 import { homeForTasks, codexImportIdentities } from './codex-import-identity';
 import { bindLocalSession } from './bind-local-session';
 import type { ImportLocalSessionParams, LocalSessionPreview } from '@shared/core/session-import/session-import';
-import type { CodexTaskSelection } from './codex-task-source';
+import type { CodexTaskSelection, HistorySelection, SelectedRollout } from './codex-task-source';
 import type { BirthGroup } from '@shared/core/sessions/create-session';
 import { readCodexTasks, verifyCodexTaskFiles } from './codex-task-process';
 
@@ -47,17 +47,18 @@ async function prepareHistory(
   single?: CodexTaskSelection,
 ) {
   await ensureAgentHome(home);
-  const conflicts = await copyHistory(home, selected, signal, single);
-  const eligible = selected.filter(row => !conflicts.has(row.id));
-  if (!eligible.length) return conflicts;
-  const failed = await verifyCodexTaskFiles(home.configRoot, eligible, signal, { originalRoot: home.userConfigRoot, scope: 'complete' });
-  for (const id of failed) conflicts.add(id);
-  const ready = eligible.filter(row => !conflicts.has(row.id));
+  const plan = await copyHistory(home, selected, signal, single);
+  const eligible = selected.filter(row => plan[row.id]);
+  if (!eligible.length) return plan;
+  const verified = await verifyCodexTaskFiles(home.configRoot, eligible, signal, {
+    originalRoot: home.userConfigRoot, scope: 'complete', selected: plan,
+  });
+  const ready = Object.entries(verified.selected).map(([id, files]) => ({ id, path: join(home.configRoot, files[0].relativePath) }));
   if (ready.length) {
     if (!single) preparation = { phase: 'history', startedAt: Date.now() };
-    await prepareManagedCodexHistory(home, signal, undefined, ready.map(row => ({ id: row.id, path: join(home.configRoot, row.relativePath) })));
+    await prepareManagedCodexHistory(home, signal, undefined, ready);
   }
-  return conflicts;
+  return verified.selected;
 }
 
 async function copyHistory(
@@ -74,7 +75,7 @@ async function copyHistory(
   const plan = await planAgentHomeHistory(selectedHome, Number.MAX_SAFE_INTEGER, { sessionIds, includeShared: false });
   if (plan.issues.length || [...ownership.keys()].some(path => !plan.paths.includes(path))) throw importError('codex-import-source-changed');
   if (!single) preparation = { phase: 'copying', startedAt: Date.now() };
-  const conflicts = new Set<string>();
+  const destinations: HistorySelection = {};
   await appendAgentHomeHistory(selectedHome, plan.paths, {
     signal, validate: async root => {
       await verifyCodexTaskFiles(root, selected, signal);
@@ -82,24 +83,22 @@ async function copyHistory(
       const revisions = new Map(latest.rows.map(row => [row.id, row.revision]));
       if (latest.status !== 'ready' || selected.some(row => revisions.get(row.id) !== row.revision)) throw importError('codex-import-copy-changed');
 
-      // Check the actual staged bytes against the ancestors Codex will use, immediately before publication.
-      const withAncestors = selected.filter(row => row.files.length > 1);
-      if (!withAncestors.length) return;
-      const rejected = await verifyCodexTaskFiles(home.configRoot, withAncestors, signal, { originalRoot: root, scope: 'existing-ancestors' });
-      for (const id of rejected) conflicts.add(id);
-      if (conflicts.size) return new Set(selected.filter(row => !conflicts.has(row.id)).flatMap(row => row.files.map(file => file.relativePath)));
+      // Preserve a selected file even if its physical location differs from the external one.
+      const checked = await verifyCodexTaskFiles(home.configRoot, selected, signal, { originalRoot: home.userConfigRoot, scope: 'plan' });
+      Object.assign(destinations, checked.selected);
+      return new Set(Object.values(destinations).flat().filter(file => !file.stamp).map(file => file.relativePath));
     },
   });
-  return conflicts;
+  return destinations;
 }
 
-async function bindPrepared(row: CodexTaskSourceRow, configRoot: string, sourceRoot: string, signal: AbortSignal,
+async function bindPrepared(row: CodexTaskSourceRow, files: SelectedRollout[], configRoot: string, signal: AbortSignal,
   sessionView: ImportLocalSessionParams['sessionView'], birthGroup?: BirthGroup, automatic = false) {
   signal.throwIfAborted();
   const meta = { providerSessionId: row.id, title: row.title, cwd: row.cwd };
-  const filePath = join(configRoot, row.relativePath);
+  const filePath = join(configRoot, files[0].relativePath);
   return bindLocalSession({ ...meta, engine: 'codex', filePath, sessionView, ...(birthGroup && { birthGroup }) }, meta,
-    { row, signal, automatic, sourceRoot });
+    { row, files, signal, automatic });
 }
 
 /** The host preview has checked the file against the native scan roots. Never use the caller's id or cwd. */
@@ -116,9 +115,9 @@ export async function importCodexSession(params: ImportLocalSessionParams, previ
     if (scan.status !== 'ready') throw importError('codex-import-index-unreadable');
     const row = scan.rows[0];
     if (!row) throw importError(scan.blocked.length ? 'codex-import-source-changed' : 'codex-import-not-indexed');
-    const conflicts = await prepareHistory(home, [row], signal, single);
-    if (conflicts.has(row.id)) throw importError('codex-import-history-conflict', basename(row.relativePath));
-    return bindPrepared(row, home.configRoot, source, signal, params.sessionView, params.birthGroup);
+    const verified = await prepareHistory(home, [row], signal, single);
+    if (!verified[row.id]) throw importError('codex-import-history-conflict', basename(row.relativePath));
+    return bindPrepared(row, verified[row.id], home.configRoot, signal, params.sessionView, params.birthGroup);
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof Error && parseImportError(error.message)) throw error;
@@ -127,13 +126,13 @@ export async function importCodexSession(params: ImportLocalSessionParams, previ
   }
 }
 
-async function bindTask(row: CodexTaskSourceRow, configRoot: string, sourceRoot: string, signal: AbortSignal, birthGroup: BirthGroup | undefined, automatic: boolean): Promise<CodexTaskImportResult['items'][number]> {
+async function bindTask(row: CodexTaskSourceRow, files: SelectedRollout[], configRoot: string, sourceRoot: string, signal: AbortSignal, birthGroup: BirthGroup | undefined, automatic: boolean): Promise<CodexTaskImportResult['items'][number]> {
   try {
-    const binding = await bindPrepared(row, configRoot, sourceRoot, signal, 'general', birthGroup, automatic);
+    const binding = await bindPrepared(row, files, configRoot, signal, 'general', birthGroup, automatic);
     return { id: row.id, status: 'imported', projectId: binding.projectId, sessionId: binding.sessionId };
   } catch (error) {
     signal.throwIfAborted();
-    log.warn('[codex-task-import] Task binding failed', { error, sourceRoot, filePath: join(configRoot, row.relativePath), sessionId: row.id });
+    log.warn('[codex-task-import] Task binding failed', { error, sourceRoot, filePath: join(configRoot, files[0].relativePath), sessionId: row.id });
     const known = error instanceof Error && parseImportError(error.message);
     return { id: row.id, status: 'failed', message: known ? error.message
       : importErrorMessage('codex-import-task-failed', basename(row.relativePath)) };
@@ -175,11 +174,11 @@ export async function importCodexTasks(params: readonly ImportCodexTaskParams[],
       } else selected.push(row);
     }
     if (!selected.length) return result;
-    const conflicts = await prepareHistory(home, selected, signal);
+    const verified = await prepareHistory(home, selected, signal);
     preparation = { phase: 'binding', startedAt: Date.now() };
     for (const row of selected) {
-      result.items.push(conflicts.has(row.id) ? historyConflict(row)
-        : await bindTask(row, home.configRoot, sourceRoot, signal, birthGroup, !!requests.get(row.id)?.automatic));
+      result.items.push(!verified[row.id] ? historyConflict(row)
+        : await bindTask(row, verified[row.id], home.configRoot, sourceRoot, signal, birthGroup, !!requests.get(row.id)?.automatic));
     }
     return result;
   } catch (error) {

@@ -1,5 +1,15 @@
+import { defineEvent } from '@shared/lib/ipc/events';
+
+export const codexClaimsChanged = defineEvent<void>('session-import:codex-claims-changed');
+
 /** Local ChatGPT/Codex tasks. Bodies and source database handles stay in a child process. */
+export function sameRolloutSegment(left: string, right: string) {
+  return left.replace(/\.jsonl\.zst$/, '.jsonl') === right.replace(/\.jsonl\.zst$/, '.jsonl');
+}
+
 export type CodexTaskHistoryFile = {
+  /** Physical identity from this scan, excluded from the published source revision. */
+  stamp?: string;
   relativePath: string;
   nativeId: string;
   cwd: string;

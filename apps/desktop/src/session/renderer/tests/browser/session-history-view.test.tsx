@@ -678,6 +678,15 @@ describe('会话历史(按目录分节)核心合同', () => {
     await vi.waitFor(() => expect(mocks.listDirectories.mock.calls.length).toBeGreaterThan(callsBefore));
   });
 
+  it('refreshes the open history when background verification rejects a Codex claim', async () => {
+    render();
+    await expandUntil(() => expect(screen.getByTestId('session-history-row').all()).toHaveLength(4));
+    await vi.waitFor(() => expect(mocks.listDirectories.mock.calls.map(([params]) => params.mode)).toEqual(['cached', 'fresh']));
+    const before = mocks.listDirectories.mock.calls.length;
+    emitFrom(null, 'session-import:codex-claims-changed', undefined);
+    await vi.waitFor(() => expect(mocks.listDirectories.mock.calls.length).toBeGreaterThan(before));
+  });
+
   it('#6956 面板开着时在别处归档(手机、侧栏、agent):跟着问得到的每台机器的 session:changed 重拉;别的字段、离线的机器不重拉', async () => {
     render();
     await expandUntil(() => expect(screen.getByTestId('session-history-row').all()).toHaveLength(4));

@@ -6,12 +6,22 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createZstdDecompress } from 'node:zlib';
 import Database from 'better-sqlite3';
 import { verifyNativeHistoryPrefix } from '@gugu/session-plugins/agents/codex-history';
-import type { CodexTaskHistoryFile, CodexTaskScan, CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
+import { sameRolloutSegment, type CodexTaskHistoryFile, type CodexTaskScan, type CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
 
 export type CodexFileSelection = { id: string; filePath: string; cwd: string; title: string };
 export type CodexTaskSelection = { ids: string[] } | CodexFileSelection | { files: CodexFileSelection[] };
 
-export type ManagedHistoryCheck = { originalRoot: string; scope: 'existing-ancestors' | 'complete' };
+export type SelectedRollout = { relativePath: string; stamp?: string; source?: string };
+export type HistorySelection = Record<string, SelectedRollout[]>;
+export type ManagedHistoryCheck = { originalRoot: string } & (
+  | { scope: 'plan' }
+  | { scope: 'complete'; selected: HistorySelection }
+);
+export type HistoryVerification = { conflicts: string[]; selected: HistorySelection };
+
+function stamp(stat: Stats) {
+  return [stat.dev, stat.ino, stat.size, stat.mtimeMs].join(':');
+}
 
 type IndexedTask = { id: string; title: string; cwd: string; rollout_path: string; updated_at: number };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
@@ -38,7 +48,7 @@ async function sessionMeta(file: Awaited<ReturnType<typeof transcript>>) {
   const input = await open(file.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   const opened = await input.stat();
   if (opened.ino !== file.before.ino || opened.dev !== file.before.dev) { await input.close(); throw new Error('Rollout changed'); }
-  const source = input.createReadStream({ autoClose: false, highWaterMark: 64 * 1024 });
+  const source = input.createReadStream({ autoClose: false, highWaterMark: 8 * 1024 });
   const decoder = file.path.endsWith('.zst') ? createZstdDecompress() : undefined;
   const stream: AsyncIterable<Buffer> = decoder ? source.pipe(decoder) : source;
   if (decoder) source.on('error', error => decoder.destroy(error));
@@ -90,17 +100,33 @@ async function indexCodexRollouts(root: string): Promise<Map<string, string[]>> 
   return index;
 }
 
-/** Resolve history_base by rollout ID across both trees. An ambiguous choice is never a missing file to copy. */
-function ancestorSelector(root: string) {
+/** One snapshot resolves the indexed primary and each immutable history_base ID. */
+function rolloutSelector(root: string, logicalRoot = root) {
   let index: Promise<Map<string, string[]>> | undefined;
-  return async (rolloutId: string) => {
-    const candidates = (await (index ??= indexCodexRollouts(root))).get(rolloutId.toLowerCase()) ?? [];
+  const byId = new Map<string, Promise<Rollout | undefined>>();
+  async function ancestor(rolloutId: string) {
+    const candidates = (await (index ??= indexCodexRollouts(root))).get(rolloutId) ?? [];
     const plain = candidates.filter(path => path.endsWith('.jsonl'));
     const available = plain.length ? plain : candidates;
     if (available.length > 1) throw Object.assign(new Error('Ambiguous ancestor rollout'), { code: 'HISTORY_DEPENDENCY' });
-    return available[0];
+    return available.length ? transcript(root, available[0], true) : undefined;
+  }
+  return async (key: { path: string } | { rolloutId: string }) => {
+    if ('rolloutId' in key) {
+      const id = key.rolloutId.toLowerCase();
+      if (!byId.has(id)) byId.set(id, ancestor(id));
+      return byId.get(id)!;
+    }
+    try { return await transcript(root, key.path, false, logicalRoot); }
+    catch (error) {
+      if (!missing(error)) throw error;
+      if (key.path.endsWith('.zst')) return undefined;
+    }
+    try { return await transcript(root, key.path + '.zst', false, logicalRoot); }
+    catch (error) { if (!missing(error)) throw error; }
   };
 }
+type Rollout = Awaited<ReturnType<typeof transcript>>;
 
 /** A closed WAL database may need sidecars even for a read-only connection.
  * Read that case in a disposable directory, never create sidecars in the source.
@@ -164,31 +190,23 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
     rows = rows.filter(row => ids.has(row.id));
   }
   result.indexed = rows.length;
-  const ancestor = ancestorSelector(root);
-  const snapshots = new Map<string, Promise<{ file: Awaited<ReturnType<typeof transcript>>; meta: Awaited<ReturnType<typeof sessionMeta>> }>>();
-  const snapshot = (path: string) => {
-    let result = snapshots.get(path);
-    if (!result) { result = (async () => { const file = await transcript(root, path, true); return { file, meta: await sessionMeta(file) }; })(); snapshots.set(path, result); }
-    return result;
-  };
-  for (const row of rows) {
+  const select = rolloutSelector(root, sourceRoot);
+  const snapshots = new Map<string, ReturnType<typeof sessionMeta>>();
+  const readRow = async (row: IndexedTask): Promise<CodexTaskSourceRow | CodexTaskScan['blocked'][number] | undefined> => {
     const title = String(row.title ?? '').slice(0, 1000);
-    if (!uuid.test(row.id) || typeof row.rollout_path !== 'string') { result.invalid++; result.blocked.push({ id: String(row.id), title, reason: 'invalid-history' }); continue; }
+    if (!uuid.test(row.id) || typeof row.rollout_path !== 'string') return { id: String(row.id), title, reason: 'invalid-history' };
     try {
-      let file: Awaited<ReturnType<typeof transcript>>;
-      try { file = await transcript(root, row.rollout_path, false, sourceRoot); }
-      catch (error) {
-        if (!missing(error) || row.rollout_path.endsWith('.zst')) throw error;
-        file = await transcript(root, `${row.rollout_path}.zst`, false, sourceRoot);
-      }
+      const file = await select({ path: row.rollout_path });
+      if (!file) throw Object.assign(new Error('Missing primary rollout'), { code: 'ENOENT' });
       if (wanted) {
         const pick = wanted.get(file.path) ?? wanted.get(resolve(sourceRoot, file.relativePath));
-        if (!pick || pick.id !== row.id || pick.cwd !== row.cwd) continue;
+        if (!pick || pick.id !== row.id || pick.cwd !== row.cwd) return;
       }
       const meta = await sessionMeta(file);
       if (meta.id !== row.id || meta.cwd !== row.cwd) throw new Error('Index and rollout disagree');
       const files: CodexTaskHistoryFile[] = [];
       const revisions: unknown[] = [];
+      const stamps: string[] = [];
       const seen = new Set<string>();
       let current = { file, meta };
       for (;;) {
@@ -196,12 +214,16 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
         seen.add(current.file.relativePath);
         files.push({ relativePath: current.file.relativePath, nativeId: current.meta.id, cwd: current.meta.cwd,
           sizeBytes: current.file.before.size, historyBase: current.meta.historyBase });
+        stamps.push(stamp(current.file.before));
         revisions.push([current.file.relativePath, current.file.before.size, current.file.before.mtimeMs, current.file.before.ino, current.meta]);
         const base = current.meta.historyBase;
         if (!base) break;
-        const path = await ancestor(base.thread_id);
-        if (!path) throw Object.assign(new Error('Missing ancestor rollout'), { code: 'HISTORY_DEPENDENCY' });
-        try { current = await snapshot(path); }
+        try {
+          const parent = await select({ rolloutId: base.thread_id });
+          if (!parent) throw Object.assign(new Error('Missing ancestor rollout'), { code: 'HISTORY_DEPENDENCY' });
+          if (!snapshots.has(parent.path)) snapshots.set(parent.path, sessionMeta(parent));
+          current = { file: parent, meta: await snapshots.get(parent.path)! };
+        }
         catch (error) {
           if (missing(error)) throw Object.assign(new Error('Missing ancestor rollout'), { code: 'HISTORY_DEPENDENCY' });
           throw error;
@@ -212,59 +234,95 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
       const metadata = { id: row.id, title, cwd: meta.cwd,
         relativePath: file.relativePath, updatedAt: Number(row.updated_at) * 1000, sizeBytes: files.reduce((sum, file) => sum + file.sizeBytes, 0), files };
       const revision = createHash('sha256').update(JSON.stringify([metadata, revisions])).digest('hex');
-      result.rows.push({ ...metadata, revision } satisfies CodexTaskSourceRow);
+      // Keep the released revision byte-for-byte stable.
+      files.forEach((file, i) => { file.stamp = stamps[i]; });
+      return { ...metadata, revision };
     } catch (error) {
-      if (missing(error)) { result.missing++; result.blocked.push({ id: row.id, title, reason: 'missing-original' }); }
-      else { result.invalid++; result.blocked.push({ id: row.id, title, reason: (error as NodeJS.ErrnoException).code === 'HISTORY_DEPENDENCY' ? 'missing-history' : 'invalid-history' }); }
+      if (missing(error)) return { id: row.id, title, reason: 'missing-original' };
+      const dependency = (error as NodeJS.ErrnoException).code === 'HISTORY_DEPENDENCY';
+      return { id: row.id, title, reason: dependency ? 'missing-history' : 'invalid-history' };
+    }
+  };
+  // Bound simultaneous header reads and keep SQLite order, independent of disk latency.
+  const batch = 8;
+  for (let offset = 0; offset < rows.length; offset += batch) {
+    for (const row of await Promise.all(rows.slice(offset, offset + batch).map(readRow))) {
+      if (!row) continue;
+      if ('files' in row) result.rows.push(row);
+      else {
+        result.blocked.push(row);
+        if (row.reason === 'missing-original') result.missing++;
+        else result.invalid++;
+      }
     }
   }
   return result;
 }
 
-async function verifyHistoryFile(root: string, path: string, expected: CodexTaskHistoryFile, check?: ManagedHistoryCheck, signal?: AbortSignal) {
-  const file = await transcript(root, path, true);
+async function planRollouts(root: string, rows: CodexTaskSourceRow[]) {
+  const path = join(root, 'state_5.sqlite');
+  const available = await lstat(path).catch(error => { if (!missing(error)) throw error; });
+  const indexed = available ? await readSessionIndex(path, rows.map(row => row.id)) : [];
+  const paths = new Map(indexed.map(row => [row.id, row.rollout_path]));
+  const select = rolloutSelector(root);
+  return async (row: CodexTaskSourceRow, i: number) => {
+    const original = row.files[i];
+    const current = i === 0
+      ? await select({ path: paths.get(row.id) ?? row.relativePath })
+      : await select({ rolloutId: row.files[i - 1].historyBase!.thread_id });
+    if (current && !i && !sameRolloutSegment(original.relativePath, current.relativePath)) throw new Error('Different managed segment');
+    return { relativePath: current?.relativePath ?? original.relativePath, current };
+  };
+}
+
+async function verifyHistoryFile(file: Rollout, expected: CodexTaskHistoryFile, original: string | undefined, prior: SelectedRollout | undefined, signal?: AbortSignal) {
+  const identity = stamp(file.before);
+  const result = { relativePath: file.relativePath, stamp: identity, source: expected.stamp };
+  if (prior?.stamp === identity && prior.source === expected.stamp) return result;
   const meta = await sessionMeta(file);
   signal?.throwIfAborted();
   if (meta.id !== expected.nativeId || meta.cwd !== expected.cwd || JSON.stringify(meta.historyBase) !== JSON.stringify(expected.historyBase)) throw new Error('Copied rollout metadata does not match');
-  if (check) {
-    const source = await transcript(check.originalRoot, expected.relativePath, true);
-    if (source.before.size !== expected.sizeBytes) throw new Error('Original changed');
+  if (original) {
+    const source = await transcript(original, expected.relativePath, true);
+    if (stamp(source.before) !== expected.stamp) throw new Error('Original changed');
     await verifyNativeHistoryPrefix(source.path, file.path, signal);
+    if (stamp(await lstat(file.path)) !== identity) throw new Error('Managed history changed');
   }
+  return result;
 }
 
-/**
- * A bad stage aborts publication. A preserved managed file may contain later turns, but it must
- * contain every original byte, including the ancestry. Return conflicts only to their own tasks.
- */
-export async function verifyCodexTaskFiles(root: string, rows: CodexTaskSourceRow[], signal?: AbortSignal, check?: ManagedHistoryCheck) {
+/** Stage checks exact staged files. The plan selects destinations once. All later checks consume those destinations. */
+export async function verifyCodexTaskFiles(root: string, rows: CodexTaskSourceRow[], signal?: AbortSignal, check?: ManagedHistoryCheck): Promise<HistoryVerification> {
   signal?.throwIfAborted();
   const canonical = await realpath(root);
-  const ancestor = ancestorSelector(canonical);
-  const managed = check && { ...check, originalRoot: await realpath(check.originalRoot) };
+  const original = check && await realpath(check.originalRoot);
+  const plan = check?.scope === 'plan' ? await planRollouts(canonical, rows) : undefined;
+  const selected: HistorySelection = {};
   const conflicts: string[] = [];
   for (const row of rows) {
     signal?.throwIfAborted();
-    const [primary, ...parents] = row.files;
+    const primary = row.files[0];
     if (!primary || primary.relativePath !== row.relativePath || primary.nativeId !== row.id || primary.cwd !== row.cwd) throw new Error('Copied rollout metadata does not match');
     try {
-      const preflight = check?.scope === 'existing-ancestors';
-      if (!preflight) await verifyHistoryFile(canonical, row.relativePath, primary, managed, signal);
-      let base = primary.historyBase;
-      for (const expected of parents) {
+      const files: SelectedRollout[] = [];
+      for (const [i, expected] of row.files.entries()) {
         signal?.throwIfAborted();
-        if (!base) throw new Error('Unexpected ancestor rollout');
-        const path = await ancestor(base.thread_id);
-        if (path) await verifyHistoryFile(canonical, path, expected, managed, signal);
-        else if (!preflight) throw new Error('Missing ancestor rollout');
-        base = expected.historyBase;
+        const prior = check?.scope === 'complete' ? check.selected[row.id][i] : undefined;
+        if (plan) {
+          const { relativePath, current } = await plan(row, i);
+          files.push(current ? await verifyHistoryFile(current, expected, original, undefined, signal) : { relativePath });
+        } else {
+          if (check && !prior) throw new Error('No selected managed file');
+          const file = await transcript(canonical, prior ? prior.relativePath : expected.relativePath, true);
+          files.push(await verifyHistoryFile(file, expected, original, prior, signal));
+        }
       }
-      if (base) throw new Error('Incomplete rollout history');
+      selected[row.id] = files;
     } catch (error) {
       signal?.throwIfAborted();
       if (!check) throw error;
       conflicts.push(row.id);
     }
   }
-  return conflicts;
+  return { conflicts, selected };
 }

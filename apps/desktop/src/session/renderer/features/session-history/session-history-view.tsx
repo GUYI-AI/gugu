@@ -59,6 +59,7 @@ import {
   type SessionHistorySort,
 } from '@shared/core/session-history/session-history';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
+import { codexClaimsChanged } from '@shared/core/session-import/codex-tasks';
 import {
   buildSections,
   digestEntry,
@@ -453,12 +454,13 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
   // 没有这一条时,手机归档的那一行 10 秒后还写着 Open,点下去等满超时才报「打不开」。
   const reachableKey = reachable.join('\n');
   useEffect(() => {
-    const offs = (reachableKey ? reachableKey.split('\n') : []).map((machine) =>
+    const offs = (reachableKey ? reachableKey.split('\n') : []).flatMap((machine) => [
+      onMachineEvent(machineArg(machine), codexClaimsChanged, () => { void refreshAll(); }),
       onMachineEvent(machineArg(machine), sessionChangedChannel, ({ changes }) => {
         // 批量在跑时每收一条都来一次:由批量自己每批重读一次,❌ 跟着事件重读几百次。
         if ('archivedAt' in changes && !bulk.isBusy()) void refreshAll();
-      })
-    );
+      }),
+    ]);
     return () => offs.forEach((off) => off());
   }, [reachableKey, refreshAll]);
 

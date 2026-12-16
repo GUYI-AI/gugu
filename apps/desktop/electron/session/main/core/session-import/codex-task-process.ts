@@ -1,4 +1,4 @@
-import type { CodexTaskSelection, ManagedHistoryCheck } from './codex-task-source';
+import type { CodexTaskSelection, HistoryVerification, ManagedHistoryCheck } from './codex-task-source';
 import { fork } from '@gugu/core/local/childProcess';
 import type { CodexTaskScan, CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
 import { desktopWorkerPath } from '../../worker-manifest';
@@ -20,8 +20,11 @@ export function readCodexTasks(sourceRoot: string, signal: AbortSignal, selectio
 }
 
 export function verifyCodexTaskFiles(sourceRoot: string, rows: CodexTaskSourceRow[], signal: AbortSignal, check?: ManagedHistoryCheck) {
-  return run({ sourceRoot, verify: rows, check }, signal, (value): value is string[] =>
-    Array.isArray(value) && value.every(id => typeof id === 'string'));
+  return run({ sourceRoot, verify: rows, check }, signal, (value): value is HistoryVerification => {
+    const reply = value as HistoryVerification;
+    return !!reply && Array.isArray(reply.conflicts) && !!reply.selected && rows.every(row =>
+      reply.conflicts.includes(row.id) || reply.selected[row.id]?.length === row.files.length);
+  });
 }
 
 export type CodexTaskRequest = { sourceRoot: string; selection?: CodexTaskSelection; verify?: CodexTaskSourceRow[]; check?: ManagedHistoryCheck };

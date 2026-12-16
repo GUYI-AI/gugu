@@ -15,6 +15,7 @@ import { KV } from '@main/db/kv';
 import { codexImportIdentities } from './codex-import-identity';
 
 const host = vi.hoisted(() => ({
+  emit: vi.fn(), checks: vi.fn(),
   onStage: undefined as (() => Promise<void>) | undefined,
   onPublication: undefined as (() => Promise<void>) | undefined,
   fixture: undefined as Awaited<ReturnType<typeof openFixture>> | undefined,
@@ -23,7 +24,7 @@ const host = vi.hoisted(() => ({
 vi.mock('@main/db/client', () => ({ get db() { return host.fixture!.db; } }));
 vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({ CODEX_HOME: host.source }) }));
-vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
+vi.mock('@main/lib/events', () => ({ events: { emit: host.emit } }));
 vi.mock('@main/core/agents/agent-home', () => ({ resolveAgentHomeRoot: async () => host.managed }));
 vi.mock('@main/core/projects/operations/openProject', () => ({ openProject: async () => ({ success: true }) }));
 vi.mock('@main/core/projects/operations/ensure-repository-workspace', () => ({ ensureRepositoryWorkspace: () => 'ws' }));
@@ -62,10 +63,11 @@ vi.mock('./codex-task-process', () => ({
       host.onPublication = undefined;
       await write();
     }
-    const conflicts = await verifyCodexTaskFiles(...args);
+    if (args[3]?.scope === 'complete') host.checks();
+    const verified = await verifyCodexTaskFiles(...args);
     if (!args[3]) await host.onStage?.();
     if (host.interrupt && args[0] !== host.managed) throw new Error('Interrupted while validating staged history');
-    return conflicts;
+    return verified;
   },
 }));
 // Model the CLI's index publication from the installed file. A separate native suite performs thread/resume and a turn.
@@ -126,6 +128,7 @@ beforeEach(async () => {
   host.cwd = root;
   host.indexFailure = '';
   host.onStage = host.onPublication = undefined;
+  host.emit.mockClear();
   host.interrupt = host.failPrepare = false;
   vi.stubEnv('GUGU_HOME', join(root, 'managed'));
   vi.stubEnv('CODEX_HOME', host.source);
@@ -300,6 +303,42 @@ it.each(['single', 'batch', 'compressed source', 'after staging', 'after publica
   expect.soft(history.rows.map(row => row.providerSessionId)).toEqual([a]);
   if (mode === 'after publication') expect(await readFile(file(a))).toEqual(await readFile(original));
   else await expect(readFile(file(a))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it.each(['unchanged', 'diverged'])('checks a committed claim without file identities after the first page (%s)', async mode => {
+  await fork();
+  const entry = (await ledger.get(a))!;
+  const old = { state: entry.state, path: entry.path, revision: entry.revision, sessionId: entry.sessionId };
+  await ledger.setOrThrow(a, old);
+  await ledger.delOrThrow('files:' + a);
+  if (mode === 'diverged') {
+    const body = await readFile(file(a), 'utf8');
+    await writeFile(file(a), body.replace('Imported history', 'Another  history'));
+  }
+  host.emit.mockClear();
+  expect((await scanCodexTaskImport()).rows).toEqual([]);
+  if (mode === 'diverged') {
+    await vi.waitFor(() => expect(host.emit).toHaveBeenCalledWith(expect.objectContaining({ name: 'session-import:codex-claims-changed' }), undefined));
+    expect(await ledger.get(a)).toEqual(old);
+    expect((await scanCodexTaskImport()).rows.map(row => row.id)).toEqual([a]);
+    expect((await listSessionHistory({ source: 'codex' })).rows.map(row => row.providerSessionId)).toEqual([a]);
+  } else {
+    await vi.waitFor(async () => expect(await ledger.get('files:' + a)).toHaveProperty('files'));
+    expect((await scanCodexTaskImport()).rows).toEqual([]);
+  }
+});
+
+it('keeps the verified file identities until the selected file changes', async () => {
+  await pick();
+  host.checks.mockClear();
+  expect((await scanCodexTaskImport()).rows).toEqual([]);
+  expect((await listSessionHistory({ source: 'codex' })).rows).toEqual([]);
+  expect(host.checks).not.toHaveBeenCalled();
+  await appendFile(file(a), message('Valid managed continuation'));
+  expect((await scanCodexTaskImport()).rows).toEqual([]);
+  expect(host.checks).toHaveBeenCalledOnce();
+  expect((await listSessionHistory({ source: 'codex' })).rows).toEqual([]);
+  expect(host.checks).toHaveBeenCalledOnce();
 });
 
 it('requires a committed claim to hide a bound copy', async () => {

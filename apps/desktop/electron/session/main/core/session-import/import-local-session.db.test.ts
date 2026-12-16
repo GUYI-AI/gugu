@@ -42,16 +42,18 @@ vi.mock('./host-source', () => ({
 // Keep the real per-id binding and concurrency path. Native history I/O belongs to the worker tests.
 vi.mock('./codex-task-process', () => ({
   readCodexTasks: async (_root: string, _signal: AbortSignal, selection: { id: string; title: string; cwd: string; ids?: string[] }) => ({
-    status: 'ready', blocked: [], rows: [{ ...selection, id: selection.ids?.[0] ?? selection.id, relativePath: 'sessions/test.jsonl', revision: 'v1', files: [] }],
+    status: 'ready', blocked: [], rows: [{ ...selection, id: selection.ids?.[0] ?? selection.id, relativePath: 'sessions/test.jsonl', revision: 'v1', files: [{ relativePath: 'sessions/test.jsonl' }] }],
   }),
-  verifyCodexTaskFiles: async () => [],
+  verifyCodexTaskFiles: async (_root: string, rows: { id: string; relativePath: string }[]) => ({
+    conflicts: [], selected: Object.fromEntries(rows.map(row => [row.id, [{ relativePath: row.relativePath }]])),
+  }),
 }));
 vi.mock('@main/core/agents/managed-codex-history', () => ({ prepareManagedCodexHistory: async () => {} }));
 vi.mock('@main/core/agents/agent-home', () => ({ resolveAgentHomeRoot: async () => '/managed' }));
 vi.mock('@gugu/session-plugins/agents', () => ({ pluginRegistry: { get: () => ({ capabilities: { sessionBundle: { configRoot: {} } } }) } }));
 vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
   resolveAgentHome: () => ({ configRoot: '/managed' }), ensureAgentHome: async () => {},
-  planAgentHomeHistory: async () => ({ paths: ['sessions/test.jsonl'], issues: [] }), appendAgentHomeHistory: async () => {},
+  planAgentHomeHistory: async () => ({ paths: ['sessions/test.jsonl'], issues: [] }), appendAgentHomeHistory: async (_home: unknown, _paths: unknown, options: { validate: (root: string) => Promise<void> }) => options.validate('/staged'),
 }));
 vi.mock('@main/db/kv', () => ({ KV: class { async getAll() { return {}; } async setOrThrow() {} } }));
 vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
@@ -588,7 +590,7 @@ it('binds only host-validated managed metadata without reading an entire origina
     const result = await bindLocalSession({ engine: 'codex', providerSessionId: CODEX_SESSION, filePath: '/managed/session.jsonl',
       title: 'Task', cwd: '/work/webapp', sessionView: 'general' },
     { providerSessionId: CODEX_SESSION, title: 'Task', cwd: '/work/webapp' },
-    { sourceRoot: '/source', signal: new AbortController().signal, automatic: false, row: {
+    { files: [{ relativePath: 'sessions/test.jsonl' }], signal: new AbortController().signal, automatic: false, row: {
       id: CODEX_SESSION, title: 'Task', cwd: '/work/webapp', relativePath: 'sessions/test.jsonl',
       revision: 'v1', files: [], sizeBytes: 1, updatedAt: 0,
     } });

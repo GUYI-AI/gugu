@@ -24,6 +24,7 @@ import { buildWorkspaceConfigFromPreset } from '@shared/core/workspaces/build-wo
 import { clearProviderSessionMissing } from '../sessions/mark-provider-session-missing';
 import { setProviderSessionId } from '../sessions/set-session-id';
 import type { CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
+import type { SelectedRollout } from './codex-task-source';
 import { codexImportIdentities, commitCodexImport } from './codex-import-identity';
 import { projectFailureCode } from './project-failure-reason';
 
@@ -115,11 +116,11 @@ async function resolveImportProject(workingDirectory: string) {
 // The database-owning host claims one native session at a time; other native sessions stay independent.
 const importClaims = new KeyedMutex();
 
-type PreparedCodexImport = { row: CodexTaskSourceRow; sourceRoot: string; signal: AbortSignal; automatic: boolean };
+type PreparedCodexImport = { row: CodexTaskSourceRow; files: SelectedRollout[]; signal: AbortSignal; automatic: boolean };
 
 /** Called under the import claim lock. Recheck ownership before any reattachment or journal update. */
-async function reuseCodexBinding({ row, signal, automatic, sourceRoot }: PreparedCodexImport) {
-  const claim = (await codexImportIdentities([row], signal, sourceRoot)).get(row);
+async function reuseCodexBinding({ row, files, signal, automatic }: PreparedCodexImport) {
+  const claim = (await codexImportIdentities([row], signal, files)).get(row);
   signal.throwIfAborted();
   if (!claim) return null;
   if (claim.blocked || claim.conflict) throw importError('codex-import-history-conflict', basename(row.relativePath));
@@ -133,7 +134,7 @@ async function reuseCodexBinding({ row, signal, automatic, sourceRoot }: Prepare
     }
   }
   await clearProviderSessionMissing(sessionId, claim.currentState === 'present' ? currentId! : row.id);
-  await commitCodexImport(row, sessionId);
+  await commitCodexImport(row, sessionId, files);
   return { projectId, sessionId };
 }
 
@@ -201,7 +202,7 @@ export async function bindLocalSession(
       throw importFailure('session-create-failed', '', { engine: params.engine, type: created.error.type });
     }
 
-    if (prepared) await commitCodexImport(prepared.row, sessionId);
+    if (prepared) await commitCodexImport(prepared.row, sessionId, prepared.files);
     return {
       projectId: project.id,
       sessionId,

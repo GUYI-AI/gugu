@@ -26,7 +26,10 @@ beforeEach(() => {
   mocks.plugin.mockReturnValue({ capabilities: { sessionBundle: { configRoot: {} } } });
   mocks.home.mockReturnValue({ userConfigRoot: '/source', configRoot: '/managed', historySession: (path: string) => ({ id: path.includes('two') ? 'two' : 'one', primary: true }) });
   mocks.scan.mockResolvedValue({ status: 'ready', indexed: 1, missing: 0, invalid: 0, blocked: [], rows: [row] });
-  mocks.verify.mockResolvedValue([]);
+  mocks.verify.mockImplementation(async (_root, rows) => ({
+    conflicts: [], selected: Object.fromEntries(rows.map((item: typeof row) => [item.id, item.files])),
+  }));
+  mocks.append.mockImplementation(async (_home, _paths, options) => options.validate('/staged'));
   mocks.existing.mockResolvedValue([]);
   mocks.journal.mockResolvedValue({});
   mocks.plan.mockImplementation(async home => ({ paths: home.userConfigRoot === '/managed' ? [] : [row.relativePath], issues: [] }));
@@ -48,7 +51,7 @@ it('offers only sessions Gugu does not have yet, and does not report an imported
     : { status: 'ready', rows: [row, { ...row, id: 'two' }], blocked });
   mocks.existing.mockResolvedValue([{ id: 'one', sessionId: 's1' }, { id: 'bound', sessionId: 's2' }]);
   mocks.journal.mockResolvedValue({
-    one: { state: 'bound', sessionId: 's1', path: row.relativePath, revision: row.revision },
+    one: { state: 'bound', sessionId: 's1', path: row.relativePath, revision: row.revision, files: row.files },
     bound: { state: 'bound', sessionId: 's2', path: 'sessions/bound.jsonl', revision: 'r2' },
   });
   const scan = await scanCodexTaskImport();
@@ -111,7 +114,7 @@ it('plans, stages, verifies the native managed path, then binds a resumable chat
   expect(result.items).toEqual([{ id: 'one', status: 'imported', projectId: 'project', sessionId: 'task' }]);
   expect(mocks.plan).toHaveBeenCalledWith(expect.objectContaining({ upgradeHistory: ['sessions/one.jsonl'] }), Number.MAX_SAFE_INTEGER,
     { sessionIds: new Set(['one']), includeShared: false });
-  expect(mocks.verify.mock.calls.map(args => args[0])).toEqual(['/staged', '/managed']);
+  expect(mocks.verify.mock.calls.map(args => args[0])).toEqual(['/staged', '/managed', '/managed']);
   expect(mocks.prepare).toHaveBeenCalledWith(expect.anything(), expect.any(AbortSignal), undefined, [{ id: 'one', path: '/managed/sessions/one.jsonl' }]);
   expect(mocks.bind).toHaveBeenCalledWith(expect.objectContaining({ sessionView: 'general', filePath: '/managed/sessions/one.jsonl' }),
     { providerSessionId: 'one', title: 'Task', cwd: '/project' }, expect.objectContaining({ row, automatic: false }));
@@ -120,7 +123,7 @@ it('plans, stages, verifies the native managed path, then binds a resumable chat
 
 it('does not copy stale/archived selections or tasks already bound in Gugu', async () => {
   mocks.existing.mockResolvedValue([{ id: row.id, sessionId: 'existing', projectId: 'project' }]);
-  mocks.journal.mockResolvedValue({ one: { state: 'bound', sessionId: 'existing', path: row.relativePath, revision: row.revision } });
+  mocks.journal.mockResolvedValue({ one: { state: 'bound', sessionId: 'existing', path: row.relativePath, revision: row.revision, files: row.files } });
   const result = await importCodexTasks([{ id: 'one', revision: 'r1' }, { id: 'two', revision: 'r2' }]);
   expect(result.items).toEqual([{ id: 'one', status: 'existing', sessionId: 'existing', projectId: 'project' }, { id: 'two', status: 'missing' }]);
   expect(mocks.append).not.toHaveBeenCalled();
@@ -178,7 +181,7 @@ it('imports a single preview through managed validation before binding, preservi
   mocks.append.mockImplementation(async (_home, _paths, options) => options.validate('/staged'));
   await importCodexSession(request, preview);
   expect(mocks.scan.mock.calls[0][2]).toEqual({ id: row.id, cwd: row.cwd, title: row.title, filePath });
-  expect(mocks.verify.mock.calls.map(args => args[0])).toEqual(['/staged', '/managed']);
+  expect(mocks.verify.mock.calls.map(args => args[0])).toEqual(['/staged', '/managed', '/managed']);
   expect(mocks.prepare.mock.invocationCallOrder[0]).toBeLessThan(mocks.bind.mock.invocationCallOrder[0]);
   expect(mocks.bind).toHaveBeenCalledWith(expect.objectContaining({
     providerSessionId: row.id, filePath: '/managed/sessions/one.jsonl', sessionView: 'code', birthGroup: request.birthGroup,
@@ -190,7 +193,7 @@ it('imports a single preview through managed validation before binding, preservi
 
 it('hides the imported original after a provider fork only while the logged binding and managed rollout both exist', async () => {
   mocks.existing.mockResolvedValue([{ id: 'fork', sessionId: 'same', projectId: 'project' }]);
-  mocks.journal.mockResolvedValue({ one: { state: 'bound', sessionId: 'same', path: row.relativePath, revision: row.revision } });
+  mocks.journal.mockResolvedValue({ one: { state: 'bound', sessionId: 'same', path: row.relativePath, revision: row.revision, files: row.files } });
   const scan = { status: 'ready', blocked: [], rows: [row] };
   mocks.scan.mockImplementation(async root => root === '/managed' ? { ...scan, rows: [row, { ...row, id: 'fork' }] } : scan);
   expect((await scanCodexTaskImport()).rows).toEqual([]);
