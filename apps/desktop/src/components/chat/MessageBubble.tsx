@@ -254,9 +254,9 @@ export const MessageBubble = memo(function MessageBubble({
 
   const failure = replyFailureReason(msg)
   if (msg.content_type === 'system' && !failure && !msg.unreadable) return <SystemMessageNotice message={msg} senderName={avatarName} onOpenTopic={onOpenTopicAnchor} />
+  const phoneFailed = compactMobile && msg.is_mine && !msg.retracted_at && sendState === 'failed'
   const showSender = (isGroup || !!msg.via_webhook) && !msg.is_mine && !groupedWithPrev && !card && !!avatarName
   // 时间在气泡右下角:正文是文字 ⇒ 和最后一行同一行;引用回复、附件、小组件 ⇒ 单独占最后一行。Agent 卡 自己绘制时间。
-  const showTime = !hideTime && !card
   const replyInFooter = compactMobile || !showSender
   const timeInline = !!failure || !!placeholder || (msg.content_type === 'text' && !emoji && !parseQuotedContent(msg.content ?? '')?.replyText)
   const timestamp = messageTimestamp(msg, streaming)
@@ -275,7 +275,7 @@ export const MessageBubble = memo(function MessageBubble({
       }}
     >
       {/* Avatar — both sent and received；一组只在组尾画一个头像(sticky 贴滚动区底边),其余几条用等宽占位保持气泡对齐 */}
-      {hideAvatar ? null : <GroupAvatarSlot wide={compactMobile} groupedWithPrev={groupedWithPrev} groupedWithNext={groupedWithNext}>{profile ? (
+      {hideAvatar || phoneFailed ? null : <GroupAvatarSlot wide={compactMobile} groupedWithPrev={groupedWithPrev} groupedWithNext={groupedWithNext}>{profile ? (
         <MemberProfileAvatarButton
           member={profile.payload.member}
           testId={AUTOMATION_TEST_IDS.messageAvatarProfileButton}
@@ -339,7 +339,7 @@ export const MessageBubble = memo(function MessageBubble({
           onReply: () => { onQuote(msg) },
         }}>
           {msg.is_mine && !msg.retracted_at && sendState && (
-            <MessageSendStatus state={sendState} messageId={msg.id} reason={msg.local_send_error} retryable={msg.local_send_retryable} blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} slot={messageStatusSlot(compactMobile)} />
+            <MessageSendStatus state={sendState} messageId={msg.id} reason={msg.local_send_error} retryable={msg.local_send_retryable} phone={phoneFailed} blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} slot={messageStatusSlot(compactMobile)} />
           )}
 
           {/* @@@1345 逐成员读回执做成进度圆环(替文字)：本人已发消息显示 ○ 环(填充比例=已读%)，
@@ -366,7 +366,7 @@ export const MessageBubble = memo(function MessageBubble({
 
           <div
             ref={bubbleRef}
-            data-message-bubble data-message-sticker={sticker || undefined} data-message-bubbleless={bubbleless || undefined} data-phone-chat-bubble={compactMobile || undefined} data-phone-fit-text={fitPhoneText || undefined} data-star-slot={timestamp.star ? '' : undefined}
+            data-message-bubble data-message-sticker={sticker || undefined} data-message-bubbleless={bubbleless || undefined} data-phone-chat-bubble={compactMobile || undefined} data-phone-fit-text={fitPhoneText || undefined} data-phone-send-failed={phoneFailed || undefined} data-star-slot={timestamp.star ? '' : undefined}
             data-testid={AUTOMATION_TEST_IDS.messageBubbleActionTarget}
             style={phone.selecting ? { ...bubbleStyle, userSelect: 'text', WebkitUserSelect: 'text', WebkitTouchCallout: 'default' } : bubbleStyle} data-message-reply-footer={replyInFooter && !!replyQuote && showReplyQuote || undefined} data-bubble-tail={!card && !bubbleless && !msg.is_whisper && !groupedWithNext ? (msg.is_mine ? 'mine' : 'other') : undefined}
             {...bubbleMenuGestures(longPress, openMenuAt, phone.selecting)}
@@ -382,7 +382,7 @@ export const MessageBubble = memo(function MessageBubble({
                 {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody message={msg} singleEmoji={emoji ?? null} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={replyQuote ? <>{replyQuote}{timestamp.text}</> : timestamp.text} star={timestamp.star} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} onShowAnnotationSource={onShowMessage} />}
               </div>
             )}
-            {!card && <BubbleTime phoneTail={compactMobile && !bubbleless && !msg.is_whisper && !groupedWithNext} iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={replyInFooter ? replyQuote : undefined} hideTime={!showTime} star={timestamp.star} />}
+            {!card && <BubbleTime phoneTail={compactMobile && !bubbleless && !msg.is_whisper && !groupedWithNext} iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={replyInFooter ? replyQuote : undefined} hideTime={hideTime} star={timestamp.star} />}
           </div>
         </MessageActionRow>
 

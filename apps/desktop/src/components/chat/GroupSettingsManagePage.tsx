@@ -1,5 +1,7 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import { ChevronRight } from '@/lib/icons'
 import type { GroupChatSettings, GroupJoinMode, UpdateGroupChatSettingsInput } from '@gugu/core/shared/types/chat'
 import { GroupAgentFloodSettings } from './GroupAgentFloodSettings'
 import { joinModeDescription } from './chatPresentation'
@@ -36,6 +38,8 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
   onOpenWebhooks: () => void
 }) {
   const { t } = useTranslation('messaging')
+  const mobile = useMobileShell()
+  const policyDescription = useId()
   const [maxMembersDraft, setMaxMembersDraft] = useState(String(settings.max_members))
   const [limitInvalid, setLimitInvalid] = useState(false)
   useEffect(() => { setMaxMembersDraft(String(settings.max_members)) }, [settings.max_members])
@@ -49,23 +53,31 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
     void onUpdate({ max_members: next }).then((ok) => { if (!ok) setMaxMembersDraft(String(settings.max_members)) })
   }
 
-  return (
+  const joinModes = [
+    ['open', t('group.settings.joinModeOptions.open')],
+    ['approval', t('group.settings.joinModeOptions.approval')],
+    ['invite_only', t('group.settings.joinModeOptions.inviteOnly')],
+  ] as const
+  const content = (
     <>
-      <div style={firstSectionLabelStyle}>{t('group.settings.sectionJoin')}</div>
-      <div style={settingsRowStyle}>
+      <div className="gg-room-manage-section" style={firstSectionLabelStyle}>{t('group.settings.sectionJoin')}</div>
+      <div className="gg-room-manage-policy" style={settingsRowStyle}>
         <div>
           <div style={settingsRowTitleStyle}>{t('group.settings.joinMode')}</div>
-          <div style={settingsRowSubtitleStyle}>{joinModeDescription(settings.join_mode, t)}</div>
+          <div id={policyDescription} className={mobile ? 'sr-only' : undefined} style={settingsRowSubtitleStyle}>{joinModeDescription(settings.join_mode, t)}</div>
         </div>
+        {mobile && <span className="gg-room-manage-policy-value" aria-hidden="true">
+          {joinModes.find(([value]) => value === settings.join_mode)?.[1]}<ChevronRight size={16} />
+        </span>}
         <select
+          className={mobile ? 'gg-room-manage-policy-control' : undefined}
           value={settings.join_mode}
           onChange={(event) => { void onUpdate({ join_mode: event.target.value as GroupJoinMode }) }}
           aria-label={t('group.settings.joinMode')}
+          aria-describedby={mobile ? policyDescription : undefined}
           style={settingsSelectStyle}
         >
-          <option value="open">{t('group.settings.joinModeOptions.open')}</option>
-          <option value="approval">{t('group.settings.joinModeOptions.approval')}</option>
-          <option value="invite_only">{t('group.settings.joinModeOptions.inviteOnly')}</option>
+          {joinModes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </div>
       <SettingsToggleRow
@@ -83,7 +95,7 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
         onChange={(next) => { void onUpdate({ agent_join_approval: next }) }}
       />
 
-      <div style={settingsSectionLabelStyle}>{t('group.settings.sectionInvite')}</div>
+      <div className="gg-room-manage-section" style={settingsSectionLabelStyle}>{t('group.settings.sectionInvite')}</div>
       <SettingsToggleRow
         title={t('group.settings.inviteLink')}
         description={t('group.settings.inviteLinkDescription')}
@@ -93,15 +105,15 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
       />
 
 
-      <div style={settingsSectionLabelStyle}>{t('group.settings.sectionAgents')}</div>
+      <div className="gg-room-manage-section" style={settingsSectionLabelStyle}>{t('group.settings.sectionAgents')}</div>
       {/* @@@5856 / #5999 agent 数量线(含话题阈值)统一在群设置里管,❌ 回到成员面板。 */}
       <GroupAgentFloodSettings key={chatId} chatId={chatId} scope="group" />
 
-      <div style={settingsSectionLabelStyle}>{t('group.settings.sectionExternal')}</div>
+      <div className="gg-room-manage-section" style={settingsSectionLabelStyle}>{t('group.settings.sectionExternal')}</div>
       <SettingsNavRow title={t('group.webhooks.title')} testId="group-settings-webhooks" onClick={onOpenWebhooks}
         value={webhookCount === null ? <Unknown className="w-[4ch]" /> : webhookCount ? t('group.webhooks.navCount', { count: webhookCount }) : t('group.webhooks.navNone')} />
 
-      <div style={settingsSectionLabelStyle}>{t('group.settings.sectionMembers')}</div>
+      <div className="gg-room-manage-section" style={settingsSectionLabelStyle}>{t('group.settings.sectionMembers')}</div>
       <div style={settingsCenteredRowStyle}>
         <div style={settingsRowTitleStyle}>{t('group.settings.memberLimit')}</div>
         <div style={limitStyle}>
@@ -122,4 +134,5 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
       {limitInvalid ? <div role="alert" style={limitErrorStyle}>{t('group.settings.memberLimitError')}</div> : null}
     </>
   )
+  return mobile ? <div className="gg-room-manage">{content}</div> : content
 }

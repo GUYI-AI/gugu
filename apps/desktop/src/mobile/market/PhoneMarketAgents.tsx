@@ -75,7 +75,7 @@ export function PhoneMarketLocalAgents({ device }: { device: Device | null }) {
       onOpen={() => setOpenPi(true)} />}
     {openPi && user && <Sheet fullScreenMobile onClose={() => setOpenPi(false)} ariaLabel="Pi">
       <Pane paneRole="detail" mobile className="gg-settings-detail">
-        <PaneHeader mobile titleLevel="panel" title="Pi" leading={<IconButton size="lg"
+        <PaneHeader mobile data-phone-header-row="" titleLevel="panel" title="Pi" leading={<IconButton size="lg" data-phone-header-round=""
           aria-label={t('settings.back')} onClick={() => setOpenPi(false)}><ChevronLeft /></IconButton>} />
         <div className="gg-settings-body"><PhoneAgentHostControl ownerId={user.id} /></div>
       </Pane>
@@ -122,7 +122,7 @@ function AgentRows({ query, category, targets, installed, onOpen }: {
 function AgentPane({ name, onClose, children }: { name: string; onClose(): void; children: ReactNode }) {
   const { t } = useTranslation('main')
   return <Pane paneRole="detail" mobile className="gg-settings-detail">
-    <PaneHeader mobile titleLevel="panel" title={name} leading={<IconButton size="lg" shape="pill"
+    <PaneHeader mobile data-phone-header-row="" titleLevel="panel" title={name} leading={<IconButton size="lg" data-phone-header-round="" shape="pill"
       aria-label={t('settings.back')} onClick={onClose}><ChevronLeft /></IconButton>} />
     <div className="gg-settings-body phone-market">{children}</div>
   </Pane>

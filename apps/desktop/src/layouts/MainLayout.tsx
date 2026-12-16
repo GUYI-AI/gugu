@@ -37,7 +37,6 @@ import { MobileTabPager } from '@/mobile/MobileTabPager'
 import { navigateMobile } from '@/mobile/navigateMobile'
 import { PhoneLayer } from '@/mobile/PhoneLayer'
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
-import { PhoneMeButton } from '@/mobile/PhoneMeButton'
 import { PhonePartnersPage } from '@/mobile/partners/PhonePartnersPage'
 import { useAppActive, useReportChatOnScreen } from '@/lib/onScreenChat'
 import { useLinkNavigation } from '../hooks/useLinkNavigation'
@@ -621,12 +620,11 @@ function openAgentDraftFromContacts({
 }
 
 function selectShellTab(tab: SidebarTab, {
-  setSettingsSection, mobile, settingsLinkedRef, setSettingsPane, setActiveTab, setSettingsModalOpen,
+  setSettingsSection, mobile, setSettingsPane, setActiveTab, setSettingsModalOpen,
   shellTab, activeChatId, focusComposerForUserEntry,
 }: {
   setSettingsSection: SetState<ActiveSection>
   mobile: boolean
-  settingsLinkedRef: RefObject<boolean>
   setSettingsPane: SetState<'nav' | 'detail'>
   setActiveTab: ActiveTabSetter
   setSettingsModalOpen: SetState<boolean>
@@ -636,17 +634,8 @@ function selectShellTab(tab: SidebarTab, {
 }): void {
   if (tab === 'settings') {
     setSettingsSection('account')
-    // 手机上「我的」整屏推进来(owner 10-26,页头左上角自己的头像);桌面仍走设置弹窗
-    if (mobile) {
-      settingsLinkedRef.current = false
-      navigateMobile(() => {
-        setSettingsPane('nav')
-        setActiveTab('settings')
-      }, 'push')
-      return
-    }
-    setSettingsModalOpen(true)
-    return
+    if (!mobile) return setSettingsModalOpen(true)
+    setSettingsPane('nav')
   }
   setSettingsModalOpen(false)
   setActiveTab(tab)
@@ -718,7 +707,7 @@ type ShellView = {
   showSessionCreate: boolean
   phoneRootTab: SidebarTab
   watchParentTab: SidebarTab | null
-  externalContactId: string | undefined
+  externalContact: { id: string } | undefined
   openContactRequests: (tab: RequestsTab) => void
   setPartnersPushed: SetState<boolean>
   handleSwitchToChat: SwitchToChat
@@ -737,8 +726,6 @@ type ShellView = {
   addCustomModel: boolean
   setAddCustomModel: SetState<boolean>
   setSettingsSection: SetState<ActiveSection>
-  settingsLinkedRef: RefObject<boolean>
-  exitPhoneLayer: () => void
   chooseDmContact: boolean
   setChooseDmContact: SetState<boolean>
   contactsModal: boolean
@@ -753,8 +740,8 @@ type ShellView = {
 } & ReturnType<typeof useEmbeddedSessionPage> & ReturnType<typeof useQrScan> & ReturnType<typeof useShellLinkRoutes> & ReturnType<typeof useShellContactChatHandlers>
 
 function renderPagerChatList({
-  chatsAreBlocks, mobile, activeTab, showCreateSurface, chatListHidden, user,
-  selectTab, setSessionCreateOpen, shellTab, focusComposerForUserEntry, handleScan, openAgentCreateDraftFromContacts,
+  chatsAreBlocks, mobile, activeTab, showCreateSurface, chatListHidden,
+  setSessionCreateOpen, shellTab, focusComposerForUserEntry, handleScan, openAgentCreateDraftFromContacts,
   showSessionCreate, composerSlotRef, t,
 }: ShellView) {
   return (
@@ -769,7 +756,6 @@ function renderPagerChatList({
             <ChatListPanel
               mobile={mobile}
               hidden={chatListHidden}
-              headerLeading={mobile ? <PhoneMeButton user={user} onOpen={() => selectTab('settings')} /> : undefined}
               onChatSelected={() => {
                 // The conversation page brings its own slide (PhoneChatPage); a page transition here was only cancelled by it.
                 setSessionCreateOpen(false)
@@ -794,10 +780,35 @@ function renderPagerChatList({
   )
 }
 
+function renderPhoneSettingsPage({
+  activeTab, appDetail, clearAppDetail, addCustomModel, setAddCustomModel, settingsSection,
+  setSettingsSection, settingsPane, setSettingsPane, shellTab,
+}: ShellView) {
+  return (
+    <div className="flex min-h-0 flex-1" data-testid="mobile-settings-layer" data-open={activeTab === 'settings' || undefined}>
+      <SettingsPanel
+        mobile
+        inline
+        appDetail={appDetail}
+        onHandledAppDetail={clearAppDetail}
+        addCustomModel={addCustomModel}
+        onCustomModelDialogClose={() => setAddCustomModel(false)}
+        section={settingsSection}
+        onSectionChange={setSettingsSection}
+        pane={settingsPane}
+        onPaneChange={(next) => navigateMobile(() => {
+          setSettingsPane(next)
+          if (next === 'nav') shellTab.leaveSettingsLink()
+        }, next === 'nav' ? 'pop' : 'push')}
+      />
+    </div>
+  )
+}
+
 function renderPagerPages(view: ShellView) {
   const {
     mobile, activeTab, user, phoneChatShown, phoneRootTab, watchParentTab,
-    externalContactId, scanSeed, selectTab, setPartnersPushed, handleSwitchToChat, handleOpenGroupChat,
+    externalContact, scanSeed, setPartnersPushed, handleSwitchToChat, handleOpenGroupChat,
     settingsSection, settingsPane, setSettingsPane,
   } = view
   return {
@@ -812,10 +823,9 @@ function renderPagerPages(view: ShellView) {
         <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
           <PhonePartnersPage
             user={user}
-            active={activeTab === 'contacts' || (phoneChatShown && phoneRootTab === 'contacts') || (activeTab === 'tasks' && watchParentTab === 'contacts')}
-            externalContactId={externalContactId}
+            active={activeTab === 'contacts' || (activeTab === 'settings' && phoneRootTab === 'contacts') || (phoneChatShown && phoneRootTab === 'contacts') || (activeTab === 'tasks' && watchParentTab === 'contacts')}
+            externalContact={externalContact}
             scanSeed={scanSeed}
-            onOpenMe={() => selectTab('settings')}
             onPushedChange={setPartnersPushed}
             onSwitchToChat={handleSwitchToChat}
             onOpenGroupChat={handleOpenGroupChat}
@@ -823,8 +833,7 @@ function renderPagerPages(view: ShellView) {
         </div>
       </div>
     ),
-    // 桌面上 'settings' 落不到这里(下面那个 effect 改开设置弹窗);手机上「我的」是推进来的一层(见下)。
-    settings: !mobile && activeTab === 'settings' && (
+    settings: mobile ? renderPhoneSettingsPage(view) : activeTab === 'settings' && (
       <div key="settings" style={{ flex: 1, minWidth: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
         <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex' }}>
           <SettingsPanel
@@ -864,8 +873,7 @@ function renderShellChatPage({
 
 function renderPhoneShellLayers({
   mobile, activeTab, exitPhoneSessions, watchCreateRequest, watchCreateFromCurrentRoute, watchOpenRequest,
-  handleReturnToGroup, appDetail, clearAppDetail, addCustomModel, setAddCustomModel, settingsSection,
-  setSettingsSection, settingsPane, settingsLinkedRef, exitPhoneLayer, setSettingsPane,
+  handleReturnToGroup,
 }: ShellView) {
   return (
     mobile && (
@@ -882,25 +890,6 @@ function renderPhoneShellLayers({
               onOpenGroupChat={handleReturnToGroup}
             />
           </div>
-        </PhoneLayer>
-        {/* 「我的」:页头左上角自己的头像点进来;nav 层左上返回回列表首页,detail 再推一层。 */}
-        <PhoneLayer open={activeTab === 'settings'} testId="mobile-settings-layer">
-          <SettingsPanel
-            mobile
-            appDetail={appDetail}
-            onHandledAppDetail={clearAppDetail}
-            addCustomModel={addCustomModel}
-            onCustomModelDialogClose={() => setAddCustomModel(false)}
-            inline
-            section={settingsSection}
-            onSectionChange={setSettingsSection}
-            pane={settingsPane}
-            onPaneChange={(next) => {
-              if (next === 'nav' && settingsLinkedRef.current) { settingsLinkedRef.current = false; return exitPhoneLayer() }
-              navigateMobile(() => setSettingsPane(next), next === 'nav' ? 'pop' : 'push')
-            }}
-            onClose={exitPhoneLayer}
-          />
         </PhoneLayer>
       </>
     )
@@ -973,7 +962,7 @@ function renderShellBody(view: ShellView) {
           including a conversation entered from Partners. Resizing never reparents/remounts it. */}
       {renderShellChatPage(view)}
 
-      {/* 手机上推在「消息 / 伙伴」首页上的三层(owner 10-26,OpenDCAI/gugu#446):整屏、没有底栏,返回回到推它之前那一格。
+      {/* 手机项目页:整屏、没有底栏,返回回到推它之前那一格。
           常驻只藏(PhoneLayer):草稿、滚动位置、各自往下钻的层级都在,同从前它们是分页器里的一页。 */}
       {renderPhoneShellLayers(view)}
 
@@ -1025,7 +1014,7 @@ function renderDirectChatPicker({
 }
 
 function renderContactsDialog({
-  contactsModal, selectTab, pageUnderContacts, t, externalContactId, scanSeed,
+  contactsModal, selectTab, pageUnderContacts, t, externalContact, scanSeed,
   contactsSwitchToChat, contactsOpenGroupChat, openAgentCreateDraftFromContacts,
 }: ShellView) {
   return (
@@ -1034,7 +1023,7 @@ function renderContactsDialog({
         {/* The ✕ takes the modal's top-right corner (--pane-corner-reserve): headers at the edge and the drawer's close leave
             it that room (tokens.css, ContactsPageFrame). */}
         <div data-contacts-modal="" className="relative flex min-h-0 flex-1 flex-col [--pane-corner-reserve:calc(var(--control-h-lg)+var(--spacing-lg)+4px-var(--pane-pad-x))]">
-          <ContactsPanel externalContactId={externalContactId} mobile={false} scanSeed={scanSeed} onSwitchToChat={contactsSwitchToChat} onOpenGroupChat={contactsOpenGroupChat} onOpenAgentCreateDraft={openAgentCreateDraftFromContacts} />
+          <ContactsPanel externalContactId={externalContact?.id} mobile={false} scanSeed={scanSeed} onSwitchToChat={contactsSwitchToChat} onOpenGroupChat={contactsOpenGroupChat} onOpenAgentCreateDraft={openAgentCreateDraftFromContacts} />
           <ModalClose floating onClose={() => selectTab(pageUnderContacts.current)} />
         </div>
       </Sheet>
@@ -1051,6 +1040,7 @@ function renderPhoneAppSheet({
         <PaneHeader
           mobile
           divider
+          data-phone-header-row=""
           title={openedPhoneApp.name}
           leading={<RightPanelBackButton onBack={() => setOpenedPhoneApp(null)} />}
           actions={(
@@ -1243,7 +1233,7 @@ function useSessionCreateSurface(
 }
 
 function usePhoneShellVisibility({
-  mobile, user, shellRootRef, activeTab, pagerTab, phoneChatShown, phoneLayerOpen, partnersPushed, showCreateSurface,
+  mobile, user, shellRootRef, activeTab, pagerTab, settingsPane, phoneChatShown, phoneLayerOpen, partnersPushed, showCreateSurface,
 }: {
   mobile: boolean
   user: Pick<AuthUser, 'id'>
@@ -1253,17 +1243,19 @@ function usePhoneShellVisibility({
   phoneChatShown: boolean
   phoneLayerOpen: boolean
   partnersPushed: boolean
+  settingsPane: ShellView['settingsPane']
   showCreateSurface: boolean
 }) {
   // 手机上会话列表被打开的会话 / 全屏创建页整页盖住(隐藏不卸载)。
   const chatListHidden = mobile && (phoneChatShown || showCreateSurface)
-  // 底栏只在「消息 / 伙伴」两张列表首页(owner 10-26,#446):打开的对话、全屏创建页、推进来的一层(咕咕 / 项目 / 我的)都没有它,
-  // 返回一步回到有底栏的那层。列表页上键盘弹起时保留原锚点,由键盘盖住,❌ 跟着滚动 / 聚焦另外收放。
+  // 底栏只在消息、伙伴、我的三张首页出现。
+  // 列表页上键盘弹起时保留原锚点,由键盘盖住,❌ 跟着滚动 / 聚焦另外收放。
   // 横滑切 tab 用同一份判据(#6730):tab 栏在,点和滑都能换 tab;钻进全屏子页两样都不行 —— 横滑归子页所有,
   // 全屏创建页的出口只有左上返回箭头(#2525),横滑会把草稿连页一起掀掉。
   // An open conversation covers the list instead of replacing it: the bar stays mounted under it (inert), so it is already
   // there while the conversation slides off on Back, and is not removed mid-way through the slide in (owner 12-06).
   const tabBarMounted = mobile && !showCreateSurface && !phoneLayerOpen && !partnersPushed
+    && !(activeTab === 'settings' && settingsPane === 'detail')
   const tabBarVisible = tabBarMounted && !phoneChatShown
   useMobileShellDiagnostics(mobile, user.id, shellRootRef, { activeTab, pagerTab, mobilePane: phoneChatShown ? 'chat' : 'list', phoneLayerOpen, chatListHidden, tabBarVisible })
   return { chatListHidden, tabBarVisible, tabBarMounted }
@@ -1273,7 +1265,7 @@ function shellPagerState(
   mobile: boolean, activeTab: SidebarTab, phoneChatShown: boolean, phoneRootTab: SidebarTab, screenTab: SidebarTab,
 ) {
   const tabs = mobile ? MOBILE_TABS : SIDEBAR_TABS
-  // 手机上 'assistant' / 'tasks' / 'settings' 是推在列表首页上的一层(PhoneLayer,没有底栏);底下的分页器停在推它之前那一格,返回回到那里。
+  // 手机上 'assistant' / 'tasks' 是推在列表首页上的一层(PhoneLayer,没有底栏);底下的分页器停在推它之前那一格,返回回到那里。
   const phoneLayerOpen = mobile && !MOBILE_TABS.includes(activeTab)
   const pagerTab = phoneChatShown || phoneLayerOpen ? phoneRootTab : screenTab
   return { tabs, phoneLayerOpen, pagerTab }
@@ -1330,9 +1322,9 @@ function InnerLayout({
   // 手机的根 tab、会话页此刻开没开,都由 shellTab 推导(@@@phone-chat-layer);这里只读。
   const phoneRootTab = useSyncExternalStore(shellTab.subscribe, shellTab.root)
   const phoneChatShown = useSyncExternalStore(shellTab.subscribe, shellTab.chatShown)
-  const [externalContactId, setExternalContactId] = useState<string>()
+  const [externalContact, setExternalContact] = useState<{ id: string }>()
   useEffect(() => {
-    const open = (event: Event) => { setExternalContactId((event as CustomEvent<string>).detail); setActiveTab('contacts') }
+    const open = (event: Event) => { setExternalContact({ id: (event as CustomEvent<string>).detail }); setActiveTab('contacts') }
     window.addEventListener(UI_EVENTS.openContact, open)
     return () => window.removeEventListener(UI_EVENTS.openContact, open)
   }, [setActiveTab])
@@ -1344,8 +1336,6 @@ function InnerLayout({
   usePersonalUsageSync(user, effectsActive)
   // 手机上「我的」是推进来的一层(owner 10-26:页头左上角自己的头像进),nav / detail 两层都没有底栏;桌面走设置弹窗。
   const [settingsPane, setSettingsPane] = useState<'nav' | 'detail'>('nav')
-  // 手机上从别处直达设置的某一格(openSettingsSection):进来的是那一格,返回就退出「我的」,❌ 先落到没进过的设置首页。
-  const settingsLinkedRef = useRef(false)
   const [watchCreateRequest, setWatchCreateRequest] = useState(0)
   const [watchCreateFromCurrentRoute, setWatchCreateFromCurrentRoute] = useState(false)
   // 手机上群输入框的「新任务」:与 watchCreateRequest 一起递进去,null = 不进群。
@@ -1400,7 +1390,7 @@ function InnerLayout({
     openSender: (target, sourceChatId, beside) => handleSwitchToChat(target, undefined, sourceChatId, !beside, beside),
     openSettings: section => openSettingsSection(section),
   })
-  // 手机底栏的格子:「消息 / 伙伴」(owner 10-26,#446);桌面壳不变。
+  // 手机底栏的格子:「消息 / 伙伴 / 我的」;桌面壳不变。
   // 引用要稳:分页器按它定位(useLayoutEffect 依赖 tabs),每次渲染换一个新数组就会在滑动 / 吸附途中被未读数一类的更新拽回当前页。
   const team = useTeamSession()
   const { tabs, phoneLayerOpen, pagerTab } = shellPagerState(mobile, activeTab, phoneChatShown, phoneRootTab, screenTab)
@@ -1431,14 +1421,14 @@ function InnerLayout({
   const { toast } = useToast()
   const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(activeTab, setActiveTab, toast, t)
 
-  const openSettingsSection = useOpenSettingsSection({ mobile, setActiveTab, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel, settingsLinkedRef })
+  const openSettingsSection = useOpenSettingsSection({ mobile, linkSettings: shellTab.linkSettings, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel })
 
   const selectTab = useCallback((tab: SidebarTab) => selectShellTab(tab, {
-    setSettingsSection, mobile, settingsLinkedRef, setSettingsPane, setActiveTab, setSettingsModalOpen,
+    setSettingsSection, mobile, setSettingsPane, setActiveTab, setSettingsModalOpen,
     shellTab, activeChatId, focusComposerForUserEntry,
   }), [setActiveTab, shellTab, activeChatId, focusComposerForUserEntry, mobile])
   const openContactRequests = useCallback((tab: RequestsTab) => {
-    setExternalContactId(undefined)
+    setExternalContact(undefined)
     shellTab.setChatFrom(null)
     openScanRoute({ nav: 'new_requests', tab })
   }, [openScanRoute, shellTab])
@@ -1448,9 +1438,9 @@ function InnerLayout({
 
   useRememberedAssistantTab(activeTab, setActiveTab)
   const { chatListHidden, tabBarVisible, tabBarMounted } = usePhoneShellVisibility({
-    mobile, user, shellRootRef, activeTab, pagerTab, phoneChatShown, phoneLayerOpen, partnersPushed, showCreateSurface,
+    mobile, user, shellRootRef, activeTab, pagerTab, settingsPane, phoneChatShown, phoneLayerOpen, partnersPushed, showCreateSurface,
   })
-  // 手机上四个 tab 页常驻在分页器里,横滑时相邻页整页可见 ⇒ 离开的 tab 回到它的根上(与从前「切走即卸载、
+  // 手机上三个 tab 页常驻在分页器里,横滑时相邻页整页可见 ⇒ 离开的 tab 回到它的根上(与从前「切走即卸载、
   // 回来是根」同一个结果),拖过去看到的总是那个 tab 的浏览层。会话页随根 tab 收起(lib/shellTab),联系人页按 activeTab 复位。
   // 「我的」连 section 一起复位:手机设置由壳受控,离开时回到 account,
   // 再次直达 account(充值)也能覆盖面板里上次看的页,不依赖不同 section 才换 key。
@@ -1512,11 +1502,11 @@ function InnerLayout({
     selectTab, pendingRequestCount, sessionHostAvailable, screenTab, tabs, pagerTab,
     phoneLayerOpen, phoneChatShown, tabBarVisible, tabBarMounted, chatsAreBlocks, activeTab, showCreateSurface,
     chatListHidden, setSessionCreateOpen, shellTab, focusComposerForUserEntry, openAgentCreateDraftFromContacts, showSessionCreate,
-    phoneRootTab, watchParentTab, externalContactId, openContactRequests,
+    phoneRootTab, watchParentTab, externalContact, openContactRequests,
     setPartnersPushed, handleSwitchToChat, settingsSection,
     settingsPane, setSettingsPane, phoneChatPage, activeChatId, leavePhoneChat, shownChatId,
     chatOpenNonce, exitPhoneSessions, watchCreateRequest, watchCreateFromCurrentRoute, watchOpenRequest, addCustomModel,
-    setAddCustomModel, setSettingsSection, settingsLinkedRef, exitPhoneLayer, chooseDmContact, setChooseDmContact,
+    setAddCustomModel, setSettingsSection, chooseDmContact, setChooseDmContact,
     contactsModal, pageUnderContacts, settingsModalOpen, setSettingsModalOpen, openSettingsSection, openedPhoneApp,
     setOpenedPhoneApp, openChatBlock, setActiveChatId, sessionSlotRef, composerSlotRef, emdashFrameHomeRef,
     scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan, appDetail,

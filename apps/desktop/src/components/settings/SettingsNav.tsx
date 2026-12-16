@@ -190,14 +190,16 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
   return (
     // @@@ui-ruler 设置导航比会话列表窄是合理的(216 vs 240 --nav-col-w,#7333 视觉规范),但仍是同一把尺子的产物 —— 用
     // calc() 从 token 派生而不是裸写,窄多少一目了然,--nav-col-w 变了这里跟着变。
-    <Pane paneRole="nav" mobile={mobile} className="gg-settings-nav-pane">
+    <Pane paneRole="nav" mobile={mobile} className="gg-settings-nav-pane" data-testid={mobile ? "phone-settings-me" : undefined}>
       <PaneHeader
         title={navTitle}
+        titleLevel={mobile ? 'page' : undefined}
         mobile={mobile}
         className="gg-settings-nav-header"
+        data-phone-header-row={mobile ? "" : undefined}
         leading={mobile && onBack ? (
           // @@@1787 手机导航规范(owner):出口=左上返回箭头(✗ 只留桌面)
-          <IconButton size="lg" aria-label={t('settings.back')} onClick={onBack}>
+          <IconButton size="lg" data-phone-header-round="" aria-label={t('settings.back')} onClick={onBack}>
             <ChevronLeft />
           </IconButton>
         ) : undefined}

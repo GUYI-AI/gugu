@@ -1,3 +1,4 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useEffect, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
@@ -5,9 +6,9 @@ import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { Switch } from '../ui/Switch'
 import { ChatNotificationLevelControl } from './ChatNotificationLevelControl'
 import { SettingsPageHead } from './groupSettingsUi'
-import { managementSettingsRowStyle, settingsMobileBodyStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
+import { settingsMobileBodyStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { groupPanelError } from './groupPanelError'
-import { Bell, Pin } from '@/lib/icons'
+import { Bell, BellOff, Pin } from '@/lib/icons'
 import { DetailsList, DetailsRow, DetailsSegmented, DetailsSwitch } from '../details/DetailsParts'
 
 // @@@6418 会话管理动作(通知 / 置顶;查找聊天记录只在页头「…」里,❌ 这里再放一份)。单聊和群聊的设置抽屉共用这一份 ——
@@ -16,7 +17,7 @@ interface ChatManagementActionsProps {
   activeChat: ChatItem
   onSetNotificationLevel: (level: NotificationLevel) => Promise<void>
   onTogglePinned: (pinned: boolean) => Promise<void>
-  appearance: 'settings' | 'details'
+  appearance: 'settings' | 'details' | 'card'
 }
 
 /** The phone settings header, scrolling body and chat controls are the same for every conversation. */
@@ -28,10 +29,10 @@ export function PhoneChatDetails({ children, onClose, scrollRef, footer, ...acti
 }) {
   const { t } = useTranslation('messaging')
   return <>
-    <SettingsPageHead title={t(actions.activeChat.kind === 'group' ? 'header.groupInfoAndSettings' : 'chatArea.settings.conversation')} onClose={onClose} mobile />
-    <div ref={scrollRef} style={settingsMobileBodyStyle}>
+    <SettingsPageHead title={t(actions.activeChat.kind === 'group' ? 'header.groupInfoAndSettings' : 'chatArea.settings.conversation')} onClose={onClose} mobile phoneTopic={actions.activeChat.kind === 'topic'} />
+    <div ref={scrollRef} data-phone-details={actions.activeChat.kind} style={settingsMobileBodyStyle}>
       {children}
-      <div style={settingsSectionLabelStyle}>{t('group.settings.sectionChat')}</div>
+      <div className="gg-room-section-heading" style={settingsSectionLabelStyle}>{t('group.settings.sectionChat')}</div>
       <ChatManagementActions {...actions} appearance="settings" />
       {footer}
     </div>
@@ -43,13 +44,6 @@ const ERROR_STYLE: CSSProperties = {
   padding: '7px 8px', borderRadius: 'var(--radius-document)',
   background: 'var(--danger-tint)', color: 'var(--danger-fg)', fontSize: 'var(--font-caption)', lineHeight: '15px',
 }
-// 通知档位那一行:三段控件不收缩,标签 + 控件放不进一行(英文、窄抽屉)时控件整块换到下一行、仍贴右 ——
-// ❌ 撑宽这一行,那会让外层滚动容器出横向滚动条。标签的 auto 右边距在一行时把控件推到行尾。
-const WRAP_ROW: CSSProperties = { flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: 16, rowGap: 8 }
-const WRAP_ROW_LABEL_STYLE: CSSProperties = { marginRight: 'auto' }
-const PIN_ROW = { ...managementSettingsRowStyle, cursor: 'default' }
-const NOTIFICATION_ROW = { ...PIN_ROW, ...WRAP_ROW }
-
 const NOTIFICATION_LEVELS: readonly NotificationLevel[] = ['all', 'important', 'none']
 
 export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTogglePinned, appearance }: ChatManagementActionsProps) {
@@ -83,6 +77,22 @@ export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTo
       })
       .finally(() => setPinning(false))
   }
+  if (appearance === 'card') {
+    const notify = notificationLevel !== 'none'
+    return <>
+      <div className="gg-room-shortcuts">
+        <ButtonPrimitive type="button" role="switch" aria-checked={notify} disabled={settingNotificationLevel}
+          onClick={() => setLevel(notify ? 'none' : 'all')}>
+          {notify ? <Bell /> : <BellOff />}{t('conversationCard.notifications')}
+        </ButtonPrimitive>
+        <ButtonPrimitive type="button" role="switch" aria-checked={Boolean(activeChat.is_pinned)} disabled={pinning}
+          onClick={() => setPinned(!activeChat.is_pinned)}>
+          <Pin />{t('chatArea.management.pin')}
+        </ButtonPrimitive>
+      </div>
+      {actionError && <div role="alert" style={errorStyle}>{actionError}</div>}
+    </>
+  }
   // 第 16 版详情(设计稿「聊天」那一组):消息通知三档、置顶对话,同一组处理,只是画法不同。
   if (appearance === 'details') return (
     <DetailsList>
@@ -98,16 +108,16 @@ export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTo
   return (
     <div style={COLUMN_STYLE}>
       {actionError ? <div role="alert" style={errorStyle}>{actionError}</div> : null}
-      <div style={NOTIFICATION_ROW}>
-        <span style={WRAP_ROW_LABEL_STYLE}>{t('chatArea.management.notifications')}</span>
+      <div className="gg-room-notification">
+        <span>{t('conversationCard.notifications')}</span>
         <ChatNotificationLevelControl
           value={notificationLevel}
           busy={settingNotificationLevel}
           onSelect={setLevel}
         />
       </div>
-      <div style={PIN_ROW}>
-        <span>{t('chatArea.management.pin')}</span>
+      <div className="gg-room-pin">
+        <span><Pin size={20} aria-hidden />{t('chatArea.management.pin')}</span>
         {/* @@@3079 Switch 原语:同一套 --switch-* token、hover/focus-visible/disabled 齐全、
             prefers-reduced-motion 下自动静止。 */}
         <Switch

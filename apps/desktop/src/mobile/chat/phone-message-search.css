@@ -1,5 +1,5 @@
 /* The native phone shell also runs on wide iPads. Its chrome follows the shell, not a width breakpoint. */
-[data-phone-message-search] [data-testid='global-search'] {
+[data-phone-message-search] [data-global-search-scope] {
   height: 100%;
   min-height: 0;
   max-height: none;
@@ -7,3 +7,186 @@
 
 [data-phone-message-search] [data-search-close] { display: block; }
 [data-phone-message-search] [data-search-keyboard-hints] { display: none; }
+
+[data-phone-message-search] [data-global-search-scope='everywhere'] > :first-child {
+  padding: 4px 8px 4px 16px;
+  height: auto;
+  min-height: 52px;
+  gap: 4px;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] > :first-child > div {
+  height: 40px;
+  gap: 4px;
+  padding-inline: 12px;
+  background: var(--muted);
+  border-radius: 20px;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-search-query] {
+  min-width: 36px;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-search-close] {
+  margin: 0;
+  padding: 0 12px;
+  min-height: 44px;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  font-weight: 500;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] > [role='listbox'] {
+  padding: 4px 20px max(32px, env(safe-area-inset-bottom));
+  overflow-x: hidden;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-section-label:has(+ .gg-global-search-types) {
+  padding: 7px 0 0;
+  color: var(--fg);
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 600;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-global-search-types {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  gap: 0;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick] {
+  min-height: 52px;
+  gap: 12px;
+  padding: 8px 0;
+  font-weight: 500;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  color: var(--fg);
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick] > span {
+  width: 20px;
+  height: 20px;
+  background: transparent;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick] svg { width: 20px; height: 20px; }
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick] > span {
+  color: var(--text-secondary);
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick='mention'] > span {
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick='mention'] svg {
+  width: 13px;
+  height: 13px;
+}
+
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-global-search-recent {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0 0;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-global-search-recent > div {
+  padding: 0 4px 8px 0;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  color: var(--muted-fg);
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-global-search-recent-clear {
+  min-height: 44px;
+  margin: 0;
+  color: var(--fg);
+  font-weight: 500;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-global-search-recent > button {
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 500;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-global-search-recent > button svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--muted-fg);
+}
+
+/* The conversation scope and author chips share this field with the query.
+   The other search entry points own their own layouts. */
+[data-phone-conversation-search] [data-testid='global-search'] > :has(> [data-search-close]) {
+  gap: 4px;
+  height: auto;
+  padding: 4px 8px 4px 16px;
+}
+[data-phone-conversation-search] [data-search-close] {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: .75rem;
+  line-height: 1rem;
+  font-weight: 500;
+}
+[data-phone-conversation-search] div:has(> [data-testid='global-search-input']) {
+  height: 40px;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+[data-phone-conversation-search] [data-testid='global-search-input'] {
+  flex: 1;
+  min-width: 36px;
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+[data-phone-conversation-search] [data-testid='global-search'] > :first-child > div > span:has(> button[aria-label]) {
+  min-width: 40px;
+  max-width: 46%;
+  flex-shrink: 1;
+  font-size: .75rem;
+  line-height: 1rem;
+  font-weight: 500;
+}
+
+[data-phone-conversation-search] [data-testid='global-search-quick'] button[data-quick] {
+  min-height: 52px;
+  gap: 12px;
+  padding-inline: 16px;
+  font-size: .9375rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+[data-phone-conversation-search] [data-testid='global-search-quick'] button[data-quick] > span {
+  width: 20px;
+  height: 20px;
+  background: transparent;
+  color: var(--muted-fg);
+}
+
+
+/* The heading is informational; the member/date buttons already precede
+   type buttons in the DOM and keep their keyboard order. */
+[data-phone-conversation-search] [role='listbox']:has(> [data-testid='global-search-quick']) {
+  display: flex;
+  flex-direction: column;
+}
+[data-phone-conversation-search] [data-testid='global-search-quick'] { display: contents; }
+[data-phone-conversation-search] [role='listbox'] > :where(*) { order: 4; }
+[data-phone-conversation-search] [data-testid='global-search-quick'] > span { order: 3; }
+[data-phone-conversation-search] [data-testid='global-search-quick'] > span:has(> :is([data-quick='member'], [data-quick='date'])) { order: 1; }
+[data-phone-conversation-search] [role='listbox'] > [data-slot='section-label']:has(+ [data-testid='global-search-quick']) {
+  order: 2;
+  min-height: 28px;
+  padding: 4px 12px;
+  color: var(--muted-fg);
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+}
+[data-phone-conversation-search] [data-testid='global-search-quick'] button[data-quick] {
+  gap: 8px;
+  padding-inline: 16px;
+  font-weight: 500;
+}
+[data-phone-conversation-search] [role='listbox']:has(> [data-testid='global-search-quick']) { padding-block-start: 12px; }

@@ -3,7 +3,7 @@ import { PhoneSessionSidebarControls } from '../../mobile/chat/PhoneSessionSideb
 import { usePhoneSessionSidebar } from '../../mobile/chat/usePhoneSessionSidebar'
 import { PhoneSessionBrowser, PHONE_SESSION_BROWSER } from './PhoneSessionBrowser'
 import { PhoneLiveWindowConversation, PhoneLiveWindowSurface } from './PhoneLiveWindowConversation'
-import { PhoneLiveWindowTitle } from './PhoneLiveWindowTitle'
+import { PhoneLiveWindowControl, PhoneLiveWindowTitle } from './PhoneLiveWindowTitle'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import type { FirstPrompt } from './use-timeline-session'
 import { observer } from 'mobx-react-lite'
@@ -95,7 +95,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const { t: tc } = useTranslation('common')
   const chatSummaries = useChatSummaries()
   const mobile = useMobileShell()
-  const sidebar = usePhoneSessionSidebar({ sessionId: session.conversationId, entry: innerSidebarEntry ?? null })
+  const sidebar = usePhoneSessionSidebar({ sessionId: session.conversationId, directChatId: mobile ? session.chatId : null, entry: innerSidebarEntry ?? null })
   const { label: machineLabel } = useMachineLabel()
   const phoneHost = isPhoneDevice(device)
   const networkOnline = useNetworkOnline()
@@ -259,7 +259,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 
   if (appKind && appKind !== PHONE_SESSION_BROWSER) {
     return (
-      <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} bodyFill>
+      <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} phoneHeaderRow bodyFill>
         <SessionAppFrame kind={appKind} device={device} session={{ id: session.conversationId, ...(session.projectId ? { projectId: session.projectId } : {}), ...(session.bornInChatId ? { chatId: session.bornInChatId } : {}) }} />
       </AgentWatchScreen>
     )
@@ -274,11 +274,12 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       {...sessionHeader}
       centeredHeader={centeredHeader}
       titleLeading={centeredHeader ? undefined : sessionHeader.titleLeading}
-      title={<PhoneLiveWindowTitle name={shownName} live={live} />}
+      title={<PhoneLiveWindowTitle name={shownName} />}
       subtitle={headerSubtitle}
       onBack={appKind === PHONE_SESSION_BROWSER ? () => setAppKind(null) : onBack}
       testId="agent-watch-timeline-page"
       actions={headerActions}
+      phoneHeaderRow
       bodyFill
     >
       {connection === 'device_offline' && <DeviceOfflineHelp name={machineLabel(device)} />}
@@ -293,7 +294,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       {(
         <SessionConversation
           permissionsInWork={mobile}
-          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || sending || pendingSends.length > 0 || cancelling} /> : undefined} /> : undefined}
+          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || sending || pendingSends.length > 0 || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}
           harness={session.harness}

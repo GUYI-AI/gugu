@@ -189,9 +189,9 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   // The list's head: the phone's says the way back to its chats (the list takes their place); the desktop's popover names
   // itself, and Esc, a click outside or the bell again close it.
   const list = (head: ReactNode) => <>
-    <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2">
+    <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2" data-phone-notification-controls={mobile ? '' : undefined}>
       {head}
-      {notificationCount > 0 && <Button size="sm" variant="ghost" data-testid="notification-mark-all-read" disabled={marking > 0} onClick={markAll}>{t('chatList.markAllRead', { ns: 'messaging' })}</Button>}
+      {notificationCount > 0 && <Button size="sm" variant="ghost" data-phone-notification-pill={mobile ? '' : undefined} data-testid="notification-mark-all-read" disabled={marking > 0} onClick={markAll}>{t('chatList.markAllRead', { ns: 'messaging' })}</Button>}
     </div>
     {showEmpty ? <div className="grid min-h-0 flex-1 place-items-center px-4 pb-4" data-testid="notification-list">
       <PaneEmptyState art={<Illustration name="no-notifications" className={mobile ? 'w-[104px]' : 'w-[88px]'} />} caption={t('settings.general.notificationsEmpty.title', { ns: 'main' })} hint={t('settings.general.notificationsEmpty.hint', { ns: 'main' })} />
@@ -212,7 +212,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     const active = slots?.getSlotLabel?.(key) === 'active'
     if (key.startsWith(NOTIFICATION_TOGGLE_SLOT_PREFIX)) {
       if (!active) return null
-      const bell = <IconButton size="md" tone={element.dataset.tone === 'strong' ? 'strong' : undefined} aria-label={title} aria-pressed={mobile ? open : undefined} on={open} data-testid="notification-toggle"
+      const bell = <IconButton size="md" tone={element.dataset.tone === 'strong' ? 'strong' : undefined} aria-label={title} aria-pressed={mobile ? open : undefined} on={open} data-phone-header-round={mobile ? '' : undefined} data-testid="notification-toggle"
         onClick={mobile ? () => setSidebarNotificationsOpen(!open) : undefined}><Bell /></IconButton>
       // The desktop's list pops beside the bell, the app's popover like any other; the phone's takes the chat list's place.
       return createPortal(<span className="relative inline-flex">
@@ -229,9 +229,9 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     }
     if (!key.startsWith(NOTIFICATION_LIST_SLOT_PREFIX) || !open || !active) return null
     return createPortal(list(
-      <Button size="sm" variant="ghost" className="-ml-2 gap-1 font-medium text-[var(--fg)]" data-testid="notification-back"
+      <Button size="sm" variant="ghost" data-phone-notification-pill="" data-testid="notification-back"
         aria-label={t('chatArea.backToList', { ns: 'messaging' })} title={t('chatArea.backToList', { ns: 'messaging' })} onClick={() => setSidebarNotificationsOpen(false)}>
-        <ChevronLeft className="size-4" />{t('shell.chats', { ns: 'main' })}
+        <ChevronLeft size={16} />{t('shell.chats', { ns: 'main' })}
       </Button>), element, key)
   })}</>
 })

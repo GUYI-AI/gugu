@@ -208,6 +208,8 @@ const STRINGS = {
     kind_other: '其他',
     kinds: '按类型',
     sort: '排序',
+    createMenu: '新建',
+    searchMenu: '搜索',
     sort_recent: '最近',
     sort_name: '名称',
     sort_size: '大小',
@@ -473,6 +475,8 @@ const STRINGS = {
     kind_other: 'Other',
     kinds: 'By kind',
     sort: 'Sort',
+    createMenu: 'New',
+    searchMenu: 'Search',
     sort_recent: 'Recent',
     sort_name: 'Name',
     sort_size: 'Size',
@@ -753,9 +757,15 @@ function watchHere(ctx, roots) {
   state.unwatch = watching.length ? () => watching.forEach((stop) => stop()) : null
 }
 
+const phoneChatFilePreview = (ctx = state.ctx) => Boolean(ctx?.file?.chat && ctx.viewState?.phoneChatFilePreview === true)
+
+const phoneGroupFolderMenu = (ctx = state.ctx) => ctx?.chat?.kind === 'group' && !ctx.file && ctx.viewState?.phoneGroupFolderMenu === true
+
 async function applyContext(ctx) {
   const previous = state.ctx
   state.ctx = ctx
+  document.body.classList.toggle('phone-chat-text-preview', phoneChatFilePreview(ctx))
+  document.body.classList.toggle('phone-group-folder-menu', phoneGroupFolderMenu(ctx))
   hearOpenInApps()
   hearTerminalOffers()
   const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
@@ -854,7 +864,8 @@ function renderChrome() {
   $('page-back').title = back
   $('page-back').setAttribute('aria-label', back)
   // Nothing to go back to on screen (the conversation is beside it): no button that does nothing.
-  $('page-back').hidden = !state.ctx?.navigation?.canBack
+  $('page-back').hidden = !phoneChatFilePreview() && !state.ctx?.navigation?.canBack
+  renderPhoneTextActions()
   $('select-files').textContent = state.selecting || state.picked.size ? t.pickDone : t.pick
   renderTools()
   $('new-label').textContent = t.new
@@ -1480,10 +1491,12 @@ function machineOf(storedOn) {
 
 // The kinds (全部 / 文档 / 图片和视频 / 其他), the order and the view, above the list (kept on this device); under them the
 // filters this list has something to pick by (上传者; 存放 where a file stays on a machine; 保留方式 where one has a cloud copy).
+const canAddHere = () => canWriteHere() && !(inWorkspace() && state.listError)
+
 function renderTools() {
   const t = state.t
   // A folder that cannot be read now has nowhere to put anything.
-  const canAdd = canWriteHere() && !(inWorkspace() && state.listError)
+  const canAdd = canAddHere()
   $('new-doc').hidden = !canAdd
   $('place-switch').setAttribute('aria-label', t.title)
   // Only one place here (a chat with no computer): nothing to switch between, so no switch.
@@ -1581,14 +1594,18 @@ function setSort(sort) {
   renderList()
 }
 
-function sortMenu() {
+function folderSortItems() {
   const t = state.t
   const filters = filterItems(state.ofKind ?? [], new Date(Date.now()))
-  toggleMenu($('sort'), [...SORTS.map((sort) => ({
+  return [...SORTS.map((sort) => ({
     text: t[`sort_${sort}`],
     checked: state.sort === sort,
     run: () => setSort(sort),
-  })), ...(filters.length ? [{ separator: true }, ...filters] : [])])
+  })), ...(filters.length ? [{ separator: true }, ...filters] : [])]
+}
+
+function sortMenu() {
+  toggleMenu($('sort'), folderSortItems())
 }
 
 // Where the list is: the way up and each folder from the top; a press goes there, a dropped file moves there. A computer's
@@ -1699,7 +1716,8 @@ function showSearch(open, focus = open) {
 function closeSearch(pressed = false) {
   if (state.filter) setFilterText('')
   showSearch(false)
-  $('search-toggle').focus({ focusVisible: !pressed })
+  const target = phoneGroupFolderMenu() ? $('file-list').closest('aside') : $('search-toggle')
+  target?.focus({ focusVisible: !pressed })
 }
 
 function setFilterText(text) {
@@ -3533,6 +3551,23 @@ function showSourceState(current) {
   current.noteShown = !!note
 }
 
+function folderAddItems() {
+  return inWorkspace() ? makeHereItems()
+    : [[state.t.newDoc, () => startCreate('document')], [state.t.newFolder, createFolder], { text: state.t.upload, disabled: state.uploading, run: () => uploadFiles() },
+      { separator: true }, { text: state.t.folderRules, run: () => showRulesDialog() }]
+}
+
+function showPhoneGroupFolderMenu() {
+  if (!phoneGroupFolderMenu() || !canRead() || state.picked.size || state.selecting) return
+  const toolbar = $('place-switch').parentElement
+  const { right, top } = toolbar.getBoundingClientRect()
+  toggleMenu(toolbar, [
+    { text: state.t.searchMenu, run: () => showSearch(true) },
+    { text: state.t.sort, children: folderSortItems() },
+    ...(canAddHere() ? [{ text: state.t.createMenu, children: folderAddItems() }] : []),
+  ], { point: { x: right - 8, y: top + 4 } })
+}
+
 /** The host's question about a tab, answered by saying again whether it holds anything unsaved (extension-tab-provider). */
 async function answerAboutTab(commandId) {
   const [, action, tabId] = /^gugu\.file\.(save|discard):(.+)$/.exec(commandId) ?? []
@@ -4565,6 +4600,24 @@ function showDocMessage(message) {
   showEntry(null)
 }
 
+function renderPhoneTextActions() {
+  const entry = phoneChatFilePreview() ? state.shown : null
+  const meta = $('phone-text-meta')
+  const extension = entry && /\.([A-Za-z0-9]{1,8})$/.exec(entry.name)?.[1]?.toUpperCase()
+  document.body.classList.toggle('phone-chat-plain-text', extension === 'TXT')
+  meta.textContent = entry ? [extension, sizeOf(entry.size)].filter(Boolean).join(' · ') : ''
+  meta.hidden = !meta.textContent
+  for (const [id, label, visible] of [
+    ['phone-text-share', state.t.forward, !!entry && canForward()],
+    ['phone-text-download', state.t.download, !!entry],
+  ]) {
+    const button = $(id)
+    button.hidden = !visible
+    button.title = label
+    button.setAttribute('aria-label', label)
+  }
+}
+
 function showEntry(entry) {
   state.shown = entry
   renderChrome()
@@ -5114,9 +5167,7 @@ function start() {
   $('search-toggle').onclick = (event) => ($('search').hidden ? showSearch(true) : closeSearch(event.detail > 0))
   $('page-back').onclick = () => navigate(-1)
   // Upload is one of what 「+」 adds here (owner 11-10: no button of its own beside it).
-  $('new-doc').onclick = () => toggleMenu($('new-doc'), inWorkspace() ? makeHereItems()
-    : [[state.t.newDoc, () => startCreate('document')], [state.t.newFolder, createFolder], { text: state.t.upload, disabled: state.uploading, run: () => uploadFiles() },
-      { separator: true }, { text: state.t.folderRules, run: () => showRulesDialog() }])
+  $('new-doc').onclick = () => toggleMenu($('new-doc'), folderAddItems())
   $('empty-upload').onclick = () => (inWorkspace() ? pickUpload() : uploadFiles())
   // The computer's files dropped on the list: into the folder on screen (a folder's row takes them itself, dropOnto).
   const listPane = $('file-list').parentElement
@@ -5141,6 +5192,8 @@ function start() {
   $('rules-dialog').addEventListener('keydown', (event) => {
     if (event.key === 'Escape') closeRulesDialog()
   })
+  $('phone-text-share').onclick = () => { if (state.shown && canForward()) void forwardEntries([state.shown]) }
+  $('phone-text-download').onclick = () => { if (state.shown) void downloadEntry(state.shown) }
   $('doc-title').ondblclick = () => {
     if (state.shown && canRename(state.shown)) startRename($('doc-title'), state.shown)
   }
@@ -5201,7 +5254,10 @@ function start() {
       applyMarks()
     })
   }
-  gugu.onCommand?.((id) => void answerAboutTab(id))
+  gugu.onCommand?.((id) => {
+    if (id === 'gugu.workspace.phone-folder-menu') showPhoneGroupFolderMenu()
+    else void answerAboutTab(id)
+  })
   window.addEventListener('pagehide', () => { for (const one of [state.current, ...state.parked.values()]) one?.source?.flush() })
   gugu.onLink(goTo)
   setMode(state.mode)

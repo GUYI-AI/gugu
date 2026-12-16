@@ -1,3 +1,5 @@
+import { ChevronRight } from '@/lib/icons'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { messageForUser } from '@/lib/userFacingError';
 import { platform } from '@/platform'
 import { SessionSettingsSection } from '../sessionpage/SessionSettingsSection'
@@ -60,10 +62,15 @@ function ProvidedModels() {
   const { t } = useTranslation('settings')
   const { translate } = useSessionMessages()
   const [open, setOpen] = useState(false)
+  const mobile = useMobileShell()
   return <>
-    <ModelProviderRow icon={<img src={publicAssetPath('/assets/app/gugu-icon-small.png')} alt="" />}
+    {mobile ? (
+      <SettingsRow data-testid="settings-model-provided-manage" title={t('model.providerName')}
+        aria-label={translate('customModels.manageConnectionModels')} onClick={() => setOpen(true)}
+        control={<><span className="gg-settings-row-value">{t('model.providedDescription')}</span><ChevronRight size={16} aria-hidden className="gg-settings-row-chevron" /></>} />
+    ) : <ModelProviderRow icon={<img src={publicAssetPath('/assets/app/gugu-icon-small.png')} alt="" />}
       name={t('model.providerName')} description={t('model.providedDescription')} manageLabel={translate('customModels.manageConnectionModels')}
-      onManage={() => setOpen(true)} manageTestId="settings-model-provided-manage" />
+      onManage={() => setOpen(true)} manageTestId="settings-model-provided-manage" />}
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="gg-model-dialog gg-provided-model-dialog sm:max-w-[480px]" data-testid="settings-model-provided-dialog">
         <DialogHeader><DialogTitle>{t('model.provided')}</DialogTitle></DialogHeader>
