@@ -71,7 +71,7 @@ export type FoldCheckpoint = {
   /** Pictures of the tail's tool calls, left in the record: item id → their places. */
   readonly images: readonly (readonly [string, readonly RecordImageRef[]])[];
   /** Pictures of the journal turns, left in the journal: item id → their places in it, whichever file it is now (`journalImages`). */
-  readonly journalImages?: readonly (readonly [string, readonly JournalImagePlace[]])[];
+  readonly journalImages: readonly (readonly [string, readonly JournalImagePlace[]])[];
   /** The journal was folded without the record, which its agent had not written yet (`TurnFoldDeps.journalPrimary`). */
   readonly recordAbsent?: true;
 };
@@ -664,7 +664,7 @@ export class TurnFold {
     this.agentSeen = new Set();
     for (const agent of this.parser.agents) for (const step of agent.steps ?? []) this.agentSeen.add(step.id);
     this.archivedImages = new Map(checkpoint.images);
-    this.journalImages = new Map(checkpoint.journalImages ?? []);
+    this.journalImages = new Map(checkpoint.journalImages);
   }
 
   private apply(entries: RecordEntry[], size = 0): void {

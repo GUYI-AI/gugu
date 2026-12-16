@@ -152,10 +152,15 @@ export async function readCheckpoint(file: string, warn?: (message: string) => v
     warn?.('checkpoint not resumed, journal rewritten: reading from the start');
     return null;
   }
+  let version: unknown = null;
   try {
     const parsed = JSON.parse(raw) as FoldCheckpoint;
     if (parsed && typeof parsed === 'object' && parsed.version === FOLD_CHECKPOINT_VERSION) return parsed;
+    if (parsed && typeof parsed === 'object') version = parsed.version;
   } catch { /* removed below */ }
+  // After an upgrade every session folds once from the start: said, never silently.
+  warn?.(version === null ? 'checkpoint not resumed, it does not parse: reading from the start'
+    : `checkpoint not resumed, written by version ${String(version)} (this build reads ${FOLD_CHECKPOINT_VERSION}): reading from the start`);
   await rm(file, { force: true });
   return null;
 }
