@@ -1,7 +1,7 @@
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SkyDust } from '@/features/team/TeamSkyDrawing';
+import { SkyDust, SkyFlow } from '@/features/team/TeamSkyDrawing';
 import '@/features/team/team-sky.css';
 import { Avatar } from '@/components/Avatar';
 import { RunningTokenBar } from '@/components/RunningTokenBar';
@@ -141,8 +141,10 @@ async function skyDust() {
   const root = createRoot(stage);
   roots.push(root);
   const draw = (width: number) => flushSync(() => root.render(
-    <div className="gg-team-sky-projection" style={{ height: 500 }}>
+    // Leave room below the sky to scroll all 500 px past the viewport.
+    <div className="gg-team-sky-projection" style={{ height: 500, marginBottom: 200 }}>
       <SkyDust width={width} height={500} depth={1} />
+      <SkyFlow edges={[{ key: 'edge', end: 'star', path: 'M0 0L100 0', length: 100, small: true, dashed: false }]} />
     </div>
   ));
   draw(320);
@@ -154,7 +156,7 @@ async function skyDust() {
   const off = () => dust.hasAttribute('data-animation-off');
   await until('the stars are visible', () => visible && !off());
   const scroll = async (out: boolean) => {
-    stage.scrollTop = out ? 200 : 0;
+    stage.scrollTop = out ? stage.scrollHeight : 0;
     await until('the sky and its CSS switch reflect the scroll', () => visible === !out && off() === out);
   };
   const resize = async () => {
@@ -167,13 +169,30 @@ async function skyDust() {
     await until('all near stars started their transitions', () => started === flights.length);
     return flights;
   };
-  return { scroll, resize };
+  return { stage, scroll, resize };
 }
 
 async function expectLanding(flights: Animation[]) {
   expect(flights.filter(held)).toHaveLength(0);
   await until('all near stars reached their new positions', () => flights.every(a => a.playState === 'finished'));
 }
+
+it('keeps the stars and flow moving one pixel into the sky and stops both completely off screen', async () => {
+  const { stage, scroll } = await skyDust();
+  const layers = stage.querySelectorAll<HTMLElement>('.gg-team-sky-dust, .gg-team-sky-flow');
+  expect(layers).toHaveLength(2);
+  await scroll(true);
+  await until('both sky layers are off', () => [...layers].every(layer =>
+    layer.hasAttribute('data-animation-off') && !layer.getAnimations({ subtree: true }).length));
+  stage.scrollTop = 1;
+  expect(stage.scrollTop).toBe(1);
+  for (const layer of layers) {
+    expect(layer.clientHeight).toBe(layer.querySelector('svg')!.clientHeight);
+    expect(layer.getBoundingClientRect().bottom).toBeGreaterThan(stage.getBoundingClientRect().top);
+  }
+  await until('both partially visible layers move again', () => [...layers].every(layer =>
+    !layer.hasAttribute('data-animation-off') && layer.getAnimations({ subtree: true }).some(a => a.playState === 'running')));
+});
 
 it('finishes SkyDust transitions started while the sky is scrolled out of view', async () => {
   const { scroll, resize } = await skyDust();
