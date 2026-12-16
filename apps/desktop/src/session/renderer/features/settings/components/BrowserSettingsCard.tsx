@@ -7,6 +7,7 @@ import type { AppSettings } from '@shared/core/app-settings';
 import { browserControlsRegistry } from '@renderer/features/browser/browser-controls-registry';
 import { browserSessionStore } from '@renderer/features/browser/browser-session-store';
 import { useAppSettingsKey, type AppSettingsKeyApi } from '@renderer/features/settings/use-app-settings-key';
+import { BrowserKernelSettingsConnected } from './BrowserKernelSettingsConnected';
 import { SettingValue } from './SettingControls';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
@@ -196,11 +197,8 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
         }
       />
 
-      <ImportLoginsRow
-        profileId={isNamedBrowserProfileId(selectedDefault) ? selectedDefault : null}
-        profileName={browserProfileLabel(selectedDefault, profiles, translate('browserSettings.isolatedPerTask'))}
-        disabled={disabled}
-      />
+      <BrowserKernelSettingsConnected />
+      <ImportLoginsRow />
 
       <SettingsRow
         title={translate('browserSettings.relaxCors')}
@@ -500,10 +498,6 @@ function browsingDataConfirmation(
   }
 }
 
-/**
- * #7191「从默认浏览器导入登录」:一个按钮、一次全量(owner 2026-10-15「懒人式,一次性导入」,❌ 列站点让人勾)。
- * 导进**默认配置**;要登另一个账号就把默认配置换成另一份再导一次。导完刷新开着的页签,登录态立刻生效。
- */
 /** This device's default browser and whether its logins can be imported. */
 const defaultBrowser = replica({
   name: 'defaultBrowser',
@@ -512,78 +506,27 @@ const defaultBrowser = replica({
   persist: { maxBytes: 256, maxEntries: 1 },
 });
 
-function ImportLoginsRow({
-  profileId,
-  profileName,
-  disabled,
-}: {
-  /** 导进哪份配置;默认是「每个任务独立」时没有固定的那一份 = null。 */
-  profileId: string | null;
-  profileName: string;
-  disabled: boolean;
-}) {
+function ImportLoginsRow() {
   const { translate } = useSessionMessages();
   const reading = useReplica(defaultBrowser, []);
-  const [importing, setImporting] = useState(false);
   if (reading.state !== 'value') {
     return <SettingsRow title={translate('browserSettings.importLogins')} control={<Unknown className="h-8 w-32" />} />;
   }
   const browser = reading.value;
   const name = browser.name || translate('browserSettings.importLoginsUnknownBrowser');
-  const runImport = async () => {
-    if (!profileId) return;
-    setImporting(true);
-    toast({ title: translate('browserSettings.importingToast', { browser: name }) });
-    try {
-      const result = await rpc.browser.importDefaultBrowserCookies(profileId);
-      if (result.ok) {
-        reloadAllBrowserSessions();
-        // 只读出一部分(其余被锁着 / 没授权)要说清,❌ 只报「导入了 N 条」让人以为全导了。
-        const notes = [
-          ...(result.partial
-            ? [`${translate('browserSettings.importedPartial')}${translate(`browserSettings.importFailedReason.${result.partial}`, { browser: name })}`]
-            : []),
-          ...(result.skipped > 0 ? [translate('browserSettings.importedSkipped', { count: result.skipped })] : []),
-        ];
-        toast({
-          title: translate('browserSettings.importedToast', { browser: name, count: result.imported, profile: profileName }),
-          ...(notes.length > 0 ? { description: notes.join(' ') } : {}),
-        });
-        return;
-      }
-      toast({
-        title: translate('browserSettings.importFailed', { browser: name }),
-        description: messageForUser(result.detail || translate(`browserSettings.importFailedReason.${result.reason}`, { browser: name })),
-        variant: 'destructive',
-      });
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  const unavailable = !browser.supported || !profileId;
   return (
     <SettingsRow
       title={translate('browserSettings.importLogins')}
-      description={
-        !profileId
-          ? translate('browserSettings.importLoginsNeedsProfile')
-          : !browser.supported
-            ? translate(browser.name ? 'browserSettings.importLoginsUnsupported' : 'browserSettings.importLoginsNoBrowser', { browser: browser.name })
-            : translate('browserSettings.importLoginsDescription', { browser: name, profile: profileName })
-      }
+      description={translate('browserSettings.importUnavailable')}
       control={
         <Button
           type="button"
           variant="outline"
           size="sm"
           className="shrink-0"
-          disabled={disabled || importing || unavailable}
-          onClick={() => void runImport()}
+          disabled
         >
-          {importing
-            ? translate('browserSettings.importingAction')
-            : translate('browserSettings.importLoginsAction', { browser: name })}
+          {translate('browserSettings.importLoginsAction', { browser: name })}
         </Button>
       }
     />

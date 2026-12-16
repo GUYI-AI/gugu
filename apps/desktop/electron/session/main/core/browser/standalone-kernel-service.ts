@@ -2,8 +2,7 @@ import { app } from 'electron';
 import { log } from '@main/lib/logger';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { appSettingsService } from '../settings/settings-service';
-import type { BrowserKernelAction, BrowserKernelKind, BrowserKernelProvider, BrowserKernelStatus } from '@shared/browser-kernel';
+import type { BrowserKernelAction, BrowserKernelProvider, BrowserKernelStatus } from '@shared/browser-kernel';
 import {
   engineInstaller, installStandaloneKernel, readStandaloneKernelAsset, StandaloneInstallerError,
   type StandaloneKernelAsset, type StandaloneKernelInstallation,
@@ -22,11 +21,6 @@ export class StandaloneKernelService {
 
   private readonly manager = new StandaloneKernelManager({
     source: () => this.source(),
-    selection: () => this.selection(),
-    select: async (kernel) => {
-      const browser = await appSettingsService.get('browser');
-      await appSettingsService.update('browser', { ...browser, kernel });
-    },
     installation: () => this.installation(),
     reportRepair: error => log.warn('Standalone browser installation needs repair', { error: String(error) }),
     install: async ({ asset, signal, progress }) => {
@@ -45,10 +39,10 @@ export class StandaloneKernelService {
       await publishInstallation(this.root, installation);
       return installation;
     },
-    remove: async selectBuiltin => {
+    remove: async () => {
       if ([...this.pools].some(pool => pool.inUse)) throw new Error('The standalone browser is still in use');
       this.removing = true;
-      try { await removeInstallation(this.root, selectBuiltin); }
+      try { await removeInstallation(this.root); }
       finally { this.removing = false; }
     },
     failure: (error) => {
@@ -105,10 +99,6 @@ export class StandaloneKernelService {
     return { provider, asset: await this.probe.result };
   }
 
-  async selection(): Promise<BrowserKernelKind> {
-    return (await appSettingsService.get('browser')).kernel;
-  }
-
   /** The verified install the installer reported, while its completion marker is still there. */
   async installation(): Promise<StandaloneKernelInstallation | null> {
     return readInstallation(this.root);
@@ -118,11 +108,9 @@ export class StandaloneKernelService {
 
   async action(action: BrowserKernelAction): Promise<BrowserKernelStatus> {
     if (typeof action === 'object') {
-      if (action.type === 'use-installed') await this.manager.useInstalled(action.version);
-      else if (action.type === 'download-and-switch') await this.manager.downloadAndSwitch(action.pin);
+      if (action.type === 'download') await this.manager.download(action.pin);
       else throw new Error('Unknown browser kernel action');
     } else switch (action) {
-      case 'builtin': await this.manager.useBuiltin(); break;
       case 'cancel': await this.manager.cancel(); break;
       case 'remove': await this.manager.remove(); break;
       default: throw new Error('Unknown browser kernel action');

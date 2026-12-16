@@ -11,7 +11,7 @@ declare module '*?asset' {
 }
 
 // !!! ELECTRON-28 vs ELECTRON-40 API GAP — BOOT RISK, NOT A CODE STUB !!!
-// The session backend's browser-webcontents-registry.ts calls `Session.clearData(...)`, added in Electron 37.
+// The session backend's browser-partition-cleanup.ts calls `Session.clearData(...)`, added in Electron 37.
 // gugu ships Electron 28.3.3, whose @types/electron has no `clearData`. The code BUNDLES fine
 // (esbuild does not typecheck); at RUNTIME on electron 28 `session.clearData` is `undefined` and the
 // browser profile-clear feature (browserController.clearData → browser data clearing) would throw.

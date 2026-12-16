@@ -15,6 +15,9 @@ import { CaptureReplyTimeout, SessionAppPageCapture, type CaptureDocument } from
 import { SessionAppPageViewport } from './session-page-viewport';
 import { CHROME_ERROR_PAGE_URL, READ_CHROME_ERROR_SCRIPT, sessionAppPageLoadFailure } from './session-page-load-error';
 import { READ_FAVICONS_SCRIPT } from './session-page-favicons';
+import { PageWindows } from './standalone-browser-window-targets';
+import { windowPauser, type WindowClaim } from './session-window-pause';
+import type { MenuFrame } from './standalone-context-menu-hit';
 import { isExternalHttpUrl } from './browser-window-open';
 import { standaloneBrowserLaunchFlags, type StandaloneBrowserLaunchPolicy } from './standalone-browser-launch-policy';
 
@@ -291,6 +294,37 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     if (method === 'Page.reload') this.reloadAsked = true;
     return this.connection.send(method, params, this.watchSession);
   }
+  get id() { return this.targetId; }
+  get documentId() { return this.captureDocument.id; }
+
+  /** Host operations must stay in the same document across both protocol round trips. */
+  async evaluateIsolated(world: string, expression: string) {
+    const document = this.captureDocument;
+    if (!this.mainFrame || this.destroyed) throw new Error('The page is unavailable');
+    const { executionContextId } = await this.hostCommand('Page.createIsolatedWorld',
+      { frameId: this.mainFrame, worldName: world }, document.controller.signal) as { executionContextId: number };
+    const reply = await this.hostCommand('Runtime.evaluate', { expression, contextId: executionContextId, returnByValue: true },
+      document.controller.signal) as { result?: { value?: unknown }; exceptionDetails?: unknown };
+    if (reply.exceptionDetails || document !== this.captureDocument) throw new Error('The page changed during the operation');
+    return reply.result?.value;
+  }
+
+  async discardPopup(id: string) {
+    await this.connection.send('Target.closeTarget', { targetId: id });
+  }
+
+  async hostFrame(frameId: string): Promise<MenuFrame | null> {
+    if (!this.standalone || this.destroyed) return null;
+    const { targetInfos } = await this.connection.send('Target.getTargets') as {
+      targetInfos: { targetId: string; type: string }[];
+    };
+    if (!targetInfos.some(info => info.targetId === frameId && info.type === 'iframe')) return null;
+    const { sessionId } = await this.connection.send('Target.attachToTarget', { targetId: frameId, flatten: true }) as { sessionId: string };
+    return {
+      send: (method, params) => this.connection.send(method, params, sessionId),
+      close: async () => { await this.connection.send('Target.detachFromTarget', { sessionId }).catch(() => {}); },
+    };
+  }
   private readonly viewport = new SessionAppPageViewport((method, params) => {
     if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
     return this.connection.send(method, params, this.watchSession);
@@ -330,7 +364,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   private agentPage = false;
   /** The agent's session took the file chooser over, so the person is not asked as well. */
   private agentIntercept = false;
-  private windowsReported = false;
+  private readonly windows: PageWindows;
   /** Set when a tab adopted this page as the window another page opened for it. */
   adoptedWindow = false;
   /** Gugu is closing this page itself, so Chrome closing it is not the page's doing. */
@@ -359,6 +393,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
 
   constructor(private readonly connection: PipeConnection, readonly targetId: string, private readonly standalone = false) {
     super();
+    this.windows = new PageWindows(connection, targetId, event => this.emit('window-open', event), error => this.emit('screen-error', error));
     connection.on('event', this.onEvent);
   }
 
@@ -376,10 +411,6 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
 
   private onTarget(message: CdpMessage): boolean {
     switch (message.method) {
-      case 'Target.targetCreated':
-        if (!this.standalone) return false;
-        this.announceWindow(message.params?.targetInfo);
-        return true;
       case 'Target.targetDestroyed':
         if (message.params?.targetId !== this.targetId) return false;
         if (!this.closing && this.standalone) this.emit('closed-by-page');
@@ -403,12 +434,6 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
         return true;
       default: return false;
     }
-  }
-
-  private announceWindow(targetInfo: unknown): void {
-    const info = targetInfo as { targetId?: string; type?: string; openerId?: string; url?: string; canAccessOpener?: boolean } | undefined;
-    if (!this.windowsReported || info?.type !== 'page' || info.openerId !== this.targetId || !info.targetId) return;
-    this.emit('window-open', { url: info.url || 'about:blank', popup: info.targetId, opener: info.canAccessOpener !== false });
   }
 
   readonly debugger = {
@@ -514,7 +539,12 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
 
   private forwardPageEvent(method: string | undefined, params: Record<string, unknown>): void {
     switch (method) {
-      case 'Page.windowOpen': this.emit('window-requested', params); break;
+      case 'Fetch.requestPaused': this.emit('request-paused', params); break;
+      case 'Page.windowOpen':
+        this.windows.request({ url: String(params.url || 'about:blank'),
+          features: Array.isArray(params.windowFeatures) ? params.windowFeatures.map(String) : undefined,
+          userGesture: params.userGesture === true ? true : params.userGesture === false ? false : undefined }, this.watchSession ?? undefined);
+        break;
       case 'Page.fileChooserOpened':
         if (!this.agentIntercept) this.emit('file-chooser', { multiple: params.mode === 'selectMultiple', backendNodeId: Number(params.backendNodeId) });
         break;
@@ -542,11 +572,15 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     this.emit('did-fail-load', { ...sessionAppPageLoadFailure(line), validatedURL });
   }
 
-  reportNewWindows(): void { this.windowsReported = true; }
-
-  async closeWindow(popup: string): Promise<void> {
-    await this.connection.send('Target.closeTarget', { targetId: popup });
+  async reportNewWindows(): Promise<void> {
+    if (this.standalone) await this.windows.enable();
   }
+
+  keepWindow(popup: string, login: boolean): Promise<WindowClaim> { return this.windows.keep(popup, login); }
+
+  windowHandedOff(popup: string): void { this.windows.windowHandedOff(popup); }
+
+  closeWindow(popup: string): Promise<void> { return this.windows.close(popup); }
 
   /** Gugu is about to close this page: Chrome reporting it closed is no news. */
   expectClose(expected = true): void { this.closing = expected; }
@@ -750,6 +784,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.windows.dispose();
     this.capture.stop();
     this.screening = false;
     this.captureDocument.controller.abort(new Error('The page closed'));
@@ -853,6 +888,8 @@ export function createServerSessionBrowser(options: {
     /** Opaque desktop profile identifier for lifecycle logs. Never a URL or profile path. */
     traceProfile?: string;
     /** Browser-scoped CDP events are forwarded to the host; transport does not choose policy. */
+    connected?(connection: PipeConnection): Promise<void>;
+    preparePage?(id: string, page: PageTarget, signal: AbortSignal): Promise<void>;
     onBrowserEvent?: (event: CdpMessage) => void;
     onBrowserClosed?: (error: Error) => void;
   };
@@ -941,6 +978,7 @@ export function createServerSessionBrowser(options: {
     });
     try {
       await connection.send('Target.setDiscoverTargets', { discover: true });
+      await desktop?.connected?.(connection);
     } catch (error) {
       if (standalone && owner?.child === child) {
         void beginStop(running).catch(error => options.log.warn('Task browser shutdown failed', { error: String(error) }));
@@ -1059,10 +1097,10 @@ export function createServerSessionBrowser(options: {
     signal?.throwIfAborted();
     const address = url ?? 'about:blank';
     const { targetId } = popup ? { targetId: popup }
-      : await connection.send('Target.createTarget', { url: address }) as { targetId: string };
+      : await connection.send('Target.createTarget', { url: desktop?.preparePage ? 'about:blank' : address }) as { targetId: string };
     if (standalone && owner?.child !== running.process) throw new Error('The standalone browser has exited');
     const target = new PageTarget(connection, targetId, standalone);
-    target.url = address;
+    target.url = desktop?.preparePage && !popup ? 'about:blank' : address;
     target.on('screen-error', error => options.log.warn('Could not capture the task browser page', { error: String(error) }));
     target.on('capture-timeout', details => options.log.warn('Task browser frame capture timed out', details));
     const owned = standalone ? trackTarget(sessionId, target, connection) : undefined;
@@ -1070,7 +1108,12 @@ export function createServerSessionBrowser(options: {
       signal?.throwIfAborted();
       await target.watch(signal);
       signal?.throwIfAborted();
-      if (popup) { await waitForBrowserWork(target.adopted(), signal); target.adoptedWindow = true; }
+      if (popup) { await waitForBrowserWork(target.adopted(), signal); target.adoptedWindow = windowPauser(connection, options.log).takeLoginPopup(popup); }
+      if (desktop?.preparePage && !sessionId.startsWith('profile-data:')) {
+        await desktop.preparePage(sessionId, target, signal!);
+        signal?.throwIfAborted();
+        if (!popup && address !== 'about:blank') await target.hostCommand('Page.navigate', { url: address }, signal);
+      }
     } catch (error) {
       if (owned) await closeOwnedTarget(owned);
       else target.destroy();

@@ -97,7 +97,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
   function installLocaleAndPasskeys(): void {
     installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
     try {
-      enableMacTouchIdPasskeys(loadEmdashBridge)
+      enableMacTouchIdPasskeys()
     } catch (error) {
       createLogger('webauthn').error({ err: error }, 'Touch ID 通行密钥没开成,内置浏览器照旧(网站会以为这台电脑没有指纹)')
     }

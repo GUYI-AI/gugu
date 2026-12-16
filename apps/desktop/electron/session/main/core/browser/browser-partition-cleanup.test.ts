@@ -102,7 +102,8 @@ describe('explicit browsing-data cleanup', () => {
       'persist:gugu-browser-isolated-Project-Task', 'persist:gugu-browser-profile', 'persist:gugu-browser-tab-2',
     ]);
 
-    const clear = vi.fn(async (_kind: string, _partitions: readonly string[]) => true);
+    const legacy = vi.fn();
+    const clear = vi.fn(async (_partition: string, _kind: string) => true);
     const inert: unknown = new Proxy(function () { return inert; }, {
       get: (_target, key) => key === 'then' ? undefined : key === Symbol.iterator ? function* () {} : inert,
     });
@@ -110,8 +111,9 @@ describe('explicit browsing-data cleanup', () => {
       '@shared/lib/ipc/rpc': { createRPCController: (controller: unknown) => controller },
       '@shared/browser': { DEFAULT_BROWSER_PROFILE_ID: 'default', browserProfilePartition: (id: string) => id === 'default' ? 'persist:gugu-browser-profile' : `persist:gugu-browser-profile-${id}`, isBrowsingDataKind: (kind: string) => kind === 'all' },
       '@main/core/settings/settings-service': { appSettingsService: { get: async () => ({ profiles: [{ id: 'work' }] }) } },
-      '@main/core/browser/browser-webcontents-registry': { browserWebContentsRegistry: { registeredPartitions: ['persist:gugu-browser-isolated-live'], clearBrowsingData: clear } },
-      './browser-partition-cleanup': { listPersistedBrowserPartitions: () => listPersistedBrowserPartitions(dir) },
+      '@main/core/browser/browser-webcontents-registry': { browserWebContentsRegistry: { registeredPartitions: ['persist:gugu-browser-isolated-live'] } },
+      '@main/core/browser/browser-page-views': { clearBrowserData: clear },
+      './browser-partition-cleanup': { clearPartitionBrowsingData: legacy, listPersistedBrowserPartitions: () => listPersistedBrowserPartitions(dir) },
     };
     const entry = join(__dirname, 'controller.ts');
     const compiled = ts.transpileModule(readFileSync(entry, 'utf8'), {
@@ -128,13 +130,14 @@ describe('explicit browsing-data cleanup', () => {
     });
     expect(clear).not.toHaveBeenCalled();
     expect(await module.exports.browserController.clearBrowsingData('all')).toEqual({ success: true });
-    expect(clear).toHaveBeenCalledOnce();
-    expect(clear).toHaveBeenCalledWith('all', expect.arrayContaining([
-      ...persisted, 'persist:gugu-browser-profile-work', 'persist:gugu-browser-isolated-live',
+    expect(legacy.mock.calls).toEqual(persisted.map(partition => [partition, 'all']));
+    const targets = clear.mock.calls.map(([partition]) => partition);
+    expect(targets).toEqual(expect.arrayContaining([
+      'persist:gugu-browser-profile', 'persist:gugu-browser-profile-work', 'persist:gugu-browser-isolated-live',
     ]));
-    const targets = clear.mock.calls[0] as unknown as [string, string[]];
-    expect(new Set(targets[1]).size).toBe(targets[1].length);
-    expect(targets[1]).not.toContain('persist:gugu-extension-paper-desk');
+    expect(clear.mock.calls.every(([, kind]) => kind === 'all')).toBe(true);
+    expect(new Set(targets).size).toBe(targets.length);
+    expect(targets).not.toContain('persist:gugu-extension-paper-desk');
   });
 
   it('an absent partition directory is empty, but an inspection failure is not an empty successful cleanup', async () => {

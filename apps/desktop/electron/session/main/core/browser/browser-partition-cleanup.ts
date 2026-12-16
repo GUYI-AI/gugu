@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, renameSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { app } from 'electron';
+import { app, session, type ClearDataOptions } from 'electron';
 import { log } from '@main/lib/logger';
-import { BROWSER_PARTITION_PREFIX, LEGACY_BROWSER_PARTITION_PREFIX } from '@shared/browser';
+import { BROWSER_PARTITION_PREFIX, LEGACY_BROWSER_PARTITION_PREFIX, type BrowsingDataKind } from '@shared/browser';
 
 const PERSIST_PREFIX = 'persist:';
 const CURRENT_DIR_PREFIX = BROWSER_PARTITION_PREFIX.slice(PERSIST_PREFIX.length);
@@ -76,4 +76,39 @@ export async function listPersistedBrowserPartitions(
       entry.name.startsWith(`${prefix}-`)
     )
   ).map((entry) => `${PERSIST_PREFIX}${entry.name}`);
+}
+
+// Only an explicit clear can touch a retired Electron profile. No page opens in it.
+const SITE_DATA_CLEAR_DATA_TYPES = [
+  'backgroundFetch',
+  'cacheStorage',
+  'fileSystems',
+  'indexedDB',
+  'localStorage',
+  'serviceWorkers',
+  'webSQL',
+] as unknown as NonNullable<ClearDataOptions['dataTypes']>;
+
+export async function clearPartitionBrowsingData(
+  partition: string,
+  kind: BrowsingDataKind
+): Promise<void> {
+  const partitionSession = session.fromPartition(partition);
+  switch (kind) {
+    case 'all':
+      // No options clears every data type, more thoroughly than clearStorageData.
+      await partitionSession.clearData();
+      return;
+    case 'cookies':
+      await partitionSession.clearData({ dataTypes: ['cookies'] });
+      return;
+    case 'siteData':
+      await partitionSession.clearData({
+        dataTypes: SITE_DATA_CLEAR_DATA_TYPES,
+      });
+      return;
+    case 'cache':
+      await partitionSession.clearData({ dataTypes: ['cache'] });
+      return;
+  }
 }

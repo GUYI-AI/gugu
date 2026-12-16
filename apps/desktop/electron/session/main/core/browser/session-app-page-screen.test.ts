@@ -95,6 +95,22 @@ describe('a task page watched from another computer', () => {
     expect(states).toHaveLength(2);
   });
 
+  it('shares one target between local and remote views, even while another tab opens in the same task', async () => {
+    const first = fakePage(), second = fakePage();
+    const local = await connectSessionAppPageScreen('local-1', async () => first.page, () => {});
+    const remote = await connectSessionAppPageScreen('task', async () => first.page, () => {});
+    const replacement = await connectSessionAppPageScreen('task', async () => second.page, () => {});
+    local.close();
+    await tick();
+    expect(first.page.stopScreen).not.toHaveBeenCalled();
+    expect(second.page.startScreen).toHaveBeenCalledOnce();
+    remote.close();
+    replacement.close();
+    await tick();
+    expect(first.page.stopScreen).toHaveBeenCalledOnce();
+    expect(second.page.stopScreen).toHaveBeenCalledOnce();
+  });
+
   it('watching never opens a page, and a closed page ends its viewers', async () => {
     await expect(connectSessionAppPageScreen('task-without-page', async () => null, () => {})).rejects.toMatchObject({ code: 'not-found' });
     const { page, destroy } = fakePage();

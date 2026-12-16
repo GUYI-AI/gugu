@@ -65,7 +65,6 @@ function handleWillAttachWebview(
   const partition = typeof params.partition === 'string' ? params.partition : '';
 
   if (isBrowserPartition(partition)) {
-    // #7274 浏览器页签的网页由主进程自己建(WebContentsView,browser-page-views.ts),不再是 <webview>。
     // 谁再拿浏览器配置的分区挂 <webview>,一律拒:那份登录只交给主进程建、收紧过的网页。
     event.preventDefault();
     log.warn('Denied webview on a browser partition: browser pages are main-process views now');

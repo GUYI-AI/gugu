@@ -38,10 +38,7 @@ export const TabContent = observer(function BrowserTabContent({ host }: TabConte
       {browserTabs.map((tab) => {
         const browserId = tab.resource.browserId;
         const visible = tab.isActive;
-        // 点到这一页的工具栏(地址栏、后退)= 焦点到这一页;点进网页本身由主进程报(browserFocusedChannel)。
         const focusThis = !tab.isFocused ? () => host.setActiveTab(tab.tabId) : undefined;
-        // 不在屏上的那几枚照旧隐藏(#7274 网页本身是主进程的 view,隐藏的占位报 background,网页跟着收起;
-        // agent 正在操作的那张由主进程让它收起着也照常出帧,这里不用再做透明那一套)。
         const place = host.ctx.place;
         const start = tab.resource.workspaceStart;
         return (

@@ -36,7 +36,7 @@ export type SessionHostBootOptions = {
 }
 
 /**
- * ELECTRON-28 API GAP SHIM. The session backend's browser-webcontents-registry calls `Session.clearData(...)` — an
+ * ELECTRON-28 API GAP SHIM. The session backend's browser-partition-cleanup calls `Session.clearData(...)` — an
  * API added in Electron 37. On the host's Electron 28 it is `undefined`, so the in-app browser's "clear
  * browsing data" path would throw at runtime. We feature-detect it once and, if absent, install a
  * best-effort polyfill on the Session PROTOTYPE mapping `clearData` onto the Electron-28 primitives

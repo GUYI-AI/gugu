@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
-import { browserAnnotationSpaceChannel } from '@shared/events/browserEvents';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { useBrowserAnnotations } from '@renderer/features/browser/browser-annotations';
 import { AnnotationEditor } from '@renderer/features/sessions/annotations/annotation-editor';
@@ -17,18 +16,8 @@ import '@gugu/session-ui/theme/theme.css';
 import '@gugu/session-ui/theme/semantic.css';
 import '@/styles/tokens.css';
 
-const native = vi.hoisted(() => ({
-  listeners: new Map<unknown, Set<(event: unknown) => void>>(),
-  focusHost: vi.fn(async (_name: string) => ({ success: true })),
-  setAnnotationBrowsing: vi.fn(async (_args: { browserId: string; browsing: boolean }) => ({ success: true })),
-}));
 vi.mock('@renderer/lib/ipc', () => ({
-  events: { on: (channel: unknown, listener: (event: unknown) => void) => {
-    const listeners = native.listeners.get(channel) ?? new Set();
-    listeners.add(listener); native.listeners.set(channel, listeners);
-    return () => listeners.delete(listener);
-  } },
-  rpc: { browser: { focusHost: native.focusHost, setAnnotationBrowsing: native.setAnnotationBrowsing } },
+  events: { on: () => () => {} },
   // The theme's device-preference store links the settings client (unused here: a web shell, no first-frame answer).
   rpcOn: () => ({}),
 }));
@@ -37,8 +26,6 @@ let harness: ReturnType<typeof createReactHarness> | null = null;
 afterEach(async () => {
   await act(async () => { await userEvent.keyboard('{/Space}'); });
   harness?.cleanup(); harness = null;
-  native.listeners.clear(); native.focusHost.mockReset();
-  native.setAnnotationBrowsing.mockReset().mockResolvedValue({ success: true });
 });
 
 it('saves a selected target without requiring an optional comment', async () => {
@@ -66,42 +53,17 @@ it.each<AnnotationConversation>([{ kind: 'chat', chatId: 'focus-group' }, { kind
   await act(async () => { await userEvent.click(harness!.container.querySelector('button')!); });
   const canvas = () => harness!.container.querySelector<HTMLElement>('[data-browser-annotation-layer]');
   await until('entering annotation mode focuses its canvas', () => canvas() === document.activeElement);
-  // On mac1 the host window restored the previously focused composer when the native guest released focus.
-  native.focusHost.mockImplementation(async () => { composer.focus(); return { success: true }; });
   for (let i = 0; i < 2; i++) {
     await act(async () => { await userEvent.keyboard('{Space>}'); });
-    await until('Space temporarily exposes the native page', () => canvas() === null);
-    await act(async () => {
-      for (const listener of native.listeners.get(browserAnnotationSpaceChannel) ?? []) listener({ browserId: 'page', pressed: false });
-    });
-    await until('the canvas regains focus after the native key release', () => canvas() === document.activeElement);
+    await until('Space temporarily exposes the page', () => canvas() === null);
     await act(async () => { await userEvent.keyboard('{/Space}'); });
+    await until('the canvas regains focus on key release', () => canvas() === document.activeElement);
   }
   expect(composer.value).toBe('Draft');
   await userEvent.click(composer);
   await userEvent.keyboard(' ');
   expect(composer.value).toBe('Draft ');
   expect(canvas()).not.toBeNull();
-});
-
-it.each(['release', 'unmount'] as const)('ignores a late native browse acknowledgement after %s', async cancel => {
-  let armed!: (result: { success: boolean }) => void;
-  native.setAnnotationBrowsing.mockImplementationOnce(() => new Promise(resolve => { armed = resolve; }));
-  harness = createReactHarness();
-  await harness.render(<SessionLocalizationProvider><Fixture /></SessionLocalizationProvider>);
-  await act(async () => { await userEvent.click(harness!.container.querySelector('button')!); });
-  const canvas = () => harness!.container.querySelector<HTMLElement>('[data-browser-annotation-layer]');
-  await until('the annotation canvas owns focus', () => canvas() === document.activeElement);
-  await act(async () => { await userEvent.keyboard('{Space>}'); });
-  expect(canvas()).not.toBeNull();
-  expect(native.setAnnotationBrowsing).toHaveBeenCalledWith({ browserId: 'page', browsing: true });
-  await act(async () => {
-    if (cancel === 'release') await userEvent.keyboard('{/Space}');
-    else { harness!.cleanup(); harness = null; }
-  });
-  expect(native.setAnnotationBrowsing).toHaveBeenCalledWith({ browserId: 'page', browsing: false });
-  await act(async () => { armed({ success: true }); });
-  if (cancel === 'release') expect(canvas()).not.toBeNull();
 });
 
 it('reopens a saved marker at its anchor, preserves its number and deletes from the page', async () => {
@@ -185,7 +147,6 @@ it('returns keyboard routing from a real opaque HTML iframe for another Space br
       await until('iframe release restores the annotation canvas', () => !!canvas() && document.activeElement === canvas());
     }
     expect(hostSpaceDowns).toBe(2);
-    expect(native.setAnnotationBrowsing).not.toHaveBeenCalled();
   } finally {
     await userEvent.keyboard('{/Space}');
     window.removeEventListener('message', childClick);
