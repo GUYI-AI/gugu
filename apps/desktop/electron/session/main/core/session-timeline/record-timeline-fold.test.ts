@@ -15,15 +15,15 @@ vi.mock('../sessions/session-process', () => ({}));
 vi.mock('../sessions/native-prompt-receipts', () => ({ nativePromptReceipt: () => null, promptTurnsByReceipt: () => [], promptTurnByNativeId: () => null }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn() } }));
 vi.mock('./fold-client', async (importOriginal) => {
-  const { FoldThreadError } = await importOriginal<typeof import('./fold-client')>();
+  const { FoldProcessError } = await importOriginal<typeof import('./fold-client')>();
   return {
-    FoldThreadError,
+    FoldProcessError,
     createFoldClient: () => ({
       // The fold as the thread keeps it live (`fold-worker.ts`), here: a fold is the feed its timeline follows.
       async open(request: FoldRequest) {
         outcomes.asked += 1;
         const outcome = outcomes.next.shift() ?? 'fold';
-        if (outcome === 'thread') throw new FoldThreadError('Session timeline fold thread exited (1)');
+        if (outcome === 'thread') throw new FoldProcessError('Session timeline fold thread exited (1)');
         if (outcome === 'record') throw Object.assign(new Error('claude 会话记录还没写出来'), { name: 'SessionRecordNotFoundError' });
         const { fold, write } = await openFold(request, { live: true });
         await write();
@@ -60,7 +60,7 @@ it('folds again on a new thread when the fold thread failed, and opens from that
 
 it('fails the open when the fold thread fails twice, and never reads the record here instead', async () => {
   outcomes.next = ['thread', 'thread'];
-  await expect(open()).rejects.toMatchObject({ name: 'FoldThreadError' });
+  await expect(open()).rejects.toMatchObject({ name: 'FoldProcessError' });
   expect(outcomes.asked).toBe(2);
   // The next open asks the fold again.
   const timeline = await open();

@@ -12,7 +12,7 @@ export type IndexSource = {
   journal: SessionRecordLocator | null;
   hostEnds?: readonly HostTurnEnd[];
   /**
-   * The session as the fold thread folded it just now (@@@one-fold): its checkpoint and turn store, which is all the
+   * The session as the fold process folded it just now (@@@one-fold): its checkpoint and turn store, which is all the
    * index reads. `failure`: the fold could not read the record, as a read here would not have.
    */
   folded?: { checkpoint: string; turns: string; failure?: { name: string; message: string } };
@@ -54,7 +54,7 @@ async function read(job: Extract<IndexCommand, { kind: 'read' }>) {
     const before = await stamp();
     if (!job.force && before && before === previous?.stamp) return 'unchanged';
     if (job.check) return 'stale';
-    if (!folded) throw new Error(`session ${sessionId}: indexed only as the fold thread folds it, and it was not folded`);
+    if (!folded) throw new Error(`session ${sessionId}: indexed only as the fold process folds it, and it was not folded`);
     if (folded.failure) throw Object.assign(new Error(folded.failure.message), { name: folded.failure.name });
     const checkpoint = await readCheckpoint(folded.checkpoint);
     if (!checkpoint) throw new Error(`session ${sessionId}: the fold wrote no checkpoint`);

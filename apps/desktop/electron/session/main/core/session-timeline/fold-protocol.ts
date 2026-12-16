@@ -5,8 +5,11 @@ import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-en
 import type { FoldRequest } from './fold';
 import type { FoldLane } from './fold-schedule';
 
+/** The host's database, for the prompt receipts the fold names turns by: handed to the fold process in its environment. */
+export const FOLD_DATABASE_ENV = 'GUGU_FOLD_DATABASE';
+
 /**
- * Between the main thread and the fold thread (`fold-worker.ts`, `fold-client.ts`). A fold is asked for once (`fold`:
+ * Between the main thread and the fold process (`fold-worker.ts`, `fold-client.ts`). A fold is asked for once (`fold`:
  * read both sources to now, write the checkpoint, for the index) or kept live (`open`: a session open on the main
  * thread, which follows it through `FeedPush`es and asks it for what is not in its tail).
  */

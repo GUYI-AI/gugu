@@ -466,7 +466,8 @@ function isRuntimeSignal(
   return record.kind === RUNTIME_SIGNAL_KIND && record.event === event;
 }
 
-function resolveParentPort(onSendError: (error: Error) => void): ProcessRuntimePort {
+/** The channel to the parent of this process: an Electron utility process's `parentPort`, or a Node fork's IPC. */
+export function resolveParentPort(onSendError: (error: Error) => void): ProcessRuntimePort {
   if (typeof process === 'undefined') {
     throw new Error('serveWorkerProcess requires an IPC channel to the parent process');
   }

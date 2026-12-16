@@ -8,7 +8,7 @@ import {
 } from '@gugu/session-core/session-record';
 import { log } from '@main/lib/logger';
 import { retireFlatArchive, timelineArchiveFile, timelineTurnsDir } from './archive-store';
-import { createFoldClient, FoldThreadError, type FoldClient } from './fold-client';
+import { createFoldClient, FoldProcessError, type FoldClient } from './fold-client';
 import type { FoldRequest } from './fold';
 import type { SessionRow } from '@main/db/schema';
 import type { IndexSources } from '../session-index/session-index';
@@ -41,7 +41,7 @@ export type SessionTimelineFactory = (input: {
  * 会让每一个只想测服务层记账的用例都替记录源交税（也会把原生模块拖进不需要它的进程）。
  * 真开一份时间线的那一刻才加载。
  *
- * The session's record and journal are folded on the fold thread (@@@one-fold, `fold-worker.ts`), and followed here
+ * The session's record and journal are folded in the fold process (@@@one-fold, `fold-worker.ts`), and followed here
  * (`FoldFeed`): this thread holds the tail the fold pushes, the runtime's turn and the live state, never the record.
  */
 const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal, journalPrimary, conversationId: sessionId, answerableQuestions, parentLineage, onError }) => {
@@ -93,7 +93,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
 let foldClient: FoldClient | null = null;
 const client = () => foldClient ??= createFoldClient((message, detail) => log.warn(message, detail), (message, detail) => log.info(message, detail));
 
-/** What the fold thread folds a session from; null when there is no place for its checkpoint. */
+/** What the fold process folds a session from; null when there is no place for its checkpoint. */
 function foldRequest(input: { locator: SessionRecordLocator | null; journal: SessionRecordLocator | null; sessionId: string;
   parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean; journalPrimary?: boolean }): FoldRequest | null {
   const checkpoint = timelineArchiveFile(input.sessionId);
@@ -113,25 +113,26 @@ function foldRequest(input: { locator: SessionRecordLocator | null; journal: Ses
 }
 
 /**
- * The session's live fold on the fold thread. The record's own failure (not written yet, unreadable) is thrown as the
- * fold met it. The thread failing (it ran out of memory, or exited) is not the record's: the fold is asked once more,
- * of a new thread; failing again, the open fails, and the next open asks again. ❌ The record is never read here
- * instead: that would put the heaviest read on the thread that must not fall, at the moment memory is shortest.
+ * The session's live fold in the fold process. The record's own failure (not written yet, unreadable) is thrown as the
+ * fold met it. The process failing (it ran out of memory, or exited) is not the record's: the fold is asked once more,
+ * of a new process; failing again, the open fails, and the next open asks again. ❌ The record is never read here
+ * instead: that would put the heaviest read on the process that must not fall, at the moment memory is shortest.
  */
 async function openFeed(request: FoldRequest, hostEnds: ReturnType<typeof ptyTurnEnds> | undefined, onError?: (error: unknown) => void) {
-  // The fold failing once open (its sources, or the thread) is the timeline's failure: its readers open it again.
+  // The fold failing once open (its sources, or the process) is the timeline's failure: its subscriptions end with
+  // `record_watch_failed` and its entry is evicted (`subscriptions.ts`); the page shows the error, and the next open folds again.
   const options = { ...(hostEnds ? { hostEnds } : {}), failed: (error: Error) => onError?.(error) };
   try {
     return await client().open(request, options);
   } catch (error) {
-    if (!(error instanceof FoldThreadError)) throw error;
-    log.warn('sessionTimeline: fold thread failed; folding again on a new thread', { sessionId: request.sessionId, error: String(error) });
+    if (!(error instanceof FoldProcessError)) throw error;
+    log.warn('sessionTimeline: fold process failed; folding again in a new process', { sessionId: request.sessionId, error: String(error) });
     return await client().open(request, options);
   }
 }
 
 /**
- * What the index reads a session from: the checkpoint and turn store the fold thread wrote, folded to now first. The
+ * What the index reads a session from: the checkpoint and turn store the fold process wrote, folded to now first. The
  * index never reads the record itself (@@@one-fold); a fold that failed is handed on, for the index to meet as a read.
  */
 export function foldedIndexSources(row: SessionRow, location: SessionRecordLocation): IndexSources {
@@ -148,8 +149,8 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
         await client().fold({ ...request, ...(source.hostEnds ? { hostEnds: source.hostEnds } : {}) }, 'index');
         return { ...source, folded };
       } catch (error) {
-        if (error instanceof FoldThreadError) {
-          log.warn('sessionTimeline: fold thread failed; folding again on a new thread', { sessionId: row.id, error: String(error) });
+        if (error instanceof FoldProcessError) {
+          log.warn('sessionTimeline: fold process failed; folding again in a new process', { sessionId: row.id, error: String(error) });
           await client().fold({ ...request, ...(source.hostEnds ? { hostEnds: source.hostEnds } : {}) }, 'index');
           return { ...source, folded };
         }

@@ -4,7 +4,7 @@ import type { TimelineSegment, TimelineTurnStore } from '@gugu/session-core/sess
 
 /**
  * A session's stored turns (`TimelineTurnStore`), beside its checkpoint: `<dir>/<generation>/<segment>.json`. Only the
- * fold thread writes here; a segment is written whole by rename, so a reader (the index worker) may read it at any time.
+ * fold process writes here; a segment is written whole by rename, so a reader (the index worker) may read it at any time.
  */
 export function createTurnStore(dir: string): TimelineTurnStore {
   return {
