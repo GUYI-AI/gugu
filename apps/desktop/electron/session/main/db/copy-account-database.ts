@@ -103,6 +103,37 @@ function integerKey(db: Database.Database, schema: string, table: string): strin
   return keys.length === 1 && keys[0].type.toUpperCase() === 'INTEGER' ? keys[0].name : undefined;
 }
 
+const columnsOf = (db: Database.Database, schema: string, table: string) =>
+  db.prepare('SELECT name FROM pragma_table_info(?, ?) ORDER BY cid').pluck().all(table, schema) as string[];
+const remapped: Record<string, string> = { project_id: 'project_of', workspace_id: 'workspace_of', repository_workspace_id: 'workspace_of' };
+
+/** One table's rows of the merged sessions, with project and workspace ids remapped and integer keys moved by `offsets`. */
+function mergeRows(dest: Database.Database, source: Database.Database, offsets: Map<string, number>, name: string, condition: string) {
+  if (!/^[a-z_]+$/.test(name)) throw new Error('Unexpected session table during merge');
+  const names = columnsOf(dest, 'legacy', name);
+  const kept = columnsOf(dest, 'main', name);
+  // A leftover table the account no longer has (a finished migration's) may come along only empty.
+  if (!kept.length && !dest.prepare(`SELECT 1 FROM legacy."${name}" WHERE ${condition}`).get()) return;
+  if (names.join() !== kept.join()) throw new Error(`Session table ${name} differs between the databases being merged`);
+  const key = integerKey(dest, 'legacy', name);
+  const links = new Map((source.pragma(`foreign_key_list(${name})`) as { from: string; table: string }[])
+    .filter(link => integerKey(dest, 'legacy', link.table)).map(link => [link.from, link.table]));
+  const values = names.map(column => {
+    const moved = column === key ? name : links.get(column);
+    if (moved) return `"${column}" + ${offsets.get(moved) ?? 0}`;
+    return remapped[column] ? `${remapped[column]}("${column}")` : `"${column}"`;
+  });
+  dest.exec(`INSERT INTO main."${name}" (${names.map(column => `"${column}"`).join()}) SELECT ${values.join()} FROM legacy."${name}" WHERE ${condition}`);
+}
+
+/** Map each root row onto the account's match (`kept`), or mark it new when the account has none. */
+function matchRows(rows: { id: string; kept: string | null }[], kind: string, map: Map<string, string>, added: Set<string>) {
+  for (const row of rows) {
+    map.set(row.id, row.kept ?? row.id);
+    if (!row.kept) added.add(`${kind}:${row.id}`);
+  }
+}
+
 /** @@@account-merge - Add the sessions of `source` that the account database at `path` lacks, with everything attributed
  * to them, in one transaction that throws on any conflict. A project or workspace the account already has (same id, path
  * or key) is reused, and the merged rows point at it. Integer keys (event and queue sequences) move past the account's
@@ -128,26 +159,7 @@ export function mergeAccountSessions(source: Database.Database, path: string, ac
     dest.function('new_workspace', (id: string) => Number(added.has('workspace:' + id)));
     dest.function('project_of', (id: string | null) => id === null ? null : projects.get(id) ?? id);
     dest.function('workspace_of', (id: string | null) => id === null ? null : workspaces.get(id) ?? id);
-    const columns = (schema: string, table: string) =>
-      dest.prepare('SELECT name FROM pragma_table_info(?, ?) ORDER BY cid').pluck().all(table, schema) as string[];
-    const mapped: Record<string, string> = { project_id: 'project_of', workspace_id: 'workspace_of', repository_workspace_id: 'workspace_of' };
-    const copy = (name: string, condition: string) => {
-      if (!/^[a-z_]+$/.test(name)) throw new Error('Unexpected session table during merge');
-      const names = columns('legacy', name);
-      const kept = columns('main', name);
-      // A leftover table the account no longer has (a finished migration's) may come along only empty.
-      if (!kept.length && !dest.prepare(`SELECT 1 FROM legacy."${name}" WHERE ${condition}`).get()) return;
-      if (names.join() !== kept.join()) throw new Error(`Session table ${name} differs between the databases being merged`);
-      const key = integerKey(dest, 'legacy', name);
-      const links = new Map((source.pragma(`foreign_key_list(${name})`) as { from: string; table: string }[])
-        .filter(link => integerKey(dest, 'legacy', link.table)).map(link => [link.from, link.table]));
-      const values = names.map(column => {
-        const moved = column === key ? name : links.get(column);
-        if (moved) return `"${column}" + ${offsets.get(moved) ?? 0}`;
-        return mapped[column] ? `${mapped[column]}("${column}")` : `"${column}"`;
-      });
-      dest.exec(`INSERT INTO main."${name}" (${names.map(column => `"${column}"`).join()}) SELECT ${values.join()} FROM legacy."${name}" WHERE ${condition}`);
-    };
+    const copy = (name: string, condition: string) => mergeRows(dest, source, offsets, name, condition);
     const sessionTables = tablesWith(source, 'session_id').filter(name => name !== 'sessions');
     const triggers = all<{ name: string; sql: string }>("SELECT name, sql FROM main.sqlite_schema WHERE type = 'trigger'");
     const brokenBefore = (dest.pragma('foreign_key_check') as unknown[]).length;
@@ -158,19 +170,13 @@ export function mergeAccountSessions(source: Database.Database, path: string, ac
         if (key) offsets.set(table, Number(dest.prepare(`SELECT coalesce(max("${key}"), 0) FROM main."${table}"`).pluck().get()));
       }
       const used = 'SELECT project_id FROM legacy.sessions WHERE belongs(id)';
-      for (const row of all<{ id: string; kept: string | null }>(`SELECT l.id, m.id AS kept FROM legacy.projects l
-        LEFT JOIN main.projects m ON m.id = l.id OR m.path = l.path WHERE l.id IN (${used}) ORDER BY m.id = l.id`)) {
-        projects.set(row.id, row.kept ?? row.id);
-        if (!row.kept) added.add('project:' + row.id);
-      }
+      matchRows(all(`SELECT l.id, m.id AS kept FROM legacy.projects l
+        LEFT JOIN main.projects m ON m.id = l.id OR m.path = l.path WHERE l.id IN (${used}) ORDER BY m.id = l.id`), 'project', projects, added);
       if (has('workspaces')) {
-        for (const row of all<{ id: string; kept: string | null }>(`SELECT l.id, m.id AS kept FROM legacy.workspaces l
+        matchRows(all(`SELECT l.id, m.id AS kept FROM legacy.workspaces l
           LEFT JOIN main.workspaces m ON m.id = l.id OR (l.key IS NOT NULL AND m.key = l.key)
           WHERE l.id IN (SELECT workspace_id FROM legacy.sessions WHERE belongs(id)
-            UNION SELECT repository_workspace_id FROM legacy.projects WHERE new_project(id)) ORDER BY m.id = l.id`)) {
-          workspaces.set(row.id, row.kept ?? row.id);
-          if (!row.kept) added.add('workspace:' + row.id);
-        }
+            UNION SELECT repository_workspace_id FROM legacy.projects WHERE new_project(id)) ORDER BY m.id = l.id`), 'workspace', workspaces, added);
         copy('workspaces', 'new_workspace(id)');
       }
       copy('projects', 'new_project(id)');
