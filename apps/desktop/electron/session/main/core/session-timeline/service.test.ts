@@ -1376,6 +1376,58 @@ describe('session timeline service', () => {
     expect(timeline.disposed).toBe(1);
   });
 
+  it('a read once held across a reset leaves the entry opened after the reset, and disposes nothing twice', async () => {
+    let opens = 0;
+    const made: Array<ReturnType<typeof makeTimeline>['timeline']> = [];
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    service.setSessionTimelineFactory(async () => {
+      opens += 1;
+      const { timeline } = makeTimeline();
+      if (opens === 1) {
+        const base = timeline.getSnapshot.bind(timeline);
+        timeline.getSnapshot = async (...args: Parameters<typeof base>) => { entered.resolve(); await gate.promise; return base(...args); };
+      }
+      made.push(timeline);
+      return timeline;
+    });
+    // A preview reads the session once; its read is still on its way when the service resets (account switch, sign-out).
+    const first = service.snapshot({ conversationId: 'conv-1', once: true });
+    await entered.promise;
+    service.resetSessionTimelineService();
+    // A viewer opens it again after the reset: a new entry, kept for the idle minute.
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: true });
+    gate.resolve();
+    await first;
+    // The viewer reads again from the entry it opened.
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: true });
+    expect(opens).toBe(2);
+    expect(made.map((timeline) => timeline.disposed)).toEqual([1, 0]);
+  });
+
+  it('a read held across a reset does not dispose its timeline again when it lets go', async () => {
+    vi.useFakeTimers();
+    try {
+      const { timeline } = makeTimeline();
+      const gate = Promise.withResolvers<void>();
+      const entered = Promise.withResolvers<void>();
+      const base = timeline.getSnapshot.bind(timeline);
+      timeline.getSnapshot = async (...args: Parameters<typeof base>) => { entered.resolve(); await gate.promise; return base(...args); };
+      service.setSessionTimelineFactory(async () => timeline);
+      const reading = service.snapshot({ conversationId: 'conv-1' });
+      await entered.promise;
+      service.resetSessionTimelineService();
+      expect(timeline.disposed).toBe(1);
+      gate.resolve();
+      await reading;
+      // Its idle minute would have disposed it a second time.
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(timeline.disposed).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the timeline of a session whose row names its record file, as every reader asks for it again', async () => {
     let opens = 0;
     const { timeline } = makeTimeline();

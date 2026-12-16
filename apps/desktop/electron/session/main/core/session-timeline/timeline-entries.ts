@@ -325,7 +325,8 @@ function standInFor(conversationId: string): SessionTimelineResult<TimelineEntry
 }
 
 export function evict(entry: TimelineEntry): void {
-  entries.delete(entry.conversationId);
+  // Only this entry: one opened after it (after a reset) holds the id now and stays.
+  if (entries.get(entry.conversationId) === entry) entries.delete(entry.conversationId);
   entry.evicted = true;
   if (entry.idleTimer) clearTimeout(entry.idleTimer);
   entry.idleTimer = null;
@@ -333,6 +334,8 @@ export function evict(entry: TimelineEntry): void {
 }
 
 export function release(entry: TimelineEntry): void {
+  // Disposed already (a reset disposed every entry while it was held): nothing is left to let go of.
+  if (entry.disposed) return;
   entry.refs -= 1;
   if (entry.evicted) {
     if (entry.refs <= 0 && !entry.disposed) disposeEntry(entry);
