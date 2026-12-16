@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import type { FlowListHandle } from '@/lib/flowList'
 import { PhoneChatChevronLeft } from '@/lib/icons'
 import { useImPageTab } from '../lib/shellTab'
-import { useActiveChatIdentity, useChatStore, useChatsWhile } from '../store/chatContext'
+import { useActiveChatIdentity, useChatStore } from '../store/chatContext'
 import { ChatLineScope } from '../store/chatLineScope'
 import { usePresentedUnreadEntry } from '../lib/chatUnreadStreamNavigation'
 import { useAuth } from '../store/auth'
@@ -45,14 +45,14 @@ import { RightPanel } from './chat/RightPanel'
 import { useMessageMemberProfiles } from '../hooks/useMessageMemberProfiles'
 import { ChatMessageComposer, type ChatMessageComposerProps } from './chat/ChatMessageComposer'
 import { ChatMessageList, type MessageListRowProps } from './chat/ChatMessageList'
+import { ChatAreaEmptyMessages, PhoneTopicOrigin } from './chat/ChatAreaOpeningMessages'
+import { useChatAreaTopicOrigin } from './chat/useTopicOrigin'
 import { PinnedWidgetWindow } from './chat/PinnedWidgetWindow'
 import { useChatRows } from './chat/chatRows'
 import { usePendingAgentCards } from '../lib/messages/pendingAgentCardBridge'
 import { MessageLoadFailure } from './chat/MessageLoadFailure'
 import { ChatBottomDock } from './chat/ChatBottomDock'
 import { PhoneRoomComposerControls } from '../mobile/chat/PhoneRoomComposerControls'
-import { PhoneGroupEmpty } from '../mobile/chat/PhoneGroupEmpty'
-import { PhoneMessagesEmpty } from '../mobile/chat/PhoneMessagesEmpty'
 import { ChatHeaderActions } from './chat/ChatHeaderActions'
 import { useChatAreaMessageViewport } from './chat/useChatAreaMessageViewport'
 import { GroupTabContent } from './appSlot/GroupTabContent'
@@ -276,7 +276,10 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   }, [toggleReaction, toast, t])
 
   const groupAgentIds = useMemo(() => groupCollabSnapshot?.agents.map((agent) => agent.id) ?? [], [groupCollabSnapshot?.agents])
-  const sourceChat = useChatsWhile(activeChat?.kind === 'topic').find((chat) => chat.id === activeChat?.source_chat_id)
+  const { sourceChat, topicOrigin } = useChatAreaTopicOrigin(activeChat, topicSurface.topics,
+    mobile && surfaceVisible && tabs.chatUp,
+    authStatus === 'authenticated' ? user?.id ?? null : null)
+
   const tourChatId = !mobile && blockHost && surfaceVisible && isGroupChat ? activeChatId : null
   const { composerGroupMembers, tourMembers } = useChatAreaRosters({ activeChat, snapshot: groupCollabSnapshot, identitiesById, tourChatId })
   // One presence subscription per agent drives headers, roster and profile cards.
@@ -371,6 +374,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // 块的页签条最后那枚之后的「+」(gugu-dev#181 第 ⑥ 步);页签本身由会话页的页签引擎画(chat-tabs)。
   const blockTabs = blockHost?.tabs && activeChatId ? createPortal(<TabBarAddMenu chatId={activeChatId} />, blockHost.tabs) : null
   const isTopic = activeChat.kind === 'topic'
+  const creationGroup = isGroupChat ? activeChat : isTopic && activeChat.status === 'active' && sourceChat?.kind === 'group' && sourceChat.status === 'active' ? sourceChat : undefined
   const sourceName = isTopic && sourceChat ? chatDisplayName(sourceChat, identitiesById[sourceChat.peer_user_id ?? '']?.display_name) : null
   const headerActions = (
     <>
@@ -388,7 +392,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         } : undefined}
         moreButtonRef={moreButtonRef}
         onSearch={() => { if (activeChatId) searchInChat(activeChatId) }}
-        onCreateAgent={mobile && isGroupChat ? () => requestGroupAgentCreation(activeChat.id) : undefined}
+        onCreateAgent={mobile && creationGroup ? () => requestGroupAgentCreation(creationGroup.id) : undefined}
         onOpenFolder={handleOpenFolder}
         onOpenInfo={(page) => { if (activeChatId) openInfoTab(activeChatId, page) }}
         onCloseInfo={() => { if (activeChatId) closeInfoTab(activeChatId) }}
@@ -449,7 +453,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       {blockHost && <ChatBlockHead key={activeChat.id} host={blockHost} chat={activeChat} name={shownActiveChatName} avatar={activeChatAvatar} isAgent={peerIdentity?.type === 'agent'} />}
       {blockTabs}
       {!blockHost && <PaneHeader
-        divider data-chat-area-header="" data-chat-context-id={activeChat.id} mobile={mobile} centered={mobile}
+        divider data-chat-area-header="" data-phone-header-row={mobile ? '' : undefined} data-phone-topic-header={mobile && isTopic || undefined} data-phone-topic-create={mobile && isTopic && Boolean(creationGroup) || undefined} data-chat-context-id={activeChat.id} mobile={mobile} centered={mobile}
         style={{
           background: mobile ? 'transparent' : 'var(--bg)',
           // agent 单聊:小鸟比头栏高几像素,允许它探出头栏(见 tokens.css .gg-agent-header)。
@@ -467,12 +471,12 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         ) : null}
         title={<PhoneConversationHeading
           name={shownActiveChatName}
-          topic={mobile && isTopic}
-          centered={mobile}
+          identity={mobile ? { chat: activeChat, avatar: sourceChat?.peer_user_id ? identitiesById[sourceChat.peer_user_id]?.avatar ?? null : sourceChat?.avatar ?? activeChatAvatar, source: sourceChat,
+            sourceName, isAgent: (sourceChat ? identitiesById[sourceChat.peer_user_id ?? ''] : peerIdentity)?.type === 'agent' } : undefined}
           label={t('chatArea.conversationProfile')}
           onOpen={handleOpenSettingsDrawer}
         />}
-        subtitle={sourceName ? <span data-phone-header-source="">{sourceName}</span> : undefined}
+        subtitle={!mobile && sourceName ? <span data-phone-header-source="">{sourceName}</span> : undefined}
         actions={headerActions}
       />}
 
@@ -517,9 +521,11 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         </div>
       )}
 
+      {topicOrigin && <PhoneTopicOrigin origin={topicOrigin} />}
+
       {/* Message list —— 有行就画列表,与 loading 无关:加载中已有的行(盘缓存/乐观发送)照样可见,
           列表不会因为 loading 翻转被卸载重挂。骨架只在「在加载且一行都没有」时占位。 */}
-      {mobile && surfaceVisible && isGroupChat && <PhoneGroupAgentCreation key={activeChat.id} chatId={activeChat.id} name={shownActiveChatName} />}
+      {mobile && surfaceVisible && creationGroup && <PhoneGroupAgentCreation key={activeChat.id} chatId={creationGroup.id} name={isTopic ? sourceName ?? '' : shownActiveChatName} />}
 
       {/* #7199 没读出来 ≠ 没聊过:读失败时说读不到 + 重试,❌ 往下落进首次对话欢迎页 / 「暂无消息」。 */}
       {/* readBackError: nothing drawn and the read back to drawn history failed (@@@underfilled-edge); its retry reads back. */}
@@ -535,9 +541,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         loadingMessages || readingBack || activeAgentActivity ? (
           <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages || readingBack ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages || readingBack ? <AwaitingNetwork>{t('chatArea.loadingMessages')}</AwaitingNetwork> : null}</div>
         ) : (
-          <div ref={emptyMessageViewport} style={mobile ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
-            {mobile ? isGroupChat ? <PhoneGroupEmpty chatId={activeChat.id} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages')}
-          </div>
+          <ChatAreaEmptyMessages viewportRef={emptyMessageViewport} mobile={mobile}
+            groupChatId={isGroupChat ? activeChat.id : null} hasOrigin={Boolean(topicOrigin)} />
         )
       )}
 

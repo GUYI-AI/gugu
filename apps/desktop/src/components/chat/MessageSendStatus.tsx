@@ -15,7 +15,7 @@ import { useMessageAlbum } from './MessageAlbumContext'
 import { MessageSendingIndicator } from './MessageSendingIndicator'
 
 // slot: where the bubble keeps its status mark (messageStatusSlot); the sending ring sits there, as the read receipt does after it.
-type Props = { state: MessageSendState; messageId: string; reason?: string | null; retryable?: boolean; blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[]; slot?: CSSProperties }
+type Props = { state: MessageSendState; messageId: string; reason?: string | null; retryable?: boolean; phone?: boolean; blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[]; slot?: CSSProperties }
 
 export function MessageSendStatus(props: Props) {
   const { t } = useTranslation('messaging')
@@ -34,7 +34,7 @@ export function MessageSendStatus(props: Props) {
   </>
 }
 
-function MessageTransportStatus({ state, messageId, reason, retryable = true, slot }: Props) {
+function MessageTransportStatus({ state, messageId, reason, retryable = true, phone, slot }: Props) {
   const { t } = useTranslation('messaging')
   const { retrySend, discardSend } = useChatStore('retrySend', 'discardSend')
   // #2581 A send of several files: what failed is the failed files, and only they are resent or dropped.
@@ -48,11 +48,11 @@ function MessageTransportStatus({ state, messageId, reason, retryable = true, sl
   if (state === 'failed' && failed?.length) {
     const images = failed.every(member => { const file = parseAttachmentContent(member.content, member); return !!file && isRenderableImage(file.fileName, file.mimeType) })
     const retry = failed.filter(member => member.local_send_retryable !== false)
-    return <FailedSendStatus reason={reason} label={t(images ? 'message.sendStatus.albumImagesFailed' : 'message.sendStatus.albumFilesFailed', { count: failed.length })}
+    return <FailedSendStatus phone={phone} reason={reason} label={t(images ? 'message.sendStatus.albumImagesFailed' : 'message.sendStatus.albumFilesFailed', { count: failed.length })}
       onRetry={retry.length ? () => { for (const member of retry) retrySend(member.id) } : undefined}
       onDiscard={() => { for (const member of failed) discardSend(member.id) }} />
   }
-  if (state === 'failed') return <FailedSendStatus reason={reason} onRetry={retryable ? () => retrySend(messageId) : undefined} onDiscard={() => discardSend(messageId)} />
+  if (state === 'failed') return <FailedSendStatus phone={phone} reason={reason} onRetry={retryable ? () => retrySend(messageId) : undefined} onDiscard={() => discardSend(messageId)} />
 
   // sent/delivered/read → 读回执圆环表达(@@@1460),这里不重复指示
   return null

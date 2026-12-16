@@ -1023,6 +1023,7 @@ export default {
     },
   },
   "partners": {
+    "section": "{{label}}（{{count}}）",
     "friends": "朋友（{{count}}）",
     "groupAgents": "群里遇到的智能体（{{count}}）",
   }

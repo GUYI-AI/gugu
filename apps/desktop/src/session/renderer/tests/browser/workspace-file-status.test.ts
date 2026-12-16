@@ -17,10 +17,10 @@ afterEach(() => {
   frame?.remove();
 });
 
-it('resets the previous file badge when a pane reuses its editor, and still shows current Markdown status', async () => {
+async function workspaceFrame(width: number) {
   await page.viewport(960, 700);
   frame = document.createElement('iframe');
-  frame.style.cssText = 'width:515px;height:620px;border:0';
+  frame.style.cssText = `width:${width}px;height:620px;border:0`;
   document.body.append(frame);
   const doc = frame.contentDocument!, guest = frame.contentWindow!;
   doc.open(); doc.write(html.replace(/<link[^>]*>|<script[^>]*>[\s\S]*?<\/script>/g, '')); doc.close();
@@ -28,6 +28,58 @@ it('resets the previous file badge when a pane reuses its editor, and still show
   style.textContent = appPaletteCss(tokensCss) + uiCss + css;
   doc.head.append(style);
 
+  function start() {
+    const app = doc.createElement('script');
+    app.type = 'module';
+    app.src = appUrl;
+    doc.head.append(app);
+  }
+  return { doc, guest, start };
+}
+
+it('shows Apply and Discard after editing a JSON file in a phone chat preview', async () => {
+  const { doc, guest, start } = await workspaceFrame(360);
+  const entry = { id: 'config', chat: 'group', name: 'config.json', type: 'json', size: 12 };
+  const data = { count: 1 };
+  const noop = () => {};
+  Object.assign(guest, { gugu: {
+    getContext: async () => ({
+      locale: 'en', chat: { id: entry.chat, kind: 'group' }, file: entry,
+      viewState: { phoneChatFilePreview: true }, capabilities: ['files:read', 'files:write'],
+    }),
+    onContextChanged: noop, onLink: noop, setTabTitle: async () => {}, codemirror: async () => codemirror,
+    files: {
+      viewPreferences: async () => ({ showAppData: false }), onChanged: () => noop, forward: noop,
+      open: async () => ({
+        entry, type: 'json', readOnly: false, status: 'online', data, toJSON: () => ({ ...data }),
+        transact: (write: () => void) => write(), onChange: () => noop, onStatus: () => noop,
+        close: noop, presence: { others: [], onChange: () => noop },
+      }),
+    },
+  } });
+  start();
+  await until('the phone JSON editor is ready', () => !!doc.querySelector('.phone-chat-text-preview .cm-editor'));
+  const view = codemirror.EditorView.findFromDOM(doc.querySelector<HTMLElement>('.cm-editor')!)!;
+  const apply = doc.getElementById('json-apply')!;
+  const discard = doc.getElementById('json-discard')!;
+  const edit = (count: number) => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: JSON.stringify({ count }) } });
+  expect([apply.offsetWidth, discard.offsetWidth]).toEqual([0, 0]);
+  edit(2);
+  for (const button of [apply, discard]) {
+    const box = button.getBoundingClientRect();
+    expect(box.width).toBeGreaterThan(0);
+    expect(doc.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)).toBe(button);
+  }
+  apply.click();
+  expect(data.count).toBe(2);
+  edit(3);
+  discard.click();
+  expect(JSON.parse(view.state.doc.toString())).toEqual({ count: 2 });
+  expect([apply.offsetWidth, discard.offsetWidth]).toEqual([0, 0]);
+});
+
+it('resets the previous file badge when a pane reuses its editor, and still shows current Markdown status', async () => {
+  const { doc, guest, start } = await workspaceFrame(515);
   const workspace = { id: 'fixture', root: '/synthetic/session', thisMachine: true };
   const outside = { id: '/synthetic/outside.md', name: 'outside.md', absolutePath: '/synthetic/outside.md', workspace: workspace.id, type: 'text', readOnly: true };
   const source = { id: 'src/fixture.ts', name: 'fixture.ts', absolutePath: '/synthetic/session/src/fixture.ts', workspace: workspace.id, type: 'text' };
@@ -65,10 +117,7 @@ it('resets the previous file badge when a pane reuses its editor, and still show
       }),
     },
   } });
-  const app = doc.createElement('script');
-  app.type = 'module';
-  app.src = appUrl;
-  doc.head.append(app);
+  start();
 
   const badge = doc.querySelector<HTMLElement>('#doc-status')!;
   const title = doc.querySelector<HTMLElement>('#doc-title')!;

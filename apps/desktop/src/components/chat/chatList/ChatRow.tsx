@@ -24,7 +24,10 @@ import type { AgentDisplayStatus, ChatItem, NotificationLevel } from '@gugu/core
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { chatIsAgent } from './chatListRowModel'
 
-// ── Chat row ───────────────────────────────────────────────────────────────────
+// ── Chat row ───────────────────────────────────────────────────
+
+// F05/F06: the draft starts the phone menu at the row inset, not the touch point.
+const PHONE_ROW_MENU_LEFT = 57
 
 /** 一列会话行共用的那一份动作:身份不随列表重渲染而换,行(memo)才认得出「我这一行没变」。 */
 export interface ChatRowActions {
@@ -87,6 +90,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
   const preview = chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
   const newsDot = chatLineNews(chat, unreadCount)
+  // The phone pushes a separate page. Keep the current chat for navigation, not a persistent row tint.
 
   return (
     <>
@@ -97,7 +101,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         data-join={joinPos}
         data-join-on={joinOnScreen || undefined}
         data-unread-message-id={chat.first_unread?.message_id ?? undefined}
-        selected={isActive}
+        selected={isActive && !mobile}
         pinned={chat.is_pinned}
         emphasis={unreadCount > 0 || newsDot}
         mobile={mobile}
@@ -117,7 +121,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
             name={shownName}
             avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}
             seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}
-            size={mobile ? 48 : oneList ? ONE_LIST_AVATAR_PX : 'sm'}
+            size={mobile || oneList ? ONE_LIST_AVATAR_PX : 'sm'}
             isAgent={isAgentChat}
             agentStatus={agentStatus}
             variant={isRoom ? 'group' : 'default'}
@@ -129,6 +133,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
             {shownName}
           </>
         }
+        accessory={mobile && chat.is_muted ? <BellOff size={14} aria-label={t('chatList.muted')} /> : undefined}
         // 界面减法 #66: the one list shows no time; a row pinned to it keeps the menu item's sidebar glyph.
         meta={pinnedSessionId !== undefined ? <PanelLeft size={13} strokeWidth={1.8} aria-hidden="true" /> : oneList ? undefined : formatCalendarDay(chatActivityAt(chat))}
         subtitle={
@@ -141,7 +146,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
           ) : pinnedHome !== undefined ? [pinnedHome, preview].filter(Boolean).join(' · ') : preview
         }
         // owner 10-28:agent 行不再标它在哪台机器上(「本机」/ 设备名);机器只在悬停卡与对话标题栏里说。未读在头像右上(AvatarUnread)。
-        trailing={chat.is_muted ? (
+        trailing={!mobile && chat.is_muted ? (
           <span className="gg-chat-row-muted" aria-label={t('chatList.muted')} title={t('chatList.muted')} style={{ color: 'var(--faint-fg)' }}>
             <BellOff size={13} strokeWidth={1.8} aria-hidden="true" />
           </span>
@@ -151,9 +156,10 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
       {/* Context menu — portalled to body */}
       {menu.menuPos && (
         <ChatRowContextMenu
-          x={menu.menuPos.x}
+          x={mobile ? PHONE_ROW_MENU_LEFT : menu.menuPos.x}
           y={menu.menuPos.y}
           chat={chat}
+          mobile={mobile}
           onClose={menu.closeMenu}
           onPin={() => actions.pin(chat)}
           onUnpinFromSidebar={pinnedSessionId === undefined ? undefined : () => actions.unpinFromSidebar(pinnedSessionId)}

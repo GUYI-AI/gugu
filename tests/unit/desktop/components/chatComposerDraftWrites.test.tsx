@@ -232,7 +232,7 @@ describe('chat editor draft writes', () => {
     expect(readComposer(input())).toBe('unsaved\nfrom outside the scope')
   })
 
-  it('appends a phone share to live input instead of the older persisted draft', async () => {
+  it('stages a phone share once after existing live input, even when the target is activated twice', async () => {
     const shared = new File(['shared'], 'shared.txt')
     const onDone = vi.fn()
     await renderWithAppProviders(harness, <><Actions /><ChatMessageComposer chatId="chat" onSend={async () => {}} />
@@ -240,7 +240,7 @@ describe('chat editor draft writes', () => {
     { chat: { chats: [chat({ id: 'chat', name: 'Share target', kind: 'group' })], drafts: { chat: 'old snapshot' } } })
     await act(async () => { writeComposer(input(), 'live phone input') })
     const target = [...document.querySelectorAll<HTMLElement>('[data-pick-row]')].find((row) => row.textContent?.includes('Share target'))!
-    await clickElement(target)
+    await act(async () => { target.click(); target.click() })
     expect(readComposer(input())).toBe('live phone input\nshared text')
     expect(onDone).toHaveBeenCalledOnce()
   })

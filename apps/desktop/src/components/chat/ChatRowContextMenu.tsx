@@ -11,7 +11,7 @@ import { nativeUnreadTargets } from '../../lib/nativeUnreadTargets'
 import { confirmOwnedAgentArchive } from '../../lib/archiveOwnedAgent'
 import { rendererLogger } from '../../lib/log'
 import { messageForUser } from '../../lib/userFacingError'
-import { MoreHorizontal } from '@/lib/icons'
+import { EyeOffPhone, MoreHorizontal } from '@/lib/icons'
 import { Menu, MenuFold, MenuItem, MenuSeparator } from '../ui/Menu'
 import { menuTableIcon, menuTableLabel } from '../menuTablePresentation'
 import { showModal } from '@renderer/lib/modal/modal-provider'
@@ -23,6 +23,7 @@ type ChatRowContextMenuProps = {
   x: number
   y: number
   chat: ChatItem
+  mobile?: boolean
   onClose: () => void
   onPin: () => void
   /** #2548 given only for an agent row pinned to the desktop one list: the menu offers 取消固定到左侧栏. */
@@ -36,7 +37,7 @@ type ChatRowContextMenuProps = {
 }
 
 /** A chat-list row's menu (desktop right-click, phone long-press). Explicit hide callback prevents a personal menu from accidentally invoking group archival. */
-export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow, onSetNotificationLevel, onHide, ...menu }: ChatRowContextMenuProps) {
+export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow, onSetNotificationLevel, onHide, ...menu }: ChatRowContextMenuProps) {
   const { chats, identitiesById, profilesById } = useChatStore('chats', 'identitiesById', 'profilesById')
   const nativeRows = directoryRows(useDirectoryDevices(), useLiveDeviceSessions())
   const { removeOwnedAgent, updateAgentProfile } = useContactsStore()
@@ -88,7 +89,8 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
   const items = personalConversationMenu(state)
   const row = (item: typeof items[number]) => {
     const Icon = menuTableIcon(item.icon)
-    return <MenuItem key={item.id} icon={<Icon size={15} />} danger={item.danger} disabled={item.disabled}
+    return <MenuItem key={item.id} icon={mobile && item.id === 'hide-chat' ? <EyeOffPhone size={20} /> : <Icon size={15} />} danger={item.danger} disabled={item.disabled}
+      className={mobile ? 'gg-phone-chat-row-menu-item' : undefined}
       data-testid={`conversation-row-${item.id}`}
       onClick={() => { menu.onClose(); onAction(item.id) }}>{menuTableLabel(item.label)}</MenuItem>
   }

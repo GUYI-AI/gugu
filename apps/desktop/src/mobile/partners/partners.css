@@ -1,89 +1,284 @@
-/* 手机「伙伴」:首页(项目 / 朋友)、项目通讯录、新项目(OpenDCAI/gugu#446,v7.12 稿)。
- *
- * ⚠️ 选择器都挂在 .gg-partners 之下:tokens.css 有一条未分层的全局重置把单类选择器的 margin/padding 平掉
- * (同 agent-watch.css 开头那条说明)。
- * 刻度只用 4 / 8 / 16 / 24:页边 16 = 列表容器 8 + 行 8,头像到字 16。
- */
-
 .gg-partners {
   display: flex;
-  flex-direction: column;
   flex: 1 1 auto;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--bg);
 }
 
 .gg-partners .gg-partners-scroll {
-  flex: 1 1 auto;
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  -webkit-overflow-scrolling: touch;
-  padding-bottom: max(var(--spacing-2xl), env(safe-area-inset-bottom));
+  padding-inline: 16px;
 }
 
-.gg-partners .gg-partners-list {
-  display: flex;
-  flex-direction: column;
-  padding: 0 var(--spacing-sm);
+.gg-partners .gg-partners-navrows { padding-bottom: 8px; }
+.gg-partners .gg-partners-status > div { padding: 12px 0; }
+.gg-partners .gg-partners-status button {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 44px;
+  padding-inline: 20px;
+  border-radius: 100px;
+  background: var(--fg);
+  color: var(--bg);
 }
-
-.gg-partners .gg-partners-list > * {
-  flex-shrink: 0;
-}
-
-.gg-partners .gg-partners-list .gg-list-row[data-mobile] {
-  padding: var(--spacing-sm);
-  gap: var(--spacing-lg);
-}
-
-.gg-partners .gg-partners-list .gg-section-label {
-  padding: var(--spacing-lg) var(--spacing-sm) var(--spacing-xs);
-}
-
-/* 入口行:ContactsPanel NavButton 的几何(44 高、20 图标、16 字、计数、尾部 ›)。 */
-.gg-partners .gg-partners-navrows {
-  padding: 0 var(--spacing-sm) var(--spacing-sm);
-}
-
+.gg-partners .gg-partners-status button:hover { background: color-mix(in srgb, var(--fg) 86%, var(--bg)); }
 .gg-partners .gg-partners-navrow {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: var(--spacing-lg);
+  gap: 12px;
   width: 100%;
-  min-height: var(--control-h-touch);
-  padding: 0 var(--spacing-sm);
+  min-height: 44px;
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-control);
-  font-size: var(--font-title);
-  font-weight: normal;
-  line-height: var(--lh-title);
   color: var(--fg);
   text-align: left;
   white-space: nowrap;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 500;
 }
-
-.gg-partners .gg-partners-navrow-icon {
-  display: flex;
-  flex: none;
-  color: var(--muted-fg);
-}
-
 .gg-partners .gg-partners-navrow-label {
-  flex: 1 1 auto;
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.gg-partners .gg-partners-navrow-icon,
+.gg-partners .gg-partners-navrow-chevron { display: flex; flex: none; color: var(--muted-fg); }
+.gg-partners .gg-partners-list .gg-section-label {
+  padding: 12px 0 4px;
+  min-height: 0;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  font-weight: 600;
+  color: var(--muted-fg);
+}
+.gg-partners .gg-partners-list .gg-list-row[data-mobile] {
+  position: relative;
+  padding: 8px 0;
+  min-height: 48px;
+  gap: 12px;
+}
+.gg-partners .gg-partners-list .gg-list-row-leading { width: 32px; height: 32px; flex: none; }
+.gg-partners :is(.gg-partners-navrow:not(:last-child), .gg-row-host:not(:last-child), .gg-list-row:has(+ .gg-list-row))::after {
+  content: '';
+  position: absolute;
+  left: 44px;
+  right: -16px;
+  height: 1px;
+  bottom: 0;
+  background: var(--border);
+  transform: scaleY(.5);
+  pointer-events: none;
+}
+.gg-partners .gg-partners-navrow:not(:last-child)::after { left: 32px; }
+.gg-partners .gg-partners-list .gg-row-host:has(+ .gg-section-label)::after { display: none; }
+
+[data-phone-shell] .gg-partner-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+[data-phone-shell] .gg-partner-page .gg-pane-header[data-mobile] {
+  min-height: var(--phone-header-height);
+  height: auto;
+  padding: var(--phone-header-inset) 8px;
+  gap: 12px;
+}
+[data-phone-shell] .gg-partner-page .gg-pane-header[data-mobile] .gg-pane-title {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+[data-phone-shell] .gg-partner-page .nfp-reqtabs { margin: 22px 20px 8.5px; }
+[data-phone-shell] .gg-partner-page .nfp-reqtabs [role='tab'] {
+  min-height: 36px;
+  border-radius: 100px;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+[data-phone-shell] .gg-partner-page .nfp-reqtabs [aria-selected='true'] {
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow {
+  padding-inline-start: 12px;
+  gap: 12px;
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow > div:last-child > button {
+  min-height: 36px;
+  padding-inline: 6px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fg);
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow[data-request-direction='received'] > div:last-child {
+  gap: var(--spacing-xs);
+  padding-inline-end: 3px;
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow[data-request-direction='received'] > div:last-child > button {
+  padding-inline: var(--spacing-xs);
+}
+[data-phone-shell] .gg-partner-page :is(.nfp-reqbody, [data-slot='search-field-input']) {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+[data-phone-shell] .gg-partner-page [data-slot='search-field'] {
+  min-height: 44px;
+  border-radius: 100px;
+  box-shadow: none;
+  background: var(--muted);
+  padding-inline: 12px;
+}
+[data-phone-shell] .gg-partner-page .gg-list-row .gg-list-row-title {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 500;
+}
+[data-phone-shell] .gg-partner-page .gg-list-row .gg-list-row-subtitle {
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  color: var(--muted-fg);
 }
 
-.gg-partners .gg-partners-navrow-chevron {
-  flex: none;
-  color: var(--faint-fg);
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-identity {
+  align-items: center;
+  min-height: 56px;
+  margin-bottom: 4px;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-identity h2 {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-actions > button {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  border-radius: 100px;
+  padding-inline: 20px;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > [data-field-cell] {
+  min-height: 48px;
+  border-bottom: 0;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > [data-field-cell]:nth-child(odd) {
+  color: var(--fg);
+  font-weight: 500;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > [data-field-cell]:nth-child(even) {
+  justify-content: flex-end;
+  color: var(--muted-fg);
+  text-align: end;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias {
+  width: 100%;
+  justify-content: space-between;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias > div { flex: 0 1 60%; }
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias input {
+  min-height: 44px;
+  border-radius: 100px;
+  background: var(--muted);
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias svg { opacity: 1; }
+
+[data-phone-shell] [data-phone-directory-profile] .gg-pane-header[data-inline] {
+  padding: var(--phone-header-inset) 20px var(--phone-header-inset) 12px;
+  min-height: var(--phone-header-height);
+  height: auto;
+  gap: 12px;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-common-groups-label { letter-spacing: -0.025em; }
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-group-row {
+  min-height: 56px;
+  padding-inline: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-group-row .gg-list-row-title {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
 }
 
-.gg-partners .gg-partners-navrow:disabled {
-  cursor: default;
+[data-phone-shell] [data-partner-page] > div > .window-drag-region:has(> span > [data-slot='icon-button']) {
+  min-height: 52px;
+  padding: 10px 12px 4px;
+  gap: 12px;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  letter-spacing: -0.025em;
+}
+[data-phone-shell] [data-partner-page] > div > .window-drag-region > span:has(> [data-slot='icon-button']) {
+  margin: 0;
+}
+[data-phone-shell] [data-partner-page] > div > .window-drag-region > span > [data-slot='icon-button'] {
+  min-inline-size: var(--control-h-touch);
+  min-block-size: var(--control-h-touch);
+}
+[data-phone-shell] .gg-phone-add-contact-empty { margin-top: 66px; }
+[data-phone-shell] .gg-phone-add-contact-empty [data-illustration='new-task'] { opacity: 1; }
+[data-theme='light'] [data-phone-shell] .gg-phone-add-contact-empty [data-illustration='new-task'] {
+  background-color: var(--image-bg);
+}
+[data-phone-shell] .gg-phone-add-contact-empty > div > :nth-child(2) {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+[data-phone-shell] .gg-phone-add-contact-empty > div > :last-child {
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+[data-phone-shell] .gg-phone-add-contact-account {
+  display: grid;
+  margin-top: 32px;
+}
+[data-phone-shell] .gg-phone-add-contact-account > .gg-phone-add-contact-account-action {
+  min-height: 48px;
+  width: 100%;
+  justify-content: start;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 500;
+  color: var(--fg);
+  padding-inline: 4px;
+  gap: 16px;
+}
+[data-phone-shell] .gg-phone-add-contact-account .gg-phone-add-contact-id {
+  position: relative;
+  justify-content: space-between;
+  padding-inline: 36px 4px;
+}
+[data-phone-shell] .gg-phone-add-contact-account .gg-phone-add-contact-id > span:nth-child(2) {
+  color: var(--muted-fg);
+  font-weight: 400;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+[data-phone-shell] .gg-phone-add-contact-id button {
+  position: absolute;
+  inset-inline-start: 0;
+  border: 0 !important;
+  background: transparent !important;
+}
+
+/* F12/F13 use the shared U6 back control; the page title keeps the signed 68px inset. */
+[data-phone-shell] :is([data-partner-page='requests'], [data-partner-page='add']) [data-phone-header-row] {
+  gap: 16px;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  letter-spacing: -0.025em;
 }

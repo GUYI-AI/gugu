@@ -193,6 +193,13 @@ it('dismisses both phone composer panels when tapped in the blank transcript', a
   expect(sharedPanel(root)?.querySelector('[data-testid="chat-composer-expression-panel"]')).not.toBeNull()
   expect(document.querySelector('.gg-sheet-backdrop[data-sheet-mobile="true"]')).toBeNull()
 
+  // Opening animates the dock's block size in flow. Sample the blank point from the
+  // final transcript rectangle, rather than replaying coordinates picked before it shrinks.
+  await traySettled(root)
+  const dock = root.querySelector<HTMLElement>('[data-chat-bottom-dock][data-phone-composer-flow="true"]')!
+  expect(dock, 'the open picker keeps the dock in the column flow').not.toBeNull()
+  expect(getComputedStyle(dock).position).toBe('relative')
+  expect(viewport.getBoundingClientRect().bottom, 'the settled dock must not cover the transcript').toBeLessThanOrEqual(dock.getBoundingClientRect().top)
   await tapBlankMessageArea(viewport)
   await expect.element(expressions()).not.toBeInTheDocument()
   expect(trigger.getAttribute('aria-expanded')).toBe('false')

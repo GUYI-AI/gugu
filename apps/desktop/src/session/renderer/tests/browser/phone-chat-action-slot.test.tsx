@@ -311,7 +311,38 @@ it.each([
   await page.viewport(width, 844)
   const u = view(root)
   const shot = (state: string) => capture(`${width}-${theme}-${state}`)
-  // The chat header is covered independently in phone-chat-layout.test.tsx.
+  const header = root.querySelector<HTMLElement>('[data-chat-area-header]')!
+  // U3 supersedes F35: 36px visible face inside a 44px hit target, centered at y=26.
+  const headerBox = header.getBoundingClientRect()
+  expect(headerBox.height).toBe(52)
+  const heading = header.querySelector('.gg-phone-conversation-heading')!
+  expect(getComputedStyle(heading).fontSize).toBe('15px')
+  expect(getComputedStyle(heading).lineHeight).toBe('20px')
+  expect(heading.getBoundingClientRect().height).toBe(36)
+  expect(getComputedStyle(heading).fontWeight).toBe('600')
+  expect(getComputedStyle(heading).getPropertyValue('-webkit-font-smoothing')).toBe('auto')
+  const referenceIconColor = document.createElement('span')
+  referenceIconColor.style.color = 'var(--fg)'
+  header.append(referenceIconColor)
+  const iconColor = getComputedStyle(referenceIconColor).color
+  referenceIconColor.remove()
+  const headerButtons = [...header.querySelectorAll('[data-slot="icon-button"]')]
+  expect(headerButtons).toHaveLength(3)
+  for (const button of headerButtons) {
+    const box = button.getBoundingClientRect(), icon = button.querySelector('svg')!, glyph = icon.getBoundingClientRect()
+    expect(box.width).toBe(44)
+    expect(box.height).toBe(44)
+    expect(box.top - headerBox.top).toBe(4)
+    expect(glyph.width).toBe(20)
+    expect(glyph.height).toBe(20)
+    const face = getComputedStyle(button, '::before')
+    expect([face.top, face.right, face.bottom, face.left]).toEqual(['4px', '4px', '4px', '4px'])
+    expect(glyph.x + glyph.width / 2).toBe(box.x + box.width / 2)
+    expect(glyph.y + glyph.height / 2).toBe(box.y + box.height / 2)
+    expect(getComputedStyle(icon).strokeWidth).toBe('1.75px')
+    expect(getComputedStyle(icon).color).toBe(iconColor)
+  }
+
   const topicControl = root.querySelector<HTMLElement>('[data-testid="phone-room-topics"]')!
   expect(topicControl.getBoundingClientRect().height).toBe(40)
   expect(topicControl.getBoundingClientRect().width).toBe(44)

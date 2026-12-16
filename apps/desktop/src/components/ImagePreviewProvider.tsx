@@ -10,7 +10,7 @@ import type PhotoSwipe from 'photoswipe'
 import type { Bounds, PhotoSwipeOptions, SlideData } from 'photoswipe'
 import 'photoswipe/style.css'
 import './imagePreview.css'
-import { X, Download, Copy, Check, ChevronLeft, Pencil, ArrowLeft, ArrowRight, LayoutGrid, Minus, Plus, Maximize2, RotateCcw, MoreHorizontal } from '@/lib/icons'
+import { X, Download, Copy, Check, ChevronLeft, Pencil, ArrowLeft, ArrowRight, LayoutGrid, Minus, Plus, Maximize2, RotateCcw, PhoneImageRotateLeft, MoreHorizontal } from '@/lib/icons'
 import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
 import { DUR_SLOW_MS, EASE } from '@/styles/motion'
 import { useToast } from './toastContext'
@@ -552,7 +552,7 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
         {items.length > 1 && <ViewerButton aria-label={t('shell.imagePreview.thumbnails')} aria-expanded={showGallery} on={showGallery} onClick={() => setShowGallery(!showGallery)}><LayoutGrid /></ViewerButton>}
         <ViewerZoomControls pswp={pswp} mobile={mobile} />
         <span className="gg-image-viewer__divider" />
-        <ViewerButton aria-label={t('shell.imagePreview.rotate')} disabled={!canRotateViewedImage(pswp.currSlide)} onClick={() => rotateViewedImage(pswp)}><RotateCcw /></ViewerButton>
+        <ViewerButton aria-label={t('shell.imagePreview.rotate')} disabled={!canRotateViewedImage(pswp.currSlide)} onClick={() => rotateViewedImage(pswp)}>{mobile ? <PhoneImageRotateLeft /> : <RotateCcw />}</ViewerButton>
         <ViewerButton aria-label={t('imageAnnotate.edit')} data-testid="image-preview-edit" onClick={onEdit}><Pencil /></ViewerButton>
         <span className="gg-image-viewer__divider" />
         <ViewerButton aria-label={t('shell.imagePreview.download')} className={ownWindow ? 'gg-image-viewer__save' : undefined} data-testid={AUTOMATION_TEST_IDS.imagePreviewDownload} onClick={() => void handleDownload()}><Download /></ViewerButton>
@@ -690,6 +690,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
           // In its own window the viewer is the window: its top bar is where the window is dragged (imagePreview.css).
           pswp.element.style.setProperty('--gg-image-viewer-bar-height', `${VIEWER_BAR_HEIGHT}px`)
           if (handle) pswp.element.dataset.ownWindow = ''
+          if (isMobile && !handle) pswp.element.dataset.phoneImageViewer = ''
           releaseSystemChrome = holdIOSImageViewerChrome()
           bindMenu()
           setViewer({ pswp, root: pswp.element, items: request.items, index: pswp.currIndex })

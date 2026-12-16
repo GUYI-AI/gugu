@@ -1,0 +1,27 @@
+/* U9: D1.5.2 bLead. Only the caption shrinks, keeping its icons and touch area. */
+[data-phone-topic-anchor] .gg-phone-topic-anchor-summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  margin: 4px auto;
+  padding: 0;
+  gap: 4px;
+  color: var(--muted-fg);
+  font-size: calc(.625rem * var(--text-scale, 1));
+  line-height: calc(.875rem * var(--text-scale, 1));
+  font-weight: var(--font-weight-regular);
+}
+[data-phone-topic-anchor] .gg-phone-topic-anchor-summary > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+[data-phone-topic-anchor] .gg-phone-topic-anchor-summary > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

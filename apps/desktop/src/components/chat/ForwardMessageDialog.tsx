@@ -1,12 +1,13 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { messageForUser } from '@/lib/userFacingError'
 import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { chatAvatar, forwardPreview, PERSON_ROW, sendableConversations, sendablePeople } from './forwardMessageUtils'
-import { pickSections } from '@/lib/pick/pickSections'
+import { pickSections, type PickItem, type PickSection } from '@/lib/pick/pickSections'
 import { conversationSections, useOrderAtOpen } from '@/lib/pick/sources'
-import { useSessionMessages } from '@renderer/localization/use-session-messages'
+import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages'
 import { chatDisplayName, createOptimisticDmChat } from '@gugu/core/shared/ui/chatModels'
 import { ForwardMany } from './ForwardMany'
 import { ChatPickSheet } from './ChatPickSheet'
@@ -107,11 +108,9 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
   // The source's peer is no one to forward to: their private chat is where the words come from.
   const people = useMemo(() => sendablePeople(contacts.filter((contact) => source?.kind !== 'dm' || contact.id !== source.peer_user_id), { ownerId, profilesById, retiredAssistantId }),
     [contacts, source, ownerId, profilesById, retiredAssistantId])
-  const sections = singleTitle ? [{ id: 'chats', items: conversations }] : [
-    ...conversationSections(conversations, here ? { id: here.id, name: forwardTargetName(here) } : null, typed, translate),
-    { id: 'people', title: contactLabel('panel.contactSectionTitle'), items: people },
-  ]
-
+  const phoneForward = isPhoneForward(mobile, singleTitle)
+  const sections = forwardSections(singleTitle, conversations, people, here, typed, translate, forwardTargetName, contactLabel('panel.contactSectionTitle'))
+  const topicContext = { active: phoneForward, chats, name: forwardTargetName, identities: identitiesById }
   const content = (() => {
     const labels = { attachment: t('forward.preview.attachment'), card: t('forward.preview.card'), empty: t('forward.preview.empty') }
     const said = (message: MessageItem) => `${identitiesById[message.sender_user_id ?? '']?.display_name ?? ''}：${forwardPreview(message, labels)}`
@@ -138,12 +137,12 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
 
   const showConfirmation = confirming && targets.length > 0
   const sheet = {
-    title: singleTitle ?? t('forward.title'), onClose, testId: 'forward-message-dialog',
+    title: singleTitle ?? t('forward.title'), mobileLeadingTitle: !singleTitle, mobileForward: phoneForward, onClose, testId: 'forward-message-dialog',
     onMore: (id: string) => setExpanded((open) => new Set([...open, id])),
     single: !several, selected, onToggle: pick, query, onQuery: setQuery,
     placeholder: t('forward.searchChats'),
     empty: contactsStatus === 'loading' ? <AwaitingNetwork>{t('contacts:common.loading')}</AwaitingNetwork> : contactsStatus === 'error' ? t('contacts:common.loadFailed') : chats.length + contacts.length <= 1 ? t('forward.noTargets') : t('forward.noResults'),
-    top: topRow ?? <ShareToAppsRow messages={messages} onClose={onClose} />,
+    top: topRow ?? <ShareToAppsRow phoneForward={phoneForward} messages={messages} onClose={onClose} />,
     headerAction: !singleTitle && (
       <Button variant={several ? 'primary' : 'secondary'} size="sm" aria-pressed={several} data-testid="forward-several"
         onClick={() => { setSeveral((on) => !on); setSelected(new Set()) }}>
@@ -157,12 +156,54 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
     {several && !mobile
       ? <ForwardMany sheet={sheet} sections={sections} expanded={expanded} chats={chats} contacts={contacts}
           ownerId={ownerId} retiredAssistantId={retiredAssistantId} identities={identitiesById} />
-      : !(singleTitle && showConfirmation) && <ChatPickSheet {...sheet} sections={pickSections(sections, query, expanded)} />}
+      : !(singleTitle && showConfirmation) && <ChatPickSheet {...sheet} sections={pickSections(withPhoneTopicParents(sections, topicContext), query, expanded)} />}
     {showConfirmation && (
       <ForwardConfirm showAll={!!singleTitle} targets={targets} name={forwardTargetName} line={content.line} detail={content.detail}
         onBack={back} onSend={send} onDone={onClose} />
     )}
   </>
+}
+
+function isPhoneForward(mobile: boolean, singleTitle: string | undefined) {
+  return mobile && !singleTitle
+}
+
+function forwardSections(
+  singleTitle: string | undefined,
+  conversations: readonly PickItem[],
+  people: readonly PickItem[],
+  here: ChatItem | undefined,
+  typed: boolean,
+  translate: SessionTranslate,
+  name: (chat: ChatItem) => string,
+  peopleTitle: string,
+): PickSection<PickItem>[] {
+  if (singleTitle) return [{ id: 'chats', items: conversations }]
+  return [
+    ...conversationSections(conversations, here ? { id: here.id, name: name(here) } : null, typed, translate),
+    { id: 'people', title: peopleTitle, items: people },
+  ]
+}
+
+function withPhoneTopicParents(
+  sections: readonly PickSection<PickItem>[],
+  { active, chats, name, identities }: {
+    active: boolean
+    chats: readonly ChatItem[]
+    name: (chat: ChatItem) => string
+    identities: Parameters<typeof chatAvatar>[2]
+  },
+): readonly PickSection<PickItem>[] {
+  if (!active) return sections
+  const byId = new Map(chats.map((chat) => [chat.id, chat]))
+  return sections.map(section => ({ ...section, items: section.items.map(item => {
+    const parent = item.parentId ? byId.get(item.parentId) : undefined
+    if (!parent) return item
+    const label = name(parent)
+    const avatar = chatAvatar(parent, label, identities)
+    if (!avatar) return item
+    return { ...item, hint: label, face: size => <Avatar {...avatar} size={size === 'md' ? 36 : size} /> }
+  }) }))
 }
 
 /** The second step: to whom, what, the note; 取消 goes back to the pick, 发送 forwards. */
@@ -198,23 +239,24 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
   const only = targets.length === 1 ? targets.at(0) : undefined
   const face = (chat: ChatItem) => {
     const avatar = chatAvatar(chat, name(chat), identitiesById)
-    return avatar ? <Avatar {...avatar} size="md" /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--faint-fg)' }} />
+    return avatar ? <Avatar {...avatar} size={mobile ? 32 : 'md'} /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--faint-fg)' }} />
   }
   return (
-    <Sheet onClose={onBack} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
+    <Sheet onClose={onBack} focusFrame={mobile} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
+      {mobile && <PhoneBottomSheetHeader title={t('forward.title')} closeLabel={t('common.close')} onClose={onBack} />}
       <div className={cn('flex flex-col gap-3', mobile ? '!p-4' : '!p-5')}>
         <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('forward.sendTo')}</div>
         {only ? (
           <div className="flex min-w-0 items-center gap-3" data-forward-to={only.id}>
             {face(only)}
-            <span className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--fg)]">{name(only)}</span>
+            <span className={cn('min-w-0 text-[length:var(--font-body)] font-medium text-[var(--fg)]', mobile ? '[overflow-wrap:anywhere]' : 'truncate')}>{name(only)}</span>
           </div>
         ) : (
           <div className="flex flex-wrap gap-2">
             {targets.map((chat) => (
-              <div key={chat.id} data-forward-to={chat.id} className="flex w-14 flex-col items-center gap-1" title={name(chat)}>
+              <div key={chat.id} data-forward-to={chat.id} className={cn('flex flex-col items-center gap-1', mobile ? 'min-w-0 max-w-20' : 'w-14')} title={name(chat)}>
                 {face(chat)}
-                <span className="w-full truncate text-center text-[length:var(--font-caption)] text-[var(--muted-fg)]">{name(chat)}</span>
+                <span className={cn('w-full truncate text-center', mobile ? 'text-xs font-medium' : 'text-[length:var(--font-caption)] text-[var(--muted-fg)]')}>{name(chat)}</span>
               </div>
             ))}
           </div>
@@ -229,7 +271,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
         </div>
         <ForwardNoteEditor chat={only ?? null} onChange={setNote} />
         {error ? <p role="alert" className="!m-0 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</p> : null}
-        <div className="flex justify-end gap-3">
+        <div className={cn('flex justify-end gap-3', mobile && '[&>button]:min-h-11 [&>button]:rounded-2xl [&>button]:text-xs')}>
           <Button variant="secondary" onClick={onBack} data-testid="forward-cancel">{t('common.cancel')}</Button>
           <Button variant="primary" onClick={() => void send()} disabled={sending} data-testid="forward-send">
             {sending ? t('forward.forwarding') : t('forward.send')}
