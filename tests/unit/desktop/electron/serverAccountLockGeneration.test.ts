@@ -78,7 +78,7 @@ function fixture() {
     readonly token = {}
     constructor() { if (!entries.has(gate)) put(gate); hooks.afterOpen() }
     exec(sql: string) {
-      expect(sql).toContain('BEGIN EXCLUSIVE')
+      expect(sql).toContain('BEGIN IMMEDIATE')
       if (exclusive) throw Object.assign(new Error('busy'), { errcode: 5 })
       exclusive = this.token
     }

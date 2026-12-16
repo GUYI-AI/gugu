@@ -6,6 +6,10 @@ import { expect, it, vi } from 'vitest';
 import * as archiveStore from './archive-store';
 import { openFold, type FoldRequest } from './fold';
 import { timelineFactory } from './record-timeline';
+import { setAccountDirectoryLock } from '@main/db/session-data-dir';
+
+// Session data opens under its directory's lock (session-data-dir.ts); this file is the only process that opens it.
+setAccountDirectoryLock(() => true);
 
 let userData: string;
 vi.mock('electron', () => ({ app: { getPath: () => userData } }));
