@@ -118,9 +118,7 @@ export const AutomationsView = observer(function AutomationsView() {
                 <AutomationDeviceGroup
                   picker={<DeviceScopePicker store={automationsDeviceStore} />}
                   search={search}
-                  emptyState={machine.isLocal && machines.length === 1 ? (
-                    <AutomationTemplatesEmptyState templates={templates} onSelectTemplate={openCreateDrawer} />
-                  ) : undefined}
+                  emptyState={<AutomationTemplatesEmptyState templates={templates} onSelectTemplate={openCreateDrawer} />}
                 />
               </DeviceAutomationProviders>
             </div>

@@ -26,7 +26,8 @@ export const AutomationDeviceGroup = observer(function AutomationDeviceGroup({
   /** The page's machine picker: it names the machine this list belongs to. */
   picker: ReactNode;
   search: string;
-  emptyState?: ReactNode;
+  /** What the selected machine shows while it has no automations: the templates, which create on that machine. */
+  emptyState: ReactNode;
 }) {
   const host = useAutomationsHost();
   const { automations, toggleEnabled, destroy } = useAutomations();
@@ -127,7 +128,7 @@ export const AutomationDeviceGroup = observer(function AutomationDeviceGroup({
           <div className="px-4 py-3" aria-busy="true"><Unknown className="h-[3lh] w-full" /></div>
         )}
         {matches?.length === 0 && (!offline || !!query) && (
-          data?.length === 0 && emptyState && !query && !notice ? emptyState : (
+          data?.length === 0 && !query && !notice ? emptyState : (
             <p className="px-3 py-2 text-sm text-foreground-muted">
               {translate(query ? 'automations.searchEmpty' : 'automations.deviceEmpty')}
             </p>
