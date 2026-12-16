@@ -4,6 +4,8 @@ import { SegmentParts, type TimelineSegment, type TimelineTurnStore } from '@gug
 
 /** How much of a segment file is read at a time: a line longer than this is gathered across reads. */
 const READ_CHUNK = 1 << 20;
+/** How many characters of lines a segment append gathers before it writes them. */
+const WRITE_BATCH_CHARS = 4 << 20;
 
 /**
  * A session's stored turns (`TimelineTurnStore`), beside its checkpoint: `<dir>/<generation>/<segment>.jsonl`, one turn
@@ -19,8 +21,22 @@ export function createTurnStore(dir: string): TimelineTurnStore {
       const handle = await open(join(dir, generation, `${segment}.jsonl`), 'a+');
       try {
         await cutUnfinishedLine(handle);
-        for (const turn of data.turns) await handle.write(`${JSON.stringify({ turn })}\n`);
-        for (const image of data.images) await handle.write(`${JSON.stringify({ image })}\n`);
+        // @@@segment-write - lines go to disk a few MB at a write, not one write per turn: a fold reads turns faster than
+        // one write each takes, and the turns waiting for their segment's write are held until it is done (12-17: a 1 GB
+        // record held ~6,500 turns, 400 MB, at the end of its first read).
+        let batch: string[] = [];
+        let size = 0;
+        const flush = async () => { if (batch.length > 0) await handle.write(batch.join('')); batch = []; size = 0; };
+        const add = async (line: string) => {
+          // A line as long as a batch goes alone: joined to others it would be copied once more.
+          if (line.length >= WRITE_BATCH_CHARS) { await flush(); await handle.write(line); return; }
+          batch.push(line);
+          size += line.length;
+          if (size >= WRITE_BATCH_CHARS) await flush();
+        };
+        for (const turn of data.turns) await add(`${JSON.stringify({ turn })}\n`);
+        for (const image of data.images) await add(`${JSON.stringify({ image })}\n`);
+        await flush();
       } finally {
         await handle.close();
       }
