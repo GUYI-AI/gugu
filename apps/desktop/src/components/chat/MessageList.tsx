@@ -404,7 +404,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       {/* @@@5856 锚点:这条消息长出来的话题挂在它底下(它是这条消息的附件,所以跟气泡同侧同缩进)。正文要传进去:话题名默认就是从这条正文截的,
           没改过名时锚点不再把它念第二遍(owner:「你不感觉这个像是个文字重复吗」)。 */}
       {view.anchoredTopics && handlers.onOpenTopicAnchor && (
-        <TopicAnchorCard topics={view.anchoredTopics} isMine={!!msg.is_mine} sourceContent={msg.content} onOpen={handlers.onOpenTopicAnchor} memberProfiles={bubbleMemberProfiles} />
+        <TopicAnchorCard mobile={shared.mobile} topics={view.anchoredTopics} isMine={!!msg.is_mine} sourceContent={msg.content} onOpen={handlers.onOpenTopicAnchor} memberProfiles={bubbleMemberProfiles} />
       )}
     </div>
   )

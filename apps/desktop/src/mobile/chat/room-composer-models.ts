@@ -22,10 +22,10 @@ export function roomLineMark(chat: ChatItem | null | undefined) {
   return { calls, news: !!chat && chatLineNews(chat, calls) }
 }
 
-/** The dot on the Topics button: something calls you in the group or one of its topics (red), else news there (grey). */
-export function roomTopicsDot(chatId: string, rows: readonly TopicMenuRowModel[], chats: readonly ChatItem[]) {
+/** Use the same calls and ordinary-news semantics as the conversation list. */
+export function roomTopicsMark(chatId: string | null, rows: readonly TopicMenuRowModel[], chats: readonly ChatItem[]) {
   const marks = [chats.find(chat => chat.id === chatId), ...rows.map(row => row.chat)].map(roomLineMark)
-  return marks.some(mark => mark.calls > 0) ? 'call' as const : marks.some(mark => mark.news) ? 'news' as const : undefined
+  return { calls: marks.reduce((total, mark) => total + mark.calls, 0), news: marks.some(mark => mark.news) }
 }
 
 /** This entry never creates an Agent DM when its task session cannot be opened. */

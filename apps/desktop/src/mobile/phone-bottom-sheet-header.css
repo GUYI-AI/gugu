@@ -4,9 +4,9 @@
   display: flex;
   flex-direction: column;
 }
-.gg-phone-bottom-sheet-header > button.gg-phone-sheet-drag-handle[data-slot='icon-button'] {
-  height: 28px;
-  min-height: 28px;
+.gg-phone-bottom-sheet-header > .gg-icon-btn.gg-phone-sheet-drag-handle[data-slot='icon-button'] {
+  block-size: 28px;
+  min-block-size: 28px;
 }
 .gg-phone-bottom-sheet-header > .gg-phone-sheet-drag-handle > span {
   inline-size: 36px;

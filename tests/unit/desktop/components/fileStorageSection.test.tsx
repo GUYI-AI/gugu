@@ -99,7 +99,7 @@ describe('「文件存储与读取」: this device\'s files are one choice of it
       const trigger = harness.container.querySelector<HTMLButtonElement>(`button#${id}`)!
       await act(async () => { trigger.click() })
       const sheet = document.querySelector(`[data-testid="${id}-sheet"]`)!
-      expect(sheet.querySelector('.gg-phone-composer-sheet-handle')).not.toBeNull()
+      expect(sheet.querySelector('.gg-phone-sheet-drag-handle')).not.toBeNull()
       expect(sheet.querySelector(`[data-option-value="${current}"]`)?.getAttribute('aria-checked')).toBe('true')
       await act(async () => { sheet.querySelector<HTMLButtonElement>(`[data-option-value="${next}"]`)!.click() })
     }

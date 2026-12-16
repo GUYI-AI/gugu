@@ -53,6 +53,6 @@ export const settingsSelectStyle: CSSProperties = {
 }
 export const settingsMutedTextStyle: CSSProperties = { fontSize: 'var(--font-body)', color: 'var(--muted-fg)', flexShrink: 0 }
 export const settingsErrorStyle: CSSProperties = { padding: '8px 0 0', fontSize: 'var(--font-caption)', color: 'var(--danger-fg)' }
-// 左边线与页头、成员页同为 16(--spacing-lg):同一个页签里翻页,内容不左右跳。
+// Keep the inset consistent across the pages in each stack.
 export const settingsBodyStyle: CSSProperties = { flex: 1, overflowY: 'auto', padding: 'var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl)' }
-export const settingsMobileBodyStyle: CSSProperties = { ...settingsBodyStyle, padding: '14px 16px max(24px, env(safe-area-inset-bottom))' }
+export const settingsMobileBodyStyle: CSSProperties = { ...settingsBodyStyle, padding: '8px 20px max(32px, env(safe-area-inset-bottom))', fontSize: '.9375rem', lineHeight: '1.25rem', overflowWrap: 'anywhere', overscrollBehavior: 'contain' }

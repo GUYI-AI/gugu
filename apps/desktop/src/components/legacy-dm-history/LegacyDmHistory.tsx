@@ -62,6 +62,7 @@ function LegacyDmReader({ scope: owner, sessionId, mobile, onClose }: {
   return <>
     <PaneHeader title={selected ? selected.name ?? translate('legacyDm.chatNumber', { number: selected.publicId }) : title}
       subtitle={translate('legacyDm.readOnly')} titleLevel="panel" mobile={mobile}
+      data-phone-header-row={mobile ? '' : undefined}
       leading={selected ? <IconButton aria-label={translate('common.back')} onClick={() => setSelected(null)}><ChevronLeft /></IconButton> : undefined}
       actions={<IconButton aria-label={translate('common.close')} onClick={onClose}><X /></IconButton>} />
     {selected && scope ? <LegacyDmTranscript key={selected.id} scope={scope} chat={selected} mobile={mobile} /> : <>

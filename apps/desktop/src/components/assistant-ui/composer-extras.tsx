@@ -24,7 +24,7 @@ import type { DraftAttachmentReplace } from '../chat/useDraftAttachmentPreview'
  */
 type ComposerStop = { onStop: () => void; stopping: boolean }
 /** The phone tray's scope (a draft), and whether its keys work now. */
-type PhoneTraySlot = { scope: string; enabled: boolean }
+type PhoneTraySlot = { scope: string; enabled: boolean; controls?: ReactNode }
 
 type Slots = { editorApiRef?: MutableRefObject<PromptEditorRef | null>; inline: ReactNode; above: ReactNode; inputHeader: ReactNode; tail: ReactNode; placeholder: string | null; stop: ComposerStop | null; phoneTray: PhoneTraySlot | null; replaceAttachment?: DraftAttachmentReplace; composer?: typeof ChatComposer; beforeSubmit?: () => boolean }
 

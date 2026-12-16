@@ -3,8 +3,5 @@ export type SidebarTab = 'assistant' | 'tasks' | 'chats' | 'contacts' | 'setting
 
 export const SIDEBAR_TABS: SidebarTab[] = ['tasks', 'chats', 'contacts', 'settings']
 
-/**
- * 手机底栏的格子(横滑分页器同一份顺序):「消息 / 伙伴」两格,只在这两张列表首页(owner 10-26,OpenDCAI/gugu#446)。
- * 'assistant'(「消息」置顶第一行)、'tasks'、'settings'(页头左上自己的头像)在手机上是整屏推进来的一层,没有底栏。
- */
-export const MOBILE_TABS: SidebarTab[] = ['chats', 'contacts']
+// The phone rail and swipe pager share these roots. Projects remain a pushed page.
+export const MOBILE_TABS: SidebarTab[] = ['chats', 'contacts', 'settings']

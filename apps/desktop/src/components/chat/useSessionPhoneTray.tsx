@@ -24,7 +24,7 @@ export function useSessionPhoneTray({ mobile, enabled, shown, session, editor, f
       addFiles(files)
       if (recentPhotoId && files[0]) rememberRecentPhoto(files[0], recentPhotoId)
     } })
-  const expressions = tray.trayKind === 'expressions' && <ComposerExpressionPicker key={`${session}:${tray.trayTurn}`} mobile
+  const expressions = tray.expressionsShown && <ComposerExpressionPicker key={`${session}:${tray.trayTurn}`} mobile
     accountId={accountId} onClose={tray.close} onEmoji={emoji => editor.current?.insertText(emoji, 'selection')} />
   // A recent photo is ticked while the draft holds the file it became.
   const panel = tray.panel({ expressions, recent: { key: session,

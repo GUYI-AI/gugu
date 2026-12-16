@@ -1,7 +1,9 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useState } from 'react'
 import { TOUR_GROUP_CREATED } from '@/lib/productTourTask'
 import { useTranslation } from 'react-i18next'
 import { isImeComposing } from '@/lib/ime'
+import { cn } from '@/lib/cn'
 import { X } from '@/lib/icons'
 import { useMobileShell } from '../hooks/useMobileShell'
 import { useChatStore } from '../store/chatContext'
@@ -37,6 +39,8 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
   const [draft, setDraft] = useState(freshDraft)
   const [creating, setCreating] = useState(false)
   const name = draft.name.trim()
+  // The brand is only the blank phone preview, never a name in the editable draft.
+  const avatarName = mobile && !name ? t('brand.name', { ns: 'main' }) : name
 
   const create = async (ids: string[]) => {
     setCreating(true)
@@ -53,8 +57,11 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
   const next = () => { if (name) setDraft((d) => ({ ...d, step: 'members' })) }
 
   const members = draft.step === 'members'
+  const groupNameInput = <Field.Input value={draft.name} onChange={(event) => setDraft((d) => ({ ...d, name: event.target.value }))} autoFocus={!mobile}
+    onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) { event.preventDefault(); next() } }}
+    className="min-h-[var(--control-h-xl)] flex-1" data-testid="create-group-name" />
   return (
-    <Sheet open={open} onClose={onClose} onClosed={() => { setDraft(freshDraft()); onClosed?.() }}
+    <Sheet open={open} onClose={onClose} focusFrame={mobile} onClosed={() => { setDraft(freshDraft()); onClosed?.() }}
       {...(members ? MEMBER_PICKER_SHEET : NAME_SHEET)} testId="create-group-modal" ariaLabel={t('createGroup.title')}>
       {members ? (
         <MemberPicker
@@ -64,29 +71,29 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
           busyLabel={t('createGroup.creating')}
           initialSelectedIds={draft.picked ?? initialSelectedIds}
           underlineMobileSources
+          phoneCreateGroup={mobile}
           onBack={(picked) => setDraft((d) => ({ ...d, step: 'name', picked }))}
           allowEmptySelection
           onConfirm={create}
           onClose={onClose}
         />
       ) : (
-        <div className="flex flex-col">
-          <div className="flex items-center gap-2 !px-5 !pt-5 !pb-2">
+        <div className="flex flex-col" data-phone-group-name={mobile ? '' : undefined}>
+          {mobile ? <PhoneBottomSheetHeader title={t('createGroup.title')} onClose={onClose} /> : <div className="gg-group-name-header flex items-center gap-2 !px-5 !pt-5 !pb-2">
             <h3 className="m-0 min-w-0 flex-1 truncate text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{t('createGroup.title')}</h3>
             <IconButton aria-label={t('common.close')} onClick={onClose}><X size={18} /></IconButton>
-          </div>
-          <Field.Root className="gap-2 !px-5 !pt-2 !pb-5">
-            <Field.Label>{t('createGroup.nameLabel')}</Field.Label>
-            <div className="flex items-center gap-3">
-              <Avatar variant="group" seed={draft.chatId} name={name} size="md" />
-              <Field.Input value={draft.name} onChange={(event) => setDraft((d) => ({ ...d, name: event.target.value }))} autoFocus
-                onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) { event.preventDefault(); next() } }}
-                className="min-h-[var(--control-h-xl)] flex-1" data-testid="create-group-name" />
+          </div>}
+          <Field.Root className={cn("gg-group-name-fields gap-2 !px-5", !mobile && "!pt-2 !pb-5")}>
+            {!mobile ? <Field.Label>{t('createGroup.nameLabel')}</Field.Label> : null}
+            <div className={mobile ? "flex items-center gap-2" : "flex items-center gap-3"}>
+              <Avatar variant="group" seed={draft.chatId} name={avatarName} size={mobile ? 44 : 'md'} />
+              {mobile ? <Field.Label>{t('createGroup.nameLabel')}</Field.Label> : groupNameInput}
             </div>
+            {mobile ? groupNameInput : null}
           </Field.Root>
-          <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--page)] !px-5 !pt-3 !pb-4">
+          <div className={cn("gg-group-name-actions flex justify-end !px-5", !mobile && "gap-2 border-t border-[var(--border-subtle)] bg-[var(--page)] !pt-3 !pb-4")}>
             <Button variant="secondary" size={mobile ? 'lg' : 'md'} onClick={onClose}>{t('common.cancel')}</Button>
-            <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!name} onClick={next} data-testid="create-group-next">{t('createGroup.next')}</Button>
+            <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!name} onClick={next} className="gg-group-name-next" data-testid="create-group-next">{t('createGroup.next')}</Button>
           </div>
         </div>
       )}

@@ -58,7 +58,7 @@ export function AgentWatchScreen({
     <div className="gg-aw" data-testid={testId}>
       <PaneHeader
         mobile
-        divider={Boolean(onBack)}
+        divider={Boolean(onBack) && !phoneHeaderRow}
         title={title}
         subtitle={subtitle}
         titleLeading={titleLeading}
