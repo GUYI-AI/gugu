@@ -574,7 +574,7 @@ it('a store write rejected once is written again; one that keeps failing ends th
 // A store that keeps failing must not leave the whole session in memory either: past `FAILED_STORE_TURNS` settled turns
 // the oldest are let go unwritten, and a reader reaching back is told that older turns are missing (`olderLost`).
 it('with the store failed, memory keeps the newest turns only, and a reader is told the older ones are missing', async () => {
-  // About 5 MB: the record is read in 1 MB segments, and those after the store failed end inside a turn.
+  // About 5 MB: the record is read in 1 MB segments, and one read after the store failed ends inside a turn.
   const { root } = await stage(5000);
   const expected = await allPages(await open(root, {}));
   expect(expected).toHaveLength(5000);
@@ -598,7 +598,8 @@ it('with the store failed, memory keeps the newest turns only, and a reader is t
   // Every turn has settled (the record's last ended): memory holds exactly `FAILED_STORE_TURNS` of them. While the record
   // was read, never more than those and the record's turn in progress.
   expect(fold.tail()).toHaveLength(512);
-  // A drain at a segment's end sees the turn in progress, held beside them.
+  // Once a segment ends inside a turn, the batches after it end inside turns too: the drains after them see the turn in
+  // progress, held beside them.
   expect(most).toBe(512 + 1);
   expect(fold.lostCount).toBe(5000 - 512);
 
