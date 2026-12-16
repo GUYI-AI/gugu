@@ -440,7 +440,10 @@ class MiseInstallOperation {
     } else {
       executable = path.join(directory, distribution.executable);
     }
-    const probeEnv = environmentWithNode(this.env, nodeBin);
+    // 用它真跑起来时那份环境验(与版本探针、会话同一份)。❌ 安装器自己的环境:为 mise 过滤过,
+    // 丢了这一家要钉住的变量 —— Copilot 少了 COPILOT_AUTO_UPDATE=false 就转去跑缓存里更新的那份,
+    // 装旧版必然被判「版本对不上」。
+    const probeEnv = environmentWithNode(this.request.runEnv ?? process.env, nodeBin);
     // Windows 上 npm 装出来的入口是 `.cmd` 壳,Node 拒绝直接 spawn 它(#5719 家族),要经一层 cmd。
     // `execInProcessGroup` 里包壳走 `planDirectSpawn`(与运行时 spawn 同一份转义),超时/取消时整树停 ——
     // execFile 自带的超时只杀得到壳,真程序留成孤儿。

@@ -606,6 +606,25 @@ describe('HostDependencyManager probe env (#6186)', () => {
     await manager.probe('codex');
     expect(probeEnvs(ctx).every((env) => env === undefined)).toBe(true);
   });
+
+  it('hands the installer the same env, so the new binary is checked the way it will run', async () => {
+    const ctx = versionCtx(true);
+    const run = vi.fn(async () => err({ type: 'command-failed' as const, message: 'stop here', output: '' }));
+    const manager = new HostDependencyManager(ctx, {
+      platform: 'linux',
+      dependencies: [{
+        ...copilotLike[0]!,
+        installCommands: { linux: [{ method: 'mise', command: 'mise install http:gugu-codex', target: { kind: 'mise', package: '@openai/codex', binary: 'codex', backend: { kind: 'platform-archive', executables: {} } } }] },
+      }],
+      installMethodDetector: unknownDetector,
+      resolveProbeEnv: async () => ({ PATH: '/caller/bin', COPILOT_AUTO_UPDATE: 'true' }),
+      runInstallCommand: run,
+    });
+    await manager.install('codex');
+    expect(run).toHaveBeenCalledWith('mise install http:gugu-codex', expect.objectContaining({
+      mise: expect.objectContaining({ operation: 'install', runEnv: { PATH: '/caller/bin', COPILOT_AUTO_UPDATE: 'false' } }),
+    }));
+  });
 });
 
 describe('HostDependencyManager install', () => {
