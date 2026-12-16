@@ -64,6 +64,8 @@
 }
 .gg-phone-attach .gg-phone-recent-photo {
   position: relative;
+  inline-size: var(--phone-photo-edge);
+  block-size: var(--phone-photo-edge);
   flex: none;
   padding: 0;
   border: 0;

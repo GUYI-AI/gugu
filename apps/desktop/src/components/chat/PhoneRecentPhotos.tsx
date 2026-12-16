@@ -15,8 +15,9 @@ const recentThumbnail = replica({
   read: (_owner, _panel: string, id: string, _version: string, edge: number) => readRecentPhotoThumbnail(id, edge),
 })
 
-function RecentPhotoButton({ photo, selected, scope, onClick }: {
+function RecentPhotoButton({ photo, edge, selected, scope, onClick }: {
   photo: RecentPhoto
+  edge: number
   selected: boolean
   scope: string
   onClick: () => void
@@ -25,13 +26,12 @@ function RecentPhotoButton({ photo, selected, scope, onClick }: {
   const visible = useNearViewport(button, true, '0px')
   // MediaStore can cap square previews at 160px. For a non-square source request enough
   // pixels along its long side to fill the square after object-fit: cover.
-  const edge = Math.min(64, Math.floor(160 / window.devicePixelRatio))
   const { width, height } = photo
   const aspect = width && height ? Math.max(width / height, height / width) : 1
   const pixels = Math.ceil(edge * window.devicePixelRatio * aspect)
   const thumbnail = valueOf(useReplica(recentThumbnail, visible ? [scope, photo.id, photo.version, pixels] : null))
   return <Button ref={button} variant="ghost" className="gg-phone-recent-photo" aria-label={photo.name}
-    style={{ width: edge, height: edge }} aria-pressed={selected} onClick={onClick}>
+    aria-pressed={selected} onClick={onClick}>
     {thumbnail ? <img src={thumbnail} alt="" /> : <PhoneChatImage aria-hidden />}
     {selected && <span className="gg-phone-recent-check" aria-hidden><PhoneChatCheck /></span>}
   </Button>
@@ -79,10 +79,11 @@ export function PhoneRecentPhotos({ photos, selected, onSelect, onRemove }: {
   }
 
   if (!photos.length) return null
+  const edge = Math.min(64, Math.floor(160 / window.devicePixelRatio))
   return <section className="gg-phone-recent-photos" aria-label={t('composer.recentPhotos')}>
     <h3>{t('composer.recentPhotos')}</h3>
-    <div className="gg-phone-recent-strip">
-      {photos.map(photo => <RecentPhotoButton key={photo.version} scope={scope} photo={photo}
+    <div className="gg-phone-recent-strip" ref={strip => strip?.style.setProperty('--phone-photo-edge', `${edge}px`)}>
+      {photos.map(photo => <RecentPhotoButton key={photo.version} scope={scope} photo={photo} edge={edge}
         selected={selected.has(photo.id)} onClick={() => { void toggle(photo) }} />)}
     </div>
   </section>
