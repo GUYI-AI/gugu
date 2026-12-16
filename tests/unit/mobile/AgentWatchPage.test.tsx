@@ -13,6 +13,7 @@ import { PhoneLayer } from '../../../apps/desktop/src/mobile/PhoneLayer'
 import { useAppShowSession } from '../../../apps/desktop/src/mobile/agent-watch/useAppShowSession'
 import { APP_SHOW_SESSION_EVENT } from '../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 import { createShellTabStore, useShellTabOf } from '../../../apps/desktop/src/lib/shellTab'
+import { openPhoneFolder } from '../../../apps/desktop/src/mobile/chat/phone-sidebar-navigation'
 
 vi.mock('../../../apps/desktop/src/mobile/local-agent/usePhoneAgentDirectory', () => ({ usePhoneAgentDirectory: vi.fn() }))
 
@@ -46,20 +47,23 @@ vi.mock('../../../apps/desktop/src/mobile/agent-watch/ProjectsPage', async () =>
     ProjectsPage: ({
       onOpenSession,
       onCreate,
+      onBack,
       reveal,
     }: {
       onOpenSession: (deviceId: string, next: SessionpageSessionSummary) => void
       onCreate?: () => void
-      reveal?: { deviceId: string; sessionId: string } | { projectId: string }
+      onBack?: () => void
+      reveal?: { deviceId: string; sessionId: string } | { deviceId: string; folder: string }
     }) => React.createElement(
       'div',
-      { 'data-testid': 'projects', 'data-reveal': reveal ? ('projectId' in reveal ? reveal.projectId : `${reveal.deviceId}|${reveal.sessionId}`) : undefined },
+      { 'data-testid': 'projects', 'data-reveal': reveal ? ('folder' in reveal ? `${reveal.deviceId}|${reveal.folder}` : `${reveal.deviceId}|${reveal.sessionId}`) : undefined },
       React.createElement('button', { type: 'button', 'data-testid': 'open-session', onClick: () => onOpenSession('device-1', session) }, 'open'),
       // 跨机器的子会话:画在父会话的项目分区里,住在另一台机器上。
       React.createElement('button', { type: 'button', 'data-testid': 'open-remote-child', onClick: () => onOpenSession('device-2', { ...session, conversationId: 'child-on-2' }) }, 'open child'),
       onCreate
         ? React.createElement('button', { type: 'button', 'data-testid': 'create-agent', onClick: onCreate }, 'create')
         : null,
+      onBack ? React.createElement('button', { type: 'button', 'data-testid': 'projects-back', onClick: onBack }, 'back') : null,
     ),
   }
 })
@@ -156,13 +160,33 @@ describe('AgentWatchPage native back routing', () => {
     }
   })
 
-  it('keeps explicit project location requests on Projects', async () => {
+  it('keeps a group folder request on Projects', async () => {
     const props = { active: true, onExit: vi.fn(), onRouteChange: vi.fn() }
     await harness.render(createNode(AgentWatchPage, { ...props, openRequest: null }))
-    await harness.render(createNode(AgentWatchPage, { ...props, openRequest: { projectId: 'project-1' } }))
-    expect(harness.container.querySelector('[data-testid="projects"]')?.getAttribute('data-reveal')).toBe('project-1')
+    await harness.render(createNode(AgentWatchPage, { ...props, openRequest: { deviceId: 'device-1', folder: '/srv/work/repo' } }))
+    expect(harness.container.querySelector('[data-testid="projects"]')?.getAttribute('data-reveal')).toBe('device-1|/srv/work/repo')
     expect(harness.container.querySelector('[data-testid="timeline-back"]')).toBeNull()
     expect(props.onRouteChange).toHaveBeenLastCalledWith('projects')
+  })
+
+  // 月魁 12-16 (work msg:6ca4cac2): the Folders page's header back is the system back — a group's folder row
+  // (设备与文件夹) opened it over the chat page, and back closes the layer onto that same page.
+  it('returns from the Folders page header back to the group folders page it was opened from', async () => {
+    const tabs = createShellTabStore('chats')
+    const Shell = () => {
+      const active = useShellTabOf(tabs) === 'tasks'
+      const openRequest = useAppShowSession(() => tabs.set('tasks'))
+      return createNode(PhoneLayer, { open: active }, createNode(AgentWatchPage, { active, openRequest, onExit: () => tabs.set('chats') }))
+    }
+    await harness.render(createNode(Shell, {}))
+    await act(async () => { openPhoneFolder('device-1', '/srv/work/repo') })
+    expect(tabs.get()).toBe('tasks')
+    expect(harness.container.querySelector('[data-testid="projects"]')?.getAttribute('data-reveal')).toBe('device-1|/srv/work/repo')
+    await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="projects-back"]')!.click() })
+    expect(tabs.get()).toBe('chats')
+    // 月魁 12-16 (work msg:83bfcc18): the folder reveal is one-shot — another entry into Folders carries no trace of it.
+    await act(async () => { tabs.set('tasks') })
+    expect(harness.container.querySelector('[data-testid="projects"]')?.hasAttribute('data-reveal')).toBe(false)
   })
 
   it('does not let a delayed earlier page transition overwrite a newer external destination', async () => {
