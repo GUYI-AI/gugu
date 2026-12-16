@@ -167,6 +167,9 @@ final class GuguHostJournal {
             var events = job["events"] as? [[String: Any]] ?? []
             events.append(event)
             job["events"] = events
+            if event["type"] as? String == "tool_execution_end", job["status"] as? String == "needs_user" {
+                job["status"] = "running"
+            }
             if let messages { job["messages"] = messages }
         }
     }

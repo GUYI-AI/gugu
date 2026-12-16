@@ -8,7 +8,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { processPendingDeviceCommandsOnce, reportRuntimeInstanceHeartbeat, recoverOrphanedDeviceCommands } from '../../../packages/core/src/cloud/deviceCommands.ts'
 import { createAgentRuntimeStateReporter } from '../../../packages/core/src/cloud/agentRuntimeStateReporter.ts'
-import { createAgentRuntimeStatePublisher } from '../../../packages/core/src/cloud/deviceRuntimeSweep.ts'
+import { createPhoneAgentReporter, recordPhoneToolStart } from './phone-agent-presence.mjs'
 import { handleAgentCreateDeviceCommand, resolveGuguIds } from '../../../packages/core/src/local/agent/deviceCommandRuntime.ts'
 import { deliveryDisclosureMessage, pullAgentInbox, unreadRowFromRpc } from '../../../packages/core/src/local/agent/agentInboxReader.ts'
 import { agentFailureNeedsModelChoice, agentFailureReason } from '../../../packages/core/src/shared/agentQuotaReason.ts'
@@ -117,9 +117,10 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
   host.agents = listAvailablePhoneAgents.bind(null, host)
   host.findSession = findPhoneSession.bind(null, host)
   host.retainUnavailableAgent = retainUnavailablePhoneAgent.bind(null, host)
-  host.reporter = createAgentRuntimeStateReporter(host.cloud.identity, { onGoneAgent: host.retainUnavailableAgent })
-  host.publishRuntimeState = createAgentRuntimeStatePublisher()
-  host.report = reportPhoneAgentState.bind(null, host)
+  host.report = createPhoneAgentReporter(
+    createAgentRuntimeStateReporter(host.cloud.identity, { onGoneAgent: host.retainUnavailableAgent }),
+    () => host.config.deviceRow?.label ?? host.config.deviceInfo?.model ?? 'Android',
+  )
   host.verifyAgent = verifyPhoneAgent.bind(null, host)
   host.preview = previewPhoneSession.bind(null, host)
   host.snapshot = snapshotPhoneSession.bind(null, host)
@@ -481,16 +482,6 @@ async function retainUnavailablePhoneAgent(host, id) {
   await store.save(); host.publish()
 }
 
-function reportPhoneAgentState(host, agent, online = true) {
-  return host.publishRuntimeState(() => agent.removedIdentity || agent.ownershipError ? null : ({
-    agentUserId: agent.agentUserId, runtimeStatus: online ? 'online' : 'offline',
-    activityStatus: agent.status === 'working' ? 'running' : 'idle', agentStatus: agent.status,
-    agentStatusDetail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : agent.status === 'error' ? null : 'plain',
-    runtimeKind: 'gugu', runtimeLabel: host.config.deviceRow?.label ?? host.config.deviceInfo?.model ?? 'Android',
-    recentActions: agent.recentActions ?? [], lastActionAt: agent.lastActionAt ?? null,
-  }), host.reporter)
-}
-
 async function verifyPhoneAgent(host, agentUserId) {
   const { ownerId, deviceId, store } = host
   const { data, error } = await host.cloud.identity.from('active_users').select('id,type,owner_user_id,device_id,display_name,gugu_number,desired_status').eq('id', uuid(agentUserId)).maybeSingle()
@@ -693,7 +684,7 @@ async function archivePhoneAgent(host, agent, removeSocialIdentity = true) {
   const { store, inboxScans } = host
   if (typeof removeSocialIdentity !== 'boolean') throw new Error('removeSocialIdentity must be a boolean')
   if (agent.status === 'archived' && (!removeSocialIdentity || agent.removedIdentity)) return false
-  const settle = removeSocialIdentity && !agent.removedIdentity ? await host.publishRuntimeState.beginRemoval(agent.agentUserId) : null
+  const settle = removeSocialIdentity && !agent.removedIdentity ? await host.report.beginRemoval(agent.agentUserId) : null
   let removed = Boolean(agent.removedIdentity)
   try {
     const receipt = agent.removedIdentity ?? (removeSocialIdentity ? await archiveIdentity(host.cloud.identity, agent.agentUserId) : null)
@@ -904,8 +895,7 @@ function handlePhoneJobEvent(host, agent, job, personalWrites, event) {
     host.publish(); return
   }
   if (event.type === 'tool_start') {
-    agent.lastActionAt = new Date().toISOString()
-    agent.recentActions = [event.name, ...(agent.recentActions ?? [])].slice(0, 5)
+    recordPhoneToolStart(agent, event.name)
     void host.report(agent).catch((error) => host.warn(error.message))
   }
   emit({ ...event, ownerId, agentUserId: agent.agentUserId, sessionId: agent.sessionId })
@@ -1167,7 +1157,7 @@ function closePhoneHost(host) {
   host.closing = (async () => {
     await Promise.allSettled([host.draining, host.commandTick, host.heartbeating, host.deliveringFailures, host.conversationPublisher?.close(), host.rpcHost?.close()])
     await host.withdrawHostCapability().catch((error) => host.warn(`撤销手机宿主运行能力失败: ${error.message}`))
-    for (const agent of host.agents()) await host.report(agent, false).catch((error) => host.warn(error.message))
+    for (const agent of host.agents()) await host.report(agent).catch((error) => host.warn(error.message))
     await host.timelines.close(); await host.cloud.close(); await store.flush(); host.restoreLogger(); host.publish()
   })()
   return host.closing
