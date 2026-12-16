@@ -14,6 +14,8 @@
 
 ## Design
 
+- [Groups, topics, sessions, agents, devices and folders](design/concepts.md)
+- [Client state model and sources of truth](design/client-state-model.md)
 - [UI visual spec](design/ui-visual-spec.md) · [UI states and motion](design/ui-states-motion-spec.html)
 - [Session page Apps architecture](design/session-extensions-architecture.md)
 - [Devices abstraction](design/devices-abstraction-design.md)
