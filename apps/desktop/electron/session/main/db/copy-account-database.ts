@@ -15,6 +15,11 @@ export function messageAccounts(db: Database.Database): string[] {
   return messageTables(db).flatMap(name => db.prepare(`SELECT DISTINCT account_id FROM "${name}"`).pluck().all() as string[]);
 }
 
+/** The account segment of view-state rows that belong to the device rather than an account (viewStateTable DEVICE). */
+const DEVICE_VIEW_STATE = '@device';
+
+const layoutKey = (key: string) => key.startsWith('view-state:') && !key.startsWith('view-state:session:');
+
 function keepKey(key: string, value: string, account: string | undefined, keep: Set<string>, merging = false) {
   if (key.startsWith('native-personal-publication:')) {
     const publication = JSON.parse(value) as { sessionId: string; ownerUserId: string };
@@ -26,6 +31,13 @@ function keepKey(key: string, value: string, account: string | undefined, keep: 
   }
   // Machine-wide keys go with a fresh copy; a merge keeps the ones the account already has.
   if (key === 'native-personal-publication-order' || key.startsWith('fork-capture-tombstone:')) return !merging;
+  // @@@split-layout - The workspace layout (sidebar, navigation, screen blocks, side panels, widths, every view-state key
+  // but a session's) goes with the account as a whole class: the shared store had one user's layout, whatever its key
+  // names. Only rows another account named as its own stay behind. A merge keeps the layout the account already has.
+  if (layoutKey(key)) {
+    const owner = /^view-state:view:([^/]*)\//.exec(key)?.[1];
+    return !merging && (owner === undefined || owner === account || owner === DEVICE_VIEW_STATE);
+  }
   const [, id] = /^(?:session[^:]*|native-prompt[^:]*|native-conversation-(?:inbox|activity|read)|view-state:session):([^:]+)/.exec(key) ?? [];
   return keep.has(id);
 }
@@ -196,5 +208,25 @@ export function mergeAccountSessions(source: Database.Database, path: string, ac
       if (broken > 0) throw new Error(`Account merge left ${broken} broken references`);
     })();
     return ids;
+  } finally { dest.close(); }
+}
+
+/** Set in an account's database once its layout came back from the split's backup, so it comes back only once. */
+const LAYOUT_RESTORED = 'session-upgrade-layout-restored';
+
+/** @@@split-layout-restore - Splits before @@@split-layout left every layout row but a session's in the backup. Bring
+ * them back once, by the same `keepKey` as the split, without overwriting a key the account has written since. */
+export function restoreAccountLayout(source: Database.Database, path: string, account: string): number {
+  const dest = new Database(path, { fileMustExist: true });
+  try {
+    dest.prepare('ATTACH DATABASE ? AS legacy').run(source.name);
+    const keep = new Set(dest.prepare('SELECT id FROM main.sessions').pluck().all() as string[]);
+    dest.function('keep_key', (key: string, value: string) => Number(layoutKey(key) && keepKey(key, value, account, keep)));
+    return dest.transaction(() => {
+      if (dest.prepare('SELECT 1 FROM main.kv WHERE key = ?').get(LAYOUT_RESTORED)) return 0;
+      const { changes } = dest.prepare('INSERT OR IGNORE INTO main.kv (key, value) SELECT key, value FROM legacy.kv WHERE keep_key(key, value)').run();
+      dest.prepare("INSERT INTO main.kv (key, value) VALUES (?, '1')").run(LAYOUT_RESTORED);
+      return changes;
+    })();
   } finally { dest.close(); }
 }

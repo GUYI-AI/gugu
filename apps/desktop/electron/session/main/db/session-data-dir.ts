@@ -6,7 +6,7 @@ import { SESSIONPAGE_SESSION_CACHE_KEY } from '@main/core/sessionpage/sessionpag
 import { log } from '@main/lib/logger';
 import { normalizeSessionRosterCache } from '../migrations/session-naming';
 import { CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME } from './default-path';
-import { copyAccountDatabase, mergeAccountSessions, messageAccounts } from './copy-account-database';
+import { copyAccountDatabase, mergeAccountSessions, messageAccounts, restoreAccountLayout } from './copy-account-database';
 import { app } from 'electron';
 import { accountProcessModeOn } from '../../../../shared/account-process-mode';
 import { deviceKind } from '../../../../shared/device-kind';
@@ -68,6 +68,7 @@ function open(): { accountId: string | null; dir: string } {
   if (opened) return opened;
   const { accountId, dir } = locate(app.getPath('userData'));
   hold(dir);
+  if (accountId) restoreSplitLayout(dirname(dirname(dir)), accountId, dir);
   opened = { accountId, dir };
   return opened;
 }
@@ -152,6 +153,9 @@ function ownership(root: string, current: string, db: Database.Database | undefi
   return { accounts: [...accounts], single, ownerOf: (id: string) => active.has(id) ? active.get(id) : parked.get(id) };
 }
 
+/** Where a split leaves the shared files it divided, untouched. */
+const SPLIT_BACKUP = 'legacy-session-data';
+
 const holdsSessions = (dir: string) => data.some(name => existsSync(join(dir, name)));
 
 /** An account's directory the upgrade moves into: made here unless something else made it already, then held by this
@@ -233,7 +237,7 @@ function holdTarget(target: string): void {
 
 function split(root: string, current: string) {
   const pending = join(root, '.session-upgrade');
-  const backup = join(root, 'legacy-session-data');
+  const backup = join(root, SPLIT_BACKUP);
   if (!existsSync(pending)) {
     if (!data.some(name => existsSync(join(root, name)))) return;
     if (existsSync(backup)) throw new Error('Shared session data reappeared after account upgrade');
@@ -269,6 +273,19 @@ function split(root: string, current: string) {
   }
   renameSync(pending, backup);
   log.info('Session upgrade completed', { accounts: plan.accounts.length, unassigned: plan.unassigned, backup });
+}
+
+/** The layout an earlier split left in the backup goes into the account's database, once (@@@split-layout-restore). Run
+ * by the process that holds the account's directory, before its database opens. */
+function restoreSplitLayout(root: string, account: string, dir: string): void {
+  const target = join(dir, CURRENT_DB_FILENAME);
+  const backup = databases.map(name => join(root, SPLIT_BACKUP, name)).filter(path => existsSync(path));
+  if (!existsSync(target) || backup.length !== 1) return;
+  const source = new Database(backup[0], { readonly: true });
+  try {
+    const restored = restoreAccountLayout(source, target, account);
+    if (restored) log.info('Workspace layout restored from the session upgrade backup', { restored });
+  } finally { source.close(); }
 }
 
 // @@@root-sessions - One build (#5730) opened a served account's sessions at its userData root, beside the account

@@ -113,6 +113,51 @@ it('exports each legacy history before 0055 even after a signed-out boot and an 
   old.close();
 });
 
+// Every kind of layout key the 12-15 split left behind, a key name no model knows yet, and the rows that are not A's.
+const layout = ['sidebar', 'navigation', 'chat:c1:tabs', 'ui:gugu.recentTools', 'view:@device//ui:gugu.taskpage.sidebarWidth',
+  'view:A//screen', 'view:A/c1/reading:chat:c1', 'some-future-layout:x'];
+const notA = ['view:B//screen', 'session:b:tabs'];
+const layoutOf = (path: string) => {
+  const db = new Database(path, { readonly: true });
+  try { return db.prepare("SELECT key FROM kv WHERE key LIKE 'view-state:%' ORDER BY key").pluck().all(); } finally { db.close(); }
+};
+function legacyLayout() {
+  const db = new Database(join(state.root, 'gugu4.db'));
+  const insert = db.prepare("INSERT INTO kv (key, value) VALUES (?, 'old')");
+  for (const key of [...layout, ...notA, 'session:a', 'session:a:tabs']) insert.run('view-state:' + key);
+  db.close();
+}
+const wanted = [...layout, 'session:a', 'session:a:tabs'].map(key => 'view-state:' + key).sort();
+
+it('carries the account\'s whole workspace layout into its directory, and none of another account\'s', async () => {
+  legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
+  legacyLayout();
+  const dir = await open('A');
+  await boot(dir);
+  expect(layoutOf(join(dir, 'gugu4.db'))).toEqual(wanted);
+});
+
+it('brings back once the layout an earlier split left in its backup, keeping what the account wrote since', async () => {
+  legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
+  legacyLayout();
+  const dir = await open('A');
+  // What a split before the fix left: the account database without its layout, then a key written after the split.
+  const db = new Database(join(dir, 'gugu4.db'));
+  db.exec("DELETE FROM kv WHERE key LIKE 'view-state:%' AND key NOT LIKE 'view-state:session:%' OR key = 'session-upgrade-layout-restored'");
+  db.exec("INSERT INTO kv (key, value) VALUES ('view-state:sidebar', 'new')");
+  db.close();
+  await open('A');
+  expect(layoutOf(join(dir, 'gugu4.db'))).toEqual(wanted);
+  const restored = new Database(join(dir, 'gugu4.db'));
+  expect(restored.prepare("SELECT value FROM kv WHERE key = 'view-state:sidebar'").pluck().get()).toBe('new');
+  // Only once: a layout row removed later (evicted, or its panel closed) stays removed.
+  restored.exec("DELETE FROM kv WHERE key = 'view-state:navigation'");
+  restored.close();
+  await open('A');
+  expect(layoutOf(join(dir, 'gugu4.db'))).not.toContain('view-state:navigation');
+  await boot(dir);
+});
+
 it('keeps unbound sessions on a single-account machine', async () => {
   legacy(['bound', 'unbound'], [['bound', 'A']]);
   expect(await boot(await open(null))).toEqual([]);
