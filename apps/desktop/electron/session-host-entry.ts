@@ -40,10 +40,11 @@ void import('./sessionpage/host-api/host-boot').then(({ startHeadlessSessionHost
     const { installHostEgress } = await import('./egress/install')
     installHostEgress()
   },
-  wireAccountDirectoryHolder: async () => {
-    const [{ setAccountDirectoryHolder }, { accountLockHolder }] = await Promise.all([
-      import('./sessionpage/host-api/session-data'), import('./server/server-account-lock')])
-    setAccountDirectoryHolder((dir) => accountLockHolder(dir))
+  wireAccountDirectoryLock: async () => {
+    const [{ setAccountDirectoryLock }, { AccountInstanceLock }] = await Promise.all([
+      import('./sessionpage/host-api/session-data'), import('./server/server-account-instance-lock')])
+    const lock = new AccountInstanceLock()
+    setAccountDirectoryLock((dir) => lock.acquire(dir))
   },
   // 资源库 → MCP「咕咕提供」lists tools with the host's own listers; hand them in before boot (dynamic: after the hook).
   wireProvidedTools: async () => { (await import('./sessionpage/provided-tools-wiring')).wireProvidedTools() },

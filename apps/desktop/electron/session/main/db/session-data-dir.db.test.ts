@@ -22,12 +22,18 @@ vi.mock('node:fs', async (original) => {
 vi.mock('../core/session-timeline/locate', () => ({ sessionRecordHarnessForProvider: () => null }));
 vi.mock('../core/sessions/session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 
+// The window's account lock, as main.ts holds it; let go as that window quits before the next one opens.
+let windowLock: { release(): void } | undefined;
+
 async function open(owner: string | null) {
+  windowLock?.release();
   vi.resetModules();
   state.owner = owner;
   const host = await import('./session-data-dir');
-  const { accountLockHolder } = await import('../../../server/server-account-lock');
-  host.setAccountDirectoryHolder(accountLockHolder);
+  const { AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
+  const lock = new AccountInstanceLock();
+  windowLock = lock;
+  host.setAccountDirectoryLock((dir) => lock.acquire(dir));
   const dir = host.sessionDataDir();
   expect(host.sessionDataAccountId()).toBe(owner);
   return dir;
@@ -74,7 +80,7 @@ async function boot(dir: string) {
 }
 
 beforeEach(() => { state.root = mkdtempSync(join(tmpdir(), 'session-data-')); vi.stubEnv('GUGU_SERVER_ACCOUNT', ''); });
-afterEach(() => { vi.unstubAllEnvs(); state.fail = ''; state.userData = ''; rmSync(state.root, { recursive: true, force: true }); });
+afterEach(() => { windowLock?.release(); vi.unstubAllEnvs(); state.fail = ''; state.userData = ''; rmSync(state.root, { recursive: true, force: true }); });
 
 it('exports each legacy history before 0055 even after a signed-out boot and an old root marker', async () => {
   legacy(['a', 'b', 'missing', 'conflict'], [['a', 'A'], ['b', 'A', 'parked'], ['b', 'B'], ['conflict', 'A'], ['conflict', 'B']]);
@@ -114,6 +120,7 @@ it('keeps unbound sessions on a single-account machine', async () => {
 });
 
 async function served(account: string, kind = 'server') {
+  windowLock?.release();
   vi.stubEnv('GUGU_SERVER_ACCOUNT', account);
   vi.stubEnv('GUGU_DEVICE_KIND', kind);
   vi.resetModules();
@@ -360,6 +367,21 @@ it('resumes an interrupted move of a server account\'s sessions instead of openi
   expect(await boot(await served('A'))).toEqual(['a']);
 });
 
+// Review (round 11): the upgrade interrupted after it published an account's directory and before it archived its plan
+// resumes that plan at the next start, before the published directory is taken as finished; else the plan stays and the
+// accounts not yet published wait in it forever.
+it('finishes an interrupted upgrade after publishing an account and before archiving its plan', async () => {
+  legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
+  state.fail = join(state.root, 'legacy-session-data');
+  await expect(served('A')).rejects.toThrow('interrupted');
+  state.fail = '';
+  expect(existsSync(join(state.root, '.session-upgrade'))).toBe(true);
+  expect(await boot(await served('A'))).toEqual(['a']);
+  expect(existsSync(join(state.root, '.session-upgrade'))).toBe(false);
+  expect(existsSync(join(state.root, 'legacy-session-data'))).toBe(true);
+  expect(await boot(await served('B'))).toEqual(['b']);
+});
+
 // Review (round 10): accounts in their own processes never share one database file.
 it('refuses a shared session database file where accounts run in their own processes', async () => {
   vi.stubEnv('GUGU_SESSION_DB_FILE', join(state.root, 'shared.db'));
@@ -369,8 +391,8 @@ it('refuses a shared session database file where accounts run in their own proce
   expect(() => resolveDatabasePath()).toThrow(/own processes/);
 });
 
-// Review (round 10): the window without account processes and an account's own process never open one directory
-// together: the window refuses while the account's process holds the account's lock.
+// Review (round 11): the window without account processes and an account's own process never open one directory
+// together: both take the account's lock on it and keep it while open, so whichever comes second is refused.
 it('refuses to open an account\'s sessions in the window while its own process holds them', async () => {
   const dir = join(state.root, 'accounts', 'A');
   mkdirSync(dir, { recursive: true });
@@ -378,7 +400,12 @@ it('refuses to open an account\'s sessions in the window while its own process h
   const lock = new AccountInstanceLock();
   expect(lock.acquire(dir)).toBe(true);
   try {
-    await expect(open('A')).rejects.toThrow(/open in its own process/);
+    await expect(open('A')).rejects.toThrow(/open in another process/);
   } finally { lock.release(); }
   expect(await open('A')).toBe(dir);
+  const later = new AccountInstanceLock();
+  expect(later.acquire(dir)).toBe(false);
+  windowLock?.release();
+  expect(later.acquire(dir)).toBe(true);
+  later.release();
 });

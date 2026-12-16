@@ -20,16 +20,18 @@ import { isAccountSessionDir, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR, sessionD
 //   before it starts an account's process (`upgradeDesktopSessions`).
 // - The desktop's account process opens the directory the window handed it (its userData) as is.
 // - A window whose accounts run in their own processes (shared/account-process-mode.ts) opens no account's session data;
-//   a window without them refuses a directory whose account process still holds it. One database is never open in two
+//   a window without them takes the account's lock on its directory and keeps it while open, the lock the account's
+//   process takes, so the two never open it together. One database is never open in two
 //   processes, and no process picks between two candidate directories.
 // - A deployed server's account process merges back what one build kept at its data directory's root (@@@root-sessions).
 
 let opened: { accountId: string | null; dir: string } | undefined;
-let lockHolder: ((dir: string) => number | null) | undefined;
+let takeAccountDirectory: ((dir: string) => boolean) | undefined;
 
-/** How the window finds the process holding an account's directory (the account lock, server-account-lock.ts). */
-export function setAccountDirectoryHolder(holder: (dir: string) => number | null): void {
-  lockHolder = holder;
+/** How the window takes an account's directory for as long as it has it open: the account lock its account process
+ * takes too (server-account-instance-lock.ts), so only one of them ever opens it. */
+export function setAccountDirectoryLock(take: (dir: string) => boolean): void {
+  takeAccountDirectory = take;
 }
 
 /** Before an account's directory is first made on the desktop: split whatever the desktop kept shared, or resume it. */
@@ -62,13 +64,12 @@ function open(): { accountId: string | null; dir: string } {
   if (accountProcessModeOn()) throw new Error('This window runs its accounts in their own processes and opens no session data of its own');
   const accountId = readDeviceRuntimeOwner();
   const dir = sessionDataDirFor(userData, accountId);
-  if (accountId) {
-    upgradeDesktopSessions(userData, accountId);
-    if (!lockHolder) throw new Error('The window opened session data before it could tell who holds an account\'s directory');
-    const holder = lockHolder(dir);
-    if (holder !== null) throw new Error(`This account's sessions are open in its own process (pid ${holder}); quit it before opening them here`);
-  }
+  if (accountId) upgradeDesktopSessions(userData, accountId);
   mkdirSync(dir, { recursive: true });
+  if (accountId) {
+    if (!takeAccountDirectory) throw new Error('The window opened session data before it could take the account\'s lock');
+    if (!takeAccountDirectory(dir)) throw new Error('This account\'s sessions are open in another process (its own account process); they open in one process at a time');
+  }
   opened = { accountId, dir };
   return opened;
 }
@@ -200,9 +201,9 @@ function upgradeSharedSessions(root: string, current: string) {
 // interruption: the merge adds only sessions the account lacks, and the database file moves last.
 function returnRootSessions(root: string, account: string) {
   const target = sessionDataDirFor(root, account);
-  // No account directory yet, with or without files at the root: the upgrade makes it, or resumes the one whose files
-  // already went to its plan.
-  if (!existsSync(target)) return upgradeSharedSessions(root, account);
+  // An upgrade under way (its plan still there, whether or not this account's directory is published yet), or none made
+  // yet: the upgrade resumes or makes it before anything else is judged.
+  if (existsSync(join(root, '.session-upgrade')) || !existsSync(target)) return upgradeSharedSessions(root, account);
   const present = data.filter(name => existsSync(join(root, name)));
   if (!present.length) return;
   const names = databases.filter(name => existsSync(join(root, name)));

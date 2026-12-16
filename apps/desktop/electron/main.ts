@@ -323,11 +323,13 @@ import { createAgentModelSelectionHost } from './sessionpage/agent-model-selecti
 import { createDesktopReadyStages } from './desktop-ready-stages'
 import { createSessionpageReadyStages } from './sessionpage-ready-stages'
 import { logMainEventLoopStalls } from './main-event-loop-log'
-import { setAccountDirectoryHolder } from './sessionpage/host-api/session-data'
-import { accountLockHolder } from './server/server-account-lock'
+import { setAccountDirectoryLock } from './sessionpage/host-api/session-data'
+import { AccountInstanceLock } from './server/server-account-instance-lock'
 
-// A window without account processes opens no account directory an account's own process still holds (session-data-dir.ts).
-setAccountDirectoryHolder((dir) => accountLockHolder(dir))
+// A window without account processes holds the account's lock on the directory it opens, the lock that account's own
+// process takes (session-data-dir.ts); the kernel lets it go when this process ends.
+const accountDirectoryLock = new AccountInstanceLock()
+setAccountDirectoryLock((dir) => accountDirectoryLock.acquire(dir))
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。

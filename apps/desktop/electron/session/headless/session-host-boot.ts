@@ -9,8 +9,8 @@ import type { HostIpc } from '../main/lib/host-ipc'
 type HeadlessSessionHostSteps = {
   /** 在任何东西碰网络之前(替身已就位,出口模块可以 import electron)。 */
   installEgress: () => Promise<void>
-  /** Before anything opens session data: how to find the process holding an account's directory (session-data-dir.ts). */
-  wireAccountDirectoryHolder: () => Promise<void>
+  /** Before anything opens session data: the account lock it takes on an account's directory (session-data-dir.ts). */
+  wireAccountDirectoryLock: () => Promise<void>
   /** 资源库 → MCP「咕咕提供」: hand the host's own tool listers to the session backend before boot. */
   wireProvidedTools: () => Promise<void>
   /** Use the host's existing account realtime connection for App subscriptions. */
@@ -51,7 +51,7 @@ function installElectronShim(): void {
 export async function startHeadlessSessionHost(host: HeadlessSessionHostSteps): Promise<void> {
   installElectronShim()
   await host.installEgress()
-  await host.wireAccountDirectoryHolder()
+  await host.wireAccountDirectoryLock()
   const { startSessionHostWsServer } = await import('../main/host-ws/server')
   const { bootSessionHostCore, disposeEmdashModule, setSessionMessageRouter } = await import('../main/embedded-boot')
   await host.wireProvidedTools()
