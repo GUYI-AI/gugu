@@ -30,7 +30,7 @@ import {
 } from '../shared/update-policy'
 import { createUpdateState, type VersionedUpdateState } from '../shared/update-state'
 import { createSquirrelHandoff, createUpdateQuit } from './update-quit'
-import { createUpdateFlow } from './update-flow'
+import { createUpdateFlow, sameUpdate } from './update-flow'
 import { createUpdateChecks } from './update-check'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
@@ -243,6 +243,7 @@ export function createUpdateHost(deps: UpdateHostDeps) {
     return true
   }
 
+  const query = () => autoUpdater.checkForUpdates()
   const updateChecks = createUpdateChecks({
     policy: () => updaterPolicy,
     blocked: (policy) => {
@@ -257,7 +258,7 @@ export function createUpdateHost(deps: UpdateHostDeps) {
         messageKey: policy.messageKey,
       })
     },
-    query: () => autoUpdater.checkForUpdates(),
+    query,
     current: () => updaterState.current,
     warn: (message, detail) => console.warn(message, detail),
     automatic: !isTestMode,
@@ -309,6 +310,8 @@ export function createUpdateHost(deps: UpdateHostDeps) {
       // @@@1961 dmg 手动下载也报进度(原生路径靠 autoUpdater download-progress)。
       onProgress: (received, total) => updateFlow.markDownloading(total > 0 ? (received / total) * 100 : 0)
     })
+    const offer = await query()
+    if (!offer?.isUpdateAvailable || !sameUpdate(offer.updateInfo, info) || !sameUpdate(info, updateFlow.lastUpdateInfo)) return
     const openError = await shell.openPath(dmgPath)
     if (openError) throw new Error(hostText(hostCopy().hostErrors.updateOpenFailed, { detail: openError }))
     emitUpdateStatus({
@@ -363,7 +366,7 @@ export function createUpdateHost(deps: UpdateHostDeps) {
           listener(error)
         })
       },
-      checkForUpdates: () => autoUpdater.checkForUpdates(),
+      checkForUpdates: query,
       downloadUpdate: () => autoUpdater.downloadUpdate(),
     },
     enabled: updaterPolicy.enabled,
@@ -401,12 +404,6 @@ export function createUpdateHost(deps: UpdateHostDeps) {
   function installUpdate(): Promise<void> {
     return updateFlow.install()
   }
-
-  // @@@2177 tier 不参与门控是有意的:beta 包也 check,但查的是稳定 feed(见上 setFeedURL),所以它只会在
-  // 出了新稳定版时提示——正是 product spec 要的「本地装 beta 也照常提示更新到新稳定版」。
-  // @@@1560/#1578 自动检测（仅检测，不自动下载）：仅打包版(packaged 且非 test)自动 check —— 启动后延迟 10s
-  // (避开冷启高峰) + 每 30min 定时。autoDownload=false → 命中只发 update-available(经 preload 推渲染层
-  // banner「更新/稍后」)，用户点「更新」才 downloadUpdate()。dev / IS_TEST 不 check。check 失败仅告警、不阻断。
 
   return { updaterState, updateChecks, squirrelHandoff, updateQuit, downloadUpdate, installUpdate }
 }

@@ -75,6 +75,12 @@ function useUpdateBannerState(placement: UpdatePlacement) {
     const applyStatus = (detail: UpdateStatusDetail | null | undefined) => {
       if (!receiveStatus.current(detail)) return
       switch (detail?.status) {
+        case 'not-available':
+          phaseRef.current = 'idle'
+          setPhase('idle')
+          installInFlight.current = false
+          setInstalling(false)
+          break
         case 'downloaded':
         case 'installing': {
           const restarting = detail.status === 'installing'

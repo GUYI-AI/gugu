@@ -104,15 +104,16 @@ describe('#7496 left rail update entry', () => {
     expect(button()?.getAttribute('aria-disabled')).toBe('true')
   })
 
-  it('keeps the ready action when a later check reports another state', async () => {
+  it('removes the ready action when the channel withdraws the update', async () => {
     await harness.render(createElement(UpdateBanner, { placement: 'rail' }))
     await fire(UI_EVENTS.updateStatus, { status: 'downloaded' })
     await fire(UI_EVENTS.updateStatus, { status: 'available' })
-    await fire(UI_EVENTS.updateStatus, { status: 'not-available' })
-    await fire(UI_EVENTS.updateStatus, { status: 'error' })
     expect(button()?.getAttribute('aria-label')).toBe('立即重启更新')
-    await act(async () => { button()!.click() })
-    expect(installUpdate).toHaveBeenCalledOnce()
+    await fire(UI_EVENTS.updateStatus, { status: 'not-available' })
+    expect(button()).toBeNull()
+    await fire(UI_EVENTS.updateStatus, { status: 'error' })
+    expect(button()).toBeNull()
+    expect(installUpdate).not.toHaveBeenCalled()
   })
 })
 describe('#1342 replacement download and installation state', () => {
@@ -121,12 +122,12 @@ describe('#1342 replacement download and installation state', () => {
   it.each([false, true])('restores the actual host state after restart confirmation cancellation (new download during confirmation: %s)', async (replacement) => {
     const host = createUpdateState<UpdateStatusPayload>({ success: true, status: 'idle', updateInfo: null })
     let available!: (info: UpdateInfoLike) => void
-    let downloaded!: () => void
+    let downloaded!: (info: UpdateInfoLike) => void
     let cancel!: (accepted: boolean) => void
     let progress!: (value: { percent: number }) => void
     const confirmInterrupt = vi.fn(() => replacement ? new Promise<boolean>(resolve => { cancel = resolve }) : Promise.resolve(false))
     const handoff = vi.fn()
-    const checkForUpdates = vi.fn(async () => undefined)
+    const checkForUpdates = vi.fn(async () => null)
     const flow = createUpdateFlow({
       updater: {
         onUpdateAvailable: listener => { available = listener },
@@ -146,7 +147,7 @@ describe('#1342 replacement download and installation state', () => {
       logInfo: () => {}, logWarn: () => {},
     })
     available({ version: '9.0.0' })
-    downloaded()
+    downloaded({ version: '9.0.0' })
     const ready = host.current
     updateState.mockImplementation(async () => host.current)
     installUpdate.mockImplementationOnce(flow.install).mockImplementationOnce(flow.install)

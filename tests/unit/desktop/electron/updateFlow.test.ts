@@ -28,7 +28,9 @@ function rig(options: { busyAgents?: () => number | null; confirmInterrupt?: (co
   const fire = (event: string, arg?: unknown) => { for (const l of listeners.get(event) ?? []) l(arg) }
 
   let feed: string | null = null // feed 上的最新版;null = 查不到(离线)
+  let digest = 'first'
   let pendingDownload: Deferred | null = null
+  let pendingInfo: UpdateInfoLike | null = null
   const downloads: string[] = []
   const handOffs: string[] = []
   let status: UpdateStatus = 'idle'
@@ -37,14 +39,16 @@ function rig(options: { busyAgents?: () => number | null; confirmInterrupt?: (co
   const statuses: UpdateStatus[] = []
 
   // 与产品同一个入口(autoUpdater.checkForUpdates):按下安装和周期检查都走它。
-  const checkForUpdates = async (): Promise<unknown> => {
+  const checkForUpdates = async () => {
     if (feed === null) {
       const error = new Error('net::ERR_INTERNET_DISCONNECTED')
       fire('error', error)
       throw error
     }
-    fire('update-available', { version: feed } satisfies UpdateInfoLike)
-    return {}
+    const updateInfo = { version: feed, files: [{ url: feed + '.zip', sha512: digest }] }
+    const isUpdateAvailable = feed !== '0.2.90-beta.1.1'
+    fire(isUpdateAvailable ? 'update-available' : 'update-not-available', updateInfo)
+    return { updateInfo, isUpdateAvailable }
   }
 
   const updateQuit = createUpdateQuit({
@@ -64,6 +68,7 @@ function rig(options: { busyAgents?: () => number | null; confirmInterrupt?: (co
       checkForUpdates,
       downloadUpdate: () => {
         downloads.push(flow.lastUpdateInfo?.version ?? '?')
+        pendingInfo = flow.lastUpdateInfo
         pendingDownload ??= deferred()
         return pendingDownload.promise
       },
@@ -94,12 +99,12 @@ function rig(options: { busyAgents?: () => number | null; confirmInterrupt?: (co
     statuses,
     handOffs,
     downloads,
-    setFeed: (version: string | null) => { feed = version },
+    setFeed: (version: string | null, sha512 = 'first') => { feed = version; digest = sha512 },
     /** 周期检查(main.ts 的 checkForUpdates 包了一层 try/catch,失败只告警)。 */
     periodicCheck: async () => { await checkForUpdates().catch(() => {}); await flush() },
     finishDownload: async () => {
       const d = pendingDownload!; pendingDownload = null
-      fire('update-downloaded'); d.resolve(); await flush()
+      fire('update-downloaded', pendingInfo); d.resolve(); await flush()
     },
     failDownload: async (message = 'net::ERR_CONNECTION_RESET') => {
       const d = pendingDownload!; pendingDownload = null
@@ -206,13 +211,72 @@ describe('desktop restart consent', () => {
   })
 })
 
-describe('按下「重启更新」时查 feed 失败(离线)', () => {
-  it('照样装手上那一份,交接恰好一次', async () => {
+describe('withdrawn desktop updates', () => {
+  const installed = '0.2.90-beta.1.1'
+  it('withdraws a ready installer when a check returns the installed version', async () => {
+    const r = await staged()
+    r.setFeed(installed)
+    await r.clickInstall()
+    expect(r.status).toBe('not-available')
+    expect(r.flow.lastUpdateInfo).toBeNull()
+    expect(r.handOffs).toEqual([])
+    await r.clickInstall()
+    expect(r.handOffs).toEqual([])
+  })
+
+  it('installs only the older offered update when the withdrawn package was newer still', async () => {
+    const r = await staged('0.2.90-beta.3.1')
+    r.setFeed('0.2.90-beta.2.1')
+    await r.clickInstall()
+    expect(r.handOffs).toEqual([])
+    await r.finishDownload()
+    expect(r.handOffs).toEqual(['0.2.90-beta.2.1'])
+  })
+
+  it('does not hand off a previous digest under the same version', async () => {
+    const r = await staged()
+    r.setFeed('0.2.90-beta.2.1', 'replacement')
+    await r.clickInstall()
+    expect(r.handOffs).toEqual([])
+    expect(r.downloads).toHaveLength(2)
+    await r.finishDownload()
+    expect(r.handOffs).toEqual(['0.2.90-beta.2.1'])
+  })
+
+  it('does not republish a withdrawn package on a late download event', async () => {
+    const r = await staged()
+    r.setFeed('0.2.90-beta.3.1')
+    await r.clickInstall()
+    r.setFeed(installed)
+    await r.periodicCheck()
+    await r.finishDownload()
+    expect(r.status).toBe('not-available')
+    expect(r.handOffs).toEqual([])
+    r.setFeed('0.2.90-beta.4.1')
+    await r.periodicCheck()
+    await r.finishDownload()
+    expect(r.handOffs).toEqual([])
+  })
+
+  it('checks again if the channel rolled back during a replacement download', async () => {
+    const r = await staged()
+    r.setFeed('0.2.90-beta.3.1')
+    await r.clickInstall()
+    r.setFeed(installed)
+    await r.finishDownload()
+    expect(r.status).toBe('not-available')
+    expect(r.handOffs).toEqual([])
+  })
+
+  it('retains the action offline but waits for an affirmative check before installing', async () => {
     const r = await staged()
     r.setFeed(null)
     await r.clickInstall()
+    expect(r.handOffs).toEqual([])
+    expect(r.status).toBe('downloaded')
+    r.setFeed('0.2.90-beta.2.1')
+    await r.clickInstall()
     expect(r.handOffs).toEqual(['0.2.90-beta.2.1'])
-    expect(r.status).toBe('downloaded') // 检查失败不改写「下好了」
   })
 })
 
@@ -227,13 +291,14 @@ describe('按下后去下更新的一版', () => {
     expect(r.handOffs).toEqual(['0.2.90-beta.3.1'])
   })
 
-  it('下载途中一次周期检查失败 → 那次下载下完照样按原意装(用户按过)', async () => {
+  it('下载期间检查失败不打断下载，恢复联网后核对目标再安装', async () => {
     const r = await staged()
     r.setFeed('0.2.90-beta.3.1')
     await r.clickInstall()
     r.setFeed(null)
     await r.periodicCheck()
     expect(r.status).toBe('downloading') // 检查失败 ❌ 打断下载
+    r.setFeed('0.2.90-beta.3.1')
     await r.finishDownload()
     expect(r.handOffs).toEqual(['0.2.90-beta.3.1'])
   })
