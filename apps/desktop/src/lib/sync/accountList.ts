@@ -34,7 +34,7 @@ import { commitSeatSettings } from '../seatSettings'
 import { chatDb, dataClient } from '../supabase'
 import { announceTopicLineChange } from '../topicLineChanges'
 import { topicService } from '../topics'
-import { arrivalOf, createAlertClaims, createCardReads, notify, type AlertSettings } from './alerts'
+import { arrivalOf, createAlertClaims, createCardListing, createCardReads, notify, type AlertSettings } from './alerts'
 import { createCellTable } from './cells'
 import { isListed, lineOf, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
 import { createInView } from './inView'
@@ -102,6 +102,9 @@ export function createAccountList(at: {
   let stopped = false
   const claim = createAlertClaims()
   const cardReads = createCardReads(viewerId)
+  // @@@cold-start-card: my list as the last run stored it, read before this run stores anything over it.
+  const lastRun = repository.snapshot().chat
+  const cardListing = createCardListing(viewerId, lastRun.length ? new Map(lastRun.map(({ id, value }) => [id, lineOf(value).latest_seq])) : null)
   const failed = (what: string) => (error: unknown): void => { if (!stopped) log.error({ error: String(error) }, what) }
   // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming
   // facts, and listens to no channel of its own: one word tells it to read them again. Said once for a batch that names an
@@ -275,7 +278,11 @@ export function createAccountList(at: {
       if (state === 'reading') { if (!load.read) say({ state: 'loading' }); return }
       if (state === 'failed') { say({ state: 'failed' }); return }
       view.flush()
-      if (!answered) cardReads(shown)
+      if (!answered) {
+        cardReads(shown)
+        const identities = imSelectors.identitiesById(repository.snapshot())
+        cardListing(shown, row => row.peer_user_id ? identities[row.peer_user_id]?.display_name ?? null : null)
+      }
       answered = true
       say({ read: true, state: 'idle' })
       accountLog.whole(state.revision)

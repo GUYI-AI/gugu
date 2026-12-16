@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { HostCatalog } from '../../shared/host-localization'
-import type { ChatNotificationPresentation, NotificationTap } from './types'
+import type { CardListed, ChatNotificationPresentation, NotificationTap } from './types'
 
 // #3416 Android shows an account's new messages as one card through our native presenter (GuguChatNotificationsPlugin.java):
 // one conversation is drawn as that conversation (the other person's or the group's face, the real author per message),
@@ -19,7 +19,8 @@ const native = registerPlugin<{
     author: ChatNotificationPresentation['author']
     labels: HostCatalog['chatCard']
   }): Promise<{ displayed: boolean }>
-  read(options: { accountId: string; chatIds: string[] }): Promise<void>
+  read(options: { accountId: string; chatIds: string[]; nothingUnread: boolean }): Promise<void>
+  listed(options: { accountId: string; channelId: string; conversations: CardListed[]; labels: HostCatalog['chatCard'] }): Promise<void>
   addListener(event: 'opened', listener: (data: Record<string, unknown>) => void): Promise<{ remove: () => Promise<void> }>
 }>('GuguChatNotifications')
 
@@ -47,9 +48,15 @@ export async function showConversationNotification(
   return { success: true, displayed }
 }
 
-/** Conversations read to their end: they leave the message card's count (the card goes when nothing is left). */
-export function readConversationNotifications(accountId: string, chatIds: string[]): Promise<void> {
-  return native.read({ accountId, chatIds })
+/** Conversations read to their end: they leave the message card's count (the card goes when nothing is left, or when
+ * nothing of mine is unread). */
+export function readConversationNotifications(accountId: string, chatIds: string[], nothingUnread: boolean): Promise<void> {
+  return native.read({ accountId, chatIds, nothingUnread })
+}
+
+/** A cold start's conversations new since the app last ran, oldest first: they take over the push service's card. */
+export function listConversationNotifications(accountId: string, conversations: CardListed[], channelId: string, labels: HostCatalog['chatCard']): Promise<void> {
+  return native.listed({ accountId, channelId, conversations, labels })
 }
 
 /** A tap on the message card: its one conversation, or the unread list for several (a cold-start tap is kept by the plugin

@@ -4,10 +4,12 @@
  * announces nothing, so what came while I was away raises nothing.
  */
 import { createChatNotificationPayload, shouldNotify, type MessageArrival } from '@gugu/core/shared/ui/notificationModels'
+import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { i18n } from '@/i18n'
 import { platform } from '../../platform'
+import type { CardListed } from '../../platform/types'
 import { presentChatMessage } from '../chatNotificationPresentation'
 import { rendererLogger } from '../log'
 import { unknownMemberName } from '../memberFallbackName'
@@ -85,10 +87,12 @@ export async function notify(message: MessageArrival, chat: ChatItem, at: {
  * @@@card-reads - Android's message card counts announced messages until their conversation is read (here or on another
  * device). It is told which conversations were read to their end: once the server has answered my whole list, every read
  * one (the card may still count conversations from before this run), and from then on each one as it goes from unread to
- * read. A conversation the card does not count is ignored there.
+ * read. When nothing of mine is unread (muted conversations aside) it is told so, once each time it becomes so: the card
+ * then goes, the push service's too (@@@cold-start-card).
  */
 export function createCardReads(accountId: string): (rows: readonly ChatItem[]) => void {
   let unread: Set<string> | null = null
+  let none = false
   return (rows) => {
     const tell = platform.readChatNotifications
     if (!tell) return
@@ -99,6 +103,39 @@ export function createCardReads(accountId: string): (rows: readonly ChatItem[]) 
       else if (unread === null || unread.has(row.id)) read.push(row.id)
     }
     unread = next
-    if (read.length) void tell(accountId, read).catch((error: unknown) => log.error({ error: error instanceof Error ? error.name : 'unknown' }, 'the message card could not be told of reads'))
+    const nothing = !rows.some(row => row.first_unread && !row.is_muted)
+    const said = nothing && !none
+    none = nothing
+    if (read.length || said) void tell(accountId, read, nothing).catch((error: unknown) => log.error({ error: error instanceof Error ? error.name : 'unknown' }, 'the message card could not be told of reads'))
   }
+}
+
+/**
+ * @@@cold-start-card - while the app was not running, the push service showed its own card, with no names or counts. At
+ * the first answer of my list in a run, the conversations that called on me since the list stored at the end of the last
+ * run (my own messages never call on me; muted ones are left out) take that card over, as "new" with no count. `before`:
+ * each stored conversation's latest seq, taken before this run stores anything; null when nothing was stored (then no
+ * conversation is listed: the push card stays until nothing is unread). Once per run and account.
+ */
+export function createCardListing(accountId: string, before: ReadonlyMap<string, number> | null): (rows: readonly ChatItem[], peerName: (row: ChatItem) => string | null) => void {
+  let done = false
+  return (rows, peerName) => {
+    const list = platform.listChatNotifications
+    if (done || !list) return
+    done = true
+    if (!before) return
+    const found = listedSince(before, rows, row => createChatNotificationPayload(row, i18n.t('brand.name', { ns: 'main' }), peerName(row)).title)
+    void list(accountId, found).catch((error: unknown) => log.error({ error: error instanceof Error ? error.name : 'unknown' }, 'the message card could not take over the push card'))
+  }
+}
+
+/** The unread conversations that called on me after `before` (see @@@cold-start-card), oldest first. */
+export function listedSince(before: ReadonlyMap<string, number>, rows: readonly ChatItem[], title: (row: ChatItem) => string): CardListed[] {
+  const found: CardListed[] = []
+  for (const row of rows) {
+    const call = row.latest_call
+    if (row.is_muted || !row.first_unread || !call || call.seq <= (before.get(row.id) ?? 0)) continue
+    found.push({ id: row.id, kind: isRoomChat(row.kind) ? 'group' : 'dm', name: title(row), body: call.preview, sentAt: Date.parse(call.created_at) || 0 })
+  }
+  return found.sort((a, b) => a.sentAt - b.sentAt)
 }

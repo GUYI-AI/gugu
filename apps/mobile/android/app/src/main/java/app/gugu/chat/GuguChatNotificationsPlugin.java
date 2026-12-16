@@ -33,9 +33,7 @@ public final class GuguChatNotificationsPlugin extends Plugin {
                 call.getString("body", ""), author.getString("id"), author.getString("name", ""),
                 conversation.getString("avatar"), author.getString("avatar"),
                 Boolean.TRUE.equals(call.getBoolean("update", false)), Boolean.TRUE.equals(call.getBoolean("silent", false)));
-            JSObject words = call.getObject("labels", new JSObject());
-            labels = ChatInbox.Labels.parse(words.getString("messagesOne"), words.getString("messagesOther"),
-                words.getString("conversationsOne"), words.getString("conversationsOther"), words.getString("authorSaid"));
+            labels = labels(call);
         } catch (IllegalArgumentException invalid) {
             call.reject("Invalid chat notification");
             return;
@@ -65,8 +63,40 @@ public final class GuguChatNotificationsPlugin extends Plugin {
             call.reject("Invalid chat notification read");
             return;
         }
-        ChatConversationNotifications.read(getContext(), accountId, chatIds);
+        ChatConversationNotifications.read(getContext(), accountId, chatIds, Boolean.TRUE.equals(call.getBoolean("nothingUnread", false)));
         call.resolve();
+    }
+
+    /** A cold start: the conversations found new since the app last ran, oldest first (see ChatConversationNotifications.listed). */
+    @PluginMethod public void listed(PluginCall call) {
+        String accountId = call.getString("accountId");
+        String channelId = call.getString("channelId");
+        JSArray chats = call.getArray("conversations", new JSArray());
+        List<ChatInbox.Listed> found = new ArrayList<>();
+        ChatInbox.Labels labels;
+        try {
+            if (accountId == null || accountId.isEmpty() || accountId.length() > ChatConversationNotification.MAX_ID_CHARS) throw new JSONException("accountId");
+            if (channelId == null || channelId.isEmpty()) throw new JSONException("channelId");
+            for (int i = 0; i < chats.length(); i++) {
+                org.json.JSONObject c = chats.getJSONObject(i);
+                // Bounded and checked as a message's own conversation is: the same parse, without a message.
+                ChatConversationNotification n = ChatConversationNotification.parse(accountId, c.getString("id"), "listed",
+                    c.optLong("sentAt", 0L), c.getString("kind"), c.getString("name"), c.optString("body", ""), null, "", null, null, false, true);
+                found.add(new ChatInbox.Listed(n.chatId, n.title, n.group, n.shortcutId(), n.body, n.sentAt));
+            }
+            labels = labels(call);
+        } catch (JSONException | IllegalArgumentException invalid) {
+            call.reject("Invalid chat notification listing");
+            return;
+        }
+        ChatConversationNotifications.listed(getContext(), accountId, found, channelId, labels);
+        call.resolve();
+    }
+
+    private static ChatInbox.Labels labels(PluginCall call) {
+        JSObject words = call.getObject("labels", new JSObject());
+        return ChatInbox.Labels.parse(words.getString("messagesOne"), words.getString("messagesOther"), words.getString("conversationsOne"),
+            words.getString("conversationsOther"), words.getString("authorSaid"), words.getString("unsureOne"), words.getString("unsureOther"));
     }
 
     /** Sign-out: everything this device holds for the account. Called with the push revocation, in the same order. */

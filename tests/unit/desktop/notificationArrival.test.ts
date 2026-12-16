@@ -5,13 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createChatNotificationPayload, shouldNotify, type MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 
-const { showNotification, readChatNotifications } = vi.hoisted(() => ({
+const { showNotification, readChatNotifications, listChatNotifications } = vi.hoisted(() => ({
   showNotification: vi.fn<(payload: { body: string }) => Promise<void>>().mockResolvedValue(undefined),
-  readChatNotifications: vi.fn<(accountId: string, chatIds: string[]) => Promise<void>>().mockResolvedValue(undefined),
+  readChatNotifications: vi.fn<(accountId: string, chatIds: string[], nothingUnread: boolean) => Promise<void>>().mockResolvedValue(undefined),
+  listChatNotifications: vi.fn<(accountId: string, conversations: unknown[]) => Promise<void>>().mockResolvedValue(undefined),
 }))
-vi.mock('../../../apps/desktop/src/platform', () => ({ platform: { capabilities: { notifications: true }, showNotification, readChatNotifications } }))
-const { createAlertClaims, createCardReads, notify } = await import('../../../apps/desktop/src/lib/sync/alerts')
-beforeEach(() => { showNotification.mockClear(); readChatNotifications.mockClear() })
+vi.mock('../../../apps/desktop/src/platform', () => ({ platform: { capabilities: { notifications: true }, showNotification, readChatNotifications, listChatNotifications } }))
+const { createAlertClaims, createCardListing, createCardReads, listedSince, notify } = await import('../../../apps/desktop/src/lib/sync/alerts')
+beforeEach(() => { showNotification.mockClear(); readChatNotifications.mockClear(); listChatNotifications.mockClear() })
 
 const chat = (over: Partial<ChatItem> = {}) => ({ id: 'c-1', kind: 'group', is_muted: false, last_read_seq: 4, ...over }) as ChatItem
 const arrival = (over: Partial<MessageArrival> = {}): MessageArrival => ({ id: 'm', chat_id: 'c-1', seq: 5, sender_user_id: 'peer',
@@ -89,12 +90,25 @@ describe('the message card is told of reads', () => {
   it('first every read conversation (the card may count ones from before this run), then each that goes from unread to read', () => {
     const reads = createCardReads('me')
     reads([row('a', true), row('b', false), row('c', true)])
-    expect(readChatNotifications).toHaveBeenLastCalledWith('me', ['b'])
+    expect(readChatNotifications).toHaveBeenLastCalledWith('me', ['b'], false)
     readChatNotifications.mockClear()
     reads([row('a', true), row('b', false), row('c', true)])
     expect(readChatNotifications).not.toHaveBeenCalled()
     reads([row('a', false), row('b', false), row('c', true), row('d', false)])
-    expect(readChatNotifications).toHaveBeenCalledExactlyOnceWith('me', ['a'])
+    expect(readChatNotifications).toHaveBeenCalledExactlyOnceWith('me', ['a'], false)
+  })
+
+  // Rule 4 (and no stored list): with nothing of mine unread, the card goes, the push service's too; said once each time.
+  it('says when nothing is unread, once each time it becomes so, muted conversations aside', () => {
+    const reads = createCardReads('me')
+    reads([row('a', false), { ...row('m', true), is_muted: true }])
+    expect(readChatNotifications).toHaveBeenCalledExactlyOnceWith('me', ['a'], true)
+    readChatNotifications.mockClear()
+    reads([row('a', false), { ...row('m', true), is_muted: true }])
+    expect(readChatNotifications).not.toHaveBeenCalled()
+    reads([row('a', true)])
+    reads([row('a', false)])
+    expect(readChatNotifications).toHaveBeenLastCalledWith('me', ['a'], true)
   })
 
   it('says nothing while every conversation is unread or stays read', () => {
@@ -102,5 +116,57 @@ describe('the message card is told of reads', () => {
     reads([row('a', true)])
     reads([row('a', true), row('b', false)])
     expect(readChatNotifications).not.toHaveBeenCalled()
+  })
+})
+
+// @@@cold-start-card: what the push service showed while the app was not running, taken over at the first answer of my list.
+describe('a cold start lists the conversations new since the last run', () => {
+  const call = (seq: number, at = '2026-12-16T10:00:00Z', preview = 'hi') => ({ chat_id: 'x', message_id: `m${seq}`, seq, created_at: at, preview })
+  const row = (id: string, over: Partial<ChatItem> = {}) => ({ id, kind: 'group', name: id, is_muted: false,
+    first_unread: { message_id: 'u', seq: 1 }, latest_call: call(9), ...over }) as unknown as ChatItem
+  const title = (r: ChatItem) => r.name
+
+  it('compares with the list stored by the last run: a call after it is new, one before it is not', () => {
+    const before = new Map([['old', 9], ['new', 5]])
+    expect(listedSince(before, [row('old'), row('new'), row('unseen')], title).map(c => c.id)).toEqual(['new', 'unseen'])
+  })
+
+  it('never lists a conversation for my own message: only a call on me is new, and a read one or a muted one is not', () => {
+    const before = new Map([['replied', 3], ['read', 3], ['muted', 3]])
+    const rows = [
+      // I answered on another device: my message reads everything before it, and calls none.
+      row('replied', { first_unread: null, latest_call: null }),
+      row('read', { first_unread: null }),
+      row('muted', { is_muted: true }),
+    ]
+    expect(listedSince(before, rows, title)).toEqual([])
+  })
+
+  it('lists oldest first, with the call as the line and the kind the card draws', () => {
+    const rows = [row('b', { latest_call: call(4, '2026-12-16T10:05:00Z', 'later') }), row('a', { kind: 'dm', latest_call: call(4, '2026-12-16T10:01:00Z', 'first') })]
+    expect(listedSince(new Map(), rows, title)).toEqual([
+      { id: 'a', kind: 'dm', name: 'a', body: 'first', sentAt: Date.parse('2026-12-16T10:01:00Z') },
+      { id: 'b', kind: 'group', name: 'b', body: 'later', sentAt: Date.parse('2026-12-16T10:05:00Z') },
+    ])
+  })
+
+  it('compares once per run: the stored list is read before this run writes over it', () => {
+    const listing = createCardListing('me', new Map([['a', 1]]))
+    listing([row('a')], () => null)
+    listing([row('a', { latest_call: call(12) })], () => null)
+    expect(listChatNotifications).toHaveBeenCalledOnce()
+    expect(listChatNotifications.mock.calls[0]![0]).toBe('me')
+    expect((listChatNotifications.mock.calls[0]![1] as Array<{ id: string }>).map(c => c.id)).toEqual(['a'])
+  })
+
+  it('is per account: each compares with its own stored list, once', () => {
+    createCardListing('me', new Map([['a', 9]]))([row('a')], () => null)
+    createCardListing('other', new Map([['a', 1]]))([row('a')], () => null)
+    expect(listChatNotifications.mock.calls.map(([account, found]) => [account, (found as Array<{ id: string }>).map(c => c.id)])).toEqual([['me', []], ['other', ['a']]])
+  })
+
+  it('lists nothing, and leaves the push card alone, when the last run stored no list', () => {
+    createCardListing('me', null)([row('a')], () => null)
+    expect(listChatNotifications).not.toHaveBeenCalled()
   })
 })

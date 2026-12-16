@@ -93,6 +93,8 @@ export type DeviceFreeCreditsStatus = 'granted' | 'already_claimed' | 'device_fu
  */
 /** A tap on a system notification: the conversation it opens, or (Android's message card holding several) the unread list. */
 export type NotificationTap = { chatId: string | null; unread?: true }
+/** A conversation a cold start found new on Android's message card: no count, only that it is new (@@@cold-start-card). */
+export type CardListed = { id: string; kind: 'dm' | 'group'; name: string; body: string; sentAt: number }
 
 export type ChatNotificationPresentation = {
   accountId: string
@@ -225,8 +227,11 @@ export interface AppPlatform {
   subscribeOpenedLinks?: (listener: (url: string) => void, onError: (error: unknown) => void) => () => void
   /** 用户点了咕咕发的系统通知;拉起 App 的那一次在首次订阅时补发。只有安卓壳有此口,桌面走 notificationClicked。 */
   subscribeNotificationClicks?: (listener: (click: NotificationTap) => void) => () => void
-  /** Android's message card: these conversations were read to their end, so they leave its count. */
-  readChatNotifications?: (accountId: string, chatIds: string[]) => Promise<void>
+  /** Android's message card: these conversations were read to their end, so they leave its count; with nothing of mine
+   * unread, the card goes (the push service's too). */
+  readChatNotifications?: (accountId: string, chatIds: string[], nothingUnread: boolean) => Promise<void>
+  /** Android's message card at a cold start: the conversations new since the app last ran take over the push service's card. */
+  listChatNotifications?: (accountId: string, conversations: CardListed[]) => Promise<void>
   prepareAccountIdentityMigration?: (ownerId: string) => Promise<void>
   finishAccountIdentityMigration?: (ownerId: string) => Promise<void>
   /**

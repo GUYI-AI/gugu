@@ -107,6 +107,8 @@ const HOST_CATALOG = {
       conversationsOne: '来自 {count} 个会话',
       conversationsOther: '来自 {count} 个会话',
       authorSaid: '{author}：{body}',
+      unsureOne: '{count} 个会话有新消息',
+      unsureOther: '{count} 个会话有新消息',
     },
     /**
      * 「后台守着」那条常驻通知的第二行(product spec)。标题由渲染层给(在看管几台机器),
@@ -301,6 +303,8 @@ const HOST_CATALOG = {
       conversationsOne: 'From {count} conversation',
       conversationsOther: 'From {count} conversations',
       authorSaid: '{author}: {body}',
+      unsureOne: 'New messages in {count} conversation',
+      unsureOther: 'New messages in {count} conversations',
     },
     /** 见 zh-CN 那条的说明:插件不给正文就会填一句英文默认句,所以这一行必须自己写。 */
     backgroundWatch: {

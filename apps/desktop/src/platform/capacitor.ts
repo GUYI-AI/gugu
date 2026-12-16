@@ -4,7 +4,7 @@ import { nativeAndroidAccountClosure } from './androidAccountClosure'
 import { nativeAndroidAccountClosureV2 } from './androidAccountClosureV2'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
 import { schedulePhoneNotification } from './phoneNotificationOutlet'
-import { conversationNotificationsAvailable, readConversationNotifications, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
+import { conversationNotificationsAvailable, listConversationNotifications, readConversationNotifications, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
 import { registerPlugin, type PermissionState } from '@capacitor/core'
 import { nativeTextSelection } from './nativeTextSelection'
 import { BackgroundMode } from '@anuradev/capacitor-background-mode'
@@ -296,8 +296,14 @@ export const capacitorPlatform: AppPlatform = {
       isExactNotification: false,
     })
   },
-  async readChatNotifications(accountId, chatIds) {
-    if (conversationNotificationsAvailable()) await readConversationNotifications(accountId, chatIds)
+  async readChatNotifications(accountId, chatIds, nothingUnread) {
+    if (conversationNotificationsAvailable()) await readConversationNotifications(accountId, chatIds, nothingUnread)
+  },
+  async listChatNotifications(accountId, conversations) {
+    if (!conversationNotificationsAvailable()) return
+    await ensureNotificationChannels()
+    // Silent whatever the channel: these messages alerted once already, as the push service's card.
+    await listConversationNotifications(accountId, conversations, ALERT_CHANNEL_ID, hostCatalog(resolvedLocale()).chatCard)
   },
   androidNotificationSettings: {
     read: (silent) => notificationChannels.readStatus({ alertChannelId: ALERT_CHANNEL_ID, silent }),

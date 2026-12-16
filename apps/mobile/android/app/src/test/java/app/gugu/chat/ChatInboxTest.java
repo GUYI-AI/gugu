@@ -91,16 +91,100 @@ public class ChatInboxTest {
     }
 
     @Test public void labelsSayOneAndManyInTheAppsLanguage() {
-        ChatInbox.Labels en = ChatInbox.Labels.parse("{count} new message", "{count} new messages", "From {count} conversation", "From {count} conversations", "{author}: {body}");
+        ChatInbox.Labels en = EN;
         assertEquals("1 new message", en.messages(1));
         assertEquals("27 new messages", en.messages(27));
         assertEquals("From 4 conversations", en.conversations(4));
         assertEquals("Ann: hi", en.said("Ann", "hi"));
-        ChatInbox.Labels zh = ChatInbox.Labels.parse("{count} 条新消息", "{count} 条新消息", "来自 {count} 个会话", "来自 {count} 个会话", "{author}：{body}");
+        assertEquals("New messages in 1 conversation", en.unsure(1));
+        ChatInbox.Labels zh = ZH;
         assertEquals("27 条新消息", zh.messages(27));
         assertEquals("月魁：好", zh.said("月魁", "好"));
-        assertThrows(IllegalArgumentException.class, () -> ChatInbox.Labels.parse("new messages", "{count}", "{count}", "{count}", "{author}{body}"));
-        assertThrows(IllegalArgumentException.class, () -> ChatInbox.Labels.parse(null, "{count}", "{count}", "{count}", "{author}{body}"));
-        assertThrows(IllegalArgumentException.class, () -> ChatInbox.Labels.parse("{count}", "{count}", "{count}", "{count}", "{author}"));
+        assertEquals("3 个会话有新消息", zh.unsure(3));
+        assertThrows(IllegalArgumentException.class, () -> ChatInbox.Labels.parse("new messages", "{count}", "{count}", "{count}", "{author}{body}", "{count}", "{count}"));
+        assertThrows(IllegalArgumentException.class, () -> ChatInbox.Labels.parse(null, "{count}", "{count}", "{count}", "{author}{body}", "{count}", "{count}"));
+        assertThrows(IllegalArgumentException.class, () -> ChatInbox.Labels.parse("{count}", "{count}", "{count}", "{count}", "{author}", "{count}", "{count}"));
+        assertThrows(IllegalArgumentException.class, () -> ChatInbox.Labels.parse("{count}", "{count}", "{count}", "{count}", "{author}{body}", "new", "{count}"));
+    }
+
+    private static final ChatInbox.Labels EN = ChatInbox.Labels.parse("{count} new message", "{count} new messages", "From {count} conversation",
+        "From {count} conversations", "{author}: {body}", "New messages in {count} conversation", "New messages in {count} conversations");
+    private static final ChatInbox.Labels ZH = ChatInbox.Labels.parse("{count} 条新消息", "{count} 条新消息", "来自 {count} 个会话", "来自 {count} 个会话",
+        "{author}：{body}", "{count} 个会话有新消息", "{count} 个会话有新消息");
+
+    private static ChatInbox.Listed found(String chatId, String title, String body, long at) {
+        return new ChatInbox.Listed(chatId, title, true, "gugu-chat-" + chatId, body, at);
+    }
+
+    // ── @@@unsure-count / @@@cold-start-card ──
+
+    /** Rule 1: one unsure conversation and the card names conversations, not messages; more messages do not change that. */
+    @Test public void anUnsureConversationKeepsTheTitleOnConversationsEvenAsMoreMessagesCome() {
+        ChatInbox inbox = new ChatInbox();
+        inbox.add(message("d-1", "dm", "Bob", "Bob", "a"));
+        inbox.add(message("d-1", "dm", "Bob", "Bob", "b"));
+        assertEquals("2 条新消息", inbox.title(ZH));
+        inbox.listed(Collections.singletonList(found("g-1", "Team", "while away", 1L)));
+        assertFalse(inbox.exact());
+        assertEquals("2 个会话有新消息", inbox.title(ZH));
+        for (int i = 0; i < 3; i++) inbox.add(message("g-1", "group", "Team", "Ann", "live " + i));
+        assertEquals("still unsure after more messages", "2 个会话有新消息", inbox.title(ZH));
+        inbox.add(message("d-2", "dm", "Cy", "Cy", "c"));
+        assertEquals("3 个会话有新消息", inbox.title(ZH));
+    }
+
+    /** Rule 1: once every unsure conversation is read, the count is known again and the title says how many messages. */
+    @Test public void readingTheUnsureConversationsBringsTheMessageCountBack() {
+        ChatInbox inbox = new ChatInbox();
+        inbox.add(message("d-1", "dm", "Bob", "Bob", "a"));
+        inbox.listed(Arrays.asList(found("g-1", "Team", "x", 1L), found("g-2", "Ops", "y", 2L)));
+        inbox.read(Collections.singletonList("g-1"));
+        assertEquals("2 个会话有新消息", inbox.title(ZH));
+        inbox.read(Collections.singletonList("g-2"));
+        assertTrue(inbox.exact());
+        assertEquals("1 条新消息", inbox.title(ZH));
+    }
+
+    /** Rule 1: a line has its count only when it is known. */
+    @Test public void aLineShowsItsCountOnlyWhenKnown() {
+        ChatInbox inbox = new ChatInbox();
+        inbox.add(message("d-1", "dm", "Bob", "Bob", "a"));
+        inbox.add(message("d-1", "dm", "Bob", "Bob", "b"));
+        inbox.listed(Collections.singletonList(found("g-1", "Team", "x", 1L)));
+        inbox.add(message("g-1", "group", "Team", "Ann", "y"));
+        List<ChatInbox.Conversation> shown = inbox.newestFirst();
+        assertEquals("Team", shown.get(0).head());
+        assertEquals("Bob (2)", shown.get(1).head());
+    }
+
+    /** Merge: what the card counted before the push card covered it stays; a conversation in both is one line, now unsure. */
+    @Test public void aColdStartKeepsTheCardsConversationsAndListsEachConversationOnce() {
+        ChatInbox inbox = new ChatInbox();
+        inbox.add(message("d-1", "dm", "Bob", "Bob", "a"));
+        inbox.add(message("g-1", "group", "Team", "Ann", "b"));
+        inbox.add(message("g-1", "group", "Team", "Ann", "c"));
+        inbox.listed(Arrays.asList(found("g-1", "Team", "while away", 5L), found("g-2", "Ops", "new here", 6L)));
+        List<ChatInbox.Conversation> shown = inbox.newestFirst();
+        assertEquals(3, shown.size());
+        assertEquals(Arrays.asList("g-2", "g-1", "d-1"), Arrays.asList(shown.get(0).chatId, shown.get(1).chatId, shown.get(2).chatId));
+        ChatInbox.Conversation team = shown.get(1);
+        assertFalse("counted 2, then more came while away: unknown", team.exact);
+        assertEquals("while away", team.last().body);
+        assertTrue("untouched conversations keep their known count", shown.get(2).exact);
+        assertFalse("an unsure single conversation is not drawn as that conversation", oneUnsure().oneConversation());
+    }
+
+    private static ChatInbox oneUnsure() {
+        ChatInbox inbox = new ChatInbox();
+        inbox.listed(Collections.singletonList(found("g-1", "Team", "x", 1L)));
+        return inbox;
+    }
+
+    /** Rule 2 and 4: only the push service's card still up is taken over, silently; with nothing left it goes. */
+    @Test public void onlyThePushCardStillUpIsTakenOverAndWithNothingLeftItGoes() {
+        assertEquals(ChatConversationNotifications.Listing.KEEP, ChatConversationNotifications.whenListed(false, false));
+        assertEquals("a dismissed card is not brought back", ChatConversationNotifications.Listing.KEEP, ChatConversationNotifications.whenListed(false, true));
+        assertEquals(ChatConversationNotifications.Listing.REDRAW, ChatConversationNotifications.whenListed(true, false));
+        assertEquals(ChatConversationNotifications.Listing.CANCEL, ChatConversationNotifications.whenListed(true, true));
     }
 }

@@ -5,6 +5,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
@@ -51,6 +52,8 @@ final class ChatConversationNotifications {
     /** The card held several conversations: the tap opens the unread list. */
     static final String EXTRA_UNREAD = "unread";
     private static final String EXTRA_OWNER = "gugu_owner";
+    /** On the card this class draws: a card under the same tag without it is the push service's. */
+    private static final String EXTRA_CARD = "gugu_card";
     private static final String TAG = "GuguChatNotifications";
     /** The id the push service's own cards use with their tag, so this card takes their place. */
     private static final int NOTIFICATION_ID = 0;
@@ -89,9 +92,15 @@ final class ChatConversationNotifications {
      * These conversations were read (here or on another device): they leave the count. A card still up is redrawn without
      * them, silently; when nothing is left it goes. A dismissed card is not brought back.
      */
-    static synchronized void read(Context context, String accountId, Collection<String> chatIds) {
+    static synchronized void read(Context context, String accountId, Collection<String> chatIds, boolean nothingUnread) {
         String owner = ChatConversationNotification.ownerKey(accountId);
         Stored stored = load(context, owner);
+        if (nothingUnread) {
+            // Nothing of mine is unread: no card, ours or the push service's, and nothing counted.
+            NotificationManagerCompat.from(context).cancel(ChatConversationNotification.cardTag(accountId), NOTIFICATION_ID);
+            if (!stored.inbox.isEmpty()) save(context, owner, new ChatInbox(), stored.channelId, stored.labels);
+            return;
+        }
         if (!stored.inbox.read(chatIds)) return;
         save(context, owner, stored.inbox, stored.channelId, stored.labels);
         String tag = ChatConversationNotification.cardTag(accountId);
@@ -101,6 +110,36 @@ final class ChatConversationNotifications {
         }
         if (!isShowing(context, tag) || stored.channelId == null || stored.labels == null) return;
         post(context, accountId, stored.inbox, stored.channelId, stored.labels, null, false, true);
+    }
+
+    /** What a cold start does with the conversations it found new (see whenListed). */
+    enum Listing { KEEP, CANCEL, REDRAW }
+
+    /**
+     * @@@cold-start-card - only the push service's card, still up, is taken over: a card the person dismissed stays gone,
+     * and the app's own card is already right. Taken over, it is the card's conversations with the ones found new; when
+     * there are none it goes. Always silent: these messages alerted once already.
+     */
+    static Listing whenListed(boolean pushCardUp, boolean nothingLeft) {
+        if (!pushCardUp) return Listing.KEEP;
+        return nothingLeft ? Listing.CANCEL : Listing.REDRAW;
+    }
+
+    /** A cold start found these conversations new since the app last ran (oldest first); see whenListed. */
+    static synchronized void listed(Context context, String accountId, List<ChatInbox.Listed> found, String channelId, ChatInbox.Labels labels) {
+        String tag = ChatConversationNotification.cardTag(accountId);
+        String owner = ChatConversationNotification.ownerKey(accountId);
+        Stored stored = load(context, owner);
+        stored.inbox.listed(found);
+        switch (whenListed(isPushCardShowing(context, tag), stored.inbox.isEmpty())) {
+            case KEEP: return;
+            case CANCEL:
+                NotificationManagerCompat.from(context).cancel(tag, NOTIFICATION_ID);
+                return;
+            case REDRAW:
+                save(context, owner, stored.inbox, channelId, labels);
+                post(context, accountId, stored.inbox, channelId, labels, null, false, true);
+        }
     }
 
     /** Removes what this device holds for one account: its card, what the card counted, and its conversation shortcuts. */
@@ -143,16 +182,18 @@ final class ChatConversationNotifications {
         List<ChatInbox.Conversation> conversations = inbox.newestFirst();
         ChatInbox.Conversation top = conversations.get(0);
         ChatInbox.Message latest = top.last();
-        int total = inbox.total();
+        boolean exact = inbox.exact();
         String tag = ChatConversationNotification.cardTag(accountId);
         boolean single = conversations.size() == 1;
         Face shown = face != null && face.chatId.equals(top.chatId) ? face : null;
 
         Intent open = single ? openIntent(context, accountId, top.chatId) : unreadIntent(context, accountId);
+        Bundle mark = new Bundle();
+        mark.putBoolean(EXTRA_CARD, true);
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, channelId)
             .setSmallIcon(smallIcon(context))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setNumber(total)
+            .addExtras(mark)
             .setWhen(latest.sentAt)
             .setShowWhen(true)
             .setAutoCancel(true)
@@ -161,7 +202,9 @@ final class ChatConversationNotifications {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(PendingIntent.getActivity(context, tag.hashCode(), open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
-        if (single) {
+        // An unsure count is never shown, not even as the app badge's number (@@@unsure-count).
+        if (exact) builder.setNumber(inbox.total());
+        if (inbox.oneConversation()) {
             Person self = new Person.Builder()
                 .setName(context.getApplicationInfo().loadLabel(context.getPackageManager()))
                 .setKey("gugu-self-" + ChatConversationNotification.ownerKey(accountId))
@@ -182,10 +225,10 @@ final class ChatConversationNotifications {
             if (shown != null) builder.setLargeIcon(shown.conversation != null ? shown.conversation : unavailableFace());
             if (shown == null || shown.shortcut) builder.setShortcutId(top.shortcutId).setLocusId(new LocusIdCompat(top.shortcutId));
         } else {
-            String title = labels.messages(total);
-            NotificationCompat.InboxStyle style = new NotificationCompat.InboxStyle()
-                .setBigContentTitle(title)
-                .setSummaryText(labels.conversations(conversations.size()));
+            String title = inbox.title(labels);
+            NotificationCompat.InboxStyle style = new NotificationCompat.InboxStyle().setBigContentTitle(title);
+            // "From 3 conversations" says nothing a title of conversations has not.
+            if (exact) style.setSummaryText(labels.conversations(conversations.size()));
             for (int i = 0; i < Math.min(MAX_LINES, conversations.size()); i++) style.addLine(line(conversations.get(i), labels));
             builder.setStyle(style).setContentTitle(title).setContentText(top.title + " · " + preview(top, latest, labels));
         }
@@ -203,7 +246,7 @@ final class ChatConversationNotifications {
 
     /** "项目讨论 (3)  月魁：…" — the conversation in bold, how many, its latest message. */
     private static CharSequence line(ChatInbox.Conversation conversation, ChatInbox.Labels labels) {
-        String head = conversation.title + (conversation.count > 1 ? " (" + (conversation.count > 99 ? "99+" : conversation.count) + ")" : "");
+        String head = conversation.head();
         SpannableStringBuilder out = new SpannableStringBuilder(head);
         out.setSpan(new StyleSpan(Typeface.BOLD), 0, head.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return out.append("  ").append(preview(conversation, conversation.last(), labels));
@@ -264,11 +307,11 @@ final class ChatConversationNotifications {
                     latest.add(new ChatInbox.Message(m.getString("id"), m.getString("person"), m.getString("author"), m.getString("body"), m.getLong("at")));
                 }
                 inbox.restore(new ChatInbox.Conversation(c.getString("chat"), c.getString("title"), c.getBoolean("group"),
-                    c.getString("shortcut"), c.getInt("count"), latest));
+                    c.getString("shortcut"), c.getInt("count"), c.getBoolean("exact"), latest));
             }
             JSONObject l = root.getJSONObject("labels");
             return new Stored(inbox, root.getString("channel"), ChatInbox.Labels.parse(l.getString("messagesOne"), l.getString("messagesOther"),
-                l.getString("conversationsOne"), l.getString("conversationsOther"), l.getString("authorSaid")));
+                l.getString("conversationsOne"), l.getString("conversationsOther"), l.getString("authorSaid"), l.getString("unsureOne"), l.getString("unsureOther")));
         } catch (JSONException | IllegalArgumentException unreadable) {
             Log.e(TAG, "Stored message card is unreadable; counting starts again", unreadable);
             return new Stored(new ChatInbox(), null, null);
@@ -284,13 +327,14 @@ final class ChatConversationNotifications {
                     latest.put(new JSONObject().put("id", m.id).put("person", m.personKey).put("author", m.authorName).put("body", m.body).put("at", m.sentAt));
                 }
                 conversations.put(new JSONObject().put("chat", c.chatId).put("title", c.title).put("group", c.group)
-                    .put("shortcut", c.shortcutId).put("count", c.count).put("latest", latest));
+                    .put("shortcut", c.shortcutId).put("count", c.count).put("exact", c.exact).put("latest", latest));
             }
             JSONObject root = new JSONObject().put("conversations", conversations);
             if (channelId != null && labels != null) {
                 root.put("channel", channelId).put("labels", new JSONObject().put("messagesOne", labels.messagesOne)
                     .put("messagesOther", labels.messagesOther).put("conversationsOne", labels.conversationsOne)
-                    .put("conversationsOther", labels.conversationsOther).put("authorSaid", labels.authorSaid));
+                    .put("conversationsOther", labels.conversationsOther).put("authorSaid", labels.authorSaid)
+                    .put("unsureOne", labels.unsureOne).put("unsureOther", labels.unsureOther));
             }
             context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().putString(owner, root.toString()).apply();
         } catch (JSONException impossible) {
@@ -325,6 +369,16 @@ final class ChatConversationNotifications {
         if (manager == null) return false;
         for (StatusBarNotification shown : manager.getActiveNotifications()) {
             if (tag.equals(shown.getTag()) && shown.getId() == NOTIFICATION_ID) return true;
+        }
+        return false;
+    }
+
+    /** The push service's card for this account is up: same tag and id, and not drawn here. */
+    private static boolean isPushCardShowing(Context context, String tag) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return false;
+        for (StatusBarNotification shown : manager.getActiveNotifications()) {
+            if (tag.equals(shown.getTag()) && shown.getId() == NOTIFICATION_ID) return !shown.getNotification().extras.getBoolean(EXTRA_CARD, false);
         }
         return false;
     }
