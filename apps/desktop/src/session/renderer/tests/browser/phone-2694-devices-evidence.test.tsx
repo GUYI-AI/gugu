@@ -233,8 +233,11 @@ it('captures F67 on a simulated pending request without answering it', async () 
   expect(close.querySelector('svg')!.getBoundingClientRect().width).toBe(22)
   expect(getComputedStyle(allow.element()).justifyContent).toBe('flex-start')
   await expect.element(request).toHaveTextContent('macOS · arm64')
-  const system = request.element().querySelector('.gg-phone-approve-details dt')!
-  expect(system.getBoundingClientRect().top - title.getBoundingClientRect().top).toBeCloseTo(70, 0)
+  // The inline label uses the platform font's ink metrics. Its enclosing row starts at the layout edge.
+  const systemRow = request.element().querySelector('.gg-phone-approve-details > div:first-child')!
+  expect(systemRow.querySelector('dt')!.textContent).toBe('系统')
+  expect(systemRow.getBoundingClientRect().height).toBe(16)
+  expect(systemRow.getBoundingClientRect().top - title.getBoundingClientRect().top).toBeCloseTo(70, 0)
   await capture('F67')
   await page.elementLocator(close).click()
   await expect.element(request).not.toBeInTheDocument()

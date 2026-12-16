@@ -179,12 +179,13 @@ it('an existing room task opens the Topics card above its control and dispatches
  } finally { window.removeEventListener(OPEN_LINK_TARGET,capture) }
 })
 
-it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,theme}))))('$width/$theme: the real three-control row fits with one glyph per label and a clickable agent control between Topics and Work',async({width,theme})=>{
+it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,theme}))))('$width/$theme: the five-control row fits with one visible glyph per label and a clickable agent control between Topics and Work',async({width,theme})=>{
  await mount('room-task','chat:room',true,width,theme)
  await vi.waitFor(()=>{
   const controls=harness!.container.querySelectorAll<HTMLElement>('[data-phone-composer-controls] .gg-phone-composer-control')
-  expect(controls).toHaveLength(3)
+  expect(controls).toHaveLength(5)
   for(const button of controls){
+   expect(button.matches(':disabled, [data-disabled]')).toBe(false)
    expect(button.getBoundingClientRect().width,button.outerHTML).toBeGreaterThan(0)
    expect(button.getBoundingClientRect().height,button.outerHTML).toBeGreaterThan(0)
   }
@@ -192,13 +193,14 @@ it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,
  await document.fonts.ready
  const row=harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!
  const buttons=[...row.querySelectorAll<HTMLElement>('.gg-phone-composer-control')]
- expect(buttons.map(button=>button.getAttribute('aria-label'))).toEqual([expect.stringContaining('话题'),'智能体','工作'])
+ expect(buttons.map(button=>button.getAttribute('aria-label'))).toEqual([expect.stringContaining('话题'),'智能体','工作','表情与表情包','添加'])
  const items=row.querySelector<HTMLElement>('.gg-phone-composer-controls-items')!
  expect(items.scrollWidth).toBeLessThanOrEqual(items.clientWidth)
  expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width)
  for(const [index,button] of buttons.entries()){
-  expect(button.querySelectorAll('svg')).toHaveLength(1)
+  const icons = [...button.querySelectorAll('svg')].filter(icon => icon.checkVisibility({ opacityProperty: true }))
+  expect(icons).toHaveLength(1)
   const bounds = button.getBoundingClientRect()
   expect(button.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2))).toBe(true)
   const box=button.getBoundingClientRect(),style=getComputedStyle(button)
@@ -208,7 +210,7 @@ it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,
   const gap = (items.getBoundingClientRect().width - buttons.length * 44) / (buttons.length + 1)
   expect(box.left - items.getBoundingClientRect().left).toBeCloseTo(gap * (index + 1) + index * 44, 1)
   expect([box.width,box.height]).toEqual([44,40])
-  const icon=button.querySelector('svg')!.getBoundingClientRect()
+  const icon=icons[0]!.getBoundingClientRect()
   expect(icon.left + icon.width / 2).toBeCloseTo(box.left + box.width / 2, 1)
  }
  await page.elementLocator(buttons[1]!).click()

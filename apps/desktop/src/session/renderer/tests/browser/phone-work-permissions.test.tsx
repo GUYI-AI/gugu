@@ -96,7 +96,7 @@ afterEach(() => {
 })
 
 
-// Work holds the permissions while its row shows; the key below the draft takes them while that row is folded.
+// Work owns permissions in this session, including while the expression picker is open.
 const bottomPermission = () => document.querySelector<HTMLButtonElement>('[data-slot="composer-actions-start"] > .gg-composer-permission-trigger')
 const bottomPermissionShown = () => bottomPermission()?.checkVisibility() === true
 const workShown = () => document.querySelector('[data-testid="agent-watch-create-model-device"]')?.checkVisibility() === true
@@ -240,10 +240,15 @@ it('keeps one permission control in Work while editing, blurring and clearing th
 
   await page.getByTestId('chat-composer-expressions').click()
   await expect.element(page.getByTestId('chat-composer-expression-panel')).toBeVisible()
-  expect(workShown()).toBe(false)
+  expect(workShown()).toBe(true)
+  expect(bottomPermissionShown()).toBe(false)
   const unbind = bindDocumentKeys(document)
-  await userEvent.keyboard('{Escape}')
-  await until('Work returns after the picker closes', workShown)
-  unbind()
+  try {
+    await userEvent.keyboard('{Escape}')
+    await expect.element(page.getByTestId('chat-composer-expression-panel')).not.toBeInTheDocument()
+  } finally {
+    unbind()
+  }
+  expect(workShown()).toBe(true)
   expect(bottomPermissionShown()).toBe(false)
 })

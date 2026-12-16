@@ -1084,8 +1084,9 @@ it('C F40 motion: the picker rises below the session row on the measured viewpor
   expect(row.getBoundingClientRect().height).toBe(40)
   await capture('C-F40-motion-00-closed-348x694')
 
-  await act(async () => { u.expression().click() })
-  const track = async (name: string, start: number, end: number) => {
+  const track = async (name: string, trigger: () => void, start: number, end: number) => {
+    // Pause in the same turn as the commit, before a busy runner can finish and unmount the falling tray.
+    act(trigger)
     const tray = panel()!
     const move = tray.getAnimations()[0]
     expect(move).toBeDefined()
@@ -1106,10 +1107,9 @@ it('C F40 motion: the picker rises below the session row on the measured viewpor
     expect(samples[1]).toBeLessThan(Math.max(start, end))
     move.finish()
   }
-  await track('01-open', 0, 296)
+  await track('01-open', () => u.expression().click(), 0, 296)
   await until('emoji tray reached its final height', () => panel()?.getBoundingClientRect().height === 296)
-  await act(async () => { pressBack() })
-  await track('02-close', 296, 0)
+  await track('02-close', pressBack, 296, 0)
   await until('the row stays visible through the final frame', () => !panel() && row.getBoundingClientRect().height === 40)
   expect(top()).toBeCloseTo(home, 0)
   await capture('C-F40-motion-03-closed-348x694')
