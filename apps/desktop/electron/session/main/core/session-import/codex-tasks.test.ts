@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   scan: vi.fn(), verify: vi.fn(), append: vi.fn(), plan: vi.fn(), prepare: vi.fn(), bind: vi.fn(),
-  ensure: vi.fn(), root: vi.fn(), write: vi.fn(), existing: vi.fn(), plugin: vi.fn(), home: vi.fn(), warn: vi.fn(),
+  journal: vi.fn(), ensure: vi.fn(), root: vi.fn(), write: vi.fn(), existing: vi.fn(), plugin: vi.fn(), home: vi.fn(), warn: vi.fn(),
 }));
 vi.mock('./codex-task-process', () => ({ readCodexTasks: mocks.scan, verifyCodexTaskFiles: mocks.verify }));
 vi.mock('./bind-local-session', () => ({ bindLocalSession: mocks.bind }));
@@ -14,7 +14,7 @@ vi.mock('@main/core/agents/agent-home', () => ({ resolveAgentHomeRoot: mocks.roo
 vi.mock('@main/core/agents/managed-codex-history', () => ({ prepareManagedCodexHistory: mocks.prepare }));
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({}) }));
 vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
-vi.mock('@main/db/kv', () => ({ KV: class { setOrThrow = mocks.write; } }));
+vi.mock('@main/db/kv', () => ({ KV: class { setOrThrow = mocks.write; getAll = mocks.journal; } }));
 vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: mocks.existing, then: (...done: Parameters<Promise<unknown>['then']>) => mocks.existing().then(...done) }) }) }) } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: mocks.warn } }));
 import { importCodexSession, importCodexTasks, cancelCodexTaskImport, scanCodexTaskImport } from './codex-tasks';
@@ -27,6 +27,7 @@ beforeEach(() => {
   mocks.home.mockReturnValue({ userConfigRoot: '/source', configRoot: '/managed', historySession: (path: string) => ({ id: path.includes('two') ? 'two' : 'one', primary: true }) });
   mocks.scan.mockResolvedValue({ status: 'ready', indexed: 1, missing: 0, invalid: 0, rows: [row] });
   mocks.existing.mockResolvedValue([]);
+  mocks.journal.mockResolvedValue({});
   mocks.plan.mockImplementation(async home => ({ paths: home.userConfigRoot === '/managed' ? [] : [row.relativePath], issues: [] }));
   mocks.bind.mockResolvedValue({ sessionId: 'task', projectId: 'project', alreadyImported: false });
 });
@@ -179,4 +180,21 @@ it('imports a single preview through managed validation before binding, preservi
   mocks.prepare.mockRejectedValueOnce(new Error('thread missing'));
   await expect(importCodexSession(request, preview)).rejects.toThrow('codex-import-task-failed:');
   expect(mocks.bind).toHaveBeenCalledOnce();
+});
+
+it('hides the imported original after a provider fork only while the logged binding and managed rollout both exist', async () => {
+  mocks.existing.mockResolvedValue([{ id: 'fork', sessionId: 'same', projectId: 'project' }]);
+  mocks.journal.mockResolvedValue({ one: { state: 'bound', sessionId: 'same', path: row.relativePath } });
+  const scan = { status: 'ready', blocked: [], rows: [row] };
+  mocks.scan.mockResolvedValue(scan);
+  expect((await scanCodexTaskImport()).rows).toEqual([]);
+  expect((await importCodexTasks([{ id: 'one', revision: 'r1' }])).items).toEqual([
+    { id: 'one', status: 'existing', sessionId: 'same', projectId: 'project' },
+  ]);
+  expect(mocks.append).not.toHaveBeenCalled();
+  mocks.existing.mockResolvedValue([{ id: 'fork', sessionId: 'unrelated', projectId: 'project' }]);
+  expect((await scanCodexTaskImport()).rows).toEqual([row]);
+  mocks.existing.mockResolvedValue([{ id: 'fork', sessionId: 'same', projectId: 'project' }]);
+  mocks.scan.mockImplementation(async root => root === '/managed' ? { ...scan, rows: [] } : scan);
+  expect((await scanCodexTaskImport()).rows).toEqual([row]);
 });

@@ -39,17 +39,35 @@ function homeForTasks() {
   return home;
 }
 
-// A binding can outlive its rollout. Check the managed files in the same worker that validates source history.
-export async function managedCodexIds(ids: string[], signal = closing.signal): Promise<Set<string>> {
-  if (!ids.length) return new Set();
-  const managed = await readCodexTasks(homeForTasks().configRoot, signal, { ids });
+type Binding = { sessionId: string; projectId: string };
+
+/** A route switch can fork the engine thread. Its imported id still belongs to the same live Gugu row. */
+export async function importedCodexTasks(ids: string[], signal = closing.signal) {
+  const imported = new Map<string, Binding>();
+  if (!ids.length) return imported;
+  const sessionsHere = await db.select({ id: sessions.providerSessionId, sessionId: sessions.id, projectId: sessions.projectId })
+    .from(sessions).where(eq(sessions.provider, 'codex'));
+  if (!sessionsHere.length) return imported;
+  const current = new Map(sessionsHere.map(({ id, ...binding }) => [id, binding]));
+  const live = new Map(sessionsHere.map(({ sessionId, projectId }) => [sessionId, { sessionId, projectId }]));
+  const journal = await ledger.getAll();
+  for (const id of ids) {
+    const entry = journal[id];
+    const binding = current.get(id) ?? (entry?.state === 'bound' && entry.sessionId ? live.get(entry.sessionId) : undefined);
+    if (binding) imported.set(id, binding);
+  }
+  if (!imported.size) return imported;
+
+  // Both the index and the binding can survive a missing rollout. Verify the files in the source worker.
+  const managed = await readCodexTasks(homeForTasks().configRoot, signal, { ids: [...imported.keys()] });
   if (managed.reason === 'unsupported-index') throw importError('codex-import-index-unreadable');
-  return new Set(managed.rows.map(row => row.id));
+  const present = new Set(managed.rows.map(row => row.id));
+  for (const id of imported.keys()) if (!present.has(id)) imported.delete(id);
+  return imported;
 }
 
 async function withoutImported(scan: CodexTaskScan): Promise<CodexTaskScan> {
-  const bound = new Set((await db.select({ id: sessions.providerSessionId }).from(sessions).where(eq(sessions.provider, 'codex'))).map(({ id }) => id));
-  const imported = await managedCodexIds([...scan.rows, ...scan.blocked].map(row => row.id).filter(id => bound.has(id)));
+  const imported = await importedCodexTasks([...scan.rows, ...scan.blocked].map(row => row.id));
   return { ...scan, rows: scan.rows.filter(({ id }) => !imported.has(id)), blocked: scan.blocked.filter(({ id }) => !imported.has(id)) };
 }
 
@@ -157,15 +175,13 @@ export async function importCodexTasks(params: readonly ImportCodexTaskParams[],
     if (scan.status !== 'ready') throw importError('codex-import-index-unreadable');
     const available = new Map(scan.rows.map(row => [row.id, row]));
     const selected: CodexTaskSourceRow[] = [];
-    const bound = new Map((await db.select({ id: sessions.providerSessionId, sessionId: sessions.id, projectId: sessions.projectId })
-      .from(sessions).where(eq(sessions.provider, 'codex'))).map(({ id, ...binding }) => [id, binding]));
-    const managed = await managedCodexIds(params.map(item => item.id).filter(id => bound.has(id)), signal);
+    const imported = await importedCodexTasks(params.map(item => item.id), signal);
     for (const request of new Map(params.map((item: ImportCodexTaskParams) => [item.id, item])).values()) {
       const row = available.get(request.id);
       if (!row) { result.items.push({ id: request.id, status: 'missing' }); continue; }
       if (row.revision !== request.revision) { result.items.push({ id: request.id, status: 'changed' }); continue; }
-      const existing = bound.get(row.id);
-      if (existing && managed.has(row.id)) result.items.push({ id: row.id, status: 'existing', ...existing });
+      const existing = imported.get(row.id);
+      if (existing) result.items.push({ id: row.id, status: 'existing', ...existing });
       else selected.push(row);
     }
     if (!selected.length) return result;

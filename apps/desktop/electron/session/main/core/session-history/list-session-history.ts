@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
-import { managedCodexIds } from '@main/core/session-import/codex-tasks';
+import { importedCodexTasks } from '@main/core/session-import/codex-tasks';
 import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
@@ -193,16 +193,14 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
 
   // Codex resumes in its managed home. A binding alone must not hide the original needed to repair it.
   const imported = new Set<string>();
-  const codex = new Set<string>();
   for (const { session } of guguJoined) {
     imported.add(session.id);
-    if (session.providerSessionId) (session.provider === 'codex' ? codex : imported).add(session.providerSessionId);
+    if (session.provider !== 'codex' && session.providerSessionId) imported.add(session.providerSessionId);
   }
   const originals = localPage?.rows ?? [];
-  const managed = await managedCodexIds(originals.filter(row => row.engine === 'codex' && codex.has(row.providerSessionId))
-    .map(row => row.providerSessionId));
+  const codex = await importedCodexTasks(originals.filter(row => row.engine === 'codex').map(row => row.providerSessionId));
   const localRows = originals
-    .filter(row => !imported.has(row.providerSessionId) && !(row.engine === 'codex' && managed.has(row.providerSessionId)))
+    .filter(row => row.engine === 'codex' ? !codex.has(row.providerSessionId) : !imported.has(row.providerSessionId))
     .map(toLocalRow);
 
   const all = [...guguRows, ...localRows];
