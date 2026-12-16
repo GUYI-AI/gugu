@@ -10,7 +10,7 @@
  */
 import { EventEmitter } from 'node:events'
 import { headless } from '../sessionpage/host-api/server-shim'
-import { AccountInstanceLock } from './server-account-instance-lock'
+import { holdDirectory, holdsAnyDirectory, releaseHeldDirectories } from './server-account-instance-lock'
 
 type Handler = (...args: unknown[]) => unknown
 
@@ -54,28 +54,27 @@ export const ipcMain = new ServerIpcMain()
 
 const headlessApp = headless.app as unknown as Record<string, unknown> & NodeJS.EventEmitter
 
-const instanceLock = new AccountInstanceLock()
-
 /**
  * 同一个数据目录只允许一个 server。内核互斥覆盖归属核验、旧锁回收和持有期;
  * 数字 PID 文件保留给状态查询和旧版本,退出或崩溃后内核自动释放互斥。
  * 被 kill -9 之后不能让下一次启动永远起不来(见 CLAUDE.md 里那次 mkdir 目录锁的事故)。
+ * 锁由本进程的锁表持有(@@@process-locks),会话数据开目录时问的是同一张表。
  */
 function requestSingleInstanceLock(): boolean {
-  return instanceLock.acquire(headless.app.getPath('userData'))
+  return holdDirectory(headless.app.getPath('userData'))
 }
 /** The desktop account process takes its account's lock before it writes a grant there (server-entry.ts). */
-export const holdAccountLock = (dataDir: string): boolean => instanceLock.acquire(dataDir)
+export const holdAccountLock = (dataDir: string): boolean => holdDirectory(dataDir)
 
 function releaseSingleInstanceLock(): void {
-  instanceLock.release()
+  releaseHeldDirectories()
 }
 process.on('exit', releaseSingleInstanceLock)
 
 const serverAppExtras = {
   requestSingleInstanceLock,
   releaseSingleInstanceLock,
-  hasSingleInstanceLock: (): boolean => instanceLock.acquired,
+  hasSingleInstanceLock: (): boolean => holdsAnyDirectory(),
   setPath: (_name: string, _value: string): void => {},
   setName: (_name: string): void => {},
   setAppLogsPath: (target?: string): void => (headlessApp.setAppLogsPath as (t?: string) => void)(target),

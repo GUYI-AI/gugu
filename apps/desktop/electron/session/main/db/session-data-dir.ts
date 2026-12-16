@@ -19,17 +19,17 @@ import { isAccountSessionDir, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR, sessionD
 //   upgrade (@@@session-upgrade) before an account's directory is first made: by the window here, and by the window
 //   before it starts an account's process (`upgradeDesktopSessions`).
 // - The desktop's account process opens the directory the window handed it (its userData) as is.
-// - A window whose accounts run in their own processes (shared/account-process-mode.ts) opens no account's session data;
-//   a window without them takes the account's lock on its directory and keeps it while open, the lock the account's
-//   process takes, so the two never open it together. One database is never open in two
-//   processes, and no process picks between two candidate directories.
+// - A window whose accounts run in their own processes (shared/account-process-mode.ts) opens no account's session data.
+// - Every process opens its directory under the directory's account lock, held for as long as the process runs: a
+//   window, a web host, an account process (which finds the lock it took at its start). One database is never open in
+//   two processes, and no process picks between two candidate directories.
 // - A deployed server's account process merges back what one build kept at its data directory's root (@@@root-sessions).
 
 let opened: { accountId: string | null; dir: string } | undefined;
 let takeAccountDirectory: ((dir: string) => boolean) | undefined;
 
-/** How the window takes an account's directory for as long as it has it open: the account lock its account process
- * takes too (server-account-instance-lock.ts), so only one of them ever opens it. */
+/** How this process takes a directory's account lock for as long as it runs, or finds it held here already
+ * (`holdDirectory`, server-account-instance-lock.ts), so only one process ever opens it. */
 export function setAccountDirectoryLock(take: (dir: string) => boolean): void {
   takeAccountDirectory = take;
 }
@@ -50,27 +50,28 @@ export function sessionDataDir(): string {
 
 function open(): { accountId: string | null; dir: string } {
   if (opened) return opened;
-  const userData = app.getPath('userData');
+  const { accountId, dir } = locate(app.getPath('userData'));
+  mkdirSync(dir, { recursive: true });
+  // Every directory, whoever opens it (a window, a web host, an account process), opens under its lock, taken or found
+  // held in this process (@@@process-locks); nothing inherited from outside the process counts as holding it.
+  if (!takeAccountDirectory) throw new Error('Session data was opened before this process could take the directory\'s lock');
+  if (!takeAccountDirectory(dir)) throw new Error('These sessions are open in another process (an account process or another window); they open in one process at a time');
+  opened = { accountId, dir };
+  return opened;
+}
+
+function locate(userData: string): { accountId: string | null; dir: string } {
   const served = process.env.GUGU_SERVER_ACCOUNT;
   if (served) {
     const desktop = deviceKind() === 'desktop';
     if (desktop && !isAccountSessionDir(userData, served)) throw new Error(`A desktop account process runs in its account's directory, not ${userData}`);
-    const dir = desktop ? userData : sessionDataDirFor(userData, served);
     if (!desktop) returnRootSessions(userData, served);
-    mkdirSync(dir, { recursive: true });
-    opened = { accountId: served, dir };
-    return opened;
+    return { accountId: served, dir: desktop ? userData : sessionDataDirFor(userData, served) };
   }
   if (accountProcessModeOn()) throw new Error('This window runs its accounts in their own processes and opens no session data of its own');
   const accountId = readDeviceRuntimeOwner();
-  const dir = sessionDataDirFor(userData, accountId);
   if (accountId) upgradeDesktopSessions(userData, accountId);
-  mkdirSync(dir, { recursive: true });
-  // Signed in or not, the directory opens under its lock: one rule for every directory, no exception for signed-out.
-  if (!takeAccountDirectory) throw new Error('The window opened session data before it could take the directory\'s lock');
-  if (!takeAccountDirectory(dir)) throw new Error('These sessions are open in another process (an account process or another window); they open in one process at a time');
-  opened = { accountId, dir };
-  return opened;
+  return { accountId, dir: sessionDataDirFor(userData, accountId) };
 }
 
 const databases = [CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME];

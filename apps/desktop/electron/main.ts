@@ -324,12 +324,11 @@ import { createDesktopReadyStages } from './desktop-ready-stages'
 import { createSessionpageReadyStages } from './sessionpage-ready-stages'
 import { logMainEventLoopStalls } from './main-event-loop-log'
 import { setAccountDirectoryLock } from './sessionpage/host-api/session-data'
-import { AccountInstanceLock } from './server/server-account-instance-lock'
+import { holdDirectory } from './server/server-account-instance-lock'
 
-// A window without account processes holds the account's lock on the directory it opens, the lock that account's own
-// process takes (session-data-dir.ts); the kernel lets it go when this process ends.
-const accountDirectoryLock = new AccountInstanceLock()
-setAccountDirectoryLock((dir) => accountDirectoryLock.acquire(dir))
+// Session data opens under its directory's lock, taken in this process's lock table (@@@process-locks): a window, or an
+// account process that already holds its directory; the kernel lets it go when this process ends.
+setAccountDirectoryLock(holdDirectory)
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。

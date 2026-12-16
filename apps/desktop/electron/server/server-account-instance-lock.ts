@@ -161,3 +161,28 @@ export class AccountInstanceLock {
     } finally { try { fs.closeSync(held.fd) } finally { held.guard.close() } }
   }
 }
+
+// @@@process-locks - The account locks this process holds, one per directory, kept in this process only. Every opener of
+// a directory in this process (the server's single-instance lock, the desktop account process, session data) asks here:
+// a directory this process already holds answers true, any other is taken with its own lock. Nothing outside the process
+// (an inherited environment variable, a file) ever counts as holding one.
+const processLocks = new Map<string, AccountInstanceLock>()
+
+/** Takes a directory's account lock for this process until it exits, or finds it already held here. */
+export function holdDirectory(dataDir: string): boolean {
+  const key = path.resolve(dataDir)
+  if (processLocks.get(key)?.acquired) return true
+  const lock = new AccountInstanceLock()
+  if (!lock.acquire(key)) return false
+  processLocks.set(key, lock)
+  return true
+}
+
+export function holdsAnyDirectory(): boolean {
+  return [...processLocks.values()].some(lock => lock.acquired)
+}
+
+export function releaseHeldDirectories(): void {
+  for (const lock of processLocks.values()) lock.release()
+  processLocks.clear()
+}

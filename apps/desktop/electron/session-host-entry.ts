@@ -41,10 +41,9 @@ void import('./sessionpage/host-api/host-boot').then(({ startHeadlessSessionHost
     installHostEgress()
   },
   wireAccountDirectoryLock: async () => {
-    const [{ setAccountDirectoryLock }, { AccountInstanceLock }] = await Promise.all([
+    const [{ setAccountDirectoryLock }, { holdDirectory }] = await Promise.all([
       import('./sessionpage/host-api/session-data'), import('./server/server-account-instance-lock')])
-    const lock = new AccountInstanceLock()
-    setAccountDirectoryLock((dir) => lock.acquire(dir))
+    setAccountDirectoryLock(holdDirectory)
   },
   // 资源库 → MCP「咕咕提供」lists tools with the host's own listers; hand them in before boot (dynamic: after the hook).
   wireProvidedTools: async () => { (await import('./sessionpage/provided-tools-wiring')).wireProvidedTools() },

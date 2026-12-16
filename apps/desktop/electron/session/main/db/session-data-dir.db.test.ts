@@ -126,6 +126,10 @@ async function served(account: string, kind = 'server') {
   vi.resetModules();
   state.owner = 'B';
   const host = await import('./session-data-dir');
+  const { AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
+  const lock = new AccountInstanceLock();
+  windowLock = lock;
+  host.setAccountDirectoryLock((dir) => lock.acquire(dir));
   expect(host.sessionDataAccountId()).toBe(account);
   return host.sessionDataDir();
 }
@@ -242,7 +246,9 @@ it('opens no session data in a window whose accounts run in their own processes'
   vi.stubEnv('GUGU_DEVICE_KIND', 'desktop');
   state.userData = join(state.root, 'accounts', 'A');
   vi.resetModules();
-  expect((await import('./session-data-dir')).sessionDataDir()).toBe(join(state.root, 'accounts', 'A'));
+  const own = await import('./session-data-dir');
+  own.setAccountDirectoryLock(() => true);
+  expect(own.sessionDataDir()).toBe(join(state.root, 'accounts', 'A'));
 });
 
 it('resumes the prepared split after publishing one account even when the runtime owner changes', async () => {
