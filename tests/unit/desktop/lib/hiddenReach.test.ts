@@ -7,6 +7,11 @@ import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
 // The line is handed its connection here; the document's own is not made.
 vi.mock('../../../../apps/desktop/src/lib/connection', () => ({}))
+// Spied so a case can wait for the very ingest its `hidden` event started, window reads and publishes included.
+vi.mock('../../../../apps/desktop/src/lib/messageIngest', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../../apps/desktop/src/lib/messageIngest')>()
+  return { ...actual, ingestMessages: vi.fn(actual.ingestMessages) }
+})
 const { attachChatLine } = await import('../../../../apps/desktop/src/lib/chatLineChannel')
 const { attachMyCopies } = await import('../../../../apps/desktop/src/lib/conversationChannel')
 const { createClock } = await import('../../../../apps/desktop/src/lib/connection/clock')
@@ -31,10 +36,18 @@ let emit: (topic: string, event: string, payload: unknown) => void
 let published: ReturnType<typeof vi.fn<Parameters<typeof publishMessageWindows>[1]>>
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setTimeout(resolve, 0)) }
 const shown = () => messageWindow(me, CHAT)!.map(message => message.seq)
+/** The ingest a `hidden` event carrying `seq` started, awaited to its end. */
+const hiddenIngested = async (seq: number) => {
+  const calls = vi.mocked(ingestMessages).mock
+  const at = () => calls.calls.findIndex(([, input]) => input.channel?.hidden === seq)
+  await vi.waitFor(() => expect(at()).toBeGreaterThanOrEqual(0))
+  await calls.results[at()]!.value
+}
 const range = async () => (await readMessageCoverage(me, CHAT)).ranges.map(({ fromSeq, toSeq, ev }) => [fromSeq, toSeq, ev])
 
 /** The conversation open at 1..7 as of ev 7 (3 is a whisper between others: no row), its line on its channel and my own channel's copies both attached. */
 beforeEach(async () => {
+  vi.mocked(ingestMessages).mockClear()
   vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('IDBKeyRange', IDBKeyRange)
   me = ME
   initializeMessages(me)
@@ -88,8 +101,8 @@ it('a whisper to me whose hidden event comes first is shown when its copy lands'
 
 it('a whisper between others reaches the covered tail with no row and publishes nothing', async () => {
   hidden(8, 8)
-  await vi.waitFor(async () => expect(await range()).toEqual([[1, 8, 8]]))
-  await settle()
+  await hiddenIngested(8)
+  expect(await range()).toEqual([[1, 8, 8]])
   expect(shown()).toEqual([1, 2, 4, 5, 6, 7])
   expect(published).not.toHaveBeenCalled()
 })
@@ -105,8 +118,8 @@ it('a whisper I sent from another device is covered by its hidden event', async 
 
 it('a change of an older whisper moves the number only', async () => {
   hidden(8, 3)
-  await vi.waitFor(async () => expect(await range()).toEqual([[1, 7, 8]]))
-  await settle()
+  await hiddenIngested(3)
+  expect(await range()).toEqual([[1, 7, 8]])
   expect(published).not.toHaveBeenCalled()
 })
 
