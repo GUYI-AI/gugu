@@ -6,7 +6,7 @@ import { SESSIONPAGE_SESSION_CACHE_KEY } from '@main/core/sessionpage/sessionpag
 import { log } from '@main/lib/logger';
 import { normalizeSessionRosterCache } from '../migrations/session-naming';
 import { CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME } from './default-path';
-import { copyAccountDatabase, messageAccounts } from './copy-account-database';
+import { copyAccountDatabase, mergeAccountSessions, messageAccounts } from './copy-account-database';
 
 const databases = [CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME];
 const data = databases.flatMap(name => ['', '.session-search.sqlite'].flatMap(ext =>
@@ -127,4 +127,45 @@ export function upgradeSharedSessions(root: string, current: string, directory: 
   for (const account of plan.accounts) moveOnce(directory(pending, account), directory(root, account));
   renameSync(pending, backup);
   log.info('Session upgrade completed', { accounts: plan.accounts.length, unassigned: plan.unassigned, backup });
+}
+
+// @@@root-sessions - One build (#5730) opened a served account's sessions at its userData root, beside the account
+// directory that holds them. Its sessions are merged into the account's database and its journals move along; then the
+// root's files go to a backup that nothing reads, so the next boot finds nothing to merge. Each step can rerun after an
+// interruption: the merge adds only sessions the account lacks, and the database file moves last.
+export function returnRootSessions(root: string, account: string, directory: Directory) {
+  const present = data.filter(name => existsSync(join(root, name)));
+  if (!present.length) return;
+  const target = directory(root, account);
+  if (!existsSync(target)) return upgradeSharedSessions(root, account, directory);
+  const names = databases.filter(name => existsSync(join(root, name)));
+  if (names.length > 1) throw new Error('Both legacy session databases exist at the root. Keep both until the conflict is resolved.');
+  let merged: string[] = [], sessions: string[] = [];
+  if (names.length) {
+    const source = new Database(join(root, names[0]));
+    try {
+      merged = mergeAccountSessions(source, join(target, CURRENT_DB_FILENAME), account);
+      sessions = source.prepare('SELECT id FROM sessions').pluck().all() as string[];
+      const [{ busy }] = source.pragma('wal_checkpoint(TRUNCATE)') as { busy: number }[];
+      if (busy) throw new Error('The root session database is in use; its sessions were merged but not moved');
+    } finally { source.close(); }
+  }
+  const own = new Set(sessions);
+  let left = 0;
+  for (const folder of ['session-journal', 'session-journal/running', 'session-timeline-archive']) {
+    const path = join(root, folder);
+    if (!existsSync(path)) continue;
+    for (const file of readdirSync(path)) {
+      if ((folder === 'session-journal' && file === 'running') || !own.has(file.split('.')[0])) continue;
+      const dest = join(target, folder, file);
+      if (existsSync(dest)) { left++; continue; }
+      mkdirSync(join(target, folder), { recursive: true });
+      renameSync(join(path, file), dest);
+    }
+  }
+  const backup = join(root, 'root-session-data');
+  mkdirSync(backup, { recursive: true });
+  // Sidecars and journals first: a root database still in place means the move is unfinished.
+  for (const name of [...present].reverse()) moveOnce(join(root, name), join(backup, name));
+  log.info('Root session data merged into the account', { merged: merged.length, journalsLeftInBackup: left, backup });
 }

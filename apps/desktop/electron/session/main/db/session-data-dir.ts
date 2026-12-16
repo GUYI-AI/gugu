@@ -2,14 +2,14 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { readDeviceRuntimeOwner } from '@gugu/core';
-import { upgradeSharedSessions } from './upgrade-shared-sessions';
+import { returnRootSessions, upgradeSharedSessions } from './upgrade-shared-sessions';
 
 // @@@session-data-dir - An account's session data (database, its search index, journals, timeline archive) lives in
 // `<userData>/accounts/<account id>/`; everything else under userData belongs to the machine. This process serves the
 // account that signed in last (device-runtime-owner.json); signing in as another one relaunches into that account's
-// directory (device-runtime-start.ts). A process started for one account (a server's or the desktop's account process,
-// GUGU_SERVER_ACCOUNT) keeps its session data at its own userData's root: that directory is the account's already (the
-// desktop's account process runs in `<desktop userData>/accounts/<id>`, this same place), and it never serves another.
+// directory (device-runtime-start.ts). A process started for one account (GUGU_SERVER_ACCOUNT) opens that account's
+// directory under its userData the same way, whoever signed in last; one build kept it at the userData root instead,
+// and those sessions are merged back first (@@@root-sessions).
 
 let opened: { accountId: string | null; dir: string } | undefined;
 
@@ -32,7 +32,10 @@ function open(): { accountId: string | null; dir: string } {
   const userData = app.getPath('userData');
   const served = process.env.GUGU_SERVER_ACCOUNT;
   if (served) {
-    opened = { accountId: served, dir: userData };
+    const dir = sessionDataDirFor(userData, served);
+    returnRootSessions(userData, served, sessionDataDirFor);
+    mkdirSync(dir, { recursive: true });
+    opened = { accountId: served, dir };
     return opened;
   }
   const accountId = readDeviceRuntimeOwner();

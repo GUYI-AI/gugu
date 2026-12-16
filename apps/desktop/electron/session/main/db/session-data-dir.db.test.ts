@@ -111,18 +111,95 @@ it('keeps unbound sessions on a single-account machine', async () => {
   expect(await boot(await open('A'))).toEqual(['bound', 'unbound']);
 });
 
-// An account process (server or desktop) serves the account it was started for, before any sign-in is recorded, and
-// keeps its session data at its own userData's root: that directory is the account's (desktop: `accounts/<id>`).
-it('keeps session data at the userData root in a process started for one account', async () => {
-  legacy(['bound', 'unbound'], [['bound', 'A']]);
-  vi.stubEnv('GUGU_SERVER_ACCOUNT', 'A');
+async function served(account: string) {
+  vi.stubEnv('GUGU_SERVER_ACCOUNT', account);
   vi.resetModules();
   state.owner = 'B';
   const host = await import('./session-data-dir');
-  expect(host.sessionDataAccountId()).toBe('A');
-  expect(host.sessionDataDir()).toBe(state.root);
-  expect(await boot(host.sessionDataDir())).toEqual(['bound', 'unbound']);
-  expect(existsSync(join(state.root, 'accounts'))).toBe(false);
+  expect(host.sessionDataAccountId()).toBe(account);
+  return host.sessionDataDir();
+}
+
+// #5687 split A's sessions into accounts/A; then one build (#5730) opened a server account's sessions at the userData
+// root, where a new database collected the sessions made since. The account directory holds them again.
+async function rootAfterSplit() {
+  legacy(['a'], [['a', 'A']]);
+  const dir = await served('A');
+  expect(dir).toBe(join(state.root, 'accounts', 'A'));
+  expect(await boot(dir)).toEqual(['a']);
+  const own = new Database(join(dir, 'gugu4.db'));
+  own.exec(`INSERT INTO messages (id, session_id, content, sender) VALUES ('ma', 'a', 'old', 'user');
+    INSERT INTO session_pending (session_id, message_id, kind, state) VALUES ('a', 'ma', 'ordinary', 'accepted');
+    INSERT INTO session_pending_source (seq, session_id, source_message_id) VALUES (1, 'a', 'chat-a')`);
+  own.close();
+  const root = new Database(join(state.root, 'gugu4.db'));
+  await initializeDatabase(root);
+  root.pragma('journal_mode = WAL');
+  root.exec(`INSERT INTO projects (id, name, path) VALUES ('p2', 'P', '/repo');
+    INSERT INTO sessions (id, project_id, provider) VALUES ('n', 'p2', 'gemini');
+    INSERT INTO messages (id, session_id, content, sender) VALUES ('mn', 'n', 'new', 'user');
+    INSERT INTO session_pending (session_id, message_id, kind, state) VALUES ('n', 'mn', 'ordinary', 'queued');
+    INSERT INTO session_pending_source (seq, session_id, source_message_id) VALUES (1, 'n', 'chat-n');
+    INSERT INTO kv (key, value) VALUES ('session-outputs:n', '[]');
+    CREATE TABLE leftover_task_map (task_id TEXT, session_id TEXT)`);
+  mkdirSync(join(state.root, 'session-journal', 'running'), { recursive: true });
+  writeFileSync(join(state.root, 'session-journal', 'n.jsonl'), 'journal-n');
+  writeFileSync(join(state.root, 'session-journal', 'running', 'n.json'), '{}');
+  return root;
+}
+
+it('merges the sessions a build kept at the userData root back into the account directory, once', async () => {
+  const root = await rootAfterSplit();
+  root.close();
+  const dir = await served('A');
+  expect(dir).toBe(join(state.root, 'accounts', 'A'));
+  expect(await boot(dir)).toEqual(['a', 'n']);
+  const db = new Database(join(dir, 'gugu4.db'));
+  try {
+    expect(db.prepare("SELECT project_id FROM sessions WHERE id = 'n'").pluck().get()).toBe('p');
+    expect(db.prepare('SELECT count(*) FROM projects').pluck().get()).toBe(1);
+    expect(db.prepare('SELECT p.seq, s.source_message_id FROM session_pending p JOIN session_pending_source s USING (seq) ORDER BY p.seq').all())
+      .toEqual([{ seq: 1, source_message_id: 'chat-a' }, { seq: 2, source_message_id: 'chat-n' }]);
+    expect(db.prepare("SELECT key FROM kv WHERE key LIKE 'session-outputs:%' ORDER BY key").pluck().all())
+      .toEqual(['session-outputs:a', 'session-outputs:n']);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  } finally { db.close(); }
+  expect(readFileSync(join(dir, 'session-journal', 'n.jsonl'), 'utf8')).toBe('journal-n');
+  expect(existsSync(join(dir, 'session-journal', 'running', 'n.json'))).toBe(true);
+  for (const name of ['gugu4.db', 'gugu4.db-wal', 'session-journal']) expect(existsSync(join(state.root, name))).toBe(false);
+  const backup = new Database(join(state.root, 'root-session-data', 'gugu4.db'), { readonly: true });
+  expect(backup.prepare('SELECT id FROM sessions').pluck().all()).toEqual(['n']);
+  backup.close();
+  // The next start finds nothing at the root to merge.
+  expect(await boot(await served('A'))).toEqual(['a', 'n']);
+  expect(readdirSync(state.root).filter(name => name.startsWith('gugu4.db'))).toEqual([]);
+});
+
+it('refuses to drop rows of a merged session kept in a table the account does not have', async () => {
+  const root = await rootAfterSplit();
+  root.exec("INSERT INTO leftover_task_map VALUES ('t', 'n')");
+  root.close();
+  await expect(served('A')).rejects.toThrow(/leftover_task_map differs/);
+  expect(existsSync(join(state.root, 'gugu4.db'))).toBe(true);
+});
+
+it('stops loudly and leaves both databases as they were when the merge fails midway', async () => {
+  const root = await rootAfterSplit();
+  root.exec("INSERT INTO session_prompt_receipts VALUES ('n', 'prompt', 'k', 'v'), ('n', 'prompt', 'k2', 'v')");
+  root.close();
+  const own = new Database(join(state.root, 'accounts', 'A', 'gugu4.db'));
+  // A row the merge cannot place: the account already holds a receipt with the merged row's key.
+  own.exec("CREATE UNIQUE INDEX clash ON session_prompt_receipts (key)");
+  own.exec("INSERT INTO session_prompt_receipts VALUES ('a', 'prompt', 'k2', 'old')");
+  own.close();
+  await expect(served('A')).rejects.toThrow(/UNIQUE constraint failed/);
+  const after = new Database(join(state.root, 'accounts', 'A', 'gugu4.db'), { readonly: true });
+  expect(after.prepare('SELECT id FROM sessions').pluck().all()).toEqual(['a']);
+  expect(after.prepare("SELECT count(*) FROM sqlite_schema WHERE type = 'trigger'").pluck().get()).toBeGreaterThan(0);
+  after.close();
+  expect(existsSync(join(state.root, 'gugu4.db'))).toBe(true);
+  expect(existsSync(join(state.root, 'session-journal', 'n.jsonl'))).toBe(true);
+  expect(existsSync(join(state.root, 'root-session-data'))).toBe(false);
 });
 
 it('resumes the prepared split after publishing one account even when the runtime owner changes', async () => {
