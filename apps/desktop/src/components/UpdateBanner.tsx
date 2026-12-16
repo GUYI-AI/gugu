@@ -116,7 +116,7 @@ function useUpdateBannerState(placement: UpdatePlacement) {
     // @@@5837 A renderer reload loses local state even when the host already has the package. Without the query the only install entry disappears.
     void Promise.resolve(platform.updateState?.())
       .then((state) => applyStatus(state as UpdateStatusDetail | null))
-      .catch(() => {})
+      .catch((err: unknown) => updateLog.error({ err: err instanceof Error ? err.message : String(err) }, 'read update state failed'))
     return () => window.removeEventListener(UI_EVENTS.updateStatus, onStatus)
   }, [placement])
 

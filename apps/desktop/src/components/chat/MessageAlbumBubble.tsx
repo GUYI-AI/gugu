@@ -9,6 +9,7 @@ import { registerAttachmentImage, sourceKeyOf, useAttachmentObjectUrl } from '..
 import { openImageFromThumb } from '../../lib/imageViewer'
 import { sentFileCopy } from '../../lib/sentFileCopies'
 import { Markdown } from '../markdown/Markdown'
+import type { MentionRender } from './useMentionRender'
 import { layoutAlbum, type AlbumLayout } from './albumLayout'
 import { sendStillArriving } from './messageAlbum'
 import { Button } from '../ui/Button'
@@ -36,8 +37,10 @@ function tileBox(tile: AlbumLayout['tiles'][number], layout: AlbumLayout): CSSPr
 
 type Part = { member: MessageItem; meta: ParsedAttachment }
 
-export function MessageAlbumBubble({ members, isMine, chatId, senderName, onOpenFile }: {
+export function MessageAlbumBubble({ members, isMine, chatId, senderName, onOpenFile, mention }: {
   members: readonly MessageItem[]
+  /** The send's caption's mention render (useMentionRender over the caption): its @ are drawn as a text's. */
+  mention?: Pick<MentionRender, 'content' | 'mentionMarker'>
   isMine: boolean
   chatId: string
   senderName?: string
@@ -59,7 +62,7 @@ export function MessageAlbumBubble({ members, isMine, chatId, senderName, onOpen
         onOpenFile={onOpenFile ? (file) => onOpenFile(file, member) : undefined} />
       {member.local_send_state === 'failed' && <span className="absolute right-1.5 top-1.5"><FailedMark /></span>}
     </div>)}
-    {captioned && <Markdown trust="chat" content={captioned.meta.caption!} message={captioned.member} onAccent={isMine} />}
+    {captioned && <Markdown trust="chat" content={mention?.content ?? captioned.meta.caption!} message={captioned.member} onAccent={isMine} mentionMarker={mention?.mentionMarker} />}
   </div>
 }
 

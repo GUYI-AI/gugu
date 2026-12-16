@@ -14,6 +14,7 @@
 // (node:fs / node:child_process / node:crypto …)拖进浏览器包,web 目标当场打不出来。
 // `shared/agentModelSelection` 是纯模块,本来就是给渲染层与主进程共用的那一份。
 import { isModelAccessProtocol, type ModelAccessProtocol } from '@gugu/core/shared/agentModelSelection';
+import { defineEvent } from '@shared/lib/ipc/events';
 
 export const SESSIONPAGE_PLATFORM_CATALOG_CHANNEL = 'sessionpage-platform-catalog:list';
 
@@ -161,3 +162,8 @@ export interface PlatformModelCatalogResponse {
    */
   catalogError?: string | null;
 }
+
+/** #7056 A membership change took models from this session: the session view refreshes its catalog. */
+export const platformMembershipChangedEvent = defineEvent<{ sessionId: string; locked: readonly string[] }>('session:platform-membership-changed');
+/** The platform credential recovery of a session changed state (`expired` makes an open session view recover it). */
+export const platformRecoveryChangedEvent = defineEvent<{ sessionId: string; status: string; error?: string }>('session:platform-recovery-changed');

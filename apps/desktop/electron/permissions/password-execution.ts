@@ -54,7 +54,6 @@ export class PasswordPermissionRevalidator implements PasswordPermissionPort {
       window.assertCurrent()
       const r = this.readers
       if (!r.readActor || !r.readMode || !r.resolveTarget || !r.readPolicy || !r.readProtections) throw passwordUnavailable()
-      if (!['request', 'before_fill', 'before_submit', 'before_handoff'].includes(input.stage)) throw passwordUnavailable()
       const keys = input.stage === 'request' ? bindingKeys.filter(key => key !== 'requestId' && key !== 'useId') : bindingKeys
       if (!input.target || keys.some(key => typeof (input.target as CredentialUseBinding)[key] !== 'string'
         || !(input.target as CredentialUseBinding)[key].trim()) || input.target.operation !== 'login-submit') {

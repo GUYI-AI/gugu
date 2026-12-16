@@ -43,7 +43,6 @@ import type { AgentDisplayStatus, ChatItem, NotificationLevel } from '@gugu/core
 import { rendererLogger } from '../lib/log'
 import { nextChatId } from './chat-list-keyboard-nav'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
-import { keyEventWindow } from '@renderer/lib/commands/keyboard-dispatcher'
 import { auxWindows, type AuxWindowContent } from '@renderer/app/aux-windows'
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings'
 import { agentChatOf } from '@/lib/chatSummariesBridge'
@@ -437,7 +436,7 @@ export function ChatListPanel({
   // page's copy, whose rows are the sidebar's conversations (the task page's own key chain then holds none of them).
   const walksListKeys = inSidebar ? oneList && tasksShown : chatsShown
   // The keys are commands (session.next/previous, chat.select1–9) answered by the one dispatcher; this list is their
-  // handler while it is the one on screen. A key the list has nothing to do with right now returns false and passes on.
+  // handler while it is on screen and the focused control permits list navigation.
   // #2548 the one list's order: its pinned agents, these rows, then its tasks without an agent and the sample (the task page
   // publishes those ends, sidebarChatsBridge). Each row opens and lights itself as its click does; ❌ a chats-only order that
   // skips the rest and, with one of them open, starts over from an end.
@@ -469,35 +468,6 @@ export function ChatListPanel({
     const agentUserId = sessionAgentBindings.bindingFor(content.sessionId)?.agentUserId
     return (agentUserId ? agentChatOf(agentUserId)?.chatId : undefined) ?? `task:${content.sessionId}`
   }
-  const walkTo = (pick: (rows: readonly WalkRow[], at: number) => WalkRow | undefined): boolean => {
-    if (readSidebarNotificationsOpen()) return false
-    // ⌘↑/⌘↓ pressed in a pop-out walk on from the row that window holds: a pop-out never lights its row here.
-    const view = keyEventWindow()
-    const popOut = view && view !== window ? [...auxWindows.windows.values()].find((aux) => aux.handle === view) : undefined
-    const focused = popOut ? popOut.handle?.document.activeElement : deepActiveElement()
-    const path = isDom(focused, 'HTMLElement') ? focused : null
-    if (path?.closest('[role="dialog"], [role="menu"], [data-slot="popover-content"], [data-slot="popover-popup"], [data-slot="sheet-content"]')) return false
-    // #2548 on the task page the one list's rows are walked from its composer too, as its old task rows were.
-    const composerSelector = `[data-testid="${AUTOMATION_TEST_IDS.chatComposer}"]${inSidebar ? ', [data-testid="prompt-editor"]' : ''}`
-    const insideChatComposer = !!path?.closest(composerSelector)
-    if (!insideChatComposer && path?.closest('input, textarea, [contenteditable="true"], [role="textbox"]')) return false
-    const listbox = path?.closest('[role="listbox"]')
-    if (listbox && listbox !== listboxRef.current) return false
-    const rows = walkRows()
-    // A pop-out whose row is not in the list (a tab, an App, an agent of a group) walks from the lit row, as the main window.
-    const poppedRow = popOut ? poppedRowOf(popOut.content) : null
-    const popped = poppedRow === null ? -1 : rows.findIndex((row) => row.id === poppedRow)
-    const from = popped >= 0 ? popped : litAt(rows)
-    const target = pick(rows, from)
-    if (!target) return false
-    if (popOut) {
-      // Out of a pop-out the main window comes back to the front; a row drawn in another pop-out raises that one after it.
-      raiseWindow(window)
-      if (target.lit()) return true
-    }
-    target.open()
-    return true
-  }
   /** One step along the order; with nothing lit, from the end the step comes from. */
   const step = (direction: 1 | -1, accepts: (row: WalkRow) => boolean = () => true) => (rows: readonly WalkRow[], at: number) => {
     const start = at === -1 && direction === -1 ? rows.length : at
@@ -509,15 +479,47 @@ export function ChatListPanel({
     scopeId: 'session',
     surface: 'shell',
     isActive: () => walksListKeys,
-    getCommands: () => [
-      { id: 'chat.nextUnread', execute: () => walkTo(step(1, (row) => unreadIds.has(row.id))) },
-      { id: 'chat.previousUnread', execute: () => walkTo(step(-1, (row) => unreadIds.has(row.id))) },
-      { id: 'session.next', execute: () => walkTo(step(1)) },
-      { id: 'session.previous', execute: () => walkTo(step(-1)) },
-      ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) => ({
-        id: `chat.select${n}` as const, execute: () => walkTo((rows) => rows[n - 1]),
-      })),
-    ],
+    getCommands: (doc = document, event) => {
+      if (readSidebarNotificationsOpen()) return []
+      // ⌘↑/⌘↓ pressed in a pop-out walk on from the row that window holds: a pop-out never lights its row here.
+      const view = doc.defaultView
+      const popOut = view && view !== window ? [...auxWindows.windows.values()].find((aux) => aux.handle === view) : undefined
+      const focused = deepActiveElement(doc)
+      const path = isDom(focused, 'HTMLElement') ? focused : null
+      if (path?.closest('[role="dialog"], [role="menu"], [data-slot="popover-content"], [data-slot="popover-popup"], [data-slot="sheet-content"]')) return []
+      // #2548 on the task page the one list's rows are walked from its composer too, as its old task rows were.
+      const composerSelector = `[data-testid="${AUTOMATION_TEST_IDS.chatComposer}"]${inSidebar ? ', [data-testid="prompt-editor"]' : ''}`
+      const insideChatComposer = !!path?.closest(composerSelector)
+      // Explicit commands stay available when an unrelated text field owns the physical keystrokes.
+      if (event && !insideChatComposer && path?.closest('input, textarea, [contenteditable="true"], [role="textbox"]')) return []
+      const listbox = path?.closest('[role="listbox"]')
+      if (listbox && listbox !== listboxRef.current) return []
+      const walkTo = (pick: (rows: readonly WalkRow[], at: number) => WalkRow | undefined) => {
+        const rows = walkRows()
+        // A pop-out whose row is not in the list (a tab, an App, an agent of a group) walks from the lit row, as the main window.
+        const poppedRow = popOut ? poppedRowOf(popOut.content) : null
+        const popped = poppedRow === null ? -1 : rows.findIndex((row) => row.id === poppedRow)
+        const from = popped >= 0 ? popped : litAt(rows)
+        const target = pick(rows, from)
+        // A missing row still belongs to this shortcut. Never scroll, move the caret or raise a window.
+        if (!target) return
+        if (popOut) {
+          // Out of a pop-out the main window comes back to the front; a row drawn in another pop-out raises that one after it.
+          raiseWindow(window)
+          if (target.lit()) return
+        }
+        target.open()
+      }
+      return [
+        { id: 'chat.nextUnread', execute: () => walkTo(step(1, (row) => unreadIds.has(row.id))) },
+        { id: 'chat.previousUnread', execute: () => walkTo(step(-1, (row) => unreadIds.has(row.id))) },
+        { id: 'session.next', execute: () => walkTo(step(1)) },
+        { id: 'session.previous', execute: () => walkTo(step(-1)) },
+        ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) => ({
+          id: `chat.select${n}` as const, execute: () => walkTo((rows) => rows[n - 1]),
+        })),
+      ]
+    },
   }, 'global') // pop-outs too: the walk goes on from the window the key was pressed in
 
   // #2548 ⌃X⌃X on the task page archives the open task, then opens the row after the lit one as ⌘↓ does (the one before it

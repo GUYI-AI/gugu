@@ -208,10 +208,6 @@ onlineManager.setEventListener((setOnline) => {
   setOnline(link.state() !== 'down')
   return link.onChange(() => { if (link.state() === 'down') setOnline(false) })
 })
-/** Whether a read may go out now, by the same word the replica's reads follow (the link's, above). */
-export function useReadsMayGo(): boolean {
-  return useSyncExternalStore(onlineManager.subscribe.bind(onlineManager), () => onlineManager.isOnline())
-}
 link.onReadAgain(() => {
   // Those that waited for the link go now: that is their read.
   const waited = new Set(queryClient.getQueryCache().findAll({ fetchStatus: 'paused' }))

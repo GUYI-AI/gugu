@@ -9,6 +9,7 @@
 // 以及把多个合成一个的 composite(桌面 app 同时对浏览器开口时用)。
 // ❌ 会话页宿主的其他文件不得再 import electron 的 ipcMain / MessageChannelMain。
 
+import type { IpcMain } from 'electron';
 import type { IpcMainInvokeEventLike, MessagePortMainLike } from '@gugu/session-wire/api';
 
 export type HostIpcInvokeEvent = IpcMainInvokeEventLike & {
@@ -37,7 +38,7 @@ export type HostIpc = {
   createMessageChannel(event?: HostIpcInvokeEvent): HostMessageChannel;
   /**
    * 一条连进来的线断了(别的电脑 / 手机关了窗口、心跳丢了):挂在它名下的东西(订阅)就此作废。返回退订。
-   * 只有经网络连进来的传输有(WebSocket、设备连接);本机 Electron 窗口不报。
+   * 本机的一条线是一个渲染文档，导航、渲染进程消失或窗口销毁时结束。
    */
   onConnectionClosed?(listener: (senderId: number) => void): () => void;
 };
@@ -58,7 +59,7 @@ export function getHostIpc(): HostIpc {
 // ---- Electron 原生实现 ------------------------------------------------------------------------
 
 type ElectronLike = {
-  ipcMain: HostIpcMain;
+  ipcMain: Pick<IpcMain, keyof HostIpcMain>;
   BrowserWindow: {
     getAllWindows(): Array<{
       isDestroyed(): boolean;
@@ -69,8 +70,34 @@ type ElectronLike = {
 };
 
 export function createElectronHostIpc(electron: ElectronLike): HostIpc {
+  const { ipcMain } = electron;
+  const senders = new WeakSet<object>();
+  const closed = new Set<(senderId: number) => void>();
   return {
-    ipcMain: electron.ipcMain,
+    // Observe only a sender that actually invokes an RPC. No global Electron application hooks at boot.
+    ipcMain: {
+      handle(channel, handler) {
+        ipcMain.handle(channel, (event, ...args) => {
+          const { sender } = event;
+          if (!senders.has(sender)) {
+            senders.add(sender);
+            const id = sender.id;
+            const release = () => { for (const listener of closed) listener(id); };
+            sender.once('destroyed', release);
+            sender.on('render-process-gone', release);
+            sender.on('did-navigate', release);
+          }
+          return handler(event, ...args);
+        });
+      },
+      removeHandler: channel => ipcMain.removeHandler(channel),
+      on: (channel, listener) => ipcMain.on(channel, listener),
+      removeListener: (channel, listener) => ipcMain.removeListener(channel, listener),
+    },
+    onConnectionClosed(listener) {
+      closed.add(listener);
+      return () => { closed.delete(listener); };
+    },
     broadcast(channel, data) {
       for (const win of electron.BrowserWindow.getAllWindows()) {
         if (win.isDestroyed()) continue;

@@ -15,7 +15,7 @@ function setup() {
   }) => {})
   const live = { locked: false, settings: 'Settings' }
   const globals = {
-    ipcMain, applyApplicationMenu, state: { mainWindow: win },
+    childFrameName: vi.fn(() => 'pop'), ipcMain, applyApplicationMenu, state: { mainWindow: win },
     focusMainWindow: vi.fn(), createMenuCloseRouting: () => menuCloseRouting,
     menuCloseChannel: { name: 'close' }, menuCloseHandlerChannel: { name: 'claim' }, menuOpenSettingsChannel: { name: 'settings' },
     isDevtoolsLocked: () => live.locked,
@@ -73,8 +73,13 @@ describe('desktop application menu host', () => {
     expect(main).toBe(f.win)
     rendererClose()
     nativeClose()
-    expect(f.win.webContents.send).toHaveBeenLastCalledWith('close', true)
+    expect(f.win.webContents.send).toHaveBeenLastCalledWith('close', { tabFirst: true, frameName: undefined })
     expect(f.win.close).toHaveBeenCalledTimes(1)
+    const child = { ...f.win, close: vi.fn() }
+    menu.closeFromMenu(child, false)
+    const [, , send] = f.menuCloseRouting.route.mock.calls[1]
+    send()
+    expect(f.win.webContents.send).toHaveBeenLastCalledWith('close', { tabFirst: false, frameName: 'pop' })
     f.win.isDestroyed.mockReturnValue(true)
     menu.openSettings()
     expect(f.focusMainWindow).toHaveBeenCalledTimes(1)

@@ -31,28 +31,20 @@ function read(userId: string): PhoneDeviceSettings {
   const cached = cache.get(userId)
   if (cached) return cached
   let value = DEFAULT_PHONE_DEVICE_SETTINGS
-  try {
-    const raw = localStorage.getItem(KEY_PREFIX + userId)
-    if (raw) {
-      const parsed = JSON.parse(raw) as { enabled?: unknown; hostEnabled?: unknown; groups?: Record<string, unknown> }
-      const groups = allOff()
-      for (const group of PHONE_ACTION_GROUPS) groups[group] = parsed.groups?.[group] === true
-      value = { enabled: parsed.enabled === true, hostEnabled: parsed.hostEnabled === true, groups }
-    }
-  } catch {
-    value = DEFAULT_PHONE_DEVICE_SETTINGS
+  const raw = localStorage.getItem(KEY_PREFIX + userId)
+  if (raw) {
+    const parsed = JSON.parse(raw) as { enabled?: unknown; hostEnabled?: unknown; groups?: Record<string, unknown> }
+    const groups = allOff()
+    for (const group of PHONE_ACTION_GROUPS) groups[group] = parsed.groups?.[group] === true
+    value = { enabled: parsed.enabled === true, hostEnabled: parsed.hostEnabled === true, groups }
   }
   cache.set(userId, value)
   return value
 }
 
 function write(userId: string, next: PhoneDeviceSettings): void {
+  localStorage.setItem(KEY_PREFIX + userId, JSON.stringify(next))
   cache.set(userId, next)
-  try {
-    localStorage.setItem(KEY_PREFIX + userId, JSON.stringify(next))
-  } catch {
-    // 存不下:这次会话里仍按新选择生效(cache),下次打开退回全关 —— 往安全的一侧偏。
-  }
   for (const listener of [...listeners]) listener()
 }
 
@@ -167,10 +159,6 @@ export function phoneDeviceId(installId: string, userId: string): string {
 
 /** 这台手机此刻(这个账号)的 device_id;还没装过标识(从没打开过「这台手机」)= null,❌ 为了问一句就造一个。 */
 export function thisPhoneDeviceId(userId: string): string | null {
-  try {
-    const installId = localStorage.getItem(INSTALL_KEY)
-    return installId ? phoneDeviceId(installId, userId) : null
-  } catch {
-    return null
-  }
+  const installId = localStorage.getItem(INSTALL_KEY)
+  return installId ? phoneDeviceId(installId, userId) : null
 }

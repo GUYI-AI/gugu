@@ -6,6 +6,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface';
 import type { ResolvedTab, TabContentProps } from '@renderer/features/tabs/core/tab-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { events, rpc } from '@renderer/lib/ipc';
+import { log } from '@renderer/utils/logger';
 import { browserSessionAppPagePacketChannel, browserSessionAppPageStateChannel } from '@shared/events/browserEvents';
 import type { SessionAppPageControl } from '@shared/browser-session-app-page';
 import type { ProjectionHost } from '@/session/app-runtime/projection-source';
@@ -74,7 +75,8 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
   }, [resource, visible]);
 
   const control = (next: SessionAppPageControl) => {
-    if (watchId) void rpc.browser.controlTaskPage({ watchId, control: next }).catch(() => undefined);
+    if (watchId) void rpc.browser.controlTaskPage({ watchId, control: next })
+      .catch((error: unknown) => log.warn('[task-page] control failed', { watchId, action: next.action, error }));
   };
   // The page there takes this tab's size (CSS pixels, at this screen's density, as a page here would).
   useEffect(() => {
@@ -86,7 +88,7 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
       setPictureSize({ width, height });
       if (width < 100 || height < 100) return;
       void rpc.browser.controlTaskPage({ watchId, control: { action: 'resize', width: Math.round(width), height: Math.round(height),
-        scale: Math.min(2, Math.max(1, window.devicePixelRatio || 1)) } }).catch(() => undefined);
+        scale: Math.min(2, Math.max(1, window.devicePixelRatio || 1)) } }).catch((error: unknown) => log.warn('[task-page] resize failed', { watchId, error }));
     };
     const observer = new ResizeObserver(() => { if (timer) clearTimeout(timer); timer = setTimeout(resize, 120); });
     observer.observe(element);

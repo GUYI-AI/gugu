@@ -4,13 +4,12 @@ import { VaultError, type VaultDependencies, type VaultFeatureGuard } from './co
 export class VaultFeatureOperation {
   readonly #abort = new AbortController()
   readonly #detach: (() => void)[] = []
-  #check?: () => unknown
+  #check?: () => void
   #closed = false
   #writeStarted = false
   get writeStarted(): boolean { return this.#writeStarted }
   get signal(): AbortSignal { return this.#abort.signal }
   private link(signal: AbortSignal): void {
-    if (!(signal instanceof AbortSignal)) throw new VaultError('UNAVAILABLE')
     const stop = () => this.release()
     signal.addEventListener('abort', stop, { once: true }); this.#detach.push(() => signal.removeEventListener('abort', stop))
     if (signal.aborted) stop()
@@ -29,7 +28,7 @@ export class VaultFeatureOperation {
           return provider(operation, value.signal)
         }).then(resolve, reject).finally(() => value.signal.removeEventListener('abort', stop))
       })
-      if (guard?.status !== 'ready' || typeof guard.assertCurrent !== 'function') throw new VaultError('UNAVAILABLE')
+      if (guard?.status !== 'ready') throw new VaultError('UNAVAILABLE')
       value.#check = guard.assertCurrent.bind(guard); value.link(guard.signal); value.assertCurrent()
       return value
     } catch { value.release(); throw new VaultError('UNAVAILABLE') }
@@ -37,8 +36,7 @@ export class VaultFeatureOperation {
   readonly assertCurrent = (): void => {
     try {
       if (this.#closed || this.signal.aborted || !this.#check) throw new VaultError('UNAVAILABLE')
-      const result = this.#check()
-      if (result !== undefined) { void Promise.resolve(result).catch(() => undefined); throw new VaultError('UNAVAILABLE') }
+      this.#check()
       if (this.signal.aborted) throw new VaultError('UNAVAILABLE')
     } catch { this.release(); throw new VaultError('UNAVAILABLE') }
   }

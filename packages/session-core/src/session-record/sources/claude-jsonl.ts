@@ -140,15 +140,18 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.events = events;
     // The file the saved read was of, when there is one: found again without searching the roots for it.
     const path = await resolveSessionFile(this.locator, this.nativeChild, (resume?.data as ClaudeResumeData | undefined)?.primaryPath);
+    // @@@stopped-mid-start - `stop` drops the reader while a start waits on a read: the start ends there.
+    if (this.stopped) return;
     this.primaryPath = path;
     this.openReader(path, events);
     this.resetTree();
     this.reading = true;
     try {
       const resumed = this.options?.readMode !== 'snapshot' && resume ? await this.resumeRead(path, resume) : false;
+      if (this.stopped) return;
       if (!resumed || this.tree.fresh) {
         // Invalidate a saved timeline before rereading so its dedupe cannot drop the replacement history.
-        if (resume) events.onReset('source_replaced');
+        if (resume) await events.onReset('source_replaced');
         await this.readWhole(path, events);
       }
     } finally {
@@ -168,7 +171,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     for (let pass = 0; ; pass += 1) {
       if (this.tree.fresh) {
         this.knownForks = this.tree.forks;
-        if (pass > 0) events.onReset('source_replaced');
+        if (pass > 0) await events.onReset('source_replaced');
       }
       this.openReader(path, events);
       this.resetTree();
@@ -188,7 +191,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private async readAgain(events: SessionRecordSourceEvents): Promise<void> {
     this.knownForks = this.tree.forks;
     this.reader?.stop();
-    events.onReset('source_replaced');
+    await events.onReset('source_replaced');
     await this.start(events);
   }
 
@@ -236,6 +239,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     }
     // 链末先自己走一遍：它要是变了，说明中间出现过新的分叉文件。
     const tailPath = await this.chainForks(path).catch(() => null);
+    if (this.stopped) return false;
     if (tailPath === null || tailPath !== data.tailPath) return false;
     if (tailPath !== path) this.reader!.retarget(tailPath);
     this.launches = data.launches;
@@ -333,11 +337,13 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.inherited = 0;
     this.ownIncrement = false;
     await this.reader!.readFromStart((lines, offsets) => this.emitLines(lines, offsets));
+    if (this.stopped) return;
     this.rememberConsumed(path, this.reader!.consumedBytes);
     // A storage snapshot belongs to this task's primary record, not a descendant's continuation.
     if (this.options?.readMode === 'snapshot') return;
     // 分叉串联接在整份读之后：串上来的那份也是"已有内容"，尾读要交接到链条最后一份上。
     const tailPath = await this.chainForks(path);
+    if (this.stopped) return;
     if (tailPath !== path) this.reader!.retarget(tailPath);
   }
 

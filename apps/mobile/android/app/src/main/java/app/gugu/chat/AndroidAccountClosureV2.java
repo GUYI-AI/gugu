@@ -45,21 +45,20 @@ final class AndroidAccountClosureV2 {
                 public CompletableFuture<Void> stopAndDrain(AccountClosureOperationV2.SideEffects admission) throws Exception {
                     String drainingOwner = admission.ownerId;
                     admission.runLocal(() -> {
-                        var grants = GuguAgentService.permissions(context);
+                        var grants = GuguAgentHostService.permissions(context);
                         if (drainingOwner.equals(grants.getString("owner", ""))) {
                             if (!grants.edit().clear().commit())
                                 throw new AccountClosureReceiptStore.Failure("closure_storage_unavailable");
                             GuguNotificationListener.setCollecting(false);
                         }
                     });
-                    return CompletableFuture.allOf(GuguAgentHostService.stopOwnerRuntimeAndWaitForClosure(admission),
-                        GuguAgentService.stopOwnerAndWaitForClosure(admission)).thenRun(() -> {
+                    return GuguAgentHostService.stopOwnerRuntimeAndWaitForClosure(admission).thenRun(() -> {
                             try { device.set(nativeDeviceId(drainingOwner, recovering)); }
                             catch (Exception error) { throw new java.util.concurrent.CompletionException(error); }
                         });
                 }
                 public boolean busy(String owner) {
-                    return GuguAgentHostService.ownerIsBusy(owner) || GuguAgentService.ownerIsBusy(owner);
+                    return GuguAgentHostService.ownerIsBusy(owner);
                 }
             }, enabled);
     }

@@ -64,6 +64,20 @@ describe('external selections become durable copies in the device store through 
     expect(publication).toMatchObject({ p_actor: 'agent', p_device: 'device' })
     expect(publication).not.toHaveProperty('p_message')
   })
+  // One default for every new file, with a message or without: no folder said (left out, or null) is the attachments
+  // folder; the top only when "" says so; any other path, made all the way down.
+  it('puts a new file with no folder said in the attachments folder, at the top only for "", else in the folder named', async () => {
+    const f = fixture()
+    const parents = async (folder: string | null | undefined) => {
+      f.rpc.mockClear()
+      await f.publish('group', file, folder, 'agent')
+      return { mkdir: f.rpc.mock.calls.find(([name]) => name === 'workspace_mkdir_as')?.[1]?.p_path, parent: f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]?.p_parent }
+    }
+    expect(await parents(undefined)).toEqual({ mkdir: '附件', parent: 'attachments-folder' })
+    expect(await parents(null)).toEqual({ mkdir: '附件', parent: 'attachments-folder' })
+    expect(await parents('')).toEqual({ mkdir: undefined, parent: null })
+    expect(await parents('合同/2026')).toEqual({ mkdir: '合同/2026', parent: 'attachments-folder' })
+  })
   it('still imports a pasted file when the store contains the temp directory', async () => {
     const f = fixture(), previous = process.env.TMPDIR, inside = join(store, 'tmp')
     await mkdir(inside); process.env.TMPDIR = inside

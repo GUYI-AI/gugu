@@ -18,7 +18,7 @@ async function reviewResolution(custom: ResolvedCustomModel, scope: ClaudeSettin
     session: { connectionId: custom.connectionId, endpoint: custom.upstreamEndpoint, models: custom.entries,
       ...(custom.removed ? { removed: true } : {}), ...(custom.converted ? { converted: true } : {}) },
     // The run context passes the env its CLI runs with; the ACP envelope resolves the same config root here.
-    env: scope.env ?? { ...process.env, ...await resolveAgentHomeEnv('claude').catch(() => ({})) },
+    env: scope.env ?? { ...process.env, ...await resolveAgentHomeEnv('claude') },
     ...(scope.cwd ? { cwd: scope.cwd } : {}),
   });
 }

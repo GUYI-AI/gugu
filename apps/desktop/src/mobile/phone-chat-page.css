@@ -1,5 +1,16 @@
 .gg-phone-chat-page { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; position: relative; }
-.gg-phone-chat-page[data-mobile] { position: absolute; inset: 0; background: var(--bg); overflow: hidden; transform-origin: center; }
+.gg-phone-chat-page[data-mobile] { position: absolute; inset: 0; background: var(--bg); overflow: hidden; transform-origin: center; isolation: isolate; }
+/* The keyboard shortens the page while the list's fixed navigation still paints to the window bottom.
+   Extend the page background from its own top to cover that navigation. A sliding page carries this layer with it. */
+.gg-phone-chat-page[data-mobile]::after {
+  content: '';
+  position: fixed;
+  inset-inline: 0;
+  height: 100%;
+  z-index: -1;
+  background: inherit;
+  pointer-events: none;
+}
 .gg-phone-chat-dim { display: none; position: absolute; inset: 0; background: var(--bg-overlay-modal); pointer-events: none; }
 .gg-shell-chat-list { display: contents; }
 .gg-shell-chat-list[data-mobile], .gg-shell-chat-list:not([data-active]) { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }

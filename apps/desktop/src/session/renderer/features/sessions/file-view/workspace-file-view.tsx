@@ -15,10 +15,8 @@ import { mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
 import { citeIntoConversation } from '@renderer/lib/editor/cite-into-conversation';
 import { selectionCite, viewerPick } from '@/components/preview/quote-preview-file';
 import { selectionConversationOf } from '@shared/extensions/file-selection';
-import { fileChangesChannel } from '@shared/core/fs/fsEvents';
-import { workspaceBackend, workspaceEvents, workspaceRpc } from '../workspace-backend/workspace-backend';
-import { watchWorkspaceDirectory } from '../workspace-backend/watch-directory';
-import { parentOf } from '@/lib/remoteFolderPath';
+import { workspaceBackend, workspaceRpc } from '../workspace-backend/workspace-backend';
+import { watchWorkspacePath } from '../workspace-backend/watch-directory';
 import { readWorkspaceFileBytes, type BegunRead } from '../workspace-backend/read-workspace-bytes';
 import { openPathWithFailureToast } from '@renderer/lib/local-file-actions';
 import { fileBaseName } from '../stores/workspace-path';
@@ -51,14 +49,9 @@ export function WorkspaceFileView({ root, tabId, projectId, workspaceId, session
   const openInApps = useFileOpenIn(workspaceBackend(projectId).elsewhere ? null : absolutePath);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
-    // Watch the host path so Linux sends changes; Windows peeks keep their separators.
     if (!inWorkspace || !/[\\/]/.test(absolutePath)) return;
-    return watchWorkspaceDirectory(projectId, workspaceId, parentOf(absolutePath));
+    return watchWorkspacePath(projectId, workspaceId, absolutePath, () => setRevision(n => n + 1));
   }, [projectId, workspaceId, absolutePath, inWorkspace]);
-  useEffect(() => workspaceEvents.on(fileChangesChannel, ({ workspaceId: changed, update }) => {
-    if (changed !== workspaceId) return;
-    if (update.kind === 'resync' || update.changes.some((change) => change.path === path)) setRevision((n) => n + 1);
-  }), [workspaceId, path]);
   const file = useMemo<HostedPreviewFile>(() => {
     const fileName = fileBaseName(path);
     const conversation = selectionConversationOf({ session: sessionId, chat: chatId });

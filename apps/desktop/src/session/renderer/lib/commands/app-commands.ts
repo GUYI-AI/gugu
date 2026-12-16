@@ -8,7 +8,6 @@ import { COMMANDS, type CommandId } from '@shared/commands';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
 import { requestShellChatAction } from '@/lib/sidebarChatsBridge';
 import { rpc } from '@renderer/lib/ipc';
-import { keyEventWindow } from './keyboard-dispatcher';
 import { aModalIsOpen, dismissOpenModal } from '@renderer/lib/modal/modal-open';
 import { commandRegistry } from './registry';
 import type { AppCommand, CommandProvider } from './types';
@@ -21,7 +20,7 @@ function createAppCommandProvider(): CommandProvider {
   return {
     scopeId: 'app',
 
-    getCommands(): AppCommand[] {
+    getCommands(doc = globalThis.document): AppCommand[] {
       const settingsDef = appDef('app.settings');
       const marketplaceDef = appDef('app.library');
       const giveFeedbackDef = appDef('app.giveFeedback');
@@ -132,14 +131,9 @@ function createAppCommandProvider(): CommandProvider {
 
       commands.push(
         { id: 'app.resourceMonitor', execute: () => openShellSettings('resource-monitor') },
-        // A focused pane in the same window can take ⌘W first.
-        { id: 'app.closeWindow', execute: () => {
-          const view = keyEventWindow();
-          if (view && view !== window) { view.close(); return; }
-          // The opener's sheets and close-to-tray policy only apply to the main window.
-          if (aModalIsOpen()) { dismissOpenModal(); return; }
-          void rpc.app.closeWindow();
-        } },
+        { id: 'app.closeWindow', execute: aModalIsOpen(doc)
+          ? () => dismissOpenModal(doc)
+          : doc !== globalThis.document ? () => doc.defaultView?.close() : () => { void rpc.app.closeWindow(); } },
       );
       return commands;
     },

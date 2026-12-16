@@ -52,7 +52,6 @@ vi.mock('@renderer/lib/acp/auth-login-binding', () => ({
         },
       },
       dispose: mocks.dispose,
-      resize: () => {},
       markUrlHandled: () => {},
     }; },
   },

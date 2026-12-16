@@ -143,6 +143,27 @@ it('shows the context tools, opens recent resources, and removes them only from 
   await expect.element(page.getByRole('button', { name: '公告', exact: true })).toBeVisible();
 });
 
+it('says why a greyed tile is unavailable where the pointer lands', async () => {
+  await i18n.changeLanguage('zh-CN');
+  await page.viewport(1024, 720);
+  const view = harness = createReactHarness();
+  view.container.className = 'emlight gugu-skin';
+  view.container.style.cssText = 'width:760px;height:540px';
+  const reason = '此设备上的咕咕没有连上远程隧道的中转';
+  await act(() => view.render(
+    <BrowserWorkspaceStartContent config={{ ctx: group, openRecent: () => {} }}
+      actions={[{ id: 'terminal', label: '终端', icon: <Folder />, disabled: true, title: reason, onClick: () => {} }]}
+      onOpenUrl={() => {}}
+    />
+  ));
+  const tile = page.getByRole('button', { name: '终端', exact: true });
+  await expect.element(tile).toBeDisabled();
+  // A disabled Button takes no pointer events: the hover lands on what is under it, and that must carry the reason.
+  const box = tile.element().getBoundingClientRect();
+  const landed = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+  expect(landed?.closest('[title]')?.getAttribute('title')).toBe(reason);
+});
+
 it('draws Recent at the tile size, and Recent Files with the Files tile\'s own mark', async () => {
   await i18n.changeLanguage('zh-CN');
   await page.viewport(1024, 720);

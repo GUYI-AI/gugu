@@ -21,7 +21,6 @@ import {
   placeKey,
 } from '@shared/extensions/app-runtime-protocol';
 import { LOCAL_DOC_PREFIX, type Grant, type SocketEvents, type SocketHandle } from '@shared/extensions/file-sync-core';
-import type { FileChangeUpdate } from '@gugu/session-core/files';
 import { canonicalPath, inWorkingCopy, placeUnder, type CanonicalPath } from '@gugu/session-core/files';
 
 /**
@@ -55,6 +54,7 @@ interface Registered {
   actor: LocalActor;
   /** Pages waiting for it to come back after it was deleted. */
   waiters: Set<() => void>;
+  unwatch?: Promise<(() => void) | undefined>;
 }
 
 interface DiskShape {
@@ -77,8 +77,6 @@ interface Loaded {
   base: Uint8Array;
   goneCheck: ReturnType<typeof setTimeout> | null;
   gone: boolean;
-  /** Letting go of its folder's watch (`watchFolder`); null when it could not be watched. */
-  unwatch: Promise<(() => void) | null>;
 }
 
 const MAX_BYTES = WORKSPACE_TEXT_MAX_BYTES;
@@ -213,14 +211,13 @@ export function workingCopyEntry(place: WorkspacePlace, rel: string, stat: fs.St
 
 type LocalFileServiceOptions = {
   warn: (message: string, data?: Record<string, unknown>) => void;
-  /** Linux watches one directory at a time. Keep an open file's directory watched until unload. */
-  watchFolder: (folder: string) => Promise<() => void>;
+  watchFile: (root: CanonicalPath, file: string, notify: () => void) => Promise<() => void>;
   /** How long writing back waits for more edits (default 1 s; at most five times that). Tests shorten it. */
   writeDebounceMs?: number;
 };
 
 export function createLocalFileService(options: LocalFileServiceOptions) {
-  const { warn, watchFolder, writeDebounceMs = 1000 } = options;
+  const { warn, watchFile, writeDebounceMs = 1000 } = options;
   const openFiles = createOpenFiles<{ contentType: string }>({
     maxBytes: MAX_BYTES,
     // One person types here; these only stop an App that runs away — it would hold up main, which all of gugu shares.
@@ -237,12 +234,27 @@ export function createLocalFileService(options: LocalFileServiceOptions) {
   const byPath = new Map<string, Registered>();
   const loaded = new Map<string, Loaded>();
 
+  function follow(reg: Registered) {
+    if (loadedAt(loaded, reg.abs) || reg.waiters.size) {
+      reg.unwatch ??= watchFile(reg.root, reg.abs, () => {
+        void look(reg).catch(() => warn('Local files: protected file is unavailable'));
+      }).catch((error: unknown) => {
+        warn('Local files: cannot follow an open file', { error: String(error) });
+        return undefined;
+      });
+    } else {
+      void reg.unwatch?.then(stop => stop?.());
+      reg.unwatch = undefined;
+    }
+  }
+
   async function look(reg: Registered): Promise<void> {
     const l = loadedAt(loaded, reg.abs);
     if (l && await pullDisk(l, warn) === 'missing') suspectGone(l, warn);
     if (reg.waiters.size === 0 || !isFileAt(reg.abs)) return;
     const waiters = [...reg.waiters];
     reg.waiters.clear();
+    follow(reg);
     for (const back of waiters) back();
   }
 
@@ -328,12 +340,9 @@ export function createLocalFileService(options: LocalFileServiceOptions) {
       built.destroy();
       Y.applyUpdate(document, base);
       openFiles.attach(document, documentName, { contentType: reg.contentType });
-      const unwatch = watchFolder(path.dirname(reg.abs)).catch((error: unknown) => {
-        warn('Local files: the folder of an open file cannot be watched; changes on the disk reach it at its next write', { error: String(error) });
-        return null;
-      });
-      const l: Loaded = { reg, document, shape: disk.shape, diskHash: sha(raw), diskText: disk.text, base, goneCheck: null, gone: false, unwatch };
+      const l: Loaded = { reg, document, shape: disk.shape, diskHash: sha(raw), diskText: disk.text, base, goneCheck: null, gone: false };
       loaded.set(documentName, l);
+      follow(reg);
       // The file held a {"$text"} mark (made live text now): the disk gets the plain projection at once, as a group
       // file's text does — the mark is never read back. Anything else is left exactly as it was until a change.
       if (!sameContent(reg.contentType, readText(document, reg.contentType), disk.text)) await writeOut(documentName, l);
@@ -355,7 +364,7 @@ export function createLocalFileService(options: LocalFileServiceOptions) {
       loaded.delete(documentName);
       openFiles.docs.delete(documentName);
       if (!l) return;
-      void l.unwatch.then((stop) => stop?.());
+      follow(l.reg);
       if (l.goneCheck) clearTimeout(l.goneCheck);
       // Built from the disk at the next open: a new generation (a deleted one moved on when it went).
       if (!l.gone) l.reg.gen += 1;
@@ -425,6 +434,9 @@ export function createLocalFileService(options: LocalFileServiceOptions) {
         reg.abs = toAbs + below;
         reg.rel = toRel + below.split(path.sep).join('/');
         byPath.set(reg.abs, reg);
+        void reg.unwatch?.then(stop => stop?.());
+        reg.unwatch = undefined;
+        follow(reg);
       }
     },
 
@@ -446,30 +458,18 @@ export function createLocalFileService(options: LocalFileServiceOptions) {
       if (!reg) return () => undefined;
       const waiter = () => back();
       reg.waiters.add(waiter);
+      follow(reg);
       // Back already, before anyone waited (the relay hears `deleted` a moment after it went).
       setTimeout(() => { void look(reg).catch(() => warn('Local files: protected file is unavailable')); }, 0);
       return () => {
         reg.waiters.delete(waiter);
+        follow(reg);
       };
-    },
-
-    /**
-     * The working copy's change stream (`watchChanges`; main hears it as it goes to the session page): a change at a
-     * registered file's path, or at a folder on it, is read now — the stream batches what comes within 100 ms, and a
-     * file caught half-written is read again with the next batch. `resync`: anything may have changed.
-     */
-    heard(update: FileChangeUpdate): void {
-      // The stream speaks canonical paths (`@@@canonical-path`), as an open file's `abs` is: compared as they come.
-      for (const reg of byKey.values()) {
-        if (!loadedAt(loaded, reg.abs) && reg.waiters.size === 0) continue;
-        const touched = update.kind === 'resync' || update.changes.some((change) => reg.abs === change.path || reg.abs.startsWith(change.path + path.sep));
-        if (touched) void look(reg).catch(() => warn('Local files: protected file is unavailable'));
-      }
     },
 
     /** Tests and shutdown: every page's connection closes; what they changed is written first. Nobody waits any more. */
     async closeAll(): Promise<void> {
-      for (const reg of byKey.values()) reg.waiters.clear();
+      for (const reg of byKey.values()) { reg.waiters.clear(); follow(reg); }
       for (const document of hocuspocus.documents.values()) {
         for (const connection of document.getConnections()) connection.close();
       }

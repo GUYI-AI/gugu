@@ -132,29 +132,24 @@ final class GuguIOSCreateCommand {
                 self.start(agent) { result in self.queue.async {
                     do { _ = try result.get(); try self.check() }
                     catch { done(.failure(error)); return }
-                    self.reportAndSettle(id, token, agent, done)
+                    self.settle(id, token, agent, done)
                 } }
             } catch { done(.failure(error)) }
         } }
     }
-    private func reportAndSettle(_ id: String, _ token: String, _ agent: [String: Any], _ done: @escaping (Result<Void, Error>) -> Void) {
-        let report: [String: Any] = ["p_agent_user_id": agent["agentUserId"]!, "p_activity_status": "idle", "p_runtime_kind": "gugu", "p_runtime_label": "iOS",
-            "p_last_seen_at": Self.now(), "p_recent_actions": NSNull(), "p_last_action_at": NSNull(), "p_agent_status": "idle", "p_agent_status_detail": "plain"]
-        perform(.runtimeState(report)) { result in
-            do { _ = try result.get() } catch { done(.failure(error)); return }
-            self.perform(.recheckCommand(id: id, claimToken: token)) { result in
-                do { guard try result.get() as? Bool == true else { throw Self.failure("stale_context", "Command lease changed before settlement") } }
-                catch { done(.failure(error)); return }
-                let receipt: [String: Any] = ["gugu_user_id": agent["agentUserId"]!, "chat_id": agent["chatId"]!, "agent_type": "pi", "project_path": self.projectPath, "created": true]
-                self.perform(.completeCommand(id: id, claimToken: token, result: receipt, at: Self.now())) { result in
-                    do {
-                        guard let rows = try result.get() as? [[String: Any]], rows.count == 1, rows[0]["id"] as? String == id else {
-                            throw Self.failure("admission_uncertain", "Cloud command did not confirm original claim settlement")
-                        }
-                        try self.store.update("requests", id: "command:\(id)") { $0["status"] = "completed"; $0["result"] = receipt }
-                        done(.success(()))
-                    } catch { done(.failure(error)) }
-                }
+    private func settle(_ id: String, _ token: String, _ agent: [String: Any], _ done: @escaping (Result<Void, Error>) -> Void) {
+        self.perform(.recheckCommand(id: id, claimToken: token)) { result in
+            do { guard try result.get() as? Bool == true else { throw Self.failure("stale_context", "Command lease changed before settlement") } }
+            catch { done(.failure(error)); return }
+            let receipt: [String: Any] = ["gugu_user_id": agent["agentUserId"]!, "chat_id": agent["chatId"]!, "agent_type": "pi", "project_path": self.projectPath, "created": true]
+            self.perform(.completeCommand(id: id, claimToken: token, result: receipt, at: Self.now())) { result in
+                do {
+                    guard let rows = try result.get() as? [[String: Any]], rows.count == 1, rows[0]["id"] as? String == id else {
+                        throw Self.failure("admission_uncertain", "Cloud command did not confirm original claim settlement")
+                    }
+                    try self.store.update("requests", id: "command:\(id)") { $0["status"] = "completed"; $0["result"] = receipt }
+                    done(.success(()))
+                } catch { done(.failure(error)) }
             }
         }
     }

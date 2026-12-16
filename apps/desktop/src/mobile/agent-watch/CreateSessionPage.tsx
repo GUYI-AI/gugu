@@ -203,7 +203,7 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
             <AgentWatchNote title={t('agentWatch.machines.loadFailed')} tone="danger"><DeviceDirectoryRetry /></AgentWatchNote>
           ) : place.unavailable && !loading && !error && <>
             <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : 'noOnlineComputer')}</p>
-            <PhoneHostSetupEntry />
+            {!agentCardGroup && <PhoneHostSetupEntry />}
           </>}
         </div>} />
     </AgentWatchScreen>

@@ -94,7 +94,7 @@ async function draftOfComputerRefs(args: Record<string, unknown>, page: { sessio
   const id = conversation.sessionId;
   const { agentSessionContext } = await import('./app-agent-context');
   const { sessionMachine } = await import('./app-programs-elsewhere');
-  const projectId = (await agentSessionContext(id).catch(() => null))?.projectId ?? (await sessionMachine(id).catch(() => null))?.projectId;
+  const projectId = (await agentSessionContext(id))?.projectId ?? (await sessionMachine(id).catch(() => null))?.projectId;
   if (!projectId) throw new AppSendError('not-found', 'The session of this page is in no project here');
   return { session: { id, projectId }, text: `${pillCite(words, pills).draft}\n` };
 }

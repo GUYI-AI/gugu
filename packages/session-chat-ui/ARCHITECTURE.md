@@ -106,10 +106,9 @@ re-mounts.
 
 `ChatRoot` runs a three-phase measure cycle (`read → animate → write`) driven by
 `requestAnimationFrame`. The scheduler is created eagerly (before any row
-mounts), is exception-safe (phases run in `try/finally`), and includes a bounded
-converge check (halts after `MAX_CONVERGE` consecutive write-requests to prevent
-infinite loops). A `forceReconcile()` call is fired on visibility regain so the
-view self-heals after being hidden or inert.
+mounts) and includes a bounded converge check (halts after `MAX_CONVERGE`
+consecutive write-requests to prevent infinite loops). A phase that throws
+surfaces the error; `forceReconcile()` re-arms the loop on attach and model swap.
 
 ### Cache split
 
@@ -790,5 +789,5 @@ broken collector cannot report a vacuous pass.
 | Registry | `src/components/registry.ts` |
 | Slot names | `src/core/compose.ts` (`SLOT_NAMES`, `SlotName`) |
 | Caching | `src/core/caches.ts`, `src/components/CachesContext.ts` |
-| Theme | `src/core/theme.ts`, `src/core/metrics.ts`, `src/core/measure/fonts.ts` |
+| Theme | `src/core/theme.ts`, `src/core/metrics.ts` |
 | Contexts | `src/components/{ThemeContext,CachesContext,CommandsContext}.ts` |

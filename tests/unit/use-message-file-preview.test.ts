@@ -15,7 +15,7 @@ const bytesMocks = vi.hoisted(() => ({
   openAttachmentImage: vi.fn(), openViewerFromClick: vi.fn(), workingCopyImageItem: vi.fn(),
   sourceKeyOf: (source: { kind: string; url?: string }) => `${source.kind}:${source.url ?? ''}`,
 }))
-const bytesOf = (text: () => Promise<string>) => ({ status: 'ready', blob: { text, arrayBuffer: async () => new ArrayBuffer(0) }, link: { sha256: null } })
+const bytesOf = (text: () => Promise<string>) => ({ status: 'ready', blob: { text, arrayBuffer: async () => new ArrayBuffer(0) } })
 
 vi.mock('framer-motion', () => ({
   motion: {
@@ -300,7 +300,7 @@ describe('useMessageFilePreview', () => {
 
   it('an image tab (an agent opened it with open_in_tab) draws the picture; a click on it opens the image viewer', async () => {
     const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:photo')
-    bytesMocks.attachmentBytes.mockResolvedValue({ status: 'ready', blob: new Blob(['png']), link: { sha256: null } })
+    bytesMocks.attachmentBytes.mockResolvedValue({ status: 'ready', blob: new Blob(['png']) })
     const image: PreviewFile = { ...file, fileName: 'photo.png', mimeType: 'image/png', source: { kind: 'url', url: 'https://files.test/photo.png' } }
     await act(async () => { root.render(React.createElement(MessageFilePreview, { file: image, onClose() {} })) })
     await vi.waitFor(() => expect(container.querySelector('[data-testid="preview-content"]')?.textContent).toBe('blob:photo'))
@@ -383,6 +383,15 @@ describe('useMessageFilePreview', () => {
     await act(async () => { openPreview?.({ ...file, fileName: 'promo.mp4', mimeType: 'video/mp4' }); await Promise.resolve() })
     expect(container.querySelector('[data-testid="preview-content"]')).not.toBeNull()
     expect(isSheetOpen()).toBe(false)
+  })
+
+  it.each([
+    ['mp3', 'audio/mpeg'], ['m4a', 'audio/mp4'], ['m4a', 'audio/x-m4a'],
+    ['wav', 'audio/wav'], ['wav', 'audio/x-wav'], ['ogg', 'audio/ogg'],
+  ])('recognizes audio by .%s or %s independently', async (suffix, mime) => {
+    const { classifyDocumentPreview } = await import('@/components/chat/documentPreview')
+    expect(classifyDocumentPreview({ fileName: 'track.' + suffix.toUpperCase(), mimeType: 'application/octet-stream' })).toBe('audio')
+    expect(classifyDocumentPreview({ fileName: 'track', mimeType: mime.toUpperCase() + '; codecs=test' })).toBe('audio')
   })
 
   it('classifies only browser-playable video containers as in-app video', async () => {

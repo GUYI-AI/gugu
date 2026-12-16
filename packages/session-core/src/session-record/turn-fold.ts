@@ -165,8 +165,6 @@ export class TurnFold {
   /** Both sources being folded again from their start (`refold`); `again`: one started over meanwhile. */
   private restarting: Promise<void> | null = null;
   private again = false;
-  /** What the journal sent while the record is first read (`read`): sent again into a generation that read starts over. */
-  private readJournal: RecordEntry[][] | null = null;
   /** A source started over in place: the next change says so (`changed`), or a tick later if none comes. */
   private resetPending: FoldChange['reset'] | null = null;
   private record: SessionRecordSource;
@@ -249,17 +247,10 @@ export class TurnFold {
    */
   private async read(checkpoint: FoldCheckpoint | undefined): Promise<void> {
     let record = this.record;
-    const journal = this.journalSource;
-    const journalSent: RecordEntry[][] = [];
-    this.readJournal = journalSent;
     this.suspended = true;
     try {
-      // The journal first: the record's turns are then merged as they are read, and leave as they settle.
-      await journal?.start({
-        onEntries: (entries) => { if (journal === this.journalSource) { journalSent.push(entries); this.applyJournal(entries); } },
-        onReset: () => { if (journal === this.journalSource) this.reset('journal', 'source_replaced'); },
-        onError: (error) => this.deps.onError?.(error),
-      }, checkpoint?.journalResume ?? undefined);
+      await this.startJournal(checkpoint?.journalResume);
+      if (record !== this.record || this.disposed) return;
       this.reading = true;
       try {
         await this.startRecord(record, checkpoint?.recordAbsent ? undefined : checkpoint?.resume ?? undefined);
@@ -271,7 +262,6 @@ export class TurnFold {
         await this.startRecord(record);
       }
     } finally {
-      if (this.readJournal === journalSent) this.readJournal = null;
       if (record === this.record) {
         this.reading = false;
         this.suspended = false;
@@ -286,12 +276,44 @@ export class TurnFold {
     this.resetPending = null;
   }
 
+  /** The journal first: the record's turns are merged as they are read, and leave as they settle. */
+  private async startJournal(resume?: SessionRecordResume | null): Promise<void> {
+    const journal = this.journalSource;
+    await journal?.start({
+      onEntries: (entries) => { if (journal === this.journalSource) this.applyJournal(entries); },
+      onReset: () => { if (journal === this.journalSource) this.reset('journal', 'source_replaced'); },
+      onError: (error) => this.deps.onError?.(error),
+    }, resume ?? undefined);
+  }
+
   private startRecord(record: SessionRecordSource, resume?: SessionRecordResume): Promise<void> {
     return record.start({
       onEntries: (entries) => { if (record === this.record) this.apply(entries); },
-      onReset: (reason) => { if (record === this.record) this.reset('record', reason); },
+      onReset: (reason) => {
+        if (record !== this.record || this.disposed) return;
+        if (!resume && this.suspended && this.reading) return this.rewind();
+        this.reset('record', reason);
+      },
       onError: (error) => this.deps.onError?.(error),
     }, resume);
+  }
+
+  /**
+   * @@@reset-in-first-read - Keep the record reader that just discovered a fork. Replacing it would discover
+   * the same fork forever. If turns already left for the discarded generation, the journal must supply them
+   * again from disk before this reader continues. Otherwise its current tail still contains every line.
+   */
+  private async rewind(): Promise<void> {
+    const drained = this.stored.count > 0;
+    this.newRead(drained);
+    if (!drained || !this.journalSource) return;
+    this.journalSource.stop();
+    const fresh = this.deps.reopen!();
+    fresh.source.stop();
+    this.journalSource = fresh.journal;
+    this.reading = false;
+    try { await this.startJournal(); }
+    finally { this.reading = true; }
   }
 
   /** A record not written yet, of a session whose turns are its journal's: folded without it for now. */
@@ -731,22 +753,13 @@ export class TurnFold {
    */
   private reset(which: 'record' | 'journal', reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void {
     if (this.disposed) return;
-    // @@@reset-in-first-read - a record that finds a fork in its first read (a rewound Claude, Qwen or Pi record) says it
-    // starts over and sends itself again at once. That read goes into a new generation with the same sources: read
-    // again by new ones (`refold`), it would find the same fork, and fold again forever, a generation each time.
-    if (which === 'record' && this.reading && this.readJournal) { this.newRead(this.readJournal); return; }
     if (this.restarting) { this.again = true; return; }
     if (this.stored.count > 0) {
       this.restarting = this.refold(reason);
       return;
     }
     if (which === 'record') {
-      this.clearRecord();
-      this.stored = { generation: this.newGeneration(), count: 0, records: 0, ends: [] };
-      this.lost = 0;
-      this.epochValue = this.stored.generation;
-      this.writing = new Map();
-      this.segments = new Map();
+      this.newRead(false);
       // Read again, the record is as first read: a journal turn leaves only once the record has gone past it.
       const record = this.record;
       if (!this.suspended && record.catchUp) {
@@ -760,10 +773,9 @@ export class TurnFold {
         });
       }
     } else {
-      this.journal = [];
-      this.journalKeys = new Map();
-      this.journalRevision += 1;
-      this.cover = [];
+      this.clearJournal();
+      // An empty store still has a checkpointed tail. Its readers must discard the old epoch too.
+      this.startGeneration();
     }
     this.merged = null;
     // Not said at once: the source sends what it read again right after, and the change then shows it whole. A record
@@ -775,20 +787,26 @@ export class TurnFold {
     }
   }
 
-  /** Both sources' turns gone from memory, a new generation of the store, and `journal` (sent before) folded in again. */
-  private newRead(journal: readonly RecordEntry[][]): void {
+  private newRead(clearJournal: boolean): void {
     this.clearRecord();
-    this.journal = [];
-    this.journalKeys = new Map();
-    this.journalRevision += 1;
-    this.cover = [];
+    if (clearJournal) this.clearJournal();
+    this.startGeneration();
+  }
+
+  private startGeneration(): void {
     this.stored = { generation: this.newGeneration(), count: 0, records: 0, ends: [] };
     this.lost = 0;
     this.epochValue = this.stored.generation;
     this.writing = new Map();
     this.segments = new Map();
     this.merged = null;
-    for (const entries of journal) this.applyJournal(entries);
+  }
+
+  private clearJournal(): void {
+    this.journal = [];
+    this.journalKeys = new Map();
+    this.journalRevision += 1;
+    this.cover = [];
   }
 
   private clearRecord(): void {
@@ -815,7 +833,7 @@ export class TurnFold {
       const fresh = this.deps.reopen!();
       this.record = fresh.source;
       this.journalSource = fresh.journal;
-      this.newRead([]);
+      this.newRead(true);
       try {
         await this.read(undefined);
       } catch (error) {

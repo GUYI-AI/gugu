@@ -179,9 +179,7 @@ export function useComposerMentions({ store, editorApiRef, composerSlot, attachF
         return () => resultsChanged.delete(listener);
       },
       async search(query: string, options?: { requery?: boolean }): Promise<MentionItem[]> {
-        // 「@」刚打出来(查询还是空的):让文件索引补一遍 —— 只有一个目录一个 watch 的平台上它才真的去扫
-        // (没人盯着的目录里新建的文件靠这一下进索引)。❌ 等它:先用现有索引出结果,扫完再让弹层按当前查询重查一次。
-        // 重查(重扫完了编辑器按同一查询再问一次)❌ 再触发:否则停在「@」上会一轮接一轮全量重扫。
+        // Opening the picker refreshes the index once, including folders without a live view.
         if (query === '' && workspaceId && !options?.requery) {
           void nudgeWorkspace(store.projectId, workspaceId, { reindex: true }).then((rescanned) => {
             if (rescanned) for (const listener of [...resultsChanged]) listener();

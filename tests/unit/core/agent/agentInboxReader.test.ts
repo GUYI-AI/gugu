@@ -433,7 +433,7 @@ describe('an enqueuing host (session-life)', () => {
     expect(postDisclosure).toHaveBeenCalledOnce()
   })
 
-  it('an unknown outcome is said truthfully, then settled; a retained one is said and stays unread', async () => {
+  it('an unknown outcome is said truthfully and stays unread (not an agent read); a retained one is said and stays unread', async () => {
     const cloud = cloudWith(1, 2)
     const said: Array<{ reason: string }> = []
     const marked: string[] = []
@@ -444,7 +444,7 @@ describe('an enqueuing host (session-life)', () => {
     await discloseInboxRowsFailed(AGENT, [source(1)], deps, { kind: 'unknown' })
     await discloseInboxRowsFailed(AGENT, [source(2)], deps, { kind: 'retained' })
     expect(said.map((entry) => entry.reason)).toEqual(['outcomeUnknown', 'notAdmitted'])
-    expect(marked).toEqual([row(1).id])
+    expect(marked).toEqual([])
   })
 
   // A desktop session agent's rows are read once it accepts them; the turn it then ran failing is that turn's failure.

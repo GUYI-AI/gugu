@@ -1,5 +1,8 @@
 /* global __guguMonotonic, __guguUUID, __guguNativeCancel, __guguNativeRequest, __guguNativeEvent, __guguNativeProjection */
 import 'core-js/actual/url/index.js'
+import { agentsForOwner } from '../../../../packages/core/src/local/state/agentOwner.ts'
+import { createAgentRuntimeStateWriter } from '../../../../packages/core/src/cloud/agentRuntimeStateReporter.ts'
+import { createPhoneAgentReporter, recordPhoneToolStart } from '../phone-agent-presence.mjs'
 import { calendarTools } from './calendar-tools.mjs'
 import { Agent } from '@earendil-works/pi-agent-core'
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
@@ -154,7 +157,30 @@ async function run(command) {
   }
 }
 
+// One publisher per owner-bound projection runtime. A queued write re-reads the
+// current agent after the preceding write completes, including a late idle edge.
+const readings = new Map()
+const report = createPhoneAgentReporter((state, final) => createAgentRuntimeStateWriter({
+  rpc: async (_, args) => ({ error: await native('runtimeState', { args, final }) }),
+}, {
+  // Suppress queued publications too. Swift persists the archive before
+  // acknowledging the projection, including when this is the last stop write.
+  onGoneAgent: id => { readings.get(id).ownershipError = true },
+})(state), () => 'iOS')
+
 globalThis.GuguIOSRuntime = Object.freeze({
+  agentsForOwner,
+  presence(id, json) {
+    const { agentUserId, status, tool, final } = JSON.parse(json)
+    const agent = readings.get(agentUserId) ?? { agentUserId }
+    readings.set(agentUserId, agent)
+    agent.status = status
+    if (tool) recordPhoneToolStart(agent, tool)
+    void report(agent, { final }).then(
+      () => __guguNativeProjection(id, JSON.stringify({ ok: true, archived: !!agent.ownershipError })),
+      error => __guguNativeProjection(id, JSON.stringify({ ok: false, code: error.code ?? 'cloud_http_error', message: error.message })),
+    )
+  },
   diagnostics: () => JSON.stringify({ protocolVersion: 1, piVersion: '1.4.0', engine: 'JavaScriptCore', node: typeof process !== 'undefined', communicationTools: communicationToolNames }),
   timeline(id, json) {
     void Promise.resolve().then(() => readNativeTimeline(JSON.parse(json))).then(

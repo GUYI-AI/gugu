@@ -57,7 +57,7 @@ export async function resolveAllProjectSettingsTargets(
   if (!projectFileSystem) return [];
 
   const [projectRow] = await db
-    .select({ name: projectsTable.name })
+    .select({ name: projectsTable.name, root: projectsTable.repositoryWorkspaceId })
     .from(projectsTable)
     .where(eq(projectsTable.id, project.projectId))
     .limit(1);
@@ -79,8 +79,10 @@ export async function resolveAllProjectSettingsTargets(
   // 多条会话共享一个工作区时只列一次。
   const byWorkspace = new Map<string, ProjectSettingsResolvedTarget>();
   for (const session of sessionRows) {
+    // The project target already covers the root. Resolving it would mount even an archived session's directory.
+    if (!session.workspaceId || session.workspaceId === projectRow.root || byWorkspace.has(session.workspaceId)) continue;
     const target = await resolveSessionWorkspaceTarget(project, { title: sessionName(session), workspaceId: session.workspaceId });
-    if (target?.type === 'workspace' && !byWorkspace.has(target.workspaceId)) {
+    if (target?.type === 'workspace') {
       byWorkspace.set(target.workspaceId, target);
     }
   }

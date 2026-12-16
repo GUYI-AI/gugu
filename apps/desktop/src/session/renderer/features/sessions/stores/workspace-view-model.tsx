@@ -13,7 +13,7 @@ import {
 import { browserControlsRegistry } from '@renderer/features/browser/browser-controls-registry';
 import type { BrowserTabResource } from '@renderer/features/browser/browser-tab-resource';
 import type { SessionTabContext } from '@renderer/features/tabs/core/session-tab-context';
-import { getDiffTabManager } from '@renderer/features/sessions/diff-view/stores/diff-tab-manager';
+import { DiffTabManager } from '@renderer/features/sessions/diff-view/stores/diff-tab-manager';
 import { DiffViewStore } from '@renderer/features/sessions/diff-view/stores/diff-view-store';
 import { PreviewServerStore } from '@renderer/features/sessions/stores/preview-server-store';
 import { type SidebarTab } from '@renderer/features/sessions/types';
@@ -75,6 +75,7 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   private readonly _seeder: DefaultSessionSeeder;
 
   readonly sessionId: string;
+  private readonly _diffTabs = new DiffTabManager();
 
   constructor(private readonly _sessionPageStore: SessionPageStore) {
     const sessionData = _sessionPageStore.data;
@@ -90,6 +91,7 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
 
     const sessionCtx: SessionTabContext = {
       viewId: this.sessionId,
+      diffTabs: this._diffTabs,
       place: { kind: 'session', sessionId: this.sessionId, projectId },
       projectId,
       workspaceId,
@@ -298,8 +300,7 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   initialize(): void {
     if (this._snapshotDisposer) return; // already active
 
-    const workspace = this._workspace;
-    if (!workspace) return; // defensive — should always have workspace when provisioned
+    const workspace = this._workspace!;
 
     const sessionData = this._sessionPageStore.data;
     const workspaceId = this._sessionPageStore.workspaceId!;
@@ -323,7 +324,7 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
       );
     }
 
-    getDiffTabManager(workspaceId).bindSession({
+    this._diffTabs.bindSession({
       gitWorktree: workspace.gitWorktree,
       pr: this.prStore,
       diffView: this.diffView,
@@ -373,7 +374,7 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
       this.diffView.dispose();
       this.diffView = null;
     }
-    getDiffTabManager(this._sessionPageStore.workspaceId!).unbindSession();
+    this._diffTabs.unbindSession();
     this.prStore?.dispose();
     this.prStore = null;
     this.previewServers?.dispose();
@@ -402,6 +403,7 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     for (const d of this._disposers) d();
     this._seeder.dispose();
     this.paneLayout.dispose();
+    this._diffTabs.dispose();
   }
 
   // -------------------------------------------------------------------------

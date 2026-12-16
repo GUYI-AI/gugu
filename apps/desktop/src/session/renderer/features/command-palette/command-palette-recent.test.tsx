@@ -9,6 +9,7 @@ import { clearViewState } from '@/lib/viewStateTable';
 import { queryClient as replicaQueries } from '@/lib/replica';
 import type { Session } from '@shared/core/sessions/sessions';
 import type { SearchItem } from '@shared/core/search';
+import { commandRegistry } from '@renderer/lib/commands/registry';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-session-in-session';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
@@ -168,7 +169,7 @@ const sessionRows = () => [...host.querySelectorAll('[data-testid="go-to-row"][d
 async function emptyPalette() {
   await act(async () => {
     root.render(<QueryClientProvider client={queryClient}>
-      <CommandPaletteModal key={++generation} onClose={() => {}} onSuccess={() => {}} />
+      <CommandPaletteModal {...commandRegistry.palette(document)} key={++generation} onClose={() => {}} onSuccess={() => {}} />
     </QueryClientProvider>);
   });
   // Wait for the real query consumer's ten rows, not elapsed wall-clock time.
@@ -269,7 +270,7 @@ describe('palette search reading', () => {
   async function typed(query: string) {
     await act(async () => {
       root.render(<QueryClientProvider client={queryClient}>
-        <CommandPaletteModal key={++generation} initialQuery={query} onClose={() => {}} onSuccess={() => {}} />
+        <CommandPaletteModal {...commandRegistry.palette(document)} key={++generation} initialQuery={query} onClose={() => {}} onSuccess={() => {}} />
       </QueryClientProvider>);
     });
   }

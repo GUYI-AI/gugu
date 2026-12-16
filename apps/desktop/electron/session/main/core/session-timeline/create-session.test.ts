@@ -268,6 +268,16 @@ describe('createSession reasoning effort validation', () => {
     expect(state.createParams[0]).toMatchObject({ sessionConfig: { initialSession: { effort: 'native-level' } } });
   });
 
+  it('stores advertised Persistent unchanged and rejects it on a model that does not report it', async () => {
+    probe.modelEfforts = { 'gpt-6-astra': ['high', 'ultra', 'persistent'], 'native-shallow': ['high'] };
+    const request = { projectId: 'proj-1', harness: 'codex', prompt: 'hi', effort: 'persistent' };
+    expect((await createSession({ ...request, model: 'gpt-6-astra' })).ok).toBe(true);
+    expect(state.createParams[0]).toMatchObject({ sessionConfig: { initialSession: { effort: 'persistent' } } });
+    expect(await createSession({ ...request, model: 'native-shallow' }))
+      .toMatchObject({ ok: false, error: { code: 'effort_rejected' } });
+    expect(state.createParams).toHaveLength(1);
+  });
+
   it.each([{ offered: [] }, { offered: ['low'] }])('rejects an unoffered level before creating a row (offered=$offered)', async ({ offered }) => {
     probe.efforts = offered;
     const result = await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'hi', effort: 'high' });

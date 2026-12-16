@@ -879,12 +879,12 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const sendSchema = tools.find((tool) => tool.name === 'message_send')?.inputSchema as { properties: Record<string, { description?: string }> }
     expect(sendSchema.properties.file.description).toContain('A folder file (gugu-file://<id>) to send')
     expect(sendSchema.properties.file_path).toBeDefined()
-    // A file from this computer: file_put's own arguments, with the same meaning (only folder's default differs).
+    // A file from this computer: file_put's own arguments, with the same meaning, folder's default too.
     const putSchema = tools.find((tool) => tool.name === 'file_put')?.inputSchema as { properties: Record<string, { description?: string }> }
     for (const key of ['file_path', 'file_name', 'mime_type', 'folder', 'read_only', 'temporary', 'file', 'stamp']) expect(sendSchema.properties[key], key).toBeDefined()
     for (const key of ['file_name', 'mime_type', 'temporary', 'stamp']) expect(sendSchema.properties[key]!.description, key).toBe(putSchema.properties[key]!.description)
     expect(sendSchema.properties.folder!.description).toContain('Left out: 附件, the attachments folder.')
-    expect(putSchema.properties.folder!.description).toContain('Left out: the top.')
+    expect(putSchema.properties.folder!.description).toBe(sendSchema.properties.folder!.description)
     await client.close()
   })
   test('session_peers groups UUID and display aliases under one identity in registry order', async () => {
@@ -2952,8 +2952,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.placeBodies).toEqual([expect.objectContaining({ item_id: W_FILE, expected_updated_at: 'x' })])
   })
 
-  // A project chat keeps the file on this computer (publishFile): the folder goes as its id, made when it is not there.
-  test('file_put in a project chat publishes into the folder it names', async () => {
+  // A project chat keeps the file on this computer (publishFile): the folder goes as its path, which the publisher makes.
+  test('file_put in a project chat publishes into the folder it names, and into 附件 when it names none', async () => {
     const h = harness()
     const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
     const shot = join(dir, 'shot.png')
@@ -2965,9 +2965,13 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const publishFile = vi.fn(async (..._args: unknown[]) => ({ id: W_NEW, filename: 'shot.png', kind: 'file', path: '宣传/linuxdo-apps/shot.png' }))
     const chat_id = '00000000-0000-4000-8000-000000000001'
     const put = JSON.parse(await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'file_put', { chat_id, file_path: shot, folder: '宣传/linuxdo-apps' }, h.deps))
-    expect(mkdir).toHaveBeenCalledWith({ p_chat_id: chat_id, p_path: '宣传/linuxdo-apps', p_as_user_id: 'agent-1' })
-    expect(publishFile.mock.calls[0]?.[5]).toBe('folder-1')
+    expect(mkdir).not.toHaveBeenCalled()
+    expect(publishFile.mock.calls[0]?.[5]).toBe('宣传/linuxdo-apps')
     expect(put.path).toBe('宣传/linuxdo-apps/shot.png')
+    await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'file_put', { chat_id, file_path: shot }, h.deps)
+    expect(publishFile.mock.calls[1]?.[5]).toBe('附件')
+    await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'file_put', { chat_id, file_path: shot, folder: '' }, h.deps)
+    expect(publishFile.mock.calls[2]?.[5]).toBe('')
     expect(h.placeBodies).toEqual([])
   })
 
@@ -3704,18 +3708,17 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       chat_id: chatId, file_path: path,
     }, h.deps))
 
-    expect(h.calls.rpcs.find(([name]) => name === 'workspace_mkdir_as')?.[1]).toEqual({ p_chat_id: chatId, p_path: '附件', p_as_user_id: 'agent-1' })
     expect(publishFile).toHaveBeenCalledTimes(1)
     expect(publishFile).toHaveBeenCalledWith(chatId, {
       name: 'held.pdf', path: realpathSync(path), size: 4, contentType: 'application/pdf',
-    }, 'agent-1', undefined, undefined, 'folder:附件')
+    }, 'agent-1', undefined, undefined, '附件')
     expect(h.shareBodies).toEqual([expect.objectContaining({ item_id: W_FILE, message_id: sent.message_id.slice(4), sender_user_id: 'agent-1' })])
     expect(sent).toMatchObject({ status: 'sent', file: `gugu-file://${W_FILE}` })
     // Nothing uploaded: the bytes stay on this device; the message only names the file.
     expect(h.attachmentRequests).toEqual(['https://db.test/functions/v1/attachments/share'])
 
     await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', { chat_id: chatId, file_path: path, folder: '设计稿/12月' }, h.deps)
-    expect(publishFile.mock.calls[1]?.[5]).toBe('folder:设计稿/12月')
+    expect(publishFile.mock.calls[1]?.[5]).toBe('设计稿/12月')
     // folder places a new file only: a folder file sent, or replaced, stays where it is.
     await expect(callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', { chat_id: chatId, file: `gugu-file://${W_FILE}`, folder: 'x' }, h.deps))
       .rejects.toThrow(/^message_send: folder places a new file from file_path/)

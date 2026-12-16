@@ -84,7 +84,7 @@ import {
 import { log } from '@renderer/utils/logger';
 import { useOpenedOutputMenu } from './opened-output-menu';
 import type { AcpChatTabResource } from './acp-chat-tab-resource';
-import { executeChatViewCommand, isEditableElement } from './acp-chat-view-commands';
+import { isEditableElement } from './acp-chat-view-commands';
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
 import { deepActiveElement } from '@renderer/features/sidebar/session-navigation-focus';
 import {
@@ -480,7 +480,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                         .get(store.sessionId)
                         ?.restartSession(store.sessionId)
                         .then(() => store.startAfterRestart())
-                        .catch(() => {})
+                        .catch(() => toast({ title: translate('chat.providerSessionMissingTitle'), variant: 'destructive' }))
                         .finally(() => setRestarting(false));
                     },
                   }]
@@ -566,15 +566,14 @@ export const AcpChatPanel = observer(function AcpChatPanel({
 
   useMarkSeenWhenShown(sessionStore, visibility.shown && !store?.isTransient, store?.sessionId);
 
-  // ⌘↑ / ⌘↓ in a focused transcript scroll it to the top / the latest message. From a text field the key is not the
-  // transcript's: the command declines and the same chord walks the conversation list (session.previous / next).
+  // Jump to latest also works from the composer. ⌘↑/⌘↓ belong to the sidebar by default.
   useCommandProvider({
     scopeId: 'session-sub',
     isActive: (element) => !!store && !!element && !!rootRef.current?.contains(element),
-    getCommands: () => (['chat.scrollToTop', 'chat.scrollToBottom'] as const).map((id) => ({
-      id,
-      execute: () => (id === 'chat.scrollToBottom' || !isEditableElement(deepActiveElement())) && executeChatViewCommand(viewRef.current, id),
-    })),
+    getCommands: (doc) => [
+      { id: 'chat.scrollToTop', enabled: !isEditableElement(deepActiveElement(doc)), execute: () => { viewRef.current?.scrollToTop({ behavior: 'smooth' }); } },
+      { id: 'chat.scrollToBottom', execute: () => { viewRef.current?.scrollToBottom({ behavior: 'smooth' }); } },
+    ],
   });
 
   /** Text attachments open in the panel preview. */

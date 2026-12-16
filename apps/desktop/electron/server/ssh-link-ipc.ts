@@ -83,7 +83,7 @@ export function registerSshLinkIpc(options: {
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
   }
   const machineFor = async (deviceId: string): Promise<SshMachine | null> => {
-    const userId = (await options.currentUserId().catch(() => null)) ?? null
+    const userId = await options.currentUserId()
     return userId ? findSshMachine(options.store.list(), deviceId, userId) : null
   }
   // A tunnel's link that failed: the SSH path itself (rebuild the route now), or the machine's server said no (the route

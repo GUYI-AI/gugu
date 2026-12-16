@@ -156,7 +156,7 @@ export class CredentialApprovalState {
   }
 
   private claimEntry(claim: CredentialApprovalClaim): Entry {
-    const entry = claim && typeof claim === 'object' ? this.claims.get(claim) : undefined;
+    const entry = this.claims.get(claim);
     if (!entry) throw new CredentialApprovalError('request_unavailable');
     return entry;
   }

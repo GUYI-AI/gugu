@@ -86,6 +86,7 @@ export function usePhoneComposer(
       return;
     }
     const viewport = window.visualViewport;
+    const shell = node.closest('[data-phone-shell]');
     const measure = () => {
       const { offsetTop: top = 0, offsetLeft: left = 0, width = window.innerWidth, height = window.innerHeight } = viewport ?? {};
       let changed = false;
@@ -93,7 +94,8 @@ export function usePhoneComposer(
         '--phone-editor-viewport-top': top,
         '--phone-editor-viewport-left': left,
         '--phone-editor-viewport-width': width,
-        '--phone-editor-viewport-height': height,
+        // A keyboard can shorten the shell, the visual viewport, or both. Use the first bottom edge.
+        '--phone-editor-viewport-height': shell ? Math.min(height, shell.getBoundingClientRect().bottom - top) : height,
       })) {
         changed ||= node.style.getPropertyValue(key) !== `${size}px`;
         node.style.setProperty(key, `${size}px`);
@@ -105,10 +107,13 @@ export function usePhoneComposer(
       }
     };
     measure();
+    const observer = new ResizeObserver(measure);
+    if (shell) observer.observe(shell);
     viewport?.addEventListener('resize', measure);
     viewport?.addEventListener('scroll', measure);
     window.addEventListener('resize', measure);
     return () => {
+      observer.disconnect();
       viewport?.removeEventListener('resize', measure);
       viewport?.removeEventListener('scroll', measure);
       window.removeEventListener('resize', measure);

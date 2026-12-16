@@ -20,7 +20,7 @@ import {
   forgetSessionPlatformModel,
   recordSessionPlatformModel,
 } from '@main/core/sessions/platform-model-selection'
-import { effortAfterModelChoice, recordedModelOf } from '@main/core/sessions/effort-after-model-choice'
+import { applyModelChoiceToConfig } from '@main/core/sessions/effort-after-model-choice'
 import { recordUnstartedSessionChoice } from '@main/core/sessions/record-unstarted-session-choice'
 import { sessionService } from '@main/core/sessions/session-service'
 import {
@@ -130,7 +130,7 @@ async function reloadEmdashSessionNow(input: {
    */
   resetModel?: boolean
   /**
-   * 思考档位,三态:字符串 = 换成这一档;`null` = 删键、回 harness 默认;缺席 = 不碰。
+   * 思考档位,三态:字符串 = 换成这一档;`null` = 删键、回 harness 默认;缺席 = 同模型保留，换模型清掉。
    * ACP accepts an effort when changing the model on reload. Effort-only changes still use the live setting.
    * Terminal sessions apply either change through their launch configuration.
    */
@@ -226,12 +226,7 @@ async function reloadEmdashSessionNow(input: {
     const replaceProviderSession = sourceChanged && sourceChangeSession === 'replace'
     const forkProviderSession = needsNewThread
     let platformWritten = false
-    if (input.resetModel) {
-      // 与 ACP 腿同一个决定:两半一起清。
-      configBeforePatch = await dropRecordedModel(sessionId, reason)
-      await forgetSessionPlatformModel(sessionId)
-      platformWritten = true
-    } else if (nextModel || effortChanged || input.contextChoice) {
+    if (nextModel || input.resetModel || effortChanged || input.contextChoice) {
       const rows = await db.select({ config: sessions.config })
         .from(sessions).where(eq(sessions.id, sessionId))
       const current = rows[0]?.config
@@ -241,24 +236,7 @@ async function reloadEmdashSessionNow(input: {
       configBeforePatch = current
       const nextConfig = { ...current }
       if (input.contextChoice) nextConfig.contextChoice = input.contextChoice
-      const keptEffort = effortAfterModelChoice({
-        current: current.effort,
-        effort: input.effort,
-        before: await recordedModelOf(sessionId, current),
-        after: nextModel ? { source: input.modelSource === 'platform' ? 'platform' : 'own', modelId: nextModel } : null,
-      })
-      if (keptEffort) nextConfig.effort = keptEffort
-      else delete nextConfig.effort
-      if (!nextModel) {
-        // 只换档位:模型与计费路都不动。
-      } else if (input.modelSource === 'platform') {
-        // Platform models are selected by the spawn-time capability bundle. Keeping the
-        // provider-native id in config.model makes ACP call set_config_option on a live
-        // session with `gugu-platform/<id>` and OpenCode rejects that as an unknown model.
-        delete nextConfig.model
-      } else {
-        nextConfig.model = nextModel
-      }
+      await applyModelChoiceToConfig(sessionId, nextConfig, input)
       await db.update(sessions)
         .set({ config: nextConfig })
         .where(eq(sessions.id, sessionId))
@@ -267,6 +245,9 @@ async function reloadEmdashSessionNow(input: {
           sessionId,
           input.modelSource === 'platform' ? { modelId: nextModel } : null,
         )
+        platformWritten = true
+      } else if (input.resetModel) {
+        await forgetSessionPlatformModel(sessionId)
         platformWritten = true
       }
     }
@@ -348,7 +329,6 @@ async function reloadEmdashSessionNow(input: {
   //    可能与重开之间被打断的往返。
   const configPatch: Record<string, unknown> = {}
   if (input.contextChoice) configPatch.contextChoice = input.contextChoice
-  if (nextModel && input.modelSource === 'own') configPatch.model = nextModel
   if (Array.isArray(input.mcpDisabledServers)) {
     // 参数**在场**就是「这条会话被显式决定过」——`[]` 也算,所以判的是 `Array.isArray` 而不是长度。
     configPatch.mcpDisabledServers = [...input.mcpDisabledServers]
@@ -368,10 +348,7 @@ async function reloadEmdashSessionNow(input: {
   let configBeforePatch: typeof sessions.$inferSelect.config | null = null
   let configAfterPatch: typeof sessions.$inferSelect.config | null = null
   const providerSessionIdBeforeReload = session.providerSessionId
-  if (Object.keys(configPatch).length > 0 || (nextModel && input.modelSource === 'platform')) {
-    // ⚠️ 模型**不是 conversations 的列**,它住在 `config` 那份 JSON 里(见 build-session-row:121)。
-    //    ⇒ 读-改-写,而且只动 `model` 一个键:整份覆盖会把 permissionMode /
-    //    firstUtterance 这些同住一份 JSON 的事实一起抹掉,而症状要等下一次重开才显形。
+  if (Object.keys(configPatch).length > 0 || nextModel || input.resetModel) {
     const rows = await db.select({ config: sessions.config })
       .from(sessions).where(eq(sessions.id, sessionId))
     const current = rows[0]?.config
@@ -380,21 +357,7 @@ async function reloadEmdashSessionNow(input: {
     }
     configBeforePatch = current
     const nextConfig = { ...current, ...configPatch }
-    const keptEffort = effortAfterModelChoice({
-      current: current.effort,
-      effort: input.effort,
-      before: await recordedModelOf(sessionId, current),
-      after: nextModel ? { source: input.modelSource === 'platform' ? 'platform' : 'own', modelId: nextModel } : null,
-    })
-    if (keptEffort) nextConfig.effort = keptEffort
-    else delete nextConfig.effort
-    if (nextModel && input.modelSource === 'platform') {
-      // `config.model` is the harness-native half of the record; the platform model lives only in
-      // the per-conversation platform KV below. The host hands that KV to the runtime as
-      // `platformModel`, and the runtime asserts it on the resumed session in the provider's own
-      // addressing (#6196) — a platform id left here would be sent un-addressed as a native id.
-      delete nextConfig.model
-    }
+    await applyModelChoiceToConfig(sessionId, nextConfig, input)
     configAfterPatch = nextConfig
     await db.update(sessions)
       .set({ config: nextConfig })
@@ -406,8 +369,6 @@ async function reloadEmdashSessionNow(input: {
         ...(input.contextChoice ? { contextChoice: input.contextChoice } : {}),
       } })
     }
-  } else if (input.resetModel) {
-    configBeforePatch = await dropRecordedModel(sessionId, reason)
   }
 
   /**
@@ -509,10 +470,8 @@ async function reloadEmdashSessionNow(input: {
   if (sourceChanged || needsNewThread) {
     // Clear transient provider state before the source-change reload. The descriptor decides
     // whether the provider session id is retained or replaced by the new billing route.
-    const currentConfig = configAfterPatch ?? configBeforePatch
-    if (currentConfig) {
-      const { providerSessionState: _cleared, ...configWithoutProviderState } = currentConfig
-      if (input.resetModel || (nextModel && input.modelSource === 'platform')) delete configWithoutProviderState.model
+    if (configAfterPatch) {
+      const { providerSessionState: _cleared, ...configWithoutProviderState } = configAfterPatch
       // `fork`:原生会话 id 不动,只记下「下一次起要把它分叉到新路上」。起不来也留着 —— 重试仍得分叉。
       // 起不来时的 `restoreConfig` 写回的是重开前那一份(没有这一格),与把模型选择写回原样同一个回滚。
       if (needsNewThread && providerSessionIdBeforeReload) {
@@ -567,7 +526,9 @@ async function reloadEmdashSessionNow(input: {
       + await restoreConfig(message),
     )
   }
-  if (nextModel || input.resetModel) announceSessionModel(sessionId, session.projectId, recordedModel)
+  if (nextModel || input.resetModel) {
+    announceSessionModel(sessionId, session.projectId, recordedModel, fresh.effort ?? null)
+  }
   life.start(sessionId, 'reconfigure')
   const currentConfigRows = await db.select({ config: sessions.config })
     .from(sessions).where(eq(sessions.id, sessionId))
@@ -578,28 +539,6 @@ async function reloadEmdashSessionNow(input: {
   }
   if (input.resetModel) await recordReportedDefaultModel(sessionId, platformBefore ?? null)
   return { nativeSession: 'issued' }
-}
-
-/**
- * 清掉会话记录里的 `config.model`,返回写之前那一份(起不来时回滚用)。
- * 删键，❌ 不写 `model: undefined`/`null`：spawn 侧按「有没有这个键」读，留一个空值会被当成「选过」。
- */
-async function dropRecordedModel(
-  sessionId: string,
-  reason: string,
-): Promise<typeof sessions.$inferSelect.config> {
-  const rows = await db.select({ config: sessions.config })
-    .from(sessions).where(eq(sessions.id, sessionId))
-  const current = rows[0]?.config
-  if (!current || typeof current !== 'object') {
-    throw new Error(`session ${sessionId} has no config to reset (${reason})`)
-  }
-  const { model: _dropped, ...rest } = current as Record<string, unknown> & { model?: unknown }
-  void _dropped
-  await db.update(sessions)
-    .set({ config: rest as typeof current })
-    .where(eq(sessions.id, sessionId))
-  return current
 }
 
 /**

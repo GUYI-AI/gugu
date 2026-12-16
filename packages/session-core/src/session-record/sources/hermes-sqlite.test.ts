@@ -68,7 +68,7 @@ function collect(source: SessionRecordSource) {
   const entries: RecordEntry[] = [];
   const resets: string[] = [];
   disposers.push(() => source.stop());
-  const started = source.start({ onEntries: (batch) => entries.push(...batch), onReset: (reason) => resets.push(reason) });
+  const started = source.start({ onEntries: (batch) => entries.push(...batch), onReset: (reason) => { resets.push(reason); } });
   return { entries, resets, started };
 }
 

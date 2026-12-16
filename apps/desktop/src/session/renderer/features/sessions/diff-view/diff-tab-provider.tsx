@@ -6,7 +6,6 @@ import type { SessionTabContext } from '@renderer/features/tabs/core/session-tab
 import type { ActiveFile } from '@shared/view-state';
 import { resolveWorkspacePath } from '../stores/workspace-path';
 import { DiffTabBarItem, DiffTabBarItemDragPreview } from './diff-tab-item';
-import { getDiffTabManager } from './stores/diff-tab-manager';
 import type { DiffPayload } from './stores/diff-tab-resource';
 import { DiffTabResource } from './stores/diff-tab-resource';
 
@@ -80,7 +79,7 @@ export const diffTabProvider: TabProvider<'diff', DiffPayload, DiffTabResource, 
       return new DiffTabResource(
         entry.tabId,
         entry.state,
-        getDiffTabManager(sessionCtx.workspaceId),
+        sessionCtx.diffTabs,
         handle
       );
     },
