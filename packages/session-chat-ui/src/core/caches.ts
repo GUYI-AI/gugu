@@ -238,6 +238,8 @@ export type ParseCaches = {
    *     context.
    */
   parseBlocksStreaming(id: string, markdown: string): Block[];
+  /** A withdrawn row never reaches the committed parser that releases its streaming record. */
+  retainStreams(ids: ReadonlySet<string>): void;
   /** Drop all parse caches. Call when the ChatState disposes or its transcript is released. */
   clearAll(): void;
 };
@@ -390,8 +392,7 @@ export function createParseCaches(
   // the oldest go past BLOCK_CACHE_MAX.
   const blockCache = new Map<string, { text: string; files: string; blocks: Block[] }>();
 
-  // Streaming parse records — keyed by messageId. Cleared when the non-streaming
-  // parseBlocks path is taken (i.e. on turn freeze).
+  // Streaming records live only while their message belongs to the active turn.
   const streamCache = new Map<string, StreamingRecord>();
   const processScrollPositions = new Map<string, { top: number; atEnd: boolean }>();
 
@@ -413,8 +414,15 @@ export function createParseCaches(
       return blocks;
     },
 
+    retainStreams(ids) {
+      for (const id of streamCache.keys()) if (!ids.has(id)) streamCache.delete(id);
+    },
+
     parseBlocksStreaming(id, markdown) {
-      if (!markdown.trim()) return [];
+      if (!markdown.trim()) {
+        streamCache.delete(id);
+        return [];
+      }
 
       let rec = streamCache.get(id);
       if (rec?.last?.text === markdown) return rec.last.blocks;

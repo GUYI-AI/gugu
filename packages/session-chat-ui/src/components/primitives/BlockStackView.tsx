@@ -31,10 +31,15 @@ export function BlockStackView(props: BlockStackViewProps) {
   return (
     <div style={{ position: 'relative', height: `${props.node.height}px`, width: '100%' }}>
       <For each={placed().map((p) => keyOf(p.child as Measured<BlockLeafLayout>))}>
-        {(key) => {
+        {(key, index) => {
           const child = () => current().get(key)!;
+          const continues = () => {
+            const next = placed()[index() + 1]?.child.layout as BlockLeafLayout | undefined;
+            return next?.kind === 'html' && next.raw.continuation;
+          };
           return (
             <div
+              data-paragraph-continues={continues() ? '' : undefined}
               style={{
                 position: 'absolute',
                 top: `${tops().get(child())}px`,

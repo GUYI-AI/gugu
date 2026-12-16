@@ -64,3 +64,13 @@ it('keeps hard breaks across split chunks, edits, paragraph boundaries and final
   }
   expect(blocksPlainText(caches.parseBlocks('m', text))).toBe(text.replaceAll('\r\n', '\n'));
 });
+
+it('drops the previous paragraph when the entire streamed text is retracted', () => {
+  const caches = createParseCaches();
+  const text = 'Start' + '\n4'.repeat(66);
+  const prior = caches.parseBlocksStreaming('reply', text);
+  expect(caches.parseBlocksStreaming('reply', '')).toEqual([]);
+  const restored = caches.parseBlocksStreaming('reply', text);
+  expect(restored === prior).toBe(false);
+  expect(restored).toEqual(caches.parseBlocks('reply', text));
+});
