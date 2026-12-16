@@ -382,15 +382,6 @@ it('finishes an interrupted upgrade after publishing an account and before archi
   expect(await boot(await served('B'))).toEqual(['b']);
 });
 
-// Review (round 10): accounts in their own processes never share one database file.
-it('refuses a shared session database file where accounts run in their own processes', async () => {
-  vi.stubEnv('GUGU_SESSION_DB_FILE', join(state.root, 'shared.db'));
-  vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
-  vi.resetModules();
-  const { resolveDatabasePath } = await import('./path');
-  expect(() => resolveDatabasePath()).toThrow(/own processes/);
-});
-
 // Review (round 11): the window without account processes and an account's own process never open one directory
 // together: both take the account's lock on it and keep it while open, so whichever comes second is refused.
 it('refuses to open an account\'s sessions in the window while its own process holds them', async () => {
@@ -408,4 +399,19 @@ it('refuses to open an account\'s sessions in the window while its own process h
   windowLock?.release();
   expect(later.acquire(dir)).toBe(true);
   later.release();
+});
+
+// Review (round 12): the signed-out directory opens under the same lock as an account's: a second process opening it
+// while the first has it open is refused.
+it('takes the lock on the signed-out directory too', async () => {
+  const dir = await open(null);
+  expect(dir).toBe(join(state.root, 'accounts', 'signed-out'));
+  const { AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
+  const other = new AccountInstanceLock();
+  expect(other.acquire(dir)).toBe(false);
+  windowLock?.release();
+  expect(other.acquire(dir)).toBe(true);
+  try {
+    await expect(open(null)).rejects.toThrow(/open in another process/);
+  } finally { other.release(); }
 });

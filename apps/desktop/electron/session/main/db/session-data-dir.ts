@@ -66,10 +66,9 @@ function open(): { accountId: string | null; dir: string } {
   const dir = sessionDataDirFor(userData, accountId);
   if (accountId) upgradeDesktopSessions(userData, accountId);
   mkdirSync(dir, { recursive: true });
-  if (accountId) {
-    if (!takeAccountDirectory) throw new Error('The window opened session data before it could take the account\'s lock');
-    if (!takeAccountDirectory(dir)) throw new Error('This account\'s sessions are open in another process (its own account process); they open in one process at a time');
-  }
+  // Signed in or not, the directory opens under its lock: one rule for every directory, no exception for signed-out.
+  if (!takeAccountDirectory) throw new Error('The window opened session data before it could take the directory\'s lock');
+  if (!takeAccountDirectory(dir)) throw new Error('These sessions are open in another process (an account process or another window); they open in one process at a time');
   opened = { accountId, dir };
   return opened;
 }

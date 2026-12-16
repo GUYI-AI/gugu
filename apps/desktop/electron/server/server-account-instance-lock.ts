@@ -83,7 +83,7 @@ function clearPrior(dataDir: string, file: string, gate: string, generation: fs.
       if (accountLockHolder(dataDir) !== null) return false
     } catch (error) {
       // Only this guarded publisher could have created the pinned pair.
-      // BEGIN EXCLUSIVE proves it exited. Never infer that from EPERM alone.
+      // Holding the lock (BEGIN IMMEDIATE) proves it exited. Never infer that from EPERM alone.
       if (!proof || !pidDenied(error)) throw error
     }
     if (!matches(gate, generation) || !matches(file, saved)) return false
@@ -115,7 +115,10 @@ export class AccountInstanceLock {
       // Do not open/close this file outside SQLite: closing another descriptor
       // can release all POSIX record locks held by this process on its inode.
       fs.chmodSync(gate, 0o600)
-      try { guard.exec('PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE') } catch (error) {
+      // @@@one-winner - BEGIN IMMEDIATE holds SQLite's RESERVED lock, which one connection at a time can hold and whose
+      // taking never waits on another's SHARED: busy (5) here means another process holds it. BEGIN EXCLUSIVE also had to
+      // wait for every SHARED to go, so two processes at the same instant could each block the other and both be refused.
+      try { guard.exec('PRAGMA journal_mode=DELETE; BEGIN IMMEDIATE') } catch (error) {
         if ((error as { errcode?: number }).errcode === 5) return false
         throw error
       }
