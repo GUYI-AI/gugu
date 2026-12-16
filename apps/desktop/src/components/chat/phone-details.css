@@ -15,10 +15,6 @@
 }
 .gg-room-name { display: flex; align-items: center; gap: 8px; padding: 8px; min-width: 0; }
 .gg-room-name > :last-child { flex: 1; justify-content: flex-start; }
-.gg-room-name [data-testid='group-name-display'] { width: 100%; padding: 0; text-align: start; font-size: var(--font-prose-phone); line-height: var(--lh-heading); }
-.gg-room-name [data-testid='group-name-display'] > :first-child { flex: 1; }
-.gg-room-name [data-testid='group-name-edit'] { height: 44px; width: 44px; align-items: center; justify-content: center; }
-.gg-room-name [data-testid='group-name-edit'] svg { width: 20px; height: 20px; }
 .gg-room-topic-mark { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--muted); }
 .gg-room-identity small { display: block; margin-block: 4px; font-size: .75rem; line-height: 1rem; color: var(--muted-fg); }
 .gg-room-faces { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
@@ -194,7 +190,6 @@
   text-align: start;
   background: var(--muted);
 }
-.gg-room-identity .gg-room-name:not(.gg-phone-topic-name) [data-testid='group-name-display'] > :first-child { text-align: center; }
 
 .gg-room-member-actions {
   width: min(252px, calc(100vw - 24px));
@@ -287,11 +282,9 @@
 
 /* Signed phone detail geometry only; the desktop continues using its shared settings styles. */
 .gg-room-page-title { transform: translateY(-2px); letter-spacing: -.025em; }
-.gg-room-identity { margin-block-end: 14px; }
 [data-phone-details='group'] [data-testid='group-alias-row'] { margin-block-start: 5px; }
 [data-phone-details='group'] [data-testid='group-alias-row'] .gg-room-row-label { font-weight: 400 !important; }
 [data-phone-details='group'] [data-testid='group-settings-manage'] { margin-block-start: 5px; }
-[data-phone-details='group'] .gg-room-identity { margin-block-end: 18px; }
 [data-phone-details='group'] .gg-room-row { min-height: 49px; }
 [data-phone-details] .gg-room-row-end { gap: 4px !important; }
 [data-phone-details] .gg-room-notification > span { font-weight: 600; }

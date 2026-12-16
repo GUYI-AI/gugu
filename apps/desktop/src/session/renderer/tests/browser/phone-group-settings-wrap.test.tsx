@@ -88,6 +88,11 @@ it.each([
   />)
   const title = harness.container.querySelector<HTMLElement>('[data-testid="group-name-display"] span')!
   await until('the group title is laid out', () => title?.getBoundingClientRect().height > 0)
+  const avatar = harness.container.querySelector('[data-testid="group-avatar"]')!.getBoundingClientRect()
+  expect(avatar.width).toBe(64)
+  expect(avatar.left + avatar.width / 2).toBeCloseTo(window.innerWidth / 2, 0)
+  expect(title.getBoundingClientRect().top).toBeGreaterThan(avatar.bottom)
+  expect(getComputedStyle(title).textAlign).toBe('center')
   const phase = import.meta.env.VITE_Q_CAPTURE
   if (phase && locale === 'en-US' && theme === 'light') await page.screenshot({ path: `__screenshots__/Q708-${locale}-${theme}-${phase}.png`, animations: 'disabled' })
   const titleLines = textRects(title)
