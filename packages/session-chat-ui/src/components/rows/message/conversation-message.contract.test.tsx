@@ -803,6 +803,24 @@ function assertVisiblePrefix(element: HTMLElement, container: HTMLElement) {
   expect(glyph.bottom, 'first glyph is not clipped at the bottom').toBeLessThanOrEqual(bottom + 1);
   return { prefix: node!.textContent!.slice(0, 6), glyph: { left: glyph.left, right: glyph.right }, visible: { left, right } };
 }
+it.each(['Codex 1', 'Astra-3 · 交互设计', 'D20 · Computer Use'])('shows the full sender %s when there is space beside the process', async sender => {
+  const view = await mount({ kind: 'message', id: 'sender', role: 'assistant', text: '', conversationPart: 'head',
+    conversationProcess: { id: 'sender:work', startedAt: 0, endedAt: 6000, steps: 1 } }, 348 - 32,
+    { conversationAgentName: () => sender, conversationAgentSession: () => 'session', onOpenSender: vi.fn() });
+  try {
+    const name = view.host.querySelector<HTMLElement>('[data-slot="sender-name-link"]')!;
+    // Reproduce the small difference between text measured on canvas and text painted in a WebView.
+    name.style.letterSpacing = '0.5px';
+    const process = view.host.querySelector<HTMLElement>('[data-conversation-process]')!.getBoundingClientRect();
+    const box = name.getBoundingClientRect();
+    expect(name.textContent).toBe(sender);
+    expect(name.scrollWidth).toBe(name.clientWidth);
+    expect(box.right).toBeLessThanOrEqual(process.left);
+    expect(box.bottom).toBeGreaterThan(process.top);
+    expect(process.right).toBeLessThanOrEqual(view.host.getBoundingClientRect().right);
+  } finally { view.dispose(); }
+});
+
 it.each([188, 220, 320, 390, 600])('shared name and process prefixes stay visible at width %s', async width => {
   for (const role of ['assistant', 'user'] as const) {
     const raw: ChatMessage = { kind: 'message', id: `prefix-${role}`, role, text: role === 'user'
