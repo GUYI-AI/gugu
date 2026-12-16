@@ -26,6 +26,12 @@ export function recentActionsPublication(
 
 type PublishedRuntimeState = PublishedAgentStatus & Pick<AgentRuntimeStateWrite, 'runtimeKind' | 'runtimeLabel'>
 
+// A closing host needs ordering, not the outcome of the preceding write.
+// Its last write must reach the server even if the cached value matches.
+const afterPending = (pending: Promise<boolean>, final: boolean) => final ? Promise.allSettled([pending]) : pending
+const runtimeChanged = (previous: PublishedRuntimeState | undefined, next: PublishedRuntimeState) => !samePublishedStatus(previous, next)
+  || previous?.runtimeKind !== next.runtimeKind || previous?.runtimeLabel !== next.runtimeLabel
+
 /** One publication state machine for desktop and phone: edges, trailing actions and failed writes. */
 export function createAgentRuntimeStatePublisher(options: {
   published?: Map<string, PublishedRuntimeState>
@@ -47,10 +53,7 @@ export function createAgentRuntimeStatePublisher(options: {
     if (withdrawing.has(id)) return false
     const pending = writing.get(id)
     if (pending) {
-      // A closing host needs ordering, not the outcome of the preceding write.
-      // Its last write must reach the server even if the cached value matches.
-      if (final) await Promise.allSettled([pending])
-      else await pending
+      await afterPending(pending, final)
       return publish(read, report, final)
     }
     const previous = published.get(id)
@@ -60,8 +63,7 @@ export function createAgentRuntimeStatePublisher(options: {
       // null says nothing and the cloud keeps its value, so what was published stays what the cloud holds.
       modelName: state.modelName ?? previous?.modelName ?? null,
       runtimeKind: state.runtimeKind ?? null, runtimeLabel: state.runtimeLabel ?? null }
-    const edge = final || !samePublishedStatus(previous, next)
-      || previous?.runtimeKind !== next.runtimeKind || previous.runtimeLabel !== next.runtimeLabel
+    const edge = final || runtimeChanged(previous, next)
     const snapshot = state.recentActions == null ? null : { actions: [...state.recentActions], lastActionAt: state.lastActionAt ?? null }
     const before = recent.get(id)
     const publication = recentActionsPublication(before, snapshot, (options.nowMs ?? Date.now)(), edge)
