@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 
 /**
  * @@@session-layout - Where an account's session data lives: `<session root>/accounts/<account id>/`, its journals and
@@ -14,6 +14,15 @@ export const SESSION_ARCHIVE_DIR = 'session-timeline-archive'
 export function sessionDataDirFor(root: string, accountId: string | null): string {
   if (accountId !== null && (accountId === 'signed-out' || !/^[A-Za-z0-9-]{1,64}$/.test(accountId))) throw new Error(`not an account id: ${accountId}`)
   return join(root, 'accounts', accountId ?? 'signed-out')
+}
+
+/**
+ * A directory shaped like an account's session directory (`<root>/accounts/<id>`) is that account's alone: only the
+ * desktop's process for that account opens it, once the window made it. No other process takes it as its data
+ * directory, since taking it would make it (bypassing its root's lock) or nest a root inside it.
+ */
+export function refuseAccountDirAsUserData(directory: string): void {
+  if (basename(dirname(resolve(directory))) === 'accounts') throw new Error(`${directory} is an account's session directory; only that account's own process opens it, and nothing else takes it as its data directory`)
 }
 
 /** Whether `directory` is the account's session directory under some root: what the window hands an account process. */

@@ -10,7 +10,7 @@ import { copyAccountDatabase, mergeAccountSessions, messageAccounts } from './co
 import { app } from 'electron';
 import { accountProcessModeOn } from '../../../../shared/account-process-mode';
 import { deviceKind } from '../../../../shared/device-kind';
-import { isAccountSessionDir, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR, sessionDataDirFor } from '../../../../shared/session-layout';
+import { isAccountSessionDir, refuseAccountDirAsUserData, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR, sessionDataDirFor } from '../../../../shared/session-layout';
 
 // @@@session-data-dir - Opens this process's session directory, where shared/session-layout.ts says it is, and runs
 // every move into it; nothing else opens one or moves one. Everything else under userData belongs to the machine.
@@ -28,6 +28,8 @@ import { isAccountSessionDir, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR, sessionD
 // - Session data moves only under the locks of both its ends: the root it leaves (userData) and the account directory
 //   it goes to. A directory the upgrade makes does not exist until one rename publishes it whole, and nothing else
 //   makes it meanwhile (above); a directory that exists is taken before anything is merged into it.
+// - Nothing but the desktop's process for an account takes an account's directory as its userData, so no root is ever
+//   nested in one (session-layout.ts refuseAccountDirAsUserData; the window, the shim, and here).
 // - A deployed server's account process merges back what one build kept at its data directory's root (@@@root-sessions).
 
 let opened: { accountId: string | null; dir: string } | undefined;
@@ -76,11 +78,15 @@ function hold(dir: string): void {
 function locate(userData: string): { accountId: string | null; dir: string } {
   const served = process.env.GUGU_SERVER_ACCOUNT;
   if (served) {
-    const desktop = deviceKind() === 'desktop';
-    if (desktop && !isAccountSessionDir(userData, served)) throw new Error(`A desktop account process runs in its account's directory, not ${userData}`);
-    if (desktop && !existsSync(userData)) throw new Error(`The account's directory ${userData} was not made by the window; a process serving it never makes it`);
-    return { accountId: served, dir: desktop ? userData : returnRootSessions(userData, served) };
+    if (deviceKind() === 'desktop') {
+      if (!isAccountSessionDir(userData, served)) throw new Error(`A desktop account process runs in its account's directory, not ${userData}`);
+      if (!existsSync(userData)) throw new Error(`The account's directory ${userData} was not made by the window; a process serving it never makes it`);
+      return { accountId: served, dir: userData };
+    }
+    refuseAccountDirAsUserData(userData);
+    return { accountId: served, dir: returnRootSessions(userData, served) };
   }
+  refuseAccountDirAsUserData(userData);
   if (accountProcessModeOn()) throw new Error('This window runs its accounts in their own processes and opens no session data of its own');
   const accountId = readDeviceRuntimeOwner();
   return { accountId, dir: makeAccountDirectory(userData, accountId) };

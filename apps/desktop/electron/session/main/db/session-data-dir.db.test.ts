@@ -429,7 +429,10 @@ it('takes the lock on the signed-out directory too', async () => {
 
 it('refuses a directly launched web host with an inherited account while its directory is locked', async () => {
   const dir = join(state.root, 'accounts', 'A');
+  mkdirSync(dir, { recursive: true });
   vi.stubEnv('GUGU_TASK_HOST_USER_DATA', dir);
+  vi.stubEnv('GUGU_SERVER_ACCOUNT', 'A');
+  vi.stubEnv('GUGU_DEVICE_KIND', 'desktop');
   vi.resetModules();
   const { app } = await import('../../headless/electron-shim');
   state.userData = app.getPath('userData');
@@ -472,6 +475,30 @@ it('opens no account directory the window has not made, so the window\'s upgrade
   expect(await served('A', 'desktop')).toBe(dir);
 });
 
+// Review (round 14, P2-6 round 2): the same publish window, and a host started with the account's directory as its
+// explicit userData and no account. It neither makes that directory nor nests a root in it; the publish still lands.
+it('takes no account directory as a host\'s own userData, so the window\'s upgrade still publishes it', async () => {
+  legacy(['a'], [['a', 'A']]);
+  const dir = join(state.root, 'accounts', 'A');
+  state.fail = dir;
+  await expect(open('A')).rejects.toThrow('interrupted');
+  state.fail = '';
+  vi.stubEnv('GUGU_TASK_HOST_USER_DATA', dir);
+  vi.resetModules();
+  const shim = await import('../../headless/electron-shim');
+  expect(() => shim.resolvedUserData()).toThrow('is an account\'s session directory');
+  expect(existsSync(dir)).toBe(false);
+  state.userData = dir;
+  await expect(open('A')).rejects.toThrow('is an account\'s session directory');
+  await expect(served('A')).rejects.toThrow('is an account\'s session directory');
+  expect(existsSync(dir)).toBe(false);
+  state.userData = '';
+  vi.stubEnv('GUGU_SERVER_ACCOUNT', '');
+  expect(await boot(await open('A'))).toEqual(['a']);
+  expect(existsSync(join(state.root, '.session-upgrade'))).toBe(false);
+  expect(existsSync(join(dir, 'accounts'))).toBe(false);
+});
+
 // Review (round 14): a move runs only under the locks of both its ends. A server that holds its root merges nothing into
 // an account directory another process holds, and leaves the root's sessions where they were.
 it('merges nothing into an account directory another process holds', async () => {
@@ -495,7 +522,8 @@ it('merges nothing into an account directory another process holds', async () =>
 });
 
 // Review (round 14): a host started on an account directory another process holds takes that directory for a shared
-// root to upgrade. It is refused before the upgrade moves the holder's open database anywhere.
+// root to upgrade. It is refused before the upgrade moves the holder's open database anywhere: no process but the
+// account's own takes an account's directory as its userData.
 it('moves nothing out of a directory another process holds', async () => {
   const dir = join(state.root, 'accounts', 'A');
   mkdirSync(dir, { recursive: true });
@@ -507,7 +535,7 @@ it('moves nothing out of a directory another process holds', async () => {
   expect(holder.acquire(dir)).toBe(true);
   try {
     state.userData = dir;
-    await expect(open('A')).rejects.toThrow(/open in another process/);
+    await expect(open('A')).rejects.toThrow('is an account\'s session directory');
     expect(readdirSync(dir).filter(name => name === 'accounts' || name.startsWith('.session-upgrade') || name.startsWith('.preparing-sessions-'))).toEqual([]);
     expect(live.prepare('SELECT id FROM sessions').pluck().all()).toEqual(['x']);
     expect(existsSync(join(dir, 'gugu4.db'))).toBe(true);

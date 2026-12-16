@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { readSharedUserDataPointer } from '../../foundation/shared-user-data'
+import { refuseAccountDirAsUserData } from '../../../shared/session-layout'
 import { deviceKind } from '../../../shared/device-kind'
 
 let cachedUserData: string | null = null
@@ -44,10 +45,14 @@ function userDataDir(): string {
       }
     }
     // A desktop account's directory is made by the window alone, under its root's lock (session-data-dir.ts
-    // makeAccountDirectory); a process serving that account opens it only once made, and never makes it.
+    // makeAccountDirectory); a process serving that account opens it only once made, and never makes it. No other
+    // process takes an account's directory as its own (session-layout.ts refuseAccountDirAsUserData).
     if (process.env.GUGU_SERVER_ACCOUNT && deviceKind() === 'desktop') {
       if (!fs.existsSync(cachedUserData)) throw new Error(`The account's directory ${cachedUserData} was not made by the window; a process serving it never makes it`)
-    } else fs.mkdirSync(cachedUserData, { recursive: true })
+    } else {
+      refuseAccountDirAsUserData(cachedUserData)
+      fs.mkdirSync(cachedUserData, { recursive: true })
+    }
   }
   return cachedUserData
 }
