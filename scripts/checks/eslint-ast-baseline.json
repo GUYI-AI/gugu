@@ -761,11 +761,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/legacy-dm-history/LegacyDmHistory.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/NewFriendsPanel.tsx",
     "count": 1
   },

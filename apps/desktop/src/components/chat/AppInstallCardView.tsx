@@ -57,17 +57,17 @@ function matchesAppRequest(message: MessageItem, item: Settlement, card: AppInst
     && ask.request.manifest.name === card.text
 }
 
-function useInstallRequest(message: MessageItem, card: AppInstallCard, readOnly: boolean, mobile = false) {
+function useInstallRequest(message: MessageItem, card: AppInstallCard, mobile = false) {
   const { user } = useAuth()
   const { devices } = useDevicesStore()
   const mine = user && message.is_whisper && message.to_user_ids?.length === 1 && message.to_user_ids[0] === user.id
   const device = mine && devices.find(row => row.device_id === card.deviceId)
   // Old cards do not open a session stream. Only the host decides whether an answer is still possible.
   const old = serverNow() - Date.parse(message.created_at) > INSTALL_CONSENT_HUMAN_WINDOW_MS
-  const follow = Boolean(device && !readOnly && !old)
+  const follow = Boolean(device && !old)
   const read = useTimelineSession(sessionTimelineClient(!!device && device.is_current_device === true), mobile ? 'mobile' : 'desktop',
     follow ? card.deviceId : null, follow ? card.sessionId : null, follow)
-  const closed = old || readOnly
+  const closed = old
   const offline = !device || read.link === 'lost' || Boolean(read.error)
   return { mine, device, follow, read, closed, offline }
 }
@@ -80,11 +80,11 @@ function requestStatus(request: Settlement | null, closed: boolean, offline: boo
   return connecting ? 'message.agentCard.appInstallChecking' : 'message.agentCard.appInstallClosed'
 }
 
-export function AppInstallCardView({ card, message, time, mobile, readOnly }: {
-  card: AppInstallCard; message: MessageItem; time: ReactNode; mobile?: boolean; readOnly: boolean
+export function AppInstallCardView({ card, message, time, mobile }: {
+  card: AppInstallCard; message: MessageItem; time: ReactNode; mobile?: boolean
 }) {
   const { t } = useTranslation('messaging')
-  const { mine, device, follow, read, closed, offline } = useInstallRequest(message, card, readOnly, mobile)
+  const { mine, device, follow, read, closed, offline } = useInstallRequest(message, card, mobile)
   const identity = useAvatarIdentity(message.sender_user_id ?? '')
   if (!mine || !message.sender_user_id) return null
   const item = read.timeline.settlements[message.id]

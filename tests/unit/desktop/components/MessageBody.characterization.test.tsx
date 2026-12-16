@@ -11,24 +11,16 @@ let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness() })
 afterEach(() => harness.cleanup())
 
-async function render(overrides: Partial<MessageItem>, readOnly = false) {
+async function render(overrides: Partial<MessageItem>) {
   await renderWithAppProviders(harness, <MessageBody
     message={message(overrides)}
     compact={false}
     isGroup={false}
     senderName="Sender"
     time={null}
-    readOnly={readOnly}
   />)
   return harness.container
 }
-
-it('renders the words of a history widget without mounting its app', async () => {
-  const content = serializeWidgetMessage({ v: 2, app: 'agenda', view: 'today', text: 'Agenda readout' })
-  const body = await render({ content_type: 'widget', content }, true)
-  expect(body.querySelector('p')?.textContent).toBe('Agenda readout')
-  expect(body.querySelector('iframe')).toBeNull()
-})
 
 it('recognizes a voice attachment before the generic attachment fallback', async () => {
   const body = await render({ content_type: 'attachment', content: '[附件] memo.wav (audio/wav)\n[语音] durationMs=2400\n[转写] Deliver the summary.' })

@@ -1,5 +1,5 @@
 import { observer } from 'mobx-react-lite';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { AppWindow, Archive, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search, Settings } from '@/lib/icons';
 import { Avatar } from '@/components/Avatar';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
@@ -57,8 +57,6 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   // 置顶 of a standalone agent is its chat-list row's (rowPinOf): re-read when the chat list changes.
   useChatSummaries();
   useOwnedAgentEntries();
-  // 动作表里「旧私聊历史」这类开菜单时才去读有没有的项:详情页一打开就读一次。
-  useEffect(() => { commands.forEach((command) => command.onMenuOpen?.()); }, [commands.length]);
   const name = useShownAgentName({ name: store?.data.title ?? '', agentType: store?.data.providerId, createdAt: store?.data.createdAt });
   const agentId = sessionAgentBindings.bindingFor(sessionId)?.agentUserId;
   const identity = useAvatarIdentity(agentId ?? '');
@@ -70,7 +68,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   const pages = useSessionDetailsPages({ folderChat, privateChat, agentId, agentName: name });
   if (!store) return null;
   if (pages.over) return pages.over;
-  const command = (id: string) => commands.find((candidate) => candidate.id === `session:${id}` && (candidate.isAvailable?.() ?? true));
+  const command = (id: string) => commands.find((candidate) => candidate.id === `session:${id}`);
   const pin = rowPinOf(sessionId, {
     pinned: store.data.isPinned === true,
     setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
@@ -137,7 +135,6 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
         {row('reload', <RotateCcw />, { chevron: true })}
         {row('fork', <GitFork />)}
         {row('copy-id', <Copy />)}
-        {row('legacy-history', <Archive />)}
       </DetailsList>
       {row('archive', <Archive />, { danger: true })}
     </DetailsPage>

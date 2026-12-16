@@ -25,10 +25,6 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
 vi.mock('../session-view-context', () => ({
   useSessionViewContext: () => ({ projectId: 'project', sessionId: 'task' }),
 }));
-vi.mock('@/components/legacy-dm-history/LegacyDmHistoryEntry', () => ({ LegacyDmHistoryDialog: () => null }));
-vi.mock('@/components/legacy-dm-history/useLegacyDmHistoryEntry', () => ({
-  useLegacyDmHistoryEntry: () => ({ isAvailable: () => false, onMenuOpen: () => undefined }),
-}));
 vi.mock('@renderer/features/sessions/session-reload-confirm', () => ({
   SessionReloadConfirm: ({ open, onConfirm }: { open: boolean; onConfirm: () => Promise<void> }) =>
     open ? <button data-confirm onClick={() => void onConfirm()}>confirm</button> : null,
@@ -39,7 +35,7 @@ import { SessionActionsProvider, useSessionTabCommands } from './session-actions
 function SessionMenu() {
   const reload = useSessionTabCommands('task', () => undefined).find(command => command.id === 'session:reload');
   // While a restart is in flight the session menu table leaves the item out (session-menu.ts `reloading`).
-  return <button data-reload disabled={!reload || reload.isAvailable?.() === false} onClick={() => reload?.run()}>reload</button>;
+  return <button data-reload disabled={!reload} onClick={() => reload?.run()}>reload</button>;
 }
 
 let root: Root;
