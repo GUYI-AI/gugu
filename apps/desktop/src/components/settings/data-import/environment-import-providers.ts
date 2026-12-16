@@ -85,7 +85,8 @@ export function withCodexTaskImport(transcripts: ImportProvider): ImportProvider
       if (preview.status !== 'ready' && preview.reason !== 'missing-index') {
         throw importError('codex-import-index-unreadable')
       }
-      return { count: preview.rows.length, pending: false }
+      const count = preview.rows.length
+      return preview.pending > 0 ? { count, pending: true, verifying: preview.pending } : { count, pending: false }
     },
     capture(seen) {
       // The host already checked each rollout and its live binding. An earlier attempt says nothing about either.

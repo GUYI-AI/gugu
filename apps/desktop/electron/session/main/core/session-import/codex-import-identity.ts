@@ -53,8 +53,7 @@ type Identity = {
   blocked?: 'missing-history' | 'invalid-history';
   manualOnly: boolean;
   sourcePresent: boolean;
-  imported: boolean;
-  conflict?: boolean;
+  verification: 'available' | 'pending' | 'verified' | 'conflict' | 'failed';
   boundMissingSource?: boolean;
 };
 
@@ -118,75 +117,90 @@ function sameFiles(files: SelectedRollout[], previous?: SelectedRollout[]) {
   return files.length === previous?.length && files.every((file, i) => sameFile(file, previous[i]));
 }
 
-// Failed checks stay out of the successful ledger. A new physical file invalidates the result.
-const rejected = new Map<string, SelectedRollout[]>();
-const pending = new Map<string, SelectedRollout[]>();
+// A scan can report progress without claiming ownership. Only a matching proof establishes a verified import.
+type CheckState = { files: SelectedRollout[]; status: 'pending' | 'conflict' | 'failed' };
+const checksByClaim = new Map<string, CheckState>();
 const keyOf = ({ row, claim }: ClaimCheck) => JSON.stringify([claim.sessionId, row.id, row.revision]);
 
-async function verifyClaims(root: string, originalRoot: string, group: ClaimCheck[], signal: AbortSignal) {
+function acceptProof(item: ClaimCheck, proof?: SelectedRollout[]) {
+  if (!sameFiles(item.files, proof)) return false;
+  item.identity.verification = 'verified';
+  // Scans can have read the old ledger before this batch wrote its proofs. Reserve its keys until completion.
+  if (checksByClaim.get(keyOf(item))?.status !== 'pending') checksByClaim.delete(keyOf(item));
+  return true;
+}
+
+function remember(item: ClaimCheck, status: CheckState['status']) {
+  item.identity.verification = status;
+  checksByClaim.set(keyOf(item), { files: item.files, status });
+}
+
+const queued = (item: ClaimCheck) => checksByClaim.get(keyOf(item))?.files === item.files && item.identity.verification === 'pending';
+
+async function verifyClaims(root: string, originalRoot: string, group: ClaimCheck[], signal: AbortSignal, background = false) {
   const selected: HistorySelection = {};
   for (const { row, files, claim } of group) {
     selected[row.id] = files.map((file, i) => sameFile(file, claim.files?.[i]) ? file : { relativePath: file.relativePath });
   }
   const answer = await verifyCodexTaskFiles(root, group.map(item => item.row), signal, { originalRoot, scope: 'complete', selected });
   for (const item of group) {
-    const { row, identity, claim, files } = item;
+    const { row, claim } = item;
     const verified = answer.selected[row.id];
-    identity.conflict = !verified;
-    identity.imported = !!verified;
-    if (!verified) rejected.set(keyOf(item), files);
-    else {
-      rejected.delete(keyOf(item));
-      await writes.runExclusive(row.id, async () => {
-        if (sameClaim(claim, await ledger.get(row.id))) {
-          await ledger.setOrThrow(fileKey(row.id), { ...claim, state: 'verified', files: verified });
-        }
-      });
-    }
+    await writes.runExclusive(row.id, async () => {
+      if (background && !queued(item)) return;
+      if (!verified) return remember(item, 'conflict');
+      if (!sameClaim(claim, await ledger.get(row.id)) || !sameFiles(item.files, verified)) return remember(item, 'failed');
+      await ledger.setOrThrow(fileKey(row.id), { ...claim, state: 'verified', files: verified });
+      acceptProof(item, verified);
+    });
   }
 }
 
-/** First display a committed claim. Verify unstamped files off the first-page read, in bounded groups. */
-function scheduleChecks(root: string, originalRoot: string, checks: ClaimCheck[]) {
-  const queue = checks.filter(item => !sameFiles(item.files, pending.get(keyOf(item))));
+/** Resolve the entire queue on failure too. A manual retry checks just the requested files. */
+function scheduleChecks(root: string, originalRoot: string, queue: ClaimCheck[]) {
   if (!queue.length) return;
-  for (const item of queue) pending.set(keyOf(item), item.files);
   setImmediate(async () => {
     try {
-      while (queue.length) {
-        const batch = queue.slice(0, 16);
-        await verifyClaims(root, originalRoot, batch, shutdown.signal);
-        if (batch.some(item => item.identity.conflict)) events.emit(codexClaimsChanged, undefined);
-        for (const item of batch) pending.delete(keyOf(item));
-        queue.splice(0, batch.length);
+      for (let i = 0; i < queue.length; i += 16) {
+        const batch = queue.slice(i, i + 16).filter(queued);
+        if (batch.length) await verifyClaims(root, originalRoot, batch, shutdown.signal, true);
       }
     } catch (error) {
-      for (const item of queue) pending.delete(keyOf(item));
+      for (const item of queue.filter(queued)) remember(item, 'failed');
       if (!shutdown.signal.aborted) log.warn('[codex-task-import] Background verification failed', { error });
+    } finally {
+      for (const item of queue) {
+        const state = checksByClaim.get(keyOf(item));
+        if (state?.status === 'pending' && state.files === item.files) checksByClaim.delete(keyOf(item));
+      }
+      if (!shutdown.signal.aborted) events.emit(codexClaimsChanged, undefined);
     }
   });
 }
 
-async function refreshClaims(root: string, groups: Map<string, ClaimCheck[]>, signal: AbortSignal) {
+async function refreshClaims(root: string, groups: Map<string, ClaimCheck[]>, signal: AbortSignal, verifyNow: boolean) {
   for (const [originalRoot, group] of groups) {
-    const changed: ClaimCheck[] = [];
+    const immediate: ClaimCheck[] = [];
     const cold: ClaimCheck[] = [];
     for (const item of group) {
-      const { files, claim, identity } = item;
-      if (sameFiles(files, rejected.get(keyOf(item)))) identity.conflict = true;
-      else if (claim.files && !sameFiles(files, claim.files)) changed.push(item);
+      if (acceptProof(item, item.claim.files)) continue;
+      const prior = checksByClaim.get(keyOf(item));
+      if (!verifyNow && prior && sameFiles(item.files, prior.files)) {
+        item.identity.verification = prior.status;
+        if (prior.status === 'failed') item.identity.manualOnly = true;
+      } else if (verifyNow || item.claim.files) immediate.push(item);
       else {
-        identity.imported = true;
-        if (!claim.files) cold.push(item);
+        remember(item, 'pending');
+        cold.push(item);
       }
     }
     scheduleChecks(root, originalRoot, cold);
-    if (changed.length) await verifyClaims(root, originalRoot, changed, signal);
+    if (immediate.length) await verifyClaims(root, originalRoot, immediate, signal);
   }
 }
 
 /** A binding survives a missing file. Only a matching source segment and a readable current thread hide the original. */
-export async function codexImportIdentities<T extends Source>(sources: T[], signal: AbortSignal, prepared?: SelectedRollout[]) {
+export async function codexImportIdentities<T extends Source>(sources: T[], signal: AbortSignal, options: { prepared?: SelectedRollout[]; verifyNow?: true } = {}) {
   const result = new Map<T, Identity>();
   if (!sources.length) return result;
   const bindings = await db.select({ id: sessions.providerSessionId, sessionId: sessions.id, projectId: sessions.projectId })
@@ -222,13 +236,13 @@ export async function codexImportIdentities<T extends Source>(sources: T[], sign
     const identity: Identity = {
       sessionId: binding.sessionId, projectId: binding.projectId, currentId: binding.id, ...state,
       manualOnly: state.currentState !== 'present' && binding.id !== id,
-      imported: false,
+      verification: 'available',
     };
     result.set(source, identity);
     if (!original || !state.sourcePresent) continue;
     const files = original.files.map((file, i) => ({ relativePath: file.relativePath, stamp: file.stamp, source: row?.files[i]?.stamp }));
-    if (prepared) {
-      identity.conflict = !sameFiles(files, prepared);
+    if (options.prepared) {
+      if (!sameFiles(files, options.prepared)) identity.verification = 'conflict';
       continue;
     }
     if (!claim || state.currentState !== 'present') continue;
@@ -243,6 +257,6 @@ export async function codexImportIdentities<T extends Source>(sources: T[], sign
     group.push({ row, identity, claim, files });
     checks.set(root, group);
   }
-  await refreshClaims(home.configRoot, checks, signal);
+  await refreshClaims(home.configRoot, checks, signal, !!options.verifyNow);
   return result;
 }

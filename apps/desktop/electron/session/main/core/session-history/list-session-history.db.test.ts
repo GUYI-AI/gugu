@@ -135,7 +135,7 @@ describe('listSessionHistory', () => {
     fixture.sqlite.prepare("UPDATE sessions SET provider = 'codex', provider_session_id = 'L2' WHERE id = 'a'").run();
     mocks.codexImportIdentities.mockResolvedValueOnce(new Map());
     expect((await listSessionHistory({ source: 'codex' })).rows.map(row => row.providerSessionId)).toEqual(['L2']);
-    mocks.codexImportIdentities.mockImplementationOnce(async rows => new Map([[rows[0], { imported: true }]]));
+    mocks.codexImportIdentities.mockImplementationOnce(async rows => new Map([[rows[0], { verification: 'verified' }]]));
     expect((await listSessionHistory({ source: 'codex' })).rows).toEqual([]);
   });
 

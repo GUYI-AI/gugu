@@ -27,13 +27,15 @@ async function withoutImported(scan: CodexTaskScan): Promise<CodexTaskScan> {
   const identities = await codexImportIdentities([...scan.rows, ...scan.blocked], closing.signal);
   const blocked = scan.blocked.filter(row => !identities.get(row)?.boundMissingSource);
   const rows: CodexTaskSourceRow[] = [];
+  let pending = 0;
   for (const row of scan.rows) {
     const binding = identities.get(row);
-    if (binding?.imported) continue;
+    if (binding?.verification === 'pending') { pending++; continue; }
+    if (binding?.verification === 'verified') continue;
     if (binding?.blocked) blocked.push({ id: row.id, title: row.title, reason: binding.blocked });
     else rows.push(binding?.manualOnly ? { ...row, manualOnly: true } : row);
   }
-  return { ...scan, rows, blocked };
+  return { ...scan, rows, blocked, pending };
 }
 
 export function scanCodexTaskImport() {
@@ -161,14 +163,14 @@ export async function importCodexTasks(params: readonly ImportCodexTaskParams[],
     const available = new Map(scan.rows.map(row => [row.id, row]));
     const selected: CodexTaskSourceRow[] = [];
     const requests = new Map(params.map((item: ImportCodexTaskParams) => [item.id, item]));
-    const identities = await codexImportIdentities(scan.rows.filter(row => requests.has(row.id)), signal);
+    const identities = await codexImportIdentities(scan.rows.filter(row => requests.has(row.id)), signal, { verifyNow: true });
     for (const request of requests.values()) {
       const row = available.get(request.id);
       if (!row) { result.items.push({ id: request.id, status: 'missing' }); continue; }
       if (row.revision !== request.revision) { result.items.push({ id: request.id, status: 'changed' }); continue; }
       const existing = identities.get(row);
-      if (existing?.imported) result.items.push({ id: row.id, status: 'existing', sessionId: existing.sessionId, projectId: existing.projectId });
-      else if (existing?.blocked || existing?.conflict) result.items.push(historyConflict(row));
+      if (existing?.verification === 'verified') result.items.push({ id: row.id, status: 'existing', sessionId: existing.sessionId, projectId: existing.projectId });
+      else if (existing?.blocked || existing?.verification === 'conflict') result.items.push(historyConflict(row));
       else if (request.automatic && existing?.manualOnly) {
         result.items.push({ id: row.id, status: 'missing' });
       } else selected.push(row);

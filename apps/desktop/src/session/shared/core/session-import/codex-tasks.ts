@@ -31,6 +31,8 @@ export type CodexTaskSourceRow = {
 export type CodexTaskScan = {
   status: 'ready' | 'unavailable';
   reason?: 'missing-index' | 'unsupported-index';
+  /** Claims being checked separately from the available originals. */
+  pending: number;
   indexed: number;
   missing: number;
   invalid: number;

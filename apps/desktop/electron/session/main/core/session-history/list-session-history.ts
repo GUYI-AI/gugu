@@ -206,9 +206,14 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
     codexUnavailable = true;
     return null;
   });
-  const localRows = originals
-    .filter(row => row.engine === 'codex' ? importedCodex && !importedCodex.get(row)?.imported : !imported.has(row.providerSessionId))
-    .map(toLocalRow);
+  let codexPending = 0;
+  const localRows = originals.filter(row => {
+    if (row.engine !== 'codex') return !imported.has(row.providerSessionId);
+    if (!importedCodex) return false;
+    const state = importedCodex.get(row)?.verification;
+    if (state === 'pending') { codexPending++; return false; }
+    return state !== 'verified';
+  }).map(toLocalRow);
 
   const all = [...guguRows, ...localRows];
 
@@ -270,7 +275,8 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
       ? {
           discovered: localPage.discovered,
           indexed: localPage.indexed,
-          pending: localPage.pending,
+          pending: (localPage.pending ?? 0) + codexPending,
+          ...(codexPending && { codexPending }),
           stale: localPage.stale,
           ...(codexUnavailable ? { codexUnavailable: true } : {}),
         }

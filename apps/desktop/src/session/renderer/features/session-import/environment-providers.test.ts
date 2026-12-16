@@ -170,6 +170,12 @@ it('keeps no result for an import that found everything already here, and drops 
   expect(currentCategoryResults([nothingNew])).toEqual([])
 })
 
+it('reports unverified Codex claims separately from available imports', async () => {
+  calls.scanSessions.mockResolvedValue({ status: 'ready', rows: [], blocked: [], pending: 320 });
+  expect(await withCodexTaskImport(transcript()).scan(null)).toEqual({ count: 0, pending: true, verifying: 320 });
+  expect(calls.sessions).not.toHaveBeenCalled();
+});
+
 it('counts a genuinely absent Codex index as zero without starting an import', async () => {
   calls.scanSessions.mockResolvedValue({ status: 'unavailable', reason: 'missing-index', rows: [], blocked: [] });
   const provider = withCodexTaskImport(transcript());

@@ -316,9 +316,10 @@ it.each(['unchanged', 'diverged'])('checks a committed claim without file identi
     await writeFile(file(a), body.replace('Imported history', 'Another  history'));
   }
   host.emit.mockClear();
-  expect((await scanCodexTaskImport()).rows).toEqual([]);
+  expect(await scanCodexTaskImport()).toMatchObject({ rows: [], pending: 1 });
+  await vi.waitFor(() => expect(host.emit).toHaveBeenCalledWith(expect.objectContaining({ name: 'session-import:codex-claims-changed' }), undefined));
+  expect(await scanCodexTaskImport()).toMatchObject({ pending: 0 });
   if (mode === 'diverged') {
-    await vi.waitFor(() => expect(host.emit).toHaveBeenCalledWith(expect.objectContaining({ name: 'session-import:codex-claims-changed' }), undefined));
     expect(await ledger.get(a)).toEqual(old);
     expect((await scanCodexTaskImport()).rows.map(row => row.id)).toEqual([a]);
     expect((await listSessionHistory({ source: 'codex' })).rows.map(row => row.providerSessionId)).toEqual([a]);
@@ -326,6 +327,20 @@ it.each(['unchanged', 'diverged'])('checks a committed claim without file identi
     await vi.waitFor(async () => expect(await ledger.get('files:' + a)).toHaveProperty('files'));
     expect((await scanCodexTaskImport()).rows).toEqual([]);
   }
+});
+
+it('releases failed background checks for an explicit retry without another automatic wait', async () => {
+  const selected = (await scanCodexTaskImport()).rows[0];
+  const { sessionId } = await pick();
+  await ledger.delOrThrow('files:' + a);
+  host.emit.mockClear();
+  host.onPublication = async () => { throw new Error('Worker closed before replying'); };
+  expect(await scanCodexTaskImport()).toMatchObject({ rows: [], pending: 1 });
+  await vi.waitFor(() => expect(host.emit).toHaveBeenCalled());
+  expect(await scanCodexTaskImport()).toMatchObject({ rows: [{ id: a }], pending: 0 });
+  expect((await listSessionHistory({ source: 'codex' })).rows.map(row => row.providerSessionId)).toEqual([a]);
+  expect((await importCodexTasks([selected])).items).toMatchObject([{ id: a, status: 'existing', sessionId }]);
+  expect(await scanCodexTaskImport()).toMatchObject({ rows: [], pending: 0 });
 });
 
 it('keeps the verified file identities until the selected file changes', async () => {
@@ -460,7 +475,7 @@ it('uses the Settings revision for the real history entry and keeps the two path
   const selected = { engine: 'codex' as const, providerSessionId: a, title: 'preview', cwd: host.cwd, filePath: original, updatedAt: 0, sizeBytes: 0 };
   const other = { ...selected, filePath: await record(host.source, a, 'second') };
   const claims = await codexImportIdentities([selected, other], new AbortController().signal);
-  expect(claims.get(other)?.imported).toBe(false);
+  expect(claims.get(other)?.verification).toBe('available');
   await expect(pick(original)).rejects.toThrow('codex-import-not-indexed:');
   expect(await readFile(file(a))).toEqual(await readFile(original));
 });

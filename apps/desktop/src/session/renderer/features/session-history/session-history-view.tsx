@@ -792,6 +792,8 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
     .join(metadataSeparator());
   // 索引进度:还在补的那几台加起来。
   const { indexing, progress } = indexingProgress(states);
+  const verifying = source === 'codex' || source === 'all'
+    ? states.reduce((sum, state) => sum + (state?.page?.local?.codexPending ?? 0), 0) : 0;
   const localPage = byMachine[LOCAL_IMPORT_DEVICE]?.page;
   sectionsRef.current = sections;
   viewRef.current = {
@@ -968,6 +970,12 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
           ) : null}
 
           <MachineConnectionNotice hidden={allUnavailable} issues={machineIssues} content="sessions" className="mt-6" onRetry={retryHistoryIssues} />
+          {verifying > 0 && (
+            <div className="mt-6 flex items-center gap-2 text-sm text-foreground-muted" role="status" data-testid="session-history-verifying">
+              <LoadingIndicator size="inline" />
+              {translate('sessionImport.verifyingCodex', { count: verifying })}
+            </div>
+          )}
           {states.some(state => state?.page?.local?.codexUnavailable) && (
             <div className="mt-6 flex items-center gap-2" role="alert">
               <p>{translate('sessionImport.error.codexIndexUnreadable')}</p>
@@ -987,7 +995,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
             id="session-history-list"
             role="listbox"
             aria-label={translate('sessionHistory.title')}
-            aria-busy={isLoading || isIndexing}
+            aria-busy={isLoading || isIndexing || verifying > 0}
             data-testid="session-history-list"
             className="mt-9 flex flex-col gap-2"
           >
@@ -997,7 +1005,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 <LoadingIndicator size="inline" />
                 {translate('sessionImport.loading')}
               </div>
-            ) : shownSections.length === 0 && failed.length === 0 && !machineIssues.some(issue => issue.offline) ? (
+            ) : !verifying && shownSections.length === 0 && failed.length === 0 && !machineIssues.some(issue => issue.offline) ? (
               <div className={filtered ? 'p-8 text-center' : 'px-8 pb-8 pt-16 text-center'} data-testid="session-history-empty">
                 {status === 'archived' && !query.trim() ? (
                   // 第 2 稿「已归档清空」:说清这里放的是什么、能做什么。
@@ -1186,10 +1194,12 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
           {/* 脚部:滚动加载的哨兵 + 索引进度。模板上没有总计行 —— 总计只给读屏。 */}
           <div ref={moreRef} className="mt-6 flex min-h-4 flex-wrap items-center gap-3 text-xs text-foreground-muted">
             {hasMore ? <LoadingIndicator size="inline" /> : null}
-            <span data-testid="session-history-total" className="sr-only">
-              {translate('sessionHistory.totalDirectories', { count: sections.length })}
-            </span>
-            {indexing.length > 0 ? (
+            {!verifying && (
+              <span data-testid="session-history-total" className="sr-only">
+                {translate('sessionHistory.totalDirectories', { count: sections.length })}
+              </span>
+            )}
+            {!verifying && indexing.length > 0 ? (
               <span className="flex items-center gap-2" data-testid="session-history-progress" role="status" aria-live="polite">
                 <LoadingIndicator size="inline" />
                 {progress

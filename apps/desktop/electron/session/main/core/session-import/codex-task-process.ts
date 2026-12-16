@@ -29,6 +29,8 @@ export function verifyCodexTaskFiles(sourceRoot: string, rows: CodexTaskSourceRo
 
 export type CodexTaskRequest = { sourceRoot: string; selection?: CodexTaskSelection; verify?: CodexTaskSourceRow[]; check?: ManagedHistoryCheck };
 
+const WORKER_TIMEOUT_MS = 30_000;
+
 function run<T>(request: CodexTaskRequest, signal: AbortSignal, validate: (value: unknown) => value is T): Promise<T> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -37,22 +39,35 @@ function run<T>(request: CodexTaskRequest, signal: AbortSignal, validate: (value
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'advanced',
     });
     let reply: unknown;
-    let failure: unknown;
+    let settled = false;
+    const finish = () => {
+      if (settled) return false;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+      return true;
+    };
+    const fail = (error: unknown, exitCode?: number | null, timeoutMs?: number) => {
+      if (!finish()) return;
+      if (exitCode === undefined) child.kill('SIGKILL');
+      if (signal.aborted) { reject(signal.reason); return; }
+      log.warn('[codex-task-import] Source worker failed', { sourceRoot: request.sourceRoot, error, exitCode, timeoutMs });
+      reject(importError('codex-import-source-unreadable'));
+    };
+    const abort = () => fail(signal.reason);
+    // A wedged worker may never emit close, including after a reply or cancellation.
+    const timer = setTimeout(() => fail(new Error('Codex import worker timed out'), undefined, WORKER_TIMEOUT_MS), WORKER_TIMEOUT_MS);
     child.stderr?.resume();
-    const abort = () => { failure = signal.reason ?? new Error('Import cancelled'); child.kill('SIGKILL'); };
     signal.addEventListener('abort', abort, { once: true });
-    child.on('error', error => { failure = error; });
+    child.on('error', error => fail(error));
     child.on('message', message => { reply = message; });
     child.once('close', code => {
-      signal.removeEventListener('abort', abort);
-      if (signal.aborted) reject(signal.reason);
-      else if (failure || code !== 0 || !validate(reply)) {
-        log.warn('[codex-task-import] Source worker failed', { sourceRoot: request.sourceRoot, error: failure, exitCode: code });
-        reject(importError('codex-import-source-unreadable'));
-      }
-      else resolve(reply);
+      if (settled) return;
+      if (code !== 0 || !validate(reply)) fail(new Error('Incomplete Codex worker response'), code);
+      else if (finish()) resolve(reply);
     });
-    child.send(request, error => { if (error) { failure = error; child.kill('SIGKILL'); } });
+    try { child.send(request, error => { if (error) fail(error); }); }
+    catch (error) { fail(error); }
     if (signal.aborted) abort();
   });
 }

@@ -24,6 +24,8 @@ export const enUSSessionWorkflowMessages = {
   'sessionImport.loading': 'Looking for sessions…',
   'sessionImport.listFailed': 'Failed to read sessions: {error}',
   'sessionImport.emptyNoMatch': 'No matching sessions',
+  'sessionImport.verifyingCodex_one': 'Verifying {count} Codex session…',
+  'sessionImport.verifyingCodex_other': 'Verifying {count} Codex sessions…',
   'sessionImport.emptyHintIndexing': 'Indexing sessions; more results will appear',
   'sessionImport.indexing':
     'Indexing sessions {indexed}/{discovered}; more results will appear',
@@ -684,6 +686,8 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionImport.loading': '正在查找会话…',
   'sessionImport.listFailed': '读取会话失败：{error}',
   'sessionImport.emptyNoMatch': '无匹配的会话',
+  'sessionImport.verifyingCodex_one': '正在核验 {count} 条 Codex 会话…',
+  'sessionImport.verifyingCodex_other': '正在核验 {count} 条 Codex 会话…',
   'sessionImport.emptyHintIndexing': '正在索引会话，结果将陆续增加',
   'sessionImport.indexing': '正在索引会话 {indexed}/{discovered}，结果将陆续增加',
   'sessionImport.importFailed': '导入失败：{error}',

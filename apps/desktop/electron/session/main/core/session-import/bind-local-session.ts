@@ -120,10 +120,10 @@ type PreparedCodexImport = { row: CodexTaskSourceRow; files: SelectedRollout[]; 
 
 /** Called under the import claim lock. Recheck ownership before any reattachment or journal update. */
 async function reuseCodexBinding({ row, files, signal, automatic }: PreparedCodexImport) {
-  const claim = (await codexImportIdentities([row], signal, files)).get(row);
+  const claim = (await codexImportIdentities([row], signal, { prepared: files })).get(row);
   signal.throwIfAborted();
   if (!claim) return null;
-  if (claim.blocked || claim.conflict) throw importError('codex-import-history-conflict', basename(row.relativePath));
+  if (claim.blocked || claim.verification === 'conflict') throw importError('codex-import-history-conflict', basename(row.relativePath));
   if (claim.currentState === 'unknown') throw importError('codex-import-index-unreadable');
   if (!claim.sourcePresent) throw importError('codex-import-source-changed');
   const { sessionId, projectId, currentId } = claim;

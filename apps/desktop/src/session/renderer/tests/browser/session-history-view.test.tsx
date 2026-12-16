@@ -678,6 +678,32 @@ describe('会话历史(按目录分节)核心合同', () => {
     await vi.waitFor(() => expect(mocks.listDirectories.mock.calls.length).toBeGreaterThan(callsBefore));
   });
 
+  it('shows the verification count instead of an empty list until the claim check finishes', async () => {
+    const offline = remoteHostsStore.hosts.get('dev-off')!;
+    runInAction(() => remoteHostsStore.hosts.delete('dev-off'));
+    try {
+      setLocalePreference('en-US');
+      let pending = 320;
+      mocks.listDirectories.mockImplementation(async (params: SessionHistoryDirectoryParams) => {
+        if (params.source !== 'codex') return directoryPageOf([DIRS[0]]);
+        return directoryPageOf(pending ? [] : [dir({ key: BILLING, sessionCount: 1, sessions: [BILLING_ROWS[0]] })], {
+          local: { discovered: 320, indexed: 320, pending, codexPending: pending, stale: params.mode === 'cached' },
+        });
+      });
+      render();
+      await vi.waitFor(() => expect(screen.getByTestId('session-history-section').all()).toHaveLength(1));
+      await pick('session-history-filter', 'session-history-filter-source-codex');
+      await expect.element(screen.getByTestId('session-history-verifying')).toHaveTextContent('Verifying 320 Codex sessions');
+      expect(screen.getByTestId('session-history-empty').all()).toHaveLength(0);
+      pending = 0;
+      emitFrom(null, 'session-import:codex-claims-changed', undefined);
+      await expandUntil(() => expect(rowKeys()).toHaveLength(1));
+      expect(screen.getByTestId('session-history-verifying').all()).toHaveLength(0);
+    } finally {
+      runInAction(() => remoteHostsStore.hosts.set('dev-off', offline));
+    }
+  });
+
   it('refreshes the open history when background verification rejects a Codex claim', async () => {
     render();
     await expandUntil(() => expect(screen.getByTestId('session-history-row').all()).toHaveLength(4));

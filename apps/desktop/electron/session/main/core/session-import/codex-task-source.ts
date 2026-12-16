@@ -171,7 +171,7 @@ async function readSessionIndex(path: string, managedIds?: string[]): Promise<In
 
 /** Child-only, read-only SQLite metadata scan. No source backfill or private-table mutation. */
 export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSelection): Promise<CodexTaskScan> {
-  const result: CodexTaskScan = { status: 'ready', indexed: 0, missing: 0, invalid: 0, blocked: [], rows: [] };
+  const result: CodexTaskScan = { status: 'ready', pending: 0, indexed: 0, missing: 0, invalid: 0, blocked: [], rows: [] };
   let root: string;
   try { root = await realpath(sourceRoot); }
   catch (error) { if (missing(error)) return { ...result, status: 'unavailable', reason: 'missing-index' }; throw error; }

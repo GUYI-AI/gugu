@@ -33,3 +33,16 @@ it('propagates cancellation without turning it into a read failure', async () =>
   await expect(request).rejects.toBe(reason);
   expect(mocks.warn).not.toHaveBeenCalled();
 });
+
+it('ends a hung worker without waiting for close and ignores a late reply', async () => {
+  vi.useFakeTimers();
+  try {
+    const request = readCodexTasks('/source', new AbortController().signal).catch(error => error);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
+    expect(await request).toMatchObject({ message: 'codex-import-source-unreadable:' });
+    child.emit('close', 0);
+    expect(mocks.warn).toHaveBeenCalledOnce();
+    expect(mocks.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ timeoutMs: 30_000 }));
+  } finally { vi.useRealTimers(); }
+});
