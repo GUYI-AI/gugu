@@ -324,11 +324,11 @@ import { createDesktopReadyStages } from './desktop-ready-stages'
 import { createSessionpageReadyStages } from './sessionpage-ready-stages'
 import { logMainEventLoopStalls } from './main-event-loop-log'
 import { setAccountDirectoryLock } from './sessionpage/host-api/session-data'
-import { holdDirectory } from './server/server-account-instance-lock'
+import { holdDirectory, releaseDirectory } from './server/server-account-instance-lock'
 
 // Session data opens under its directory's lock, taken in this process's lock table (@@@process-locks): a window, or an
 // account process that already holds its directory; the kernel lets it go when this process ends.
-setAccountDirectoryLock(holdDirectory)
+setAccountDirectoryLock(holdDirectory, releaseDirectory)
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。

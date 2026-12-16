@@ -7,7 +7,7 @@ import { timelineFactory } from './record-timeline';
 import { setAccountDirectoryLock } from '@main/db/session-data-dir';
 
 // Session data opens under its directory's lock (session-data-dir.ts); this file is the only process that opens it.
-setAccountDirectoryLock(() => true);
+setAccountDirectoryLock(() => true, () => {});
 
 let userData: string;
 // Each fold asked for takes the next outcome: a thread failure, a record failure, or the real fold.

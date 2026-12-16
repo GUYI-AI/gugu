@@ -18,7 +18,7 @@ import { sessionIndexPath } from './store';
 import { setAccountDirectoryLock } from '@main/db/session-data-dir';
 
 // Session data opens under its directory's lock (session-data-dir.ts); this file is the only process that opens it.
-setAccountDirectoryLock(() => true);
+setAccountDirectoryLock(() => true, () => {});
 
 let root: string;
 let fixture: Awaited<ReturnType<typeof openFixture>>;

@@ -177,6 +177,13 @@ export function holdDirectory(dataDir: string): boolean {
   return true
 }
 
+/** Lets go of a directory this process took only for a while (the session upgrade's targets): another process may open it. */
+export function releaseDirectory(dataDir: string): void {
+  const key = path.resolve(dataDir)
+  processLocks.get(key)?.release()
+  processLocks.delete(key)
+}
+
 export function holdsAnyDirectory(): boolean {
   return [...processLocks.values()].some(lock => lock.acquired)
 }

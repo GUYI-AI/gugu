@@ -36,11 +36,14 @@ import { isAccountSessionDir, refuseAccountDirAsUserData, SESSION_ARCHIVE_DIR, S
 
 let opened: { accountId: string | null; dir: string } | undefined;
 let takeAccountDirectory: ((dir: string) => boolean) | undefined;
+let releaseAccountDirectory: ((dir: string) => void) | undefined;
 
 /** How this process takes a directory's account lock for as long as it runs, or finds it held here already
- * (`holdDirectory`, server-account-instance-lock.ts), so only one process ever opens it. */
-export function setAccountDirectoryLock(take: (dir: string) => boolean): void {
+ * (`holdDirectory`, server-account-instance-lock.ts), so only one process ever opens it; and how it lets go of one it
+ * took only to move sessions into (`releaseDirectory`), so the process that opens it can take it. */
+export function setAccountDirectoryLock(take: (dir: string) => boolean, release: (dir: string) => void): void {
   takeAccountDirectory = take;
+  releaseAccountDirectory = release;
 }
 
 /** Where the window makes an account's session directory: under its root's lock, after whatever the root kept shared
@@ -141,7 +144,7 @@ const holdsSessions = (dir: string) => data.some(name => existsSync(join(dir, na
  * process. One that holds session data of its own is never moved into. */
 function takeTarget(target: string): void {
   try { mkdirSync(target, { mode: 0o700 }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-  hold(target);
+  holdTarget(target);
   if (holdsSessions(target)) throw new Error(`Session upgrade target already contains data: ${target}`);
 }
 
@@ -199,9 +202,21 @@ function moveOnce(from: string, to: string) {
 
 // @@@session-upgrade - Each account's directory is made and held first; its files are filtered into the plan, and only
 // then moved one by one into the directory this process holds. Until the plan is written the originals are intact;
-// afterwards the on-disk plan owns every move, even if the next boot is for a different account.
+// afterwards the on-disk plan owns every move, even if the next boot is for a different account. Whether a split is
+// under way is the plan alone, never whether a directory exists. The targets are held only while the split moves into
+// them: the process that opens one (this window, or an account's own process) takes it then.
 function upgradeSharedSessions(root: string, current: string) {
   hold(root);
+  try { split(root, current); } finally { for (const target of upgradeTargets.splice(0)) releaseAccountDirectory!(target); }
+}
+
+const upgradeTargets: string[] = [];
+function holdTarget(target: string): void {
+  hold(target);
+  upgradeTargets.push(target);
+}
+
+function split(root: string, current: string) {
   const pending = join(root, '.session-upgrade');
   const backup = join(root, 'legacy-session-data');
   if (!existsSync(pending)) {
@@ -222,7 +237,7 @@ function upgradeSharedSessions(root: string, current: string) {
   for (const account of plan.accounts) {
     const target = sessionDataDirFor(root, account);
     mkdirSync(target, { recursive: true, mode: 0o700 });
-    hold(target);
+    holdTarget(target);
   }
   // A single account takes the shared files themselves; otherwise they go to the backup and each account its copies.
   const destination = single ? sessionDataDirFor(pending, plan.accounts[0]) : pending;
@@ -247,9 +262,10 @@ function upgradeSharedSessions(root: string, current: string) {
 function returnRootSessions(root: string, account: string): string {
   hold(root);
   const target = sessionDataDirFor(root, account);
-  // An upgrade under way (its plan still there, whether or not this account's directory is published yet), or none made
-  // yet: the upgrade resumes or makes it before anything else is judged.
-  if (existsSync(join(root, '.session-upgrade')) || !existsSync(target)) return makeAccountDirectory(root, account);
+  // A split under way (its plan is there) resumes; an account directory without sessions of its own (none yet, or only
+  // what an interrupted split made) still has the split to come. Only an account that has its sessions takes the
+  // root's as what one build left there. Never judged by whether the directory exists.
+  if (existsSync(join(root, '.session-upgrade')) || !holdsSessions(target)) return makeAccountDirectory(root, account);
   hold(target);
   const present = data.filter(name => existsSync(join(root, name)));
   if (!present.length) return target;

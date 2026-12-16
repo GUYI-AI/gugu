@@ -33,9 +33,9 @@ async function open(owner: string | null) {
   vi.resetModules();
   state.owner = owner;
   const host = await import('./session-data-dir');
-  const { holdDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
+  const { holdDirectory, releaseDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
   windowLock = { release: releaseHeldDirectories };
-  host.setAccountDirectoryLock(holdDirectory);
+  host.setAccountDirectoryLock(holdDirectory, releaseDirectory);
   const dir = host.sessionDataDir();
   expect(host.sessionDataAccountId()).toBe(owner);
   return dir;
@@ -128,9 +128,9 @@ async function served(account: string, kind = 'server') {
   vi.resetModules();
   state.owner = 'B';
   const host = await import('./session-data-dir');
-  const { holdDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
+  const { holdDirectory, releaseDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
   windowLock = { release: releaseHeldDirectories };
-  host.setAccountDirectoryLock(holdDirectory);
+  host.setAccountDirectoryLock(holdDirectory, releaseDirectory);
   expect(host.sessionDataAccountId()).toBe(account);
   return host.sessionDataDir();
 }
@@ -248,12 +248,12 @@ it('opens no session data in a window whose accounts run in their own processes'
   state.userData = join(state.root, 'accounts', 'A');
   vi.resetModules();
   const own = await import('./session-data-dir');
-  const { holdDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
+  const { holdDirectory, releaseDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
   mkdirSync(state.userData, { recursive: true });
   expect(holdDirectory(state.userData)).toBe(true);
   try {
     const take = vi.fn(holdDirectory);
-    own.setAccountDirectoryLock(take);
+    own.setAccountDirectoryLock(take, releaseDirectory);
     expect(own.sessionDataDir()).toBe(state.userData);
     expect(take).toHaveBeenCalledWith(state.userData);
   } finally { releaseHeldDirectories(); }
@@ -505,6 +505,39 @@ it('splits the shared sessions into an account directory a GUGU_HOME inside it m
   state.userData = dir;
   await expect(open('A')).rejects.toThrow('is an account\'s session directory');
   expect(existsSync(join(dir, 'accounts'))).toBe(false);
+});
+
+// Review (round 14, P2-6 round 4): the window splits the shared sessions in its own process before it starts an
+// account's process, which then takes the account's directory. The split holds a target only while it moves into it.
+it('lets go of the account directories it split into, so the account\'s own process can take them', async () => {
+  legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
+  vi.resetModules();
+  const host = await import('./session-data-dir');
+  const { holdDirectory, releaseDirectory, releaseHeldDirectories, AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
+  windowLock = { release: releaseHeldDirectories };
+  host.setAccountDirectoryLock(holdDirectory, releaseDirectory);
+  expect(host.makeAccountDirectory(state.root, 'A')).toBe(join(state.root, 'accounts', 'A'));
+  for (const account of ['A', 'B']) {
+    const own = new AccountInstanceLock();
+    expect(own.acquire(join(state.root, 'accounts', account))).toBe(true);
+    own.release();
+  }
+  expect(new AccountInstanceLock().acquire(state.root)).toBe(false);
+  expect(await boot(join(state.root, 'accounts', 'A'))).toEqual(['a']);
+});
+
+// Review (round 14, P2-6 round 4): a split interrupted after it made the account directories and before it wrote its
+// plan leaves directories with nothing but their locks. A server account's next start splits again; it never takes
+// such a directory for one that has its sessions and merges into a database that is not there.
+it('splits again after an interruption left account directories without sessions', async () => {
+  legacy(['a'], [['a', 'A']]);
+  state.fail = join(state.root, '.session-upgrade');
+  await expect(served('A')).rejects.toThrow('interrupted');
+  state.fail = '';
+  expect(existsSync(join(state.root, 'accounts', 'A'))).toBe(true);
+  expect(existsSync(join(state.root, 'accounts', 'A', 'gugu4.db'))).toBe(false);
+  expect(await boot(await served('A'))).toEqual(['a']);
+  expect(existsSync(join(state.root, 'legacy-session-data'))).toBe(true);
 });
 
 // Review (round 14, P2-6 round 3): a host serving one account never writes in another account's directory.
