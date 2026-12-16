@@ -137,6 +137,20 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     expect(tier(title)).toEqual([15, 20, '600']);
   });
 
+  it('the last Me row scrolls fully above the floating tab bar at 348×694', async () => {
+    await page.viewport(348, 694);
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    harness.container.setAttribute('data-phone-shell', '');
+    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, { auth: user, contacts: {} });
+    const list = harness.container.querySelector<HTMLElement>('.gg-settings-nav-scroll')!;
+    const about = harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-about"]')!;
+    list.scrollTop = list.scrollHeight;
+    // The tab bar sits 8px above the bottom edge (phone-look.css [data-phone-tabbar]); no safe-area inset in the browser.
+    const style = getComputedStyle(harness.container);
+    const tabBarTop = window.innerHeight - Number.parseFloat(style.getPropertyValue('--phone-nav-height')) - 8;
+    expect(about.getBoundingClientRect().bottom).toBeLessThanOrEqual(tabBarTop);
+  });
+
   it('returning from a phone settings detail keeps the list at its last visible section', async () => {
     await page.viewport(360, 568);
     harness.container.style.cssText = 'position:fixed;inset:0;display:flex';

@@ -40,6 +40,8 @@
   top: calc(var(--phone-nav-viewport-height, 100lvh) - var(--phone-nav-height) - 8px - env(safe-area-inset-bottom));
   height: var(--phone-nav-height);
 }
+/* Every list that scrolls under the tab bar ends with this clearance, so its last row can scroll clear of the bar. */
+[data-phone-shell] [data-phone-nav-clearance] { padding-bottom: var(--phone-nav-clearance); }
 [data-phone-shell] :is(.gg-phone-nav-destinations, .gg-phone-nav-search) {
   background: var(--phone-glass);
   box-shadow: var(--phone-glass-shadow);
@@ -117,7 +119,6 @@
   line-height: var(--phone-meta-line);
   font-variant-numeric: tabular-nums;
 }
-[data-phone-shell] [data-phone-root-list='contacts'] .gg-partners-scroll { padding-bottom: var(--phone-nav-clearance); }
 
 [data-phone-shell] [data-slot='search-field'] {
   padding-inline: var(--spacing-sm);

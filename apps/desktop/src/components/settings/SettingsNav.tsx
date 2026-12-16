@@ -226,7 +226,7 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
           </div>
         )}
 
-        <div ref={scrollRef} className="gg-settings-nav-scroll" role="navigation" aria-label={navTitle}>
+        <div ref={scrollRef} className="gg-settings-nav-scroll" role="navigation" aria-label={navTitle} data-phone-nav-clearance={mobile ? "" : undefined}>
           {navGroups.map((group) => {
             const caption = captionFor(group.id)
             return (

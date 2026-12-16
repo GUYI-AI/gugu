@@ -203,7 +203,6 @@
 [data-phone-shell] .gg-pane-actions [data-notification-slot='toggle'] [data-on]::before {
   background: linear-gradient(var(--phone-select), var(--phone-select)), var(--phone-header-glass);
 }
-[data-phone-shell] [data-notification-scroll] { padding-bottom: var(--phone-nav-clearance); }
 :root[data-phone-root] :is(.gg-phone-plus-menu, .gg-phone-filter-menu) {
   padding: 8px;
   border-radius: 24px;
