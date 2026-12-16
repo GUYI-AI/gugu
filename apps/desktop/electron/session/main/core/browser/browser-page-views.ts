@@ -69,8 +69,8 @@ async function preparePage(browserId: string, page: PageTarget, signal: AbortSig
     if (previous.url !== current.url) emit('did-navigate', { url: current.url });
     if (previous.title !== current.title) emit('page-title-updated', { title: current.title });
     if (previous.isLoading !== current.isLoading) {
-      emit(current.isLoading ? 'did-start-loading' : 'did-stop-loading');
       if (!current.isLoading) emit('dom-ready');
+      emit(current.isLoading ? 'did-start-loading' : 'did-stop-loading');
     }
     previous = current;
   });
