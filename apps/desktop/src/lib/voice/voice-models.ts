@@ -1,3 +1,4 @@
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { replica } from '@/lib/replica'
 import { getRendererSession } from '@/lib/sessionPublication'
 import { createVoiceAccess, DeviceFreeCreditsFullError, gatewayVoiceInvoke, VoiceAccessError, type VoiceAccess, type VoiceAccessInvoke } from './voice-access'
@@ -36,7 +37,8 @@ export function chooseVoiceModel(list: VoiceModelList, picked: string | null): s
 export const voiceModels = replica({
   name: 'voiceModels',
   scope: 'account',
-  read: () => fetchVoiceModels(),
+  // Voice runs on the official model service: an installation without it offers no voice model.
+  read: async () => (await capabilityOffered('platform_models') ? fetchVoiceModels() : { models: [], default: null }),
   fresh: 10 * 60_000,
 })
 

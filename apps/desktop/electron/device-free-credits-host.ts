@@ -1,7 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { join } from 'path'
 import { resolveMachineHardwareId, type RuntimeAuthProvider } from '@gugu/core'
-import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { claimDeviceFreeCredits, readDeviceClaimStatus } from '../shared/device-free-credits'
 import { fileDeviceClaimStore } from './device-free-credits'
 import { createLogger } from './lib/logger'
@@ -11,10 +11,11 @@ export function registerDeviceFreeCreditsHost(currentAuthProvider: () => Runtime
   // 免费额度跟设备走(官方会员口径):owner 确立时认领一次,结果记在本机;失败静默,下次启动再试。
   const deviceClaimStore = () => fileDeviceClaimStore(join(app.getPath('userData'), 'device-free-credits.json'))
   async function claimFreeCreditsForOwner(provider: RuntimeAuthProvider, ownerUserId: string): Promise<void> {
-    if (!officialServicesEnabled()) return
+    const log = createLogger('billing/device-claim')
+    // Claimed again on the next start when the installation cannot be read now.
+    if (!await capabilityOffered('billing').catch((error) => { log.warn({ err: error }, 'capabilities() unreadable; claim deferred'); return false })) return
     const auth = await provider.getAuth().catch(() => null)
     if (!auth || auth.userId !== ownerUserId) return
-    const log = createLogger('billing/device-claim')
     const status = await claimDeviceFreeCredits({
       machineId: resolveMachineHardwareId,
       claim: async (accessToken, deviceHash) => {

@@ -1,6 +1,7 @@
 import { registerPasswordBetaTools } from './mcp/password-beta-tools'
 import { guguMcpToolScope } from './mcp/password-native-identity'
 import { isTeamReadTool, teamCatalogTools } from './mcp/gugu-team-tools'
+import { hasCapability } from '@gugu/core/cloud/optionalServices'
 import { registerGuguActivityTools } from './mcp/gugu-activity-tool'
 import type { ProjectFileMessage, ProjectFileReplacement, SelectedProjectFile } from './projectFilePublication'
 import type { createAttachmentUploadHost } from './attachmentUploadHost'
@@ -378,6 +379,7 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
     const context = getContext()
     const agentUserId = context.kind === 'social' ? context.agentId : undefined
     const team = context.kind === 'social' && context.forkOf === undefined && context.getTeamReadAuth
+      && hasCapability('team_org') && hasCapability('billing')
       ? (requested?: string) => teamCatalogTools({ supabaseUrl: context.supabaseUrl, anonKey: context.anonKey,
           getAuth: context.getTeamReadAuth!, signal: grantSignal }, requested)
       : null

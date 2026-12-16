@@ -1,15 +1,12 @@
 // @vitest-environment jsdom
 import { act } from 'react'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n, setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import '../../../../apps/desktop/src/i18n/registerContactsCatalog'
 import { createNode, createReactHarness } from '../../../support/testHarness'
 import { freshReplicaAccount } from '../../../support/replicaAccount'
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 
-vi.mock('@gugu/core/cloud/optionalServices', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@gugu/core/cloud/optionalServices')>(),
-  officialServicesEnabled: () => false,
-}))
 
 const poster = vi.hoisted(() => vi.fn(async (_options: Record<string, unknown>) => ({ toDataURL: () => 'data:image/png;base64,cG9zdGVy' })))
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(async () => 'data:image/png;base64,cXI=') } }))
@@ -21,19 +18,18 @@ let SharePosterDialog: typeof import('../../../../apps/desktop/src/components/Sh
 let PersonalSharePreview: typeof import('../../../../apps/desktop/src/components/referralPreview/ReferralPreview')['PersonalSharePreview']
 let harness: ReturnType<typeof createReactHarness>
 beforeAll(async () => {
-  vi.stubEnv('VITE_GUGU_CLOUD_COMPUTER_ENABLED', 'false')
-  vi.stubEnv('VITE_GUGU_PLATFORM_MODELS_ENABLED', 'false')
-  ;({ SharePosterDialog } = await import('../../../../apps/desktop/src/components/SharePosterDialog'))
+  ({ SharePosterDialog } = await import('../../../../apps/desktop/src/components/SharePosterDialog'))
   ;({ PersonalSharePreview } = await import('../../../../apps/desktop/src/components/referralPreview/ReferralPreview'))
 })
 beforeEach(async () => {
+  // A community installation: capabilities() answers none.
+  resetInstallationCapabilitiesForTest({ release: '20261215190000', capabilities: new Set() })
   await freshReplicaAccount('owner')
 
   poster.mockClear(); harness = createReactHarness()
   await act(async () => { setLocalePreference('zh-CN'); await i18n.changeLanguage('zh-CN') })
 })
 afterEach(() => harness.cleanup())
-afterAll(() => vi.unstubAllEnvs())
 
 describe('default sharing on an installation without official services', () => {
   for (const surface of ['default share', 'personal card fallback'] as const) {

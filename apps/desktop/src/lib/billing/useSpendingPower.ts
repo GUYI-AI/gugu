@@ -7,6 +7,7 @@
 // 用 0 之类的假数字顶上。
 import { useMemo, useSyncExternalStore } from 'react'
 import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
+import { useCapability } from '../installationCapabilities'
 import { deriveSpendingPower, quotaSpendWindows, type SpendingPower } from '@gugu/core/billing'
 import { link } from '../connection/link'
 import { listenAccount } from '../connection'
@@ -144,7 +145,7 @@ export function refreshSpendingPower(): Promise<void> {
 }
 
 export function useSpendingPower(user: { id: string } | null): SpendingSnapshot {
-  const userId = officialServicesEnabled() ? user?.id ?? null : null
+  const userId = useCapability('billing') ? user?.id ?? null : null
   const reading = useReplica(creditAccount, userId ? [] : null)
   // The snapshot holds words in the app's language (membershipError): redrawn when the language changes.
   const { resolvedLocale } = useLocale()

@@ -1,3 +1,4 @@
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { createHash } from 'node:crypto'
 import type { RuntimeAuth } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
@@ -64,6 +65,7 @@ export function assertTeamTaskSession(auth: RuntimeAuth, expected?: TeamTaskIden
 
 type TeamFetch = (url: string, init: RequestInit) => Promise<Response>
 export async function readTeamModelContext(auth: RuntimeAuth, fetchImpl: TeamFetch) {
+  if (!await capabilityOffered('billing')) throw new TeamFundingError('billing_unavailable')
   const response = await fetchImpl(`${getSupabaseUrl().replace(/\/$/, '')}/functions/v1/team-billing?action=context`, {
     method: 'GET', headers: { apikey: getSupabaseAnonKey(), Authorization: `Bearer ${auth.accessToken}` }, signal: AbortSignal.timeout(15_000),
   })

@@ -5,7 +5,8 @@ import { Sheet } from '@/components/ui/Sheet'
 import { BarChart3, ChevronDown, ChevronRight, ChevronUp, Info, Users, WalletCards } from '@/lib/icons'
 import { useReplica, valueOf } from '@/lib/replica'
 import { useTeamSession } from './context'
-import { teamSectionLabel, type TeamSection } from './navigation'
+import { teamSectionLabel, teamSectionOpen, type TeamSection } from './navigation'
+import { useCapability } from '@/lib/installationCapabilities'
 import { teamDepartments } from './replicas'
 
 const PAGES = [
@@ -18,13 +19,15 @@ const PULL = 24
 
 /** The team at the foot of its organization: tap it or pull it up for the team's other pages. */
 export function TeamPhoneNavigation({ admin, select }: { admin: boolean; select: (page: TeamSection) => void }) {
-  const { t } = useTranslation('team'), [open, setOpen] = useState(false)
+  const { t } = useTranslation('team'), [open, setOpen] = useState(false), billing = useCapability('billing')
+  const groups = PAGES.map(group => ({ ...group, pages: group.pages.filter(page => teamSectionOpen(page.section, admin, billing)) }))
+    .filter(group => group.pages.length > 0)
   return <>
     <TeamPhoneHead open={false} toggle={() => setOpen(true)} />
     {open && <Sheet ariaLabel={t('otherPages')} onClose={() => setOpen(false)} mobileFitContent mobileHeight="74dvh" dimNested focusFrame>
       <div className="gg-team-phone-pages">
         <TeamPhoneHead open toggle={() => setOpen(false)} />
-        <nav aria-label={t('otherPages')}>{PAGES.filter(group => admin || group.label !== 'management').map(group => <section key={group.label}>
+        <nav aria-label={t('otherPages')}>{groups.map(group => <section key={group.label}>
           <h3>{t(group.label)}</h3>
           {group.pages.map(page => <Button key={page.section} variant="ghost" onClick={() => select(page.section)}>
             <page.icon size={20} /><span>{t(teamSectionLabel(page.section))}</span><ChevronRight size={16} />

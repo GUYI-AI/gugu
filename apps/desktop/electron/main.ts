@@ -113,6 +113,7 @@ import {
 } from '@gugu/core'
 import { createDeviceSelfHost } from './device-self-host'
 import { registerTeamPaymentHost } from './team-payment-host'
+import { startInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
 import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
 import { isOwnPage, registerAuxWindowShow } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
@@ -491,6 +492,10 @@ bindElectronSupabaseAuth(async (forceRefresh) =>
   (await readAuth({ forceRefresh }))?.accessToken ?? null)
 const questionCardSync = startDesktopQuestionCardSync(readAuth)
 void app.whenReady().then(() => questionCardSync.wake())
+// The installation's optional services (official models, hosting, billing): read once, retried until answered.
+const capabilitiesLogger = createLogger('installation-capabilities')
+void app.whenReady().then(() => startInstallationCapabilities(error =>
+  capabilitiesLogger.error({ err: error }, 'capabilities() unreadable; optional services stay hidden, retrying')))
 app.once('will-quit', questionCardSync.stop)
 
 const stableMcpPersistence = createSessionMcpPersistence({

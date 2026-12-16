@@ -18,7 +18,7 @@ import { Unknown } from '../ui/Unknown'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import '../../i18n/registerMainCatalog'
 import { rendererLogger } from '../../lib/log'
-import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
+import { useCapability } from '../../lib/installationCapabilities'
 import { GuguSubscriptionRow } from '../../session/renderer/features/settings/subscriptions/GuguSubscriptionRow'
 import { AccountLoginMethods } from './AccountLoginMethods'
 import { PasswordRecoveryGroup } from '../password/PasswordRecovery'
@@ -56,6 +56,8 @@ function AccountBioField({ mobile, value, placeholder, onChange, onKeyDown }: {
 }
 
 export function AccountSection({ user, updateUser, logout, mobile = false }: AccountSectionProps) {
+  const billing = useCapability('billing')
+  const teamOrg = useCapability('team_org')
   const { t } = useTranslation('settings')
   const { t: tMain } = useTranslation('main')
   const { t: tTeam } = useTranslation('team')
@@ -285,9 +287,9 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
       <ReferralAccountPreview />
     </>}
 
-    {mobile && !teamAccount && officialServicesEnabled() && <GuguSubscriptionRow />}
+    {mobile && !teamAccount && billing && <GuguSubscriptionRow />}
 
-    {user && officialServicesEnabled() && <AccountIdentityMigration key={`${user.id}:${user.accountKind}`} user={user} />}
+    {user && teamOrg && <AccountIdentityMigration key={`${user.id}:${user.accountKind}`} user={user} />}
 
     {/* Account-wide action stays below the editor and its save feedback. */}
     <SettingsGroup

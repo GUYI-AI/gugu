@@ -1,18 +1,30 @@
-# Optional official service providers
+# Optional official services
 
-Supabase identity, messages, device permissions and the local agent runtime are separate from the optional official hosting and model providers.
+Supabase identity, messages, device permissions and the local agent runtime are the community core. Official hosting,
+official models, billing, team organization and mobile push are optional services an installation may or may not run.
 
-For a community backend that does not deploy either provider, set these values in its selected `.envs/<target>.env` before building:
+The client does not decide this at build time. At startup each process (Electron main and every renderer window) reads
+`public.capabilities()` from the backend it is connected to. The answer names the services the installation offers:
 
-```dotenv
-GUGU_CLOUD_COMPUTER_ENABLED=false
-GUGU_PLATFORM_MODELS_ENABLED=false
+```json
+{ "release": "20261215190000", "capabilities": ["billing", "platform_models", "cloud_computer", "..."] }
 ```
 
-The hosting and model switches are independent. A local assistant can use an enabled official model provider, and the hosting switch does not grant access to resources or membership. The server remains authoritative for all paid access.
+A community installation answers no capabilities, so every entry below is absent rather than failing when used.
 
-An explicitly disabled hosting provider has no client endpoint, even if a Supabase URL or hosting override URL is present. Local assistant setup skips the hosting membership query. An explicitly disabled model provider does not fetch an official catalog, and local assistant creation leaves model selection to the configured harness.
+| Capability | What the client shows or calls only when it is offered |
+|---|---|
+| `platform_models` | Official model catalog and credentials, voice input, account tools |
+| `cloud_computer` | Cloud computer and platform-held connection credentials |
+| `billing` | Membership, credits and usage, referral prompts, device free credits, team credits and top-up, team model funding |
+| `team_org` | Account migration into a team; team read tools for agents (also need `billing`) |
+| `mobile_push` | iOS and Android push registration |
 
-The values accept `true` and `false`; invalid nonempty values fail. Unset values retain existing official-build behavior. Vite bakes the values into the renderer and main/server bundles; Node source runs can read their `GUGU_*` environment values. Renderer source environments may supply the corresponding `VITE_GUGU_*` values.
+Code reads capabilities through `packages/core/src/cloud/optionalServices.ts`: `useCapability(name)` in React
+(`apps/desktop/src/lib/installationCapabilities.ts`), `capabilityOffered(name)` on async paths, `hasCapability(name)` on
+sync paths. Until the first answer arrives nothing optional is offered; a failed read is logged and retried, never guessed.
 
-Disabling a provider is configuration, not error handling. A configured provider's network, authentication or entitlement failure still surfaces as a failure. This document covers provider selection; it does not replace installation of the community database schema, storage or a working local harness with its own credentials.
+Every call to an Edge Function that the community backend does not ship must pass one of these checks;
+`tests/unit/core/optionalServiceGates.test.ts` enforces that for the list of official-only functions.
+
+Feature names decide visibility only. The server still checks every operation and remains authoritative for paid access.
