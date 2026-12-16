@@ -1,0 +1,5 @@
+# Gugu Hans
+
+Gugu Hans is the app's bundled proportional Chinese face. The main and task renderers import the same CSS. Vite emits the three WOFF2 files as regular local assets; Capacitor copies the reachable faces and both notices, and desktop packages include the renderer distribution. Only glyphs used by the page load a shard. Latin letters, digits, emoji and monospace faces keep their existing stacks.
+
+The common and rare shards are derived from the pinned [Noto Sans SC](https://github.com/google/fonts/tree/a85815a42757630ce188fdad368c2dfc444d4773/ofl/notosanssc) variable face. The extended shard uses the pinned [Noto Sans CJK SC](https://github.com/notofonts/noto-cjk/tree/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans) variable face and adds only previously uncovered Han, including U+20BB7. All three are renamed derivatives, have disjoint ranges, support weights 100–900 and cover 30,290 Han characters plus 137 punctuation characters in total. Unsupported Han and variation sequences still fall back. The two adjacent build manifests record inputs, output sizes and hashes. Unmodified SIL OFL 1.1 notices are distributed in `public/fonts/gugu-hans`.

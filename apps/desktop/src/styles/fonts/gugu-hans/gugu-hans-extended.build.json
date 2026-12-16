@@ -1,0 +1,27 @@
+{
+  "source": "https://github.com/notofonts/noto-cjk/tree/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans",
+  "source_sha256": "990c807e79c25662a5a9ecf7f971baeb2bf2eab9a559e5ecf15cdfdb8561d21f",
+  "source_bytes": 36144788,
+  "han_in_pancjk_font": 30290,
+  "extra_han": 2389,
+  "u20bb7_pan_cjk": true,
+  "u20bb7_extra": true,
+  "unicode_classification": "16.0.0",
+  "license_sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+  "source_axes": [
+    [
+      "wght",
+      100.0,
+      100.0,
+      900.0
+    ]
+  ],
+  "filename": "gugu-hans-extended.woff2",
+  "woff2_bytes": 830720,
+  "woff2_sha256": "dbd1b23da38a9c93932a7b41cbd67f78d6a33a9b8bdc243c79cb8c4f8a66f2f5",
+  "unicode_range_entries": 1721,
+  "css_bytes": 15662,
+  "combined_cmap": 30427,
+  "font_family": "Gugu Hans",
+  "postscript_name": "GuguHans-Extended"
+}

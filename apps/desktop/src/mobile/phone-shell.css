@@ -22,7 +22,7 @@
 
 /* The signed chat uses the CJK fallbacks before the generic system face. Keep other phone pages and desktop unchanged. */
 [data-phone-chat-surface] {
-  --font-sans: -apple-system, "PingFang SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-sans: "Gugu Hans", -apple-system, "PingFang SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
   font-family: var(--font-sans);
 }
 

@@ -1,4 +1,5 @@
 @import '../../styles/tailwind.css';
+@import '../../styles/fonts/gugu-hans/gugu-hans.font-face.css';
 @import 'tw-animate-css';
 @import '@xterm/xterm/css/xterm.css';
 
@@ -852,7 +853,7 @@
   --em-primary-button-border: var(--primary);
 
   /* ── Typography → gugu 正文字体(#7333 起系统字体;下文说的 Sora 即这条正文栈) (#2220 后续:「缺乏精致感,没在一套设计语言上」) ───────── */
-  --em-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', sans-serif; /* #7333 与 tokens.css --font-family-system 同一条栈 */
+  --em-font-sans: 'Gugu Hans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', sans-serif; /* #7333 与 tokens.css --font-family-system 同一条栈 */
   /* 会话页原本只在 :root 声明 --em-font-mono(shadow 树里 :root 不生效的同一个坑,见上),
      从没在 .emlight/.emdark 这类真能命中挂载元素的地方重声明过——意味着这条 mono 桥接前,
      var(--em-font-mono) 在 shadow 树内本就是 undefined,not 我们改坏的。显式重声明,保
@@ -946,7 +947,7 @@
      (chat-root 的 themeVars),行内声明压过这里的类选择器 ⇒ transcript 内部读的是那一份。
      这两行管的是 transcript 根之外、但仍吃 chat-ui 样式的节点(portal 出去的浮层等)。
      两处必须同一套字体,否则 pretext 离屏测的字形和浏览器画的不是同一张脸。 */
-  --chat-font-sans: var(--font-family-system, 'Sora', -apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif);
+  --chat-font-sans: var(--font-family-system, 'Gugu Hans', 'Sora', -apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif);
   --chat-font-mono: var(
     --font-family-mono,
     'JetBrains Mono Variable',

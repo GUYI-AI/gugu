@@ -289,7 +289,7 @@ it('uses the signed phone chat font fallback order without changing the surround
   const shell = host.querySelector('[data-phone-shell]')!
   const surface = host.querySelector('[data-chat-surface]')!
   const time = surface.querySelector('.msg-time')!
-  const signed = '-apple-system, "PingFang SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif'
+  const signed = '"Gugu Hans", -apple-system, "PingFang SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif'
   expect(getComputedStyle(surface).fontFamily).toBe(signed)
   expect(getComputedStyle(time).fontFamily).toBe(signed)
   expect(getComputedStyle(shell).fontFamily).not.toBe(signed)
