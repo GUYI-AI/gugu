@@ -343,6 +343,26 @@ it('releases failed background checks for an explicit retry without another auto
   expect(await scanCodexTaskImport()).toMatchObject({ rows: [], pending: 0 });
 });
 
+it('exposes only the failed batch and keeps verifying the remaining cold claims', async () => {
+  for (let n = 2; n <= 17; n++) {
+    await record(host.source, '00000000-0000-4000-8000-' + String(n).padStart(12, '0'));
+  }
+  const originals = (await scanCodexTaskImport()).rows;
+  expect(originals).toHaveLength(17);
+  const imported = await importCodexTasks(originals);
+  expect(imported.items.every(item => item.status === 'imported')).toBe(true);
+  for (const row of originals) await ledger.delOrThrow('files:' + row.id);
+  host.emit.mockClear();
+  host.onPublication = async () => { throw new Error('First worker exited before replying'); };
+  expect(await scanCodexTaskImport()).toMatchObject({ rows: [], pending: 17 });
+  await vi.waitFor(() => expect(host.emit).toHaveBeenCalled(), { timeout: 5000 });
+  const after = await scanCodexTaskImport();
+  expect(after.pending).toBe(0);
+  expect(after.rows.map(row => row.id)).toEqual(originals.slice(0, 16).map(row => row.id));
+  expect(after.rows.every(row => row.manualOnly)).toBe(true);
+  expect(await ledger.get('files:' + originals[16].id)).toHaveProperty('files');
+});
+
 it('keeps the verified file identities until the selected file changes', async () => {
   await pick();
   host.checks.mockClear();

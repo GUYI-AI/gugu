@@ -156,18 +156,22 @@ async function verifyClaims(root: string, originalRoot: string, group: ClaimChec
   }
 }
 
-/** Resolve the entire queue on failure too. A manual retry checks just the requested files. */
+/** A failed batch becomes available for manual retry without releasing unrelated claims. */
 function scheduleChecks(root: string, originalRoot: string, queue: ClaimCheck[]) {
   if (!queue.length) return;
   setImmediate(async () => {
     try {
       for (let i = 0; i < queue.length; i += 16) {
         const batch = queue.slice(i, i + 16).filter(queued);
-        if (batch.length) await verifyClaims(root, originalRoot, batch, shutdown.signal, true);
+        if (!batch.length) continue;
+        try {
+          await verifyClaims(root, originalRoot, batch, shutdown.signal, true);
+        } catch (error) {
+          if (shutdown.signal.aborted) return;
+          for (const item of batch.filter(queued)) remember(item, 'failed');
+          log.warn('[codex-task-import] Background verification failed', { error });
+        }
       }
-    } catch (error) {
-      for (const item of queue.filter(queued)) remember(item, 'failed');
-      if (!shutdown.signal.aborted) log.warn('[codex-task-import] Background verification failed', { error });
     } finally {
       for (const item of queue) {
         const state = checksByClaim.get(keyOf(item));
