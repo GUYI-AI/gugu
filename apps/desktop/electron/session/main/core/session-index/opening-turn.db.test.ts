@@ -15,6 +15,10 @@ import { matchSessionTurns } from '../search/session-turn-matches';
 import { ensureJournal, journalCommittedTurn, journalLocator } from '../sessions/session-journal';
 import { followSessionIndex, prepareSessionIndex, sessionIndexed, stopSessionIndex } from './session-index';
 import { sessionIndexPath } from './store';
+import { setAccountDirectoryLock } from '@main/db/session-data-dir';
+
+// Session data opens under its directory's lock (session-data-dir.ts); this file is the only process that opens it.
+setAccountDirectoryLock(() => true, () => {});
 
 let root: string;
 let fixture: Awaited<ReturnType<typeof openFixture>>;

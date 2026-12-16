@@ -11,6 +11,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { readSharedUserDataPointer } from '../../foundation/shared-user-data'
+import { isAccountSessionDir } from '../../../shared/session-layout'
+import { deviceKind } from '../../../shared/device-kind'
 
 let cachedUserData: string | null = null
 /** 上一次解析走的是哪条分支 —— 供启动时打一行,「为什么还是两份数据」才查得出来。 */
@@ -28,21 +30,30 @@ let userDataOrigin = 'unresolved'
  */
 function userDataDir(): string {
   if (cachedUserData === null) {
+    let dir: string
     const configured = process.env.GUGU_TASK_HOST_USER_DATA?.trim()
     if (configured) {
-      cachedUserData = configured
+      dir = configured
       userDataOrigin = 'GUGU_TASK_HOST_USER_DATA'
     } else {
       const shared = readSharedUserDataPointer()
       if (shared) {
-        cachedUserData = shared
+        dir = shared
         userDataOrigin = 'desktop-pointer'
       } else {
-        cachedUserData = path.join(os.homedir(), '.gugu-task-host')
+        dir = path.join(os.homedir(), '.gugu-task-host')
         userDataOrigin = 'standalone-default'
       }
     }
-    fs.mkdirSync(cachedUserData, { recursive: true })
+    // A process serving a desktop account writes only in that account's directory, and only once the window made it
+    // (session-data-dir.ts makeAccountDirectory); it never makes it, nor writes in another account's. Kept only once
+    // judged, so no later caller gets a directory that was refused.
+    const served = process.env.GUGU_SERVER_ACCOUNT
+    if (served && deviceKind() === 'desktop') {
+      if (!isAccountSessionDir(path.resolve(dir), served)) throw new Error(`A process serving ${served} runs in that account's directory, not ${dir}`)
+      if (!fs.existsSync(dir)) throw new Error(`The account's directory ${dir} was not made by the window; a process serving it never makes it`)
+    } else fs.mkdirSync(dir, { recursive: true })
+    cachedUserData = dir
   }
   return cachedUserData
 }
