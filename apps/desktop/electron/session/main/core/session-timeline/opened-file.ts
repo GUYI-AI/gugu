@@ -1,3 +1,4 @@
+import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import {
   OPENED_FILE_MAX_BYTES,
@@ -26,7 +27,8 @@ export class OpenedFileError extends Error {
 /** 读一段。`length` 超过一块按一块读;读到文件尾就短。 */
 export async function readOpenedFileChunk(path: string, offset: number, length: number): Promise<SessionpageOpenedFileChunk> {
   // The size and etag are of the file the bytes come from: both from one handle, not a second look up of the path.
-  const handle = await open(path, 'r').catch((error: NodeJS.ErrnoException) => {
+  // Non-blocking: a named pipe opens at once (and is told by its stat below) instead of waiting for a writer.
+  const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') throw new OpenedFileError('file_missing', `文件已经不在了:${path}`);
     // A directory opens on POSIX (and is told by its stat below) but not on Windows.
     if (error.code === 'EISDIR') throw new OpenedFileError('not_a_file', `不是一个文件:${path}`);

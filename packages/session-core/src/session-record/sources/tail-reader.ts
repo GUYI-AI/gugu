@@ -1,5 +1,5 @@
 import { open, stat, type FileHandle } from 'node:fs/promises';
-import { createReadStream, watch, type FSWatcher, type ReadStream, type Stats } from 'node:fs';
+import { constants, createReadStream, watch, type FSWatcher, type ReadStream, type Stats } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { createZstdDecompress } from 'node:zlib';
 import { zstdFrames } from './zstd-frames';
@@ -7,6 +7,9 @@ import { openWindowByteSource } from '../window-cache/file-source';
 
 import type { RecordSourceWarn } from './shared';
 import { JsonlLines, type LineSink } from './jsonl-lines';
+
+/** Opened for reading without waiting: a named pipe at the path opens at once rather than holding a thread for a writer. */
+const READ_NOW = constants.O_RDONLY | constants.O_NONBLOCK;
 
 type TailRestartReason = 'source_replaced' | 'source_unreadable';
 
@@ -132,7 +135,7 @@ export class TailReader {
       return;
     }
     this.lines.reset();
-    const file = await open(this.path, 'r');
+    const file = await open(this.path, READ_NOW);
     let decoded = 0n;
     try {
       const { size } = await file.stat();
@@ -296,7 +299,7 @@ export class TailReader {
     // through, never from a second look up of the path, which a rename between the two would point at another file.
     let handle;
     try {
-      handle = await open(this.path, 'r');
+      handle = await open(this.path, READ_NOW);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code !== 'ENOENT') throw error;
