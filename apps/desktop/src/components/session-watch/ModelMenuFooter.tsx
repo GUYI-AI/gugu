@@ -15,10 +15,13 @@ import { translateSessionMessage } from '@renderer/localization/locale-store'
 export function ModelMenuFooter({
   lockedModels,
   onLeave,
+  machine,
 }: {
   lockedModels: readonly string[]
   /** 去设置之前先把这张面板收起来,❌ 叠在设置页上面。 */
   onLeave: () => void
+  /** The machine the models run on (null = this computer). */
+  machine: string | null
 }) {
   return (
     <div className="gg-aw-model-footer" data-testid="agent-watch-model-footer">
@@ -30,7 +33,7 @@ export function ModelMenuFooter({
           data-testid="agent-watch-model-manage"
           onClick={() => {
             onLeave()
-            openShellSettings('model')
+            openShellSettings('model', undefined, machine)
           }}
         >
           {translateSessionMessage('composer.manageModels')}

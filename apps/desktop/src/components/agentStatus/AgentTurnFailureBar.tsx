@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { X } from '@/lib/icons'
-import { agentFailureNeedsModelChoice } from '@gugu/core/shared/agentQuotaReason'
+import { agentFailureIsAccountQuota, agentFailureNeedsModelChoice } from '@gugu/core/shared/agentQuotaReason'
 import { TurnFailureCard } from '../chat/TurnFailureCard'
 import { type AgentTurnFailure } from '../../lib/agentTurnFailure'
 import { rendererLogger } from '../../lib/log'
@@ -18,6 +18,10 @@ import { useTranslation } from 'react-i18next'
 import { isMyAgentInUse, useContact } from '../../hooks/useContact'
 import { useAuth } from '../../store/auth'
 import { useChatStore } from '../../store/chatContext'
+import { useDevicesStore } from '../../store/devicesContext'
+import { hasProfile } from '@gugu/core/shared/types/contacts'
+import { agentMachine } from './agentMachine'
+import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { contactOf } from '../../store/sharedGroupAgents'
 import { AgentSettingsModal } from '../agentsettings/AgentSettingsModal'
 import { Button } from '../ui/Button'
@@ -74,6 +78,7 @@ function AgentFailureNotice({ scope, profiles }: { scope: StoredFailureScope; pr
   const { t } = useTranslation('messaging')
   const me = useAuth().user?.id ?? null
   const { identitiesById, profilesById } = useChatStore('identitiesById', 'profilesById')
+  const { devices } = useDevicesStore()
   const mine = (id: string) => isMyAgentInUse(identitiesById[id], profilesById[id], me)
   const stored = useStoredAgentTurnFailure(scope, Object.keys(profiles).filter((id) => profiles[id] && profiles[id].membership !== 'former' && mine(id)))
   const failure = stored.failure
@@ -85,6 +90,12 @@ function AgentFailureNotice({ scope, profiles }: { scope: StoredFailureScope; pr
   const contact = mine(failure.agentUserId) ? contactOf(identitiesById[failure.agentUserId]!, profilesById[failure.agentUserId], undefined, me) : undefined
   const dismiss = () => stored.dismiss(failure.commandId)
   const openModel = !contact ? undefined : () => setModelOpen(true)
+  // An account's limit is lifted by switching accounts, and accounts belong to the machine the agent runs on: the
+  // status opens that machine's Settings › Models and names it, never this computer's.
+  const accountQuota = agentFailureIsAccountQuota(failure.reason)
+  // The profile says where the agent runs; until it is read there is no machine to name or open.
+  const runsOn = contact && hasProfile(contact) && contact.device_id ? agentMachine(contact.device_id, devices) : null
+  const openAccounts = runsOn ? () => openShellSettings('model', undefined, runsOn.machine) : undefined
   return (
     <>
     {agentFailureNeedsModelChoice(failure.reason) ? (
@@ -93,7 +104,8 @@ function AgentFailureNotice({ scope, profiles }: { scope: StoredFailureScope; pr
         displayName={displayName}
         avatar={profile?.avatar ?? null}
         state={t(`agent.turnFailure.state.${failure.reason}`)}
-        onOpenModel={openModel}
+        action={accountQuota ? runsOn?.name ? t('agent.turnFailure.switchAccountOn', { machine: runsOn.name }) : t('agent.turnFailure.switchAccount') : null}
+        onOpenModel={accountQuota ? openAccounts : openModel}
         onDismiss={dismiss}
       />
     ) : (
@@ -111,12 +123,14 @@ function AgentFailureNotice({ scope, profiles }: { scope: StoredFailureScope; pr
 }
 
 // #7685 额度/模型类失败 = agent 的状态，不是一条通知：和运行条同一排、同一种 token 形状（头像 + 名 + 状态词），
-// 不流光；点状态去切模型，关闭沿用同一命令版本的 dismissal。下一次投递成功，它也会自然消失。
-function AgentQuotaStatus({ agentId, displayName: name, avatar, state, onOpenModel, onDismiss }: {
+// 不流光；点状态去切模型（账号额度：去 agent 所在那台机器切换账号，`action` 说在哪台），关闭沿用同一命令版本的
+// dismissal。下一次投递成功，它也会自然消失。
+export function AgentQuotaStatus({ agentId, displayName: name, avatar, state, action, onOpenModel, onDismiss }: {
   agentId: string
   displayName: string
   avatar: string | null
   state: string
+  action?: string | null
   onOpenModel?: () => void
   onDismiss?: () => void
 }) {
@@ -132,11 +146,12 @@ function AgentQuotaStatus({ agentId, displayName: name, avatar, state, onOpenMod
         className="aqs-tok h-auto min-h-0 max-[719px]:min-h-0 border-0 p-0 gap-[7px] font-[inherit] text-[length:inherit] leading-[inherit] text-[var(--muted-fg)] [&:hover:not([data-disabled])]:bg-transparent"
         disabled={!onOpenModel}
         onClick={onOpenModel}
-        aria-label={t('agent.turnFailure.stateAction', { name: displayName, state })}
+        aria-label={action ? t('agent.turnFailure.stateWithAction', { name: displayName, state, action }) : t('agent.turnFailure.stateAction', { name: displayName, state })}
       >
         <Avatar name={displayName} avatarUrl={avatar} seed={agentId} size="xs" isAgent />
         <span className="aqs-nm">{displayName}</span>
         <span className="aqs-state">{state}</span>
+        {action ? <span className="aqs-act" data-testid="agent-quota-action">{action}</span> : null}
       </Button>
       {onDismiss ? <IconButton size="sm" onClick={onDismiss} aria-label={t('common.close')} data-testid="agent-quota-dismiss"><X size={14} aria-hidden /></IconButton> : null}
     </div>
@@ -152,6 +167,8 @@ const QUOTA_STYLE = `
 .aqs-tok[data-disabled]{opacity:1;cursor:default}
 .aqs-nm{color:var(--muted-fg);min-width:0;overflow:hidden;text-overflow:ellipsis}
 .aqs-state{color:var(--warn-fg);font-weight:500;flex-shrink:0}
+.aqs-act{color:var(--muted-fg);flex-shrink:0}
+.aqs-tok:not([data-disabled]):hover .aqs-act{text-decoration:underline;text-underline-offset:2px}
 `
 
 const turnFailureLog = rendererLogger('agent/turn-failure')

@@ -71,6 +71,11 @@ export function agentFailureNeedsModelChoice(reason: AgentFailureReason | null):
   return agentFailureIsQuota(reason) || reason === 'modelUnavailable'
 }
 
+/** A limit on the model account itself: another account on the machine the agent runs on gets past it. */
+export function agentFailureIsAccountQuota(reason: AgentFailureReason | null): boolean {
+  return agentFailureIsQuota(reason) && reason !== 'creditsQuota'
+}
+
 /** A limit on the model account (or the Gugu credits) refused the turn: it says which, and when it resets if known. */
 export function agentFailureIsQuota(reason: AgentFailureReason | null): boolean {
   return reason === 'fiveHourQuota' || reason === 'weeklyQuota' || reason === 'monthlyQuota' || reason === 'creditsQuota' || reason === 'quota'

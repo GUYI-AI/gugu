@@ -156,6 +156,9 @@ export default {
         "modelUnavailable": "model unavailable"
       },
       "stateAction": "{{name}}: {{state}}. Click to change model",
+      "stateWithAction": "{{name}}: {{state}}. {{action}}",
+      "switchAccount": "Switch account",
+      "switchAccountOn": "Switch account on {{machine}}",
       "authentication": "The model service refused authorization for this reply.",
       "network": "The connection to the model service was interrupted; this reply could not be completed.",
       "fiveHourQuota": "5-hour usage limit reached. This account cannot reply right now.",
