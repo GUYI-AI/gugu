@@ -18,9 +18,5 @@
   [
     "packages/session-core/src/session-record/sources/tail-reader.ts:createReadStream:bbfc927fa1827fc51a65143a34424062029d082ff4aeb44adb934f37c1ba67f0",
     1
-  ],
-  [
-    "packages/session-core/src/session-record/sources/tail-reader.ts:read-loop-to-eof:12bd3a4059030766c9f35fd8f9a70e136f9cb3e0b70b9cfef7ce4233abb30505",
-    1
   ]
 ]

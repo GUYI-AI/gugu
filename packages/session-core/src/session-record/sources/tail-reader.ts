@@ -1,5 +1,5 @@
-import { open, stat } from 'node:fs/promises';
-import { createReadStream, watch, type FSWatcher, type ReadStream, type Stats } from 'node:fs';
+import { open, stat, type FileHandle } from 'node:fs/promises';
+import { constants, createReadStream, watch, type FSWatcher, type ReadStream, type Stats } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { createZstdDecompress } from 'node:zlib';
 import { zstdFrames } from './zstd-frames';
@@ -7,6 +7,11 @@ import { openWindowByteSource } from '../window-cache/file-source';
 
 import type { RecordSourceWarn } from './shared';
 import { JsonlLines, type LineSink } from './jsonl-lines';
+
+/** Opened for reading without waiting: a named pipe at the path opens at once rather than holding a thread for a writer. */
+const READ_NOW = constants.O_RDONLY | constants.O_NONBLOCK;
+/** How much of the file one read takes: its lines are handed on before the next is read, never the whole increment. */
+const SEGMENT_BYTES = 1 << 20;
 
 type TailRestartReason = 'source_replaced' | 'source_unreadable';
 
@@ -246,16 +251,29 @@ export class TailReader {
 
   private async readOnce(): Promise<void> {
     try {
-      // restart 必须在任何一行之前送达，所以先攒着 —— 尾读的增量本来就只有一两块大小。
-      const pending: Array<[string[], number[]]> = [];
-      const restart = await this.readInto((lines, offsets) => pending.push([lines, offsets]));
-      // A reader stopped while it read hands nothing over: whoever stopped it reads those lines again.
-      if (this.stopped) return;
-      if (restart) this.events.onRestart(restart);
-      // A batch can stop the reader (a fork read again from the start): the batches after it are read again too.
-      for (const [lines, offsets] of pending) {
+      // restart 在任何一行之前送达:它在打开文件、读第一个字节之前就定了(`look`)。
+      const look = await this.look();
+      if (!look.handle) {
+        if (look.restart && !this.stopped) this.events.onRestart(look.restart);
+        return;
+      }
+      const { handle, size } = look;
+      try {
+        // A reader stopped while it looked hands nothing over: whoever stopped it reads those lines again.
         if (this.stopped) return;
-        this.events.onLines(lines, offsets);
+        if (look.restart) this.events.onRestart(look.restart);
+        let more = true;
+        while (more && !this.stopped) {
+          const batches: Array<[string[], number[]]> = [];
+          more = await this.readSegment(handle, size, (lines, offsets) => batches.push([lines, offsets]));
+          // A batch can stop the reader (a fork read again from the start): the batches after it are read again too.
+          for (const [lines, offsets] of batches) {
+            if (this.stopped) return;
+            this.events.onLines(lines, offsets);
+          }
+        }
+      } finally {
+        await handle.close();
       }
     } catch (error) {
       if (this.pollIntervalMs === 0) throw error; // The external event owner reports this failure.
@@ -289,56 +307,71 @@ export class TailReader {
   }
 
   /**
-   * 读增量到 `sink`。返回非 null 表示这份文件已经不是原来那份了。
+   * 读增量到 `sink`,一段一段地读(`readSegment`)。返回非 null 表示这份文件已经不是原来那份了。
    */
   private async readInto(sink: LineSink): Promise<TailRestartReason | null> {
-    let info;
+    const look = await this.look();
+    if (!look.handle) return look.restart;
     try {
-      info = await stat(this.path);
+      while (await this.readSegment(look.handle, look.size, sink));
+    } finally {
+      await look.handle.close();
+    }
+    return look.restart;
+  }
+
+  /**
+   * The file as it is now, opened: whether it is still the one read (`restart` when not, read again from its start) and
+   * how far it goes. @@@one-file - its identity and size come from the handle the bytes are read through, never from a
+   * second look up of the path, which a rename between the two would point at another file.
+   */
+  private async look(): Promise<{ handle: FileHandle; size: number; restart: TailRestartReason | null } | { handle: null; restart: TailRestartReason | null }> {
+    let handle;
+    try {
+      handle = await open(this.path, READ_NOW);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code !== 'ENOENT') throw error;
       // 只在"从有到无"的那一次报 restart：文件一直不在时反复报会把上层的重载打成死循环。
       if (this.missing || this.offset === 0) {
         this.missing = true;
-        return null;
+        return { handle: null, restart: null };
       }
       this.missing = true;
-      return 'source_unreadable';
+      return { handle: null, restart: 'source_unreadable' };
     }
-
-    let restart: TailRestartReason | null = null;
-    if (this.missing) {
-      restart = 'source_replaced';
-    } else if (this.ino !== null && info.ino !== this.ino) {
-      restart = 'source_replaced';
-    } else if (info.size < this.offset) {
-      // 变短只可能是被截断/重写：已读的偏移量对新内容毫无意义。
-      restart = 'source_replaced';
-    }
-    if (restart) {
-      this.offset = 0;
-      this.lines.reset();
-    }
-    this.missing = false;
-    this.ino = info.ino;
-
-    if (info.size <= this.offset) return restart;
-
-    const handle = await open(this.path, 'r');
     try {
-      const chunkSize = 256 * 1024;
-      const buffer = Buffer.alloc(chunkSize);
-      while (this.offset < info.size) {
-        const want = Math.min(chunkSize, info.size - this.offset);
-        const { bytesRead } = await handle.read(buffer, 0, want, this.offset);
-        if (bytesRead === 0) break;
-        this.offset += bytesRead;
-        this.lines.push(buffer.subarray(0, bytesRead), sink);
+      const info = await handle.stat();
+      let restart: TailRestartReason | null = null;
+      if (this.missing) {
+        restart = 'source_replaced';
+      } else if (this.ino !== null && info.ino !== this.ino) {
+        restart = 'source_replaced';
+      } else if (info.size < this.offset) {
+        // 变短只可能是被截断/重写：已读的偏移量对新内容毫无意义。
+        restart = 'source_replaced';
       }
-    } finally {
+      if (restart) {
+        this.offset = 0;
+        this.lines.reset();
+      }
+      this.missing = false;
+      this.ino = info.ino;
+      return { handle, size: info.size, restart };
+    } catch (error) {
       await handle.close();
+      throw error;
     }
-    return restart;
+  }
+
+  /** One segment (`SEGMENT_BYTES` at most) of what `size` holds past `offset`, its lines to `sink`; whether more is left. */
+  private async readSegment(handle: FileHandle, size: number, sink: LineSink): Promise<boolean> {
+    const want = Math.min(SEGMENT_BYTES, size - this.offset);
+    if (want <= 0) return false;
+    const { bytesRead, buffer } = await handle.read(Buffer.alloc(want), 0, want, this.offset);
+    if (bytesRead === 0) return false;
+    this.offset += bytesRead;
+    this.lines.push(buffer.subarray(0, bytesRead), sink);
+    return this.offset < size;
   }
 }
