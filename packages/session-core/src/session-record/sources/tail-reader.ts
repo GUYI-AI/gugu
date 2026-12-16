@@ -1,4 +1,4 @@
-import { open, stat } from 'node:fs/promises';
+import { open, stat, type FileHandle } from 'node:fs/promises';
 import { createReadStream, watch, type FSWatcher, type ReadStream, type Stats } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { createZstdDecompress } from 'node:zlib';
@@ -292,9 +292,11 @@ export class TailReader {
    * 读增量到 `sink`。返回非 null 表示这份文件已经不是原来那份了。
    */
   private async readInto(sink: LineSink): Promise<TailRestartReason | null> {
-    let info;
+    // @@@one-file - What is read is the file looked at: its identity and size come from the handle the bytes are read
+    // through, never from a second look up of the path, which a rename between the two would point at another file.
+    let handle;
     try {
-      info = await stat(this.path);
+      handle = await open(this.path, 'r');
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code !== 'ENOENT') throw error;
@@ -307,6 +309,15 @@ export class TailReader {
       return 'source_unreadable';
     }
 
+    try {
+      return await this.readFrom(handle, sink);
+    } finally {
+      await handle.close();
+    }
+  }
+
+  private async readFrom(handle: FileHandle, sink: LineSink): Promise<TailRestartReason | null> {
+    const info = await handle.stat();
     let restart: TailRestartReason | null = null;
     if (this.missing) {
       restart = 'source_replaced';
@@ -323,21 +334,14 @@ export class TailReader {
     this.missing = false;
     this.ino = info.ino;
 
-    if (info.size <= this.offset) return restart;
-
-    const handle = await open(this.path, 'r');
-    try {
-      const chunkSize = 256 * 1024;
-      const buffer = Buffer.alloc(chunkSize);
-      while (this.offset < info.size) {
-        const want = Math.min(chunkSize, info.size - this.offset);
-        const { bytesRead } = await handle.read(buffer, 0, want, this.offset);
-        if (bytesRead === 0) break;
-        this.offset += bytesRead;
-        this.lines.push(buffer.subarray(0, bytesRead), sink);
-      }
-    } finally {
-      await handle.close();
+    const chunkSize = 256 * 1024;
+    const buffer = Buffer.alloc(Math.min(chunkSize, Math.max(0, info.size - this.offset)));
+    while (this.offset < info.size) {
+      const want = Math.min(chunkSize, info.size - this.offset);
+      const { bytesRead } = await handle.read(buffer, 0, want, this.offset);
+      if (bytesRead === 0) break;
+      this.offset += bytesRead;
+      this.lines.push(buffer.subarray(0, bytesRead), sink);
     }
     return restart;
   }
