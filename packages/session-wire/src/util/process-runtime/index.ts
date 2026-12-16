@@ -4,6 +4,7 @@ export {
   RUNTIME_SHUTDOWN_SIGNAL,
   forwardRuntimeLogs,
   installProcessCrashGuards,
+  resolveParentPort,
   serveWorkerProcess,
   spawnRuntime,
   workerValidatePolicy,

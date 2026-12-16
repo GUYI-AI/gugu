@@ -615,7 +615,7 @@ export class TurnFold {
 
   /**
    * The turns a fold's checkpoint and its store hold, oldest first, a segment at a time and then the tail: read with
-   * neither source opened, as the fold thread last left them (the index's read).
+   * neither source opened, as the fold process last left them (the index's read).
    */
   static async *readStored(checkpoint: FoldCheckpoint, deps: Pick<TurnFoldDeps, 'sessionId' | 'turnStore' | 'hostTurnEnds'>): AsyncIterable<TranscriptTurn[]> {
     if (checkpoint.version !== FOLD_CHECKPOINT_VERSION) throw new Error(`turn fold: a checkpoint of version ${checkpoint.version} is not this version's`);

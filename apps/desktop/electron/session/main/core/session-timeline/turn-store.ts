@@ -7,7 +7,7 @@ const READ_CHUNK = 1 << 20;
 
 /**
  * A session's stored turns (`TimelineTurnStore`), beside its checkpoint: `<dir>/<generation>/<segment>.jsonl`, one turn
- * or one item's pictures a line. Only the fold thread writes here; a reader (the index worker) may read at any time.
+ * or one item's pictures a line. Only the fold process writes here; a reader (the index worker) may read at any time.
  * @@@segment-lines - a line is there once its newline is: a reader leaves out a last line without one (still being
  * written, or cut by a crash), and the next append removes such a line before it adds its own. Nothing past the
  * checkpoint's count is read, so a line lost that way is folded again.

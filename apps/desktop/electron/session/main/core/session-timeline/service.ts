@@ -495,7 +495,7 @@ export async function revertPointStartedAt(conversationId: string, anchor: strin
  * Every turn of the session's timeline as written by now, oldest first, a page at a time (@@@no-resident-turns): only the
  * page being read is held. `visit` returns false to stop. With `record`: 'no-record' when there is no record to read
  * (a stand-in, a harness without a reader); without it a stand-in's turns are read too. With `slim`: the stored turns
- * as `slimTurn` leaves them (messages whole, other items by their ids), slimmed on the fold thread.
+ * as `slimTurn` leaves them (messages whole, other items by their ids), slimmed in the fold process.
  */
 export async function readTurnPages(conversationId: string, visit: (turns: readonly TranscriptTurn[]) => boolean | void,
   options: { record?: boolean; slim?: boolean } = {}): Promise<'no-record' | undefined> {

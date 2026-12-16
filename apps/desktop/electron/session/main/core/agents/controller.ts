@@ -243,9 +243,12 @@ export const agentsController = createRPCController({
     try {
       const dependencyId = id as DependencyId;
       const previous = await hostDependencyStore.getSelection('local', dependencyId);
+      // 装的就是面板上报出来的那个新版本 —— 同一份检查缓存、同一个源,❌ 让安装那头自己再挑一个「最新」。
+      const version = agentUpdateService.updateTarget(dependencyId, mgr.getHostDependency(dependencyId), registry);
+      if (!version) throw new Error(`The latest version of ${id} is not known yet. Check for updates, then try again.`);
       reportInstallProgress(id, { phase: 'starting', elapsedMs: 0 } as InstallProgressReport);
       const result = await mgr.update(dependencyId, method, {
-        registry, signal: controller.signal,
+        registry, version, signal: controller.signal,
         onProgress: (report) => reportInstallProgress(id, report),
       });
       if (!result.success || !hasManagedCopy(mgr, dependencyId)) return result;
