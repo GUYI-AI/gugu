@@ -230,7 +230,7 @@ class JsonlTailSource<S> {
     const { format, warn } = this;
     const events = this.record.sink;
     const committedLines = this.adapter.committedLines;
-    emitJsonLines(lines, format.name, warn, (entries) => events.onEntries(entries), (record) => format.decode(record, this.record.state),
+    emitJsonLines(lines, format.name, warn, (entries, size) => events.onEntries(entries, size), (record) => format.decode(record, this.record.state),
       file ? (entries, index) => {
         locateImages(entries, lines[index], offsets[index], file);
         if (!committedLines) return;

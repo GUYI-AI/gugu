@@ -123,32 +123,35 @@ function forEachJsonLine(
 const EMIT_CHUNK = 200;
 
 /**
- * 一批 JSONL 行 → 条目，按 `EMIT_CHUNK` 分批交给 `sink`。`decode` 回 null = 坏行。
+ * 一批 JSONL 行 → 条目，按 `EMIT_CHUNK` 分批交给 `sink`，连同它们解自多少字符的行(`size`)。`decode` 回 null = 坏行。
  * `annotate` 拿着这一行的下标看一眼解出来的条目(给工具图记原文位置,见 `locateImages`)。
  */
 export function emitJsonLines(
   lines: string[],
   name: string,
   warn: RecordSourceWarn,
-  sink: (entries: RecordEntry[]) => void,
+  sink: (entries: RecordEntry[], size: number) => void,
   decode: (record: Record<string, unknown>) => RecordEntry[] | null,
   annotate?: (entries: RecordEntry[], index: number) => void,
 ): void {
   let batch: RecordEntry[] = [];
+  let size = 0;
   forEachJsonLine(lines, name, warn, (record, index) => {
     const entries = decode(record);
     if (!entries) return false;
     annotate?.(entries, index);
+    size += lines[index]!.length;
     for (const entry of entries) {
       batch.push(entry);
       if (batch.length >= EMIT_CHUNK) {
-        sink(batch);
+        sink(batch, size);
         batch = [];
+        size = 0;
       }
     }
     return true;
   });
-  if (batch.length > 0) sink(batch);
+  if (batch.length > 0) sink(batch, size);
 }
 
 /** 定位失败一律抛这个：上层要能把「没这份记录」和「解析炸了」分开报给用户。 */

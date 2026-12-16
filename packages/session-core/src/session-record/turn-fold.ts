@@ -140,6 +140,8 @@ const READ_BACK_TRIES = 2;
  * turns not settled yet (the turn in progress, a last turn the other source may still fill in).
  */
 const FAILED_STORE_TURNS = 512;
+/** While the record is first read, settled turns read from this much of it (characters) leave, whole segment or not. */
+const SETTLED_READ_CHARS = 4 << 20;
 /**
  * Record entry keys remembered (`seenKeys`), the newest: a source sends an entry again only near where it reads (a row
  * updated at its watermark, a tail read again), never one far behind it.
@@ -166,6 +168,8 @@ export class TurnFold {
   private journalRevision = 0;
   /** The record is being read for the first time: a turn leaves only once the record has gone past it (`frontier`). */
   private reading = false;
+  /** How much of the record (`onEntries` size) was read since turns last left memory (`settled`). */
+  private readSince = 0;
   /** Both sources being folded again from their start (`refold`); `again`: one started over meanwhile. */
   private restarting: Promise<void> | null = null;
   private again = false;
@@ -302,7 +306,7 @@ export class TurnFold {
 
   private startRecord(record: SessionRecordSource, resume?: SessionRecordResume): Promise<void> {
     return record.start({
-      onEntries: (entries) => { if (record === this.record) this.apply(entries); },
+      onEntries: (entries, size) => { if (record === this.record) this.apply(entries, size); },
       onReset: (reason) => {
         if (record !== this.record || this.disposed) return;
         if (!resume && this.suspended && this.reading) return this.rewind();
@@ -662,8 +666,9 @@ export class TurnFold {
     this.journalImages = new Map(checkpoint.journalImages ?? []);
   }
 
-  private apply(entries: RecordEntry[]): void {
+  private apply(entries: RecordEntry[], size = 0): void {
     if (this.disposed) return;
+    this.readSince += size;
     let changed = false;
     for (const entry of entries) {
       // 去重按 key：同一件事从两个来源各报一次（分叉抄录、轮询重读）也只算一次。
@@ -964,7 +969,8 @@ export class TurnFold {
    * @@@no-resident-turns - a merged turn goes to the store as soon as it has settled, and leaves memory with the
    * record's and the journal's turns it was drawn from: memory keeps the record's turn in progress, and the last turn
    * while the other source may still fill it in (`complete`). The store's last segment is appended to as turns join
-   * it. While the record is first read, only whole segments go (one write each), and the rest once it is read.
+   * it. While the record is first read, only whole segments go (one write each), or what was read from a few MB of it
+   * (`settled`), and the rest once it is read.
    * A turn whose call still runs (a background subagent) goes too, and is parked (`Parked`): the turns after it are not
    * held behind it.
    */
@@ -977,6 +983,7 @@ export class TurnFold {
     const start = this.stored.count;
     const cut = this.settled(value, start);
     if (cut <= 0) return;
+    this.readSince = 0;
     const leaving = value.slice(0, cut);
     const generation = this.stored.generation;
     const origins = this.takeOrigins(leaving.map(({ turn }) => turn));
@@ -1064,7 +1071,8 @@ export class TurnFold {
 
   /**
    * How many merged turns leave now: those settled, and while the record is first read only whole segments of them
-   * (`whole`: they are written, one write a segment).
+   * (`whole`: they are written, one write a segment), unless they were read from more than `SETTLED_READ_CHARS` of it:
+   * a segment of long turns is not held whole until its last turn is read.
    */
   private settled(value: readonly FoldedTurn[], start: number, whole = true): number {
     const history = this.parser.history.length;
@@ -1076,7 +1084,7 @@ export class TurnFold {
       if (cut === value.length - 1 && !this.complete(rows.length > 0, line !== null)) break;
       cut += 1;
     }
-    return whole && this.reading ? Math.floor((start + cut) / TIMELINE_SEGMENT_TURNS) * TIMELINE_SEGMENT_TURNS - start : cut;
+    return whole && this.reading && this.readSince < SETTLED_READ_CHARS ? Math.floor((start + cut) / TIMELINE_SEGMENT_TURNS) * TIMELINE_SEGMENT_TURNS - start : cut;
   }
 
   /** The journal turns that leave with `leaving`: those drawn in them, and a copy that stepped aside before the last. */

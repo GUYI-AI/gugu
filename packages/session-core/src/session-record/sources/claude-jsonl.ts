@@ -354,7 +354,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       Math.max(this.consumedFiles.get(this.reader.currentPath) ?? 0, this.reader.consumedBytes));
     const events = this.events;
     const path = this.reader?.currentPath;
-    emitJsonLines(lines, 'claude', this.warn, (entries) => events.onEntries(entries), (record) => this.decodeLine(record),
+    emitJsonLines(lines, 'claude', this.warn, (entries, size) => events.onEntries(entries, size), (record) => this.decodeLine(record),
       offsets && path ? (entries, index) => locateImages(entries, lines[index], offsets[index], path) : undefined);
     if (!this.reading && this.tree.fresh && !this.again) {
       this.again = this.readAgain(events).catch((error: unknown) => this.warn('重读失败', { path, error: (error as Error).message }))

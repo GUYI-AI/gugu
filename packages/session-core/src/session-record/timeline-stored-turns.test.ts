@@ -21,8 +21,8 @@ afterEach(async () => {
   while (disposers.length > 0) await disposers.pop()?.();
 });
 
-/** Codex rollout lines for turns `from`…`to`, a minute apart, each a prompt, a command and a reply. */
-function turnLines(from: number, to: number): string {
+/** Codex rollout lines for turns `from`…`to`, a minute apart, each a prompt, a command and a reply (`output` long). */
+function turnLines(from: number, to: number, output = 0): string {
   const lines: string[] = [];
   for (let turn = from; turn < to; turn += 1) {
     const at = (second: number) => new Date(START + turn * 60_000 + second * 1000).toISOString();
@@ -31,7 +31,7 @@ function turnLines(from: number, to: number): string {
       line(0, 'event_msg', { type: 'task_started' }),
       line(1, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: `question ${turn}` }] }),
       line(2, 'response_item', { type: 'function_call', name: 'exec_command', call_id: `call-${turn}`, arguments: JSON.stringify({ cmd: `step ${turn}` }) }),
-      line(3, 'response_item', { type: 'function_call_output', call_id: `call-${turn}`, output: `output ${turn}` }),
+      line(3, 'response_item', { type: 'function_call_output', call_id: `call-${turn}`, output: output > 0 ? 'x'.repeat(output) : `output ${turn}` }),
       line(4, 'response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `answer ${turn}` }] }),
       line(5, 'event_msg', { type: 'task_complete' }),
     );
@@ -569,6 +569,30 @@ it('a store write rejected once is written again; one that keeps failing ends th
   expect(fold.lostCount).toBeGreaterThan(0);
   expect(await allPages(failing)).toEqual(expected.slice(fold.lostCount));
   expect(await failing.getSnapshot({ limit: 5000 })).toMatchObject({ hasOlder: false, olderLost: true });
+});
+
+// 12-17 mac1: a 0.96 GB codex record ran out of memory in its first read. Its settled turns left memory only as whole
+// segments (`TIMELINE_SEGMENT_TURNS`), so up to 63 long turns stayed held at once. They leave once what they were read
+// from passes a few MB, whole segment or not.
+it('while the record is first read, long settled turns leave memory by the size read, not only as whole segments', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'stored-turns-'));
+  disposers.push(() => rm(root, { recursive: true, force: true }));
+  const dayDir = join(root, '2026', '06', '18');
+  await mkdir(dayDir, { recursive: true });
+  await writeFile(join(dayDir, `rollout-2026-06-18T07-00-00-${THREAD_ID}.jsonl`), turnLines(0, 40, 1 << 20));
+  const drain = (TurnFold.prototype as unknown as { drain(): void }).drain;
+  let most = 0;
+  (TurnFold.prototype as unknown as { drain(): void }).drain = function (this: TurnFold) {
+    drain.call(this);
+    if ((this as unknown as { reading: boolean }).reading) most = Math.max(most, this.tail().length);
+  };
+  disposers.push(() => { (TurnFold.prototype as unknown as { drain(): void }).drain = drain; });
+  const timeline = await open(root, { store: memoryStore() });
+  const turns = await allPages(timeline);
+  expect(turns.map(({ id }) => id)).toHaveLength(40);
+  // 40 turns of 1 MB each, fewer than a segment: before, all 40 were held until the read ended.
+  expect(most).toBeGreaterThan(0);
+  expect(most).toBeLessThanOrEqual(8);
 });
 
 // A store that keeps failing must not leave the whole session in memory either: past `FAILED_STORE_TURNS` settled turns
