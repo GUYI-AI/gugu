@@ -56,4 +56,4 @@ Community setup disables official cloud hosting, official models and the remote-
 | [gugu](https://github.com/OpenDCAI/gugu) | Desktop client, Android shell, headless server, and shared session, assistant, memory and task-orchestration code |
 | [gugu-supabase](https://github.com/OpenDCAI/gugu-supabase) | Identity, messaging, sync, device communication, permissions and basic file services |
 
-See [development tools](development-tools.md) for check commands and the [contributing guide](../../CONTRIBUTING.md) for contribution rules. The client is licensed under the [Apache License 2.0](../../LICENSE). The [backend license](https://github.com/GUYI-AI/gugu-supabase/blob/dev/LICENSE) applies separately.
+See [development tools](development-tools.md) for check commands and the [contributing guide](../../CONTRIBUTING.md) for contribution rules. The client is licensed under the [Apache License 2.0](../../LICENSE). The backend has its own license in the root of the gugu-supabase repository.
