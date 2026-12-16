@@ -253,6 +253,15 @@ describe('ProjectsPage — 置顶分区与父子树(对齐桌面侧栏)', () => 
 
 // #7199 owner 10-16:手机底栏「项目」= 所有机器上的项目一页;机器是分区页头上的属性。
 describe('ProjectsPage — 所有机器一页', () => {
+  it('页头带统一的返回键,点它走推它那一层给的返回(与系统返回同一个动作)', async () => {
+    const onBack = vi.fn()
+    await renderPage([device()], { onBack })
+    const back = harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-projects"] [data-phone-page-back]')
+    expect(back).not.toBeNull()
+    await act(async () => back!.click())
+    expect(onBack).toHaveBeenCalledOnce()
+  })
+
   const repo = { id: 'p1', name: 'Repo', path: '/repo' }
   const mac = device({ device_id: 'mac', label: 'Mac' })
   const thinkpad = device({ device_id: 'thinkpad', label: 'ThinkPad' })

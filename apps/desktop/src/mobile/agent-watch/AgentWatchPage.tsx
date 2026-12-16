@@ -166,6 +166,7 @@ export function AgentWatchPage({
   return (
     <ProjectsPage
       scrollMemo={projectsScroll}
+      onBack={goBack}
       reveal={route.name === 'projects' ? route.reveal : undefined}
       onCreate={() => setRoute({ name: 'create' })}
       onOpenSession={(deviceId, session) => {

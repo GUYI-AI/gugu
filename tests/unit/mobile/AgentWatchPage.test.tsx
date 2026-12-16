@@ -13,6 +13,7 @@ import { PhoneLayer } from '../../../apps/desktop/src/mobile/PhoneLayer'
 import { useAppShowSession } from '../../../apps/desktop/src/mobile/agent-watch/useAppShowSession'
 import { APP_SHOW_SESSION_EVENT } from '../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 import { createShellTabStore, useShellTabOf } from '../../../apps/desktop/src/lib/shellTab'
+import { openPhoneFolder } from '../../../apps/desktop/src/mobile/chat/phone-sidebar-navigation'
 
 vi.mock('../../../apps/desktop/src/mobile/local-agent/usePhoneAgentDirectory', () => ({ usePhoneAgentDirectory: vi.fn() }))
 
@@ -46,10 +47,12 @@ vi.mock('../../../apps/desktop/src/mobile/agent-watch/ProjectsPage', async () =>
     ProjectsPage: ({
       onOpenSession,
       onCreate,
+      onBack,
       reveal,
     }: {
       onOpenSession: (deviceId: string, next: SessionpageSessionSummary) => void
       onCreate?: () => void
+      onBack?: () => void
       reveal?: { deviceId: string; sessionId: string } | { deviceId: string; folder: string }
     }) => React.createElement(
       'div',
@@ -60,6 +63,7 @@ vi.mock('../../../apps/desktop/src/mobile/agent-watch/ProjectsPage', async () =>
       onCreate
         ? React.createElement('button', { type: 'button', 'data-testid': 'create-agent', onClick: onCreate }, 'create')
         : null,
+      onBack ? React.createElement('button', { type: 'button', 'data-testid': 'projects-back', onClick: onBack }, 'back') : null,
     ),
   }
 })
@@ -163,6 +167,23 @@ describe('AgentWatchPage native back routing', () => {
     expect(harness.container.querySelector('[data-testid="projects"]')?.getAttribute('data-reveal')).toBe('device-1|/srv/work/repo')
     expect(harness.container.querySelector('[data-testid="timeline-back"]')).toBeNull()
     expect(props.onRouteChange).toHaveBeenLastCalledWith('projects')
+  })
+
+  // 月魁 12-16 (work msg:6ca4cac2): the Folders page's header back is the system back — a group's folder row
+  // (设备与文件夹) opened it over the chat page, and back closes the layer onto that same page.
+  it('returns from the Folders page header back to the group folders page it was opened from', async () => {
+    const tabs = createShellTabStore('chats')
+    const Shell = () => {
+      const active = useShellTabOf(tabs) === 'tasks'
+      const openRequest = useAppShowSession(() => tabs.set('tasks'))
+      return createNode(PhoneLayer, { open: active }, createNode(AgentWatchPage, { active, openRequest, onExit: () => tabs.set('chats') }))
+    }
+    await harness.render(createNode(Shell, {}))
+    await act(async () => { openPhoneFolder('device-1', '/srv/work/repo') })
+    expect(tabs.get()).toBe('tasks')
+    expect(harness.container.querySelector('[data-testid="projects"]')?.getAttribute('data-reveal')).toBe('device-1|/srv/work/repo')
+    await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="projects-back"]')!.click() })
+    expect(tabs.get()).toBe('chats')
   })
 
   it('does not let a delayed earlier page transition overwrite a newer external destination', async () => {

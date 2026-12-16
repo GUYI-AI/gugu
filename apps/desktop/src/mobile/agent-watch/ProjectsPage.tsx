@@ -71,6 +71,7 @@ function MachineState({ device, error }: { device: Device; error?: string | null
 export const ProjectsPage = observer(function ProjectsPage({
   onOpenSession,
   onCreate,
+  onBack,
   reveal,
   scrollMemo,
 }: {
@@ -78,6 +79,8 @@ export const ProjectsPage = observer(function ProjectsPage({
   onOpenSession: (deviceId: string, session: SessionpageSessionSummary) => void
   /** 页头右上角的 +:进新建页(项目、机器两行带默认值)。 */
   onCreate?: () => void
+  /** 页头的返回键:与系统返回同一个动作,回到推它的那一页(这页在手机上总是推上来的一层,没有底栏)。 */
+  onBack?: () => void
   /** 点名定位只滚到可见的行或所属分区,不改变手动折叠状态。 */
   reveal?: { deviceId: string; sessionId: string } | { deviceId: string; folder: string }
   /** 滚动位置的存放处:进时间线再回来要还在原处,页面自己在返回时是重新挂的。 */
@@ -249,6 +252,8 @@ export const ProjectsPage = observer(function ProjectsPage({
   return (
     <div className="contents gg-phone-projects"><AgentWatchScreen
       title={t('agentWatch.projects.title')}
+      onBack={onBack}
+      phoneHeaderRow
       testId="agent-watch-projects"
       bodyRef={bodyRef}
       actions={
