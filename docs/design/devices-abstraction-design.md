@@ -4,7 +4,8 @@
 把「设备」做成一个**通用抽象 + 设置内管理面板**,让用户能：认清哪台是哪台/哪台是本机、给设备起友好名、增删改查、在 create-agent 时挑设备（含在 Linux 服务器等远程设备上启动 agent）。源于维护者需求：Linux 作服务端(不看它面板、主用 Mac、同账号多设备),create agent 时指定设备。
 
 ## 现状（已验证,别重造）
-- **数据/路由骨架已在**：`create_owned_agent` 强制 `p_device_id`(迁移 `fix_create_owned_agent_device_required`);agent 创建走**设备命令**(`createAgentDeviceCommandInsert`)投到目标设备,由目标设备的 `deviceRuntimeHost`(`apps/desktop/electron/main.ts:255` 每台桌面启动即跑)`claimDeviceCommand` 原子认领并建本地记录。→ **跨设备「Mac 建、Linux 跑」全链真通**,前提是 Linux 真跑起 gugu(=#1726)。
+- **按设备路由**：创建 agent 时指定[目标设备](../../packages/core/src/cloud/ownedAgent.ts)。设备命令由目标设备[认领并处理](../../packages/core/src/cloud/deviceCommands.ts)。例如从 Mac 发起、在 Linux 运行时，Linux 端需要运行咕咕。
+- **手机也是设备**：[手机设备运行时](../../apps/desktop/src/mobile/phone-device/phoneDeviceRuntime.ts)登记设备行、上报心跳、订阅这台手机的 RPC 频道。动作由手机执行，收发规则与桌面共用。
 - **`Device` 类型已存在**(`packages/core/src/shared/types/chat.ts`)：`device_id / label / hostname / platform / status / last_seen_at / is_online / capabilities{terminals,runtimes,host_runtime_capability}`。`listDevices`(`cloud/devices.ts`)已有。
 - **痛点**：`label` 现在≈OS hostname(丑,如 `macpro12414141`)、不可改、无 rename RPC;create-agent 里的选择器被简化;无设备管理面板;分不清本机;UI 不好看。
 - **本机可识别**：`platform.getLocalDeviceSelfSnapshot().device_id`(`apps/desktop/src/lib/chat.ts:1953`)已可用。
@@ -16,9 +17,9 @@
 | `device_id` | 不可变自然键(machine-id 派生) |
 | `label` | **用户可编辑友好名**;默认=平台基名+序号(`Mac 1`/`Linux 1`),复用 #1183 「基名+不撞号序号」命名器 |
 | `hostname` | 自动、技术细节、UI 小字副标 |
-| `platform` | mac/linux/win —— **移动端(android/ios)不算 device**(领域定义,非过滤) |
+| `platform` | 设备的操作系统。桌面和服务器有 macOS、Linux、Windows 等，Android 手机也登记为设备，平台值为 `android` |
 | `is_online` | 派生、实时(复用 presence) |
-| `capabilities` | `{terminals, runtimes, host_runtime_capability}` |
+| `capabilities` | 包含 `terminals`、`runtimes`、`host_runtime_capability` 等。手机动作端在这里标记 `host_kind: phone` 并列出 `actions`，见 [phoneDeviceRow.ts](../../apps/desktop/src/mobile/phone-device/phoneDeviceRow.ts) |
 | 派生 `isCurrent` | `=== ` local device_id → 「本机」badge |
 | 派生 `daysOffline` | 离线设备显示「N 天未上线」,帮认僵尸 |
 
@@ -31,7 +32,7 @@
    - **本机不可删**(在线且会重注册,删无意义 → 按钮禁用+标「本机正在运行」)。
    - 僵尸设备(重装→machine-id 变→旧行永离线)**纯手动删**,靠「N 天未上线」认;不自动清(防误杀关机几天的正经设备)。
 5. **选设备(selector)**：**仅在线可选**;离线可见但置灰不可选;排序 **本机 → 其他在线 → 离线**,默认选本机(在线时)。**不排队等上线**。
-6. **能力门控**：**平台级**(移动端非 device,桌面才可托管本机 agent);跑不了时 fail-loud 报错,不静默。
+6. **能力门控**：按设备上报的能力选择可执行的操作。手机作为动作设备时，能执行哪些动作看 `capabilities.actions`。能否托管某种 agent 另看运行时能力。缺少所需能力时明确报错。
 7. **抽象形态**：**前端更重的 store**(与 `store/chat` 同构),而非轻 hook(presence 一变即 stale)也非纯后端。
 
 ## 抽象结构

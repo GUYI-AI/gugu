@@ -1,6 +1,4 @@
-// This device's own files, by item: a cache of the database's file records, filled when this device publishes a file or
-// the database answers for one. A file is located by its device and its path there (`host_root/relative_path`, or the
-// device's own store), never by a binding of a project to a group.
+// See docs/design/concepts.md for the shared file index and device-local copies.
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { coreLogger } from '@gugu/core/log'

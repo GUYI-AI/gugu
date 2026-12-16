@@ -3,10 +3,7 @@ import { z } from 'zod'
 import type { GuguMcpRequestTracker } from '../gugu-mcp-host'
 import { registerSessionpageTools, type SessionDispatcher, type SessionpageToolDef } from './sessionpage-tool-registrar'
 
-// A group's folders are mounts on the account: (device, path, group). The host answers them with one RPC each
-// (groupMounts.ts); nothing is kept on a device. A private chat is a group with the same code: it mounts folders too, and
-// the server's membership check (chat.may_mount) is the only gate. The host calls as the owner, so it is the owner who
-// must be in the chat, not the agent, and no admin role is asked.
+// See docs/design/concepts.md for group and private chat folder bindings.
 const group_id = z.string().min(1).describe('A group or private chat your owner is in: its ID or number (group_list, message_conversations).')
 const path = z.string().min(1).describe('An absolute folder path on that device.')
 const device = z.string().min(1).describe('device:<id> from session_devices, one of your devices; omit for this machine.').optional()
