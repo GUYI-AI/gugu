@@ -7,8 +7,8 @@ export function createUpdateState<T extends { status: string }>(initial: T) {
   let current: VersionedUpdateState<T> = { ...initial, revision: 0 }
   return {
     get current(): VersionedUpdateState<T> { return current },
-    publish(next: T): VersionedUpdateState<T> | null {
-      if (!updateStateAdvances(current.status, next.status)) return null
+    publish(next: T, withdrawStaged = false): VersionedUpdateState<T> | null {
+      if (!updateStateAdvances(current.status, next.status, withdrawStaged)) return null
       current = { ...next, revision: current.revision + 1 }
       return current
     },

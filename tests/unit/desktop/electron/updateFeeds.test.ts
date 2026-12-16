@@ -201,8 +201,7 @@ describe('更新说明 — 按端取,地址与页面同源推导', () => {
   })
 })
 
-// 状态不往回退(@@@5837),但「又在下更新的一版」要改写「下好了」:electron-updater 开始下新包时
-// 就清掉了 pending 里那一份,旧的已经装不了;按下「重启更新」后宿主先去下 feed 上更新的一版也走这条。
+// A new download replaces the staged package. A channel withdrawal clears the action.
 describe('updateStateAdvances', () => {
   it.each([
     ['downloaded', 'downloading', true],
