@@ -202,7 +202,7 @@ it.runIf(process.platform === 'linux')('keeps the outer and nested folder feeds 
   const fixture = await watchFixture()
   const root = canonicalPath(join(fixture.root, 'workspace'))
   // Another folder feed, outside the outer one: only Parcel's one inotify queue connects them.
-  const noise = await realpath(await mkdtemp(join(tmpdir(), 'linux-watch-noise-')))
+  const noise = canonicalPath(await realpath(await mkdtemp(join(tmpdir(), 'linux-watch-noise-'))))
   mkdirSync(root)
   // Deleting its 3000 watched directories backs up that queue, so the outer tree reads the old delete late.
   // About 9000 events: under the default 16,384-event queue. Parcel skips an overflow silently
