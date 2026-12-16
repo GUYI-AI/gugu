@@ -1,3 +1,4 @@
+import { constants, open } from 'node:fs/promises';
 import path from 'node:path';
 import type { Scope } from '@gugu/session-wire/util';
 import { daemonMonitor, type ObserveExit, type Stream } from './fsevents-daemon';
@@ -80,6 +81,15 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
           trees.delete(tree);
         });
         return;
+      }
+      if (process.platform === 'linux') {
+        // @parcel/watcher 2.5.6 and 2.6.0 leave a stale mapping on EINVAL, then a
+        // late IN_DELETE_SELF can erase the new watch by path. Keep this inode alive
+        // through unsubscribe (scope closes in reverse order). Remove once Parcel
+        // handles already-removed watches and retires self events by descriptor.
+        const root = await open(key.root, constants.O_DIRECTORY | constants.O_RDONLY | constants.O_NOFOLLOW);
+        if (scope.disposed) return root.close();
+        scope.add(() => root.close());
       }
       return activate(scope, () => new NativeWatch(
         key.root, key.ignore, sink.events, sink.resync, onError, options.subscribe

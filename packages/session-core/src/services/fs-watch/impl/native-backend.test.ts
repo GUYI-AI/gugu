@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { readdirSync, statSync } from 'node:fs';
+import { mkdir, mkdtemp, realpath, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createScope } from '@gugu/session-wire/util';
@@ -52,6 +53,30 @@ describe('nativeWatchBackend on a one-watch-per-directory platform', () => {
   });
   afterEach(async () => {
     await rm(root, { recursive: true, force: true });
+  });
+
+  it.runIf(process.platform === 'linux')('holds the deleted inode through native unsubscribe and closes it with the scope', async () => {
+    const dir = path.join(root, 'dist');
+    const { dev, ino } = statSync(dir);
+    const held = () => readdirSync('/proc/self/fd').filter(fd => {
+      const stat = statSync('/proc/self/fd/' + fd, { throwIfNoEntry: false });
+      return stat?.dev === dev && stat.ino === ino;
+    }).length;
+    const counts: number[] = [];
+    const backend = nativeWatchBackend({ subscribe: async () => ({
+      unsubscribe: async () => {
+        await Promise.resolve();
+        counts.push(held());
+      },
+    }) });
+    const scope = createScope({ label: 'test' });
+    try {
+      await backend.subscribe(key(dir), recordingSink().sink, scope);
+      await rmdir(dir);
+      await mkdir(dir);
+    } finally { await scope.dispose(); }
+    expect(counts).toEqual([1]);
+    expect(held()).toBe(0);
   });
 
   it('a whole-tree subscription hears the directories someone watches, minus its own ignores', async () => {

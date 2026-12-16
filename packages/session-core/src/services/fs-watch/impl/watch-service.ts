@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { WatchStream } from './watch-stream';
 import { createManagedSource, createScope, type Scope } from '@gugu/session-wire/util';
 import type { IWatchService, WatchEvent } from '../api';
@@ -21,12 +22,12 @@ export function createWatchService(options: CreateWatchServiceOptions): IWatchSe
 
   // Only the owner of the native streams handles a name change. Replaying it
   // after IPC or consumer batching could close a replacement that is already live.
-  const roots = new Map<string, Set<WatchStream>>();
+  const treesByName = new Map<string, Set<WatchStream>>();
   const renamed = (batch: WatchEvent[]) => {
     const stale = new Set<WatchStream>();
     for (const event of batch) {
       if (event.kind === 'update') continue;
-      for (const stream of roots.get(event.path) ?? []) stale.add(stream);
+      for (const stream of treesByName.get(event.path) ?? []) stale.add(stream);
     }
     for (const stream of stale) stream.restart();
   };
@@ -41,13 +42,17 @@ export function createWatchService(options: CreateWatchServiceOptions): IWatchSe
       const linux = process.platform === 'linux' && !options.backend.confirmReady;
       const stream = new WatchStream(scope, key, options.backend, linux && !key.recursive ? renamed : undefined, options.onError);
       if (linux && key.recursive && !key.coarse) {
-        const active = roots.get(key.root) ?? new Set<WatchStream>();
-        roots.set(key.root, active);
-        active.add(stream);
-        scope.add(() => {
-          active.delete(stream);
-          if (!active.size) roots.delete(key.root);
-        });
+        // Moving an ancestor also detaches the subtree. Index the names that
+        // existing parent watches may report, without opening any extra watches.
+        for (let name = key.root; name !== dirname(name); name = dirname(name)) {
+          const active = treesByName.get(name) ?? new Set<WatchStream>();
+          treesByName.set(name, active);
+          active.add(stream);
+          scope.add(() => {
+            active.delete(stream);
+            if (!active.size) treesByName.delete(name);
+          });
+        }
       }
       return stream;
     },
