@@ -3,10 +3,11 @@ import { mkdir, mkdtemp, realpath, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createScope } from '@gugu/session-wire/util';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WatchEvent } from '../api';
 import type { WatchKey, WatchSink } from './backend';
 import { nativeWatchBackend } from './native-backend';
+import { createWatchService } from './watch-service';
 
 /** 一个 sink:记下收到的事件和 resync 次数。 */
 function recordingSink() {
@@ -136,5 +137,118 @@ describe('nativeWatchBackend on a one-watch-per-directory platform', () => {
     await backend.subscribe(key(root, { coarse: true }), recordingSink().sink, scope);
     expect(await backend.nudge?.(root)).toBe(false);
     await scope.dispose();
+  });
+});
+
+/** Parcel stand-in: one entry per subscribe call, and a log of subscribe/unsubscribe in order. */
+function parcelTrees() {
+  const log: string[] = [];
+  const live = new Map<string, (err: Error | null, events: Array<{ type: 'create' | 'update' | 'delete'; path: string }>) => void>();
+  const subscribe = async (dir: string, deliver: (err: Error | null, events: Array<{ type: 'create' | 'update' | 'delete'; path: string }>) => void) => {
+    log.push('open ' + path.basename(dir));
+    live.set(dir, deliver);
+    return { unsubscribe: async () => { live.delete(dir); log.push('close ' + path.basename(dir)); } };
+  };
+  return { log, live, subscribe: subscribe as never };
+}
+
+describe.runIf(process.platform === 'linux')('one Parcel subscription per outermost Linux tree', () => {
+  let root: string, inner: string;
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), 'gugu-parcel-trees-')));
+    inner = path.join(root, 'docs');
+    await mkdir(path.join(inner, 'sub'), { recursive: true });
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const reader = () => {
+    const heard: string[] = [];
+    return { heard, onEvents: (events: WatchEvent[]) => heard.push(...events.map(event => path.relative(root, event.path))), onResync: () => heard.push('resync') };
+  };
+
+  it('serves a nested tree from the outer subscription, events and resyncs filtered to its root', async () => {
+    const parcel = parcelTrees();
+    const service = createWatchService({ backend: nativeWatchBackend({ platform: 'linux', subscribe: parcel.subscribe }) });
+    const outer = reader(), nested = reader();
+    try {
+      const a = service.watch(root, outer.onEvents, { onResync: outer.onResync });
+      await a.ready();
+      const b = service.watch(inner, nested.onEvents, { onResync: nested.onResync });
+      await b.ready();
+      expect(parcel.log).toEqual(['open ' + path.basename(root)]);
+      parcel.live.get(root)!(null, [{ type: 'create', path: path.join(root, 'top.md') }, { type: 'create', path: path.join(inner, 'sub', 'a.md') }]);
+      expect(outer.heard).toEqual(['top.md', 'docs/sub/a.md']);
+      expect(nested.heard).toEqual(['docs/sub/a.md']);
+      parcel.live.get(root)!(new Error('File system must be re-scanned'), []);
+      await vi.waitFor(() => expect(nested.heard.at(-1)).toBe('resync'));
+      expect(outer.heard.at(-1)).toBe('resync');
+    } finally { await service.dispose(); }
+    expect(parcel.live.size).toBe(0);
+  });
+
+  it('closes a nested subscription before its new outer tree opens, then the nested readers resync', async () => {
+    const parcel = parcelTrees();
+    const service = createWatchService({ backend: nativeWatchBackend({ platform: 'linux', subscribe: parcel.subscribe }) });
+    const nested = reader();
+    try {
+      const b = service.watch(inner, nested.onEvents, { onResync: () => { nested.onResync(); parcel.log.push('nested resync'); } });
+      await b.ready();
+      parcel.live.get(inner)!(null, [{ type: 'create', path: path.join(inner, 'before.md') }]);
+      const a = service.watch(root, () => {});
+      await a.ready();
+      await vi.waitFor(() => expect(parcel.log).toContain('nested resync'));
+      expect(parcel.log).toEqual(['open docs', 'close docs', 'open ' + path.basename(root), 'nested resync']);
+      expect([...parcel.live.keys()]).toEqual([root]);
+      parcel.live.get(root)!(null, [{ type: 'update', path: path.join(inner, 'after.md') }]);
+      expect(nested.heard).toEqual(['docs/before.md', 'resync', 'docs/after.md']);
+    } finally { await service.dispose(); }
+  });
+
+  it('gives a nested tree its own subscription after the outer one closes, then its readers resync', async () => {
+    const parcel = parcelTrees();
+    const service = createWatchService({ backend: nativeWatchBackend({ platform: 'linux', subscribe: parcel.subscribe }) });
+    const nested = reader();
+    try {
+      const a = service.watch(root, () => {});
+      await a.ready();
+      const b = service.watch(inner, nested.onEvents, { onResync: () => { nested.onResync(); parcel.log.push('nested resync'); } });
+      await b.ready();
+      await a.release();
+      await vi.waitFor(() => expect(parcel.log).toContain('nested resync'));
+      expect(parcel.log).toEqual(['open ' + path.basename(root), 'close ' + path.basename(root), 'open docs', 'nested resync']);
+      parcel.live.get(inner)!(null, [{ type: 'update', path: path.join(inner, 'after.md') }]);
+      expect(nested.heard).toEqual(['resync', 'docs/after.md']);
+    } finally { await service.dispose(); }
+    expect(parcel.live.size).toBe(0);
+  });
+
+  it('resyncs a nested tree once the outer tree reports its root, after Parcel watches it again', async () => {
+    const parcel = parcelTrees();
+    const service = createWatchService({ backend: nativeWatchBackend({ platform: 'linux', subscribe: parcel.subscribe }) });
+    const nested = reader();
+    try {
+      await service.watch(root, () => {}).ready();
+      await service.watch(inner, nested.onEvents, { onResync: nested.onResync }).ready();
+      parcel.live.get(root)!(null, [{ type: 'update', path: inner }, { type: 'create', path: path.join(inner, 'a.md') }]);
+      parcel.live.get(root)!(null, [{ type: 'create', path: path.join(inner, 'b.md') }]);
+      expect(nested.heard).toEqual(['docs', 'docs/a.md', 'resync', 'docs/b.md']);
+    } finally { await service.dispose(); }
+  });
+
+  it('refuses nested trees whose ignore globs differ instead of opening overlapping subscriptions', async () => {
+    const parcel = parcelTrees();
+    const backend = nativeWatchBackend({ platform: 'linux', subscribe: parcel.subscribe });
+    const scope = createScope({ label: 'test' });
+    try {
+      await backend.subscribe(key(root, { ignore: ['**/node_modules/**'] }), recordingSink().sink, scope);
+      await expect(backend.subscribe(key(inner), recordingSink().sink, scope)).rejects.toThrow(/same ignore globs/);
+      // A tree inside the outer tree's ignored part never overlaps it.
+      const hidden = path.join(root, 'node_modules', 'pkg');
+      await mkdir(hidden, { recursive: true });
+      await backend.subscribe(key(hidden), recordingSink().sink, scope);
+      expect(parcel.log).toEqual(['open ' + path.basename(root), 'open pkg']);
+    } finally { await scope.dispose(); }
   });
 });
