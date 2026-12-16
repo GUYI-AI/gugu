@@ -1,9 +1,9 @@
-/* The keyboard's slot, measured: both pickers fill the same height (use-phone-picker-transition.ts). */
 .gg-phone-composer-panel {
   display: flex;
   flex-direction: column;
   flex: none;
   box-sizing: border-box;
+  --gg-phone-picker-rest: env(safe-area-inset-bottom, 0px);
   block-size: max(0px, calc(var(--gg-phone-picker-height) - var(--gg-phone-picker-occupied)));
   /* Bleed the panel to the viewport edges. */
   margin-inline: calc(-1 * var(--phone-chat-dock-inline-inset, 0px));
@@ -20,17 +20,12 @@
   overscroll-behavior-y: contain;
 }
 
-/* A keyboard glyph replaces the picker trigger, without the open/hover ghost fill. */
-[data-phone-shell] [data-chat-composer-host] .gg-ghost[data-phone-keyboard] {
-  background: transparent;
-}
-
 /* Opened with no keyboard up, the tray rises like one: from the safe area the closed dock already left below the editor. */
 .gg-phone-composer-panel[data-phone-panel-motion='rises'] { animation: gg-phone-panel-rise var(--transition-phone-keyboard); }
-@keyframes gg-phone-panel-rise { from { block-size: env(safe-area-inset-bottom, 0px); } }
+@keyframes gg-phone-panel-rise { from { block-size: var(--gg-phone-picker-rest); } }
 /* Closed, it falls the same way back to that safe area; opened again meanwhile, it turns round where it is. */
 .gg-phone-composer-panel:is([data-phone-panel-motion='falls'], [data-phone-panel-motion='returns']) { transition: block-size var(--transition-phone-keyboard); }
-.gg-phone-composer-panel[data-phone-panel-motion='falls'] { block-size: env(safe-area-inset-bottom, 0px); }
+.gg-phone-composer-panel[data-phone-panel-motion='falls'] { block-size: var(--gg-phone-picker-rest); }
 @media (prefers-reduced-motion: reduce) { .gg-phone-composer-panel[data-phone-panel-motion] { animation: none; transition: none; } }
 .gg-phone-composer-panel > .gg-phone-composer-panel-scroll {
   flex: none;
@@ -55,18 +50,46 @@
   min-height: 32px;
   border: 0;
 }
+[data-phone-flow-expression-tabs] [data-expression-footer] .gg-composer-expression-tab > img { width: 24px; height: 24px; object-fit: contain; }
+/* k-39: one width for the favorite search and its four square tiles. */
+[data-phone-flow-expression-tabs] > .gg-sticker-favorites-panel { padding-inline: 12px; }
+[data-phone-flow-expression-tabs] :is(.gg-sticker-search, .gg-sticker-grid-viewport) {
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
+}
+[data-phone-flow-expression-tabs] .gg-sticker-search { margin-block-end: 12px; }
+[data-phone-flow-expression-tabs] .gg-sticker-grid-viewport { --gg-sticker-gap: 8px; }
 [data-phone-flow-expression-tabs] .gg-sticker-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+[data-phone-flow-expression-tabs] .gg-sticker-grid-tile {
+  height: auto;
+  border-radius: var(--radius-xl);
+}
+[data-phone-flow-expression-tabs] .gg-sticker-grid-tile[data-sticker-add] {
+  border: 0;
+  background: var(--muted);
+}
+[data-phone-flow-expression-tabs] .gg-sticker-grid-tile[data-sticker-add] > svg { width: 24px; height: 24px; }
+[data-phone-flow-expression-tabs] .gg-sticker-search [data-slot='search-field'] {
+  height: 36px;
+  padding-inline: 11px;
+  border-color: transparent;
+  background: var(--muted);
+  color: var(--muted-fg);
+}
+[data-phone-flow-expression-tabs] .gg-sticker-search [data-slot='search-field']:focus-within { border-color: var(--border-strong); }
+[data-phone-flow-expression-tabs] .gg-sticker-search [data-slot='search-field'] > svg { width: 16px; height: 16px; }
+[data-phone-flow-expression-tabs] .gg-sticker-search [data-slot='search-field-input'] { height: 24px; }
 
 /* Only the in-flow phone panel fits whole emoji rows into its measured keyboard slot. */
 [data-phone-flow-expression-tabs] { -webkit-font-smoothing: auto; }
-[data-phone-flow-expression-tabs] [role='toolbar'] h3 {
+[data-phone-flow-expression-tabs] [data-composer-emoji-grid] h3 {
   padding: 12px 4px 4px;
   font-size: 12px;
   line-height: 16px;
 }
-[data-phone-flow-expression-tabs] [role='toolbar'] button {
+[data-phone-flow-expression-tabs] [data-composer-emoji-grid] button {
   aspect-ratio: auto;
   height: var(--phone-emoji-row-height, 40px);
   display: grid;

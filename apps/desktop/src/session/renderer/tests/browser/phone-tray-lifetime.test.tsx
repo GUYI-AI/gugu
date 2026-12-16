@@ -11,7 +11,7 @@ vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ useSessionInputAccount: () =
 vi.mock('@/components/chat/usePhoneComposerTray', () => ({
   usePhoneComposerTray: ({ onPhotos }: { onPhotos: PickPhoto }) => {
     tray.pick = onPhotos
-    return { trayKind: null, panel: ({ recent }: { recent: Recent }) => { tray.recent = recent; return null } }
+    return { expressionsShown: false, panel: ({ recent }: { recent: Recent }) => { tray.recent = recent; return null } }
   },
 }))
 

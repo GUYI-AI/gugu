@@ -1,12 +1,11 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PhoneGlyphSwap } from '@gugu/session-ui/react/components'
 import { focusComposer } from '@/lib/focusComposer'
-import { PhoneChatCamera, PhoneChatImage, PhoneChatPaperclip } from '@/lib/icons'
-import { ComposerToolbarButton } from './ComposerAttachButton'
+import { Plus } from '@/lib/icons'
+import { PhoneComposerActions, PhoneComposerControl } from '@/mobile/composer/PhoneComposerControls'
 import { PhoneAttachPanel } from './PhoneAttachPanel'
 import { PhoneComposerPanel } from './PhoneComposerPanel'
-import { PhoneComposerExpressionButton, PhoneComposerKeyboardIcon } from './PhoneComposerExpressions'
+import { PhoneComposerExpressionButton } from './PhoneComposerExpressions'
 import { PhoneRecentPhotos } from './PhoneRecentPhotos'
 import { openRecentPhotos, useRecentPhotos } from './useRecentPhotos'
 import { usePhoneTray } from './use-phone-tray'
@@ -16,11 +15,7 @@ import './phone-chat-dock.css'
 
 type Kind = 'attachments' | 'expressions'
 
-/**
- * The phone composer's one tray, in every conversation (group, topic, thread, private chat, agent session): its
- * expressions and attachment keys, and under the draft, in the keyboard's measured place, the expressions or the
- * photos, camera and file. The caller says where picked files go and what the expressions panel holds.
- */
+/** Expressions replace the keyboard. Attachments open a sheet above the unchanged conversation. */
 export function usePhoneComposerTray({ mobile, enabled, animated, scope, input, fileInput, onPhotos, onOpenChange }: {
   mobile: boolean
   /** The keys work and an open tray stays open. */
@@ -43,11 +38,11 @@ export function usePhoneComposerTray({ mobile, enabled, animated, scope, input, 
   const active = enabled && picker?.scope === scope ? picker.kind : null
   const expressionsOpen = active === 'expressions'
   const attachOpen = mobile && active === 'attachments'
-  const panelOpen = mobile && (attachOpen || expressionsOpen)
+  const panelOpen = mobile && expressionsOpen
   const close = useCallback(() => setPicker(null), [])
   const { returnToKeyboard, cancelReturn, pickerHeight, occupiedHeight } = usePhonePickerTransition(mobile, panelOpen, close)
-  const { tray, onFallen } = usePhoneTray({ animated: mobile && animated, scope, keyboardUp: occupiedHeight > 0,
-    open: !panelOpen ? null : attachOpen ? 'attachments' : 'expressions' })
+  const { tray, onFallen } = usePhoneTray({ animated: mobile && animated && !attachOpen, scope, keyboardUp: occupiedHeight > 0,
+    open: panelOpen })
   const shown = tray !== null
   useLayoutEffect(() => {
     onOpenChange?.(shown)
@@ -63,7 +58,7 @@ export function usePhoneComposerTray({ mobile, enabled, animated, scope, input, 
   }, [panelOpen, returnToKeyboard, input])
   const open = (kind: Kind) => setPicker({ kind, scope })
   const toggle = (kind: Kind) => {
-    if (active === kind) {
+    if (kind === 'expressions' && expressionsOpen) {
       returnToKeyboard()
       // Keep focus in the trusted click, not an effect: iOS requires the original gesture for its soft keyboard.
       focusComposer('composer-open', { mobileShell: true, target: () => input.current })
@@ -79,35 +74,26 @@ export function usePhoneComposerTray({ mobile, enabled, animated, scope, input, 
     close()
     input.current?.blur()
   }
-  const controls = panelOpen ? panelId : undefined
-  const keyboardLabel = t(attachOpen ? 'composerExpressions.keyboard' : 'composer.attach')
-  const actions = {
-    expressions: <PhoneComposerExpressionButton open={expressionsOpen} disabled={!enabled} controls={controls} onClick={() => toggle('expressions')} />,
-    attachment: <ComposerToolbarButton title={keyboardLabel} aria-label={keyboardLabel} aria-controls={controls} aria-expanded={attachOpen}
-      disabled={!enabled} data-testid="chat-composer-attach-menu" data-phone-attachment="" data-phone-keyboard={attachOpen || undefined}
-      onClick={() => toggle('attachments')}><PhoneGlyphSwap swapped={attachOpen} main={<PhoneChatPaperclip />} alt={<PhoneComposerKeyboardIcon />} /></ComposerToolbarButton>,
-  }
+  const actions = (controls?: ReactNode, attachable = true) => <PhoneComposerActions controls={controls}>
+    <PhoneComposerExpressionButton open={expressionsOpen} disabled={!enabled} controls={panelOpen ? panelId : undefined} onClick={() => toggle('expressions')} />
+    {attachable && <PhoneComposerControl label={t('composer.attach')} icon={<Plus />} menuExpanded={attachOpen}
+      disabled={!enabled} testId="chat-composer-attach-menu" data-phone-attachment="" onClick={() => toggle('attachments')} />}
+  </PhoneComposerActions>
   const pick = (files: FileList | null) => onPhotos(Array.from(files ?? []))
   // 照片 = 系统相册(只写 image/*:写多个类型时 Android 壳退回成文件选择器);拍摄 = 直接开相机。
   const photoInputs = mobile && <>
     <input ref={photoInput} type="file" accept="image/*" multiple hidden onChange={(event) => { pick(event.target.files); event.target.value = '' }} />
     <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(event) => { pick(event.target.files); event.target.value = '' }} />
   </>
-  const panel = ({ expressions, original, recent }: {
+  const panel = ({ expressions, recent }: {
     expressions: ReactNode
-    original?: ReactNode
     /** The recent photos row: which are in the draft, and taking one back out. Absent while it cannot take photos. */
     recent?: { key: string; selected: ReadonlySet<string>; onRemove: (photo: RecentPhoto) => void }
-  }) => tray && <PhoneComposerPanel id={panelId} onClose={close} motion={tray.motion} onFallen={onFallen}
-    height={tray.kind === 'attachments' && !recentPhotos.length ? 'attach-bar' : pickerHeight} occupied={occupiedHeight}>
-    {tray.kind === 'attachments' ? <PhoneAttachPanel key={tray.turn} onClose={close} entries={[
-      { id: 'photos', label: t('composer.photos'), icon: <PhoneChatImage />, onSelect: () => photoInput.current?.click() },
-      { id: 'camera', label: t('composer.camera'), icon: <PhoneChatCamera />, onSelect: () => cameraInput.current?.click() },
-      { id: 'file', label: t('composer.file'), icon: <PhoneChatPaperclip />, onSelect: () => fileInput.current?.click() },
-    ]} original={original}>
-      {recent && <PhoneRecentPhotos key={recent.key} photos={recentPhotos} selected={recent.selected}
-        onSelect={(photo, file) => onPhotos([file], photo.id)} onRemove={recent.onRemove} />}
-    </PhoneAttachPanel> : expressions}
-  </PhoneComposerPanel>
-  return { expressionsOpen, trayKind: tray?.kind, trayTurn: tray?.turn, openExpressions: () => open('expressions'), close, dismiss, actions, photoInputs, panel }
+  }) => attachOpen ? <PhoneAttachPanel onClose={close}
+    onPhotos={() => photoInput.current?.click()} onCamera={() => cameraInput.current?.click()} onFile={() => fileInput.current?.click()}>
+    {recent && <PhoneRecentPhotos key={recent.key} photos={recentPhotos} selected={recent.selected}
+      onSelect={(photo, file) => onPhotos([file], photo.id)} onRemove={recent.onRemove} />}
+  </PhoneAttachPanel> : tray && <PhoneComposerPanel id={panelId} onClose={close} motion={tray.motion} onFallen={onFallen}
+    height={pickerHeight} occupied={occupiedHeight}>{expressions}</PhoneComposerPanel>
+  return { expressionsOpen, expressionsShown: shown, trayTurn: tray?.turn, openExpressions: () => open('expressions'), close, dismiss, actions, photoInputs, panel }
 }

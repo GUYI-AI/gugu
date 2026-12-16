@@ -224,7 +224,7 @@ public class GuguPhoneDataPlugin extends Plugin {
         });
     }
 
-    private String mediaThumbnail(Uri uri, String kind, int edge) throws Exception {
+    private String mediaThumbnail(Uri uri, String kind, int edge, int quality) throws Exception {
         Bitmap preview = null;
         if (Build.VERSION.SDK_INT >= 29) {
             preview = getContext().getContentResolver().loadThumbnail(uri, new Size(edge, edge), null);
@@ -242,7 +242,7 @@ public class GuguPhoneDataPlugin extends Plugin {
         }
         if (preview == null) return null;
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        preview.compress(Bitmap.CompressFormat.JPEG, 65, bytes);
+        preview.compress(Bitmap.CompressFormat.JPEG, quality, bytes);
         preview.recycle();
         return Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
     }
@@ -251,7 +251,8 @@ public class GuguPhoneDataPlugin extends Plugin {
         read(call, "image", () -> {
             Uri uri = ContentUris.withAppendedId(collection("image"), id(call));
             JSObject result = new JSObject();
-            result.put("jpeg", mediaThumbnail(uri, "image", 192));
+            int edge = Math.max(1, Math.min(512, call.getInt("edge", 160)));
+            result.put("jpeg", mediaThumbnail(uri, "image", edge, 90));
             return result;
         });
     }
@@ -284,7 +285,7 @@ public class GuguPhoneDataPlugin extends Plugin {
             JSObject out = new JSObject(); out.put("phone_file_chunk", chunk);
             if (offset == 0 && !kind.equals("audio")) {
               try {
-                String preview = mediaThumbnail(uri, kind, 384);
+                String preview = mediaThumbnail(uri, kind, 384, 65);
                 if (preview != null) {
                     JSObject picture = new JSObject(); picture.put("label", info.getString("name")); picture.put("mimeType", "image/jpeg"); picture.put("data", preview);
                     out.put("pictures", new JSArray().put(picture));

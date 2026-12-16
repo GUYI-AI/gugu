@@ -17,7 +17,7 @@ function render(voice?: ComposerVoice, mobile = false, inFlowChat = false) {
   host ??= document.body.appendChild(document.createElement('div'))
   host.style.width = mobile ? '400px' : '768px'
   root ??= createRoot(host)
-  root.render(<SessionLocalizationProvider><ChatComposer mobile={mobile} voice={voice} phoneChatActions={inFlowChat ? { expressions: '表情', attachment: '附件' } : undefined} editorApiRef={ref} onSubmit={vi.fn()} /></SessionLocalizationProvider>)
+  root.render(<SessionLocalizationProvider><ChatComposer mobile={mobile} voice={voice} phoneChatActions={inFlowChat ? () => <div data-phone-composer-controls="">表情附件</div> : undefined} editorApiRef={ref} onSubmit={vi.fn()} /></SessionLocalizationProvider>)
 }
 afterEach(() => { root?.unmount(); host?.remove(); root = undefined; host = undefined })
 it('keeps provisional text out of serialization, appends after user edits and restores the original rich draft on cancel', async () => {
@@ -83,7 +83,9 @@ it('keeps the phone chat draft tools visible while listening and stops with the 
   await until('phone chat mic stays in its toolbar', () => !!host!.querySelector('[data-voice-microphone][data-listening]'))
   const button = host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')!
   expect(host!.querySelector('[data-slot="composer-voice-row"]')).toBeNull()
-  expect(host!.querySelector('[data-slot="composer-phone-chat-tools"]')?.textContent).toContain('表情附件')
+  const controls = host!.querySelector('[data-phone-composer-controls]')!
+  expect(controls.textContent).toBe('表情附件')
+  expect(controls.closest('[data-slot="composer-bar"]')).toBeNull()
   button.click()
   expect(voice.stop).toHaveBeenCalledOnce()
   expect(voice.start).not.toHaveBeenCalled()

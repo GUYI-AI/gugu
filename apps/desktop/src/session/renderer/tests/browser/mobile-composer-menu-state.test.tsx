@@ -56,7 +56,7 @@ async function mount(children: ReactNode, theme: 'light' | 'dark' = 'dark') {
 function direction(id: string, open: boolean) {
   const trigger = harness!.container.querySelector(`[data-testid="${id}"]`)!
   expect(trigger.getAttribute('aria-expanded')).toBe(String(open))
-  expect(trigger.querySelector('svg[data-phone-menu-direction]')?.getAttribute('data-phone-menu-direction')).toBe(open ? 'down' : 'up')
+  expect(trigger.querySelector('svg[data-phone-menu-direction]')).toBeNull()
 }
 afterEach(() => {
   harness?.cleanup(); harness = null; closed.mockClear()
