@@ -211,6 +211,7 @@ export const ProjectsPage = observer(function ProjectsPage({
           session={node.item.session}
           tags={tagsOf(node, section, parent)}
           depth={depth}
+          rootAvatarSize={36}
           childCount={node.children.length}
           childrenOpen={open}
           onToggleChildren={() => toggleCollapsed(node.item.id)}
@@ -246,7 +247,7 @@ export const ProjectsPage = observer(function ProjectsPage({
     nodes.some((node) => homeIds.has(node.item.deviceId) || onHome(node.children))
 
   return (
-    <AgentWatchScreen
+    <div className="contents gg-phone-projects"><AgentWatchScreen
       title={t('agentWatch.projects.title')}
       testId="agent-watch-projects"
       bodyRef={bodyRef}
@@ -255,7 +256,7 @@ export const ProjectsPage = observer(function ProjectsPage({
           <IconButton
             size="md"
             aria-label={t('shell.newAgent')}
-            data-testid="agent-watch-create-session"
+            className="gg-phone-project-create" data-phone-header-round="" data-testid="agent-watch-create-session"
             onClick={onCreate}
           >
             <Plus />
@@ -330,8 +331,10 @@ export const ProjectsPage = observer(function ProjectsPage({
               aria-expanded={!isCollapsed}
               data-testid="agent-watch-session-group-toggle"
               leading={isCollapsed ? <ChevronRight /> : <ChevronDown />}
-              trailing={isCollapsed ? <span className="gg-aw-group-count">{section.count}</span>
-                : noteDevice ? <MachineState device={noteDevice} error={errorOf.get(noteDevice.device_id)} /> : null}
+              trailing={<>
+                {!isCollapsed && noteDevice && <MachineState device={noteDevice} error={errorOf.get(noteDevice.device_id)} />}
+                <span className="gg-aw-group-count">{section.count}</span>
+              </>}
               onClick={() => toggleCollapsed(key)}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleCollapsed(key) } }}
             >
@@ -356,6 +359,6 @@ export const ProjectsPage = observer(function ProjectsPage({
       })}
 
       <SessionActions menu={sessionMenu} />
-    </AgentWatchScreen>
+    </AgentWatchScreen></div>
   )
 })

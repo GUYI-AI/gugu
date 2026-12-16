@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Clock, LinkPhone } from '@/lib/icons'
 import { useShellTabStore } from '@/lib/shellTab'
 import { useTranslation } from 'react-i18next'
 import { Sheet } from '@/components/ui/Sheet'
@@ -41,6 +42,6 @@ function PhoneSearchContent({ mobile, onClose, onOpen }: { mobile: boolean; onCl
   const inConversation = chips.some(chip => chip.kind === 'in')
   return <div className={`${sessionSkinClassName(theme)} h-full`}
     data-phone-message-search={mobile ? '' : undefined} data-phone-conversation-search={mobile && inConversation ? '' : undefined}>
-    <GlobalSearch sessions={false} onClose={onClose} onOpen={onOpen} />
+    <GlobalSearch sessions={false} onClose={onClose} onOpen={onOpen} rootLinkIcon={mobile ? LinkPhone : undefined} rootRecentIcon={mobile ? Clock : undefined} />
   </div>
 }

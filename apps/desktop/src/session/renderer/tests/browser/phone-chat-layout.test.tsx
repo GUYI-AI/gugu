@@ -946,7 +946,7 @@ it('Lane B F24/F25: shows the active-agent menu and opens its mobile profile sep
   const meta = profile.element().querySelector('[data-profile-agent-meta]')!
   expect(getComputedStyle(meta).lineHeight).toBe('16px')
   await captureLaneB('F25')
-  await profile.getByRole('button', { name: i18n.t('contacts:common.close'), exact: true }).click()
+  await profile.getByRole('banner').getByRole('button', { name: i18n.t('common:dialog.close'), exact: true }).click()
   await expect.element(profile).not.toBeInTheDocument()
 })
 

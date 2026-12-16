@@ -203,10 +203,10 @@
   font-size: .9375rem;
   padding-inline: 12px;
 }
-.gg-room-profile-sheet { position: relative; padding: 56px 20px 12px; }
+.gg-room-profile-sheet { position: relative; padding: 0 20px 12px; }
+.gg-room-profile-sheet > .gg-phone-bottom-sheet-header { margin-inline: -20px; }
 [data-testid='group-add-members-sheet'][data-sheet-mobile='true']::before,
-[data-testid='chat-apps-phone-sheet'][data-sheet-mobile='true']::before,
-.gg-room-profile-sheet::before {
+[data-testid='chat-apps-phone-sheet'][data-sheet-mobile='true']::before {
   content: '';
   display: block;
   position: absolute;
@@ -229,11 +229,6 @@
   font-weight: var(--font-weight-medium);
 }
 .gg-room-apps-heading .gg-icon-btn { color: var(--fg); }
-.gg-room-profile-sheet .gg-room-profile-close {
-  position: absolute;
-  inset-block-start: 16px;
-  inset-inline-end: 16px;
-}
 .gg-room-profile-sheet [data-phone-member-card] .gg-pop-lm {
   border: 0;
   padding-block: 8px 12px;

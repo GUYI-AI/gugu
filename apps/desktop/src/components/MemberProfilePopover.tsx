@@ -1,3 +1,4 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../lib/automationDom'
 import { MemberProfileCard, type MemberProfileChatTarget, type MemberProfileEditControls } from './MemberProfileCard'
@@ -10,8 +11,6 @@ import { useContact } from '../hooks/useContact'
 import { useReadShownProfiles } from '../hooks/useReadShownProfiles'
 import { Popover } from './ui/Popover'
 import { Sheet } from './ui/Sheet'
-import { IconButton } from './ui/IconButton'
-import { X } from '@/lib/icons'
 import { useAgentCardMention } from './chat/agentCardMention'
 import { useTranslation } from 'react-i18next'
 import { useState, type ReactNode } from 'react'
@@ -132,7 +131,7 @@ export function MemberProfilePopover({
     return (
       <Sheet onClose={_onClose} focusFrame mobileFitContent testId={testId} ariaLabel={ariaLabel}>
         <div {...memberData} className={profile.member.profileScope === 'group' ? 'gg-room-profile-sheet' : undefined}>
-          {profile.member.profileScope === 'group' && <IconButton size="lg" className="gg-room-profile-close" aria-label={t('common.close')} onClick={_onClose}><X /></IconButton>}
+          <PhoneBottomSheetHeader title={ariaLabel} onClose={_onClose} />
           {card}
         </div>
       </Sheet>

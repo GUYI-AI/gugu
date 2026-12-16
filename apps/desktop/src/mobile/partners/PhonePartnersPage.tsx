@@ -6,7 +6,7 @@ import { AddFriendSearch } from '@/components/AddFriendSearch'
 import { Avatar } from '@/components/Avatar'
 import { NewFriendsPanel } from '@/components/NewFriendsPanel'
 import { ContactDetail } from '@/components/contacts/ContactDetail'
-import { ContactsSectionState } from '@/components/contacts/ContactsSectionState'
+import { ContactsGroupSectionState, ContactsSectionState } from '@/components/contacts/ContactsSectionState'
 import { AgentContactRow } from '@/components/contacts/AgentContactRow'
 import { useAgentRowActions } from '@/hooks/useAgentRowActions'
 import { useReadContacts } from '@/hooks/useReadContacts'
@@ -24,10 +24,10 @@ import { ChevronRight, Search, UserPlus } from '@/lib/icons'
 import type { QrScanRoute } from '@/lib/qrScanRoute'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '@/lib/retainedSurface'
 import { navigateMobile } from '@/mobile/navigateMobile'
-import { PhoneMeButton } from '@/mobile/PhoneMeButton'
 import type { AuthUser } from '@/store/auth'
-import { useContactsStore } from '@/store/contactsContext'
-import { partnerFriends, partnerGroupAgents } from './partnersModel'
+import { useContactsStore, type ContactsContextValue } from '@/store/contactsContext'
+import { usePartnerDirectory } from './usePartnerDirectory'
+import { partnerGroupAgents } from './partnersModel'
 import './partners.css'
 import type { RequestsTab } from '@/lib/requestHistory'
 
@@ -49,18 +49,45 @@ function NavRow({ icon, label, badge, testId, onClick }: { icon: ReactNode; labe
   )
 }
 
-/**
- * 手机「伙伴」一格(OpenDCAI/gugu#446,v7.12 稿;桌面仍是 ContactsPanel):新的请求、添加联系人两行入口,下面是项目(文件夹)
- * 和朋友(只列人),群里遇到的别人的 Agent 单独列,复用桌面 Agent 库的行。项目按建的先后、一行只有名字;
- * 项目和朋友没有状态、没有提醒(那归「消息」),普通群也不在这里。
- * 点进去的几页整屏推进来(没有底栏),由 onPushedChange 告诉外壳收起底栏。
- */
+function RoomRow({ room, open }: { room: ContactGroupChat; open?: (room: ContactGroupChat) => void }) {
+  const enter = () => open?.(room)
+  const title = room.alias || room.name
+  return (
+    <ListRow mobile role="button" tabIndex={0} data-testid="phone-partners-group"
+      leading={<Avatar name={title} avatarUrl={room.avatar_url} variant="group" seed={room.id} size={32} />}
+      title={title} onClick={enter} onKeyDown={rowKeyActivate(enter)} />
+  )
+}
+
+function directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, emptyLabel }: Pick<
+  ContactsContextValue, 'contactsStatus' | 'groupChatsStatus' | 'refreshContacts'
+> & { contactsEmpty: boolean; roomsEmpty: boolean; emptyLabel: string }) {
+  return (
+    <>
+    {contactsEmpty && contactsStatus !== 'ready' ? (
+      <div className="gg-partners-status" data-testid="phone-partners-contacts-status">
+        <ContactsSectionState status={contactsStatus} isEmpty onRetry={() => { void refreshContacts() }} align="start" />
+      </div>
+    ) : null}
+    {roomsEmpty && groupChatsStatus !== 'ready' && (contactsStatus === 'ready' || groupChatsStatus === 'error') ? (
+      <div className="gg-partners-status" data-testid="phone-partners-groups-status">
+        <ContactsGroupSectionState isEmpty />
+      </div>
+    ) : null}
+    {contactsEmpty && roomsEmpty && contactsStatus === 'ready' && groupChatsStatus === 'ready' ? (
+      <div className="gg-partners-status" data-testid="phone-partners-empty">
+        <ContactsSectionState status="ready" isEmpty emptyLabel={emptyLabel} />
+      </div>
+    ) : null}
+    </>
+  )
+}
+
 export function PhonePartnersPage({
   user,
   active,
-  externalContactId,
+  externalContact,
   scanSeed,
-  onOpenMe,
   onPushedChange,
   onSwitchToChat,
   onOpenGroupChat,
@@ -68,16 +95,15 @@ export function PhonePartnersPage({
   user: AuthUser
   /** 「伙伴」这一格此刻在屏上(切走 = 回到首页)。 */
   active: boolean
-  externalContactId?: string
+  externalContact?: { id: string }
   scanSeed?: { route: QrScanRoute; token: number } | null
-  onOpenMe: () => void
   onPushedChange: (pushed: boolean) => void
   onSwitchToChat?: (target: ContactUser) => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
 }) {
   const { t } = useTranslation('main')
   const { t: ct } = useTranslation('contacts')
-  const { contacts, contactsStatus, refreshContacts, groupChats, pendingRequestCount, sentRequests, sendRequest, setAgentPublic, setAgentDesiredStatus } = useContactsStore()
+  const { contacts, contactsStatus, refreshContacts, groupChats, groupChatsStatus, pendingRequestCount, sentRequests, sendRequest, setAgentPublic, setAgentDesiredStatus } = useContactsStore()
   useReadContacts(active)
   const sharedGroupAgents = useSharedGroupAgents(active)
   const [stack, setStack] = useState<PartnersPage[]>([])
@@ -92,9 +118,9 @@ export function PhonePartnersPage({
   // 常驻在横滑分页器里:切走这一格就回到首页(同 ContactsPanel #6730)。
   useEffect(() => { if (!active) setStack([]) }, [active])
   useEffect(() => {
-    if (!externalContactId) return
-    setStack([{ kind: 'friend', contactId: externalContactId }])
-  }, [externalContactId])
+    if (!externalContact) return
+    setStack([{ kind: 'friend', contactId: externalContact.id }])
+  }, [externalContact])
   // 扫码:一个人的咕咕号 → 添加联系人并带上它;群邀请 → 入群确认(同 ContactsPanel @@@scan-seed)。
   useEffect(() => {
     if (!scanSeed) return
@@ -104,8 +130,11 @@ export function PhonePartnersPage({
     else setStack([{ kind: 'add', seed: { query: route.query, token: Date.now() } }])
   }, [scanSeed])
 
-  const friends = useMemo(() => partnerFriends(contacts), [contacts])
+  const { friends, grouped, rest } = usePartnerDirectory(active, contacts, groupChats, user.id)
   const groupAgents = useMemo(() => partnerGroupAgents(contacts, sharedGroupAgents, user.id), [contacts, sharedGroupAgents, user.id])
+  const contactsEmpty = friends.length === 0 && groupAgents.length === 0 && grouped.every(({ agents }) => agents.length === 0)
+  const roomsEmpty = rest.length === 0 && grouped.every(({ rooms }) => rooms.length === 0)
+  const sectionTitle = (label: string, count: number) => t('partners.section', { label, count })
   // This page lives in the pager behind the other tabs: it opens when its tab is the one shown (@@@profile-read-on-show).
   const shownAgentIds = useMemo(() => (active ? groupAgents.map((agent) => agent.id) : []), [active, groupAgents])
   useReadShownProfiles(shownAgentIds)
@@ -121,7 +150,6 @@ export function PhonePartnersPage({
     }
   }, [requestingAgentId, sendRequest])
 
-  // 还没绑群的项目(从没开过会话):先让它所在的那台机器把群备好再进(同电脑项目一摆上屏就补上群)。
   const groupAgentActions = useAgentRowActions({ onSelect: (agent) => push({ kind: 'friend', contactId: agent.id }) })
 
   const pushed = (() => {
@@ -130,7 +158,7 @@ export function PhonePartnersPage({
       case 'requests':
         return <NewFriendsPanel onOpenGroupChat={onOpenGroupChat} onBack={pop} focus={top.focus} />
       case 'add':
-        return <AddFriendSearch seed={top.seed} autoFocus showHeader onBack={pop} />
+        return <AddFriendSearch seed={top.seed} autoFocus showHeader phoneDirectory onBack={pop} />
       case 'friend': {
         const contact = contacts.find((item) => item.id === top.contactId) ?? sharedGroupAgents.find((item) => item.id === top.contactId) ?? null
         return (
@@ -141,6 +169,7 @@ export function PhonePartnersPage({
             requestingAgentId={requestingAgentId}
             groupChats={groupChats}
             mobile
+            phoneDirectory
             onBack={pop}
             onSwitchToChat={onSwitchToChat}
             onOpenGroupChat={onOpenGroupChat}
@@ -158,32 +187,43 @@ export function PhonePartnersPage({
     <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden" data-testid="phone-partners">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={top ? RETAINED_SURFACE_HIDDEN_STYLE : undefined}>
         <Pane paneRole="nav" mobile className="gg-partners" data-phone-root-list="contacts">
-          <PaneHeader mobile titleLevel="page" title={t('shell.partnersMobile')} leading={<PhoneMeButton user={user} onOpen={onOpenMe} />} />
+          <PaneHeader mobile titleLevel="page" title={t('shell.partnersMobile')} />
           <div className="gg-partners-scroll">
             <div className="gg-partners-navrows">
               <NavRow icon={<UserPlus size={20} />} label={ct('panel.newRequests')} badge={pendingRequestCount} testId="phone-partners-requests" onClick={() => push({ kind: 'requests' })} />
               <NavRow icon={<Search size={20} />} label={ct('panel.addContact')} testId="phone-partners-add" onClick={() => push({ kind: 'add', seed: null })} />
             </div>
             <div className="gg-partners-list">
-              {friends.length === 0 && groupAgents.length === 0 ? <ContactsSectionState status={contactsStatus} isEmpty onRetry={() => { void refreshContacts() }} align="center" /> : null}
-              {friends.length ? <SectionLabel>{t('partners.friends', { count: friends.length })}</SectionLabel> : null}
+              {directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, emptyLabel: ct('panel.noContacts') })}
+              {grouped.map(({ key, label, agents, rooms }) => (
+                <section key={key} data-testid="phone-partners-device">
+                  <SectionLabel>{sectionTitle(label, agents.length + rooms.length)}</SectionLabel>
+                  {agents.map(contact => (
+                    <AgentContactRow key={contact.id} contact={contact} mobile avatarSize={32} selected={false} testId="phone-partners-owned-agent" actions={groupAgentActions} />
+                  ))}
+                  {rooms.map(room => <RoomRow key={room.id} room={room} open={onOpenGroupChat} />)}
+                </section>
+              ))}
+              {friends.length ? <SectionLabel>{sectionTitle(ct('common.person'), friends.length)}</SectionLabel> : null}
               {friends.map((friend) => {
                 const open = () => push({ kind: 'friend', contactId: friend.id })
                 return (
                   <ListRow key={friend.id} mobile role="button" tabIndex={0} data-testid="phone-partners-friend"
-                    leading={<Avatar name={displayName(friend)} avatarUrl={friend.avatar} seed={friend.id} size="md" />}
+                    leading={<Avatar name={displayName(friend)} avatarUrl={friend.avatar} seed={friend.id} size={32} />}
                     title={displayName(friend)} onClick={open} onKeyDown={rowKeyActivate(open)} />
                 )
               })}
+              {rest.length ? <SectionLabel>{sectionTitle(ct('common.groups'), rest.length)}</SectionLabel> : null}
+              {rest.map(room => <RoomRow key={room.id} room={room} open={onOpenGroupChat} />)}
               {groupAgents.length ? <SectionLabel>{t('partners.groupAgents', { count: groupAgents.length })}</SectionLabel> : null}
               {groupAgents.map(agent => (
-                <AgentContactRow key={agent.id} contact={agent} mobile selected={false} testId="phone-partners-group-agent" actions={groupAgentActions} />
+                <AgentContactRow key={agent.id} contact={agent} mobile avatarSize={32} selected={false} testId="phone-partners-group-agent" actions={groupAgentActions} />
               ))}
             </div>
           </div>
         </Pane>
       </div>
-      {pushed}
+      {top && <div className="gg-partner-page" data-partner-page={top.kind}>{pushed}</div>}
       {groupInviteJoin ? (
         <GroupInviteJoinModal key={groupInviteJoin.token} publicId={groupInviteJoin.publicId} joinToken={groupInviteJoin.joinToken} onClose={() => setGroupInviteJoin(null)} />
       ) : null}

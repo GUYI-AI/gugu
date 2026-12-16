@@ -76,9 +76,10 @@ type MemberPickerProps = PickerSelection & {
   /** 建群可以不选人；添加成员仍然至少选一人。 */
   allowEmptySelection?: boolean
   underlineMobileSources?: boolean
+  phoneCreateGroup?: boolean
 }
 
-export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false }: MemberPickerProps) {
+export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false, phoneCreateGroup = false }: MemberPickerProps) {
   usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
@@ -201,7 +202,7 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
     if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); activate(index) }
     else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); move(index, event.key, true) }
   }
-  const sourceControls = () => <MemberPickerSources mobile={mobile} underline={underlineMobileSources} searching={Boolean(result)}
+  const sourceControls = () => <MemberPickerSources mobile={mobile} underline={underlineMobileSources && !phoneCreateGroup} searching={Boolean(result)}
     value={result ? searchScope : source.key} onChange={pickSource} items={[
       ...(result ? [{ key: 'all', label: t('memberPicker.allResults'), count: searchRows.length, picked: 0 }] : []),
       ...sources.map(source => ({ key: source.key, label: labelOf(source),
@@ -243,14 +244,14 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
         const row = visibleRows[index]!
         const id = row.entry.contact.id
         return (
-          <PickerOption row={row} index={index} mobile={mobile} active={index === activeIndex} checked={isLocked(id) || selected.includes(id)} locked={isLocked(id)}
+          <PickerOption row={row} index={index} mobile={mobile} checkAtEnd={mobile && phoneCreateGroup} active={index === activeIndex} checked={isLocked(id) || selected.includes(id)} locked={isLocked(id)}
             where={showWhere ? deviceLabelOf(id) : null} note={agentNote?.(id)} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
         )
       }}
     />
   )
   const closeButton = <IconButton aria-label={t('common.close')} onClick={onClose}><X size={18} /></IconButton>
-  const backButton = onBack ? <IconButton aria-label={t('common.back')} onClick={() => onBack(selected)} data-testid="member-picker-back"><ChevronLeft size={18} /></IconButton> : null
+  const backButton = onBack ? <IconButton aria-label={t('common.back')} onClick={() => onBack(selected)} data-testid="member-picker-back" data-phone-header-round={mobile && phoneCreateGroup ? '' : undefined} data-phone-page-back={mobile && phoneCreateGroup ? '' : undefined}><ChevronLeft size={18} /></IconButton> : null
   const showEmpty = (() => empty != null && !loadingContacts && contactsStatus === 'ready' && !query && selected.length === 0
     && sources.every(s => s.entries.length === 0))()
 
@@ -304,12 +305,8 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
       </>
   )
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="member-picker" data-picker-empty={showEmpty ? '' : undefined}>
-      {heading ?? <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
-        {backButton ?? (mobile ? closeButton : null)}
-        <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{title}</h3>
-        {mobile && !backButton ? <span aria-hidden className="w-[var(--control-h-touch)]" /> : closeButton}
-      </div>}
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="member-picker" data-phone-group-members={mobile && phoneCreateGroup || undefined} data-picker-empty={showEmpty ? '' : undefined}>
+      {heading ?? <MemberPickerHeader title={title} mobile={mobile} phoneCreateGroup={phoneCreateGroup} back={backButton} close={closeButton} />}
       {pickerBody()}
       {footer}
       {showEmpty ? null : mobile ? <div className="flex shrink-0 gap-2 border-t border-[var(--border-subtle)] !px-3 !py-2">{confirmButton()}</div>
@@ -318,11 +315,33 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
   )
 }
 
+function MemberPickerHeader({ title, mobile, phoneCreateGroup, back, close }: {
+  title: string
+  mobile: boolean
+  phoneCreateGroup: boolean
+  back: ReactNode
+  close: ReactNode
+}) {
+  const standardPhone = mobile && !phoneCreateGroup
+  return (
+    <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pb-2' : '!px-5 !pt-4 !pb-3', standardPhone && '!pt-3')}>
+      {back ?? (mobile ? close : null)}
+      <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', standardPhone && 'text-center')}>{title}</h3>
+      {mobile && phoneCreateGroup && back ? null : mobile && !back ? <span aria-hidden className="w-[var(--control-h-touch)]" /> : close}
+    </div>
+  )
+}
+
+function pickerOptionTime(mobile: boolean, where: string | null, time: string) {
+  return mobile || !where ? time : `${where}${metadataSeparator()}${time}`
+}
+
 /** 一行:主文字是这个成员在群里显示的名字;Agent 后面是 harness 图标与状态点,任务(或项目)降为淡色。 */
-function PickerOption({ row, index, mobile, active, checked, locked, where, note, onToggle, onKeyDown }: {
+function PickerOption({ row, index, mobile, checkAtEnd, active, checked, locked, where, note, onToggle, onKeyDown }: {
   row: Row
   index: number
   mobile: boolean
+  checkAtEnd: boolean
   active: boolean
   checked: boolean
   locked: boolean
@@ -363,12 +382,12 @@ function PickerOption({ row, index, mobile, active, checked, locked, where, note
       mobile={mobile}
       className={cn(locked && 'opacity-60')}
       leading={<>
-        <SelectionCheckbox checked={checked} />
-        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={mobile ? 'md' : 'sm'} isAgent={isAgent} />
+        {!checkAtEnd && <SelectionCheckbox checked={checked} />}
+        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={checkAtEnd ? 36 : mobile ? 'md' : 'sm'} isAgent={isAgent} />
       </>}
       title={nameText}
       accessory={mobile ? marks : <>{marks}{faint ? <span className="min-w-0 flex-1 truncate !pl-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{faint}</span> : null}</>}
-      meta={mobile || !where ? time : `${where}${metadataSeparator()}${time}`}
+      meta={checkAtEnd ? <SelectionCheckbox checked={checked} /> : pickerOptionTime(mobile, where, time)}
       subtitle={mobile ? <>{where ? `${where} ` : ''}{faint}</> : undefined}
       onClick={onToggle}
       onKeyDown={onKeyDown}
