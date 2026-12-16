@@ -186,16 +186,33 @@ export type RecordLine = { readonly path: string; readonly start: number; readon
 
 /**
  * Where a session's fold keeps its settled turns (@@@one-fold, `TurnFold`): segments of `TIMELINE_SEGMENT_TURNS` turns
- * as merged from the record and the journal, numbered by their place (segment `k` holds turns `64k`…`64k+63`), never
- * changed once written. A generation is one fold from the sources' start: a reset starts another, and an older
- * generation's segments are never read.
+ * as merged from the record and the journal, numbered by their place (segment `k` holds turns `64k`…`64k+63`). A
+ * segment is only ever added to (`append`): a turn written again at its place, or an item's pictures, replace the ones
+ * appended before (`SegmentParts`), so neither a write nor a read holds a whole segment as one text (@@@segment-lines).
+ * A generation is one fold from the sources' start: a reset starts another, and an older generation's segments are
+ * never read.
  */
 export interface TimelineTurnStore {
-  write(generation: string, segment: number, data: TimelineSegment): Promise<void>;
+  append(generation: string, segment: number, data: TimelineSegment): Promise<void>;
   read(generation: string, segment: number): Promise<TimelineSegment>;
 }
 /** A segment's turns, their tool pictures left in the record: each item's pictures' places there (`FoldCheckpoint.images`). */
 export type TimelineSegment = { turns: TranscriptTurn[]; images: [string, RecordImageRef[]][] };
+
+/** What a segment holds after the parts appended to it, in order: a later turn at a place, or pictures of an item, win. */
+export class SegmentParts {
+  private readonly turns = new Map<number, TranscriptTurn>();
+  private readonly images = new Map<string, RecordImageRef[]>();
+
+  add(part: TimelineSegment): void {
+    for (const turn of part.turns) this.turns.set(turn.seq, turn);
+    for (const [id, refs] of part.images) this.images.set(id, refs);
+  }
+
+  get segment(): TimelineSegment {
+    return { turns: [...this.turns.values()].sort((a, b) => a.seq - b.seq), images: [...this.images] };
+  }
+}
 export const TIMELINE_SEGMENT_TURNS = 64;
 
 /**
