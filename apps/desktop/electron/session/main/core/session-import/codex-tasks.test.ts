@@ -46,7 +46,11 @@ it('offers only sessions Gugu does not have yet, and does not report an imported
   mocks.scan.mockImplementation(async root => root === '/managed'
     ? { status: 'ready', blocked: [], rows: [row, { ...row, id: 'bound' }] }
     : { status: 'ready', rows: [row, { ...row, id: 'two' }], blocked });
-  mocks.existing.mockResolvedValue([{ id: 'one' }, { id: 'bound' }]);
+  mocks.existing.mockResolvedValue([{ id: 'one', sessionId: 's1' }, { id: 'bound', sessionId: 's2' }]);
+  mocks.journal.mockResolvedValue({
+    one: { state: 'bound', sessionId: 's1', path: row.relativePath, revision: row.revision },
+    bound: { state: 'bound', sessionId: 's2', path: 'sessions/bound.jsonl', revision: 'r2' },
+  });
   const scan = await scanCodexTaskImport();
   expect(scan.rows.map(({ id }) => id)).toEqual(['two']);
   expect(scan.blocked.map(({ id }) => id)).toEqual(['gone']);
@@ -116,6 +120,7 @@ it('plans, stages, verifies the native managed path, then binds a resumable chat
 
 it('does not copy stale/archived selections or tasks already bound in Gugu', async () => {
   mocks.existing.mockResolvedValue([{ id: row.id, sessionId: 'existing', projectId: 'project' }]);
+  mocks.journal.mockResolvedValue({ one: { state: 'bound', sessionId: 'existing', path: row.relativePath, revision: row.revision } });
   const result = await importCodexTasks([{ id: 'one', revision: 'r1' }, { id: 'two', revision: 'r2' }]);
   expect(result.items).toEqual([{ id: 'one', status: 'existing', sessionId: 'existing', projectId: 'project' }, { id: 'two', status: 'missing' }]);
   expect(mocks.append).not.toHaveBeenCalled();

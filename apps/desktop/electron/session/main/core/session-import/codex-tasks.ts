@@ -25,7 +25,7 @@ let scanning: Promise<CodexTaskScan> | undefined;
 
 async function withoutImported(scan: CodexTaskScan): Promise<CodexTaskScan> {
   const identities = await codexImportIdentities([...scan.rows, ...scan.blocked], closing.signal);
-  const blocked = scan.blocked.filter(row => !identities.get(row)?.imported);
+  const blocked = scan.blocked.filter(row => !identities.get(row)?.boundMissingSource);
   const rows: CodexTaskSourceRow[] = [];
   for (const row of scan.rows) {
     const binding = identities.get(row);
@@ -47,13 +47,9 @@ async function prepareHistory(
   single?: CodexTaskSelection,
 ) {
   await ensureAgentHome(home);
-  // Publishing a missing primary would make its old claim look valid on the next scan, even after a conflict.
-  const withAncestors = selected.filter(row => row.files.length > 1);
-  const conflicts = new Set(withAncestors.length ? await verifyCodexTaskFiles(home.configRoot, withAncestors, signal,
-    { originalRoot: home.userConfigRoot, scope: 'existing-ancestors' }) : []);
+  const conflicts = await copyHistory(home, selected, signal, single);
   const eligible = selected.filter(row => !conflicts.has(row.id));
   if (!eligible.length) return conflicts;
-  await copyHistory(home, eligible, signal, single);
   const failed = await verifyCodexTaskFiles(home.configRoot, eligible, signal, { originalRoot: home.userConfigRoot, scope: 'complete' });
   for (const id of failed) conflicts.add(id);
   const ready = eligible.filter(row => !conflicts.has(row.id));
@@ -78,23 +74,32 @@ async function copyHistory(
   const plan = await planAgentHomeHistory(selectedHome, Number.MAX_SAFE_INTEGER, { sessionIds, includeShared: false });
   if (plan.issues.length || [...ownership.keys()].some(path => !plan.paths.includes(path))) throw importError('codex-import-source-changed');
   if (!single) preparation = { phase: 'copying', startedAt: Date.now() };
+  const conflicts = new Set<string>();
   await appendAgentHomeHistory(selectedHome, plan.paths, {
     signal, validate: async root => {
       await verifyCodexTaskFiles(root, selected, signal);
       const latest = await readCodexTasks(home.userConfigRoot, signal, single);
       const revisions = new Map(latest.rows.map(row => [row.id, row.revision]));
       if (latest.status !== 'ready' || selected.some(row => revisions.get(row.id) !== row.revision)) throw importError('codex-import-copy-changed');
+
+      // Check the actual staged bytes against the ancestors Codex will use, immediately before publication.
+      const withAncestors = selected.filter(row => row.files.length > 1);
+      if (!withAncestors.length) return;
+      const rejected = await verifyCodexTaskFiles(home.configRoot, withAncestors, signal, { originalRoot: root, scope: 'existing-ancestors' });
+      for (const id of rejected) conflicts.add(id);
+      if (conflicts.size) return new Set(selected.filter(row => !conflicts.has(row.id)).flatMap(row => row.files.map(file => file.relativePath)));
     },
   });
+  return conflicts;
 }
 
-async function bindPrepared(row: CodexTaskSourceRow, configRoot: string, signal: AbortSignal,
+async function bindPrepared(row: CodexTaskSourceRow, configRoot: string, sourceRoot: string, signal: AbortSignal,
   sessionView: ImportLocalSessionParams['sessionView'], birthGroup?: BirthGroup, automatic = false) {
   signal.throwIfAborted();
   const meta = { providerSessionId: row.id, title: row.title, cwd: row.cwd };
   const filePath = join(configRoot, row.relativePath);
   return bindLocalSession({ ...meta, engine: 'codex', filePath, sessionView, ...(birthGroup && { birthGroup }) }, meta,
-    { row, signal, automatic });
+    { row, signal, automatic, sourceRoot });
 }
 
 /** The host preview has checked the file against the native scan roots. Never use the caller's id or cwd. */
@@ -113,7 +118,7 @@ export async function importCodexSession(params: ImportLocalSessionParams, previ
     if (!row) throw importError(scan.blocked.length ? 'codex-import-source-changed' : 'codex-import-not-indexed');
     const conflicts = await prepareHistory(home, [row], signal, single);
     if (conflicts.has(row.id)) throw importError('codex-import-history-conflict', basename(row.relativePath));
-    return bindPrepared(row, home.configRoot, signal, params.sessionView, params.birthGroup);
+    return bindPrepared(row, home.configRoot, source, signal, params.sessionView, params.birthGroup);
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof Error && parseImportError(error.message)) throw error;
@@ -124,7 +129,7 @@ export async function importCodexSession(params: ImportLocalSessionParams, previ
 
 async function bindTask(row: CodexTaskSourceRow, configRoot: string, sourceRoot: string, signal: AbortSignal, birthGroup: BirthGroup | undefined, automatic: boolean): Promise<CodexTaskImportResult['items'][number]> {
   try {
-    const binding = await bindPrepared(row, configRoot, signal, 'general', birthGroup, automatic);
+    const binding = await bindPrepared(row, configRoot, sourceRoot, signal, 'general', birthGroup, automatic);
     return { id: row.id, status: 'imported', projectId: binding.projectId, sessionId: binding.sessionId };
   } catch (error) {
     signal.throwIfAborted();
@@ -164,7 +169,7 @@ export async function importCodexTasks(params: readonly ImportCodexTaskParams[],
       if (row.revision !== request.revision) { result.items.push({ id: request.id, status: 'changed' }); continue; }
       const existing = identities.get(row);
       if (existing?.imported) result.items.push({ id: row.id, status: 'existing', sessionId: existing.sessionId, projectId: existing.projectId });
-      else if (existing?.blocked) result.items.push(historyConflict(row));
+      else if (existing?.blocked || existing?.conflict) result.items.push(historyConflict(row));
       else if (request.automatic && existing?.manualOnly) {
         result.items.push({ id: row.id, status: 'missing' });
       } else selected.push(row);

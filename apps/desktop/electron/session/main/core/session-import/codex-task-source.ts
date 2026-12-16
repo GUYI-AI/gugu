@@ -90,6 +90,18 @@ async function indexCodexRollouts(root: string): Promise<Map<string, string[]>> 
   return index;
 }
 
+/** Resolve history_base by rollout ID across both trees. An ambiguous choice is never a missing file to copy. */
+function ancestorSelector(root: string) {
+  let index: Promise<Map<string, string[]>> | undefined;
+  return async (rolloutId: string) => {
+    const candidates = (await (index ??= indexCodexRollouts(root))).get(rolloutId.toLowerCase()) ?? [];
+    const plain = candidates.filter(path => path.endsWith('.jsonl'));
+    const available = plain.length ? plain : candidates;
+    if (available.length > 1) throw Object.assign(new Error('Ambiguous ancestor rollout'), { code: 'HISTORY_DEPENDENCY' });
+    return available[0];
+  };
+}
+
 /** A closed WAL database may need sidecars even for a read-only connection.
  * Read that case in a disposable directory, never create sidecars in the source.
  * A live WAL remains SQLite's authority; never ignore it with immutable=1. */
@@ -152,7 +164,7 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
     rows = rows.filter(row => ids.has(row.id));
   }
   result.indexed = rows.length;
-  let index: Promise<Map<string, string[]>> | undefined;
+  const ancestor = ancestorSelector(root);
   const snapshots = new Map<string, Promise<{ file: Awaited<ReturnType<typeof transcript>>; meta: Awaited<ReturnType<typeof sessionMeta>> }>>();
   const snapshot = (path: string) => {
     let result = snapshots.get(path);
@@ -187,11 +199,9 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
         revisions.push([current.file.relativePath, current.file.before.size, current.file.before.mtimeMs, current.file.before.ino, current.meta]);
         const base = current.meta.historyBase;
         if (!base) break;
-        const candidates = (await (index ??= indexCodexRollouts(root))).get(base.thread_id.toLowerCase()) ?? [];
-        const plain = candidates.filter(path => path.endsWith('.jsonl'));
-        const available = plain.length ? plain : candidates;
-        if (available.length !== 1) throw Object.assign(new Error('Missing or ambiguous ancestor rollout'), { code: 'HISTORY_DEPENDENCY' });
-        try { current = await snapshot(available[0]); }
+        const path = await ancestor(base.thread_id);
+        if (!path) throw Object.assign(new Error('Missing ancestor rollout'), { code: 'HISTORY_DEPENDENCY' });
+        try { current = await snapshot(path); }
         catch (error) {
           if (missing(error)) throw Object.assign(new Error('Missing ancestor rollout'), { code: 'HISTORY_DEPENDENCY' });
           throw error;
@@ -211,14 +221,8 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
   return result;
 }
 
-async function verifyHistoryFile(root: string, expected: CodexTaskHistoryFile, check?: ManagedHistoryCheck, signal?: AbortSignal) {
-  let file: Awaited<ReturnType<typeof transcript>>;
-  try { file = await transcript(root, expected.relativePath, true); }
-  catch (error) {
-    // Only a missing destination can be supplied by the upcoming no-replace copy.
-    if (check?.scope === 'existing-ancestors' && missing(error)) return;
-    throw error;
-  }
+async function verifyHistoryFile(root: string, path: string, expected: CodexTaskHistoryFile, check?: ManagedHistoryCheck, signal?: AbortSignal) {
+  const file = await transcript(root, path, true);
   const meta = await sessionMeta(file);
   signal?.throwIfAborted();
   if (meta.id !== expected.nativeId || meta.cwd !== expected.cwd || JSON.stringify(meta.historyBase) !== JSON.stringify(expected.historyBase)) throw new Error('Copied rollout metadata does not match');
@@ -236,18 +240,26 @@ async function verifyHistoryFile(root: string, expected: CodexTaskHistoryFile, c
 export async function verifyCodexTaskFiles(root: string, rows: CodexTaskSourceRow[], signal?: AbortSignal, check?: ManagedHistoryCheck) {
   signal?.throwIfAborted();
   const canonical = await realpath(root);
+  const ancestor = ancestorSelector(canonical);
   const managed = check && { ...check, originalRoot: await realpath(check.originalRoot) };
   const conflicts: string[] = [];
   for (const row of rows) {
     signal?.throwIfAborted();
-    const primary = row.files.find(file => file.relativePath === row.relativePath);
-    if (!primary || primary.nativeId !== row.id || primary.cwd !== row.cwd) throw new Error('Copied rollout metadata does not match');
+    const [primary, ...parents] = row.files;
+    if (!primary || primary.relativePath !== row.relativePath || primary.nativeId !== row.id || primary.cwd !== row.cwd) throw new Error('Copied rollout metadata does not match');
     try {
-      for (const expected of row.files) {
+      const preflight = check?.scope === 'existing-ancestors';
+      if (!preflight) await verifyHistoryFile(canonical, row.relativePath, primary, managed, signal);
+      let base = primary.historyBase;
+      for (const expected of parents) {
         signal?.throwIfAborted();
-        if (check?.scope === 'existing-ancestors' && expected === primary) continue;
-        await verifyHistoryFile(canonical, expected, managed, signal);
+        if (!base) throw new Error('Unexpected ancestor rollout');
+        const path = await ancestor(base.thread_id);
+        if (path) await verifyHistoryFile(canonical, path, expected, managed, signal);
+        else if (!preflight) throw new Error('Missing ancestor rollout');
+        base = expected.historyBase;
       }
+      if (base) throw new Error('Incomplete rollout history');
     } catch (error) {
       signal?.throwIfAborted();
       if (!check) throw error;

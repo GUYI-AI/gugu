@@ -11,7 +11,7 @@ import { loginShellEnv } from '@main/utils/userEnv';
 import { importError } from '@shared/core/session-import/import-error-code';
 import type { CodexTaskScan, CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
 import type { LocalSessionRow } from '@shared/core/session-import/session-import';
-import { readCodexTasks } from './codex-task-process';
+import { readCodexTasks, verifyCodexTaskFiles } from './codex-task-process';
 import type { CodexFileSelection } from './codex-task-source';
 
 export function homeForTasks() {
@@ -40,6 +40,8 @@ type Identity = {
   manualOnly: boolean;
   sourcePresent: boolean;
   imported: boolean;
+  conflict?: boolean;
+  boundMissingSource?: boolean;
 };
 
 const sourceId = (row: Source) => 'providerSessionId' in row ? row.providerSessionId : row.id;
@@ -90,8 +92,21 @@ function managedHistory(managed: CodexTaskScan) {
   };
 }
 
+type ClaimCheck = { row: CodexTaskSourceRow; identity: Identity };
+
+/** A previous claim can outlive a failed repair. Validate its current bytes, including the effective ancestors. */
+async function verifyClaims(root: string, checks: Map<string, ClaimCheck[]>, signal: AbortSignal) {
+  for (const [originalRoot, group] of checks) {
+    const conflicts = new Set(await verifyCodexTaskFiles(root, group.map(item => item.row), signal, { originalRoot, scope: 'complete' }));
+    for (const { row, identity } of group) {
+      identity.conflict = conflicts.has(row.id);
+      identity.imported = !identity.conflict;
+    }
+  }
+}
+
 /** A binding survives a missing file. Only a matching source segment and a readable current thread hide the original. */
-export async function codexImportIdentities<T extends Source>(sources: T[], signal: AbortSignal) {
+export async function codexImportIdentities<T extends Source>(sources: T[], signal: AbortSignal, sourceRoot?: string) {
   const result = new Map<T, Identity>();
   if (!sources.length) return result;
   const bindings = await db.select({ id: sessions.providerSessionId, sessionId: sessions.id, projectId: sessions.projectId })
@@ -112,20 +127,32 @@ export async function codexImportIdentities<T extends Source>(sources: T[], sign
     return [{ source, id, binding, claim: prior === binding ? entry : undefined }];
   });
   if (!ids.size) return result;
-  const managed = await readCodexTasks(homeForTasks().configRoot, signal, { ids: [...ids] });
+  const home = homeForTasks();
+  const managed = await readCodexTasks(home.configRoot, signal, { ids: [...ids] });
   const history = managedHistory(managed);
   const segments = await localSegments(candidates.map(item => item.source), signal);
+  const checks = new Map<string, ClaimCheck[]>();
   for (const { source, id, binding, claim } of candidates) {
     const row = sourceSegment(source, segments);
     const state = history(id, binding.id, row);
-    const sameSegment = row
-      ? row.id === id && (!claim || (claim.path === row.relativePath && claim.revision === row.revision))
-      : 'reason' in source;
-    result.set(source, {
+    const identity: Identity = {
       sessionId: binding.sessionId, projectId: binding.projectId, currentId: binding.id, ...state,
       manualOnly: state.currentState !== 'present' && binding.id !== id,
-      imported: state.sourcePresent && state.currentState === 'present' && sameSegment,
-    });
+      imported: false,
+    };
+    result.set(source, identity);
+    if (!claim || !state.sourcePresent || state.currentState !== 'present') continue;
+    if (!row) {
+      // A missing source has no segment to offer. Keep an already bound task out of the blocked list.
+      identity.boundMissingSource = 'reason' in source && source.reason === 'missing-original';
+      continue;
+    }
+    if (row.id !== id || claim.path !== row.relativePath || claim.revision !== row.revision) continue;
+    const root = 'filePath' in source ? dirname(codexRolloutRoot(source.filePath)) : sourceRoot ?? home.userConfigRoot;
+    const group = checks.get(root) ?? [];
+    group.push({ row, identity });
+    checks.set(root, group);
   }
+  await verifyClaims(home.configRoot, checks, signal);
   return result;
 }

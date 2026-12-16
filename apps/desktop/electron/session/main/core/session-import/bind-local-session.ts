@@ -115,14 +115,14 @@ async function resolveImportProject(workingDirectory: string) {
 // The database-owning host claims one native session at a time; other native sessions stay independent.
 const importClaims = new KeyedMutex();
 
-type PreparedCodexImport = { row: CodexTaskSourceRow; signal: AbortSignal; automatic: boolean };
+type PreparedCodexImport = { row: CodexTaskSourceRow; sourceRoot: string; signal: AbortSignal; automatic: boolean };
 
 /** Called under the import claim lock. Recheck ownership before any reattachment or journal update. */
-async function reuseCodexBinding({ row, signal, automatic }: PreparedCodexImport) {
-  const claim = (await codexImportIdentities([row], signal)).get(row);
+async function reuseCodexBinding({ row, signal, automatic, sourceRoot }: PreparedCodexImport) {
+  const claim = (await codexImportIdentities([row], signal, sourceRoot)).get(row);
   signal.throwIfAborted();
   if (!claim) return null;
-  if (claim.blocked) throw importError('codex-import-history-conflict', basename(row.relativePath));
+  if (claim.blocked || claim.conflict) throw importError('codex-import-history-conflict', basename(row.relativePath));
   if (claim.currentState === 'unknown') throw importError('codex-import-index-unreadable');
   if (!claim.sourcePresent) throw importError('codex-import-source-changed');
   const { sessionId, projectId, currentId } = claim;

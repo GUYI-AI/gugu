@@ -588,7 +588,7 @@ it('binds only host-validated managed metadata without reading an entire origina
     const result = await bindLocalSession({ engine: 'codex', providerSessionId: CODEX_SESSION, filePath: '/managed/session.jsonl',
       title: 'Task', cwd: '/work/webapp', sessionView: 'general' },
     { providerSessionId: CODEX_SESSION, title: 'Task', cwd: '/work/webapp' },
-    { signal: new AbortController().signal, automatic: false, row: {
+    { sourceRoot: '/source', signal: new AbortController().signal, automatic: false, row: {
       id: CODEX_SESSION, title: 'Task', cwd: '/work/webapp', relativePath: 'sessions/test.jsonl',
       revision: 'v1', files: [], sizeBytes: 1, updatedAt: 0,
     } });
