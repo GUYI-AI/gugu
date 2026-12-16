@@ -47,6 +47,27 @@ async function prepareHistory(
   single?: CodexTaskSelection,
 ) {
   await ensureAgentHome(home);
+  // Publishing a missing primary would make its old claim look valid on the next scan, even after a conflict.
+  const withAncestors = selected.filter(row => row.files.length > 1);
+  const conflicts = new Set(withAncestors.length ? await verifyCodexTaskFiles(home.configRoot, withAncestors, signal,
+    { originalRoot: home.userConfigRoot, scope: 'existing-ancestors' }) : []);
+  const eligible = selected.filter(row => !conflicts.has(row.id));
+  if (!eligible.length) return conflicts;
+  await copyHistory(home, eligible, signal, single);
+  const failed = await verifyCodexTaskFiles(home.configRoot, eligible, signal, { originalRoot: home.userConfigRoot, scope: 'complete' });
+  for (const id of failed) conflicts.add(id);
+  const ready = eligible.filter(row => !conflicts.has(row.id));
+  if (ready.length) {
+    if (!single) preparation = { phase: 'history', startedAt: Date.now() };
+    await prepareManagedCodexHistory(home, signal, undefined, ready.map(row => ({ id: row.id, path: join(home.configRoot, row.relativePath) })));
+  }
+  return conflicts;
+}
+
+async function copyHistory(
+  home: ReturnType<typeof homeForTasks>, selected: CodexTaskSourceRow[], signal: AbortSignal,
+  single?: CodexTaskSelection,
+) {
   const ownership = new Map(selected.map(row => [row.relativePath, { id: row.id, primary: true }]));
   selected.forEach(row => row.files.forEach(({ relativePath }) => {
     if (!ownership.has(relativePath)) ownership.set(relativePath, { id: row.id, primary: false });
@@ -65,14 +86,6 @@ async function prepareHistory(
       if (latest.status !== 'ready' || selected.some(row => revisions.get(row.id) !== row.revision)) throw importError('codex-import-copy-changed');
     },
   });
-  // A preserved file may differ from the staged copy. Only verified rows can reach native preparation or binding.
-  const conflicts = new Set(await verifyCodexTaskFiles(home.configRoot, selected, signal, home.userConfigRoot));
-  const ready = selected.filter(row => !conflicts.has(row.id));
-  if (ready.length) {
-    if (!single) preparation = { phase: 'history', startedAt: Date.now() };
-    await prepareManagedCodexHistory(home, signal, undefined, ready.map(row => ({ id: row.id, path: join(home.configRoot, row.relativePath) })));
-  }
-  return conflicts;
 }
 
 async function bindPrepared(row: CodexTaskSourceRow, configRoot: string, signal: AbortSignal,

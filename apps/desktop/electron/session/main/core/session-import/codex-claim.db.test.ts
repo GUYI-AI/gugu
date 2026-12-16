@@ -239,6 +239,43 @@ it('rejects matching headers with different ancestor bytes before claiming the p
   expect((await scanCodexTaskImport()).rows.map(row => row.id)).toEqual([a]);
 });
 
+it.each(['single', 'batch'])('keeps a fork repair visible after an equal-length ancestor conflict (%s)', async mode => {
+  const p = '00000000-0000-4000-8000-000000000004';
+  const parent = await record(host.source, p, 'first', null);
+  const original = join(host.source, relative(a));
+  const [meta, ...body] = (await readFile(original, 'utf8')).split('\n');
+  const header = JSON.parse(meta);
+  header.payload.history_base = { thread_id: p, end_ordinal_exclusive: 2, end_byte_offset: (await readFile(parent)).length };
+  await writeFile(original, [JSON.stringify(header), ...body].join('\n'));
+
+  const session = await fork();
+  const before = await ledger.get(a);
+  const current = await readFile(file(b));
+  const preserved = (await readFile(file(p), 'utf8')).replace('Imported history', 'Another  history');
+  expect(Buffer.byteLength(preserved)).toBe((await readFile(parent)).length);
+  await rm(file(a));
+  await writeFile(file(p), preserved);
+  await record(host.source, c);
+  const scan = await scanCodexTaskImport();
+  const repair = scan.rows.find(row => row.id === a)!;
+  expect(repair.revision).toBe(before?.revision);
+  if (mode === 'single') await expect(pick()).rejects.toThrow('codex-import-history-conflict:');
+  const result = await importCodexTasks(scan.rows.filter(row => mode === 'batch' || row.id === c));
+  if (mode === 'batch') {
+    expect(result.items).toContainEqual({ id: a, status: 'failed', message: expect.stringContaining('codex-import-history-conflict:') });
+  }
+  expect(result.items).toContainEqual(expect.objectContaining({ id: c, status: 'imported' }));
+  expect(await readFile(file(c))).toEqual(await readFile(join(host.source, relative(c))));
+  expect(await ledger.get(a)).toEqual(before);
+  expect(bindings()).toContainEqual({ id: session, thread: b, state: null, title: 'Kept' });
+  expect(await readFile(file(b))).toEqual(current);
+  expect(await readFile(file(p), 'utf8')).toBe(preserved);
+  expect.soft((await scanCodexTaskImport()).rows).toEqual([repair]);
+  const history = await listSessionHistory({ source: 'codex' });
+  expect.soft(history.rows.map(row => row.providerSessionId)).toEqual([a]);
+  await expect(readFile(file(a))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
 it('accepts the whole source as a prefix without dropping a managed continuation', async () => {
   await fork();
   const original = join(host.source, relative(a));

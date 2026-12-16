@@ -11,6 +11,8 @@ import type { CodexTaskHistoryFile, CodexTaskScan, CodexTaskSourceRow } from '@s
 export type CodexFileSelection = { id: string; filePath: string; cwd: string; title: string };
 export type CodexTaskSelection = { ids: string[] } | CodexFileSelection | { files: CodexFileSelection[] };
 
+export type ManagedHistoryCheck = { originalRoot: string; scope: 'existing-ancestors' | 'complete' };
+
 type IndexedTask = { id: string; title: string; cwd: string; rollout_path: string; updated_at: number };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -209,14 +211,32 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
   return result;
 }
 
+async function verifyHistoryFile(root: string, expected: CodexTaskHistoryFile, check?: ManagedHistoryCheck, signal?: AbortSignal) {
+  let file: Awaited<ReturnType<typeof transcript>>;
+  try { file = await transcript(root, expected.relativePath, true); }
+  catch (error) {
+    // Only a missing destination can be supplied by the upcoming no-replace copy.
+    if (check?.scope === 'existing-ancestors' && missing(error)) return;
+    throw error;
+  }
+  const meta = await sessionMeta(file);
+  signal?.throwIfAborted();
+  if (meta.id !== expected.nativeId || meta.cwd !== expected.cwd || JSON.stringify(meta.historyBase) !== JSON.stringify(expected.historyBase)) throw new Error('Copied rollout metadata does not match');
+  if (check) {
+    const source = await transcript(check.originalRoot, expected.relativePath, true);
+    if (source.before.size !== expected.sizeBytes) throw new Error('Original changed');
+    await verifyNativeHistoryPrefix(source.path, file.path, signal);
+  }
+}
+
 /**
  * A bad stage aborts publication. A preserved managed file may contain later turns, but it must
  * contain every original byte, including the ancestry. Return conflicts only to their own tasks.
  */
-export async function verifyCodexTaskFiles(root: string, rows: CodexTaskSourceRow[], signal?: AbortSignal, originalRoot?: string) {
+export async function verifyCodexTaskFiles(root: string, rows: CodexTaskSourceRow[], signal?: AbortSignal, check?: ManagedHistoryCheck) {
   signal?.throwIfAborted();
   const canonical = await realpath(root);
-  const original = originalRoot && await realpath(originalRoot);
+  const managed = check && { ...check, originalRoot: await realpath(check.originalRoot) };
   const conflicts: string[] = [];
   for (const row of rows) {
     signal?.throwIfAborted();
@@ -225,19 +245,12 @@ export async function verifyCodexTaskFiles(root: string, rows: CodexTaskSourceRo
     try {
       for (const expected of row.files) {
         signal?.throwIfAborted();
-        const file = await transcript(canonical, expected.relativePath, true);
-        const meta = await sessionMeta(file);
-        signal?.throwIfAborted();
-        if (meta.id !== expected.nativeId || meta.cwd !== expected.cwd || JSON.stringify(meta.historyBase) !== JSON.stringify(expected.historyBase)) throw new Error('Copied rollout metadata does not match');
-        if (original) {
-          const source = await transcript(original, expected.relativePath, true);
-          if (source.before.size !== expected.sizeBytes) throw new Error('Original changed');
-          await verifyNativeHistoryPrefix(source.path, file.path, signal);
-        }
+        if (check?.scope === 'existing-ancestors' && expected === primary) continue;
+        await verifyHistoryFile(canonical, expected, managed, signal);
       }
     } catch (error) {
       signal?.throwIfAborted();
-      if (!original) throw error;
+      if (!check) throw error;
       conflicts.push(row.id);
     }
   }

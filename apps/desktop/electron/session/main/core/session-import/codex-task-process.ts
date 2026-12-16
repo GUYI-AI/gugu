@@ -1,4 +1,4 @@
-import type { CodexTaskSelection } from './codex-task-source';
+import type { CodexTaskSelection, ManagedHistoryCheck } from './codex-task-source';
 import { fork } from '@gugu/core/local/childProcess';
 import type { CodexTaskScan, CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
 import { desktopWorkerPath } from '../../worker-manifest';
@@ -19,12 +19,12 @@ export function readCodexTasks(sourceRoot: string, signal: AbortSignal, selectio
   return run({ sourceRoot, selection }, signal, validScan);
 }
 
-export function verifyCodexTaskFiles(sourceRoot: string, rows: CodexTaskSourceRow[], signal: AbortSignal, originalRoot?: string) {
-  return run({ sourceRoot, verify: rows, originalRoot }, signal, (value): value is string[] =>
+export function verifyCodexTaskFiles(sourceRoot: string, rows: CodexTaskSourceRow[], signal: AbortSignal, check?: ManagedHistoryCheck) {
+  return run({ sourceRoot, verify: rows, check }, signal, (value): value is string[] =>
     Array.isArray(value) && value.every(id => typeof id === 'string'));
 }
 
-export type CodexTaskRequest = { sourceRoot: string; selection?: CodexTaskSelection; verify?: CodexTaskSourceRow[]; originalRoot?: string };
+export type CodexTaskRequest = { sourceRoot: string; selection?: CodexTaskSelection; verify?: CodexTaskSourceRow[]; check?: ManagedHistoryCheck };
 
 function run<T>(request: CodexTaskRequest, signal: AbortSignal, validate: (value: unknown) => value is T): Promise<T> {
   signal.throwIfAborted();
