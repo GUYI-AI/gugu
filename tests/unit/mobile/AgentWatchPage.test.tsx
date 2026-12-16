@@ -184,6 +184,9 @@ describe('AgentWatchPage native back routing', () => {
     expect(harness.container.querySelector('[data-testid="projects"]')?.getAttribute('data-reveal')).toBe('device-1|/srv/work/repo')
     await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="projects-back"]')!.click() })
     expect(tabs.get()).toBe('chats')
+    // 月魁 12-16 (work msg:83bfcc18): the folder reveal is one-shot — another entry into Folders carries no trace of it.
+    await act(async () => { tabs.set('tasks') })
+    expect(harness.container.querySelector('[data-testid="projects"]')?.hasAttribute('data-reveal')).toBe(false)
   })
 
   it('does not let a delayed earlier page transition overwrite a newer external destination', async () => {

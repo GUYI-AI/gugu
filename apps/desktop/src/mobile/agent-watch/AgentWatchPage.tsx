@@ -109,10 +109,11 @@ export function AgentWatchPage({
   }, [])
 
   // #6730 The adjacent swipe preview must show the Projects root. A hidden timeline should no longer keep its session subscription.
-  // 隐藏时回根页，让相邻标签的滑动预览和会话订阅反映实际位置。
+  // 隐藏时回根页，让相邻标签的滑动预览和会话订阅反映实际位置。点名定位也是一次性的：别的入口再进来不留它的痕迹（空文件夹分区）。
+  const stale = route.name !== 'projects' || Boolean(route.reveal)
   useEffect(() => {
-    if (!active && route.name !== 'projects') navigate([{ name: 'projects' }], 'replace')
-  }, [active, route.name, navigate])
+    if (!active && stale) navigate([{ name: 'projects' }], 'replace')
+  }, [active, stale, navigate])
 
   const onCreated: ComponentProps<typeof CreateSessionPage>['onCreated'] = (host, session, firstPrompt, result) => {
     const group = isPhoneDevice(host) ? result?.birthGroup : undefined

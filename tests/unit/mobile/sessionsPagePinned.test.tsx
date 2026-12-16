@@ -527,6 +527,33 @@ describe('ProjectsPage — 所有机器一页', () => {
     } finally { Element.prototype.scrollIntoView = original }
   })
 
+  // 月魁 12-16 (work msg:83bfcc18):从「设备与文件夹」点一个还没有智能体的文件夹,页上有它的分区并滚到这里;别的入口不画。
+  it('点名一个没有会话的文件夹:画它的空分区(名字 + 暂无智能体)并滚到这里,整页别无分区时也不说「暂无文件夹」', async () => {
+    const scrollIntoView = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollIntoView
+    try {
+      rpc.list = { projects: [repo], sessions: [] }
+      online('device-1', [])
+      await renderPage([device()], { reveal: { deviceId: 'device-1', folder: '/srv/work/empty-dir' } })
+      await flush()
+      const empty = harness.container.querySelector('[data-empty-folder="true"]')
+      expect(empty?.getAttribute('data-testid')).toBe('agent-watch-session-group')
+      expect(empty?.querySelector('[data-slot="section-label"]')?.textContent).toBe('empty-dir0')
+      expect(empty?.querySelector('.gg-aw-folder-empty')?.textContent).toMatch(/暂无智能体|No agents/)
+      expect(harness.container.querySelector('[data-testid="agent-watch-projects-empty"]')).toBeNull()
+      expect(scrollIntoView.mock.contexts.at(-1)).toBe(empty)
+    } finally { Element.prototype.scrollIntoView = original }
+  })
+
+  it('不是点名进来的「文件夹」页不画空文件夹分区', async () => {
+    rpc.list = { projects: [repo], sessions: [] }
+    online('device-1', [])
+    await renderPage([device()])
+    expect(harness.container.querySelector('[data-empty-folder="true"]')).toBeNull()
+    expect(harness.container.querySelector('[data-testid="agent-watch-projects-empty"]')).not.toBeNull()
+  })
+
   it('定位收在展开显示里的会话不打开列表,手动展开仍能保存并恢复', async () => {
     const more = JSON.stringify(['another-project'])
     writeInterface('gugu.agent-watch.more.projects', JSON.parse(more))
