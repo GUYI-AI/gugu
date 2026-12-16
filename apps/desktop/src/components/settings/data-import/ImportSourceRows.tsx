@@ -94,9 +94,11 @@ function sourceCount(reading?: SourceReading): number | undefined {
   return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : undefined
 }
 
-function groupDescription(t: ReturnType<typeof useTranslation<'main'>>['t'], group: {
+function groupDescription(t: ReturnType<typeof useTranslation<'main'>>['t'], translate: ReturnType<typeof useSessionMessages>['translate'], group: {
+  verifying?: number
   settled: boolean; failed: boolean; warning?: unknown; total?: number; historyOnly?: boolean; sessions?: number; items: number; refused: number
 }) {
+  if (group.verifying) return <span role="status">{translate('sessionImport.verifyingCodex', { count: group.verifying })}</span>
   if (!group.settled) return t('settings.dataImport.reading')
   if (group.failed || group.warning) return importFailureDescription(group.warning) ?? t('settings.dataImport.sourceIncomplete')
   if (group.total === undefined) return t('settings.dataImport.categoryUnavailable')
@@ -113,6 +115,7 @@ function groupDescription(t: ReturnType<typeof useTranslation<'main'>>['t'], gro
 function groupReading(rows: readonly (SourceReading | undefined)[], kept: Reading<unknown> | undefined, upgraded: Reading<unknown> | undefined, modelCount: number) {
   const ready = rows.every(reading => sourceCount(reading) !== undefined || (reading?.state === 'value' && reading.value === null))
   return {
+    verifying: rows.map(reading => reading?.state === 'value' ? reading.value?.verifying : undefined).find(Boolean),
     ready, total: ready ? modelCount + rows.reduce((sum, reading) => sum + (sourceCount(reading) ?? 0), 0) : undefined,
     failed: kept?.state === 'error' || rows.some(reading => reading?.state === 'error'),
     // A source that could not be read says why (no permission, a refused file), not only that it is incomplete.
@@ -321,7 +324,7 @@ function AppImportRows({ providers, ownerId, jobs, results, upgraded, modelImpor
     return (
       <FoldingRow key={group.id} label={group.label} title={group.label} className="gg-import-source"
         data-cancellable={active.length > 0 || undefined} data-kbd-scope=""
-        description={migrationState(t, home) ?? <>{groupDescription(t, { ...state, total, historyOnly: first.historyOnly, sessions,
+        description={migrationState(t, home) ?? <>{groupDescription(t, translate, { ...state, total, historyOnly: first.historyOnly, sessions,
             items: items.length, refused: missing })}<SignInNeeded home={home} /></>}
         leading={<ImportSourceIcon provider={first} />} open={open === group.id}
         onToggle={() => setOpen(open === group.id ? null : group.id)}

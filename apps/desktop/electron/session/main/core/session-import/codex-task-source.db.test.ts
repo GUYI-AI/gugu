@@ -153,3 +153,43 @@ it('reports an absent Codex home and an unsupported threads schema separately', 
   expect(await scanCodexTasks(join(f.root, 'not-installed'))).toMatchObject({ status: 'unavailable', reason: 'missing-index' });
   expect(await scanCodexTasks(f.root)).toMatchObject({ status: 'unavailable', reason: 'unsupported-index' });
 });
+
+it('uses one indexed revision for Settings and a preview, including the published title and time', async () => {
+  const f = await fixture();
+  const filePath = await f.add(id);
+  f.db.close();
+  const indexed = (await scanCodexTasks(f.root)).rows[0]!;
+  const selected = (await scanCodexTasks(f.root, { id, cwd: f.root, title: 'preview text', filePath })).rows[0]!;
+  expect(selected.revision).toBe(indexed.revision);
+  expect(selected).toEqual(indexed);
+});
+
+it('rejects a selection of a different segment even when its id and basename match the indexed rollout', async () => {
+  const f = await fixture();
+  const path = await f.add(id);
+  f.db.close();
+  const filePath = join(f.root, 'sessions/older', 'rollout-' + id + '.jsonl');
+  await mkdir(join(f.root, 'sessions/older'));
+  await writeFile(filePath, await readFile(path));
+  expect((await scanCodexTasks(f.root, { id, filePath, cwd: f.root, title: 'old' })).rows).toEqual([]);
+});
+
+it('requires the selected file to match a native index row and its identity', async () => {
+  const f = await fixture();
+  const filePath = await f.add(id);
+  f.db.exec('DELETE FROM threads');
+  f.db.close();
+  const pick = { id, filePath, cwd: f.root, title: 'A picked task' };
+  expect((await scanCodexTasks(f.root, pick)).rows).toEqual([]);
+  expect((await scanCodexTasks(f.root, { ...pick, id: other })).rows).toEqual([]);
+  expect((await scanCodexTasks(f.root, { ...pick, cwd: '/wrong' })).rows).toEqual([]);
+});
+
+it('only counts requested managed sessions with a readable matching rollout', async () => {
+  const f = await fixture();
+  await f.add(id);
+  await f.add(other, { missing: true });
+  f.db.close();
+  expect((await scanCodexTasks(f.root, { ids: [other] })).rows).toEqual([]);
+  expect((await scanCodexTasks(f.root, { ids: [id, other] })).rows.map(row => row.id)).toEqual([id]);
+});

@@ -1,8 +1,8 @@
 import { scanCursorHistory, importCursorHistoryBatch } from './cursor'
 import type { CursorRequest, CursorResponse } from './cursor-process'
 import { ExternalHistoryStore } from './store'
+import { sendWorkerReply } from '../foundation/worker-reply'
 
-process.once('disconnect', () => process.exit(0))
 process.once('message', (request: CursorRequest) => {
   void (async (): Promise<CursorResponse> => {
     const signal = new AbortController().signal
@@ -12,7 +12,7 @@ process.once('message', (request: CursorRequest) => {
       return { action: 'import', result: await importCursorHistoryBatch(request, store, signal) }
     } finally { store.close() }
   })().then(
-    result => process.send?.(result, () => process.disconnect()),
-    () => process.send?.({ error: 'Cursor history could not be read' }, () => process.disconnect()),
+    sendWorkerReply,
+    () => sendWorkerReply({ error: 'Cursor history could not be read' }),
   )
 })

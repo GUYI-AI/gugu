@@ -28,8 +28,10 @@ export const IMPORT_ERROR_CODES = [
   'codex-import-busy',
   'codex-import-selection-required',
   'codex-import-index-unreadable',
+  'codex-import-not-indexed',
   'codex-import-source-changed',
   'codex-import-copy-changed',
+  'codex-import-history-conflict',
   'codex-import-task-failed',
   'codex-import-source-unreadable',
   // Grok Bot and WorkBuddy skills and connectors (the name is a file or folder name).
