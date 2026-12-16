@@ -15,7 +15,8 @@ export function ownDatabases(factory: IDBFactory): (db: IDBDatabase) => boolean 
   const open = factory.open
   vi.spyOn(factory, 'open').mockImplementation(function (this: IDBFactory, ...args: Parameters<IDBFactory['open']>) {
     const request = open.apply(this, args)
-    request.addEventListener('success', () => opened.add(request.result))
+    // An upgrade's versionchange transaction runs before `success`; its calls are this test's too.
+    for (const event of ['upgradeneeded', 'success']) request.addEventListener(event, () => opened.add(request.result))
     return request
   })
   return (db) => opened.has(db)
