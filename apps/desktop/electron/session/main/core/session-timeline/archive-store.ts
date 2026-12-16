@@ -6,7 +6,7 @@
  * it (version, resume point; anything off means a fold from the start) and writes the next one atomically. A
  * checkpoint is derived data: deleting one only costs the next open a whole fold, on that thread.
  */
-import { rm, stat } from 'node:fs/promises';
+import { lstat, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { sessionDataDir } from '@main/db/session-data-dir';
@@ -65,8 +65,13 @@ export function retireFlatArchive(sessionId: string): Promise<void> {
   if (!folder || flatRetired.has(sessionId)) return Promise.resolve();
   flatRetired.add(sessionId);
   const flat = [`${folder}.json`, `${folder}.turns`];
-  return Promise.all(flat.map((path) => stat(path).then(() => true, () => false))).then(async (present) => {
-    const found = flat.filter((_, index) => present[index]);
+  // The path itself, a link included (`lstat`): only one that is not there is absent; any other failure is reported.
+  const present = (path: string) => lstat(path).then(() => true, (error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  });
+  return Promise.all(flat.map(present)).then(async (there) => {
+    const found = flat.filter((_, index) => there[index]);
     if (found.length > 0) {
       log.info('Removing a timeline checkpoint a build before the folder per session left: derived data, the session folds from the start', { sessionId, paths: found });
     }
@@ -80,6 +85,8 @@ export async function dropTimelineArchive(sessionId: string): Promise<void> {
   const folder = folderFor(sessionId);
   if (!folder) return;
   flatRetired.delete(sessionId);
-  await rm(folder, { recursive: true, force: true }).catch(() => {});
+  await rm(folder, { recursive: true, force: true }).catch((error: unknown) => {
+    log.warn('A session\'s timeline checkpoint folder could not be removed: it stays on disk', { sessionId, folder, error: String(error) });
+  });
   await retireFlatArchive(sessionId);
 }

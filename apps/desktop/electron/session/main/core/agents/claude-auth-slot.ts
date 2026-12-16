@@ -1,6 +1,7 @@
 import { atomicWriteText } from '@gugu/core/local/state/paths';
 import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { log } from '@main/lib/logger';
 import lockfile from '../../lib/proper-lockfile';
 import type { ClaudeCredentialLocation, ClaudeCredentialStore } from './claude-credential-store';
 
@@ -376,7 +377,10 @@ async function swapUnderLock(
     // 凭据与账号信息要一起换:哪一步没成(含凭据本身没写完整),都把原来的凭据和记录放回去,
     // ❌ 留一个「凭据是 B、账号信息是 A」或半份凭据的状态。
     if (liveText !== null) await paths.store.write(native(paths), liveText).catch(() => undefined);
-    await (previous ? recordLiveState(paths, previous) : rm(paths.liveStateFile, { force: true })).catch(() => undefined);
+    await (previous ? recordLiveState(paths, previous) : rm(paths.liveStateFile, { force: true })).catch((rollback: unknown) => {
+      // The live-state record still names the connection switched to while the credentials went back: said, never silently.
+      log.warn('Claude sign-in switch rolled back, but its live-state record could not be put back', { file: paths.liveStateFile, connectionId: targetId, error: String(rollback) });
+    });
     throw error;
   }
   return owner;
