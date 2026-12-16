@@ -207,3 +207,55 @@ it('accepts a session from no entry while main decides the sign-out', async () =
   expect(h.state.persisted).toBeNull()
   expect(h.coordinator.getSnapshot().session).toBeNull()
 })
+
+const b = { ...a, access_token: 'access-b', refresh_token: 'refresh-b', user: { ...a.user, id: 'account-b', email: 'b@example.test' } } as Session
+const whoever = { getUser: async (token: string) => ({ data: { user: token === b.access_token ? b.user : a.user }, error: null }) }
+
+// Review (round 9): one sign-out covers its own login, until that login is signed out here — not the server's revoke
+// after it. A login since (another account, or the same one again) signs out on its own, while A's revoke still hangs.
+it('signs a later login out on its own while the sign-out before it still waits for the server', async () => {
+  const commits: string[] = []
+  const h = harness({ commit: async (owner) => { commits.push(owner); return decidedClean }, revoke: () => new Promise(() => {}) }, whoever)
+  await h.login()
+  void h.coordinator.logout()
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot()).toMatchObject({ status: 'anonymous', session: null }))
+  // The same account signed in again is another login: its sign-out is its own, not the one still waiting.
+  await h.login()
+  void h.coordinator.logout()
+  await vi.waitFor(() => expect(commits).toEqual(['account-a', 'account-a']))
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot()).toMatchObject({ status: 'anonymous', session: null }))
+  await h.coordinator.acceptInteractiveSession(h.coordinator.beginInteractiveLogin(), b)
+  expect(h.coordinator.getSnapshot().session?.user.id).toBe('account-b')
+  void h.coordinator.logout()
+  await vi.waitFor(() => expect(commits).toEqual(['account-a', 'account-a', 'account-b']))
+})
+
+// Review (round 9): the revoke of a login signed out before is reported in no snapshot of a login since.
+it('keeps a late revoke failure of the login before out of the next login', async () => {
+  let fail!: (error: unknown) => void
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const h = harness({ revoke: () => new Promise((resolve) => { fail = (e) => resolve({ error: e }) }) }, whoever)
+  await h.login()
+  const out = h.coordinator.logout()
+  await vi.waitFor(() => expect(fail).toBeTypeOf('function'))
+  await h.coordinator.acceptInteractiveSession(h.coordinator.beginInteractiveLogin(), b)
+  fail(new Error('network down'))
+  await out
+  expect(h.coordinator.getSnapshot()).toMatchObject({ session: { user: { id: 'account-b' } }, error: null })
+  error.mockRestore()
+})
+
+// Review (round 9): main refusing the decision fails the sign-out for its caller only; the mirror's queue goes on, and
+// nothing is left unhandled.
+it('leaves no unhandled rejection when main refuses the decision', async () => {
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
+  process.on('unhandledRejection', onUnhandled)
+  try {
+    const h = harness({ commit: async () => { throw new Error('sign-out record not written') } })
+    await h.login()
+    await expect(h.coordinator.logout()).rejects.toThrow('sign-out record not written')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(unhandled).toEqual([])
+  } finally { process.off('unhandledRejection', onUnhandled) }
+})

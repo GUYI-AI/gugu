@@ -161,11 +161,13 @@ export class SessionCoordinator {
   private generation = 0
   private logoutWork: Work | null = null
   /**
-   * @@@one-sign-out - The sign-out under way: every entry that signs out joins it (logout), so a login has one sign-out
-   * decision. While main decides it (`leaving`, commitSignOut) no work of the window's is current (workIsCurrent): no
-   * session is accepted, from any entry, and nothing renews or lands.
+   * @@@one-sign-out - The sign-out under way, of the login it began for (`owner`), until that login is signed out here:
+   * every entry that signs it out meanwhile joins it (logout), so a login has one sign-out decision. Once the window is
+   * signed out it is over (the server's revoke after it is no part of it): a later login — another account, or the same
+   * one signed in again — has its own. While main decides it (`leaving`, commitSignOut) no work of the window's is
+   * current (workIsCurrent): no session is accepted, from any entry, and nothing renews or lands.
    */
-  private logoutFlight: Promise<{ success: boolean }> | null = null
+  private logoutFlight: { owner: string; done: Promise<{ success: boolean }> } | null = null
   private leaving = false
   /** @@@4395 本代已请求过登出;用来认领那条迟到的 SIGNED_OUT(见 logout / handleAuthChange)。 */
   private signOutRequested: Work | null = null
@@ -272,10 +274,12 @@ export class SessionCoordinator {
   }
 
   logout(): Promise<{ success: boolean }> {
-    if (this.logoutFlight) return this.logoutFlight
+    const owner = this.snapshot.session?.user.id
+    if (owner && this.logoutFlight?.owner === owner) return this.logoutFlight.done
     const release = this.beginAuthHandoff()
-    const flight = this.logoutFlight = this.performLogout().finally(() => { release(); if (this.logoutFlight === flight) this.logoutFlight = null })
-    return flight
+    const done = this.performLogout().finally(() => { release(); if (this.logoutFlight?.done === done) this.logoutFlight = null })
+    if (owner) this.logoutFlight = { owner, done }
+    return done
   }
   /** Called only after native V2 reports original-owner local-complete.
    * Native already retired Auth and its mirror. This clears renderer custody
@@ -374,7 +378,8 @@ export class SessionCoordinator {
     try {
       await this.deps.clearPersistedSession(session, signal)
       const committing = this.mirrorTail.catch(() => undefined).then(() => decided.commit(session.user.id))
-      this.mirrorTail = committing.then(() => undefined)
+      // The queue goes on after it either way; its failure is the caller's (below), not the queue's.
+      this.mirrorTail = committing.then(() => undefined, () => undefined)
       return await committing
     } catch (error) {
       this.leaving = false
@@ -391,6 +396,7 @@ export class SessionCoordinator {
   private async logoutDecided(session: Session, decided: DecidedSignOut, { cleanupFailed }: { cleanupFailed: string | null }): Promise<{ success: true }> {
     const generation = this.nextGeneration()
     this.leaving = false
+    this.logoutFlight = null
     abortAuthSessionBoundary()
     // The account's message store is its process's data, kept with its sessions (that process has left).
     clearMessageWindows(session.user.id)
@@ -401,7 +407,8 @@ export class SessionCoordinator {
     if (error) {
       const unrevoked = errorOf(error, 'Logout failed')
       rendererLogger('auth/session').error({ error: unrevoked }, 'Signed out on this computer, but the server did not revoke the session')
-      this.setSnapshot({ ...this.snapshot, error: unrevoked })
+      // Shown only while nothing came after this sign-out: a login since has a snapshot of its own.
+      if (this.generationIsCurrent(generation)) this.setSnapshot({ ...this.snapshot, error: unrevoked })
     }
     return { success: true }
   }

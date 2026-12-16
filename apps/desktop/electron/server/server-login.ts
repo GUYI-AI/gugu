@@ -36,7 +36,7 @@ import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { writeStoredServerSession, type ServerSessionTokens } from './server-auth'
 import { storedPathPresent } from './stored-path'
-import { changeSignInUnderLock } from './desktop-account-control'
+import { changeSignInUnderLock, ServerSignInBusyError, withServerSignInLock } from './desktop-account-control'
 import { AccountInstanceLock } from './server-account-instance-lock'
 import { prepareAccountLogin, assertAccountLayoutReady, assertAccountLogin } from './server-startup'
 import { UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
@@ -273,15 +273,16 @@ async function pollUntilDone(
   return 1
 }
 
-async function finishApprovedLogin(
-  out: Out, tokenHash: string, tokenType: string, fromGrant: boolean, name: string | null,
-): Promise<number> {
-  const tokens = await exchangeTokenHash(tokenHash, tokenType)
-  const userId = userIdFromSupabaseAccessToken(tokens.accessToken)
-  if (!userId) throw new Error('登录令牌里没有用户 id(sub)')
+/**
+ * The login's part under the server's sign-in lock (@@@server-sign-in-lock): whose the account's directory is, choosing
+ * it (retiring another account's), its name, and the sign-in published. No other login can move the directory between
+ * this check and the write. A number: refused, that exit code; null: published.
+ */
+async function signInHere(
+  out: Out, tokens: ServerSessionTokens, userId: string, email: string | null, fromGrant: boolean, name: string | null,
+): Promise<number | null> {
   try { assertAccountLogin(readServerAccount(), userId) }
   catch (error) { out(error instanceof Error ? error.message : String(error)); return EXIT_CONFIG }
-  const email = emailFromAccessToken(tokens.accessToken)
   // 知道是谁之后才把数据目录指到这个账号自己的目录,再落登录态(替身的 userData 第一次读到就缓存住)。
   prepareAccountLogin(serverHome(), userId)
   applyAccountEnv(userId)
@@ -311,6 +312,30 @@ async function finishApprovedLogin(
     out('登录期间这台机器已经登上了,这次登录没有覆盖它。')
     return 1
   }
+  return null
+}
+
+/** The login's sign-in, chosen, checked and published under the server's sign-in lock (signInHere); null: published. */
+export async function signInServerAccount(
+  out: Out, tokens: ServerSessionTokens, userId: string, email: string | null, fromGrant: boolean, name: string | null,
+): Promise<number | null> {
+  try { return await withServerSignInLock(serverHome(), new AccountInstanceLock(), () => signInHere(out, tokens, userId, email, fromGrant, name)) }
+  catch (error) {
+    if (!(error instanceof ServerSignInBusyError)) throw error
+    out(error.message)
+    return 1
+  }
+}
+
+async function finishApprovedLogin(
+  out: Out, tokenHash: string, tokenType: string, fromGrant: boolean, name: string | null,
+): Promise<number> {
+  const tokens = await exchangeTokenHash(tokenHash, tokenType)
+  const userId = userIdFromSupabaseAccessToken(tokens.accessToken)
+  if (!userId) throw new Error('登录令牌里没有用户 id(sub)')
+  const email = emailFromAccessToken(tokens.accessToken)
+  const refused = await signInServerAccount(out, tokens, userId, email, fromGrant, name)
+  if (refused !== null) return refused
   if (fromGrant) {
     // The desktop supplies an SSH alias as a default, so a stored custom name takes precedence.
     const deviceId = await deviceIdForAccount(userId, tokens.accessToken)

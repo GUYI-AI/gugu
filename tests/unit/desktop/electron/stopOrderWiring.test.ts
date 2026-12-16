@@ -39,7 +39,8 @@ describe('stop order', () => {
   })
 
   // Review (round 4): `gugu-server logout` stops the account's server first, then removes its sign-in: a server still
-  // running cannot write a renewed sign-in back. Review (round 7): removed holding the account's lock.
+  // running cannot write a renewed sign-in back. Review (round 7): removed holding the account's lock. Review (round 9):
+  // and the server's sign-in lock, which a login choosing the account's directory and publishing holds too.
   it('stops the running server before it removes the sign-in', async () => {
     const order: string[] = []
     const dataDir = mkdtempSync(path.join(tmpdir(), 'logout-order-'))
@@ -56,10 +57,11 @@ describe('stop order', () => {
         ? { storedLogin: () => 'login-1' }
         : { AccountInstanceLock: class { acquire() { order.push('lock'); return true } release() { order.push('unlock') } } },
       changeSignInUnderLock: (await import('../../../../apps/desktop/electron/server/desktop-account-control')).changeSignInUnderLock,
+      serverHome: dataDir, withServerSignInLock: async (_home: string, _lock: unknown, run: () => unknown) => { order.push('sign-in lock'); try { return await run() } finally { order.push('sign-in unlock') } },
     })
     try {
       await logout([])
-      expect(order).toEqual(['stop', 'stopped', 'lock', 'remove sign-in', 'mark', 'unlock'])
+      expect(order).toEqual(['stop', 'stopped', 'sign-in lock', 'lock', 'remove sign-in', 'mark', 'unlock', 'sign-in unlock'])
     } finally { rmSync(dataDir, { recursive: true }) }
   })
 
@@ -68,6 +70,7 @@ describe('stop order', () => {
   it('leaves a login written while it stopped the server', async () => {
     const dataDir = mkdtempSync(path.join(tmpdir(), 'logout-later-'))
     const logins = ['login-1', 'login-2']
+    const order: string[] = []
     const exit = vi.fn()
     const removeStoredSession = vi.fn()
     const logout = sliceFunction<(args: string[]) => Promise<void>>('server-entry.ts', 'logoutServerAccount', {
@@ -79,6 +82,7 @@ describe('stop order', () => {
         ? { storedLogin: () => logins.shift() }
         : { AccountInstanceLock: class { acquire() { return true } release() {} } },
       changeSignInUnderLock: (await import('../../../../apps/desktop/electron/server/desktop-account-control')).changeSignInUnderLock,
+      serverHome: dataDir, withServerSignInLock: async (_home: string, _lock: unknown, run: () => unknown) => { order.push('sign-in lock'); try { return await run() } finally { order.push('sign-in unlock') } },
     })
     try {
       await logout([])

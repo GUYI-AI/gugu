@@ -29,7 +29,7 @@ import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, changeSignInUnderLock, signOutAlone } from './server/desktop-account-control'
+import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
 import { accountServing, onAccountDevice } from './account-ready'
 
 configureNodeNetwork()
@@ -349,11 +349,11 @@ async function logoutServerAccount(args: string[]): Promise<void> {
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error }
     if (!(await waitForPidExit(pid, 45_000))) throw new Error(`server 进程 ${pid} 尚未退出，退出登录未完成。`)
   }
-  // 拿着账号锁再看一眼:期间又登录过(另一次会话、另一个账号)就不删。
+  // 拿着 server 的登录锁(登录换目录、发布也拿它)和账号锁再看一眼:期间又登录过(另一次会话、另一个账号)就不删。
   const { AccountInstanceLock } = await import('./server/server-account-instance-lock')
-  const removed = changeSignInUnderLock(target.dataDir, new AccountInstanceLock(),
+  const removed = await withServerSignInLock(serverHome, new AccountInstanceLock(), () => changeSignInUnderLock(target.dataDir, new AccountInstanceLock(),
     () => readServerAccount()?.userId === target.userId && storedLogin(target.userId) === decided,
-    () => { removeStoredSession(target.dataDir); writeSignedOutMark(target.dataDir, 'logout') })
+    () => { removeStoredSession(target.dataDir); writeSignedOutMark(target.dataDir, 'logout') }))
   if (!removed) {
     out('退出期间这台机器又登录过,新的登录留着,没有删除。')
     return process.exit(1)

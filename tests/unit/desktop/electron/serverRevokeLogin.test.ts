@@ -103,6 +103,7 @@ describe('revoking an installed server login', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-uninstall-lock-'))
     userData.dir = path.join(home, 'data')
     fs.mkdirSync(userData.dir)
+    vi.stubEnv('GUGU_SERVER_HOME', home)
     const running = new AccountInstanceLock()
     try {
       const receipt = path.join(home, 'uninstall-archive-ready')
@@ -123,6 +124,7 @@ describe('revoking an installed server login', () => {
     } finally {
       running.release()
       vi.mocked(readStoredServerSession).mockReset()
+      vi.unstubAllEnvs()
       fs.rmSync(home, { recursive: true, force: true })
     }
   })
