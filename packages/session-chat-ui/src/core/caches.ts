@@ -57,14 +57,34 @@ import { parseMarkdownToBlocks } from './markdown/parse';
 // blockMemo (WeakMap-keyed by Block ref) hits for them — turning the O(n²)
 // re-parse/re-measure/re-render into O(tail) per chunk.
 
+type ParsedPrefix = { text: string; blocks: Block[] };
 type StreamingRecord = {
-  /** Portion of the message text whose blocks are stable (object-identity-stable). */
-  stableText: string;
-  /** Parsed Block objects for stableText. Never mutated after creation. */
-  stableBlocks: Block[];
-  /** Next block counter value = stableBlocks.length. */
-  counter: number;
+  stable: ParsedPrefix;
+  /** A provisional split inside a paragraph. Later Markdown syntax can still change the entire paragraph. */
+  paragraph?: ParsedPrefix;
+  /** Measurement, paint, find and the accessible label all read the same revision. */
+  last?: ParsedPrefix & { canSplit: boolean };
 };
+
+// @@@streaming-hard-breaks - A single paragraph can grow for thousands of lines without a blank line.
+// Keep completed groups mounted only while plain words follow. A setext underline, closing emphasis,
+// list marker or any other syntax sends the whole paragraph back through the same Markdown parser.
+const LINES_PER_GROUP = 64;
+const plainLine = /^[\p{L}\p{N}]+(?: +[\p{L}\p{N}]+)*$/u;
+
+function paragraphPrefix(rec: StreamingRecord, markdown: string): ParsedPrefix | undefined {
+  let prefix = rec.paragraph;
+  if (rec.last?.canSplit) {
+    const text = rec.last.text.replace(/\r?\n$/, '');
+    if (markdown.startsWith(text + '\n') || markdown.startsWith(text + '\r\n')) prefix = { text, blocks: rec.last.blocks };
+  }
+  if (!prefix || !markdown.startsWith(prefix.text)) return;
+  const rest = markdown.slice(prefix.text.length);
+  if (!/^\r?\n/.test(rest)) return;
+  const lines = rest.split(/\r?\n/);
+  if (lines.at(-1) === '') lines.pop();
+  if (lines.slice(1).every(line => plainLine.test(line))) return prefix;
+}
 
 /** A parsed streaming tail still waiting for a closing `**` (see HtmlBlock.pendingStrong). */
 function hasUnclosedStrongMarker(blocks: readonly Block[]): boolean {
@@ -196,7 +216,7 @@ export type ParseCaches = {
   /** Parse markdown into a Block[] with identity-stable caching per messageId. */
   parseBlocks(id: string, markdown: string): Block[];
   /**
-   * Incremental streaming parse — O(tail) per chunk instead of O(n²).
+   * Incremental streaming parse. Reads of the same revision share the result.
    *
    * Maintains a per-id streaming record that tracks the stable prefix (text
    * whose Block objects are reused across chunks so blockMemo hits for them).
@@ -204,6 +224,9 @@ export type ParseCaches = {
    * chunk. Safe boundaries are:
    *   • A closing code fence line (commits the code block immediately).
    *   • A blank line outside any open code fence.
+   *
+   * Inside a long paragraph, a run of plain lines also reuses the preceding lines
+   * until new syntax can affect their meaning.
    *
    * Call this while `item.streaming === true`; switch to the normal
    * `parseBlocks` after the turn is frozen — that final call clears the record.
@@ -394,58 +417,38 @@ export function createParseCaches(
       if (!markdown.trim()) return [];
 
       let rec = streamCache.get(id);
-
-      // If the text is not an append (edit/replay), reset and treat all content
-      // as a fresh growing tail with no stable prefix.
-      if (!rec || !markdown.startsWith(rec.stableText)) {
-        rec = { stableText: '', stableBlocks: [], counter: 0 };
+      if (rec?.last?.text === markdown) return rec.last.blocks;
+      if (!rec || !markdown.startsWith(rec.stable.text)) {
+        rec = { stable: { text: '', blocks: [] } };
         streamCache.set(id, rec);
       }
 
-      const tail = markdown.slice(rec.stableText.length);
-
-      // Find the last blank-line boundary in the tail that is outside any open
-      // code fence. Everything before it can be parsed as stable settled blocks.
-      const boundary = findSafeStreamBoundary(tail);
-
-      if (boundary > 0) {
-        // Parse the newly settled chunk and append to the stable prefix. These
-        // blocks get object-stable identities on subsequent chunks (blockMemo hits).
-        const settledChunk = tail.slice(0, boundary);
-        const newBlocks = parseMarkdownToBlocks(
-          id,
-          settledChunk,
-          mentionProvider,
-          rec.counter,
-          uri
-        );
-        // Emphasis never spans a boundary: a `**` still open here stays literal
-        // text for good, exactly as the full parse renders it.
-        rec.stableBlocks = [...rec.stableBlocks, ...newBlocks];
-        rec.stableText += settledChunk;
-        rec.counter += newBlocks.length;
+      rec.paragraph = paragraphPrefix(rec, markdown);
+      if (!rec.paragraph) {
+        const tail = markdown.slice(rec.stable.text.length);
+        const boundary = findSafeStreamBoundary(tail);
+        if (boundary > 0) {
+          const settled = tail.slice(0, boundary);
+          const added = parseMarkdownToBlocks(id, settled, mentionProvider, rec.stable.blocks.length, uri);
+          rec.stable.blocks = [...rec.stable.blocks, ...added];
+          rec.stable.text += settled;
+        }
       }
 
-      // Re-parse the still-growing tail (small; only content after boundary).
-      const growingChunk = tail.slice(boundary);
-      const parsedGrowingBlocks = growingChunk.trim()
-        ? parseMarkdownToBlocks(
-            id,
-            growingChunk,
-            mentionProvider,
-            rec.counter,
-            uri
-          )
-        : [];
-      // remark emits an unfinished emphasis opener as a literal text node.
-      // Hold that node back for this tick; once the closing pair arrives the
-      // normal parser emits a strong node and the text becomes visible without
-      // any source-string surgery.
-      const growingBlocks = hasUnclosedStrongMarker(parsedGrowingBlocks)
-        ? []
-        : parsedGrowingBlocks;
-
-      return growingBlocks.length > 0 ? [...rec.stableBlocks, ...growingBlocks] : rec.stableBlocks;
+      const prefix = rec.paragraph ?? rec.stable;
+      const growing = markdown.slice(prefix.text.length);
+      const parsed = parseMarkdownToBlocks(id, growing, mentionProvider, prefix.blocks.length, uri);
+      const first = parsed[0];
+      if (rec.paragraph && first?.kind === 'html') first.continuation = true;
+      // An unfinished emphasis opener stays hidden until its closing pair arrives.
+      const visible = !hasUnclosedStrongMarker(parsed);
+      const blocks = visible ? [...prefix.blocks, ...parsed] : [...prefix.blocks];
+      const last = parsed.at(-1);
+      const lines = growing.split(/\r?\n/);
+      const canSplit = visible && last?.kind === 'html' && last.html.endsWith('</p>')
+        && lines.length >= LINES_PER_GROUP && plainLine.test(lines.at(-1) || lines.at(-2) || '');
+      rec.last = { text: markdown, blocks, canSplit };
+      return blocks;
     },
 
     clearAll() {

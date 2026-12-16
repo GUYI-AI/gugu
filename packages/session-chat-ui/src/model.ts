@@ -91,6 +91,8 @@ export type ChatMessage = {
   text: string;
   /** True while the agent is still writing to this message. */
   streaming?: boolean;
+  /** Visible row projection only. Shared by the row measurement, its bubble and the accessible text. */
+  liveBlocks?: import('./core/markdown/document').Block[];
   /** Read-only personal conversation sync refusal; never an engine input receipt. */
   publicationFailed?: boolean;
   /** View-only state of an ordinary input before its native echo is available. */

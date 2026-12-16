@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { createParseCaches } from '@session-chat/core/caches';
+import { blocksPlainText } from './markdown/plain-text';
 import { expect, it } from 'vitest';
 
 it('keeps the parsed blocks of the messages read most recently, a bounded number of them', () => {
@@ -16,4 +17,50 @@ it('keeps the parsed blocks of the messages read most recently, a bounded number
   const again = caches.parseBlocks('m1', 'a message scrolled past');
   expect(again).not.toBe(scrolledPast);
   expect(again).toEqual(scrolledPast);
+});
+
+it('shares the growing parse across measurement, painting and reading until the source changes', () => {
+  const caches = createParseCaches();
+  const source = 'Before\n\nA **live** paragraph\n1\n2';
+  const first = caches.parseBlocksStreaming('a', source);
+  expect(caches.parseBlocksStreaming('a', source)).toBe(first);
+  const grown = caches.parseBlocksStreaming('a', source + '\n3');
+  expect(grown.at(-1)).not.toBe(first.at(-1));
+  expect(grown[0]).toBe(first[0]);
+  caches.parseBlocks('a', source);
+  expect(caches.parseBlocksStreaming('a', source)[0]).not.toBe(first[0]);
+  expect(caches.parseBlocksStreaming('a', 'Edited')).toMatchObject([{ kind: 'html', text: 'Edited' }]);
+});
+
+it('reuses completed lines of a growing paragraph and reinterprets them when Markdown changes', () => {
+  const caches = createParseCaches();
+  const text = 'Summary **ready**' + '\n4'.repeat(256);
+  const before = caches.parseBlocksStreaming('m', text);
+  const after = caches.parseBlocksStreaming('m', text + '\n5');
+  expect(after[0] === before[0], 'appending one line rebuilt the entire paragraph').toBe(true);
+  expect(after.at(-1)).toMatchObject({ kind: 'html', text: expect.stringMatching(/5$/) });
+  const heading = text + '\n5\n===';
+  expect(caches.parseBlocksStreaming('m', heading)).toEqual(caches.parseBlocks('m', heading));
+});
+
+it('keeps the Markdown context of multiline constructs while short lines stream in', () => {
+  for (const start of ['~~~txt', '> quote', '- list', 'A | B\n-- | --', '**open']) {
+    const caches = createParseCaches();
+    const source = start + '\n4'.repeat(160);
+    caches.parseBlocksStreaming('m', source);
+    const live = caches.parseBlocksStreaming('m', source + '\n5');
+    if (start === '**open') expect(live).toEqual([]);
+    else expect(live).toEqual(caches.parseBlocks('m', source + '\n5'));
+  }
+});
+
+it('keeps hard breaks across split chunks, edits, paragraph boundaries and finalization', () => {
+  const caches = createParseCaches();
+  const prefix = 'Start' + '\r\n行'.repeat(100);
+  let text = prefix;
+  for (const next of ['\r\n', '4', '\r\n5', '\r\n6'.repeat(100), '\r\n7', '\n\nNew']) {
+    text += next;
+    expect(blocksPlainText(caches.parseBlocksStreaming('m', text))).toBe(text.trimEnd().replaceAll('\r\n', '\n'));
+  }
+  expect(blocksPlainText(caches.parseBlocks('m', text))).toBe(text.replaceAll('\r\n', '\n'));
 });

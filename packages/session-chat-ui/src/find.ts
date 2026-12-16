@@ -11,12 +11,13 @@ import { toolDisclosedResult, toolFailureText } from '@session-chat/components/r
 import type { ChatContext } from '@session-chat/chat-context';
 import type { EngineControls } from '@session-chat/ChatRoot';
 import type { ChatCaches } from '@session-chat/core/caches';
-import { blockPlainText } from '@session-chat/core/markdown/plain-text';
+import { blocksPlainText } from '@session-chat/core/markdown/plain-text';
 import type { FoldGate, RenderUnit } from '@session-chat/core/units';
 import type { ChatDiff, ChatExecute, ChatFileOpToolCall, ChatItem, ChatMessage } from '@session-chat/model';
 import type { ChatSubagentToolCall, ChatThinking, ChatToolCall, TurnOutcomeItem } from '@session-chat/model';
 import type { ChatState } from '@session-chat/state/chat-state';
 import { announcedDayKey, flattenTier, turnOutcomeDetailId, type ItemNode } from '@session-chat/state/flatten';
+import { messageBlocks } from '@session-chat/state/message-presentation';
 import { presentedMessage } from '@session-chat/state/delivery-presentation';
 import { segmentCtxFor } from '@session-chat/state/segment-ctx';
 
@@ -36,8 +37,7 @@ const nonWs = (text: string): number => text.replace(/\s/gu, '').length;
 
 /** The text each row paints, from the same functions its renderer uses, tagged with the folds hiding it. */
 function unitParts(unit: RenderUnit, caches: Caches): Part[] {
-  const md = (id: string, text: string, streaming?: boolean) =>
-    (streaming ? caches.parseBlocksStreaming : caches.parseBlocks)(id, text).map(blockPlainText).join('\n\n');
+  const md = (id: string, text: string) => blocksPlainText(caches.parseBlocks(id, text));
   const payload = (item: Payload, outer: readonly FoldGate[]): Part[] => {
     const gates = behind(outer, item.id);
     const result = toolDisclosedResult(item);
@@ -93,7 +93,7 @@ function unitParts(unit: RenderUnit, caches: Caches): Part[] {
     }
     case 'message': {
       const msg = unit.data as ChatMessage;
-      return part(md(msg.id, presentedMessage(msg).text, msg.streaming));
+      return part(blocksPlainText(messageBlocks(presentedMessage(msg), caches)));
     }
     case 'thinking': {
       const thinking = unit.data as ChatThinking;

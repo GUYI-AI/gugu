@@ -3,6 +3,7 @@ import { attachmentKind } from '@gugu/core/shared/ui/attachmentType';
 import { nativePublicationRecordKey } from '@gugu/session-core/acp/native-prompt';
 import { fileImageLinks, withoutFileImages } from '@gugu/session-core/acp/inline-file-images';
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
+import type { ParseCaches } from '@session-chat/core/caches';
 import type { SegmentCtx } from '@session-chat/core/units';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels';
@@ -14,6 +15,11 @@ import { PASSWORD_REQUEST_PREFIX, type PasswordRequestView } from '@gugu/core/sh
 import { safeDeliveredBody, type DeliveryMessagePresentation } from './delivery-presentation';
 import { readQuestionAnswerDelivery } from '@gugu/session-core/session-record/question-answer';
 import type { ChatAttachment, ChatMessage } from '@session-chat/model';
+
+export function messageBlocks(item: ChatMessage, caches: Pick<ParseCaches, 'parseBlocks' | 'parseBlocksStreaming'>) {
+  if (!item.streaming) return caches.parseBlocks(item.id, item.text);
+  return item.liveBlocks ?? caches.parseBlocksStreaming(item.id, item.text);
+}
 
 type Receipt = NonNullable<ChatMessage['receipt']>;
 

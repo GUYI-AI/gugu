@@ -5,10 +5,9 @@ import { useTurnState } from '@session-chat/components/contexts/TurnStateContext
 import { BlockStackView } from '@session-chat/components/primitives/BlockStackView';
 import { clipTrackedHeight, isCardAnimating } from '@session-chat/components/primitives/card-clip';
 import { FileMark, IconStop } from '@session-chat/components/primitives/icons';
-import type { StackLayout } from '@session-chat/core/compose';
-import type { Measured, MeasureCtx, RenderCtx } from '@session-chat/core/define';
-import { layoutBlockStack } from '@session-chat/core/layout/block-stack';
-import { blockPlainText } from '@session-chat/core/markdown/plain-text';
+import type { RenderCtx } from '@session-chat/core/define';
+import { userBubbleBody } from './user-message-metrics';
+import { blocksPlainText } from '@session-chat/core/markdown/plain-text';
 import { pxTokens } from '@session-chat/styles/px-tokens';
 import { vars as themeVars } from '@session-chat/styles/theme.css';
 import { assignInlineVars } from '@vanilla-extract/dynamic';
@@ -23,7 +22,6 @@ import {
   userAvailableWidth,
   userInnerWidth,
   userPillWidth,
-  replyMarkRoom,
 } from './metrics';
 import { isDoubleColumnLayout } from '@session-chat/core/layout/preset';
 import { srOnly } from './message.css';
@@ -33,11 +31,11 @@ import { ConversationDestination } from './ConversationDestination';
 import { UserMessageActions } from './UserMessageActions';
 import { CONVERSATION_EXPAND_H, conversationBubbleKey, conversationCanCollapse, conversationTailLane } from './conversation-body';
 import { UserMessageEditor } from './UserMessageEditor';
-import { SentMessageBodies, sentBodiesLayout } from './SentMessageBodies';
+import { SentMessageBodies } from './SentMessageBodies';
 import { InputSendStatus } from './InputSendStatus';
 import { rvAttributes, saidMarker } from '@session-chat/state/rv-marker';
 import { CITATION_GAP } from '@session-chat/lib/message-citation';
-import { annotationBodyLayout, MessageAnnotations } from './MessageAnnotations';
+import { MessageAnnotations } from './MessageAnnotations';
 import { messageEditorMetrics } from './message-editor-metrics';
 import {
   attachmentStrip,
@@ -135,59 +133,26 @@ function useUserMessageEditor(
 
 function useUserMessageContent(
   props: UserMessageCardProps,
-  { mCtx, vars, availableWidth, innerWidth }: ReturnType<typeof useUserMessageGeometry>,
+  { mCtx, vars, innerWidth }: ReturnType<typeof useUserMessageGeometry>,
 ) {
-  // One parse path for layout and copy text: a full parse drops the streaming record, so every
-  // chunk would re-parse the reply and remount its settled blocks (and lose a selection in them).
-  const parse = (ctx: MeasureCtx) => (props.data.streaming ? ctx.caches.parseBlocksStreaming : ctx.caches.parseBlocks)(props.data.id, props.data.text);
-
-  // An agent reply drawn in this card streams as it does in AssistantRender: its new text fades in. Read once at mount, as there: a row mounted for a committed message never animates.
   const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true);
-
-  /** What the agent sent to people is drawn by the host's MessageBody in slots (`SentMessageBodies`), not as text here. */
   const bodies = () => props.data.receivedMessages ?? props.data.sentMessages;
-  const sent = createMemo(() => {
-    const ctx = mCtx(), messages = bodies();
-    return ctx && messages?.length ? sentBodiesLayout(messages, ctx, innerWidth()) : null;
-  });
-  const annotations = createMemo(() => {
+  const body = createMemo(() => {
     const ctx = mCtx();
-    return ctx && props.data.annotations?.length && !sent() ? annotationBodyLayout(props.data.annotations, ctx, innerWidth()) : null;
+    return ctx && userBubbleBody(props.data, ctx, innerWidth());
   });
-  /** The reply mark's room in the bubble: the same call the row's measure makes. */
-  const markRoom = (ctx: MeasureCtx) => replyMarkRoom(parse(ctx), ctx.replyMarkInBubble);
-  const stack = createMemo<Measured<StackLayout> | null>(() => {
-    const ctx = mCtx();
-    if (!ctx || sent()) return null;
-    const { blocks } = markRoom(ctx);
-    if (blocks.length === 0) return null;
-    const innerCtx = { ...ctx, width: innerWidth() };
-    return layoutBlockStack(blocks, innerCtx, { isCollapsed: ctx.isCollapsed });
-  });
-
-  /**
-   * 卡片自己的高度 —— **不含附件条**(#5269)。附件条挂在卡片外面(见 render),所以夹住长消息
-   * 的那个上限只该量正文:附件不该把正文挤进折叠态,也不该被折叠遮住。
-   */
-  const fullContentH = createMemo(() => {
-    const ctx = mCtx();
-    const v = vars();
-    if (!ctx) return v.collapsedMaxH;
-    const innerW = userInnerWidth(availableWidth(), v);
-    const bodies = sent();
-    if (bodies) return bodies.height + replyMarkRoom([], ctx.replyMarkInBubble).extra + 2 * v.userCardPadY + 2 * v.cardBorder;
-    const { blocks, extra } = markRoom(ctx);
-    // 还在流、一个字没到:先占一行的气泡;收口了还没正文(只有附件)就没有气泡。
-    const notes = annotations()?.height ?? 0;
-    if (blocks.length === 0 && !notes) return props.data.streaming ? ctx.theme.fonts.body.lineHeight + extra + 2 * v.userCardPadY + 2 * v.cardBorder : 0;
-    const innerCtx = { ...ctx, width: innerW };
-    const s = layoutBlockStack(blocks, innerCtx, { isCollapsed: ctx.isCollapsed });
-    return notes + (notes && s.height ? CITATION_GAP : 0) + s.height + extra + 2 * v.userCardPadY + 2 * v.cardBorder;
-  });
+  const sent = () => body()?.sent;
+  const annotations = () => body()?.annotations;
+  const stack = () => body()?.stack;
+  // Attachments sit outside the card and do not count towards the folding threshold.
+  const fullContentH = () => {
+    const measured = body(), v = vars();
+    if (measured === undefined) return v.collapsedMaxH;
+    return measured ? measured.height + 2 * v.userCardPadY + 2 * v.cardBorder : 0;
+  };
   const plainText = () => {
-    const ctx = mCtx();
-    if (!ctx) return props.data.text;
-    return parse(ctx).map(blockPlainText).join('\n\n');
+    const current = body();
+    return current ? blocksPlainText(current.parsed) : props.data.text;
   };
   return { streamAnimation, bodies, sent, stack, annotations, fullContentH, plainText };
 }
