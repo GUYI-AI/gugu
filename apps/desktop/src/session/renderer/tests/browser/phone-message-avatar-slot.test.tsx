@@ -16,6 +16,8 @@ vi.mock('@/lib/agentPresenceMobx', async () => {
   return { observedAgentPresence: () => ({ presentation: presentAgentStatus({ reading: { status: 'needs_user', detail: 'approval' } }) }) }
 })
 
+const PHONE_INBOX_TITLE_GAP = 12
+
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness() })
 afterEach(() => { harness.cleanup(); delete document.documentElement.dataset.theme })
@@ -43,7 +45,7 @@ it.each(['light', 'dark'].flatMap(theme => [360, 390].map(width => ({ theme, wid
     const titles = rows.map(row => row.querySelector<HTMLElement>('.gg-list-row-title')!.getBoundingClientRect())
     for (const row of rows) expect(row.getBoundingClientRect().width).toBeGreaterThan(300)
     for (const slot of slots) { expect(slot.width).toBe(48); expect(slot.height).toBe(48); expect(slot.x).toBe(slots[0].x) }
-    for (const title of titles) expect(title.x).toBe(slots[0].right + 16)
+    for (const title of titles) expect(title.x).toBe(slots[0].right + PHONE_INBOX_TITLE_GAP)
     const art = rows.map(row => row.querySelector<HTMLElement>('canvas, img[data-face], [data-avatar-empty]')!.getBoundingClientRect())
     art.forEach((rect, i) => {
       expect(rect.width).toBe(48); expect(rect.height).toBe(48)
@@ -83,6 +85,6 @@ it('reserves the same slot when artwork has a different intrinsic aspect ratio',
     expect(art.width).toBeGreaterThan(0); expect(art.width).toBeLessThanOrEqual(48)
     expect(art.x + art.width / 2).toBe(slot.x + slot.width / 2)
     expect(art.y + art.height / 2).toBe(slot.y + slot.height / 2)
-    expect(row.querySelector('.gg-list-row-title')!.getBoundingClientRect().x).toBe(slot.right + 16)
+    expect(row.querySelector('.gg-list-row-title')!.getBoundingClientRect().x).toBe(slot.right + PHONE_INBOX_TITLE_GAP)
   }
 })

@@ -61,7 +61,7 @@ it.each(['light','dark'] as const)('%s: topic and Agent menus dismiss keyboard f
 })
 
 it('marks a topic that calls you in red and other unread with the grey dot, then dispatches the selected topic',async()=>{
- await mount();expect(document.querySelector('.gg-phone-composer-control-dot')?.getAttribute('data-tone')).toBe('call')
+ await mount();expect(document.querySelector('.gg-phone-topic-count')?.textContent).toBe('1')
  await page.getByTestId('phone-room-topics').click()
  await until('the topics menu',()=>sheet()!==null&&!!topicRow('topic-0'))
  const panel=sheet()!
@@ -70,7 +70,9 @@ it('marks a topic that calls you in red and other unread with the grey dot, then
  // The shared menu, from its button: 300 wide, 8 px above it, no title, close button or search for two topics.
  expect(panel.getBoundingClientRect().width).toBe(300)
  expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(8,0)
- expect(panel.getBoundingClientRect().left).toBeCloseTo(button.getBoundingClientRect().left,0)
+ // Honour the trigger's horizontal anchor unless the shared menu must shift inside its 8px viewport edge.
+ const anchoredLeft = Math.min(button.getBoundingClientRect().left, window.innerWidth - 8 - panel.getBoundingClientRect().width)
+ expect(panel.getBoundingClientRect().left).toBeCloseTo(anchoredLeft,0)
  expect(panel.querySelector('h2, input, [aria-label="关闭"]')).toBeNull()
  expect(panel.textContent).not.toContain('›')
  const called=document.querySelector('[data-topic-id="topic-0"] .gg-chip')!,news=document.querySelector('[data-topic-id="topic-1"] .gg-chip')!
@@ -140,11 +142,11 @@ it.each([['zh-CN','话题','智能体'],['en-US','Topics','Agents']] as const)('
  await mount('dark','ready',topics[1],locale)
  const trigger=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-topics"]')!
  // The trigger is its icon; its name is the label.
- expect(trigger.textContent).toBe('')
+ expect(trigger.querySelector('.gg-phone-topic-count')?.textContent).toBe('1')
  expect(trigger.getAttribute('aria-label')).toBe(label)
  expect(trigger.getAttribute('aria-haspopup')).toBe('menu')
  expect(trigger.getAttribute('aria-expanded')).toBe('false')
- expect(trigger.querySelectorAll('svg')).toHaveLength(2)
+ expect(trigger.querySelectorAll('svg')).toHaveLength(1)
  await expect.element(page.getByRole('button',{name:agents,exact:true})).toBeVisible()
  const box=trigger.getBoundingClientRect(),icon=trigger.querySelector('svg')!.getBoundingClientRect()
  await page.elementLocator(trigger).click({position:{x:icon.left+icon.width/2-box.left,y:icon.top+icon.height/2-box.top}})

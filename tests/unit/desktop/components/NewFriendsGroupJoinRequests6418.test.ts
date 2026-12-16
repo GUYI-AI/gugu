@@ -97,7 +97,7 @@ describe('#6418 通讯录「新的请求」里的入群申请', () => {
     expect(refreshGroupJoinRequests).not.toHaveBeenCalled()
   })
 
-  it('#6704 已处理的申请留在列表里:行尾是灰字状态、没有按钮;页签角标只数待审', async () => {
+  it('#6704 已处理的申请留在列表里:行尾是灰字状态、没有按钮;手机页签内联计数只数待审', async () => {
     await renderPanel({ groupJoinRequests: [
       joinRequest(),
       joinRequest({ id: 'join-2', status: 'accepted' }),
@@ -110,7 +110,10 @@ describe('#6418 通讯录「新的请求」里的入群申请', () => {
     expect(byId('join-2').textContent).toContain('已同意')
     expect(byId('join-3').textContent).toContain('已拒绝')
     for (const id of ['join-2', 'join-3']) expect(byId(id).querySelector('button')).toBeNull()
-    expect(groupTab()!.querySelector('.gg-segtab-badge')?.textContent).toBe('1')
+    const tab = groupTab()!
+    expect(tab.textContent).toBe('群聊 1')
+    expect(tab.hasAttribute('aria-label')).toBe(false)
+    expect(tab.querySelector('.gg-segtab-badge')).toBeNull()
   })
 
   it('替别人拉 Agent 的申请:说明行写的是谁要把 Agent 拉进哪个群', async () => {

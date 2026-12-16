@@ -193,8 +193,8 @@ export interface ChatComposerProps {
   onPermissionModeChange?: (modeId: string) => void;
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
-  /** Compact phone chat row: expressions, then attachment in the same position as Send. */
-  phoneChatActions?: { expressions: React.ReactNode; attachment?: React.ReactNode; roomControls?: React.ReactNode };
+  /** The host combines conversation and draft actions in a single row below the phone editor. */
+  phoneChatActions?: (header: React.ReactNode) => React.ReactNode;
   /** Host-owned recipient information immediately before the send action. */
   beforeSubmit?: React.ReactNode;
   /** Render the existing model control in a host-owned phone navigation row. */
@@ -217,6 +217,8 @@ export interface ChatComposerProps {
   attachments?: ComposerAttachment[];
   /** Host-owned context attachments, displayed beside the regular attachment strip. */
   attachmentExtra?: React.ReactNode;
+  /** Quality choice for the selected photos. */
+  photoOption?: React.ReactNode;
   /** Automatic-send waiting hint, displayed beside the attachment chips. */
   attachmentStatus?: string;
   onAttachmentsChange?: (next: ComposerAttachment[]) => void;
@@ -313,10 +315,10 @@ function useComposerInteraction(props: ChatComposerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const phoneCapsule = mobile && phoneActions;
   const signedPhoneDraft = !!props.phoneChatActions;
-  const phoneEditor = usePhoneComposer(phoneCapsule, rootRef, signedPhoneDraft);
+  const editorRef = useRef<PromptEditorRef | null>(null);
+  const phoneEditor = usePhoneComposer(phoneCapsule, rootRef, signedPhoneDraft, editorRef, attachments.length > 0 || !!props.attachmentExtra);
   usePhoneCardMotion(phoneCapsule && signedPhoneDraft, rootRef);
   const inlineImages = inlineImagesWanted && !phoneCapsule;
-  const editorRef = useRef<PromptEditorRef | null>(null);
   const inputRef = useRef<HTMLElement | null>(null);
   const [hasText, setHasText] = useState(false);
   const [phoneSubmitting, setPhoneSubmitting] = useState(false);
@@ -827,8 +829,8 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
       <div data-slot="composer-inputs" style={{ display: approval ? 'none' : 'contents' }}>
         {renderComposerQueueBand(props, state)}
         {renderComposerTopBand(props, state.retainedNotice)}
-        {renderHeader?.(modelControl)}
         {renderComposerBar(props, state, translate, promptEditor, () => renderComposerToolbar(props, state, menus, translate, renderHeader, modelControl))}
+        {phoneCapsule && props.phoneChatActions ? props.phoneChatActions(renderHeader?.(modelControl)) : renderHeader?.(modelControl)}
       </div>
     </div>
   );
@@ -861,7 +863,7 @@ function renderComposerBar(
       onDrop={queueEdit ? undefined : handleDrop}
     >
       {/* Attachment chips — anatomy vendored from assistant-ui (#5269), see composer-attachment-chip.tsx */}
-      {!queueEdit && <ComposerAttachmentStrip attachments={stripAttachments} status={attachmentStatus} extra={attachmentExtra}
+      {!queueEdit && <ComposerAttachmentStrip attachments={stripAttachments} status={attachmentStatus} extra={attachmentExtra} photoOption={props.photoOption}
         onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment}
         onReadOnlyChange={onAttachmentReadOnlyChange} readOnlyLocked={disabled} removeIcon={signedPhoneDraft ? PhoneChatClose : undefined} />}
 
@@ -957,7 +959,7 @@ function renderComposerToolbar(
         {!renderHeader && modelControl}
 
         {beforeSubmit}
-        {phoneChat ? renderSignedPhoneDraftActions(props, state, translate, phoneChat) : <>
+        {phoneChat ? renderSignedPhoneDraftActions(props, state, translate) : <>
           {props.voice && <ComposerMicrophone voice={props.voice} disabled={disabled} />}
           {renderComposerSendActions(props, state, translate)}
         </>}
@@ -968,13 +970,9 @@ function renderComposerToolbar(
 
 function renderSignedPhoneDraftActions(
   props: ChatComposerProps, state: ComposerInteraction, translate: Translate,
-  chat: NonNullable<ChatComposerProps['phoneChatActions']>,
 ) {
   return <PhoneDraftTools send={state.showPhoneAttach ? null : renderComposerSendActions(props, state, translate)}>
-    {chat.roomControls}
     {props.voice && <ComposerMicrophone voice={props.voice} disabled={state.disabled} icon={PhoneChatMic} pulse />}
-    {chat.expressions}
-    {chat.attachment}
   </PhoneDraftTools>;
 }
 

@@ -63,7 +63,8 @@ const gugu = {
   linkTo: vi.fn(async ({ file }: { file: { id: string } }) => `gugu-file://${file.id}`),
   setTabTitle: vi.fn(async () => {}),
   getContext: vi.fn(async () => context),
-  onContextChanged: vi.fn(() => () => {}),
+  onContextChanged: vi.fn((_callback: (next: unknown) => void) => () => {}),
+  onCommand: vi.fn((_callback: (id: string) => void) => () => {}),
   openBrowserTab: vi.fn(async () => {}),
   onLink: vi.fn(() => () => {}),
   showMessage: vi.fn(async () => {}),
@@ -278,6 +279,40 @@ describe('the folder on screen', () => {
     ;($('filter') as HTMLInputElement).value = ''
     $('filter').dispatchEvent(new Event('input'))
   })
+})
+
+test('U16: the phone group header command folds search, sort and writable creation into one menu', async () => {
+  const update = gugu.onContextChanged.mock.calls[0]![0]
+  const command = gugu.onCommand.mock.calls[0]![0]
+  const viewState = { phoneGroupFolderMenu: true }
+  try {
+    command('gugu.workspace.phone-folder-menu')
+    expect(menu.isOpen()).toBe(false)
+    update({ ...context, viewState })
+    await settle()
+    expect(document.body.classList.contains('phone-group-folder-menu')).toBe(true)
+    command('gugu.workspace.phone-folder-menu')
+    expect(menu.labels()).toEqual(['搜索', '排序', '新建'])
+    await menu.pick('排序', '名称')
+    command('gugu.workspace.phone-folder-menu')
+    expect(menu.row('排序', '名称').checked).toBe(true)
+    expect(menu.labels('新建')).toContain('新建文件夹')
+    await menu.pick('搜索')
+    expect($('search').hidden).toBe(false)
+    expect(document.activeElement?.id).toBe('filter')
+    $('search-cancel').click()
+    update({ ...context, viewState, capabilities: ['files:read'] })
+    await settle()
+    command('gugu.workspace.phone-folder-menu')
+    expect(menu.labels()).toEqual(['搜索', '排序'])
+  } finally {
+    await menu.dismiss()
+    update(context)
+    await settle()
+    // Restore the existing sibling cases' default newest-first ordering.
+    $('sort').click()
+    await menu.pick('最近')
+  }
 })
 
 describe('the host\'s Back (the phone\'s back key)', () => {

@@ -2,7 +2,6 @@ import { useRef, useState } from 'react'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { valueOf } from '@/lib/replica'
 import { mountFolder, useAgentCreationMounts } from '@/lib/groups/groupMounts'
-import { basenameFromAnyPath } from '@shared/path-name'
 import { NEW_SESSION_DRAFT_KEY } from '@renderer/features/sessions/composer-drafts'
 import { agentFolderPlaces, defaultFolder, sameFolder, usableFirst } from '@renderer/features/sessions/agent-folder-default'
 import { rememberGroupFolder, useGroupFolderMemory } from '@renderer/features/sessions/group-agent-folder'
@@ -10,7 +9,7 @@ import { rendererLogger } from '@/lib/log'
 import type { CreateMachine } from '../../components/session-watch/create-target'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { PhoneTaskPlaceMenu } from './PhoneTaskPlaceMenu'
-import { isPhone, placeKey, type FolderPlace, type Place } from './phone-task-place'
+import { folderCollisionParent, folderName, isPhone, placeKey, type FolderPlace, type Place } from './phone-task-place'
 
 /** The place chosen: the one picked while it can still be used, else the default folder, else a phone that can work. */
 function chosenPlace(offered: readonly Place[], chosenKey: string | null, usable: (place: Place) => boolean, fallback: FolderPlace | null | undefined): Place | null {
@@ -58,6 +57,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const offered = usableFirst<Place>(folders.map((folder) => ({ folder })), usable, phones.map((phone) => ({ phone })))
   const chosen = chosenPlace(offered, chosenKey, usable, defaultFolder(places, remembered, available))
   const { machine, cwd, placeReady } = startLocation(chosen, rowOf)
+  const collisionParent = chosen && !isPhone(chosen) ? folderCollisionParent(chosen.folder, offered) : undefined
   const onlineComputers = rows.filter(row => row.device.is_online && row.available && !isPhoneDevice(row.device))
   const known = !rows.some(row => row.available) || reading.state !== 'unknown' && memory.state !== 'unknown'
   const pick = (key: string) => {
@@ -69,7 +69,8 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
     machine,
     onlineComputer: onlineComputers[0],
     cwd,
-    label: chosen && placeLabel(chosen, machine, machineLabel),
+    label: chosen && placeLabel(chosen, machine, machineLabel, collisionParent),
+    collisionParent,
     placeReady,
     pickerOpen: !!picker,
     control: { open: !!picker, disabled: !offered.length && !onlineComputers.length, onFolder: () => {
@@ -102,7 +103,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
 }
 
 /** The folder control's words: 「Computer · folder」, or the phone's name. */
-function placeLabel(place: Place, machine: CreateMachine | undefined, machineLabel: (device: CreateMachine['device']) => string) {
+function placeLabel(place: Place, machine: CreateMachine | undefined, machineLabel: (device: CreateMachine['device']) => string, parent?: string) {
   if (isPhone(place)) return machineLabel(place.phone.device)
-  return `${machine ? machineLabel(machine.device) : place.folder.deviceId} · ${basenameFromAnyPath(place.folder.path) || place.folder.path}`
+  return `${machine ? machineLabel(machine.device) : place.folder.deviceId} · ${folderName(place.folder.path)}${parent ? ` · ${parent}` : ''}`
 }

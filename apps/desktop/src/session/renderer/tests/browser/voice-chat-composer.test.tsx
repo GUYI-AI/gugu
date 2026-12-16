@@ -1,6 +1,6 @@
 import { createRef, useState } from 'react'
 import { page } from 'vitest/browser'
-import { Paperclip } from '@/lib/icons'
+import { Plus } from '@/lib/icons'
 import { PhoneComposerExpressionButton } from '@/components/chat/PhoneComposerExpressions'
 import { ComposerToolbarButton } from '@/components/chat/ComposerAttachButton'
 import type { PromptEditorRef } from '@gugu/session-ui/react/components'
@@ -131,10 +131,10 @@ it.each([
   root.render(<SessionLocalizationProvider><VoiceChatComposer
     mobile editorApiRef={editor} onSubmit={vi.fn()}
     createVoiceAccess={() => ({ connect: async () => ({ socket, model: 'gpt-live-transcribe', release: vi.fn() }), dispose: vi.fn() })}
-    phoneChatActions={{
-      expressions: <PhoneComposerExpressionButton open={false} disabled={false} onClick={() => {}} />,
-      attachment: <ComposerToolbarButton aria-label="Add" data-phone-attachment=""><Paperclip /></ComposerToolbarButton>,
-    }} />
+    phoneChatActions={() => <>
+      <PhoneComposerExpressionButton open={false} disabled={false} onClick={() => {}} />
+      <ComposerToolbarButton aria-label="Add" data-phone-attachment=""><Plus /></ComposerToolbarButton>
+    </>} />
   </SessionLocalizationProvider>)
   await until('phone editor and its actual tool row', () => !!editor.current && !!host!.querySelector('[data-voice-microphone]'))
   editor.current!.setText('左边右边')

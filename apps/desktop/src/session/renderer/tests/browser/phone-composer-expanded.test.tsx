@@ -26,7 +26,7 @@ async function mount(width = 390, isGroupChat = false) {
   return { editor: host.querySelector<HTMLElement>('[contenteditable]')!, send }
 }
 
-it.each([320, 390, 600])('%ipx: the text fills four lines above the row of all four keys', async (width) => {
+it.each([320, 390, 600])('%ipx: the text fills four lines above the microphone and Send', async (width) => {
   const { editor } = await mount(width)
   const input = host!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   expect(host!.querySelector('[data-testid="chat-composer-attach-menu"]')).not.toBeNull()
@@ -51,17 +51,32 @@ it.each([320, 390, 600])('%ipx: the text fills four lines above the row of all f
   expect(sendStyle.backgroundClip).toBe('padding-box')
   expect(send.getBoundingClientRect().width - 2 * parseFloat(sendStyle.borderLeftWidth)).toBe(32)
   expect(attachment).not.toBeNull()
-  // The group's composer: the keys are a row under the input, inside the card.
   const card = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!.getBoundingClientRect()
-  for (const control of [mic, emoji, attachment, send]) {
-    const box = control.getBoundingClientRect()
+  for (const key of [emoji, attachment]) {
+    const box = key.getBoundingClientRect()
+    expect([box.width, box.height, box.top]).toEqual([44, 40, card.bottom])
+    expect(key.contains(document.elementFromPoint(box.left + 22, box.top + 20))).toBe(true)
+  }
+  const controls = [mic, send]
+  const keyBounds = controls.map(control => control.getBoundingClientRect())
+  const text = editor.getBoundingClientRect()
+  const bandTop = bounds.bottom - Number.parseFloat(getComputedStyle(input).borderBottomWidth)
+  for (const [index, control] of controls.entries()) {
+    const box = keyBounds[index]!
     expect(box.left).toBeGreaterThanOrEqual(card.left)
     expect(box.right).toBeLessThanOrEqual(card.right)
-    expect(box.top).toBeGreaterThanOrEqual(bounds.bottom)
-    expect(box.bottom).toBeLessThanOrEqual(card.bottom)
-    expect(box.height).toBe(44)
+    expect(box.top - 2).toBeGreaterThanOrEqual(bandTop)
+    expect(box.top - 2).toBeGreaterThanOrEqual(text.bottom)
+    expect(box.bottom + 2).toBeLessThanOrEqual(card.bottom)
+    expect([box.width, box.height]).toEqual([36, 40])
+    if (index) expect(keyBounds[index - 1]!.right).toBeLessThanOrEqual(box.left)
+    for (const y of [box.top - 1.5, box.top + box.height / 2, box.bottom + 1.5]) {
+      expect(control.contains(document.elementFromPoint(box.left + box.width / 2, y))).toBe(true)
+    }
+    for (const x of [box.left + 1, box.right - 1]) {
+      expect(control.contains(document.elementFromPoint(x, box.top + box.height / 2)), 'horizontal hit stays in its own column').toBe(true)
+    }
   }
-  const text = editor.getBoundingClientRect()
   expect(text.left - bounds.left).toBe(16)
   expect(bounds.right - text.right).toBe(16)
   expect(getComputedStyle(input).borderBottomWidth).toBe('48px')
@@ -188,6 +203,7 @@ it('sending a long group draft without compositionend restores the empty capsule
   await until('the long draft has an expand button', () => !!composer.querySelector('[data-phone-editor-toggle]'))
   expect(input.getBoundingClientRect().height).toBeGreaterThan(emptyHeight)
   expect(document.activeElement).toBe(editor)
+  await waitForEntranceSettled(composer, { subtree: true })
   const ended = vi.fn()
   editor.addEventListener('compositionend', ended, { once: true })
   editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))

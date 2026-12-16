@@ -491,11 +491,11 @@ export default {
     "exitWhisper": "改为公开发送",
     "replyUnavailable": "原消息不可用，取消回复后可发送新消息。",
     "file": "文件",
-    "photos": "照片",
+    "photos": "相册",
     "recentPhotos": "最近照片",
     "originalPhotos": "原图",
     "recentPhotoReadFailed": "无法读取这张照片",
-    "camera": "拍摄",
+    "camera": "拍照",
     "memberType": {
       "all": "全员"
     },
@@ -1032,6 +1032,9 @@ export default {
     "title": "发送到"
   },
   "topic": {
+    "origin": "原消息",
+    "originBy": "原消息 · {{name}}",
+    "memberSelf": "我",
     "inviteTitle": "邀请加入话题",
     "noInviteCandidates": "暂无可邀请的成员。",
     "sendInvitation": "发送邀请",

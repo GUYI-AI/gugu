@@ -1,3 +1,5 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupChatSettings } from '@gugu/core/shared/types/chat'
@@ -54,11 +56,14 @@ function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset
   onClose: () => void
 }) {
   const { t } = useTranslation('messaging')
+  const mobile = useMobileShell()
+  const close = () => { if (!busy) onClose() }
   const fileInput = useRef<HTMLInputElement>(null)
   return (
-    <Sheet onClose={() => { if (!busy) onClose() }} desktopWidth="min(360px, 100%)" mobileFitContent testId="group-avatar-editor" ariaLabel={t('group.settings.avatarEditor.title')}>
+    <Sheet onClose={close} desktopWidth="min(360px, 100%)" mobileFitContent testId="group-avatar-editor" ariaLabel={t('group.settings.avatarEditor.title')}>
+      {mobile && <PhoneBottomSheetHeader title={t('group.settings.avatarEditor.title')} closeLabel={t('common.close')} onClose={close} disabled={busy} />}
       <div className="flex flex-col items-center gap-4 !p-5">
-        <h3 className="m-0 self-start text-[length:var(--font-heading)] font-semibold text-[var(--fg)]">{t('group.settings.avatarEditor.title')}</h3>
+        {!mobile && <h3 className="m-0 self-start text-[length:var(--font-heading)] font-semibold text-[var(--fg)]">{t('group.settings.avatarEditor.title')}</h3>}
         <Avatar variant="group" name={groupName} avatarUrl={avatarUrl} seed={chatId} size={96} />
         <input ref={fileInput} type="file" accept="image/*" hidden
           onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void onFile(file).then(onClose) }} />

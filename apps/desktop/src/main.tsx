@@ -38,6 +38,7 @@ import './lib/connection-copy'
 import './styles/sora.css'
 import './styles/tokens.css'
 import { StartupMotionBoundary } from './components/StartupMotionBoundary'
+import { isAndroidStartupRuntime } from './platform/androidStartupHandoff'
 import { AndroidStartupFrame } from './platform/AndroidStartupFrame'
 import '@gugu/session-shared/animation-visibility.css'
 import '@gugu/session-shared/running-glyph.css'
@@ -95,6 +96,7 @@ if (window.desktopWindow) document.documentElement.dataset.windowMaterial = 'opa
 notifyHostTheme()
 // 安卓壳的系统栏同理(@@@mobile-shell-chrome),开机一次、之后跟属性走。
 startShellChromeTone()
+if (isAndroidStartupRuntime()) document.documentElement.setAttribute('data-native-android', '')
 
 // ❌ 别改回 `ReactDOM.createRoot(...)`:热更新会重新执行本模块,那样会在同一个 `#root` 上
 // 建出第二棵 React 树(React 只 console.error 一句,然后照样建)。为什么这会把开发环境搞死、

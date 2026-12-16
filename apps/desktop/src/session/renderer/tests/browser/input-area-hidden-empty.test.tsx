@@ -49,11 +49,20 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
   expect(editor.getAttribute('data-placeholder')).toBe(i18n.t('composer.mobilePlaceholder', { ns: 'messaging' }))
   expect(editor.innerText.trim()).toBe('')
   expect(scroller.scrollHeight).toBeLessThanOrEqual(scroller.clientHeight)
-  // The group's phone composer: one input line, then the 44px keys in the row under it.
-  const keys = [...host.querySelectorAll<HTMLElement>('[data-slot="composer-phone-chat-tools"] [data-phone-attachment], [data-slot="composer-phone-chat-tools"] [data-testid="chat-composer-expressions"]')].map(key => key.getBoundingClientRect())
+  // The signed compact composer keeps the keys below the empty input.
+  const keys = [...host.querySelectorAll<HTMLElement>('[data-phone-composer-controls] [data-phone-attachment], [data-phone-composer-controls] [data-testid="chat-composer-expressions"]')]
   expect(scroller.getBoundingClientRect().height).toBeLessThanOrEqual(60)
-  expect(keys.map(key => [Math.round(key.width), Math.round(key.height)])).toEqual([[44, 44], [44, 44]])
-  expect(Math.min(...keys.map(key => key.top))).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().bottom)
+  const keyBoxes = keys.map(key => key.getBoundingClientRect())
+  expect(keyBoxes.map(key => [Math.round(key.width), Math.round(key.height)])).toEqual([[44, 40], [44, 40]])
+  expect(Math.min(...keyBoxes.map(key => key.top))).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().bottom)
+  const ordered = keys.toSorted((left, right) => left.getBoundingClientRect().left - right.getBoundingClientRect().left)
+  expect(ordered[0]!.getBoundingClientRect().right).toBeLessThanOrEqual(ordered[1]!.getBoundingClientRect().left)
+  for (const key of keys) {
+    const box = key.getBoundingClientRect()
+    for (const y of [box.top + 1.5, box.top + box.height / 2, box.bottom - 1.5]) {
+      expect(key.contains(document.elementFromPoint(box.left + box.width / 2, y))).toBe(true)
+    }
+  }
   expect(editor.getBoundingClientRect().right).toBeLessThanOrEqual(scroller.getBoundingClientRect().right)
 
   const input = page.getByTestId('chat-composer')

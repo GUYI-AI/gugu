@@ -1,22 +1,30 @@
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { PhoneChatCamera, PhoneChatImage } from '@/lib/icons'
+import { PhoneComposerSheet } from '@/mobile/composer/PhoneComposerControls'
+import { PhoneFolderGlyph } from '@/mobile/composer/PhoneSessionGlyphs'
 import { Button } from '../ui/Button'
 import './phoneAttach.css'
 
-type PhoneAttachEntry = { id: string; label: string; icon: ReactNode; disabled?: boolean; onSelect: () => void }
-
-/**
- * 手机输入框的回形针在键盘位置展开面板:最近的照片在上,照片、拍摄和文件入口(和原图)在底下一栏。
- * 桌面不走这里:照旧是回形针 / 拖拽 / 粘贴。
- */
-export function PhoneAttachPanel({ entries, onClose, original, children }: { entries: PhoneAttachEntry[]; onClose: () => void; original?: ReactNode; children?: ReactNode }) {
-  const actions = entries.map((entry) => (
-    <Button key={entry.id} variant="ghost" className="gg-phone-attach-tile" disabled={entry.disabled} data-testid={`chat-composer-attach-${entry.id}`}
-      onClick={() => { onClose(); entry.onSelect() }}>
-      <span className="gg-phone-attach-icon" aria-hidden>{entry.icon}</span>
-      {entry.label}
-    </Button>
-  ))
-  return <div className="gg-phone-attach" data-testid="chat-composer-attach-panel">
-    {children}<div className="gg-phone-attach-bar">{actions}{original}</div>
-  </div>
+export function PhoneAttachPanel({ onClose, onPhotos, onCamera, onFile, children }: {
+  onClose: () => void; onPhotos: () => void; onCamera: () => void; onFile: () => void
+  children?: ReactNode
+}) {
+  const { t } = useTranslation('messaging')
+  const entries = [
+    { id: 'photos', label: t('composer.photos'), icon: <PhoneChatImage />, pick: onPhotos },
+    { id: 'camera', label: t('composer.camera'), icon: <PhoneChatCamera />, pick: onCamera },
+    { id: 'file', label: t('composer.file'), icon: <PhoneFolderGlyph />, pick: onFile },
+  ]
+  return <PhoneComposerSheet open taskPicker onClose={onClose} title={t('composer.attachmentsMenu')}
+    className="gg-phone-attach" testId="chat-composer-attach-panel">
+    <div className="gg-phone-attach-actions">
+      {entries.map(({ id, label, icon, pick }) => (
+        <Button key={id} variant="ghost" data-testid={`chat-composer-attach-${id}`} onClick={() => { onClose(); pick() }}>
+          <span aria-hidden>{icon}</span>{label}
+        </Button>
+      ))}
+    </div>
+    {children}
+  </PhoneComposerSheet>
 }

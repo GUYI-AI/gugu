@@ -22,7 +22,7 @@ it('falls back after a failed or absent report, not after an explicit empty or w
 
 it('keeps remote skills in slash, not in the session or creation toolbar', () => {
   const available = { work: true, skills: true, topics: true, agents: true, folder: true }
-  expect(phoneMenuBar('agent', available)).toEqual(['work', 'agents'])
-  expect(phoneMenuBar('roomAgent', available)).toEqual(['work', 'topics', 'agents'])
+  expect(phoneMenuBar('agent', available)).toEqual(['topics', 'agents', 'work'])
+  expect(phoneMenuBar('roomAgent', available)).toEqual(['topics', 'agents', 'work'])
   expect(phoneMenuBar('create', available)).toEqual(['folder', 'work'])
 })

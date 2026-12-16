@@ -4,7 +4,7 @@ import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { observer } from 'mobx-react-lite'
 import { SectionLabel } from '@/components/ui/SectionLabel'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
-import { AtSign, Clock, FileText, History, Image, Link, Star, Users, X } from '@/lib/icons'
+import { AtSign, Clock, FileText, History, Image, Link, Star, type IconComponent, Users, X } from '@/lib/icons'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import { followLink } from '@/lib/guguLinks'
@@ -97,8 +97,17 @@ function useMatchingNames({ query, unresolved, scopes }: ReturnType<typeof useGl
 const filtersFoundNothing = (scopes: readonly SearchChip[]) =>
   scopes.some((chip) => chip.kind === 'type' && chip.type === 'starred') ? 'globalSearch.noStarred' : 'globalSearch.noneForFilters'
 
+const searchPanelScope = (chatId: string | null) => chatId ? 'conversation' : 'everywhere'
+const scopedSearchIcon = (chatId: string | null, rootIcon: IconComponent, scopedIcon: IconComponent) => chatId ? scopedIcon : rootIcon
+
 /** Search chats and local sessions. Opening a result yields focus to it instead of returning focus to the opener. */
-export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean; onClose: () => void; onOpen: () => void }) {
+export function GlobalSearch({ sessions, onClose, onOpen, rootLinkIcon = Link, rootRecentIcon = History }: {
+  sessions: boolean
+  onClose: () => void
+  onOpen: () => void
+  rootLinkIcon?: IconComponent
+  rootRecentIcon?: IconComponent
+}) {
   const { translate } = useSessionMessages()
   const { text, chips, facet, selectedId } = useSearchSession()
   const summaries = useChatSummaries()
@@ -173,10 +182,11 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
       run: () => { updateSearchSession({ text: 'from:', selectedId: null }); inputRef.current?.focus() } },
     { key: 'date', icon: <Clock size={16} />, label: translate('globalSearch.quick.date'), scoped: true,
       run: (target) => target.parentElement?.querySelector<HTMLInputElement>('input[type=date]')?.showPicker() },
-    ...([['media', Image], ['file', FileText], ['link', Link], ['mention', AtSign], ['starred', Star]] as const)
+    ...([['media', Image], ['file', FileText], ['link', scopedSearchIcon(inChat, rootLinkIcon, Link)], ['mention', AtSign], ['starred', Star]] as const)
       .map(([key, Icon]) => ({ key, icon: <Icon size={16} />, label: translate(`globalSearch.kind.${key}`), run: () => addKind(key) })),
   ]
   const recentScope = inChat ?? EVERYWHERE
+  const RecentIcon = scopedSearchIcon(inChat, rootRecentIcon, History)
   const [, setForgotten] = useState(0)
   const move = (direction: 1 | -1) => {
     if (!selected) return
@@ -222,7 +232,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
     return <>
       {/* The phone page lists the types one per row, every label on one line. */}
       {!sessions && <SectionLabel className="px-3 pt-4">{translate('globalSearch.byType')}</SectionLabel>}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(max(8em,calc((100%_-_0.5rem)/3)),1fr))] gap-1 border-t border-foreground/[0.08] px-1 pt-2 text-[length:var(--font-body)] max-sm:flex max-sm:flex-col max-sm:gap-0 max-sm:border-t-0 max-sm:pt-0" data-testid="global-search-quick">
+      <div className="gg-global-search-types grid grid-cols-[repeat(auto-fit,minmax(max(8em,calc((100%_-_0.5rem)/3)),1fr))] gap-1 border-t border-foreground/[0.08] px-1 pt-2 text-[length:var(--font-body)] max-sm:flex max-sm:flex-col max-sm:gap-0 max-sm:border-t-0 max-sm:pt-0" data-testid="global-search-quick">
         {quick.filter((item) => !item.scoped || inChat).map((item) => (
           <span key={item.key} className="relative">
             <button type="button" data-quick={item.key} onClick={(event) => item.run(event.currentTarget)}
@@ -236,16 +246,16 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
       </div>
       {dateNote && <div role="status" className="px-3 pt-2 text-sm text-foreground/50">{dateNote}</div>}
       {recent.length > 0 && (
-        <div className="px-1 pt-3" data-testid="global-search-recent">
+        <div className="gg-global-search-recent px-1 pt-3" data-testid="global-search-recent">
           <div className="flex items-center justify-between px-3 pb-1 text-xs text-foreground/40">
             <span>{translate(inChat ? 'globalSearch.recentHere' : 'globalSearch.recent')}</span>
-            <button type="button" data-testid="global-search-recent-clear" className="-my-2 -mr-2 min-h-9 px-2 hover:text-foreground/70 max-sm:min-h-11"
+            <button type="button" data-testid="global-search-recent-clear" className="gg-global-search-recent-clear -my-2 -mr-2 min-h-9 px-2 hover:text-foreground/70 max-sm:min-h-11"
               onClick={() => { forgetSearches(recentScope); setForgotten((count) => count + 1) }}>{translate('globalSearch.clearRecent')}</button>
           </div>
           {recent.map((words) => (
             <button type="button" key={words} onClick={() => updateSearchSession({ text: words, selectedId: null })}
               className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-foreground/75 hover:bg-foreground/[0.06] max-sm:min-h-11">
-              <History size={14} className="text-foreground/40" />{words}
+              <RecentIcon size={14} className="text-foreground/40" />{words}
             </button>
           ))}
         </div>
@@ -284,7 +294,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
   // No line when the other conversations have nothing (❌ "0 more").
   const elsewhere = (() => hasQuery && chips.some(chip => chip.kind === 'in') && view.elsewhere?.count ? view.elsewhere : null)()
   return (
-    <div className={PANEL_CLASS} data-testid="global-search">
+    <div className={PANEL_CLASS} data-testid="global-search" data-global-search-scope={searchPanelScope(inChat)}>
       <SearchFieldRow cancel={<button type="button" data-search-close="" onClick={onClose} className="-mr-2 min-h-11 shrink-0 px-2 text-[length:var(--font-title)] text-foreground sm:hidden">{translate('globalSearch.cancel')}</button>}>
         {chips.map((chip, index) => (
           <span key={`${chip.kind}:${index}`} className="flex h-6 min-w-0 max-w-40 items-center gap-1 rounded-md bg-foreground/[0.06] pl-2 pr-1 text-xs text-foreground/75">
@@ -293,7 +303,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
               className="grid h-5 w-5 place-items-center rounded text-foreground/40 hover:bg-foreground/10 hover:text-foreground"><X className="h-3 w-3" /></button>
           </span>
         ))}
-        <input ref={inputRef} autoFocus enterKeyHint="search" value={composition ?? text} data-testid="global-search-input" aria-label={translate('globalSearch.placeholderNames')}
+        <input ref={inputRef} autoFocus enterKeyHint="search" value={composition ?? text} data-search-query="" data-testid="global-search-input" aria-label={translate('globalSearch.placeholderNames')}
           placeholder={translate(chips.length ? 'globalSearch.placeholderScoped' : 'globalSearch.placeholderNames')}
           className={FIELD_INPUT_CLASS}
           onCompositionStart={(event) => setComposition(event.currentTarget.value)}
