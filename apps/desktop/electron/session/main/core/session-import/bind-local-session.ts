@@ -115,11 +115,33 @@ async function resolveImportProject(workingDirectory: string) {
 // The database-owning host claims one native session at a time; other native sessions stay independent.
 const importClaims = new KeyedMutex();
 
+type PreparedCodexImport = { row: CodexTaskSourceRow; signal: AbortSignal; automatic: boolean };
+
+/** Called under the import claim lock. Recheck ownership before any reattachment or journal update. */
+async function reuseCodexBinding({ row, signal, automatic }: PreparedCodexImport) {
+  const claim = (await codexImportIdentities([row], signal)).get(row);
+  signal.throwIfAborted();
+  if (!claim) return null;
+  if (claim.blocked) throw importError('codex-import-history-conflict', basename(row.relativePath));
+  if (claim.currentState === 'unknown') throw importError('codex-import-index-unreadable');
+  if (!claim.sourcePresent) throw importError('codex-import-source-changed');
+  const { sessionId, projectId, currentId } = claim;
+  // A route fork owns its current thread. Only an explicit import can reattach a verified original.
+  if (claim.currentState === 'missing') {
+    if (automatic || !(await setProviderSessionId(sessionId, row.id, currentId)).success) {
+      throw importError('codex-import-source-changed');
+    }
+  }
+  await clearProviderSessionMissing(sessionId, claim.currentState === 'present' ? currentId! : row.id);
+  await commitCodexImport(row, sessionId);
+  return { projectId, sessionId };
+}
+
 /** Host-only binding after a source reader has validated the native metadata. Never accepts an RPC preview. */
 export async function bindLocalSession(
   params: ImportLocalSessionParams,
   preview: Pick<LocalSessionPreview, 'providerSessionId' | 'title' | 'cwd'>,
-  prepared?: { row: CodexTaskSourceRow; signal: AbortSignal; automatic: boolean },
+  prepared?: PreparedCodexImport,
 ): Promise<ImportLocalSessionResult> {
   const providerSessionId = preview.providerSessionId.trim();
   if (!providerSessionId) {
@@ -137,22 +159,8 @@ export async function bindLocalSession(
   return importClaims.runExclusive(JSON.stringify([provider, providerSessionId]), async () => {
     if (params.engine === 'codex') {
       if (!prepared || prepared.row.id !== providerSessionId) throw importError('codex-import-source-changed');
-      const { row, signal, automatic } = prepared;
-      const claim = (await codexImportIdentities([row], signal)).get(row);
-      signal.throwIfAborted();
-      if (claim) {
-        if (!claim.sourcePresent) throw importError('codex-import-source-changed');
-        const { sessionId, projectId, currentId } = claim;
-        // A route fork owns its current thread. Only an explicit import can reattach a verified original.
-        if (!claim.currentPresent) {
-          if (automatic || !(await setProviderSessionId(sessionId, row.id, currentId)).success) {
-            throw importError('codex-import-source-changed');
-          }
-        }
-        await clearProviderSessionMissing(sessionId, claim.currentPresent ? currentId! : row.id);
-        await commitCodexImport(row, sessionId);
-        return { projectId, sessionId, workingDirectory, alreadyImported: true };
-      }
+      const existing = await reuseCodexBinding(prepared);
+      if (existing) return { ...existing, workingDirectory, alreadyImported: true };
     } else {
       const [existing] = await db.select({ id: sessions.id, projectId: sessions.projectId }).from(sessions)
         .where(and(eq(sessions.provider, provider), eq(sessions.providerSessionId, providerSessionId))).limit(1);

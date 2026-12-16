@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createZstdDecompress } from 'node:zlib';
 import Database from 'better-sqlite3';
+import { verifyNativeHistoryPrefix } from '@gugu/session-plugins/agents/codex-history';
 import type { CodexTaskHistoryFile, CodexTaskScan, CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
 
 export type CodexFileSelection = { id: string; filePath: string; cwd: string; title: string };
@@ -208,19 +209,37 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
   return result;
 }
 
-/** A staged or preserved managed file must still belong to the selected native session. */
-export async function verifyCodexTaskFiles(root: string, rows: CodexTaskSourceRow[], signal?: AbortSignal): Promise<void> {
+/**
+ * A bad stage aborts publication. A preserved managed file may contain later turns, but it must
+ * contain every original byte, including the ancestry. Return conflicts only to their own tasks.
+ */
+export async function verifyCodexTaskFiles(root: string, rows: CodexTaskSourceRow[], signal?: AbortSignal, originalRoot?: string) {
   signal?.throwIfAborted();
   const canonical = await realpath(root);
+  const original = originalRoot && await realpath(originalRoot);
+  const conflicts: string[] = [];
   for (const row of rows) {
     signal?.throwIfAborted();
     const primary = row.files.find(file => file.relativePath === row.relativePath);
     if (!primary || primary.nativeId !== row.id || primary.cwd !== row.cwd) throw new Error('Copied rollout metadata does not match');
-    for (const expected of row.files) {
+    try {
+      for (const expected of row.files) {
+        signal?.throwIfAborted();
+        const file = await transcript(canonical, expected.relativePath, true);
+        const meta = await sessionMeta(file);
+        signal?.throwIfAborted();
+        if (meta.id !== expected.nativeId || meta.cwd !== expected.cwd || JSON.stringify(meta.historyBase) !== JSON.stringify(expected.historyBase)) throw new Error('Copied rollout metadata does not match');
+        if (original) {
+          const source = await transcript(original, expected.relativePath, true);
+          if (source.before.size !== expected.sizeBytes) throw new Error('Original changed');
+          await verifyNativeHistoryPrefix(source.path, file.path, signal);
+        }
+      }
+    } catch (error) {
       signal?.throwIfAborted();
-      const meta = await sessionMeta(await transcript(canonical, expected.relativePath, true));
-      signal?.throwIfAborted();
-      if (meta.id !== expected.nativeId || meta.cwd !== expected.cwd || JSON.stringify(meta.historyBase) !== JSON.stringify(expected.historyBase)) throw new Error('Copied rollout metadata does not match');
+      if (!original) throw error;
+      conflicts.push(row.id);
     }
   }
+  return conflicts;
 }

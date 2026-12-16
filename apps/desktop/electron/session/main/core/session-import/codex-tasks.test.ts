@@ -26,6 +26,7 @@ beforeEach(() => {
   mocks.plugin.mockReturnValue({ capabilities: { sessionBundle: { configRoot: {} } } });
   mocks.home.mockReturnValue({ userConfigRoot: '/source', configRoot: '/managed', historySession: (path: string) => ({ id: path.includes('two') ? 'two' : 'one', primary: true }) });
   mocks.scan.mockResolvedValue({ status: 'ready', indexed: 1, missing: 0, invalid: 0, blocked: [], rows: [row] });
+  mocks.verify.mockResolvedValue([]);
   mocks.existing.mockResolvedValue([]);
   mocks.journal.mockResolvedValue({});
   mocks.plan.mockImplementation(async home => ({ paths: home.userConfigRoot === '/managed' ? [] : [row.relativePath], issues: [] }));

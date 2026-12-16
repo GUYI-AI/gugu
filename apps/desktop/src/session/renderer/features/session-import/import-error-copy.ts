@@ -22,6 +22,7 @@ const IMPORT_ERROR_COPY = {
   'codex-import-not-indexed': 'sessionImport.error.codexNotIndexed',
   'codex-import-index-unreadable': 'sessionImport.error.codexIndexUnreadable',
   'codex-import-source-changed': 'sessionImport.error.codexSourceChanged',
+  'codex-import-history-conflict': 'sessionImport.error.codexHistoryConflict',
   'codex-import-copy-changed': 'sessionImport.error.codexCopyChanged',
   'codex-import-task-failed': 'sessionImport.error.codexTaskFailed',
   'codex-import-source-unreadable': 'sessionImport.error.codexSourceUnreadable',

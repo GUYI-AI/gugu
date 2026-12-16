@@ -19,12 +19,14 @@ export function readCodexTasks(sourceRoot: string, signal: AbortSignal, selectio
   return run({ sourceRoot, selection }, signal, validScan);
 }
 
-export async function verifyCodexTaskFiles(sourceRoot: string, rows: CodexTaskSourceRow[], signal: AbortSignal): Promise<void> {
-  await run({ sourceRoot, verify: rows }, signal, (value): value is { verified: true } =>
-    !!value && typeof value === 'object' && (value as { verified?: unknown }).verified === true);
+export function verifyCodexTaskFiles(sourceRoot: string, rows: CodexTaskSourceRow[], signal: AbortSignal, originalRoot?: string) {
+  return run({ sourceRoot, verify: rows, originalRoot }, signal, (value): value is string[] =>
+    Array.isArray(value) && value.every(id => typeof id === 'string'));
 }
 
-function run<T>(request: { sourceRoot: string; selection?: CodexTaskSelection; verify?: CodexTaskSourceRow[] }, signal: AbortSignal, validate: (value: unknown) => value is T): Promise<T> {
+export type CodexTaskRequest = { sourceRoot: string; selection?: CodexTaskSelection; verify?: CodexTaskSourceRow[]; originalRoot?: string };
+
+function run<T>(request: CodexTaskRequest, signal: AbortSignal, validate: (value: unknown) => value is T): Promise<T> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = fork(desktopWorkerPath('codex-task-scan'), [], {

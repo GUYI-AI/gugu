@@ -1,9 +1,9 @@
-import { type CodexTaskSelection, scanCodexTasks, verifyCodexTaskFiles } from './codex-task-source';
-import type { CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
+import { scanCodexTasks, verifyCodexTaskFiles } from './codex-task-source';
+import type { CodexTaskRequest } from './codex-task-process';
 
 process.once('disconnect', () => process.exit(0));
-process.once('message', (request: { sourceRoot: string; selection?: CodexTaskSelection; verify?: CodexTaskSourceRow[] }) => {
-  void (request.verify ? verifyCodexTaskFiles(request.sourceRoot, request.verify).then(() => ({ verified: true })) : scanCodexTasks(request.sourceRoot, request.selection)).then(
+process.once('message', (request: CodexTaskRequest) => {
+  void (request.verify ? verifyCodexTaskFiles(request.sourceRoot, request.verify, undefined, request.originalRoot) : scanCodexTasks(request.sourceRoot, request.selection)).then(
     result => process.send?.(result, () => process.disconnect()),
     () => process.exit(1),
   );

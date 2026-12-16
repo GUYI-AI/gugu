@@ -44,7 +44,7 @@ vi.mock('./codex-task-process', () => ({
   readCodexTasks: async (_root: string, _signal: AbortSignal, selection: { id: string; title: string; cwd: string; ids?: string[] }) => ({
     status: 'ready', blocked: [], rows: [{ ...selection, id: selection.ids?.[0] ?? selection.id, relativePath: 'sessions/test.jsonl', revision: 'v1', files: [] }],
   }),
-  verifyCodexTaskFiles: async () => {},
+  verifyCodexTaskFiles: async () => [],
 }));
 vi.mock('@main/core/agents/managed-codex-history', () => ({ prepareManagedCodexHistory: async () => {} }));
 vi.mock('@main/core/agents/agent-home', () => ({ resolveAgentHomeRoot: async () => '/managed' }));

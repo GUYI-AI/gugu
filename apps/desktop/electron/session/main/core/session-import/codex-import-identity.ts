@@ -35,7 +35,8 @@ type Identity = {
   sessionId: string;
   projectId: string;
   currentId: string | null;
-  currentPresent: boolean;
+  currentState: 'present' | 'missing' | 'unknown';
+  blocked?: 'missing-history' | 'invalid-history';
   manualOnly: boolean;
   sourcePresent: boolean;
   imported: boolean;
@@ -68,6 +69,27 @@ function sourceSegment(source: Source, segments: Map<string, CodexTaskSourceRow>
   return 'revision' in source ? source : undefined;
 }
 
+function managedHistory(managed: CodexTaskScan) {
+  if (managed.status !== 'ready') throw importError('codex-import-index-unreadable');
+  const issues = new Map(managed.blocked.map(item => [item.id, item.reason]));
+  const blocked = (id: string) => {
+    const reason = issues.get(id);
+    return reason === 'missing-original' ? undefined : reason;
+  };
+  const present = new Map(managed.rows.map(row => [row.id, row]));
+  return (id: string, currentId: string | null, row?: CodexTaskSourceRow) => {
+    const original = present.get(id);
+    // A missing index row has no path to check. Only ENOENT on an indexed rollout proves it is gone.
+    const currentState: Identity['currentState'] = !currentId || issues.get(currentId) === 'missing-original' ? 'missing'
+      : present.has(currentId) ? 'present' : 'unknown';
+    return {
+      currentState,
+      blocked: blocked(id) ?? (currentId ? blocked(currentId) : undefined),
+      sourcePresent: !!original && (!row || plainPath(row.relativePath) === plainPath(original.relativePath)),
+    };
+  };
+}
+
 /** A binding survives a missing file. Only a matching source segment and a readable current thread hide the original. */
 export async function codexImportIdentities<T extends Source>(sources: T[], signal: AbortSignal) {
   const result = new Map<T, Identity>();
@@ -91,23 +113,18 @@ export async function codexImportIdentities<T extends Source>(sources: T[], sign
   });
   if (!ids.size) return result;
   const managed = await readCodexTasks(homeForTasks().configRoot, signal, { ids: [...ids] });
-  if (managed.status !== 'ready' || managed.blocked.some(item => item.reason !== 'missing-original')) {
-    throw importError('codex-import-index-unreadable');
-  }
-  const present = new Map(managed.rows.map(row => [row.id, row]));
+  const history = managedHistory(managed);
   const segments = await localSegments(candidates.map(item => item.source), signal);
   for (const { source, id, binding, claim } of candidates) {
     const row = sourceSegment(source, segments);
-    const original = present.get(id);
-    const currentPresent = !!binding.id && present.has(binding.id);
-    const sourcePresent = !!original && (!row || plainPath(row.relativePath) === plainPath(original.relativePath));
+    const state = history(id, binding.id, row);
     const sameSegment = row
       ? row.id === id && (!claim || (claim.path === row.relativePath && claim.revision === row.revision))
       : 'reason' in source;
     result.set(source, {
-      sessionId: binding.sessionId, projectId: binding.projectId, currentId: binding.id, currentPresent, sourcePresent,
-      manualOnly: !currentPresent && binding.id !== id,
-      imported: sourcePresent && currentPresent && sameSegment,
+      sessionId: binding.sessionId, projectId: binding.projectId, currentId: binding.id, ...state,
+      manualOnly: state.currentState !== 'present' && binding.id !== id,
+      imported: state.sourcePresent && state.currentState === 'present' && sameSegment,
     });
   }
   return result;

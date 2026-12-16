@@ -25,14 +25,15 @@ let scanning: Promise<CodexTaskScan> | undefined;
 
 async function withoutImported(scan: CodexTaskScan): Promise<CodexTaskScan> {
   const identities = await codexImportIdentities([...scan.rows, ...scan.blocked], closing.signal);
-  return {
-    ...scan,
-    rows: scan.rows.filter(row => !identities.get(row)?.imported).map(row => {
-      const binding = identities.get(row);
-      return binding?.manualOnly ? { ...row, manualOnly: true } : row;
-    }),
-    blocked: scan.blocked.filter(row => !identities.get(row)?.imported),
-  };
+  const blocked = scan.blocked.filter(row => !identities.get(row)?.imported);
+  const rows: CodexTaskSourceRow[] = [];
+  for (const row of scan.rows) {
+    const binding = identities.get(row);
+    if (binding?.imported) continue;
+    if (binding?.blocked) blocked.push({ id: row.id, title: row.title, reason: binding.blocked });
+    else rows.push(binding?.manualOnly ? { ...row, manualOnly: true } : row);
+  }
+  return { ...scan, rows, blocked };
 }
 
 export function scanCodexTaskImport() {
@@ -64,10 +65,14 @@ async function prepareHistory(
       if (latest.status !== 'ready' || selected.some(row => revisions.get(row.id) !== row.revision)) throw importError('codex-import-copy-changed');
     },
   });
-  // Existing managed continuations are deliberately preserved, then validated before being bound.
-  await verifyCodexTaskFiles(home.configRoot, selected, signal);
-  if (!single) preparation = { phase: 'history', startedAt: Date.now() };
-  await prepareManagedCodexHistory(home, signal, undefined, selected.map(row => ({ id: row.id, path: join(home.configRoot, row.relativePath) })));
+  // A preserved file may differ from the staged copy. Only verified rows can reach native preparation or binding.
+  const conflicts = new Set(await verifyCodexTaskFiles(home.configRoot, selected, signal, home.userConfigRoot));
+  const ready = selected.filter(row => !conflicts.has(row.id));
+  if (ready.length) {
+    if (!single) preparation = { phase: 'history', startedAt: Date.now() };
+    await prepareManagedCodexHistory(home, signal, undefined, ready.map(row => ({ id: row.id, path: join(home.configRoot, row.relativePath) })));
+  }
+  return conflicts;
 }
 
 async function bindPrepared(row: CodexTaskSourceRow, configRoot: string, signal: AbortSignal,
@@ -93,7 +98,8 @@ export async function importCodexSession(params: ImportLocalSessionParams, previ
     if (scan.status !== 'ready') throw importError('codex-import-index-unreadable');
     const row = scan.rows[0];
     if (!row) throw importError(scan.blocked.length ? 'codex-import-source-changed' : 'codex-import-not-indexed');
-    await prepareHistory(home, [row], signal, single);
+    const conflicts = await prepareHistory(home, [row], signal, single);
+    if (conflicts.has(row.id)) throw importError('codex-import-history-conflict', basename(row.relativePath));
     return bindPrepared(row, home.configRoot, signal, params.sessionView, params.birthGroup);
   } catch (error) {
     signal.throwIfAborted();
@@ -115,6 +121,10 @@ async function bindTask(row: CodexTaskSourceRow, configRoot: string, sourceRoot:
       : importErrorMessage('codex-import-task-failed', basename(row.relativePath)) };
   }
 }
+function historyConflict(row: CodexTaskSourceRow) {
+  return { id: row.id, status: 'failed' as const, message: importErrorMessage('codex-import-history-conflict', basename(row.relativePath)) };
+}
+
 /** Only source IDs/revisions cross RPC; paths/cwd/native IDs are reread by the host. */
 export async function importCodexTasks(params: readonly ImportCodexTaskParams[], birthGroup?: BirthGroup): Promise<CodexTaskImportResult> {
   if (running) throw importError('codex-import-busy');
@@ -141,14 +151,18 @@ export async function importCodexTasks(params: readonly ImportCodexTaskParams[],
       if (row.revision !== request.revision) { result.items.push({ id: request.id, status: 'changed' }); continue; }
       const existing = identities.get(row);
       if (existing?.imported) result.items.push({ id: row.id, status: 'existing', sessionId: existing.sessionId, projectId: existing.projectId });
+      else if (existing?.blocked) result.items.push(historyConflict(row));
       else if (request.automatic && existing?.manualOnly) {
         result.items.push({ id: row.id, status: 'missing' });
       } else selected.push(row);
     }
     if (!selected.length) return result;
-    await prepareHistory(home, selected, signal);
+    const conflicts = await prepareHistory(home, selected, signal);
     preparation = { phase: 'binding', startedAt: Date.now() };
-    for (const row of selected) result.items.push(await bindTask(row, home.configRoot, sourceRoot, signal, birthGroup, !!requests.get(row.id)?.automatic));
+    for (const row of selected) {
+      result.items.push(conflicts.has(row.id) ? historyConflict(row)
+        : await bindTask(row, home.configRoot, sourceRoot, signal, birthGroup, !!requests.get(row.id)?.automatic));
+    }
     return result;
   } catch (error) {
     signal.throwIfAborted();

@@ -7,6 +7,7 @@ import Database from 'better-sqlite3';
 import type { CreateSessionParams } from '@shared/core/sessions/create-session';
 import { readBoundedLocalSessionPreview } from '../../../../sessionpage/local-session-preview';
 import { scanCodexTasks, verifyCodexTaskFiles } from './codex-task-source';
+import { listSessionHistory } from '../session-history/list-session-history';
 import { importLocalSession } from './import-local-session';
 import { importCodexTasks, scanCodexTaskImport } from './codex-tasks';
 import { KV } from '@main/db/kv';
@@ -34,7 +35,14 @@ vi.mock('@main/core/sessions/session-service', () => ({ sessionService: {
     return { success: true, data: {} };
   },
 } }));
-vi.mock('./host-source', () => ({ getLocalSessionSource: () => ({
+vi.mock('../session-history/local-session-group', () => ({ localGroupsOf: async () => () => ({ key: host.cwd, label: 'Test' }) }));
+vi.mock('./host-source', () => ({ hasLocalSessionSource: () => true, getLocalSessionSource: () => ({
+  list: async () => ({
+    rows: (await scanCodexTasks(host.source)).rows.map(row => ({
+      engine: 'codex', providerSessionId: row.id, title: row.title, cwd: row.cwd,
+      filePath: join(host.source, row.relativePath), updatedAt: row.updatedAt, sizeBytes: row.sizeBytes,
+    })),
+  }),
   preview: ({ filePath }: { filePath: string }) => readBoundedLocalSessionPreview({
     filePath, engine: 'codex', scanOptions: { nativeHomes: { codex: [host.source], 'claude-code': [] } },
   }),
@@ -46,8 +54,9 @@ vi.mock('./codex-task-process', () => ({
     return scanCodexTasks(root, selection);
   },
   verifyCodexTaskFiles: async (...args: Parameters<typeof verifyCodexTaskFiles>) => {
-    await verifyCodexTaskFiles(...args);
+    const conflicts = await verifyCodexTaskFiles(...args);
     if (host.interrupt && args[0] !== host.managed) throw new Error('Interrupted while validating staged history');
+    return conflicts;
   },
 }));
 // Model the CLI's index publication from the installed file. A separate native suite performs thread/resume and a turn.
@@ -65,6 +74,7 @@ vi.mock('@main/core/agents/managed-codex-history', () => ({
 
 const a = '00000000-0000-4000-8000-000000000001';
 const b = '00000000-0000-4000-8000-000000000002';
+const c = '00000000-0000-4000-8000-000000000003';
 const relative = (id: string, segment = 'first') => 'sessions/rollout-' + segment + '-' + id + '.jsonl';
 const file = (id: string) => join(host.managed, relative(id));
 const ledger = new KV<Record<string, { state: string; path: string; revision: string; sessionId?: string }>>('codex-task-import');
@@ -178,6 +188,107 @@ it.each(['different segment', 'same path, changed revision'])('offers a new sour
   const path = kind === 'different segment' ? await record(host.source, a, 'second') : join(host.source, relative(a));
   if (kind.startsWith('same')) await appendFile(path, JSON.stringify({ type: 'event_msg', payload: {} }) + '\n');
   expect((await scanCodexTaskImport()).rows.map(row => row.id)).toEqual([a]);
+});
+
+const message = (text: string) => JSON.stringify({
+  type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] },
+}) + '\n';
+
+it.each(['manual', 'automatic', 'mixed batch'])('leaves an unrepresented source revision visible after import (%s)', async mode => {
+  const session = await fork();
+  const before = await ledger.get(a);
+  const original = join(host.source, relative(a));
+  const snapshots = await Promise.all([readFile(file(a)), readFile(file(b))]);
+  await appendFile(original, message('Only in the external continuation'));
+  const [row] = (await scanCodexTaskImport()).rows;
+  expect(row.id).toBe(a);
+  expect(row.revision).not.toBe(before?.revision);
+  if (mode === 'manual') {
+    await expect.soft(pick()).rejects.toThrow('codex-import-history-conflict:');
+  } else {
+    if (mode === 'mixed batch') {
+      await record(host.source, c);
+      await appendFile(file(a), message('Only in the managed continuation!'));
+      snapshots[0] = await readFile(file(a));
+    }
+    const result = await importCodexTasks(mode === 'mixed batch' ? (await scanCodexTaskImport()).rows : [{ ...row, automatic: true }]);
+    expect.soft(result.items).toContainEqual({ id: a, status: 'failed', message: expect.stringContaining('codex-import-history-conflict:') });
+    if (mode === 'mixed batch') expect(result.items).toContainEqual(expect.objectContaining({ id: c, status: 'imported' }));
+  }
+  expect(await readFile(original, 'utf8')).toContain('Only in the external continuation');
+  expect(await Promise.all([readFile(file(a)), readFile(file(b))])).toEqual(snapshots);
+  expect.soft(await ledger.get(a)).toEqual(before);
+  expect(bindings()).toContainEqual({ id: session, thread: b, state: null, title: 'Kept' });
+  expect((await scanCodexTaskImport()).rows).toEqual([row]);
+});
+
+it('rejects matching headers with different ancestor bytes before claiming the primary', async () => {
+  const parent = await record(host.source, b, 'first', null);
+  const managed = await record(host.managed, b, 'first', null);
+  const prior = (await readFile(managed, 'utf8')).replace('Imported history', 'Another  history');
+  await writeFile(managed, prior);
+  const source = join(host.source, relative(a));
+  const [meta, ...body] = (await readFile(source, 'utf8')).split('\n');
+  const header = JSON.parse(meta);
+  header.payload.history_base = { thread_id: b, end_ordinal_exclusive: 2, end_byte_offset: (await readFile(parent)).length };
+  await writeFile(source, [JSON.stringify(header), ...body].join('\n'));
+  await expect.soft(pick()).rejects.toThrow('codex-import-history-conflict:');
+  expect(await readFile(managed, 'utf8')).toBe(prior);
+  expect(bindings()).toEqual([]);
+  expect((await ledger.get(a))?.sessionId).toBeUndefined();
+  expect((await scanCodexTaskImport()).rows.map(row => row.id)).toEqual([a]);
+});
+
+it('accepts the whole source as a prefix without dropping a managed continuation', async () => {
+  await fork();
+  const original = join(host.source, relative(a));
+  await appendFile(original, message('Shared turn'));
+  const body = (await readFile(original, 'utf8')) + message('Managed continuation');
+  await writeFile(file(a), body);
+  const [row] = (await scanCodexTaskImport()).rows;
+  await pick();
+  expect((await ledger.get(a))?.revision).toBe(row.revision);
+  expect(await readFile(file(a), 'utf8')).toBe(body);
+  expect((await scanCodexTaskImport()).rows).toEqual([]);
+});
+
+it('does not reattach or clear missing for a fork whose file survives a missing index row', async () => {
+  const session = await fork();
+  mark();
+  const before = await ledger.get(a);
+  const db = new Database(join(host.managed, 'state_5.sqlite'));
+  try { db.prepare('DELETE FROM threads WHERE id=?').run(b); }
+  finally { db.close(); }
+  expect(await readFile(file(b), 'utf8')).toContain(b);
+  await expect.soft(pick()).rejects.toThrow('codex-import-index-unreadable:');
+  expect(bindings()).toEqual([{ id: session, thread: b, state: 'missing', title: 'Kept' }]);
+  expect(await ledger.get(a)).toEqual(before);
+});
+
+it.each(['Settings', 'History', 'batch'])('isolates a missing managed ancestor from a healthy task in %s', async entry => {
+  await fork();
+  const before = await ledger.get(a);
+  await record(host.source, c);
+  const [meta, ...body] = (await readFile(file(a), 'utf8')).split('\n');
+  const header = JSON.parse(meta);
+  header.payload.history_base = { thread_id: '00000000-0000-4000-8000-000000000004', end_ordinal_exclusive: 1, end_byte_offset: 1 };
+  await writeFile(file(a), [JSON.stringify(header), ...body].join('\n'));
+  expect((await scanCodexTasks(host.managed, { ids: [a] })).blocked).toMatchObject([{ id: a, reason: 'missing-history' }]);
+  if (entry === 'History') {
+    const page = await listSessionHistory({ source: 'codex' });
+    expect(page.rows.map(row => row.providerSessionId)).toContain(c);
+    expect(page.local?.codexUnavailable).toBeFalsy();
+  } else if (entry === 'Settings') {
+    const scan = await scanCodexTaskImport();
+    expect(scan.rows.map(row => row.id)).toEqual([c]);
+    expect(scan.blocked).toMatchObject([{ id: a, reason: 'missing-history' }]);
+  } else {
+    const result = await importCodexTasks((await scanCodexTasks(host.source)).rows);
+    expect(result.items).toContainEqual(expect.objectContaining({ id: a, status: 'failed' }));
+    expect(result.items).toContainEqual(expect.objectContaining({ id: c, status: 'imported' }));
+    expect(await readFile(file(c))).toEqual(await readFile(join(host.source, relative(c))));
+  }
+  expect(await ledger.get(a)).toEqual(before);
 });
 
 it('rejects a same-name managed file belonging to another thread without overwriting it', async () => {
