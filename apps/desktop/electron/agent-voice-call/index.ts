@@ -316,7 +316,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       const request = requestSchema.safeParse(payload)
       const data = request.success ? request.data : uploadSchema.parse(payload)
       if (data.type === 'available') return { result: true }
-      if (data.type === 'state') {
+      const updateCallState = async (data: Extract<z.infer<typeof requestSchema>, { type: 'state' }>) => {
         if (!data.active && upload?.owner === owner) upload = undefined
         const lifetime = new AbortController()
         const detach = asker.onDetached(() => lifetime.abort())
@@ -328,6 +328,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
           return { result }
         } finally { detach() }
       }
+      if (data.type === 'state') return updateCallState(data)
       if (data.type === 'cancel') {
         if (upload?.owner === owner && upload.id === data.id) upload = undefined
         cancel(data.id, owner)
