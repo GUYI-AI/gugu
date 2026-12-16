@@ -83,6 +83,7 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
         return;
       }
       if (process.platform === 'linux') {
+        // https://github.com/parcel-bundler/watcher/issues/293
         // @parcel/watcher 2.5.6 and 2.6.0 leave a stale mapping on EINVAL, then a
         // late IN_DELETE_SELF can erase the new watch by path. Keep this inode alive
         // through unsubscribe (scope closes in reverse order). Remove once Parcel
