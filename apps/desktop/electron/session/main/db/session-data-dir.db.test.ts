@@ -6,8 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { applyMigrations, bundledMigrations, initializeDatabase } from './initialize';
 import { rosterCases } from './tests/migrations/0033_roster_fixtures';
 
-const state = vi.hoisted(() => ({ root: '', owner: null as string | null, fail: '' }));
-vi.mock('electron', () => ({ app: { getPath: () => state.root } }));
+const state = vi.hoisted(() => ({ root: '', owner: null as string | null, fail: '', userData: '' }));
+vi.mock('electron', () => ({ app: { getPath: () => state.userData || state.root } }));
 vi.mock('@gugu/core', async () => ({
   readDeviceRuntimeOwner: () => state.owner, agentsFile: () => join(state.root, 'agents.json'),
   agentOwnerUserId: (await import('@gugu/core/local/state/agentOwner')).agentOwnerUserId,
@@ -72,7 +72,7 @@ async function boot(dir: string) {
 }
 
 beforeEach(() => { state.root = mkdtempSync(join(tmpdir(), 'session-data-')); vi.stubEnv('GUGU_SERVER_ACCOUNT', ''); });
-afterEach(() => { vi.unstubAllEnvs(); state.fail = ''; rmSync(state.root, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); state.fail = ''; state.userData = ''; rmSync(state.root, { recursive: true, force: true }); });
 
 it('exports each legacy history before 0055 even after a signed-out boot and an old root marker', async () => {
   legacy(['a', 'b', 'missing', 'conflict'], [['a', 'A'], ['b', 'A', 'parked'], ['b', 'B'], ['conflict', 'A'], ['conflict', 'B']]);
@@ -111,8 +111,9 @@ it('keeps unbound sessions on a single-account machine', async () => {
   expect(await boot(await open('A'))).toEqual(['bound', 'unbound']);
 });
 
-async function served(account: string) {
+async function served(account: string, kind = 'server') {
   vi.stubEnv('GUGU_SERVER_ACCOUNT', account);
+  vi.stubEnv('GUGU_DEVICE_KIND', kind);
   vi.resetModules();
   state.owner = 'B';
   const host = await import('./session-data-dir');
@@ -229,6 +230,8 @@ it('opens no session data in a window whose accounts run in their own processes'
   expect(() => host.sessionDataDir()).toThrow('opens no session data of its own');
   expect(existsSync(join(state.root, 'accounts'))).toBe(false);
   vi.stubEnv('GUGU_SERVER_ACCOUNT', 'A');
+  vi.stubEnv('GUGU_DEVICE_KIND', 'desktop');
+  state.userData = join(state.root, 'accounts', 'A');
   vi.resetModules();
   expect((await import('./session-data-dir')).sessionDataDir()).toBe(join(state.root, 'accounts', 'A'));
 });
@@ -318,4 +321,62 @@ it.each(rosterCases)('partitions the $spelling roster before the naming migratio
     const line = JSON.parse(readFileSync(join(dir, 'session-journal', id + '.jsonl'), 'utf8'));
     expect(line.turn.items[0].text).toBe('history-' + id);
   }
+});
+
+// Review (round 10): one session directory per account, whichever process opens it. The desktop's account process
+// (userData `<desktop userData>/accounts/<id>`) and the window without account processes open the same directory, so
+// turning the mode on and off again and again never makes a second database.
+it('opens one directory for an account in its own process and in the window, however often the mode turns', async () => {
+  const account = join(state.root, 'accounts', 'A');
+  const sessions = async () => { const dir = await open('A'); return dir; };
+  expect(await sessions()).toBe(account);
+  const first = new Database(join(account, 'gugu4.db'));
+  await initializeDatabase(first);
+  first.exec("INSERT INTO projects (id, name, path) VALUES ('p', 'P', '/repo'); INSERT INTO sessions (id, project_id, provider) VALUES ('x', 'p', 'claude')");
+  first.close();
+  for (const round of [1, 2, 3]) {
+    state.userData = account;
+    const own = await served('A', 'desktop');
+    expect(own).toBe(account);
+    expect(await boot(own)).toEqual(round === 1 ? ['x'] : ['x', 'y']);
+    if (round === 1) { const db = new Database(join(own, 'gugu4.db')); db.exec("INSERT INTO sessions (id, project_id, provider) VALUES ('y', 'p', 'claude')"); db.close(); }
+    state.userData = '';
+    vi.stubEnv('GUGU_SERVER_ACCOUNT', '');
+    expect(await sessions()).toBe(account);
+    expect(await boot(account)).toEqual(['x', 'y']);
+  }
+  expect(readdirSync(account).filter(name => name === 'accounts' || name === 'root-session-data' || name === 'legacy-session-data')).toEqual([]);
+});
+
+// Review (round 10): a first move interrupted after its files went to the plan and before it published resumes the plan
+// at the next start; it never opens an empty directory instead.
+it('resumes an interrupted move of a server account\'s sessions instead of opening an empty directory', async () => {
+  legacy(['a'], [['a', 'A']]);
+  state.fail = join(state.root, 'accounts', 'A');
+  await expect(served('A')).rejects.toThrow('interrupted');
+  state.fail = '';
+  expect(await boot(await served('A'))).toEqual(['a']);
+});
+
+// Review (round 10): accounts in their own processes never share one database file.
+it('refuses a shared session database file where accounts run in their own processes', async () => {
+  vi.stubEnv('GUGU_SESSION_DB_FILE', join(state.root, 'shared.db'));
+  vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
+  vi.resetModules();
+  const { resolveDatabasePath } = await import('./path');
+  expect(() => resolveDatabasePath()).toThrow(/own processes/);
+});
+
+// Review (round 10): the window without account processes and an account's own process never open one directory
+// together: the window refuses while the account's process holds the account's lock.
+it('refuses to open an account\'s sessions in the window while its own process holds them', async () => {
+  const dir = join(state.root, 'accounts', 'A');
+  mkdirSync(dir, { recursive: true });
+  const { AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
+  const lock = new AccountInstanceLock();
+  expect(lock.acquire(dir)).toBe(true);
+  try {
+    await expect(open('A')).rejects.toThrow(/open in its own process/);
+  } finally { lock.release(); }
+  expect(await open('A')).toBe(dir);
 });

@@ -134,10 +134,11 @@ export function upgradeSharedSessions(root: string, current: string, directory: 
 // root's files go to a backup that nothing reads, so the next boot finds nothing to merge. Each step can rerun after an
 // interruption: the merge adds only sessions the account lacks, and the database file moves last.
 export function returnRootSessions(root: string, account: string, directory: Directory) {
+  const target = directory(root, account);
+  // An upgrade under way (its files already in the plan) or never made: the upgrade resumes or makes it.
+  if (existsSync(join(root, '.session-upgrade')) || !existsSync(target)) return upgradeSharedSessions(root, account, directory);
   const present = data.filter(name => existsSync(join(root, name)));
   if (!present.length) return;
-  const target = directory(root, account);
-  if (!existsSync(target)) return upgradeSharedSessions(root, account, directory);
   const names = databases.filter(name => existsSync(join(root, name)));
   if (names.length > 1) throw new Error('Both legacy session databases exist at the root. Keep both until the conflict is resolved.');
   let merged: string[] = [], sessions: string[] = [];

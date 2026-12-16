@@ -162,9 +162,9 @@ export class SessionCoordinator {
   private logoutWork: Work | null = null
   /**
    * @@@one-sign-out - The sign-out under way, of the login it began for (`owner`), until that login is signed out here:
-   * every entry that signs it out meanwhile joins it (logout), so a login has one sign-out decision. Once the window is
-   * signed out it is over (the server's revoke after it is no part of it): a later login — another account, or the same
-   * one signed in again — has its own. While main decides it (`leaving`, commitSignOut) no work of the window's is
+   * every entry that signs it out meanwhile joins it (logout), so a login has one sign-out decision. Once the window shows
+   * no session it is over (setSnapshot; what finishes after it — the server's revoke, the mirror's clear — is no part of
+   * it): a later login — another account, or the same one signed in again — has its own. While main decides it (`leaving`, commitSignOut) no work of the window's is
    * current (workIsCurrent): no session is accepted, from any entry, and nothing renews or lands.
    */
   private logoutFlight: { owner: string; done: Promise<{ success: boolean }> } | null = null
@@ -396,7 +396,6 @@ export class SessionCoordinator {
   private async logoutDecided(session: Session, decided: DecidedSignOut, { cleanupFailed }: { cleanupFailed: string | null }): Promise<{ success: true }> {
     const generation = this.nextGeneration()
     this.leaving = false
-    this.logoutFlight = null
     abortAuthSessionBoundary()
     // The account's message store is its process's data, kept with its sessions (that process has left).
     clearMessageWindows(session.user.id)
@@ -845,7 +844,11 @@ export class SessionCoordinator {
     this.refreshTimer = setTimeout(() => { this.refreshTimer = null; requests.when('auth due', () => { void this.refresh() }) }, delay)
   }
   private degrade(error: Error): void { this.setSnapshot({ ...this.snapshot, status: 'degraded', error }); console.error('[auth] session degraded', error) }
-  private setSnapshot(snapshot: SessionCoordinatorSnapshot): void { this.snapshot = snapshot; this.listeners.forEach((listener) => listener()) }
+  private setSnapshot(snapshot: SessionCoordinatorSnapshot): void {
+    // No session shown: the sign-out under way is over, in either mode (@@@one-sign-out).
+    if (!snapshot.session) this.logoutFlight = null
+    this.snapshot = snapshot; this.listeners.forEach((listener) => listener())
+  }
   private stop(): void {
     this.active = false; this.interactiveAttempt += 1; this.nextGeneration()
     this.subscription?.unsubscribe(); this.subscription = null

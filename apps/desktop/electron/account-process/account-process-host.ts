@@ -6,6 +6,7 @@ import { cloudMintGrant } from '../server/ssh-install/system'
 import type { MintGrant } from '../server/ssh-install/runner'
 import { AccountProcessStoppedError, createAccountProcesses, KeychainUnavailableError, type AccountProcesses } from './account-processes'
 import { accountProcessModeOn } from '../../shared/account-process-mode'
+import { upgradeDesktopSessions } from '../session/main/db/session-data-dir'
 
 /**
  * The window's side of the account processes (shared/account-process-mode.ts): follows the person signed in to the
@@ -128,6 +129,7 @@ export function createDesktopAccountProcessHost(options: {
       decrypt: (sealed) => safeStorage.decryptString(sealed),
     },
     log: { info: (message, detail) => log.info(detail ?? {}, message), error: (message, detail) => log.error(detail ?? {}, message) },
+    upgradeSessions: (accountId) => upgradeDesktopSessions(app.getPath('userData'), accountId),
     deviceReported: () => options.deviceReported(),
   }), options.accountId, (account) => cloudMintGrant(signInOf(account, options.getAuth)), (_accountId, error) => showAccountProcessFailure(error, { window: options.window, copy: options.copy, dialog }))
 }

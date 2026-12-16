@@ -259,3 +259,18 @@ it('leaves no unhandled rejection when main refuses the decision', async () => {
     expect(unhandled).toEqual([])
   } finally { process.off('unhandledRejection', onUnhandled) }
 })
+
+// Review (round 10): the ordinary sign-out (no account processes) is one per login too. Signed out here — the anonymous
+// state published — while its mirror clear still waits, the same account signed in again is another login: its sign-out
+// runs on its own instead of answering with the one before.
+it('signs a login out on its own in a window without account processes while the sign-out before it still clears', async () => {
+  let signOuts = 0
+  const h = harness({}, { decidedSignOut: undefined, signOut: async () => { signOuts++; return { error: null } }, clearMirror: () => new Promise(() => {}) })
+  await h.login()
+  void h.coordinator.logout()
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot()).toMatchObject({ status: 'anonymous', session: null }))
+  void h.login()
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot().session?.user.id).toBe('account-a'))
+  void h.coordinator.logout()
+  await vi.waitFor(() => expect(signOuts).toBe(2))
+})
