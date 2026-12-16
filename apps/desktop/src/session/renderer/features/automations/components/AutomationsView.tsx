@@ -6,7 +6,8 @@ import { deviceScopeNotice } from '@renderer/features/remote-hosts/device-scope-
 import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host';
-import { deviceScopeTrayDevices, LOCAL_DEVICE_SCOPE } from '@renderer/features/remote-hosts/device-scope-store';
+import { automationsDeviceStore, deviceScopeTrayDevices, LOCAL_DEVICE_SCOPE } from '@renderer/features/remote-hosts/device-scope-store';
+import { DeviceScopePicker, useSelectedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-picker';
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
 import { machineAcceptsWork, orderMachines } from '@renderer/features/remote-hosts/machine-choice';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
@@ -62,31 +63,28 @@ export const AutomationsView = observer(function AutomationsView() {
       connection: remoteHostsStore.connectionState(device.id),
     }))
   ), locale);
-  const remotes = machines.filter(machine => !machine.isLocal);
-  const online = remotes.filter(machine => machine.isOnline && !machine.cloudComputer);
-  const readings = useReplicas(automationsModel, online.map(({ id }) => [id] as [string]));
-  const readingOf = new Map(online.map(({ id }, index) => [id, readings[index]!]));
-  const machineIssues = remotes.flatMap(machine => {
-    if (machine.cloudComputer === 'asleep' || machine.cloudComputer === 'waking') return [];
-    const reading = readingOf.get(machine.id) ?? automationsModel.peek(machine.id);
-    const connection = remoteHostsStore.connectionState(machine.id);
-    const offline = connection === 'offline';
-    const cached = reading.state === 'value';
-    const cloud = remoteHostsStore.cloudScope(machine.id);
+  // 进来只看一台(默认本机),别的机器在分组标题的选择器里切过去;没选中的机器不读、也不报它离线。
+  const selectedRemote = useSelectedRemoteDevice(automationsDeviceStore);
+  const machine = machines.find(({ id }) => id === (selectedRemote?.deviceId ?? LOCAL_DEVICE_SCOPE)) ?? machines.find(({ isLocal }) => isLocal)!;
+  const readable = !machine.isLocal && machine.isOnline && !machine.cloudComputer;
+  const [reading] = useReplicas(automationsModel, readable ? [[machine.id] as [string]] : []);
+  const machineIssues = machine.isLocal || machine.cloudComputer === 'asleep' || machine.cloudComputer === 'waking' ? [] : (() => {
+    const current = reading ?? automationsModel.peek(machine.id);
+    const cached = current.state === 'value';
     const notice = deviceScopeNotice({
       remote: { deviceId: machine.id, deviceLabel: machine.label, online: machine.isOnline },
-      error: refreshFailure(reading), hasData: cached, cloud,
+      error: refreshFailure(current), hasData: cached, cloud: remoteHostsStore.cloudScope(machine.id),
     }, translate);
     if (!notice) return [];
-    return [{ id: machine.id, name: machine.label, offline, cached,
+    return [{ id: machine.id, name: machine.label, offline: remoteHostsStore.connectionState(machine.id) === 'offline', cached,
       detail: notice.kind === 'waking' || notice.kind === 'server-too-old' ? notice.text : undefined }];
-  });
+  })();
   async function retryMachineLists(ids: readonly string[]) {
     await devicesModel.refresh();
     const snapshot = devicesModel.peek();
     const connected = new Set(snapshot.state === 'value' && !snapshot.error
       ? snapshot.value.filter(device => device.is_online).map(device => device.device_id)
-      : online.map(machine => machine.id));
+      : readable ? [machine.id] : []);
     const results = await Promise.all(ids.map(async id => {
       if (!connected.has(id)) return false;
       await automationsModel.refresh(id);
@@ -100,7 +98,7 @@ export const AutomationsView = observer(function AutomationsView() {
 
   function openCreateDrawer(template?: BuiltinAutomationTemplate) {
     setParams({ automationId: undefined, automationDeviceId: undefined });
-    setCreation({ deviceId: LOCAL_DEVICE_SCOPE, template });
+    setCreation({ deviceId: machine.id, template });
   }
 
   function closeCreateDrawer() {
@@ -116,19 +114,15 @@ export const AutomationsView = observer(function AutomationsView() {
             <AutomationsHeader searchInputRef={searchRef} search={search} onSearchChange={setSearch} onNewAutomation={() => openCreateDrawer()} />
             <div className="mt-4 space-y-3">
               <MachineConnectionNotice content="automations" issues={machineIssues} onRetry={retryMachineLists} />
-              {machines.map((machine) => (
-                <DeviceAutomationProviders key={machine.id} device={machine.isLocal ? null : remoteHostsStore.device(machine.id)}>
-                  <AutomationDeviceGroup
-                    label={machine.label}
-                    kind={machine.kind}
-                    collapsible={machines.length > 1}
-                    search={search}
-                    emptyState={machine.isLocal && machines.length === 1 ? (
-                      <AutomationTemplatesEmptyState templates={templates} onSelectTemplate={openCreateDrawer} />
-                    ) : undefined}
-                  />
-                </DeviceAutomationProviders>
-              ))}
+              <DeviceAutomationProviders key={machine.id} device={selectedRemote?.device ?? null}>
+                <AutomationDeviceGroup
+                  picker={<DeviceScopePicker store={automationsDeviceStore} />}
+                  search={search}
+                  emptyState={machine.isLocal && machines.length === 1 ? (
+                    <AutomationTemplatesEmptyState templates={templates} onSelectTemplate={openCreateDrawer} />
+                  ) : undefined}
+                />
+              </DeviceAutomationProviders>
             </div>
           </div>
         </div>
