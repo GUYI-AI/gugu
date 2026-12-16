@@ -85,6 +85,16 @@ function operationContext(
   };
 }
 
+function parseRelease(version: string): semver.SemVer | null {
+  return semver.parse(version, { loose: true }) ?? semver.coerce(version);
+}
+
+/** `target` 比 `installed` 新。读不出版本号的一方不在比较之内:那就不是降级的证据,照常装。 */
+function isNewerRelease(target: string, installed: string): boolean {
+  const a = parseRelease(target), b = parseRelease(installed);
+  return !a || !b || semver.gt(a, b);
+}
+
 function runOperation(run: InstallCommandRunner, command: string, context: InstallCommandContext) {
   return Object.keys(context).length > 0 ? run(command, context) : run(command);
 }
@@ -1280,6 +1290,12 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
 
     if (blocked) {
       return err({ type: 'no-update-strategy', id });
+    }
+
+    // 不降级:要装的版本不比这一份新就不动它 —— 基线就是上面那份读数,一个字节都不下。
+    if (options.version && versionBefore && !isNewerRelease(options.version, versionBefore)) {
+      this.logOperation('update', 'failed', id, { error: 'not-newer', version: options.version, versionBefore });
+      return err({ type: 'not-newer', id, version: options.version, installed: versionBefore, path: targetPath });
     }
 
     this.logOperation('update', 'started', id, {

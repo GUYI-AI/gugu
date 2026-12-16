@@ -194,7 +194,12 @@ export type DependencyUpdateError =
    * an operation that reports success without changing what actually runs is a lie, so it fails
    * loud and hands back where the unchanged copy lives. #4271.
    */
-  | { type: 'version-unchanged'; id: string; version: string | null; path: string | null };
+  | { type: 'version-unchanged'; id: string; version: string | null; path: string | null }
+  /**
+   * The release the update would install is not newer than the copy being updated (a check
+   * cached before that copy moved ahead). Refused before any command runs: nothing is downloaded.
+   */
+  | { type: 'not-newer'; id: string; version: string; installed: string; path: string | null };
 
 export type DependencyUpdateResult = Result<DependencyState, DependencyUpdateError>;
 

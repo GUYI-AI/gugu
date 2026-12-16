@@ -2151,9 +2151,10 @@ describe('HostDependencyManager 探测失败的副本', () => {
 });
 
 describe('mise migration of an application-owned legacy copy', () => {
-  it.each([undefined, 'npmmirror'])('forwards intent/actual source and verifies the new entry (explicit=%s)', async (registry) => {
-    const legacy = '/managed/npm/codex';
-    const stable = '/managed/mise-bin/codex';
+  const legacy = '/managed/npm/codex';
+  const stable = '/managed/mise-bin/codex';
+
+  async function legacyCodex(registry: string | undefined) {
     let installed = false;
     const ctx = makeCtx(async (command, args = []) => {
       if (command === 'realpath') return { stdout: args[0]!, stderr: '' };
@@ -2165,8 +2166,6 @@ describe('mise migration of an application-owned legacy copy', () => {
       if (command === stable && installed) return { stdout: 'codex-cli 2.0.0', stderr: '' };
       throw new Error('missing');
     });
-    const signal = new AbortController().signal;
-    const onProgress = vi.fn();
     const run = vi.fn(async () => { installed = true; return ok({ registry: registry ?? 'huawei' }); });
     const manager = new HostDependencyManager(ctx, {
       platform: 'linux',
@@ -2185,6 +2184,13 @@ describe('mise migration of an application-owned legacy copy', () => {
     });
     await probeAndSettle(manager, 'codex');
     expect(manager.getHostDependency('codex')?.installations.length).toBeGreaterThan(0);
+    return { manager, run };
+  }
+
+  it.each([undefined, 'npmmirror'])('forwards intent/actual source and verifies the new entry (explicit=%s)', async (registry) => {
+    const { manager, run } = await legacyCodex(registry);
+    const signal = new AbortController().signal;
+    const onProgress = vi.fn();
     const result = await manager.update('codex', undefined, { signal, onProgress, version: '1.1.0' });
     expect(result.success).toBe(true);
     expect(manager.getHostDependency('codex')?.installations.find(copy => copy.realpath === stable)?.provenance.registry).toBe(registry ?? 'huawei');
@@ -2193,6 +2199,14 @@ describe('mise migration of an application-owned legacy copy', () => {
       signal, onProgress,
       mise: { operation: 'update', source: registry ? { kind: 'explicit', registry } : { kind: 'automatic', fallbackRegistry: 'official', registries: ['official', 'npmmirror', 'huawei'] }, version: '1.1.0', selectedPath: legacy, target: expect.objectContaining({ kind: 'mise' }) },
     });
+  });
+
+  // A check cached before the copy moved ahead (or a mirror behind it) must never become a downgrade.
+  it.each(['0.9.0', '1.0.0'])('refuses an update to %s over installed 1.0.0 and runs nothing', async (version) => {
+    const { manager, run } = await legacyCodex(undefined);
+    const result = await manager.update('codex', undefined, { version });
+    expect(result).toEqual(err({ type: 'not-newer', id: 'codex', version, installed: '1.0.0', path: legacy }));
+    expect(run).not.toHaveBeenCalled();
   });
 });
 

@@ -62,6 +62,7 @@ const FALLBACK_COPY: Partial<Record<MessageKey, string>> = {
   'agentsPage.errNotDetectedAfterUpdate':
     'The command finished, but the agent still cannot be found.',
   'agentsPage.errVersionUnchanged': 'The update ran, but {path} still reports v{version}.',
+  'agentsPage.errNotNewer': 'Not updated: v{version} is not newer than the installed v{installed}. Nothing was downloaded.',
   'agentsPage.errReleaseUnavailable': 'v{version} cannot be downloaded yet: {sources}. Try again later.',
   'agentsPage.releaseSourceServes': '{source} still has v{version}',
   'agentsPage.releaseSourceUnreadable': '{source} did not answer',
@@ -273,6 +274,10 @@ export function getAgentUpdateErrorPresentation(
     .with({ type: 'not-detected-after-update' }, () => ({
       message: copy(t, 'agentsPage.errNotDetectedAfterUpdate'),
       diagnostic: null,
+    }))
+    .with({ type: 'not-newer' }, (e) => ({
+      message: copy(t, 'agentsPage.errNotNewer', { version: e.version, installed: e.installed }),
+      diagnostic: e.path ? `${e.path} (v${e.installed})` : null,
     }))
     .with({ type: 'version-unchanged' }, (e) => ({
       message: copy(t, 'agentsPage.errVersionUnchanged', {
