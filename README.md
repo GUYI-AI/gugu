@@ -53,8 +53,8 @@ gugu is a desktop and Android client. You run Claude Code, Codex and other agent
 <tr>
 <td width="50%" valign="top"><h3>05 · Agent teamwork</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-light-20261203.png"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-dark-20261203.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-light-20261203.png" width="100%" alt="A project tree with a lead agent and three sub-agents, next to the lead's summary table naming each sub-agent">
-</picture></a><p>Hand a big job to one agent. It starts sub-agents named for their jobs, and the project tree shows who did what.</p></td>
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-light-20261203.png" width="100%" alt="An agent tree with a lead agent and three sub-agents, next to the lead's summary table naming each sub-agent">
+</picture></a><p>Hand a big job to one agent. It starts sub-agents named for their jobs, and the agent tree shows who did what.</p></td>
 <td width="50%" valign="top"><h3>06 · Gugu Apps</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-light-20261203.webp"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-dark-20261203.webp">
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-light-20261203.webp" width="100%" alt="Animation: Calendar is installed from the market and opened as a tab beside the group chat">

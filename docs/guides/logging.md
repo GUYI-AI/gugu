@@ -52,38 +52,29 @@ log.warn({ chatId }, '发送失败')
 2. **日志不许把 app 弄崩**。目录建不出来 → 退化成只打 stdout 并说明原因;循环引用 → `«circular»`;
    超深嵌套 → `«too-deep»`(否则在 pino 的 hook 里爆栈,而那处没有 try = 一条日志打挂调用方);
    写 stdout 用 `writeSync(1)`,❌ 不走 `process.stdout.write`(宿主/测试框架会替换它,在自定义流里回调它会死锁 —— 实测在 vitest 下整个用例挂住)。
-3. **目录是迟到的,别丢启动那几行**。`acp-host.ts` / `acp-bridge-impl.ts` 在**模块级**就 `createLogger(...)`,
-   而 main.ts 要等 `app.setPath('userData')` 才知道目录 —— import 求值早于导入方的函数体,"没目录"那次 init 必然先跑。
-   所以 `initLogging` ❌ 不能幂等早退(早期版本这么写 → 整个 app 一行都不落盘,还一声不响):
-   文件迟到期间先在内存攒(256KB 上限),目录一到补写进去。**启动崩溃恰恰发生在这一段。**
+3. **保留启动阶段的日志**。模块加载时就可能调用 `createLogger`。
+   [主进程入口](../../apps/desktop/electron/main.ts) 确认 userData 后才取得日志目录并调用 `initLogging`。
+   [日志写入端](../../apps/desktop/electron/foundation/lib/logger.ts) 在目录就绪前最多缓存 256 KiB，就绪后补写。
+   排查启动失败时要同时检查这两个阶段。
 
 文件就绪后，每行通过同步 `writeSync(fd)` 追加。会使文件超限的行写入轮转后的新文件，单行超限时保留该行完整。退出时已经写入的内容由操作系统管理。
 
 ## 存量 `console.*`
 
-启动时 `installConsoleBridge()` 把 `console.*` 接进日志(scope=`console`),所以**近百处旧调用现在就已经落盘、有级别、过脱敏**。
-调用点按需增量改成 `createLogger(scope)` 的结构化形式(范式见 `acp-host.ts` 的 `回收 ACP 会话`)——❌ 不要为了迁移而机械替换,
-多参数的 `console.error('x:', a, b)` 直译会丢参数。
+启动时 `installConsoleBridge()` 将 `console.*` 接入 `console` 作用域。需要结构化字段时，参考
+[设备会话桥](../../apps/desktop/electron/device-sessionpage-bridge.ts) 的 `createLogger(scope)` 用法。
+迁移多参数调用要逐项保留上下文，直接将 `console.error('x:', a, b)` 换个函数名会丢参数。
 
 ## core 侧
 
 `packages/core` 不认识 electron,用注入式:`coreLogger('agent/deviceCommandRuntime')` 取,主进程启动时
 `setCoreLoggerFactory((scope) => createLogger(\`core/${scope}\`))` 注入真实现;没注入(单测/脚本)退化打 console。
 
-## pino 钉在 9.x
+## 打包与反馈
 
-pino 10 在 `require` 期就无条件调 `diagnostics_channel.tracingChannel`,而 **Electron 28 带的是 Node 18.18**
-(该 API 到 18.19 才有)→ 打包后主进程一启动 `TypeError: t.tracingChannel is not a function`,整个 app 起不来。
-pino 9 对它做了 `typeof` 保护。要抬版本:先跑发版侧的产物启动冒烟(`cd-release.yml` 的 Boot smoke →
-`scripts/appimage-boot-smoke.sh`,当年就是这么抓到的),单测和 dev 都照不出来
-—— 那两处跑的是 Node 24。单测里有一条钉版本的绊线,会连原因一起报出来。
+根 [package.json](../../package.json) 声明 Electron 和 pino 版本。旧版 Electron 28
+随附的 Node 曾缺少 pino 10 加载时需要的 `tracingChannel`。升级时应针对当前打包产物
+验证启动，Linux 可参考 [AppImage 启动检查](../../scripts/appimage-boot-smoke.sh)。
 
-## 空回合
-
-「回合正常结束、不报错,但 agent 既没输出也没调工具」= 对用户石沉大海,是最难查的一种失败。
-`isEmptyTurn()` 命中即 `log.error`(❌ 不 throw:回合本身没错,重投也未必好),排障时 `jq 'select(.msg|test("空回合"))'`。
-
-## 还没做
-
-- 存量 `console.*` 的增量结构化(桥接已让它们落盘,不阻塞)
-- 「反馈」入口一键打包日志给用户回传
+[反馈包](../../apps/desktop/electron/lib/feedback-bundle.ts) 收集诊断上下文并按大小预算裁剪日志。
+排查没有回复的会话时，按会话标识对照主进程与会话宿主日志，核实实际接纳和输出情况。

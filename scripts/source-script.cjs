@@ -1,7 +1,7 @@
 'use strict'
 // @@@source-script — the one place the overlay learns where a source-tree script lives. The overlay lands in
 // whatever source tree CD checked out, and those trees differ: 0.3.x ships `scripts/<name>.mjs`, dev ships
-// `scripts/<name>.mts` (#1182), and after OpenDCAI/gugu#1203 the file sits one folder down (`scripts/build/`, …).
+// `scripts/<name>.mts` (#1182), and after GUYI-AI/gugu#1203 the file sits one folder down (`scripts/build/`, …).
 // Every overlay script that imports or requires a source script takes its path from here.
 // Drop the `.mjs` candidate once the 0.3.x line no longer ships.
 const { existsSync, readdirSync } = require('node:fs')
