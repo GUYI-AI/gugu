@@ -197,12 +197,15 @@ describe('fold off the main thread', () => {
     }
   });
 
-  it('removes a checkpoint another version wrote, reads the record whole and writes it in this version', async () => {
+  it('removes a checkpoint another version wrote, says so, reads the record whole and writes it in this version', async () => {
     const { locator, checkpoint, turns } = await stage();
     await mkdir(join(checkpoint, '..'), { recursive: true });
     // What a build before the turns left as they settled wrote (version 13: whole segments only, no parked turns).
     await writeFile(checkpoint, JSON.stringify({ version: 13, resume: null, journalResume: null, epoch: 'old-epoch', stored: { generation: 'g', count: 0, records: 0, ends: [] } }));
-    const opened = await folded({ locator, journal: null, sessionId: 'session', checkpoint, turns });
+    const warnings: string[] = [];
+    const opened = await folded({ locator, journal: null, sessionId: 'session', checkpoint, turns }, (warning) => warnings.push(warning));
+    // After an upgrade every session folds from the start once: never silently.
+    expect(warnings).toEqual([`checkpoint not resumed, written by version 13 (this build reads ${FOLD_CHECKPOINT_VERSION}): reading from the start`]);
     expect((await shown(opened.timeline))).toEqual((await shown(await whole(locator))));
     await opened.write();
     const written = JSON.parse(await readFile(checkpoint, 'utf8'));
