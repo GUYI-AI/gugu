@@ -11,7 +11,7 @@ import type { NormalizedEvent } from '../acp/reducer/normalized-event';
 import type { ParserState } from '../acp/reducer/reducer';
 import type { AgentState } from '../acp/models/agents';
 import { AcpTranscriptParser } from '../acp/reducer';
-import { toolCallName, type ToolImage, type ToolImageRef, type ToolNode } from '../acp/models/turns/tool-calls';
+import { forEachImage, toolCallName, type ToolImage, type ToolImageRef, type ToolNode } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/models/turns/turn';
 import { RECENT_ACTION_MAX_ENTRIES, recentActionName } from '../acp/recent-actions';
 import { upstreamSaid } from '../acp/upstream-said';
@@ -683,7 +683,7 @@ export class TurnFold {
     let changed = false;
     for (const entry of entries) {
       if (!entry.committed) continue;
-      this.keepJournal(entry.key, entry.committed, entry.line);
+      this.keepJournal(entry.key, entry.committed, entry.line, entry.imageOrigins);
       changed = true;
     }
     if (!changed) return;
@@ -698,8 +698,10 @@ export class TurnFold {
    * A journal line read: in its place by when it ran, after those that ran as early (the order it was read in). A line
    * that holds a turn again (a revision of it) takes the earlier one's place. Read first, it is kept as its skeleton.
    */
-  private keepJournal(key: string, turn: TranscriptTurn, line: RecordLine | undefined): void {
+  private keepJournal(key: string, turn: TranscriptTurn, line: RecordLine | undefined, origins?: RecordEntry['imageOrigins']): void {
     const skeleton = this.suspended && line !== undefined && this.journalSource?.readCommitted !== undefined;
+    // A skeleton holds no picture: its places are found again when it is read back (`readBack`).
+    if (!skeleton) keepCommittedOrigins(this.imageOrigins, turn, origins);
     const known = this.journalKeys.get(key);
     if (known) this.journal.splice(this.journal.indexOf(known), 1);
     const kept: JournalTurn = { key, turn: skeleton ? journalSkeleton(turn) : turn, ...(line ? { line } : {}), whole: !skeleton };
@@ -717,7 +719,7 @@ export class TurnFold {
     const skeletons = this.fold().value.flatMap(({ line }) => line === null ? [] : [this.fold().lines[line]!]).filter((one) => !one.whole);
     if (skeletons.length === 0) return;
     for (const one of skeletons) {
-      const whole = await this.readBack(one);
+      const whole = await this.readBack(one, this.imageOrigins);
       // Not read back: it stays a skeleton, read back again with the tail next time (and no checkpoint names it).
       if (whole === null || this.journalKeys.get(one.key) !== one) continue;
       one.turn = whole;
@@ -731,11 +733,14 @@ export class TurnFold {
    * A journal turn whole, read back from its line, tried again once; null when its line holds another turn now, is gone or
    * cannot be read: never its skeleton, which a reader would take for the turn.
    */
-  private async readBack(one: JournalTurn): Promise<TranscriptTurn | null> {
+  private async readBack(one: JournalTurn, origins: Map<string, RecordImageRef>): Promise<TranscriptTurn | null> {
     if (one.whole || !one.line) return one.turn;
     for (let tries = 1; tries <= READ_BACK_TRIES; tries += 1) {
       const found = await this.journalSource?.readCommitted?.(one.line).catch((error: unknown) => { this.deps.onError?.(error); return null; });
-      if (found?.key === one.key) return found.committed;
+      if (found?.key === one.key) {
+        keepCommittedOrigins(origins, found.committed, found.imageOrigins);
+        return found.committed;
+      }
     }
     this.deps.onError?.(new Error(`turn fold: journal line of ${one.key} could not be read back`));
     return null;
@@ -1187,16 +1192,18 @@ export class TurnFold {
   private async segmentOf(parts: { turn: TranscriptTurn; line: JournalTurn | null; records: TranscriptTurn[] }[],
     origins: ReadonlyMap<string, RecordImageRef>, readBack?: (line: JournalTurn, whole: TranscriptTurn) => void): Promise<TimelineSegment> {
     const turns: TranscriptTurn[] = [];
+    // A journal turn read back brings its pictures' places in its line: left there as the record's are.
+    const places = new Map(origins);
     for (const { turn, line, records } of parts) {
       if (!line || line.whole) { turns.push(turn); continue; }
-      const read = await this.readBack(line);
+      const read = await this.readBack(line, places);
       if (read === null) this.unread = this.stored.generation;
       const whole = read ?? line.turn;
       if (read !== null) readBack?.(line, read);
       const drawn = foldJournal(this.recordTurns(records), [whole]).find((one) => one.line === 0)?.turn ?? whole;
       turns.push({ ...drawn, seq: turn.seq });
     }
-    return this.leaveImages(turns, origins);
+    return this.leaveImages(turns, places);
   }
 
   // ─── the record's questions ──────────────────────────────────────────────
@@ -1435,15 +1442,14 @@ export function findItem(items: readonly TranscriptItem[], match: string | ((ite
   }
 }
 
-function forEachImage(turns: readonly TranscriptTurn[], visit: (data: string) => void): void {
-  const walk = (items: readonly TranscriptItem[]): void => {
-    for (const item of items) {
-      const node = item as unknown as { images?: ToolImage[]; children?: TranscriptItem[] };
-      for (const image of node.images ?? []) visit(image.data);
-      if (node.children) walk(node.children);
-    }
-  };
-  for (const turn of turns) walk(turn.items);
+/** A committed turn's pictures' places in its journal line (`locateImages`), by picture, as the record's are kept. */
+function keepCommittedOrigins(into: Map<string, RecordImageRef>, turn: TranscriptTurn, origins: RecordEntry['imageOrigins']): void {
+  if (!origins) return;
+  let index = 0;
+  forEachImage([turn], (data) => {
+    const origin = origins[index++];
+    if (origin) into.set(data, origin);
+  });
 }
 
 /** A segment as far as the store's count: the last one on disk may hold turns written after the count was read. */

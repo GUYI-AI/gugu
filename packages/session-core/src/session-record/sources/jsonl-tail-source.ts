@@ -1,5 +1,6 @@
 import type {
   RecordEntry,
+  RecordImageRef,
   RecordLine,
   SessionRecordLocator,
   SessionRecordResume,
@@ -245,18 +246,21 @@ class JsonlTailSource<S> {
   };
 
   /** The committed turn written at `line`; null when the file there no longer holds a line of this format. */
-  private async readCommitted(line: RecordLine): Promise<{ key: string; committed: TranscriptTurn } | null> {
+  private async readCommitted(line: RecordLine): Promise<{ key: string; committed: TranscriptTurn; imageOrigins?: readonly (RecordImageRef | null)[] } | null> {
     const file = await open(line.path, 'r').catch(() => null);
     if (!file) return null;
     try {
       const bytes = Buffer.alloc(line.bytes);
       const { bytesRead } = await file.read(bytes, 0, line.bytes, line.start);
       if (bytesRead !== line.bytes) return null;
+      const text = bytes.toString('utf8');
       let record: unknown;
-      try { record = JSON.parse(bytes.toString('utf8')); } catch { return null; }
+      try { record = JSON.parse(text); } catch { return null; }
       if (!record || typeof record !== 'object') return null;
       const entry = this.adapter.decode(record as Record<string, unknown>, this.adapter.initial())?.find((one) => one.committed);
-      return entry?.committed ? { key: entry.key, committed: entry.committed } : null;
+      if (!entry?.committed) return null;
+      locateImages([entry], text, line.start, line.path);
+      return { key: entry.key, committed: entry.committed, ...(entry.imageOrigins ? { imageOrigins: entry.imageOrigins } : {}) };
     } finally {
       await file.close();
     }

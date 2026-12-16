@@ -3,6 +3,7 @@ import { entityContentSchema, type EntityContent, type EntityMeta } from '../ent
 import type { TerminalExit } from '../terminals';
 import { terminalExitSchema } from '../terminals';
 import type { ToolCallGroupKind, ToolStatus } from './tools';
+import type { TranscriptItem, TranscriptTurn } from './turn';
 import { toolCallGroupKindSchema, toolStatusSchema } from './tools';
 
 /**
@@ -453,4 +454,16 @@ export const toolNodeSchema: z.ZodType<ToolNode> = z.lazy(() =>
  */
 export function toolCallName(item: { title: string; toolName?: string }): string {
   return item.toolName ?? item.title;
+}
+
+/** Every tool picture the turns hold, nested ones too, in the order drawn. */
+export function forEachImage(turns: readonly TranscriptTurn[], visit: (data: string) => void): void {
+  const walk = (items: readonly TranscriptItem[]): void => {
+    for (const item of items) {
+      const node = item as unknown as { images?: ToolImage[]; children?: TranscriptItem[] };
+      for (const image of node.images ?? []) visit(image.data);
+      if (node.children) walk(node.children);
+    }
+  };
+  for (const turn of turns) walk(turn.items);
 }

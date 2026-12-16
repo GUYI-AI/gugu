@@ -173,7 +173,7 @@ export type RecordBoundary = { messageId?: string } & (
 export type RecordEntry =
   | { key: string; at?: number; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[] }
   | { key: string; at?: number; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never }
-  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never; line?: RecordLine };
+  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; line?: RecordLine };
 // `committed`: a whole turn the record holds already folded (gugu's journal); it goes beside the folded turns, not
 // through the reducer. `recorded`: the agent's record has that turn too; only its outcome counts (`foldJournal`).
 // `turn`: this entry is the person's message that starts a turn; the record line's tree id (`record-tree.ts`), which
@@ -286,8 +286,11 @@ export interface SessionRecordSource {
   recordPath?(): Promise<string | null>;
   /** Changes whenever the record can have grown or been replaced; null = cannot tell (always read). */
   stamp?(): Promise<string | null>;
-  /** The committed turn at `line` (`RecordEntry.line`) read back, with its key; null when that line is gone. */
-  readCommitted?(line: RecordLine): Promise<{ key: string; committed: TranscriptTurn } | null>;
+  /**
+   * The committed turn at `line` (`RecordEntry.line`) read back, with its key and its pictures' places in that line
+   * (`imageOrigins`, as `locateImages` finds them); null when that line is gone.
+   */
+  readCommitted?(line: RecordLine): Promise<{ key: string; committed: TranscriptTurn; imageOrigins?: readonly (RecordImageRef | null)[] } | null>;
 }
 
 // ─── 时间线 ───────────────────────────────────────────────────────────────
