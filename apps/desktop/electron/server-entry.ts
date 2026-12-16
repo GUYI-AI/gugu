@@ -29,7 +29,7 @@ import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutAlone } from './server/desktop-account-control'
+import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, removeSignInUnderLock, signOutAlone } from './server/desktop-account-control'
 import { accountServing, onAccountDevice } from './account-ready'
 
 configureNodeNetwork()
@@ -336,6 +336,15 @@ async function logoutServerAccount(args: string[]): Promise<void> {
     out(target?.signedIn ? `This server is signed in as ${target.email ?? target.userId}.` : '这台机器上没有登录的账号。')
     return process.exit(1)
   }
+  // 退的是此刻存着的这一次登录(它的 server 会话;续期不换,重新登录就是另一次)。
+  applyAccountEnv(target.userId)
+  const { readStoredServerSession } = await import('./server/server-auth')
+  const { loginSessionId } = await import('./server/server-revoke-login')
+  const login = () => {
+    const stored = readStoredServerSession()
+    return stored && loginSessionId(stored.accessToken, target.userId)
+  }
+  const decided = login()
   // 先停 server,再删登录态:还在跑的 server 不会把续期后的登录态写回来(launchd 包装器把 143 也当正常退出,不会拉起)。
   // 只删登录态,这个账号的会话记录、任务库留着:同一个人再登录,东西都还在。
   const pid = lockHolder(target.dataDir)
@@ -345,8 +354,15 @@ async function logoutServerAccount(args: string[]): Promise<void> {
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error }
     if (!(await waitForPidExit(pid, 45_000))) throw new Error(`server 进程 ${pid} 尚未退出，退出登录未完成。`)
   }
-  removeStoredSession(target.dataDir)
-  writeSignedOutMark(target.dataDir, 'logout')
+  // 拿着账号锁再看一眼:期间又登录过(另一次会话、另一个账号)就不删。
+  const { AccountInstanceLock } = await import('./server/server-account-instance-lock')
+  const removed = removeSignInUnderLock(target.dataDir, new AccountInstanceLock(),
+    () => readServerAccount()?.userId === target.userId && login() === decided,
+    () => { removeStoredSession(target.dataDir); writeSignedOutMark(target.dataDir, 'logout') })
+  if (!removed) {
+    out('退出期间这台机器又登录过,新的登录留着,没有删除。')
+    return process.exit(1)
+  }
   return printAndExit(`已退出 ${target.email ?? target.userId}。server 已停止;账号数据保留。`)
 }
 

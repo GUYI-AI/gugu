@@ -180,7 +180,9 @@ export function createServerAuthProvider(input: {
       recovered = true
     },
   })
-  process.on('exit', () => persister.flush())
+  // The last write of the sign-in is made holding the account's lock: before the lock's own release at exit
+  // (server-electron-shim.ts), which is registered first, at load. After it, a sign-out may already be removing it.
+  process.prependListener('exit', () => persister.flush())
 
   const install = (tokens: ServerSessionTokens): string => {
     const userId = userIdFromSupabaseAccessToken(tokens.accessToken)

@@ -19,8 +19,8 @@ interface AccountSessionIpcDeps {
     write(mirror: Parameters<typeof writeHumanAuthSession>[0]): Promise<unknown>
     clear(reason: unknown): Promise<unknown>
   }
-  /** Accounts run in their own processes: a sign-out is decided here first (`account-sign-out:commit`). */
-  accountProcesses: boolean
+  /** Accounts run in their own processes (account-process-host.ts): a sign-out is decided here first (`account-sign-out:commit`). */
+  accountProcesses: { leave(next: null): Promise<void> } | null
   desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'forgetAccount'>
   getLocalDeviceSelfSnapshot: () => Promise<unknown>
 }
@@ -60,14 +60,19 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
     return clear(reason)
   })
-  // The window's sign-out decided here, for the account it names, before the window says anything: the same leave as a
-  // clear. False: accounts run in this process, nothing to decide ahead.
+  // The window's sign-out decided here, for the account it names, before the window says anything. The decision is the
+  // account's sign-out recorded (its leave): failing that keeps the account, and the window with it. After it, the window's
+  // sign-in and its mirror go (the clear, whose own leave has nothing left to do); one not gone is cleanup still owed —
+  // answered as such (the window clears it again), never as a sign-out that did not happen.
   ipcMain.handle('account-sign-out:commit', async (event, ownerId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
-    if (!deps.accountProcesses) return false
+    if (!deps.accountProcesses) throw new Error('Accounts run in this window: its sign-out is not decided ahead')
     if (typeof ownerId !== 'string' || ownerId !== deps.accountId()) throw new Error('The account signing out is not the one signed in here')
-    await clear('signed-out')
-    return true
+    await deps.accountProcesses.leave(null)
+    return clear('signed-out').then(() => ({ cleanupFailed: null }), (error: unknown) => {
+      createLogger('auth/sign-out').error({ error: String(error) }, 'Signed out; the window\'s sign-in mirror is still to be removed')
+      return { cleanupFailed: String(error) }
+    })
   })
   // #5906 —— 渲染层刚把一条设备命令放回了 pending(失败条的「重试」)。那是 UPDATE,库那侧的 `command_created`
   // 广播只挂在 INSERT 上 ⇒ 没有任何事件会叫醒宿主;由发起方在这里说一声。

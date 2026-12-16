@@ -1,9 +1,13 @@
 import { readFileSync } from 'node:fs'
+import { app } from 'electron'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
 import { clearStoredServerSession, readStoredServerSession, type ServerSessionTokens } from './server-auth'
+import { removeSignInUnderLock } from './desktop-account-control'
+import { AccountInstanceLock } from './server-account-instance-lock'
 import { isServerSessionId } from './server-names'
 
-function sessionId(token: string, userId: string): string {
+/** The server session a stored login is (renewals keep it; a new login is another), of `userId`'s account or an error. */
+export function loginSessionId(token: string, userId: string): string {
   const claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as { sub?: unknown; session_id?: unknown }
   if (claims.sub !== userId || typeof claims.session_id !== 'string' || !isServerSessionId(claims.session_id)) {
     throw new Error('The stored login does not identify this account and server session')
@@ -25,7 +29,7 @@ export async function revokeServerLogin(userId: string, deps: UninstallLoginDeps
     throw new Error('Task archival was not confirmed for this account')
   }
   const stored = deps.read()
-  const id = stored ? sessionId(stored.accessToken, userId) : revoked
+  const id = stored ? loginSessionId(stored.accessToken, userId) : revoked
   if (!id) throw new Error('The stored server login is missing')
   if ((revoked && revoked !== id) || (confirmedSession !== undefined && confirmedSession !== id)) {
     throw new Error('The server account changed during uninstall')
@@ -51,6 +55,12 @@ export async function revokeStoredServerLogin(userId: string, archiveReceipt: st
     receipt,
     read: readStoredServerSession,
     markRevoked: (receipt) => atomicWriteText(archiveReceipt, receipt),
-    clear: clearStoredServerSession,
+    // That login only, judged under the account's lock: one written since is another session and stays.
+    clear: () => {
+      removeSignInUnderLock(app.getPath('userData'), new AccountInstanceLock(), () => {
+        const stored = readStoredServerSession()
+        return stored !== null && loginSessionId(stored.accessToken, userId) === confirmedSession
+      }, clearStoredServerSession)
+    },
   }, confirmedSession)
 }

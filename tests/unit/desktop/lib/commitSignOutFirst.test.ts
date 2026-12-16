@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Accounts in their own processes: a sign-out is one local commit for the account — its persisted session goes and main
-// decides — before the window announces anything, and nothing brings the account back after it (process mode only; a
-// window whose main has nothing to decide keeps the ordinary sign-out).
+// decides — before the window announces anything, and nothing brings the account back after it (process mode only: a
+// window without account processes has no decidedSignOut and keeps the ordinary sign-out, touching nothing ahead of it).
 import type { Session, User } from '@supabase/supabase-js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionCoordinator, type SessionCoordinatorDeps } from '../../../../apps/desktop/src/lib/sessionCoordinator'
@@ -13,7 +13,9 @@ const stops: (() => void)[] = []
 afterEach(() => { stops.splice(0).forEach(stop => stop()); followRendererSession('SIGNED_OUT', null); queryClient.clear(); vi.mocked(ingestMessages).mockReset().mockResolvedValue([]) })
 const a = { access_token: 'access-a', refresh_token: 'refresh-a', token_type: 'bearer', expires_in: 3600,
   user: { id: 'account-a', aud: 'authenticated', role: 'authenticated', email: 'a@example.test', user_metadata: {}, app_metadata: {}, created_at: '2026-01-01' } } as Session
-function harness(decided: { commit?: (owner: string) => Promise<boolean>; revoke?: () => Promise<{ error: unknown }> }, over: Partial<SessionCoordinatorDeps> = {}) {
+type Decision = { cleanupFailed: string | null }
+const decidedClean: Decision = { cleanupFailed: null }
+function harness(decided: { commit?: (owner: string) => Promise<Decision>; revoke?: () => Promise<{ error: unknown }> }, over: Partial<SessionCoordinatorDeps> = {}) {
   const sequence: string[] = []
   const state = { persisted: null as Session | null, listener: null as ((event: string, session: Session | null) => void) | null }
   const deps: SessionCoordinatorDeps = {
@@ -30,7 +32,7 @@ function harness(decided: { commit?: (owner: string) => Promise<boolean>; revoke
     subscribeResume: () => () => {},
     prepareSignOut: async () => { sequence.push('prepare') },
     decidedSignOut: {
-      commit: decided.commit ?? (async () => { sequence.push('main-commit'); return true }),
+      commit: decided.commit ?? (async () => { sequence.push('main-commit'); return decidedClean }),
       revoke: decided.revoke ?? (async () => { sequence.push('server-revoke'); return { error: null } }),
     },
     ...over,
@@ -42,11 +44,12 @@ const announced = (sequence: string[]) => sequence.filter(step => step !== 'SIGN
 
 it('commits the sign-out for the account leaving — its persisted session gone, main decided — before anything is announced', async () => {
   const commits: string[] = []
-  const h = harness({ commit: async owner => { commits.push(owner); h.sequence.push('main-commit'); return true } })
+  const h = harness({ commit: async owner => { commits.push(owner); h.sequence.push('main-commit'); return decidedClean } })
   await h.login(); h.sequence.length = 0
   await expect(h.coordinator.logout()).resolves.toEqual({ success: true })
   expect(commits).toEqual(['account-a'])
-  expect(announced(h.sequence)).toEqual(['prepare', 'persisted-removed', 'main-commit', 'SIGNED_OUT', 'clear-mirror', 'server-revoke'])
+  // Main removed the mirror with its decision: nothing clears it a second time.
+  expect(announced(h.sequence)).toEqual(['prepare', 'persisted-removed', 'main-commit', 'SIGNED_OUT', 'server-revoke'])
   // The account's message store is its process's; only this window's message windows go.
   expect(ingestMessages).not.toHaveBeenCalledWith('account-a', 'clear')
 })
@@ -85,20 +88,58 @@ it('finishes the sign-out once main decided it, even when the server does not re
   error.mockRestore()
 })
 
-it('keeps the ordinary sign-out when main had nothing to decide: the account is kept if the server refuses', async () => {
+// Review (round 7): without account processes there is no decision in main, and the way is chosen before anything is
+// touched: the persisted session stays until the ordinary sign-out goes through (a quit before it loses nothing).
+it('keeps the ordinary sign-out, touching nothing ahead of it, where main decides nothing', async () => {
   const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-  const h = harness({ commit: async () => false }, { signOut: async () => ({ error: new Error('network down') }) })
+  const h = harness({}, { decidedSignOut: undefined, signOut: async () => ({ error: new Error('network down') }) })
   await h.login(); h.sequence.length = 0
   await expect(h.coordinator.logout()).rejects.toThrow('network down')
-  expect(announced(h.sequence)).toEqual(['prepare', 'persisted-removed', 'SESSION_RESTORED_AFTER_LOGOUT_FAILURE'])
+  expect(announced(h.sequence)).toEqual(['prepare', 'SESSION_RESTORED_AFTER_LOGOUT_FAILURE'])
   expect(h.state.persisted).toEqual(a)
   expect(ingestMessages).not.toHaveBeenCalled()
   error.mockRestore()
 })
 
 it('clears the window\'s own message store in the ordinary sign-out', async () => {
-  const h = harness({ commit: async () => false })
+  const h = harness({}, { decidedSignOut: undefined })
   await h.login()
   await h.coordinator.logout()
   expect(ingestMessages).toHaveBeenCalledWith('account-a', 'clear')
+})
+
+// Review (round 7): from the commit's start the sign-in neither renews nor publishes — a renewal asked for or landing
+// while main decides persists nothing, pushes no mirror and announces nothing.
+it('renews and publishes nothing of the account while main decides its sign-out', async () => {
+  let decide!: (decision: Decision) => void
+  const h = harness({ commit: () => new Promise<Decision>((resolve) => { decide = resolve }) })
+  await h.login(); h.sequence.length = 0
+  const persisted = vi.mocked(h.coordinator['deps'].commitPersistedSession)
+  const mirror = vi.mocked(h.coordinator['deps'].writeMirror)
+  persisted.mockClear(); mirror.mockClear()
+  const out = h.coordinator.logout()
+  await vi.waitFor(() => expect(decide).toBeTypeOf('function'))
+  const renewed = { ...a, access_token: 'access-a2', refresh_token: 'refresh-a2' }
+  await h.coordinator.refresh()
+  h.state.listener!('TOKEN_REFRESHED', renewed)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(persisted).not.toHaveBeenCalled()
+  expect(mirror).not.toHaveBeenCalled()
+  expect(announced(h.sequence)).toEqual(['prepare', 'persisted-removed'])
+  decide(decidedClean)
+  await expect(out).resolves.toEqual({ success: true })
+  expect(h.state.persisted).toBeNull()
+  expect(persisted).not.toHaveBeenCalled()
+})
+
+// Review (round 7): a mirror main could not remove after deciding is cleanup still owed, never a sign-out undone: the
+// window stays signed out and clears the mirror again.
+it('stays signed out and clears the mirror again when main decided but could not remove it', async () => {
+  const h = harness({ commit: async () => ({ cleanupFailed: 'EACCES' }) })
+  await h.login(); h.sequence.length = 0
+  await expect(h.coordinator.logout()).resolves.toEqual({ success: true })
+  expect(h.coordinator.getSnapshot()).toMatchObject({ status: 'anonymous', session: null })
+  expect(h.state.persisted).toBeNull()
+  // The second clear is queued behind the mirror's tail: it lands after the revoke is asked for.
+  expect(announced(h.sequence)).toEqual(['prepare', 'persisted-removed', 'SIGNED_OUT', 'server-revoke', 'clear-mirror'])
 })

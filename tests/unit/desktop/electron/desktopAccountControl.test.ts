@@ -45,7 +45,7 @@ describe('the desktop account process control channel', () => {
     const lock = { held: true, acquire: vi.fn(() => !lock.held), release: vi.fn() }
     fs.mkdirSync(account, { recursive: true }); fs.mkdirSync(path.join(dir, 'account-sign-outs'))
     fs.writeFileSync(stored, 'x'); fs.writeFileSync(path.join(dir, 'account-sign-outs', 'acct-a'), 'g1')
-    expect(() => signOutAlone(account, 'g1', lock)).toThrow('the account is running')
+    expect(() => signOutAlone(account, 'g1', lock)).toThrow('The account is running')
     expect(fs.existsSync(stored)).toBe(true)
     lock.held = false
     signOutAlone(account, 'g1', lock)

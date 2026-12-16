@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { readStoredServerSession } from '../../../../apps/desktop/electron/server/server-auth'
+import { clearStoredServerSession, readStoredServerSession } from '../../../../apps/desktop/electron/server/server-auth'
+import { AccountInstanceLock } from '../../../../apps/desktop/electron/server/server-account-instance-lock'
 import { revokeServerLogin, revokeStoredServerLogin } from '../../../../apps/desktop/electron/server/server-revoke-login'
 import { stopRegisteredSystemdService } from '../../../../apps/desktop/electron/server/server-service'
 
@@ -10,6 +11,9 @@ vi.mock('../../../../apps/desktop/electron/server/server-auth', () => ({
   clearStoredServerSession: vi.fn(),
   readStoredServerSession: vi.fn(),
 }))
+
+const userData = vi.hoisted(() => ({ dir: '' }))
+vi.mock('electron', () => ({ app: { getPath: () => userData.dir } }))
 
 vi.mock('../../../../apps/desktop/electron/server/server-service', () => ({
   stopRegisteredSystemdService: vi.fn(),
@@ -89,6 +93,36 @@ describe('revoking an installed server login', () => {
       })
       await expect(revokeStoredServerLogin(owner, receipt)).resolves.toBe(session)
     } finally {
+      fs.rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  // Review (round 7): the login is removed only while it is still the one confirmed, judged holding the account's lock:
+  // a login written since is another session and stays, and a server still holding the lock refuses the removal.
+  it('removes the confirmed login only, under the account lock', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-uninstall-lock-'))
+    userData.dir = path.join(home, 'data')
+    fs.mkdirSync(userData.dir)
+    const running = new AccountInstanceLock()
+    try {
+      const receipt = path.join(home, 'uninstall-archive-ready')
+      fs.writeFileSync(receipt, `${owner}\n${session}\n`)
+      const later = { accessToken: access(3, '22222222-2222-4222-8222-222222222222'), refreshToken: 'later' }
+      vi.mocked(readStoredServerSession).mockReturnValueOnce(original).mockReturnValueOnce(later)
+      await revokeStoredServerLogin(owner, receipt, session)
+      expect(clearStoredServerSession).not.toHaveBeenCalled()
+
+      expect(running.acquire(userData.dir)).toBe(true)
+      vi.mocked(readStoredServerSession).mockReturnValue(original)
+      await expect(revokeStoredServerLogin(owner, receipt, session)).rejects.toThrow('The account is running')
+      expect(clearStoredServerSession).not.toHaveBeenCalled()
+      running.release()
+
+      await revokeStoredServerLogin(owner, receipt, session)
+      expect(clearStoredServerSession).toHaveBeenCalledOnce()
+    } finally {
+      running.release()
+      vi.mocked(readStoredServerSession).mockReset()
       fs.rmSync(home, { recursive: true, force: true })
     }
   })

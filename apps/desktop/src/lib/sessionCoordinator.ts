@@ -23,7 +23,8 @@ import type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
 export type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
 export type SessionCoordinatorSnapshot = { status: SessionCoordinatorStatus; session: Session | null; user: AuthUser | null; error: Error | null }
 interface DecidedSignOut {
-  commit(ownerId: string): Promise<boolean>
+  /** Main decides the account's sign-out; throws when it cannot. Decided, `cleanupFailed` is the window's mirror still to clear. */
+  commit(ownerId: string): Promise<{ cleanupFailed: string | null }>
   /** The server's revoke of this session, apart from the local sign-out. */
   revoke(session: Session): Promise<{ error: unknown }>
 }
@@ -159,6 +160,8 @@ export class SessionCoordinator {
   private generationAbort = new AbortController()
   private generation = 0
   private logoutWork: Work | null = null
+  /** The person whose sign-out main is deciding (commitSignOut): their sign-in neither renews nor publishes meanwhile. */
+  private leaving: string | null = null
   /** @@@4395 本代已请求过登出;用来认领那条迟到的 SIGNED_OUT(见 logout / handleAuthChange)。 */
   private signOutRequested: Work | null = null
   private interactiveAttempt = 0
@@ -315,7 +318,7 @@ export class SessionCoordinator {
       if (this.snapshot.session !== session) return { success: false }
     }
     const decided = this.deps.decidedSignOut
-    if (decided && await this.commitSignOut(session, decided)) return this.logoutDecided(session, decided)
+    if (decided) return this.logoutDecided(session, decided, await this.commitSignOut(session, decided))
     const work = sessionWork(this.nextGeneration(), session)
     this.logoutWork = work
     abortAuthSessionBoundary()
@@ -351,29 +354,39 @@ export class SessionCoordinator {
   }
 
   /**
-   * @@@commit-sign-out - Accounts in their own processes, a sign-out is one local commit for the account: its renewals stop
-   * (a new generation: none can publish or persist it again) and its persisted copy goes, then main decides (its record,
-   * its process and the window's mirror go). After that nothing here can bring the account back, a restart included.
-   * Main refusing keeps the account, with the error; main with nothing to decide leaves the ordinary sign-out to go on.
+   * @@@commit-sign-out - Accounts in their own processes, a sign-out is one local commit for the account, decided in main.
+   * From its start the sign-in neither renews nor publishes (`leaving`; a new generation ends what was under way), and its
+   * persisted copy goes; then main decides (the account's record, its process; the window's mirror). Not decided — this
+   * side's removal or main failing — the account stays, with the error. Decided, nothing here brings it back.
    */
-  private async commitSignOut(session: Session, decided: DecidedSignOut): Promise<boolean> {
+  private async commitSignOut(session: Session, decided: DecidedSignOut): Promise<{ cleanupFailed: string | null }> {
     this.nextGeneration(true)
+    this.leaving = session.user.id
     const signal = this.generationAbort.signal
-    await this.deps.clearPersistedSession(session, signal)
-    const committed = await decided.commit(session.user.id).catch(async (error: unknown) => {
+    try {
+      await this.deps.clearPersistedSession(session, signal)
+      return await decided.commit(session.user.id)
+    } catch (error) {
+      this.leaving = null
       await this.deps.commitPersistedSession(session, signal)
       this.scheduleRefresh(session)
       throw error
-    })
-    if (!committed) await this.deps.commitPersistedSession(session, signal)
-    return committed
+    }
   }
-  /** Decided in main: the sign-out finishes here, one way; the server's revoke after it is only reported. */
-  private async logoutDecided(session: Session, decided: DecidedSignOut): Promise<{ success: true }> {
+  /**
+   * Decided in main: the sign-out finishes here, one way, with nothing cleared twice — the persisted copy went before the
+   * decision, and the mirror with it; only a mirror main could not remove is cleared again, until it goes. The server's
+   * revoke after it is only reported.
+   */
+  private async logoutDecided(session: Session, decided: DecidedSignOut, { cleanupFailed }: { cleanupFailed: string | null }): Promise<{ success: true }> {
+    const generation = this.nextGeneration()
+    this.leaving = null
     abortAuthSessionBoundary()
     // The account's message store is its process's data, kept with its sessions (that process has left).
     clearMessageWindows(session.user.id)
-    if (!await this.transitionWithoutSession('anonymous', 'SIGNED_OUT', session)) throw this.snapshot.error ?? new Error('Logout cleanup failed')
+    this.deps.publishSession('SIGNED_OUT', null)
+    this.setSnapshot({ status: 'anonymous', session: null, user: null, error: this.deps.getPersistedSessionState().warning })
+    if (cleanupFailed) void this.setMirrorDesired(null, { generation }, true).catch(() => undefined)
     const { error } = await withAuthBudget('signOut', decided.revoke(session)).catch((error: unknown) => ({ error }))
     if (error) {
       const unrevoked = errorOf(error, 'Logout failed')
@@ -446,7 +459,7 @@ export class SessionCoordinator {
 
   refresh(): Promise<void> {
     const session = this.snapshot.session
-    if (!session) return Promise.resolve()
+    if (!session || session.user.id === this.leaving) return Promise.resolve()
     // @@@boot-candidate-first 启动外壳那张候选证的恢复还在飞:getSession 正在换新它。前台对账、被拒的请求
     // 再起一次 refresh 会拿同一个旧 refresh token 再换一次(实测:恢复落地的同一刻又发一次),撞上服务端的复用检测。
     // 等恢复落地;落地后的会话由调用方重新读。
@@ -541,7 +554,8 @@ export class SessionCoordinator {
   }
 
   private async handleAuthChange(event: string, session: Session | null): Promise<void> {
-    if (!this.active || event === 'PASSWORD_RECOVERY') return
+    // While main decides a sign-out, nothing auth-js says changes it (commitSignOut).
+    if (!this.active || event === 'PASSWORD_RECOVERY' || this.leaving !== null) return
     if (session) {
       if (event === 'INITIAL_SESSION' && this.snapshot.status === 'boot-restoring')
         await this.acceptSession(event, session, true, { generation: this.generation })
@@ -567,7 +581,7 @@ export class SessionCoordinator {
   }
 
   private async acceptSession(event: string, session: Session, validate: boolean, expected?: Work, onPublished?: () => void): Promise<void> {
-    if (!this.active || (expected && !this.workIsCurrent(expected, false))) { onPublished?.(); return }
+    if (!this.active || session.user.id === this.leaving || (expected && !this.workIsCurrent(expected, false))) { onPublished?.(); return }
     const release = this.beginAuthHandoff()
     const generation = this.nextGeneration(sameIdentity(this.snapshot, session))
     const work = sessionWork(generation, session)
@@ -803,6 +817,7 @@ export class SessionCoordinator {
   private workIsCurrent(work: Work, requireSession = true): boolean {
     if (!this.active || work.generation !== this.generation) return false
     if (!work.userId) return true
+    if (work.userId === this.leaving) return false
     const session = this.snapshot.session
     if (!session) return !requireSession
     return session.user.id === work.userId && session.access_token === work.accessToken && session.refresh_token === work.refreshToken
@@ -857,6 +872,7 @@ export const sessionCoordinator = new SessionCoordinator({
     const { prepareAndroidPushSignOut } = await import('../mobile/android-push/startAndroidPush')
     await prepareAndroidPushSignOut()
   },
+  // Chosen before anything is touched: only where main decides sign-outs (accounts in their own processes).
   decidedSignOut: platform.commitAccountSignOut && {
     commit: ownerId => platform.commitAccountSignOut!(ownerId),
     revoke: session => supabase.auth.admin.signOut(session.access_token, 'local'),
