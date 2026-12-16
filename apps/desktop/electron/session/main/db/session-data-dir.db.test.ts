@@ -175,6 +175,23 @@ it('merges the sessions a build kept at the userData root back into the account 
   expect(readdirSync(state.root).filter(name => name.startsWith('gugu4.db'))).toEqual([]);
 });
 
+// The state an older build refuses (`already contains data`): sessions at the root and an account directory beside them,
+// here one that holds no session at all.
+it('merges root sessions into an account directory that holds none', async () => {
+  legacy([], []);
+  const dir = await served('A');
+  expect(await boot(dir)).toEqual([]);
+  const root = new Database(join(state.root, 'gugu4.db'));
+  await initializeDatabase(root);
+  root.exec(`INSERT INTO projects (id, name, path) VALUES ('p', 'P', '/repo');
+    INSERT INTO sessions (id, project_id, provider) VALUES ('harbor', 'p', 'claude')`);
+  root.close();
+  expect(await served('A')).toBe(dir);
+  expect(await boot(dir)).toEqual(['harbor']);
+  expect(existsSync(join(state.root, 'gugu4.db'))).toBe(false);
+  expect(await boot(await served('A'))).toEqual(['harbor']);
+});
+
 it('refuses to drop rows of a merged session kept in a table the account does not have', async () => {
   const root = await rootAfterSplit();
   root.exec("INSERT INTO leftover_task_map VALUES ('t', 'n')");

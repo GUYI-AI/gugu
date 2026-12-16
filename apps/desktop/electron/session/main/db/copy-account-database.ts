@@ -120,10 +120,12 @@ export function mergeAccountSessions(source: Database.Database, path: string, ac
     if (!ids.length) return ids;
     const keep = new Set(ids);
     const projects = new Map<string, string>(), workspaces = new Map<string, string>(), offsets = new Map<string, number>();
+    // Rows the account has none of; every other project or workspace maps onto the account's own (an id match wins).
+    const added = new Set<string>();
     dest.function('belongs', (id: string) => Number(keep.has(id)));
     dest.function('keep_key', (key: string, value: string) => Number(keepKey(key, value, account, keep, true)));
-    dest.function('new_project', (id: string) => Number(projects.get(id) === id));
-    dest.function('new_workspace', (id: string) => Number(workspaces.get(id) === id));
+    dest.function('new_project', (id: string) => Number(added.has('project:' + id)));
+    dest.function('new_workspace', (id: string) => Number(added.has('workspace:' + id)));
     dest.function('project_of', (id: string | null) => id === null ? null : projects.get(id) ?? id);
     dest.function('workspace_of', (id: string | null) => id === null ? null : workspaces.get(id) ?? id);
     const columns = (schema: string, table: string) =>
@@ -157,12 +159,18 @@ export function mergeAccountSessions(source: Database.Database, path: string, ac
       }
       const used = 'SELECT project_id FROM legacy.sessions WHERE belongs(id)';
       for (const row of all<{ id: string; kept: string | null }>(`SELECT l.id, m.id AS kept FROM legacy.projects l
-        LEFT JOIN main.projects m ON m.id = l.id OR m.path = l.path WHERE l.id IN (${used})`)) projects.set(row.id, row.kept ?? row.id);
+        LEFT JOIN main.projects m ON m.id = l.id OR m.path = l.path WHERE l.id IN (${used}) ORDER BY m.id = l.id`)) {
+        projects.set(row.id, row.kept ?? row.id);
+        if (!row.kept) added.add('project:' + row.id);
+      }
       if (has('workspaces')) {
         for (const row of all<{ id: string; kept: string | null }>(`SELECT l.id, m.id AS kept FROM legacy.workspaces l
           LEFT JOIN main.workspaces m ON m.id = l.id OR (l.key IS NOT NULL AND m.key = l.key)
           WHERE l.id IN (SELECT workspace_id FROM legacy.sessions WHERE belongs(id)
-            UNION SELECT repository_workspace_id FROM legacy.projects WHERE new_project(id))`)) workspaces.set(row.id, row.kept ?? row.id);
+            UNION SELECT repository_workspace_id FROM legacy.projects WHERE new_project(id)) ORDER BY m.id = l.id`)) {
+          workspaces.set(row.id, row.kept ?? row.id);
+          if (!row.kept) added.add('workspace:' + row.id);
+        }
         copy('workspaces', 'new_workspace(id)');
       }
       copy('projects', 'new_project(id)');
