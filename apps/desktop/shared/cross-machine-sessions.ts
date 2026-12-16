@@ -665,8 +665,9 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
         }
         throw error
       }
+      // A folder of more than 1000 entries answers its path beside a too_many_entries note: the path is all this asks for.
       const listed = normalizeDeviceFsListResult(response.result)
-      if (response.error || !listed) {
+      if (!listed) {
         throw new CrossMachineError('FOLDER_NOT_READ', `${describe(device)} could not read ${path} (${response.error?.message ?? 'its answer named no folder'})`)
       }
       return listed.path

@@ -934,6 +934,11 @@ describe('a folder on another machine, as that machine spells it', () => {
     expect(call.mock.calls.map(([deviceId, type, payload]) => [deviceId, type, payload])).toEqual([['dev-b', 'fs.list-directory', { path: '/home/me/app-link/' }]])
   })
 
+  it('takes the path of a folder too big to list whole (its answer carries too_many_entries beside the path)', async () => {
+    const { xm } = asked({ result: { path: '/data/big', entries: [] }, error: { code: 'too_many_entries', message: 'more than 1000 entries; showing first 1000' } })
+    await expect(xm.folderOnDevice('dev-b', '/home/me/big-link')).resolves.toBe('/data/big')
+  })
+
   it('refuses with the reason when that machine cannot read it, and asks nothing of an offline one', async () => {
     const { xm } = asked({ error: { code: 'not_found', message: 'not found: /nope' } })
     await expect(xm.folderOnDevice('dev-b', '/nope')).rejects.toThrow(/could not read \/nope \(not found: \/nope\)/)
