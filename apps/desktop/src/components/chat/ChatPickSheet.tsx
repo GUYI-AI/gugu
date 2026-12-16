@@ -13,9 +13,13 @@ import { ListRow } from '../ui/ListRow'
 import { SearchField } from '../ui/SearchField'
 import { Sheet } from '../ui/Sheet'
 import { highlightText } from './highlightText'
+import './phone-details.css'
 
 interface ChatPickSheetProps {
   title: string
+  mobileLeadingTitle?: boolean
+  /** F32 treatment, opted into by the phone message-forwarding picker only. */
+  mobileForward?: boolean
   onClose: () => void
   testId: string
   /** What is offered, as `pickSections` made it. */
@@ -62,6 +66,7 @@ const TOPIC_ROW_STYLE: CSSProperties = { paddingLeft: 40 }
 export function ChatPickSheet(props: ChatPickSheetProps) {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
+  const forward = mobile && props.mobileForward
   const { sections, selected, query, single = false } = props
   const keys = usePickKeys(sections, query, !mobile && query.trim() !== '')
   // A chip outlives the search that hid its row.
@@ -83,13 +88,13 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       }}
       selected={item.id === keys.active}
       mobile={mobile}
-      style={topic ? TOPIC_ROW_STYLE : undefined}
+      style={topic && !forward ? TOPIC_ROW_STYLE : undefined}
       onClick={() => props.onToggle(item.id)}
       leading={<>{!single && <SelectionCheckbox checked={checked} />}{item.face(mobile ? 'md' : 'sm')}</>}
       title={highlightText(item.name, query.trim())}
       accessory={item.badge}
       meta={item.trailing}
-      subtitle={topic ? undefined : item.hint}
+      subtitle={topic && !forward ? undefined : item.hint}
     />
   }
   const list = (
@@ -101,7 +106,8 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
     </div>
   )
   const chips = single ? [] : [...selected].flatMap((id) => seen.get(id) ?? [])
-  const close = <IconButton aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
+  const leadingTitle = mobile && props.mobileLeadingTitle
+  const close = <IconButton data-phone-header-round={mobile ? '' : undefined} aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
   return (
     <Sheet
       open={props.open}
@@ -110,21 +116,24 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       desktopWidth={props.sources ? 'min(704px, 100%)' : 'min(480px, 100%)'}
       desktopHeight="min(640px, calc(100dvh - 32px))"
       fullScreenMobile
+      focusFrame={mobile}
       testId={props.testId}
       ariaLabel={props.title}
       zIndex={props.zIndex}
     >
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
-          {mobile ? close : null}
-          <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{props.title}</h3>
-          {props.headerAction}
-          {mobile ? (props.headerAction ? null : <span aria-hidden className="w-[var(--control-h-touch)] shrink-0" />) : close}
-        </div>
+      <div className={cn("flex min-h-0 flex-1 flex-col", forward && "gg-phone-forward-picker")}>
+        <PickerHeader mobile={mobile} leadingTitle={leadingTitle} title={props.title} action={props.headerAction} close={close} />
         <div className={cn('flex flex-col gap-2 !pb-2', mobile ? '!px-3' : '!px-5')}>
           {props.above}
-          <SearchField value={query} onChange={(event) => props.onQuery(event.target.value)} placeholder={props.placeholder} autoFocus={!mobile} onKeyDown={keys.onKeyDown}
-            clearLabel={t('chatList.clearSearch')} onClear={() => props.onQuery('')} />
+          {forward ? (
+            <div className="gg-phone-forward-search">
+              <SearchField variant="nav" value={query} onChange={(event) => props.onQuery(event.target.value)} placeholder={props.placeholder} onKeyDown={keys.onKeyDown} />
+              <IconButton aria-label={t('chatList.clearSearch')} onClick={() => props.onQuery('')}><X size={16} /></IconButton>
+            </div>
+          ) : (
+            <SearchField value={query} onChange={(event) => props.onQuery(event.target.value)} placeholder={props.placeholder} autoFocus={!mobile} onKeyDown={keys.onKeyDown}
+              clearLabel={t('chatList.clearSearch')} onClear={() => props.onQuery('')} />
+          )}
         </div>
         {chips.length > 0 ? (
           <div className={cn('flex shrink-0 gap-2 overflow-x-auto !pb-2', mobile ? '!px-3' : '!px-5')}>
@@ -142,6 +151,23 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
         {pickerFooter(props, mobile)}
       </div>
     </Sheet>
+  )
+}
+
+function PickerHeader({ mobile, leadingTitle, title, action, close }: {
+  mobile: boolean
+  leadingTitle?: boolean
+  title: string
+  action?: ReactNode
+  close: ReactNode
+}) {
+  return (
+    <div data-phone-header-row={mobile ? '' : undefined} className={cn('flex items-center gap-2', mobile ? '!px-3 shrink-0' : '!px-5 !pt-4 !pb-3', leadingTitle && 'gg-phone-pick-header')}>
+      {mobile ? close : null}
+      <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && !leadingTitle && 'text-center')}>{title}</h3>
+      {action}
+      {mobile ? (action ? null : <span aria-hidden className="w-[var(--control-h-touch)] shrink-0" />) : close}
+    </div>
   )
 }
 

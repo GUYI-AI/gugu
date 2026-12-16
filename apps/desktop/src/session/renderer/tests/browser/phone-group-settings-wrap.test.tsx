@@ -40,13 +40,13 @@ const noOpAsync = async () => {}
 const words = {
   'en-US': {
     name: 'Design operations and accessibility working group',
-    rules: 'Share the weekly agenda and post the notes.',
-    description: 'Product design and accessibility reviews.',
+    rules: 'Share the weekly agenda and post the notes, explaining the goals, accessibility review outcomes, owners, sign-off conditions, changes since the previous meeting, next steps, and every unresolved issue that needs a decision before the next cross-platform review.',
+    description: 'Product design and accessibility reviews bring together research, design, engineering and testing to agree on platform coverage, document user feedback, record decisions, and define follow-up work for each release.',
   },
   'zh-CN': {
     name: '设计运营与无障碍体验跨平台工作协作群',
-    rules: '每周评审前先把议程和方案发到群里，评审之后整理决定和待办，并同步给每位成员。',
-    description: '这里是产品设计、无障碍体验和质量团队的共同工作空间，用于跨平台走查与交流。',
+    rules: '每周评审前先把议程和方案发到群里，评审之后整理决定和待办，并同步给每位成员。记录里也需要列出各平台的测试范围、尚未解决的问题、下一步的负责人，以及下次会议前要核对的验收结果。',
+    description: '这里是产品设计、无障碍体验和质量团队的共同工作空间，用于跨平台走查与交流。欢迎大家在同一处记录真实用户反馈、各设备的复现步骤，以及下一次回归测试需要覆盖的边界。',
   },
 }
 
@@ -88,6 +88,11 @@ it.each([
   />)
   const title = harness.container.querySelector<HTMLElement>('[data-testid="group-name-display"] span')!
   await until('the group title is laid out', () => title?.getBoundingClientRect().height > 0)
+  const avatar = harness.container.querySelector('[data-testid="group-avatar"]')!.getBoundingClientRect()
+  expect(avatar.width).toBe(64)
+  expect(avatar.left + avatar.width / 2).toBeCloseTo(window.innerWidth / 2, 0)
+  expect(title.getBoundingClientRect().top).toBeGreaterThan(avatar.bottom)
+  expect(getComputedStyle(title).textAlign).toBe('center')
   const phase = import.meta.env.VITE_Q_CAPTURE
   if (phase && locale === 'en-US' && theme === 'light') await page.screenshot({ path: `__screenshots__/Q708-${locale}-${theme}-${phase}.png`, animations: 'disabled' })
   const titleLines = textRects(title)

@@ -59,6 +59,20 @@ export type {
   MessageOverlay,
 } from './chatMessageRevalidation'
 
+/** The existing invoker/RLS read, without ingesting it or observing delivery. */
+export async function readAuthorizedMessageById(messageId: string, userId: string, signal?: AbortSignal): Promise<MessageItem | null> {
+  const query = chatDb
+    .from('messages_view')
+    .select(MESSAGES_VIEW_SELECT)
+    .eq('id', messageId)
+    .is('deleted_at', null).not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
+  const { data: msg, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle()
+
+  if (error) throw new Error(error.message)
+  if (!msg) return null
+  return messageItemFromRow(msg as RawMessageRow, userId)
+}
+
 function normalizeGroupAgentType(
   value: string | null | undefined
 ): GroupChatSettings['default_agent_type'] {
@@ -276,16 +290,7 @@ export const chatService = {
   },
 
   async getMessageById(messageId: string, userId: string, signal?: AbortSignal): Promise<MessageItem | null> {
-    const query = chatDb
-      .from('messages_view')
-      .select(MESSAGES_VIEW_SELECT)
-      .eq('id', messageId)
-      .is('deleted_at', null).not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
-    const { data: msg, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle()
-
-    if (error) throw new Error(error.message)
-    if (!msg) return null
-    const item = messageItemFromRow(msg as RawMessageRow, userId)
+    const item = await readAuthorizedMessageById(messageId, userId, signal)
     if (!item) return null
     const [stored] = await ingestMessages(userId, { writes: [{ type: 'put', message: item }] })
     return stored?.type === 'put' ? stored.message : null

@@ -173,13 +173,13 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
       // 没有 hover 的触屏:一直显示 —— 否则管理者在手机上永远找不到它。
       <span
         data-kbd-scope=""
-        className="pointer-events-none opacity-0 group-hover/member-row:pointer-events-auto group-hover/member-row:opacity-100 kbd-focus-within:pointer-events-auto kbd-focus-within:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+        className={mobile ? undefined : "pointer-events-none opacity-0 group-hover/member-row:pointer-events-auto group-hover/member-row:opacity-100 kbd-focus-within:pointer-events-auto kbd-focus-within:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"}
       >
         <DropdownMenu.Trigger handle={manageMenu} payload={memberId} onClick={(event) => event.stopPropagation()}
           render={<IconButton size="sm" aria-label={t('group.memberList.manage', { name: profile.displayName })}><MoreHorizontal /></IconButton>} />
       </span>
     )
-  }, [canEditListenMode, canRemove, manageMenu, profileOf, t])
+  }, [canEditListenMode, canRemove, manageMenu, mobile, profileOf, t])
 
   const overlays: ReactNode = (
     <>
@@ -187,7 +187,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
         {({ payload }) => {
           const menuProfile = payload ? profileOf(payload) : null
           return menuProfile ? (
-            <DropdownMenu.Content aria-label={t('group.memberList.manage', { name: menuProfile.displayName })}>
+            <DropdownMenu.Content className={mobile ? 'gg-room-member-actions' : undefined} aria-label={t('group.memberList.manage', { name: menuProfile.displayName })}>
               {/* Ordered by session/shared/menu-table.ts @@@menu-order (no click data; a short menu, so flat). Listen mode:
                   weekly, tuning how an agent joins in. Admin: set once per member, if ever. Remove: rare, destructive, last,
                   asks first. */}
