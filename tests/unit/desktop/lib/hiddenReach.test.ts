@@ -73,24 +73,23 @@ it('a whisper to me whose copy comes first is shown when its hidden event lands'
   copy('call', whisper(8, 8))
   await settle()
   hidden(8, 8)
-  await settle()
-  expect(shown()).toEqual([1, 2, 4, 5, 6, 7, 8])
-  expect(await range()).toEqual([[1, 8, 8]])
+  await vi.waitFor(async () => {
+    expect(shown()).toEqual([1, 2, 4, 5, 6, 7, 8])
+    expect(await range()).toEqual([[1, 8, 8]])
+  })
 })
 
 it('a whisper to me whose hidden event comes first is shown when its copy lands', async () => {
   hidden(8, 8)
-  await settle()
-  expect(await range()).toEqual([[1, 8, 8]])
+  await vi.waitFor(async () => expect(await range()).toEqual([[1, 8, 8]]))
   copy('call', whisper(8, 8))
-  await settle()
-  expect(shown()).toEqual([1, 2, 4, 5, 6, 7, 8])
+  await vi.waitFor(() => expect(shown()).toEqual([1, 2, 4, 5, 6, 7, 8]))
 })
 
 it('a whisper between others reaches the covered tail with no row and publishes nothing', async () => {
   hidden(8, 8)
+  await vi.waitFor(async () => expect(await range()).toEqual([[1, 8, 8]]))
   await settle()
-  expect(await range()).toEqual([[1, 8, 8]])
   expect(shown()).toEqual([1, 2, 4, 5, 6, 7])
   expect(published).not.toHaveBeenCalled()
 })
@@ -98,15 +97,16 @@ it('a whisper between others reaches the covered tail with no row and publishes 
 it('a whisper I sent from another device is covered by its hidden event', async () => {
   copy('sent', whisper(8, 8, ME, PEER))
   hidden(8, 8)
-  await settle()
-  expect(shown()).toEqual([1, 2, 4, 5, 6, 7, 8])
-  expect(await range()).toEqual([[1, 8, 8]])
+  await vi.waitFor(async () => {
+    expect(shown()).toEqual([1, 2, 4, 5, 6, 7, 8])
+    expect(await range()).toEqual([[1, 8, 8]])
+  })
 })
 
 it('a change of an older whisper moves the number only', async () => {
   hidden(8, 3)
+  await vi.waitFor(async () => expect(await range()).toEqual([[1, 7, 8]]))
   await settle()
-  expect(await range()).toEqual([[1, 7, 8]])
   expect(published).not.toHaveBeenCalled()
 })
 
@@ -114,7 +114,8 @@ it('ordinary messages after a whisper go on from it', async () => {
   copy('call', whisper(8, 8))
   hidden(8, 8)
   emit(`chat:${CHAT}`, 'message', { ev: 9, row: row(9, 9) })
-  await settle()
-  expect(shown()).toEqual([1, 2, 4, 5, 6, 7, 8, 9])
-  expect(await range()).toEqual([[1, 9, 9]])
+  await vi.waitFor(async () => {
+    expect(shown()).toEqual([1, 2, 4, 5, 6, 7, 8, 9])
+    expect(await range()).toEqual([[1, 9, 9]])
+  })
 })
