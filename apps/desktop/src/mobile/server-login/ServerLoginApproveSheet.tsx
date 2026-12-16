@@ -4,12 +4,15 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { Button } from '../../components/ui/Button'
+import { useMobileShell } from '../../hooks/useMobileShell'
 import { Sheet } from '../../components/ui/Sheet'
 import { RefreshFailed } from '../../components/ui/RefreshFailed'
 import { MachineLimitNotice } from '../../components/settings/addServer/MachineLimitNotice'
 import { PLATFORM_NAMES } from '../../lib/deviceRowModel'
 import { rendererLogger } from '../../lib/log'
 import { replica, useReplica } from '../../lib/replica'
+import { PhoneBottomSheetHeader } from '../PhoneBottomSheetHeader'
+import '../phone-device/phone-device.css'
 import { decideServerLogin, readServerLoginRequest, type ServerLoginRequest, type ServerLoginState } from './serverLoginApproval'
 
 const log = rendererLogger('mobile/server-login')
@@ -34,6 +37,7 @@ type Decision = { code: string; busy: boolean; error: string | null; final: { st
  * 执行了登录才点 —— 与网页确认页同一条防钓鱼规矩。点完等云端答了才换结局,❌ 先报「已允许」。
  */
 export function ServerLoginApproveSheet({ code, onDone }: { code: string | null; onDone: () => void }) {
+  const mobile = useMobileShell()
   const { t } = useTranslation('settings')
   const reading = useReplica(serverLoginRequest, code === null ? null : [code])
   const [decision, setDecision] = useState<Decision | null>(null)
@@ -59,8 +63,11 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
           : { kind: 'final', state: reading.value.state, hostname: reading.value.machine.hostname, refusal: null }
 
   const busy = view.kind === 'request' && view.busy
+  const title = view.kind === 'request' ? t('devices.approveServer.ask', { host: view.request.machine.hostname ?? t('devices.approveServer.thisMachine') })
+    : view.kind === 'final' ? t(`devices.approveServer.final.${view.state}.title`) : t('devices.approveServer.title')
   return (
-    <Sheet open={code !== null} onClose={() => { if (!busy) onDone() }} mobileFitContent desktopWidth="380px" testId="server-login-approve" ariaLabel={t('devices.approveServer.title')}>
+    <Sheet open={code !== null} focusFrame={mobile} onClose={() => { if (!busy) onDone() }} mobileFitContent desktopWidth="380px" testId="server-login-approve" ariaLabel={t('devices.approveServer.title')}>
+      {mobile && <PhoneBottomSheetHeader title={title} onClose={onDone} disabled={busy} />}
       <div className="flex flex-col gap-3 px-5 pb-5 pt-6" data-approve-state={view.kind === 'final' ? view.state : view.kind}>
         {view.kind === 'loading' && <p className="text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('devices.approveServer.loading')}</p>}
         {view.kind === 'failed' && (
@@ -72,10 +79,10 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
         {/* Read before (an earlier open), read again failed: what was read stays, said with a retry (❌ shown as current). */}
         {reading.state === 'value' && code !== null && !decided?.final
           ? <RefreshFailed reading={reading} /> : null}
-        {view.kind === 'request' && <RequestBody view={view} onDecide={(approve) => decide(view.request, approve)} />}
+        {view.kind === 'request' && <RequestBody view={view} onDecide={(approve) => decide(view.request, approve)} mobile={mobile} />}
         {view.kind === 'final' && (
           <>
-            <h2 className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{t(`devices.approveServer.final.${view.state}.title`)}</h2>
+            {!mobile && <h2 className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{title}</h2>}
             <div className="text-[length:var(--font-body)] leading-relaxed text-[var(--text-secondary)]">
               {view.state === 'refused'
                 ? <MachineLimitNotice refusal={view.refusal} />
@@ -92,25 +99,29 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
 function RequestBody({
   view,
   onDecide,
+  mobile,
 }: {
   view: Extract<View, { kind: 'request' }>
   onDecide: (approve: boolean) => void
+  mobile: boolean
 }) {
   const { t } = useTranslation('settings')
   const { machine } = view.request
   const host = machine.hostname ?? t('devices.approveServer.thisMachine')
   const rows: Array<[string, string | null]> = [
-    [t('devices.approveServer.system'), [PLATFORM_NAMES[machine.platform?.toLowerCase() ?? ''] ?? machine.platform, machine.arch].filter(Boolean).join(metadataSeparator()) || null],
+    [t('devices.approveServer.system'), [PLATFORM_NAMES[machine.platform?.toLowerCase() ?? ''] ?? machine.platform, machine.arch].filter(Boolean).join(mobile ? ' · ' : metadataSeparator()) || null],
     [t('devices.approveServer.user'), machine.user],
     [t('devices.approveServer.from'), view.request.requesterIp],
     [t('devices.approveServer.code'), view.request.code],
   ]
   return (
     <>
-      <h2 className="text-[length:var(--font-title)] font-semibold text-[var(--fg)] [overflow-wrap:anywhere]">
-        {t('devices.approveServer.ask', { host })}
-      </h2>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--card)] px-4 py-3 text-[length:var(--font-body)]">
+      {!mobile && <div className="flex items-start gap-2">
+        <h2 className="min-w-0 flex-1 text-[length:var(--font-title)] font-semibold text-[var(--fg)] [overflow-wrap:anywhere]">
+          {t('devices.approveServer.ask', { host })}
+        </h2>
+      </div>}
+      <dl className={mobile ? "gg-phone-approve-details rounded-[var(--radius-xl)] bg-[var(--muted)] px-4 py-3 text-[length:var(--font-caption)]" : "grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--card)] px-4 py-3 text-[length:var(--font-body)]"}>
         {rows.filter(([, value]) => value).map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-[var(--text-secondary)]">{label}</dt>
@@ -118,9 +129,9 @@ function RequestBody({
           </div>
         ))}
       </dl>
-      <p className="text-[length:var(--font-body)] leading-relaxed text-[var(--text-secondary)]">{t('devices.approveServer.warning')}</p>
+      <p className="gg-phone-approve-warning text-[length:var(--font-body)] leading-relaxed text-[var(--text-secondary)]">{t('devices.approveServer.warning')}</p>
       {view.error && <p className="text-[length:var(--font-body)] text-[var(--danger-fg)]" role="alert">{view.error}</p>}
-      <Button variant="primary" size="lg" disabled={view.busy} onClick={() => onDecide(true)} data-testid="server-login-approve-allow">
+      <Button variant="primary" size="lg" className={mobile ? "rounded-full" : undefined} disabled={view.busy} onClick={() => onDecide(true)} data-testid="server-login-approve-allow">
         {t('devices.approveServer.allow', { host })}
       </Button>
       <Button variant="ghost" size="lg" disabled={view.busy} onClick={() => onDecide(false)} data-testid="server-login-approve-deny">

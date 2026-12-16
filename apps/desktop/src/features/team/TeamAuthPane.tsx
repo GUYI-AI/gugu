@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
@@ -21,7 +21,7 @@ import { readRegionalInvitation } from './invitation-region'
 import { teamInvitation } from './invitation'
 import '@/pages/login/login.css'
 
-export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink }: { onPersonal: () => void; googleEnabled: boolean; invitationLink?: TeamInvitationLink | null }) {
+export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink, phoneSignInBrand }: { onPersonal: () => void; googleEnabled: boolean; invitationLink?: TeamInvitationLink | null; phoneSignInBrand?: ReactNode }) {
   const { t } = useTranslation('team'), api = useTeamApi(), key = useTeamCommandKey()
   const { t: tMain } = useTranslation('main')
   const invitationToken = invitationLink?.token
@@ -126,8 +126,9 @@ export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink }: { on
   }
   function reset() { challenge.current = null; receipt.current = null; setCode(''); setChoices([]); setStep('email'); setError('') }
   const submitLabel = invitationToken ? t('acceptInvitation') : mode === 'create' ? t('verifyAndCreate') : t('verifySignIn')
-  return <div className={`gugu-auth-login gg-team-auth${step === 'choice' ? ' gg-team-auth-choosing' : ''}`}><header className="gugu-auth-heading">
-    <img className="gugu-auth-logo" src={publicAssetPath('/assets/app/gugu-icon-512.png')} alt="" draggable={false} />
+  const phoneSignIn = Boolean(phoneSignInBrand) && !invitationToken && mode === 'sign_in' && step === 'email'
+  return <div className={`gugu-auth-login gg-team-auth${step === 'choice' ? ' gg-team-auth-choosing' : ''}`} data-phone-team-sign-in={phoneSignIn || undefined}><header className="gugu-auth-heading">
+    {phoneSignIn ? phoneSignInBrand : <img className="gugu-auth-logo" src={publicAssetPath('/assets/app/gugu-icon-512.png')} alt="" draggable={false} />}
     <h1 id="gugu-auth-title">{t(step === 'choice' ? 'chooseTeam' : 'loginTitle')}</h1>
     <p>{step === 'choice' ? email && !googleChoice.current ? <><strong>{email}</strong> {t('choiceTeamCount', { count: choices.length })}</> : t('chooseTeamHint') : invitation ? t('invitationHint', { team: invitation.team_name }) : t(mode === 'create' ? 'createHint' : 'emailHint')}</p></header>
     {invitationLoading ? <LoadingIndicator size="inline" ariaLabel={t('loading')} /> : <form className="gugu-auth-form" onSubmit={event => { event.preventDefault(); if (!busy) void (step === 'email' ? send() : verify()) }}>
