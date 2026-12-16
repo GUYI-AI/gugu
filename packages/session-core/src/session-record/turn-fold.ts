@@ -774,6 +774,8 @@ export class TurnFold {
       }
     } else {
       this.clearJournal();
+      // An empty store still has a checkpointed tail. Its readers must discard the old epoch too.
+      this.startGeneration();
     }
     this.merged = null;
     // Not said at once: the source sends what it read again right after, and the change then shows it whole. A record
@@ -788,6 +790,10 @@ export class TurnFold {
   private newRead(clearJournal: boolean): void {
     this.clearRecord();
     if (clearJournal) this.clearJournal();
+    this.startGeneration();
+  }
+
+  private startGeneration(): void {
     this.stored = { generation: this.newGeneration(), count: 0, records: 0, ends: [] };
     this.lost = 0;
     this.epochValue = this.stored.generation;

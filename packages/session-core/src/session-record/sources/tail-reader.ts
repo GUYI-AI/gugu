@@ -12,7 +12,7 @@ type TailRestartReason = 'source_replaced' | 'source_unreadable';
 
 type TailReaderEvents = {
   /** 新读到的**完整**行（不含结尾换行；末尾半行留在缓冲里等下一轮）。 */
-  onLines(lines: string[], offsets: number[]): void;
+  onLines: LineSink;
   /** 文件被截断 / 换了 inode / 读不到了 —— 已读到的东西全部作废。 */
   onRestart(reason: TailRestartReason): void;
 };
@@ -43,7 +43,7 @@ export class TailReader {
    * 「交付到哪儿了」，永远落在行边界上，才是能存下来、下次接着读的那个数。按字节切行再整行解码
    * （`jsonl-lines.ts`），所以横跨两次 read 的字符不会被拆成两个替换字符。
    */
-  private lines = new JsonlLines();
+  private readonly lines: JsonlLines;
   private ino: number | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private watcher: FSWatcher | null = null;
@@ -58,7 +58,9 @@ export class TailReader {
     private readonly pollIntervalMs: number,
     private readonly events: TailReaderEvents,
     private readonly warn: RecordSourceWarn
-  ) {}
+  ) {
+    this.lines = new JsonlLines(0, events.onLines.onBytes);
+  }
 
   /** 此刻盯着的那份文件。分叉串联会把它换掉，所以续读点要连它一起记。 */
   get currentPath(): string {
@@ -194,10 +196,11 @@ export class TailReader {
 
   /** 此刻的续读点。文件还没读过（或读不到）时返回 null。 */
   async resumePoint(): Promise<TailResume | null> {
-    if (this.ino === null) return null;
+    // A live batch is delivered after readOnce has decided whether to announce a restart.
+    if (this.ino === null || (this.events.onLines.onBytes && this.inflight)) return null;
     try {
       const info = await stat(this.path);
-      if (info.ino !== this.ino) return null;
+      if (info.ino !== this.ino || (this.events.onLines.onBytes && this.inflight)) return null;
       return { ino: this.ino, size: info.size, mtimeMs: info.mtimeMs, lineOffset: this.lines.lineOffset };
     } catch {
       return null;

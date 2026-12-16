@@ -1,5 +1,8 @@
 /** Complete lines read, each with the file position of its first byte (`RecordImageRef` records positions by it). */
-export type LineSink = (lines: string[], offsets: number[]) => void;
+export type LineSink = ((lines: string[], offsets: number[]) => void) & {
+  /** Complete original bytes, including LF and skipped blank lines, borrowed until the callback returns. */
+  onBytes?: (bytes: Buffer, position: number) => void;
+};
 
 /**
  * JSONL bytes → complete lines, split on the newline byte before any decoding.
@@ -15,7 +18,7 @@ export class JsonlLines {
   private carryBytes = 0;
 
   /** @param lineOffset the position of the next line's first byte: just after the last newline handed over. */
-  constructor(public lineOffset = 0) {}
+  constructor(public lineOffset = 0, private readonly onBytes?: LineSink['onBytes']) {}
 
   /** Bytes read since the last newline: a line not complete yet. */
   get pendingBytes(): number {
@@ -39,12 +42,15 @@ export class JsonlLines {
       let text: string;
       let length = end - start;
       if (this.carryBytes) {
-        this.carry.push(bytes.subarray(start, end));
+        this.carry.push(bytes.subarray(start, end + 1));
         length += this.carryBytes;
-        text = Buffer.concat(this.carry, length).toString('utf8');
+        const line = Buffer.concat(this.carry, length + 1);
+        this.onBytes?.(line, this.lineOffset);
+        text = line.toString('utf8', 0, length);
         this.carry = [];
         this.carryBytes = 0;
       } else {
+        this.onBytes?.(bytes.subarray(start, end + 1), this.lineOffset);
         text = bytes.toString('utf8', start, end);
       }
       if (hasContent(text)) {

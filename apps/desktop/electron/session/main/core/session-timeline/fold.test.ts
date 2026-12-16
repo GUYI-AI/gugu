@@ -1,4 +1,5 @@
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { appendFile, link, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -256,3 +257,88 @@ async function stageLong(count: number) {
   const locator: SessionRecordLocator = { harness: 'codex', providerSessionId: THREAD_ID, roots: [root] };
   return { locator, checkpoint: join(root, 'archive', 'session.json'), turns: join(root, 'archive', 'session.turns') };
 }
+
+describe('journal checkpoint identity', () => {
+  function rows(count: number, text: string, from = 0) {
+    return Array.from({ length: count }, (_, i) => {
+      const id = 'n' + (from + i), at = 1000 + (from + i) * 5000;
+      return JSON.stringify({ id, at, turn: { id, seq: 0, initiator: 'agent', startedAt: at, endedAt: at + 1,
+        outcome: { kind: 'done' }, items: [{ kind: 'message', id: id + '-answer', seq: 0, role: 'assistant', text: text + '-' + (from + i) }] } });
+    }).join('\n') + '\n';
+  }
+
+  async function setup(count: number) {
+    const root = await mkdtemp(join(tmpdir(), 'journal-identity-'));
+    disposers.push(() => rm(root, { recursive: true, force: true }));
+    const checkpoint = join(root, 'checkpoint.json'), turns = join(root, 'turns');
+    const file = join(root, 'S.jsonl');
+    const request: FoldRequest = { sessionId: 'S', journalPrimary: true, locator: null, checkpoint, turns,
+      journal: { harness: 'gugu', providerSessionId: 'S', roots: [root] } };
+    const old = rows(count, 'old');
+    await writeFile(file, old);
+    const { ino, size, mtimeMs } = await stat(file);
+    const warnings: string[] = [];
+    const read = async (beforeSave?: () => Promise<void>) => {
+      const { timeline, write } = await folded(request, message => warnings.push(message));
+      const turns = await allPages(timeline);
+      await beforeSave?.();
+      await write();
+      timeline.dispose();
+      return { checkpoint: await readCheckpoint(checkpoint), turns };
+    };
+    async function replace(mode: string) {
+      const next = rows(count, 'new');
+      if (mode === 'in place') await writeFile(file, next);
+      else {
+        // Keep a second link so the final rename deterministically gives the path its old inode on every filesystem.
+        await link(file, file + '.again');
+        await writeFile(file + '.tmp', next);
+        await rename(file + '.tmp', file);
+        await writeFile(file + '.again', next);
+        await rename(file + '.again', file);
+      }
+      expect((await stat(file)).ino).toEqual(ino);
+    }
+    return { root, file, old, warnings, replace, read, request, tail: { ino, size, mtimeMs, lineOffset: size } };
+  }
+
+  it.each(['in place', 'by two renames'])('rebuilds a v1 prefix replaced %s even with the same inode and an appended line', async mode => {
+    const { root, file, warnings, replace, read, request, tail } = await setup(141);
+    const initial = (await read()).checkpoint!;
+    const original = join(root, 'before', 'S.jsonl');
+    request.journal!.legacyJournal = { original, backup: join(root, 'legacy', 'S.jsonl') };
+    await writeFile(request.checkpoint, JSON.stringify({ ...initial, journalResume: {
+      data: { version: 1, path: original, tail }, fingerprint: 'v1',
+    } }));
+    await replace(mode);
+    await appendFile(file, rows(1, 'appended', 141));
+    const result = await read();
+    expect(result.turns).toHaveLength(142);
+    expect(result.turns[0]!.items[0]).toMatchObject({ text: 'new-0' });
+    expect(result.turns.at(-1)!.items[0]).toMatchObject({ text: 'appended-141' });
+    expect(result.checkpoint!.stored.generation).not.toBe(initial.stored.generation);
+    expect(warnings).toHaveLength(1);
+  });
+
+  it.each(['in place', 'by two renames'])('never signs already decoded turns with bytes replaced %s before the first write', async mode => {
+    const { read, replace, old } = await setup(141);
+    const before = await read(() => replace(mode));
+    expect(before.turns[0]!.items[0]).toMatchObject({ text: 'old-0' });
+    expect(before.checkpoint!.journalResume?.fingerprint).toBe(createHash('sha256').update(old).digest('hex'));
+    for (let pass = 0; pass < 2; pass++) {
+      expect((await read()).turns[0]!.items[0]).toMatchObject({ text: 'new-0' });
+    }
+  });
+
+  it('changes generation and warns once when only the tail was checkpointed', async () => {
+    const { read, replace, warnings } = await setup(1);
+    const first = (await read()).checkpoint!;
+    expect(first.stored.count).toBe(0);
+    await replace('in place');
+    const second = await read();
+    expect(second.turns[0]!.items[0]).toMatchObject({ text: 'new-0' });
+    expect(second.checkpoint!.stored.generation).not.toBe(first.stored.generation);
+    expect((await read()).checkpoint!.stored.generation).toBe(second.checkpoint!.stored.generation);
+    expect(warnings).toEqual([expect.stringContaining('checkpoint not resumed')]);
+  });
+});

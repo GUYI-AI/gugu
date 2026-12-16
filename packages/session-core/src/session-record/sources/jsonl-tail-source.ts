@@ -182,7 +182,8 @@ class JsonlTailSource<S> {
   constructor(private readonly options: SessionRecordSourceOptions | undefined, private readonly adapter: JsonlTailFormat<S>) {
     this.warn = warnOf(options);
     this.format = tracked(adapter, () => this.seed);
-    this.record = createJsonlReadState(this.format, options, this.warn, this.emit, (found) => this.streamPrefixes(found));
+    const sink = adapter.journal ? Object.assign(this.emit, { onBytes: adapter.journal.consume.bind(adapter.journal) }) : this.emit;
+    this.record = createJsonlReadState(this.format, options, this.warn, sink, (found) => this.streamPrefixes(found));
   }
 
   source(locator: SessionRecordLocator): SessionRecordSource {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { appendFile, copyFile, mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -83,7 +84,7 @@ it.each(['move', 'copy'])('upgrades a v1 cursor on %s and carries it across a se
   else { await rename(original, backup); await copyFile(backup, current); }
   await appendFile(current, next);
   const { keys, point } = await read(account, v1);
-  expect(keys).toEqual(['gugu:two']);
+  expect(keys).toEqual(mode === 'move' ? ['reset', 'gugu:one', 'gugu:two'] : ['gugu:two']);
   expect(point.data).toEqual({ version: 2, file: 'S.jsonl', lineOffset: Buffer.byteLength(first + next) });
   expect(JSON.stringify(point)).not.toContain(dir);
   if (mode === 'copy') await rm(backup);
@@ -119,4 +120,20 @@ it('hashes only through the last newline, including after a live append split ac
   expect((await read(dir, after)).keys).toEqual([]);
   await writeFile(original, first);
   expect((await read(dir, after)).keys).toEqual(['reset', 'gugu:one']);
+});
+
+it('fingerprints the exact complete input, including blank lines and CRLF, and resets on truncation', async () => {
+  const { dir, first, original, next, read } = await journal();
+  const complete = '  \r\n' + first.trimEnd() + '\r\n\n';
+  await writeFile(original, complete + next.slice(0, -1));
+  const { point, source } = await read(dir);
+  expect(point.fingerprint).toBe(createHash('sha256').update(complete).digest('hex'));
+  await appendFile(original, '\n');
+  await source.catchUp!();
+  expect((await source.resumePoint!())?.fingerprint).toBe(createHash('sha256').update(complete + next).digest('hex'));
+  await writeFile(original, '');
+  await source.catchUp!();
+  const empty = (await source.resumePoint!())!;
+  expect(empty.fingerprint).toBe(createHash('sha256').digest('hex'));
+  expect((await read(dir, empty)).keys).toEqual([]);
 });
