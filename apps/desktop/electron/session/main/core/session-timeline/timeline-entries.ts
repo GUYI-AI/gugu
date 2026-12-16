@@ -110,7 +110,7 @@ function recordMoved(cached: TimelineEntry, row: SessionRow): boolean {
   return cached.providerSessionId !== (location.supported ? location.locator.providerSessionId : null);
 }
 
-export async function acquire(conversationId: string, { cachedOnly = false } = {}): Promise<SessionTimelineResult<TimelineEntry>> {
+export async function acquire(conversationId: string, { cachedOnly = false, once = false } = {}): Promise<SessionTimelineResult<TimelineEntry>> {
   const row = readSessionRow(conversationId);
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
   let cached = entries.get(conversationId);
@@ -121,7 +121,7 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
     cached = undefined;
   }
   if (cached) {
-    retainCachedEntry(cached);
+    retainCachedEntry(cached, once);
     return { ok: true, value: cached };
   }
 
@@ -150,7 +150,7 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
   if (inFlight) {
     try {
       const entry = await inFlight;
-      entry.refs += 1;
+      retainCachedEntry(entry, once);
       return { ok: true, value: entry };
     } catch (error) {
       return openFailure(error);
@@ -163,7 +163,7 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
   // 审批只有 ACP 腿有可结算的请求 id；TUI 腿的审批画在终端里，没有通道
   // （`write-bridge` 对它 fail loud）。所以这条订阅只对 ACP 腿开。
   const promise = factory({ locator: location.supported ? location.locator : null, journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
-    onError: error => recordFailed(conversationId, error) }).then((timeline) => registerOpenedTimeline(timeline, conversationId, generation, location, row));
+    onError: error => recordFailed(conversationId, error) }).then((timeline) => registerOpenedTimeline(timeline, conversationId, generation, location, row, once));
   opening.set(conversationId, promise);
   try {
     return { ok: true, value: await promise };
@@ -174,8 +174,9 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
   }
 }
 
-function retainCachedEntry(entry: TimelineEntry): void {
+function retainCachedEntry(entry: TimelineEntry, once: boolean): void {
   entry.refs += 1;
+  if (!once) entry.once = false;
   if (entry.idleTimer) {
     clearTimeout(entry.idleTimer);
     entry.idleTimer = null;
@@ -188,6 +189,7 @@ function registerOpenedTimeline(
   generation: number,
   location: ReturnType<typeof locateRow>,
   row: SessionRow,
+  once: boolean,
 ): TimelineEntry {
   if (generation !== resetGeneration) {
     timeline.dispose();
@@ -203,6 +205,7 @@ function registerOpenedTimeline(
     disposed: false,
     providerSessionId: location.supported ? location.locator.providerSessionId : null,
     ...(knownRecordPath(row) ? { recordPath: knownRecordPath(row) } : {}),
+    ...(once ? { once: true } : {}),
   };
   entries.set(conversationId, entry);
   try {
@@ -305,7 +308,7 @@ function openFailure<T>(error: unknown): SessionTimelineResult<T> {
  * written. A harness that reported none gives none: the subscription follows its session row's changes as before.
  * Writers keep `acquire`: they act on the record itself.
  */
-export async function acquireForReader(conversationId: string, options: { cachedOnly?: boolean } = {}): Promise<SessionTimelineResult<TimelineEntry> & { notWritten?: true; waiting?: string }> {
+export async function acquireForReader(conversationId: string, options: { cachedOnly?: boolean; once?: boolean } = {}): Promise<SessionTimelineResult<TimelineEntry> & { notWritten?: true; waiting?: string }> {
   const acquired = await acquire(conversationId, options);
   if (acquired.ok || acquired.error.code !== 'record_not_found') return acquired;
   const standIn = standInFor(conversationId);
@@ -344,13 +347,14 @@ export function release(entry: TimelineEntry): void {
   }
   if (entry.refs > 0) return;
   entry.refs = 0;
+  if (entry.once) { evict(entry); return; }
   scheduleIdleDispose(entry);
 }
 
 export async function withTimeline<T>(
   conversationId: string,
   use: (timeline: SessionTimeline) => T | Promise<T>,
-  options?: { cachedOnly?: boolean; reader?: boolean },
+  options?: { cachedOnly?: boolean; reader?: boolean; once?: boolean },
 ): Promise<SessionTimelineResult<T>> {
   const acquired = await (options?.reader ? acquireForReader : acquire)(conversationId, options);
   if (!acquired.ok) return acquired;

@@ -263,10 +263,12 @@ function summaryOf(
 export function snapshot(input: {
   conversationId: string;
   limit?: number;
+  /** One read, kept by nobody (`TimelineEntry.once`). */
+  once?: boolean;
 }): Promise<SessionTimelineResult<TimelineSnapshot>> {
   return withTimeline(input.conversationId, async (timeline) =>
     ({ ...await timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) }),
-    { reader: true },
+    { reader: true, ...(input.once ? { once: true } : {}) },
   );
 }
 

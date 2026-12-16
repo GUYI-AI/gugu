@@ -1362,6 +1362,20 @@ describe('session timeline service', () => {
     expect(opened.get('sess-2')!.timeline.listenerCount()).toBe(0);
   });
 
+  it('a read once lets go of the timeline it opened as it returns, and leaves one a viewer keeps', async () => {
+    let opens = 0;
+    const { timeline } = makeTimeline();
+    service.setSessionTimelineFactory(async () => { opens += 1; return timeline; });
+    // A batch of previews: each opens the session for one read, and nobody reads it after.
+    expect(await service.snapshot({ conversationId: 'conv-1', once: true })).toMatchObject({ ok: true });
+    expect(timeline.disposed).toBe(1);
+    // A viewer's read keeps it for the idle minute; a read once of it then leaves it to the viewer.
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: true });
+    expect(await service.snapshot({ conversationId: 'conv-1', once: true })).toMatchObject({ ok: true });
+    expect(opens).toBe(2);
+    expect(timeline.disposed).toBe(1);
+  });
+
   it('keeps the timeline of a session whose row names its record file, as every reader asks for it again', async () => {
     let opens = 0;
     const { timeline } = makeTimeline();
