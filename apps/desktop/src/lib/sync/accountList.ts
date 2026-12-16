@@ -281,7 +281,12 @@ export function createAccountList(at: {
       if (!answered) {
         cardReads(shown)
         const identities = imSelectors.identitiesById(repository.snapshot())
-        cardListing(shown, row => row.peer_user_id ? identities[row.peer_user_id]?.display_name ?? null : null)
+        const name = (id: unknown): string | null => typeof id === 'string' ? identities[id]?.display_name ?? null : null
+        cardListing(shown, {
+          peer: row => name(row.peer_user_id),
+          // The row's latest call as the list holds it says who wrote it (@@@cold-start-card).
+          caller: (row) => { const c = table.get(row.id); return c ? name(lineOf(c).latest_call?.sender_user_id) : null },
+        })
       }
       answered = true
       say({ read: true, state: 'idle' })

@@ -67,20 +67,23 @@ final class ChatInbox {
         String head() { return exact && count > 1 ? title + " (" + (count > 99 ? "99+" : count) + ")" : title; }
     }
 
-    /** A conversation the app found new at a cold start: its latest message as the list shows it, author unknown. */
+    /** A conversation the app found new at a cold start: its latest message as the list shows it; a room's says who wrote it
+     * when the list knows ("" when not). */
     static final class Listed {
         final String chatId;
         final String title;
         final boolean group;
         final String shortcutId;
+        final String authorName;
         final String body;
         final long sentAt;
 
-        Listed(String chatId, String title, boolean group, String shortcutId, String body, long sentAt) {
+        Listed(String chatId, String title, boolean group, String shortcutId, String authorName, String body, long sentAt) {
             this.chatId = chatId;
             this.title = title;
             this.group = group;
             this.shortcutId = shortcutId;
+            this.authorName = authorName;
             this.body = body;
             this.sentAt = sentAt;
         }
@@ -170,7 +173,7 @@ final class ChatInbox {
             Conversation held = conversations.remove(l.chatId);
             ArrayDeque<Message> latest = new ArrayDeque<>();
             if (held != null) latest.addAll(held.latest);
-            latest.add(new Message("listed:" + l.chatId + ":" + l.sentAt, "", "", l.body, l.sentAt));
+            latest.add(new Message("listed:" + l.chatId + ":" + l.sentAt, "", l.authorName, l.body, l.sentAt));
             while (latest.size() > MAX_MESSAGES) latest.removeFirst();
             put(new Conversation(l.chatId, l.title, l.group, l.shortcutId, held != null ? held.count : 1, false, new ArrayList<>(latest)));
         }

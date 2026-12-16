@@ -117,24 +117,31 @@ export function createCardReads(accountId: string): (rows: readonly ChatItem[]) 
  * each stored conversation's latest seq, taken before this run stores anything; null when nothing was stored (then no
  * conversation is listed: the push card stays until nothing is unread). Once per run and account.
  */
-export function createCardListing(accountId: string, before: ReadonlyMap<string, number> | null): (rows: readonly ChatItem[], peerName: (row: ChatItem) => string | null) => void {
+export function createCardListing(accountId: string, before: ReadonlyMap<string, number> | null): (rows: readonly ChatItem[], names: CardNames) => void {
   let done = false
-  return (rows, peerName) => {
+  return (rows, names) => {
     const list = platform.listChatNotifications
     if (done || !list) return
     done = true
     if (!before) return
-    const found = listedSince(before, rows, row => createChatNotificationPayload(row, i18n.t('brand.name', { ns: 'main' }), peerName(row)).title)
+    const found = listedSince(before, rows, {
+      title: row => createChatNotificationPayload(row, i18n.t('brand.name', { ns: 'main' }), names.peer(row)).title,
+      caller: names.caller,
+    })
     void list(accountId, found).catch((error: unknown) => log.error({ error: error instanceof Error ? error.name : 'unknown' }, 'the message card could not take over the push card'))
   }
 }
+
+/** Names the list already holds, never asked for: a direct conversation's other person, and who wrote a room's latest call
+ * (null when this device does not know them; the line then shows the message alone). */
+export type CardNames = { peer: (row: ChatItem) => string | null; caller: (row: ChatItem) => string | null }
 
 /**
  * The unread conversations that called on me after `before` (see @@@cold-start-card), oldest first. In a room that is its
  * latest call (naming me, @all, a reply to me). In a direct conversation every message of the other side calls on me and
  * the row carries no latest call: a message after `before` while it is unread is theirs, since my own reads all before it.
  */
-export function listedSince(before: ReadonlyMap<string, number>, rows: readonly ChatItem[], title: (row: ChatItem) => string): CardListed[] {
+export function listedSince(before: ReadonlyMap<string, number>, rows: readonly ChatItem[], at: { title: (row: ChatItem) => string; caller: (row: ChatItem) => string | null }): CardListed[] {
   const found: CardListed[] = []
   for (const row of rows) {
     if (row.is_muted || !row.first_unread) continue
@@ -143,7 +150,7 @@ export function listedSince(before: ReadonlyMap<string, number>, rows: readonly 
       ? row.latest_call && { seq: row.latest_call.seq, body: row.latest_call.preview, at: row.latest_call.created_at }
       : { seq: row.next_message_seq - 1, body: chatPreviewText(row), at: row.last_message_at ?? '' }
     if (!latest || latest.seq <= since) continue
-    found.push({ id: row.id, kind: room ? 'group' : 'dm', name: title(row), body: latest.body, sentAt: Date.parse(latest.at) || 0 })
+    found.push({ id: row.id, kind: room ? 'group' : 'dm', name: at.title(row), body: latest.body, sentAt: Date.parse(latest.at) || 0, author: room ? at.caller(row) ?? '' : '' })
   }
   return found.sort((a, b) => a.sentAt - b.sentAt)
 }

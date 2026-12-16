@@ -113,7 +113,15 @@ public class ChatInboxTest {
         "{author}：{body}", "{count} 个会话有新消息", "{count} 个会话有新消息");
 
     private static ChatInbox.Listed found(String chatId, String title, String body, long at) {
-        return new ChatInbox.Listed(chatId, title, true, "gugu-chat-" + chatId, body, at);
+        return new ChatInbox.Listed(chatId, title, true, "gugu-chat-" + chatId, "", body, at);
+    }
+
+    /** A room found new at a cold start says who wrote its line when the list knew. */
+    @Test public void aListedRoomKeepsItsCallersName() {
+        ChatInbox inbox = new ChatInbox();
+        inbox.listed(Collections.singletonList(new ChatInbox.Listed("g-1", "Team", true, "s", "Ann", "hi", 1L)));
+        assertEquals("Ann", inbox.newestFirst().get(0).last().authorName);
+        assertEquals("Ann：hi", ZH.said(inbox.newestFirst().get(0).last().authorName, "hi"));
     }
 
     // ── @@@unsure-count / @@@cold-start-card ──

@@ -124,7 +124,8 @@ describe('a cold start lists the conversations new since the last run', () => {
   const call = (seq: number, at = '2026-12-16T10:00:00Z', preview = 'hi') => ({ chat_id: 'x', message_id: `m${seq}`, seq, created_at: at, preview })
   const row = (id: string, over: Partial<ChatItem> = {}) => ({ id, kind: 'group', name: id, is_muted: false,
     first_unread: { message_id: 'u', seq: 1 }, latest_call: call(9), ...over }) as unknown as ChatItem
-  const title = (r: ChatItem) => r.name
+  const names = { peer: () => null, caller: () => null }
+  const title = { title: (r: ChatItem) => r.name, caller: (r: ChatItem) => (r.kind === 'dm' ? 'never' : `${r.id} author`) }
 
   it('compares with the list stored by the last run: a call after it is new, one before it is not', () => {
     const before = new Map([['old', 9], ['new', 5]])
@@ -155,28 +156,28 @@ describe('a cold start lists the conversations new since the last run', () => {
   it('lists oldest first, with the call as the line and the kind the card draws', () => {
     const rows = [row('b', { latest_call: call(4, '2026-12-16T10:05:00Z', 'later') }), dm('a', 4, { last_message_preview: 'first' })]
     expect(listedSince(new Map(), rows, title)).toEqual([
-      { id: 'a', kind: 'dm', name: 'a', body: 'first', sentAt: Date.parse('2026-12-16T10:01:00Z') },
-      { id: 'b', kind: 'group', name: 'b', body: 'later', sentAt: Date.parse('2026-12-16T10:05:00Z') },
+      { id: 'a', kind: 'dm', name: 'a', body: 'first', sentAt: Date.parse('2026-12-16T10:01:00Z'), author: '' },
+      { id: 'b', kind: 'group', name: 'b', body: 'later', sentAt: Date.parse('2026-12-16T10:05:00Z'), author: 'b author' },
     ])
   })
 
   it('compares once per run: the stored list is read before this run writes over it', () => {
     const listing = createCardListing('me', new Map([['a', 1]]))
-    listing([row('a')], () => null)
-    listing([row('a', { latest_call: call(12) })], () => null)
+    listing([row('a')], names)
+    listing([row('a', { latest_call: call(12) })], names)
     expect(listChatNotifications).toHaveBeenCalledOnce()
     expect(listChatNotifications.mock.calls[0]![0]).toBe('me')
     expect((listChatNotifications.mock.calls[0]![1] as Array<{ id: string }>).map(c => c.id)).toEqual(['a'])
   })
 
   it('is per account: each compares with its own stored list, once', () => {
-    createCardListing('me', new Map([['a', 9]]))([row('a')], () => null)
-    createCardListing('other', new Map([['a', 1]]))([row('a')], () => null)
+    createCardListing('me', new Map([['a', 9]]))([row('a')], names)
+    createCardListing('other', new Map([['a', 1]]))([row('a')], names)
     expect(listChatNotifications.mock.calls.map(([account, found]) => [account, (found as Array<{ id: string }>).map(c => c.id)])).toEqual([['me', []], ['other', ['a']]])
   })
 
   it('lists nothing, and leaves the push card alone, when the last run stored no list', () => {
-    createCardListing('me', null)([row('a')], () => null)
+    createCardListing('me', null)([row('a')], names)
     expect(listChatNotifications).not.toHaveBeenCalled()
   })
 })

@@ -81,8 +81,8 @@ public final class GuguChatNotificationsPlugin extends Plugin {
                 org.json.JSONObject c = chats.getJSONObject(i);
                 // Bounded and checked as a message's own conversation is: the same parse, without a message.
                 ChatConversationNotification n = ChatConversationNotification.parse(accountId, c.getString("id"), "listed",
-                    c.optLong("sentAt", 0L), c.getString("kind"), c.getString("name"), c.optString("body", ""), null, "", null, null, false, true);
-                found.add(new ChatInbox.Listed(n.chatId, n.title, n.group, n.shortcutId(), n.body, n.sentAt));
+                    c.optLong("sentAt", 0L), c.getString("kind"), c.getString("name"), c.optString("body", ""), null, c.optString("author", ""), null, null, false, true);
+                found.add(new ChatInbox.Listed(n.chatId, n.title, n.group, n.shortcutId(), n.authorName, n.body, n.sentAt));
             }
             labels = labels(call);
         } catch (JSONException | IllegalArgumentException invalid) {

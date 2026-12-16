@@ -94,7 +94,7 @@ export type DeviceFreeCreditsStatus = 'granted' | 'already_claimed' | 'device_fu
 /** A tap on a system notification: the conversation it opens, or (Android's message card holding several) the unread list. */
 export type NotificationTap = { chatId: string | null; unread?: true }
 /** A conversation a cold start found new on Android's message card: no count, only that it is new (@@@cold-start-card). */
-export type CardListed = { id: string; kind: 'dm' | 'group'; name: string; body: string; sentAt: number }
+export type CardListed = { id: string; kind: 'dm' | 'group'; name: string; body: string; sentAt: number; author: string }
 
 export type ChatNotificationPresentation = {
   accountId: string
