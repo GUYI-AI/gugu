@@ -485,6 +485,18 @@ describe('application-owned mise lifecycle', () => {
       expect(options).toMatchObject({ timeout: 15_000 });
     });
 
+    it('checks the new binary in the environment the agent runs with, not the filtered installer one', async () => {
+      // mac1 2026-12-16: an older Copilot, run without COPILOT_AUTO_UPDATE=false, execs its newest cached copy and
+      // prints that version — so installing an older release was always rejected as the wrong one.
+      const runEnv = { PATH: '/agent/bin', COPILOT_AUTO_UPDATE: 'false', AGENT_SETTING: 'from-settings' };
+      expect((await runMiseOperation({ mise: { target: npmTarget, operation: 'install', runEnv } })).success).toBe(true);
+      const env = mocks.exec.mock.calls.at(-1)![2].env as NodeJS.ProcessEnv;
+      expect(env).toMatchObject({ COPILOT_AUTO_UPDATE: 'false', AGENT_SETTING: 'from-settings' });
+      expect(env.PATH!.startsWith(nodeInstall())).toBe(true);
+      expect(env.PATH!.endsWith(path.delimiter + '/agent/bin')).toBe(true);
+      expect(env.MISE_DATA_DIR).toBeUndefined();
+    });
+
     it('mise 没报出那份 node 就判失败 —— ❌ 不发布一个跑不起来的启动器', async () => {
       const run = mocks.run.getMockImplementation()!;
       mocks.run.mockImplementation(async (command, args, options) =>

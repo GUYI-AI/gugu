@@ -85,6 +85,11 @@ function operationContext(
   };
 }
 
+/** The binary an install or update writes is checked in the environment it will run with (`resolveProbeEnv`). */
+function withRunEnv(context: InstallCommandContext, runEnv: Record<string, string> | undefined): InstallCommandContext {
+  return context.mise && runEnv ? { ...context, mise: { ...context.mise, runEnv } } : context;
+}
+
 function parseRelease(version: string): semver.SemVer | null {
   return semver.parse(version, { loose: true }) ?? semver.coerce(version);
 }
@@ -1204,7 +1209,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     this.logOperation('install', 'started', id, { command, method: option.method, registry: options.registry ?? null });
     // The host installer owns source choice/retry, including paths that bypass this manager.
     const installResult = await runOperation(runInstallCommand, command,
-      operationContext(option, 'install', options, undefined, this.getInstallOptions(id)));
+      withRunEnv(operationContext(option, 'install', options, undefined, this.getInstallOptions(id)), await this.resolveProbeEnv(descriptor)));
     if (!installResult || !installResult.success) {
       const error = installResult?.error ?? ({ type: 'no-install-command', id } as const);
       this.logOperation('install', 'failed', id, { error: error.type });
@@ -1318,7 +1323,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
       // ❌ 曾经从副本路径反推 npm prefix 来「更新用户自己那份」。那是对世界的推断,而且推错了:
       //    `~/.local/bin/codex` 看着像 npm 前缀,实际 npm 在 `~/.local` 下什么都不拥有。#4271
       const runResult = await runOperation(runInstallCommand, plan.command,
-        operationContext(plan.option, 'update', { ...options, registry: effectiveRegistry }, targetPath ?? undefined, this.getInstallOptions(id)));
+        withRunEnv(operationContext(plan.option, 'update', { ...options, registry: effectiveRegistry }, targetPath ?? undefined, this.getInstallOptions(id)), await this.resolveProbeEnv(descriptor)));
       if (!runResult.success) {
         this.logOperation('update', 'failed', id, { error: runResult.error.type });
         await this.refreshAfterFailedOperation(id);

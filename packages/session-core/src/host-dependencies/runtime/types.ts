@@ -167,6 +167,13 @@ export type InstallCommandContext = {
      * reinstall of the old release from a lagging mirror.
      */
     version?: string;
+    /**
+     * The environment this agent runs with — the one its version probe and its sessions use. The installer runs
+     * the new binary in it to check what was installed; absent = this process's own environment, as for the probe.
+     * ❌ The installer's own environment: that one is filtered for mise and drops what the agent needs pinned
+     * (Copilot's `COPILOT_AUTO_UPDATE=false`, without which an older Copilot runs its newest cached copy).
+     */
+    runEnv?: Readonly<Record<string, string>>;
     operation: 'install' | 'update' | 'uninstall';
     selectedPath?: string;
   };
