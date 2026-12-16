@@ -71,6 +71,7 @@ rm -rf "$out" && mkdir -p "$out"
 cp "$here/smoke-app-tools.mts" "$out/"   # 预装 App 的 tools/list(见下)
 cp "$here/smoke-legacy-account.mts" "$out/"
 cp "$here/loaded-native-paths.cjs" "$out/"
+cp -R "$here/licenses/libvips" "$out/libvips"
 chmod -R a+rX "$out"   # 同上:冒烟容器以只读挂载读这些包
 for arch in x64 arm64; do
   platform=$([ "$arch" = x64 ] && echo linux/amd64 || echo linux/arm64)
@@ -79,6 +80,9 @@ for arch in x64 arm64; do
     set -euo pipefail
     mkdir -p /opt && tar -xzf "/pkg/$PKG" -C /opt
     d=$(ls -d /opt/gugu-server-*)
+    for file in LGPL-3.0.txt GPL-3.0.txt README.md; do
+      cmp "/pkg/libvips/$file" "$d/licenses/libvips/$file"
+    done
     useradd -m smoke
     su smoke -c "$d/app/cc-switch-bundle/cc-switch --version"
     native_files=$(su smoke -c "\"$d/node/bin/node\" /pkg/loaded-native-paths.cjs \"$d/app\"")

@@ -1,3 +1,4 @@
 scripts/gugu-server/install.ps1 text eol=lf
+scripts/gugu-server/licenses/** text eol=lf
 # Generated drizzle schema snapshots: collapse them in GitHub diffs and language stats.
 **/drizzle/meta/*_snapshot.json linguist-generated=true

@@ -14,6 +14,7 @@
 //                          放在这里,main.ts 的 @@@spawn-tmux-bin 按 app 路径自己找到,不用另接线
 //   app/apps/desktop/preinstalled-apps/  预装 App,与桌面同一份,一个不挑(server 就是没窗口的桌面);server 上
 //                          isPackaged=false,preinstalled-apps.ts 按 app 路径解析到这里,同样不用另接线
+//   licenses/libvips/      GNU license texts and source links for the shared image preview library
 //   version                版本号(升级时比较用)
 //
 // ⚠️ 只能在目标平台上打本平台的包:原生模块的预编译件按**当前机器**的平台/架构下载。
@@ -178,6 +179,18 @@ installServerNodeDependencies(join(stage, 'app'), ['--omit=dev', '--no-audit', '
   // that fails to load slip into wasm unnoticed.
   for (const name of readdirSync(join(appModules, '@img'))) {
     if (name.startsWith('sharp-') && !name.endsWith(`-${process.platform}-${arch}`)) rmSync(join(appModules, '@img', name), { recursive: true, force: true })
+  }
+
+  // The source links describe this exact native build. Check the target package after pruning.
+  const vipsPackage = windows ? 'sharp-win32-x64' : `sharp-libvips-${osName}-${arch}`
+  const { vips } = JSON.parse(readFileSync(join(appModules, '@img', vipsPackage, 'versions.json'), 'utf8'))
+  const notices = join(root, 'scripts', 'gugu-server', 'licenses', 'libvips')
+  const guide = readFileSync(join(notices, 'README.md'), 'utf8')
+  if (!guide.includes(`sharp ${externalVersions.sharp} `) || !guide.includes(`libvips ${vips} `)) {
+    throw new Error(`Review libvips source links for sharp ${externalVersions.sharp} and libvips ${vips}`)
+  }
+  for (const file of ['LGPL-3.0.txt', 'GPL-3.0.txt', 'README.md']) {
+    cpSync(join(notices, file), join(stage, 'licenses', 'libvips', file))
   }
 
   // 出包闸:dist-electron 里每一个按路径现解析的模块,都必须落在包自己的 node_modules 里。
