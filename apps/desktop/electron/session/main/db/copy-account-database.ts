@@ -15,7 +15,7 @@ export function messageAccounts(db: Database.Database): string[] {
   return messageTables(db).flatMap(name => db.prepare(`SELECT DISTINCT account_id FROM "${name}"`).pluck().all() as string[]);
 }
 
-function keepKey(key: string, value: string, account: string | undefined, keep: Set<string>) {
+function keepKey(key: string, value: string, account: string | undefined, keep: Set<string>, merging = false) {
   if (key.startsWith('native-personal-publication:')) {
     const publication = JSON.parse(value) as { sessionId: string; ownerUserId: string };
     return publication.ownerUserId === account && keep.has(publication.sessionId);
@@ -24,7 +24,8 @@ function keepKey(key: string, value: string, account: string | undefined, keep: 
     const [id] = JSON.parse(key.slice(key.indexOf(':') + 1)) as string[];
     return keep.has(id);
   }
-  if (key === 'native-personal-publication-order' || key.startsWith('fork-capture-tombstone:')) return true;
+  // Machine-wide keys go with a fresh copy; a merge keeps the ones the account already has.
+  if (key === 'native-personal-publication-order' || key.startsWith('fork-capture-tombstone:')) return !merging;
   const [, id] = /^(?:session[^:]*|native-prompt[^:]*|native-conversation-(?:inbox|activity|read)|view-state:session):([^:]+)/.exec(key) ?? [];
   return keep.has(id);
 }
@@ -94,5 +95,88 @@ export function copyAccountDatabase(source: Database.Database, path: string, ids
         throw new Error('Session count changed during account upgrade');
       }
     })();
+  } finally { dest.close(); }
+}
+
+function integerKey(db: Database.Database, schema: string, table: string): string | undefined {
+  const keys = db.prepare('SELECT name, type FROM pragma_table_info(?, ?) WHERE pk > 0').all(table, schema) as { name: string; type: string }[];
+  return keys.length === 1 && keys[0].type.toUpperCase() === 'INTEGER' ? keys[0].name : undefined;
+}
+
+/** @@@account-merge - Add the sessions of `source` that the account database at `path` lacks, with everything attributed
+ * to them, in one transaction that throws on any conflict. A project or workspace the account already has (same id, path
+ * or key) is reused, and the merged rows point at it. Integer keys (event and queue sequences) move past the account's
+ * own, and references to them move along. Triggers are off for the copy, as in a fresh copy. Both files must be at the
+ * same schema: each copied table is compared column by column. Returns the merged session ids. */
+export function mergeAccountSessions(source: Database.Database, path: string, account: string): string[] {
+  const dest = new Database(path, { fileMustExist: true });
+  try {
+    dest.pragma('foreign_keys = OFF');
+    dest.prepare('ATTACH DATABASE ? AS legacy').run(source.name);
+    const all = <T>(sql: string, ...args: unknown[]) => dest.prepare(sql).all(...args) as T[];
+    const has = (name: string) => source.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(name);
+    const ids = dest.prepare('SELECT id FROM legacy.sessions WHERE id NOT IN (SELECT id FROM main.sessions)').pluck().all() as string[];
+    if (!ids.length) return ids;
+    const keep = new Set(ids);
+    const projects = new Map<string, string>(), workspaces = new Map<string, string>(), offsets = new Map<string, number>();
+    dest.function('belongs', (id: string) => Number(keep.has(id)));
+    dest.function('keep_key', (key: string, value: string) => Number(keepKey(key, value, account, keep, true)));
+    dest.function('new_project', (id: string) => Number(projects.get(id) === id));
+    dest.function('new_workspace', (id: string) => Number(workspaces.get(id) === id));
+    dest.function('project_of', (id: string | null) => id === null ? null : projects.get(id) ?? id);
+    dest.function('workspace_of', (id: string | null) => id === null ? null : workspaces.get(id) ?? id);
+    const columns = (schema: string, table: string) =>
+      dest.prepare('SELECT name FROM pragma_table_info(?, ?) ORDER BY cid').pluck().all(table, schema) as string[];
+    const mapped: Record<string, string> = { project_id: 'project_of', workspace_id: 'workspace_of', repository_workspace_id: 'workspace_of' };
+    const copy = (name: string, condition: string) => {
+      if (!/^[a-z_]+$/.test(name)) throw new Error('Unexpected session table during merge');
+      const names = columns('legacy', name);
+      if (names.join() !== columns('main', name).join()) throw new Error(`Session table ${name} differs between the databases being merged`);
+      const key = integerKey(dest, 'legacy', name);
+      const links = new Map((source.pragma(`foreign_key_list(${name})`) as { from: string; table: string }[])
+        .filter(link => integerKey(dest, 'legacy', link.table)).map(link => [link.from, link.table]));
+      const values = names.map(column => {
+        const moved = column === key ? name : links.get(column);
+        if (moved) return `"${column}" + ${offsets.get(moved) ?? 0}`;
+        return mapped[column] ? `${mapped[column]}("${column}")` : `"${column}"`;
+      });
+      dest.exec(`INSERT INTO main."${name}" (${names.map(column => `"${column}"`).join()}) SELECT ${values.join()} FROM legacy."${name}" WHERE ${condition}`);
+    };
+    const sessionTables = tablesWith(source, 'session_id').filter(name => name !== 'sessions');
+    const triggers = all<{ name: string; sql: string }>("SELECT name, sql FROM main.sqlite_schema WHERE type = 'trigger'");
+    const brokenBefore = (dest.pragma('foreign_key_check') as unknown[]).length;
+    dest.transaction(() => {
+      for (const { name } of triggers) dest.exec(`DROP TRIGGER main."${name}"`);
+      for (const table of [...sessionTables, 'automation_runs']) {
+        const key = has(table) && integerKey(dest, 'main', table);
+        if (key) offsets.set(table, Number(dest.prepare(`SELECT coalesce(max("${key}"), 0) FROM main."${table}"`).pluck().get()));
+      }
+      const used = 'SELECT project_id FROM legacy.sessions WHERE belongs(id)';
+      for (const row of all<{ id: string; kept: string | null }>(`SELECT l.id, m.id AS kept FROM legacy.projects l
+        LEFT JOIN main.projects m ON m.id = l.id OR m.path = l.path WHERE l.id IN (${used})`)) projects.set(row.id, row.kept ?? row.id);
+      if (has('workspaces')) {
+        for (const row of all<{ id: string; kept: string | null }>(`SELECT l.id, m.id AS kept FROM legacy.workspaces l
+          LEFT JOIN main.workspaces m ON m.id = l.id OR (l.key IS NOT NULL AND m.key = l.key)
+          WHERE l.id IN (SELECT workspace_id FROM legacy.sessions WHERE belongs(id)
+            UNION SELECT repository_workspace_id FROM legacy.projects WHERE new_project(id))`)) workspaces.set(row.id, row.kept ?? row.id);
+        copy('workspaces', 'new_workspace(id)');
+      }
+      copy('projects', 'new_project(id)');
+      for (const name of ['project_remotes', 'project_settings']) if (has(name)) copy(name, 'new_project(project_id)');
+      if (has('automations')) {
+        copy('automations', 'belongs(agent_session_id)');
+        copy('automation_runs', 'automation_id IN (SELECT id FROM legacy.automations WHERE belongs(agent_session_id))');
+      }
+      copy('sessions', 'belongs(id)');
+      for (const table of sessionTables) copy(table, 'belongs(session_id)');
+      if (has('kv')) copy('kv', 'keep_key(key, value)');
+      for (const { sql } of triggers) dest.exec(sql);
+      if (dest.prepare('SELECT count(*) FROM main.sessions WHERE belongs(id)').pluck().get() !== ids.length) {
+        throw new Error('Session count changed during account merge');
+      }
+      const broken = (dest.pragma('foreign_key_check') as unknown[]).length - brokenBefore;
+      if (broken > 0) throw new Error(`Account merge left ${broken} broken references`);
+    })();
+    return ids;
   } finally { dest.close(); }
 }
