@@ -55,7 +55,7 @@ describe('stop order', () => {
       require: (module: string) => module.endsWith('server-revoke-login')
         ? { storedLogin: () => 'login-1' }
         : { AccountInstanceLock: class { acquire() { order.push('lock'); return true } release() { order.push('unlock') } } },
-      removeSignInUnderLock: (await import('../../../../apps/desktop/electron/server/desktop-account-control')).removeSignInUnderLock,
+      changeSignInUnderLock: (await import('../../../../apps/desktop/electron/server/desktop-account-control')).changeSignInUnderLock,
     })
     try {
       await logout([])
@@ -78,7 +78,7 @@ describe('stop order', () => {
       require: (module: string) => module.endsWith('server-revoke-login')
         ? { storedLogin: () => logins.shift() }
         : { AccountInstanceLock: class { acquire() { return true } release() {} } },
-      removeSignInUnderLock: (await import('../../../../apps/desktop/electron/server/desktop-account-control')).removeSignInUnderLock,
+      changeSignInUnderLock: (await import('../../../../apps/desktop/electron/server/desktop-account-control')).changeSignInUnderLock,
     })
     try {
       await logout([])

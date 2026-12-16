@@ -34,13 +34,16 @@ import {
 import { adoptDeviceName, renameDevice, type DeviceLabelClient, type DeviceRpcClient } from '@gugu/core/cloud/devices'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
-import { writeStoredServerSession } from './server-auth'
+import { writeStoredServerSession, type ServerSessionTokens } from './server-auth'
+import { storedPathPresent } from './stored-path'
+import { changeSignInUnderLock } from './desktop-account-control'
+import { AccountInstanceLock } from './server-account-instance-lock'
 import { prepareAccountLogin, assertAccountLayoutReady, assertAccountLogin } from './server-startup'
 import { UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
 import { LOGIN_ERROR_MARK, LOGIN_RESULT_MARK } from './server-login-marks'
 import { EXIT_CONFIG } from './server-exit'
 import { controllerOwnsUpdates } from './server-package-environment.mts'
-import { accountDataDir, applyAccountEnv, clearSignedOutMark, emailFromAccessToken, readServerAccount, serverHome, writeAccountMeta, writeServerConnectVia } from './server-layout'
+import { accountDataDir, applyAccountEnv, clearSignedOutMark, emailFromAccessToken, readServerAccount, serverHome, SESSION_FILE, writeAccountMeta, writeServerConnectVia } from './server-layout'
 
 type StartResponse = { device_code: string; user_code: string; expires_in: number; interval: number }
 
@@ -150,6 +153,19 @@ export async function redeemDesktopGrant(deviceCode: string, accountId: string, 
   if (userId !== accountId) throw new Error('The sign-in grant is for another account')
   writeStoredServerSession(tokens)
   clearSignedOutMark(dataDir)
+}
+
+/**
+ * The login's sign-in published in the account's `dataDir` (where the session file is written, applyAccountEnv): holding
+ * the account's lock, and only while no sign-in is stored there (re-signed-in, the signed-out mark goes with it). A
+ * logout or uninstall decides and removes under the same lock, so this login never appears between its check and its
+ * removal. False: signed in there meanwhile, nothing written.
+ */
+export function publishLogin(dataDir: string, tokens: ServerSessionTokens, lock = new AccountInstanceLock()): boolean {
+  return changeSignInUnderLock(dataDir, lock, () => !storedPathPresent(join(dataDir, SESSION_FILE)), () => {
+    writeStoredServerSession(tokens)
+    clearSignedOutMark(dataDir)
+  })
 }
 
 /** 远程隧道暂不开放、交互登录被关掉(install.sh 据此不再补一句「登录没完成」)。 */
@@ -291,9 +307,10 @@ async function finishApprovedLogin(
       return 1
     }
   }
-  writeStoredServerSession(tokens)
-  // 重新登上了:之前「登录已失效 / 被移除」的说法作废。
-  clearSignedOutMark(accountDataDir())
+  if (!publishLogin(accountDataDir(), tokens)) {
+    out('登录期间这台机器已经登上了,这次登录没有覆盖它。')
+    return 1
+  }
   if (fromGrant) {
     // The desktop supplies an SSH alias as a default, so a stored custom name takes precedence.
     const deviceId = await deviceIdForAccount(userId, tokens.accessToken)

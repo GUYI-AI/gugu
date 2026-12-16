@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { app } from 'electron'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
 import { clearStoredServerSession, readStoredServerSession, type ServerSessionTokens } from './server-auth'
-import { removeSignInUnderLock } from './desktop-account-control'
+import { changeSignInUnderLock } from './desktop-account-control'
 import { AccountInstanceLock } from './server-account-instance-lock'
 import { isServerSessionId } from './server-names'
 
@@ -63,7 +63,7 @@ export async function revokeStoredServerLogin(userId: string, archiveReceipt: st
     markRevoked: (receipt) => atomicWriteText(archiveReceipt, receipt),
     // That login only, judged under the account's lock: one written since is another session and stays.
     clear: () => {
-      removeSignInUnderLock(app.getPath('userData'), new AccountInstanceLock(), () => storedLogin(userId) === confirmedSession, clearStoredServerSession)
+      changeSignInUnderLock(app.getPath('userData'), new AccountInstanceLock(), () => storedLogin(userId) === confirmedSession, clearStoredServerSession)
     },
   }, confirmedSession)
 }

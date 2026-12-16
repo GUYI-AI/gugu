@@ -160,8 +160,13 @@ export class SessionCoordinator {
   private generationAbort = new AbortController()
   private generation = 0
   private logoutWork: Work | null = null
-  /** The person whose sign-out main is deciding (commitSignOut): their sign-in is not renewed (refresh), and nothing auth-js says is taken, meanwhile. */
-  private leaving: string | null = null
+  /**
+   * @@@one-sign-out - The sign-out under way: every entry that signs out joins it (logout), so a login has one sign-out
+   * decision. While main decides it (`leaving`, commitSignOut) no work of the window's is current (workIsCurrent): no
+   * session is accepted, from any entry, and nothing renews or lands.
+   */
+  private logoutFlight: Promise<{ success: boolean }> | null = null
+  private leaving = false
   /** @@@4395 本代已请求过登出;用来认领那条迟到的 SIGNED_OUT(见 logout / handleAuthChange)。 */
   private signOutRequested: Work | null = null
   private interactiveAttempt = 0
@@ -267,8 +272,10 @@ export class SessionCoordinator {
   }
 
   logout(): Promise<{ success: boolean }> {
+    if (this.logoutFlight) return this.logoutFlight
     const release = this.beginAuthHandoff()
-    return this.performLogout().finally(release)
+    const flight = this.logoutFlight = this.performLogout().finally(() => { release(); if (this.logoutFlight === flight) this.logoutFlight = null })
+    return flight
   }
   /** Called only after native V2 reports original-owner local-complete.
    * Native already retired Auth and its mirror. This clears renderer custody
@@ -355,19 +362,22 @@ export class SessionCoordinator {
 
   /**
    * @@@commit-sign-out - Accounts in their own processes, a sign-out is one local commit for the account, decided in main.
-   * From its start the sign-in neither renews nor publishes (`leaving`; a new generation ends what was under way), and its
-   * persisted copy goes; then main decides (the account's record, its process; the window's mirror). Not decided — this
-   * side's removal or main failing — the account stays, with the error. Decided, nothing here brings it back.
+   * From its start nothing of the window's is current (`leaving`, @@@one-sign-out; a new generation ends what was under
+   * way), and its persisted copy goes; then main decides (the account's record, its process; the window's mirror), queued
+   * behind the mirror's writes (one channel: a write sent before it lands before it). Not decided — this side's removal or
+   * main failing — the account stays, with the error. Decided, nothing here brings it back.
    */
   private async commitSignOut(session: Session, decided: DecidedSignOut): Promise<{ cleanupFailed: string | null }> {
     this.nextGeneration(true)
-    this.leaving = session.user.id
+    this.leaving = true
     const signal = this.generationAbort.signal
     try {
       await this.deps.clearPersistedSession(session, signal)
-      return await decided.commit(session.user.id)
+      const committing = this.mirrorTail.catch(() => undefined).then(() => decided.commit(session.user.id))
+      this.mirrorTail = committing.then(() => undefined)
+      return await committing
     } catch (error) {
-      this.leaving = null
+      this.leaving = false
       await this.deps.commitPersistedSession(session, signal)
       this.scheduleRefresh(session)
       throw error
@@ -380,7 +390,7 @@ export class SessionCoordinator {
    */
   private async logoutDecided(session: Session, decided: DecidedSignOut, { cleanupFailed }: { cleanupFailed: string | null }): Promise<{ success: true }> {
     const generation = this.nextGeneration()
-    this.leaving = null
+    this.leaving = false
     abortAuthSessionBoundary()
     // The account's message store is its process's data, kept with its sessions (that process has left).
     clearMessageWindows(session.user.id)
@@ -459,14 +469,15 @@ export class SessionCoordinator {
 
   refresh(): Promise<void> {
     const session = this.snapshot.session
-    if (!session || session.user.id === this.leaving) return Promise.resolve()
+    if (!session) return Promise.resolve()
     // @@@boot-candidate-first 启动外壳那张候选证的恢复还在飞:getSession 正在换新它。前台对账、被拒的请求
     // 再起一次 refresh 会拿同一个旧 refresh token 再换一次(实测:恢复落地的同一刻又发一次),撞上服务端的复用检测。
     // 等恢复落地;落地后的会话由调用方重新读。
     if (this.restoreFlight?.accessToken === session.access_token) return this.restoreFlight.settled
     if (this.refreshFlight?.accessToken === session.access_token) return this.refreshFlight.settled
-    const release = this.beginAuthHandoff()
     const work = sessionWork(this.generation, session)
+    if (!this.workIsCurrent(work)) return Promise.resolve()
+    const release = this.beginAuthHandoff()
     // @@@one-refresh-call 这次续期的 flight 跟随**底层那一次真实调用**直到它落地,而不是跟随预算。
     // 预算从来不取消调用(@@@4395);以前超出预算就丢下它、退避后再发一次,而 iOS 挂起时调用冻在半路,
     // 每次重试都在 phone auth 门后面再排一个,回前台一起落地:实测挂起一小时排了 20 个,42 次 /token 打到 429,
@@ -554,8 +565,7 @@ export class SessionCoordinator {
   }
 
   private async handleAuthChange(event: string, session: Session | null): Promise<void> {
-    // While main decides a sign-out, nothing auth-js says changes it (commitSignOut).
-    if (!this.active || event === 'PASSWORD_RECOVERY' || this.leaving !== null) return
+    if (!this.active || event === 'PASSWORD_RECOVERY' || this.leaving) return
     if (session) {
       if (event === 'INITIAL_SESSION' && this.snapshot.status === 'boot-restoring')
         await this.acceptSession(event, session, true, { generation: this.generation })
@@ -581,7 +591,7 @@ export class SessionCoordinator {
   }
 
   private async acceptSession(event: string, session: Session, validate: boolean, expected?: Work, onPublished?: () => void): Promise<void> {
-    if (!this.active || (expected && !this.workIsCurrent(expected, false))) { onPublished?.(); return }
+    if (!this.workIsCurrent(expected ?? { generation: this.generation }, false)) { onPublished?.(); return }
     const release = this.beginAuthHandoff()
     const generation = this.nextGeneration(sameIdentity(this.snapshot, session))
     const work = sessionWork(generation, session)
@@ -815,7 +825,7 @@ export class SessionCoordinator {
   }
   private generationIsCurrent(generation: number): boolean { return this.active && generation === this.generation }
   private workIsCurrent(work: Work, requireSession = true): boolean {
-    if (!this.active || work.generation !== this.generation) return false
+    if (!this.active || this.leaving || work.generation !== this.generation) return false
     if (!work.userId) return true
     const session = this.snapshot.session
     if (!session) return !requireSession

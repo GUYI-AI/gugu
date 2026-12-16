@@ -151,3 +151,59 @@ it('stays signed out and clears the mirror again when main decided but could not
   // The second clear is queued behind the mirror's tail: it lands after the revoke is asked for.
   expect(announced(h.sequence)).toEqual(['prepare', 'persisted-removed', 'SIGNED_OUT', 'server-revoke', 'clear-mirror'])
 })
+
+// Review (round 8): a login has one sign-out decision. A second entry signing out (the account settings and the team
+// invitation both do) while main decides the first joins it — it does not run a sign-out of its own, whose refusal put
+// the old session back in the persisted copy for the next start to restore.
+it('joins a sign-out already being decided instead of running a second one', async () => {
+  let decide!: (decision: Decision) => void
+  const commit = vi.fn(() => new Promise<Decision>((resolve) => { decide = resolve }))
+  const h = harness({ commit })
+  await h.login(); h.sequence.length = 0
+  const first = h.coordinator.logout()
+  await vi.waitFor(() => expect(commit).toHaveBeenCalledOnce())
+  const second = h.coordinator.logout()
+  decide(decidedClean)
+  await expect(Promise.all([first, second])).resolves.toEqual([{ success: true }, { success: true }])
+  expect(commit).toHaveBeenCalledOnce()
+  expect(h.state.persisted).toBeNull()
+  expect(h.coordinator.getSnapshot()).toMatchObject({ status: 'anonymous', session: null })
+})
+
+// Review (round 8): the mirror's writes and main's decision go through one channel: a write sent before the decision
+// lands before it, so it cannot write the mirror back after main removed it.
+it('decides only after the mirror write sent before it has landed', async () => {
+  let landWrite!: () => void
+  const h = harness({ commit: async () => { h.sequence.push('main-commit'); return decidedClean } }, {
+    writeMirror: vi.fn(() => new Promise<void>((resolve) => { landWrite = () => { h.sequence.push('mirror-written'); resolve() } })),
+  })
+  void h.login()
+  await vi.waitFor(() => expect(landWrite).toBeTypeOf('function'))
+  h.sequence.length = 0
+  const out = h.coordinator.logout()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(h.sequence).not.toContain('main-commit')
+  landWrite()
+  await expect(out).resolves.toEqual({ success: true })
+  expect(h.sequence.indexOf('mirror-written')).toBeLessThan(h.sequence.indexOf('main-commit'))
+})
+
+// Review (round 8): no entry accepts a session while main decides the sign-out — the email-change confirmation hands its
+// session straight to the interactive accept, and that is refused like any other.
+it('accepts a session from no entry while main decides the sign-out', async () => {
+  let decide!: (decision: Decision) => void
+  const h = harness({ commit: () => new Promise<Decision>((resolve) => { decide = resolve }) })
+  await h.login(); h.sequence.length = 0
+  const persisted = vi.mocked(h.coordinator['deps'].commitPersistedSession)
+  persisted.mockClear()
+  const out = h.coordinator.logout()
+  await vi.waitFor(() => expect(decide).toBeTypeOf('function'))
+  const confirmed = { ...a, access_token: 'access-email-changed', refresh_token: 'refresh-email-changed' }
+  await h.coordinator.acceptInteractiveSession(h.coordinator.beginInteractiveLogin(), confirmed)
+  expect(persisted).not.toHaveBeenCalled()
+  expect(announced(h.sequence)).toEqual(['prepare', 'persisted-removed'])
+  decide(decidedClean)
+  await expect(out).resolves.toEqual({ success: true })
+  expect(h.state.persisted).toBeNull()
+  expect(h.coordinator.getSnapshot().session).toBeNull()
+})

@@ -28,18 +28,19 @@ export function signOutStored(dataDir: string): void {
 type AccountLock = { acquire(dataDir: string): boolean; release(): void }
 
 /**
- * Removes an account's sign-in in `dataDir` (`remove`) only if it is still the one that was decided on (`still`), judged
- * while holding the account's lock: a server or account process of the account holds it while it runs (and refuses it
- * here), so nothing renews or writes that sign-in between the check and the removal. False: it was not that one any more,
- * and nothing was removed. Every removal of a sign-in decided before the lock is taken goes through here.
+ * Changes an account's sign-in in `dataDir` (`change`) only if it is still as it was decided on (`still`), judged while
+ * holding the account's lock: a server or account process of the account holds it while it runs (and refuses it here),
+ * and every other writer of the sign-in comes through here too — a login publishing it, a logout, an uninstall or a
+ * sign-out process removing it — so none writes between another's check and its change. False: it was not as decided
+ * any more, and nothing was changed.
  */
-export function removeSignInUnderLock(dataDir: string, lock: AccountLock, still: () => boolean, remove: () => void): boolean {
+export function changeSignInUnderLock(dataDir: string, lock: AccountLock, still: () => boolean, change: () => void): boolean {
   // No directory, no sign-in stored in it.
   if (!storedPathPresent(dataDir)) return false
   if (!lock.acquire(dataDir)) throw new Error('The account is running, so its sign-in was not removed')
   try {
     if (!still()) return false
-    remove()
+    change()
     return true
   } finally {
     lock.release()
@@ -53,7 +54,7 @@ export function removeSignInUnderLock(dataDir: string, lock: AccountLock, still:
  * window finished the sign-out and signed in again, or replaced by a later sign-out — removes nothing.
  */
 export function signOutAlone(dataDir: string, generation: string, lock: AccountLock): void {
-  removeSignInUnderLock(dataDir, lock, () => ifPresent(() => fs.readFileSync(signOutRecordBeside(dataDir), 'utf8')) === generation, () => signOutStored(dataDir))
+  changeSignInUnderLock(dataDir, lock, () => ifPresent(() => fs.readFileSync(signOutRecordBeside(dataDir), 'utf8')) === generation, () => signOutStored(dataDir))
 }
 
 /**
