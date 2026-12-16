@@ -2,6 +2,7 @@ import { exec } from '@gugu/core/local/childProcess';
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
+import { canonicalPath } from '@gugu/session-core/files';
 import type { IDisposable, IInitializable } from '@gugu/session-shared';
 import { app, clipboard, dialog, shell } from 'electron';
 import { dialogWindowFor, getMainWindow } from '@main/app/window';
@@ -481,9 +482,10 @@ class AppService implements IInitializable, IDisposable {
     message: string;
     defaultPath?: string;
   }): Promise<string | undefined> {
+    // A picked folder enters here (a group mount, a project): hand it back in the canonical spelling the host writes projects in.
     // TEST-ONLY, env-gated (GUGU_SESSION_TEST_HOOKS=1): the folder a test names.
     if (process.env.GUGU_SESSION_TEST_HOOKS === '1' && process.env.GUGU_SELECT_DIRECTORY_PATH) {
-      return process.env.GUGU_SELECT_DIRECTORY_PATH;
+      return canonicalPath(process.env.GUGU_SELECT_DIRECTORY_PATH);
     }
     const result = await dialog.showOpenDialog(dialogWindowFor(getMainWindow())!, {
       title: args.title,
@@ -492,7 +494,7 @@ class AppService implements IInitializable, IDisposable {
       defaultPath: args.defaultPath,
     });
     if (result.canceled) return undefined;
-    return result.filePaths[0];
+    return canonicalPath(result.filePaths[0]);
   }
 
   async saveTextFile(args: {

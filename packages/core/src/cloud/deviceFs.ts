@@ -1,4 +1,5 @@
 import { homedir } from 'node:os'
+import { realpathSync } from 'node:fs'
 import { mkdir, readdir, stat } from 'node:fs/promises'
 import { basename, isAbsolute, resolve } from 'node:path'
 import type { DeviceRpcResponse } from './deviceRpcProtocol'
@@ -32,18 +33,23 @@ export async function listDeviceDirectory(
     return { error: { code: 'invalid_path', message: 'path is required' } }
   }
 
-  const home = (options?.homedir ?? homedir)()
-  const expanded = expandHome(rawPath, home)
-  const resolvedPath = isAbsolute(expanded) ? resolve(expanded) : resolve(home, expanded)
+  const namedHome = (options?.homedir ?? homedir)()
+  const expanded = expandHome(rawPath, namedHome)
+  const resolvedPath = isAbsolute(expanded) ? resolve(expanded) : resolve(namedHome, expanded)
 
   try {
     const dirStat = await stat(resolvedPath)
     if (!dirStat.isDirectory()) {
       return { error: { code: 'not_a_directory', message: `not a directory: ${resolvedPath}` } }
     }
+    // @@@canonical-path - the folder picked here becomes a group mount; agents in it run in a project whose path the host
+    // wrote canonical (session-core canonicalPath: a folder resolved whole, realpath.native). Hand back the same spelling,
+    // so a mount and its project are the same folder by plain equality. Home too, so the picker still shortens to ~.
+    const path = realpathSync.native(resolvedPath)
+    const home = realpathSync.native(namedHome)
 
     const showHidden = payload.show_hidden === true
-    const dirents = await readdir(resolvedPath, { withFileTypes: true })
+    const dirents = await readdir(path, { withFileTypes: true })
     const entries: DeviceFsEntry[] = []
     let truncated = false
     for (const dirent of dirents) {
@@ -55,7 +61,7 @@ export async function listDeviceDirectory(
       entries.push({ name: dirent.name, kind: direntKind(dirent) })
     }
 
-    const result: DeviceFsListResult = { path: resolvedPath, entries, home }
+    const result: DeviceFsListResult = { path, entries, home }
     if (truncated) {
       return {
         result,
