@@ -6,10 +6,11 @@
  * it (version, resume point; anything off means a fold from the start) and writes the next one atomically. A
  * checkpoint is derived data: deleting one only costs the next open a whole fold, on that thread.
  */
-import { rm } from 'node:fs/promises';
+import { rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { sessionDataDir } from '@main/db/session-data-dir';
+import { log } from '@main/lib/logger';
 import { SESSION_ARCHIVE_DIR } from '../../../../../shared/session-layout';
 
 /** 存档目录名。放在这个账号的会话数据目录下（session-data-dir.ts），与用户的项目目录无关。 */
@@ -53,13 +54,26 @@ export function timelineTurnsDir(sessionId: string): string | null {
   return folder && join(folder, 'turns');
 }
 
-/** The checkpoint and stored turns a build before the folder per session left beside it: derived, so removed. */
+/**
+ * The checkpoint and stored turns a build before the folder per session left beside it: derived, so removed. A shared
+ * session store split into accounts (`session-data-dir.ts`) brings them along into the account's directory, and they
+ * go the first time the session folds. Each removal is logged: the session then folds from the start.
+ */
 const flatRetired = new Set<string>();
 export function retireFlatArchive(sessionId: string): Promise<void> {
   const folder = folderFor(sessionId);
   if (!folder || flatRetired.has(sessionId)) return Promise.resolve();
   flatRetired.add(sessionId);
-  return Promise.all([rm(`${folder}.json`, { force: true }), rm(`${folder}.turns`, { recursive: true, force: true })]).then(() => undefined, () => undefined);
+  const flat = [`${folder}.json`, `${folder}.turns`];
+  return Promise.all(flat.map((path) => stat(path).then(() => true, () => false))).then(async (present) => {
+    const found = flat.filter((_, index) => present[index]);
+    if (found.length > 0) {
+      log.info('Removing a timeline checkpoint a build before the folder per session left: derived data, the session folds from the start', { sessionId, paths: found });
+    }
+    await Promise.all([rm(flat[0]!, { force: true }), rm(flat[1]!, { recursive: true, force: true })]);
+  }).catch((error: unknown) => {
+    log.warn('A timeline checkpoint a build before the folder per session left could not be removed', { sessionId, error: String(error) });
+  });
 }
 
 export async function dropTimelineArchive(sessionId: string): Promise<void> {
