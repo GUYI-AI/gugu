@@ -609,7 +609,7 @@ describe('HostDependencyManager probe env (#6186)', () => {
 
   it('hands the installer the same env, so the new binary is checked the way it will run', async () => {
     const ctx = versionCtx(true);
-    const run = vi.fn(async () => err({ type: 'command-failed' as const, message: 'stop here', output: '' }));
+    const run = vi.fn(async () => err({ type: 'command-failed' as const, message: 'stop here', cause: 'stop here', output: '' }));
     const manager = new HostDependencyManager(ctx, {
       platform: 'linux',
       dependencies: [{
