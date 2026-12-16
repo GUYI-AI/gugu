@@ -70,6 +70,24 @@ afterEach(() => harness.cleanup());
 const modes = () => ipc.browser.layoutPage.mock.calls.map(([args]) => (args as { mode: string }).mode);
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
 
+// Sample at the first frame after the actual removal, even if the keyboard command returns later.
+// A closing popup can already be out of the hit test while its exit transition keeps it mounted.
+async function modeAfterRemoval(cover: Element) {
+  await new Promise<void>((resolve) => {
+    const watch = new MutationObserver(() => {
+      if (cover.isConnected) return;
+      watch.disconnect();
+      resolve();
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+  });
+  await nextFrame();
+  return modes().at(-1);
+}
+
+// Thirty scroll frames can span more than three 250 ms busy windows on a loaded runner.
+const lookBudget = (startedAt: number) => Math.ceil((performance.now() - startedAt) / 250) + 1;
+
 async function emitPage(browserId: string, type: BrowserPageEventType, detail: Record<string, unknown> = {}) {
   await act(async () => {
     for (const listener of ipc.listeners.get(browserPageEventChannel) ?? []) listener({ browserId, type, detail, state: blank });
@@ -142,11 +160,12 @@ it('does not hit-test a page on screen while nothing changes', async () => {
   await nextFrame();
   await new Promise((resolve) => setTimeout(resolve, 300));
   hits.mockClear();
+  const startedAt = performance.now();
   for (let i = 1; i <= 30; i++) {
     chat.scrollTop = i * 10;
     await nextFrame();
   }
-  expect(hits.mock.calls.length).toBeLessThanOrEqual(3 * 24);
+  expect(hits.mock.calls.length).toBeLessThanOrEqual(lookBudget(startedAt) * 24);
   chat.remove();
 
   // A menu hung on body is looked at in the next frame.
@@ -165,10 +184,10 @@ it('does not hit-test a page on screen while nothing changes', async () => {
   nested.innerHTML = '<div><div data-slot="dropdown-menu-content" style="position:fixed;inset:100px;background:#000"></div></div>';
   portal.append(nested);
   await until('the nested menu over the page is reported', () => modes().at(-1) === 'occluded');
-  nested.firstElementChild!.remove();
-  const closedAt = performance.now();
-  await until('the page shows again after the nested menu closes', () => modes().at(-1) === 'shown');
-  expect(performance.now() - closedAt).toBeLessThan(150);
+  const menuLayer = nested.firstElementChild!;
+  const restored = modeAfterRemoval(menuLayer);
+  menuLayer.remove();
+  expect(await restored).toBe('shown');
   portal.remove();
 });
 
@@ -208,22 +227,18 @@ it('gives the page back in the next frames when a desktop popover closes on Esca
     </div>
     <Popover.Root defaultOpen>
       <Popover.Trigger style={{ position: 'fixed', left: 100, top: 40, height: 30 }}>open</Popover.Trigger>
-      <Popover.Portal><Popover.Positioner side="bottom" sideOffset={6}>
+      {/* Keep the portal inside a stable container so removing a direct child of body cannot wake the watcher. */}
+      <Popover.Portal container={harness.container}><Popover.Positioner side="bottom" sideOffset={6}>
         <Popover.Popup style={{ width: 200, height: 160, background: '#000' }}>menu</Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>
   </>);
   await until('the popover over the page is reported', () => modes().at(-1) === 'occluded');
-  let removedAt = 0;
-  const gone = new MutationObserver(() => {
-    if (!removedAt && !document.querySelector('[data-slot="popover-popup"]')) removedAt = performance.now();
-  });
-  gone.observe(document.body, { subtree: true, childList: true });
+  const popup = document.querySelector('[data-slot="popover-popup"]')!;
+  expect(popup).not.toBeNull();
+  const restored = modeAfterRemoval(popup);
   await userEvent.keyboard('{Escape}');
-  await until('the page shows again after the popover closes', () => modes().at(-1) === 'shown');
-  gone.disconnect();
-  expect(removedAt).toBeGreaterThan(0);
-  expect(performance.now() - removedAt).toBeLessThan(100);
+  expect(await restored).toBe('shown');
 });
 
 // An App page opened in a Sheet is drawn in its own layer above the Sheet's shell and backdrop: those overlay popups only
@@ -315,8 +330,7 @@ it('does not hit-test a page per scroll while a scroll moves it with nothing ove
     scroller.scrollTop = i * 2;
     await nextFrame();
   }
-  const looks = Math.ceil((performance.now() - startedAt) / 250) + 1;
-  expect(hits.mock.calls.length).toBeLessThanOrEqual(looks * 24);
+  expect(hits.mock.calls.length).toBeLessThanOrEqual(lookBudget(startedAt) * 24);
   expect(modes().at(-1)).toBe('shown');
 });
 
@@ -339,15 +353,14 @@ it('reports a still page occluded in the frame a scroll carries a marked overlay
   await new Promise((resolve) => setTimeout(resolve, 300));
   const carrier = harness.container.querySelector<HTMLElement>('[data-testid="carrier"]')!;
   const carried = harness.container.querySelector<HTMLElement>('[data-testid="carried"]')!;
-  let overAt = 0;
-  for (let i = 1; i <= 20 && !overAt; i++) {
+  let over = false;
+  for (let i = 1; i <= 20 && !over; i++) {
     carrier.scrollTop = i * 20;
-    if (carried.getBoundingClientRect().top < 600) overAt = performance.now();
+    over = carried.getBoundingClientRect().top < 600;
     await nextFrame();
   }
-  expect(overAt).toBeGreaterThan(0);
-  await until('the carried overlay over the page is reported', () => modes().at(-1) === 'occluded');
-  expect(performance.now() - overAt).toBeLessThan(60);
+  expect(over).toBe(true);
+  expect(modes().at(-1)).toBe('occluded');
 });
 
 // A Sheet's own backdrop (marked: it wakes a look) lies under the App page it holds, over the whole window: a scroll
@@ -374,8 +387,7 @@ it('does not hit-test a page per scroll beside it while its own Sheet backdrop l
     beside.scrollTop = i * 10;
     await nextFrame();
   }
-  const looks = Math.ceil((performance.now() - startedAt) / 250) + 1;
-  expect(hits.mock.calls.length).toBeLessThanOrEqual(looks * 24 + 30);
+  expect(hits.mock.calls.length).toBeLessThanOrEqual(lookBudget(startedAt) * 24 + 30);
   expect(modes().at(-1)).toBe('shown');
 });
 
@@ -402,9 +414,8 @@ it('reports a still page occluded in the frame a grazing marked overlay scrolls 
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(modes().at(-1)).toBe('shown');
   carrier.scrollTop = 152;
-  const overAt = performance.now();
-  await until('the overlay scrolled over the page is reported', () => modes().at(-1) === 'occluded');
-  expect(performance.now() - overAt).toBeLessThan(60);
+  await nextFrame();
+  expect(modes().at(-1)).toBe('occluded');
 });
 
 // Known limit: a marked element drawn under the page whose unmarked child is raised over it (away from the one point
