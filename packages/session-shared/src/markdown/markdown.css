@@ -260,6 +260,9 @@
 
 /* ── transcript (session-chat-ui html blocks; the font comes inline from the chat theme) ── */
 .gg-md--transcript { display: flow-root; }
+/* The next group continues this paragraph. Its block box already contributes one selected newline.
+   Ending a block-level p here would make the browser insert a second one in the native selection. */
+[data-paragraph-continues] .gg-md--transcript > p:last-child { display: inline; }
 /* 转录里的链接跟会话主题的链接色走:用户气泡把它设成气泡字色,反色气泡上不再是蓝字压黑底。 */
 .gg-md--transcript { --md-link: var(--chat-link, var(--text-link)); }
 /* 序号画在列表盒子外面(outside),而转录的每一行在内容列的左缘裁切(行的 paint containment):

@@ -84,7 +84,8 @@ export function layoutBlockStack(
   // Margins are fetched per-block (not per-kind) so prose can vary by variant.
   // All block defs declare margin — no fallback needed.
   const gapFn = (idx: number): number => {
-    if (isCollapsed(blocks[idx].id)) return 0;
+    const block = blocks[idx];
+    if (isCollapsed(block.id) || (block.kind === 'html' && block.continuation)) return 0;
     let prevBlock: Block | null = null;
     for (let j = idx - 1; j >= 0; j--) {
       if (!isCollapsed(blocks[j].id)) {

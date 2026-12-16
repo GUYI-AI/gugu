@@ -21,6 +21,8 @@ export type HtmlBlock = {
   html: string;
   /** What a reader sees, for screen readers and find-in-transcript. */
   text: string;
+  /** Continues the previous paragraph after a hard break while streaming. */
+  continuation?: boolean;
   /** A literal `**` is still waiting for its closing pair (streaming holds the block back). */
   pendingStrong?: boolean;
   /** Headings read as body text (reasoning rows). */
