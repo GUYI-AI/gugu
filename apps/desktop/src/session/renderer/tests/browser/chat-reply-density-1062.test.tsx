@@ -61,16 +61,14 @@ it.each([false, true])('does not create a quote from author or preview text with
   expect(popup()).toBeNull()
 })
 
-it('opens a phone quote on tap without jumping, then lets its preview jump to the source', async () => {
-  const v = await mount(true, true)
+it.each([false, true])('goes to the source on one phone tap, with no preview and no inline quote (group=%s)', async (group) => {
+  const v = await mount(group, true)
   expect(popup()).toBeNull()
+  expect(v.bubble.textContent).not.toContain('Original question')
   await act(async () => { v.jump!.click() })
-  await until('phone tap opens the source preview', () => !!popup())
-  expect(jumps).toEqual([])
-  expect(popup()!.textContent).toContain('Original question')
-  const source = popup()!.querySelector<HTMLElement>('[title]')!
-  await act(async () => { source.click() })
   expect(jumps).toEqual(['question'])
+  expect(popup()).toBeNull()
+  expect(v.bubble.textContent).not.toContain('Original question')
 })
 
 it.each([false, true])('keeps a selected excerpt and its jump inside the disclosed source (group=%s)', async (group) => {
