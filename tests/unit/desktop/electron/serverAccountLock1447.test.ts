@@ -135,7 +135,7 @@ it('takes over a stale account lock without touching another live account or its
   release = () => app.releaseSingleInstanceLock()
   expect(app.requestSingleInstanceLock()).toBe(true)
   // Held: its own directory claims the same lock again (the desktop account process holds it before its server starts);
-  // another directory is refused.
+  // account A is refused because its lock is already held outside this process's lock table.
   expect(app.requestSingleInstanceLock()).toBe(true)
   expect(holdAccountLock(accountA)).toBe(false)
   expect(fs.readFileSync(lockA, 'utf8')).toBe(String(process.pid))

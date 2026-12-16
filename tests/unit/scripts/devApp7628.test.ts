@@ -20,7 +20,8 @@ function fixture(name = 'gugu') {
 const fs = require('node:fs')
 fs.writeFileSync(process.env.GUGU_LAUNCH_CAPTURE, JSON.stringify({
   args: process.argv.slice(2), home: process.env.GUGU_HOME,
-  userData: process.env.GUGU_USER_DATA_DIR, electronAsNode: process.env.ELECTRON_RUN_AS_NODE
+  userData: process.env.GUGU_USER_DATA_DIR, electronAsNode: process.env.ELECTRON_RUN_AS_NODE,
+  account: process.env.GUGU_SERVER_ACCOUNT, hostData: process.env.GUGU_TASK_HOST_USER_DATA
 }))
 process.exit(Number(process.env.GUGU_STUB_EXIT || 0))
 `, { mode: 0o755 })
@@ -72,6 +73,16 @@ describe('public development entry point', () => {
     expect(rig.captured()).toEqual({
       args: ['dev:web'], home: '/isolated/home', userData: '/isolated/user-data',
     })
+  })
+
+  it('starts the web host without an inherited account or session directory', () => {
+    const rig = fixture()
+    expect(rig.run(['--web'], {
+      GUGU_SERVER_ACCOUNT: 'A', GUGU_TASK_HOST_USER_DATA: '/daily/user-data/accounts/A',
+    }).status).toBe(0)
+    const child = rig.captured()
+    expect(child).not.toHaveProperty('account')
+    expect(child).not.toHaveProperty('hostData')
   })
 
   it('rejects other repositories before launching pnpm', () => {

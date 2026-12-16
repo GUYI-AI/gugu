@@ -247,8 +247,15 @@ it('opens no session data in a window whose accounts run in their own processes'
   state.userData = join(state.root, 'accounts', 'A');
   vi.resetModules();
   const own = await import('./session-data-dir');
-  own.setAccountDirectoryLock(() => true);
-  expect(own.sessionDataDir()).toBe(join(state.root, 'accounts', 'A'));
+  const { holdDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
+  mkdirSync(state.userData, { recursive: true });
+  expect(holdDirectory(state.userData)).toBe(true);
+  try {
+    const take = vi.fn(holdDirectory);
+    own.setAccountDirectoryLock(take);
+    expect(own.sessionDataDir()).toBe(state.userData);
+    expect(take).toHaveBeenCalledWith(state.userData);
+  } finally { releaseHeldDirectories(); }
 });
 
 it('resumes the prepared split after publishing one account even when the runtime owner changes', async () => {
@@ -420,4 +427,21 @@ it('takes the lock on the signed-out directory too', async () => {
   try {
     await expect(open(null)).rejects.toThrow(/open in another process/);
   } finally { other.release(); }
+});
+
+it('refuses a directly launched web host with an inherited account while its directory is locked', async () => {
+  const dir = join(state.root, 'accounts', 'A');
+  vi.stubEnv('GUGU_TASK_HOST_USER_DATA', dir);
+  vi.resetModules();
+  const { app } = await import('../../headless/electron-shim');
+  state.userData = app.getPath('userData');
+  expect(state.userData).toBe(dir);
+  const { AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
+  const account = new AccountInstanceLock();
+  expect(account.acquire(dir)).toBe(true);
+  try {
+    await expect(served('A', 'desktop')).rejects.toThrow(/open in another process/);
+  } finally { account.release(); }
+  expect(await served('A', 'desktop')).toBe(dir);
+  expect(account.acquire(dir)).toBe(false);
 });
