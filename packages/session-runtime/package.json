@@ -2,7 +2,7 @@
   "name": "@gugu/session-runtime",
   "version": "1.0.0",
   "description": "Runtime implementations for 咕咕 agents",
-  "license": "SEE LICENSE IN ../../LICENSE",
+  "license": "Apache-2.0",
   "author": "Gugu",
   "type": "module",
   "sideEffects": false,

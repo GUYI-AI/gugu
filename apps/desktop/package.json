@@ -1,6 +1,7 @@
 {
   "name": "@gugu/desktop",
   "private": true,
+  "license": "Apache-2.0",
   "dependencies": {
     "@aiden0z/pptx-renderer": "1.2.4",
     "@assistant-ui/core": "0.3.17",

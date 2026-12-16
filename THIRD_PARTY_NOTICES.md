@@ -1,7 +1,7 @@
 # Third-Party Notices
 
 Gugu includes source code derived from third-party open-source projects. Those
-portions remain under their original licenses, as stated in `LICENSE`.
+portions, dependencies, patches and bundled tools retain their own licenses.
 
 ## emdash
 
@@ -569,7 +569,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 
 - Project: OpenMausBot — https://github.com/milind-soni/OpenMausBot, commit `c92fe04905bc91ab85f3ff93358b9b59d2ce1304`
 - Copyright 2026 Milind Soni and OpenMausBot contributors
-- License: Apache License 2.0 — full text in `LICENSE-APACHE-2.0`
+- License: Apache License 2.0 — full text in [LICENSE](LICENSE)
 - Used in: the Grok Bot skill and connector import. Adapted from `shared/grok-import.ts` and its test into
   `apps/desktop/src/session/shared/core/session-import/grok-export.ts` and `grok-export.test.ts`: only a Bot's skills and
   connected apps are read, and text is scrubbed with Gugu's own redactor.
@@ -614,3 +614,13 @@ SOFTWARE.
 - Sources: [Microsoft Fluent animated emoji](https://github.com/microsoft/fluentui-emoji-animated/tree/daa0365c09795789ed2bc6e8b228c97736cb6669) and [Microsoft Fluent 3D emoji](https://github.com/microsoft/fluentui-emoji/tree/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc) for static-only glyphs. Both carry the same MIT notice.
 - Gugu bundles a curated set of resized static and animated WebP files derived from those assets.
 - MIT license and copyright: [public/licenses/fluent-emoji.MIT.txt](public/licenses/fluent-emoji.MIT.txt), included with the packaged renderer.
+
+## sharp and libvips
+
+The headless server uses [sharp](https://github.com/lovell/sharp) (Apache-2.0)
+for image previews. Its native module dynamically links to the unmodified
+[libvips](https://github.com/libvips/libvips) shared library distributed with
+the server under [LGPL-3.0-or-later](https://spdx.org/licenses/LGPL-3.0-or-later.html).
+The platform package under `app/node_modules/@img/` lists the bundled libraries
+and their licenses in its README. See [sharp-libvips](https://github.com/lovell/sharp-libvips)
+for the build scripts and source references.

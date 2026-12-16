@@ -9,3 +9,5 @@
 4. 向 `dev` 提交 PR，说明改了什么，以及如何验证。
 
 上架 App 请按[市场投稿指南](https://github.com/GUYI-AI/gugu-apps#publish-a-local-app)操作。
+
+根据 [Apache License 2.0](LICENSE) 第 5 条，除非你明确另有声明，你为纳入咕咕而主动提交的贡献也适用该许可。另行签订的贡献协议仍然有效。

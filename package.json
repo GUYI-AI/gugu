@@ -4,7 +4,7 @@
   "version": "0.3.16",
   "description": "Gugu desktop chat client",
   "author": "Gugu",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "Apache-2.0",
   "private": true,
   "packageManager": "pnpm@10.28.2",
   "engines": {

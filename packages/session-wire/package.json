@@ -2,7 +2,7 @@
   "name": "@gugu/session-wire",
   "version": "1.0.0",
   "description": "Transport-agnostic live model and mutation primitives for 咕咕",
-  "license": "SEE LICENSE IN ../../LICENSE",
+  "license": "Apache-2.0",
   "author": "Gugu",
   "type": "module",
   "sideEffects": [

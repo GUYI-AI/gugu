@@ -9,3 +9,5 @@
 4. Open a pull request targeting `dev`. Describe the change and how you tested it.
 
 To publish an App, follow the [market submission guide](https://github.com/GUYI-AI/gugu-apps#publish-a-local-app).
+
+Under section 5 of the [Apache License 2.0](LICENSE), contributions you intentionally submit for inclusion in Gugu are licensed on the same terms unless you explicitly state otherwise. Any separate contribution agreement remains in effect.
