@@ -1,5 +1,5 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { agentOwnerUserId, agentsFile, readDeviceRuntimeOwner, type LocalAgentRecord } from '@gugu/core';
 import { SESSIONPAGE_SESSION_CACHE_KEY } from '@main/core/sessionpage/sessionpage-session-agent';
@@ -49,11 +49,10 @@ export function setAccountDirectoryLock(take: (dir: string) => boolean, release:
 /** Where the window makes an account's session directory: under its root's lock, after whatever the root kept shared
  * was split per account (or that split resumed). Returns the directory. */
 export function makeAccountDirectory(root: string, accountId: string | null): string {
-  hold(root);
+  holdRoot(root);
   if (accountId) upgradeSharedSessions(root, accountId);
-  const dir = sessionDataDirFor(root, accountId);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  return dir;
+  mkdirSync(sessionDataDirFor(root, accountId), { recursive: true, mode: 0o700 });
+  return accountDirectory(root, accountId);
 }
 
 /** The account whose session data this process opened; null when no account has signed in on this machine yet. */
@@ -80,6 +79,23 @@ function hold(dir: string): void {
   if (!takeAccountDirectory(dir)) throw new Error('These sessions are open in another process (an account process or another window); they open in one process at a time');
 }
 
+/** A root of session data, held. No root is an account's own directory: taking one as a root would split that
+ * account's sessions into a directory nested in it (session-layout.ts refuseAccountDirAsUserData). Every path that takes
+ * a root comes here: the window opening its sessions, the window making an account's directory for its process, a server. */
+function holdRoot(root: string): void {
+  refuseAccountDirAsUserData(root);
+  hold(root);
+}
+
+/** An account's directory under root as it is on disk: a directory of its own, not a link, where the layout puts it.
+ * Sessions are never moved through a link into another account's directory. */
+function accountDirectory(root: string, accountId: string | null): string {
+  const dir = sessionDataDirFor(root, accountId);
+  if (!lstatSync(dir).isDirectory()) throw new Error(`An account's session directory is a directory of its own, not a link: ${dir}`);
+  if (realpathSync(dir) !== join(realpathSync(root), 'accounts', basename(dir))) throw new Error(`An account's session directory lies under its root, not elsewhere: ${dir}`);
+  return dir;
+}
+
 function locate(userData: string): { accountId: string | null; dir: string } {
   const served = process.env.GUGU_SERVER_ACCOUNT;
   if (served) {
@@ -90,10 +106,8 @@ function locate(userData: string): { accountId: string | null; dir: string } {
       if (existsSync(join(dirname(dirname(userData)), '.session-upgrade'))) throw new Error(`The sessions of ${userData} are still being split; the window finishes that first`);
       return { accountId: served, dir: userData };
     }
-    refuseAccountDirAsUserData(userData);
     return { accountId: served, dir: returnRootSessions(userData, served) };
   }
-  refuseAccountDirAsUserData(userData);
   if (accountProcessModeOn()) throw new Error('This window runs its accounts in their own processes and opens no session data of its own');
   const accountId = readDeviceRuntimeOwner();
   return { accountId, dir: makeAccountDirectory(userData, accountId) };
@@ -142,9 +156,10 @@ const holdsSessions = (dir: string) => data.some(name => existsSync(join(dir, na
 
 /** An account's directory the upgrade moves into: made here unless something else made it already, then held by this
  * process. One that holds session data of its own is never moved into. */
-function takeTarget(target: string): void {
+function takeTarget(root: string, account: string): void {
+  const target = sessionDataDirFor(root, account);
   try { mkdirSync(target, { mode: 0o700 }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-  holdTarget(target);
+  holdTarget(accountDirectory(root, account));
   if (holdsSessions(target)) throw new Error(`Session upgrade target already contains data: ${target}`);
 }
 
@@ -158,7 +173,7 @@ function prepare(root: string, staging: string, current: string): Omit<Plan, 'fi
     // Every target is judged before any is made, then each is made and held before anything is copied or moved.
     for (const target of targets) if (holdsSessions(target)) throw new Error(`Session upgrade target already contains data: ${target}`);
     mkdirSync(dirname(targets[0]), { recursive: true, mode: 0o700 });
-    for (const target of targets) takeTarget(target);
+    for (const account of accounts) takeTarget(root, account);
     for (const account of accounts) mkdirSync(sessionDataDirFor(staging, account), { recursive: true });
     const plan = { accounts, single, unassigned: 0 };
     // A single recorded account keeps the whole store, including sessions that predate roster bindings.
@@ -206,7 +221,7 @@ function moveOnce(from: string, to: string) {
 // under way is the plan alone, never whether a directory exists. The targets are held only while the split moves into
 // them: the process that opens one (this window, or an account's own process) takes it then.
 function upgradeSharedSessions(root: string, current: string) {
-  hold(root);
+  holdRoot(root);
   try { split(root, current); } finally { for (const target of upgradeTargets.splice(0)) releaseAccountDirectory!(target); }
 }
 
@@ -235,21 +250,22 @@ function split(root: string, current: string) {
   const { single } = plan;
   // Made and held before the plan was written, and held again by whichever process resumes it.
   for (const account of plan.accounts) {
-    const target = sessionDataDirFor(root, account);
-    mkdirSync(target, { recursive: true, mode: 0o700 });
-    holdTarget(target);
+    mkdirSync(sessionDataDirFor(root, account), { recursive: true, mode: 0o700 });
+    holdTarget(accountDirectory(root, account));
   }
-  // A single account takes the shared files themselves; otherwise they go to the backup and each account its copies.
-  const destination = single ? sessionDataDirFor(pending, plan.accounts[0]) : pending;
-  for (const name of plan.files) {
-    if (!data.includes(name)) throw new Error('Invalid session upgrade plan');
-    if (single && !existsSync(destination)) break; // Already moved into the account before an interruption.
-    moveOnce(join(root, name), join(destination, name));
-  }
+  // What the plan prepared for each account goes into it (a plan written by an earlier build may also hold a single
+  // account's shared files there). Then each shared file goes where the plan says: a single account takes the files
+  // themselves, otherwise they go to the backup. Every move is judged file by file: moved if its source is there,
+  // passed if only its destination is.
   for (const account of plan.accounts) {
     const prepared = sessionDataDirFor(pending, account);
     if (!existsSync(prepared)) continue;
     for (const name of readdirSync(prepared)) moveOnce(join(prepared, name), join(sessionDataDirFor(root, account), name));
+  }
+  const destination = single ? sessionDataDirFor(root, plan.accounts[0]) : pending;
+  for (const name of plan.files) {
+    if (!data.includes(name)) throw new Error('Invalid session upgrade plan');
+    moveOnce(join(root, name), join(destination, name));
   }
   renameSync(pending, backup);
   log.info('Session upgrade completed', { accounts: plan.accounts.length, unassigned: plan.unassigned, backup });
@@ -260,13 +276,13 @@ function split(root: string, current: string) {
 // root's files go to a backup that nothing reads, so the next boot finds nothing to merge. Each step can rerun after an
 // interruption: the merge adds only sessions the account lacks, and the database file moves last.
 function returnRootSessions(root: string, account: string): string {
-  hold(root);
+  holdRoot(root);
   const target = sessionDataDirFor(root, account);
   // A split under way (its plan is there) resumes; an account directory without sessions of its own (none yet, or only
   // what an interrupted split made) still has the split to come. Only an account that has its sessions takes the
   // root's as what one build left there. Never judged by whether the directory exists.
   if (existsSync(join(root, '.session-upgrade')) || !holdsSessions(target)) return makeAccountDirectory(root, account);
-  hold(target);
+  hold(accountDirectory(root, account));
   const present = data.filter(name => existsSync(join(root, name)));
   if (!present.length) return target;
   const names = databases.filter(name => existsSync(join(root, name)));

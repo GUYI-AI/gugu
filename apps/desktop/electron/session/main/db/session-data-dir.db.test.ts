@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -538,6 +538,62 @@ it('splits again after an interruption left account directories without sessions
   expect(existsSync(join(state.root, 'accounts', 'A', 'gugu4.db'))).toBe(false);
   expect(await boot(await served('A'))).toEqual(['a']);
   expect(existsSync(join(state.root, 'legacy-session-data'))).toBe(true);
+});
+
+// Review (round 14, P2-6 round 4): a single account's split moves its files one by one into the directory it holds.
+// Killed after the first or the second file, the next start goes on file by file from the plan: a file still at the
+// root moves, a file already in the account is passed. It never reads progress off whether a directory exists.
+for (const [moved, next] of [[1, 'gugu4.db.session-search.sqlite'], [2, 'session-journal']] as const) {
+  it(`finishes a single account's split interrupted after ${moved} of its files moved`, async () => {
+    legacy(['a'], [['a', 'A']]);
+    const dir = join(state.root, 'accounts', 'A');
+    state.fail = join(dir, next);
+    await expect(open('A')).rejects.toThrow('interrupted');
+    state.fail = '';
+    expect(existsSync(join(state.root, '.session-upgrade'))).toBe(true);
+    expect(await boot(await open('A'))).toEqual(['a']);
+    expect(existsSync(join(state.root, '.session-upgrade'))).toBe(false);
+    expect(readdirSync(join(dir, 'session-journal')).sort()).toEqual(['a.jsonl', 'running']);
+  });
+}
+
+// Review (round 14, P2-6 round 4): the window whose accounts run in their own processes makes an account's directory
+// without opening session data of its own. Started on an account's directory as its userData, it splits nothing into
+// that directory: the root check is the one every path that takes a root goes through.
+it('makes no account directory for an account process inside another account\'s directory', async () => {
+  const dir = join(state.root, 'accounts', 'A');
+  mkdirSync(dir, { recursive: true });
+  const live = new Database(join(dir, 'gugu4.db'));
+  await initializeDatabase(live);
+  live.exec("INSERT INTO projects (id, name, path) VALUES ('p', 'P', '/repo'); INSERT INTO sessions (id, project_id, provider) VALUES ('x', 'p', 'claude')");
+  live.close();
+  vi.resetModules();
+  const host = await import('./session-data-dir');
+  const { holdDirectory, releaseDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
+  windowLock = { release: releaseHeldDirectories };
+  host.setAccountDirectoryLock(holdDirectory, releaseDirectory);
+  expect(() => host.makeAccountDirectory(dir, 'A')).toThrow('is an account\'s session directory');
+  expect(readdirSync(dir).filter(name => name === 'accounts' || name.startsWith('.session-upgrade') || name.startsWith('.preparing-sessions-'))).toEqual([]);
+  expect(await boot(dir)).toEqual(['x']);
+});
+
+// Review (round 14, P2-6 round 4): an account's directory that is a link (to another account's directory, or to
+// nothing) is refused before anything is held or moved; the shared sessions stay where they were.
+it('moves no sessions through an account directory that is a link', async () => {
+  legacy(['a'], [['a', 'A']]);
+  const other = join(state.root, 'accounts', 'B');
+  mkdirSync(other, { recursive: true });
+  symlinkSync(other, join(state.root, 'accounts', 'A'));
+  await expect(open('A')).rejects.toThrow('not a link');
+  expect(readdirSync(other)).toEqual([]);
+  expect(existsSync(join(state.root, 'gugu4.db'))).toBe(true);
+  expect(existsSync(join(state.root, '.session-upgrade'))).toBe(false);
+  rmSync(join(state.root, 'accounts', 'A'));
+  symlinkSync(join(state.root, 'nowhere'), join(state.root, 'accounts', 'A'));
+  await expect(open('A')).rejects.toThrow('not a link');
+  expect(existsSync(join(state.root, 'nowhere'))).toBe(false);
+  rmSync(join(state.root, 'accounts', 'A'));
+  expect(await boot(await open('A'))).toEqual(['a']);
 });
 
 // Review (round 14, P2-6 round 3): a host serving one account never writes in another account's directory.
