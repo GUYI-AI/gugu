@@ -52,6 +52,8 @@ type PickerSelection = {
 
 type MemberPickerProps = PickerSelection & {
   title: string
+  /** A phone bottom sheet supplies its shared title row; other pickers keep the page header. */
+  heading?: ReactNode
   confirmLabel: (count: number) => string
   onClose: () => void
   initialSelectedIds?: readonly string[]
@@ -77,7 +79,7 @@ type MemberPickerProps = PickerSelection & {
   phoneCreateGroup?: boolean
 }
 
-export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false, phoneCreateGroup = false }: MemberPickerProps) {
+export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false, phoneCreateGroup = false }: MemberPickerProps) {
   usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
@@ -304,7 +306,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   )
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="member-picker" data-phone-group-members={mobile && phoneCreateGroup || undefined} data-picker-empty={showEmpty ? '' : undefined}>
-      <MemberPickerHeader title={title} mobile={mobile} phoneCreateGroup={phoneCreateGroup} back={backButton} close={closeButton} />
+      {heading ?? <MemberPickerHeader title={title} mobile={mobile} phoneCreateGroup={phoneCreateGroup} back={backButton} close={closeButton} />}
       {pickerBody()}
       {footer}
       {showEmpty ? null : mobile ? <div className="flex shrink-0 gap-2 border-t border-[var(--border-subtle)] !px-3 !py-2">{confirmButton()}</div>

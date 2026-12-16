@@ -4,61 +4,44 @@
   --font-title: .9375rem;
   --lh-title: 1.25rem;
   --font-weight-semibold: 600;
-  --icon-md: 22px;
-  --icon-lg: 22px;
-  --room-trailing: 44px;
-  height: auto;
-  min-height: 60px;
-  padding: 8px 12px;
+  --room-trailing: var(--phone-header-hit-size);
+  block-size: var(--phone-header-height);
+  min-block-size: var(--phone-header-height);
+  padding: var(--phone-header-inset) 12px;
   border: 0;
   gap: 8px;
-  grid-template-columns: minmax(44px, 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
+  grid-template-columns: minmax(var(--phone-header-hit-size), 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
 }
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has(.gg-room-create) {
-  --room-trailing: 92px;
+  --room-trailing: calc(2 * var(--phone-header-hit-size));
   --room-chip-gap: 4px;
-  --room-chip-padding-end: 4px;
   padding-inline: 8px;
   gap: 4px;
 }
 [data-phone-chat-surface] [data-chat-area-header] .gg-pane-heading { min-width: 0; }
 [data-phone-chat-surface] [data-chat-area-header] .gg-pane-heading-copy { align-items: center; }
 [data-phone-chat-surface] [data-chat-area-header] .gg-pane-title { overflow: visible; max-width: 100%; }
-[data-phone-chat-surface] [data-chat-area-header] :is(.gg-room-chip, [data-slot='icon-button']) {
-  color: var(--fg);
-  border-radius: 100px;
-  background: color-mix(in oklab, var(--card) 80%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4);
-  backdrop-filter: blur(20px) saturate(1.4);
-  --room-chrome-highlight: color-mix(in oklab, var(--color-white) 40%, transparent);
-  box-shadow: var(--shadow-lift), inset 0 1px 0 var(--room-chrome-highlight), inset 0 -1px 0 var(--border);
-}
-[data-theme='dark'] [data-phone-chat-surface] [data-chat-area-header] :is(.gg-room-chip, [data-slot='icon-button']) {
-  --room-chrome-highlight: color-mix(in oklab, var(--color-white) 8%, transparent);
-}
-/* F35/F38 use foreground on chat header icons; the draft dock controls stay muted. */
+[data-phone-chat-surface] [data-chat-area-header] > .gg-pane-actions { gap: 0; }
+[data-phone-chat-surface] [data-chat-area-header] .gg-icon-btn,
+[data-phone-chat-surface] [data-chat-area-header] .gg-room-chip { color: var(--fg); }
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-chat-area-header] .gg-icon-btn[data-slot='icon-button'] {
-  width: 44px;
-  height: 44px;
-  color: var(--fg);
   justify-self: start;
 }
-[data-phone-chat-surface] [data-chat-area-header] .gg-icon-btn svg { width: 22px; height: 22px; }
-[data-phone-chat-surface] [data-chat-area-header] :is(.gg-room-chip, .gg-icon-btn):active { transform: scale(.96); }
 .gg-room-chip {
   display: flex;
   gap: var(--room-chip-gap, 8px);
-  padding: 8px var(--room-chip-padding-end, 12px) 8px 8px;
+  padding: 6px 4px 6px 6px;
   min-width: 0;
   max-width: 100%;
-  min-height: 44px;
+  min-block-size: var(--phone-header-face-size);
   font-size: var(--font-title);
   line-height: var(--lh-title);
   font-weight: 600;
   align-items: center;
 }
 .gg-room-chip > svg { opacity: .74; }
-.gg-room-chip [data-phone-header-source] { font-size: .75rem; line-height: 1rem; color: var(--muted-fg); font-weight: 400; }
+.gg-room-chip:has([data-phone-header-source]) { padding-block: 2px; }
+.gg-room-chip [data-phone-header-source] { font-size: .75rem; line-height: .75rem; color: var(--muted-fg); font-weight: 400; }
 .gg-room-card, .gg-room-more[data-slot] {
   overflow-y: auto;
   max-height: min(var(--available-height, 80dvh), 80dvh);
@@ -72,14 +55,6 @@
   width: min(328px, calc(100vw - 24px));
 }
 .gg-room-more[data-slot] { width: min(252px, calc(100vw - 24px)); padding: 8px; }
-.gg-room-apps-heading {
-  display: flex;
-  min-height: 44px;
-  align-items: center;
-  justify-content: space-between;
-  padding-inline: 12px;
-}
-.gg-room-apps-heading h2 { font-weight: 600; }
 .gg-room-apps [data-app-id] .gg-sidebar-launch-icon { width: 20px; height: 20px; }
 .gg-room-more .gg-menu-item, .gg-room-apps [data-app-id] {
   gap: 12px;
@@ -96,8 +71,6 @@
 .gg-room-shortcuts svg { width: 20px; height: 20px; }
 
 [data-phone-shell] .gg-pane-header[data-mobile].gg-phone-file-head {
-  min-height: 64px;
-  height: auto;
   padding-inline: 8px;
   gap: 8px;
 }
@@ -109,32 +82,30 @@
   font-weight: 600;
 }
 .gg-phone-folder-head .gg-pane-heading { padding-inline-start: 8px; transform: translateY(-2px); }
-[data-phone-chat-surface] [data-chat-area-header] .gg-room-chip > span { transform: translateY(-2px); }
 .gg-phone-file-head .gg-pane-meta { font-size: .75rem; line-height: 1rem; }
-.gg-phone-file-head [data-slot='icon-button'],
-.gg-phone-folder-head [data-testid='group-app-slot-more'] {
-  flex: none;
-  width: clamp(34px, 12.68vw, 44px);
-  height: 44px;
-  min-width: 0;
-}
-.gg-phone-file-head [data-slot='icon-button']:where(:not([data-phone-page-back])),
-.gg-phone-folder-head [data-testid='group-app-slot-more'] {
-  border-radius: 50%;
-  background: color-mix(in oklab, var(--card) 80%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4);
-  backdrop-filter: blur(20px) saturate(1.4);
-  color: var(--fg);
-  box-shadow: var(--shadow-lift);
-}
-
-.gg-phone-folder-head [data-testid='group-app-slot-more'] {
+[data-phone-shell] .gg-pane-header[data-mobile] [data-testid='group-app-slot-more'][data-phone-header-round] {
   display: grid;
   place-items: center;
+  color: var(--fg);
 }
-.gg-phone-folder-head [data-testid='group-app-slot-more'] svg { width: 22px; height: 22px; }
 
 [data-phone-text-preview] [data-file-selection] pre {
   font-size: .9375rem !important;
   line-height: 1.25rem !important;
 }
+
+/* Topic chrome uses the shared U3 ruler. Only its horizontal fit differs. */
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-phone-topic-header] {
+  --room-chip-gap: 4px;
+  padding-inline: 8px;
+  gap: 4px;
+}
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-phone-topic-header][data-phone-topic-create] {
+  grid-template-columns: minmax(var(--phone-header-hit-size), 1fr) minmax(0, max-content) minmax(calc(2 * var(--phone-header-hit-size)), 1fr);
+}
+[data-phone-shell] [data-phone-chat-surface] [data-phone-topic-header] > .gg-pane-actions { gap: 0; }
+[data-phone-shell] [data-phone-chat-surface] [data-phone-topic-header] .gg-room-chip[data-phone-topic-capsule] {
+  inline-size: max-content;
+  max-inline-size: min(188px, 100%);
+}
+[data-phone-topic-avatar] { display: flex; }

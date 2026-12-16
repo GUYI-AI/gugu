@@ -1036,6 +1036,8 @@ export default {
     "title": "Send to"
   },
   "topic": {
+    "origin": "Original message",
+    "originBy": "Original message · {{name}}",
     "memberSelf": "Me",
     "inviteTitle": "Invite to topic",
     "noInviteCandidates": "No more members are available to invite.",

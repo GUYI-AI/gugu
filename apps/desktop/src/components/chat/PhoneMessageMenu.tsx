@@ -67,17 +67,16 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
   // Lazy reactions and the expanded picker can change size after the first layout.
   useLayoutEffect(() => {
     const measure = () => {
-      const frame = frameRef.current?.getBoundingClientRect()
-      const host = frameRef.current?.parentElement?.getBoundingClientRect()
+      const frame = frameRef.current
+      const popup = frame?.parentElement
+      const host = popup?.getBoundingClientRect()
       // offset* 是没变形的尺寸:它们正带着 scale 弹出来,getBoundingClientRect 量到的是缩小的那一帧。
       const size = (el: HTMLElement | null) => ({ width: el?.offsetWidth ?? 0, height: el?.offsetHeight ?? 0 })
-      if (!origin.current || !frame || !host) return
+      if (!origin.current || !frame || !popup || !host) return
       const bubble = { ...origin.current.rect, top: origin.current.rect.top - host.top, left: origin.current.rect.left - host.left }
       const next = phoneMenuLayout({
         bubble, touchY: touchY - host.top, mine,
-        // frame 在浮层里按安全区内缩;浮层本身和屏幕一样大,所以安全区在屏幕上的位置 = frame.top - host.top,再换回浮层坐标。
-        // 横向同理:定位器会把浮层往里挪(碰撞留白),整屏宽的格子要按屏幕的左右边收,❌ 按浮层的。
-        viewport: { top: frame.top - 2 * host.top, left: frame.left - 2 * host.left, width: frame.width, height: frame.height },
+        viewport: phoneMenuVisibleFrame(frame, popup, host),
         reactions: size(reactionsRef.current),
         // Its full height: a capped list (maxHeight, it scrolls) must not measure as the cap and stay capped.
         list: { width: listRef.current?.offsetWidth ?? 0, height: listRef.current?.scrollHeight ?? 0 },
@@ -87,7 +86,16 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
     measure()
     const observer = new ResizeObserver(measure)
     for (const el of [frameRef.current, reactionsRef.current, listRef.current]) if (el) observer.observe(el)
-    return () => observer.disconnect()
+    const visual = window.visualViewport
+    visual?.addEventListener('resize', measure)
+    visual?.addEventListener('scroll', measure)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      visual?.removeEventListener('resize', measure)
+      visual?.removeEventListener('scroll', measure)
+      window.removeEventListener('resize', measure)
+    }
   }, [expanded, showMore, touchY, mine])
   const grid = phoneMenuGrid(top, more)
   const cells = grid.cells.length + (grid.more.length > 0 ? 1 : 0)
@@ -122,6 +130,20 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
       </div>
     )}
   </>
+}
+
+/** The fixed popup can be collision-shifted independently of the part of the screen the user actually sees. */
+function phoneMenuVisibleFrame(frame: HTMLElement, popup: HTMLElement, host: DOMRect): Rect {
+  const visual = window.visualViewport
+  const safeTop = frame.offsetTop
+  const safeBottom = popup.clientHeight - frame.offsetHeight - safeTop
+  const visualTop = visual?.offsetTop ?? 0
+  const visualLeft = visual?.offsetLeft ?? 0
+  const top = Math.max(safeTop, visualTop)
+  const bottom = Math.min(popup.clientHeight - safeBottom, visualTop + (visual?.height || window.innerHeight))
+  const left = Math.max(0, visualLeft)
+  const right = Math.min(popup.clientWidth, visualLeft + (visual?.width || window.innerWidth))
+  return { top: top - host.top, left: left - host.left, width: Math.max(0, right - left), height: Math.max(0, bottom - top) }
 }
 
 function PhoneMenuCell({ item, onClose }: { item: MessageActionItem; onClose: () => void }) {

@@ -13,27 +13,8 @@
   color: var(--fg);
   background: var(--bg);
 }
-.gg-room-page-head .gg-icon-btn {
-  width: 44px;
-  height: 44px;
-  flex: none;
-}
-.gg-room-page-head .gg-icon-btn:where(:not([data-phone-page-back])) {
-  border-radius: 50%;
-  background: color-mix(in oklab, var(--card) 80%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4);
-  backdrop-filter: blur(20px) saturate(1.4);
-  box-shadow: var(--shadow-lift);
-}
-.gg-room-page-head .gg-icon-btn svg { width: 22px; height: 22px; }
-.gg-room-page-head .gg-icon-btn:active { transform: scale(.96); }
-
 .gg-room-name { display: flex; align-items: center; gap: 8px; padding: 8px; min-width: 0; }
 .gg-room-name > :last-child { flex: 1; justify-content: flex-start; }
-.gg-room-name [data-testid='group-name-display'] { width: 100%; padding: 0; text-align: start; font-size: var(--font-prose-phone); line-height: var(--lh-heading); }
-.gg-room-name [data-testid='group-name-display'] > :first-child { flex: 1; }
-.gg-room-name [data-testid='group-name-edit'] { height: 44px; width: 44px; align-items: center; justify-content: center; }
-.gg-room-name [data-testid='group-name-edit'] svg { width: 20px; height: 20px; }
 .gg-room-topic-mark { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--muted); }
 .gg-room-identity small { display: block; margin-block: 4px; font-size: .75rem; line-height: 1rem; color: var(--muted-fg); }
 .gg-room-faces { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
@@ -209,7 +190,6 @@
   text-align: start;
   background: var(--muted);
 }
-.gg-room-identity .gg-room-name [data-testid='group-name-display'] > :first-child { text-align: center; }
 
 .gg-room-member-actions {
   width: min(252px, calc(100vw - 24px));
@@ -297,11 +277,9 @@
 
 /* Signed phone detail geometry only; the desktop continues using its shared settings styles. */
 .gg-room-page-title { transform: translateY(-2px); letter-spacing: -.025em; }
-.gg-room-identity { margin-block-end: 14px; }
 [data-phone-details='group'] [data-testid='group-alias-row'] { margin-block-start: 5px; }
 [data-phone-details='group'] [data-testid='group-alias-row'] .gg-room-row-label { font-weight: 400 !important; }
 [data-phone-details='group'] [data-testid='group-settings-manage'] { margin-block-start: 5px; }
-[data-phone-details='group'] .gg-room-identity { margin-block-end: 18px; }
 [data-phone-details='group'] .gg-room-row { min-height: 49px; }
 [data-phone-details] .gg-room-row-end { gap: 4px !important; }
 [data-phone-details] .gg-room-notification > span { font-weight: 600; }
@@ -347,15 +325,10 @@
 }
 
 /* F27: topic actions and roster are separate rows; the desktop detail card is unchanged. */
-.gg-phone-topic-name [data-testid='group-name-display'] > :first-child > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .gg-phone-topic-members-head { display: flex; align-items: center; min-width: 0; }
-.gg-phone-topic-members-head > [data-testid='group-settings-members'] { flex: 1; min-width: 0; }
+.gg-phone-topic-members-head > .gg-room-row { flex: 1; min-width: 0; }
 .gg-phone-topic-member-preview {
-  display: flex; gap: 8px; overflow-x: auto; list-style: none; margin: 0; padding: 0 8px 12px;
+  display: flex; gap: 8px; overflow-x: auto; list-style: none; margin: 12px 0 0; padding: 0 8px;
 }
 .gg-phone-topic-member-preview > li {
   display: flex; flex: 0 0 68px; min-width: 0; flex-direction: column; align-items: center; gap: 4px;
@@ -365,9 +338,23 @@
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .gg-phone-topic-leave {
-  display: flex; width: 100%; flex-direction: column; align-items: center; gap: 4px; padding: 8px;
-  color: var(--danger-fg); font-size: var(--font-caption); line-height: var(--lh-caption);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  inline-size: fit-content;
+  min-inline-size: 72px;
+  min-block-size: 52px;
+  margin-block-start: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-surface);
+  text-align: start;
+  color: var(--danger-fg);
+  font-weight: var(--font-weight-medium);
+  font-size: .75rem;
+  line-height: 1rem;
 }
+.gg-phone-topic-leave:active { background: var(--muted); }
+.gg-phone-topic-leave svg { flex: none; }
 
 /* F25: the 44 px identity row above the metadata, then 12/16 section label and 48 px actions. */
 .gg-room-profile-sheet [data-phone-member-card] .gg-pop-ph { padding-block: 8px; }
@@ -422,3 +409,94 @@
 .gg-phone-forward-picker .gg-share-apps-row .gg-share-apps-icon { width: 20px; height: 20px; background: transparent; }
 .gg-phone-forward-picker .gg-share-apps-row .gg-list-row-title { font-size: .9375rem; line-height: 1.25rem; }
 .gg-phone-forward-picker [data-pick-row] .gg-list-row-subtitle { font-size: .75rem; line-height: 1rem; }
+
+/* U17: these two B sheets now have the shared real grip; do not paint the old one too. */
+:is([data-testid='group-add-members-sheet'], [data-testid='chat-apps-phone-sheet'])[data-sheet-mobile='true']:has(.gg-phone-bottom-sheet-header)::before {
+  content: none;
+}
+[data-testid='chat-apps-phone-sheet'][data-sheet-mobile='true'] .gg-room-apps:has(> .gg-phone-bottom-sheet-header) {
+  padding-block: 0 12px;
+}
+
+/* U22–U26: signed topic settings only; ordinary group/DM and desktop use their current chrome. */
+/* U6 centers the back hitbox on the shared 52px page header. */
+.gg-room-page-head[data-phone-topic-settings-head] .gg-room-page-title { transform: none; }
+.gg-room-page-head[data-phone-topic-settings-head] + [data-phone-details='topic'] { padding-block-start: 12px !important; }
+[data-phone-details='topic'] .gg-phone-topic-name {
+  /* The 44px edit hit target fits the same 56px row as the 40px topic mark. */
+  min-block-size: 56px;
+  padding: 6px 8px;
+}
+[data-phone-details='topic'] .gg-phone-topic-name-edit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+}
+[data-phone-details='topic'] .gg-phone-topic-name-title {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+  text-align: start;
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: 600;
+}
+[data-phone-details='topic'] .gg-phone-topic-name-title > * { grid-area: 1 / 1; min-inline-size: 0; }
+[data-phone-details='topic'] .gg-phone-topic-name-title input {
+  min-inline-size: 0;
+  text-align: start;
+  font-size: inherit !important;
+}
+[data-phone-details='topic'] .gg-phone-topic-name-title > div > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-phone-details='topic'] .gg-phone-topic-name-edit .gg-phone-topic-edit-action {
+  flex: 0 0 36px;
+  min-inline-size: 36px;
+  inline-size: 36px;
+  min-block-size: 44px;
+  block-size: 44px;
+  margin-inline-end: 0;
+  padding: 0;
+  color: var(--muted-fg);
+}
+[data-phone-details='topic'] .gg-phone-topic-name-edit .gg-phone-topic-edit-action svg { inline-size: 24px; block-size: 24px; }
+/* Move the roster up without changing the already-matched section heading. */
+[data-phone-details='topic'] .gg-room-identity { margin-block-end: 4px; }
+[data-phone-details='topic'] .gg-phone-topic-roster { padding-block-end: 10px; }
+[data-phone-details='topic'] .gg-phone-topic-members-head { gap: 8px; }
+[data-phone-details='topic'] .gg-phone-topic-members-head > .gg-room-row > svg:first-child {
+  flex: none;
+  color: var(--muted-fg);
+}
+[data-phone-details='topic'] .gg-phone-topic-member-add {
+  flex: 0 0 44px;
+  inline-size: 44px;
+  min-inline-size: 44px;
+  block-size: 44px;
+  min-block-size: 44px;
+  border-radius: var(--radius-capsule);
+  color: var(--muted-fg);
+  background: transparent;
+}
+[data-phone-details='topic'] .gg-phone-topic-member-add svg { inline-size: 24px; block-size: 24px; }
+[data-phone-details='topic'] .gg-room-notification { gap: 8px; padding-block-start: 4px; }
+[data-phone-details='topic'] .gg-room-pin [data-slot='switch-track'] { inline-size: 44px; block-size: 28px; }
+[data-phone-details='topic'] .gg-room-pin [data-slot='switch']:not([data-checked]) [data-slot='switch-track'] {
+  /* Signed .act .switch uses the selection tint (7.5% foreground). */
+  background: var(--selected);
+  box-shadow: none;
+}
+[data-phone-details='topic'] .gg-room-pin [data-slot='switch-thumb'] {
+  inset-inline-start: 4px;
+  inset-block-start: 4px;
+  inline-size: 20px;
+  block-size: 20px;
+}
+[data-phone-details='topic'] .gg-room-pin [data-slot='switch-thumb']:not([data-checked]) { background: var(--control-knob, var(--color-white)); }
+[data-phone-details='topic'] .gg-room-pin [data-slot='switch-thumb'][data-checked] { translate: 16px 0; }
+[dir='rtl'] [data-phone-details='topic'] .gg-room-pin [data-slot='switch-thumb'][data-checked] { translate: -16px 0; }

@@ -21,7 +21,6 @@
 }
 
 /* The signed chat uses the CJK fallbacks before the generic system face. Keep other phone pages and desktop unchanged. */
-[data-phone-chat-surface] [data-chat-area-header] .gg-icon-btn:not(:disabled):not([data-on]):not([data-popup-open]) { color: var(--muted-fg); }
 [data-phone-chat-surface] {
   --font-sans: -apple-system, "PingFang SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
   font-family: var(--font-sans);
@@ -62,7 +61,6 @@
   border-bottom: 1px solid var(--border);
   -webkit-font-smoothing: auto;
 }
-[data-phone-shell] [data-chat-area-header] .gg-pane-actions { gap: 4px; }
 [data-phone-shell] .gg-scroll-top-fade { mask-image: none; animation: none; }
 [data-phone-shell] .gg-pane-header[data-mobile][data-centered] .gg-phone-conversation-heading {
   display: flex;

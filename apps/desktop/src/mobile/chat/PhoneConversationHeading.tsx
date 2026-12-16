@@ -29,7 +29,7 @@ type HeadingProps = {
   identity?: Identity
 }
 
-/** The topic remains the target even when its source supplies the avatar and subtitle. */
+/** The phone topic capsule shows its own identity; the card can still show its source. */
 export function PhoneConversationHeading({ name, topic = false, centered = false, label, onOpen, identity }: HeadingProps) {
   if (identity) return <ConversationChip key={identity.chat.id} identity={identity} name={name} label={label} onOpen={onOpen} />
   return <Button
@@ -49,17 +49,20 @@ function ConversationChip({ name, label, identity, onOpen }: HeadingProps & { id
   const { pinChat, setChatNotificationLevel } = useChatStore('pinChat', 'setChatNotificationLevel')
   const [open, setOpen] = useState(false)
   useBackLayer(() => setOpen(false), open)
-  const title = chat.kind === 'topic' && !/^[#＃]/.test(name.trimStart()) ? '# ' + name : name
+  const topic = chat.kind === 'topic'
+  const title = topic && !/^[#＃]/.test(name.trimStart()) ? '# ' + name : name
   const owner = source ?? chat
   const portrait = (size: number) => <Avatar name={sourceName || name} size={size} avatarUrl={avatar}
     seed={owner.peer_user_id ?? owner.id} isAgent={isAgent}
     variant={owner.kind === 'group' ? 'group' : 'default'} />
   return <Popover.Root open={open} onOpenChange={setOpen}>
-    <Popover.Trigger aria-label={label} className="gg-phone-conversation-heading gg-room-chip window-no-drag-region">
-      {portrait(28)}
+    <Popover.Trigger aria-label={label} data-phone-header-capsule="" data-phone-topic-capsule={topic || undefined} className="gg-phone-conversation-heading gg-room-chip window-no-drag-region">
+      {topic
+        ? <span className="shrink-0" data-phone-topic-avatar=""><Avatar name={name} size={24} avatarUrl={chat.avatar ?? null} seed={chat.id} variant="group" /></span>
+        : portrait(24)}
       <span className="min-w-0 text-start">
-        <span className="block truncate">{title}</span>
-        {sourceName && <span className="block truncate" data-phone-header-source="">{sourceName}</span>}
+        <span className="block truncate">{topic ? name : title}</span>
+        {!topic && sourceName && <span className="block truncate" data-phone-header-source="">{sourceName}</span>}
       </span>
       <ChevronDown size={16} aria-hidden className="shrink-0" />
     </Popover.Trigger>

@@ -1,3 +1,4 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { messageForUser } from '@/lib/userFacingError'
 import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -242,6 +243,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
   }
   return (
     <Sheet onClose={onBack} focusFrame={mobile} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
+      {mobile && <PhoneBottomSheetHeader title={t('forward.title')} closeLabel={t('common.close')} onClose={onBack} />}
       <div className={cn('flex flex-col gap-3', mobile ? '!p-4' : '!p-5')}>
         <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('forward.sendTo')}</div>
         {only ? (

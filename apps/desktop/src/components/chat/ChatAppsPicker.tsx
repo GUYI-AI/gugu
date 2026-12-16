@@ -1,3 +1,4 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import type { ComponentProps, RefObject } from 'react'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useTranslation } from 'react-i18next'
@@ -32,10 +33,10 @@ export function ChatAppsPicker({ chatId, onOpen, mobile, anchor, onClose }: {
   const installed = useInstalledApps(HERE_HOST)
   const body = (
     <div data-testid={AUTOMATION_TEST_IDS.chatAppsPicker} className={mobile ? 'gg-room-apps' : undefined}>
-      <div className={mobile ? "gg-room-apps-heading" : "flex items-center justify-between gap-2 px-3 pb-2"}>
+      {mobile ? <PhoneBottomSheetHeader title={t('header.apps')} closeLabel={t('common.close')} onClose={onClose} /> : <div className="flex items-center justify-between gap-2 px-3 pb-2">
         <h2 className="flex-1 text-[length:var(--font-body)] font-medium">{t('header.apps')}</h2>
         <IconButton size="sm" aria-label={t('common.close')} onClick={onClose}><X /></IconButton>
-      </div>
+      </div>}
       {!HERE_HOST ? <p className="px-3 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('header.noApps')}</p>
         : <ReadingSlot reading={installed} placeholder="m-2 w-32">{(value) => <ChatAppRows chatId={chatId} installed={value} onOpen={onOpen} onClose={onClose} />}</ReadingSlot>}
     </div>

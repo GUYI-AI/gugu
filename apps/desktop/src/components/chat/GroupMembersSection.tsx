@@ -202,7 +202,7 @@ function renderGroupMainSettings({
         {renderGroupExit({ canExit, confirmExit, viewerRole, busy, handleExit, setConfirmExit, mobileShell, t })}
         {errorLine}
       </>}>
-      <GroupHeader mobile chat={chat} name={groupName} settings={settings} agents={snapshot ? snapshot.agents.length : null}
+      <GroupHeader chat={chat} name={groupName} settings={settings} agents={snapshot ? snapshot.agents.length : null}
         memberIds={unifiedMembers.map((member) => member.id)} setAvatarUrl={setAvatarUrl} onAvatarError={setActionError} onRename={handleRename} />
 
       <GroupMembersRow chatId={chatId} settings={settings} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} onOpen={() => push('members')} />

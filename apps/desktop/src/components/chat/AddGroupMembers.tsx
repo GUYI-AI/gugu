@@ -1,3 +1,4 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { groupPanelError } from './groupPanelError'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import './phone-details.css'
@@ -83,6 +84,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
     <Sheet onClose={onClose} {...MEMBER_PICKER_SHEET} focusFrame={mobile} fullScreenMobile={false} mobileHeight="87dvh" testId="group-add-members-sheet" ariaLabel={t('group.picker.title')}>
       <MemberPicker
         title={t('group.picker.title')}
+        heading={mobile ? <PhoneBottomSheetHeader title={t('group.picker.title')} closeLabel={t('common.close')} onClose={onClose} /> : undefined}
         underlineMobileSources={mobile}
         confirmLabel={(count) => (count > 0 ? t('group.picker.addWithCount', { count }) : t('group.picker.add'))}
         busy={busy}

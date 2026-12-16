@@ -39,8 +39,23 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
 
+const topicOriginFixture = vi.hoisted(() => ({ enabled: false }))
+vi.mock('@/lib/messageIngest', async original => {
+  const existing = await original<typeof import('@/lib/messageIngest')>()
+  return { ...existing, visibleMessageRows: (viewer: string, rows: Parameters<typeof existing.visibleMessageRows>[1]) =>
+    topicOriginFixture.enabled && rows.every(row => row.id === 'topic-source-fixture') ? Promise.resolve(rows) : existing.visibleMessageRows(viewer, rows) }
+})
+vi.mock('@/lib/identityReadAdapter', async original => {
+  const existing = await original<typeof import('@/lib/identityReadAdapter')>()
+  return { ...existing, readDisplayIdentities: (ids: readonly string[], signal?: AbortSignal) =>
+    topicOriginFixture.enabled && ids.length === 1 && ids[0] === 'source-author'
+      ? Promise.resolve([displayIdentity('source-author', { display_name: '来源作者' })]) : existing.readDisplayIdentities(ids, signal) }
+})
+
 vi.mock('@/lib/chat', async original => ({
   ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
+  readAuthorizedMessageById: async (id: string) => topicOriginFixture.enabled && id === 'topic-source-fixture'
+    ? message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' }) : null,
 }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@gugu/core/cloud/config', async original => ({
@@ -83,10 +98,10 @@ vi.mock('@renderer/features/apps/installed-apps', async original => {
 })
 const { roster, settings } = vi.hoisted(() => ({
   roster: { humans: ['user-1', 'reader'].map(id => ({ id, role: 'member' as const, type: 'human' as const, account_status: null })), agents: [], sessions: [], scheduler: { chat_id: 'group', summary: null, updated_at: '2026-01-01T00:00:00Z', paused: false, queue_count: 0, blocked_count: 0 } },
-  settings: { settings: null as GroupChatSettings | null, error: null, reload: vi.fn(), setAvatarUrl: vi.fn(), update: vi.fn(), setError: vi.fn() },
+  settings: { settings: null as GroupChatSettings | null, error: null, reload: vi.fn(), setAvatarUrl: vi.fn(), update: vi.fn(), setError: vi.fn(), write: vi.fn() },
 }))
 vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: roster, error: null, reload: vi.fn() }) }))
-vi.mock('@/components/chat/useGroupChatSettings', async original => ({ ...await original<object>(), useGroupChatSettings: () => settings }))
+vi.mock('@/components/chat/useGroupChatSettings', async original => ({ ...await original<object>(), useGroupChatSettings: () => settings, writeGroupSettings: settings.write }))
 
 const originalLocale = getLocaleSnapshot().preference
 const originalTheme = readThemePreference()
@@ -94,6 +109,8 @@ let harness: ReturnType<typeof createReactHarness>
 afterEach(() => {
   harness?.cleanup()
   settings.settings = null
+  settings.write.mockReset()
+  topicOriginFixture.enabled = false
   f18.enabled = false
   f18.title = ''
   f18.options.mockReset()
@@ -185,7 +202,13 @@ function fixtureViewportWidth(view: View, mobile: boolean, width?: number) {
   return view === 'actions' ? 430 : 375
 }
 
-async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null, dimensions?: { width: number; height: number }) {
+const fixtureTopicTitle = (english: boolean, override?: string) => override ?? (english ? 'Colors' : '配色')
+const fixtureTopic = (group: Row, english: boolean, title?: string) => chat({
+  ...group, id: 'topic', kind: 'topic', avatar: null, name: fixtureTopicTitle(english, title), source_chat_id: group.id,
+  ...(topicOriginFixture.enabled && { source_message_id: 'topic-source-fixture' }),
+})
+
+async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null, dimensions?: { width: number; height: number }, topicTitle?: string) {
   const width = fixtureViewportWidth(view, mobile, dimensions?.width)
   await page.viewport(width, dimensions?.height ?? 812)
   const en = language === 'en-US'
@@ -195,7 +218,7 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   if (mobile) document.documentElement.setAttribute('data-phone-root', '')
   harness = createReactHarness()
   const group = chat({ id: 'group', kind: 'group', name: f18.title || (en ? 'Design' : '设计组') })
-  const active = kind === 'topic' ? chat({ ...group, id: 'topic', kind, name: en ? 'Colors' : '配色', source_chat_id: group.id })
+  const active = kind === 'topic' ? fixtureTopic(group, en, topicTitle)
     : kind === 'dm' ? chat({ ...group, id: 'dm', kind, name: 'Alex', peer_user_id: 'reader' }) : group
   const shownRoster = dimensions && members && kind === 'group' ? profileRoster : roster
   const state = chatWindowStub()
@@ -244,16 +267,21 @@ it.each(['light', 'dark'] as const)('keeps the phone conversation identity and a
   const chip = header.querySelector<HTMLElement>('.gg-phone-conversation-heading')!
   const actions = [...header.querySelectorAll<HTMLElement>('[data-slot="icon-button"]')]
   expect(actions).toHaveLength(3)
-  expect(header.getBoundingClientRect().height).toBe(60)
+  expect(header.getBoundingClientRect().height).toBe(52)
   const typography = getComputedStyle(chip)
   expect([typography.fontSize, typography.lineHeight, typography.fontWeight]).toEqual(['15px', '20px', '600'])
   const bounds = chip.getBoundingClientRect()
-  expect(bounds.height).toBe(44)
+  expect(bounds.height).toBe(36)
   expect(Math.abs(bounds.x + bounds.width / 2 - header.getBoundingClientRect().width / 2)).toBeLessThan(1)
+  expect([typography.paddingTop, typography.paddingRight, typography.paddingBottom, typography.paddingLeft]).toEqual(['6px', '4px', '6px', '6px'])
+  expect(actions[2]!.getBoundingClientRect().left - actions[1]!.getBoundingClientRect().left).toBe(44)
   for (const action of actions) {
     const hit = action.getBoundingClientRect()
     const glyph = action.querySelector('svg')!.getBoundingClientRect()
-    expect([hit.width, hit.height, glyph.width, glyph.height]).toEqual([44, 44, 22, 22])
+    expect([hit.width, hit.height, glyph.width, glyph.height]).toEqual([44, 44, 20, 20])
+    expect(hit.y + hit.height / 2 - header.getBoundingClientRect().y).toBe(26)
+    const face = getComputedStyle(action, "::before")
+    expect([face.top, face.right, face.bottom, face.left]).toEqual(["4px", "4px", "4px", "4px"])
     expect(hit.right <= bounds.left || hit.left >= bounds.right).toBe(true)
   }
   await userEvent.click(chip)
@@ -330,7 +358,13 @@ it.each([
   else expect(desktop.host.textContent).not.toMatch(/来自|From |Not the peer name/)
   harness.cleanup()
   const phone = await mount('topic', 'empty', true, locale, 'light', false, source)
-  expect(phone.host.querySelector('[data-phone-header-source]')?.textContent ?? '').toBe(name)
+  const heading = phone.host.querySelector<HTMLElement>('[data-phone-topic-capsule]')!
+  expect(heading.querySelector('[data-phone-header-source]')).toBeNull()
+  await userEvent.click(heading)
+  const card = document.querySelector('.gg-room-card')!
+  if (name) expect(card.textContent).toContain(name)
+  else expect(card.textContent).not.toContain('Not the peer name')
+  await userEvent.keyboard('{Escape}')
   await page.getByTestId('phone-room-topics').click()
   await page.getByRole('menuitem', { name: back, exact: true }).click()
 })
@@ -360,7 +394,7 @@ const receiptMembers = (count: number, after = 0) => Array.from({ length: count 
   id: `person-${i + after + 1}`, displayName: `样例成员 ${i + after + 1}`, avatar: null, isAgent: false,
 }))
 const galleryImages = ['#84B4D3', '#F1BB8F'].map((color, index) => ({
-  url: 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="260"><rect width="400" height="260" fill="${color}"/><circle cx="200" cy="130" r="44" fill="#F8F9FB"/></svg>`),
+  url: 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="260"><rect width="400" height="260" fill="${color}"/><path d="M80 130H310M265 85l45 45-45 45" fill="none" stroke="#F8F9FB" stroke-width="14"/></svg>`),
   alt: `样图 ${index + 1}`, size: { width: 400, height: 260 },
 }))
 async function captureLaneB(flow: string) {
@@ -467,21 +501,159 @@ it.each([['topic', 'F27'], ['dm', 'F28']] as const)('Lane B %s: shows participan
   await captureLaneB(flow)
 })
 
-it('Lane B F27: keeps the topic member navigation separate from named faces and the leave icon above its label', async () => {
-  const { host } = await mount('topic', 'details', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
+it('Lane B F27: truncates long topic names and keeps the member and leave paths separate', async () => {
+  const longTitle = '这是一个很长的话题名称，需要在手机话题设置页保留一行并使用省略号。'
+  const { host } = await mount('topic', 'details', true, 'zh-CN', 'light', false, undefined, laneBViewport, longTitle)
   const details = host.querySelector('[data-phone-details=topic]')!
   const members = details.querySelector('[data-testid=group-settings-members]')!
   const preview = details.querySelector('[data-testid=phone-topic-member-preview]')!
   expect(members.getBoundingClientRect().bottom).toBeLessThanOrEqual(preview.getBoundingClientRect().top)
   expect([...preview.querySelectorAll('li > span[title]')].map(item => item.textContent)).toEqual(expect.arrayContaining(['我', 'Alex']))
   const name = details.querySelector('[data-testid=group-name-display] > div > span')!
-  expect(getComputedStyle(name).whiteSpace).toBe('nowrap')
+  expect(name.textContent).toBe(longTitle)
+  const titleStyle = getComputedStyle(name)
+  expect([titleStyle.whiteSpace, titleStyle.textOverflow]).toEqual(['nowrap', 'ellipsis'])
+  expect(name.scrollWidth).toBeGreaterThan(name.clientWidth)
+  expect(members.querySelector('.gg-room-chevron')).not.toBeNull()
   const leave = page.getByTestId('topic-details-leave')
   const glyph = leave.element().querySelector('svg')!.getBoundingClientRect()
-  expect(glyph.top).toBeLessThan(leave.element().getBoundingClientRect().top + leave.element().getBoundingClientRect().height / 2)
-  expect(getComputedStyle(leave.element()).flexDirection).toBe('column')
+  const label = leave.element().querySelector('span')!.getBoundingClientRect()
+  const tile = leave.element().getBoundingClientRect()
+  const text = leave.element().querySelector('span')!
+  expect([tile.x, tile.width, tile.height]).toEqual([20, 72, 52])
+  expect([glyph.width, glyph.height, glyph.x]).toEqual([20, 20, label.x])
+  expect(glyph.bottom).toBeLessThanOrEqual(label.top)
+  expect([getComputedStyle(text).fontSize, getComputedStyle(text).fontWeight]).toEqual(['12px', '500'])
   await leave.click()
   await expect.element(page.getByText(i18n.t('messaging:topic.leaveHint'))).toBeVisible()
+})
+
+it('Lane B U20/U21: signed topic heading and creation target at 348px', async () => {
+  f18.enabled = true
+  f18.title = '设计组'
+  f18.options.mockResolvedValue({ projects: [], lastUsed: null, harnesses: [] })
+  const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, undefined, laneBViewport, '安卓体验')
+  const header = host.querySelector<HTMLElement>('[data-phone-topic-header]')!
+  const chip = header.querySelector<HTMLElement>('[data-phone-topic-capsule]')!
+  const back = header.querySelector<HTMLElement>('.gg-icon-btn')!
+  const create = page.getByRole('button', { name: '新建智能体', exact: true })
+  const more = header.querySelector<HTMLElement>('.gg-pane-actions > .gg-icon-btn:last-child')!
+  const [headY, chipRect] = [header.getBoundingClientRect().y, chip.getBoundingClientRect()]
+  expect([header.offsetHeight, chipRect.x, chipRect.y - headY, chipRect.width, chipRect.height]).toEqual([52, 115, 8, 118, 36])
+  const chipStyle = getComputedStyle(chip)
+  expect([chipStyle.paddingTop, chipStyle.paddingRight, chipStyle.paddingBottom, chipStyle.paddingLeft]).toEqual(['6px', '4px', '6px', '6px'])
+  expect(chip.textContent).toContain('安卓体验')
+  expect(chip.textContent).not.toMatch(/设计组|#/)
+  const label = chip.querySelector<HTMLElement>('.truncate')!
+  expect([getComputedStyle(label).fontSize, getComputedStyle(label).fontWeight]).toEqual(['15px', '600'])
+  expect(chip.querySelector('[data-phone-topic-avatar] [data-group-face]')).toBeTruthy()
+  const badge = chip.querySelector<HTMLElement>('[data-phone-topic-avatar]')!.getBoundingClientRect()
+  expect([badge.width, badge.height, badge.y + badge.height / 2 - headY]).toEqual([24, 24, 26])
+  for (const [element, x] of [[back, 8], [create.element(), 252], [more, 296]] as const) {
+    const box = element.getBoundingClientRect()
+    expect([box.x, box.y - headY, box.width, box.height]).toEqual([x, 4, 44, 44])
+    expect(box.y + box.height / 2 - headY).toBe(26)
+    const face = getComputedStyle(element, '::before')
+    expect([face.top, face.right, face.bottom, face.left]).toEqual(['4px', '4px', '4px', '4px'])
+    const glyph = element.querySelector('svg')!.getBoundingClientRect()
+    expect([glyph.width, glyph.height]).toEqual([20, 20])
+    expect(element.contains(document.elementFromPoint(box.x + 22, box.y + 22))).toBe(true)
+  }
+  await captureLaneB('U20-U21-topic-header')
+  await create.click()
+  const sheet = page.getByTestId('phone-group-agent-sheet')
+  await expect.element(sheet.getByTestId('phone-group-agent-destination')).toHaveTextContent('设计组')
+  expect(f18.create).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['验收：消息菜单', false],
+  ['验收：长按这条消息看菜单。', true],
+] as const)('Lane B U20: expands the topic capsule without hiding adjacent controls (%s)', async (title, truncated) => {
+  const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, undefined, laneBViewport, title)
+  const header = host.querySelector<HTMLElement>('[data-phone-topic-header]')!
+  const chip = header.querySelector<HTMLElement>('[data-phone-topic-capsule]')!
+  const label = chip.querySelector<HTMLElement>('.truncate')!
+  const box = chip.getBoundingClientRect()
+  const [back, create, more] = [...header.querySelectorAll<HTMLElement>('.gg-icon-btn')]
+  expect(box.width).toBeGreaterThan(118)
+  if (truncated) expect(box.width).toBe(188)
+  else expect(box.width).toBeLessThan(188)
+  expect(box.height).toBe(36)
+  expect(label.scrollWidth > label.clientWidth).toBe(truncated)
+  expect(back.getBoundingClientRect().right).toBeLessThanOrEqual(box.left)
+  expect(box.right).toBeLessThanOrEqual(create.getBoundingClientRect().left)
+  expect([create.getBoundingClientRect().left, more.getBoundingClientRect().left]).toEqual([252, 296])
+  if (truncated) await captureLaneB('U20-long-topic-header')
+})
+
+it('Lane B U21: does not create in a topic without an active group source', async () => {
+  await mount('topic', 'empty', true, 'zh-CN', 'light', false, direct(), laneBViewport, '私聊话题')
+  await expect.element(page.getByRole('button', { name: '新建智能体', exact: true })).not.toBeInTheDocument()
+})
+
+it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', async () => {
+  settings.settings = { ...groupPolicy, id: 'topic' }
+  settings.write.mockResolvedValue({ ...groupPolicy, id: 'topic', name: '改名后的话题' })
+  const { host, onTogglePinned } = await mount('topic', 'details', true, 'zh-CN', 'light', false, undefined, laneBViewport, '手机端走查')
+  const details = host.querySelector<HTMLElement>('[data-phone-details=topic]')!
+  const header = host.querySelector<HTMLElement>('[data-phone-topic-settings-head]')!
+  const back = header.querySelector<HTMLElement>('[data-phone-page-back]')!
+  const backBox = back.getBoundingClientRect()
+  const backGlyph = back.querySelector('svg')!.getBoundingClientRect()
+  expect([header.offsetHeight, backBox.width, backBox.height, backBox.y + backBox.height / 2 - header.getBoundingClientRect().y]).toEqual([52, 44, 44, 26])
+  expect(getComputedStyle(back, '::before').inset).toBe('4px')
+  expect([backGlyph.width, backGlyph.height]).toEqual([20, 20])
+  expect(getComputedStyle(details).paddingBlockStart).toBe('12px')
+  const pageTop = header.getBoundingClientRect().y
+  expect(['.gg-room-identity small', '.gg-room-section-heading'].map(selector =>
+    details.querySelector(selector)!.getBoundingClientRect().y - pageTop)).toEqual([124, 292])
+  const title = details.querySelector('[data-testid=group-name-display] > div > span')!
+  expect(title.getBoundingClientRect().x).toBe(76)
+  expect([getComputedStyle(title).textAlign, getComputedStyle(title).fontSize, getComputedStyle(title).lineHeight, getComputedStyle(title).fontWeight]).toEqual(['start', '15px', '20px', '600'])
+  const edit = page.getByTestId('group-name-edit')
+  const editRect = edit.element().getBoundingClientRect()
+  expect([editRect.x, editRect.width, editRect.height, edit.element().querySelector('svg')!.getBoundingClientRect().width]).toEqual([284, 36, 44, 24])
+  const row = details.querySelector<HTMLElement>('[data-testid=group-settings-members]')!
+  // k-27, section-by-section from the top of the app (not including the native status bar).
+  const at = (selector: string) => details.querySelector(selector)!.getBoundingClientRect().y - pageTop
+  expect(at('.gg-phone-topic-members-head'), 'member row').toBe(144)
+  expect(at('.gg-phone-topic-member-preview > li > :first-child'), 'first member avatar').toBe(204)
+  expect(at('.gg-phone-topic-member-preview > li > span[title]'), 'first member name').toBe(240)
+  expect(at('.gg-room-notification > span'), 'notification label').toBe(316)
+  expect(at('.gg-room-levels button'), 'first notification option').toBe(352)
+  expect(at('.gg-room-pin > span'), 'pin label').toBe(410)
+  expect(at('.gg-room-pin [data-slot=switch-track]'), 'pin track').toBe(406)
+  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(456)
+  const [people, arrow] = [...row.querySelectorAll('svg')].map(x => x.getBoundingClientRect())
+  expect([people.x, people.width, row.querySelector('.gg-room-row-label')!.getBoundingClientRect().x, arrow.x]).toEqual([20, 20, 52, 260])
+  const add = page.getByTestId('topic-add-members')
+  const addRect = add.element().getBoundingClientRect()
+  expect([addRect.x, addRect.width, addRect.height, add.element().querySelector('svg')!.getBoundingClientRect().width]).toEqual([284, 44, 44, 24])
+  const pin = page.getByTestId(ids.chatDrawerPinSwitch)
+  const trackElement = pin.element().querySelector('[data-slot=switch-track]')!
+  const track = trackElement.getBoundingClientRect()
+  const canvas = document.createElement('canvas').getContext('2d')!
+  canvas.fillStyle = '#fff'
+  canvas.fillRect(0, 0, 1, 1)
+  canvas.fillStyle = getComputedStyle(trackElement).backgroundColor
+  canvas.fillRect(0, 0, 1, 1)
+  expect(Array.from(canvas.getImageData(0, 0, 1, 1).data)).toEqual([237, 237, 237, 255])
+  const thumb = pin.element().querySelector('[data-slot=switch-thumb]')!
+  expect([track.width, track.height, getComputedStyle(thumb).backgroundColor]).toEqual([44, 28, 'rgb(255, 255, 255)'])
+  await expect.element(pin).toHaveAttribute('aria-checked', 'false')
+  await captureLaneB('U22-U26-topic-settings')
+  await pin.click()
+  expect(onTogglePinned).toHaveBeenCalledWith(true)
+  await edit.click()
+  const input = page.getByPlaceholder(i18n.t('messaging:group.renamePlaceholderTopic'), { exact: true })
+  await expect.element(input).toHaveValue('手机端走查')
+  await input.fill('改名后的话题')
+  await userEvent.keyboard('{Enter}')
+  await expect.element(page.getByTestId('group-name-display')).toHaveTextContent('改名后的话题')
+  expect(settings.write).toHaveBeenCalledWith('topic', { name: '改名后的话题' })
+  await add.click()
+  await expect.element(page.getByTestId('topic-invite-picker')).toBeVisible()
 })
 
 it('Lane B F42: keeps the phone text document and its file actions visible at narrow width', async () => {
@@ -490,6 +662,9 @@ it('Lane B F42: keeps the phone text document and its file actions visible at na
   const header = preview.querySelector('.gg-phone-file-head')!
   expect(header.querySelector('[data-testid="message-file-preview-meta"]')?.textContent).toContain('TXT')
   expect(header.querySelectorAll('button[data-phone-page-back]')).toHaveLength(1)
+  expect(header.getBoundingClientRect().height).toBe(52)
+  const fileBack = header.querySelector<HTMLElement>('button[data-phone-page-back]')!
+  expect([fileBack.offsetWidth, fileBack.offsetHeight, getComputedStyle(fileBack, '::before').top]).toEqual([44, 44, '4px'])
   const downloads = page.getByRole('button', { name: '下载', exact: true })
   await expect.element(downloads).toBeVisible()
   for (const button of header.querySelectorAll('button')) {
@@ -505,6 +680,7 @@ it('Lane B F19: renders real app picker rows and returns the exact app on activa
   const apps = page.getByTestId(ids.chatAppsPicker)
   await expect.element(apps.getByTestId('chat-apps-open').nth(1)).toBeVisible()
   const frame = page.getByTestId('chat-apps-phone-sheet')
+  expect(frame.element().querySelector('.gg-phone-sheet-drag-handle')).not.toBeNull()
   await expect.element(frame).toHaveFocus()
   await captureLaneB('F19')
   await userEvent.keyboard('{Tab}')
@@ -513,6 +689,17 @@ it('Lane B F19: renders real app picker rows and returns the exact app on activa
   await apps.getByText('示例文件', { exact: true }).click()
   expect(onOpenApp).toHaveBeenCalledWith(expect.objectContaining({ extensionId: 'files-fixture' }))
   expect(onCloseApps).toHaveBeenCalledOnce()
+})
+
+it('Lane B F26: an empty phone topic shows its attributed source without adding a message row', async () => {
+  topicOriginFixture.enabled = true
+  const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
+  const origin = page.getByTestId('phone-topic-origin')
+  await expect.element(origin).toHaveTextContent('原消息 · 来源作者')
+  await expect.element(origin).toHaveTextContent('来源原文')
+  expect(host.querySelectorAll('[data-msg-id]')).toHaveLength(0)
+  expect(origin.element().querySelector('button')).toBeNull()
+  await captureLaneB('F26-source')
 })
 
 it('Lane B F26/F33: shows topic action and switches the real menu to More and back', async () => {
@@ -556,6 +743,8 @@ it('Lane B F20: shows permitted invite actions and keeps existing members locked
   const copy = picker.getByTestId('group-invite-copy-link').element()
   expect(getComputedStyle(copy).flexDirection).toBe('row')
   expect(picker.element().querySelector('[data-slot="search-field"] > svg')!.getBoundingClientRect().width).toBe(0)
+  expect(picker.element().querySelectorAll('.gg-phone-bottom-sheet-header')).toHaveLength(1)
+  expect(picker.element().querySelector('.gg-phone-sheet-drag-handle')).not.toBeNull()
   await captureLaneB('F20')
   await picker.getByRole('combobox').fill('已在群里')
   const member = picker.getByRole('option', { name: /已在群里的样例成员/ })
@@ -679,6 +868,32 @@ it('Lane B F37: opens the existing scoped conversation search', async () => {
   await userEvent.click(removeChip)
   await until('conversation chrome removed with the scope chip', () => !document.querySelector('[data-phone-conversation-search]'))
   await expect.element(page.getByTestId('global-search-input')).toBeVisible()
+})
+
+it('Lane B F43: rotates a right-facing image arrow upward from the phone toolbar', async () => {
+  await mountLaneB('group', 'gallery')
+  await page.getByRole('button', { name: '打开单张样图' }).click()
+  await until('single-image viewer opening finished', () => Array.from(document.querySelectorAll<HTMLElement>('.gg-image-viewer .pswp__item')).filter(item => item.style.display === 'block').length >= 2)
+  const image = page.getByTestId(ids.imagePreviewImage)
+  await expect.element(image).toBeVisible()
+  const rotate = page.getByRole('toolbar').getByRole('button', { name: i18n.t('main:shell.imagePreview.rotate'), exact: true })
+  await expect.element(rotate).toBeEnabled()
+  expect(rotate.element().querySelector('svg path')?.getAttribute('d')).toBe('M4 4v6h6 M4 10a8 8 0 1 1 2 8')
+  const pixels = image.element()
+  const orientation = () => new DOMMatrixReadOnly(getComputedStyle(pixels).transform === 'none' ? undefined : getComputedStyle(pixels).transform)
+  const { width, height } = pixels.getBoundingClientRect()
+  expect(width).toBeGreaterThan(height)
+  expect(orientation().transformPoint(new DOMPoint(310, 130)).x).toBeGreaterThan(orientation().transformPoint(new DOMPoint(80, 130)).x)
+  await rotate.click()
+  await until('the displayed image receives the turn', () => getComputedStyle(pixels).transform !== 'none')
+  const tail = orientation().transformPoint(new DOMPoint(80, 130))
+  const tip = orientation().transformPoint(new DOMPoint(310, 130))
+  expect(tip.x).toBeCloseTo(tail.x)
+  expect(tip.y).toBeLessThan(tail.y)
+  const turned = pixels.getBoundingClientRect()
+  expect(turned.height).toBeGreaterThan(turned.width)
+  await page.getByTestId(ids.imagePreviewClose).click()
+  await expect.element(image).not.toBeInTheDocument()
 })
 
 it('Lane B F43: fits the image controls and opens the existing gallery', async () => {
