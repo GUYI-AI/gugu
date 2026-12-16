@@ -18,10 +18,6 @@ export function blockPlainText(block: Block): string {
   }
 }
 
-/** Streaming groups of one paragraph meet at one hard break. */
 export function blocksPlainText(blocks: readonly Block[]): string {
-  return blocks.map((block, index) => {
-    const gap = index === 0 ? '' : block.kind === 'html' && block.continuation ? '\n' : '\n\n';
-    return gap + blockPlainText(block);
-  }).join('');
+  return blocks.map(blockPlainText).join('\n\n');
 }
