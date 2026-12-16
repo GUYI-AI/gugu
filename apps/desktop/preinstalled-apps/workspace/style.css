@@ -589,7 +589,7 @@ body .editor .code-view .cm-content { max-width: none; margin: 0; padding: 16px 
   line-height: 1rem;
 }
 .phone-chat-text-preview .doc-actions { grid-area: 1 / 3 / 3 / 4; gap: 4px; }
-.phone-chat-text-preview .doc-actions > :not(#phone-text-share, #phone-text-download, #more),
+.phone-chat-text-preview .doc-actions > :not(.json-actions, #phone-text-share, #phone-text-download, #more),
 .phone-chat-text-preview .doc-path,
 .phone-chat-plain-text .editor .cm-gutters { display: none; }
 .phone-chat-text-preview:not(.phone-chat-plain-text) .editor .cm-gutters { display: flex; }
