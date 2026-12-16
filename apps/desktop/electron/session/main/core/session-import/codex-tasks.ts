@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import {
   appendAgentHomeHistory, ensureAgentHome, planAgentHomeHistory,
 } from '@gugu/session-core/agents/plugins/helpers';
-import { appScope } from '@main/app/app-scope';
+import { appShutdownSignal } from '@main/app/app-shutdown';
 import { resolveAgentHomeRoot } from '@main/core/agents/agent-home';
 import { prepareManagedCodexHistory } from '@main/core/agents/managed-codex-history';
 import { log } from '@main/lib/logger';
@@ -17,14 +17,12 @@ import type { CodexTaskSelection, HistorySelection, SelectedRollout } from './co
 import type { BirthGroup } from '@shared/core/sessions/create-session';
 import { readCodexTasks, verifyCodexTaskFiles } from './codex-task-process';
 
-const closing = new AbortController();
-appScope.add(() => closing.abort());
 let running: AbortController | undefined;
 let preparation: { phase: 'copying' | 'history' | 'binding'; startedAt: number } | null = null;
 let scanning: Promise<CodexTaskScan> | undefined;
 
 async function withoutImported(scan: CodexTaskScan): Promise<CodexTaskScan> {
-  const identities = await codexImportIdentities([...scan.rows, ...scan.blocked], closing.signal);
+  const identities = await codexImportIdentities([...scan.rows, ...scan.blocked], appShutdownSignal);
   const blocked = scan.blocked.filter(row => !identities.get(row)?.boundMissingSource);
   const rows: CodexTaskSourceRow[] = [];
   let pending = 0;
@@ -39,7 +37,7 @@ async function withoutImported(scan: CodexTaskScan): Promise<CodexTaskScan> {
 }
 
 export function scanCodexTaskImport() {
-  return scanning ??= readCodexTasks(homeForTasks().userConfigRoot, closing.signal).then(withoutImported).finally(() => { scanning = undefined; });
+  return scanning ??= readCodexTasks(homeForTasks().userConfigRoot, appShutdownSignal).then(withoutImported).finally(() => { scanning = undefined; });
 }
 export function codexTaskImportProgress() { return preparation; }
 export function cancelCodexTaskImport() { running?.abort(); }
@@ -107,7 +105,7 @@ async function bindPrepared(row: CodexTaskSourceRow, files: SelectedRollout[], c
 export async function importCodexSession(params: ImportLocalSessionParams, preview: LocalSessionPreview) {
   if (!preview.providerSessionId) throw importError('session-no-id');
   if (!preview.cwd?.trim()) throw importError('session-no-cwd');
-  const signal = closing.signal;
+  const signal = appShutdownSignal;
   const source = dirname(codexRolloutRoot(params.filePath));
   const home = { ...homeForTasks(), userConfigRoot: source };
   const single = { id: preview.providerSessionId, cwd: preview.cwd, title: preview.title, filePath: params.filePath };
@@ -149,7 +147,7 @@ export async function importCodexTasks(params: readonly ImportCodexTaskParams[],
   if (running) throw importError('codex-import-busy');
   if (!Array.isArray(params) || params.some((item: ImportCodexTaskParams | null | undefined) => !item || typeof item.id !== 'string' || typeof item.revision !== 'string' || (item.automatic !== undefined && item.automatic !== true))) throw importError('codex-import-selection-required');
   running = new AbortController();
-  const signal = anySignal([running.signal, closing.signal]);
+  const signal = anySignal([running.signal, appShutdownSignal]);
   const result: CodexTaskImportResult = { items: [] };
   let sourceRoot: string | undefined;
   try {

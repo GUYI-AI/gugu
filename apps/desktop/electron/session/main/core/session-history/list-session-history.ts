@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { appShutdownSignal } from '@main/app/app-shutdown';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
 import { codexImportIdentities } from '@main/core/session-import/codex-import-identity';
@@ -201,7 +202,7 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
   const originals = localPage?.rows ?? [];
   const codex = originals.filter(row => row.engine === 'codex');
   let codexUnavailable = false;
-  const importedCodex = await codexImportIdentities(codex, new AbortController().signal).catch((error: unknown) => {
+  const importedCodex = await codexImportIdentities(codex, appShutdownSignal).catch((error: unknown) => {
     log.warn('[session-history] Could not check Codex imports', { error });
     codexUnavailable = true;
     return null;

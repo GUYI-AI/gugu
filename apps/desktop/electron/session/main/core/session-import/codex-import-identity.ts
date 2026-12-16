@@ -6,7 +6,6 @@ import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import { resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import { db } from '@main/db/client';
-import { appScope } from '@main/app/app-scope';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { KV } from '@main/db/kv';
@@ -106,8 +105,6 @@ function managedHistory(managed: CodexTaskScan) {
 }
 
 type ClaimCheck = { row: CodexTaskSourceRow; identity: Identity; claim: Entry; files: SelectedRollout[] };
-const shutdown = new AbortController();
-appScope.add(() => shutdown.abort());
 
 function sameFile(left: SelectedRollout, right?: SelectedRollout) {
   return left.relativePath === right?.relativePath && left.stamp === right.stamp && left.source === right.source;
@@ -157,7 +154,7 @@ async function verifyClaims(root: string, originalRoot: string, group: ClaimChec
 }
 
 /** A failed batch becomes available for manual retry without releasing unrelated claims. */
-function scheduleChecks(root: string, originalRoot: string, queue: ClaimCheck[]) {
+function scheduleChecks(root: string, originalRoot: string, queue: ClaimCheck[], signal: AbortSignal) {
   if (!queue.length) return;
   setImmediate(async () => {
     try {
@@ -165,9 +162,9 @@ function scheduleChecks(root: string, originalRoot: string, queue: ClaimCheck[])
         const batch = queue.slice(i, i + 16).filter(queued);
         if (!batch.length) continue;
         try {
-          await verifyClaims(root, originalRoot, batch, shutdown.signal, true);
+          await verifyClaims(root, originalRoot, batch, signal, true);
         } catch (error) {
-          if (shutdown.signal.aborted) return;
+          if (signal.aborted) return;
           for (const item of batch.filter(queued)) remember(item, 'failed');
           log.warn('[codex-task-import] Background verification failed', { error });
         }
@@ -177,7 +174,7 @@ function scheduleChecks(root: string, originalRoot: string, queue: ClaimCheck[])
         const state = checksByClaim.get(keyOf(item));
         if (state?.status === 'pending' && state.files === item.files) checksByClaim.delete(keyOf(item));
       }
-      if (!shutdown.signal.aborted) events.emit(codexClaimsChanged, undefined);
+      if (!signal.aborted) events.emit(codexClaimsChanged, undefined);
     }
   });
 }
@@ -198,7 +195,7 @@ async function refreshClaims(root: string, groups: Map<string, ClaimCheck[]>, si
         cold.push(item);
       }
     }
-    scheduleChecks(root, originalRoot, cold);
+    scheduleChecks(root, originalRoot, cold, signal);
     if (immediate.length) await verifyClaims(root, originalRoot, immediate, signal);
   }
 }
