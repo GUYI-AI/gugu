@@ -4,7 +4,7 @@ import { currentAccountAccessToken } from '@main/core/apps/account-token';
 import { providerAccountRegistry } from '@main/core/provider-accounts/provider-account-registry-instance';
 import { log } from '@main/lib/logger';
 import { PlatformCredentialService, platformCustodyProviders } from './platform-credentials';
-import { installationPlatformClient } from './platform-credentials-client';
+import { installationPlatformClient, installationRunsNoPlatform } from './platform-credentials-client';
 
 /**
  * #921 这台机器上的「平台保管的凭据」。与聊天渠道同一扇门(云电脑管家,用户自己的令牌);
@@ -25,6 +25,7 @@ export const platformCredentials = new PlatformCredentialService({
       },
     }),
   }),
+  installationRunsNoPlatform,
   accounts: providerAccountRegistry,
   providers: platformCustodyProviders,
   log,

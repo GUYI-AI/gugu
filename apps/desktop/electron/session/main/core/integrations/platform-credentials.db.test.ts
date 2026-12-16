@@ -1,6 +1,6 @@
 import { createPlatformIntegrationsClient } from '@gugu/core/cloud/platformIntegrations';
 import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * #921 凭据由平台保管(高德先上):一个人、一个平台、两台设备。每台设备一份真的账号表(各自一个 SQLite),
@@ -212,6 +212,7 @@ async function device(
         fetch: platform.fetchImpl,
         ...(options.requestTimeoutMs ? { requestTimeoutMs: options.requestTimeoutMs } : {}),
       }),
+    installationRunsNoPlatform: () => Boolean(options.noPlatform),
     accounts: fixture.registry,
     providers: platformCustodyProviders,
     log: { info: (...args: unknown[]) => logs.push(args), warn: (...args: unknown[]) => logs.push(args) },
@@ -679,6 +680,7 @@ describe('credentials the platform keeps (#921)', () => {
     opened.push(fixture);
     const service = new PlatformCredentialService({
       client: async () => null,
+      installationRunsNoPlatform: () => true,
       accounts: fixture.registry,
       providers: () => {
         throw new TypeError("Cannot read properties of undefined (reading 'auth')");
@@ -958,7 +960,7 @@ function noLegacy() {
   };
 }
 
-const { installationPlatformClient } = await import('./platform-credentials-client');
+const { installationPlatformClient, installationRunsNoPlatform } = await import('./platform-credentials-client');
 const { INSTALLATION_CAPABILITIES, loadInstallationCapabilities, resetInstallationCapabilitiesForTest } = await import('@gugu/core/cloud/optionalServices');
 
 /**
@@ -970,7 +972,9 @@ const { INSTALLATION_CAPABILITIES, loadInstallationCapabilities, resetInstallati
 describe('credentials the platform keeps, before the installation answers capabilities()', () => {
   const OFFICIAL = JSON.stringify({ release: '20261215190000', capabilities: [...INSTALLATION_CAPABILITIES] });
   const official = () => resetInstallationCapabilitiesForTest({ release: '20261215190000', capabilities: new Set(INSTALLATION_CAPABILITIES) });
-  afterEach(official);
+  // The installation the capabilities() read goes to; each test gives its answer.
+  beforeEach(() => { vi.stubEnv('GUGU_SUPABASE_URL', 'https://db.test'); vi.stubEnv('GUGU_SUPABASE_ANON_KEY', 'anon') });
+  afterEach(() => { vi.unstubAllEnvs(); official() });
 
   /** A restart: the same account table, and a capabilities() read that answers only when told. */
   function restarted(platform: Platform, registry: RegistryFixture['registry']) {
@@ -987,6 +991,7 @@ describe('credentials the platform keeps, before the installation answers capabi
         override: null, supabaseUrl: 'https://db.test',
         build: (baseUrl) => createPlatformIntegrationsClient({ baseUrl, accessToken: async () => 'A-session-2', anonKey: 'anon', fetch: platform.fetchImpl }),
       }),
+      installationRunsNoPlatform,
       accounts: registry, providers: platformCustodyProviders, log: { info: () => {}, warn: () => {} }, now: () => 2_000_000,
     });
     return { service, answer };

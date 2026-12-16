@@ -1,5 +1,5 @@
 import { cloudComputerBaseUrl } from '@gugu/core/cloud/cloudComputer';
-import { capabilityOffered } from '@gugu/core/cloud/optionalServices';
+import { capabilityOffered, hasCapability, installationCapabilities } from '@gugu/core/cloud/optionalServices';
 import type { PlatformIntegrationsClient } from '@gugu/core/cloud/platformIntegrations';
 
 /**
@@ -14,4 +14,9 @@ export async function installationPlatformClient(input: {
 }): Promise<PlatformIntegrationsClient | null> {
   const baseUrl = cloudComputerBaseUrl({ enabled: await capabilityOffered('cloud_computer'), override: input.override, supabaseUrl: input.supabaseUrl });
   return baseUrl ? input.build(baseUrl) : null;
+}
+
+/** The installation has answered capabilities() without cloud_computer: no platform keeps credentials. False until it answers. */
+export function installationRunsNoPlatform(): boolean {
+  return installationCapabilities() !== null && !hasCapability('cloud_computer');
 }

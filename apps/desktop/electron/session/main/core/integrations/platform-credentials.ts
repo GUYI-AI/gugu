@@ -75,6 +75,8 @@ type PlatformCredentialDeps = {
    * Throws while that cannot be told (the installation has not answered): nothing is decided from that.
    */
   client: () => Promise<PlatformIntegrationsClient | null>;
+  /** Sync: the installation has answered, and runs no platform for credentials. False while it has not answered. */
+  installationRunsNoPlatform: () => boolean;
   accounts: Accounts;
   providers: () => readonly PlatformCustodyProvider[];
   log: Log;
@@ -247,7 +249,7 @@ export class PlatformCredentialService {
   custody(integrationId: string): 'platform' | 'local' | null {
     if (!this.isPlatformProvider(integrationId)) return null;
     if (this.provider(integrationId)?.oauth) return 'platform';
-    return this.availability === 'absent' ? 'local' : 'platform';
+    return this.availability === 'absent' || this.deps.installationRunsNoPlatform() ? 'local' : 'platform';
   }
 
   /** 还不知道这个安装有没有这项服务就先问一次(资源库要按它说「平台保管」还是「这台电脑上保管」)。 */
