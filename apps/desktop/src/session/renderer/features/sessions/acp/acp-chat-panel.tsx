@@ -692,7 +692,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         const [action] = reasonActions(reason, {
           switchModel: () => setModelMenuRequest((value) => value + 1),
           joinMembership: openMembershipPage,
-          openModelSettings: () => openShellSettings('model'),
+          openModelSettings: () => openShellSettings('model', undefined, machine),
         }, translate);
         const modelName = guguReasonCopy(reason).action === 'join-membership' ? membershipLock?.modelName : null;
         return { text: guguReasonText(reason, translate, modelName), ...(action ? { action } : {}) };
@@ -793,7 +793,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       },
       });
     },
-    [store, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink]
+    [store, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink, machine]
   );
 
   // A freshly-created task can publish its tab before the resource manager has finished attaching
