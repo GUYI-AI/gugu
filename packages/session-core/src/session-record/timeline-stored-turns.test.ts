@@ -1,4 +1,4 @@
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -768,4 +768,76 @@ it('a journal turn of the tail is held without its pictures, read or written whi
   expect(held(again)).not.toContain(data);
   expect(await again.readToolImage!(item.id, 0)).toEqual({ mimeType: 'image/png', data });
   expect(await again.readToolImage!('later:tool:0', 0)).toEqual({ mimeType: 'image/png', data: later });
+});
+
+/**
+ * A session of a journal holding one picture and a record, read from files that a test may replace or move: two turns
+ * settled (stored), or one just begun after the journal turn, which it has not gone past (nothing stored).
+ */
+async function picturedSession(record: 'settled' | 'running' = 'settled') {
+  const { root, file } = await stage(2);
+  const lines = record === 'settled' ? turnLines(0, 2) : turnLines(9, 10).split('\n').slice(0, 1).join('\n') + '\n';
+  await writeFile(file, lines);
+  const journalRoot = await mkdtemp(join(tmpdir(), 'journal-pictures-'));
+  disposers.push(() => rm(journalRoot, { recursive: true, force: true }));
+  const data = Buffer.alloc(200_000, 5).toString('base64');
+  const startedAt = START + 5 * 60_000;
+  const itemId = 'shot:tool:0';
+  await writeFile(join(journalRoot, 'S.jsonl'), JSON.stringify({ id: 'shot', at: startedAt, turn: { id: 'shot', seq: 0, initiator: 'agent', startedAt,
+    endedAt: startedAt + 1000, outcome: { kind: 'done' }, items: [{ kind: 'mcp-tool-call', id: itemId, seq: 0, toolCallId: 'call-shot', title: 'screenshot',
+      tool: 'screenshot', status: 'completed', images: [{ mimeType: 'image/png', data }] }] } }) + '\n');
+  const store = memoryStore();
+  const opened = async (journalAt: string, checkpoint?: FoldCheckpoint) => {
+    const record = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+    const journal = () => createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalAt] });
+    const timeline = await createSessionTimeline(record(), { sessionId: 'pictures', newEpoch: () => 'e', turnStore: store, readRecordImage,
+      reopen: () => ({ source: record(), journal: journal() }), journal: journal(), ...(checkpoint ? { checkpoint } : {}) });
+    disposers.push(() => timeline.dispose());
+    return timeline;
+  };
+  /** The record written again as a new file over the old one: the record alone is read again. */
+  const replaceRecord = async () => {
+    await writeFile(`${file}.next`, lines);
+    await rename(`${file}.next`, file);
+  };
+  /** Read to now, and read again as far if the record was replaced. */
+  const settled = async (timeline: SessionTimeline) => {
+    await timeline.catchUp();
+    const feed = (timeline as unknown as { feed: { restarting: Promise<void> | null; reading: boolean; stored: { count: number } } }).feed;
+    // A record replaced with none stored is read again beside the journal (`reset`), turns stored fold both again.
+    while (feed.restarting || feed.reading) await (feed.restarting ?? new Promise((resolve) => setTimeout(resolve, 5)));
+    return feed.stored.count;
+  };
+  return { journalRoot, data, itemId, opened, replaceRecord, settled };
+}
+
+// Review of #5811: the record read again dropped the journal's picture places with the record's.
+it.each(['settled', 'running'] as const)('a journal picture is read from the journal after the record (%s) alone is read again, while open or between a checkpoint and a reopen', async (record) => {
+  const session = await picturedSession(record);
+  const picture = { mimeType: 'image/png', data: session.data };
+  const open = await session.opened(session.journalRoot);
+  await session.replaceRecord();
+  expect(await session.settled(open)).toBe(record === 'settled' ? 2 : 0);
+  expect(await open.readToolImage!(session.itemId, 0)).toEqual(picture);
+  const checkpoint = (await open.archive!())!;
+  open.dispose();
+  expect(await (await session.opened(session.journalRoot, checkpoint)).readToolImage!(session.itemId, 0)).toEqual(picture);
+
+  await session.replaceRecord();
+  const reopened = await session.opened(session.journalRoot, checkpoint);
+  expect(await reopened.readToolImage!(session.itemId, 0)).toEqual(picture);
+  expect(await (await session.opened(session.journalRoot, (await reopened.archive!())!)).readToolImage!(session.itemId, 0)).toEqual(picture);
+});
+
+// Review of #5811: a checkpoint named the journal file its pictures were in, and the journal resumed from another place.
+it('a journal picture is read from the journal where it is now, moved since the checkpoint', async () => {
+  const session = await picturedSession();
+  const first = await session.opened(session.journalRoot);
+  const checkpoint = (await first.archive!())!;
+  first.dispose();
+  const movedRoot = await mkdtemp(join(tmpdir(), 'journal-moved-'));
+  disposers.push(() => rm(movedRoot, { recursive: true, force: true }));
+  await rename(join(session.journalRoot, 'S.jsonl'), join(movedRoot, 'S.jsonl'));
+  const moved = await session.opened(movedRoot, checkpoint);
+  expect(await moved.readToolImage!(session.itemId, 0)).toEqual({ mimeType: 'image/png', data: session.data });
 });

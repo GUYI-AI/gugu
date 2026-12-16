@@ -69,6 +69,8 @@ export type FoldCheckpoint = {
   readonly recentActions: readonly RecentAction[];
   /** Pictures of the tail's tool calls, left in the record: item id → their places. */
   readonly images: readonly (readonly [string, readonly RecordImageRef[]])[];
+  /** Pictures of the journal turns, left in the journal: item id → their places in it, whichever file it is now (`journalImages`). */
+  readonly journalImages?: readonly (readonly [string, readonly JournalImagePlace[]])[];
   /** The journal was folded without the record, which its agent had not written yet (`TurnFoldDeps.journalPrimary`). */
   readonly recordAbsent?: true;
 };
@@ -88,6 +90,8 @@ export type RecentAction = { id: string; name: string; at: number };
  * before (not checkpointed: a checkpoint waits for the segment).
  */
 type Parked = { readonly seq: number; readonly rows: readonly string[]; journal: TranscriptTurn | null; written?: readonly TranscriptTurn[]; reading?: true };
+/** A picture's place in the journal: a `RecordImageRef` without its file, which is the journal as it is now (`journalPath`). */
+export type JournalImagePlace = Omit<RecordImageRef, 'path'>;
 /** A journal turn the fold holds: whole, or its skeleton (`journalSkeleton`) until it is read back from its line. */
 type JournalTurn = { readonly key: string; turn: TranscriptTurn; readonly line?: RecordLine; whole: boolean };
 
@@ -190,6 +194,14 @@ export class TurnFold {
   private agentSeen = new Set<string>();
   private imageOrigins = new Map<string, RecordImageRef>();
   private archivedImages = new Map<string, readonly RecordImageRef[]>();
+  /**
+   * @@@journal-picture-places - the journal turns' pictures left in the journal (`picturesLeft`), by item id: the
+   * journal's own state, kept when the record alone is read again and dropped with the journal's turns. A place holds
+   * no file: it is read from the journal as it is now (`journalPath`), which may have moved since it was checkpointed.
+   */
+  private journalImages = new Map<string, readonly JournalImagePlace[]>();
+  /** The journal file as it is now: where its entries were last read from, or where it resumed. */
+  private journalPath: string | null = null;
   private readonly sent: HostPrompts;
   private hostEnds: readonly HostTurnEnd[] = [];
   private hostEnded = new WeakMap<TranscriptTurn, TranscriptTurn>();
@@ -284,6 +296,8 @@ export class TurnFold {
       onReset: () => { if (journal === this.journalSource) this.reset('journal', 'source_replaced'); },
       onError: (error) => this.deps.onError?.(error),
     }, resume ?? undefined);
+    // Resumed, its turns held from the checkpoint read their pictures from the journal where it is now.
+    if (journal?.recordPath && journal === this.journalSource) this.journalPath = await journal.recordPath();
   }
 
   private startRecord(record: SessionRecordSource, resume?: SessionRecordResume): Promise<void> {
@@ -464,7 +478,7 @@ export class TurnFold {
     if (typeof itemId !== 'string' || !Number.isSafeInteger(index) || index < 0) return null;
     for (const turn of this.tail()) {
       const item = findItem(turn.items, itemId);
-      if (item && 'toolCallId' in item) return this.pictureOf(item, index, this.archivedImages.get(itemId)?.[index]);
+      if (item && 'toolCallId' in item) return this.pictureOf(item, index, this.placesOf(itemId)?.[index]);
     }
     for (let segment = Math.ceil(this.stored.count / TIMELINE_SEGMENT_TURNS) - 1; segment >= 0; segment -= 1) {
       const { turns, images } = await this.segment(segment);
@@ -492,12 +506,12 @@ export class TurnFold {
   /** Whether the record holds the pictures of `copy` (`recordedCall`): inline, or left in the record where it is known. */
   holdsPictures(copy: TranscriptItem): boolean {
     if ('images' in copy && copy.images?.length) return true;
-    return 'imageRefs' in copy && !!copy.imageRefs?.length && this.archivedImages.has(copy.id);
+    return 'imageRefs' in copy && !!copy.imageRefs?.length && this.placesOf(copy.id) !== undefined;
   }
 
   async readRecordedPicture(item: TranscriptItem, index: number): Promise<ToolImage | null> {
     const copy = this.recordedCall(item);
-    return copy ? this.pictureOf(copy, index, this.archivedImages.get(copy.id)?.[index]) : null;
+    return copy ? this.pictureOf(copy, index, this.placesOf(copy.id)?.[index]) : null;
   }
 
   /** The host's PTY engine ends changed (`HostTurnEnds`): the tail's turns end by them from now. */
@@ -553,10 +567,7 @@ export class TurnFold {
       lastAt: this.lastAt,
       lastBoundaryMessageId: this.lastBoundaryMessageId,
       parser,
-      journal: this.journal.map(({ key, turn }) => {
-        const items = this.visitImages(turn.items, true, images);
-        return [key, items ? { ...turn, items } : turn] as const;
-      }),
+      journal: this.journal.map(({ key, turn }) => [key, turn] as const),
       stored: this.stored,
       cover: this.cover,
       parked: this.parked.map(({ seq, rows, journal }) => ({ seq, rows, journal })),
@@ -564,6 +575,7 @@ export class TurnFold {
       questions: [...this.questionMap.values()],
       recentActions: [...this.recent.values()],
       images,
+      journalImages: [...this.journalImages],
       ...(this.recordAbsent ? { recordAbsent: true as const } : {}),
     };
   }
@@ -647,6 +659,7 @@ export class TurnFold {
     this.agentSeen = new Set();
     for (const agent of this.parser.agents) for (const step of agent.steps ?? []) this.agentSeen.add(step.id);
     this.archivedImages = new Map(checkpoint.images);
+    this.journalImages = new Map(checkpoint.journalImages ?? []);
   }
 
   private apply(entries: RecordEntry[]): void {
@@ -709,6 +722,7 @@ export class TurnFold {
     if (!skeleton) keepCommittedOrigins(places, turn, origins);
     const known = this.journalKeys.get(key);
     if (known) this.journal.splice(this.journal.indexOf(known), 1);
+    if (line) this.journalPath = line.path;
     const held = skeleton ? journalSkeleton(turn) : this.picturesLeft(turn, places);
     const kept: JournalTurn = { key, turn: held, ...(line ? { line } : {}), whole: !skeleton };
     const from = ranFrom(turn) ?? -Infinity;
@@ -824,6 +838,7 @@ export class TurnFold {
 
   private clearJournal(): void {
     this.journal = [];
+    this.journalImages = new Map();
     this.journalKeys = new Map();
     this.journalRevision += 1;
     this.cover = [];
@@ -1345,12 +1360,21 @@ export class TurnFold {
     return { parser: { ...state, transcript: { ...state.transcript, committed } }, images };
   }
 
-  /** A turn's tool pictures left in the record where their places are known: only `imageRefs` kept, read when shown. */
+  /** A journal turn's tool pictures left in the journal where their places are known: only `imageRefs` kept, read when shown. */
   private picturesLeft(turn: TranscriptTurn, origins: ReadonlyMap<string, RecordImageRef>): TranscriptTurn {
     const images: Array<[string, RecordImageRef[]]> = [];
     const items = this.visitImages(turn.items, true, images, origins);
-    for (const [id, refs] of images) this.archivedImages.set(id, refs);
+    for (const [id, refs] of images) this.journalImages.set(id, refs.map(({ path: _path, ...place }) => place));
     return items ? { ...turn, items } : turn;
+  }
+
+  /** Where an item's pictures were left: in the record, or in the journal as it is now. */
+  private placesOf(itemId: string): readonly RecordImageRef[] | undefined {
+    const recorded = this.archivedImages.get(itemId);
+    if (recorded) return recorded;
+    const places = this.journalImages.get(itemId);
+    const path = this.journalPath;
+    return places && path !== null ? places.map((place) => ({ ...place, path })) : undefined;
   }
 
   private leaveImages(turns: readonly TranscriptTurn[], origins: ReadonlyMap<string, RecordImageRef>): TimelineSegment {
@@ -1359,7 +1383,7 @@ export class TurnFold {
       const items = this.visitImages(turn.items, true, images, origins);
       return items ? { ...turn, items } : turn;
     });
-    for (const [id] of images) this.archivedImages.delete(id);
+    for (const [id] of images) { this.archivedImages.delete(id); this.journalImages.delete(id); }
     return { turns: left, images };
   }
 
@@ -1372,7 +1396,7 @@ export class TurnFold {
       let out = item;
       const shown = node.images;
       if (shown?.length) {
-        const refs = shown.map((image, index) => [origins.get(image.data), this.archivedImages.get(node.id)?.[index]]
+        const refs = shown.map((image, index) => [origins.get(image.data), this.placesOf(node.id)?.[index]]
           .find((ref) => ref !== undefined && sameImage(ref, image.data)));
         if (refs.every((ref): ref is RecordImageRef => ref !== undefined)) {
           images.push([node.id, refs]);
@@ -1382,7 +1406,7 @@ export class TurnFold {
           }
         }
       } else if (node.imageRefs?.length) {
-        const refs = this.archivedImages.get(node.id);
+        const refs = this.placesOf(node.id);
         if (refs) images.push([node.id, [...refs]]);
       }
       const children = node.children ? this.visitImages(node.children, strip, images, origins) : null;
