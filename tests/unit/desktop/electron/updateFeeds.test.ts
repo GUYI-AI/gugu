@@ -211,7 +211,7 @@ describe('updateStateAdvances', () => {
     ['installing', 'error', true],
     ['downloaded', 'downloaded', true],
     ['downloaded', 'available', false],
-    ['downloaded', 'not-available', true],
+    ['downloaded', 'not-available', false],
     ['downloaded', 'error', false],
     ['downloaded-manual', 'downloading', true],
     ['idle', 'downloading', true],

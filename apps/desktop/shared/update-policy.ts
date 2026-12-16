@@ -63,12 +63,12 @@ export function resolveUpdaterPolicy(input: {
 /** 一个包跟哪条更新通道。none = 不自动更新(手递手的验收包)。 */
 export type UpdateChannel = 'stable' | 'beta' | 'none'
 
-// Preserve a staged action across transient errors, but withdraw it when the
-// channel explicitly stops offering an update.
-export function updateStateAdvances(current: string, next: string): boolean {
+// Only the desktop host explicitly withdraws its staged installer. A normal
+// check (including Android's cached APK check) preserves download readiness.
+export function updateStateAdvances(current: string, next: string, withdrawStaged = false): boolean {
   if (current === 'installing') return next === 'installing' || next === 'downloaded' || next === 'error'
   const staged = current === 'downloaded' || current === 'downloaded-manual'
-  if (!staged || next === 'not-available') return true
+  if (!staged || withdrawStaged) return true
   // 又在下更新的一版,也改写它:electron-updater 开始下新包时就把 pending 里那一份清掉了
   // (DownloadedUpdateHelper.cleanCacheDirForPendingUpdate),旧的那份已经装不了,「可以装了」是假话。
   return next === 'downloaded' || next === 'downloaded-manual' || next === 'downloading' || next === 'installing'

@@ -30,7 +30,7 @@ import {
 } from '../shared/update-policy'
 import { createUpdateState, type VersionedUpdateState } from '../shared/update-state'
 import { createSquirrelHandoff, createUpdateQuit } from './update-quit'
-import { createUpdateFlow, sameUpdate } from './update-flow'
+import { createUpdateFlow, offersPackage } from './update-flow'
 import { createUpdateChecks } from './update-check'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
@@ -218,8 +218,8 @@ export function createUpdateHost(deps: UpdateHostDeps) {
   const updaterState = createUpdateState<UpdateCheckResult>({ success: true, status: 'idle', updateInfo: null })
 
   /** 状态源的**唯一写入口**:先落到值上,再顺便推一条给界面。退不回去的东西也不推。 */
-  function emitUpdateStatus(payload: UpdateCheckResult): VersionedUpdateState<UpdateCheckResult> {
-    const published = updaterState.publish(payload)
+  function emitUpdateStatus(payload: UpdateCheckResult, withdrawStaged = false): VersionedUpdateState<UpdateCheckResult> {
+    const published = updaterState.publish(payload, withdrawStaged)
     if (published === null) {
       updaterLogger.info(
         { kept: updaterState.current.status, dropped: payload.status },
@@ -302,6 +302,8 @@ export function createUpdateHost(deps: UpdateHostDeps) {
     const file = pickMacDmgFile(files, process.arch)
     // @@@2177 base 必须与 setFeedURL 覆盖后的源同一个:feed yml 里的 url 是相对文件名,拿打包内
     // app-update.yml 的 base(beta 包=beta 目录)去拼稳定包名只会 404。改读同一常量,两者不可能错位。
+    if (!info.version || !file.sha512?.trim()) throw new Error('Cannot verify the selected DMG and SHA-512 digest')
+    const candidate = { version: info.version, file }
     const dmgPath = await downloadDmg({
       // dmg 的 base 必须与 setFeedURL 用的同一个 —— feed yml 里的 url 是相对文件名。
       fileUrl: new URL(file.url, updateFeed ?? '').toString(),
@@ -311,7 +313,7 @@ export function createUpdateHost(deps: UpdateHostDeps) {
       onProgress: (received, total) => updateFlow.markDownloading(total > 0 ? (received / total) * 100 : 0)
     })
     const offer = await query()
-    if (!offer?.isUpdateAvailable || !sameUpdate(offer.updateInfo, info) || !sameUpdate(info, updateFlow.lastUpdateInfo)) return
+    if (!offer?.isUpdateAvailable || !offersPackage(offer.updateInfo, candidate) || !offersPackage(updateFlow.lastUpdateInfo, candidate)) return
     const openError = await shell.openPath(dmgPath)
     if (openError) throw new Error(hostText(hostCopy().hostErrors.updateOpenFailed, { detail: openError }))
     emitUpdateStatus({

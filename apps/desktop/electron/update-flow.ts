@@ -11,11 +11,12 @@
  * - A failed check leaves the download alone. Installation needs a successful check
  *   that still offers the package, including after a replacement download.
  */
+import { basename } from 'node:path'
 import type { UpdateQuit } from './update-quit'
 
 export interface UpdateInfoLike {
   version?: string
-  files?: Array<{ url: string; sha512?: string }>
+  files?: UpdateFile[]
 }
 
 export type UpdateStatus =
@@ -40,11 +41,16 @@ export interface UpdateStatusPayload {
 }
 
 /** electron-updater 的 autoUpdater 用到的那几样。 */
+interface DownloadedInfo extends UpdateInfoLike { downloadedFile: string }
+type UpdateFile = { url: string; sha512?: string }
+type Staged = { version: string; file: UpdateFile }
+type Download = { target: UpdateInfoLike; completed?: DownloadedInfo }
+
 interface UpdaterLike {
   onUpdateAvailable: (listener: (info: UpdateInfoLike) => void) => void
   onUpdateNotAvailable: (listener: (info: unknown) => void) => void
   onDownloadProgress: (listener: (progress: { percent: number }) => void) => void
-  onUpdateDownloaded: (listener: (info: UpdateInfoLike) => void) => void
+  onUpdateDownloaded: (listener: (info: DownloadedInfo) => void) => void
   onError: (listener: (error: Error) => void) => void
   checkForUpdates: () => Promise<{ isUpdateAvailable: boolean; updateInfo: UpdateInfoLike } | null>
   downloadUpdate: () => Promise<unknown>
@@ -56,7 +62,7 @@ interface UpdateFlowDeps {
   enabled: boolean
   /** The host's current snapshot, including downloads started while a confirmation is open. */
   getState: () => UpdateStatusPayload
-  emit: (payload: UpdateStatusPayload) => void
+  emit: (payload: UpdateStatusPayload, withdrawStaged?: boolean) => void
   /** 下好了:界面那边的「可以装了」推送。 */
   onReady: () => void
   /** @@@2177 通道闸:这条不能当更新目标。 */
@@ -85,19 +91,24 @@ const versionOf = (info: UpdateInfoLike | null): string | null =>
   typeof info?.version === 'string' ? info.version : null
 const versionPayload = (version: string | null) => version === null ? null : { version }
 
-// The feed can change while a download is in flight. Compare the actual
-// completion event with the current offer, never relabel it with a later check.
-export function sameUpdate(a: UpdateInfoLike | null, b: UpdateInfoLike | null): boolean {
-  return !!a?.version && a.version === b?.version && a.files?.length === b.files?.length &&
-    (a.files ?? []).every((f, i) => f.url === b.files?.[i]?.url && f.sha512 === b.files?.[i]?.sha512)
+function hasDigest(file: UpdateFile): boolean {
+  return !!file.url && typeof file.sha512 === 'string' && file.sha512.trim().length > 0
+}
+
+// AppUpdater sets downloadedFile from the file selected by the platform
+// provider. Other architectures, file order and companion DMGs are irrelevant.
+export function offersPackage(info: UpdateInfoLike | null, staged: Staged | null): boolean {
+  if (!staged || !hasDigest(staged.file) || staged.version !== info?.version) return false
+  const matches = info.files?.filter(f => f.url === staged.file.url)
+  return matches?.length === 1 && matches[0]?.sha512 === staged.file.sha512
 }
 
 export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   // @@@663 update-available 时暂存,mac dmg 路径下载要用它的 files/version(autoUpdater 不吐完整 URL)
   let lastUpdateInfo: UpdateInfoLike | null = null
-  // @@@5576 能静默下就静默下 —— 下完界面才出「重启更新」,装不装仍由用户点(product spec)。
-  let silentDownloadActive = false
-  let staged: UpdateInfoLike | null = null
+  // The active promise owns its completion event until electron-updater releases the download.
+  let activeDownload: Download | null = null
+  let staged: Staged | null = null
   // null is consent without a count; undefined means no install is waiting on a download.
   let acceptedBusyCount: number | null | undefined
   let installFlight: Promise<void> | null = null
@@ -115,8 +126,8 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     })
   }
 
-  function settleDownloadFailure(error: unknown): void {
-    // 已经结清过(同一次下载被调了两次,两个 Promise 都会被拒):第一个说了算。
+  function settleDownloadFailure(error: unknown, silent: boolean): void {
+    // A withdrawal may already have cleared the previous download.
     if (deps.getState().status !== 'downloading') return
     const message = error instanceof Error ? error.message : String(error)
     // 按过「重启更新」之后的那次下载是用户要的:照实报错(横幅出「更新失败 + 重试」),
@@ -124,8 +135,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     const quitPending = deps.updateQuit.downloadFailed()
     const userAsked = acceptedBusyCount !== undefined || installFlight !== null || quitPending
     acceptedBusyCount = undefined
-    const silentFailure = silentDownloadActive && !userAsked
-    silentDownloadActive = false
+    const silentFailure = silent && !userAsked
     // @@@5576 静默下载失败:用户从没按过任何键,弹一个错给他是无端打扰;但也**不能就这么算了** ——
     // 退回「发现新版本 [更新]」,他点一次就走手动路径,那条路失败会明明白白报错。失败本身记 warn 留痕。
     if (silentFailure && lastUpdateInfo) {
@@ -136,15 +146,55 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     deps.emit({ success: false, status: 'error', updateInfo: null, message })
   }
 
-  function download(): void {
-    if (!lastUpdateInfo) return
+  function download(silent = false): void {
+    if (!lastUpdateInfo || activeDownload) return
     staged = null
     markDownloading()
     if (deps.dmg.applies(lastUpdateInfo)) {
       deps.dmg.start()
       return
     }
-    void deps.updater.downloadUpdate().catch(settleDownloadFailure)
+    const request: Download = { target: lastUpdateInfo }
+    activeDownload = request
+    void downloadPackage(request, silent)
+  }
+
+  async function downloadPackage(request: Download, silent: boolean): Promise<void> {
+    // AppUpdater reuses its promise until its own finally, including during
+    // update-downloaded. Do not start a replacement inside that event.
+    let failure: { error: unknown } | undefined
+    try {
+      await deps.updater.downloadUpdate()
+    } catch (error) {
+      failure = { error }
+    } finally {
+      activeDownload = null
+    }
+    if (!lastUpdateInfo) return
+    if (failure) {
+      if (request.target.version !== lastUpdateInfo.version) {
+        acceptedBusyCount = undefined
+        startSilentDownload()
+      } else {
+        settleDownloadFailure(failure.error, silent)
+      }
+      return
+    }
+    const completed = request.completed
+    const fileName = completed?.downloadedFile && basename(completed.downloadedFile)
+    const files = completed?.files?.filter(f => f.url === fileName)
+    if (!completed?.version || files?.length !== 1 || !files[0] || !hasDigest(files[0])) {
+      rejectUnverifiable()
+      return
+    }
+    const candidate = { version: completed.version, file: files[0] }
+    if (!offersPackage(lastUpdateInfo, candidate)) {
+      acceptedBusyCount = undefined
+      startSilentDownload()
+      return
+    }
+    staged = candidate
+    markDownloaded(candidate.version)
   }
 
   // ❌ 不覆盖 dmg 半自动路径:那条路下完会 shell.openPath 弹出 Finder 窗口要求拖装,静默触发它等于
@@ -158,33 +208,43 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     }
     // 周期 check 每 30 分钟一轮,而一个两百多 MB 的包在慢网上下得比这久 —— 没有这道闸,第二轮
     // update-available 会把同一个包再下一遍。
-    if (silentDownloadActive) {
+    if (activeDownload) {
       deps.logInfo('silent download already in flight; ignoring this update-available')
       return true
     }
     // 下好了但用户还没点「重启更新」:界面已经停在 ready,下一轮 check 不该再下一次同一个版本。
     const version = versionOf(lastUpdateInfo)
-    if (sameUpdate(staged, lastUpdateInfo)) {
+    if (offersPackage(lastUpdateInfo, staged)) {
       deps.logInfo(`update ${version} already downloaded; waiting for the user to restart`)
       return true
     }
-    silentDownloadActive = true
     deps.logInfo('downloading update in the background')
-    download()
+    download(true)
     return true
   }
 
-  // A rejected target or a rolled-back feed must clear the cached download URL.
-  function markNotAvailable(info: unknown): void {
+  function withdraw(status: UpdateStatusPayload): void {
     lastUpdateInfo = null
     staged = null
     acceptedBusyCount = undefined
-    deps.emit({ success: true, status: 'not-available', updateInfo: info, messageKey: 'about.updateUpToDate' })
+    deps.emit(status, true)
+  }
+
+  function rejectUnverifiable(): void {
+    const message = 'Cannot verify the selected update file and SHA-512 digest'
+    deps.logWarn(message)
+    withdraw({ success: false, status: 'error', updateInfo: null, message })
+  }
+
+  function markNotAvailable(info: unknown): void {
+    withdraw({ success: true, status: 'not-available', updateInfo: info, messageKey: 'about.updateUpToDate' })
   }
 
   deps.updater.onDownloadProgress((progress) => { if (lastUpdateInfo) markDownloading(progress.percent) })
   deps.updater.onUpdateAvailable((info) => {
     if (deps.rejectTarget(info)) return markNotAvailable(info)
+    if (!info.version || !info.files?.some(hasDigest) ||
+      info.files.some(f => f.url === staged?.file.url && !hasDigest(f))) return rejectUnverifiable()
     lastUpdateInfo = info
     // @@@5576 静默路径不发 'available':发了界面就会弹「发现新版本 [更新]」,然后自己变成下载中 ——
     // 用户看见一个不用点的按钮,那不是「后台把它下好」,是把准备工作演给他看。
@@ -193,21 +253,16 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   })
 
   deps.updater.onUpdateNotAvailable(markNotAvailable)
-  deps.updater.onUpdateDownloaded(markDownloaded)
+  deps.updater.onUpdateDownloaded(info => {
+    if (activeDownload) activeDownload.completed = info
+  })
 
-  function markDownloaded(info: UpdateInfoLike): void {
-    silentDownloadActive = false
-    if (!sameUpdate(info, lastUpdateInfo)) {
-      acceptedBusyCount = undefined
-      if (lastUpdateInfo) startSilentDownload()
-      return
-    }
-    staged = info
+  function markDownloaded(version: string): void {
     deps.emit({
       success: true,
       status: 'downloaded',
       // @@@5837 带上版本号:状态源要说得出等着装的是**哪一版**。
-      updateInfo: versionPayload(versionOf(info)),
+      updateInfo: { version },
       messageKey: 'about.updateDownloaded',
     })
     deps.onReady()
@@ -223,7 +278,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   deps.updater.onError((error) => {
     // 正在下载时来的 'error' 要么属于这次下载(它的失败由 downloadUpdate 被拒那一处结清),要么是一次
     // 周期检查失败 —— 两种都 ❌ 碰下载与安装的状态。
-    if (deps.getState().status === 'downloading') return
+    if (activeDownload || deps.getState().status === 'downloading') return
     deps.emit({ success: false, status: 'error', updateInfo: null, message: error.message })
   })
 
@@ -247,15 +302,12 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
       deps.emit(deps.getState())
       return
     }
-    if (!result?.isUpdateAvailable || !sameUpdate(result.updateInfo, lastUpdateInfo)) {
-      deps.emit(deps.getState())
-      return
-    }
+    if (!result?.isUpdateAvailable || !lastUpdateInfo) return
     if (deps.getState().status === 'downloading') {
       acceptedBusyCount = accepted
       return
     }
-    if (!sameUpdate(result.updateInfo, staged)) return
+    if (!offersPackage(result.updateInfo, staged) || !offersPackage(lastUpdateInfo, staged)) return rejectUnverifiable()
     const current = readBusyAgents()
     if (accepted !== null && (current === null || current > accepted)) {
       if (await deps.confirmInterrupt(current)) return checkAndInstall(current)

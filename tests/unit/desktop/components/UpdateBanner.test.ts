@@ -122,7 +122,8 @@ describe('#1342 replacement download and installation state', () => {
   it.each([false, true])('restores the actual host state after restart confirmation cancellation (new download during confirmation: %s)', async (replacement) => {
     const host = createUpdateState<UpdateStatusPayload>({ success: true, status: 'idle', updateInfo: null })
     let available!: (info: UpdateInfoLike) => void
-    let downloaded!: (info: UpdateInfoLike) => void
+    let downloaded!: (info: UpdateInfoLike & { downloadedFile: string }) => void
+    let completeDownload!: () => void
     let cancel!: (accepted: boolean) => void
     let progress!: (value: { percent: number }) => void
     const confirmInterrupt = vi.fn(() => replacement ? new Promise<boolean>(resolve => { cancel = resolve }) : Promise.resolve(false))
@@ -133,11 +134,11 @@ describe('#1342 replacement download and installation state', () => {
         onUpdateAvailable: listener => { available = listener },
         onUpdateDownloaded: listener => { downloaded = listener },
         onUpdateNotAvailable: () => {}, onDownloadProgress: listener => { progress = listener }, onError: () => {},
-        checkForUpdates, downloadUpdate: async () => undefined,
+        checkForUpdates, downloadUpdate: () => new Promise<void>(resolve => { completeDownload = resolve }),
       },
       enabled: true, getState: () => host.current,
-      emit: payload => {
-        const published = host.publish(payload)
+      emit: (payload, withdrawStaged) => {
+        const published = host.publish(payload, withdrawStaged)
         if (published) window.dispatchEvent(new CustomEvent(UI_EVENTS.updateStatus, { detail: published }))
       },
       onReady: () => {}, rejectTarget: () => false,
@@ -146,8 +147,11 @@ describe('#1342 replacement download and installation state', () => {
       busyAgents: () => 2, confirmInterrupt,
       logInfo: () => {}, logWarn: () => {},
     })
-    available({ version: '9.0.0' })
-    downloaded({ version: '9.0.0' })
+    const metadata = { version: '9.0.0', files: [{ url: 'ready.zip', sha512: 'ready-digest' }] }
+    available(metadata)
+    downloaded({ ...metadata, downloadedFile: '/pending/ready.zip' })
+    completeDownload()
+    await Promise.resolve()
     const ready = host.current
     updateState.mockImplementation(async () => host.current)
     installUpdate.mockImplementationOnce(flow.install).mockImplementationOnce(flow.install)
@@ -157,7 +161,7 @@ describe('#1342 replacement download and installation state', () => {
     expect(confirmInterrupt).toHaveBeenCalledWith(2)
     if (replacement) {
       await act(async () => {
-        available({ version: '9.0.1' })
+        available({ version: '9.0.1', files: [{ url: 'next.zip', sha512: 'next-digest' }] })
         progress({ percent: 27 })
         cancel(false)
       })
