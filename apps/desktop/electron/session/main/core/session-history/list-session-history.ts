@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
+import { managedCodexIds } from '@main/core/session-import/codex-tasks';
 import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
@@ -190,16 +191,18 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
   const descendants = countDescendants(guguJoined);
   const guguRows = guguJoined.map((joined) => toGuguRow(joined, titles, descendants));
 
-  // 已经导入过的本机会话不再算「未导入」:它在咕咕这边有一行(活跃或已归档),那一行就是它。
-  // 匹配同 `importLocalSession` 的去重口径(`sessions.provider_session_id`);claude 导入还用原会话 id 当
-  // conversation id,一并认。
+  // Codex resumes in its managed home. A binding alone must not hide the original needed to repair it.
   const imported = new Set<string>();
+  const codex = new Set<string>();
   for (const { session } of guguJoined) {
     imported.add(session.id);
-    if (session.providerSessionId) imported.add(session.providerSessionId);
+    if (session.providerSessionId) (session.provider === 'codex' ? codex : imported).add(session.providerSessionId);
   }
-  const localRows = (localPage?.rows ?? [])
-    .filter((local) => !imported.has(local.providerSessionId))
+  const originals = localPage?.rows ?? [];
+  const managed = await managedCodexIds(originals.filter(row => row.engine === 'codex' && codex.has(row.providerSessionId))
+    .map(row => row.providerSessionId));
+  const localRows = originals
+    .filter(row => !imported.has(row.providerSessionId) && !(row.engine === 'codex' && managed.has(row.providerSessionId)))
     .map(toLocalRow);
 
   const all = [...guguRows, ...localRows];

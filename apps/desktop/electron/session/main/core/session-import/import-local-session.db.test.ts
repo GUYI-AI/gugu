@@ -39,7 +39,26 @@ vi.mock('./host-source', () => ({
   getLocalSessionSource: () => ({ preview: mocks.preview }),
 }));
 
-import { bindLocalSession, importLocalSession } from './import-local-session';
+// Keep the real per-id binding and concurrency path. Native history I/O belongs to the worker tests.
+vi.mock('./codex-task-process', () => ({
+  readCodexTasks: async (_root: string, _signal: AbortSignal, selection: { id: string; title: string; cwd: string }) => ({
+    status: 'ready', rows: [{ ...selection, relativePath: 'sessions/test.jsonl', revision: 'v1', files: [] }],
+  }),
+  verifyCodexTaskFiles: async () => {},
+}));
+vi.mock('@main/core/agents/managed-codex-history', () => ({ prepareManagedCodexHistory: async () => {} }));
+vi.mock('@main/core/agents/agent-home', () => ({ resolveAgentHomeRoot: async () => '/managed' }));
+vi.mock('@gugu/session-plugins/agents', () => ({ pluginRegistry: { get: () => ({ capabilities: { sessionBundle: { configRoot: {} } } }) } }));
+vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
+  resolveAgentHome: () => ({ configRoot: '/managed' }), ensureAgentHome: async () => {},
+  planAgentHomeHistory: async () => ({ paths: ['sessions/test.jsonl'], issues: [] }), appendAgentHomeHistory: async () => {},
+}));
+vi.mock('@main/db/kv', () => ({ KV: class { async setOrThrow() {} } }));
+vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
+vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({}) }));
+
+import { bindLocalSession } from './bind-local-session';
+import { importLocalSession } from './import-local-session';
 import { humanizeRpcError } from '@renderer/features/session-import/humanize-error';
 import { localizeImportError } from '@renderer/features/session-import/import-error-copy';
 import { enUSSessionWorkflowMessages, zhCNSessionWorkflowMessages } from '@renderer/localization/messages-session-workflows';

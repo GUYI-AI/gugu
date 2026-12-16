@@ -153,3 +153,23 @@ it('reports an absent Codex home and an unsupported threads schema separately', 
   expect(await scanCodexTasks(join(f.root, 'not-installed'))).toMatchObject({ status: 'unavailable', reason: 'missing-index' });
   expect(await scanCodexTasks(f.root)).toMatchObject({ status: 'unavailable', reason: 'unsupported-index' });
 });
+
+it('checks a picked rollout without an index entry and rejects a mismatched identity', async () => {
+  const f = await fixture();
+  const filePath = await f.add(id);
+  f.db.exec('DELETE FROM threads');
+  f.db.close();
+  const pick = { id, filePath, cwd: f.root, title: 'A picked task' };
+  expect((await scanCodexTasks(f.root, pick)).rows).toMatchObject([{ id, title: pick.title }]);
+  expect((await scanCodexTasks(f.root, { ...pick, id: other })).rows).toEqual([]);
+  expect((await scanCodexTasks(f.root, { ...pick, cwd: '/wrong' })).rows).toEqual([]);
+});
+
+it('only counts requested managed sessions with a readable matching rollout', async () => {
+  const f = await fixture();
+  await f.add(id);
+  await f.add(other, { missing: true });
+  f.db.close();
+  expect((await scanCodexTasks(f.root, { ids: [other] })).rows).toEqual([]);
+  expect((await scanCodexTasks(f.root, { ids: [id, other] })).rows.map(row => row.id)).toEqual([id]);
+});

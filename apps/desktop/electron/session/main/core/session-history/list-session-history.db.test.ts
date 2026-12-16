@@ -15,6 +15,7 @@ import { SESSION_HOME_SECTION_KEY, displaySessionTitle } from '@shared/core/sess
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
   hasLocal: true,
+  managedCodexIds: vi.fn(),
   localRows: [] as LocalSessionRow[],
   list: vi.fn(),
   /** 假磁盘:目录 → 它所在 git 仓库的根(按前缀,worktree 可以映射到别处的主仓)。 */
@@ -30,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   /** 这台机器上的项目群绑定:本地项目 id → 项目群 chat id(没写的 = 不在任何项目群里)。 */
 }));
 
+vi.mock('@main/core/session-import/codex-tasks', () => ({ managedCodexIds: mocks.managedCodexIds }));
 vi.mock('@main/db/client', () => ({
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');
@@ -86,6 +88,7 @@ describe('listSessionHistory', () => {
   beforeEach(async () => {
     fixture = await openFixture('empty');
     mocks.db = fixture.db;
+    mocks.managedCodexIds.mockResolvedValue(new Set());
     mocks.hasLocal = true;
     mocks.list.mockReset();
     mocks.repoRoots = { '/repo': '/repo' };
@@ -126,6 +129,14 @@ describe('listSessionHistory', () => {
   afterEach(() => {
     fixture.close();
     mocks.db = undefined;
+  });
+
+  it('keeps the original Codex file selectable until the bound session has a managed rollout', async () => {
+    fixture.sqlite.prepare("UPDATE sessions SET provider = 'codex', provider_session_id = 'L2' WHERE id = 'a'").run();
+    mocks.managedCodexIds.mockResolvedValueOnce(new Set());
+    expect((await listSessionHistory({ source: 'codex' })).rows.map(row => row.providerSessionId)).toEqual(['L2']);
+    mocks.managedCodexIds.mockResolvedValueOnce(new Set(['L2']));
+    expect((await listSessionHistory({ source: 'codex' })).rows).toEqual([]);
   });
 
   const keys = (rows: Array<{ key: string }>) => rows.map((row) => row.key);

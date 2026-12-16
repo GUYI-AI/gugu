@@ -7,6 +7,8 @@ import { createZstdDecompress } from 'node:zlib';
 import Database from 'better-sqlite3';
 import type { CodexTaskHistoryFile, CodexTaskScan, CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
 
+export type CodexTaskSelection = { ids: string[] } | { id: string; filePath: string; cwd: string; title: string };
+
 type IndexedTask = { id: string; title: string; cwd: string; rollout_path: string; updated_at: number };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -121,17 +123,25 @@ async function readSessionIndex(path: string): Promise<IndexedTask[]> {
 }
 
 /** Child-only, read-only SQLite metadata scan. No source backfill or private-table mutation. */
-export async function scanCodexTasks(sourceRoot: string): Promise<CodexTaskScan> {
+export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSelection): Promise<CodexTaskScan> {
   const result: CodexTaskScan = { status: 'ready', indexed: 0, missing: 0, invalid: 0, blocked: [], rows: [] };
   let root: string;
   try { root = await realpath(sourceRoot); }
   catch (error) { if (missing(error)) return { ...result, status: 'unavailable', reason: 'missing-index' }; throw error; }
   let rows: IndexedTask[];
-  try {
-    const path = join(root, 'state_5.sqlite');
-    rows = await readSessionIndex(path);
-  } catch (error) {
-    return { ...result, status: 'unavailable', reason: missing(error) ? 'missing-index' : 'unsupported-index' };
+  if (selection && 'filePath' in selection) {
+    // A file picked in Agent history can predate the native SQLite index. Validate its header and ancestry as for an indexed row.
+    rows = [{ id: selection.id, title: selection.title, cwd: selection.cwd, rollout_path: selection.filePath, updated_at: 0 }];
+  } else {
+    try {
+      rows = await readSessionIndex(join(root, 'state_5.sqlite'));
+    } catch (error) {
+      return { ...result, status: 'unavailable', reason: missing(error) ? 'missing-index' : 'unsupported-index' };
+    }
+    if (selection) {
+      const ids = new Set(selection.ids);
+      rows = rows.filter(row => ids.has(row.id));
+    }
   }
   result.indexed = rows.length;
   let index: Promise<Map<string, string[]>> | undefined;
