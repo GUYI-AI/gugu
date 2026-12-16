@@ -61,18 +61,26 @@ export class CommandRegistry {
     return this.contexts.get(globalThis.document) ?? null;
   }
 
-  dispatch(id: CommandId, session?: { projectId: string; sessionId: string }, doc = globalThis.document): boolean {
-    const commands = doc === globalThis.document ? this.activeCommands : this.commandsFor(doc);
-    const command = commands.find((item) => item.id === id && item.enabled !== false);
+  /** Providers are already ordered by document, visibility and scope. Decide once, before any action runs. */
+  resolve(doc: Document, matches: (id: AppCommand['id']) => boolean, event?: KeyboardEvent) {
+    return this.commandsFor(doc, event).find(command => matches(command.id));
+  }
+
+  dispatch(id: AppCommand['id'] | readonly CommandId[], session?: { projectId: string; sessionId: string }, doc = globalThis.document): boolean {
+    const command = this.resolve(doc, candidate => typeof id === 'string'
+      ? candidate === id : isHostCommand(candidate) && id.includes(candidate));
     if (!command) return false;
-    return command.execute(session) !== false;
+    command.execute(session);
+    return true;
   }
 
-  get activeCommands(): AppCommand[] {
-    return this.commandsFor(globalThis.document);
+  /** Capture only the labels and IDs offered at the time the palette opens, never a component's callbacks. */
+  palette(doc: Document) {
+    return { doc, commands: this.commandsFor(doc).map(({ id, label, description, hideFromPalette }) =>
+      ({ id, label, description, hideFromPalette })) };
   }
 
-  commandsFor(doc: Document): AppCommand[] {
+  commandsFor(doc: Document, event?: KeyboardEvent): AppCommand[] {
     const context = this.contexts.get(doc) ?? null;
     const providers = [...this.providers]
       .filter(([, owner]) => owner === null || owner === doc)
@@ -81,11 +89,17 @@ export class CommandRegistry {
         onScreen: this.sessionPageVisible || provider.surface === 'shell' || (owner !== null && owner !== globalThis.document),
       }))
       .sort((a, b) => Number(b.onScreen) - Number(a.onScreen) || SCOPE_LEVELS[b.provider.scopeId] - SCOPE_LEVELS[a.provider.scopeId]);
+    const seen = new Set<string>();
     return providers.filter(({ provider }) => !provider.isActive || provider.isActive(context))
       .flatMap(({ provider, onScreen }) => {
-        const commands = provider.getCommands();
+        const commands = provider.getCommands(doc, event);
         if (onScreen) return commands;
         return commands.filter((command) => isHostCommand(command.id) && COMMANDS[command.id].whenSessionPageHidden !== undefined);
+      })
+      .filter(({ id, enabled }) => {
+        if (enabled === false || seen.has(id)) return false;
+        seen.add(id);
+        return true;
       });
   }
 }

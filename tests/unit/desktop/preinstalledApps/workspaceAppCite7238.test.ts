@@ -82,8 +82,10 @@ const md = {
 }
 // A JSON file: shown as its indented text.
 const config = {
+  data: { a: '**粗**', b: '# 不是标题' },
+  transact: vi.fn((edit: () => void) => edit()),
   ...file, entry: { ...entry, id: 'cfg', name: 'cfg.json', contentType: 'application/json', type: 'json' }, type: 'json',
-  toJSON: () => ({ a: '**粗**', b: '# 不是标题' }), onChange: () => () => {}, onStatus: () => () => {},
+  toJSON: () => ({ ...config.data }), onChange: () => () => {}, onStatus: () => () => {},
 }
 // Another markdown file, opened as itself (its text, when it is opened, as plan's).
 // A chat's .txt, live text that is not markdown.
@@ -102,7 +104,9 @@ const ctxOf = (id: string) => ({ tabId: 'fixture-file-tab', chat: { id: 'chat-1'
   ...(id === sessionEntry.id || id === codeEntry.id ? { file: { workspace: WS, id }, workspace: sessionWorkspace } : { file: { chat: 'chat-1', id } }) })
 let link: (event: { type: 'link'; tab: string; path: string; query: Record<string, string>; file: string | null }) => void = () => {}
 let contextChanged: (ctx: ReturnType<typeof ctxOf>) => void = () => {}
+let command: (id: string) => void = () => {}
 const gugu = {
+  onCommand: (handler: typeof command) => { command = handler },
   linkTo: vi.fn(async ({ file }: { file: { id: string } }) => `gugu-file://${file.id}`),
   setTabTitle: vi.fn(async () => {}),
   setTabDirty: vi.fn(async (_id: string, _dirty: boolean) => {}),
@@ -400,6 +404,38 @@ describe("a pill's place is the file's it came for; a JSON file's cite stays a q
     select([line(2).from, line(3).to])
     expect(await menuOf()).toEqual({ x: 1, y: 1, items: [], file: config.entry, selection: { text: '  "a": "**粗**",\n  "b": "# 不是标题"', code: true } })
   })
+})
+
+test('closing a JSON tab asks its own editor, including after switching to another file', async () => {
+  const tabId = 'group-app-slot:chat-1#config'
+  const open = () => contextChanged({ ...ctxOf('cfg'), tabId })
+  const edit = (value: string) => view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: value } })
+  contextChanged(ctxOf('notes'))
+  await until('notes opens', () => $('doc-title').textContent === 'notes.txt')
+  open()
+  await until('JSON opens', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString().includes('不是标题'))
+  edit('{')
+  expect(gugu.setTabDirty).toHaveBeenLastCalledWith(tabId, true)
+  gugu.setTabDirty.mockClear()
+  command('gugu.file.save:' + tabId)
+  await until('invalid edits keep the tab open', () => gugu.setTabDirty.mock.calls.length > 0)
+  expect(gugu.setTabDirty).toHaveBeenLastCalledWith(tabId, true)
+  expect(view().state.doc.toString()).toBe('{')
+  command('gugu.file.discard:' + tabId)
+  expect(gugu.setTabDirty).toHaveBeenLastCalledWith(tabId, false)
+  expect(view().state.doc.toString()).toContain('不是标题')
+  edit('{"a":"revised","b":"kept"}')
+  contextChanged(ctxOf('notes'))
+  await until('the other file is active', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString() === notes.text)
+  open()
+  await until('the unapplied edit survives a switch', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString().includes('revised'))
+  contextChanged(ctxOf('notes'))
+  await until('the JSON editor is in the background', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString() === notes.text)
+  command('gugu.file.save:' + tabId)
+  await until('save clears the dirty mark', () => gugu.setTabDirty.mock.calls.at(-1)?.[1] === false)
+  expect(config.data).toEqual({ a: 'revised', b: 'kept' })
+  expect(config.transact).toHaveBeenCalledOnce()
+  expect(view().state.doc.toString()).toBe(notes.text)
 })
 
 // A session's file: its reading's and its source's picks are the file's lines, as a chat file's.

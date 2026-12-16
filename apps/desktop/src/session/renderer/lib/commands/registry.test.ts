@@ -43,10 +43,20 @@ describe('live command dispatch', () => {
     registry.dispatch('session.rename');
     expect(rename).toHaveBeenCalledTimes(2);
   });
-  it('does not claim an action when its target cannot handle it', () => {
+  it('resolves the close target before executing and never tries the second owner', () => {
     const registry = new CommandRegistry();
-    registry.register({ scopeId: 'app', getCommands: () => [{ id: 'session.rename', execute: () => false }] });
-    expect(registry.dispatch('session.rename')).toBe(false);
+    const close = vi.fn();
+    const tab = vi.fn(() => false);
+    let enabled = true;
+    registry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.closeWindow', execute: close }] });
+    registry.register({ scopeId: 'session-sub', getCommands: () => [{ id: 'session.tabClose', enabled, execute: tab }] });
+    const ids = ['session.tabClose', 'app.closeWindow'] as const;
+    expect(registry.dispatch(ids)).toBe(true);
+    expect(tab).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+    enabled = false;
+    expect(registry.dispatch(ids)).toBe(true);
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it('resolves a command with the origin document’s context and the global fallback', () => {

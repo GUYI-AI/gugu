@@ -15,8 +15,6 @@ import { HTML_SELECTION_EVENT, htmlSelectionRect, htmlSelections } from '../prev
 import { fileTextRange, unseen } from '../preview/file-text-range'
 import { linesPlace, selectionCite } from '../preview/quote-preview-file'
 import { useLocale } from '@/i18n'
-import { dispatchKey, registerKeyLayer } from '@renderer/lib/commands/keyboard-dispatcher'
-import { selectionKey } from '@shared/extensions/selection-menu-dom'
 import { selectionMenu } from '@shared/extensions/file-selection'
 import { ForwardMessageDialog } from './ForwardMessageDialog'
 import { useAuth } from '@/store/auth'
@@ -27,6 +25,8 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { MobileFileContextMenu } from '../preview/MobileFileContextMenu'
 import { FileTextContent, type FileTextSelection } from '../preview/FileTextContent'
 import { FileSelectionMenu, type AgentSelection } from '../preview/FileSelectionMenu'
+import { keysPressed } from '@renderer/lib/commands/keyboard-dispatcher'
+import { bindSelectionToolbar } from '../preview/selection-toolbar-focus'
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
 import type { DocumentPreviewKind } from './documentPreview'
 import type { MessageActionItem } from './messageActionItems'
@@ -241,7 +241,7 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
     const pick = commentTarget(kind, body, content)
     return pick && { id, pick, words: kind === 'text' ? body.ownerDocument.getSelection()!.toString() : pick.text }
   }
-  type Press = NonNullable<ReturnType<typeof snapshot>> & { button: HTMLElement; pointerId: number; released: boolean }
+  type Press = NonNullable<ReturnType<typeof snapshot>> & { button: HTMLElement; pointerId: number; released: boolean; keys: number }
   const pressed = useRef<Press | null>(null)
   useLayoutEffect(() => () => { pressed.current = null; setWords(''); setVisible(false) }, [key, kind, content, mobile])
   const update = useCallback(() => {
@@ -267,12 +267,8 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
       else tap.released = true
     }, capture)
     body.ownerDocument.addEventListener('selectionchange', update, listeners)
-    const removeKeys = registerKeyLayer(event => {
-      cancel()
-      selectionKey(body.closest('aside')?.querySelector<HTMLElement>('.gg-preview-selection') ?? null, event)
-    }, body.ownerDocument)
     body.addEventListener('scroll', update, { signal: listeners.signal, capture: true })
-    return () => { removeKeys(); listeners.abort(); dismissCommentLine(body) }
+    return () => { listeners.abort(); dismissCommentLine(body) }
   }, [active, selectionRoot, key, update, cancel])
   useEffect(() => {
     const body = selectionRoot.current, viewer = body?.closest('aside')
@@ -298,13 +294,17 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
   if (!visible || !conversation || !file || !selectable) return { dialog, key }
   const press = async (id: string, event: React.MouseEvent<HTMLElement>) => {
     const body = selectionRoot.current!
-    const tap = pressed.current, click = event.nativeEvent
+    const click = event.nativeEvent
+    // The dispatcher counts the key even if a sheet or the editor stops it before it bubbles.
+    const tap = pressed.current?.keys === keysPressed(body.ownerDocument) ? pressed.current : null
     // iOS may skip pointerup and report the touch as a mouse click with the same pointer ID.
-    const samePointer = 'pointerType' in click && click.pointerType
-      ? 'pointerId' in click && click.pointerId === tap?.pointerId : tap?.released
-    const action = tap?.button === event.currentTarget && samePointer ? tap : snapshot(id)
+    const pointer = 'pointerType' in click && click.pointerType
+    const samePointer = pointer ? 'pointerId' in click && click.pointerId === tap?.pointerId : tap?.released
+    // A key cancels the press. Only a keyboard or assistive click can start from the live selection.
+    const action = tap?.button === event.currentTarget && samePointer ? tap
+      : !pointer && click.detail === 0 ? snapshot(id) : null
     pressed.current = null
-    if (action?.id !== id) { setVisible(false); return }
+    if (action?.id !== id) { update(); return }
     const { pick } = action
     if (id === 'send') openCommentLine(conversation, pick.at, body, { kind: 'file', file, text: pick.text, places: pick.places }, commentContainer ?? null, 'bottom')
     if (id === 'agent') setWords(action.words)
@@ -314,16 +314,12 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
   }
   const items = selectionMenu(conversation, true, selectable.sends, resolvedLocale, true).filter(item => item.id !== 'copy')
   const actions = agents.length ? [...items, { id: 'agent', label }] : items
-  return { dialog, key, buttons: <div className="gg-preview-selection" role="toolbar" onKeyDownCapture={cancel} onKeyDown={event => {
-    // The sheet stops navigation keys before document bubble. Give commands first refusal here, too.
-    if (!event.defaultPrevented && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
-      && !dispatchKey(event.nativeEvent, 'bubble')) selectionKey(event.currentTarget, event.nativeEvent)
-  }}>
+  return { dialog, key, buttons: <div ref={menu => menu ? bindSelectionToolbar(menu) : undefined} className="gg-preview-selection" role="toolbar">
     {actions.map(({ id, label }, i) => <Button key={id} tabIndex={i ? -1 : 0} variant="ghost" aria-label={label} data-file-selection-action={id}
       onPointerDown={event => {
         event.preventDefault()
         const action = snapshot(id)
-        pressed.current = action && { ...action, button: event.currentTarget, pointerId: event.pointerId, released: false }
+        pressed.current = action && { ...action, button: event.currentTarget, pointerId: event.pointerId, released: false, keys: keysPressed(event.currentTarget.ownerDocument) }
       }} onClick={event => void press(id, event)}>
       {id === 'cite' ? <Reply /> : id === 'send' ? <MessageSquare /> : <SquareArrowRight />}<span>{label}</span>
     </Button>)}

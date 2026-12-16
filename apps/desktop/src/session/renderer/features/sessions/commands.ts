@@ -182,8 +182,7 @@ function gitCommands(git: GitWorktree, repository: GitRepository, sessionPageSto
 /**
  * Returns a CommandProvider for the task scope.
  *
- * getCommands() reads MobX observables so the command registry's
- * @computed activeCommands reacts to state changes automatically.
+ * Resolve availability from the current session state on each request.
  */
 export function createSessionCommandProvider(projectId: string, sessionId: string): CommandProvider {
   return {

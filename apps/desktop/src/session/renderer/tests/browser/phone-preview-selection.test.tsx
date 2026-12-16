@@ -32,7 +32,7 @@ vi.mock('@renderer/features/sessions/annotations/selection-line', { spy: true })
 const actions = ['cite', 'send', 'formula', 'plain', 'agent', 'cancel', 'archived', 'switch', 'switch-confirm']
 const collapse = ['cite', 'send', 'agent', 'plain', 'formula', 'cancel', 'switch', 'other'].map(action => 'collapse-' + action)
 const webkit = ['no-up-cite', 'no-up-send', 'no-up-agent', 'no-up-other', 'no-up-mismatch', 'up-cite', 'up-send', 'up-agent'].map(action => 'webkit-' + action)
-it.each([...actions, ...collapse, ...webkit, 'sheet-drag-cite', 'sheet-drag-comment', 'sheet-drag-clear', 'sheet-keyboard-live', 'sheet-keyboard-space', 'scroll', 'desktop-escape', 'desktop-nav', 'desktop-rebind', 'sheet-nav', 'sheet-keys', 'sheet-height', 'sheet-back', 'sheet-close', ...actions.map(action => 'desktop-' + action)])('a file selection stays native until %s', async (scenario) => {
+it.each([...actions, ...collapse, ...webkit, 'sheet-drag-cite', 'sheet-drag-comment', 'sheet-drag-clear', 'sheet-keyboard-live', 'sheet-keyboard-space', 'sheet-interrupted-press', 'scroll', 'desktop-escape', 'desktop-nav', 'desktop-rebind', 'sheet-nav', 'sheet-keys', 'sheet-height', 'sheet-back', 'sheet-close', ...actions.map(action => 'desktop-' + action)])('a file selection stays native until %s', async (scenario) => {
   const mobile = !scenario.startsWith('desktop-'), action = scenario.replace(/^(desktop|collapse)-/, '')
   await page.viewport(mobile ? 375 : 1440, 700)
   const host = document.body.appendChild(document.createElement('div'))
@@ -132,6 +132,21 @@ it.each([...actions, ...collapse, ...webkit, 'sheet-drag-cite', 'sheet-drag-comm
     }
   }
   async function testSheet() {
+    if (action === 'sheet-interrupted-press') {
+      const target = button('cite')!
+      const pointer = (type: string) => target.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 7, isPrimary: true, detail: type === 'click' ? 1 : 0,
+      }))
+      await userEvent.keyboard('{Alt>}{F10}{/Alt}')
+      await act(async () => { pointer('pointerdown') })
+      await userEvent.keyboard('{ArrowRight}')
+      await act(async () => { pointer('pointerup'); pointer('click') })
+      expect(cite).not.toHaveBeenCalled()
+      expect(close).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(button('send'))
+      expect(document.getSelection()!.isCollapsed).toBe(false)
+      return
+    }
     if (action.startsWith('sheet-drag-') || action.startsWith('sheet-keyboard-')) return testAbandonedPress()
     if (action === 'sheet-keys') {
       await userEvent.keyboard('{Alt>}{F10}{/Alt}')

@@ -184,7 +184,8 @@ class AppSurfaceStore {
       next.title === null &&
       next.badge === null &&
       next.error === null &&
-      next.webContentsId === null
+      next.webContentsId === null &&
+      next.dirtyIn === null
     ) {
       this.surfaces.delete(id);
       return;
