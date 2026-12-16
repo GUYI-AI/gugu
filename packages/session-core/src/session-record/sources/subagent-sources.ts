@@ -40,7 +40,7 @@ export function withSubagentSources(
     if (stopped || replacement || !sink) return;
     root.stop();
     stopChildren();
-    sink.onReset(reason);
+    await sink.onReset(reason);
     replacement = recreate();
     await replacement.start(sink);
   }
@@ -87,7 +87,7 @@ export function withSubagentSources(
           stopChildren();
           childIds.clear();
           childResumes = {};
-          events.onReset(reason);
+          return events.onReset(reason);
         },
         onEntries(entries) {
           events.onEntries(entries);

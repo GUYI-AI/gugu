@@ -151,7 +151,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       if (this.stopped) return;
       if (!resumed || this.tree.fresh) {
         // Invalidate a saved timeline before rereading so its dedupe cannot drop the replacement history.
-        if (resume) events.onReset('source_replaced');
+        if (resume) await events.onReset('source_replaced');
         await this.readWhole(path, events);
       }
     } finally {
@@ -171,7 +171,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     for (let pass = 0; ; pass += 1) {
       if (this.tree.fresh) {
         this.knownForks = this.tree.forks;
-        if (pass > 0) events.onReset('source_replaced');
+        if (pass > 0) await events.onReset('source_replaced');
       }
       this.openReader(path, events);
       this.resetTree();
@@ -191,7 +191,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private async readAgain(events: SessionRecordSourceEvents): Promise<void> {
     this.knownForks = this.tree.forks;
     this.reader?.stop();
-    events.onReset('source_replaced');
+    await events.onReset('source_replaced');
     await this.start(events);
   }
 

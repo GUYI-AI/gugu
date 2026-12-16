@@ -4,6 +4,7 @@ import { withoutRetiredNotices } from '../../acp/models/turns/session-notice';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from '../contract';
 import { isFile } from './find-file';
+import { JournalCursor } from './journal-cursor';
 import { createJsonlTailSource } from './jsonl-tail-source';
 import { SessionRecordNotFoundError, type SessionRecordSourceOptions } from './shared';
 
@@ -21,8 +22,8 @@ export type JournalLine = { id: string; at: number; turn: TranscriptTurn; record
 export function createGuguJournalSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions): SessionRecordSource {
   return createJsonlTailSource<null>(locator, options, {
     name: 'gugu',
-    resumeVersion: 1,
-    committedLines: true,
+    resumeVersion: 2,
+    journal: new JournalCursor(locator.legacyJournal),
     resolve: () => resolveJournal(locator),
     initial: () => null,
     decode: (line) => {

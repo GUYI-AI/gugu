@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import { markHistoryReverted, type TranscriptTurn } from '@gugu/session-core/acp';
 import type { JournalLine, SessionRecordLocator } from '@gugu/session-core/session-record';
@@ -63,7 +63,17 @@ function journalClosed(sessionId: string): boolean {
 }
 
 export function journalLocator(sessionId: string): SessionRecordLocator {
-  return { harness: 'gugu', providerSessionId: sessionId, roots: [root()] };
+  const path = fileOf(sessionId);
+  const accounts = dirname(sessionDataDir());
+  const locator: SessionRecordLocator = { harness: 'gugu', providerSessionId: sessionId, roots: [dirname(path)] };
+  if (basename(accounts) === 'accounts') {
+    const prior = dirname(accounts);
+    locator.legacyJournal = {
+      original: join(prior, DIRECTORY, basename(path)),
+      backup: join(prior, 'legacy-session-data', DIRECTORY, basename(path)),
+    };
+  }
+  return locator;
 }
 
 /** The line id of a turn: the runtime's turn id and when it started (runtime ids restart with the runtime). */

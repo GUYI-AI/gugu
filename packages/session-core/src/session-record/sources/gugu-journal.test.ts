@@ -1,9 +1,9 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { transcriptTurnSchema } from '../../acp/models/turns/turn';
-import type { RecordEntry } from '../contract';
+import type { RecordEntry, SessionRecordResume } from '../contract';
 import { createGuguJournalSource } from './gugu-journal';
 
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -51,4 +51,72 @@ it('a named turn keeps its own id; an unnamed one goes by its line id', async ()
   await source.start({ onEntries: (batch) => entries.push(...batch), onReset: () => {} });
   // The running turn, its settled copy and an owner notification sent from it name it alike (`sourceTurnId`).
   expect(entries.map((entry) => entry.committed?.id)).toEqual(['S:source:r1', 'S:turn:0@2000']);
+});
+
+async function journal() {
+  const dir = await mkdtemp(join(tmpdir(), 'move-journal-'));
+  cleanups.push(() => rm(dir, { recursive: true, force: true }));
+  const original = join(dir, 'S.jsonl');
+  const backup = join(dir, 'legacy', 'S.jsonl');
+  await mkdir(join(dir, 'legacy'));
+  const first = line('one', 1, [{ kind: 'message', text: '汉'.repeat(90_000) }]);
+  const next = line('two', 2, []);
+  await writeFile(original, first);
+  const { ino, size, mtimeMs } = await stat(original);
+  const v1 = { data: { version: 1, path: original, tail: { ino, size, mtimeMs, lineOffset: size } }, fingerprint: 'v1' };
+  async function read(root: string, saved?: SessionRecordResume) {
+    const source = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [root],
+      legacyJournal: { original, backup } }, { tailDriver: 'external' });
+    cleanups.push(() => source.stop());
+    const keys: string[] = [];
+    await source.start({ onEntries: entries => keys.push(...entries.map(e => e.key)), onReset: () => { keys.push('reset'); } }, saved);
+    return { source, keys, point: (await source.resumePoint!())! };
+  }
+  const account = join(dir, 'account');
+  await mkdir(account);
+  return { dir, account, original, backup, current: join(account, 'S.jsonl'), v1, first, next, read };
+}
+
+it.each(['move', 'copy'])('upgrades a v1 cursor on %s and carries it across a second move without the old tree', async mode => {
+  const { dir, account, original, backup, current, v1, first, next, read } = await journal();
+  if (mode === 'move') await rename(original, current);
+  else { await rename(original, backup); await copyFile(backup, current); }
+  await appendFile(current, next);
+  const { keys, point } = await read(account, v1);
+  expect(keys).toEqual(['gugu:two']);
+  expect(point.data).toEqual({ version: 2, file: 'S.jsonl', lineOffset: Buffer.byteLength(first + next) });
+  expect(JSON.stringify(point)).not.toContain(dir);
+  if (mode === 'copy') await rm(backup);
+  const moved = join(dir, 'moved');
+  await mkdir(moved);
+  await copyFile(current, join(moved, 'S.jsonl'));
+  expect((await read(moved, point)).keys).toEqual([]);
+  // A replacement that keeps the length and ending can still differ in the middle.
+  await writeFile(current, first.replace('汉', '字') + next);
+  expect((await read(account, point)).keys).toEqual(['reset', 'gugu:one', 'gugu:two']);
+});
+
+it('never trusts a migrated offset without the original prefix, even when a valid tail follows it', async () => {
+  const { account, original, backup, current, v1, first, next, read } = await journal();
+  await rename(original, backup);
+  await writeFile(current, first.replace('one', 'bad') + next);
+  expect((await read(account, v1)).keys).toEqual(['reset', 'gugu:bad', 'gugu:two']);
+  await rm(backup);
+  await writeFile(current, first + next);
+  expect((await read(account, v1)).keys).toEqual(['reset', 'gugu:one', 'gugu:two']);
+});
+
+it('hashes only through the last newline, including after a live append split across reads', async () => {
+  const { dir, original, first, next, read } = await journal();
+  const { source, point } = await read(dir);
+  await appendFile(original, next.slice(0, -1));
+  await source.catchUp!();
+  expect(await source.resumePoint!()).toEqual(point);
+  await appendFile(original, '\n');
+  await source.catchUp!();
+  const after = (await source.resumePoint!())!;
+  expect((await read(dir, point)).keys).toEqual(['gugu:two']);
+  expect((await read(dir, after)).keys).toEqual([]);
+  await writeFile(original, first);
+  expect((await read(dir, after)).keys).toEqual(['reset', 'gugu:one']);
 });
