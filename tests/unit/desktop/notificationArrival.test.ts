@@ -142,8 +142,18 @@ describe('a cold start lists the conversations new since the last run', () => {
     expect(listedSince(before, rows, title)).toEqual([])
   })
 
+  // A direct conversation's row has no latest call (every message of theirs calls on me): its newest message is the line.
+  const dm = (id: string, latest: number, over: Partial<ChatItem> = {}) => row(id, { kind: 'dm', latest_call: null, next_message_seq: latest + 1,
+    last_message_preview: `dm ${latest}`, last_message_at: '2026-12-16T10:01:00Z', ...over })
+
+  it('lists a direct conversation with a message after the stored list while it is unread, and not one I answered', () => {
+    const before = new Map([['new', 3], ['old', 3], ['answered', 3]])
+    const rows = [dm('new', 4), dm('old', 3), dm('answered', 5, { first_unread: null })]
+    expect(listedSince(before, rows, title).map(c => [c.id, c.body])).toEqual([['new', 'dm 4']])
+  })
+
   it('lists oldest first, with the call as the line and the kind the card draws', () => {
-    const rows = [row('b', { latest_call: call(4, '2026-12-16T10:05:00Z', 'later') }), row('a', { kind: 'dm', latest_call: call(4, '2026-12-16T10:01:00Z', 'first') })]
+    const rows = [row('b', { latest_call: call(4, '2026-12-16T10:05:00Z', 'later') }), dm('a', 4, { last_message_preview: 'first' })]
     expect(listedSince(new Map(), rows, title)).toEqual([
       { id: 'a', kind: 'dm', name: 'a', body: 'first', sentAt: Date.parse('2026-12-16T10:01:00Z') },
       { id: 'b', kind: 'group', name: 'b', body: 'later', sentAt: Date.parse('2026-12-16T10:05:00Z') },

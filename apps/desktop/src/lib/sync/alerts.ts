@@ -129,13 +129,21 @@ export function createCardListing(accountId: string, before: ReadonlyMap<string,
   }
 }
 
-/** The unread conversations that called on me after `before` (see @@@cold-start-card), oldest first. */
+/**
+ * The unread conversations that called on me after `before` (see @@@cold-start-card), oldest first. In a room that is its
+ * latest call (naming me, @all, a reply to me). In a direct conversation every message of the other side calls on me and
+ * the row carries no latest call: a message after `before` while it is unread is theirs, since my own reads all before it.
+ */
 export function listedSince(before: ReadonlyMap<string, number>, rows: readonly ChatItem[], title: (row: ChatItem) => string): CardListed[] {
   const found: CardListed[] = []
   for (const row of rows) {
-    const call = row.latest_call
-    if (row.is_muted || !row.first_unread || !call || call.seq <= (before.get(row.id) ?? 0)) continue
-    found.push({ id: row.id, kind: isRoomChat(row.kind) ? 'group' : 'dm', name: title(row), body: call.preview, sentAt: Date.parse(call.created_at) || 0 })
+    if (row.is_muted || !row.first_unread) continue
+    const since = before.get(row.id) ?? 0, room = isRoomChat(row.kind)
+    const latest = room
+      ? row.latest_call && { seq: row.latest_call.seq, body: row.latest_call.preview, at: row.latest_call.created_at }
+      : { seq: row.next_message_seq - 1, body: chatPreviewText(row), at: row.last_message_at ?? '' }
+    if (!latest || latest.seq <= since) continue
+    found.push({ id: row.id, kind: room ? 'group' : 'dm', name: title(row), body: latest.body, sentAt: Date.parse(latest.at) || 0 })
   }
   return found.sort((a, b) => a.sentAt - b.sentAt)
 }
