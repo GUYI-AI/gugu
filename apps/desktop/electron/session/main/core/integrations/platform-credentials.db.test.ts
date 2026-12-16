@@ -203,7 +203,7 @@ async function device(
   const token = { value: `${name}-session-1` };
   const logs: unknown[] = [];
   const service = new PlatformCredentialService({
-    client: () => options.noPlatform
+    client: async () => options.noPlatform
       ? null
       : createPlatformIntegrationsClient({
         baseUrl: BASE,
@@ -678,7 +678,7 @@ describe('credentials the platform keeps (#921)', () => {
     const fixture = await openRegistryFixture('empty');
     opened.push(fixture);
     const service = new PlatformCredentialService({
-      client: () => null,
+      client: async () => null,
       accounts: fixture.registry,
       providers: () => {
         throw new TypeError("Cannot read properties of undefined (reading 'auth')");
@@ -957,3 +957,84 @@ function noLegacy() {
     kv: { jira: kv, gitlab: kv, forgejo: kv, plane: kv },
   };
 }
+
+const { installationPlatformClient } = await import('./platform-credentials-client');
+const { INSTALLATION_CAPABILITIES, loadInstallationCapabilities, resetInstallationCapabilitiesForTest } = await import('@gugu/core/cloud/optionalServices');
+
+/**
+ * P2-6 review regression (#5819): on the official installation the platform client is built from the runtime answer to
+ * capabilities(). A refresh, custody or connect that ran before that answer took "not answered yet" for "no platform":
+ * it removed this device's platform-kept rows and sent the next key to local storage. The device is built the way
+ * platform-credentials-instance.ts builds it; the installation's answer is held, then given.
+ */
+describe('credentials the platform keeps, before the installation answers capabilities()', () => {
+  const OFFICIAL = JSON.stringify({ release: '20261215190000', capabilities: [...INSTALLATION_CAPABILITIES] });
+  const official = () => resetInstallationCapabilitiesForTest({ release: '20261215190000', capabilities: new Set(INSTALLATION_CAPABILITIES) });
+  afterEach(official);
+
+  /** A restart: the same account table, and a capabilities() read that answers only when told. */
+  function restarted(platform: Platform, registry: RegistryFixture['registry']) {
+    resetInstallationCapabilitiesForTest(null);
+    let answer!: (body: string | null) => void;
+    const held = new Promise<string | null>((resolve) => { answer = resolve; });
+    void loadInstallationCapabilities(async () => {
+      const body = await held;
+      if (body === null) throw new TypeError('fetch failed');
+      return new Response(body, { status: 200 });
+    }).catch(() => undefined);
+    const service = new PlatformCredentialService({
+      client: () => installationPlatformClient({
+        override: null, supabaseUrl: 'https://db.test',
+        build: (baseUrl) => createPlatformIntegrationsClient({ baseUrl, accessToken: async () => 'A-session-2', anonKey: 'anon', fetch: platform.fetchImpl }),
+      }),
+      accounts: registry, providers: platformCustodyProviders, log: { info: () => {}, warn: () => {} }, now: () => 2_000_000,
+    });
+    return { service, answer };
+  }
+
+  async function keptOnPlatform() {
+    official();
+    const platform = fakePlatform();
+    const a = await device(platform, 'A');
+    expect(await a.service.connect('amap', { apiKey: GOOD })).toEqual({ success: true });
+    expect(await a.fixture.registry.listAccounts('amap')).toHaveLength(1);
+    return { platform, registry: a.fixture.registry };
+  }
+
+  it('a refresh waits for the answer and keeps the platform-kept row', async () => {
+    const { platform, registry } = await keptOnPlatform();
+    const b = restarted(platform, registry);
+    const refreshing = b.service.refresh({ maxAgeMs: 0 });
+    expect(b.service.custody('amap')).toBe('platform');
+    expect(await registry.listAccounts('amap')).toHaveLength(1);
+    b.answer(OFFICIAL);
+    expect(await refreshing).toBe(true);
+    expect(await registry.listAccounts('amap')).toHaveLength(1);
+    expect(b.service.custody('amap')).toBe('platform');
+    expect(await b.service.connect('amap', { apiKey: GOOD })).toEqual({ success: true });
+    expect(platform.saved.has('amap')).toBe(true);
+  });
+
+  it('an unreadable answer is a failed refresh: no row removed, nothing kept on this computer', async () => {
+    const { platform, registry } = await keptOnPlatform();
+    const b = restarted(platform, registry);
+    const refreshing = b.service.refresh({ maxAgeMs: 0 });
+    b.answer(null);
+    expect(await refreshing).toBe(false);
+    expect(await registry.listAccounts('amap')).toHaveLength(1);
+    expect(b.service.custody('amap')).toBe('platform');
+    const connected = await b.service.connect('amap', { apiKey: GOOD });
+    expect(connected).not.toHaveProperty('keepHere');
+    expect(connected).toMatchObject({ success: false, errorType: 'service_unavailable' });
+  });
+
+  it('only an answer without cloud_computer means no platform', async () => {
+    const { platform, registry } = await keptOnPlatform();
+    const b = restarted(platform, registry);
+    const refreshing = b.service.refresh({ maxAgeMs: 0 });
+    b.answer(JSON.stringify({ release: '20261215190000', capabilities: [] }));
+    expect(await refreshing).toBe(true);
+    expect(await registry.listAccounts('amap')).toHaveLength(0);
+    expect(b.service.custody('amap')).toBe('local');
+  });
+});

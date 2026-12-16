@@ -70,8 +70,11 @@ type Log = {
 };
 
 type PlatformCredentialDeps = {
-  /** null = this installation has no platform to keep credentials. */
-  client: () => PlatformIntegrationsClient | null;
+  /**
+   * The platform client once this installation has said whether it keeps credentials; null = it said it does not.
+   * Throws while that cannot be told (the installation has not answered): nothing is decided from that.
+   */
+  client: () => Promise<PlatformIntegrationsClient | null>;
   accounts: Accounts;
   providers: () => readonly PlatformCustodyProvider[];
   log: Log;
@@ -222,13 +225,9 @@ export class PlatformCredentialService {
     return this.deps.providers().find((provider) => provider.id === integrationId) ?? null;
   }
 
-  /** 平台的客户端;这个安装没配平台(或连库地址都没有)= null。 */
-  private client(): PlatformIntegrationsClient | null {
-    try {
-      return this.deps.client();
-    } catch {
-      return null;
-    }
+  /** 平台的客户端;这个安装确知没有平台 = null。还说不清(安装还没答复)= 抛错,❌ 当成没有。 */
+  private client(): Promise<PlatformIntegrationsClient | null> {
+    return this.deps.client();
   }
 
   private serialize<T>(work: () => Promise<T>): Promise<T> {
@@ -248,7 +247,7 @@ export class PlatformCredentialService {
   custody(integrationId: string): 'platform' | 'local' | null {
     if (!this.isPlatformProvider(integrationId)) return null;
     if (this.provider(integrationId)?.oauth) return 'platform';
-    return this.availability === 'absent' || !this.client() ? 'local' : 'platform';
+    return this.availability === 'absent' ? 'local' : 'platform';
   }
 
   /** 还不知道这个安装有没有这项服务就先问一次(资源库要按它说「平台保管」还是「这台电脑上保管」)。 */
@@ -310,7 +309,8 @@ export class PlatformCredentialService {
   private async refreshNow(generation: number): Promise<boolean> {
     const providers = this.deps.providers();
     if (providers.length === 0) return true;
-    const client = this.client();
+    // Waits for the installation's answer; an unanswered one throws into refresh's failure path (rows untouched).
+    const client = await this.client();
     if (!client) {
       await this.serviceMissing(providers);
       return true;
@@ -630,7 +630,14 @@ export class PlatformCredentialService {
       const provider = this.provider(integrationId);
       if (!provider) return { success: false, error: `Unknown integration: ${integrationId}` };
       // 这个安装没有这项服务:整件事交回本机保管的老路(编辑时留空 = 沿用本机存着的那份,由老路判断)。
-      const client = this.availability === 'absent' ? null : this.client();
+      let client: PlatformIntegrationsClient | null;
+      try {
+        client = this.availability === 'absent' ? null : await this.client();
+      } catch (error) {
+        // The installation has not said whether it keeps credentials: decide nothing, keep nothing here.
+        this.deps.log.warn('Could not tell whether this installation keeps credentials on the platform', { provider: integrationId, code: failureOf(error).code });
+        return { success: false, ...serviceUnavailable(provider.name) };
+      }
       if (!client) {
         await this.serviceMissing(this.deps.providers());
         return { keepHere: true };
@@ -705,7 +712,7 @@ export class PlatformCredentialService {
   }
 
   async authorizeOAuth(integrationId: string, signal: AbortSignal, openExternal: (url: string) => Promise<void>): Promise<void> {
-    const client = this.client();
+    const client = await this.client();
     if (!client?.beginOAuth || !client.oauthStatus || !client.cancelOAuth) {
       throw new Error('This Gugu installation does not provide browser authorization for this app.');
     }
@@ -726,13 +733,13 @@ export class PlatformCredentialService {
   }
 
   async beginOAuth(integrationId: string) {
-    const client = this.client();
+    const client = await this.client();
     if (!this.provider(integrationId)?.oauth || !client?.beginOAuth) throw new Error('Browser authorization is not available for this app.');
     return client.beginOAuth(integrationId);
   }
 
   async oauthStatus(integrationId: string, attemptId: string) {
-    const client = this.client();
+    const client = await this.client();
     if (!this.provider(integrationId)?.oauth || !client?.oauthStatus) throw new Error('Browser authorization is not available for this app.');
     const result = await client.oauthStatus(integrationId, attemptId);
     if (result.state === 'connected') {
@@ -743,7 +750,7 @@ export class PlatformCredentialService {
   }
 
   async cancelOAuth(integrationId: string, attemptId: string) {
-    const client = this.client();
+    const client = await this.client();
     if (!this.provider(integrationId)?.oauth || !client?.cancelOAuth) return;
     await client.cancelOAuth(integrationId, attemptId);
   }
@@ -755,7 +762,7 @@ export class PlatformCredentialService {
       if (!provider) return { success: false, error: `Unknown integration: ${integrationId}` };
       try {
         // 这个安装根本没有平台:平台上也就没有,只剩本机那一行要删。
-        await this.client()?.deleteCredential(integrationId);
+        await (await this.client())?.deleteCredential(integrationId);
       } catch (error) {
         const failure = failureOf(error);
         // 只有安装中缺少这项服务时才能直接删除本机记录;服务故障必须保留记录并报失败。
@@ -778,7 +785,7 @@ export class PlatformCredentialService {
    */
   async mcpEndpoint(integrationId: string, signal?: AbortSignal): Promise<PlatformMcpEndpoint> {
     signal?.throwIfAborted();
-    const client = this.client();
+    const client = await this.client();
     if (!client) throw new Error(`${integrationId} is kept on this computer here; there is no platform forwarder.`);
     const versions = new Map(this.versions.get(integrationId));
     const endpoint = await client.mcpEndpoint(integrationId, {

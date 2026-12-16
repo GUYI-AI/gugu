@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 // `public.capabilities()` without them, so every client call site that reaches one must sit behind that capability
 // (docs/guides/optional-cloud-services.md). Judged per call site, in every client language: a new site, a second site in
 // a known file or a function name built at run time fails here until it is listed below with its gate.
-const OFFICIAL_FUNCTIONS = ['account-migration', 'cloud-computer', 'model-access', 'pay-create', 'pay-notify', 'pay-return',
+const OFFICIAL_FUNCTIONS = ['account-deletion', 'account-migration', 'cloud-computer', 'model-access', 'pay-create', 'pay-notify', 'pay-return',
   'public-model-pricing', 'team-billing', 'team-generate']
 
 const names = OFFICIAL_FUNCTIONS.join('|')
@@ -15,9 +15,13 @@ const names = OFFICIAL_FUNCTIONS.join('|')
 const SITE_RULES = [
   new RegExp(`(['"\`])(${names})\\1`), // the bare name: functions.invoke('model-access'), endpoint: 'team-billing'
   new RegExp(`functions/v1/(${names})\\b`), // a path that names it
-  /functions\.invoke\(\s*(?!['"`])/, // invoke with a computed name
+  /\bfunctions\s*\??\.\s*invoke\(\s*(?!['"`])/, // invoke with a computed name, optional chaining included
   /functions\/v1(?!\/[a-z])/, // a path whose function is appended at run time
+  /\.functions\b(?!\s*\??\.\s*invoke\b)/, // the functions client handed on under another name (const fns = client.functions)
+  /\{[^}]*\bfunctions\b[^}]*\}\s*=/, // ... or destructured out of a client
 ]
+// Beyond this check: a path assembled from pieces that are each not a function path ('/functions' + '/v1/x'), and a check
+// whose result is dropped. Review catches those; the check does not.
 const SOURCE = /\.(ts|tsx|mts|cts|mjs|cjs|js|jsx|swift|kt|java)$/
 const SKIPPED_DIRS = new Set(['node_modules', 'tests', '__tests__', 'test', 'androidTest', 'build', 'dist', 'Pods', 'DerivedData'])
 
@@ -32,6 +36,7 @@ type Gate =
 /** One listed site: the file, a piece of its line, and how many lines of that file carry it. */
 type Entry = { file: string; text: string; count?: number; gate: Gate }
 
+const ACCOUNT_DELETION = 'Account deletion moves into the community backend in a separate backend change; this site then needs no gate'
 const PHONE_AGENTS = 'Phone agents run only on official models; the phone host must wait for capabilities before it starts (follows separately)'
 const SITES: Entry[] = [
   { file: 'apps/desktop/electron/model-access.ts', text: '/functions/v1/model-access`',
@@ -64,6 +69,9 @@ const SITES: Entry[] = [
   { file: 'apps/desktop/src/lib/devices/cloudComputer.ts', text: "rendererLogger('cloud-computer')", gate: { notCall: 'logger name' } },
   { file: 'apps/desktop/src/session/renderer/features/sessions/pane-empty-state.tsx', text: "'cloud-computer'", count: 4,
     gate: { notCall: 'a reason a remote workspace is limited' } },
+  { file: 'apps/desktop/electron/account-closure/v2-http.ts', text: "'/functions/v1/account-deletion/v2/' + route", gate: { pending: ACCOUNT_DELETION } },
+  { file: 'apps/mobile/android/app/src/main/java/app/gugu/chat/AccountClosureHttp.java', text: '"/functions/v1/account-deletion/v2/" + route',
+    gate: { pending: ACCOUNT_DELETION } },
   { file: 'apps/mobile/runtime/phone-agent-cloud.mjs', text: '/functions/v1/model-access`', gate: { pending: PHONE_AGENTS } },
   { file: 'apps/mobile/runtime/phone-agent-network.mjs', text: "'/functions/v1/model-access'", gate: { notCall: 'classifies a request for its log' } },
   { file: 'apps/mobile/runtime/phone-agent-network.mjs', text: "`model-access.${body.action}` : 'model-access'", gate: { notCall: 'log label' } },
@@ -113,7 +121,7 @@ function gateFindings(sites: Site[], read: (file: string) => string): string[] {
     }
     const lines = read(entry.file).split('\n')
     for (const site of found) {
-      const above = lines.slice(Math.max(0, site.line - 1 - gate.within), site.line - 1).join('\n')
+      const above = lines.slice(Math.max(0, site.line - 1 - gate.within), site.line - 1).filter(line => !comment(line)).join('\n')
       if (!above.includes(gate.check)) findings.push(`${site.file}:${site.line}: no ${gate.check} in the ${gate.within} lines above`)
     }
   }
@@ -144,6 +152,11 @@ describe('official-only Edge Function calls', () => {
       'second site in a listed file': { file: modelAccess, text: `${read(modelAccess)}\nawait fetch(\`\${url}/functions/v1/model-access\`)\n` },
       'check removed from a listed site': { file: modelAccess,
         text: read(modelAccess).replace("if (!await capabilityOffered('platform_models')) throw", 'if (signal?.aborted) throw') },
+      'check commented out': { file: modelAccess,
+        text: read(modelAccess).replace("if (!await capabilityOffered('platform_models')) throw", "// if (!await capabilityOffered('platform_models')) throw") },
+      'optional chaining with a computed name': { file: 'apps/desktop/src/probe.ts', text: 'await client.functions?.invoke(fn)' },
+      'functions client under another name': { file: 'apps/desktop/src/probe.ts', text: 'const fns = dataClient.functions\nawait fns.invoke(fn)' },
+      'functions client destructured': { file: 'apps/desktop/src/probe.ts', text: 'const { functions } = dataClient\nawait functions.invoke(fn)' },
       'Swift file': { file: 'apps/mobile/ios/Host/Probe.swift', text: 'request(path: "functions/v1/pay-create")' },
       'JavaScript file': { file: 'apps/mobile/runtime/probe.js', text: "await fetch(url + '/functions/v1/pay-create')" },
       'Kotlin path built at run time': { file: 'apps/mobile/android/Probe.kt', text: 'val url = "$base/functions/v1/$name"' },

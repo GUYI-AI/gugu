@@ -27,9 +27,16 @@ answer arrives, so it belongs only where it is asked again later: at a call, or 
 (`followInstallationCapabilities`). Nothing reads it once at startup and keeps the result. A failed read is logged and
 retried, never guessed.
 
-Every call to an Edge Function that the community backend does not ship must pass one of these checks.
-`tests/unit/core/optionalServiceGates.test.ts` finds every call site in every client language (TypeScript, JavaScript,
-Swift, Kotlin, Java): an official function named as a string or a path, or a function name built at run time. Each site
-must be listed with the check that admits it, placed just above the call or named in the one entry that reaches it.
+Every call to an Edge Function that the community backend does not ship must pass one of these checks, or be listed as
+pending with its reason (today: phone agents on Android and iOS, and account deletion until it moves into the community
+backend). `tests/unit/core/optionalServiceGates.test.ts` finds every call site in every client language (TypeScript,
+JavaScript, Swift, Kotlin, Java): an official function named as a string or a path, a function name built at run time,
+and the functions client passed on under another name. Each site must be listed with the check that admits it, placed
+just above the call (comments do not count) or named in the one entry that reaches it. Outside what it can see: a path
+assembled from pieces that are each not a function path, and a check whose result is thrown away.
+
+"Not answered yet" is never "not offered": nothing that removes data, keeps a credential on this computer or otherwise
+changes durable state decides from a sync check that may still be false for that reason. Such paths await
+`capabilityOffered`; while the installation cannot be read they fail and decide nothing.
 
 Feature names decide visibility only. The server still checks every operation and remains authoritative for paid access.
