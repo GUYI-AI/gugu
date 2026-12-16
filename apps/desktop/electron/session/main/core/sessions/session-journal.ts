@@ -9,8 +9,6 @@ import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { sessionDataDir } from '@main/db/session-data-dir';
-import { timelineArchiveFile } from '../session-timeline/archive-store';
-import { publishCheckpoint, withCheckpointWrite } from '../session-timeline/checkpoint-write';
 import { sessionRecordHarnessForProvider } from '../session-timeline/locate';
 import { keepNativePromptReceipts } from './native-prompt-receipts';
 import { keyedSerialQueue } from './keyed-serial-queue';
@@ -25,8 +23,9 @@ import { SESSION_JOURNAL_DIR } from '../../../../../shared/session-layout';
  * A line is `{ id, at, turn }`; a later line with the same id is that turn again, changed (a late tail, a revision),
  * and takes its place.
  *
- * Writes for one session run in order. A replacement invalidates the checkpoint before the rename, so both
- * live readers and readers reopening the session start over. Recommitting an unchanged turn writes nothing.
+ * Writes for one session run in order. A replacement is a new file: live readers start over, and a saved point taken
+ * in the old one fails its mark, so readers reopening the session start over too. Recommitting an unchanged turn
+ * writes nothing.
  */
 const DIRECTORY = SESSION_JOURNAL_DIR;
 
@@ -167,15 +166,11 @@ async function readLines(sessionId: string): Promise<Map<string, JournalLine>> {
   return lines;
 }
 
-/** Invalidate before rename. Even a crash between the two can then only cost a reread. */
+/** A checkpoint taken in the old journal fails its mark in the new one (@@@journal-mark): its readers start over. */
 async function replaceJournal(sessionId: string, tmp: string): Promise<void> {
   const file = fileOf(sessionId);
-  const checkpoint = timelineArchiveFile(sessionId);
-  await withCheckpointWrite(checkpoint, async () => {
-    if (checkpoint) await publishCheckpoint(checkpoint, null);
-    await rename(tmp, file);
-    lastLines.delete(file);
-  });
+  await rename(tmp, file);
+  lastLines.delete(file);
 }
 
 async function rewrite(sessionId: string, lines: Iterable<JournalLine>): Promise<void> {

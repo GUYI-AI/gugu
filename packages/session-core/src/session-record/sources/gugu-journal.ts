@@ -21,7 +21,7 @@ export type JournalLine = { id: string; at: number; turn: TranscriptTurn; record
 export function createGuguJournalSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions): SessionRecordSource {
   return createJsonlTailSource<null>(locator, options, {
     name: 'gugu',
-    resumeVersion: 2,
+    resumeVersion: 3,
     committedLines: true,
     resolve: () => resolveJournal(locator),
     initial: () => null,
