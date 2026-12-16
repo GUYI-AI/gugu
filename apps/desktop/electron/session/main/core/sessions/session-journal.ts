@@ -16,6 +16,7 @@ import { keepNativePromptReceipts } from './native-prompt-receipts';
 import { keyedSerialQueue } from './keyed-serial-queue';
 import { sessionWasPermanentlyDeleted } from './session-tombstones';
 import { log } from '@main/lib/logger';
+import { SESSION_JOURNAL_DIR } from '../../../../../shared/session-layout';
 
 /**
  * Gugu's journal of each session (`@gugu/session-core` `sources/gugu-journal.ts` reads it): every turn its runtime
@@ -27,7 +28,7 @@ import { log } from '@main/lib/logger';
  * Writes for one session run in order. A replacement invalidates the checkpoint before the rename, so both
  * live readers and readers reopening the session start over. Recommitting an unchanged turn writes nothing.
  */
-const DIRECTORY = 'session-journal';
+const DIRECTORY = SESSION_JOURNAL_DIR;
 
 function root(): string {
   return join(sessionDataDir(), DIRECTORY);

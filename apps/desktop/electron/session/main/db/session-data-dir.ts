@@ -1,20 +1,24 @@
-import { mkdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import Database from 'better-sqlite3';
+import { agentOwnerUserId, agentsFile, readDeviceRuntimeOwner, type LocalAgentRecord } from '@gugu/core';
+import { SESSIONPAGE_SESSION_CACHE_KEY } from '@main/core/sessionpage/sessionpage-session-agent';
+import { log } from '@main/lib/logger';
+import { normalizeSessionRosterCache } from '../migrations/session-naming';
+import { CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME } from './default-path';
+import { copyAccountDatabase, mergeAccountSessions, messageAccounts } from './copy-account-database';
 import { app } from 'electron';
-import { readDeviceRuntimeOwner } from '@gugu/core';
-import { returnRootSessions, upgradeSharedSessions } from './upgrade-shared-sessions';
 import { accountProcessModeOn } from '../../../../shared/account-process-mode';
 import { deviceKind } from '../../../../shared/device-kind';
+import { isAccountSessionDir, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR, sessionDataDirFor } from '../../../../shared/session-layout';
 
-// @@@session-data-dir - An account's session data (database, its search index, journals, timeline archive) lives in
-// `<session root>/accounts/<account id>/`, one directory per account whichever process opens it; everything else under
-// userData belongs to the machine. The session root is the desktop's userData for the desktop window and for the
-// desktop's account processes alike (an account process's userData is `<desktop userData>/accounts/<id>`, so its root
-// is two levels up), and a deployed server's own data directory for each of its account processes.
+// @@@session-data-dir - Opens this process's session directory, where shared/session-layout.ts says it is, and runs
+// every move into it; nothing else opens one or moves one. Everything else under userData belongs to the machine.
 // - The window serves the account that signed in last (device-runtime-owner.json); signing in as another one relaunches
 //   into that account's directory (device-runtime-start.ts). Whatever the desktop kept shared goes through the per-account
 //   upgrade (@@@session-upgrade) before an account's directory is first made: by the window here, and by the window
 //   before it starts an account's process (`upgradeDesktopSessions`).
+// - The desktop's account process opens the directory the window handed it (its userData) as is.
 // - A window whose accounts run in their own processes (shared/account-process-mode.ts) opens no account's session data;
 //   a window without them refuses a directory whose account process still holds it. One database is never open in two
 //   processes, and no process picks between two candidate directories.
@@ -30,12 +34,7 @@ export function setAccountDirectoryHolder(holder: (dir: string) => number | null
 
 /** Before an account's directory is first made on the desktop: split whatever the desktop kept shared, or resume it. */
 export function upgradeDesktopSessions(userData: string, accountId: string): void {
-  upgradeSharedSessions(userData, accountId, sessionDataDirFor);
-}
-
-export function sessionDataDirFor(userData: string, accountId: string | null): string {
-  if (accountId !== null && (accountId === 'signed-out' || !/^[A-Za-z0-9-]{1,64}$/.test(accountId))) throw new Error(`not an account id: ${accountId}`);
-  return join(userData, 'accounts', accountId ?? 'signed-out');
+  upgradeSharedSessions(userData, accountId);
 }
 
 /** The account whose session data this process opened; null when no account has signed in on this machine yet. */
@@ -53,9 +52,9 @@ function open(): { accountId: string | null; dir: string } {
   const served = process.env.GUGU_SERVER_ACCOUNT;
   if (served) {
     const desktop = deviceKind() === 'desktop';
-    const dir = sessionDataDirFor(desktop ? dirname(dirname(userData)) : userData, served);
-    if (desktop && dir !== userData) throw new Error(`A desktop account process runs in its account's directory, not ${userData}`);
-    if (!desktop) returnRootSessions(userData, served, sessionDataDirFor);
+    if (desktop && !isAccountSessionDir(userData, served)) throw new Error(`A desktop account process runs in its account's directory, not ${userData}`);
+    const dir = desktop ? userData : sessionDataDirFor(userData, served);
+    if (!desktop) returnRootSessions(userData, served);
     mkdirSync(dir, { recursive: true });
     opened = { accountId: served, dir };
     return opened;
@@ -72,4 +71,168 @@ function open(): { accountId: string | null; dir: string } {
   mkdirSync(dir, { recursive: true });
   opened = { accountId, dir };
   return opened;
+}
+
+const databases = [CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME];
+const data = databases.flatMap(name => ['', '.session-search.sqlite'].flatMap(ext =>
+  ['', '-wal', '-shm'].map(suffix => name + ext + suffix),
+)).concat(SESSION_JOURNAL_DIR, SESSION_ARCHIVE_DIR);
+const journalFolders = [SESSION_JOURNAL_DIR, `${SESSION_JOURNAL_DIR}/running`, SESSION_ARCHIVE_DIR];
+
+type Plan = { accounts: string[]; single: boolean; unassigned: number; files: string[] };
+
+function roster() {
+  const path = agentsFile();
+  if (!existsSync(path)) return [];
+  const { agents } = JSON.parse(readFileSync(path, 'utf8')) as { agents: LocalAgentRecord[] };
+  if (!Array.isArray(agents)) throw new Error('Invalid agent roster during session upgrade');
+  return agents;
+}
+
+function ownership(root: string, current: string, db: Database.Database | undefined) {
+  const accounts = new Set([current, ...(db ? messageAccounts(db) : [])]);
+  const active = new Map<string, string | null>(), parked = new Map<string, string | null>();
+  function record(map: typeof active, id: unknown, owner: string) {
+    if (typeof id === 'string' && id) map.set(id, map.has(id) && map.get(id) !== owner ? null : owner);
+  }
+  for (const agent of roster()) {
+    // This private parse must see the same keys as the later on-disk naming migration.
+    if (agent.cache) normalizeSessionRosterCache(agent.cache);
+    const owner = agentOwnerUserId(agent);
+    if (!owner) continue;
+    accounts.add(owner);
+    record(active, agent.cache?.[SESSIONPAGE_SESSION_CACHE_KEY], owner);
+    record(parked, agent.cache?.sessionpage_parked_session_id, owner);
+  }
+  // A second user can have logs even after removing their last agent and clearing the message cache.
+  const logs = join(root, 'logs', 'users');
+  const single = accounts.size === 1 && (!existsSync(logs) ||
+    readdirSync(logs, { withFileTypes: true }).every(entry => !entry.isDirectory() || entry.name === current));
+  // The active binding supersedes a parked one. Conflicting bindings of equal rank stay in the backup.
+  return { accounts: [...accounts], single, ownerOf: (id: string) => active.has(id) ? active.get(id) : parked.get(id) };
+}
+
+function prepare(root: string, staging: string, current: string): Omit<Plan, 'files'> {
+  const names = databases.filter(name => existsSync(join(root, name)));
+  if (names.length > 1) throw new Error('Both legacy session databases exist. Keep both until the conflict is resolved.');
+  const source = names.length ? new Database(join(root, names[0]), { readonly: true }) : undefined;
+  try {
+    const { accounts, single, ownerOf } = ownership(root, current, source);
+    for (const account of accounts) {
+      const target = sessionDataDirFor(root, account);
+      if (existsSync(target)) throw new Error(`Session upgrade target already contains data: ${target}`);
+      mkdirSync(sessionDataDirFor(staging, account), { recursive: true });
+    }
+    const plan = { accounts, single, unassigned: 0 };
+    // A single recorded account keeps the whole store, including sessions that predate roster bindings.
+    if (single) return plan;
+    if (source) {
+      const ids = source.prepare('SELECT id FROM sessions').pluck().all() as string[];
+      plan.unassigned = ids.filter(id => !ownerOf(id)).length;
+      const indexPath = join(root, names[0] + '.session-search.sqlite');
+      const index = existsSync(indexPath) ? new Database(indexPath, { readonly: true }) : undefined;
+      try {
+        for (const account of accounts) {
+          const target = join(sessionDataDirFor(staging, account), CURRENT_DB_FILENAME);
+          const keep = ids.filter(id => ownerOf(id) === account);
+          copyAccountDatabase(source, target, keep, account);
+          if (index) copyAccountDatabase(index, target + '.session-search.sqlite', keep);
+        }
+      } finally { index?.close(); }
+    }
+    for (const folder of journalFolders) {
+      const path = join(root, folder);
+      if (!existsSync(path)) continue;
+      for (const file of readdirSync(path)) {
+        if (folder === SESSION_JOURNAL_DIR && file === 'running') continue;
+        const owner = ownerOf(file.split('.')[0]);
+        if (!owner) continue;
+        const dest = join(sessionDataDirFor(staging, owner), folder);
+        mkdirSync(dest, { recursive: true });
+        cpSync(join(path, file), join(dest, file), { recursive: true });
+      }
+    }
+    return plan;
+  } finally { source?.close(); }
+}
+
+function moveOnce(from: string, to: string) {
+  if (existsSync(from)) {
+    if (existsSync(to)) throw new Error(`Session upgrade would overwrite ${to}`);
+    renameSync(from, to);
+  } else if (!existsSync(to)) throw new Error(`Missing session upgrade source: ${from}`);
+}
+
+// @@@session-upgrade - Publish only fully filtered directories. Before the rename the originals are intact.
+// Afterwards the on-disk plan owns every move, even if the next boot is for a different account.
+function upgradeSharedSessions(root: string, current: string) {
+  const pending = join(root, '.session-upgrade');
+  const backup = join(root, 'legacy-session-data');
+  if (!existsSync(pending)) {
+    if (!data.some(name => existsSync(join(root, name)))) return;
+    if (existsSync(backup)) throw new Error('Shared session data reappeared after account upgrade');
+    const staging = mkdtempSync(join(root, '.preparing-sessions-'));
+    try {
+      const plan = prepare(root, staging, current);
+      // Opening a WAL database to read it can create or retire its sidecars.
+      const files = data.filter(name => existsSync(join(root, name)));
+      writeFileSync(join(staging, 'summary.json'), JSON.stringify({ ...plan, files }));
+      renameSync(staging, pending);
+    } finally { if (existsSync(staging)) rmSync(staging, { recursive: true }); }
+  }
+  const plan = JSON.parse(readFileSync(join(pending, 'summary.json'), 'utf8')) as Plan;
+  const { single } = plan;
+  const destination = single ? sessionDataDirFor(pending, plan.accounts[0]) : pending;
+  for (const name of plan.files) {
+    if (!data.includes(name)) throw new Error('Invalid session upgrade plan');
+    if (single && !existsSync(destination)) break; // Already published before an interruption.
+    moveOnce(join(root, name), join(destination, name));
+  }
+  mkdirSync(dirname(sessionDataDirFor(root, plan.accounts[0])), { recursive: true });
+  for (const account of plan.accounts) moveOnce(sessionDataDirFor(pending, account), sessionDataDirFor(root, account));
+  renameSync(pending, backup);
+  log.info('Session upgrade completed', { accounts: plan.accounts.length, unassigned: plan.unassigned, backup });
+}
+
+// @@@root-sessions - One build (#5730) opened a served account's sessions at its userData root, beside the account
+// directory that holds them. Its sessions are merged into the account's database and its journals move along; then the
+// root's files go to a backup that nothing reads, so the next boot finds nothing to merge. Each step can rerun after an
+// interruption: the merge adds only sessions the account lacks, and the database file moves last.
+function returnRootSessions(root: string, account: string) {
+  const target = sessionDataDirFor(root, account);
+  // No account directory yet, with or without files at the root: the upgrade makes it, or resumes the one whose files
+  // already went to its plan.
+  if (!existsSync(target)) return upgradeSharedSessions(root, account);
+  const present = data.filter(name => existsSync(join(root, name)));
+  if (!present.length) return;
+  const names = databases.filter(name => existsSync(join(root, name)));
+  if (names.length > 1) throw new Error('Both legacy session databases exist at the root. Keep both until the conflict is resolved.');
+  let merged: string[] = [], sessions: string[] = [];
+  if (names.length) {
+    const source = new Database(join(root, names[0]));
+    try {
+      merged = mergeAccountSessions(source, join(target, CURRENT_DB_FILENAME), account);
+      sessions = source.prepare('SELECT id FROM sessions').pluck().all() as string[];
+      const [{ busy }] = source.pragma('wal_checkpoint(TRUNCATE)') as { busy: number }[];
+      if (busy) throw new Error('The root session database is in use; its sessions were merged but not moved');
+    } finally { source.close(); }
+  }
+  const own = new Set(sessions);
+  let left = 0;
+  for (const folder of journalFolders) {
+    const path = join(root, folder);
+    if (!existsSync(path)) continue;
+    for (const file of readdirSync(path)) {
+      if ((folder === SESSION_JOURNAL_DIR && file === 'running') || !own.has(file.split('.')[0])) continue;
+      const dest = join(target, folder, file);
+      if (existsSync(dest)) { left++; continue; }
+      mkdirSync(join(target, folder), { recursive: true });
+      renameSync(join(path, file), dest);
+    }
+  }
+  const backup = join(root, 'root-session-data');
+  mkdirSync(backup, { recursive: true });
+  // Sidecars and journals first: a root database still in place means the move is unfinished.
+  for (const name of [...present].reverse()) moveOnce(join(root, name), join(backup, name));
+  log.info('Root session data merged into the account', { merged: merged.length, journalsLeftInBackup: left, backup });
 }

@@ -10,9 +10,10 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { sessionDataDir } from '@main/db/session-data-dir';
+import { SESSION_ARCHIVE_DIR } from '../../../../../shared/session-layout';
 
 /** 存档目录名。放在这个账号的会话数据目录下（session-data-dir.ts），与用户的项目目录无关。 */
-const DIRECTORY_NAME = 'session-timeline-archive';
+const DIRECTORY_NAME = SESSION_ARCHIVE_DIR;
 
 let rootDir: string | null = null;
 let resolved = false;

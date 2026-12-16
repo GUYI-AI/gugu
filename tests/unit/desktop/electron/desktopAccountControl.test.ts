@@ -128,6 +128,6 @@ describe('the desktop account process control channel', () => {
     expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true, generation: 'g1' }))).toEqual({ account: 'acct-a', directory, key: null, generation: 'g1' })
     expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true }))).toThrow('names its generation')
     expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory }))).toThrow('no secret key')
-    expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory: path.join(os.tmpdir(), 'elsewhere', 'acct-a'), signOut: true }))).toThrow('not <userData>/accounts')
+    expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory: path.join(os.tmpdir(), 'elsewhere', 'acct-a'), signOut: true }))).toThrow('not the account\'s session directory')
   })
 })

@@ -9,6 +9,7 @@ import type { Readable } from 'node:stream'
 import type { MintGrant } from '../server/ssh-install/runner'
 import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../runtime-quit'
 import { ifPresent, removeStoredFile, signOutRecordBeside, storedPathPresent } from '../server/stored-path'
+import { sessionDataDirFor } from '../../shared/session-layout'
 
 /**
  * @@@account-processes - Each signed-in account's sessions run in a process of its own: the server entry's
@@ -112,9 +113,8 @@ function checkedAccountId(accountId: string): string {
   return accountId
 }
 
-export function accountDirectory(userData: string, accountId: string): string {
-  return path.join(userData, 'accounts', checkedAccountId(accountId))
-}
+/** The account's directory, handed to its process as its own: its session directory (shared/session-layout.ts). */
+export const accountDirectory = sessionDataDirFor
 
 function accountKeyFile(userData: string, accountId: string): string {
   return path.join(userData, 'account-keys', `${checkedAccountId(accountId)}.enc`)

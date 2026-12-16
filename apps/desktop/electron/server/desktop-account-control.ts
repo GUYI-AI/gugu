@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { AccountReadiness } from '../account-ready'
 import { removeStoredSession, SESSION_FILE, writeSignedOutMark } from './server-layout'
 import { ifPresent, signOutRecordBeside, storedPathPresent } from './stored-path'
+import { isAccountSessionDir } from '../../shared/session-layout'
 
 /**
  * The desktop account process's control channel after its first line (and its grant): no command is defined yet, so any
@@ -110,14 +111,15 @@ export async function grantIfSignedOut(lines: AsyncIterator<string>, dataDir: st
 /**
  * The window's first line: `{ account, directory, key }` for the account's process, or `{ account, directory,
  * signOut: true }` for its sign-out process (`key` null: it opens nothing, so it needs none). `directory` must be the
- * account's own, `<userData>/accounts/<account>`.
+ * account's session directory (shared/session-layout.ts).
  */
 export function parseDesktopAccountInput(line: string): { account: string; directory: string } & ({ key: string } | { key: null; generation: string }) {
   const input = JSON.parse(line) as Record<string, unknown>
   if (typeof input.account !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(input.account)) throw new Error('desktop-account: no account id')
   const directory = input.directory
-  if (typeof directory !== 'string' || !path.isAbsolute(directory) || path.basename(directory) !== input.account
-    || path.basename(path.dirname(directory)) !== 'accounts') throw new Error('desktop-account: the directory is not <userData>/accounts/<account>')
+  if (typeof directory !== 'string' || !path.isAbsolute(directory) || !isAccountSessionDir(directory, input.account)) {
+    throw new Error('desktop-account: the directory is not the account\'s session directory')
+  }
   if (input.signOut === true) {
     if (typeof input.generation !== 'string' || !input.generation) throw new Error('desktop-account: a sign-out names its generation')
     return { account: input.account, directory, key: null, generation: input.generation }
