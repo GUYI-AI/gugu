@@ -1,5 +1,5 @@
 /**
- * Which folds the fold process'starts now (`fold-worker.ts`).
+ * Which folds the fold process starts now (`fold-worker.ts`).
  *
  * Two lanes: `open`, a reader opening the session waits for it; `index`, the search index asked and nobody waits. Each
  * lane runs at most its width of folds at once (`FOLD_LANE_WIDTH`), in the order asked, and one session never folds
@@ -14,8 +14,8 @@ export type FoldJob = { session: string; lane: FoldLane };
 
 /**
  * How many folds each lane runs at once. Two opens: a session clicked while a large one folds shows in about a second
- * instead of after that whole fold (measured: 1.2 s against 6.4–7.6 s behind a 1.55 GB record). The fold process's
- * heap is capped (`fold-client.ts`), so a wider lane makes folds share that cap, not raise it.
+ * instead of after that whole fold (measured: 1.2 s against 6.4–7.6 s behind a 1.55 GB record). Every fold runs in the
+ * one fold process, so a wider lane holds more folds' heap there at once.
  */
 const FOLD_LANE_WIDTH: Readonly<Record<FoldLane, number>> = { open: 2, index: 1 };
 

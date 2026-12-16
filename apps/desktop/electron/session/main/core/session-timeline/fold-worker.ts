@@ -28,7 +28,7 @@ const receipts = database
 const CHECKPOINT_DELAY_MS = 30_000;
 
 /**
- * A session's fold kept live for the main thread's readers (`FoldMessage.open`): one per session, however many read it.
+ * A session's fold kept live for the main process's readers (`FoldMessage.open`): one per session, however many read it.
  * Each reader is a feed: it was sent the tail as it was at its last push (`sent`, by turn id), and is sent what changed.
  */
 type Live = {

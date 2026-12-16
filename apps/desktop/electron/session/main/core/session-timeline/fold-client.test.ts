@@ -9,12 +9,14 @@ const { createFoldClient, FoldProcessError } = await import('./fold-client');
 /** A fold process as the host starts it: the test answers what it is sent, and ends it. */
 function fakeHost() {
   const started: Array<{ spec: ProcessSpec; sent: FoldMessage[]; reply(reply: FoldReply): void; stderr(text: string): void; error(error: Error): void;
-    exit(exit: ManagedProcessExit): void; disposed: boolean }> = [];
+    exit(exit: ManagedProcessExit): void; disposed: boolean; gone: boolean }> = [];
+  let refuse: Error | null = null;
   const host: ProcessHost = {
     async spawn(spec) {
+      if (refuse) { const error = refuse; refuse = null; throw error; }
       const listeners = { message: [] as Array<(message: unknown) => void>, exit: [] as Array<(exit: ManagedProcessExit) => void>,
         stdio: [] as Array<(stream: StdioStream, chunk: string) => void>, error: [] as Array<(error: Error) => void> };
-      const one = { spec, sent: [] as FoldMessage[], disposed: false,
+      const one = { spec, sent: [] as FoldMessage[], disposed: false, gone: false,
         reply: (reply: FoldReply) => listeners.message.forEach((cb) => cb(reply)),
         stderr: (text: string) => listeners.stdio.forEach((cb) => cb('stderr', text)),
         error: (error: Error) => listeners.error.forEach((cb) => cb(error)),
@@ -22,7 +24,8 @@ function fakeHost() {
       started.push(one);
       const child: ManagedProcess = {
         pid: 1000 + started.length,
-        send: (message) => { one.sent.push(message as FoldMessage); },
+        // Gone: the supervisor let go of it (`handleExit`) and has not said its exit yet.
+        send: (message) => { if (one.gone) throw new Error('Managed process is not running'); one.sent.push(message as FoldMessage); },
         onMessage: (cb) => { listeners.message.push(cb); return () => {}; },
         onExit: (cb) => { listeners.exit.push(cb); return () => {}; },
         onStdio: (cb) => { listeners.stdio.push(cb); return () => {}; },
@@ -32,7 +35,7 @@ function fakeHost() {
       return child;
     },
   };
-  return { host, started };
+  return { host, started, refuseNextSpawn: (error: Error) => { refuse = error; } };
 }
 
 const request = (sessionId: string): FoldRequest => ({ sessionId, checkpoint: `/archive/${sessionId}.json`, turns: `/archive/${sessionId}.turns`,
@@ -91,6 +94,45 @@ describe('the fold process', () => {
     expect(started).toHaveLength(2);
     const asked = started[1]!.sent[0] as Extract<FoldMessage, { fold: FoldRequest }>;
     started[1]!.reply({ id: asked.id, folded: true });
+    await expect(again).resolves.toBeUndefined();
+  });
+
+  it('a request sent while it is going (its exit not yet said) fails alone, and its exit still fails what it held', async () => {
+    const { host, started } = fakeHost();
+    const warnings: string[] = [];
+    const client = createFoldClient((message) => warnings.push(message), undefined, host);
+    const failures: Error[] = [];
+    const opening = client.open(request('live'), { failed: (error) => failures.push(error) });
+    await settle();
+    const open = started[0]!.sent[0] as Extract<FoldMessage, { open: FoldRequest }>;
+    started[0]!.reply({ id: open.id, opened: { feed: 7, change: { reset: 'source_replaced' }, epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: [], order: [],
+      turns: [], questions: [], recentActions: [], agents: [], awaiting: false, lineage: null } });
+    await opening;
+    const folding = client.fold(request('big'), 'open');
+    await settle();
+    // The process died: the supervisor clears its handle first (a send throws), and says its exit only after an await.
+    started[0]!.gone = true;
+    const late = client.fold(request('late'), 'index');
+    await expect(late).rejects.toBeInstanceOf(FoldProcessError);
+    started[0]!.exit({ code: null, signal: 'SIGABRT', willRestart: false });
+    await expect(folding).rejects.toBeInstanceOf(FoldProcessError);
+    expect(failures).toHaveLength(1);
+    expect(started[0]!.disposed).toBe(true);
+    expect(warnings).toContain('sessionTimeline: fold process ended');
+    // One process at a time: the refused send did not start another.
+    expect(started).toHaveLength(1);
+  });
+
+  it('a process that never started fails its requests, and the next request starts one', async () => {
+    const { host, started, refuseNextSpawn } = fakeHost();
+    const client = createFoldClient(() => {}, undefined, host);
+    refuseNextSpawn(new Error('spawn ENOENT'));
+    await expect(client.fold(request('a'), 'index')).rejects.toBeInstanceOf(FoldProcessError);
+    const again = client.fold(request('a'), 'index');
+    await settle();
+    expect(started).toHaveLength(1);
+    const asked = started[0]!.sent[0] as Extract<FoldMessage, { fold: FoldRequest }>;
+    started[0]!.reply({ id: asked.id, folded: true });
     await expect(again).resolves.toBeUndefined();
   });
 });

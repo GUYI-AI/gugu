@@ -137,10 +137,18 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       const entry: Pending = { sessionId, startedAt: null, fileBytes: null,
         resolve: value => { finished(true); resolve(value); }, reject: error => { finished(false, error); reject(error); } };
       pending.set(id, entry);
-      own.then((process) => process.send(message(id))).catch((error: unknown) => {
-        if (running === own) { running = null; generation += 1; }
+      const refused = (what: string, error: unknown) => {
         pending.delete(id);
-        entry.reject(new FoldProcessError(`Session timeline fold process unreachable: ${(error as Error).message}`, { cause: error }));
+        entry.reject(new FoldProcessError(`Session timeline fold process ${what}: ${(error as Error).message}`, { cause: error }));
+      };
+      // @@@fold-exit - only the exit ends the process: a send it refuses (it is going, its exit not yet said) fails this
+      // request alone, and its exit, when it comes, fails what it held. Only a process that never started is forgotten
+      // here: no exit will come for it.
+      own.then((process) => {
+        try { process.send(message(id)); } catch (error) { refused('unreachable', error); }
+      }, (error: unknown) => {
+        if (running === own) running = null;
+        refused('not started', error);
       });
     });
   }

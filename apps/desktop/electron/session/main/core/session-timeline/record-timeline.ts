@@ -8,7 +8,7 @@ import {
 } from '@gugu/session-core/session-record';
 import { log } from '@main/lib/logger';
 import { retireFlatArchive, timelineArchiveFile, timelineTurnsDir } from './archive-store';
-import { createFoldClient, FoldProcessError, type FoldClient } from './fold-client';
+import { createFoldClient, type FoldClient } from './fold-client';
 import type { FoldRequest } from './fold';
 import type { SessionRow } from '@main/db/schema';
 import type { IndexSources } from '../session-index/session-index';
@@ -42,7 +42,7 @@ export type SessionTimelineFactory = (input: {
  * 真开一份时间线的那一刻才加载。
  *
  * The session's record and journal are folded in the fold process (@@@one-fold, `fold-worker.ts`), and followed here
- * (`FoldFeed`): this thread holds the tail the fold pushes, the runtime's turn and the live state, never the record.
+ * (`FoldFeed`): this process holds the tail the fold pushes, the runtime's turn and the live state, never the record.
  */
 const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal, journalPrimary, conversationId: sessionId, answerableQuestions, parentLineage, onError }) => {
   const { createFeedTimeline, createSessionRecordSource, createSessionTimeline, emptyRecordSource, readRecordImage } = await import(
@@ -113,22 +113,15 @@ function foldRequest(input: { locator: SessionRecordLocator | null; journal: Ses
 }
 
 /**
- * The session's live fold in the fold process. The record's own failure (not written yet, unreadable) is thrown as the
- * fold met it. The process failing (it ran out of memory, or exited) is not the record's: the fold is asked once more,
- * of a new process; failing again, the open fails, and the next open asks again. ❌ The record is never read here
- * instead: that would put the heaviest read on the process that must not fall, at the moment memory is shortest.
+ * The session's live fold in the fold process. Its failure, the record's own (not written yet, unreadable) or the
+ * process's (it ran out of memory, or exited: `FoldProcessError`), is thrown as the fold met it; the next open starts a
+ * new process. ❌ Asked again here: the host does not restart the process, and a caller must not either. ❌ The record
+ * read here instead: that would put the heaviest read on the process that must not fall, at the moment memory is shortest.
  */
 async function openFeed(request: FoldRequest, hostEnds: ReturnType<typeof ptyTurnEnds> | undefined, onError?: (error: unknown) => void) {
   // The fold failing once open (its sources, or the process) is the timeline's failure: its subscriptions end with
   // `record_watch_failed` and its entry is evicted (`subscriptions.ts`); the page shows the error, and the next open folds again.
-  const options = { ...(hostEnds ? { hostEnds } : {}), failed: (error: Error) => onError?.(error) };
-  try {
-    return await client().open(request, options);
-  } catch (error) {
-    if (!(error instanceof FoldProcessError)) throw error;
-    log.warn('sessionTimeline: fold process failed; folding again in a new process', { sessionId: request.sessionId, error: String(error) });
-    return await client().open(request, options);
-  }
+  return client().open(request, { ...(hostEnds ? { hostEnds } : {}), failed: (error: Error) => onError?.(error) });
 }
 
 /**
@@ -149,11 +142,6 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
         await client().fold({ ...request, ...(source.hostEnds ? { hostEnds: source.hostEnds } : {}) }, 'index');
         return { ...source, folded };
       } catch (error) {
-        if (error instanceof FoldProcessError) {
-          log.warn('sessionTimeline: fold process failed; folding again in a new process', { sessionId: row.id, error: String(error) });
-          await client().fold({ ...request, ...(source.hostEnds ? { hostEnds: source.hostEnds } : {}) }, 'index');
-          return { ...source, folded };
-        }
         return { ...source, folded: { ...folded, failure: { name: (error as Error).name, message: (error as Error).message } } };
       }
     },
