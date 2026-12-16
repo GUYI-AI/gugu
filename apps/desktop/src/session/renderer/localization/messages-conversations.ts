@@ -1,4 +1,4 @@
-export const enUSLegacyDmMessages = {
+export const enUSConversationMessages = {
   'groupSettings.hideHistoryRetired': 'Hiding group history is no longer available. Your settings were not changed.',
   'nativePublication.denied': 'This message was not synced. Gugu will automatically try once more when you restart it.',
   'humanDm.friendshipRequired': 'Add this person as a friend before sending messages.',
@@ -25,7 +25,7 @@ export const enUSLegacyDmMessages = {
   'conversationDelete.notVisible': 'You no longer have access to this conversation.',
   'assistant.retired': 'The personal assistant has been retired.',
 };
-export const zhCNLegacyDmMessages: Record<keyof typeof enUSLegacyDmMessages, string> = {
+export const zhCNConversationMessages: Record<keyof typeof enUSConversationMessages, string> = {
   'groupSettings.hideHistoryRetired': '隐藏历史功能已下线，设置未更改',
   'nativePublication.denied': '这条消息未同步出去，重启咕咕后会自动再试一次。',
   'humanDm.friendshipRequired': '请先添加对方为好友，再发送消息。',
