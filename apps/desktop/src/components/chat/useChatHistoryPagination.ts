@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { isPendingDelivery } from '@gugu/core/shared/ui/systemNotice'
 import { VIRTUOSO_START_INDEX } from './MessageList'
@@ -6,13 +6,15 @@ import type { HistoryWindow } from '../../store/chatHistoryWindow'
 import { useHistoryPageAnchor } from './useHistoryPageAnchor'
 import { afterPaint } from '../../lib/afterPaint'
 
-export function useChatHistoryPagination({ resetKey, messages, enabled, shown, scroller, atBottom, loadOlder, loadNewer, window, onError }: {
+export function useChatHistoryPagination({ resetKey, messages, enabled, shown, scrollerRef, scrollerGeneration, atBottom, loadOlder, loadNewer, window, onError }: {
   resetKey: string
   messages: readonly Pick<MessageItem, 'id' | 'seq' | 'content_type' | 'sender_user_id' | 'client_message_id'>[]
   enabled: boolean
   /** The conversation is on screen (useMessageListViewport: retained surface shown and the chat area presented). */
   shown: boolean
-  scroller: HTMLElement | null
+  /** The list's scroll container, read where it is used (@@@scroller-out-of-closures); the generation changes with it. */
+  scrollerRef: RefObject<HTMLElement | null>
+  scrollerGeneration: number
   /** The viewport's at-bottom level as the list reports it (MessageList onAtBottomChange). */
   atBottom: boolean
   loadOlder: () => Promise<void>
@@ -35,7 +37,7 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, shown, s
 
   // Persisted sequence numbers start at 1. Reaching that message exhausts history.
   const atBeginning = messages.some((message) => message.seq === 1)
-  const { capture, cancel, isRestoring } = useHistoryPageAnchor({ resetKey, enabled, scroller, window, onError })
+  const { capture, cancel, isRestoring } = useHistoryPageAnchor({ resetKey, enabled, scrollerRef, scrollerGeneration, window, onError })
   // Every row of the window is one the list hides: no list is mounted for it (ChatAreaPanel shows its empty state).
   const nothingDrawn = messages.length > 0 && messages.every(isPendingDelivery)
   // A failed read-back with nothing drawn is said where the rows would be (MessageLoadFailure: its retry button, retry clock and
@@ -69,6 +71,7 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, shown, s
       if (edges !== 'bottom' && !atBeginning && !window?.hasNewer && !readBackError && fill()) void loadOlder().catch(() => undefined)
       return
     }
+    const scroller = scrollerRef.current
     if (!scroller) return
     let canLoadOlder = edges !== 'bottom' && !atBeginning
     let canLoadNewer = !!window?.hasNewer && !!loadNewer
@@ -100,11 +103,12 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, shown, s
       // A failed fill may be asked again from the same cursor once the rows change.
       void request().catch((error: unknown) => { cancel(); if (underfilled) asked.current = null; if (onError) onError(error); else throw error })
     }
-  }, [enabled, shown, resetKey, cursor, scroller, nothingDrawn, readBackError, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
+  }, [enabled, shown, resetKey, cursor, scrollerRef, nothingDrawn, readBackError, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
   // The edge check waits for the paint; a re-render in between must not cancel it (see useConversationScrollMemory).
   const requestAtEdgeRef = useRef(requestAtEdge)
   requestAtEdgeRef.current = requestAtEdge
   useEffect(() => {
+    const scroller = scrollerRef.current
     if (!enabled || !scroller) return
     // startReached follows the overscanned render range and deduplicates its head.
     // Observe scrolling so an early rejected event cannot consume the physical top.
@@ -118,7 +122,7 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, shown, s
     resized?.observe(scroller)
     if (scroller.firstElementChild) resized?.observe(scroller.firstElementChild)
     return () => { scroller.removeEventListener('scroll', scrolled.schedule); resized?.disconnect(); scrolled.cancel(); sized.cancel() }
-  }, [enabled, scroller])
+  }, [enabled, scrollerRef, scrollerGeneration])
   // A page that came back drawing nothing new changes no size: check again when the window's rows change, and when the
   // conversation comes on screen. A failed or empty page changes no row and moves no cursor: not asked again on its own.
   useEffect(() => {
@@ -126,7 +130,7 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, shown, s
     const settled = afterPaint(() => requestAtEdgeRef.current('underfilled'))
     settled.schedule()
     return settled.cancel
-  }, [enabled, shown, scroller, messages])
+  }, [enabled, shown, scrollerGeneration, messages])
   // @@@6352 The bottom edge is a level, not only a scroll event: a fast scroll often stops outside the
   // threshold and reaches the bottom when the tail rows are measured and the list shrinks — no scroll
   // event follows. Without this the newer page is never requested and the window keeps treating a reader
