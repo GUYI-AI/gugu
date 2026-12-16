@@ -22,7 +22,7 @@ vi.mock('node:fs', async (original) => {
 vi.mock('../core/session-timeline/locate', () => ({ sessionRecordHarnessForProvider: () => null }));
 vi.mock('../core/sessions/session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 
-// The window's account lock, as main.ts holds it; let go as that window quits before the next one opens.
+// The window's lock table (@@@process-locks), as main.ts holds it; let go as that window quits before the next one opens.
 let windowLock: { release(): void } | undefined;
 
 async function open(owner: string | null) {
@@ -30,10 +30,9 @@ async function open(owner: string | null) {
   vi.resetModules();
   state.owner = owner;
   const host = await import('./session-data-dir');
-  const { AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
-  const lock = new AccountInstanceLock();
-  windowLock = lock;
-  host.setAccountDirectoryLock((dir) => lock.acquire(dir));
+  const { holdDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
+  windowLock = { release: releaseHeldDirectories };
+  host.setAccountDirectoryLock(holdDirectory);
   const dir = host.sessionDataDir();
   expect(host.sessionDataAccountId()).toBe(owner);
   return dir;
@@ -126,10 +125,9 @@ async function served(account: string, kind = 'server') {
   vi.resetModules();
   state.owner = 'B';
   const host = await import('./session-data-dir');
-  const { AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
-  const lock = new AccountInstanceLock();
-  windowLock = lock;
-  host.setAccountDirectoryLock((dir) => lock.acquire(dir));
+  const { holdDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
+  windowLock = { release: releaseHeldDirectories };
+  host.setAccountDirectoryLock(holdDirectory);
   expect(host.sessionDataAccountId()).toBe(account);
   return host.sessionDataDir();
 }
@@ -444,4 +442,46 @@ it('refuses a directly launched web host with an inherited account while its dir
   } finally { account.release(); }
   expect(await served('A', 'desktop')).toBe(dir);
   expect(account.acquire(dir)).toBe(false);
+});
+
+// Review (round 14): a move runs only under the locks of both its ends. A server that holds its root merges nothing into
+// an account directory another process holds, and leaves the root's sessions where they were.
+it('merges nothing into an account directory another process holds', async () => {
+  const root = await rootAfterSplit();
+  root.close();
+  windowLock?.release();
+  const dir = join(state.root, 'accounts', 'A');
+  const { AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
+  const holder = new AccountInstanceLock();
+  expect(holder.acquire(dir)).toBe(true);
+  try {
+    await expect(served('A')).rejects.toThrow(/open in another process/);
+    const own = new Database(join(dir, 'gugu4.db'), { readonly: true });
+    expect(own.prepare('SELECT id FROM sessions').pluck().all()).toEqual(['a']);
+    own.close();
+    expect(readFileSync(join(state.root, 'session-journal', 'n.jsonl'), 'utf8')).toBe('journal-n');
+    expect(existsSync(join(state.root, 'gugu4.db'))).toBe(true);
+    expect(existsSync(join(state.root, 'root-session-data'))).toBe(false);
+  } finally { holder.release(); }
+  expect(await boot(await served('A'))).toEqual(['a', 'n']);
+});
+
+// Review (round 14): a host started on an account directory another process holds takes that directory for a shared
+// root to upgrade. It is refused before the upgrade moves the holder's open database anywhere.
+it('moves nothing out of a directory another process holds', async () => {
+  const dir = join(state.root, 'accounts', 'A');
+  mkdirSync(dir, { recursive: true });
+  const live = new Database(join(dir, 'gugu4.db'));
+  await initializeDatabase(live);
+  live.exec("INSERT INTO projects (id, name, path) VALUES ('p', 'P', '/repo'); INSERT INTO sessions (id, project_id, provider) VALUES ('x', 'p', 'claude')");
+  const { AccountInstanceLock } = await import('../../../server/server-account-instance-lock');
+  const holder = new AccountInstanceLock();
+  expect(holder.acquire(dir)).toBe(true);
+  try {
+    state.userData = dir;
+    await expect(open('A')).rejects.toThrow(/open in another process/);
+    expect(readdirSync(dir).filter(name => name === 'accounts' || name.startsWith('.session-upgrade') || name.startsWith('.preparing-sessions-'))).toEqual([]);
+    expect(live.prepare('SELECT id FROM sessions').pluck().all()).toEqual(['x']);
+    expect(existsSync(join(dir, 'gugu4.db'))).toBe(true);
+  } finally { holder.release(); live.close(); }
 });

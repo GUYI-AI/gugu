@@ -23,6 +23,9 @@ import { isAccountSessionDir, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR, sessionD
 // - Every process opens its directory under the directory's account lock, held for as long as the process runs: a
 //   window, a web host, an account process (which finds the lock it took at its start). One database is never open in
 //   two processes, and no process picks between two candidate directories.
+// - Session data moves only under the locks of both its ends: the root it leaves (userData) and the account directory
+//   it goes to. A directory the upgrade makes does not exist until one rename publishes it whole; a directory that
+//   exists is taken before anything is merged into it. No move starts before its locks are held.
 // - A deployed server's account process merges back what one build kept at its data directory's root (@@@root-sessions).
 
 let opened: { accountId: string | null; dir: string } | undefined;
@@ -52,12 +55,16 @@ function open(): { accountId: string | null; dir: string } {
   if (opened) return opened;
   const { accountId, dir } = locate(app.getPath('userData'));
   mkdirSync(dir, { recursive: true });
-  // Every directory, whoever opens it (a window, a web host, an account process), opens under its lock, taken or found
-  // held in this process (@@@process-locks); nothing inherited from outside the process counts as holding it.
-  if (!takeAccountDirectory) throw new Error('Session data was opened before this process could take the directory\'s lock');
-  if (!takeAccountDirectory(dir)) throw new Error('These sessions are open in another process (an account process or another window); they open in one process at a time');
+  hold(dir);
   opened = { accountId, dir };
   return opened;
+}
+
+// Every directory a process opens, moves out of or merges into (a window, a web host, an account process) is under its
+// lock, taken or found held in this process (@@@process-locks); nothing inherited from outside the process counts.
+function hold(dir: string): void {
+  if (!takeAccountDirectory) throw new Error('Session data was opened before this process could take the directory\'s lock');
+  if (!takeAccountDirectory(dir)) throw new Error('These sessions are open in another process (an account process or another window); they open in one process at a time');
 }
 
 function locate(userData: string): { accountId: string | null; dir: string } {
@@ -167,6 +174,7 @@ function moveOnce(from: string, to: string) {
 // @@@session-upgrade - Publish only fully filtered directories. Before the rename the originals are intact.
 // Afterwards the on-disk plan owns every move, even if the next boot is for a different account.
 function upgradeSharedSessions(root: string, current: string) {
+  hold(root);
   const pending = join(root, '.session-upgrade');
   const backup = join(root, 'legacy-session-data');
   if (!existsSync(pending)) {
@@ -200,10 +208,12 @@ function upgradeSharedSessions(root: string, current: string) {
 // root's files go to a backup that nothing reads, so the next boot finds nothing to merge. Each step can rerun after an
 // interruption: the merge adds only sessions the account lacks, and the database file moves last.
 function returnRootSessions(root: string, account: string) {
+  hold(root);
   const target = sessionDataDirFor(root, account);
   // An upgrade under way (its plan still there, whether or not this account's directory is published yet), or none made
   // yet: the upgrade resumes or makes it before anything else is judged.
   if (existsSync(join(root, '.session-upgrade')) || !existsSync(target)) return upgradeSharedSessions(root, account);
+  hold(target);
   const present = data.filter(name => existsSync(join(root, name)));
   if (!present.length) return;
   const names = databases.filter(name => existsSync(join(root, name)));
