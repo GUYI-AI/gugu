@@ -256,3 +256,30 @@ async function stageLong(count: number) {
   const locator: SessionRecordLocator = { harness: 'codex', providerSessionId: THREAD_ID, roots: [root] };
   return { locator, checkpoint: join(root, 'archive', 'session.json'), turns: join(root, 'archive', 'session.turns') };
 }
+
+it.each(['shorter', 'missing'])('drops even a single checkpointed tail and warns on a %s journal', async mode => {
+  const root = await mkdtemp(join(tmpdir(), 'journal-tail-'));
+  disposers.push(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'S.jsonl');
+  const request: FoldRequest = { sessionId: 'S', journalPrimary: true, locator: null, checkpoint: join(root, 'checkpoint.json'),
+    turns: join(root, 'turns'), journal: { harness: 'gugu', providerSessionId: 'S', roots: [root] } };
+  const turn = { id: 'a', seq: 0, initiator: 'agent', startedAt: 1, endedAt: 2, outcome: { kind: 'done' },
+    items: [{ kind: 'message', id: 'm', seq: 0, role: 'assistant', text: 'old' }] };
+  await writeFile(file, JSON.stringify({ id: 'a', at: 1, turn }) + '\n');
+  const first = await folded(request);
+  await first.write();
+  first.timeline.dispose();
+  expect((await readCheckpoint(request.checkpoint))!.stored.count).toBe(0);
+  if (mode === 'missing') await rm(file);
+  else await writeFile(file, '');
+  const warnings: string[] = [];
+  const second = await folded(request, message => warnings.push(message));
+  expect(await allPages(second.timeline)).toEqual([]);
+  expect(second.fold.generation).not.toBe(first.fold.generation);
+  await second.write();
+  second.timeline.dispose();
+  const third = await folded(request, message => warnings.push(message));
+  expect(third.fold.generation).toBe(second.fold.generation);
+  expect(await allPages(third.timeline)).toEqual([]);
+  expect(warnings).toEqual([expect.stringContaining('checkpoint not resumed')]);
+});
