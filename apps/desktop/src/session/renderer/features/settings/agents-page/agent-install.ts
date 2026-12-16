@@ -1,4 +1,5 @@
 import { match } from 'ts-pattern';
+import { npmRegistryLabel } from '@gugu/session-core/deps';
 import type { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AgentInstallError, AgentUpdateError } from '@shared/core/agents/agent-payload';
 
@@ -60,9 +61,29 @@ const FALLBACK_COPY: Partial<Record<MessageKey, string>> = {
     'The command finished, but the agent still cannot be found.',
   'agentsPage.errNotDetectedAfterUpdate':
     'The command finished, but the agent still cannot be found.',
-  'agentsPage.errVersionUnchanged':
-    'The command finished, but v{version} is still what runs ({path}) — the new version landed somewhere else.',
+  'agentsPage.errVersionUnchanged': 'The update ran, but {path} still reports v{version}.',
+  'agentsPage.errReleaseUnavailable': 'v{version} cannot be downloaded yet: {sources}. Try again later.',
+  'agentsPage.releaseSourceServes': '{source} still has v{version}',
+  'agentsPage.releaseSourceUnreadable': '{source} did not answer',
+  'agentsPage.releaseSourceDefault': 'The download source',
 };
+
+/** 各下载源此刻给的版本,逐个说 —— 用户要看到是哪一个源没跟上、差多少。 */
+function releaseUnavailablePresentation(
+  t: Translate | undefined,
+  e: Extract<AgentUpdateError, { type: 'release-unavailable' }>,
+): AgentInstallErrorPresentation {
+  const sources = e.sources.map((s) => {
+    const source = s.registry ? npmRegistryLabel(s.registry) ?? s.registry : copy(t, 'agentsPage.releaseSourceDefault');
+    return s.version
+      ? copy(t, 'agentsPage.releaseSourceServes', { source, version: s.version })
+      : copy(t, 'agentsPage.releaseSourceUnreadable', { source });
+  });
+  return {
+    message: copy(t, 'agentsPage.errReleaseUnavailable', { version: e.version, sources: sources.join('; ') }),
+    diagnostic: null,
+  };
+}
 
 function copy(
   translate: Translate | undefined,
@@ -103,6 +124,7 @@ export function getAgentInstallErrorPresentation(
       message: copy(t, 'agentsPage.errPtyOpenFailed', { detail: e.message }),
       diagnostic: null,
     }))
+    .with({ type: 'release-unavailable' }, (e) => releaseUnavailablePresentation(t, e))
     // 这儿装不了 —— 一条命令都没跑,所以没有 diagnostic 可给(#6098)。
     .with({ type: 'unsupported-host' }, () => ({
       message: copy(t, 'agentsPage.errUnsupportedHost'),
@@ -234,6 +256,7 @@ export function getAgentUpdateErrorPresentation(
       message: copy(t, 'agentsPage.errPtyOpenFailed', { detail: e.message }),
       diagnostic: null,
     }))
+    .with({ type: 'release-unavailable' }, (e) => releaseUnavailablePresentation(t, e))
     // 这儿装不了 —— 一条命令都没跑,所以没有 diagnostic 可给(#6098)。
     .with({ type: 'unsupported-host' }, () => ({
       message: copy(t, 'agentsPage.errUnsupportedHost'),

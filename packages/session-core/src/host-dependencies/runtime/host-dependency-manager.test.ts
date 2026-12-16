@@ -2185,12 +2185,13 @@ describe('mise migration of an application-owned legacy copy', () => {
     });
     await probeAndSettle(manager, 'codex');
     expect(manager.getHostDependency('codex')?.installations.length).toBeGreaterThan(0);
-    const result = await manager.update('codex', undefined, { signal, onProgress });
+    const result = await manager.update('codex', undefined, { signal, onProgress, version: '1.1.0' });
     expect(result.success).toBe(true);
     expect(manager.getHostDependency('codex')?.installations.find(copy => copy.realpath === stable)?.provenance.registry).toBe(registry ?? 'huawei');
+    // The update carries the exact release the check reported — not the installed version as a floor.
     expect(run).toHaveBeenCalledWith('mise install http:gugu-codex', {
       signal, onProgress,
-      mise: { operation: 'update', source: registry ? { kind: 'explicit', registry } : { kind: 'automatic', fallbackRegistry: 'official', registries: ['official', 'npmmirror', 'huawei'] }, minimumVersion: '1.0.0', selectedPath: legacy, target: expect.objectContaining({ kind: 'mise' }) },
+      mise: { operation: 'update', source: registry ? { kind: 'explicit', registry } : { kind: 'automatic', fallbackRegistry: 'official', registries: ['official', 'npmmirror', 'huawei'] }, version: '1.1.0', selectedPath: legacy, target: expect.objectContaining({ kind: 'mise' }) },
     });
   });
 });

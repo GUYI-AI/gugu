@@ -63,6 +63,8 @@ export type HostDependencyRunOptions = {
   run?: InstallCommandRunner;
   /** Registry id for a concrete package-manager source selection. */
   registry?: string;
+  /** Update only: the exact release to install — the version the update check reported. */
+  version?: string;
   /** 中止这次安装。传到底会真的杀掉安装进程（#5719）。 */
   signal?: AbortSignal;
   /** 实时读数往哪儿报。不给就不量。 */
@@ -75,10 +77,9 @@ function operationContext(
   options: HostDependencyRunOptions,
   selectedPath?: string,
   choices: readonly InstallOption[] = [],
-  minimumVersion?: string,
 ): InstallCommandContext {
   return {
-    ...(option?.target?.kind === 'mise' ? { mise: { target: option.target, operation, ...(operation !== 'uninstall' ? { source: installSourceIntent(option, choices, options.registry), minimumVersion } : {}), selectedPath } } : {}),
+    ...(option?.target?.kind === 'mise' ? { mise: { target: option.target, operation, ...(operation !== 'uninstall' ? { source: installSourceIntent(option, choices, options.registry) } : {}), ...(operation === 'update' && options.version ? { version: options.version } : {}), selectedPath } } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.onProgress ? { onProgress: options.onProgress } : {}),
   };
@@ -1286,6 +1287,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
       registry: effectiveRegistry ?? null,
       targetPath,
       versionBefore,
+      version: options.version ?? null,
     });
 
     await this.ctx.refreshShellEnv?.();
@@ -1300,7 +1302,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
       // ❌ 曾经从副本路径反推 npm prefix 来「更新用户自己那份」。那是对世界的推断,而且推错了:
       //    `~/.local/bin/codex` 看着像 npm 前缀,实际 npm 在 `~/.local` 下什么都不拥有。#4271
       const runResult = await runOperation(runInstallCommand, plan.command,
-        operationContext(plan.option, 'update', { ...options, registry: effectiveRegistry }, targetPath ?? undefined, this.getInstallOptions(id), versionBefore ?? undefined));
+        operationContext(plan.option, 'update', { ...options, registry: effectiveRegistry }, targetPath ?? undefined, this.getInstallOptions(id)));
       if (!runResult.success) {
         this.logOperation('update', 'failed', id, { error: runResult.error.type });
         await this.refreshAfterFailedOperation(id);
