@@ -7,7 +7,7 @@
 // 进程形态:用 Electron 二进制当 node 起(ELECTRON_RUN_AS_NODE=1),所以 runAsNode fuse 承重。
 // 开机顺序(先把 require('electron') 钉到替身、宿主模块一律动态 import)在 session/headless/session-host-boot.ts;
 // 这里只交进宿主侧接线,每一步都要 **动态** import(替身装好之前不许碰 electron)。
-// @@@device-kind (device-kind.ts) - This process is the desktop. Declared before any host module loads, which is why the
+// @@@device-kind (shared/device-kind.ts) - This process is the desktop. Declared before any host module loads, which is why the
 // host boot is imported dynamically below (build-electron-app.mts checks the built task-host.js for this order).
 process.env.GUGU_DEVICE_KIND = 'desktop'
 
@@ -39,6 +39,11 @@ void import('./sessionpage/host-api/host-boot').then(({ startHeadlessSessionHost
     // Before anything reaches the network (the shim is in place, so the egress module may import electron).
     const { installHostEgress } = await import('./egress/install')
     installHostEgress()
+  },
+  wireAccountDirectoryLock: async () => {
+    const [{ setAccountDirectoryLock }, { holdDirectory, releaseDirectory }] = await Promise.all([
+      import('./sessionpage/host-api/session-data'), import('./server/server-account-instance-lock')])
+    setAccountDirectoryLock(holdDirectory, releaseDirectory)
   },
   // 资源库 → MCP「咕咕提供」lists tools with the host's own listers; hand them in before boot (dynamic: after the hook).
   wireProvidedTools: async () => { (await import('./sessionpage/provided-tools-wiring')).wireProvidedTools() },

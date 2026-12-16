@@ -26,7 +26,7 @@ import { onSessionpageBirthGroupJoin, retrySessionpageBirthGroupJoin, sessionpag
 import { createSessionpageIdentityHost, type SessionpageIdentityAuthSnapshot } from './sessionpage-identity-host'
 import { createLocalDeviceIdResolver, detectDeviceCapabilities, type DeviceCapabilities, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
 import { makeIdentityClient } from '../supabase'
-import { deviceKind } from '../device-kind'
+import { deviceKind } from '../../shared/device-kind'
 import { setEmdashIdentityProvisioner, setEmdashMcpInjector } from '../session/main/core/acp/emdash-mcp-injector'
 import { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 import {

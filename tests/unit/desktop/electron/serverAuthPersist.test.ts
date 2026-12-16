@@ -15,6 +15,7 @@ vi.mock('electron', () => ({
 }))
 
 const {
+  createServerAuthProvider,
   createSessionPersister,
   readStoredServerSession,
   reserveSessionSlot,
@@ -82,5 +83,28 @@ describe('续期后的登录态写不进盘也不丢', () => {
     })
     await expect(provider.getAuth()).rejects.toThrow('no space')
     expect(fetchImpl).not.toHaveBeenCalled()
+  })
+})
+
+// Review (round 7): the account lock is released at exit by a listener the shim registers at load (server-electron-shim.ts).
+// The last write of a renewed sign-in must come before it: after the release a sign-out may already be removing it.
+describe('the sign-in written at exit', () => {
+  it('is written before the account lock is released', () => {
+    const order: string[] = []
+    const releaseLock = () => order.push('release')
+    process.on('exit', releaseLock)
+    const before = new Set(process.listeners('exit'))
+    try {
+      createServerAuthProvider({ supabaseUrl: 'http://127.0.0.1:9', anonKey: 'anon', onAuthExpired: () => undefined })
+      const added = process.listeners('exit').filter((listener) => !before.has(listener))
+      expect(added).toHaveLength(1)
+      for (const listener of process.listeners('exit')) if (listener === releaseLock || listener === added[0]) {
+        if (listener === releaseLock) releaseLock(); else order.push('flush')
+      }
+      expect(order).toEqual(['flush', 'release'])
+    } finally {
+      process.removeListener('exit', releaseLock)
+      for (const listener of process.listeners('exit')) if (!before.has(listener)) process.removeListener('exit', listener)
+    }
   })
 })

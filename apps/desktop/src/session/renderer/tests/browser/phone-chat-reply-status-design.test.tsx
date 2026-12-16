@@ -36,7 +36,7 @@ function timeRoom(root: HTMLElement, lead: number, signed: number) {
 const popup = () => document.querySelector<HTMLElement>('[data-chat-reply-preview-popup]')
 
 for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) {
-  it(`${width}/${theme}: keeps the same phone quote action next to time, not the sender`, async () => {
+  it(`${width}/${theme}: the phone quote mark next to time, not the sender, goes straight to the source`, async () => {
     await page.viewport(width, 844)
     setLocalePreference('zh-CN')
     writeThemePreference(theme)
@@ -67,16 +67,11 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) 
     const touch = getComputedStyle(mark, '::after')
     expect(mark.getBoundingClientRect().width - 2 * parseFloat(touch.left)).toBe(44)
     await act(async () => { await userEvent.click(mark) })
-    await until('same quote popover opens', () => !!popup())
-    await until('open control retains the existing foreground state', () => getComputedStyle(mark).color === getComputedStyle(root.querySelector('.gg-md')!).color)
-    expect(popup()!.textContent).toContain('Original question')
-    expect(jump).not.toHaveBeenCalled()
-    await act(async () => { await userEvent.keyboard('{Escape}') })
-    await until('Escape closes quote', () => !popup())
+    expect(jump.mock.calls).toEqual([['source']])
+    expect(popup()).toBeNull()
     await act(async () => { mark.focus(); await userEvent.keyboard('{Enter}') })
-    await until('keyboard opens same quote', () => !!popup())
-    await act(async () => { popup()!.querySelector<HTMLElement>('[title]')!.click() })
-    expect(jump).toHaveBeenCalledWith('source')
+    expect(jump.mock.calls).toEqual([['source'], ['source']])
+    expect(popup()).toBeNull()
   })
 }
 

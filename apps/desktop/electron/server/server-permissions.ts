@@ -26,6 +26,11 @@ export const SERVICE_UMASK = 0o022
  */
 export function ensurePrivateDir(dir: string, io: Pick<typeof fs, 'mkdirSync' | 'lstatSync' | 'chmodSync'> = fs): void {
   io.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  requirePrivateDir(dir, io)
+}
+
+/** A directory someone else made for this user (the desktop account's, made by the window): 0700, never made here. */
+export function requirePrivateDir(dir: string, io: Pick<typeof fs, 'lstatSync' | 'chmodSync'> = fs): void {
   const stat = io.lstatSync(dir)
   if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`${dir} 不是目录`)
   if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) throw new Error(`${dir} 不属于当前用户`)

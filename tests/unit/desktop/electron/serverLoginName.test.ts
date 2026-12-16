@@ -28,9 +28,14 @@ vi.mock('../../../../apps/desktop/electron/server/server-layout', async importOr
     readServerAccount: () => layout.accounts[0] ?? null,
     writeAccountMeta: vi.fn(),
     writeServerConnectVia: layout.writeServerConnectVia,
+    // The login publishes its sign-in under the account lock, only while none is stored (server-login.ts publishLogin).
+    SESSION_FILE: actual.SESSION_FILE,
   }
 })
-vi.mock('../../../../apps/desktop/electron/server/server-boot.cjs', () => ({ prepareAccountLogin: vi.fn(), assertAccountLayoutReady: layout.checkLayout }))
+vi.mock('../../../../apps/desktop/electron/server/server-boot.cjs', async importOriginal => ({
+  // The rest (the account lock's helpers) is real: the login publishes under the account's lock.
+  ...await importOriginal<object>(), prepareAccountLogin: vi.fn(), assertAccountLayoutReady: layout.checkLayout,
+}))
 vi.mock('@gugu/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gugu/core')>()),
   resolveLocalDeviceId: devices.resolveLocalDeviceId,

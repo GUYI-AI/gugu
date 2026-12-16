@@ -73,7 +73,9 @@ export async function openFold(request: FoldRequest, options: {
   const sources = foldSources(request, options.live);
   const startedAt = Date.now();
   const checkpoint = await readCheckpoint(request.checkpoint, options.warn);
-  let failure: unknown = null;
+  // @@@failure-as-text - the first failure, as it is said: its message and stack, as text. An error object keeps alive
+  // what the frames of its stack held (a whole fold's turns) for as long as this fold is open.
+  let failure: string | null = null;
   const { source, journal } = sources();
   const hostEnds = options.hostEnds ?? (request.hostEnds ? () => request.hostEnds! : undefined);
   const fold = new TurnFold(source, {
@@ -83,7 +85,7 @@ export async function openFold(request: FoldRequest, options: {
     turnStore: createTurnStore(request.turns),
     reopen: sources,
     readRecordImage,
-    onError: (error) => { failure ??= error; options.onError?.(error); },
+    onError: (error) => { failure ??= told(error); options.onError?.(error); },
     ...(hostEnds ? { hostTurnEnds: hostEnds } : {}),
     ...options.receipts,
     ...(request.answerableQuestions ? { answerableQuestions: true } : {}),
@@ -98,9 +100,9 @@ export async function openFold(request: FoldRequest, options: {
   // A fold goes on from the checkpoint in that checkpoint's generation of stored turns; any other generation means it
   // could not, and read both sources whole. Say so: a checkpoint nothing goes on from makes every open read everything.
   if (checkpoint && fold.generation !== checkpoint.stored.generation) {
-    failure ??= fold.notResumed;
+    failure ??= fold.notResumed === null ? null : told(fold.notResumed);
     options.warn?.(`checkpoint not resumed, the record was read whole: generation ${checkpoint.stored.generation}`
-      + ` (${checkpoint.stored.count} stored turns)${failure ? `: ${failure instanceof Error ? failure.message : String(failure)}` : ''}`);
+      + ` (${checkpoint.stored.count} stored turns)${failure ? `: ${failure}` : ''}`);
   }
   let written = checkpoint && fold.generation === checkpoint.stored.generation ? said(checkpoint) : null;
   let writing: Promise<void> = Promise.resolve();
@@ -112,6 +114,11 @@ export async function openFold(request: FoldRequest, options: {
     written = said(next);
   }));
   return { fold, write };
+}
+
+/** An error as it is said, stack and all (@@@failure-as-text). */
+function told(error: unknown): string {
+  return error instanceof Error ? error.stack ?? `${error.name}: ${error.message}` : String(error);
 }
 
 /** Where a checkpoint has read both sources to, and what it stored: two that say the same hold the same. */

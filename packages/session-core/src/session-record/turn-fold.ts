@@ -46,7 +46,7 @@ import { TIMELINE_SEGMENT_TURNS } from './contract';
  */
 
 // 14: a stored count need not end a segment (the last one is written again as turns settle); `parked` turns.
-export const FOLD_CHECKPOINT_VERSION = 14;
+export const FOLD_CHECKPOINT_VERSION = 15;
 
 export type FoldCheckpoint = {
   readonly version: number;
@@ -196,8 +196,8 @@ export class TurnFold {
   private merged: { history: readonly TranscriptTurn[]; active: TranscriptTurn | null; journal: number; sent: number; hostEnds: unknown;
     lines: JournalTurn[]; value: FoldedTurn[]; tail: TranscriptTurn[] } | null = null;
   private readonly withSeq = placing();
-  /** Segments not on disk yet: read from here until they are. */
-  private writing = new Map<number, Promise<TimelineSegment>>();
+  /** Segments with an append not on disk yet: a read of one waits for it. */
+  private writing = new Map<number, Promise<void>>();
   private writes: Promise<void> = Promise.resolve();
   private segments = new Map<number, TimelineSegment>();
   /** A generation a journal turn went into as its skeleton, not read back (`readBack`): no checkpoint names it. */
@@ -427,13 +427,17 @@ export class TurnFold {
 
   private async segmentOrThrow(index: number): Promise<TimelineSegment> {
     if (this.lostSegment(index)) return { turns: [], images: [] };
-    const held = this.writing.get(index) ?? this.segments.get(index);
-    if (held) return await held;
+    const pending = this.writing.get(index);
+    if (pending) await pending;
+    if (this.lostSegment(index)) return { turns: [], images: [] };
+    const held = this.segments.get(index);
+    if (held) return held;
     const generation = this.stored.generation;
     const count = this.stored.count;
     // The last segment on disk may hold turns past the count (written after the checkpoint read from): those are the tail's.
     const read = withinCount(await this.deps.turnStore!.read(generation, index), count);
-    if (this.stored.generation === generation) {
+    // Kept only as read: an append begun meanwhile adds to it.
+    if (this.stored.generation === generation && !this.writing.has(index)) {
       this.segments.set(index, read);
       if (this.segments.size > 3) this.segments.delete(this.segments.keys().next().value!);
     }
@@ -928,7 +932,7 @@ export class TurnFold {
   /**
    * @@@no-resident-turns - a merged turn goes to the store as soon as it has settled, and leaves memory with the
    * record's and the journal's turns it was drawn from: memory keeps the record's turn in progress, and the last turn
-   * while the other source may still fill it in (`complete`). The store's last segment is written again as turns join
+   * while the other source may still fill it in (`complete`). The store's last segment is appended to as turns join
    * it. While the record is first read, only whole segments go (one write each), and the rest once it is read.
    * A turn whose call still runs (a background subagent) goes too, and is parked (`Parked`): the turns after it are not
    * held behind it.
@@ -963,7 +967,6 @@ export class TurnFold {
         parking.push(one);
         if (one.reading) readingBack.set(line!, one);
       }
-      const joins = start + first > index * TIMELINE_SEGMENT_TURNS ? start + first : null;
       // Built (its journal turns read back whole) only when the segment before it is written: built at once, every
       // segment queued behind the writes would hold its turns whole, and a first read of a large journal outruns the disk.
       const built = this.writes.then(async () => {
@@ -977,10 +980,7 @@ export class TurnFold {
           for (const turn of own.turns) this.left.set(turn.id, turn);
           this.changed({});
         }
-        if (joins === null) return own;
-        // The turns of this segment already stored, read back to be written with the ones that join them.
-        const before = withinCount(await store.read(generation, index), joins);
-        return { turns: [...before.turns, ...own.turns], images: [...before.images, ...own.images] };
+        return own;
       });
       const parked = new Set(parking.flatMap(({ written }) => written ?? []));
       // Once written, what named its record turns goes too: they are not folded again but from the start.
@@ -1136,36 +1136,35 @@ export class TurnFold {
     const index = Math.floor(turn.seq / TIMELINE_SEGMENT_TURNS);
     const generation = this.stored.generation;
     const origins = this.takeOrigins([turn]);
-    const built = this.writes.then(async () => {
+    const built = this.writes.then(() => {
       if (this.storeFailed || this.stored.generation !== generation) throw new SegmentDropped();
-      const before = await store.read(generation, index);
-      const own = this.leaveImages([turn], origins);
-      const ids = new Set(own.images.map(([id]) => id));
-      return { turns: before.turns.map((one) => one.seq === turn.seq ? own.turns[0]! : one),
-        images: [...before.images.filter(([id]) => !ids.has(id)), ...own.images] };
+      return this.leaveImages([turn], origins);
     });
     this.writeSegment(store, generation, index, built, () => {});
   }
 
   /**
-   * A segment to the store once it is built, after the writes before it; read from `writing` until it is on disk. A write
-   * that fails is tried again; one that still fails ends the store for this fold (`storeFailed`): held, its segments
-   * would stay in memory for good, and a checkpoint could not name them. What went to the store is let go (`lost`), at
-   * most `FAILED_STORE_TURNS` settled turns are held from then on, and the last good checkpoint stays for a reopen.
+   * Turns to the end of their segment in the store once built, after the writes before it; a read of the segment waits
+   * until they are on disk. A write that fails is tried again; one that still fails ends the store for this fold
+   * (`storeFailed`): held, its turns would stay in memory for good, and a checkpoint could not name them. What went to
+   * the store is let go (`lost`), at most `FAILED_STORE_TURNS` settled turns are held from then on, and the last good
+   * checkpoint stays for a reopen.
    */
   private writeSegment(store: TimelineTurnStore, generation: string, index: number, built: Promise<TimelineSegment>, written: () => void): void {
     this.segments.delete(index);
-    this.writing.set(index, built);
-    this.writes = built.then(async (segment) => {
-      // A disposed fold writes no checkpoint (`checkpoint()`), so nothing would name this segment; and its owner may be
+    const appended = built.then(async (segment) => {
+      // A disposed fold writes no checkpoint (`checkpoint()`), so nothing would name these turns; and its owner may be
       // removing the store (@@@written-after-dispose).
       if (this.disposed) throw new SegmentDropped();
+      // An append cut short is cut from the file by the next (@@@segment-lines), and a turn appended twice is one turn.
       for (let tries = 1; ; tries += 1) {
-        try { return await store.write(generation, index, segment); } catch (error) { if (tries >= WRITE_TRIES) throw error; }
+        try { return await store.append(generation, index, segment); } catch (error) { if (tries >= WRITE_TRIES) throw error; }
       }
     }).then(
-      () => { if (this.stored.generation === generation) { if (this.writing.get(index) === built) this.writing.delete(index); written(); } },
+      () => { if (this.stored.generation === generation) { if (this.writing.get(index) === appended) this.writing.delete(index); written(); } },
       (error: unknown) => this.failStore(error, generation));
+    this.writing.set(index, appended);
+    this.writes = appended;
   }
 
   private failStore(error: unknown, generation: string): void {

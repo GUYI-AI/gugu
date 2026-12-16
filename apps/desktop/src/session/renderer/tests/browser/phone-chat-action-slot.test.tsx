@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { act, createRef, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { readRecentPhotoFile } from '@/mobile/phone-device/recentPhotos'
@@ -1002,21 +1003,25 @@ it.each([
     }
     await until('full expression tray before the interruption', () => panel()?.offsetHeight === expected)
   }
-  const timeout = start === 'timeout'
-  if (timeout) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  // Drive the handoff deadline independently of viewport RPC and frame scheduling on the runner.
+  if (!direct) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     if (!direct) {
       await page.elementLocator(u.expression()).click()
       await keyboard(true)
     }
     for (const inset of insets) await resize(inset)
-    if (timeout) {
+    if (start === 'timeout') {
       expect(panel()?.offsetHeight).toBe(287 - 128)
       await act(async () => { await vi.advanceTimersByTimeAsync(701) })
       expect(panel()).toBeNull()
+    } else if (insets.length > 1) {
+      // The keyboard already reached its full height and is receding when the tray releases it.
+      await act(async () => { await vi.advanceTimersByTimeAsync(701) })
+      await act(settle)
     }
   } finally {
-    if (timeout) vi.useRealTimers()
+    if (!direct) vi.useRealTimers()
   }
   await keyboard(false)
   await resize(0)
@@ -1027,6 +1032,47 @@ it.each([
   await until('the requested tray opens', () => key.getAttribute('aria-expanded') === 'true' && !!panel())
   await waitForEntranceSettled(panel()!)
   expect.soft(panel()!.offsetHeight, key.dataset.testid).toBe(expected)
+})
+
+it.each(['opening', 'closing'])('uses an interrupted native %s inset for layout only', async direction => {
+  const { root } = await mount('im', 'light', true, { width: 375, height: 808 })
+  const u = view(root)
+  const platform = vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true)
+  const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  const report = (inset: number, phase: 'target' | 'settled' | 'interrupted') => act(async () => {
+    window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), {
+      visible: inset > 0, inset, phase, duration: phase === 'target' ? 250 : 0, easing: 'linear',
+    }))
+  })
+  try {
+    await act(async () => { u.editor.focus() })
+    await report(287, 'settled')
+    if (direction === 'opening') {
+      await page.elementLocator(u.expression()).click()
+      await report(0, 'settled')
+      await until('the measured tray opens', () => panel()?.offsetHeight === 287)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      await page.elementLocator(u.expression()).click()
+      await report(287, 'target')
+    } else {
+      await report(0, 'target')
+    }
+    await report(128, 'interrupted')
+    expect(u.get('.gg-phone-viewport-shell').offsetHeight).toBe(808 - 128)
+    if (direction === 'opening') {
+      await act(async () => { await vi.advanceTimersByTimeAsync(701) })
+      await act(settle)
+      vi.useRealTimers()
+    }
+    await report(0, 'settled')
+    await page.elementLocator(u.expression()).click()
+    await until('the tray opens again', () => !!panel())
+    await waitForEntranceSettled(panel()!)
+    expect(panel()!.offsetHeight).toBe(287)
+  } finally {
+    vi.useRealTimers()
+    platform.mockRestore()
+  }
 })
 
 it.each(['settled', 'interrupted'])('learns the shorter keyboard after a %s tray handoff', async kind => {

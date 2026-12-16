@@ -5,7 +5,8 @@ import { afterEach, expect, it } from 'vitest';
 
 import type { TranscriptTurn } from '../acp/models/turns/turn';
 import { RECENT_ACTION_MAX_ENTRIES } from '../acp/recent-actions';
-import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineSegment, TimelineTurnStore } from './index';
+import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineTurnStore } from './index';
+import { memoryTurnStore } from './test-support';
 import { createSessionTimeline, TurnFold } from './index';
 import { createCodexJsonlSource } from './sources/codex-jsonl';
 import { createGuguJournalSource } from './sources/gugu-journal';
@@ -48,18 +49,7 @@ async function stage(turns: number): Promise<{ root: string; file: string }> {
   return { root, file };
 }
 
-function memoryStore(): TimelineTurnStore & { segments: Map<string, string> } {
-  const segments = new Map<string, string>();
-  return {
-    segments,
-    async write(generation, segment, data) { segments.set(`${generation}/${segment}`, JSON.stringify(data)); },
-    async read(generation, segment) {
-      const data = segments.get(`${generation}/${segment}`);
-      if (data === undefined) throw new Error(`no segment ${generation}/${segment}`);
-      return JSON.parse(data) as TimelineSegment;
-    },
-  };
-}
+const memoryStore = memoryTurnStore;
 
 /** Gugu's journal: whole turns the record does not hold, placed among the record's by when they started. */
 function journal(starts: readonly number[]): SessionRecordSource {
@@ -346,7 +336,7 @@ it('reads a journal turn back whole only as its segment is written: segments que
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let writes = 0;
-  const slow: TimelineTurnStore = { ...store, async write(generation, segment, data) { writes += 1; await gate; await store.write(generation, segment, data); } };
+  const slow: TimelineTurnStore = { ...store, async append(generation, segment, data) { writes += 1; await gate; await store.append(generation, segment, data); } };
   const opening = (await open(root, { store: slow, journal: counted }));
   await expect.poll(() => writes).toBe(1);
   await new Promise((resolve) => setTimeout(resolve, 100));
@@ -550,9 +540,9 @@ it('a store write rejected once is written again; one that keeps failing ends th
 
   const store = memoryStore();
   let rejected = 0;
-  const flaky: TimelineTurnStore = { ...store, async write(generation, segment, data) {
+  const flaky: TimelineTurnStore = { ...store, async append(generation, segment, data) {
     if (segment === 2 && rejected++ === 0) throw new Error('disk full');
-    await store.write(generation, segment, data);
+    await store.append(generation, segment, data);
   } };
   const once = await open(root, { store: flaky, journal: missing(journalRoot, () => null).source });
   expect(await allPages(once)).toEqual(expected);
@@ -562,7 +552,7 @@ it('a store write rejected once is written again; one that keeps failing ends th
   expect(await allPages(await open(root, { store, checkpoint, journal: missing(journalRoot, () => null).source }))).toEqual(expected);
 
   const errors: unknown[] = [];
-  const dead: TimelineTurnStore = { ...memoryStore(), async write() { throw new Error('disk gone'); } };
+  const dead: TimelineTurnStore = { ...memoryStore(), async append() { throw new Error('disk gone'); } };
   const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
   const failing = await createSessionTimeline(source(), {
     sessionId: 'long', newEpoch: () => 'e', turnStore: dead, journal: missing(journalRoot, () => null).source, onError: (error) => errors.push(error),
@@ -597,7 +587,7 @@ it('with the store failed, memory keeps the newest turns only, and a reader is t
   };
   disposers.push(() => { (TurnFold.prototype as unknown as { drain(): void }).drain = drain; });
   const timeline = await createSessionTimeline(source(), {
-    sessionId: 'long', newEpoch: () => 'e', turnStore: { ...memoryStore(), async write() { throw new Error('disk gone'); } },
+    sessionId: 'long', newEpoch: () => 'e', turnStore: { ...memoryStore(), async append() { throw new Error('disk gone'); } },
     onError: () => {}, reopen: () => ({ source: source(), journal: null }),
   });
   disposers.push(() => timeline.dispose());
@@ -630,8 +620,8 @@ it('a read waiting on queued segments when the store fails ends with the turns h
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let failing = false;
-  const flaky: TimelineTurnStore = { ...store, async write(generation, segment, data) {
-    if (!failing) return store.write(generation, segment, data);
+  const flaky: TimelineTurnStore = { ...store, async append(generation, segment, data) {
+    if (!failing) return store.append(generation, segment, data);
     await gate;
     throw new Error('disk gone');
   } };
@@ -690,7 +680,7 @@ for (const how of ['healthy', 'failed'] as const) {
     };
     disposers.push(() => { (TurnFold.prototype as unknown as { drain(): void }).drain = drain; });
     const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
-    const store = how === 'healthy' ? memoryStore() : { ...memoryStore(), async write() { throw new Error('disk gone'); } };
+    const store = how === 'healthy' ? memoryStore() : { ...memoryStore(), async append() { throw new Error('disk gone'); } };
     const timeline = await createSessionTimeline(source(), {
       sessionId: 'long', newEpoch: () => 'e', now, turnStore: store, onError: () => {}, reopen: () => ({ source: source(), journal: null }),
     });

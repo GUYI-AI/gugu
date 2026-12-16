@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createFeedTimeline, createSessionRecordSource, createSessionTimeline, TurnFold, type FoldCheckpoint, type SessionRecordLocator, type SessionTimeline } from '@gugu/session-core/session-record';
+import { createFeedTimeline, createSessionRecordSource, createSessionTimeline, FOLD_CHECKPOINT_VERSION, TurnFold, type FoldCheckpoint, type SessionRecordLocator, type SessionTimeline } from '@gugu/session-core/session-record';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { openFold, readCheckpoint, type FoldRequest } from './fold';
 import { TIMELINE_SEGMENT_TURNS } from '@gugu/session-core/session-record/contract';
@@ -66,13 +66,13 @@ function holdFirstWrite() {
   const calls: number[] = [];
   const spy = vi.spyOn(turnStore, 'createTurnStore').mockImplementation((dir) => {
     const store = createTurnStore(dir);
-    return { ...store, async write(generation, index, segment) {
+    return { ...store, async append(generation, index, segment) {
       calls.push(index);
       if (calls.length === 1) {
         started.resolve([generation, index]);
         await release.promise;
       }
-      return store.write(generation, index, segment);
+      return store.append(generation, index, segment);
     } };
   });
   // On a failed assertion release the IO before the fixture's directory cleanup.
@@ -165,7 +165,7 @@ describe('fold off the main thread', () => {
       expect(settled).toBe(false);
       barrier.release();
       await drained;
-      expect((await stat(join(turns, generation, `${index}.json`))).isFile()).toBe(true);
+      expect((await stat(join(turns, generation, `${index}.jsonl`))).isFile()).toBe(true);
       await rm(turns, { recursive: true });
       await expect(stat(turns)).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
@@ -188,8 +188,8 @@ describe('fold off the main thread', () => {
       barrier.release();
       await opened.fold.whenWritten();
       expect(barrier.calls).toEqual([index]);
-      expect((await stat(join(turns, generation, `${index}.json`))).isFile()).toBe(true);
-      await expect(stat(join(turns, generation, `${index + 1}.json`))).rejects.toMatchObject({ code: 'ENOENT' });
+      expect((await stat(join(turns, generation, `${index}.jsonl`))).isFile()).toBe(true);
+      await expect(stat(join(turns, generation, `${index + 1}.jsonl`))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
       opened.fold.dispose();
       barrier.release();
@@ -206,7 +206,7 @@ describe('fold off the main thread', () => {
     expect((await shown(opened.timeline))).toEqual((await shown(await whole(locator))));
     await opened.write();
     const written = JSON.parse(await readFile(checkpoint, 'utf8'));
-    expect(written.version).toBe(14);
+    expect(written.version).toBe(FOLD_CHECKPOINT_VERSION);
     expect(written.stored.generation).toBe(opened.fold.generation);
   });
 

@@ -7,7 +7,7 @@ const DEFAULT_PICKER_HEIGHT = 296
 export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, close: () => void) {
   const viewport = useContext(PhoneViewportContext)
   const height = enabled ? viewport?.viewportHeight ?? 0 : 0
-  const [frame, setFrame] = useState({ width: 0, closedHeight: 0, occupiedHeight: 0, editorHeight: 0 })
+  const [frame, setFrame] = useState({ width: 0, closedHeight: 0, occupiedHeight: 0, peakHeight: 0 })
   const [pickerHeight, setPickerHeight] = useState(0)
   const [handoff, setHandoff] = useState<'waiting' | 'released' | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -27,15 +27,17 @@ export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, c
   // The keyboard may resize before it reports visibility, including after a tray has started to fall.
   const occupied = visible || frame.occupiedHeight > 0 || (handoff && viewport?.inputFocused)
   const occupiedHeight = height && occupied ? closedHeight - height : 0
-  // Learn only from a keyboard owned by the editor. A tray can release the slot midway through a resize.
-  const editorHeight = visible && !panelOpen && !handoff ? occupiedHeight : 0
+  // Keep a receding keyboard out of the next tray, even if the handoff ends halfway down.
+  // A new opening starts from zero and can teach a shorter height.
+  const peakHeight = occupiedHeight ? Math.max(frame.peakHeight, occupiedHeight) : 0
+  const canMeasure = visible && !panelOpen && !handoff && !viewport?.keyboardMotion?.interrupted
   useLayoutEffect(() => {
     if (!height) return
-    if (width !== frame.width || closedHeight !== frame.closedHeight || occupiedHeight !== frame.occupiedHeight || editorHeight !== frame.editorHeight) {
-      setFrame({ width, closedHeight, occupiedHeight, editorHeight })
+    if (width !== frame.width || closedHeight !== frame.closedHeight || occupiedHeight !== frame.occupiedHeight || peakHeight !== frame.peakHeight) {
+      setFrame({ width, closedHeight, occupiedHeight, peakHeight })
     }
-    if (editorHeight > frame.editorHeight) setPickerHeight(editorHeight)
-  }, [height, width, closedHeight, occupiedHeight, editorHeight, frame])
+    if (canMeasure && occupiedHeight > 0 && occupiedHeight === peakHeight) setPickerHeight(occupiedHeight)
+  }, [height, width, closedHeight, occupiedHeight, peakHeight, canMeasure, frame])
 
   useLayoutEffect(() => {
     if (!height || !handoff) return

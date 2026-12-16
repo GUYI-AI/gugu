@@ -15,6 +15,8 @@ vi.mock('../../../../apps/desktop/electron/server/process-alive', async original
   isProcessAlive: () => state.alive,
 }))
 vi.mock('../../../../apps/desktop/electron/server/server-electron-shim', () => ({ default: {} }))
+// The stored login a logout decides on is decrypted through Electron's keys; here it is one fixed login.
+vi.mock('../../../../apps/desktop/electron/server/server-revoke-login', () => ({ storedLogin: () => 'fixture-login' }))
 // Package identity is unrelated to CLI exit ordering; retain the real logout and lock handling.
 vi.mock('../../../../apps/desktop/electron/server/server-package-environment.mts', async original => ({
   ...await original<typeof import('../../../../apps/desktop/electron/server/server-package-environment.mts')>(),
