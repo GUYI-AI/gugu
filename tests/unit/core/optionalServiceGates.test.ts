@@ -22,7 +22,8 @@ const SITE_RULES = [
 ]
 // Beyond this check: a path assembled from pieces that are each not a function path ('/functions' + '/v1/x'), a check
 // whose result is dropped, and a functions client reached by bracket access (client['functions']) or reflection
-// (Reflect.get(client, 'functions')). Review catches those; the check does not.
+// (Reflect.get(client, 'functions')), and lines comment stripping misreads (continuation lines of a multi-line template
+// literal, a regex literal holding a quote or a comment marker). Review catches those; the check does not.
 const SOURCE = /\.(ts|tsx|mts|cts|mjs|cjs|js|jsx|swift|kt|java)$/
 const SKIPPED_DIRS = new Set(['node_modules', 'tests', '__tests__', 'test', 'androidTest', 'build', 'dist', 'Pods', 'DerivedData'])
 

@@ -34,7 +34,9 @@ JavaScript, Swift, Kotlin, Java): an official function named as a string or a pa
 and the functions client passed on under another name. Each site must be listed with the check that admits it, placed
 just above the call (comments, trailing or block, do not count) or named in the one entry that reaches it. Outside what
 it can see: a path assembled from pieces that are each not a function path, a check whose result is thrown away, and a
-functions client reached by bracket access (`client['functions']`) or reflection (`Reflect.get`).
+functions client reached by bracket access (`client['functions']`) or reflection (`Reflect.get`), and lines where comment
+stripping misreads the code: the continuation lines of a multi-line template literal, and a regex literal that contains
+a quote or a comment marker.
 
 "Not answered yet" is never "not offered": nothing that removes data, keeps a credential on this computer or otherwise
 changes durable state decides from a sync check that may still be false for that reason. Such paths await
