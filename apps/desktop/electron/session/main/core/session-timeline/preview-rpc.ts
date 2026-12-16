@@ -32,8 +32,9 @@ export type MessagePreviewHostDeps = {
 export async function readSessionPreview(
   sessionId: string,
   turnLimit = 4,
+  options: { once?: boolean } = {},
 ): Promise<service.SessionTimelineResult<MessagePreviewProjection>> {
-  const snapshot = await service.snapshot({ conversationId: sessionId, limit: turnLimit });
+  const snapshot = await service.snapshot({ conversationId: sessionId, limit: turnLimit, ...options });
   return snapshot.ok ? { ok: true, value: projectMessagePreview(snapshot.value.turns, activityPreviewSources) } : snapshot;
 }
 

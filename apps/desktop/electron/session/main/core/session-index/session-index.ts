@@ -119,7 +119,7 @@ function indexSessionRecord(sessionId: string, source: IndexSource, options?: { 
   return run({ kind: 'read', sessionId, source, ...options });
 }
 
-/** A session's record as it is, and as the fold thread folds it (`foldedIndexSources`). */
+/** A session's record as it is, and as the fold process folds it (`foldedIndexSources`). */
 export type IndexSources = { plain(): IndexSource; folded(): Promise<IndexSource> };
 
 /**

@@ -97,6 +97,17 @@ export type InstallCommandError =
   | { type: 'pty-open-failed'; message: string }
   | {
       /**
+       * No install source serves the release the update is for (a mirror has not synced it yet,
+       * or the source moved on since the check). Nothing was downloaded. `sources` is what each
+       * source serves right now, so the message can say which one lags and by how much.
+       */
+      type: 'release-unavailable';
+      message: string;
+      version: string;
+      sources: Array<{ registry: string | null; version: string | null }>;
+    }
+  | {
+      /**
        * 这里没有可用的安装通道 —— 托管安装只在跑着咕咕的那台机器上成立(远端主机、
        * 无头 worker 都没有内置 mise)。
        * ❌ 不许折成 `command-failed`:那是「跑了一条命令、它失败了」,而这里一条都没跑,
@@ -150,8 +161,12 @@ export type InstallCommandContext = {
   mise?: {
     target: Extract<InstallTarget, { kind: 'mise' }>;
     source?: InstallSourceIntent;
-    /** An update must not pick an older mirror release. */
-    minimumVersion?: string;
+    /**
+     * The exact release an update installs: the version the update check reported. A source that
+     * serves any other version is not a candidate, so "update available" can never end in a
+     * reinstall of the old release from a lagging mirror.
+     */
+    version?: string;
     /**
      * The environment this agent runs with — the one its version probe and its sessions use. The installer runs
      * the new binary in it to check what was installed; absent = this process's own environment, as for the probe.
@@ -181,12 +196,17 @@ export type DependencyUpdateError =
   | InstallCommandError
   | { type: 'not-detected-after-update'; id: string }
   /**
-   * The update command succeeded but the version in effect did not move — the copy that answers
-   * on PATH is not the copy the command wrote. Mirrors `still-present` on the uninstall side:
+   * The update command succeeded but the copy being updated still reports the old version.
+   * Mirrors `still-present` on the uninstall side:
    * an operation that reports success without changing what actually runs is a lie, so it fails
    * loud and hands back where the unchanged copy lives. #4271.
    */
-  | { type: 'version-unchanged'; id: string; version: string | null; path: string | null };
+  | { type: 'version-unchanged'; id: string; version: string | null; path: string | null }
+  /**
+   * The release the update would install is not newer than the copy being updated (a check
+   * cached before that copy moved ahead). Refused before any command runs: nothing is downloaded.
+   */
+  | { type: 'not-newer'; id: string; version: string; installed: string; path: string | null };
 
 export type DependencyUpdateResult = Result<DependencyState, DependencyUpdateError>;
 

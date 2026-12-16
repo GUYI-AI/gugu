@@ -8,3 +8,8 @@ export function openPhoneSidebarSession(sessionId: string, innerSidebarEntry?: s
   window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: { ...row, innerSidebarEntry } }))
   return true
 }
+
+/** A group's folder row (设备与文件夹): the 「文件夹」 page, at that machine's folder; back returns to the row. */
+export function openPhoneFolder(deviceId: string, folder: string): void {
+  window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: { deviceId, folder } }))
+}

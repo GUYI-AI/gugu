@@ -14,8 +14,8 @@ type ToolImage = NonNullable<Awaited<ReturnType<TurnFeed['readToolImage']>>>;
 type Link = { post(message: FoldMessage): void; call(feed: number, call: FeedCall): Promise<unknown> };
 
 /**
- * A session's fold on the fold thread (`fold-worker.ts`), as the main thread's timeline reads it (`createFeedTimeline`):
- * its tail held here as the thread last pushed it, everything else asked for. The thread reads both sources and keeps
+ * A session's fold in the fold process (`fold-worker.ts`), as the main thread's timeline reads it (`createFeedTimeline`):
+ * its tail held here as the process last pushed it, everything else asked for. The process reads both sources and keeps
  * the turns; this side holds only the tail (@@@one-fold).
  */
 export class FoldFeed implements TurnFeed {
@@ -39,7 +39,7 @@ export class FoldFeed implements TurnFeed {
     this.apply(opened, true);
   }
 
-  /** What the thread pushed: the fold changed, or started over. */
+  /** What the process pushed: the fold changed, or started over. */
   receive(push: FeedPush): void {
     if (this.disposed) return;
     this.apply(push, !!push.change.reset);
@@ -106,7 +106,7 @@ export class FoldFeed implements TurnFeed {
     return undefined;
   }
 
-  /** The thread sends a picture's ref only when it can read it back (`fold-worker.ts`). */
+  /** The process sends a picture's ref only when it can read it back (`fold-worker.ts`). */
   holdsPictures(copy: TranscriptItem): boolean {
     return 'imageRefs' in copy && !!copy.imageRefs?.length;
   }

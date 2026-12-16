@@ -84,3 +84,34 @@ it('keeps a zero-count pinned section ahead of populated phone folders', async (
   await row.click()
   expect(open).toHaveBeenCalledExactlyOnceWith(machine.device_id, expect.objectContaining({ conversationId: 'fixture-session' }))
 })
+
+// 月魁 12-16 (work msg:6ca4cac2): the Folders page is always a pushed layer on the phone, so it carries the shared
+// round Back of the phone header row, and its title stays clear of Back and +.
+it('gives the Folders page the shared phone Back without crowding the title or +', async () => {
+  await page.viewport(348, 694)
+  setLocalePreference('zh-CN')
+  document.documentElement.dataset.theme = 'light'
+  updateDeviceSessions(machine.device_id, {
+    projects: [{ id: 'folder', name: '样例项目', path: '/fixture/project' }],
+    sessions: [], cached: false, loading: false, error: null,
+  })
+  harness = createReactHarness()
+  harness.container.style.cssText = 'position:fixed;inset:0;background:var(--bg);display:flex'
+  const back = vi.fn()
+  await renderWithAppProviders(harness, <LocalizationProvider>
+    <div data-phone-shell="" style={{ flex: 1, minWidth: 0, display: 'flex' }}>
+      <ProjectsPage onOpenSession={() => {}} onCreate={() => {}} onBack={back} scrollMemo={{ current: 0 }} />
+    </div>
+  </LocalizationProvider>, { contacts: { contacts: [] } })
+  const button = harness.container.querySelector<HTMLElement>('[data-testid=agent-watch-projects] [data-phone-page-back]')!
+  expect(button.closest('.gg-pane-header')!.hasAttribute('data-phone-header-row')).toBe(true)
+  expect([button.getBoundingClientRect().width, button.getBoundingClientRect().height]).toEqual([44, 44])
+  expect(getComputedStyle(button, '::before').boxShadow).not.toBe('none')
+  const title = harness.container.querySelector<HTMLElement>('[data-testid=agent-watch-projects] .gg-pane-header h1, [data-testid=agent-watch-projects] .gg-pane-header h2')!
+  const create = harness.container.querySelector<HTMLElement>('[data-testid=agent-watch-create-session]')!
+  expect(title.getBoundingClientRect().left).toBeGreaterThanOrEqual(button.getBoundingClientRect().right)
+  expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(create.getBoundingClientRect().left)
+  expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth)
+  await page.elementLocator(button).click()
+  expect(back).toHaveBeenCalledOnce()
+})

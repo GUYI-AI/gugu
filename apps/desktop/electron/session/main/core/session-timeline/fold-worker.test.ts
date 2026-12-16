@@ -2,15 +2,15 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FoldRequest } from './fold';
 import type { FoldLane } from './fold-schedule';
 
-// The thread's port and its folds are fakes: each fold waits until the test lets it finish, then its write until the test
-// lets that finish too, so the test sees which folds are running at every point.
+// The process's port to its parent and its folds are fakes: each fold waits until the test lets it finish, then its write
+// until the test lets that finish too, so the test sees which folds are running at every point.
 const port = vi.hoisted(() => {
   const listeners: Array<(message: unknown) => void> = [];
-  return { on: (_event: 'message', listener: (message: unknown) => void) => listeners.push(listener),
-    emit: (_event: 'message', message: unknown) => listeners.forEach((listener) => listener(message)), postMessage: () => {} };
+  return { onMessage: (listener: (message: unknown) => void) => { listeners.push(listener); return () => {}; },
+    onDisconnect: () => () => {}, emit: (_event: 'message', message: unknown) => listeners.forEach((listener) => listener(message)), send: () => {} };
 });
 const folds = vi.hoisted(() => [] as Array<{ session: string; finish(): void; written(): void; writing: boolean }>);
-vi.mock('node:worker_threads', () => ({ parentPort: port, workerData: { database: null } }));
+vi.mock('@gugu/session-wire/util/process-runtime', () => ({ resolveParentPort: () => port }));
 vi.mock('./fold', () => ({
   openFold: (request: FoldRequest) => new Promise((resolve) => {
     const entry = { session: request.sessionId, writing: false, finish: () => {}, written: () => {} };
@@ -27,7 +27,7 @@ const ask = (session: string, lane: FoldLane) => port.emit('message', { id: ++id
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const runningNow = () => folds.filter((fold) => !fold.writing).map((fold) => fold.session);
 
-describe('the fold thread', () => {
+describe('the fold process', () => {
   it('runs two opens beside an index fold, holds a third, and a session\'s next fold until its last is written', async () => {
     ask('big', 'index');
     ask('small', 'open');
