@@ -7,7 +7,7 @@ import type { TranscriptTurn } from '../acp/models/turns/turn';
 import { RECENT_ACTION_MAX_ENTRIES } from '../acp/recent-actions';
 import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineTurnStore } from './index';
 import { memoryTurnStore } from './test-support';
-import { createSessionTimeline, TurnFold } from './index';
+import { createSessionTimeline, readRecordImage, TurnFold } from './index';
 import { createCodexJsonlSource } from './sources/codex-jsonl';
 import { createGuguJournalSource } from './sources/gugu-journal';
 
@@ -719,4 +719,53 @@ it('rereads the journal prefix when a first-pass record rewind discards the gene
   const expected = await allPages(await open(root, { journal: notes() }));
   expect(turns).toEqual(expected);
   expect(turns.filter(t => t.id.startsWith('note-'))).toHaveLength(91);
+});
+
+// 12-16: every fold kept open held its tail's journal turns read back with their pictures (a 70 MB line held per fold),
+// and seven or eight open folds ran the fold thread out of heap.
+it('a journal turn of the tail is held without its pictures, read or written while open, its pictures read from the journal where they are, checkpointed or not', async () => {
+  const { root } = await stage(2);
+  const journalRoot = await mkdtemp(join(tmpdir(), 'tail-pictures-'));
+  disposers.push(() => rm(journalRoot, { recursive: true, force: true }));
+  const data = Buffer.alloc(300_000, 7).toString('base64');
+  const startedAt = START + 5 * 60_000;
+  const item = { kind: 'mcp-tool-call', id: 'shot:tool:0', seq: 1, toolCallId: 'call-shot', title: 'screenshot', tool: 'screenshot', status: 'completed',
+    images: [{ mimeType: 'image/png', data }] };
+  await writeFile(join(journalRoot, 'S.jsonl'), JSON.stringify({ id: 'shot', at: startedAt, turn: { id: 'shot', seq: 0, initiator: 'agent', startedAt,
+    endedAt: startedAt + 1000, outcome: { kind: 'done' }, items: [{ kind: 'message', id: 'shot:message:ask', seq: 0, role: 'user', text: 'look' }, item] } }) + '\n');
+  const store = memoryStore();
+  const opened = async (checkpoint?: FoldCheckpoint) => {
+    const record = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+    const journal = () => createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+    const timeline = await createSessionTimeline(record(), { sessionId: 'pictures', newEpoch: () => 'e', turnStore: store, readRecordImage,
+      reopen: () => ({ source: record(), journal: journal() }), journal: journal(), ...(checkpoint ? { checkpoint } : {}) });
+    disposers.push(() => timeline.dispose());
+    return timeline;
+  };
+  const held = (timeline: SessionTimeline) => JSON.stringify((timeline as unknown as { feed: { journal: unknown[] } }).feed.journal);
+
+  const first = await opened();
+  expect(held(first)).not.toContain(data);
+  const shown = (await first.getSnapshot()).turns.find((turn) => turn.id === 'shot')!.items.find((one) => one.id === item.id);
+  expect(shown).toMatchObject({ imageRefs: [{ mimeType: 'image/png', chars: data.length }] });
+  expect(await first.readToolImage!(item.id, 0)).toEqual({ mimeType: 'image/png', data });
+  // A turn written while the fold is open is held the same way.
+  const later = Buffer.alloc(300_000, 9).toString('base64');
+  const laterAt = startedAt + 60_000;
+  await appendFile(join(journalRoot, 'S.jsonl'), JSON.stringify({ id: 'later', at: laterAt, turn: { id: 'later', seq: 0, initiator: 'agent',
+    startedAt: laterAt, endedAt: laterAt + 1000, outcome: { kind: 'done' }, items: [{ ...item, id: 'later:tool:0', toolCallId: 'call-later',
+      images: [{ mimeType: 'image/png', data: later }] }] } }) + '\n');
+  await first.catchUp();
+  expect((await first.getSnapshot()).turns.map((turn) => turn.id)).toContain('later');
+  expect(held(first)).not.toContain(later);
+  expect(await first.readToolImage!('later:tool:0', 0)).toEqual({ mimeType: 'image/png', data: later });
+  const checkpoint = (await first.archive!())!;
+  expect(JSON.stringify(checkpoint)).not.toContain(data);
+  expect(JSON.stringify(checkpoint)).not.toContain(later);
+  first.dispose();
+
+  const again = await opened(checkpoint);
+  expect(held(again)).not.toContain(data);
+  expect(await again.readToolImage!(item.id, 0)).toEqual({ mimeType: 'image/png', data });
+  expect(await again.readToolImage!('later:tool:0', 0)).toEqual({ mimeType: 'image/png', data: later });
 });

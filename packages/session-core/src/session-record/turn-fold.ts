@@ -553,7 +553,10 @@ export class TurnFold {
       lastAt: this.lastAt,
       lastBoundaryMessageId: this.lastBoundaryMessageId,
       parser,
-      journal: this.journal.map(({ key, turn }) => [key, turn] as const),
+      journal: this.journal.map(({ key, turn }) => {
+        const items = this.visitImages(turn.items, true, images);
+        return [key, items ? { ...turn, items } : turn] as const;
+      }),
       stored: this.stored,
       cover: this.cover,
       parked: this.parked.map(({ seq, rows, journal }) => ({ seq, rows, journal })),
@@ -700,11 +703,14 @@ export class TurnFold {
    */
   private keepJournal(key: string, turn: TranscriptTurn, line: RecordLine | undefined, origins?: RecordEntry['imageOrigins']): void {
     const skeleton = this.suspended && line !== undefined && this.journalSource?.readCommitted !== undefined;
-    // A skeleton holds no picture: its places are found again when it is read back (`readBack`).
-    if (!skeleton) keepCommittedOrigins(this.imageOrigins, turn, origins);
+    // A skeleton holds no picture: its places are found again when it is read back (`readBack`). A whole turn holds
+    // none either where its places are known (@@@tail-pictures-left).
+    const places = new Map<string, RecordImageRef>();
+    if (!skeleton) keepCommittedOrigins(places, turn, origins);
     const known = this.journalKeys.get(key);
     if (known) this.journal.splice(this.journal.indexOf(known), 1);
-    const kept: JournalTurn = { key, turn: skeleton ? journalSkeleton(turn) : turn, ...(line ? { line } : {}), whole: !skeleton };
+    const held = skeleton ? journalSkeleton(turn) : this.picturesLeft(turn, places);
+    const kept: JournalTurn = { key, turn: held, ...(line ? { line } : {}), whole: !skeleton };
     const from = ranFrom(turn) ?? -Infinity;
     let low = 0;
     let high = this.journal.length;
@@ -714,15 +720,20 @@ export class TurnFold {
     this.journalRevision += 1;
   }
 
-  /** The journal turns of the tail read back whole: a reader draws them as they are. */
+  /**
+   * The journal turns of the tail read back whole: a reader draws them as they are. @@@tail-pictures-left - their
+   * pictures stay in the journal where they were read (`picturesLeft`): a fold kept open holds each turn's words, not
+   * its pictures, or every open fold would hold its tail's pictures (a 70 MB line held per fold, 12-16).
+   */
   private async wholeTail(): Promise<void> {
     const skeletons = this.fold().value.flatMap(({ line }) => line === null ? [] : [this.fold().lines[line]!]).filter((one) => !one.whole);
     if (skeletons.length === 0) return;
     for (const one of skeletons) {
-      const whole = await this.readBack(one, this.imageOrigins);
+      const places = new Map<string, RecordImageRef>();
+      const whole = await this.readBack(one, places);
       // Not read back: it stays a skeleton, read back again with the tail next time (and no checkpoint names it).
       if (whole === null || this.journalKeys.get(one.key) !== one) continue;
-      one.turn = whole;
+      one.turn = this.picturesLeft(whole, places);
       one.whole = true;
     }
     this.journalRevision += 1;
@@ -1332,6 +1343,14 @@ export class TurnFold {
     });
     if (state.transcript.active) this.visitImages(state.transcript.active.items, false, images);
     return { parser: { ...state, transcript: { ...state.transcript, committed } }, images };
+  }
+
+  /** A turn's tool pictures left in the record where their places are known: only `imageRefs` kept, read when shown. */
+  private picturesLeft(turn: TranscriptTurn, origins: ReadonlyMap<string, RecordImageRef>): TranscriptTurn {
+    const images: Array<[string, RecordImageRef[]]> = [];
+    const items = this.visitImages(turn.items, true, images, origins);
+    for (const [id, refs] of images) this.archivedImages.set(id, refs);
+    return items ? { ...turn, items } : turn;
   }
 
   private leaveImages(turns: readonly TranscriptTurn[], origins: ReadonlyMap<string, RecordImageRef>): TimelineSegment {
