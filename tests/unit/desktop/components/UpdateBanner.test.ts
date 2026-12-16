@@ -119,6 +119,58 @@ describe('#7496 left rail update entry', () => {
 describe('#1342 replacement download and installation state', () => {
   const button = () => harness.container.querySelector<HTMLButtonElement>('button.gg-update-rail')
 
+  it.each(['periodic', 'install'] as const)('withdraws an unverified installer on a %s check and only retries a fresh offer', async trigger => {
+    const host = createUpdateState<UpdateStatusPayload>({ success: true, status: 'idle', updateInfo: null })
+    const good = { version: '9.0.0', files: [{ url: 'app.zip', sha512: 'current-digest' }] }
+    const invalid = { version: good.version, files: [{ url: 'app.zip', sha2: 'sha256-only' }] }
+    let offer: UpdateInfoLike = good
+    let available: (info: UpdateInfoLike) => void
+    let completed: (info: UpdateInfoLike & { downloadedFile: string }) => void
+    const query = vi.fn(async () => {
+      available(offer)
+      return { isUpdateAvailable: true, updateInfo: offer }
+    })
+    const download = vi.fn(async () => { completed({ ...offer, downloadedFile: '/pending/app.zip' }) })
+    const handoff = vi.fn()
+    const flow = createUpdateFlow({
+      updater: {
+        onUpdateAvailable: listen => { available = listen }, onUpdateDownloaded: listen => { completed = listen },
+        onUpdateNotAvailable: () => {}, onDownloadProgress: () => {}, onError: () => {},
+        checkForUpdates: query, downloadUpdate: download,
+      },
+      enabled: true, getState: () => host.current,
+      emit: (payload, withdrawStaged) => {
+        const published = host.publish(payload, withdrawStaged)
+        if (published) window.dispatchEvent(new CustomEvent(UI_EVENTS.updateStatus, { detail: published }))
+      },
+      onReady: () => {}, rejectTarget: () => false,
+      dmg: { applies: () => false, start: () => {} },
+      updateQuit: { installAfterDownload: handoff, downloaded: () => false, downloadFailed: () => false },
+      busyAgents: () => 0, confirmInterrupt: async () => true, logInfo: () => {}, logWarn: () => {},
+    })
+    await query()
+    updateState.mockImplementation(async () => host.current)
+    await harness.render(createElement(UpdateBanner, { placement: 'rail' }))
+    expect(button()?.getAttribute('aria-label')).toBe('立即重启更新')
+    offer = invalid
+    if (trigger === 'periodic') {
+      await act(async () => { await query() })
+      expect(host.current.status).toBe('error')
+      expect(button()).toBeNull()
+    } else {
+      installUpdate.mockImplementationOnce(flow.install)
+      await act(async () => { button()!.click() })
+      expect(button()?.getAttribute('aria-label')).toBe('重试')
+      offer = good
+      downloadUpdate.mockImplementationOnce(flow.download)
+      await act(async () => { button()!.click() })
+      expect(query).toHaveBeenCalledTimes(3)
+      expect(download).toHaveBeenCalledTimes(2)
+      expect(button()?.getAttribute('aria-label')).toBe('立即重启更新')
+    }
+    expect(handoff).not.toHaveBeenCalled()
+  })
+
   it.each([false, true])('restores the actual host state after restart confirmation cancellation (new download during confirmation: %s)', async (replacement) => {
     const host = createUpdateState<UpdateStatusPayload>({ success: true, status: 'idle', updateInfo: null })
     let available!: (info: UpdateInfoLike) => void

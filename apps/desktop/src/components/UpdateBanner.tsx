@@ -76,11 +76,18 @@ function useUpdateBannerState(placement: UpdatePlacement) {
       if (!receiveStatus.current(detail)) return
       switch (detail?.status) {
         case 'not-available':
-          phaseRef.current = 'idle'
-          setPhase('idle')
+        case 'error': {
+          // The host already filters transient check failures while staged.
+          // Only a user-visible operation needs a retry action.
+          const retry = detail.status === 'error' &&
+            (installInFlight.current || phaseRef.current === 'downloading' || phaseRef.current === 'failed')
+          phaseRef.current = retry ? 'failed' : 'idle'
+          setPhase(phaseRef.current)
+          setFailReason(retry ? classifyUpdateError(typeof detail.message === 'string' ? detail.message : '') : null)
           installInFlight.current = false
           setInstalling(false)
           break
+        }
         case 'downloaded':
         case 'installing': {
           const restarting = detail.status === 'installing'
@@ -104,15 +111,6 @@ function useUpdateBannerState(placement: UpdatePlacement) {
         case 'available':
           setVersion(typeof detail.updateInfo?.version === 'string' ? detail.updateInfo.version : null)
           setPhase(updateAvailablePhase)
-          break
-        case 'error':
-          if (phaseRef.current !== 'downloading' && !installInFlight.current) break
-          setFailReason(classifyUpdateError(typeof detail.message === 'string' ? detail.message : ''))
-          phaseRef.current = 'failed'
-          setPhase('failed')
-          // A replacement download can fail after the user already pressed Install.
-          setInstalling(false)
-          installInFlight.current = false
           break
       }
     }

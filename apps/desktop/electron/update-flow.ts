@@ -82,7 +82,7 @@ interface UpdateFlow {
   readonly lastUpdateInfo: UpdateInfoLike | null
   markDownloading: (percent?: number) => void
   /** 用户点「更新」,或静默下载。 */
-  download: () => void
+  download: () => Promise<void>
   /** 用户按「重启更新」。 */
   install: () => Promise<void>
 }
@@ -157,6 +157,17 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     const request: Download = { target: lastUpdateInfo }
     activeDownload = request
     void downloadPackage(request, silent)
+  }
+
+  async function requestDownload(): Promise<void> {
+    if (activeDownload) return
+    if (deps.getState().status === 'error' || !lastUpdateInfo) {
+      // A retry cannot reuse a withdrawn offer. A valid native offer starts
+      // its download in update-available. Only DMGs require a manual start.
+      const offer = await deps.updater.checkForUpdates()
+      if (!offer?.isUpdateAvailable || !lastUpdateInfo || !deps.dmg.applies(lastUpdateInfo)) return
+    }
+    download()
   }
 
   async function downloadPackage(request: Download, silent: boolean): Promise<void> {
@@ -339,7 +350,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
       return lastUpdateInfo
     },
     markDownloading,
-    download,
+    download: requestDownload,
     install,
   }
 }

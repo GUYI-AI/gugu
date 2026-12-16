@@ -281,7 +281,7 @@ export function createUpdateHost(deps: UpdateHostDeps) {
       .finally(() => { dmgDownloadInFlight = false })
   }
 
-  function downloadUpdate(): void {
+  async function downloadUpdate(): Promise<void> {
     if (!updaterPolicy.enabled) {
       emitUpdateStatus({
         success: false,
@@ -291,15 +291,14 @@ export function createUpdateHost(deps: UpdateHostDeps) {
       })
       return
     }
-    updateFlow.download()
+    await updateFlow.download()
   }
 
   async function downloadMacDmgUpdate(): Promise<void> {
     // 快照:30min 周期 check 可能在下载中途覆写 lastUpdateInfo,完成事件必须报实际下的那个版本
     const info = updateFlow.lastUpdateInfo
-    const files = info?.files
-    if (!files?.length) throw new Error(hostCopy().hostErrors.updateFilesMissing)
-    const file = pickMacDmgFile(files, process.arch)
+    if (!info?.files?.length) throw new Error(hostCopy().hostErrors.updateFilesMissing)
+    const file = pickMacDmgFile(info.files, process.arch)
     // @@@2177 base 必须与 setFeedURL 覆盖后的源同一个:feed yml 里的 url 是相对文件名,拿打包内
     // app-update.yml 的 base(beta 包=beta 目录)去拼稳定包名只会 404。改读同一常量,两者不可能错位。
     if (!info.version || !file.sha512?.trim()) throw new Error('Cannot verify the selected DMG and SHA-512 digest')
