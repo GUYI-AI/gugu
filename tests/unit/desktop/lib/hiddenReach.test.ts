@@ -39,7 +39,8 @@ const shown = () => messageWindow(me, CHAT)!.map(message => message.seq)
 /** The ingest a `hidden` event carrying `seq` started, awaited to its end. */
 const hiddenIngested = async (seq: number) => {
   const calls = vi.mocked(ingestMessages).mock
-  const at = () => calls.calls.findIndex(([, input]) => input.channel?.hidden === seq)
+  const at = () => calls.calls.findIndex(([account, input]) =>
+    account === me && typeof input === 'object' && input.channel?.chatId === CHAT && input.channel.hidden === seq)
   await vi.waitFor(() => expect(at()).toBeGreaterThanOrEqual(0))
   await calls.results[at()]!.value
 }
