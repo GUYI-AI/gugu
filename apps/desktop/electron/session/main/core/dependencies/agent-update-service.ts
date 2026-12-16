@@ -114,6 +114,18 @@ export class AgentUpdateService {
   }
 
   /**
+   * The release an update installs: the latest version the panel was shown for this source —
+   * the explicit `registry` the update runs with, else the one the check itself read. Null when
+   * no check has answered, and then there is nothing to update to.
+   */
+  updateTarget(id: DependencyId, hostDep: HostDependency | undefined, registry?: string): string | null {
+    const descriptor = getDependencyDescriptor(id);
+    if (!descriptor) return null;
+    const source = registry ?? this.registryFor(descriptor, hostDep);
+    return this.latestVersionCache.get(this.cacheKey(id, descriptor, source)) ?? null;
+  }
+
+  /**
    * Force a cache invalidation + re-fetch + re-emit for a single dependency.
    * Called by the controller's `refreshLatestVersion` RPC.
    */

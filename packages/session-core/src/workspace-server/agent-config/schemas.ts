@@ -94,6 +94,13 @@ export const installCommandErrorSchema = z.union([
     artifacts: installArtifactsSchema,
   }),
   z.object({ type: z.literal('pty-open-failed'), message: z.string() }),
+  // 没有一个下载源有这次要装的版本 —— 什么都没下;sources 是各源此刻给的版本。
+  z.object({
+    type: z.literal('release-unavailable'),
+    message: z.string(),
+    version: z.string(),
+    sources: z.array(z.object({ registry: z.string().nullable(), version: z.string().nullable() })),
+  }),
   // 这儿没有安装通道(远端主机 / 无头 runtime)—— 一条命令都没跑,所以没有 output。
   z.object({ type: z.literal('unsupported-host'), message: z.string() }),
 ]);
