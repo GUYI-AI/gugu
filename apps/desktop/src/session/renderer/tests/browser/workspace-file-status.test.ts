@@ -37,14 +37,14 @@ async function workspaceFrame(width: number) {
   return { doc, guest, start };
 }
 
-it('shows Apply and Discard after editing a JSON file in a phone chat preview', async () => {
-  const { doc, guest, start } = await workspaceFrame(360);
+it.each(['en', 'zh-CN'])('fits pending JSON edits in the phone chat preview header (%s)', async locale => {
+  const { doc, guest, start } = await workspaceFrame(348);
   const entry = { id: 'config', chat: 'group', name: 'config.json', type: 'json', size: 12 };
   const data = { count: 1 };
   const noop = () => {};
   Object.assign(guest, { gugu: {
     getContext: async () => ({
-      locale: 'en', chat: { id: entry.chat, kind: 'group' }, file: entry,
+      locale, chat: { id: entry.chat, kind: 'group' }, file: entry,
       viewState: { phoneChatFilePreview: true }, capabilities: ['files:read', 'files:write'],
     }),
     onContextChanged: noop, onLink: noop, setTabTitle: async () => {}, codemirror: async () => codemirror,
@@ -63,19 +63,28 @@ it('shows Apply and Discard after editing a JSON file in a phone chat preview', 
   const apply = doc.getElementById('json-apply')!;
   const discard = doc.getElementById('json-discard')!;
   const edit = (count: number) => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: JSON.stringify({ count }) } });
-  expect([apply.offsetWidth, discard.offsetWidth]).toEqual([0, 0]);
+  const visibleActions = () => [...doc.querySelectorAll<HTMLButtonElement>('.doc-actions button')]
+    .filter(button => button.offsetWidth > 0).map(button => button.id);
+  const savedActions = ['phone-text-share', 'phone-text-download', 'more'];
+  expect(visibleActions()).toEqual(savedActions);
   edit(2);
-  for (const button of [apply, discard]) {
+  expect(visibleActions()).toEqual(['json-discard', 'json-apply', 'more']);
+  const meta = doc.getElementById('phone-text-meta')!.getBoundingClientRect();
+  expect(meta.width).toBeGreaterThan(0);
+  expect(meta.bottom).toBeLessThanOrEqual(doc.querySelector('.doc-head')!.getBoundingClientRect().bottom);
+  expect(doc.getElementById('doc-title')!.offsetWidth).toBeGreaterThan(0);
+  for (const button of [apply, discard, doc.getElementById('more')!]) {
     const box = button.getBoundingClientRect();
     expect(box.width).toBeGreaterThan(0);
     expect(doc.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)).toBe(button);
   }
   apply.click();
   expect(data.count).toBe(2);
+  expect(visibleActions()).toEqual(savedActions);
   edit(3);
   discard.click();
   expect(JSON.parse(view.state.doc.toString())).toEqual({ count: 2 });
-  expect([apply.offsetWidth, discard.offsetWidth]).toEqual([0, 0]);
+  expect(visibleActions()).toEqual(savedActions);
 });
 
 it('resets the previous file badge when a pane reuses its editor, and still shows current Markdown status', async () => {
