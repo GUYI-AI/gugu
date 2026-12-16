@@ -286,6 +286,8 @@ export function createAccountList(at: {
           peer: row => name(row.peer_user_id),
           // The row's latest call as the list holds it says who wrote it (@@@cold-start-card).
           caller: (row) => { const c = table.get(row.id); return c ? name(lineOf(c).latest_call?.sender_user_id) : null },
+          // A row without its cell is not listed: whose its newest message is cannot be told.
+          newestMine: (row) => { const c = table.get(row.id); return !c || lineOf(c).preview?.sender_user_id === viewerId },
         })
       }
       answered = true

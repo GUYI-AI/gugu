@@ -127,25 +127,29 @@ export function createCardListing(accountId: string, before: ReadonlyMap<string,
     const found = listedSince(before, rows, {
       title: row => createChatNotificationPayload(row, i18n.t('brand.name', { ns: 'main' }), names.peer(row)).title,
       caller: names.caller,
+      newestMine: names.newestMine,
     })
     void list(accountId, found).catch((error: unknown) => log.error({ error: error instanceof Error ? error.name : 'unknown' }, 'the message card could not take over the push card'))
   }
 }
 
-/** Names the list already holds, never asked for: a direct conversation's other person, and who wrote a room's latest call
- * (null when this device does not know them; the line then shows the message alone). */
-export type CardNames = { peer: (row: ChatItem) => string | null; caller: (row: ChatItem) => string | null }
+/** What the list already holds, never asked for: a direct conversation's other person, who wrote a room's latest call (null
+ * when this device does not know them; the line then shows the message alone), and whether a row's newest message is mine. */
+export type CardNames = { peer: (row: ChatItem) => string | null; caller: (row: ChatItem) => string | null; newestMine: (row: ChatItem) => boolean }
 
 /**
  * The unread conversations that called on me after `before` (see @@@cold-start-card), oldest first. In a room that is its
  * latest call (naming me, @all, a reply to me). In a direct conversation every message of the other side calls on me and
- * the row carries no latest call: a message after `before` while it is unread is theirs, since my own reads all before it.
+ * the row carries no latest call: its newest message, when that is not mine. Sending does not move my read position (a
+ * forward into the conversation, an agent sending as me), so a row can stay unread under a newest message of mine: such a
+ * conversation is not listed.
  */
-export function listedSince(before: ReadonlyMap<string, number>, rows: readonly ChatItem[], at: { title: (row: ChatItem) => string; caller: (row: ChatItem) => string | null }): CardListed[] {
+export function listedSince(before: ReadonlyMap<string, number>, rows: readonly ChatItem[], at: Pick<CardNames, 'caller' | 'newestMine'> & { title: (row: ChatItem) => string }): CardListed[] {
   const found: CardListed[] = []
   for (const row of rows) {
     if (row.is_muted || !row.first_unread) continue
     const since = before.get(row.id) ?? 0, room = isRoomChat(row.kind)
+    if (!room && at.newestMine(row)) continue
     const latest = room
       ? row.latest_call && { seq: row.latest_call.seq, body: row.latest_call.preview, at: row.latest_call.created_at }
       : { seq: row.next_message_seq - 1, body: chatPreviewText(row), at: row.last_message_at ?? '' }

@@ -131,13 +131,14 @@ final class ChatConversationNotifications {
         String owner = ChatConversationNotification.ownerKey(accountId);
         Stored stored = load(context, owner);
         stored.inbox.listed(found);
+        // Whatever the card does now, what was found is still unread: the next card counts it too.
+        save(context, owner, stored.inbox, channelId, labels);
         switch (whenListed(isPushCardShowing(context, tag), stored.inbox.isEmpty())) {
             case KEEP: return;
             case CANCEL:
                 NotificationManagerCompat.from(context).cancel(tag, NOTIFICATION_ID);
                 return;
             case REDRAW:
-                save(context, owner, stored.inbox, channelId, labels);
                 post(context, accountId, stored.inbox, channelId, labels, null, false, true);
         }
     }

@@ -124,8 +124,8 @@ describe('a cold start lists the conversations new since the last run', () => {
   const call = (seq: number, at = '2026-12-16T10:00:00Z', preview = 'hi') => ({ chat_id: 'x', message_id: `m${seq}`, seq, created_at: at, preview })
   const row = (id: string, over: Partial<ChatItem> = {}) => ({ id, kind: 'group', name: id, is_muted: false,
     first_unread: { message_id: 'u', seq: 1 }, latest_call: call(9), ...over }) as unknown as ChatItem
-  const names = { peer: () => null, caller: () => null }
-  const title = { title: (r: ChatItem) => r.name, caller: (r: ChatItem) => (r.kind === 'dm' ? 'never' : `${r.id} author`) }
+  const names = { peer: () => null, caller: () => null, newestMine: () => false }
+  const title = { title: (r: ChatItem) => r.name, caller: (r: ChatItem) => (r.kind === 'dm' ? 'never' : `${r.id} author`), newestMine: (r: ChatItem) => r.id.startsWith('mine') }
 
   it('compares with the list stored by the last run: a call after it is new, one before it is not', () => {
     const before = new Map([['old', 9], ['new', 5]])
@@ -151,6 +151,13 @@ describe('a cold start lists the conversations new since the last run', () => {
     const before = new Map([['new', 3], ['old', 3], ['answered', 3]])
     const rows = [dm('new', 4), dm('old', 3), dm('answered', 5, { first_unread: null })]
     expect(listedSince(before, rows, title).map(c => [c.id, c.body])).toEqual([['new', 'dm 4']])
+  })
+
+  // Review counterexample: the peer's message (5) was unread when the last run stored the list; then mine (6) went in
+  // without reading the conversation (a forward, an agent sending as me). The server keeps it unread under my message.
+  it('does not list a direct conversation whose newest message is mine, even while it stays unread', () => {
+    const rows = [dm('mine-forward', 6, { first_unread: { message_id: 'u5', seq: 5 }, last_message_preview: 'my forward' } as Partial<ChatItem>)]
+    expect(listedSince(new Map([['mine-forward', 5]]), rows, title)).toEqual([])
   })
 
   it('lists oldest first, with the call as the line and the kind the card draws', () => {
