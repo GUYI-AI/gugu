@@ -12,6 +12,7 @@ function recordingSink() {
   const events: WatchEvent[] = [];
   let resyncs = 0;
   const sink: WatchSink = {
+    restart() { throw new Error('Unexpected restart'); },
     fail(error) { throw error; },
     events: (batch) => {
       events.push(...batch);

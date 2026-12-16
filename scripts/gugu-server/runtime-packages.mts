@@ -48,6 +48,12 @@ export const APP_ROOT_PACKAGE_FILES: readonly string[] = ['@gugu-acp/compat/pack
 /** The server's image preview decoder (core local/files/nodeImagePreview): its install picks this platform's libvips. */
 export const IMAGE_PREVIEW_PACKAGES: readonly string[] = ['sharp']
 
+export function serverFileWatchRuntime(platform: NodeJS.Platform, arch: string) {
+  return platform === 'darwin'
+    ? { packages: ['fsevents'], addon: join('mac-native', arch, 'window-controls.node') }
+    : { packages: [], addon: null }
+}
+
 export const RUNTIME_PACKAGES: readonly string[] = [
   ...NATIVE_EXTERNAL_PACKAGES,
   ...IMAGE_PREVIEW_PACKAGES,
