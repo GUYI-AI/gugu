@@ -46,7 +46,8 @@ import { TIMELINE_SEGMENT_TURNS } from './contract';
  */
 
 // 14: a stored count need not end a segment (the last one is written again as turns settle); `parked` turns.
-export const FOLD_CHECKPOINT_VERSION = 15;
+// 16: a held journal turn keeps its pictures' places only (`journalImages`); before, they were inline in `journal`.
+export const FOLD_CHECKPOINT_VERSION = 16;
 
 export type FoldCheckpoint = {
   readonly version: number;
