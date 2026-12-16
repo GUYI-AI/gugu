@@ -20,7 +20,7 @@ function harness(decided: { commit?: (owner: string) => Promise<Decision>; revok
   const state = { persisted: null as Session | null, listener: null as ((event: string, session: Session | null) => void) | null }
   const deps: SessionCoordinatorDeps = {
     getSession: () => new Promise(() => {}), getUser: async () => ({ data: { user: a.user }, error: null }),
-    refreshSession: async () => ({ data: { session: a }, error: null }), restoreSession: async () => ({ data: { session: a }, error: null }),
+    refreshSession: vi.fn(async () => ({ data: { session: a }, error: null })), restoreSession: vi.fn(async () => ({ data: { session: a }, error: null })),
     onAuthStateChange: (listener) => { state.listener = listener; return { data: { subscription: { unsubscribe() {} } } } },
     signOut: async () => { sequence.push('server-sign-out'); return { error: null } },
     hydrateUser: async (user: User) => ({ id: user.id, email: user.email!, nickname: 'A', bio: null, accountKind: 'personal' }),
@@ -119,10 +119,18 @@ it('renews and publishes nothing of the account while main decides its sign-out'
   persisted.mockClear(); mirror.mockClear()
   const out = h.coordinator.logout()
   await vi.waitFor(() => expect(decide).toBeTypeOf('function'))
-  const renewed = { ...a, access_token: 'access-a2', refresh_token: 'refresh-a2' }
+  const refreshSession = vi.mocked(h.coordinator['deps'].refreshSession)
+  const restoreSession = vi.mocked(h.coordinator['deps'].restoreSession)
+  refreshSession.mockClear(); restoreSession.mockClear()
+  // Asked to renew: no call at all (it would use up the refresh token the account keeps if main refuses).
   await h.coordinator.refresh()
-  h.state.listener!('TOKEN_REFRESHED', renewed)
+  expect(refreshSession).not.toHaveBeenCalled()
+  // auth-js telling of the same session renewed, or of it signed out: neither taken, nor recovered from.
+  h.state.listener!('TOKEN_REFRESHED', a)
+  h.state.listener!('SIGNED_OUT', null)
   await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(refreshSession).not.toHaveBeenCalled()
+  expect(restoreSession).not.toHaveBeenCalled()
   expect(persisted).not.toHaveBeenCalled()
   expect(mirror).not.toHaveBeenCalled()
   expect(announced(h.sequence)).toEqual(['prepare', 'persisted-removed'])

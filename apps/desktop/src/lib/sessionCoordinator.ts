@@ -160,7 +160,7 @@ export class SessionCoordinator {
   private generationAbort = new AbortController()
   private generation = 0
   private logoutWork: Work | null = null
-  /** The person whose sign-out main is deciding (commitSignOut): their sign-in neither renews nor publishes meanwhile. */
+  /** The person whose sign-out main is deciding (commitSignOut): their sign-in is not renewed (refresh), and nothing auth-js says is taken, meanwhile. */
   private leaving: string | null = null
   /** @@@4395 本代已请求过登出;用来认领那条迟到的 SIGNED_OUT(见 logout / handleAuthChange)。 */
   private signOutRequested: Work | null = null
@@ -581,7 +581,7 @@ export class SessionCoordinator {
   }
 
   private async acceptSession(event: string, session: Session, validate: boolean, expected?: Work, onPublished?: () => void): Promise<void> {
-    if (!this.active || session.user.id === this.leaving || (expected && !this.workIsCurrent(expected, false))) { onPublished?.(); return }
+    if (!this.active || (expected && !this.workIsCurrent(expected, false))) { onPublished?.(); return }
     const release = this.beginAuthHandoff()
     const generation = this.nextGeneration(sameIdentity(this.snapshot, session))
     const work = sessionWork(generation, session)
@@ -817,7 +817,6 @@ export class SessionCoordinator {
   private workIsCurrent(work: Work, requireSession = true): boolean {
     if (!this.active || work.generation !== this.generation) return false
     if (!work.userId) return true
-    if (work.userId === this.leaving) return false
     const session = this.snapshot.session
     if (!session) return !requireSession
     return session.user.id === work.userId && session.access_token === work.accessToken && session.refresh_token === work.refreshToken

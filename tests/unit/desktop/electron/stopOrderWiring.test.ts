@@ -39,21 +39,52 @@ describe('stop order', () => {
   })
 
   // Review (round 4): `gugu-server logout` stops the account's server first, then removes its sign-in: a server still
-  // running cannot write a renewed sign-in back.
+  // running cannot write a renewed sign-in back. Review (round 7): removed holding the account's lock.
   it('stops the running server before it removes the sign-in', async () => {
     const order: string[] = []
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'logout-order-'))
     const logout = sliceFunction<(args: string[]) => Promise<void>>('server-entry.ts', 'logoutServerAccount', {
-      readServerAccount: () => ({ signedIn: true, email: 'a@example.test', userId: 'a', dataDir: '/data' }),
+      readServerAccount: () => ({ signedIn: true, email: 'a@example.test', userId: 'a', dataDir }),
       lockHolder: () => 4242,
       process: { platform: 'linux', kill: vi.fn(() => { order.push('stop') }), exit: vi.fn() },
       waitForPidExit: vi.fn(async () => { order.push('stopped'); return true }),
       stopServerProcess: vi.fn(),
       removeStoredSession: vi.fn(() => { order.push('remove sign-in') }),
       writeSignedOutMark: vi.fn(() => { order.push('mark') }),
-      printAndExit: vi.fn(), out: vi.fn(),
+      printAndExit: vi.fn(), out: vi.fn(), applyAccountEnv: vi.fn(),
+      require: (module: string) => module.endsWith('server-revoke-login')
+        ? { storedLogin: () => 'login-1' }
+        : { AccountInstanceLock: class { acquire() { order.push('lock'); return true } release() { order.push('unlock') } } },
+      removeSignInUnderLock: (await import('../../../../apps/desktop/electron/server/desktop-account-control')).removeSignInUnderLock,
     })
-    await logout([])
-    expect(order).toEqual(['stop', 'stopped', 'remove sign-in', 'mark'])
+    try {
+      await logout([])
+      expect(order).toEqual(['stop', 'stopped', 'lock', 'remove sign-in', 'mark', 'unlock'])
+    } finally { rmSync(dataDir, { recursive: true }) }
+  })
+
+  // Review (round 7): the logout removes the login it decided on; one written since (another session, or another account)
+  // is judged under the lock and stays, and the logout says so.
+  it('leaves a login written while it stopped the server', async () => {
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'logout-later-'))
+    const logins = ['login-1', 'login-2']
+    const exit = vi.fn()
+    const removeStoredSession = vi.fn()
+    const logout = sliceFunction<(args: string[]) => Promise<void>>('server-entry.ts', 'logoutServerAccount', {
+      readServerAccount: () => ({ signedIn: true, email: 'a@example.test', userId: 'a', dataDir }),
+      lockHolder: () => null, process: { platform: 'linux', kill: vi.fn(), exit },
+      waitForPidExit: vi.fn(), stopServerProcess: vi.fn(), removeStoredSession, writeSignedOutMark: vi.fn(),
+      printAndExit: vi.fn(), out: vi.fn(), applyAccountEnv: vi.fn(),
+      require: (module: string) => module.endsWith('server-revoke-login')
+        ? { storedLogin: () => logins.shift() }
+        : { AccountInstanceLock: class { acquire() { return true } release() {} } },
+      removeSignInUnderLock: (await import('../../../../apps/desktop/electron/server/desktop-account-control')).removeSignInUnderLock,
+    })
+    try {
+      await logout([])
+      expect(removeStoredSession).not.toHaveBeenCalled()
+      expect(exit).toHaveBeenCalledWith(1)
+    } finally { rmSync(dataDir, { recursive: true }) }
   })
 
   // Review (round 5): the renewal being written (`.next`) goes before the sign-in itself — removed the other way round, a

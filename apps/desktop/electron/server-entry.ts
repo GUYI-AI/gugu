@@ -338,13 +338,8 @@ async function logoutServerAccount(args: string[]): Promise<void> {
   }
   // 退的是此刻存着的这一次登录(它的 server 会话;续期不换,重新登录就是另一次)。
   applyAccountEnv(target.userId)
-  const { readStoredServerSession } = await import('./server/server-auth')
-  const { loginSessionId } = await import('./server/server-revoke-login')
-  const login = () => {
-    const stored = readStoredServerSession()
-    return stored && loginSessionId(stored.accessToken, target.userId)
-  }
-  const decided = login()
+  const { storedLogin } = await import('./server/server-revoke-login')
+  const decided = storedLogin(target.userId)
   // 先停 server,再删登录态:还在跑的 server 不会把续期后的登录态写回来(launchd 包装器把 143 也当正常退出,不会拉起)。
   // 只删登录态,这个账号的会话记录、任务库留着:同一个人再登录,东西都还在。
   const pid = lockHolder(target.dataDir)
@@ -357,7 +352,7 @@ async function logoutServerAccount(args: string[]): Promise<void> {
   // 拿着账号锁再看一眼:期间又登录过(另一次会话、另一个账号)就不删。
   const { AccountInstanceLock } = await import('./server/server-account-instance-lock')
   const removed = removeSignInUnderLock(target.dataDir, new AccountInstanceLock(),
-    () => readServerAccount()?.userId === target.userId && login() === decided,
+    () => readServerAccount()?.userId === target.userId && storedLogin(target.userId) === decided,
     () => { removeStoredSession(target.dataDir); writeSignedOutMark(target.dataDir, 'logout') })
   if (!removed) {
     out('退出期间这台机器又登录过,新的登录留着,没有删除。')

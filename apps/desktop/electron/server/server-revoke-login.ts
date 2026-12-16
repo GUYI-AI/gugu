@@ -15,6 +15,12 @@ export function loginSessionId(token: string, userId: string): string {
   return claims.session_id.toLowerCase()
 }
 
+/** The login stored now for `userId`'s account (its server session), or null: what a logout decides to remove. */
+export function storedLogin(userId: string): string | null {
+  const stored = readStoredServerSession()
+  return stored && loginSessionId(stored.accessToken, userId)
+}
+
 type UninstallLoginDeps = {
   receipt: string
   read: () => ServerSessionTokens | null
@@ -57,10 +63,7 @@ export async function revokeStoredServerLogin(userId: string, archiveReceipt: st
     markRevoked: (receipt) => atomicWriteText(archiveReceipt, receipt),
     // That login only, judged under the account's lock: one written since is another session and stays.
     clear: () => {
-      removeSignInUnderLock(app.getPath('userData'), new AccountInstanceLock(), () => {
-        const stored = readStoredServerSession()
-        return stored !== null && loginSessionId(stored.accessToken, userId) === confirmedSession
-      }, clearStoredServerSession)
+      removeSignInUnderLock(app.getPath('userData'), new AccountInstanceLock(), () => storedLogin(userId) === confirmedSession, clearStoredServerSession)
     },
   }, confirmedSession)
 }
