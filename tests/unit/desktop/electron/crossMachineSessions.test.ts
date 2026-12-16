@@ -918,3 +918,27 @@ describe('ids written as a prefix', () => {
     expect(error).toMatch(/Not checked: "laptop" \(device:dev-c\) is offline \(last seen 3 h ago\)\.$/)
   })
 })
+
+// group_folder_add on another of my machines: the mount is written in that machine's own spelling of the folder (its folder
+// listing answers canonical), or the Folders page draws the folder twice. No answer is no mount, with the reason.
+describe('a folder on another machine, as that machine spells it', () => {
+  const asked = (answer: Awaited<ReturnType<CrossMachineDeps['requester']['call']>>) => {
+    const call = vi.fn(async (_deviceId: string, _type: string, _payload: unknown) => answer)
+    const { xm } = makeCrossMachine(undefined, { requester: { call: call as unknown as CrossMachineDeps['requester']['call'] } })
+    return { xm, call }
+  }
+
+  it('asks that machine to list the folder and takes the path it answers with', async () => {
+    const { xm, call } = asked({ result: { path: '/data/work/app', entries: [] } })
+    await expect(xm.folderOnDevice('dev-b', '/home/me/app-link/')).resolves.toBe('/data/work/app')
+    expect(call.mock.calls.map(([deviceId, type, payload]) => [deviceId, type, payload])).toEqual([['dev-b', 'fs.list-directory', { path: '/home/me/app-link/' }]])
+  })
+
+  it('refuses with the reason when that machine cannot read it, and asks nothing of an offline one', async () => {
+    const { xm } = asked({ error: { code: 'not_found', message: 'not found: /nope' } })
+    await expect(xm.folderOnDevice('dev-b', '/nope')).rejects.toThrow(/could not read \/nope \(not found: \/nope\)/)
+    const offline = asked({ result: { path: '/x', entries: [] } })
+    await expect(offline.xm.folderOnDevice('dev-c', '/x')).rejects.toMatchObject({ code: 'SESSION_DEVICE_OFFLINE' })
+    expect(offline.call).not.toHaveBeenCalled()
+  })
+})

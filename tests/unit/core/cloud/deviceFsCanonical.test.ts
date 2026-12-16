@@ -31,3 +31,10 @@ it('hands back home canonical too, so ~ and its folders still read as home', asy
   expect(listed.result?.home).toBe(canonicalPath(join(root, 'real')))
   expect(listed.result?.path).toBe(canonicalPath(join(root, 'real', 'repo')))
 })
+
+it('still lists the folder when home names no folder (a service user), and then says no home', async () => {
+  const listed = await listDeviceDirectory({ path: join(root, 'real', 'repo') }, { homedir: () => join(root, 'no-such-home') })
+  expect(listed.error).toBeUndefined()
+  expect(listed.result?.path).toBe(canonicalPath(join(root, 'real', 'repo')))
+  expect(listed.result && 'home' in listed.result).toBe(false)
+})

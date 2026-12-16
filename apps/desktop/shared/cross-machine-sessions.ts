@@ -12,6 +12,7 @@ import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatMo
 import { isAgentHostDevice } from '@gugu/core/cloud/devices'
 import { cloudComputerPresence, type CloudComputerSnapshot } from '@gugu/core/cloud/cloudComputer'
 import type { DeviceRpcResponse } from '@gugu/core/cloud/deviceRpcProtocol'
+import { normalizeDeviceFsListResult } from '@gugu/core/cloud/deviceFsProtocol'
 import { encodeTypedId } from '@gugu/core/shared/typedId.mjs'
 import { isIdPrefix, matchIdPrefix } from '@gugu/core/shared/idPrefix'
 import { INSTALL_CONSENT_HUMAN_WINDOW_MS } from '@shared/extensions/host-actions'
@@ -648,6 +649,28 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     thisDevice,
     ensureReachable: async (deviceId: string, signal?: AbortSignal) => { await reachable(deviceId, true, signal, true); signal?.throwIfAborted() },
     isThisDevice: async (deviceId: string) => deviceId === await deps.thisDeviceId(),
+    /**
+     * A folder on another of my machines as that machine spells it (`@@@canonical-path`): its folder listing answers with
+     * the canonical path. No answer (offline, too old, no such folder) is thrown with its reason; nothing is assumed.
+     */
+    async folderOnDevice(deviceId: string, path: string, signal?: AbortSignal): Promise<string> {
+      const device = await reachable(deviceId, false, signal)
+      const timeoutMs = 15_000
+      let response: DeviceRpcResponse<unknown>
+      try {
+        response = await deps.requester.call(deviceId, 'fs.list-directory', { path }, { timeoutMs, signal })
+      } catch (error) {
+        if (error instanceof DeviceRpcTimeoutError) {
+          throw new CrossMachineError('SESSION_DEVICE_NO_ANSWER', `${describe(device)} did not answer within ${timeoutMs / 1000} s; ${path} was not checked there`)
+        }
+        throw error
+      }
+      const listed = normalizeDeviceFsListResult(response.result)
+      if (response.error || !listed) {
+        throw new CrossMachineError('FOLDER_NOT_READ', `${describe(device)} could not read ${path} (${response.error?.message ?? 'its answer named no folder'})`)
+      }
+      return listed.path
+    },
     call,
     locateSessions,
     notFoundMessage,

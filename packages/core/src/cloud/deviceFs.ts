@@ -46,7 +46,6 @@ export async function listDeviceDirectory(
     // wrote canonical (session-core canonicalPath: a folder resolved whole, realpath.native). Hand back the same spelling,
     // so a mount and its project are the same folder by plain equality. Home too, so the picker still shortens to ~.
     const path = realpathSync.native(resolvedPath)
-    const home = realpathSync.native(namedHome)
 
     const showHidden = payload.show_hidden === true
     const dirents = await readdir(path, { withFileTypes: true })
@@ -61,7 +60,8 @@ export async function listDeviceDirectory(
       entries.push({ name: dirent.name, kind: direntKind(dirent) })
     }
 
-    const result: DeviceFsListResult = { path, entries, home }
+    const home = canonicalHome(namedHome)
+    const result: DeviceFsListResult = home === null ? { path, entries } : { path, entries, home }
     if (truncated) {
       return {
         result,
@@ -81,6 +81,19 @@ export async function listDeviceDirectory(
       return { error: { code: 'permission_denied', message: `permission denied: ${resolvedPath}` } }
     }
     return { error: { code: 'internal_error', message: (error as Error)?.message ?? String(error) } }
+  }
+}
+
+/**
+ * Home as this machine spells it, or null when the named home is no folder (a service user, an unexpanded variable):
+ * the listing still answers, it just does not say a home — the picker then reads `~` itself.
+ */
+function canonicalHome(named: string): string | null {
+  try {
+    return realpathSync.native(named)
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP'].includes(errnoCode(error))) return null
+    throw error
   }
 }
 
