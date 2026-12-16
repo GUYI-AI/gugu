@@ -107,7 +107,7 @@ function useUpdateBannerState(placement: UpdatePlacement) {
           break
         case 'available':
           setVersion(typeof detail.updateInfo?.version === 'string' ? detail.updateInfo.version : null)
-          setPhase(updateAvailablePhase)
+          setPhase(previous => updateAvailablePhase(previous, placement))
           break
       }
     }
@@ -155,8 +155,11 @@ function shouldShowUpdateDownload(placement: UpdatePlacement, prev: UpdatePhase)
 }
 
 // #2126 A background check must not reset failed to available; the error remains until retry or dismissal.
-function updateAvailablePhase(prev: UpdatePhase): UpdatePhase {
-  return prev === 'downloading' || prev === 'ready' || prev === 'manual-install' || prev === 'failed' ? prev : 'available'
+function updateAvailablePhase(prev: UpdatePhase, placement: UpdatePlacement): UpdatePhase {
+  // A phone may repeat its offer while transferring. On the desktop the
+  // host only publishes available after an automatic download has ended.
+  if (placement === 'floating' && prev === 'downloading') return prev
+  return prev === 'ready' || prev === 'manual-install' || prev === 'failed' ? prev : 'available'
 }
 
 type UpdateBannerState = ReturnType<typeof useUpdateBannerState>

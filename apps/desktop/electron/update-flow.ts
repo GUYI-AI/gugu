@@ -108,6 +108,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   let lastUpdateInfo: UpdateInfoLike | null = null
   // The active promise owns its completion event until electron-updater releases the download.
   let activeDownload: Download | null = null
+  let retryQueryActive = false
   let staged: Staged | null = null
   // null is consent without a count; undefined means no install is waiting on a download.
   let acceptedBusyCount: number | null | undefined
@@ -160,14 +161,16 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   }
 
   async function requestDownload(): Promise<void> {
-    if (activeDownload) return
-    if (deps.getState().status === 'error' || !lastUpdateInfo) {
-      // A retry cannot reuse a withdrawn offer. A valid native offer starts
-      // its download in update-available. Only DMGs require a manual start.
-      const offer = await deps.updater.checkForUpdates()
-      if (!offer?.isUpdateAvailable || !lastUpdateInfo || !deps.dmg.applies(lastUpdateInfo)) return
+    if (activeDownload || retryQueryActive) return
+    if (lastUpdateInfo && deps.getState().status !== 'error') return download()
+    // AppUpdater emits update-available before the check resolves. Capture the
+    // user's intent there, so it survives even a much later transfer failure.
+    retryQueryActive = true
+    try {
+      await deps.updater.checkForUpdates()
+    } finally {
+      retryQueryActive = false
     }
-    download()
   }
 
   async function downloadPackage(request: Download, silent: boolean): Promise<void> {
@@ -185,7 +188,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     if (failure) {
       if (request.target.version !== lastUpdateInfo.version) {
         acceptedBusyCount = undefined
-        startSilentDownload()
+        startOfferedDownload(silent)
       } else {
         settleDownloadFailure(failure.error, silent)
       }
@@ -201,7 +204,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     const candidate = { version: completed.version, file: files[0] }
     if (!offersPackage(lastUpdateInfo, candidate)) {
       acceptedBusyCount = undefined
-      startSilentDownload()
+      startOfferedDownload(silent)
       return
     }
     staged = candidate
@@ -211,16 +214,16 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   // ❌ 不覆盖 dmg 半自动路径:那条路下完会 shell.openPath 弹出 Finder 窗口要求拖装,静默触发它等于
   // 在用户没按任何键的时候突然弹个窗。存量 ad-hoc 老包因此维持原样(发现新版→提示→用户点了才下)。
   // 返回 true 表示已接管本次 update-available,调用方不要再发 'available'。
-  function startSilentDownload(): boolean {
+  function startOfferedDownload(silent: boolean): boolean {
     if (!deps.enabled) return false
-    if (deps.dmg.applies(lastUpdateInfo)) {
+    if (silent && deps.dmg.applies(lastUpdateInfo)) {
       deps.logInfo('silent download skipped: dmg path needs the user to drag-install')
       return false
     }
     // 周期 check 每 30 分钟一轮,而一个两百多 MB 的包在慢网上下得比这久 —— 没有这道闸,第二轮
     // update-available 会把同一个包再下一遍。
     if (activeDownload) {
-      deps.logInfo('silent download already in flight; ignoring this update-available')
+      deps.logInfo('download already in flight; ignoring this update-available')
       return true
     }
     // 下好了但用户还没点「重启更新」:界面已经停在 ready,下一轮 check 不该再下一次同一个版本。
@@ -229,8 +232,8 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
       deps.logInfo(`update ${version} already downloaded; waiting for the user to restart`)
       return true
     }
-    deps.logInfo('downloading update in the background')
-    download(true)
+    if (silent) deps.logInfo('downloading update in the background')
+    download(silent)
     return true
   }
 
@@ -259,7 +262,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     lastUpdateInfo = info
     // @@@5576 静默路径不发 'available':发了界面就会弹「发现新版本 [更新]」,然后自己变成下载中 ——
     // 用户看见一个不用点的按钮,那不是「后台把它下好」,是把准备工作演给他看。
-    if (startSilentDownload()) return
+    if (startOfferedDownload(!retryQueryActive)) return
     deps.emit({ success: true, status: 'available', updateInfo: info, messageKey: 'about.updateAvailable' })
   })
 

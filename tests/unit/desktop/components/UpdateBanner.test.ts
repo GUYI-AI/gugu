@@ -104,6 +104,14 @@ describe('#7496 left rail update entry', () => {
     expect(button()?.getAttribute('aria-disabled')).toBe('true')
   })
 
+  it('restores the download action when the host ends a silent download', async () => {
+    await harness.render(createElement(UpdateBanner, { placement: 'rail' }))
+    await fire(UI_EVENTS.updateStatus, { status: 'downloading' })
+    await fire(UI_EVENTS.updateStatus, { status: 'available' })
+    expect(button()?.getAttribute('aria-disabled')).not.toBe('true')
+    expect(button()?.getAttribute('aria-label')).toBe('更新')
+  })
+
   it('removes the ready action when the channel withdraws the update', async () => {
     await harness.render(createElement(UpdateBanner, { placement: 'rail' }))
     await fire(UI_EVENTS.updateStatus, { status: 'downloaded' })
@@ -119,7 +127,15 @@ describe('#7496 left rail update entry', () => {
 describe('#1342 replacement download and installation state', () => {
   const button = () => harness.container.querySelector<HTMLButtonElement>('button.gg-update-rail')
 
-  it.each(['periodic', 'install'] as const)('withdraws an unverified installer on a %s check and only retries a fresh offer', async trigger => {
+  async function clickAction(label: string) {
+    const action = button()
+    if (!action) throw new Error('Missing update action ' + label)
+    expect(action.getAttribute('aria-label')).toBe(label)
+    expect(action.getAttribute('aria-disabled')).not.toBe('true')
+    await act(async () => { action.click() })
+  }
+
+  it.each(['periodic', 'install', 'replacement'] as const)('reconciles a %s check and keeps failed user retries actionable', async trigger => {
     const host = createUpdateState<UpdateStatusPayload>({ success: true, status: 'idle', updateInfo: null })
     const good = { version: '9.0.0', files: [{ url: 'app.zip', sha512: 'current-digest' }] }
     const invalid = { version: good.version, files: [{ url: 'app.zip', sha2: 'sha256-only' }] }
@@ -152,20 +168,28 @@ describe('#1342 replacement download and installation state', () => {
     updateState.mockImplementation(async () => host.current)
     await harness.render(createElement(UpdateBanner, { placement: 'rail' }))
     expect(button()?.getAttribute('aria-label')).toBe('立即重启更新')
-    offer = invalid
+    const replacement = { version: '9.0.1', files: [{ url: 'app.zip', sha512: 'new-digest' }] }
+    offer = trigger === 'replacement' ? replacement : invalid
     if (trigger === 'periodic') {
       await act(async () => { await query() })
       expect(host.current.status).toBe('error')
       expect(button()).toBeNull()
     } else {
+      if (trigger === 'replacement') download.mockRejectedValueOnce(new Error('transfer failed'))
       installUpdate.mockImplementationOnce(flow.install)
-      await act(async () => { button()!.click() })
-      expect(button()?.getAttribute('aria-label')).toBe('重试')
-      offer = good
-      downloadUpdate.mockImplementationOnce(flow.download)
-      await act(async () => { button()!.click() })
-      expect(query).toHaveBeenCalledTimes(3)
-      expect(download).toHaveBeenCalledTimes(2)
+      await clickAction('立即重启更新')
+      const initialDownloads = trigger === 'replacement' ? 2 : 1
+      expect(download).toHaveBeenCalledTimes(initialDownloads)
+      offer = replacement
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        expect(host.current.status).toBe('error')
+        if (attempt < 3) download.mockRejectedValueOnce(new Error('transfer failed'))
+        downloadUpdate.mockImplementationOnce(flow.download)
+        await clickAction('重试')
+        expect(query).toHaveBeenCalledTimes(2 + attempt)
+        expect(download).toHaveBeenCalledTimes(initialDownloads + attempt)
+      }
+      expect(host.current.status).toBe('downloaded')
       expect(button()?.getAttribute('aria-label')).toBe('立即重启更新')
     }
     expect(handoff).not.toHaveBeenCalled()
