@@ -18,9 +18,9 @@ function openTray(tray: Tray | null, kind: Kind, scope: string, rises: boolean):
 export function usePhoneTray({ animated, open, scope, keyboardUp }: { animated: boolean; open: Kind | null; scope: string; keyboardUp: boolean }) {
   const [tray, setTray] = useState<Tray | null>(null)
   const closeTray = (current: Tray): Tray | null => {
-    if (!animated || current.scope !== scope) return null
-    if (current.motion === 'falls') return current
-    return keyboardUp ? null : { ...current, motion: 'falls' }
+    // The IME can take the slot after the no-resize timeout has already started a fall.
+    if (keyboardUp || !animated || current.scope !== scope) return null
+    return current.motion === 'falls' ? current : { ...current, motion: 'falls' }
   }
   // A keyboard that is up already holds the editor in place; the tray is uncovered as it leaves.
   const next = open ? openTray(tray, open, scope, animated && !keyboardUp) : tray && closeTray(tray)

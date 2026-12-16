@@ -8,6 +8,7 @@
 //   app/node_modules/      主进程构建里 external 的那几个包,按 **Node 的 ABI** 装(桌面那份是 Electron ABI,不能混用);
 //                          外加插件按路径现解析的 ACP 适配器(claude / codex / pi),打上与桌面同一份 pnpm 补丁
 //                          (见 scripts/gugu-server/runtime-packages.mts)
+//   app/mac-native/<arch>/window-controls.node  macOS file watch daemon observer
 //   app/mise-bundle/       agent 依赖安装器(与桌面同一份)
 //   app/tmux-bundle/tmux   tmux 官方组织出的静态构建(tmux/tmux-builds),终端会话跨 server 重启靠它;
 //                          放在这里,main.ts 的 @@@spawn-tmux-bin 按 app 路径自己找到,不用另接线
@@ -33,6 +34,7 @@ import {
   isExcludedNativePackage,
   parsePatchedDependencies,
   RUNTIME_PACKAGES,
+  serverFileWatchRuntime,
 } from '../gugu-server/runtime-packages.mts'
 import { defaultMiseCacheDir, obtainMiseArchive } from './mise-archive-cache.mts'
 import { serverLauncher, windowsLauncher } from '../gugu-server/launcher.mjs'
@@ -86,7 +88,8 @@ function run(cmd, args, options = {}) {
 // 另一个架构的容器里没有装好的 node_modules(CI 在 x64 容器里构建,arm64 容器只拿到产物):
 // 那边用 GUGU_SERVER_EXTERNALS 指向这边写下的 externals.json,两个架构用的是同一组版本(别名依赖也原样带过去)。
 // 装哪些包见 runtime-packages.mts:原生模块 + ACP 适配器。
-const EXTERNAL_PACKAGES = RUNTIME_PACKAGES
+const watchRuntime = serverFileWatchRuntime(process.platform, arch)
+const EXTERNAL_PACKAGES = [...RUNTIME_PACKAGES, ...watchRuntime.packages]
 const externalVersions = process.env.GUGU_SERVER_EXTERNALS
   ? Object.fromEntries(
       Object.entries(JSON.parse(readFileSync(process.env.GUGU_SERVER_EXTERNALS, 'utf8'))).map(([pkg, spec]) => [
@@ -110,6 +113,10 @@ writeFileSync(join(releaseDir, 'externals.json'), `${JSON.stringify(externalVers
 
 console.log(`[server-bundle] ${name}`)
 cpSync(distElectron, join(stage, 'app', 'dist-electron'), { recursive: true })
+if (watchRuntime.addon) {
+  execFileSync(process.execPath, [join(root, 'scripts/build/build-mac-window-controls.mjs'), '--arch', arch], { stdio: 'inherit' })
+  cpSync(join(root, watchRuntime.addon), join(stage, 'app', watchRuntime.addon))
+}
 
 // 预装 App,连同出包闸:每一个都得在包里。少了它们,server 上就一个预装 App 都没有 —— agent 连群文件夹的工具都拿不到。
 {

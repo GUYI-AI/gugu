@@ -10,7 +10,6 @@ import { runtimeManager } from '@main/core/runtime/runtime-manager';
 import type { MachineRuntime } from '@main/core/runtime/types';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import { gitRepoUpdateChannel } from '@shared/core/git/events';
 import { PROJECT_CONFIG_FILE } from '@shared/core/project-settings/project-settings';
 import { projectSettingsChangedChannel } from '@shared/core/projects/projectEvents';
 import type { LocalProject } from '@shared/projects';
@@ -46,10 +45,9 @@ export async function createProvider(
       runtimeLease.value.git,
       projectFileSystem.data,
       settings,
-      (repository) => {
+      () => {
         // Keep the project's `.gugu/` runtime state (attachments, uploads) out of the user's `git status`.
         ensureEmdashGitExcludedSafe(projectFileSystem.data, project.path, project.id);
-        return repository.subscribe((update) => events.emit(gitRepoUpdateChannel, { projectId: project.id, update }));
       }
     );
     try {

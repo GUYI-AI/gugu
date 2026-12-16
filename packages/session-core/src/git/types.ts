@@ -130,6 +130,7 @@ export interface IGitRepository extends IDisposable {
   /** Repository lifecycle operations. */
   getSnapshot(): Promise<GitRepoSnapshot>;
   refresh(): Promise<GitRepoSnapshot>;
+  subscribeRemotes(changed: () => void): Promise<Unsubscribe>;
   subscribe(cb: (update: GitRepoUpdate) => void): Unsubscribe;
   subscribeWithSnapshot(
     cb: (update: GitRepoUpdate) => void

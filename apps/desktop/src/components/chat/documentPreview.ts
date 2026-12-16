@@ -1,13 +1,13 @@
 import type { AttachmentMeta } from '@gugu/core/shared/ui/attachmentModels'
-import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
+import { isRenderableImage, normalizeMimeType } from '@gugu/core/shared/imageMime.mjs'
 
-export type DocumentPreviewKind = 'image' | 'text' | 'markdown' | 'html' | 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'video' | 'unsupported'
+export type DocumentPreviewKind = 'image' | 'text' | 'markdown' | 'html' | 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'video' | 'audio' | 'unsupported'
 
 const TEXT_EXTENSIONS = new Set(['css', 'js', 'jsx', 'json', 'md', 'mdx', 'toml', 'ts', 'tsx', 'txt', 'xml', 'yaml', 'yml', 'csv'])
 
 export function classifyDocumentPreview(file: Pick<AttachmentMeta, 'fileName' | 'mimeType'>): DocumentPreviewKind {
   if (isRenderableImage(file.fileName, file.mimeType)) return 'image'
-  const mime = file.mimeType.toLowerCase().split(';', 1)[0].trim()
+  const mime = normalizeMimeType(file.mimeType)
   const dot = file.fileName.lastIndexOf('.')
   const extension = dot < 0 ? '' : file.fileName.slice(dot + 1).toLowerCase()
   if (mime === 'application/pdf' || extension === 'pdf') return 'pdf'
@@ -18,7 +18,9 @@ export function classifyDocumentPreview(file: Pick<AttachmentMeta, 'fileName' | 
   if (mime === 'text/markdown' || ['md', 'mdx'].includes(extension)) return 'markdown'
   if (mime === 'text/html' || ['html', 'htm'].includes(extension)) return 'html'
   if (/^text\/|json|javascript|xml|yaml|toml|csv/.test(mime) || TEXT_EXTENSIONS.has(extension)) return 'text'
-  if (/^video\/(mp4|webm|quicktime)$/.test(mime) || /^(mp4|m4v|mov|webm)$/.test(extension)) return 'video' // 三个宿主都能直接播的容器;avi、mkv 照旧交给系统应用
+  const matches = (type: RegExp, suffix: RegExp) => type.test(mime) || suffix.test(extension)
+  if (matches(/^video\/(mp4|webm|quicktime)$/, /^(mp4|m4v|mov|webm)$/)) return 'video' // 三个宿主都能直接播的容器;avi、mkv 照旧交给系统应用
+  if (matches(/^audio\/(mpeg|mp3|mp4|x-m4a|m4a|wav|x-wav|wave|vnd\.wave|ogg)$/, /^(mp3|m4a|wav|ogg)$/)) return 'audio'
   return 'unsupported'
 }
 

@@ -1,5 +1,4 @@
-import { mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { open, rm, stat } from 'node:fs/promises';
 import {
   createSessionRecordSource,
   emptyRecordSource,
@@ -13,6 +12,7 @@ import {
   type TurnFoldDeps,
 } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
+import { publishCheckpoint, withCheckpointWrite } from './checkpoint-write';
 import { createTurnStore, keepTurnGeneration } from './turn-store';
 
 export type FoldRequest = {
@@ -72,7 +72,7 @@ export async function openFold(request: FoldRequest, options: {
 }): Promise<OpenedFold> {
   const sources = foldSources(request, options.live);
   const startedAt = Date.now();
-  const checkpoint = await readCheckpoint(request.checkpoint);
+  const checkpoint = await readCheckpoint(request.checkpoint, options.warn);
   let failure: unknown = null;
   const { source, journal } = sources();
   const hostEnds = options.hostEnds ?? (request.hostEnds ? () => request.hostEnds! : undefined);
@@ -104,17 +104,13 @@ export async function openFold(request: FoldRequest, options: {
   }
   let written = checkpoint && fold.generation === checkpoint.stored.generation ? said(checkpoint) : null;
   let writing: Promise<void> = Promise.resolve();
-  const write = () => writing = writing.then(async () => {
+  const write = () => writing = writing.then(() => withCheckpointWrite(request.checkpoint, async () => {
     const next = await fold.checkpoint();
     if (!next || said(next) === written) return;
-    await mkdir(dirname(request.checkpoint), { recursive: true });
-    // Beside the target, so the rename is atomic.
-    const tmp = `${request.checkpoint}.${process.pid}.fold.tmp`;
-    await writeFile(tmp, JSON.stringify(next), 'utf8');
-    await rename(tmp, request.checkpoint);
+    await publishCheckpoint(request.checkpoint, next);
     await keepTurnGeneration(request.turns, next.stored.generation);
     written = said(next);
-  });
+  }));
   return { fold, write };
 }
 
@@ -127,7 +123,7 @@ function said(checkpoint: FoldCheckpoint): string {
  * The checkpoint, or null when there is none. One that does not parse, or that another version wrote, is removed, and
  * the fold reads both sources whole.
  */
-export async function readCheckpoint(file: string): Promise<FoldCheckpoint | null> {
+export async function readCheckpoint(file: string, warn?: (message: string) => void): Promise<FoldCheckpoint | null> {
   let raw: string;
   try {
     // One positional read of the size it has now: a checkpoint is written whole by rename, never appended.
@@ -143,6 +139,11 @@ export async function readCheckpoint(file: string): Promise<FoldCheckpoint | nul
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
+  }
+  // A journal rewrite left this marker. Only the next complete fold replaces it.
+  if (raw === 'null') {
+    warn?.('checkpoint not resumed, journal rewritten: reading from the start');
+    return null;
   }
   try {
     const parsed = JSON.parse(raw) as FoldCheckpoint;

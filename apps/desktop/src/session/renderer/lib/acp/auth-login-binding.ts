@@ -82,11 +82,6 @@ export class AcpAuthLoginBinding {
     void this.client.sendLoginInput({ ...this.target(), data });
   }
 
-  resize(cols: number, rows: number): void {
-    if (this.disposed) return;
-    void this.client.resizeLogin({ ...this.target(), cols, rows });
-  }
-
   /**
    * 再问一次这一家的登录态(结果经 `agentConfigList` 那份读数回来,`status` 随之翻)。
    * 给「这一趟登完了没有」一个事件触发的读数 —— 登录弹窗在用户从浏览器回到窗口时调它,❌ 不轮询。

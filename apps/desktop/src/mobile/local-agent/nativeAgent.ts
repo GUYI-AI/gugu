@@ -7,14 +7,6 @@ import type { phoneDeviceRow } from '../phone-device/phoneDeviceRow'
 
 export const phoneAgentAvailable = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('GuguAgent')
 
-interface PhoneAgentState {
-  ownerId?: string
-  sessionId?: string
-  status: 'idle' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted'
-  text?: string
-  events: Array<{ type: string; name?: string; message?: string; text?: string; node?: string; arch?: string; platform?: string; result?: { details?: { ok?: boolean; code?: string } } }>
-}
-
 export interface PhoneAgentHostState {
   accountRevision?: string | null
   taskTimeline?: boolean
@@ -93,10 +85,5 @@ export const nativeAgent = registerPlugin<{
   /** A frame batch this phone's session host pushes to a window this page opened on it (`localPhoneHostRoute`). */
   addListener(event: 'hostFrame', listener: (frame: { ownerId: string; payload: unknown }) => void): Promise<PluginListenerHandle>
   webActionResult(input: { ownerId: string; id: string; result: DeviceActionOutcome }): Promise<void>
-  cancelSession(input: { ownerId: string; sessionId: string }): Promise<void>
-  run(input: { ownerId: string; sessionId: string; prompt: string; baseUrl: string; apiKey: string; model: string }): Promise<{ accepted: boolean }>
-  state(input: { ownerId: string }): Promise<PhoneAgentState>
   grants(input: { ownerId: string; calendar: boolean; groups?: PhoneGroupGrants }): Promise<void>
-  cancel(input: { ownerId: string }): Promise<void>
-  clear(input: { ownerId: string }): Promise<void>
 }>('GuguAgent')

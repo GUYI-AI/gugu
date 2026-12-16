@@ -4,6 +4,7 @@ import { createController, type Controller } from '@gugu/session-wire/api';
 import type { Scope } from '@gugu/session-wire/util';
 import { fsWatchContract, type FsWatchKey } from '../api';
 import type { IWatchService, WatchHandle } from '../api';
+import type { ObserveExit } from './fsevents-daemon';
 import { nativeWatchBackend } from './native-backend';
 import { createWatchService } from './watch-service';
 
@@ -11,6 +12,7 @@ type CreateFsWatchControllerOptions = {
   scope: Scope;
   onError?: (context: string, error: unknown) => void;
   service?: IWatchService;
+  observeExit?: ObserveExit;
 };
 
 type ActiveWatch = {
@@ -30,7 +32,7 @@ export function createFsWatchController(options: CreateFsWatchControllerOptions)
   const service =
     options.service ??
     createWatchService({
-      backend: nativeWatchBackend({ onError: options.onError }),
+      backend: nativeWatchBackend({ onError: options.onError, observeExit: options.observeExit }),
       scope: options.scope,
       onError: options.onError,
     });
@@ -44,6 +46,16 @@ export function createFsWatchController(options: CreateFsWatchControllerOptions)
 
   return createController(fsWatchContract, {
     events,
+    ready: async key => {
+      const current = activeWatches.get(keyId(key));
+      if (!current) throw new Error('Watch no longer active');
+      try {
+        await current.handle.ready();
+        return { kind: 'ready' as const };
+      } catch (error) {
+        return watchError(error, key);
+      }
+    },
     nudge: ({ root }) => service.nudge(root),
   });
 
@@ -63,6 +75,9 @@ export function createFsWatchController(options: CreateFsWatchControllerOptions)
           recursive: key.recursive,
           coarse: key.coarse,
           onResync: () => events.emit(key, { kind: 'resync' }),
+          onError: error => {
+            if (activeWatches.get(id) === watch) events.emit(key, watchError(error, key));
+          },
         }
       );
       watch = { handle };
@@ -73,8 +88,7 @@ export function createFsWatchController(options: CreateFsWatchControllerOptions)
     } catch (error) {
       if (!watch || activeWatches.get(id) === watch) {
         if (watch) activeWatches.delete(id);
-        const code = (error as NodeJS.ErrnoException | undefined)?.code;
-        events.emit(key, { kind: 'error', message: errorMessage(error, key), ...(typeof code === 'string' ? { code } : {}) });
+        events.emit(key, watchError(error, key));
       }
       try {
         await watch?.handle.release();
@@ -98,7 +112,8 @@ export function createFsWatchController(options: CreateFsWatchControllerOptions)
   }
 }
 
-function errorMessage(error: unknown, key: FsWatchKey): string {
-  if (error instanceof Error) return error.message;
-  return `Failed to watch ${key.root}: ${String(error)}`;
+function watchError(error: unknown, key: FsWatchKey) {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  const message = error instanceof Error ? error.message : `Failed to watch ${key.root}: ${String(error)}`;
+  return { kind: 'error' as const, message, ...(typeof code === 'string' ? { code } : {}) };
 }

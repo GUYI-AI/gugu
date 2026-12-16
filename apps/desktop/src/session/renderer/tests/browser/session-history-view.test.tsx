@@ -1085,6 +1085,33 @@ describe('会话历史(按目录分节)核心合同', () => {
     expect(mocks.restore).toHaveBeenCalledWith({ projectId: 'p1', sessionId: 'live-1' });
   });
 
+  it('bulk archive of a collapsed section skips rows newer than the time filter even when the machine ignores `before`', async () => {
+    // A machine that passes the handshake but whose matcher ignores `before` returns every row.
+    const rows = [
+      gugu({ key: 'gugu:old-1', updatedAt: NOW - 60 * 24 * 60 * 60 * 1000 }),
+      gugu({ key: 'gugu:recent-1', updatedAt: NOW - 60_000 }),
+    ];
+    const counts = { active: rows.length, archived: 0, 'not-imported': 0 };
+    mocks.listDirectories.mockImplementation((params: SessionHistoryDirectoryParams) => Promise.resolve(directoryPageOf([
+      dir({ key: WEBAPP_SECTION, projectName: 'webapp', sessionCount: rows.length, countsBySource: { gugu: rows.length, 'claude-code': 0, codex: 0 }, countsByStatus: counts, providers: ['claude'], sessions: rows.slice(0, params.sessionsPerDirectory ?? 0) }),
+    ])));
+    mocks.list.mockImplementation(() => Promise.resolve(pageOf(rows, { matched: rows.length })));
+    mocks.confirmArchive.mockImplementation(({ proceed }: { proceed: (withChildren: boolean, removeSocialIdentity: boolean) => void }) => proceed(false, true));
+    mocks.archiveSession.mockImplementation((_device, projectId: string, sessionId: string) =>
+      Promise.resolve({ archived: [{ projectId, sessionId }], unreached: [] }));
+    render();
+    await expect.element(screen.getByTestId('session-history-time')).toBeVisible();
+    await pick('session-history-time', 'session-history-time-30');
+    await vi.waitFor(() => expect(directoryParams().some((p) => p.before !== undefined)).toBe(true));
+    await vi.waitFor(() => expect(screen.getByTestId('session-history-section-count').first().element().textContent).toBe('活跃 2 条'));
+    (sectionCheck().element() as HTMLElement).click();
+    await expect.element(screen.getByTestId('session-history-bulk-count')).toHaveTextContent('已选 1 条');
+    click('session-history-bulk-archive');
+    await vi.waitFor(() => expect(mocks.archiveSession).toHaveBeenCalledTimes(1));
+    expect(mocks.archiveSession).toHaveBeenCalledWith(null, 'p1', 'old-1', expect.anything());
+    expect(mocks.archiveSession).not.toHaveBeenCalledWith(null, 'p1', 'recent-1', expect.anything());
+  });
+
   it('时间筛选:最后更新在那之前,交给主进程(与来源 / 状态叠加);触发钮写着那一档', async () => {
     render();
     await vi.waitFor(() => expect(directoryParams().length).toBeGreaterThan(0));

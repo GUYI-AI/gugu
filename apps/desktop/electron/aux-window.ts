@@ -69,6 +69,11 @@ export type SpecialAuxWindow = {
 /** 每扇主窗开出的普通子窗(不含有自己外观与显隐的那几扇),按窗口名记:露出来的请求只认开它的那扇主窗。 */
 const plainChildren = new WeakMap<WebContents, Map<string, BrowserWindow>>()
 
+export function childFrameName(main: WebContents, target: Electron.BaseWindow): string | undefined {
+  for (const [name, child] of plainChildren.get(main) ?? []) if (child === target) return name
+  return undefined
+}
+
 /**
  * 主窗界面请主进程露出它开的一扇子窗(界面画好了)。只认这扇主窗自己开的、还藏着的那扇;别的名字、别的主窗一律不动。
  */

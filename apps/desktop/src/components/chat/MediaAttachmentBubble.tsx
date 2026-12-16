@@ -29,6 +29,7 @@ import { useImageFileNow } from './useImageFileNow'
 import { inlineImageStyle } from './inlineImageBox'
 import { ExpiredAttachmentCard } from './ExpiredAttachmentCard'
 import { Markdown } from '../markdown/Markdown'
+import type { MentionRender } from './useMentionRender'
 import './mediaAttachmentBubble.css'
 
 /** What an upload that stopped for good says, in the reader's words (`uploadFailureReason`). */
@@ -45,7 +46,9 @@ const FIT_BUBBLE = 'max-w-full'
 // 不看写进正文的 [Kind]:历史上 agent 不带 mime_type 发的 PNG 被记成 file,这里让它们自愈。
 // 字节一律经 lib/attachmentBytes(签名链接 + Cache Storage);临时故障由共享读取层静默重试,
 // 条目删了说「文件已删除」。
-export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile, senderName, chatId, onDownload }: { meta: ParsedAttachment; message: MessageItem; isMine: boolean; onOpenFile?: (meta: ParsedAttachment) => void; senderName?: string; chatId?: string; onDownload?: () => void }) {
+export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile, senderName, chatId, onDownload, mention }: { meta: ParsedAttachment; message: MessageItem; isMine: boolean; onOpenFile?: (meta: ParsedAttachment) => void; senderName?: string; chatId?: string; onDownload?: () => void
+  /** The caption's mention render (useMentionRender over the caption): its @ are drawn as a text's. */
+  mention?: Pick<MentionRender, 'content' | 'mentionMarker'> }) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
   const box = useRef<HTMLDivElement>(null)
@@ -71,7 +74,7 @@ export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile,
   }, [changed, fileState, sourceKey])
   const upload = useAttachmentUploadProgress(messageId)
   const sticker = isStickerImage(message, sent)
-  const caption = meta.caption ? <div className="contents" data-message-words><Markdown trust="chat" content={meta.caption} message={message} onAccent={isMine && !sticker} /></div> : null
+  const caption = meta.caption ? <div className="contents" data-message-words><Markdown trust="chat" content={mention?.content ?? meta.caption} message={message} onAccent={isMine && !sticker} mentionMarker={mention?.mentionMarker} /></div> : null
   const fromMetadata = attachmentCardFromMetadata({ meta, messageId, isMine, box, caption, metadata, upload, t })
   if (fromMetadata) return fromMetadata
   const renderable = isRenderableImage(meta.fileName, meta.mimeType)

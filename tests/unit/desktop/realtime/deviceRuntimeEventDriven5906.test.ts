@@ -1,4 +1,4 @@
-// #5906 —— 设备宿主的调度合同(spec device-runtime):取命令只由事件触发,没有公共节拍器。
+// #5906 —— 设备宿主收到事件立即取命令,另在每个监督节拍对账。
 //
 // 这些用例判的是**请求次数**,所以每一条都配阳控:「取命令的次数没涨」只有在同一段时间里
 // 监督节拍确实在跑(实例租约心跳在涨)时才算数 —— 否则一个根本没起来的宿主也会满足它。
@@ -17,8 +17,10 @@ import {
   isolatedGuguEnv,
   MemoryRuntimeIdentityClient,
   TEST_AGENT_USER_ID,
+  testAgentDeliverPayload,
   type MemoryCommandRow,
 } from '../../../support/deviceRuntimeHarness'
+import * as inbox from '@gugu/core/local/agent/agentInboxReader'
 import { until } from '../../../support/awaitCondition'
 
 const MACHINE_ID = 'event-driven-5906-machine'
@@ -93,8 +95,6 @@ function startedHost(
     deviceKind: 'desktop',
     intervalMs: DRAIN_RETRY_MS,
     superviseIntervalMs: SUPERVISE_MS,
-    // Keep reconciliation on this fixture's short cadence while wake is subscribed.
-    safetyIntervalMs: extra.superviseIntervalMs ?? SUPERVISE_MS,
     // 让孤儿恢复闸每个监督 tick 都开(默认 60 s),否则「放回触发取」那条要等一分钟。
     orphanRecoveryIntervalMs: 0,
     machineIdentifier: () => MACHINE_ID,
@@ -374,6 +374,44 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
       expect(client.count(FETCH), '旧跟进已被提前到来的 tick 接替').toBe(fetched)
     } finally {
       await host.stop()
+    }
+  })
+
+  test('a subscribed host pulls a silent agent delivery on the next 30-second check', async () => {
+    const env = await isolatedGuguEnv('gugu-silent-delivery-')
+    await createTestLocalAgent(env, {}, { cache: { acp_engine_id: 'codex' }, status: 'active' })
+    const client = newClient()
+    const pull = vi.spyOn(inbox, 'pullAgentInbox').mockResolvedValue({ pulled: 1, injected: 1, verdict: 'accepted' })
+    const plan = vi.fn(async () => ({ nextDueAtMs: null }))
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const { host } = startedHost(env, client, {
+      superviseIntervalMs: undefined, intervalMs: undefined, orphanRecoveryIntervalMs: undefined,
+      runScheduledTasks: plan,
+    })
+    try {
+      host.start()
+      await waitFor(() => host.getDebugSnapshot().commandWakeSubscribed && !host.getDebugSnapshot().ticking, 'subscribed')
+      // The old gate also allowed the first check. Lose the broadcast immediately after that check.
+      vi.advanceTimersByTime(30_000)
+      await waitFor(() => !host.getDebugSnapshot().ticking, 'first empty check')
+      expect(client.count(FETCH)).toBe(2)
+      expect(plan).toHaveBeenCalledTimes(2)
+      client.add(deviceCommandRow({
+        id: 'silent', deviceId: DEVICE_ID, type: 'agent.deliver', createdAt: new Date().toISOString(),
+        payload: testAgentDeliverPayload(),
+      }))
+      vi.advanceTimersByTime(29_999)
+      expect(client.count(FETCH)).toBe(2)
+      vi.advanceTimersByTime(1)
+      await waitFor(() => !host.getDebugSnapshot().ticking, 'second check settled')
+      expect(client.statusOf('silent')).toBe('done')
+      expect(pull).toHaveBeenCalledTimes(1)
+      expect(host.getDebugSnapshot().commandWakeSubscribed).toBe(true)
+      expect(plan).toHaveBeenCalledTimes(2)
+    } finally {
+      await host.stop()
+      vi.useRealTimers()
+      pull.mockRestore()
     }
   })
 

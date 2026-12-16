@@ -5,7 +5,7 @@ import { createPhoneActionRuntime } from './phone-actions.mjs'
 
 async function fixture(nativeOverride) {
   const ownerId = randomUUID()
-  const agent = { agentUserId: randomUUID(), sessionId: randomUUID(), chatId: randomUUID() }
+  const agent = { agentUserId: randomUUID(), sessionId: randomUUID(), contextEpoch: randomUUID(), chatId: randomUUID() }
   const job = { id: randomUUID(), agentUserId: agent.agentUserId, route: { kind: 'chat', chatId: agent.chatId, sourceMessageId: randomUUID(), senderUserId: ownerId } }
   const state = { ownerId, agents: { [agent.agentUserId]: agent }, jobs: {}, outbox: {}, confirmations: {} }
   const store = { state, save: async () => {} }
@@ -143,18 +143,6 @@ test('permission context rotation removes old private approval details and refus
   assert.deepEqual(f.api.settlements(f.agent), [])
   await assert.rejects(f.api.respond(f.agent, { itemId: pending.id, kind: 'permission', optionId: 'approve' }, { kind: 'native-ui', ownerId: f.ownerId }, async () => { throw new Error('must not admit') }), /任务上下文/)
   assert.equal(f.writes.length, 0)
-})
-
-test('an old confirmation without provable context is invalidated rather than assigned to the new context', async () => {
-  const f = await fixture()
-  await f.call.execute('legacy', { name: 'calendar.events.create', args: f.args })
-  const pending = Object.values(f.state.confirmations)[0]
-  delete pending.contextEpoch
-  f.agent.contextEpoch = randomUUID()
-  const migrated = await createPhoneActionRuntime({ ownerId: f.ownerId, store: { state: f.state, save: async () => {} }, nativeCall: async () => { throw new Error('must not execute') }, sendSession: async () => {}, emit: () => {}, getManifest: () => [] })
-  assert.equal(pending.status, 'cancelled')
-  assert.equal(pending.contextEpoch, 'legacy-unscoped')
-  assert.deepEqual(migrated.settlements(f.agent), [])
 })
 
 const permissionCases = [

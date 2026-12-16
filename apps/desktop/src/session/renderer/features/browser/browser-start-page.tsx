@@ -29,6 +29,7 @@ export function BrowserStartPage({
           {tiles.map((entry) => {
             const label = entry.id === 'browser' ? translate('browser.newPage') : entry.label;
             return <StartTile key={entry.id} icon={entry.icon} label={label} disabled={entry.disabled}
+              disabledReason={entry.disabled ? entry.title : undefined}
               title={shortcutTitle(entry.title ?? label, entry.shortcutSettingsKey)} onClick={entry.onClick} />;
           })}
         </div>}

@@ -818,13 +818,13 @@ async function applyContext(ctx) {
   // which picks the most specific claim; .md and plain .json are this App's). The host's header then has
   // the way back, so this page's own Back is not drawn; going back takes the file away again.
   document.body.classList.toggle('host-opened', !!ctx.file)
-  if (ctx.file && state.current?.source && state.current.entry.id === ctx.file.id) {
+  if (ctx.file && state.current?.jsonApply && state.current.entry.id === ctx.file.id) {
     moveToTab(state.current, ctx.tabId)
-    showSourceState(state.current)
+    if (state.current.source) showSourceState(state.current)
   }
   if (ctx.file && state.current?.entry.id !== ctx.file.id && state.opening?.id !== ctx.file.id) await openHanded()
   else if (!ctx.file && previous?.file) {
-    closeCurrent()
+    leaveCurrent()
     document.body.classList.remove('show-doc')
   }
   if (!inGroup && !ctx.file) showDocMessage(state.t.noWorkspace)
@@ -3202,7 +3202,15 @@ async function openHanded(maxBytes) {
     if (parked) {
       state.parked.delete(handed.id)
       moveToTab(parked, state.ctx.tabId)
-      await showWhole(parked)
+      if (parked.source) await showWhole(parked)
+      else {
+        state.current = parked
+        applyMode()
+        showDoc(parked.entry)
+        document.body.dataset.kind = 'json'
+        $('editor').append(parked.view.dom)
+        showDirty(parked, parked.saidDirty)
+      }
       return
     }
     // What an editor left unsaved is in its draft, which a live document never reads: such a file opens whole until it is saved or discarded.
@@ -3492,23 +3500,28 @@ function moveToTab(current, tabId) {
   if (current.tabId === tabId) return
   if (current.saidDirty) void gugu.setTabDirty?.(current.tabId, false)
   current.tabId = tabId
-  current.saidDirty = false
+  if (current.saidDirty) reportDirty(current)
 }
 
 function reportDirty(current) {
-  if (current.tabId) void gugu.setTabDirty?.(current.tabId, current.source.dirty)
+  if (current.tabId) void gugu.setTabDirty?.(current.tabId, current.saidDirty)
+}
+
+function showDirty(current, dirty) {
+  if (dirty !== current.saidDirty) {
+    current.saidDirty = dirty
+    reportDirty(current)
+  }
+  if (state.current !== current) return
+  document.body.classList.toggle('json-dirty', dirty)
+  if (state.picks.length) requestAnimationFrame(placeSelection)
+  showSyncWord()
 }
 
 function showSourceState(current) {
   const { source } = current
-  if (source.dirty !== current.saidDirty) {
-    current.saidDirty = source.dirty
-    reportDirty(current)
-  }
+  showDirty(current, source.dirty)
   if (state.current !== current) return
-  document.body.classList.toggle('json-dirty', source.dirty)
-  if (state.picks.length) requestAnimationFrame(placeSelection)
-  showSyncWord()
   const note = source.deleted ? state.t.deletedHere : source.tooLarge !== null ? fmt(state.t.grewTooLarge, { size: sizeOf(source.tooLarge) }) : null
   // A failed save's words stay until a save goes through.
   if (current.saveFailedShown && !source.dirty) {
@@ -3524,16 +3537,17 @@ function showSourceState(current) {
 async function answerAboutTab(commandId) {
   const [, action, tabId] = /^gugu\.file\.(save|discard):(.+)$/.exec(commandId) ?? []
   if (!action) return
-  const current = [state.current, ...state.parked.values()].find((one) => one?.source && one.tabId === tabId)
+  const current = [state.current, ...state.parked.values()].find((one) => one?.jsonApply && one.tabId === tabId)
   if (!current) {
     void gugu.setTabDirty?.(tabId, false)
     return
   }
   // A parked file's editor state takes the same calls as a shown one.
-  if (action === 'save') await current.source.save()
-  else current.source.discard()
-  reportDirty(current)
-  if (!current.source.dirty && state.parked.get(current.entry.id) === current) letGoOfParked(current)
+  if (action === 'save') await current.jsonApply()
+  else current.jsonDiscard()
+  // A rejected edit (for example invalid JSON) must also answer the outstanding close request.
+  if (current.saidDirty) reportDirty(current)
+  else if (state.parked.get(current.entry.id) === current) letGoOfParked(current)
 }
 
 /**
@@ -3543,6 +3557,13 @@ async function answerAboutTab(commandId) {
  */
 function leaveCurrent() {
   const current = state.current
+  // A live JSON object still has an unapplied editor buffer. Keep it until Apply or Discard.
+  if (current?.saidDirty && !current.source) {
+    state.current = null
+    state.parked.set(current.entry.id, current)
+    clearShownFile()
+    return
+  }
   if (!current?.source || !current.view) {
     closeCurrent()
     return
@@ -3556,12 +3577,14 @@ function leaveCurrent() {
   current.view = null
   state.parked.set(current.entry.id, current)
   clearShownFile()
-  const clean = [...state.parked.values()].filter((one) => !one.source.dirty)
+  const clean = [...state.parked.values()].filter((one) => !one.saidDirty)
   for (const one of clean.slice(0, Math.max(0, clean.length - PARKED_CLEAN_FILES))) letGoOfParked(one)
 }
 
 function letGoOfParked(current) {
   state.parked.delete(current.entry.id)
+  for (const off of current.offs) off()
+  current.view?.destroy()
   current.stopWatching?.()
   current.file.close()
 }
@@ -4308,12 +4331,13 @@ function editorTheme(cm, prose = true) {
 // someone else changed meanwhile keeps their value (same key: last writer wins, as the API says).
 function mountJson(current) {
   const { file } = current
+  current.tabId = state.ctx.tabId
+  current.saidDirty = false
   document.body.dataset.kind = 'json'
   const pretty = () => JSON.stringify(file.toJSON(), null, 2)
   editorKit().then((cm) => {
     if (state.current !== current) return
     let base = file.toJSON()
-    let dirty = false
     // Update listeners run inside dispatch, so a flag set around our own reload tells it from typing.
     let reloading = false
     const view = new cm.EditorView({
@@ -4328,9 +4352,7 @@ function mountJson(current) {
         cm.EditorState.readOnly.of(file.readOnly),
         cm.EditorView.updateListener.of((update) => {
           if (!update.docChanged || reloading) return
-          dirty = true
-          document.body.classList.add('json-dirty')
-          showSyncWord()
+          if (!current.saidDirty) showDirty(current, true)
         }),
       ],
     })
@@ -4343,15 +4365,13 @@ function mountJson(current) {
       } finally {
         reloading = false
       }
-      dirty = false
-      document.body.classList.remove('json-dirty')
-      showSyncWord()
-      hideBanner()
+      showDirty(current, false)
+      if (state.current === current) hideBanner()
     }
     current.offs.push(file.onChange(({ local, entry }) => {
       if (local || entry) return
-      if (dirty) showBanner(state.t.jsonRemote, 'info')
-      else load()
+      if (!current.saidDirty) load()
+      else if (state.current === current) showBanner(state.t.jsonRemote, 'info')
     }))
     current.jsonApply = () => {
       let next

@@ -4,6 +4,7 @@ import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { windowControlsPath } from '../../apps/desktop/electron/foundation/mac-native'
 import { onErrorEvents } from '@gugu/session-shared'
 import { spawnFsWatchWorker } from '@gugu/session-core/services/fs-watch/worker'
 import { createSupervisedProcess } from '@gugu/session-wire/process'
@@ -32,6 +33,15 @@ async function main(): Promise<void> {
     return
   }
 
+  // V8's advanced IPC encoding changes across Electron and Node releases.
+  // Run both ends with the Electron shipped by this checkout.
+  if (!process.versions.electron) {
+    const electron = createRequire(import.meta.url)('electron') as string
+    execFileSync(electron, ['--import', 'tsx', process.argv[1]!], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit'
+    })
+    return
+  }
   await withDeadline(runProbe(), PROBE_TIMEOUT_MS, 'packaged fs-watch shutdown probe')
 }
 
@@ -40,11 +50,13 @@ async function runProbe(): Promise<void> {
   const entry = join(root, 'apps/desktop/dist-electron/fs-watch-runtime.js')
   await access(entry, constants.R_OK)
 
-  const electron = createRequire(import.meta.url)('electron') as string
-  const electronAbi = readElectronAbi(electron)
-  if (electronAbi !== '119') {
-    throw new Error(`Expected packaged Electron ABI 119, observed ${electronAbi}`)
-  }
+  const require = createRequire(import.meta.url)
+  const electron = process.execPath
+  const expected = require('electron/package.json').version
+  const { electron: version, modules: electronAbi } = process.versions
+  if (version !== expected) throw new Error(`Expected Electron ${expected}, observed ${version}`)
+  const addon = windowControlsPath({ isPackaged: false, getAppPath: () => root })
+  await access(addon, constants.R_OK)
   const tempRoot = await mkdtemp(join(tmpdir(), 'gugu-fs-watch-shutdown-'))
   let child: ChildProcess | undefined
   let shutdownMarkers = 0
@@ -68,7 +80,7 @@ async function runProbe(): Promise<void> {
   }
 
   try {
-    watcher = spawnFsWatchWorker({ entry, host })
+    watcher = spawnFsWatchWorker({ entry, host, env: { ...process.env, GUGU_FS_WATCH_NATIVE: addon } })
     let eventCount = 0
     let resolveEvent: (() => void) | undefined
     const eventSeen = new Promise<void>((resolveEventPromise) => {
@@ -122,14 +134,6 @@ async function runProbe(): Promise<void> {
       await rm(tempRoot, { recursive: true, force: true })
     }
   }
-}
-
-function readElectronAbi(electron: string): string {
-  return execFileSync(electron, ['-p', 'process.versions.modules'], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    encoding: 'utf8',
-    timeout: 5_000
-  }).trim()
 }
 
 function spawnElectronChild(electron: string, spec: ProcessSpec): ChildProcess {

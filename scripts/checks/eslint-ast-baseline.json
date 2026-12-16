@@ -1072,7 +1072,7 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/session-history/session-history-view.tsx",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "complexity",
