@@ -597,7 +597,9 @@ it('with the store failed, memory keeps the newest turns only, and a reader is t
   // Every turn has settled (the record's last ended): memory holds exactly `FAILED_STORE_TURNS` of them. While the record
   // was read, never more than those and the record's turn in progress.
   expect(fold.tail()).toHaveLength(512);
-  expect(most).toBe(512 + 1);
+  // At most: which drains see the turn in progress depends on how the record is read in segments.
+  expect(most).toBeGreaterThanOrEqual(512);
+  expect(most).toBeLessThanOrEqual(512 + 1);
   expect(fold.lostCount).toBe(2000 - 512);
 
   // The newest page says more is above; reaching back as far as memory goes says the rest is missing, not absent.

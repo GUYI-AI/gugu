@@ -47,3 +47,22 @@ it('reads the file it looked at, though another replaces it while it reads', asy
   await reader.pump();
   expect(seen).toEqual(['{"n":"old-one"}', '{"n":"old-two"}', 'source_replaced', '{"n":"rewritten-one"}', '{"n":"rewritten-two"}']);
 });
+
+it('hands a large increment on a segment at a time, each segment\'s lines before the next is read', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tail-reader-'));
+  cleanups.push(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'S.jsonl');
+  const line = `${JSON.stringify({ n: 'x'.repeat(1000) })}\n`;
+  const count = 3 * 1024;
+  await writeFile(file, line.repeat(count));
+  const readAt: number[] = [];
+  let seen = 0;
+  const reader = new TailReader(file, 0, {
+    onLines: (lines) => { seen += lines.length; readAt.push((reader as unknown as { offset: number }).offset); },
+    onRestart: () => {},
+  }, () => {});
+  await reader.pump();
+  expect(seen).toBe(count);
+  // The first lines were handed on while most of the file was still unread.
+  expect(readAt[0]).toBeLessThan(line.length * count / 2);
+});
