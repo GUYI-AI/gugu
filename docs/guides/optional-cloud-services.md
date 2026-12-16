@@ -32,11 +32,16 @@ pending with its reason (today: phone agents on Android and iOS, and account del
 backend). `tests/unit/core/optionalServiceGates.test.ts` finds every call site in every client language (TypeScript,
 JavaScript, Swift, Kotlin, Java): an official function named as a string or a path, a function name built at run time,
 and the functions client passed on under another name. Each site must be listed with the check that admits it, placed
-just above the call (comments do not count) or named in the one entry that reaches it. Outside what it can see: a path
-assembled from pieces that are each not a function path, and a check whose result is thrown away.
+just above the call (comments, trailing or block, do not count) or named in the one entry that reaches it. Outside what
+it can see: a path assembled from pieces that are each not a function path, a check whose result is thrown away, and a
+functions client reached by bracket access (`client['functions']`) or reflection (`Reflect.get`).
 
 "Not answered yet" is never "not offered": nothing that removes data, keeps a credential on this computer or otherwise
 changes durable state decides from a sync check that may still be false for that reason. Such paths await
 `capabilityOffered`; while the installation cannot be read they fail and decide nothing.
+
+The answer is also the only source for whether a service exists. Platform-kept credentials are kept on this computer only
+when the answer lacks `cloud_computer`; with it, a gateway 404 or `not_open` is a failed request, reported as such, and
+changes nothing on the device.
 
 Feature names decide visibility only. The server still checks every operation and remains authoritative for paid access.

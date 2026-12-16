@@ -1,7 +1,6 @@
 import { CloudComputerError } from '@gugu/core/cloud/cloudComputer';
 import { serverNow } from '@gugu/core/shared/serverClock';
 import {
-  isPlatformServiceMissing,
   pollPlatformOAuthStatus,
   PlatformCredentialRejectedError,
   type PlatformIntegrationProvider,
@@ -31,8 +30,9 @@ import { DEFAULT_INTEGRATION_ACCOUNT_ID } from './integration-credential-store';
  *  · #649 留在本机加密库里的 key:作为「搬迁」上传一次,传成功了才删本机那份;传不上就留着,过一阵再试。
  *    ❌ 推翻这个人的断开:平台说断开过 / 已存着一份,本机这份就作废删掉,不传。#649 没记过 key 是什么时候存的
  *    (账号行的 updatedAt 每核一次就刷新,createdAt 会被搬家改写),所以存的时刻一律报「不知道」。
- * 唯一的退路:这个安装压根没有这项平台服务(没配平台地址、入口未配置可选管家,或网关回「没有这个函数」的 404)—— 只有这时凭据才留在
- * 这台电脑上(#649 的老路,`custody() === 'local'`)。平台在、但服务配置故障或请求失败,❌ 改存本机。
+ * 唯一的退路:这个安装压根没有这项平台服务 —— 由安装的 capabilities() 答复说了算(没有 cloud_computer,客户端为 null),只有这时凭据才
+ * 留在这台电脑上(#649 的老路,`custody() === 'local'`)。答复说有平台时,网关的 404、入口的 not_open、服务配置故障或请求失败都只是
+ * 这一次不成:照实报 service_unavailable,本机的行不动,❌ 改存本机。
  * 凭据 ❌ 进日志、❌ 进任何报错。
  */
 
@@ -243,8 +243,8 @@ export class PlatformCredentialService {
   }
 
   /**
-   * 这一家的凭据此刻在哪保管:平台;只有这个安装确知没有这项服务时(没配平台、入口未配置管家,或网关说没有这个函数)才是这台电脑
-   * (`local`)。还没问到过 = 平台 —— ❌ 因为一时问不到就改存本机。
+   * 这一家的凭据此刻在哪保管:平台;只有这个安装的 capabilities() 答复没有 cloud_computer 时才是这台电脑(`local`)。
+   * 还没答复 = 平台 —— ❌ 因为一时问不到(或网关回 404)就改存本机。
    */
   custody(integrationId: string): 'platform' | 'local' | null {
     if (!this.isPlatformProvider(integrationId)) return null;
@@ -327,10 +327,6 @@ export class PlatformCredentialService {
       ]));
     } catch (error) {
       if (generation !== this.generation) return false;
-      if (isPlatformServiceMissing(error)) {
-        await this.serviceMissing(providers);
-        return true;
-      }
       const failure = failureOf(error);
       if (this.lastFailure?.code !== failure.code) {
         this.deps.log.warn('Could not ask the Gugu platform which credentials it keeps; using its last answer', {
@@ -668,11 +664,7 @@ export class PlatformCredentialService {
         } catch (error) {
           const failure = failureOf(error);
           if (failure.code === 'request_timeout' && attempt === 1) continue;
-          // 这个安装没有这项服务:唯一留在本机的情况。别的「不成」(含服务配置故障、超时、限流)照实说,❌ 改存本机。
-          if (isPlatformServiceMissing(error)) {
-            await this.serviceMissing(this.deps.providers());
-            return { keepHere: true };
-          }
+          // 有平台时的「不成」(含网关 404、not_open、服务配置故障、超时、限流)照实说,❌ 改存本机。
           // 这台先放手了(或网断了):平台可能已经存下,先重读一次列表再说。
           if (failure.code === 'network' && (await this.keptAfterAll(client, integrationId, sentAt))) {
             this.availability = 'present';
@@ -766,12 +758,10 @@ export class PlatformCredentialService {
         // 这个安装根本没有平台:平台上也就没有,只剩本机那一行要删。
         await (await this.client())?.deleteCredential(integrationId);
       } catch (error) {
+        // 有平台时没删成(含网关 404、not_open):本机记录留着,照实报失败。
         const failure = failureOf(error);
-        // 只有安装中缺少这项服务时才能直接删除本机记录;服务故障必须保留记录并报失败。
-        if (!isPlatformServiceMissing(error)) {
-          this.deps.log.warn('The Gugu platform did not remove the credential', { provider: integrationId, code: failure.code, status: failure.status, message: failure.message });
-          return { success: false, ...serviceUnavailable(provider.name) };
-        }
+        this.deps.log.warn('The Gugu platform did not remove the credential', { provider: integrationId, code: failure.code, status: failure.status, message: failure.message });
+        return { success: false, ...serviceUnavailable(provider.name) };
       }
       await this.deps.accounts.removeAllAccounts(integrationId);
       this.snapshot?.set(integrationId, new Map());

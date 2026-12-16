@@ -401,10 +401,9 @@ describe('credentials the platform keeps (#921)', () => {
 
   it('only an installation without the platform service keeps the key on this computer, and reaches AMap from here', async () => {
     const platform = fakePlatform();
-    platform.state.mode = 'absent';
-    const d = await device(platform, 'D');
+    const d = await device(platform, 'D', undefined, { noPlatform: true });
 
-    // The platform service is not there: the connection keeps the key on this computer (#649's way) instead.
+    // The installation runs no platform service: the connection keeps the key on this computer (#649's way) instead.
     expect(await d.service.connect('amap', { apiKey: GOOD })).toEqual({ keepHere: true });
     expect(d.service.custody('amap')).toBe('local');
     expect(await d.fixture.registry.listAccounts('amap')).toEqual([]);
@@ -563,22 +562,31 @@ describe('credentials the platform keeps (#921)', () => {
     expect(platform.requests).toEqual([]);
   });
 
-  it('when the platform service goes away, what it had mirrored on this device goes too', async () => {
+  // P2-6 review 3 (#5819), case C: whether there is a platform is the installation's capabilities() answer. With a
+  // platform, a bare gateway 404 (a redeploy, a proxy) or the entry's not_open is a failure of that request, never "no
+  // platform": the device's platform-kept rows stay, custody stays platform, the next key still goes to the platform.
+  it.each(['absent', 'unconfigured'] as const)('with a platform, a gateway %s answer is a failure, not an absence', async (mode) => {
     const platform = fakePlatform();
     const d = await device(platform, 'D');
     await d.service.connect('amap', { apiKey: GOOD });
     expect(await d.fixture.registry.listAccounts('amap')).toHaveLength(1);
 
-    platform.state.mode = 'absent';
-    await d.service.refresh({ maxAgeMs: 0 });
-    expect(d.service.custody('amap')).toBe('local');
-    expect(await d.fixture.registry.listAccounts('amap')).toEqual([]);
+    platform.state.mode = mode;
+    expect(await d.service.refresh({ maxAgeMs: 0 })).toBe(false);
+    expect(d.service.custody('amap')).toBe('platform');
+    expect(await d.fixture.registry.listAccounts('amap')).toHaveLength(1);
+    expect(await d.service.connect('amap', { apiKey: GOOD })).toMatchObject({ success: false, errorType: 'service_unavailable' });
+    expect(await d.service.disconnect('amap')).toMatchObject({ success: false, errorType: 'service_unavailable' });
+    expect(await d.fixture.registry.listAccounts('amap')).toHaveLength(1);
+
+    platform.state.mode = 'open';
+    expect(await d.service.connect('amap', { apiKey: GOOD })).toEqual({ success: true });
+    expect(platform.saved.has('amap')).toBe(true);
   });
 
-  it('an unconfigured optional manager lets a legacy local key be checked and disconnected', async () => {
+  it('an installation without the platform service lets a legacy local key be checked and disconnected', async () => {
     const platform = fakePlatform();
-    platform.state.mode = 'unconfigured';
-    const d = await device(platform, 'D');
+    const d = await device(platform, 'D', undefined, { noPlatform: true });
     await d.fixture.registry.upsertAccount({ providerId: 'amap', accountId: 'default', secret: JSON.stringify({ apiKey: GOOD }) });
 
     expect(await d.service.refresh({ maxAgeMs: 0 })).toBe(true);
@@ -587,18 +595,6 @@ describe('credentials the platform keeps (#921)', () => {
     expect(await d.fixture.registry.listAccounts('amap')).toHaveLength(1);
     expect(await d.service.connect('amap', { apiKey: GOOD })).toEqual({ keepHere: true });
     expect(await d.service.disconnect('amap')).toEqual({ success: true });
-    expect(await d.fixture.registry.listAccounts('amap')).toEqual([]);
-    expect(d.fixture.secretStore.secrets.size).toBe(0);
-  });
-
-  it('disconnects a legacy local key when the optional-manager absence is first learned on DELETE', async () => {
-    const platform = fakePlatform();
-    platform.state.mode = 'unconfigured';
-    const d = await device(platform, 'D');
-    await d.fixture.registry.upsertAccount({ providerId: 'amap', accountId: 'default', secret: JSON.stringify({ apiKey: GOOD }) });
-
-    expect(await d.service.disconnect('amap')).toEqual({ success: true });
-    expect(platform.requests[0]).toMatchObject({ method: 'DELETE' });
     expect(await d.fixture.registry.listAccounts('amap')).toEqual([]);
     expect(d.fixture.secretStore.secrets.size).toBe(0);
   });
@@ -1031,6 +1027,21 @@ describe('credentials the platform keeps, before the installation answers capabi
     const connected = await b.service.connect('amap', { apiKey: GOOD });
     expect(connected).not.toHaveProperty('keepHere');
     expect(connected).toMatchObject({ success: false, errorType: 'service_unavailable' });
+  });
+
+  it('a community answer known before the refresh asks no platform at all', async () => {
+    const { platform, registry } = await keptOnPlatform();
+    resetInstallationCapabilitiesForTest({ release: '20261215190000', capabilities: new Set() });
+    const service = new PlatformCredentialService({
+      client: () => installationPlatformClient({ override: null, supabaseUrl: 'https://db.test',
+        build: (baseUrl) => createPlatformIntegrationsClient({ baseUrl, accessToken: async () => 'A-session-2', anonKey: 'anon', fetch: platform.fetchImpl }) }),
+      installationRunsNoPlatform, accounts: registry, providers: platformCustodyProviders, log: { info: () => {}, warn: () => {} }, now: () => 2_000_000,
+    });
+    const requests = platform.requests.length;
+    expect(service.custody('amap')).toBe('local');
+    expect(await service.refresh({ maxAgeMs: 0 })).toBe(true);
+    expect(await registry.listAccounts('amap')).toHaveLength(0);
+    expect(platform.requests).toHaveLength(requests);
   });
 
   it('only an answer without cloud_computer means no platform', async () => {

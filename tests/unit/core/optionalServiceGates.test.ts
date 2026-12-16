@@ -20,8 +20,9 @@ const SITE_RULES = [
   /\.functions\b(?!\s*\??\.\s*invoke\b)/, // the functions client handed on under another name (const fns = client.functions)
   /\{[^}]*\bfunctions\b[^}]*\}\s*=/, // ... or destructured out of a client
 ]
-// Beyond this check: a path assembled from pieces that are each not a function path ('/functions' + '/v1/x'), and a check
-// whose result is dropped. Review catches those; the check does not.
+// Beyond this check: a path assembled from pieces that are each not a function path ('/functions' + '/v1/x'), a check
+// whose result is dropped, and a functions client reached by bracket access (client['functions']) or reflection
+// (Reflect.get(client, 'functions')). Review catches those; the check does not.
 const SOURCE = /\.(ts|tsx|mts|cts|mjs|cjs|js|jsx|swift|kt|java)$/
 const SKIPPED_DIRS = new Set(['node_modules', 'tests', '__tests__', 'test', 'androidTest', 'build', 'dist', 'Pods', 'DerivedData'])
 
@@ -92,11 +93,37 @@ function sources(dir: string, out: string[] = []): string[] {
   return out
 }
 
-const comment = (line: string) => /^\s*(\/\/|\*|\/\*)/.test(line)
+/**
+ * The file's lines with comments blanked: `//` to the end of a line and `/* ... *\/` blocks (across lines), outside string
+ * and template literals. Comments never make a call site, and never count as a check.
+ */
+function code(text: string): string[] {
+  let block = false
+  return text.split('\n').map(line => {
+    let out = '', quote: string | null = null
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i]!, next = line[i + 1]
+      if (block) {
+        if (c === '*' && next === '/') { block = false; i++ }
+        continue
+      }
+      if (quote) {
+        out += c
+        if (c === '\\') { out += next ?? ''; i++ } else if (c === quote) quote = null
+        continue
+      }
+      if (c === '/' && next === '/') break
+      if (c === '/' && next === '*') { block = true; i++; continue }
+      if (c === "'" || c === '"' || c === '`') quote = c
+      out += c
+    }
+    return out
+  })
+}
 
 function callSites(files: { file: string; text: string }[]): Site[] {
-  return files.flatMap(({ file, text }) => text.split('\n').flatMap((line, index) =>
-    !comment(line) && SITE_RULES.some(rule => rule.test(line)) ? [{ file, line: index + 1, text: line }] : []))
+  return files.flatMap(({ file, text }) => code(text).flatMap((line, index) =>
+    SITE_RULES.some(rule => rule.test(line)) ? [{ file, line: index + 1, text: line }] : []))
 }
 
 /** Every finding: a site no entry lists, an entry whose count is off, a gate that does not check its capability. */
@@ -116,12 +143,12 @@ function gateFindings(sites: Site[], read: (file: string) => string): string[] {
       findings.push(`${entry.file}: the check for "${entry.text}" does not name '${gate.capability}'`)
     }
     if ('in' in gate) {
-      if (!read(gate.in).includes(gate.check)) findings.push(`${entry.file}: ${gate.in} has no ${gate.check} (${gate.why})`)
+      if (!code(read(gate.in)).join('\n').includes(gate.check)) findings.push(`${entry.file}: ${gate.in} has no ${gate.check} (${gate.why})`)
       continue
     }
-    const lines = read(entry.file).split('\n')
+    const lines = code(read(entry.file))
     for (const site of found) {
-      const above = lines.slice(Math.max(0, site.line - 1 - gate.within), site.line - 1).filter(line => !comment(line)).join('\n')
+      const above = lines.slice(Math.max(0, site.line - 1 - gate.within), site.line - 1).join('\n')
       if (!above.includes(gate.check)) findings.push(`${site.file}:${site.line}: no ${gate.check} in the ${gate.within} lines above`)
     }
   }
@@ -154,6 +181,10 @@ describe('official-only Edge Function calls', () => {
         text: read(modelAccess).replace("if (!await capabilityOffered('platform_models')) throw", 'if (signal?.aborted) throw') },
       'check commented out': { file: modelAccess,
         text: read(modelAccess).replace("if (!await capabilityOffered('platform_models')) throw", "// if (!await capabilityOffered('platform_models')) throw") },
+      'check only in a trailing comment': { file: modelAccess,
+        text: read(modelAccess).replace("if (!await capabilityOffered('platform_models')) throw", "signal?.throwIfAborted() // if (!await capabilityOffered('platform_models')) throw") },
+      'check inside a block comment': { file: modelAccess,
+        text: read(modelAccess).replace("if (!await capabilityOffered('platform_models')) throw", "/*\n  if (!await capabilityOffered('platform_models')) throw */ throw") },
       'optional chaining with a computed name': { file: 'apps/desktop/src/probe.ts', text: 'await client.functions?.invoke(fn)' },
       'functions client under another name': { file: 'apps/desktop/src/probe.ts', text: 'const fns = dataClient.functions\nawait fns.invoke(fn)' },
       'functions client destructured': { file: 'apps/desktop/src/probe.ts', text: 'const { functions } = dataClient\nawait functions.invoke(fn)' },
