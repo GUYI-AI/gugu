@@ -18,9 +18,44 @@ export function messageAccounts(db: Database.Database): string[] {
 /** The account segment of view-state rows that belong to the device rather than an account (viewStateTable DEVICE). */
 const DEVICE_VIEW_STATE = '@device';
 
+/** What an account holds in the shared store: its sessions, the chats it has messages or marks of, its sessions' projects. */
+interface Owned { sessions: Set<string>; chats: Set<string>; projects: Set<string> }
+
+/** What `account` holds in `source`, given the sessions it takes. */
+function ownedBy(source: Database.Database, account: string | undefined, sessions: Iterable<string>): Owned {
+  const owned: Owned = { sessions: new Set(sessions), chats: new Set(), projects: new Set() };
+  if (!account) return owned;
+  for (const name of messageTables(source).filter(name => tablesWith(source, 'chat_id').includes(name))) {
+    for (const id of source.prepare(`SELECT DISTINCT chat_id FROM "${name}" WHERE account_id = ?`).pluck().all(account) as string[]) owned.chats.add(id);
+  }
+  if (tablesWith(source, 'project_id').includes('sessions')) {
+    const projects = source.prepare('SELECT DISTINCT project_id FROM sessions WHERE id IN (SELECT value FROM json_each(?))')
+      .pluck().all(JSON.stringify([...owned.sessions])) as (string | null)[];
+    for (const id of projects) if (id !== null) owned.projects.add(id);
+  }
+  return owned;
+}
+
+/** A layout row the split may have left behind: every view-state key but a session's, which always went with it. */
 const layoutKey = (key: string) => key.startsWith('view-state:') && !key.startsWith('view-state:session:');
 
-function keepKey(key: string, value: string, account: string | undefined, keep: Set<string>, merging = false) {
+// @@@split-layout - Layout rows (view-state) go by what they name. A row of a session, chat or project goes to the account
+// that holds it (a chat both accounts are in, to both); one nobody holds stays behind. A row named for an account goes
+// to that account. Every other row (sidebar, navigation, the device's widths, a key no model knows yet) was the one
+// layout this device showed, to whichever account was signed in: each account takes a copy. A merge keeps the layout the
+// account already has, and takes only its merged sessions' rows.
+function keepLayout(key: string, account: string | undefined, owned: Owned, merging: boolean): boolean {
+  // A project row is `projectRoot:<id>` since migration 0063, `project:<id>` in a store from before it.
+  const [, kind, id] = /^view-state:(session|chat|project(?:Root)?):([^:]+)/.exec(key) ?? [];
+  if (kind === 'session') return owned.sessions.has(id);
+  if (merging) return false;
+  if (kind) return (kind === 'chat' ? owned.chats : owned.projects).has(id);
+  const named = /^view-state:view:([^/]*)\//.exec(key)?.[1];
+  return named === undefined || named === account || named === DEVICE_VIEW_STATE;
+}
+
+function keepKey(key: string, value: string, account: string | undefined, owned: Owned, merging = false) {
+  const keep = owned.sessions;
   if (key.startsWith('native-personal-publication:')) {
     const publication = JSON.parse(value) as { sessionId: string; ownerUserId: string };
     return publication.ownerUserId === account && keep.has(publication.sessionId);
@@ -31,14 +66,8 @@ function keepKey(key: string, value: string, account: string | undefined, keep: 
   }
   // Machine-wide keys go with a fresh copy; a merge keeps the ones the account already has.
   if (key === 'native-personal-publication-order' || key.startsWith('fork-capture-tombstone:')) return !merging;
-  // @@@split-layout - The workspace layout (sidebar, navigation, screen blocks, side panels, widths, every view-state key
-  // but a session's) goes with the account as a whole class: the shared store had one user's layout, whatever its key
-  // names. Only rows another account named as its own stay behind. A merge keeps the layout the account already has.
-  if (layoutKey(key)) {
-    const owner = /^view-state:view:([^/]*)\//.exec(key)?.[1];
-    return !merging && (owner === undefined || owner === account || owner === DEVICE_VIEW_STATE);
-  }
-  const [, id] = /^(?:session[^:]*|native-prompt[^:]*|native-conversation-(?:inbox|activity|read)|view-state:session):([^:]+)/.exec(key) ?? [];
+  if (key.startsWith('view-state:')) return keepLayout(key, account, owned, merging);
+  const [, id] = /^(?:session[^:]*|native-prompt[^:]*|native-conversation-(?:inbox|activity|read)):([^:]+)/.exec(key) ?? [];
   return keep.has(id);
 }
 
@@ -91,7 +120,8 @@ export function copyAccountDatabase(source: Database.Database, path: string, ids
     const keep = new Set(ids);
     dest.function('belongs', (id: string) => Number(keep.has(id)));
     dest.function('current_account', () => account ?? null);
-    dest.function('keep_key', (key: string, value: string) => Number(keepKey(key, value, account, keep)));
+    const owned = ownedBy(source, account, ids);
+    dest.function('keep_key', (key: string, value: string) => Number(keepKey(key, value, account, owned)));
     dest.pragma('auto_vacuum = INCREMENTAL');
     dest.pragma('foreign_keys = OFF');
     dest.prepare('ATTACH DATABASE ? AS legacy').run(source.name);
@@ -166,7 +196,8 @@ export function mergeAccountSessions(source: Database.Database, path: string, ac
     // Rows the account has none of; every other project or workspace maps onto the account's own (an id match wins).
     const added = new Set<string>();
     dest.function('belongs', (id: string) => Number(keep.has(id)));
-    dest.function('keep_key', (key: string, value: string) => Number(keepKey(key, value, account, keep, true)));
+    const owned: Owned = { sessions: keep, chats: new Set(), projects: new Set() };
+    dest.function('keep_key', (key: string, value: string) => Number(keepKey(key, value, account, owned, true)));
     dest.function('new_project', (id: string) => Number(added.has('project:' + id)));
     dest.function('new_workspace', (id: string) => Number(added.has('workspace:' + id)));
     dest.function('project_of', (id: string | null) => id === null ? null : projects.get(id) ?? id);
@@ -215,13 +246,14 @@ export function mergeAccountSessions(source: Database.Database, path: string, ac
 const LAYOUT_RESTORED = 'session-upgrade-layout-restored';
 
 /** @@@split-layout-restore - Splits before @@@split-layout left every layout row but a session's in the backup. Bring
- * them back once, by the same `keepKey` as the split, without overwriting a key the account has written since. */
+ * back once the ones the split gives `account`, by the same `keepKey`, without overwriting a key it has written since.
+ * Only for an account the split carried. */
 export function restoreAccountLayout(source: Database.Database, path: string, account: string): number {
   const dest = new Database(path, { fileMustExist: true });
   try {
     dest.prepare('ATTACH DATABASE ? AS legacy').run(source.name);
-    const keep = new Set(dest.prepare('SELECT id FROM main.sessions').pluck().all() as string[]);
-    dest.function('keep_key', (key: string, value: string) => Number(layoutKey(key) && keepKey(key, value, account, keep)));
+    const owned = ownedBy(source, account, dest.prepare('SELECT id FROM main.sessions').pluck().all() as string[]);
+    dest.function('keep_key', (key: string, value: string) => Number(layoutKey(key) && keepKey(key, value, account, owned)));
     return dest.transaction(() => {
       if (dest.prepare('SELECT 1 FROM main.kv WHERE key = ?').get(LAYOUT_RESTORED)) return 0;
       const { changes } = dest.prepare('INSERT OR IGNORE INTO main.kv (key, value) SELECT key, value FROM legacy.kv WHERE keep_key(key, value)').run();

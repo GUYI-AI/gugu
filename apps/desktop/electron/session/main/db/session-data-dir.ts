@@ -275,12 +275,16 @@ function split(root: string, current: string) {
   log.info('Session upgrade completed', { accounts: plan.accounts.length, unassigned: plan.unassigned, backup });
 }
 
-/** The layout an earlier split left in the backup goes into the account's database, once (@@@split-layout-restore). Run
+/** The layout an earlier split left in the backup goes into the database of an account it split, once
+ * (@@@split-layout-restore). Run
  * by the process that holds the account's directory, before its database opens. */
 function restoreSplitLayout(root: string, account: string, dir: string): void {
   const target = join(dir, CURRENT_DB_FILENAME);
   const backup = databases.map(name => join(root, SPLIT_BACKUP, name)).filter(path => existsSync(path));
   if (!existsSync(target) || backup.length !== 1) return;
+  // An account that signed in after the split has nothing of the backup's.
+  const { accounts } = JSON.parse(readFileSync(join(root, SPLIT_BACKUP, 'summary.json'), 'utf8')) as Plan;
+  if (!accounts.includes(account)) return;
   const source = new Database(backup[0], { readonly: true });
   try {
     const restored = restoreAccountLayout(source, target, account);
