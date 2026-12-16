@@ -27,7 +27,7 @@ const ask = (session: string, lane: FoldLane) => port.emit('message', { id: ++id
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const runningNow = () => folds.filter((fold) => !fold.writing).map((fold) => fold.session);
 
-describe('the fold thread', () => {
+describe('the fold process', () => {
   it('runs two opens beside an index fold, holds a third, and a session\'s next fold until its last is written', async () => {
     ask('big', 'index');
     ask('small', 'open');

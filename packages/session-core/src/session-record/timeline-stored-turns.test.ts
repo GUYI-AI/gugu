@@ -78,7 +78,7 @@ async function open(root: string, options: { store?: TimelineTurnStore; checkpoi
   return timeline;
 }
 
-/** As the fold thread does: read on from the checkpoint, hand over the next one, stop. */
+/** As the fold process does: read on from the checkpoint, hand over the next one, stop. */
 async function fold(root: string, store: TimelineTurnStore, checkpoint: FoldCheckpoint | null): Promise<FoldCheckpoint> {
   const timeline = await open(root, { store, checkpoint });
   const next = await timeline.archive!();

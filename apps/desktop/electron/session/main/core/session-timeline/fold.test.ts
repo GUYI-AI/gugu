@@ -25,13 +25,13 @@ async function stage() {
   return { record, locator, checkpoint: join(root, 'archive', 'session.json'), turns: join(root, 'archive', 'session.turns') };
 }
 
-/** The record folded in memory, as a reader with no fold thread reads it: what every fold must show. */
+/** The record folded in memory, as a reader with no fold process reads it: what every fold must show. */
 const whole = async (locator: SessionRecordLocator) => {
   const timeline = await createSessionTimeline(createSessionRecordSource(locator), { sessionId: 'session' });
   disposers.push(() => timeline.dispose());
   return timeline;
 };
-/** A fold as the fold thread opens it, and the timeline over it. */
+/** A fold as the fold process opens it, and the timeline over it. */
 const folded = async (request: FoldRequest, warn?: (warning: string) => void) => {
   const opened = await openFold(request, { live: false, ...(warn ? { warn } : {}) });
   const timeline = createFeedTimeline(opened.fold, { sessionId: 'session' });
