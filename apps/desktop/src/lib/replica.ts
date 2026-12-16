@@ -142,11 +142,15 @@ const definitions = new Map<string, Definition<unknown[], unknown>>()
  */
 const writes = new Map<string, number>()
 
-/** Rereads begun per entry: of two on their way, the one begun later lands. */
+/** The latest reread on its way per entry (numbered across all entries, so a number is never reused): of two on their way, the one begun later lands; the row goes when it lands. */
 const rereads = new Map<string, number>()
+let rereadsBegun = 0
 
 /** Entries whose last read failed (its failure already logged). */
 const failing = new Set<string>()
+
+/** One function per entry: a reading's `retry` keeps its identity across renders (a memoised child is not redrawn for it). */
+const retries = new Map<string, Retry>()
 
 const readFromKey = async (context: QueryFunctionContext) => {
   const { queryKey } = context
@@ -290,7 +294,15 @@ queryClient.getQueryCache().subscribe((event: ReplicaCacheEvent) => {
   // Somebody begins to look at it; its own read is begun right after.
   if (event.type === 'observerAdded' && event.query.getObserversCount() === 1) queueMicrotask(() => ask(event.query))
   if (event.type === 'updated') followReadAgain(event.query, event.action.type)
-  if (event.type === 'removed') { readAgainAfter.get(event.query.queryHash)?.settle(); readAgainAfter.delete(event.query.queryHash) }
+  // @@@entry-rows - what is kept per entry goes with the entry: every opening keys its own entry, so a row left behind is
+  // one more per opening, for as long as the app runs.
+  if (event.type === 'removed') {
+    readAgainAfter.get(event.query.queryHash)?.settle()
+    readAgainAfter.delete(event.query.queryHash)
+    retries.delete(event.query.queryHash)
+    writes.delete(event.query.queryHash)
+    failing.delete(event.query.queryHash)
+  }
   const name = String(event.query.queryKey[0])
   if (event.type === 'added' && definitions.has(name) && event.query.options.queryFn !== readFromKey) {
     throw new Error(`Replica query ${JSON.stringify(event.query.queryKey)} brings its own queryFn`)
@@ -688,8 +700,6 @@ function refreshAsked(...[definition, filters]: Parameters<typeof refreshWhere>)
   return done
 }
 
-/** One function per entry: a reading's `retry` keeps its identity across renders (a memoised child is not redrawn for it). */
-const retries = new Map<string, Retry>()
 function retryOfKey(key: QueryKey): Retry {
   const hash = hashKey(key)
   let retry = retries.get(hash)
@@ -845,7 +855,7 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       }
       // @@@write-over-read Start afresh; an earlier read cannot overwrite this result, and the latest reread wins.
       const hash = hashKey(k)
-      const mine = (rereads.get(hash) ?? 0) + 1
+      const mine = ++rereadsBegun
       rereads.set(hash, mine)
       const latest = () => rereads.get(hash) === mine && k[1] === ownerOf(definition.scope)
       let value: V
@@ -854,12 +864,14 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       } catch (error) {
         // The failure is the reading's (a surface shown later says it), ❌ the earlier answer left standing as now.
         if (latest()) {
+          rereads.delete(hash)
           const query = queryClient.getQueryCache().build(queryClient, { queryKey: k, gcTime: keepOf(k) })
           query.setState({ ...query.state, status: 'error', error: error as Error, errorUpdatedAt: Date.now() })
         }
         throw error
       }
       if (latest()) {
+        rereads.delete(hash)
         const shown = queryClient.getQueryData(k) as V | undefined
         putValue(k, shown !== undefined && definition.merge ? definition.merge(shown, value) : value)
       }
