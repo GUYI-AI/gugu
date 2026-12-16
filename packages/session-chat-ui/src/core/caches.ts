@@ -58,32 +58,38 @@ import { parseMarkdownToBlocks } from './markdown/parse';
 // re-parse/re-measure/re-render into O(tail) per chunk.
 
 type ParsedPrefix = { text: string; blocks: Block[] };
+type Revision = ParsedPrefix & { paragraphEnd?: number };
 type StreamingRecord = {
   stable: ParsedPrefix;
-  /** A provisional split inside a paragraph. Later Markdown syntax can still change the entire paragraph. */
-  paragraph?: ParsedPrefix;
   /** Measurement, paint, find and the accessible label all read the same revision. */
-  last?: ParsedPrefix & { canSplit: boolean };
+  last?: Revision;
 };
 
-// @@@streaming-hard-breaks - A single paragraph can grow for thousands of lines without a blank line.
-// Keep completed groups mounted only while plain words follow. A setext underline, closing emphasis,
-// list marker or any other syntax sends the whole paragraph back through the same Markdown parser.
+// @@@streaming-hard-breaks - A long paragraph can reuse its parsed lines, but a hard break never
+// settles a block. Only plain lines can extend it without changing the preceding Markdown.
 const LINES_PER_GROUP = 64;
 const plainLine = /^[\p{L}\p{N}]+(?: +[\p{L}\p{N}]+)*$/u;
 
-function paragraphPrefix(rec: StreamingRecord, markdown: string): ParsedPrefix | undefined {
-  let prefix = rec.paragraph;
-  if (rec.last?.canSplit) {
-    const text = rec.last.text.replace(/\r?\n$/, '');
-    if (markdown.startsWith(text + '\n') || markdown.startsWith(text + '\r\n')) prefix = { text, blocks: rec.last.blocks };
-  }
-  if (!prefix || !markdown.startsWith(prefix.text)) return;
-  const rest = markdown.slice(prefix.text.length);
-  if (!/^\r?\n/.test(rest)) return;
-  const lines = rest.split(/\r?\n/);
+function extendParagraph(last: Revision, markdown: string): Revision | undefined {
+  if (last.paragraphEnd === undefined || !markdown.startsWith(last.text)) return;
+  const block = last.blocks.at(-1);
+  if (block?.kind !== 'html') return;
+  const start = block.paragraph?.start ?? block;
+  const lines = markdown.slice(last.paragraphEnd).split(/\r?\n/);
+  if (lines.shift() !== '') return;
   if (lines.at(-1) === '') lines.pop();
-  if (lines.slice(1).every(line => plainLine.test(line))) return prefix;
+  if (!lines.every(line => plainLine.test(line))) return;
+  // Only letters, numbers and spaces pass plainLine. Each newline is the dialect's inline break.
+  if (!lines.length) return { ...last, text: markdown };
+  const groups: string[] = [];
+  for (let i = 0; i < lines.length; i += LINES_PER_GROUP) {
+    groups.push(lines.slice(i, i + LINES_PER_GROUP).join('<br>\n'));
+  }
+  const inline = '<br>\n' + groups.join('<br>\n');
+  const text = start.text + '\n' + lines.join('\n');
+  const html = start.html.slice(0, -'</p>'.length) + inline + '</p>';
+  const blocks = [...last.blocks.slice(0, -1), { ...start, paragraph: { start, inline, groups }, text, html }];
+  return { text: markdown, blocks, paragraphEnd: last.paragraphEnd };
 }
 
 /** A parsed streaming tail still waiting for a closing `**` (see HtmlBlock.pendingStrong). */
@@ -431,31 +437,36 @@ export function createParseCaches(
         streamCache.set(id, rec);
       }
 
-      rec.paragraph = paragraphPrefix(rec, markdown);
-      if (!rec.paragraph) {
-        const tail = markdown.slice(rec.stable.text.length);
-        const boundary = findSafeStreamBoundary(tail);
-        if (boundary > 0) {
-          const settled = tail.slice(0, boundary);
-          const added = parseMarkdownToBlocks(id, settled, mentionProvider, rec.stable.blocks.length, uri);
-          rec.stable.blocks = [...rec.stable.blocks, ...added];
-          rec.stable.text += settled;
-        }
+      const continued = rec.last && extendParagraph(rec.last, markdown);
+      if (continued) {
+        rec.last = continued;
+        return continued.blocks;
       }
 
-      const prefix = rec.paragraph ?? rec.stable;
-      const growing = markdown.slice(prefix.text.length);
+      const prefix = rec.stable;
+      const tail = markdown.slice(prefix.text.length);
+      const boundary = findSafeStreamBoundary(tail);
+      if (boundary > 0) {
+        const settled = tail.slice(0, boundary);
+        const added = parseMarkdownToBlocks(id, settled, mentionProvider, prefix.blocks.length, uri);
+        prefix.blocks = [...prefix.blocks, ...added];
+        prefix.text += settled;
+      }
+
+      const growing = tail.slice(boundary);
       const parsed = parseMarkdownToBlocks(id, growing, mentionProvider, prefix.blocks.length, uri);
-      const first = parsed[0];
-      if (rec.paragraph && first?.kind === 'html') first.continuation = true;
       // An unfinished emphasis opener stays hidden until its closing pair arrives.
       const visible = !hasUnclosedStrongMarker(parsed);
       const blocks = visible ? [...prefix.blocks, ...parsed] : [...prefix.blocks];
+      rec.last = { text: markdown, blocks };
       const last = parsed.at(-1);
-      const lines = growing.split(/\r?\n/);
-      const canSplit = visible && last?.kind === 'html' && last.html.endsWith('</p>')
-        && lines.length >= LINES_PER_GROUP && plainLine.test(lines.at(-1) || lines.at(-2) || '');
-      rec.last = { text: markdown, blocks, canSplit };
+      if (visible && last?.kind === 'html' && last.html.endsWith('</p>')) {
+        const content = growing.replace(/\r?\n$/, '');
+        const lines = content.split(/\r?\n/);
+        if (lines.length >= LINES_PER_GROUP && plainLine.test(lines.at(-1)!)) {
+          rec.last.paragraphEnd = prefix.text.length + content.length;
+        }
+      }
       return blocks;
     },
 

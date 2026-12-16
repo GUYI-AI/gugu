@@ -37,8 +37,8 @@ it('reuses completed lines of a growing paragraph and reinterprets them when Mar
   const text = 'Summary **ready**' + '\n4'.repeat(256);
   const before = caches.parseBlocksStreaming('m', text);
   const after = caches.parseBlocksStreaming('m', text + '\n5');
-  expect(after[0] === before[0], 'appending one line rebuilt the entire paragraph').toBe(true);
-  expect(after.at(-1)).toMatchObject({ kind: 'html', text: expect.stringMatching(/5$/) });
+  expect(after).toMatchObject(createParseCaches().parseBlocks('m', text + '\n5'));
+  expect(after[0]?.kind === 'html' && after[0].paragraph?.start).toBe(before[0]);
   const heading = text + '\n5\n===';
   expect(caches.parseBlocksStreaming('m', heading)).toEqual(caches.parseBlocks('m', heading));
 });
@@ -73,4 +73,12 @@ it('drops the previous paragraph when the entire streamed text is retracted', ()
   const restored = caches.parseBlocksStreaming('reply', text);
   expect(restored === prior).toBe(false);
   expect(restored).toEqual(caches.parseBlocks('reply', text));
+});
+
+it('keeps a hard break inside the same paragraph when the next chunk starts on a new line', () => {
+  const caches = createParseCaches();
+  const prefix = 'a' + '\nb'.repeat(62) + '\n';
+  caches.parseBlocksStreaming('m', prefix);
+  const text = prefix + 'c';
+  expect(caches.parseBlocksStreaming('m', text)).toEqual(caches.parseBlocks('m', text));
 });

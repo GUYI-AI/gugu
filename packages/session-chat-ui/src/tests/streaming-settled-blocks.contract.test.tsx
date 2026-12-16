@@ -86,6 +86,8 @@ describe('streaming reply', () => {
     await until('last line is painted', () => textNode(host, 'Finish'), Boolean);
     expect(parse.mock.calls.filter(([, text]) => text === source + '\nFinish')).toHaveLength(1);
     expect(first.isConnected, 'a new line replaced the whole paragraph').toBe(true);
+    expect(textNode(host, 'Finish')!.parentElement!.closest('p')).toBe(first.parentElement!.closest('p'));
+    expect(card.querySelectorAll('p > br')).toHaveLength(257);
     expect(card.querySelector('[role="note"]')?.getAttribute('aria-label')).toBe('Result ready' + '\n4'.repeat(256) + '\nFinish');
     const runs = card.querySelectorAll('.gg-md');
     expect(height()).toBeCloseTo(258 * line, 0);
