@@ -398,9 +398,15 @@ describe('hidden files', () => {
 })
 
 describe('making, moving, uploading, deleting', () => {
-  test.each([['思路', '思路.md'], ['outline.txt', 'outline.txt']])('new document waits for %s and creates only once after composition', async (typed, name) => {
+  test.each([
+    { typed: '思路', name: '思路.md', content: '' },
+    { typed: 'outline.txt', name: 'outline.txt', content: '' },
+    { typed: 'records.jsonl', name: 'records.jsonl', content: '' },
+    { typed: 'config.json', name: 'config.json', content: {} },
+    { typed: 'draft.v2.JSON', name: 'draft.v2.JSON', content: {} },
+  ])('new document waits for $typed and creates only once after composition', async ({ typed, name, content }) => {
     await enter('contracts')
-    const made = entry('new-doc-id', name, 'text', 'contracts', `合同/${name}`)
+    const made = entry('new-doc-id', name, typeof content === 'string' ? 'text' : 'json', 'contracts', `合同/${name}`)
     gugu.files.create.mockReset().mockImplementation(async () => { ENTRIES.push(made); return made })
     gugu.files.openWith.mockClear()
     $('new-doc').click()
@@ -414,7 +420,7 @@ describe('making, moving, uploading, deleting', () => {
     expect(gugu.files.create).not.toHaveBeenCalled()
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await settle()
-    expect(gugu.files.create).toHaveBeenCalledExactlyOnceWith({ chat: 'chat-1', folder: 'contracts', name }, '')
+    expect(gugu.files.create).toHaveBeenCalledExactlyOnceWith({ chat: 'chat-1', folder: 'contracts', name }, content)
     expect(gugu.files.openWith).toHaveBeenCalledExactlyOnceWith(made, expect.objectContaining({ intent: 'navigate' }))
   })
 

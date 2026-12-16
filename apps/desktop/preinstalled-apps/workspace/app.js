@@ -2939,7 +2939,7 @@ function startCreate(kind) {
     hideBanner()
     try {
       let entry
-      if (doc) entry = await gugu.files.create({ ...place, name: documentName(name) }, '')
+      if (doc) entry = await gugu.files.create({ ...place, name: documentName(name) }, /\.json$/i.test(name) ? {} : '')
       else if (kind === 'folder') await gugu.files.mkdir({ workspace: place.workspace, path: place.folder ? `${place.folder}/${name}` : name })
       else [entry] = await gugu.files.upload(place, new File([], name))
       if (doc && !input.isConnected) return
