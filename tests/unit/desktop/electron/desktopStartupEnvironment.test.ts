@@ -3,7 +3,6 @@ import { posix } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
-import { refuseAccountDirAsUserData } from '../../../../apps/desktop/shared/session-layout'
 
 function setup(options: {
   arg?: string; env?: NodeJS.ProcessEnv; tier?: string; server?: boolean; platform?: string;
@@ -35,7 +34,6 @@ function setup(options: {
     resolveGuguHome: () => '/user/.gugu',
     tierSuffix: (tier: string) => tier === 'production' ? '' : `-${tier}`,
     console: { log: vi.fn() },
-    refuseAccountDirAsUserData,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const dataStart = source.indexOf('const userDataDir = configureDesktopUserData')
@@ -58,14 +56,6 @@ function setup(options: {
 }
 
 describe('desktop startup environment', () => {
-  // Review (round 14, P2-6 round 2): Electron makes its userData; a window pointed at an account's session directory
-  // would make it without its root's lock (while the root's upgrade is about to publish it), so it never starts there.
-  it('never runs a window in an account\'s session directory', () => {
-    expect(() => setup({ arg: '/data/accounts/A' })).toThrow('is an account\'s session directory')
-    expect(() => setup({ env: { GUGU_USER_DATA_DIR: '/data/accounts/signed-out' } })).toThrow('is an account\'s session directory')
-    expect(setup({ arg: '/data/accounts-old' }).app.setPath).toHaveBeenCalledExactlyOnceWith('userData', '/data/accounts-old')
-  })
-
   it('resolves a CLI profile at launch, keeps it isolated and selects the packaged Windows executable', () => {
     const f = setup({
       arg: 'custom', env: { GUGU_USER_DATA_DIR: 'loses-to-cli', GUGU_APP_VERSION: 'stale' }, platform: 'win32',

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { applyMigrations, bundledMigrations, initializeDatabase } from './initialize';
 import { rosterCases } from './tests/migrations/0033_roster_fixtures';
 
-const state = vi.hoisted(() => ({ root: '', owner: null as string | null, fail: '', userData: '' }));
+const state = vi.hoisted(() => ({ root: '', owner: null as string | null, fail: '', userData: '', before: null as null | { into: string; run: () => void } }));
 vi.mock('electron', () => ({ app: { getPath: () => state.userData || state.root } }));
 vi.mock('@gugu/core', async () => ({
   readDeviceRuntimeOwner: () => state.owner, agentsFile: () => join(state.root, 'agents.json'),
@@ -16,6 +16,9 @@ vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>();
   return { ...fs, renameSync(from: string, to: string) {
     if (to === state.fail) throw new Error('interrupted');
+    // Another process acting just as the upgrade first moves something into a directory.
+    const before = state.before;
+    if (before && (to === before.into || to.startsWith(before.into + '/'))) { state.before = null; before.run(); }
     return fs.renameSync(from, to);
   } };
 });
@@ -79,7 +82,7 @@ async function boot(dir: string) {
 }
 
 beforeEach(() => { state.root = mkdtempSync(join(tmpdir(), 'session-data-')); vi.stubEnv('GUGU_SERVER_ACCOUNT', ''); });
-afterEach(() => { windowLock?.release(); vi.unstubAllEnvs(); state.fail = ''; state.userData = ''; rmSync(state.root, { recursive: true, force: true }); });
+afterEach(() => { windowLock?.release(); vi.unstubAllEnvs(); state.fail = ''; state.userData = ''; state.before = null; rmSync(state.root, { recursive: true, force: true }); });
 
 it('exports each legacy history before 0055 even after a signed-out boot and an old root marker', async () => {
   legacy(['a', 'b', 'missing', 'conflict'], [['a', 'A'], ['b', 'A', 'parked'], ['b', 'B'], ['conflict', 'A'], ['conflict', 'B']]);
@@ -258,7 +261,7 @@ it('opens no session data in a window whose accounts run in their own processes'
 
 it('resumes the prepared split after publishing one account even when the runtime owner changes', async () => {
   legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
-  state.fail = join(state.root, 'accounts', 'B');
+  state.fail = join(state.root, 'accounts', 'B', 'gugu4.db');
   await expect(open('A')).rejects.toThrow('interrupted');
   state.fail = '';
   expect(await boot(await open('B'))).toEqual(['b']);
@@ -372,7 +375,7 @@ it('opens one directory for an account in its own process and in the window, how
 // at the next start; it never opens an empty directory instead.
 it('resumes an interrupted move of a server account\'s sessions instead of opening an empty directory', async () => {
   legacy(['a'], [['a', 'A']]);
-  state.fail = join(state.root, 'accounts', 'A');
+  state.fail = join(state.root, 'accounts', 'A', 'gugu4.db');
   await expect(served('A')).rejects.toThrow('interrupted');
   state.fail = '';
   expect(await boot(await served('A'))).toEqual(['a']);
@@ -447,16 +450,10 @@ it('refuses a directly launched web host with an inherited account while its dir
   expect(account.acquire(dir)).toBe(false);
 });
 
-// Review (round 14, P2-6): the window holds the root and is publishing the split it prepared when a host serving the
-// desktop account starts on that account's directory. The host makes nothing there and opens nothing: a directory it made
-// would be empty, taken before the publish, and the publish would then fail for good with the sessions left in the plan.
-it('opens no account directory the window has not made, so the window\'s upgrade still publishes it', async () => {
-  legacy(['a'], [['a', 'A']]);
+// Review (round 14, P2-6): a host serving the desktop account never makes its directory, and never opens it while the
+// window's split of the shared sessions still moves files into it: it would open an empty database there.
+it('opens no account directory the window has not made or is still moving sessions into', async () => {
   const dir = join(state.root, 'accounts', 'A');
-  state.fail = dir;
-  await expect(open('A')).rejects.toThrow('interrupted');
-  state.fail = '';
-  expect(existsSync(join(state.root, '.session-upgrade'))).toBe(true);
   vi.stubEnv('GUGU_SERVER_ACCOUNT', 'A');
   vi.stubEnv('GUGU_DEVICE_KIND', 'desktop');
   vi.stubEnv('GUGU_TASK_HOST_USER_DATA', dir);
@@ -464,9 +461,14 @@ it('opens no account directory the window has not made, so the window\'s upgrade
   const shim = await import('../../headless/electron-shim');
   expect(() => shim.resolvedUserData()).toThrow('was not made by the window');
   expect(existsSync(dir)).toBe(false);
+  vi.stubEnv('GUGU_SERVER_ACCOUNT', '');
+  legacy(['a'], [['a', 'A']]);
+  state.fail = join(dir, 'gugu4.db');
+  await expect(open('A')).rejects.toThrow('interrupted');
+  state.fail = '';
   state.userData = dir;
-  await expect(served('A', 'desktop')).rejects.toThrow('was not made by the window');
-  expect(existsSync(dir)).toBe(false);
+  await expect(served('A', 'desktop')).rejects.toThrow('still being split');
+  expect(existsSync(join(dir, 'gugu4.db'))).toBe(false);
   state.userData = '';
   vi.stubEnv('GUGU_SERVER_ACCOUNT', '');
   expect(await boot(await open('A'))).toEqual(['a']);
@@ -475,28 +477,48 @@ it('opens no account directory the window has not made, so the window\'s upgrade
   expect(await served('A', 'desktop')).toBe(dir);
 });
 
-// Review (round 14, P2-6 round 2): the same publish window, and a host started with the account's directory as its
-// explicit userData and no account. It neither makes that directory nor nests a root in it; the publish still lands.
-it('takes no account directory as a host\'s own userData, so the window\'s upgrade still publishes it', async () => {
-  legacy(['a'], [['a', 'A']]);
+// Review (round 14, P2-6 rounds 2-3): while the window splits the shared sessions, other processes make or write in an
+// account's directory without the root's lock. The split made and holds the directory before it moves anything and moves
+// files into it, so what they make lands beside the sessions. A host whose userData is inside the directory (its
+// recursive make makes the directory too):
+it('splits the shared sessions into an account directory a host inside it makes meanwhile', async () => {
   const dir = join(state.root, 'accounts', 'A');
-  state.fail = dir;
-  await expect(open('A')).rejects.toThrow('interrupted');
-  state.fail = '';
+  vi.stubEnv('GUGU_TASK_HOST_USER_DATA', join(dir, 'sub'));
+  vi.resetModules();
+  const sub = await import('../../headless/electron-shim');
+  legacy(['a'], [['a', 'A']]);
+  state.before = { into: dir, run: () => { sub.resolvedUserData(); } };
+  expect(await boot(await open('A'))).toEqual(['a']);
+  expect(existsSync(join(dir, 'sub'))).toBe(true);
+  expect(existsSync(join(state.root, '.session-upgrade'))).toBe(false);
+});
+
+// A GUGU_HOME inside the directory, made as core paths.ts makes it (recursively), and a host started on the directory
+// itself with no account, which takes it as no root:
+it('splits the shared sessions into an account directory a GUGU_HOME inside it makes meanwhile', async () => {
+  const dir = join(state.root, 'accounts', 'A');
+  legacy(['a'], [['a', 'A']]);
+  state.before = { into: dir, run: () => { mkdirSync(join(dir, 'home', '.gugu'), { recursive: true }); } };
+  expect(await boot(await open('A'))).toEqual(['a']);
+  expect(existsSync(join(dir, 'home', '.gugu'))).toBe(true);
+  expect(existsSync(join(state.root, '.session-upgrade'))).toBe(false);
+  state.userData = dir;
+  await expect(open('A')).rejects.toThrow('is an account\'s session directory');
+  expect(existsSync(join(dir, 'accounts'))).toBe(false);
+});
+
+// Review (round 14, P2-6 round 3): a host serving one account never writes in another account's directory.
+it('refuses a host serving one account in another account\'s directory before it writes anything there', async () => {
+  const dir = join(state.root, 'accounts', 'A');
+  mkdirSync(dir, { recursive: true });
+  vi.stubEnv('GUGU_SERVER_ACCOUNT', 'B');
+  vi.stubEnv('GUGU_DEVICE_KIND', 'desktop');
   vi.stubEnv('GUGU_TASK_HOST_USER_DATA', dir);
   vi.resetModules();
   const shim = await import('../../headless/electron-shim');
-  expect(() => shim.resolvedUserData()).toThrow('is an account\'s session directory');
-  expect(existsSync(dir)).toBe(false);
-  state.userData = dir;
-  await expect(open('A')).rejects.toThrow('is an account\'s session directory');
-  await expect(served('A')).rejects.toThrow('is an account\'s session directory');
-  expect(existsSync(dir)).toBe(false);
-  state.userData = '';
-  vi.stubEnv('GUGU_SERVER_ACCOUNT', '');
-  expect(await boot(await open('A'))).toEqual(['a']);
-  expect(existsSync(join(state.root, '.session-upgrade'))).toBe(false);
-  expect(existsSync(join(dir, 'accounts'))).toBe(false);
+  expect(() => shim.resolvedUserData()).toThrow('runs in that account\'s directory');
+  expect(() => shim.app.setAppLogsPath()).toThrow('runs in that account\'s directory');
+  expect(readdirSync(dir)).toEqual([]);
 });
 
 // Review (round 14): a move runs only under the locks of both its ends. A server that holds its root merges nothing into

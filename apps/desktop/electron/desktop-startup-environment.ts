@@ -8,7 +8,6 @@ import { isDevtoolsLocked } from './devtools-lock'
 import type { createLogger } from './lib/logger'
 import { pinDesktopPointerMedia } from './linux-pointer-media'
 import { getArgValue } from './process-args'
-import { refuseAccountDirAsUserData } from '../shared/session-layout'
 import { enterUserDataDirectory } from './working-directory'
 
 export function configureDesktopUserData(
@@ -16,9 +15,7 @@ export function configureDesktopUserData(
   writeSharedUserDataPointer: (directory: string) => void,
 ): string | undefined {
   const userDataDir = getArgValue('--user-data-dir') ?? process.env.GUGU_USER_DATA_DIR
-  // Resolve a relative override before leaving the launch directory. A window never runs in an account's directory:
-  // Electron would make it, bypassing the lock its root's upgrade holds (session-layout.ts refuseAccountDirAsUserData).
-  if (userDataDir && !serverMode) refuseAccountDirAsUserData(userDataDir)
+  // Resolve a relative override before leaving the launch directory.
   if (userDataDir) app.setPath('userData', resolve(userDataDir))
   if (!serverMode) {
     const directory = app.getPath('userData')
