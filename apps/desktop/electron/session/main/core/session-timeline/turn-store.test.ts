@@ -1,7 +1,7 @@
-import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, open, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { createTurnStore } from './turn-store';
 
@@ -45,4 +45,23 @@ it('reads a line longer than one read, whole', async () => {
   const long = 'x'.repeat(3 * 2 ** 20 + 17);
   await turns.append('g', 0, { turns: [turn(0, long), turn(1, 'after')], images: [] });
   expect(texts((await turns.read('g', 0)).turns)).toEqual([[0, long], [1, 'after']]);
+});
+
+// 12-17: one write per turn was slower than a fold reads turns, and the turns waiting for their segment's write were
+// held: a 1 GB record's first read ended with ~6,500 turns, 400 MB, queued.
+it('appends a segment in a write per few MB, not a write per turn; a line as long as that goes alone, all read back as appended', async () => {
+  const { dir, store: turns } = await store();
+  const handleProto = Object.getPrototypeOf(await open(join(dir, 'probe'), 'w').then(async (one) => { await one.close(); return one; })) as { write: (...args: unknown[]) => Promise<unknown> };
+  const write = vi.spyOn(handleProto, 'write');
+  disposers.push(() => write.mockRestore());
+  const small = Array.from({ length: 64 }, (_, seq) => turn(seq, `turn ${seq}`));
+  await turns.append('g', 0, { turns: small, images: [['m0', []], ['m1', []]] });
+  expect(write).toHaveBeenCalledTimes(1);
+
+  write.mockClear();
+  const long = 'x'.repeat(5 * 2 ** 20);
+  await turns.append('g', 1, { turns: [turn(64, 'before'), turn(65, long), turn(66, 'after')], images: [] });
+  expect(write).toHaveBeenCalledTimes(3);
+  expect(texts((await turns.read('g', 0)).turns)).toEqual(small.map((one) => [one.seq, `turn ${one.seq}`]));
+  expect(texts((await turns.read('g', 1)).turns)).toEqual([[64, 'before'], [65, long], [66, 'after']]);
 });
