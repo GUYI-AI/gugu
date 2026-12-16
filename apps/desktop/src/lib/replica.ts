@@ -136,11 +136,13 @@ type Definition<A extends unknown[], V> = {
 const definitions = new Map<string, Definition<unknown[], unknown>>()
 
 /**
- * @@@write-over-read — writes put on an entry (`set`, `at().set`: a write's answer, a push), counted per entry. A read
+ * @@@write-over-read — writes put on an entry (`set`, `at().set`: a write's answer, a push), numbered across all entries (so a number is
+ * never reused, even when an entry goes and comes again): an entry keeps its last write's number. A read
  * that began before a write cannot overwrite it: when it lands (answered or failed) after a write, the written value stays
  * — it is the newer one. ❌ A counter per caller (the rule is the replica's, for every model).
  */
 const writes = new Map<string, number>()
+let writesDone = 0
 
 /** The latest reread on its way per entry (numbered across all entries, so a number is never reused): of two on their way, the one begun later lands; the row goes when it lands. */
 const rereads = new Map<string, number>()
@@ -374,7 +376,7 @@ function putValue(key: QueryKey, value: unknown): void {
   // A patch of a value still to be read again (restored, seeded) is still to be read again: only a whole answer is current.
   const pending = patch && !!queryClient.getQueryState(key)?.isInvalidated
   const hash = hashKey(key)
-  writes.set(hash, (writes.get(hash) ?? 0) + 1)
+  writes.set(hash, ++writesDone)
   putEntry(key, next)
   if (pending) void queryClient.invalidateQueries({ queryKey: key, exact: true, refetchType: 'none' })
 }
@@ -857,21 +859,24 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       const hash = hashKey(k)
       const mine = ++rereadsBegun
       rereads.set(hash, mine)
-      const latest = () => rereads.get(hash) === mine && k[1] === ownerOf(definition.scope)
+      // The latest reread's row goes when it lands, whoever is signed in by then; its value is put only for the same one.
+      const latest = () => {
+        const last = rereads.get(hash) === mine
+        if (last) rereads.delete(hash)
+        return last && k[1] === ownerOf(definition.scope)
+      }
       let value: V
       try {
         value = await readFromKey({ queryKey: k } as QueryFunctionContext) as V
       } catch (error) {
         // The failure is the reading's (a surface shown later says it), ❌ the earlier answer left standing as now.
         if (latest()) {
-          rereads.delete(hash)
           const query = queryClient.getQueryCache().build(queryClient, { queryKey: k, gcTime: keepOf(k) })
           query.setState({ ...query.state, status: 'error', error: error as Error, errorUpdatedAt: Date.now() })
         }
         throw error
       }
       if (latest()) {
-        rereads.delete(hash)
         const shown = queryClient.getQueryData(k) as V | undefined
         putValue(k, shown !== undefined && definition.merge ? definition.merge(shown, value) : value)
       }
