@@ -4,8 +4,7 @@ import { app } from 'electron';
 import { readDeviceRuntimeOwner } from '@gugu/core';
 import { returnRootSessions, upgradeSharedSessions } from './upgrade-shared-sessions';
 import { accountProcessModeOn } from '../../../../shared/account-process-mode';
-import { deviceKind } from '../../../device-kind';
-import { accountLockHolder } from '../../../server/server-account-lock';
+import { deviceKind } from '../../../../shared/device-kind';
 
 // @@@session-data-dir - An account's session data (database, its search index, journals, timeline archive) lives in
 // `<session root>/accounts/<account id>/`, one directory per account whichever process opens it; everything else under
@@ -22,6 +21,12 @@ import { accountLockHolder } from '../../../server/server-account-lock';
 // - A deployed server's account process merges back what one build kept at its data directory's root (@@@root-sessions).
 
 let opened: { accountId: string | null; dir: string } | undefined;
+let lockHolder: ((dir: string) => number | null) | undefined;
+
+/** How the window finds the process holding an account's directory (the account lock, server-account-lock.ts). */
+export function setAccountDirectoryHolder(holder: (dir: string) => number | null): void {
+  lockHolder = holder;
+}
 
 /** Before an account's directory is first made on the desktop: split whatever the desktop kept shared, or resume it. */
 export function upgradeDesktopSessions(userData: string, accountId: string): void {
@@ -60,7 +65,8 @@ function open(): { accountId: string | null; dir: string } {
   const dir = sessionDataDirFor(userData, accountId);
   if (accountId) {
     upgradeDesktopSessions(userData, accountId);
-    const holder = accountLockHolder(dir);
+    if (!lockHolder) throw new Error('The window opened session data before it could tell who holds an account\'s directory');
+    const holder = lockHolder(dir);
     if (holder !== null) throw new Error(`This account's sessions are open in its own process (pid ${holder}); quit it before opening them here`);
   }
   mkdirSync(dir, { recursive: true });

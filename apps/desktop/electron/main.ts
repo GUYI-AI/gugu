@@ -323,6 +323,11 @@ import { createAgentModelSelectionHost } from './sessionpage/agent-model-selecti
 import { createDesktopReadyStages } from './desktop-ready-stages'
 import { createSessionpageReadyStages } from './sessionpage-ready-stages'
 import { logMainEventLoopStalls } from './main-event-loop-log'
+import { setAccountDirectoryHolder } from './sessionpage/host-api/session-data'
+import { accountLockHolder } from './server/server-account-lock'
+
+// A window without account processes opens no account directory an account's own process still holds (session-data-dir.ts).
+setAccountDirectoryHolder((dir) => accountLockHolder(dir))
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。

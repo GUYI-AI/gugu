@@ -6,7 +6,7 @@ import { cloudMintGrant } from '../server/ssh-install/system'
 import type { MintGrant } from '../server/ssh-install/runner'
 import { AccountProcessStoppedError, createAccountProcesses, KeychainUnavailableError, type AccountProcesses } from './account-processes'
 import { accountProcessModeOn } from '../../shared/account-process-mode'
-import { upgradeDesktopSessions } from '../session/main/db/session-data-dir'
+import { upgradeDesktopSessions } from '../sessionpage/host-api/session-data'
 
 /**
  * The window's side of the account processes (shared/account-process-mode.ts): follows the person signed in to the

@@ -211,7 +211,7 @@ function prepareRuntimeInstallation(): void {
 async function runAccount(userId: string, directory: string, kind: DeviceKind, dataDir = path.join(directory, 'data')): Promise<void> {
   if (!fs.statSync(directory).isDirectory()) throw new Error(`Account directory is unavailable: ${directory}`)
   applyAccountEnv(userId, process.env, directory, dataDir)
-  // @@@device-kind (device-kind.ts): this entry declares what device the account's process is, before main loads.
+  // @@@device-kind (shared/device-kind.ts): this entry declares what device the account's process is, before main loads.
   process.env.GUGU_DEVICE_KIND = kind
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_RECEIPT), { force: true })
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_PENDING), { force: true })
@@ -289,7 +289,7 @@ async function runDeployedAccount(args: string[]): Promise<void> {
  *   (as `gugu-server logout`) if the window's record of that sign-out is still there with that generation, loads
  *   nothing and exits 0 (signOutAlone). The account process takes that lock before it writes a grant.
  * - its end is the window gone: the process stops, so a crashed window leaves no account process behind.
- * The process is the desktop's own device (`runAccount` declares it `desktop`, device-kind.ts).
+ * The process is the desktop's own device (`runAccount` declares it `desktop`, shared/device-kind.ts).
  */
 /** The desktop account process's report channel to the window (desktop-account-control.ts). */
 const WINDOW_REPORT_FD = 3

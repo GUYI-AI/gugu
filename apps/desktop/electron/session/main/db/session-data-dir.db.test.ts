@@ -26,6 +26,8 @@ async function open(owner: string | null) {
   vi.resetModules();
   state.owner = owner;
   const host = await import('./session-data-dir');
+  const { accountLockHolder } = await import('../../../server/server-account-lock');
+  host.setAccountDirectoryHolder(accountLockHolder);
   const dir = host.sessionDataDir();
   expect(host.sessionDataAccountId()).toBe(owner);
   return dir;

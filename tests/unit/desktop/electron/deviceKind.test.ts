@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { deviceKind } from '../../../../apps/desktop/electron/device-kind'
+import { deviceKind } from '../../../../apps/desktop/shared/device-kind'
 import { desktopMainEntries, webHostEntries } from '../../../../scripts/build/product-build-entries.mts'
 
 const desktop = path.resolve(import.meta.dirname, '../../../../apps/desktop')

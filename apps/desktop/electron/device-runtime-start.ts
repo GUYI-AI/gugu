@@ -25,7 +25,7 @@ import {
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import { createDesktopGuguMcpHost, type AcpMcpServer, type DesktopGuguMcpHost } from './acp-engine-utils'
 import type { ServerAuthProvider } from './server/server-auth'
-import { deviceKind } from './device-kind'
+import { deviceKind } from '../shared/device-kind'
 
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')

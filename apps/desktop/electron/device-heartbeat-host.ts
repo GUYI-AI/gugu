@@ -7,7 +7,7 @@ import { reportAccountDevice } from './account-ready'
 import { correctIpLikeDeviceLabel } from './device-label-correction'
 import { machineDisplayName } from '@gugu/core/device/machineDisplayName'
 import { makeIdentityClient } from './supabase'
-import { deviceKind } from './device-kind'
+import { deviceKind } from '../shared/device-kind'
 
 type ResolveDeviceInputs = Parameters<typeof createLocalDeviceIdResolver>[0]
 type DeviceDigestBridge = Pick<typeof import('./sessionpage/emdash-main-bridge'), 'sessionpageSessionDigest'>
