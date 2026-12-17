@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import type { ContentMenuEntry } from '@shared/content-context-menu';
@@ -305,6 +305,23 @@ describe('AppService.showItemInFolder', () => {
       'Path must be inside the user home directory'
     );
     expect(mocks.showItemInFolder).not.toHaveBeenCalled();
+  });
+});
+
+// The picture in a message, read by this machine and by other computers showing its sessions: a file named like an image
+// that links to one that is not (a key under ~/.ssh) is refused, never handed out as base64.
+describe('AppService.readUserImageDataUrl', () => {
+  it('reads an image under home, and refuses an image-named link to a file that is not one', async ({ onTestFinished }) => {
+    const dir = await mkdtemp(join(testHome, 'images-'));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    await writeFile(join(dir, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    await writeFile(join(dir, 'id_rsa'), '-----BEGIN OPENSSH PRIVATE KEY-----\n');
+    await symlink(join(dir, 'id_rsa'), join(dir, 'a.png'));
+    await symlink(join(dir, 'shot.png'), join(dir, 'b.png'));
+
+    await expect(appService.readUserImageDataUrl(join(dir, 'shot.png'))).resolves.toEqual({ dataUrl: 'data:image/png;base64,iVBORw==' });
+    await expect(appService.readUserImageDataUrl(join(dir, 'b.png'))).resolves.toEqual({ dataUrl: 'data:image/png;base64,iVBORw==' });
+    await expect(appService.readUserImageDataUrl(join(dir, 'a.png'))).rejects.toThrow('Not an image path');
   });
 });
 

@@ -285,9 +285,10 @@ class AppService implements IInitializable, IDisposable {
    * 而「能把任意文件读成 base64 递进渲染层」正是这道闸要防的那件事。
    */
   async readUserImageDataUrl(rawPath: string, maxBytes = 8 * 1024 * 1024): Promise<{ dataUrl: string }> {
-    const mimeType = IMAGE_MIME_BY_EXTENSION[extname(rawPath).toLowerCase()];
-    if (!mimeType) throw new Error(`Not an image path: ${rawPath}`);
+    // The kind is the file's that is read: a `.png` link to `~/.ssh/id_rsa` is the key, not an image.
     const realPath = await resolveHomeJailedPath(rawPath);
+    const mimeType = IMAGE_MIME_BY_EXTENSION[extname(realPath).toLowerCase()];
+    if (!mimeType) throw new Error(`Not an image path: ${rawPath}`);
     const stats = await stat(realPath);
     if (stats.size > maxBytes) {
       throw new Error(`Image too large (${stats.size} bytes, max ${maxBytes})`);

@@ -36,17 +36,12 @@ import { ptySessionRegistry } from '../core/pty/pty-session-registry';
  * What another computer is refused here. Every request the window answers (account-process-routes.ts) belongs to the
  * computer showing the page: its windows, dialogs, clipboard, web views, port forwards, the App views it draws and the
  * previews it serves. The page never sends those to another machine (machine-routing.ts reads the same table), so a
- * remote call to one is refused on the spot, never run on this machine's screen. Only these facts of this machine are
- * read by the pages of another computer: its version and platform, its home directory, and an image under it.
+ * remote call to one is refused on the spot, never run on this machine's screen. Two of them are this machine's, read by
+ * the pages of another computer that show its sessions: its home directory (remote-hosts-store.ts) and a picture in a
+ * message (SessionConversation.tsx, acp-attachment-image.ts). The rest of `app` is the page's own computer
+ * (`rpc.app.*` never leaves it, machine-routing.ts).
  */
-export const REMOTE_MACHINE_FACTS: ReadonlySet<string> = new Set([
-  'app.getAppVersion',
-  'app.getPlatform',
-  'app.getElectronVersion',
-  'app.getHomeDirectory',
-  // A picture in a message of a session on this machine (SessionConversation.tsx, acp-attachment-image.ts).
-  'app.readUserImageDataUrl',
-]);
+export const REMOTE_MACHINE_FACTS: ReadonlySet<string> = new Set(['app.getHomeDirectory', 'app.readUserImageDataUrl']);
 const REMOTE_DENIED_CHANNELS: ReadonlySet<string> = new Set([
   ...windowChannels(NAMESPACE_ROUTES).filter((channel) => !REMOTE_MACHINE_FACTS.has(channel)),
   // Opens an App or a link's target on this machine's screen when nobody asked from an App page (gugu-links.ts).
