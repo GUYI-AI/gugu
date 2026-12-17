@@ -541,6 +541,15 @@ async function reloadEmdashSessionNow(input: {
 }
 
 /**
+ * Puts a session's provider id back after a reload that did not take. What failed of it is said beside the reload's own
+ * failure, not in its place: two faults, both reported.
+ */
+async function restoreProviderSessionId(sessionId: string, providerSessionId: string): Promise<string> {
+  const restored = await setProviderSessionId(sessionId, providerSessionId)
+  return restored.success ? '' : `; and its session id could not be put back: ${restored.error.type}`
+}
+
+/**
  * 清回「你自己的模型(默认)」并重开之后,把会话**自报**的模型写进会话记录(#6210)。
  *
  * 默认 = harness 自己取的那个,咕咕不替它挑;它报出来了就是这条会话此刻的事实,记录跟上
@@ -550,15 +559,6 @@ async function reloadEmdashSessionNow(input: {
  * 报出来的仍是刚离开的那个平台模型 = 原生会话把平台模型带到了用户自己的凭据上 —— 响亮失败,
  * ❌ 不把它当成「自己的模型」写进记录。
  */
-/**
- * Puts a session's provider id back after a reload that did not take. What failed of it is said beside the reload's own
- * failure, not in its place: two faults, both reported.
- */
-async function restoreProviderSessionId(sessionId: string, providerSessionId: string): Promise<string> {
-  const restored = await setProviderSessionId(sessionId, providerSessionId)
-  return restored.success ? '' : `; and its session id could not be put back: ${restored.error.type}`
-}
-
 async function recordReportedDefaultModel(
   sessionId: string,
   platformBefore: SessionPlatformModel | null,
