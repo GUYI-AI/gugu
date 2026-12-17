@@ -11,7 +11,6 @@ import type { CSSProperties } from 'react'
 import { useContactsStore } from '../store/contactsContext'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
-import { Avatar } from './Avatar'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { useTranslation } from 'react-i18next'
 import { useChatStore } from '../store/chatContext'
@@ -29,7 +28,6 @@ const joinRequestLog = rendererLogger('contacts/group-join-requests')
 
 // 与请求行(容器 8 + 行 8)同一条左边线。
 const styleRowError: CSSProperties = { padding: '0 8px 8px', fontSize: 'var(--font-caption)', color: 'var(--danger-fg)' }
-const stylePlaceholderAvatar: CSSProperties = { width: 'var(--avatar-sm)', height: 'var(--avatar-sm)', borderRadius: 'var(--radius-circle)', background: 'var(--card)' }
 
 // ── Friend / Agent request item ───────────────────────────────────────────────
 
@@ -74,11 +72,8 @@ function FriendRequestItem({
   return (
     <>
       <RequestRow
-        avatar={peer ? (
-          <Avatar name={peer.display_name} avatarUrl={peer.avatar} seed={peer.id} size={phone ? 36 : "sm"} isAgent={peer.type === 'agent'} />
-        ) : (
-          <div style={stylePlaceholderAvatar} />
-        )}
+        person={peer ? { name: peer.display_name, avatarUrl: peer.avatar, seed: peer.id, isAgent: peer.type === 'agent' } : null}
+        phone={phone}
         name={resolveOrLoud(peer?.display_name, `friend-request ${direction} peer ${req.id}`)}
         sub={note ? (direction === 'sent' ? t('friendRequests.myNote', { message: note }) : note) : context}
         createdAt={req.created_at}
@@ -116,7 +111,7 @@ function FriendRequestItem({
 // @@@6418 我管理的群收到的入群申请(#858)。「谁想进哪个群」写在说明行里;有附言时附言跟在后面。
 // 同意/拒绝走 decide_group_join —— 库里会按当下事实重判(人数上限、发起人是否还在群里),
 // 被拒的原因已由 chatService 翻成产品文案(groupJoinError),这里原样展示,其余失败给通用文案。
-function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoinRequest; onDecided: () => Promise<void> }) {
+function GroupJoinRequestItem({ request, phone, onDecided }: { request: ManagedGroupJoinRequest; phone: boolean; onDecided: () => Promise<void> }) {
   const { t } = useTranslation('contacts')
   const { identitiesById } = useChatStore('identitiesById')
   const [loading, setLoading] = useState(false)
@@ -150,7 +145,8 @@ function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoi
 
   return <div data-testid="group-join-request" data-join-request-id={request.id}>
     <RequestRow
-      avatar={<Avatar name={requester?.display_name ?? ''} avatarUrl={requester?.avatar ?? null} seed={request.requester_user_id} size="sm" isAgent={request.requester_type === 'agent'} />}
+      person={{ name: requester?.display_name ?? '', avatarUrl: requester?.avatar ?? null, seed: request.requester_user_id, isAgent: request.requester_type === 'agent' }}
+      phone={phone}
       name={resolveOrLoud(requester?.display_name, `group join requester ${request.requester_user_id}`)}
       sub={note ? `${joinLine}: ${note}` : joinLine}
       createdAt={request.created_at}
@@ -229,8 +225,8 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
         onReject={() => rejectRequest(entry.request.id)}
       />
     ) })),
-    ...groupJoinRequests.map((request) => ({ key: `join:${request.id}`, created_at: request.created_at, node: <GroupJoinRequestItem request={request} onDecided={refreshGroupJoinRequests} /> })),
-    ...groupInvitations.map((invitation) => ({ key: `invitation:${invitation.id}`, created_at: invitation.created_at, node: <GroupInvitationRow invitation={invitation} /> })),
+    ...groupJoinRequests.map((request) => ({ key: `join:${request.id}`, created_at: request.created_at, node: <GroupJoinRequestItem request={request} phone={phone} onDecided={refreshGroupJoinRequests} /> })),
+    ...groupInvitations.map((invitation) => ({ key: `invitation:${invitation.id}`, created_at: invitation.created_at, node: <GroupInvitationRow invitation={invitation} phone={phone} /> })),
   ].sort(newestFirst)
 
   const failures = <>

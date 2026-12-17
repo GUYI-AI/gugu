@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NewFriendsPanel } from '../../../../apps/desktop/src/components/NewFriendsPanel'
 import { friendRequestEntries } from '../../../../apps/desktop/src/lib/requestHistory'
 import type { FriendRequest } from '../../../../packages/core/src/shared/types/contacts'
-import { clickElement, contact, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
+import { clickElement, contact, createNode, createReactHarness, displayIdentity, renderWithAppProviders } from '../../../support/testHarness'
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness() })
@@ -53,6 +53,30 @@ describe('new requests: one list by time, single column, drawer', () => {
     expect(harness.container.querySelector('[role="tab"]')).toBeNull()
     expect(names()).toEqual(['汤姆', 'Ann', 'Eve', 'Zoe 周', '鲍勃'])
   })
+
+  // Design 12-17: friend requests, join requests and invitations are one row shape. The time sits on the name's line, the
+  // actions on the second line; the right action is 同意 for all three, the left one 忽略 (friend) or 拒绝 (group);
+  // the avatar is 36 on the phone and 32 on desktop for every kind.
+  for (const [where, props, avatar] of [['desktop', {}, '32px'], ['phone', { onBack: () => {} }, '36px']] as const) {
+    it(`gives the three kinds one row shape on ${where}`, async () => {
+      const join = { id: 'join-1', chat_id: 'group-2', requester_user_id: 'p-joe', requester_type: 'human' as const, requested_by_user_id: null,
+        message: null, status: 'pending' as const, created_at: '2026-11-20T03:30:00Z', group: { id: 'group-2', name: '产品组', avatar_url: null } }
+      await renderWithAppProviders(harness, createNode(NewFriendsPanel, props), {
+        chat: { identitiesById: { 'p-joe': displayIdentity('p-joe', { display_name: 'Joe' }) } },
+        contacts: { friendRequests: friendRequestEntries(received, sent), groupInvitations: [invitation], groupJoinRequests: [join] },
+      })
+      expect(buttons(row('Zoe 周'))).toEqual(['忽略', '同意'])
+      expect(buttons(row('Eve'))).toEqual(['拒绝', '同意'])
+      expect(buttons(row('Joe'))).toEqual(['拒绝', '同意'])
+      for (const name of ['Zoe 周', 'Eve', 'Joe', '鲍勃']) {
+        const [first, second] = row(name).querySelectorAll<HTMLElement>('.gg-list-row-line')
+        expect(first.querySelector('.nfp-name')?.textContent).toBe(name)
+        expect(first.querySelector('.gg-list-row-meta')?.textContent).toMatch(/\S/)
+        expect(second.querySelector('.gg-list-row-trailing')?.textContent).toMatch(/\S/)
+        expect((row(name).querySelector('.gg-list-row-leading')?.firstElementChild as HTMLElement | null)?.style.width).toBe(avatar)
+      }
+    })
+  }
 
   it('opens the detail in the drawer with the same actions in the same order, highlights the row, and closes after deciding', async () => {
     const acceptRequest = vi.fn(async () => ({ chatId: null, name: null, kind: null, created: false }))

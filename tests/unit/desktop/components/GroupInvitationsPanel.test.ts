@@ -17,7 +17,7 @@ const invitation = {
 /** The invitation rows as 「新的请求」 lists them, one per invitation the store holds. */
 function GroupInvitationsPanel() {
   const { groupInvitations } = useContactsStore()
-  return createElement(Fragment, null, ...groupInvitations.map((invitation) => createElement(GroupInvitationRow, { key: invitation.id, invitation })))
+  return createElement(Fragment, null, ...groupInvitations.map((invitation) => createElement(GroupInvitationRow, { key: invitation.id, invitation, phone: false })))
 }
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness(); vi.clearAllMocks() })
