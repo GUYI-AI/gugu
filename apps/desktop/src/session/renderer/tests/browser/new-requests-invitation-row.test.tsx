@@ -330,7 +330,7 @@ it('lists my agents as one row per device and opens that device on its own page'
   const avatar = node.firstElementChild!.getBoundingClientRect();
   expect(avatar.left).toBeCloseTo(contentLeft, 0);
   expect(node.querySelector('[data-agent-name]')!.getBoundingClientRect().left - avatar.right).toBeCloseTo(12, 0);
-  expect(node.parentElement!.getBoundingClientRect().height).toBeCloseTo(48, 0);
+  expect(node.closest('[data-testid=agent-family] > div')!.getBoundingClientRect().height).toBeCloseTo(48, 0);
   await capture('partners-device-page');
   await page.elementLocator(device).getByRole('button', { name: i18n.t('contacts:common.back') }).click();
   await until('Back returns to Partners', () => !document.querySelector('[data-partner-page=device]'));
