@@ -431,6 +431,7 @@ it('keeps the three already-loaded stills visible on every frame of a streaming 
   // no longer cached) shows its character. Never neither, never both.
   const wrong = frames.filter(frame => frame.glyphs.some(glyph => glyph.decoded ? glyph.fallback || !glyph.visible : !glyph.fallback))
   expect(wrong.map(frame => frame.frame)).toEqual([])
+  expect(frames.some(frame => frame.glyphs.every(glyph => glyph.decoded))).toBe(true)
 })
 
 it('does not add a decorative standalone emoji image to the real rich clipboard', async () => {
