@@ -294,7 +294,7 @@ it('opening the new task model list refreshes the directory without re-probing t
   expect(fixture.models.mock.calls).toEqual([[fixture.device.device_id, 'codex', null, null]])
   expect(document.querySelector(`[data-option-id="${nativeModel}"]`)?.getAttribute('aria-checked')).toBe('true')
 })
-it('New task shares the expression tray and the attachment sheet', async () => {
+it('New task shares the one tray: expressions and attachments take the keyboard\'s place in turn', async () => {
   await mount('light')
   const box = (testId: string) => { const rect = host!.querySelector(`[data-testid="${testId}"]`)!.getBoundingClientRect(); return [Math.round(rect.width), Math.round(rect.height)] }
   expect([box('chat-composer-expressions'), box('chat-composer-attach-menu')]).toEqual([[44, 40], [44, 40]])
@@ -305,7 +305,8 @@ it('New task shares the expression tray and the attachment sheet', async () => {
   await page.getByTestId('chat-composer-attach-menu').click()
   const sheet = page.getByTestId('chat-composer-attach-panel')
   await expect.element(sheet).toBeVisible()
-  expect(panel()).toBeNull()
+  expect(panel()?.contains(sheet.element()), 'the attachments replace the expressions in the same tray').toBe(true)
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
   expect(['photos', 'camera', 'file'].map(entry => !!sheet.element().querySelector(`[data-testid="chat-composer-attach-${entry}"]`))).toEqual([true, true, true])
 })
 it('C F45–46: new-agent sheets use the measured phone viewport and existing choices', async () => {
@@ -374,12 +375,9 @@ it('a recent photo on the New agent page is ticked exactly while its file is in 
   await page.elementLocator(photo()!).click(); await ticked(false, 0, 'unticked: out of the draft')
   expect(draft()).toEqual([])
   await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked again')
-  await page.getByTestId('chat-composer-attach-panel-close').click()
   await page.elementLocator(host!.querySelector<HTMLElement>('[data-slot="composer-attachment-remove"]')!).click()
-  await page.getByTestId('chat-composer-attach-menu').click()
   await ticked(false, 0, 'its chip removed: the tick goes with it')
   await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked once more, to edit')
-  await page.getByTestId('chat-composer-attach-panel-close').click()
   const opened = vi.fn<(item: ImageViewerItem) => void>()
   const unregister = registerImageViewerHost(({ items, index }) => opened(items[index]!))
   try {
@@ -387,12 +385,10 @@ it('a recent photo on the New agent page is ticked exactly while its file is in 
     await opened.mock.lastCall![0].replace!(new File(['edited bytes'], 'edited.png', { type: 'image/png' }), '')
   } finally { unregister() }
   await until('the edit is in the draft', () => draft()[0]?.name === 'edited.png')
-  await page.getByTestId('chat-composer-attach-menu').click()
   await ticked(true, 1, 'edited: still ticked')
   await page.elementLocator(photo()!).click(); await ticked(false, 0, 'the edit taken back by its tile, with no original left behind')
   expect(draft()).toEqual([])
   await page.elementLocator(photo()!).click(); await ticked(true, 1, 'a fresh pick of the same photo')
-  await page.getByTestId('chat-composer-attach-panel-close').click()
   const sent = draft()[0]!
   expect(sent).toBe(await fixture.photo.mock.results.at(-1)!.value)
   await send()
@@ -407,7 +403,7 @@ it.each(['light', 'dark'] as const)('%s: New task opens its picker without a dra
   expect(host!.querySelector('[data-testid="phone-attachment-menu"]')).toBeNull()
   expect(host!.querySelector('[contenteditable]')?.textContent).toBe('')
   const picker = host!.querySelector<HTMLInputElement>('input[type="file"]')!, click = vi.spyOn(picker, 'click').mockImplementation(() => {})
-  // The shared sheet: photos, camera and File, and File is this page's own picker.
+  // The chat's one tray: photos, camera and File, and File is this page's own picker.
   await page.elementLocator(attach).click(); await page.getByTestId('chat-composer-attach-file').click(); expect(click).toHaveBeenCalledTimes(1)
   await page.screenshot({ path: `__screenshots__/owner-phone-regression/A-${theme}-create-empty.png` })
   const file = new File(['original bytes'], 'original.txt', { type: 'text/plain' })

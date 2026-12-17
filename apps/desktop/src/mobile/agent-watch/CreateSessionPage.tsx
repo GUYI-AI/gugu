@@ -60,6 +60,7 @@ import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
 import { AgentCreationBody } from '@renderer/features/sessions/agent-creation-body'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
+import '../../components/session-watch/phone-conversation.css'
 import {
   createBlocker,
   createModelNeedsSignIn,

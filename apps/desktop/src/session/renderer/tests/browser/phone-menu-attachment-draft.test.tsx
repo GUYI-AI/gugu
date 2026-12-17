@@ -166,7 +166,7 @@ it('offers Original with the selected photos only and applies it to the whole se
   const original = page.getByTestId('chat-composer-original')
   await page.getByTestId('chat-composer-attach-menu').click()
   await expect.element(original).not.toBeInTheDocument()
-  await page.getByTestId('chat-composer-attach-panel-close').click()
+  await page.getByTestId('chat-composer-attach-menu').click()
   const photo = await cameraFixture()
   const input = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
   await act(async () => {
