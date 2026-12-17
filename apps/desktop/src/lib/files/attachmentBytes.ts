@@ -19,6 +19,9 @@ import { MAX_STICKER_BYTES } from '../stickers/stickerLimits'
 
 const log = rendererLogger('attachment-bytes')
 
+/** The reader a source names (an agent's own send in its task timeline), else the signed-in person. */
+const readerOf = (source: AttachmentSource) => fileReader(source.kind === 'message' ? source.as : null)
+
 /**
  * `showFirst`: the bytes before the read acknowledgement, for a reader that can take them down. `progress`: how far they have
  * come. `lastKnown`: the revision the caller already holds (the resolver's).
@@ -27,7 +30,7 @@ export async function resolveAttachment(source: AttachmentSource, { exactSticker
   showFirst?: true; progress?: FileProgress; lastKnown?: FileRevision; exactStickerSha?: string
 } = {}) {
   const ref = attachmentFileRef(source)
-  const file = ref ? await resolveFile(ref, fileReader(), { signal: fileReadSignal(), ...options }) : { status: 'gone' as const, sha256: null }
+  const file = ref ? await resolveFile(ref, readerOf(source), { signal: fileReadSignal(), ...options }) : { status: 'gone' as const, sha256: null }
   if (file.status === 'ready') {
     if (exactStickerSha && (exactStickerSha !== file.revision.sha256 || file.revision.size_bytes > MAX_STICKER_BYTES)) {
       await file.dispose()
@@ -108,7 +111,7 @@ export async function attachmentMetadata(source: AttachmentSource): Promise<File
 
 async function attachmentPreview(source: AttachmentSource, metadata?: FileMetadata) {
   const ref = attachmentFileRef(source)
-  return ref ? resolveFile(ref, fileReader(), { purpose: 'preview', metadata, signal: fileReadSignal() }) : { status: 'gone' as const, sha256: null }
+  return ref ? resolveFile(ref, readerOf(source), { purpose: 'preview', metadata, signal: fileReadSignal() }) : { status: 'gone' as const, sha256: null }
 }
 
 /**
@@ -149,7 +152,7 @@ export type AttachmentVariant = 'full' | 'thumb'
 
 /** 一个附件来源的身份(effect 的依赖):每次渲染重新解析出来的对象不同,身份相同。 */
 export function sourceKeyOf(source: AttachmentSource): string {
-  return source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}` : source.kind === 'message' ? `msg:${source.messageId}` : source.kind === 'attachment' ? `attachment:${source.attachmentId}` : source.kind === 'session-file' ? `session-file:${JSON.stringify([source.sessionId, source.path, source.sha256])}` : 'gone'
+  return source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}` : source.kind === 'message' ? `msg:${source.messageId}${source.as ? `:as:${source.as}` : ''}` : source.kind === 'attachment' ? `attachment:${source.attachmentId}` : source.kind === 'session-file' ? `session-file:${JSON.stringify([source.sessionId, source.path, source.sha256])}` : 'gone'
 }
 
 /** `acknowledged`: only for 'shown' — the bytes came before the server acknowledged the read; rejecting means take them down. */
@@ -624,7 +627,7 @@ async function savedByMain(source: AttachmentSource, fileName: string, open?: { 
   // @@@local-first: bytes already known are saved from this machine; only what is not here is asked for. A folder file is
   // written over: the server says what it is now.
   const known = source.kind === 'item' ? null : await knownFile(source)
-  const saved = ref ? await nativeDownload(ref, fileName, known?.sha256, open).catch((error: unknown) => { if (error instanceof MissingFileObjectError) throw new Error('missing'); throw error }) : null
+  const saved = ref ? await nativeDownload(ref, readerOf(source), fileName, known?.sha256, open).catch((error: unknown) => { if (error instanceof MissingFileObjectError) throw new Error('missing'); throw error }) : null
   if (!saved) return false
   if ('status' in saved) throw new Error(saved.status === 'failed' ? 'unsent' : saved.status)
   if (saved.revision) await rememberFile(source, saved.revision, true).catch((error: unknown) => log.warn({ error }, 'file not remembered'))

@@ -24,7 +24,7 @@ export interface CredentialProxyOptions {
   refresh?: (rejected: string) => Promise<string>
   credentialHeaders?: (token: string) => Record<string, string>
   maxRequestBytes?: number
-  /** Rewrites the buffered request body once, before the first send (a replay reuses the result). */
+  /** Rewrites the whole request body once, before the first send (a replay reuses the result). Only a rewrite reads it whole. */
   body?: (raw: Buffer<ArrayBuffer>) => Buffer<ArrayBuffer>
   refreshForbidden?: boolean
   refusal?: (status: number, retried: boolean) => Promise<{ code: string; reason_code?: string; message: string } | null>
@@ -33,7 +33,7 @@ export interface CredentialProxyOptions {
   streamTiming?: (timing: PlatformStreamTiming) => void
   httpError?: (diagnostic: PlatformHttpErrorDiagnostic) => void
   /**
-   * Reads the buffered body once: a request another connection serves (the Auto mode reviewer the user picked on
+   * Reads the whole body once: a request another connection serves (the Auto mode reviewer the user picked on
    * their own connection) goes there instead — its upstream, key and headers, its body — with no refresh or refusal
    * handling of this proxy's own credential. Null = this proxy's own upstream.
    */
@@ -93,25 +93,85 @@ function upstreamHeaders(headers: IncomingHttpHeaders, options: CredentialProxyO
   return result
 }
 
+class RequestTooLarge extends Error {}
+
+/**
+ * The harness request body, sent on as it arrives. Its chunks are kept, not joined, for the one 401 replay; each send
+ * streams the kept chunks and then reads on from the harness. Reads are serialized, so a cancelled first send and its
+ * replay never interleave.
+ */
+class RequestBody {
+  private readonly kept: Buffer[] = []
+  private bytes = 0
+  private ended: boolean
+  /** The harness sent more than the limit; the request goes no further. */
+  tooLarge = false
+  private reading: Promise<void> = Promise.resolve()
+  private readonly source: AsyncIterator<Buffer | string>
+
+  constructor(request: IncomingMessage, private readonly limit: number | undefined) {
+    // A request with neither length nor chunked encoding has no body (GET); fetch refuses one there.
+    const length = request.headers['content-length']
+    this.ended = request.headers['transfer-encoding'] === undefined && (length === undefined || length === '0')
+    this.source = request[Symbol.asyncIterator]()
+  }
+
+  get empty(): boolean { return this.ended && this.kept.length === 0 }
+
+  private readOne(): Promise<void> {
+    this.reading = this.reading.then(async () => {
+      if (this.ended) return
+      const next = await this.source.next()
+      if (next.done) { this.ended = true; return }
+      const chunk = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value)
+      this.bytes += chunk.length
+      if (this.limit !== undefined && this.bytes > this.limit) { this.tooLarge = true; throw new RequestTooLarge() }
+      this.kept.push(chunk)
+    })
+    return this.reading
+  }
+
+  /** The whole body, read before anything is sent: only a rewrite needs it. */
+  async whole(): Promise<Buffer<ArrayBuffer>> {
+    while (!this.ended) await this.readOne()
+    return Buffer.concat(this.kept)
+  }
+
+  replace(body: Buffer): void { this.kept.splice(0, this.kept.length, body) }
+
+  stream(): ReadableStream<Uint8Array> {
+    let index = 0
+    return new ReadableStream<Uint8Array>({
+      pull: async (controller) => {
+        while (index >= this.kept.length && !this.ended) await this.readOne()
+        if (index < this.kept.length) controller.enqueue(this.kept[index++])
+        else controller.close()
+      },
+    }, { highWaterMark: 0 })
+  }
+}
+
 /**
  * Forwards one harness request to the gateway through egress, using the installed host's proxy and trust policy.
- * Replay only an unaccepted 401, once. Request bytes are retained; response SSE is never buffered.
+ * The request body streams through and is read whole only to rewrite it (divert, body). Replay only an unaccepted
+ * 401, once, from the kept request chunks; response SSE is never buffered.
  */
 export async function proxyPlatformCredentialRequest(
   request: IncomingMessage, response: ServerResponse, proxyOptions: CredentialProxyOptions,
 ): Promise<void> {
   let options = proxyOptions
-  const chunks: Buffer[] = []
-  let bytes = 0
-  for await (const chunk of request) {
-    bytes += chunk.length
-    if (options.maxRequestBytes !== undefined && bytes > options.maxRequestBytes) { response.writeHead(413).end(); return }
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+  const body = new RequestBody(request, options.maxRequestBytes)
+  try {
+    if (options.divert) {
+      const diverted = await options.divert(await body.whole())
+      if (diverted) options = { localOnlyHeaders: options.localOnlyHeaders, warn: options.warn, ...diverted }
+    }
+    if (options.body) body.replace(options.body(await body.whole()))
+  } catch (error) {
+    if (!(error instanceof RequestTooLarge)) throw error
+    response.writeHead(413).end()
+    return
   }
-  const raw = Buffer.concat(chunks)
-  const diverted = options.divert ? await options.divert(raw) : null
-  if (diverted) options = { localOnlyHeaders: options.localOnlyHeaders, warn: options.warn, ...diverted }
-  const body = options.body ? options.body(raw) : raw
   let upstreamAbort: AbortController | undefined
   let harnessGone = response.destroyed
   let gatewayCut = false
@@ -130,13 +190,22 @@ export async function proxyPlatformCredentialRequest(
       upstreamResponse = await egress.fetch(options.upstream(), {
         method: request.method,
         headers: upstreamHeaders(request.headers, options, token),
-        body: body.length ? body : undefined,
+        body: body.empty ? undefined : body.stream(),
+        duplex: 'half', // A streamed request body.
+        // A 401 is this relay's to answer (refresh, then replay). With credentials included, fetch handles a 401 itself
+        // and fails a streamed body ("expected non-null body source"); our credential headers are explicit either way.
+        credentials: 'omit',
         signal: abort.signal,
         redirect: 'error', // A gateway redirect is unexpected; never follow it with platform credentials.
         timeoutMs: 0, // Model inference may legitimately take longer than an ordinary REST request.
-      })
+      } as RequestInit & { timeoutMs: number })
     } catch (error) {
       if (harnessGone) return
+      if (body.tooLarge) {
+        if (!response.headersSent) response.writeHead(413).end()
+        else response.destroy()
+        return
+      }
       options.warn({ kind: 'connection', code: error instanceof EgressError ? error.kind : undefined, headerNames: Object.keys(request.headers).sort() })
       if (!response.headersSent) {
         response.writeHead(502, { 'content-type': 'application/json' })
@@ -171,6 +240,7 @@ export async function proxyPlatformCredentialRequest(
     if ((status === 401 || (status === 403 && options.refreshForbidden)) && !retried && options.refresh) {
       // No inference was accepted and no response headers/bytes have reached the harness.
       void upstreamResponse.body?.cancel().catch(() => {})
+      abort.abort() // The replay sends the body again from its kept chunks; this send stops reading it.
       let next: string
       try {
         next = await options.refresh(token)

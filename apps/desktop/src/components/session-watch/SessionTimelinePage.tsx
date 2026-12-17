@@ -24,7 +24,6 @@ import { useBackLayer } from '@/components/ui/sheetStack'
 import { AgentWatchScreen } from './AgentWatchChrome'
 import { SessionConversation } from './SessionConversation'
 import { enqueueSessionInput, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
-import { sessionInputBaseline } from '@/lib/pendingSessionInput'
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue'
 import { SessionAvatar } from './StatusGlyph'
 import { DeviceOfflineHelp } from '@/components/connection/DeviceOfflineHelp'
@@ -166,7 +165,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     // decides by the agent's timing).
     await enqueueSessionInput({ deviceId: device.device_id, sessionId: session.conversationId, text, queued: false,
       ...(foregroundWorking ? { steerIfBusy: true as const } : {}),
-      ...sessionInputBaseline(conversation.turns), ...(annotations?.length ? { annotations } : {}) })
+      ...(annotations?.length ? { annotations } : {}) })
   }
   // Identified agents share the group/avatar reading; transport only governs timeline access.
   const shownStatus = useShownAgentStatus()

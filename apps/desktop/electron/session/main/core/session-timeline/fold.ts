@@ -49,11 +49,13 @@ export type OpenedFold = {
 };
 
 /** A session's two sources, opened anew each time the fold reads them from the start. */
-function foldSources(request: FoldRequest, live: boolean, readBounds?: ReadBounds): () => { source: SessionRecordSource; journal: SessionRecordSource | null } {
+function foldSources(request: FoldRequest, live: boolean, readBounds?: ReadBounds, warn?: (message: string) => void): () => { source: SessionRecordSource; journal: SessionRecordSource | null } {
   const own = request.locator ?? request.journal;
   if (!own) throw new Error(`session ${request.sessionId}: neither a record nor a journal to read`);
   // A fold that is not live reads once and lets go: its readers start no poll or watch after their read.
-  const reading = { ...(live ? {} : { tailDriver: 'external' as const }), ...(readBounds ? { readBounds } : {}) };
+  const reading = { ...(live ? {} : { tailDriver: 'external' as const }), ...(readBounds ? { readBounds } : {}),
+    // What a source reports (`RecordSourceWarn`: a line it skipped, a folder watch that failed) reaches the host's log.
+    ...(warn ? { warn: (message: string, detail?: Record<string, unknown>) => warn(detail ? `${message} ${JSON.stringify(detail)}` : message) } : {}) };
   return () => ({
     source: request.locator ? createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, ...reading }) : emptyRecordSource(own),
     // The host that writes the journal says when it did (`onJournalWritten`): the fold reads it on when asked to catch up.
@@ -80,7 +82,7 @@ export async function openFold(request: FoldRequest, options: {
   /** Both sources read only as far as these bounds say (`ReadBounds`): for folds compared with each other. */
   readBounds?: ReadBounds;
 }): Promise<OpenedFold> {
-  const sources = foldSources(request, options.live, options.readBounds);
+  const sources = foldSources(request, options.live, options.readBounds, options.warn);
   const startedAt = Date.now();
   // A checkpoint that was there and not gone on from: this open reads both sources from the start, and says when it is done.
   let notResumed = false;
