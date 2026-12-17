@@ -120,6 +120,8 @@ export async function openFold(request: FoldRequest, options: {
     options.warn?.(`checkpoint not resumed, the record was read whole: generation ${checkpoint.stored.generation}`
       + ` (${checkpoint.stored.count} stored turns)${failure ? `: ${failure}` : ''}`);
   }
+  // A record looked for and not found: the fold went on from the journal alone, which is all it shows. Said as it is.
+  if (fold.recordAbsentFrom !== null) options.warn?.(`record not found, folded from the journal alone: looked in ${fold.recordAbsentFrom}`);
   // @@@read-from-start-done - the end of the read a "checkpoint not resumed" began, said at the same level: how long it
   // took and how much it read. The record file's size is what is on disk now; the characters are what both sources gave.
   if (notResumed) {
@@ -129,7 +131,7 @@ export async function openFold(request: FoldRequest, options: {
   let written = checkpoint && fold.generation === checkpoint.stored.generation ? said(checkpoint) : null;
   let writing: Promise<string | null> = Promise.resolve(null);
   const write = () => writing = writing.then(() => withCheckpointWrite(request.checkpoint, async () => {
-    const next = await fold.checkpoint();
+    const next = await fold.checkpointOrWithheld();
     if ('withheld' in next) return next.withheld;
     if (said(next) === written) return null;
     await publishCheckpoint(request.checkpoint, next);

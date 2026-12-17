@@ -601,16 +601,27 @@ export class TurnFold {
     await this.journalSource?.catchUp?.();
   }
 
+  /** Where the record was looked for when this fold went on without it (`recordAbsent`); null: it has its record. */
+  get recordAbsentFrom(): string | null {
+    return this.recordAbsent ? this.place.path ?? '' : null;
+  }
+
   /** Characters of the record and journal this fold has read (`onEntries` size), from wherever it started. */
   get readChars(): number {
     return this.readTotal;
+  }
+
+  /** The checkpoint of this fold as it stands; null when there is none now (`checkpointOrWithheld` says why). */
+  async checkpoint(): Promise<FoldCheckpoint | null> {
+    const taken = await this.checkpointOrWithheld();
+    return 'withheld' in taken ? null : taken;
   }
 
   /**
    * The checkpoint of this fold as it stands, or why there is none now (`withheld`): a fold that writes none is read
    * from the start the next time, so its reason is said, never dropped.
    */
-  async checkpoint(): Promise<FoldCheckpoint | CheckpointWithheld> {
+  async checkpointOrWithheld(): Promise<FoldCheckpoint | CheckpointWithheld> {
     if (this.disposed) return { withheld: 'the fold was disposed' };
     if (this.restarting) return { withheld: 'a source started over and is being read again' };
     const reading = this.record.resumePoint?.();

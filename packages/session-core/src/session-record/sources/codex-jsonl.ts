@@ -89,8 +89,10 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     resolve: () => options?.readMode === 'snapshot' || nativeChild ? resolveRolloutFile(locator, options?.readMode === 'snapshot') : resolveLiveRollout(locator),
     watch: (failed) => new CodexRecordEvents({ ...locator, roots: threadRoots(locator) }, failed),
     continuesElsewhere: true,
-    // A child's record is named by a line already written in its parent's: one that is missing is a failure.
-    ...(nativeChild ? {} : { awaitsRecord: true as const }),
+    // A child's record is named by a line already written in its parent's: one that is missing is a failure. A read to
+    // now that stops (`tailDriver: 'external'`, the index's fold) waits for nothing: a rollout that is nowhere is missing
+    // there, and its fold says so (folds without it, or fails as not found) instead of writing no checkpoint, every time.
+    ...(nativeChild || options?.tailDriver === 'external' ? {} : { awaitsRecord: true as const }),
     prefixes: (path) => rolloutPrefixes(locator, path),
     initial: () => initialOrdinals(),
     node: codexRecordNode,
