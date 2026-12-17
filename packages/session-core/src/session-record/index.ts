@@ -11,7 +11,7 @@ export { readNativeInputTail, type NativeInputTail } from './native-input-eviden
 export { identityKeys } from './runtime-turn';
 export { slimTurn } from './slim-turn';
 export { journalV2Name, readJournalPrefix, type JournalLine } from './sources/gugu-journal';
-export type { ReadBounds } from './sources/tail-reader';
+export { ReadBounds } from './sources/tail-reader';
 export { JOURNAL_V2, decodeJournalTurn, encodeJournalTurn, type JournalTurnBody, type JournalV2Line } from './journal-v2';
 export { emptyRecordSource } from './journal-turns';
 

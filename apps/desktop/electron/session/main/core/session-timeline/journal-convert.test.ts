@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import type { JournalV2Line, SessionRecordLocator } from '@gugu/session-core/session-record';
+import { ReadBounds, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
 
 const mocks = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData } }));
@@ -69,7 +69,7 @@ it('converts a v1 journal to references into the record, checks it folds the sam
   const before = await read(request());
   const conversion = (await journal.journalConversion('S'))!;
   expect(conversion).toMatchObject({ v1: join(dir(), 'S.jsonl'), base: join(dir(), 'S.v2base.jsonl') });
-  await convertJournal(request(), conversion, { readBounds: new Map() });
+  await convertJournal(request(), conversion, { readBounds: new ReadBounds() });
   const base = (await readFile(conversion.base, 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as Extract<JournalV2Line, { k: 'turn' }>);
   // What the record holds is referred to; the turn no record holds stays whole.
   expect(base.some((line) => line.turn.items.some((element) => 'r' in element))).toBe(true);
@@ -81,7 +81,7 @@ it('converts a v1 journal to references into the record, checks it folds the sam
   // Converted again (a host stopped halfway): the same bytes.
   const first = await readFile(conversion.base);
   await writeFile(`${conversion.base}.part`, 'left by a stopped host');
-  const bounds = new Map<string, number>();
+  const bounds = new ReadBounds();
   await convertJournal(request(), conversion, { readBounds: bounds });
   expect(await readFile(conversion.base)).toEqual(first);
 
@@ -92,7 +92,7 @@ it('converts a v1 journal to references into the record, checks it folds the sam
   await journal.appendJournalTurn('S', later);
   expect(await verifyConversion(request(), conversion, { readBounds: bounds })).toEqual({ same: true });
   // Unbounded, the same check sees the new turn as a difference.
-  expect((await verifyConversion(request(), conversion, { readBounds: new Map() })).same).toBe(false);
+  expect((await verifyConversion(request(), conversion, { readBounds: new ReadBounds() })).same).toBe(false);
   // D3: never deleted before the journal goes on from the checked conversion.
   await expect(journal.deleteV1('S')).rejects.toThrow('the v1 file is kept');
   expect(await journal.switchToBase('S', conversion)).toBe(true);
@@ -113,7 +113,7 @@ it('converts a v1 journal to references into the record, checks it folds the sam
 it('keeps the v1 file, and does not try again, when the conversion folds differently', async () => {
   await writeV1();
   const conversion = (await journal.journalConversion('S'))!;
-  const bounds = new Map<string, number>();
+  const bounds = new ReadBounds();
   await convertJournal(request(), conversion, { readBounds: bounds });
   // A conversion that lost a turn.
   const kept = (await readFile(conversion.base, 'utf8')).trim().split('\n').slice(1);

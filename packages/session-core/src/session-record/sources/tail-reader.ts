@@ -40,10 +40,31 @@ export type TailResume = {
 };
 
 /**
- * How far each file is read, by path: the first reader of a file fixes it at the file's length then, and every reader
- * given the same bounds reads it that far and no further. Two folds of one session read alike however it grows meanwhile.
+ * How far each file is read, by path, and which files a directory scan finds: the first reader of a file fixes it at
+ * the file's length then, and the first scan fixes what it found; every reader given the same bounds reads that far and
+ * finds those files, no more. Two folds of one session read alike however it grows meanwhile. Keyed by path, not by
+ * file: a file replaced in between is read to the bound of the one it replaced.
  */
-export type ReadBounds = Map<string, number>;
+export class ReadBounds {
+  private readonly sizes = new Map<string, number>();
+  private readonly scans = new Map<string, readonly string[]>();
+
+  /** How far `path` is read, its length now being `size`. */
+  size(path: string, size: number): number {
+    const fixed = this.sizes.get(path);
+    if (fixed === undefined) { this.sizes.set(path, size); return size; }
+    return Math.min(fixed, size);
+  }
+
+  /** What the scan named `key` finds: `scan()` the first time, then the same paths (each one's length fixed by it). */
+  async found(key: string, scan: () => Promise<readonly string[]>): Promise<readonly string[]> {
+    const fixed = this.scans.get(key);
+    if (fixed) return fixed;
+    const paths = await scan();
+    this.scans.set(key, paths);
+    return paths;
+  }
+}
 
 export class TailReader {
   private offset = 0;
@@ -111,10 +132,7 @@ export class TailReader {
   /** 换一份文件（claude 的分叉串联会把尾读交接到链条最后一份上）。 */
   /** The length read to: the file's, or the one its bounds fixed (`ReadBounds`). */
   private bounded(size: number): number {
-    if (!this.bounds) return size;
-    const fixed = this.bounds.get(this.path);
-    if (fixed === undefined) { this.bounds.set(this.path, size); return size; }
-    return Math.min(fixed, size);
+    return this.bounds ? this.bounds.size(this.path, size) : size;
   }
 
   retarget(path: string): void {

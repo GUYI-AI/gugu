@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { resolveParentPort } from '@gugu/session-wire/util/process-runtime';
 import type { TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
-import type { FoldChange, TurnFold } from '@gugu/session-core/session-record';
+import { ReadBounds, type FoldChange, type TurnFold } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import { prepareFoldReceipts } from '../sessions/native-prompt-receipt-keys';
 import { openFold, type FoldRequest, type OpenedFold } from './fold';
@@ -117,7 +117,7 @@ async function foldOnce(id: number, request: FoldRequest): Promise<void> {
 async function convertOnce(id: number, request: FoldRequest, conversion: Conversion): Promise<void> {
   try {
     // One set of bounds for both: the check folds the session's files exactly as far as the conversion did.
-    const options = { receipts: receipts(request.sessionId), warn: warnFor(request), readBounds: new Map<string, number>() };
+    const options = { receipts: receipts(request.sessionId), warn: warnFor(request), readBounds: new ReadBounds() };
     await convertJournal(request, conversion, options);
     send({ id, result: await verifyConversion(request, conversion, options) });
   } catch (error) {
