@@ -49,7 +49,7 @@ export function PhoneChatPage({ mobile, shown, covered = false, enabled, desktop
     </div>
     {/* @@@page-layers - On a phone the page is retained when left, not unmounted: what it opens (cards, menus, sheets) is
         drawn in this layer, hidden and shown with the page instead of staying over the list. It sits beside the page, not in
-        it: the page is its own stacking context, which would lift the notice stack (--z-notice) over the page's sheets. */}
+        it: the page is its own stacking context, which would lift the persistent notice deck over the page's sheets. */}
     {mobile && <div ref={setLayers} data-phone-chat-layers="" style={visible ? PAGE_LAYERS_STYLE : RETAINED_SURFACE_HIDDEN_STYLE} />}
   </>
 }
