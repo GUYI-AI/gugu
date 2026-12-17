@@ -14,11 +14,6 @@ export function releaseRestore(chatId: string, item: PanelItem): void {
   restores.delete(restoreKey(chatId, item));
 }
 
-/** Restores held now (registry check: back to what it was once their tabs are gone). */
-export function heldRestoreCount(): number {
-  return restores.size + closing.size;
-}
-
 // Capture the visible page at the close request. A moving pane keeps the tab until it lands.
 const closing = new Map<string, () => void>();
 

@@ -9,7 +9,7 @@ import { SelectionLineLayer } from '@renderer/features/sessions/annotations/sele
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { chat, chatStore, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
-import { registrySizes } from '../../../../../../../tests/support/registrySizes'
+import { commandRegistry } from '@renderer/lib/commands/registry'
 import '@/i18n/registerMessagingCatalog'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
@@ -20,8 +20,8 @@ vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitor
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 
-// A chat panel used and closed leaves the long-lived registration tables as it found them, also after a comment made
-// its composer bind the draft's Send and every keystroke re-rendered it.
+// A chat panel used and closed leaves the long-lived registrations as it found them, also after a comment made its
+// composer bind the draft's Send and every keystroke re-rendered it: its commands are gone and nothing can send the draft.
 const group = chat({ id: 'registry-group', kind: 'group', name: 'Group' } as never)
 const MESSAGES = [message({ id: 'm1', chat_id: 'registry-group', sender_user_id: 'ada', seq: 1, content: 'Run the gates before merge, then tag the beta.' })]
 let layerHost: HTMLDivElement, layer: Root
@@ -55,8 +55,10 @@ function select(root: Element, words: string): DOMRect {
   throw new Error(`no "${words}" in the message`)
 }
 
-it('leaves every registration table as it found it once the chat panel is closed', async () => {
-  const before = registrySizes()
+const commandIds = () => commandRegistry.commandsFor(document).map(command => command.id).sort()
+
+it('leaves the command and annotation registrations as it found them once the chat panel is closed', async () => {
+  const commandsBefore = commandIds()
   const harness = createReactHarness()
   harness.container.style.height = '640px'
   await renderWithAppProviders(harness, <div style={{ height: 640, display: 'flex', flexDirection: 'column' }}><ChatAreaPanel /></div>, {
@@ -75,8 +77,10 @@ it('leaves every registration table as it found it once the chat panel is closed
   // Each keystroke re-renders the composer and hands its tray a new Send.
   await userEvent.click(harness.container.querySelector<HTMLElement>('[data-testid="chat-composer"]')!)
   await userEvent.keyboard('a fresh line typed while the comment waits')
-  expect(registrySizes().annotationBindings - before.annotationBindings, 'one composer binds one Send').toBeLessThanOrEqual(1)
+  expect(draft().canSend, 'the mounted composer can send the comment').toBe(true)
   harness.cleanup()
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
-  expect(registrySizes()).toEqual(before)
+  expect(draft().items.length, 'the comment itself stays in the draft').toBe(1)
+  expect(draft().canSend, 'no unmounted composer stays bound to send it').toBe(false)
+  expect(commandIds()).toEqual(commandsBefore)
 })

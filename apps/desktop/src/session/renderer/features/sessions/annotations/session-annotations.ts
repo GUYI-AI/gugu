@@ -117,9 +117,6 @@ export class SessionAnnotations {
     return action(() => { this.senders = this.senders.filter(current => current !== sender); });
   }
 
-  /** Callbacks bound now (registry check: back to what it was once the binders unmount). */
-  get boundCount(): number { return this.senders.length + this.removers.length; }
-
   get canSend(): boolean { return this.senders.length > 0 && this.items.length > 0; }
   send(): void { this.senders.at(-1)?.(); }
 }
@@ -137,12 +134,6 @@ export const sessionAnnotations = {
     let draft = drafts.get(key);
     if (!draft) { draft = new SessionAnnotations(); drafts.set(key, draft); }
     return draft;
-  },
-  /** Callbacks bound across every draft now (registry check). */
-  boundCount(): number {
-    let n = 0;
-    for (const draft of drafts.values()) n += draft.boundCount;
-    return n;
   },
   forSession(sessionId: string): SessionAnnotations {
     return this.forConversation({ kind: 'session', sessionId });

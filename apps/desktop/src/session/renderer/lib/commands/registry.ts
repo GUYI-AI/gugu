@@ -32,11 +32,6 @@ export class CommandRegistry {
     return () => { this.providers.delete(provider); };
   }
 
-  /** Providers registered now (registry check: back to what it was once their components unmount). */
-  get providerCount(): number {
-    return this.providers.size;
-  }
-
   get shortcutsPaused(): boolean {
     return this.pauses > 0;
   }
