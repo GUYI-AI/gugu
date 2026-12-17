@@ -386,7 +386,7 @@ it('keeps the copyable addressing name raw while the sidebar row shows the namin
   const clipboard = stubClipboard()
   registry.loaded.set('conv-1', { providerId: 'codex', title: 'Codex 5', createdAt })
   try {
-    sidebarIdentityCard.leave('conv-1', null)
+    sidebarIdentityCard.leave('conv-1', 'mouse', null)
     await userEvent.hover(park())
     mount()
     await mounted()

@@ -45,7 +45,7 @@ it('opens only after the pointer rests the full delay', () => {
 it('sweeping past a row before the delay opens nothing', () => {
   card.enter('a', 'mouse')
   vi.advanceTimersByTime(200)
-  card.leave('a', rowB)
+  card.leave('a', 'mouse', rowB)
   card.enter('b', 'mouse')
   vi.advanceTimersByTime(200)
   expect(card.activeKey, 'b waits its own full delay').toBeNull()
@@ -55,7 +55,7 @@ it('sweeping past a row before the delay opens nothing', () => {
 
 it('with a card open, the next row of the list takes it at once', () => {
   card.open('a')
-  card.leave('a', rowB)
+  card.leave('a', 'mouse', rowB)
   expect(card.activeKey, 'stepping onto another row of the list keeps the card until that row takes it').toBe('a')
   card.enter('b', 'mouse')
   expect(card.activeKey).toBe('b')
@@ -64,16 +64,16 @@ it('with a card open, the next row of the list takes it at once', () => {
 
 it('leaving closes at once, unless the pointer goes into the card or onto a row of the same list', () => {
   card.open('a')
-  card.leave('a', popup)
+  card.leave('a', 'mouse', popup)
   expect(card.activeKey, 'into the card').toBe('a')
-  card.leave('a', rowA)
+  card.leave('a', 'mouse', rowA)
   expect(card.activeKey, 'back from the card to the row').toBe('a')
-  card.leave('a', elsewhere)
+  card.leave('a', 'mouse', elsewhere)
   expect(card.activeKey, "another list's row is not this list").toBeNull()
   expect(vi.getTimerCount(), 'no grace timer').toBe(0)
 
   card.open('a')
-  card.leave('a', null)
+  card.leave('a', 'mouse', null)
   expect(card.activeKey, 'out of the window').toBeNull()
 })
 
@@ -86,7 +86,7 @@ it('a press is not a hover: it closes the card and the row stays closed until th
   vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS)
   expect(card.activeKey, 'still on the pressed row').toBeNull()
 
-  card.leave('a', null)
+  card.leave('a', 'mouse', null)
   card.enter('a', 'mouse')
   vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS)
   expect(card.activeKey, 'left and came back: a fresh hover').toBe('a')
@@ -121,10 +121,10 @@ it('rows drawn by others are known by a selector', () => {
   list.append(row)
   document.body.append(list)
   rail.open('a')
-  rail.leave('a', row)
+  rail.leave('a', 'mouse', row)
   expect(rail.activeKey).toBe('a')
   list.removeAttribute('data-rail')
-  rail.leave('a', row)
+  rail.leave('a', 'mouse', row)
   expect(rail.activeKey, 'the list is open, not a rail: its rows are not this card').toBeNull()
 })
 
@@ -133,7 +133,7 @@ it('tells subscribers each time the open card changes', () => {
   const stop = card.subscribe(() => seen.push(card.readActive()))
   card.open('a')
   card.enter('b', 'mouse')
-  card.leave('b', null)
+  card.leave('b', 'mouse', null)
   stop()
   card.open('a')
   expect(seen).toEqual(['a', 'b', null])
@@ -168,7 +168,7 @@ it('a modifier list opens the resting row the usual wait after the key goes down
     expect(topics.activeKey).toBeNull()
     vi.advanceTimersByTime(1)
     expect(topics.activeKey, name).toBe('a')
-    topics.leave('a', elsewhere)
+    topics.leave('a', 'mouse', elsewhere)
   }
 })
 
@@ -180,17 +180,17 @@ it('lifting the key before the card opens cancels it; after, the card stays unti
   expect(topics.activeKey, 'cancelled').toBeNull()
   key('keydown'); vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS); key('keyup')
   expect(topics.activeKey, 'stays after the key is lifted').toBe('a')
-  topics.leave('a', elsewhere)
+  topics.leave('a', 'mouse', elsewhere)
   expect(topics.activeKey).toBeNull()
 })
 
 it('a modifier list does not swap to another row without the key: that row closes the card', () => {
   const topics = new RowHoverCardController('list', undefined, { modifier: true })
   topics.enter('a', 'mouse', true); vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS)
-  topics.leave('a', rowB)
+  topics.leave('a', 'mouse', rowB)
   topics.enter('b', 'mouse', false)
   expect(topics.activeKey).toBeNull()
-  topics.leave('b', rowA)
+  topics.leave('b', 'mouse', rowA)
   topics.enter('a', 'mouse', true)
   expect(topics.activeKey, 'with the key held, nothing open: the usual wait').toBeNull()
 })
@@ -220,7 +220,7 @@ it('a modifier list stops listening for the key once its row is left or closed',
   const added = vi.spyOn(window, 'addEventListener'), removed = vi.spyOn(window, 'removeEventListener')
   const topics = new RowHoverCardController('list', undefined, { modifier: true })
   topics.enter('a', 'mouse', false)
-  topics.leave('a', elsewhere)
+  topics.leave('a', 'mouse', elsewhere)
   topics.enter('b', 'mouse', false)
   topics.close('b') // the row unmounting
   const count = (spy: typeof added, type: string) => spy.mock.calls.filter(([name]) => name === type).length
