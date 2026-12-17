@@ -11,7 +11,7 @@
  * never shown.
  *
  * Can it judge false: put the old wait back and the first case rejects with that TypeError; put `_lifeRetriedVersion`
- * back and the second case shows no failure.
+ * back and the second case shows no failure; let the wait drop a failed read and the read-failure case never settles.
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { LifeView } from '@shared/core/sessions/session-life';
@@ -23,6 +23,8 @@ const host = vi.hoisted(() => ({
   /** The host's current view of each session, as its `lifeView` answers. */
   views: new Map<string, LifeView>(),
   starts: [] as string[],
+  /** Set: the host's `lifeView` fails with it. */
+  readError: null as string | null,
   push: (_view: LifeView) => {},
   reconnect: () => {},
 }));
@@ -35,7 +37,10 @@ vi.mock('@renderer/lib/ipc', async (importOriginal) => {
     ...ipc,
     rpcOn: (machine: string | null | undefined) => machine !== MACHINE ? ipc.rpcOn(machine) : {
       sessions: {
-        lifeView: async (sessionId: string) => host.views.get(sessionId)!,
+        lifeView: async (sessionId: string) => {
+          if (host.readError) throw new Error(host.readError);
+          return host.views.get(sessionId)!;
+        },
         lifeStart: async (sessionId: string) => { host.starts.push(sessionId); },
       },
     },
@@ -111,6 +116,21 @@ describe('a start on another machine across a link that comes back', () => {
     host.reconnect();
     await expect(started).resolves.toBe(false);
     expect(store.loadError?.message).toContain('Resource not found');
+  });
+
+  it('ends with the read failure when the host cannot be read after the link came back', async () => {
+    const { sessionId, start } = makeStore();
+    host.views.set(sessionId, view(sessionId, 4, 'failed', 'earlier failure'));
+    const started = start(true);
+    await flush();
+    host.push(view(sessionId, 5, 'starting'));
+    host.readError = 'host unreachable';
+    try {
+      host.reconnect();
+      await expect(started).rejects.toThrow('host unreachable');
+    } finally {
+      host.readError = null;
+    }
   });
 
   it('within one link, a view no newer than the one read before the start does not answer it', async () => {
