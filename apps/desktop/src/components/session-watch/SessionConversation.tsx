@@ -42,6 +42,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { SettlementResponse, SessionpageSessionRespondResult, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { withFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import { chatService } from '@/lib/chat'
+import { useAuth } from '@/store/auth'
 import { getRendererSession } from '@/lib/sessionPublication'
 import { agentFolderChat } from '@/lib/sessionConversation'
 import type { AgentWatchTimeline } from './agent-watch-store'
@@ -140,6 +141,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   unseen = false, timelineUnavailable = false,
 }: SessionConversationProps) {
   const { resolvedLocale } = useLocale()
+  const voiceOwnerId = useAuth().user?.id
   const { theme } = useTheme()
   const visibility = useConversationVisibility(true)
   const localClient = local ? sessionTimelineClient(true) : null
@@ -215,7 +217,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
       workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
       receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview,
       phoneTray,
-      voiceCall: onVoiceSend ? <VoiceCallEntry key={`${deviceId}/${sessionId}`} sessionId={sessionId} deviceId={deviceId} agentId={agentUserId} agentName={agentName}
+      voiceCall: onVoiceSend ? <VoiceCallEntry mobileOwnerId={voiceOwnerId} key={`${deviceId}/${sessionId}`} sessionId={sessionId} deviceId={deviceId} agentId={agentUserId} agentName={agentName}
         mobileState={mobileCallState(timeline, agentWorking)}
         eligible={visibility.shown && hostReachable && !timelineUnavailable} turns={timeline.turns} panelRef={visibility.ref} send={onVoiceSend} /> : undefined },
   )

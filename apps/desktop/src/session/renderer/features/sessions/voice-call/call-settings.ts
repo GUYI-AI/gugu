@@ -36,7 +36,7 @@ export function updateCallSettings(patch: Partial<CallSettings>): CallSettings {
 type CallDefaults = {
   mode: 'single' | 'dual'
   preferences: VoiceCallPreferences
-  dualNoticeAccepted: boolean
+  noticeAccepted: boolean
 }
 
 const memory = new Map<string, CallDefaults>()
@@ -51,7 +51,7 @@ export function readCallDefaults(owner: string): CallDefaults {
   const { speaker, rate } = stored?.preferences ?? {}
   return {
     mode: stored?.mode === 'single' ? 'single' : 'dual',
-    dualNoticeAccepted: stored?.dualNoticeAccepted === true,
+    noticeAccepted: stored?.noticeAccepted === true,
     preferences: {
       speaker: typeof speaker === 'string' && Object.hasOwn(voiceCallSpeakers, speaker)
         ? speaker as keyof typeof voiceCallSpeakers : 'default',
