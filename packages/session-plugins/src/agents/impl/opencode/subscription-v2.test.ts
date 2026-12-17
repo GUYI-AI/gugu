@@ -22,7 +22,9 @@ it('does not override the native OpenCode 2.x sign-in reading when the old auth 
   const signedOut = statusFromV2AuthList('No authenticated integrations\n');
   expect(signedIn).toEqual({ kind: 'authenticated' });
   try {
-    expect(await host.readSubscription('opencode', context, signedIn)).toEqual({ success: true, data: { payer: 'unknown' } });
+    expect(await host.readSubscription('opencode', context, signedIn)).toEqual({
+      success: true, data: { payer: 'unknown', message: 'OpenCode 2.x 把登录存在它自己的数据库里，咕咕读不出这一版用的是哪种套餐。' },
+    });
     expect(await host.readSubscription('opencode', context, signedOut)).toEqual({ success: true, data: { payer: 'not-signed-in' } });
     authJson = '{"opencode-go":{"type":"api"}}';
     expect(await host.readSubscription('opencode', { ...context, cliVersion: '1.19.6' }, signedIn)).toEqual({

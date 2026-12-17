@@ -22,7 +22,7 @@ export async function opencodeAuthStatus(ctx: AgentAuthContext): Promise<AgentAu
 
 const V2_AUTH_LIST_TIMEOUT_MS = 15_000;
 
-function isOpencodeV2(version: string | null | undefined): boolean {
+export function isOpencodeV2(version: string | null | undefined): boolean {
   return version ? Number.parseInt(version, 10) >= 2 : false;
 }
 

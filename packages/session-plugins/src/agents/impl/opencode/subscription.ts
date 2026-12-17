@@ -5,6 +5,7 @@ import type {
   SubscriptionUsageReading,
 } from '@gugu/session-core/agents/plugins';
 import { chatgptPlanName, chatgptPlanTypeOf, usageUnavailable } from '../../helpers/subscription';
+import { isOpencodeV2 } from './auth';
 import {
   isRecord,
   readJsonFile,
@@ -42,13 +43,17 @@ const PROVIDER_NAMES: Record<string, string> = {
   google: 'Google',
 };
 
+const OPENCODE_V2_PLAN_UNREADABLE = 'OpenCode 2.x 把登录存在它自己的数据库里，咕咕读不出这一版用的是哪种套餐。';
+
 async function readOpencodePlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReading> {
   const relocated = relocatedAway(ctx, RELOCATION_VARS);
   if (relocated) return relocatedReading(relocated);
 
   const auth = await readJsonFile(ctx, AUTH_PATH);
   if (auth.kind === 'unreadable') return unreadableReading(AUTH_PATH);
-  if (auth.kind === 'absent') return { payer: 'unknown' };
+  // @@@opencode-v2-plan - 2.x keeps new logins in its own database, not auth.json; Gugu does not read that database
+  // (owner decision 12-17), so a 2.x without auth.json says the plan cannot be read instead of a bare "unknown".
+  if (auth.kind === 'absent') return isOpencodeV2(ctx.cliVersion) ? { payer: 'unknown', message: OPENCODE_V2_PLAN_UNREADABLE } : { payer: 'unknown' };
 
   const entries = Object.entries(auth.value).filter(([, entry]) => isRecord(entry));
   if (entries.length === 0) return { payer: 'not-signed-in' };
