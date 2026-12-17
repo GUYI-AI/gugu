@@ -1,3 +1,4 @@
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { dataClient, identityDb } from '../supabase'
 import { recentErrors } from './errorRingBuffer'
 import { FEEDBACK_SCREENSHOT_BUCKET } from './feedbackMedia'
@@ -71,6 +72,10 @@ export function collectFeedbackDiagnostics(context: FeedbackContext): Record<str
   }
 }
 
+async function requireFeedback(): Promise<void> {
+  if (!await capabilityOffered('feedback')) throw new Error('Feedback is unavailable on this installation')
+}
+
 export async function submitFeedback(input: {
   userId: string
   content: string
@@ -80,6 +85,7 @@ export async function submitFeedback(input: {
   platform: string
   diagnostics: Record<string, unknown>
 }): Promise<void> {
+  await requireFeedback()
   const { error } = await identityDb.from('feedback').insert({
     user_id: input.userId,
     content: input.content.trim(),
@@ -96,6 +102,7 @@ export async function submitFeedback(input: {
 export async function submitFeedbackWithScreenshots(input: Omit<Parameters<typeof submitFeedback>[0], 'screenshotPaths'> & {
   screenshots: File[]
 }): Promise<void> {
+  await requireFeedback()
   // All uploads at once; the row is written after them, so it never points at a missing object.
   const uploads = await Promise.allSettled(input.screenshots.map((file) => uploadFeedbackScreenshot(file, input.userId)))
   const paths = uploads.flatMap((upload) => (upload.status === 'fulfilled' ? [upload.value.path] : []))

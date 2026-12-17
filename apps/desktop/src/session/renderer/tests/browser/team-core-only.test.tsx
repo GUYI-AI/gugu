@@ -4,7 +4,7 @@ import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalS
 import { TeamProvider, TeamAccessGate, useTeamAccount } from '@/features/team/context'
 import { TeamPanel } from '@/features/team/TeamPanel'
 import { useTeamMenuCredits } from '@/features/team/menuCredits'
-import { settingsSectionsForAccount } from '@/components/settings/sectionsForAccount'
+import { useSettingsSectionsForAccount } from '@/components/settings/sectionsForAccount'
 import { mockTeamApi, teamUser, teamApiDouble } from '../../../../../../../tests/fixtures/teamEdition'
 vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)
 import { queryClient } from '@/lib/replica'
@@ -22,7 +22,7 @@ function Product() {
   return <div data-testid="product">
     <span data-testid="team-account">{String(team)}</span>
     <span data-testid="menu-team-credits">{String(menu !== null)}</span>
-    <span data-testid="settings-sections">{settingsSectionsForAccount(['account', 'team', 'subscriptions'], team, true).join(',')}</span>
+    <span data-testid="settings-sections">{useSettingsSectionsForAccount(['account', 'team', 'subscriptions'], team, true).join(',')}</span>
     <TeamPanel initialSection="members" onClose={() => {}} />
   </div>
 }
@@ -44,7 +44,7 @@ it('a team account enters a community installation with no team entry and no tea
   expect(document.querySelector('.gg-team-preserved-product')?.hasAttribute('inert')).toBe(false)
   expect(text('team-account')).toBe('false')
   expect(text('menu-team-credits')).toBe('false')
-  expect(text('settings-sections')).toBe('account,subscriptions')
+  expect(text('settings-sections')).toBe('account')
   expect(document.querySelector('.gg-team-nav')).toBeNull()
   expect(context).not.toHaveBeenCalled()
 })

@@ -199,7 +199,21 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
   expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
   expect(hero.querySelector('h1')).toBeNull()
-  expect(surface.querySelector('[data-testid="phone-task-target-caption"]')?.textContent).toContain('Test device · fixture')
+  // The target above the input is three chips, each its own choice and each cut short on its own.
+  const chip = (part: string) => surface.querySelector<HTMLElement>(`[data-testid="phone-task-target-${part}"]`)!
+  expect([chip('device').textContent, chip('folder').textContent]).toEqual(['Test device', 'fixture'])
+  for (const part of ['device', 'folder', 'model']) {
+    expect(chip(part).tagName).toBe('BUTTON')
+    expect(getComputedStyle(chip(part).firstElementChild!).textOverflow).toBe('ellipsis')
+  }
+  await until('the model chip is ready', () => !chip('model').hasAttribute('disabled'))
+  await page.elementLocator(chip('model')).click()
+  await expect.element(page.getByRole('heading', { name: '模型', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.elementLocator(chip('device')).click()
+  await expect.element(page.getByTestId('phone-task-folder-card')).toBeVisible()
+  pressBack()
+  await until('the place picker closed', () => !document.querySelector('[data-testid="phone-task-folder-card"]'))
   const work = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
   await until('the work control names the agent', () => work.getAttribute('aria-label')?.includes('Codex') === true)
   await page.elementLocator(work).click()

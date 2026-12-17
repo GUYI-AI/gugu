@@ -1,4 +1,3 @@
-import type { InventoryView } from '@renderer/features/apps/installed/InstalledItems';
 import { appState } from '@renderer/lib/stores/app-state';
 
 export type AppsTab = 'agents' | 'market' | 'connectors' | 'skills' | 'experts';
@@ -19,10 +18,10 @@ export type AppsLocation = {
    * onto connector management (the shell's "manage connectors"), which shows its management controls at once.
    */
   installed?: {
-    deviceId?: string; layout?: InventoryView; scroll?: number; focusId?: string; query?: string; direct?: boolean;
+    deviceId?: string; scroll?: number; focusId?: string; query?: string; direct?: boolean;
   };
   /**
-   * The Skills tab's own place (device, layout, scroll): Skills have no market, so this is not the Installed page
+   * The Skills tab's own place (device, scroll): Skills have no market, so this is not the Installed page
    * above and the tab never reads or writes it — leaving Skills leaves every other tab where it was (owner msg:db0830c3).
    */
   skills?: Omit<NonNullable<AppsLocation['installed']>, 'direct'>;

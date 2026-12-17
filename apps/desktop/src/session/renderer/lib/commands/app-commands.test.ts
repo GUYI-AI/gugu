@@ -1,3 +1,5 @@
+import { autorun } from 'mobx';
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppCommand, CommandProvider } from './types';
 
@@ -46,6 +48,21 @@ function appCommands(doc?: Document): AppCommand[] {
   const provider = mocks.register.mock.calls.at(-1)?.[0] as CommandProvider;
   return provider.getCommands(doc);
 }
+
+it('updates the same command list when the feedback capability arrives late', () => {
+  setupAppCommandProvider();
+  const provider = mocks.register.mock.calls.at(-1)?.[0] as CommandProvider;
+  const answers: boolean[] = [];
+  const stop = autorun(() => {
+    answers.push(provider.getCommands().some(command => command.id === 'app.giveFeedback'));
+  });
+  try {
+    resetInstallationCapabilitiesForTest(null);
+    resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(['feedback']) });
+    resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(['billing']) });
+    expect(answers).toEqual([true, false, true, false]);
+  } finally { stop(); }
+});
 
 describe('app.newTask (⌘N / command palette "New Task")', () => {
   beforeEach(() => {

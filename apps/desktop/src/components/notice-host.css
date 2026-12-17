@@ -18,6 +18,13 @@
   display: contents;
 }
 
+/* The close button keeps its look across themes (tokens.css): since 2.0.8 sonner draws it with --normal-text /
+   --normal-border, and the border here is transparent, which took the light outline away. */
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-close-button] {
+  color: var(--notice-close-fg);
+  border-color: var(--notice-close-border);
+}
+
 .gugu-notices [data-sonner-toast][data-styled='true'] {
   box-shadow: var(--shadow-toast-card);
   font-size: var(--font-body);

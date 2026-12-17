@@ -2,7 +2,7 @@ div.phone-app-product {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: max(var(--spacing-lg), env(safe-area-inset-top)) var(--spacing-lg) max(var(--spacing-2xl), env(safe-area-inset-bottom));
+  padding: var(--spacing-lg) var(--spacing-lg) max(var(--spacing-2xl), env(safe-area-inset-bottom));
 }
 /* Shelf controls stay inside the phone content instead of widening its scroll area. */
 .phone-app-product .mk-shelf-arrow.is-prev {

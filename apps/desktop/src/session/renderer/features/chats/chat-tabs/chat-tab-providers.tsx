@@ -23,7 +23,7 @@ import { ChatSummaryAvatar } from './chat-summary-avatar';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { groupPageSlot, isFolderItem, panelItemKey, WORKSPACE_APP_KIND, type PanelItem } from './chat-panel-item';
 import { TabKindMark } from '@renderer/features/apps/app-mark';
-import { restoreClosedTab, stageTabRestore } from './chat-tab-restores';
+import { releaseRestore, restoreClosedTab, stageTabRestore } from './chat-tab-restores';
 import { RetainedTabContent, useRetainedTabs } from '@renderer/features/tabs/retained-tab-content';
 
 /** The chat itself: its messages and composer, first in its strip, never closed. */
@@ -208,7 +208,12 @@ export const chatPanelTabProvider = createTabProvider<typeof CHAT_PANEL_TAB_KIND
     };
     return allowed === true ? stage(true) : allowed.then(stage);
   },
-  dispose: (entry, _resource, ctx) => appSurfaceStore.forget(null, groupPageSlot(chatIdOfView(ctx), entry.tabId)),
+  dispose: (entry, _resource, ctx) => {
+    const chatId = chatIdOfView(ctx);
+    // A tab gone without handing its restore back (navigated away, its window or account closed) lets go of it here.
+    releaseRestore(chatId, entry.state);
+    appSurfaceStore.forget(null, groupPageSlot(chatId, entry.tabId));
+  },
   closed: (tabId, ctx) => {
     const slot = groupPageSlot(chatIdOfView(ctx), tabId);
     appViewStore.closeSlot(null, slot);

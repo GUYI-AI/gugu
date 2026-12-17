@@ -203,8 +203,9 @@
   font-size: .9375rem;
   padding-inline: 12px;
 }
-.gg-room-profile-sheet { position: relative; padding: 0 20px 12px; }
-.gg-room-profile-sheet > .gg-phone-bottom-sheet-header { margin-inline: -20px; }
+/* Every phone profile sheet holds its card's edge: the card drops its own inline padding on phones (above). */
+.gg-phone-profile-sheet { position: relative; padding: 0 20px 12px; }
+.gg-phone-profile-sheet > .gg-phone-bottom-sheet-header { margin-inline: -20px; }
 [data-testid='group-add-members-sheet'][data-sheet-mobile='true']::before,
 [data-testid='chat-apps-phone-sheet'][data-sheet-mobile='true']::before {
   content: '';

@@ -21,7 +21,7 @@ import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
  * folds into a button at the bar's start, naming the scope and the row the rail has chosen, which opens the rail
  * itself as a panel. An App's page with the market list beside it folds the rail at any width.
  */
-type Slot = 'rail' | 'search' | 'tools' | 'add';
+type Slot = 'featured' | 'rail' | 'search' | 'tools' | 'add';
 type Shell = {
   places: Record<Slot, HTMLElement | null>;
   setRailLabel: (label: string | null) => void;
@@ -41,6 +41,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
   children: ReactNode;
 }) {
   const [rail, setRail] = useState<HTMLElement | null>(null);
+  const [featured, setFeatured] = useState<HTMLElement | null>(null);
   const [searchPlace, setSearchPlace] = useState<HTMLElement | null>(null);
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const [addPlace, setAddPlace] = useState<HTMLElement | null>(null);
@@ -63,7 +64,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
   }, [open]);
   return (
     <MarketShellContext.Provider value={{
-      places: { rail, search: searchPlace, tools, add: addPlace }, setRailLabel, closeRail: () => setOpen(false),
+      places: { featured, rail, search: searchPlace, tools, add: addPlace }, setRailLabel, closeRail: () => setOpen(false),
     }}>
       <div className="mk-shell" data-testid="market-shell" onKeyDownCapture={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)) return;
@@ -88,6 +89,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
               </aside>
             </div>
             <main className="mk-shell-main">
+              <div className="contents" ref={setFeatured} />
               <div className="mk-shell-bar">
                 {/* Only drawn where the rail is folded away (app-store.css); it opens the rail over the content. */}
                 <button type="button" className="mk-rail-button" ref={button} aria-expanded={open}

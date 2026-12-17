@@ -605,6 +605,9 @@
   /* @@@hairline-7333 — 暗色分支:轻边界 10%、强调边界 15%(assistant-ui 的 --border / --input)。 */
   --border: color-mix(in oklab, var(--fg) 10%, transparent);
   --border-strong: color-mix(in oklab, var(--fg) 15%, transparent);
+  /* A toast's close button (notice-host.css): in dark it is drawn as the card's text, with no outline. */
+  --notice-close-fg: var(--fg);
+  --notice-close-border: transparent;
   --hover: color-mix(in oklab, var(--fg) 4%, transparent);
   /* @@@selected-neutral-7333 — 选中 = 前景 7.5% 的中性层(用户裁决);live 蓝只留给运行/连接/链接这类真实语义。 */
   --selected: color-mix(in oklab, var(--fg) 7.5%, transparent);
@@ -825,6 +828,9 @@
   /* @@@hairline-7333 亮色分支:8% / 12%。 */
   --border: color-mix(in oklab, var(--fg) 8%, transparent);
   --border-strong: color-mix(in oklab, var(--fg) 12%, transparent);
+  /* A toast's close button (notice-host.css): in light a gray ✕ in a round gray outline, as sonner drew it. */
+  --notice-close-fg: #171717;
+  --notice-close-border: #ededed;
   --hover: color-mix(in oklab, var(--fg) 4%, transparent);
   --selected: color-mix(in oklab, var(--fg) 7.5%, transparent); /* @@@selected-neutral-7333 */
   --rail-selected: color-mix(in oklab, var(--fg) 5%, transparent); /* 最左栏选中:比列表里的选中行轻一档(gugu-dev#181 原型) */
@@ -884,6 +890,17 @@
   --pele-font-mono: var(--font-family-mono);
   --pele-radius: var(--radius-xs);
 }
+
+/* App market Recommended banner (app-store.css .mk-featured-art): three artwork palettes, the same in both themes;
+   dark mode lays a navy veil over the artwork so it sits back on the dark page. */
+:root {
+  --mk-featured-ring: #fff3; --mk-featured-edge: #fff4; --mk-featured-shadow-far: #1211344d; --mk-featured-shadow-near: #12113424;
+  --mk-featured-veil: #0a0d294f;
+  --mk-featured-0-glow-low: #60deef; --mk-featured-0-glow-high: #f1bde7; --mk-featured-0-from: #6a98f6; --mk-featured-0-to: #7662ce;
+  --mk-featured-1-glow: #eb92be; --mk-featured-1-from: #a05895; --mk-featured-1-mid: #ffa174; --mk-featured-1-to: #ffcd8c;
+  --mk-featured-2-glow: #b9edb7; --mk-featured-2-from: #359c98; --mk-featured-2-to: #4383ad;
+}
+[data-theme="light"] { --mk-featured-veil: transparent; }
 
 /* Organization star map */
 :root {

@@ -1,3 +1,4 @@
+import { observedCapability } from '@/lib/installationCapabilities';
 import { applyHistoryEntry } from '@renderer/lib/components/nav-buttons';
 import { showModal } from '@renderer/lib/modal/modal-provider';
 import { openShellFeedback } from '@renderer/lib/open-shell-feedback';
@@ -78,7 +79,7 @@ function createAppCommandProvider(): CommandProvider {
         },
       );
 
-      commands.push({
+      if (observedCapability('feedback')) commands.push({
         ...giveFeedbackDef,
         execute() {
           openShellFeedback();

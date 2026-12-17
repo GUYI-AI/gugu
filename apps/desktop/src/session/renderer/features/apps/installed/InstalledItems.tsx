@@ -1,7 +1,7 @@
 import { MachineConnectionEmpty } from '@/components/connection/MachineConnectionNotice'
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlignJustify, ArrowUp, Check, ChevronRight, LayoutGrid, X } from '@/lib/icons'
+import { Check, ChevronRight, X } from '@/lib/icons'
 import { messageForUser } from '@/lib/userFacingError'
 import { notify } from '@/lib/notices'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
@@ -14,15 +14,12 @@ import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
 import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller'
 import type { InstalledItem, InstalledSection } from './installed-item'
 
-export type InventoryView = 'grid' | 'list'
-
 /** The page scroller the list sits in (the Apps page's own): how far down the list is, is how far down it is. */
 
-function ItemTile({ item, layout, selected, managing, onSelect }: {
-  item: InstalledItem; layout: InventoryView; selected: boolean; managing: boolean; onSelect: () => void
+function ItemTile({ item, selected, managing, onSelect }: {
+  item: InstalledItem; selected: boolean; managing: boolean; onSelect: () => void
 }) {
   const { t } = useTranslation('main')
-  const grid = layout === 'grid'
   const entry = useRef<HTMLButtonElement>(null)
   const updateHadFocus = useRef(false)
   useLayoutEffect(() => {
@@ -33,27 +30,22 @@ function ItemTile({ item, layout, selected, managing, onSelect }: {
     if (!item.update && !item.busy) updateHadFocus.current = false
   }, [item.update, item.busy])
   return (
-    <div className="gg-installed-item" data-grid={grid || undefined} data-managing={managing || undefined}>
+    <li className="gg-installed-item" data-managing={managing || undefined}>
       <Button ref={entry} data-installed-id={item.id} className="gg-installed-entry" variant="ghost" disabled={(!item.updateVersion && item.busy) || (!managing && !item.open)}
         aria-pressed={managing ? selected : undefined} onClick={managing ? onSelect : item.open}>
         <span className="gg-installed-icon">
-          {item.icon(grid ? 62 : 36)}
-          {grid && managing ? (
-            <span className="gg-installed-selection" data-selected={selected || undefined} aria-hidden>{selected && <Check size={12} />}</span>
-          ) : grid && item.update && !item.updateVersion ? (
-            <span className="gg-installed-update-indicator" aria-label={t('installedManager.updateAvailable')}><ArrowUp size={12} /></span>
-          ) : null}
+          {item.icon(36)}
         </span>
         <span className="gg-installed-item-text">
           <span className="gg-installed-item-name" title={item.name}>{item.name}</span>
-          {(!grid || item.updateVersion) && !!item.version && <span className="gg-installed-version">
+          {!!item.version && <span className="gg-installed-version">
             {item.updateVersion ? `v${item.version} → v${item.updateVersion}` : item.version}
           </span>}
           {item.updateError && <span className="gg-installed-error">{item.updateError}</span>}
         </span>
-        {!grid && managing && <span className="gg-installed-selection" data-selected={selected || undefined} aria-hidden>{selected && <Check size={12} />}</span>}
+        {managing && <span className="gg-installed-selection" data-selected={selected || undefined} aria-hidden>{selected && <Check size={12} />}</span>}
       </Button>
-      {!managing && (!grid || item.updateVersion || item.busyLabel) && (
+      {!managing && (
         <div className="gg-installed-actions">
           {item.busy && !item.busyLabel && <LoadingIndicator size="inline" />}
           {(item.update || item.busyLabel) && <Button size="sm" variant="secondary" aria-disabled={item.busy || undefined}
@@ -64,13 +56,13 @@ function ItemTile({ item, layout, selected, managing, onSelect }: {
             }}>
             {item.busyLabel ?? (item.updateError ? t('staleRead.retry', { ns: 'common' }) : t('installedManager.update'))}
           </Button>}
-          {!grid && item.setEnabled && (
+          {item.setEnabled && (
             <Switch checked={item.enabled === true} aria-label={item.name} disabled={item.busy}
               onCheckedChange={(value) => { void item.setEnabled?.(value) }} />
           )}
         </div>
       )}
-    </div>
+    </li>
   )
 }
 
@@ -96,14 +88,12 @@ function groupsOf(items: readonly InstalledItem[]): [string | undefined, Install
   return [...groups]
 }
 
-export function InstalledItems({ items, groupHeads, groupLabels, loading, error, offline, offlineReason, onRetry, section, layout, setLayout, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride }: InstalledItemsState & {
+export function InstalledItems({ items, groupHeads, groupLabels, loading, error, offline, offlineReason, onRetry, section, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride }: InstalledItemsState & {
   items: readonly InstalledItem[]
   offline?: boolean
   offlineReason?: string
   onRetry?: () => Promise<boolean | void>
   section: InstalledSection
-  layout: InventoryView
-  setLayout: (next: InventoryView) => void
   remoteLabel?: string
   itemsRef?: RefObject<HTMLDivElement | null>
   /** How far down the list was when it was left; restored once the items are there. */
@@ -183,10 +173,6 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
           <Button size="sm" variant="secondary" disabled={offline || !items.some(item => item.remove || item.update)}
             onClick={() => { setQuery(''); setManaging(true) }}>{t('installedManager.manage')}</Button>
         )}
-        <div className="gg-installed-toggle">
-          <IconButton aria-label={t('installedManager.grid')} aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')}><LayoutGrid size={16} /></IconButton>
-          <IconButton aria-label={t('installedManager.list')} aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><AlignJustify size={16} /></IconButton>
-        </div>
       </MarketShellSlot>
       {/* Selecting several: the bar stands above the list, so the places above keep what they hold. */}
       {managing && (
@@ -228,10 +214,10 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
                   {head.aside}
                 </div>
               </>) : group && <h4 className="gg-installed-group" title={groupLabels?.get(group)?.title}>{groupLabels?.get(group)?.text ?? group}</h4>}
-              {open && <div className={layout === 'grid' ? 'gg-installed-grid' : 'gg-installed-list'}>
-                {rows.map((item) => <ItemTile key={item.id} item={item} layout={layout} managing={managing}
+              {open && <ul className="mk-market-list">
+                {rows.map((item) => <ItemTile key={item.id} item={item} managing={managing}
                   selected={selected.has(item.id)} onSelect={() => toggle(item.id)} />)}
-              </div>}
+              </ul>}
             </Fragment>
           })}
       </div>

@@ -3,8 +3,6 @@
 .gg-phone-chat-dock { --phone-composer-bottom-pad: max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))); }
 /* The phone chat has one continuous opaque dock; its overlay still lets the transcript scroll. */
 [data-phone-chat-surface] .gg-phone-chat-dock { background-color: var(--bg); }
-/* On that surface a second fill under a rounded border only blurs its corners. */
-[data-phone-chat-surface] .gg-phone-chat-dock .gg-phone-composer-control::before { background: transparent; }
 /* An empty running row collapses: the spacing is the content's margin, and :empty hides the content (no :has(): WebView < 105 drops it). */
 .gg-phone-chat-dock [data-running-bar-content]:empty { display: none; }
 /* The running strip already owns its spacing. Do not stack a desktop 42px
