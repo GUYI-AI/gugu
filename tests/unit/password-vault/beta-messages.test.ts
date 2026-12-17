@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PasswordSaveRequest } from '../../../packages/core/src/shared/passwordBetaProtocol'
 
-const asked: { conversationId: string; request: Record<string, unknown>; options: { signal?: AbortSignal; refuse?: (answer: unknown) => string | null } }[] = []
+const asked: { conversationId: string; request: Record<string, unknown>; options: { signal?: AbortSignal; refuse?: (answer: unknown) => string | null }; answer: (value: unknown) => void }[] = []
 let sessionExists = true
 vi.mock('../../../apps/desktop/electron/session/main/core/asks', () => ({
   ask: (conversationId: string, request: Record<string, unknown>, options: { signal?: AbortSignal }) => {
-    asked.push({ conversationId, request, options })
-    return new Promise(resolve => options.signal?.addEventListener('abort', () => resolve('withdrawn')))
+    return new Promise(resolve => {
+      asked.push({ conversationId, request, options, answer: resolve })
+      options.signal?.addEventListener('abort', () => resolve('withdrawn'))
+    })
   },
 }))
 vi.mock('../../../apps/desktop/electron/session/main/core/session-timeline/service', () => ({ readSessionRow: () => sessionExists ? { id: 'x' } : null }))
@@ -17,7 +19,8 @@ const view: PasswordSaveRequest = { kind: 'save', requestId: '55555555-5555-4555
 
 describe('a password request waits as an Ask of its session', () => {
   it('opens in the Agent session with the card as payload, refuses answers from surfaces without the card, and ends with the outcome', async () => {
-    await openPasswordRequest(view)
+    const reject = vi.fn()
+    await openPasswordRequest(view, reject)
     expect(asked).toHaveLength(1)
     const [{ conversationId, request, options }] = asked
     expect(conversationId).toBe('session-1')
@@ -26,10 +29,22 @@ describe('a password request waits as an Ask of its session', () => {
     expect(options.signal?.aborted).toBe(false)
     endPasswordRequest(view.requestId)
     expect(options.signal?.aborted).toBe(true)
+    await Promise.resolve()
+    expect(reject).not.toHaveBeenCalled()
+  })
+  it('offers surfaces without the card one answer, 「拒绝」, which turns down this request only', async () => {
+    const reject = vi.fn()
+    await openPasswordRequest({ ...view, requestId: '77777777-7777-4777-8777-777777777777' }, reject)
+    const { request, options, answer } = asked.at(-1)!
+    expect(request.options).toEqual([{ optionId: 'reject', name: 'Refuse', kind: 'reject_once' }])
+    expect(options.refuse?.({ optionId: 'reject', by: 'phone' })).toBeNull()
+    expect(options.refuse?.({ optionId: 'open', by: 'phone' })).toMatch(/computer/)
+    answer({ optionId: 'reject', by: 'phone' })
+    await vi.waitFor(() => expect(reject).toHaveBeenCalledTimes(1))
   })
   it('a session that is gone fails loudly, so the request is dropped', async () => {
     sessionExists = false
-    await expect(openPasswordRequest({ ...view, requestId: '66666666-6666-4666-8666-666666666666' })).rejects.toThrow('password_notification_unavailable')
+    await expect(openPasswordRequest({ ...view, requestId: '66666666-6666-4666-8666-666666666666' }, () => {})).rejects.toThrow('password_notification_unavailable')
     sessionExists = true
   })
 })

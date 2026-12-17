@@ -25,6 +25,8 @@ export const remoteOpSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('save'), caller: remoteCallerSchema, origin: z.string().url(), credentialId: z.string().uuid().optional(), name: z.string().max(200).optional(),
     account: z.string().max(4096).optional(), accountSecret: z.boolean().optional(), password: z.string().max(65536).optional(), fields: fields.optional() }),
   z.strictObject({ op: z.literal('saveStatus'), caller: remoteCallerSchema, requestId: z.string().uuid() }),
+  /** The person turned the request down where the server asked (its session's Ask): this caller's fill or save only. */
+  z.strictObject({ op: z.literal('reject'), caller: remoteCallerSchema, requestId: z.string().uuid() }),
 ])
 export type RemoteOp = z.infer<typeof remoteOpSchema>
 /** What the server opens: the one account and password, nothing else of the credential. */
