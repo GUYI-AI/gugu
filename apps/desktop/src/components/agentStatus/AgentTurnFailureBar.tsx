@@ -3,7 +3,7 @@
 // 重排原 deliver 命令（真重投递，❌ 假按钮）。失败来自失败命令行，原因是宿主落的码；没分类的显示命令行里的原始错误。
 // 与聊天流共用 TurnFailureCard。
 
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -38,22 +38,8 @@ type AgentTurnFailureSlotProps = {
   profiles: Record<string, { displayName?: string | null; avatar?: string | null; membership?: MemberProfileCardModel['membership'] } | undefined>
 }
 
-// ChatAreaPanel 受 CI god-file 守卫；跨 runtime 的会话状态在这个单一挂载点组合。
-// 起任务 / 恢复失败的横幅在说这次失败时,回合失败条不再说一遍(#7103);横幅收掉后失败还在,它照常出现、照常能重投递。
-export function AgentConversationNoticeSlot({
-  sessionpageNotices,
-  failureExplained,
-  ...failureProps
-}: AgentTurnFailureSlotProps & { sessionpageNotices: ReactNode; failureExplained: boolean }) {
-  return (
-    <>
-      {sessionpageNotices}
-      {failureExplained ? null : <AgentTurnFailureSlot {...failureProps} />}
-    </>
-  )
-}
-
-function AgentTurnFailureSlot({ chatId, profiles }: AgentTurnFailureSlotProps) {
+// ChatAreaPanel 受 CI god-file 守卫;聊天的回合失败条在这个单一挂载点。
+export function AgentConversationNoticeSlot({ chatId, profiles }: AgentTurnFailureSlotProps) {
   return chatId ? <AgentFailureNotice scope={{ chatId }} profiles={profiles} /> : null
 }
 
