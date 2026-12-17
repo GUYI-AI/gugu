@@ -81,7 +81,8 @@ vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: () => {} }));
 
 vi.stubGlobal('electronAPI', { invoke: async () => undefined, eventSend: () => {}, eventOn: () => () => {}, getPathForFile: () => '' });
 const { machineRegistry } = await import('@renderer/lib/machine-routing');
-const { closeMachineClient, machineClient } = await import('@renderer/lib/machine-clients');
+const { closeMachineClient, machineClient, onEachMachine } = await import('@renderer/lib/machine-clients');
+const { onMachineEvent } = await import('@renderer/lib/ipc');
 const { sessionLifeView } = await import('./session-life-views');
 
 function view(sessionId: string, version: number, kind: LifeView['kind']): LifeView {
@@ -129,5 +130,22 @@ describe('a machine client replaced under the session-life mirror', () => {
     fake.views.set(id, view(id, 3, 'failed'));
     client.emit('life-view', view(id, 3, 'failed'));
     expect(sessionLifeView(id)?.kind).toBe('failed');
+  });
+});
+
+describe('a per-machine setup (onEachMachine) across a replaced client', () => {
+  it('runs once per machine: each push arrives once on the new client, and none after teardown', async () => {
+    machineClient(MACHINE);
+    fake.clients.at(-1)!.setState('open');
+    let heard = 0;
+    const stop = onEachMachine((deviceId) => onMachineEvent(deviceId, { name: 'probe.notified' } as never, () => { heard++; }));
+    fake.clients.at(-1)!.emit('probe.notified', {});
+    expect(heard).toBe(1);
+    const client = replaceClient();
+    client.emit('probe.notified', {});
+    expect(heard, 'one push on the new client').toBe(2);
+    stop();
+    client.emit('probe.notified', {});
+    expect(heard, 'after teardown').toBe(2);
   });
 });

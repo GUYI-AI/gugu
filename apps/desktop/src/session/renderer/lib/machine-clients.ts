@@ -135,11 +135,15 @@ export function machineEventOn(deviceId: string, channel: string, cb: (data: unk
 /**
  * 每台连着的机器(此刻的与以后连上的)各跑一次 setup,返回全部退订。给真要听**每台**机器的那几种低频事件用
  * (项目清单变了、项目分组、App 程序通知、会话开户改名);项目里的事件按项目所在的机器订(onMachineEvent)。
+ * A machine runs its setup once, not once per client: what the setup subscribed follows the machine to its next client
+ * (@@@machine-subscriptions).
  */
 export function onEachMachine(setup: (deviceId: string) => () => void): () => void {
   const offs = new Map<string, () => void>();
-  for (const deviceId of entries.keys()) offs.set(deviceId, setup(deviceId));
-  const listener = (deviceId: string) => offs.set(deviceId, setup(deviceId));
+  const listener = (deviceId: string) => {
+    if (!offs.has(deviceId)) offs.set(deviceId, setup(deviceId));
+  };
+  for (const deviceId of entries.keys()) listener(deviceId);
   createdListeners.add(listener);
   return () => {
     createdListeners.delete(listener);
