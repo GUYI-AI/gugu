@@ -450,7 +450,7 @@ describe('an enqueuing host (session-life)', () => {
   // A desktop session agent's rows are read once it accepts them; the turn it then ran failing is that turn's failure.
   it('a turn that failed after its rows were accepted is said as failed, with the reason the runtime gave, and touches no read marker', async () => {
     const cloud = cloudWith(1)
-    const said: Array<{ reason: string; chatId: string; turn: boolean; detail?: string }> = []
+    const said: Array<{ reason: string; chatId: string; turn: boolean; error?: string }> = []
     const marked: string[] = []
     const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason, chatId: row.chatId, turn: row.key.startsWith('turn-failure:'), error: row.error }) }, markRead: async ({ messageId }) => { marked.push(messageId) } })
     const source = { row: { ...row(1), chatKind: 'group', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
