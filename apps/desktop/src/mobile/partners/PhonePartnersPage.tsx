@@ -44,13 +44,16 @@ type PartnersPage =
   | { kind: 'device'; key: string }
 
 /** 入口行:ContactsPanel NavButton 的手机几何(44 高、20 图标、16 字、计数、尾部 ›)。 */
+// The phone's mark for a row that pushes a page of its own (NavRow, a device row).
+const pushMark = <ChevronRight size={16} aria-hidden className="gg-partners-navrow-chevron" />
+
 function NavRow({ icon, label, badge, testId, onClick }: { icon: ReactNode; label: string; badge?: number; testId?: string; onClick: () => void }) {
   return (
     <Button variant="ghost" size="option" className="gg-partners-navrow" data-testid={testId} onClick={onClick}>
       <span className="gg-partners-navrow-icon">{icon}</span>
       <span className="gg-partners-navrow-label">{label}</span>
       {badge ? <Chip tone="danger" shape="count">{badge > 99 ? '99+' : badge}</Chip> : null}
-      <ChevronRight size={16} aria-hidden className="gg-partners-navrow-chevron" />
+      {pushMark}
     </Button>
   )
 }
@@ -162,6 +165,11 @@ export function PhonePartnersPage({
   const noAgentMenu = useStableHandler(() => undefined)
   const openDevice = useCallback((key: string) => push({ kind: 'device', key }), [push])
 
+  // A device whose page is open and that leaves the list (its last agent and group gone) takes its page with it.
+  useEffect(() => {
+    if (top?.kind === 'device' && !devices.some((item) => item.key === top.key)) pop()
+  }, [top, devices, pop])
+
   const pushed = (() => {
     if (!top) return null
     switch (top.kind) {
@@ -223,7 +231,7 @@ export function PhonePartnersPage({
             <div className="gg-partners-list">
               {directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, emptyLabel: ct('panel.noContacts') })}
               {devices.length ? <SectionLabel>{ct('panel.devicesHeading')}</SectionLabel> : null}
-              {devices.map(section => <ContactsSectionRow key={section.key} section={section} mobile selected={false} onSelect={openDevice} />)}
+              {devices.map(section => <ContactsSectionRow key={section.key} section={section} mobile selected={false} onSelect={openDevice} trailing={pushMark} />)}
               {friends.length ? <SectionLabel>{sectionTitle(ct('common.person'), friends.length)}</SectionLabel> : null}
               {friends.map((friend) => {
                 const open = () => push({ kind: 'friend', contactId: friend.id })
