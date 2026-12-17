@@ -58,7 +58,7 @@ export class BetaPasswordSaves {
     timer.unref?.()
     this.requests.set(requestId, { key, view, draft, result: 'pending', timer, ...(remote ? { remote: remote.remote } : {}) })
     if (context) {
-      try { await openPasswordRequest(view) }
+      try { await openPasswordRequest(view, () => this.reject(requestId)) }
       catch { this.drop(requestId); throw new PasswordSaveError('CARD_DELIVERY_FAILED') }
     }
     this.host.changed()
