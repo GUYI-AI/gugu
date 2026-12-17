@@ -29,6 +29,8 @@ import { readShellIdentityBridge } from '@/lib/shellIdentity'
 import { markNeedsYouSessionSeen, useNeedsYouSessions, type NeedsYouHostList, type NeedsYouSession } from './useNeedsYouSessions'
 import { journalFailures, refreshAgentEvents } from './agentEventFeed'
 import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
+import { invokePhoneHost } from '@/mobile/local-agent/phoneHostRpc'
+import type { AttentionPage } from '@/session/shared/core/sessions/attentionEvents'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { passwordNotifications, usePasswordVault, openPasswordRequest, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
 import type { PasswordRequestView, PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
@@ -57,7 +59,7 @@ function overOnHost(entry: NotificationEntry, session: SessionpageSessionSummary
 
 /**
  * The agents' side of the notification centre (lib/notification-center.ts): each failure and wait its host recorded, read
- * from that host's journal whenever its session list changes (agentEventFeed.ts). Hosts on a phone are not read yet.
+ * from that host's journal whenever its session list changes (agentEventFeed.ts); a phone's host answers from its own log.
  */
 function useAgentEntries(hosts: readonly NeedsYouHostList[]): string | null {
   const seen = useRef(new Map<string, readonly SessionpageSessionSummary[]>())
@@ -65,7 +67,9 @@ function useAgentEntries(hosts: readonly NeedsYouHostList[]): string | null {
     for (const host of hosts) {
       if (seen.current.get(host.deviceId) === host.sessions) continue
       seen.current.set(host.deviceId, host.sessions)
-      refreshAgentEvents(host.deviceId, host.machine, after => machineRpc(host.deviceId, host.local).sessions.attentionEvents(after))
+      refreshAgentEvents(host.deviceId, host.machine, after => host.phoneHost
+        ? invokePhoneHost<AttentionPage>(host.deviceId, 'sessions.attentionEvents', [after])
+        : machineRpc(host.deviceId, host.local).sessions.attentionEvents(after))
     }
     const byKey = new Map(hosts.flatMap(host => host.sessions.map(session => [`${host.deviceId}/${session.conversationId}`, session] as const)))
     const listed = new Set(hosts.map(host => host.deviceId))

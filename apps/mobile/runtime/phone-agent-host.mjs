@@ -42,6 +42,7 @@ import { createPhonePreparation, phonePreparationFailureText, phoneRequestFailur
 import { annotationPromptText } from '../../../packages/session-core/src/acp/models/turn-annotations.ts'
 import { personalConversationPreview } from '../../../packages/session-core/src/session-record/personal-conversation.ts'
 import { activityPreviewSources } from '../../../packages/session-chat-ui/src/state/activity-preview.ts'
+import { recordAttention } from './phone-attention.mjs'
 
 const required = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`); return value.trim() }
 const parseSession = (value) => {
@@ -917,6 +918,7 @@ async function executePhoneJobTurn(host, agent, job, checkCancelled, skillTurn, 
   if (job.route?.kind === 'task') await host.authorizeReply(job.usedGroups ?? [], { sessionId: agent.sessionId, permissionRequirements: job.permissionRequirements })
   // A run that ended is done as it ended: whether it sent a reply is the delivery's fact, never its outcome (C6).
   job.status = 'done'; agent.agentStatusSeen = 0; agent.status = Object.values(store.state.confirmations ?? {}).some((item) => item.agentUserId === agent.agentUserId && item.status === 'pending' && Date.parse(item.expiresAt) > Date.now()) ? 'needs_user' : 'idle'
+  if (agent.status === 'needs_user') recordAttention(store, agent, 'needs_user', 'question')
 }
 
 async function disclosePhoneJobFailure(host, agent, job, error) {
@@ -938,6 +940,7 @@ function recordPhoneJobError(host, agent, job, error) {
   const explanation = error.cancelled ? null : phonePreparationFailureText(error)
   job.status = error.cancelled ? 'cancelled' : error.interrupted ? 'interrupted' : 'failed'; job.error = explanation ?? error.message; job.errorCode = error.code ?? null
   agent.status = error.cancelled ? 'idle' : 'error'; agent.agentStatusSeen = error.cancelled ? 1 : 0; agent.lastError = error.cancelled && error.code !== 'execution_unknown' ? null : job.error
+  if (!error.cancelled) recordAttention(host.store, agent, 'error', null)
   emit({ type: 'turn_failed', ownerId, sessionId: agent.sessionId, agentUserId: agent.agentUserId, status: job.status, code: job.errorCode, error: job.error })
   return explanation ?? `Phone task ${error.cancelled ? 'cancelled' : error.interrupted ? 'interrupted' : 'failed'}${!error.cancelled || error.code === 'execution_unknown' ? `: ${error.message}` : ''}`
 }

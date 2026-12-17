@@ -12,7 +12,7 @@ import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
 import { invokePhoneHost } from '@/mobile/local-agent/phoneHostRpc'
 
 /** A host whose session list was read live this time: the bell reads its journal when that list changes. */
-export type NeedsYouHostList = { deviceId: string; machine: string; local: boolean; sessions: readonly SessionpageSessionSummary[] }
+export type NeedsYouHostList = { deviceId: string; machine: string; local: boolean; phoneHost: boolean; sessions: readonly SessionpageSessionSummary[] }
 
 export type NeedsYouSession = {
   deviceId: string
@@ -47,7 +47,7 @@ function collectSession(device: Pick<Device, 'device_id' | 'label' | 'capabiliti
 
 /**
  * The sessions that wait on you or failed, read from the sidebar's session sources (no per-task polling). `hosts`: the
- * computers whose session list was read live this time (a phone's host has no journal the bell reads yet).
+ * hosts whose session list was read live this time.
  */
 export function useNeedsYouSessions(): { rows: NeedsYouSession[]; error: string | null; hosts: NeedsYouHostList[] } {
   const { user } = useAuth()
@@ -62,7 +62,7 @@ export function useNeedsYouSessions(): { rows: NeedsYouSession[]; error: string 
   for (const device of devices) {
     const here = device.device_id === localId
     const reading = here ? localReading(directory[device.device_id]) : remoteReading(device.is_online, directory[device.device_id])
-    if (reading.fresh && !isPhoneDevice(device)) hosts.push({ deviceId: device.device_id, machine: device.label, local: here, sessions: reading.sessions })
+    if (reading.fresh) hosts.push({ deviceId: device.device_id, machine: device.label, local: here, phoneHost: isPhoneDevice(device), sessions: reading.sessions })
     for (const session of reading.sessions) collectSession(device, here, session, rows)
   }
   return { rows, error: localId ? directory[localId]?.error ?? null : null, hosts }

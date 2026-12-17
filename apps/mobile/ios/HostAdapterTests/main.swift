@@ -116,6 +116,15 @@ final class AdapterFixtureBackend: GuguIOSHostBackend {
         try require(backend.invocations.count == decisions, "Rejected approval reached backend")
         cases.append("remote_approval_and_unknown_channel_rejected_before_backend")
 
+        // The bell's feed (sessions.attentionEvents) reaches the native backend, as a read: no host-call receipt, so the
+        // same request id reads again rather than replaying a saved answer.
+        let beforeAttention = backend.invocations.count, attentionId = UUID().uuidString
+        let attention = try invoke(adapter, binding, attentionId, "sessions.attentionEvents", args: [NSNull()])
+        try require(attention["result"] != nil && backend.invocations.last?.channel == "sessions.attentionEvents", "The bell's attention read did not reach the native backend")
+        _ = try invoke(adapter, binding, attentionId, "sessions.attentionEvents", args: [NSNull()])
+        try require(backend.invocations.count == beforeAttention + 2, "The bell's attention read was kept as a mutation receipt")
+        cases.append("bell_attention_read_reaches_backend_as_a_read")
+
         backend.hold = true
         let lateId = UUID().uuidString, lateDone = DispatchSemaphore(value: 0)
         var late: [String: Any] = [:]
