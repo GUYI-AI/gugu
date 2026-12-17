@@ -109,6 +109,9 @@ describe('account process host bridge', () => {
     expect(accountProcessAnswers('resourceMonitor.snapshot')).toBe(false)
     expect(accountProcessAnswers('updates:check')).toBe(false)
     expect(accountProcessAnswers(SESSION_SHELL_CHANNELS.agentNames)).toBe(true)
+    // Opening one of my agents: which session it maps to and its files are the account process's to answer.
+    expect(accountProcessAnswers('sessionpage:agent-context')).toBe(true)
+    expect(accountProcessAnswers('sessionpage:open-agent-file')).toBe(true)
   })
 
   it('opens no window while no account process serves, and opens one as soon as it does', async () => {

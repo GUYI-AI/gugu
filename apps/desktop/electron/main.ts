@@ -156,7 +156,6 @@ import type { HostLocalSessionSource } from './sessionpage/local-session-source'
 import './sessionpage/sessionpage-agent-identity' // load order only: used by ./sessionpage/desktop-session-identities
 import { installSessionIdentityEvents } from './sessionpage/session-identity-events'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
-import { AGENT_HOLDING_CHANNEL } from '../src/session/shared/lib/ipc/shell-port'
 import { SESSION_HOST_RPC } from '../src/session/shared/lib/ipc/session-host-device-frames'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import './sessionpage/sessionpage-identity-host' // load order only: used by ./sessionpage/desktop-identity-boot
@@ -1161,14 +1160,14 @@ registerSessionpageAgentIpcHandlers({
     if (auth) refreshAgentNamingFacts(auth)
   },
   handleShellChannel,
-  holdingInAccountProcess: accountProcessHost && (async (agents) => {
+  askAccountProcess: accountProcessHost && (async (channel, args) => {
     const home = accountProcessHost.home()
     if (!home) throw new Error('The signed-in account\'s process is not serving')
     crossMachine()
     const requester = state.crossMachineRequester
     if (!requester) throw new Error('The shared device requester is unavailable')
-    const reply = await requester.call(home.deviceId, SESSION_HOST_RPC.call, { channel: AGENT_HOLDING_CHANNEL, args: [agents] }, { timeoutMs: 10_000 })
-    if (reply.error) throw new Error(`The account's process could not say whether its agents are held: ${reply.error.message}`)
+    const reply = await requester.call(home.deviceId, SESSION_HOST_RPC.call, { channel, args }, { timeoutMs: 10_000 })
+    if (reply.error) throw new Error(`The account's process could not answer ${channel}: ${reply.error.message}`)
     return (reply.result as { value: unknown }).value
   }),
 })

@@ -16,6 +16,7 @@ import { messageForUser } from '@/lib/userFacingError'
 import { readSessionpageViewRequestBridge } from '@/lib/sessionpageViewRequestBridge'
 import { requestComposerEntryFocus } from '@/lib/composerEntryFocus'
 import type { GroupParticipantRequest } from '@/session/renderer/features/chats/group-participant-requests'
+import { AGENT_CONTEXT_CHANNEL } from '@/session/shared/lib/ipc/shell-port'
 
 /** Open a file beside its session, or over it when the session already shares the window with a group. */
 async function openFileInSession(target: Awaited<ReturnType<typeof ownedAgentConversation>>, file: SenderFile, besideGroup: boolean): Promise<void> {
@@ -68,7 +69,7 @@ export function useOwnedAgentConversationEntry(input: {
     void ownedAgentConversation(agentId, {
       // Read the directory on demand so device heartbeats do not re-render the shell.
       rows: directoryRows(directoryDevices(), liveDeviceSessions()),
-      localContext: async () => api ? parseSessionpageAgentContext(await api.invoke('sessionpage:agent-context', agentId)) : null,
+      localContext: async () => api ? parseSessionpageAgentContext(await api.invoke(AGENT_CONTEXT_CHANNEL, agentId)) : null,
     }).then(async target => {
       const superseded = () => receipt?.reject(new Error('The conversation opening was superseded'))
       if (!isCurrent()) return superseded()

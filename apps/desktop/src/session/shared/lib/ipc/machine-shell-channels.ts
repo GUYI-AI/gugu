@@ -1,6 +1,6 @@
 import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../../core/agents/platform-model';
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../../core/agents/session-reload';
-import { AGENT_HOLDING_CHANNEL, SESSION_SHELL_CHANNELS } from './shell-port';
+import { AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, OPEN_AGENT_FILE_CHANNEL, SESSION_SHELL_CHANNELS } from './shell-port';
 
 /**
  * The shell's handlers that speak for the machine holding the sessions (platform model catalog, session reload, the
@@ -19,4 +19,6 @@ export const MACHINE_SHELL_CHANNELS: ReadonlySet<string> = new Set([
   SESSION_SHELL_CHANNELS.birthGroupJoin,
   SESSION_SHELL_CHANNELS.retryBirthGroupJoin,
   AGENT_HOLDING_CHANNEL,
+  AGENT_CONTEXT_CHANNEL,
+  OPEN_AGENT_FILE_CHANNEL,
 ]);

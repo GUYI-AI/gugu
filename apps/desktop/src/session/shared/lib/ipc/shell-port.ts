@@ -17,6 +17,11 @@ import type { FeedbackContext } from '../../../../../shared/feedback-attachments
  */
 export const AGENT_HOLDING_CHANNEL = 'agent-status-feed:holding';
 
+/** Which session an agent of mine maps to on the machine holding its sessions (`{ projectId, sessionId, view, … }`). */
+export const AGENT_CONTEXT_CHANNEL = 'sessionpage:agent-context';
+/** Opens a file in the workspace of an agent's mapped session, on the machine holding it. */
+export const OPEN_AGENT_FILE_CHANNEL = 'sessionpage:open-agent-file';
+
 export const SESSION_SHELL_CHANNELS = {
   /** 这条会话绑定的是哪个咕咕 agent(null = 还没有身份 → 分享入口置灰)。 */
   agentCard: 'sessionpage:agent-card',
