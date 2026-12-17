@@ -870,6 +870,25 @@ test('a failed chat turn is said in the chat as the desktop says it: one system 
   } finally { await fx.close() }
 })
 
+test('a quota failure on a phone is said in the chat too: the fixed text with its reset time, as the desktop says it', async () => {
+  const resetsAt = '2026-12-17T12:00:00Z'
+  const fx = await fixture(async (command) => {
+    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
+    return { status: 'failed', text: '', error: `{"type":"error","error":{"rateLimitType":"five_hour","resetsAt":"${resetsAt}"}}` }
+  })
+  const messageId = randomUUID()
+  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '你好', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
+  try {
+    await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: '你好' }], 'quota-chat-turn')
+    await until(() => fx.notices.length > 0, fx.events)
+    assert.equal(fx.notices.length, 1)
+    const [notice] = fx.notices
+    assert.equal(notice.content_type, 'system')
+    assert.match(notice.client_message_id, /:fiveHourQuota$/)
+    assert.equal(notice.content, `5-hour usage limit reached for this model account. Switch models or wait for the limit to reset.\nQuota resets at 2026-12-17T12:00:00.000Z`)
+  } finally { await fx.close() }
+})
+
 test('a failed chat turn still posts its notice when saving the failure fails', async () => {
   let journalDirectory
   const fx = await fixture(async (command) => {

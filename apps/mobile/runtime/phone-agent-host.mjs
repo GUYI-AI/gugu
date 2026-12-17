@@ -922,11 +922,10 @@ async function executePhoneJobTurn(host, agent, job, checkCancelled, skillTurn, 
 async function disclosePhoneJobFailure(host, agent, job, error) {
   const { store } = host
   // A failed chat turn is said in its chat the way the desktop says it (agentInboxReader's notice), addressing no one (a
-  // reply target or a recipient wakes that member: two failing agents woke each other in turn). An unclassified failure
-  // says its raw error through the one error gate, as the desktop does.
+  // reply target or a recipient wakes that member: two failing agents woke each other in turn). The notice builder says a
+  // classified reason (quota with its reset time, model) in its fixed text and anything else as the raw error.
   const reason = agentFailureReason(error.message) ?? 'generic'
-  const notice = deliveryDisclosureMessage({ agentUserId: agent.agentUserId, chatId: job.route.chatId, key: `turn-failure:phone:${job.id}`, reason,
-    ...(reason === 'generic' ? { detail: error.message } : {}) })
+  const notice = deliveryDisclosureMessage({ agentUserId: agent.agentUserId, chatId: job.route.chatId, key: `turn-failure:phone:${job.id}`, reason, error: error.message })
   // Durable before it is said (a crash after the notice leaves the job failed, not interrupted). A disk that refuses
   // does not silence the chat: the notice has a stable id, so saying it again is harmless.
   await store.save().catch((failure) => host.warn(failure.message))

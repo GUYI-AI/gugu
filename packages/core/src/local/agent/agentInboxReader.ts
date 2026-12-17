@@ -39,7 +39,7 @@ import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
 import { effectiveGroupRules, groupRulesToTell, recordGroupRulesTold, resetSessionContextRulesForTests, sessionRulesKnown, type ChatFactsRow } from './groupRules'
 import { agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '../../shared/agentQuotaReason'
-import { replyFailureResetLine, turnFailureError } from '../../shared/replyFailure'
+import { isReplyFailure, replyFailureResetLine, turnFailureError } from '../../shared/replyFailure'
 import { turnFailureMarker } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
@@ -349,9 +349,8 @@ function deliveryContextOf(raw: Record<string, unknown>): { clientMessageId: str
 
 type DisclosureRow = {
   agentUserId: string; chatId: string; key: string; reason: AgentFailureReason
-  quotaResetAt?: number
-  /** The agent's own error, carried on an unclassified (`generic`) failure. */
-  detail?: string
+  /** The raw error the failure came with, when there is one: said as is for an unclassified reason, read for a quota's reset time. */
+  error?: string
   /** The people who asked the agent in this batch (`addressedSenders`): the row answers each of them once. */
   addressed?: readonly AddressedSender[]
 }
@@ -423,18 +422,19 @@ function disclosureMessageId(key: string): string {
  * id, text and marker, on the source chat's timeline, addressed to the people of this batch who asked (`addressed`).
  * Answering one message, it quotes it; the backend keeps that reference out of Agent routing. Nothing is read back:
  * each failed batch answers its own askers, so a person who asks three times gets three answers.
- * An unclassified failure's text is the agent's own error, through the one error gate (`turnFailureError`); without one,
- * and for every classified reason, it is the reason's fixed text.
+ * A classified reason (`isReplyFailure`) says its fixed text, with the quota's reset time when the error names one. Any
+ * other reason says the raw error, through the one error gate (`turnFailureError`), or its fixed text when there is none.
  */
 export function deliveryDisclosureMessage(input: DisclosureRow) {
   const id = disclosureMessageId(input.key)
   const answered = input.addressed ?? []
-  const reset = input.quotaResetAt
+  const reset = isReplyFailure(input.reason) ? agentQuotaResetAt(input.reason, input.error ?? '') : undefined
+  const raw = isReplyFailure(input.reason) ? undefined : turnFailureError(input.error)
   return {
     id,
     chat_id: input.chatId,
     sender_user_id: input.agentUserId,
-    content: turnFailureError(input.detail) ?? FAILURE_CONTENT[input.reason] + (reset !== undefined ? replyFailureResetLine(reset) : ''),
+    content: raw ?? FAILURE_CONTENT[input.reason] + (reset !== undefined ? replyFailureResetLine(reset) : ''),
     content_type: 'system' as const,
     client_message_id: turnFailureMarker(id, input.reason),
     ...(answered.length ? { to_user_ids: answered.map(sender => sender.userId) } : {}),
@@ -1218,8 +1218,7 @@ async function discloseBatchFailure(
   beforeAdmission = false,
 ): Promise<Disclosure> {
   const post = deps.postDisclosure ?? ((input: DisclosureRow) => postDeliveryDisclosureRow(input, deps.accessToken))
-  const quotaResetAt = agentQuotaResetAt(reason, errorText(completionError))
-  const detail = failureDetail(reason, completionError)
+  const rawError = completionError === undefined ? undefined : errorText(completionError)
   const byChat = new Map<string, Pick<PreparedMessage, 'row'>[]>()
   const byApp = new Map<string, { source: string; key: string }>()
   for (const member of members) {
@@ -1234,7 +1233,7 @@ async function discloseBatchFailure(
   }
   // Said only when every chat (and every App's) got its row: an App that failed leaves it unsaid.
   let said = byChat.size + byApp.size > 0
-  // The owner's switch: off, the agent answers no one in the chat, and its owner sees the failure at the composer.
+  // The owner's switch: off, the agent answers no one in the chat.
   const autoReply = await failureAutoReplyOn(agentUserId, reason, byChat.size, deps)
   // App 来源:失败交给那个 App 记(它自己的界面上给主人看),❌ 写成一条回复。没受理(游标没动、会重投)与受理了但那一轮失败分开记。
   for (const { source, key } of byApp.values()) {
@@ -1267,7 +1266,7 @@ async function discloseBatchFailure(
     const key = `${beforeAdmission ? 'delivery-rejected' : 'turn-failure'}:batch:${createHash('sha256').update([agentUserId, ...ids].join(',')).digest('hex').slice(0, 32)}`
     try {
       const publicRows = chatMembers.map(member => member.row).filter(row => !row.isWhisper)
-      await post({ agentUserId, chatId, key, reason, quotaResetAt, detail,
+      await post({ agentUserId, chatId, key, reason, error: rawError,
         addressed: failureAnswersSender(reason) ? addressedSenders(agentUserId, publicRows) : [],
       })
       log.warn({ agentUserId, chatId, messageIds: ids, key }, 'turn-failure said in the source chat')
@@ -1315,11 +1314,6 @@ function errorText(error: unknown): string {
 /** 受理后那一轮失败的原因,按上游的错误说。没受理的(notAdmitted / deliveryRejected / outcomeUnknown)由调用处按阶段直接给。 */
 function failureReason(completionError: unknown): AgentFailureReason {
   return agentFailureReason(errorText(completionError)) ?? 'generic'
-}
-
-/** An unclassified failure says the agent's own error; a classified one is said by its reason alone. */
-function failureDetail(reason: AgentFailureReason, completionError: unknown): string | undefined {
-  return reason === 'generic' && completionError !== undefined ? errorText(completionError) : undefined
 }
 
 /** What a batch failure's disclosure did: whether its row is in the chat, and the reason it was told with. */
