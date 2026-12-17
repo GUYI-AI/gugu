@@ -19,16 +19,24 @@ export function createAccountProcessHost(
   /** Where a run of `account` gets its sign-in grant: the window's sign-in as it is when that run is asked for. */
   mintFor: (account: string) => MintGrant,
   failed: (accountId: string, error: unknown) => void,
-  /** The signed-in account's process as a machine: null at once on every change, then it once it serves with its device. */
+  /**
+   * The signed-in account's process as a machine, on every change: the account with no device while its process comes up,
+   * then its device once it serves; null when signed out and when its start failed.
+   */
   homeChanged: (home: AccountProcessHome | null) => void = () => undefined,
 ) {
   let current: string | null = null
   /** The account whose process serves now (its `ready` came), with its socket; null while none of the current one does. */
   let serving: { accountId: string; socket: string } | null = null
+  /** The account whose process was asked for and has neither served nor failed yet. */
+  let comingUp: string | null = null
   let published: AccountProcessHome | null = null
   const publish = () => {
     const deviceId = serving && serving.accountId === current ? processes.device(serving.accountId) : null
-    const next = serving && deviceId ? { accountId: serving.accountId, deviceId } : null
+    const next = current === null ? null
+      : deviceId ? { accountId: current, deviceId }
+      : comingUp === current || serving?.accountId === current ? { accountId: current, deviceId: null }
+      : null
     if (next?.accountId === published?.accountId && next?.deviceId === published?.deviceId) return
     published = next
     homeChanged(next)
@@ -52,6 +60,7 @@ export function createAccountProcessHost(
       }
       current = null
       serving = null
+      comingUp = null
       publish()
       signingOut.catch((error: unknown) => {
         if (!(error instanceof AccountProcessStoppedError)) failed(previous, error)
@@ -68,14 +77,21 @@ export function createAccountProcessHost(
       if (next === current) return Promise.resolve()
       current = next
       serving = null
+      comingUp = next
       publish()
       if (next === null) return Promise.resolve()
       return processes.ensure(next, mintFor(next)).then((running) => {
         // Switched on while it came up (A → B, or A → B → A with a later run): that later change publishes its own.
         if (current !== next || processes.ready(next) === null) return
         serving = { accountId: next, socket: running.socket }
+        comingUp = null
         publish()
       }, (error: unknown) => {
+        // Requests waiting for it are told now: it is not coming up.
+        if (comingUp === next) {
+          comingUp = null
+          publish()
+        }
         if (!(error instanceof AccountProcessStoppedError)) failed(next, error)
       })
     },
@@ -90,7 +106,7 @@ export function createAccountProcessHost(
     },
     /** Its process reported its device row (`deviceReported`): the home is known once it also serves. */
     deviceReported: publish,
-    /** The signed-in account's process as a machine: null when signed out, while it comes up, or before its device is known. */
+    /** The signed-in account's process as a machine: no device while it comes up; null when signed out or its start failed. */
     home: (): AccountProcessHome | null => published,
     /**
      * The attach socket of the signed-in account's process when `deviceId` is its device: the window's link
