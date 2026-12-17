@@ -36,7 +36,10 @@ export type JournalElement = { o: TranscriptItem } | (JournalRef & { s: Transcri
 /** The lines of a v2 journal file (`<session id>.v2.jsonl`), by `k`. */
 export type JournalV2Line =
   | { k: 'head'; v: typeof JOURNAL_VERSION; journalId: string; sessionId: string; createdAt: number; prefix?: { v1: string; size: number } }
-  /** A record the turns after it refer into, by its `seq` (`src`): `JournalSource`. */
+  /**
+   * A record turns refer into by its `seq` (`src`): `JournalSource`. A later line of the same `seq` is that record again,
+   * its `path` learned or changed since, and takes its place, as a turn line of the same key does.
+   */
   | ({ k: 'source'; seq: number; at: number } & JournalSource)
   /** `src`: the `source` line of the record its references are into; none: it holds no reference. */
   | { k: 'turn'; key: string; at: number; src?: number; turn: JournalTurnBody }

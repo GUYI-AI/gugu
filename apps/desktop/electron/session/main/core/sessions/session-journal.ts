@@ -199,33 +199,36 @@ function rowSource(sessionId: string): JournalSource | null {
   return recordSource(row?.provider, id, reported?.providerSessionId === id ? reported?.path : undefined);
 }
 
-/** The `source` lines of each journal file this run read or wrote: the seq of each record, and the next seq. */
-const sources = new Map<string, { seqs: Map<string, number>; next: number }>();
+/** The `source` lines of each journal file this run read or wrote: each record's seq and last path, and the next seq. */
+const sources = new Map<string, { seqs: Map<string, { seq: number; path?: string }>; next: number }>();
 const sourceName = (source: JournalSource) => `${source.harness}\u0000${source.providerSessionId}`;
 
 /**
  * Inside the session's queue: the seq of `source`'s line, found by its agent session (a late commit of an earlier
  * session refers to that session's record, not the last one named), or appended when the journal names it nowhere.
+ * A harness may say where it writes the record only after the first commit (Claude Code from its first prompt's hook),
+ * or somewhere else later: a path learned or changed is the same seq's line again.
  */
 async function sourceSeq(sessionId: string, source: JournalSource): Promise<number> {
   await createJournalFile(sessionId);
   const file = fileOf(sessionId);
   let known = sources.get(file);
   if (!known) {
-    const found = { seqs: new Map<string, number>(), next: 0 };
+    const found = { seqs: new Map<string, { seq: number; path?: string }>(), next: 0 };
     await linesOf(file, (raw) => {
       if (!raw.startsWith('{"k":"source"')) return;
       const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'source' }>;
-      found.seqs.set(sourceName(line), line.seq);
+      found.seqs.set(sourceName(line), { seq: line.seq, ...(line.path ? { path: line.path } : {}) });
       found.next = Math.max(found.next, line.seq + 1);
     });
     sources.set(file, known = found);
   }
-  const seq = known.seqs.get(sourceName(source));
-  if (seq !== undefined) return seq;
-  await appendLine(sessionId, { k: 'source', seq: known.next, at: Date.now(), ...source });
-  known.seqs.set(sourceName(source), known.next);
-  return known.next++;
+  const named = known.seqs.get(sourceName(source));
+  if (named && (source.path === undefined || source.path === named.path)) return named.seq;
+  const seq = named?.seq ?? known.next++;
+  await appendLine(sessionId, { k: 'source', seq, at: Date.now(), ...source });
+  known.seqs.set(sourceName(source), { seq, ...(source.path ? { path: source.path } : {}) });
+  return seq;
 }
 
 /** What this run knows of a journal file, forgotten when the file is replaced or deleted. */

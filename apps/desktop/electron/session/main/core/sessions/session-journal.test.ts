@@ -448,6 +448,25 @@ it('names each agent session\'s record once, and a late revision of an earlier s
   expect((await turnLines()).at(-1)!.src).toBe(1);
 });
 
+// Claude Code says where it writes its record from its first prompt's hook, which may come after the first commit, and
+// says it again when the record moves: the same record's line is written again with the path, and turns keep its seq.
+it('names a record\'s path once the harness says it, or says another, as the same source again', async () => {
+  const commit = (index: number, transcriptPath?: string) => journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T',
+    ...(transcriptPath ? { transcriptPath } : {}), source: 'live', turn: { ...committed(undefined), id: `S:turn:${index}`, startedAt: index * 1000 } as TranscriptTurn });
+  await commit(1);
+  await commit(2, '/r/T.jsonl');
+  await commit(3, '/r/T.jsonl');
+  await commit(4);
+  await commit(5, '/r/T-moved.jsonl');
+  expect((await sourceLines()).map((line) => line.k === 'source' ? [line.seq, line.path] : null)).toEqual([[0, undefined], [0, '/r/T.jsonl'], [0, '/r/T-moved.jsonl']]);
+  expect((await turnLines()).map((line) => line.src)).toEqual([0, 0, 0, 0, 0]);
+  // The next run knows the last path named: the same path again writes nothing.
+  vi.resetModules();
+  await (await import('./session-journal')).journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', transcriptPath: '/r/T-moved.jsonl',
+    source: 'live', turn: { ...committed(undefined), id: 'S:turn:6', startedAt: 6000 } as TranscriptTurn });
+  expect(await sourceLines()).toHaveLength(3);
+});
+
 // Not knowing which agent session the turn ran in, there is no record to refer to: the turn is kept whole.
 it('keeps a turn whole when which agent session it ran in is not known', async () => {
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed(undefined) });
