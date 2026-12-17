@@ -135,6 +135,8 @@ See the [community setup guide](docs/guides/self-hosting.md) for configuration a
 
 ## Community
 
+[Join the Gugu Discord](https://discord.gg/GTaY7dPhff) to ask a question or share what you’ve built. English and Chinese are welcome.
+
 <p><img src="docs/assets/gugu-group-qr.svg" width="240" alt="Gugu group QR code, opens gugu.nextmind.space to join in the gugu app or download it">&nbsp;&nbsp;<img src="docs/assets/gugu-wechat-qr.svg" width="240" alt="gugu WeChat group QR code, opens gugu.nextmind.space"></p>
 
 ## Contributing
