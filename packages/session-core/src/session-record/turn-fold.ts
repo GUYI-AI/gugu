@@ -587,6 +587,17 @@ export class TurnFold {
     this.changed({});
   }
 
+  /**
+   * The session's record is named anew (`reopen` now opens another one, or one where none was named): both sources are
+   * folded again from their start, and a turn drawn without the record is drawn from it.
+   */
+  recordRenamed(): void {
+    if (this.disposed) return;
+    this.recordAbsent = false;
+    if (this.restarting) { this.again = true; return; }
+    this.restarting = this.refold('source_replaced');
+  }
+
   /** Reads both sources on to where they are written now. */
   async catchUp(): Promise<void> {
     while (this.restarting) await this.restarting;

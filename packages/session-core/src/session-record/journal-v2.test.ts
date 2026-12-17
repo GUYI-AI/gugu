@@ -3,12 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { transcriptTurnSchema, type TranscriptItem, type TranscriptTurn } from '../acp/models/turns/turn';
-import type { RecordEntry } from './contract';
+import type { RecordEntry, SessionRecordSource } from './contract';
 import { emptyRecordSource, foldJournal } from './journal-turns';
 import { memoryTurnStore } from './test-support';
 import { TurnFold } from './turn-fold';
 import { decodeJournalTurn, encodeJournalTurn, hasRefs, resolveJournalTurn, shellOf, type JournalElement, type TranscriptPlace } from './journal-v2';
 import { createGuguJournalSource } from './sources/gugu-journal';
+import { createSessionRecordSource } from './index';
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
@@ -175,6 +176,46 @@ describe('the fold with a v2 journal', () => {
     journal.append(turnLine(3, [{ o: sent('three') }]));
     journal.append(turnLine(4, [{ o: sent('four') }]));
     expect(told).toEqual([{ line: 'S:turn:2@2', refs: ['tool:c2'] }]);
+  });
+
+  it('folds again from the record its session names anew: a Codex message the fold read without its record is drawn from it', async () => {
+    // A Codex rollout as its agent writes it: the agent's message keeps Codex's own item id, which the journal refers to.
+    const at = (seconds: number) => new Date(Date.UTC(2026, 11, 17, 8, 54, seconds)).toISOString();
+    const dir = await mkdtemp(join(tmpdir(), 'codex-renamed-'));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    const rollout = join(dir, 'rollout-P2.jsonl');
+    await writeFile(rollout, [
+      { timestamp: at(30), type: 'session_meta', payload: { id: 'P2', timestamp: at(30), cwd: '/w', originator: 'codex', cli_version: '0.141.0', source: 'cli' } },
+      { timestamp: at(32), type: 'event_msg', payload: { type: 'task_started', turn_id: 't1' } },
+      { timestamp: at(32), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'ask 1' }] } },
+      { timestamp: at(34), type: 'response_item', payload: { type: 'message', id: 'msg_1', role: 'assistant', content: [{ type: 'output_text', text: 'from record' }] } },
+      { timestamp: at(35), type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1' } },
+    ].map((line) => JSON.stringify(line)).join('\n') + '\n');
+    const journal = fedJournal();
+    const timed = (n: number, from: number, items: JournalElement[]): RecordEntry => {
+      const id = `S:turn:${n}`;
+      const startedAt = Date.parse(at(from));
+      return { key: `gugu:${id}@${startedAt}`, at: startedAt, committed: decodeJournalTurn({ id, seq: n, initiator: 'user', startedAt,
+        endedAt: startedAt + 4_000, outcome: { kind: 'done' }, items: [{ o: { ...sent(`ask ${n}`), id: `${id}:message:u` } as TranscriptItem }, ...items] })! };
+    };
+    journal.append(timed(1, 31, [ref('message:msg_1', shell('message', 'S:turn:1:message:msg_1', 1, { role: 'assistant' }), { t: 'text', len: 11 })]));
+    journal.append(timed(2, 40, [{ o: sent('two') }]));
+    journal.append(timed(3, 50, [{ o: sent('three') }]));
+    // The fold opened before the session's agent named its record: it reads none.
+    let named: SessionRecordSource = emptyRecordSource({ harness: 'codex', providerSessionId: 'P1', roots: [] });
+    const fold = new TurnFold(named, { sessionId: 'S', journal, journalPrimary: true, turnStore: memoryTurnStore(),
+      reopen: () => ({ source: named, journal }) });
+    cleanups.push(() => fold.dispose());
+    await fold.begin();
+    const said = async () => words((fold.storedCount > 0 ? (await fold.segment(0)).turns : fold.tail())[0]!).slice(1);
+    expect(await said()).toEqual(['[transcript file : message:msg_1 not found]']);
+
+    named = createSessionRecordSource({ harness: 'codex', providerSessionId: 'P2', roots: [dir], recordPath: rollout }, { tailDriver: 'external' });
+    fold.recordRenamed();
+    await fold.catchUp();
+    await fold.whenWritten();
+    expect(await said()).toEqual(['from record']);
+    expect(fold.missingRefs()).toEqual([]);
   });
 
   it('reads a revert line: the turn of its message and those after it leave, the last kept says how many', async () => {
