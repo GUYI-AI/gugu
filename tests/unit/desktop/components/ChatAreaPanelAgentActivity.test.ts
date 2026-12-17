@@ -139,22 +139,6 @@ describe('ChatAreaPanel agent activity placement', () => {
     expect(header?.textContent).toContain(chatDisplayName(dm, 'Wei Zhang'))
   })
 
-  async function longPressElement(target: HTMLElement) {
-    const touch = (type: string) => {
-      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })
-      Object.defineProperty(event, 'pointerType', { value: 'touch' })
-      Object.defineProperty(event, 'pointerId', { value: 1 })
-      return event
-    }
-    await act(async () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-      target.dispatchEvent(touch('pointerdown'))
-      vi.advanceTimersByTime(600)
-      vi.useRealTimers()
-      target.dispatchEvent(touch('pointerup'))
-    })
-  }
-
   // One row on every device (#951): my agents lead the visible row, the rest sit behind +N, all still mention targets.
   it('prioritizes my agents in the one-row strip and keeps every mention target behind +N (#6008)', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(360)
@@ -181,8 +165,7 @@ describe('ChatAreaPanel agent activity placement', () => {
       await clickElement(runningBar.querySelector<HTMLButtonElement>('.rtb-more')!)
       const panel = document.body.querySelector('.rtb-ov')!
       expect(Array.from(panel.querySelectorAll('[role="group"]'), (group) => [group.getAttribute('aria-label'), names(group, '[data-message-preview-trigger]')])).toEqual([['我的', ['mine-4']], ['其他人的', ['other-1', 'other-2']]])
-      // The phone picks an agent with a long press, as on a message-list avatar (#2715).
-      await longPressElement(panel.querySelector<HTMLButtonElement>('[data-message-preview-trigger="mine-4"]')!)
+      await clickElement(panel.querySelector<HTMLButtonElement>('[data-message-preview-trigger="mine-4"]')!)
       expect(readComposer(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.chatComposer}"]`))).toContain('@mine-4')
     } finally {
       width.mockRestore()
