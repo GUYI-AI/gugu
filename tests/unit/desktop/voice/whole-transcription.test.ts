@@ -74,6 +74,17 @@ it('retries only the failed file and sends the explicit language on every upload
   expect(await recording.transcribe(vi.fn(), new AbortController().signal)).toBe('')
 })
 
+it('reuses a completed upload if the deadline expires before its result is processed', async () => {
+  const { recording } = setup()
+  const controller = new AbortController()
+  const upload = vi.fn(async () => '已收到')
+  const first = recording.transcribe(upload, controller.signal)
+  controller.abort()
+  await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+  expect(await recording.transcribe(upload, new AbortController().signal)).toBe('已收到')
+  expect(upload).toHaveBeenCalledOnce()
+})
+
 it('can retry an empty response when a preview exists', async () => {
   const { request, recording, recover } = setup()
   request.mockResolvedValueOnce(Response.json({ text: '' }))

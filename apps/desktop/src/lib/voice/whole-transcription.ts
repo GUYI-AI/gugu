@@ -59,8 +59,8 @@ export class Recording {
   async transcribe(upload: (file: File) => Promise<string>, signal: AbortSignal) {
     for (const file of this.files(this.transcripts.length)) {
       const text = await upload(file)
-      signal.throwIfAborted()
       this.transcripts.push(text)
+      signal.throwIfAborted()
     }
     const result = this.transcripts.join('')
     // An empty result with a live preview is retryable. Don't reuse an empty response forever.
