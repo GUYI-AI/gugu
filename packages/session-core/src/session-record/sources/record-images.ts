@@ -7,7 +7,7 @@ import { openWindowByteSource } from '../window-cache/file-source';
 import type { WindowByteSource } from '../window-cache/types';
 
 /** 核对用的首尾各取多少个字。 */
-const PROBE_CHARS = 32;
+export const PROBE_CHARS = 32;
 
 const ZSTD_CHUNK_BYTES = 64 * 1024;
 const MAX_ZSTD_INPUT_BYTES = 32 * 1024 * 1024;
