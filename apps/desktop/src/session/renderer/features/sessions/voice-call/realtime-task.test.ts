@@ -14,12 +14,12 @@ function turn(id: string, status?: 'done' | 'error', text = '任务', turnId = '
   } as TranscriptTurn
 }
 
-function setup(needsPermission = () => true, turnIds: 'timeline' | 'reference' = 'reference') {
+function setup(needsPermission = () => true) {
   const submit = vi.fn(async (_text: string, _id: string) => {})
   const cancel = vi.fn(async (_id: string, _turn?: string) => ({ message: '已请求停止。', removed: false }))
   const result = vi.fn()
   const onDelegated = vi.fn()
-  const task = new RealtimeTask({ turnIds, translate: key => zhCNVoiceMessages[key as keyof typeof zhCNVoiceMessages] ?? key, submit, cancel, result, onDelegated, needsPermission })
+  const task = new RealtimeTask({ translate: key => zhCNVoiceMessages[key as keyof typeof zhCNVoiceMessages] ?? key, submit, cancel, result, onDelegated, needsPermission })
   return { task, submit, cancel, result, onDelegated }
 }
 
@@ -64,7 +64,6 @@ it('falls back to the newly started settled user turn when the host rewrites the
   expect(result).toHaveBeenLastCalledWith('request', expect.stringContaining('目录里有 README.md'), expect.any(Object))
   expect(id).not.toBe('host-generated-id')
 })
-
 
 it('matches a new completed Agent turn by delegated prompt text when the host rewrites its ID and clock', async () => {
   const { task, result } = setup()
@@ -135,21 +134,3 @@ it('reports a stable final reply when the native turn ends without an outcome', 
   expect(result).toHaveBeenCalledOnce()
   vi.useRealTimers()
 })
-
-it.each([['timeline', 'session:source:abc'], ['reference', 'source:abc']] as const)(
-  'uses the %s ID for approval and cancellation of the delegated turn', async (turnIds, expected) => {
-    const approval = vi.fn(() => true)
-    const { task, submit, cancel } = setup(approval, turnIds)
-    await task.call('request', 'delegate_task', { task: '任务' })
-    const id = submit.mock.calls[0]![1]
-    const active = { ...turn(id, undefined, '任务', 'session:source:abc'), referenceId: 'source:abc' }
-    task.observeTranscript([], active)
-    await task.call('status', 'task_status', {})
-    expect(approval).toHaveBeenCalledWith(expected)
-    await task.call('stop', 'cancel_task', {})
-    expect(cancel).toHaveBeenCalledExactlyOnceWith(id, expected)
-    task.observeTranscript([turn(id, 'done')])
-    await task.call('again', 'cancel_task', {})
-    expect(cancel).toHaveBeenCalledOnce()
-  },
-)

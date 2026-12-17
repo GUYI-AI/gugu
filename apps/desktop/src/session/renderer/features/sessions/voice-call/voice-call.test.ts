@@ -482,3 +482,27 @@ it('reports while muted and synthesizes the answer after silent and failed deliv
     vi.unstubAllGlobals()
   }
 })
+
+it('ends a disconnected realtime call visibly without retrying', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('AudioContext', class { close = async () => {} })
+  const realtime = vi.fn(async () => true)
+  const error = vi.fn()
+  const closed = vi.fn()
+  const call = new AgentVoiceCall({
+    sessionId: 'session', transport: { realtime, request: vi.fn(), subscribeAudio: () => () => {} },
+    prepare: async () => null, greeting: () => '', send: vi.fn(), error, closed, activity: vi.fn(),
+  })
+  try {
+    call['realtimeStarted'] = true
+    call['handleRealtimeEvent']({ type: 'closed' })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(error).toHaveBeenCalledWith('realtimeFailed')
+    expect(closed).toHaveBeenCalledOnce()
+    expect(realtime).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'start' }))
+  } finally {
+    call.close()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})

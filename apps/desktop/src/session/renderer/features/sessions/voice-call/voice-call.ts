@@ -29,7 +29,7 @@ interface CallOptions {
   error: (message: 'mic' | 'connect' | 'realtimeFailed' | 'transcribe' | 'playback' | 'send' | CallSessionFailure, detail?: string) => void
   closed: () => void
   activity: (level: number) => void
-  realtime?: { turnIds: 'timeline' | 'reference'; acknowledgement: (task: string) => string; cancel: (id: string, turnId?: string) => Promise<{ message: string; removed?: boolean }>; needsPermission: (turnId: string) => boolean }
+  realtime?: { acknowledgement: (task: string) => string; cancel: (id: string, turnId?: string) => Promise<{ message: string; removed?: boolean }>; needsPermission: (turnId: string) => boolean }
 }
 
 export class AgentVoiceCall {
@@ -56,9 +56,6 @@ export class AgentVoiceCall {
   private readonly reports = new RealtimeReports()
   private userTurn = 0
   private delegatedAtTurn = 0
-  private connectionGeneration = 0
-  private delegatedOnConnection = 0
-  private reconnectContext?: TaskReport
   private binaryAttempt?: string
   private reportSynthesis?: string
   private contextReportId?: string
@@ -66,8 +63,6 @@ export class AgentVoiceCall {
   private reportDeadline?: ReturnType<typeof setTimeout>
   private reportPlaybackTimer?: ReturnType<typeof setTimeout>
   private quietUntil = 0
-  private connectingRealtime = false
-  private reconnectTimer?: ReturnType<typeof setTimeout>
   private onRealtime?: () => void
   private realtimeStarted = false
   private sendingAudio = false
@@ -107,7 +102,6 @@ export class AgentVoiceCall {
       ...realtime, translate: translateSessionMessage, submit: options.send,
       onDelegated: task => {
         this.delegatedAtTurn = this.userTurn
-        this.delegatedOnConnection = this.connectionGeneration
         if (this.realtimeStarted && !this.closed && !this.synthesis && !this.playing.size) {
           this.synthesize(realtime.acknowledgement(task), this.preferences, true)
         }
@@ -115,8 +109,7 @@ export class AgentVoiceCall {
       result: (callId, output, completion) => {
         if (this.closed) return
         if (completion) {
-          const sameConnection = this.delegatedOnConnection === this.connectionGeneration
-          this.reports.enqueue({ ...completion, output, callId: sameConnection ? callId : undefined, userTurn: this.delegatedAtTurn })
+          this.reports.enqueue({ ...completion, output, callId, userTurn: this.delegatedAtTurn })
           this.scheduleReport()
         } else if (this.realtimeStarted) this.sendRealtimeResult(callId, { result: output })
       },
@@ -211,7 +204,7 @@ export class AgentVoiceCall {
 
   private handleRealtimeEvent(event: RealtimeVoiceEvent): void {
     switch (event.type) {
-      case 'closed': this.degradeRealtime('provider-closed'); break
+      case 'closed': this.connectionLost('provider-closed'); break
       case 'speech-start':
         if (this.muted) break
         this.userTurn++
@@ -343,53 +336,21 @@ export class AgentVoiceCall {
 
   private connectionLost(stage: string): void {
     if (this.closed) return
-    if (stage === 'mic-uplink') {
-      this.degradeRealtime(stage)
-      return
-    }
     log.warn({ stage }, 'Voice call disconnected')
-    this.options.error('connect')
+    this.options.error(stage === 'provider-closed' || stage === 'mic-uplink' ? 'realtimeFailed' : 'connect')
     this.close()
   }
 
-  private degradeRealtime(stage: string): void {
-    if (this.closed || !this.realtimeStarted) return
-    log.warn({ stage }, 'Realtime voice fallback')
-    this.realtimeStarted = false
-    this.connectionGeneration++
-    this.contextReportId = undefined
-    this.micGate.reset()
-    this.pcmQueue.length = 0
-    this.sampleSum = this.sampleCount = this.samplePhase = this.pcmOffset = 0
-    this.stopAudio()
-    this.resetReportAttempt()
-    this.reconnectContext = this.reports.disconnected()
-    this.reports.speechEnded()
-    this.retryRealtime()
-  }
-
   private async connectRealtime(): Promise<void> {
-    this.connectingRealtime = true
-    try {
-      await this.options.transport.realtime!({
-        type: 'start', id: this.id, preferences: this.preferences,
-        ...(this.options.realtimeInstructions !== undefined && { instructions: this.options.realtimeInstructions }),
-        ...(this.options.greetOnConnect !== undefined && { greetOnConnect: this.options.greetOnConnect }),
-      } satisfies RealtimeVoiceCommand)
-      if (this.closed) return
-      this.realtimeStarted = true
-      if (this.reconnectContext) this.sendReportContext(this.reconnectContext)
-      if (this.muted) this.command({ type: 'mute', id: this.id, muted: true })
-      this.deferReport(250)
-    } finally { this.connectingRealtime = false }
-  }
-
-  private retryRealtime(): void {
-    clearTimeout(this.reconnectTimer)
-    this.reconnectTimer = setTimeout(() => {
-      if (this.closed || this.realtimeStarted || this.connectingRealtime) return
-      void this.connectRealtime().catch(() => this.retryRealtime())
-    }, 1_500)
+    await this.options.transport.realtime!({
+      type: 'start', id: this.id, preferences: this.preferences,
+      ...(this.options.realtimeInstructions !== undefined && { instructions: this.options.realtimeInstructions }),
+      ...(this.options.greetOnConnect !== undefined && { greetOnConnect: this.options.greetOnConnect }),
+    } satisfies RealtimeVoiceCommand)
+    if (this.closed) return
+    this.realtimeStarted = true
+    if (this.muted) this.command({ type: 'mute', id: this.id, muted: true })
+    this.deferReport(250)
   }
 
   private sendRealtimeResult(callId: string, value: object): void {
@@ -695,7 +656,7 @@ export class AgentVoiceCall {
     // Do not consume the client ID while only the user bubble is visible. Its
     // final native turn can have a different identity on the next refresh.
     if (!ended && !turn.items.some(item => item.kind === 'message' && item.role === 'assistant' && !item.ownerNotification && item.text.trim())) return
-    const turnId = turn.referenceId ?? turn.id
+    const turnId = turn.id
     this.claimVoiceTurn(turn, turnId)
     if (!this.ownedTurns.has(turnId)) return
     this.currentTurn = turnId
@@ -841,7 +802,6 @@ export class AgentVoiceCall {
     if (AgentVoiceCall.activeCall === this) AgentVoiceCall.activeCall = undefined
     clearTimeout(this.timer)
     clearTimeout(this.reportTimer)
-    clearTimeout(this.reconnectTimer)
     this.resetReportAttempt()
     this.onAudio()
     this.onRealtime?.()

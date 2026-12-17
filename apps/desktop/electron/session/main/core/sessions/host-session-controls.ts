@@ -16,15 +16,16 @@ export function createHostSessionControls({
 }) {
   // @@@4526B 删除忙碌的 agent 时直接取消当前回合。取消失败须报给删除方。
   // ❌ Do not wait for normal release: that flow assumes the session survives. Reporting deletion after a failed cancel leaves a live orphan.
-  async function cancelEmdashTurn(sessionId: string, personStop?: true): Promise<boolean> {
+  async function cancelEmdashTurn(sessionId: string, personStop?: true, turnId?: string): Promise<boolean> {
     const session = (await getSessions()).find((candidate) => candidate.id === sessionId)
     if (!session) return false
     if (session.runtime === 'acp') {
       const client = await getAcpRuntimeClient()
-      const result = await client.cancelTurn(personStop ? { sessionId, personStop } : { sessionId })
+      const result = await client.cancelTurn({ sessionId, ...(personStop && { personStop }), ...(turnId !== undefined && { turnId }) })
       if (!result.success) throw new Error(`session-page cancel turn failed for ${sessionId}: ${result.error.type}`)
-      return true
+      return !result.data?.alreadyEnded
     }
+    if (turnId !== undefined) return false
     // TUI uses the provider's interrupt key; a provider without one fails loudly.
     // ❌ Do not fall back to Ctrl-C: providers can interpret it as process exit, turning pause into termination.
     return interruptTuiTurn(session)

@@ -9,8 +9,6 @@ export class RealtimeTask {
   private readonly observedTurns = new Set<string>()
 
   constructor(private readonly options: {
-    // Phone runtime.activeTurnId uses the timeline ID. Desktop sessionState uses the original turn reference.
-    turnIds: 'timeline' | 'reference'
     translate: import('@renderer/localization/use-session-messages').SessionTranslate
     onDelegated: (task: string) => void
     submit: (text: string, id: string) => Promise<unknown>
@@ -75,8 +73,8 @@ export class RealtimeTask {
       if (turn) this.observe(turn, Boolean(turn.outcome))
       this.watchIdleReply(task, matched, idle)
     }
-    for (const turn of committed) this.observedTurns.add(this.identity(turn))
-    if (active) this.observedTurns.add(this.identity(active))
+    for (const turn of committed) this.observedTurns.add(turn.id)
+    if (active) this.observedTurns.add(active.id)
   }
 
   close(): void {
@@ -98,7 +96,7 @@ export class RealtimeTask {
       this.clearFallback()
       return
     }
-    const turnId = this.identity(turn)
+    const turnId = turn.id
     if (this.fallback?.turnId === turnId && this.fallback.text === last.text) return
     this.clearFallback()
     const timer = setTimeout(() => {
@@ -109,27 +107,25 @@ export class RealtimeTask {
     this.fallback = { timer, turnId, text: last.text }
   }
 
-  private identity(turn: TranscriptTurn): string { return this.options.turnIds === 'timeline' ? turn.id : turn.referenceId ?? turn.id }
-
   private matches(turn: TranscriptTurn, task: Task): boolean {
     const user = turn.items.find(item => item.kind === 'message' && item.role === 'user')
     if (user?.kind !== 'message') return false
     if (user._meta?.guguClientMessageId === task.id || user.id === task.id) return true
-    const identity = this.identity(turn)
+    const identity = turn.id
     if (task.previousTurns.has(identity)) return false
     return user.text.trim().replace(/\s+/gu, ' ') === task.text.trim().replace(/\s+/gu, ' ')
   }
 
   private isCandidate(turn: TranscriptTurn, task: Task, ended: boolean): boolean {
     if (this.matches(turn, task)) return true
-    if (task.previousTurns.has(this.identity(turn)) || !turn.startedAt || turn.startedAt < task.submittedAt || !ended || !turn.outcome) return false
+    if (task.previousTurns.has(turn.id) || !turn.startedAt || turn.startedAt < task.submittedAt || !ended || !turn.outcome) return false
     return turn.initiator === 'user'
   }
 
   observe(turn: TranscriptTurn, ended: boolean): void {
     const task = this.pending
     if (!task || (!this.matches(turn, task) && !this.isCandidate(turn, task, ended))) return
-    task.turnId = this.identity(turn)
+    task.turnId = turn.id
     // The committed timeline can contain the optimistic user message before the Agent finishes.
     if (!ended || !turn.outcome) return
     this.pending = undefined

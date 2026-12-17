@@ -1,4 +1,4 @@
-import { defaultRealtimeVoicePrompt, defaultSingleVoicePrompt, legacyRealtimeDefault, realtimeVoicePromptMaxLength } from '../../../../../../shared/agent-voice-call'
+import { defaultRealtimeVoicePrompt, defaultSingleVoicePrompt, realtimeVoicePromptMaxLength } from '../../../../../../shared/agent-voice-call'
 
 const key = 'gugu.agentVoiceCall.settings'
 type CallSettings = { greetOnConnect: boolean; prompt: string; singlePrompt: string }
@@ -18,7 +18,7 @@ export function readCallSettings(): CallSettings {
       const singlePrompt = normalizePrompt(stored?.singlePrompt)
       settings = {
         greetOnConnect: stored?.greetOnConnect !== false,
-        prompt: prompt && prompt !== legacyRealtimeDefault ? prompt : defaultRealtimeVoicePrompt,
+        prompt: prompt || defaultRealtimeVoicePrompt,
         singlePrompt: singlePrompt || defaultSingleVoicePrompt,
       }
     }

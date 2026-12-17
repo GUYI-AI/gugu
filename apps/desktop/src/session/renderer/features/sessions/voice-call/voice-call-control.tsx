@@ -207,7 +207,6 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, agentId, agentNa
         },
         send: (transcript, id) => sendRef.current(transcript, id),
         realtime: dual ? {
-          turnIds: store ? 'reference' : 'timeline',
           acknowledgement: createWaitPhrasePicker(translate),
           needsPermission: turnId => {
             if (!store) return mobileRef.current?.activeTurnId === turnId && mobileRef.current.waiting
@@ -216,7 +215,7 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, agentId, agentNa
           },
           cancel: async (id, turnId) => {
             if (!store && deviceId && turnId && mobileRef.current?.activeTurnId === turnId) {
-              const result = await cancelSessionTurn(deviceId, sessionId)
+              const result = await cancelSessionTurn(deviceId, sessionId, turnId)
               return { message: result.cancelled ? translate('voice.call.task.cancelRequested') : translate('voice.call.task.cancelFailed') }
             }
             if (!store && deviceId) {
@@ -230,6 +229,7 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, agentId, agentNa
             const state = session.sessionState.current()
             if (turnId && state.activeTurnId === turnId) {
               const result = await session.cancelTurn(turnId)
+              if (result.success && result.data?.alreadyEnded) return { message: translate('voice.call.task.alreadyEnded') }
               return { message: result.success ? translate('voice.call.task.cancelRequested') : translate('voice.call.task.cancelFailed') }
             }
             const queued = state.queuedPrompts.find(prompt => prompt.clientMessageId === id)

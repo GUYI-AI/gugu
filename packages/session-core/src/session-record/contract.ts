@@ -800,7 +800,7 @@ export type SessionpageSessionOptionsRequest = {
 export const SESSION_OPTION_DIMENSIONS = ['mode', 'model', 'effort', 'fast'] as const;
 export type SessionOptionDimension = (typeof SESSION_OPTION_DIMENSIONS)[number];
 
-export type SessionpageSessionCancelRequest = { conversationId: string };
+export type SessionpageSessionCancelRequest = { conversationId: string; turnId?: string };
 export type SessionpageSessionDeleteRequest = { conversationId: string };
 /** 三格都可选,给了哪格改哪格;`archived: true` 只归档(手机上不列归档的,取消归档在桌面做)。 */
 export type SessionpageSessionUpdateRequest = {

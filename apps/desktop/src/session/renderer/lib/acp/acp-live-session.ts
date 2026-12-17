@@ -226,7 +226,7 @@ export class AcpLiveSession {
     return this.client.steerQueuedPrompt({ sessionId: this.sessionId, id });
   }
 
-  cancelTurn(turnId?: string): Promise<Result<unknown, unknown>> {
+  cancelTurn(turnId?: string) {
     return this.client.cancelTurn({ sessionId: this.sessionId, ...(turnId ? { turnId } : {}) });
   }
 
