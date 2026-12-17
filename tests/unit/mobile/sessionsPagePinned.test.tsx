@@ -253,6 +253,15 @@ describe('ProjectsPage — 置顶分区与父子树(对齐桌面侧栏)', () => 
 
 // #7199 owner 10-16:手机底栏「项目」= 所有机器上的项目一页;机器是分区页头上的属性。
 describe('ProjectsPage — 所有机器一页', () => {
+  it('页头带统一的返回键,点它走推它那一层给的返回(与系统返回同一个动作)', async () => {
+    const onBack = vi.fn()
+    await renderPage([device()], { onBack })
+    const back = harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-projects"] [data-phone-page-back]')
+    expect(back).not.toBeNull()
+    await act(async () => back!.click())
+    expect(onBack).toHaveBeenCalledOnce()
+  })
+
   const repo = { id: 'p1', name: 'Repo', path: '/repo' }
   const mac = device({ device_id: 'mac', label: 'Mac' })
   const thinkpad = device({ device_id: 'thinkpad', label: 'ThinkPad' })
@@ -496,7 +505,7 @@ describe('ProjectsPage — 所有机器一页', () => {
     }
   })
 
-  it('定位子会话保留祖先折叠,定位项目也不改写偏好', async () => {
+  it('定位子会话保留祖先折叠,定位文件夹也不改写偏好', async () => {
     const folded = JSON.stringify(['parent'])
     const more = JSON.stringify(['another-project'])
     writeInterface('gugu.agent-watch.collapsed.projects', JSON.parse(folded))
@@ -511,11 +520,38 @@ describe('ProjectsPage — 所有机器一页', () => {
       expect(row(harness.container, 'wanted')).toBeNull()
       expect(row(harness.container, 'parent')).not.toBeNull()
       expect(scrollIntoView.mock.contexts.at(-1)).toBe(row(harness.container, 'parent'))
-      await renderPage([device()], { reveal: { projectId: 'p1' } })
+      await renderPage([device()], { reveal: { deviceId: 'device-1', folder: '/repo' } })
       expect(projectSection()?.getAttribute('data-collapsed')).toBe('false')
       expect(JSON.stringify(readInterface('gugu.agent-watch.collapsed.projects'))).toBe(folded)
       expect(JSON.stringify(readInterface('gugu.agent-watch.more.projects'))).toBe(more)
     } finally { Element.prototype.scrollIntoView = original }
+  })
+
+  // 月魁 12-16 (work msg:83bfcc18):从「设备与文件夹」点一个还没有智能体的文件夹,页上有它的分区并滚到这里;别的入口不画。
+  it('点名一个没有会话的文件夹:画它的空分区(名字 + 暂无智能体)并滚到这里,整页别无分区时也不说「暂无文件夹」', async () => {
+    const scrollIntoView = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollIntoView
+    try {
+      rpc.list = { projects: [repo], sessions: [] }
+      online('device-1', [])
+      await renderPage([device()], { reveal: { deviceId: 'device-1', folder: '/srv/work/empty-dir' } })
+      await flush()
+      const empty = harness.container.querySelector('[data-empty-folder="true"]')
+      expect(empty?.getAttribute('data-testid')).toBe('agent-watch-session-group')
+      expect(empty?.querySelector('[data-slot="section-label"]')?.textContent).toBe('empty-dir0')
+      expect(empty?.querySelector('.gg-aw-folder-empty')?.textContent).toMatch(/暂无智能体|No agents/)
+      expect(harness.container.querySelector('[data-testid="agent-watch-projects-empty"]')).toBeNull()
+      expect(scrollIntoView.mock.contexts.at(-1)).toBe(empty)
+    } finally { Element.prototype.scrollIntoView = original }
+  })
+
+  it('不是点名进来的「文件夹」页不画空文件夹分区', async () => {
+    rpc.list = { projects: [repo], sessions: [] }
+    online('device-1', [])
+    await renderPage([device()])
+    expect(harness.container.querySelector('[data-empty-folder="true"]')).toBeNull()
+    expect(harness.container.querySelector('[data-testid="agent-watch-projects-empty"]')).not.toBeNull()
   })
 
   it('定位收在展开显示里的会话不打开列表,手动展开仍能保存并恢复', async () => {
@@ -534,7 +570,7 @@ describe('ProjectsPage — 所有机器一页', () => {
     expect(saved && JSON.parse(saved)).toEqual(['another-project', 'device-1|p1'])
     harness.cleanup()
     harness = createReactHarness()
-    await renderPage([device()], { reveal: { projectId: 'p1' } })
+    await renderPage([device()], { reveal: { deviceId: 'device-1', folder: '/repo' } })
     expect(row(harness.container, 'idle-0')).not.toBeNull()
     expect(JSON.stringify(readInterface('gugu.agent-watch.more.projects'))).toBe(saved)
   })

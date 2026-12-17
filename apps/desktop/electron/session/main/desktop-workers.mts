@@ -10,8 +10,9 @@ export const desktopWorkers = {
   'claude-managed-settings': { entry: 'main/core/agents/claude-managed-settings-worker.ts', file: 'claude-managed-settings.js' },
   'cursor-import': { entry: '../external-import/cursor-worker.ts', file: 'cursor-import.js' },
   'local-session-preview': { entry: '../sessionpage/local-session-preview-worker.ts', file: 'local-session-preview.js', heapMb: 64 },
-  // Three folds at most at a time (`fold-schedule.ts`); a fold of a 3 GB record peaks at 108–136 MB.
-  'session-timeline-fold': { entry: 'main/core/session-timeline/fold-worker.ts', file: 'session-timeline-fold.js', heapMb: 512 },
+  // Three folds at most at a time (`fold-schedule.ts`). A child process (@@@fold-process, `fold-client.ts`): out of
+  // memory, it ends alone.
+  'session-timeline-fold': { entry: 'main/core/session-timeline/fold-worker.ts', file: 'session-timeline-fold.js' },
   'git-status': {
     entry: 'main/core/git/status/worker.ts',
     file: 'git-status.js',

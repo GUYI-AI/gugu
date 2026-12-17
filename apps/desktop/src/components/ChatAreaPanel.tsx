@@ -564,12 +564,12 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
       <ChatTailNotice window={messageWindow} onClick={pinToBottom} />
 
-      {/* @@@1506 - Agent 运行状态：输入框上方的轻量浮动文字（owner #1506：无重白板，打字时也能瞥见）。群聊列出在跑的 agent（桌面点 → @mention；手机点开卡、长按 @，#2715）；
+      {/* @@@1506 - Agent 运行状态：输入框上方的轻量浮动文字（owner #1506：无重白板，打字时也能瞥见）。群聊列出在跑的 agent（可点 → @mention）；
           单聊是运行中/思考中（流式正文仍留消息流）。运行条那一行是固定高的一行(群、agent 私聊才有),没有底,消息从它后面滚过;运行条出现、消失不改变布局。 */}
       <ChatBottomDock reserve={chatListRows.length === 0} inFlow={mobile && phonePickerOpen} running={isRoomChatSurface && groupRunTokens.length > 0} above={isRoomChatSurface && <RunningBarSlot>
         {/* @@@1696 群聊运行态：横排单行「运行 token」(流光动词) + cap +N。数据 = 在跑(transient)的 agent，
             stateKey 由 presence recentActions 的最新 kind 派生，展示文案由 RunningTokenBar 翻译；
-            toolCount 近似用近 5 分钟 actions.length。onTokenClick = @mention（桌面单击、手机长按）。 */}
+            toolCount 近似用近 5 分钟 actions.length。onTokenClick 仍 @mention。 */}
         <RunningTokenBar
           testId="group-agent-running-status"
           // @@@6357 悬浮 token = MessagePreview(它最近在做的事,不按 chat 过滤,#6573)。
@@ -583,7 +583,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         />
       </RunningBarSlot>}>
       {/* #2115 — 普通 ACP 回合终态失败条（运行条同槽位;重试=CAS error→pending 重排原命令,详见 Slot）。 */}
-      <AgentConversationNoticeSlot sessionpageNotices={null} failureExplained={false} chatId={activeChatId} profiles={messageMemberProfiles} />
+      <AgentConversationNoticeSlot chatId={activeChatId} profiles={messageMemberProfiles} />
       {/* Input area — white card with rounded border floating in gray.
           @@@multi-select (#988) — 多选态用底部批量操作条替换输入框（同槽位 + 同 --bg 外壳）。 */}
       {selectMode && (

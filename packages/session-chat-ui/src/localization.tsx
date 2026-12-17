@@ -343,6 +343,9 @@ const fallbackMessages = {
   // 多数是另一台设备先用了,但刚开 app 一秒内建的会话也可能撞上以前删掉的号,❌ 不断言是哪一种。
   'transcript.sessionNotice.historyReverted': 'Rewound {count} turns',
   'transcript.sessionNotice.skillUnmounted': 'Skills not loaded: {skills} (hover for why)',
+  'transcript.sessionNotice.transcriptFileMissing': 'Original text not here: transcript file not found {path}',
+  'transcript.sessionNotice.transcriptEntryMissing': 'Original text not here: {key} not found in transcript file {path}',
+  'transcript.sessionNotice.transcriptEntryShort': 'Original text only partly here: {key} has {had} characters in transcript file {path}, {drawn} were drawn',
   'transcript.condition.harnessMissing': 'This engine is not installed yet',
   'transcript.condition.harnessUpdating': 'The engine is updating. This takes a few seconds',
   'transcript.condition.authRequired': 'Sign in to continue',

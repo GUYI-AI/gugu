@@ -12,6 +12,7 @@ import { createClaudeJsonlSource, resolveSessionFile } from './claude-jsonl';
 import { isDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { readQuestion } from './question-tools';
 import { SessionRecordForkDivergedError, SessionRecordNotFoundError } from './shared';
+import { ReadBounds } from './tail-reader';
 
 // 记下每份记录被「整份读」了几次：打开时间线串分叉链时，无关的记录不许被整份读进来。
 const wholeReads = vi.hoisted(() => new Map<string, number>());
@@ -412,6 +413,46 @@ describe('claude jsonl 记录源', () => {
     expect(texts).toHaveLength(2);
     expect(texts[1]).toBe(TEXT);
     expect(texts.join('')).not.toContain('\uFFFD');
+  });
+
+  it('read bounds scan once for readers that ask while the scan runs', async () => {
+    const bounds = new ReadBounds();
+    let scans = 0;
+    const scan = async () => { scans += 1; await new Promise((resolve) => setTimeout(resolve, 5)); return [`file-${scans}`]; };
+    const [one, other] = await Promise.all([bounds.found('k', scan), bounds.found('k', scan)]);
+    expect(scans).toBe(1);
+    expect(other).toBe(one);
+  });
+
+  // Two folds compared with each other (journal conversion and its check) share read bounds: a fork chain is read as the
+  // first found it, however it is continued or grown before the second.
+  it('reads a fork chain only as the first reader with the same bounds found it', async () => {
+    const lines = await fixtureLines();
+    const { root, file } = await stage(lines);
+    const said = (forkId: string, uuid: string, parentUuid: string, text: string) => JSON.stringify({ parentUuid, isSidechain: false,
+      type: 'assistant', uuid, timestamp: '2026-09-04T12:00:00.000Z', sessionId: forkId, message: { id: `msg_${uuid}`, role: 'assistant', content: [{ type: 'text', text }] } });
+    const copy = (forkId: string) => lines.map((line) => JSON.stringify({ ...JSON.parse(line), sessionId: forkId }));
+    const leaf = JSON.parse(lines.at(-1)!).uuid as string;
+    const forkPath = join(dirname(file), 'aaaaaaaa-0000-4000-8000-0000000000f1.jsonl');
+    await writeFile(forkPath, [...copy('f1'), said('f1', 'f1-a', leaf, 'first fork')].join('\n') + '\n');
+    const later = new Date(Date.now() + 60_000);
+    await utimes(forkPath, later, later);
+    const bounds = new ReadBounds();
+    const read = async (readBounds?: ReadBounds) => (await start(createClaudeJsonlSource(
+      { harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }, readBounds ? { readBounds } : undefined)))
+      .flatMap((entry) => entry.event.kind === 'message' && entry.event.role === 'assistant' ? [entry.event.text] : []);
+    const first = await read(bounds);
+    expect(first.at(-1)).toBe('first fork');
+    // Meanwhile the fork grows, and a fork of it is made.
+    await appendFile(forkPath, said('f1', 'f1-b', 'f1-a', 'fork grew') + '\n');
+    const nextPath = join(dirname(file), 'aaaaaaaa-0000-4000-8000-0000000000f2.jsonl');
+    await writeFile(nextPath, [...copy('f2'), said('f2', 'f1-a', leaf, 'first fork'), said('f2', 'f2-a', 'f1-a', 'second fork')].join('\n') + '\n');
+    const latest = new Date(Date.now() + 120_000);
+    await utimes(forkPath, later, later);
+    await utimes(nextPath, latest, latest);
+    expect(await read(bounds)).toEqual(first);
+    // Without the bounds the growth is read.
+    expect(await read()).toContain('fork grew');
   });
 
   it('--fork-session 的续写按 leaf 串上来，抄录的祖先记录只算一次', async () => {

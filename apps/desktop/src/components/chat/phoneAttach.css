@@ -1,4 +1,5 @@
-.gg-phone-attach .gg-phone-composer-sheet-list { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+/* The tray's content: the three entries, then the recent photos, in the keyboard's measured place. */
+.gg-phone-attach { padding: 16px 12px 8px; }
 .gg-phone-attach-actions {
   display: grid;
   grid-auto-flow: column;

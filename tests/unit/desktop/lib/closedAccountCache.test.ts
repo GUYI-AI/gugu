@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IDBDatabase as FakeDatabase, IDBFactory, IDBObjectStore as FakeObjectStore, IDBKeyRange } from 'fake-indexeddb'
 import { eraseClosedImAccount, openImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb, openLocalSyncDb, IM_STORE_NAMES } from '../../../../apps/desktop/src/lib/localSyncDb'
+import { ownDatabases } from '../../../support/ownIndexedDb'
 
 const room = (chat_id: string) => ({ chat_id, v: 1, seats: [] })
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done }); return { promise, resolve } }
@@ -71,13 +72,14 @@ describe('closed original-owner renderer cache', () => {
   })
   it('aborting the logical retirement rolls back the fence and preserves the original generation', async () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
-    const factory = new IDBFactory(), adapter = await openLocalSyncDb(factory), a = crypto.randomUUID()
+    // Only this test's databases: another file's store still running in this worker must not be aborted or counted.
+    const factory = new IDBFactory(), own = ownDatabases(factory), adapter = await openLocalSyncDb(factory), a = crypto.randomUUID()
     await adapter.commit([{ type: 'put', store: 'roster', value: { accountId: a, id: 'original', value: room('original') } }])
     const before = await adapter.loadAccount(a), put = FakeObjectStore.prototype.put
     let aborted = 0
     const failure = vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementation(function(this: InstanceType<typeof FakeObjectStore>, ...args: Parameters<typeof put>) {
       const request = put.apply(this, args)
-      if (this.name === 'account_reclaim') { this.transaction.abort(); aborted++ }
+      if (own(this.transaction.db) && this.name === 'account_reclaim') { this.transaction.abort(); aborted++ }
       return request
     })
     try { await expect(adapter.retireAccount!(a)).rejects.toThrow('IndexedDB transaction failed') } finally { failure.mockRestore() }
@@ -88,7 +90,7 @@ describe('closed original-owner renderer cache', () => {
   })
   it('a failed physical batch leaves the committed retirement fenced and is reclaimed on reopen', async () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
-    const factory = new IDBFactory(), adapter = await openLocalSyncDb(factory), a = crypto.randomUUID(), b = crypto.randomUUID()
+    const factory = new IDBFactory(), own = ownDatabases(factory), adapter = await openLocalSyncDb(factory), a = crypto.randomUUID(), b = crypto.randomUUID()
     await adapter.commit([a, b].map(accountId => ({ type: 'put', store: 'roster', value: { accountId, id: 'original', value: room('original') } })))
     const [oldA, oldB] = await Promise.all([rawRows(factory, a), rawRows(factory, b)])
     expect(oldA).toHaveLength(1)
@@ -96,7 +98,7 @@ describe('closed original-owner renderer cache', () => {
     const attempted: unknown[] = []
     const failure = vi.spyOn(FakeObjectStore.prototype, 'delete').mockImplementation(function(this: InstanceType<typeof FakeObjectStore>, ...args: Parameters<typeof remove>) {
       const request = remove.apply(this, args)
-      if (this.name === 'roster') { attempted.push(args[0]); this.transaction.abort() }
+      if (own(this.transaction.db) && this.name === 'roster') { attempted.push(args[0]); this.transaction.abort() }
       return request
     })
     try { await expect(adapter.retireAccount!(a)).rejects.toThrow('IndexedDB transaction failed') } finally { failure.mockRestore() }
@@ -125,11 +127,15 @@ describe('closed original-owner renderer cache', () => {
     expect(Object.values(await adapter.loadAccount(a)).flat()).toEqual([])
   })
   it('drains the production-owned connection when changing accounts before a submitted write settles', async () => {
-    const factory = new IDBFactory(), a = crypto.randomUUID(), b = crypto.randomUUID()
+    const factory = new IDBFactory(), own = ownDatabases(factory), a = crypto.randomUUID(), b = crypto.randomUUID()
     vi.stubGlobal('indexedDB', factory)
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     const original = await openImRepository(a)
-    const close = vi.spyOn(FakeDatabase.prototype, 'close')
+    const close = vi.fn(), ownClose = FakeDatabase.prototype.close
+    vi.spyOn(FakeDatabase.prototype, 'close').mockImplementation(function (this: InstanceType<typeof FakeDatabase>) {
+      if (own(this)) close()
+      return ownClose.call(this)
+    })
     const entered = deferred(), release = deferred()
     const submitted = original.transaction(async tx => { tx.putRoster(room('last-of-a')); entered.resolve(); await release.promise })
     let other: Awaited<ReturnType<typeof openImRepository>> | undefined

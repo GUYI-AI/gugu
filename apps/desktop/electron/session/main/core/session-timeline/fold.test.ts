@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createFeedTimeline, createSessionRecordSource, createSessionTimeline, TurnFold, type FoldCheckpoint, type SessionRecordLocator, type SessionTimeline } from '@gugu/session-core/session-record';
+import { createFeedTimeline, createSessionRecordSource, createSessionTimeline, FOLD_CHECKPOINT_VERSION, TurnFold, type FoldCheckpoint, type SessionRecordLocator, type SessionTimeline } from '@gugu/session-core/session-record';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { openFold, readCheckpoint, type FoldRequest } from './fold';
 import { TIMELINE_SEGMENT_TURNS } from '@gugu/session-core/session-record/contract';
@@ -25,13 +25,13 @@ async function stage() {
   return { record, locator, checkpoint: join(root, 'archive', 'session.json'), turns: join(root, 'archive', 'session.turns') };
 }
 
-/** The record folded in memory, as a reader with no fold thread reads it: what every fold must show. */
+/** The record folded in memory, as a reader with no fold process reads it: what every fold must show. */
 const whole = async (locator: SessionRecordLocator) => {
   const timeline = await createSessionTimeline(createSessionRecordSource(locator), { sessionId: 'session' });
   disposers.push(() => timeline.dispose());
   return timeline;
 };
-/** A fold as the fold thread opens it, and the timeline over it. */
+/** A fold as the fold process opens it, and the timeline over it. */
 const folded = async (request: FoldRequest, warn?: (warning: string) => void) => {
   const opened = await openFold(request, { live: false, ...(warn ? { warn } : {}) });
   const timeline = createFeedTimeline(opened.fold, { sessionId: 'session' });
@@ -66,13 +66,13 @@ function holdFirstWrite() {
   const calls: number[] = [];
   const spy = vi.spyOn(turnStore, 'createTurnStore').mockImplementation((dir) => {
     const store = createTurnStore(dir);
-    return { ...store, async write(generation, index, segment) {
+    return { ...store, async append(generation, index, segment) {
       calls.push(index);
       if (calls.length === 1) {
         started.resolve([generation, index]);
         await release.promise;
       }
-      return store.write(generation, index, segment);
+      return store.append(generation, index, segment);
     } };
   });
   // On a failed assertion release the IO before the fixture's directory cleanup.
@@ -165,7 +165,7 @@ describe('fold off the main thread', () => {
       expect(settled).toBe(false);
       barrier.release();
       await drained;
-      expect((await stat(join(turns, generation, `${index}.json`))).isFile()).toBe(true);
+      expect((await stat(join(turns, generation, `${index}.jsonl`))).isFile()).toBe(true);
       await rm(turns, { recursive: true });
       await expect(stat(turns)).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
@@ -188,8 +188,8 @@ describe('fold off the main thread', () => {
       barrier.release();
       await opened.fold.whenWritten();
       expect(barrier.calls).toEqual([index]);
-      expect((await stat(join(turns, generation, `${index}.json`))).isFile()).toBe(true);
-      await expect(stat(join(turns, generation, `${index + 1}.json`))).rejects.toMatchObject({ code: 'ENOENT' });
+      expect((await stat(join(turns, generation, `${index}.jsonl`))).isFile()).toBe(true);
+      await expect(stat(join(turns, generation, `${index + 1}.jsonl`))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
       opened.fold.dispose();
       barrier.release();
@@ -197,16 +197,19 @@ describe('fold off the main thread', () => {
     }
   });
 
-  it('removes a checkpoint another version wrote, reads the record whole and writes it in this version', async () => {
+  it('removes a checkpoint another version wrote, says so, reads the record whole and writes it in this version', async () => {
     const { locator, checkpoint, turns } = await stage();
     await mkdir(join(checkpoint, '..'), { recursive: true });
     // What a build before the turns left as they settled wrote (version 13: whole segments only, no parked turns).
     await writeFile(checkpoint, JSON.stringify({ version: 13, resume: null, journalResume: null, epoch: 'old-epoch', stored: { generation: 'g', count: 0, records: 0, ends: [] } }));
-    const opened = await folded({ locator, journal: null, sessionId: 'session', checkpoint, turns });
+    const warnings: string[] = [];
+    const opened = await folded({ locator, journal: null, sessionId: 'session', checkpoint, turns }, (warning) => warnings.push(warning));
+    // After an upgrade every session folds from the start once: never silently.
+    expect(warnings).toEqual([`checkpoint not resumed, written by version 13 (this build reads ${FOLD_CHECKPOINT_VERSION}): reading from the start`]);
     expect((await shown(opened.timeline))).toEqual((await shown(await whole(locator))));
     await opened.write();
     const written = JSON.parse(await readFile(checkpoint, 'utf8'));
-    expect(written.version).toBe(14);
+    expect(written.version).toBe(FOLD_CHECKPOINT_VERSION);
     expect(written.stored.generation).toBe(opened.fold.generation);
   });
 

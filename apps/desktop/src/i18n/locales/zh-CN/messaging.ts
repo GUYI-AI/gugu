@@ -155,6 +155,9 @@ export default {
         "modelUnavailable": "模型不可用"
       },
       "stateAction": "{{name}} {{state}}，点击切换模型",
+      "stateWithAction": "{{name}} {{state}}，{{action}}",
+      "switchAccount": "点击切换账号",
+      "switchAccountOn": "在 {{machine}} 上切换账号",
       "authentication": "模型服务拒绝了本次请求的授权，回复未完成。",
       "network": "与模型服务的连接中断，本次回复未完成。",
       "fiveHourQuota": "五小时额度不足，当前账号暂时无法回复。",

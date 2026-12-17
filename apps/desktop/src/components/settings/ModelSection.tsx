@@ -1,3 +1,4 @@
+import { useCapability } from '@/lib/installationCapabilities'
 import { ChevronRight } from '@/lib/icons'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { messageForUser } from '@/lib/userFacingError';
@@ -81,6 +82,7 @@ function ProvidedModels() {
 }
 
 function ProvidedModelCatalog() {
+  const billing = useCapability('billing')
   const { translate } = useSessionMessages()
   const { t } = useTranslation('settings')
   const catalog = useReplica(platformModels, [])
@@ -124,7 +126,7 @@ function ProvidedModelCatalog() {
                 control={<Toggle checked={!model.hidden} onChange={shown => toggle(model, shown)} ariaLabel={t('model.toggleAria', { model: model.displayName })} />} />)}
             </div>
             {groups.locked.length > 0 && <div data-testid="settings-model-locked">
-              <SettingsRow description={t('model.membersOnly')} control={billingLinksAvailable() ? <Button size="sm" variant="secondary"
+              <SettingsRow description={t('model.membersOnly')} control={billing && billingLinksAvailable() ? <Button size="sm" variant="secondary"
                 data-testid="settings-model-provided-upgrade" onClick={() => openDashboard()}>{translate('composer.platformModelUpgrade')}</Button> : undefined} />
               {groups.locked.map(model => <SettingsRow key={model.id} data-model-id={model.id} title={model.displayName} />)}
             </div>}

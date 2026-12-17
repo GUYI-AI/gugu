@@ -9,6 +9,7 @@ import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/
 import { connectionNeedsConfirmation } from './connection-application-status'
 import { connectionReadDelay } from '@/lib/connection-read-policy'
 import { CONNECTIONS_CHANGED } from './owner-connection-metadata'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 
 /**
  * @@@connection-replicas — the connections library's data (@@@client-state-model). Signal tier: `CONNECTIONS_CHANGED` and
@@ -38,7 +39,8 @@ export const chatChannels = replica({
   tags: [CONNECTIONS],
   scope: 'account',
   read: async (_owner: string): Promise<ChatChannelsValue> => {
-    const client = rendererChatChannelsClient()
+    // Waits for the installation's answer: a read before it must not settle on "absent".
+    const client = await capabilityOffered('cloud_computer') ? rendererChatChannelsClient() : null
     if (!client) return { absent: true }
     try {
       return await client.list()

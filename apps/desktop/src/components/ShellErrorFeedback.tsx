@@ -1,3 +1,4 @@
+import { useCapability } from '@/lib/installationCapabilities'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { appVersion } from '../lib/appVersion'
@@ -32,6 +33,7 @@ export function ShellErrorFeedback({ error, caught, userId, os }: {
 }) {
   const { t } = useTranslation('main')
   const [state, setState] = useState<'ready' | 'sending' | 'sent' | 'failed' | 'network-failed'>('ready')
+  if (!useCapability('feedback')) return null
   const submit = async () => {
     setState('sending')
     try {

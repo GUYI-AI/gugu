@@ -806,9 +806,10 @@ export type AppForwardFilesDetail =
   /** A working copy's files, read from the machine that holds them: each chat picked gets them as attachments. */
   | { copies: Array<{ name: string; bytes: Uint8Array<ArrayBuffer> }> };
 
-/** `gugu.showSession` on the phone: the task tab opens the session's row — the machine it is on, and the row as listed. */
+/** `gugu.showSession` on the phone: the task tab opens the session's row — the machine it is on, and the row as listed.
+ *  `folder`: a group's folder row (设备与文件夹) opens the 「文件夹」 page at that machine's folder. */
 export const APP_SHOW_SESSION_EVENT = 'gugu:app-show-session';
-export type AppShowSessionDetail = { deviceId: string; session: SessionpageSessionSummary; tabKind?: string; draft?: { text: string }; innerSidebarEntry?: string } | { projectId: string };
+export type AppShowSessionDetail = { deviceId: string; session: SessionpageSessionSummary; tabKind?: string; draft?: { text: string }; innerSidebarEntry?: string } | { deviceId: string; folder: string };
 
 /** An App's bounded range reply, carried by the existing structured-clone bridge. */
 export type AppFileChunk = { size: number; offset: number; data: Uint8Array<ArrayBuffer> };

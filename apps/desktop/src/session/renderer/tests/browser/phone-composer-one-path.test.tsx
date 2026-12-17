@@ -92,8 +92,8 @@ async function readComposer(name: string) {
   const composer = root.querySelector<HTMLElement>('[data-slot="composer"]')!
   const attach = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-attach-menu"]')
   const expressions = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-expressions"]')
-  const sheet = () => document.querySelector<HTMLElement>('[data-testid="chat-composer-attach-panel"]')
   const panelOf = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  const attachTrayOf = () => panelOf()?.querySelector<HTMLElement>('[data-testid="chat-composer-attach-panel"]')
   const empty = {
     draft: composer.hasAttribute('data-phone-chat-draft'),
     attachShown: shown(attach()), attachGlyph: html(attach()), expressionsGlyph: html(expressions()),
@@ -109,13 +109,12 @@ async function readComposer(name: string) {
   }
   if (capture) return await picture(root, name)
   await page.getByTestId('chat-composer-attach-menu').click()
-  await expect.element(page.getByTestId('chat-composer-attach-panel')).toBeVisible()
-  await settled(sheet()!)
+  await until('the attachment tray', () => !!attachTrayOf())
+  await settled(panelOf()!)
   const attachTray = {
-    entries: Array.from(sheet()!.querySelectorAll('.gg-phone-attach-actions > button:not([aria-pressed])')).map(button => button.outerHTML),
-    height: height(sheet()), plusGlyph: html(attach()),
+    entries: Array.from(attachTrayOf()!.querySelectorAll('.gg-phone-attach-actions > button:not([aria-pressed])')).map(button => button.outerHTML),
+    height: height(panelOf()), keyboardGlyph: html(attach()),
   }
-  await page.getByTestId('chat-composer-attach-panel-close').click()
   await page.getByTestId('chat-composer-expressions').click()
   await until('the expression tray', () => !!panelOf()?.querySelector('[data-testid="chat-composer-expression-panel"]'))
   await settled(panelOf()!)
@@ -128,10 +127,10 @@ async function readComposer(name: string) {
     send: shown(composer.querySelector<HTMLElement>('[data-phone-send]')),
   }
   await page.getByTestId('chat-composer-attach-menu').click()
-  await expect.element(page.getByTestId('chat-composer-attach-panel')).toBeVisible()
-  const trayWithDraft = !!sheet()
-  await page.getByTestId('chat-composer-attach-panel-close').click()
-  await until('the sheet closes', () => !sheet())
+  await until('the attachment tray with a draft', () => !!attachTrayOf())
+  const trayWithDraft = !!attachTrayOf()
+  await page.getByTestId('chat-composer-attach-menu').click()
+  await until('the tray has fallen', () => !panelOf())
   const expandJump = await expandAndCollapse(root, composer)
   harness!.cleanup()
   harness = undefined
@@ -175,6 +174,7 @@ it('draws one phone composer in a group, a topic, a private chat and an agent se
   expect(group.trayWithDraft).toBe(true)
   expect(group.attachTray.entries).toHaveLength(3)
   expect(group.expressionTray.height).toBeGreaterThan(0)
+  expect(group.attachTray.height, 'attachments and expressions take the same keyboard place').toBe(group.expressionTray.height)
   expect(group.empty.keys).toEqual([[44, 40], [44, 40]])
   expect(group.empty.keyHits).toEqual([true, true])
   expect(group.expandJump, 'Send and Expand move while the editor expands or collapses').toBe(0)

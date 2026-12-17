@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream';
 import { createZstdDecompress } from 'node:zlib';
 
-import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
+import { forEachImage } from '../../acp/models/turns/tool-calls';
 import type { RecordEntry, RecordImageRef } from '../contract';
 import { openWindowByteSource } from '../window-cache/file-source';
 import type { WindowByteSource } from '../window-cache/types';
@@ -24,6 +24,8 @@ function detached(text: string): string {
  * 图的 base64 在记录里是原样一段(codex 是 `data:<type>;base64,` 后面那段,claude 是 `source.data`):解码只是把它从
  * JSON 里切出来,所以这一行的原文里找得到同一串字。找不到(写记录的那一家转义了 `/` 之类)就记 null,那一张照旧随存档
  * 存原图 —— 只是省不下,不会错。
+ * A committed turn (gugu's journal: a whole turn a line) has its pictures located the same way, in the order
+ * `forEachImage` meets them.
  */
 export function locateImages(entries: RecordEntry[], line: string, lineStart: number, path: string): void {
   // The images of a line come in the order written: each search starts where the last image ended, and bytes are
@@ -33,8 +35,11 @@ export function locateImages(entries: RecordEntry[], line: string, lineStart: nu
   let base = { chars: 0, bytes: 0 };
   for (const entry of entries) {
     const event = entry.event;
-    if (event?.kind !== 'tool_update' || !event.images?.length) continue;
-    (entry as Extract<RecordEntry, { event: NormalizedEvent }>).imageOrigins = event.images.map(({ data }) => {
+    const pictures: string[] = [];
+    if (event?.kind === 'tool_update') for (const { data } of event.images ?? []) pictures.push(data);
+    else if (entry.committed) forEachImage([entry.committed], (data) => pictures.push(data));
+    if (pictures.length === 0) continue;
+    (entry as { imageOrigins?: readonly (RecordImageRef | null)[] }).imageOrigins = pictures.map((data) => {
       if (data.length < PROBE_CHARS * 2) return null; // 小图随存档存着就是了,不值一次读盘
       let at = line.indexOf(data, from);
       if (at < 0) {

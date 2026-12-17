@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SETTINGS_SECTIONS } from '../../../../packages/core/src/shared/enums/settingsSectionModels'
 import { SettingsNav } from '../../../../apps/desktop/src/components/settings/SettingsNav'
@@ -38,6 +39,17 @@ describe('settings 「权限」 entry', () => {
     expect(platform.systemPermissions).toEqual([])
     expect(systemPermissionRows()).toEqual([])
   })
+})
+
+describe('phone settings capabilities', () => {
+  it.each([['feedback', true, false], ['billing', false, true], ['platform_models', false, false]] as const)(
+    'with only %s, feedback and billing have independent entries', async (capability, feedback, billing) => {
+      resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set([capability]) })
+      await renderWithAppProviders(harness, nav(['general', 'help', 'subscriptions']))
+      expect(Boolean(harness.container.querySelector('[data-testid="settings-nav-help"]'))).toBe(feedback)
+      expect(Boolean(harness.container.querySelector('[data-testid="settings-nav-subscriptions"]'))).toBe(billing)
+      expect(harness.container.querySelector('[data-testid="settings-nav-general"]')).toBeTruthy()
+    })
 })
 
 describe('settings navigation input', () => {

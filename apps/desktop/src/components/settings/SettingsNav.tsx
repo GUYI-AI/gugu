@@ -1,4 +1,4 @@
-import { settingsSectionsForAccount } from './sectionsForAccount'
+import { useSettingsSectionsForAccount } from './sectionsForAccount'
 import type { JSX, Ref } from 'react'
 import { SETTINGS_GROUPS, type ActiveSection, type SettingsGroupId } from '@gugu/core/shared/enums/settingsSectionModels'
 import type { AuthUser } from '../../store/auth'
@@ -33,6 +33,7 @@ import { UI_EVENTS } from '@/lib/uiEvents'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerProductTourCatalog'
 import { platformModels } from '../../lib/agentModelReplicas'
+import { useTeamAccount } from '@/features/team/context'
 
 interface NavItem {
   key: ActiveSection
@@ -171,7 +172,7 @@ function warmSettingsSection(key: string): void {
 
 export function SettingsNav({ activeSection, sections: availableSections, mobile = false, scrollRef, user, onSelect, onBack }: SettingsNavProps) {
   const { t } = useTranslation('main')
-  const sections = settingsSectionsForAccount(availableSections, user, mobile)
+  const sections = useSettingsSectionsForAccount(availableSections, useTeamAccount(), mobile)
   const navTitle = t(mobile ? 'settings.my' : 'settings.title')
   if (!mobile && import.meta.env.DEV) {
     const missing = sections.filter((section) => !DESKTOP_NAV_GROUPS.some((group) => group.sections.includes(section)))
@@ -226,7 +227,7 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
           </div>
         )}
 
-        <div ref={scrollRef} className="gg-settings-nav-scroll" role="navigation" aria-label={navTitle}>
+        <div ref={scrollRef} className="gg-settings-nav-scroll" role="navigation" aria-label={navTitle} data-phone-nav-clearance={mobile ? "" : undefined}>
           {navGroups.map((group) => {
             const caption = captionFor(group.id)
             return (

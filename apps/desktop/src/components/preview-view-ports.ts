@@ -19,12 +19,9 @@ export type ChatPreviewCardProps = {
   side?: 'top' | 'right' | 'bottom' | 'left'
 }
 
-export type HistoryDialogProps = { sessionId?: string; onClose: () => void }
-
 type PreviewViews = {
   appPeek: ComponentType<AppPeekProps>
   chatPreview: ComponentType<ChatPreviewCardProps>
-  historyDialog: ComponentType<HistoryDialogProps>
 }
 
 export let previewViews: Readonly<Partial<PreviewViews>> = {}

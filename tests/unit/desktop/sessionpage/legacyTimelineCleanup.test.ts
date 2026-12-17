@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ownDatabases } from '../../../support/ownIndexedDb'
 
 const legacyIndex = 'timeline-index'
 const currentIndex = 'timeline-index-v2'
@@ -39,13 +40,13 @@ async function seed(keys: string[]) {
   return factory
 }
 
-function deletions(abortBatch?: number) {
+function deletions(own: (db: IDBDatabase) => boolean, abortBatch?: number) {
   const batches: string[][] = []
   const keysByTx = new WeakMap<IDBTransaction, string[]>()
   const original = IDBObjectStore.prototype.delete
   vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (this: IDBObjectStore, key: IDBValidKey | IDBKeyRange) {
     const result = original.call(this, key)
-    if (this.name !== 'timeline' && this.name !== 'meta') return result
+    if (!own(this.transaction.db) || (this.name !== 'timeline' && this.name !== 'meta')) return result
     let batch = keysByTx.get(this.transaction)
     if (batch === undefined) {
       batch = []
@@ -75,8 +76,15 @@ it('opens and serves current data before sweeping, then removes old rows, orphan
     'native:retired-anchor', 'native:already-pruned-anchor#0', 'bounded;older',
   ]
   const factory = await seed(keys)
-  const batches = deletions()
-  const valueCursor = vi.spyOn(IDBObjectStore.prototype, 'openCursor')
+  // Only this test's database: another file's store, still reading in this worker, opens cursors too.
+  const own = ownDatabases(factory)
+  const batches = deletions(own)
+  const valueCursor = vi.fn()
+  const openCursor = IDBObjectStore.prototype.openCursor
+  vi.spyOn(IDBObjectStore.prototype, 'openCursor').mockImplementation(function (this: IDBObjectStore, ...args: Parameters<typeof openCursor>) {
+    if (own(this.transaction.db)) valueCursor(...args)
+    return openCursor.apply(this, args)
+  })
   const store = await openStore(factory)
   expect(await store.read('timeline', active)).toMatchObject({ value: 'active' })
   expect(await store.read('meta', legacyIndex)).not.toBeNull()
@@ -101,7 +109,7 @@ it('opens and serves current data before sweeping, then removes old rows, orphan
 it('commits partial progress, does not advance on abort, and finishes on another open without deleting new writes', async () => {
   const keys = Array.from({ length: 80 }, (_, i) => `device:${String(i).padStart(2, '0')}`)
   const factory = await seed(keys)
-  const batches = deletions(2)
+  const batches = deletions(ownDatabases(factory), 2)
   const first = await openStore(factory)
   await vi.advanceTimersByTimeAsync(250)
   expect(await first.read('timeline', keys[0]!)).toBeNull()
@@ -127,7 +135,7 @@ it('commits partial progress, does not advance on abort, and finishes on another
 
 it('revisits rows from a still-open older tab on the next open and isolates an indivisible long key', async () => {
   const factory = await seed([])
-  const batches = deletions()
+  const batches = deletions(ownDatabases(factory))
   const older = await openStore(factory)
   await vi.advanceTimersByTimeAsync(250)
   expect(await older.read('meta', legacyIndex)).toBeNull()

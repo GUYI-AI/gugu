@@ -33,7 +33,6 @@ vi.mock('@/platform', async original => {
   } }) };
 });
 vi.mock('@gugu/core/cloud/config', async original => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
-vi.mock('@gugu/core/cloud/optionalServices', async original => ({ ...(await original<object>()), officialServicesEnabled: () => true }));
 vi.mock('@/lib/session/appLinks', async original => ({ ...(await original<object>()), billingLinksAvailable: () => true }));
 vi.mock('@/lib/firstRun', async original => ({ ...(await original<object>()), readOccupation: async () => null, writeOccupation: vi.fn() }));
 vi.mock('@/lib/ownSettings', async original => {

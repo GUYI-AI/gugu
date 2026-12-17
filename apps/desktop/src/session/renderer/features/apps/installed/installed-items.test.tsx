@@ -6,7 +6,7 @@ import { InstalledItems } from './InstalledItems'
 // heading's hover text, and the group's key (two folders of one name stay apart).
 describe('installed list group headings', () => {
   const list = (groupLabels?: Map<string, { text: string; title: string }>) => renderToStaticMarkup(
-    <InstalledItems section="skills" layout="list" setLayout={() => {}} query="" setQuery={() => {}} groupLabels={groupLabels}
+    <InstalledItems section="skills" query="" setQuery={() => {}} groupLabels={groupLabels}
       items={[
         { id: 'a', name: 'paper-notes', group: '/Users/me/work/one/First', icon: () => null },
         { id: 'b', name: 'lit-review', group: '/Users/me/work/two/First', icon: () => null },

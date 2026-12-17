@@ -15,7 +15,7 @@ function loadWechatWiring(serverMode = false) {
   const warn = vi.fn()
   const globals = {
     cloudComputerBaseUrl: vi.fn<() => string | null>().mockReturnValue('https://wechat.example.test'),
-    cloudComputerEnabled: () => true,
+    capabilityOffered: async (name: string) => name === 'cloud_computer',
     getSupabaseUrl: () => 'https://identity.example.test',
     getSupabaseAnonKey: () => 'anon',
     createChatChannelsClient: vi.fn((config: ClientConfig) => config),

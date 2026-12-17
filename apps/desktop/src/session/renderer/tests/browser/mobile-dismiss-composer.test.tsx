@@ -218,18 +218,16 @@ it('blurs the editor on a message tap without discarding the draft', async () =>
   expect(editor.textContent).toContain('keep this draft')
 })
 
-it('keeps the transcript behind the sheet until its shade is dismissed', async () => {
+it('dismisses attachments on the same tap that runs a real message button', async () => {
   const { root, viewport, reaction } = await renderGroup({ withReaction: true })
   const button = viewport.querySelector<HTMLButtonElement>('[data-message-reactions] button')!
   await openAttachments(root)
-  const rect = button.getBoundingClientRect()
-  const overlay = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
-  expect(overlay?.closest('.gg-phone-composer-shade, .gg-phone-attach')).not.toBeNull()
-  await tapBlankMessageArea(viewport)
-  await expect.element(attachments()).not.toBeInTheDocument()
-  expect(reaction).not.toHaveBeenCalled()
+  await traySettled(root)
   await tapCenter(button)
-  await until('the uncovered reaction works', () => reaction.mock.calls.length === 1)
+  await until('the underlying reaction runs and attachments close', () => ({
+    calls: reaction.mock.calls.length, open: !!root.querySelector('[data-testid="chat-composer-attach-panel"]'),
+  }), state => state.calls === 1 && !state.open)
+  expect(reaction.mock.calls).toEqual([['synthetic-bubble', '👍']])
 })
 
 it('dismisses the in-flow expression picker on the same tap that runs a message button', async () => {
@@ -244,7 +242,7 @@ it('dismisses the in-flow expression picker on the same tap that runs a message 
 })
 
 it.each([{ signed: true, surface: 'ordinary phone group' }, { signed: false, surface: 'embedded phone group' }])(
-  '$surface: only expressions take space in the transcript', async ({ signed }) => {
+  '$surface: moves the composer up, shrinks the transcript, then swaps either picker in place', async ({ signed }) => {
   const { root, viewport } = await renderGroup({ signed })
   const composer = root.querySelector<HTMLElement>('[data-chat-composer] [data-slot="composer"]')!
   const composerTop = () => composer.getBoundingClientRect().top
@@ -258,23 +256,35 @@ it.each([{ signed: true, surface: 'ordinary phone group' }, { signed: false, sur
   const closed = { top: composerTop(), height: transcriptHeight(), avatarAnchor: anchor() }
 
   await openAttachments(root)
-  expect(sharedPanel(root)).toBeNull()
+  const panel = sharedPanel(root)!
+  await traySettled(root)
+  const trayBounds = panel.getBoundingClientRect()
   expect(attachments().element().querySelector('[role="checkbox"]')).toBeNull()
-  expect(composerTop()).toBe(closed.top)
-  expect(transcriptHeight()).toBe(closed.height)
+  const open = { top: composerTop(), height: transcriptHeight() }
+  expect(open.top).toBeLessThan(closed.top)
+  expect(open.height).toBeLessThan(closed.height)
+  // The flow dock already shortened the scroll viewport; its height must not also push the sticky avatar.
   expect(anchor()).toBeCloseTo(closed.avatarAnchor, 0)
-  await page.getByTestId('chat-composer-attach-panel-close').click()
+  expect(composer.getBoundingClientRect().bottom).toBeLessThanOrEqual(trayBounds.top + 1)
+  expect(viewport.getBoundingClientRect().bottom).toBeLessThanOrEqual(trayBounds.top + 1)
+
+  // Both pickers take the keyboard's place: switching swaps the tray's content where it is.
   await tapCenter(directExpressions(root))
   await expect.element(expressions()).toBeVisible()
-  await traySettled(root)
-  expect(composerTop()).toBeLessThan(closed.top)
-  expect(transcriptHeight()).toBeLessThan(closed.height)
+  await expect.element(attachments()).not.toBeInTheDocument()
+  expect(sharedPanel(root)).toBe(panel)
+  expect(panel.getBoundingClientRect().height).toBeCloseTo(trayBounds.height, 0)
+  expect(composerTop()).toBeCloseTo(open.top, 0)
+  expect(transcriptHeight()).toBeCloseTo(open.height, 0)
+  expect(document.querySelector('.gg-sheet-backdrop[data-sheet-mobile="true"]')).toBeNull()
   expect(anchor()).toBeCloseTo(closed.avatarAnchor, 0)
-  await openAttachments(root)
+
+  await tapCenter(attachmentButton(root))
+  await expect.element(attachments()).toBeVisible()
   await expect.element(expressions()).not.toBeInTheDocument()
-  expect(sharedPanel(root)).toBeNull()
-  expect(composerTop()).toBeCloseTo(closed.top, 0)
-  expect(transcriptHeight()).toBeCloseTo(closed.height, 0)
+  expect(sharedPanel(root)).toBe(panel)
+  expect(composerTop()).toBeCloseTo(open.top, 0)
+  expect(transcriptHeight()).toBeCloseTo(open.height, 0)
 })
 
 it.each([
@@ -309,12 +319,12 @@ it.each([
   }
 })
 
-it('returns the expression control to the actual editor without adding buttons', async () => {
+it.each(['attachments', 'expressions'] as const)('returns the %s control to the actual editor without adding buttons', async kind => {
   const { root } = await renderGroup()
   const editor = root.querySelector<HTMLElement>('[data-chat-composer] [contenteditable]')!
-  const trigger = directExpressions(root)
+  const trigger = kind === 'attachments' ? attachmentButton(root) : directExpressions(root)
   await tapCenter(trigger)
-  await expect.element(expressions()).toBeVisible()
+  await expect.element(kind === 'attachments' ? attachments() : expressions()).toBeVisible()
   expect(trigger.getAttribute('aria-label')).toBe('显示键盘')
   expect(root.querySelectorAll('[data-phone-keyboard]')).toHaveLength(1)
   await tapCenter(trigger)
@@ -354,12 +364,6 @@ it.each([
     const trigger = attachment ? attachmentButton(root) : directExpressions(root)
     await tapCenter(trigger)
     await expect.element(attachment ? attachments() : expressions()).toBeVisible()
-    if (attachment) {
-      await waitForEntranceSettled(attachments().element())
-      expect(attachments().element().getBoundingClientRect().width).toBe(window.innerWidth - 16)
-      await page.getByTestId('chat-composer-attach-panel-close').click()
-      continue
-    }
     await traySettled(root)
     expectEdgeToEdgePanel(root, sharedPanel(root)!)
     expect(trigger.hasAttribute('data-phone-keyboard')).toBe(true)
@@ -385,7 +389,7 @@ it.runIf(panelEvidence).each(['light', 'dark'] as const)('captures real %s phone
   await snap('closed')
   const attachment = await openAttachments(root)
   await snap('attachments', attachment)
-  await page.getByTestId('chat-composer-attach-panel-close').click()
+  await page.getByTestId('chat-composer-attach-menu').click()
   const emoji = directExpressions(root)
   await tapCenter(emoji)
   await expect.element(expressions()).toBeVisible()

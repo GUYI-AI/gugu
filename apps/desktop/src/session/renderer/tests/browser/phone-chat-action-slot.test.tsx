@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { act, createRef, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { readRecentPhotoFile } from '@/mobile/phone-device/recentPhotos'
@@ -484,28 +485,22 @@ it('agent: a recent photo is ticked exactly while its file is in the draft', asy
   await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked: ticked and in the draft')
   await page.elementLocator(photo()!).click(); await ticked(false, 0, 'unticked: out of the draft')
   await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked again')
-  await page.getByTestId('chat-composer-attach-panel-close').click()
   await page.elementLocator(root.querySelector<HTMLElement>('[data-slot="composer-attachment-remove"]')!).click()
-  await page.getByTestId('chat-composer-attach-menu').click()
   await ticked(false, 0, 'its chip removed: the tick goes with it')
   await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked once more, to edit')
-  await page.getByTestId('chat-composer-attach-panel-close').click()
   const opened = vi.fn<(item: ImageViewerItem) => void>()
   const unregister = registerImageViewerHost(({ items, index }) => opened(items[index]!))
   try {
     await page.elementLocator(root.querySelector<HTMLElement>('[data-slot="composer-attachment"]')!).click()
     await act(async () => { await opened.mock.lastCall![0].replace!(new File(['edited bytes'], 'edited.png', { type: 'image/png' }), '') })
   } finally { unregister() }
-  await page.getByTestId('chat-composer-attach-menu').click()
   await ticked(true, 1, 'edited: still ticked')
   await page.elementLocator(photo()!).click(); await ticked(false, 0, 'the edit taken back by its tile, with no original left behind')
   expect(read).toHaveBeenCalledTimes(3)
   await page.elementLocator(photo()!).click(); await ticked(true, 1, 'a fresh pick of the same photo')
-  await page.getByTestId('chat-composer-attach-panel-close').click()
   await until('the photo is uploaded and Send is ready', () => !!root.querySelector('[data-slot="composer-attachment"][data-state="done"]') && u.send()?.disabled === false)
   await page.elementLocator(u.send()).click()
   await vi.waitFor(() => expect(onAgentSend).toHaveBeenCalledOnce())
-  await page.getByTestId('chat-composer-attach-menu').click()
   await ticked(false, 0, 'sent: the draft and the tick are empty')
   expect(read).toHaveBeenCalledTimes(4)
   read.mockReset()
@@ -841,10 +836,9 @@ it.each([
   await until('return to original editor', () => !root.querySelector('[data-testid="chat-composer-phone-panel"]'))
   expect(document.activeElement).toBe(u.editor)
   await page.elementLocator(u.attach()).click()
-  const sheet = page.getByTestId('chat-composer-attach-panel').element()
-  await waitForEntranceSettled(sheet)
-  expect(sheet.querySelector('.gg-phone-bottom-sheet-header')).not.toBeNull()
-  expect(sheet.getBoundingClientRect().width).toBe(width - 16)
+  await until('the attachments in the same tray', () => !!root.querySelector('[data-testid="chat-composer-phone-panel"] [data-testid="chat-composer-attach-panel"]'))
+  await waitForEntranceSettled(u.get('.gg-phone-composer-panel'))
+  expect(u.get('[data-testid="chat-composer-phone-panel"]').getBoundingClientRect().width).toBe(width)
   const photos = page.getByTestId('chat-composer-attach-photos').element()
   const { x, y, width: hitWidth, height: hitHeight } = photos.getBoundingClientRect()
   expect(photos.contains(document.elementFromPoint(x + hitWidth / 2, y + hitHeight / 2))).toBe(true)
@@ -853,7 +847,7 @@ it.each([
 it.each([
   { width: 347, ime: 'first' }, { width: 390, ime: 'first' },
   { width: 375, ime: 'late' }, { width: 375, ime: 'absent' },
-])('keeps the controls in place when expressions replace the keyboard at $width px (IME $ime)', async ({ width, ime }) => {
+])('keeps the controls in place when either picker replaces the keyboard at $width px (IME $ime)', async ({ width, ime }) => {
   const { root } = await mount('im', 'light', true)
   const native = cdp()
   const safeArea = (bottom: number) => native.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom, left: 0, right: 0 } })
@@ -885,7 +879,10 @@ it.each([
     expect(controls.getBoundingClientRect().height).toBe(40)
     expect(panel()!.getBoundingClientRect().top - controls.getBoundingClientRect().bottom).toBe(8)
     expect(top()).toBe(keyboardTop)
-    await page.elementLocator(u.expression()).click()
+    await page.elementLocator(u.attach()).click()
+    await until('attachment content replaces the emoji content', () => !!panel()?.querySelector('[data-testid="chat-composer-attach-panel"]'))
+    expect(top()).toBe(keyboardTop)
+    await page.elementLocator(u.attach()).click()
     await until('original editor regains focus', () => document.activeElement === u.editor)
     if (ime === 'first') await keyboard(true)
     await page.viewport(width, 488)
@@ -1002,21 +999,25 @@ it.each([
     }
     await until('full expression tray before the interruption', () => panel()?.offsetHeight === expected)
   }
-  const timeout = start === 'timeout'
-  if (timeout) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  // Drive the handoff deadline independently of viewport RPC and frame scheduling on the runner.
+  if (!direct) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     if (!direct) {
       await page.elementLocator(u.expression()).click()
       await keyboard(true)
     }
     for (const inset of insets) await resize(inset)
-    if (timeout) {
+    if (start === 'timeout') {
       expect(panel()?.offsetHeight).toBe(287 - 128)
       await act(async () => { await vi.advanceTimersByTimeAsync(701) })
       expect(panel()).toBeNull()
+    } else if (insets.length > 1) {
+      // The keyboard already reached its full height and is receding when the tray releases it.
+      await act(async () => { await vi.advanceTimersByTimeAsync(701) })
+      await act(settle)
     }
   } finally {
-    if (timeout) vi.useRealTimers()
+    if (!direct) vi.useRealTimers()
   }
   await keyboard(false)
   await resize(0)
@@ -1027,6 +1028,47 @@ it.each([
   await until('the requested tray opens', () => key.getAttribute('aria-expanded') === 'true' && !!panel())
   await waitForEntranceSettled(panel()!)
   expect.soft(panel()!.offsetHeight, key.dataset.testid).toBe(expected)
+})
+
+it.each(['opening', 'closing'])('uses an interrupted native %s inset for layout only', async direction => {
+  const { root } = await mount('im', 'light', true, { width: 375, height: 808 })
+  const u = view(root)
+  const platform = vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true)
+  const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  const report = (inset: number, phase: 'target' | 'settled' | 'interrupted') => act(async () => {
+    window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), {
+      visible: inset > 0, inset, phase, duration: phase === 'target' ? 250 : 0, easing: 'linear',
+    }))
+  })
+  try {
+    await act(async () => { u.editor.focus() })
+    await report(287, 'settled')
+    if (direction === 'opening') {
+      await page.elementLocator(u.expression()).click()
+      await report(0, 'settled')
+      await until('the measured tray opens', () => panel()?.offsetHeight === 287)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      await page.elementLocator(u.expression()).click()
+      await report(287, 'target')
+    } else {
+      await report(0, 'target')
+    }
+    await report(128, 'interrupted')
+    expect(u.get('.gg-phone-viewport-shell').offsetHeight).toBe(808 - 128)
+    if (direction === 'opening') {
+      await act(async () => { await vi.advanceTimersByTimeAsync(701) })
+      await act(settle)
+      vi.useRealTimers()
+    }
+    await report(0, 'settled')
+    await page.elementLocator(u.expression()).click()
+    await until('the tray opens again', () => !!panel())
+    await waitForEntranceSettled(panel()!)
+    expect(panel()!.offsetHeight).toBe(287)
+  } finally {
+    vi.useRealTimers()
+    platform.mockRestore()
+  }
 })
 
 it.each(['settled', 'interrupted'])('learns the shorter keyboard after a %s tray handoff', async kind => {
@@ -1115,17 +1157,20 @@ it('C F40 motion: the picker rises below the session row on the measured viewpor
   await capture('C-F40-motion-03-closed-348x694')
 })
 
-it('opens attachments without resizing the composer and dismisses with Android Back', async () => {
+it('opens attachments in the keyboard\'s place and returns with Android Back', async () => {
   const { root } = await mount('im', 'light', true)
   const u = view(root)
   const top = u.input.getBoundingClientRect().top
   await page.elementLocator(u.attach()).click()
-  const sheet = page.getByTestId('chat-composer-attach-panel')
-  await expect.element(sheet).toBeVisible()
-  expect(u.input.getBoundingClientRect().top).toBe(top)
-  expect(root.querySelector('.gg-phone-composer-panel')).toBeNull()
+  const attachments = page.getByTestId('chat-composer-attach-panel')
+  await expect.element(attachments).toBeVisible()
+  const tray = u.get('.gg-phone-composer-panel')
+  expect(tray.contains(attachments.element())).toBe(true)
+  await waitForEntranceSettled(tray)
+  expect(u.input.getBoundingClientRect().top, 'the tray takes space below the composer, like the keyboard').toBeLessThan(top)
   await act(async () => { pressBack() })
-  await expect.element(sheet).not.toBeInTheDocument()
+  await expect.element(attachments).not.toBeInTheDocument()
+  await until('the tray has fallen', () => !root.querySelector('.gg-phone-composer-panel'))
   expect(u.input.getBoundingClientRect().top).toBe(top)
 })
 

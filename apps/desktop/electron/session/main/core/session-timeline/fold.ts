@@ -6,6 +6,7 @@ import {
   readRecordImage,
   TurnFold,
   type FoldCheckpoint,
+  type ReadBounds,
   type RecordLineageNode,
   type SessionRecordLocator,
   type SessionRecordSource,
@@ -31,6 +32,8 @@ export type FoldRequest = {
   checkpoint: string;
   /** The session's turn store (`turn-store.ts`): the turns the checkpoint does not hold. */
   turns: string;
+  /** The journal read with this converted history in place of the one its v2 file goes on from (`journal-convert.ts`). */
+  journalBase?: string;
 };
 
 /** The host's prompt receipts of the session (`native-prompt-receipt-keys.ts`), as the fold names turns by them. */
@@ -43,21 +46,22 @@ export type OpenedFold = {
 };
 
 /** A session's two sources, opened anew each time the fold reads them from the start. */
-function foldSources(request: FoldRequest, live: boolean): () => { source: SessionRecordSource; journal: SessionRecordSource | null } {
+function foldSources(request: FoldRequest, live: boolean, readBounds?: ReadBounds): () => { source: SessionRecordSource; journal: SessionRecordSource | null } {
   const own = request.locator ?? request.journal;
   if (!own) throw new Error(`session ${request.sessionId}: neither a record nor a journal to read`);
   // A fold that is not live reads once and lets go: its readers start no poll or watch after their read.
-  const reading = live ? {} : { tailDriver: 'external' as const };
+  const reading = { ...(live ? {} : { tailDriver: 'external' as const }), ...(readBounds ? { readBounds } : {}) };
   return () => ({
     source: request.locator ? createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, ...reading }) : emptyRecordSource(own),
     // The host that writes the journal says when it did (`onJournalWritten`): the fold reads it on when asked to catch up.
-    journal: request.journal ? createSessionRecordSource(request.journal, { tailDriver: 'external' }) : null,
+    journal: request.journal ? createSessionRecordSource(request.journal, { tailDriver: 'external', ...(request.journalBase ? { journalBase: request.journalBase } : {}),
+      ...(readBounds ? { readBounds } : {}) }) : null,
   });
 }
 
 /**
  * @@@fold-off-main - a session's fold (@@@one-fold: its record and journal, merged, settled turns in its store) runs
- * on the fold thread: folding a long record is seconds of reducer work (a 277 MB Claude record: 5 s), and on the main
+ * in the fold process: folding a long record is seconds of reducer work (a 277 MB Claude record: 5 s), and on the main
  * thread every viewer, tunnel and inbox waits behind it. It starts from the last checkpoint and reads only what either
  * source grew since. `live`: it follows what is written next, for a session open on the main thread
  * (`fold-worker.ts`); else it reads to now and stops, for the index. This thread is the only writer of the checkpoint.
@@ -69,11 +73,16 @@ export async function openFold(request: FoldRequest, options: {
   started?: (fileBytes: number | null, at: number) => void;
   warn?: (message: string) => void;
   onError?: (error: unknown) => void;
+  journalResolved?: TurnFoldDeps['journalResolved'];
+  /** Both sources read only as far as these bounds say (`ReadBounds`): for folds compared with each other. */
+  readBounds?: ReadBounds;
 }): Promise<OpenedFold> {
-  const sources = foldSources(request, options.live);
+  const sources = foldSources(request, options.live, options.readBounds);
   const startedAt = Date.now();
   const checkpoint = await readCheckpoint(request.checkpoint, options.warn);
-  let failure: unknown = null;
+  // @@@failure-as-text - the first failure, as it is said: its message and stack, as text. An error object keeps alive
+  // what the frames of its stack held (a whole fold's turns) for as long as this fold is open.
+  let failure: string | null = null;
   const { source, journal } = sources();
   const hostEnds = options.hostEnds ?? (request.hostEnds ? () => request.hostEnds! : undefined);
   const fold = new TurnFold(source, {
@@ -83,11 +92,12 @@ export async function openFold(request: FoldRequest, options: {
     turnStore: createTurnStore(request.turns),
     reopen: sources,
     readRecordImage,
-    onError: (error) => { failure ??= error; options.onError?.(error); },
+    onError: (error) => { failure ??= told(error); options.onError?.(error); },
     ...(hostEnds ? { hostTurnEnds: hostEnds } : {}),
     ...options.receipts,
     ...(request.answerableQuestions ? { answerableQuestions: true } : {}),
     ...(request.journalPrimary && request.journal ? { journalPrimary: true } : {}),
+    ...(options.journalResolved ? { journalResolved: options.journalResolved } : {}),
   });
   try { await fold.begin(); } catch (error) { fold.dispose(); throw error; }
   if (options.started) {
@@ -98,9 +108,9 @@ export async function openFold(request: FoldRequest, options: {
   // A fold goes on from the checkpoint in that checkpoint's generation of stored turns; any other generation means it
   // could not, and read both sources whole. Say so: a checkpoint nothing goes on from makes every open read everything.
   if (checkpoint && fold.generation !== checkpoint.stored.generation) {
-    failure ??= fold.notResumed;
+    failure ??= fold.notResumed === null ? null : told(fold.notResumed);
     options.warn?.(`checkpoint not resumed, the record was read whole: generation ${checkpoint.stored.generation}`
-      + ` (${checkpoint.stored.count} stored turns)${failure ? `: ${failure instanceof Error ? failure.message : String(failure)}` : ''}`);
+      + ` (${checkpoint.stored.count} stored turns)${failure ? `: ${failure}` : ''}`);
   }
   let written = checkpoint && fold.generation === checkpoint.stored.generation ? said(checkpoint) : null;
   let writing: Promise<void> = Promise.resolve();
@@ -112,6 +122,11 @@ export async function openFold(request: FoldRequest, options: {
     written = said(next);
   }));
   return { fold, write };
+}
+
+/** An error as it is said, stack and all (@@@failure-as-text). */
+function told(error: unknown): string {
+  return error instanceof Error ? error.stack ?? `${error.name}: ${error.message}` : String(error);
 }
 
 /** Where a checkpoint has read both sources to, and what it stored: two that say the same hold the same. */
@@ -145,10 +160,15 @@ export async function readCheckpoint(file: string, warn?: (message: string) => v
     warn?.('checkpoint not resumed, journal rewritten: reading from the start');
     return null;
   }
+  let version: unknown = null;
   try {
     const parsed = JSON.parse(raw) as FoldCheckpoint;
     if (parsed && typeof parsed === 'object' && parsed.version === FOLD_CHECKPOINT_VERSION) return parsed;
+    if (parsed && typeof parsed === 'object') version = parsed.version;
   } catch { /* removed below */ }
+  // After an upgrade every session folds once from the start: said, never silently.
+  warn?.(version === null ? 'checkpoint not resumed, it does not parse: reading from the start'
+    : `checkpoint not resumed, written by version ${String(version)} (this build reads ${FOLD_CHECKPOINT_VERSION}): reading from the start`);
   await rm(file, { force: true });
   return null;
 }

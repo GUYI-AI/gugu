@@ -26,6 +26,8 @@ function keepKey(key: string, value: string, account: string | undefined, keep: 
   }
   // Machine-wide keys go with a fresh copy; a merge keeps the ones the account already has.
   if (key === 'native-personal-publication-order' || key.startsWith('fork-capture-tombstone:')) return !merging;
+  // The workspace layout (every view-state row but a session's) was the one layout this device showed: each account takes a copy.
+  if (key.startsWith('view-state:') && !key.startsWith('view-state:session:')) return !merging;
   const [, id] = /^(?:session[^:]*|native-prompt[^:]*|native-conversation-(?:inbox|activity|read)|view-state:session):([^:]+)/.exec(key) ?? [];
   return keep.has(id);
 }

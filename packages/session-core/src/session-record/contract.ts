@@ -171,31 +171,51 @@ export type RecordBoundary = { messageId?: string } & (
  * （不进时间线，只关掉当前这一轮）。❌ 不许一条同时是两者 —— 那样"这条要不要去重"没有答案。
  */
 export type RecordEntry =
-  | { key: string; at?: number; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[] }
-  | { key: string; at?: number; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never }
-  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never; line?: RecordLine };
+  | { key: string; at?: number; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; revert?: never }
+  | { key: string; at?: number; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never; revert?: never }
+  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; line?: RecordLine; revert?: never }
+  | { key: string; at: number; turn?: never; committed?: never; recorded?: never; event?: never; boundary?: never; imageOrigins?: never; revert: JournalRevert };
+/** A revert the journal holds (`journal-v2.ts`): the turn of the person's message `anchor` and those after it leave. */
+export type JournalRevert = { readonly anchor: string; readonly startedAt: number | null };
 // `committed`: a whole turn the record holds already folded (gugu's journal); it goes beside the folded turns, not
 // through the reducer. `recorded`: the agent's record has that turn too; only its outcome counts (`foldJournal`).
 // `turn`: this entry is the person's message that starts a turn; the record line's tree id (`record-tree.ts`), which
 // is also the turn's id. A turn a record opens otherwise takes the key of the entry that opened it.
 // `line`: where a committed turn's line is in its file, so the turn can leave memory and be read back
-// (`SessionRecordSource.readCommitted`).
+// (`SessionRecordSource.readCommitted`). `revert`: the journal's revert line (`JournalRevert`).
 
 /** A line of a record file: its first byte and its length in bytes. */
 export type RecordLine = { readonly path: string; readonly start: number; readonly bytes: number };
 
 /**
  * Where a session's fold keeps its settled turns (@@@one-fold, `TurnFold`): segments of `TIMELINE_SEGMENT_TURNS` turns
- * as merged from the record and the journal, numbered by their place (segment `k` holds turns `64k`…`64k+63`), never
- * changed once written. A generation is one fold from the sources' start: a reset starts another, and an older
- * generation's segments are never read.
+ * as merged from the record and the journal, numbered by their place (segment `k` holds turns `64k`…`64k+63`). A
+ * segment is only ever added to (`append`): a turn written again at its place, or an item's pictures, replace the ones
+ * appended before (`SegmentParts`), so neither a write nor a read holds a whole segment as one text (@@@segment-lines).
+ * A generation is one fold from the sources' start: a reset starts another, and an older generation's segments are
+ * never read.
  */
 export interface TimelineTurnStore {
-  write(generation: string, segment: number, data: TimelineSegment): Promise<void>;
+  append(generation: string, segment: number, data: TimelineSegment): Promise<void>;
   read(generation: string, segment: number): Promise<TimelineSegment>;
 }
 /** A segment's turns, their tool pictures left in the record: each item's pictures' places there (`FoldCheckpoint.images`). */
 export type TimelineSegment = { turns: TranscriptTurn[]; images: [string, RecordImageRef[]][] };
+
+/** What a segment holds after the parts appended to it, in order: a later turn at a place, or pictures of an item, win. */
+export class SegmentParts {
+  private readonly turns = new Map<number, TranscriptTurn>();
+  private readonly images = new Map<string, RecordImageRef[]>();
+
+  add(part: TimelineSegment): void {
+    for (const turn of part.turns) this.turns.set(turn.seq, turn);
+    for (const [id, refs] of part.images) this.images.set(id, refs);
+  }
+
+  get segment(): TimelineSegment {
+    return { turns: [...this.turns.values()].sort((a, b) => a.seq - b.seq), images: [...this.images] };
+  }
+}
 export const TIMELINE_SEGMENT_TURNS = 64;
 
 /**
@@ -218,8 +238,11 @@ export type RecordImageRef = {
 };
 
 export interface SessionRecordSourceEvents {
-  /** 新解码出的记录，按记录里的先后顺序。 */
-  onEntries(entries: RecordEntry[]): void;
+  /**
+   * 新解码出的记录，按记录里的先后顺序。`size`: how much of the record (characters of its lines) they were decoded
+   * from, when the source can tell; a fold's first read lets settled turns go by it (`TurnFold.settled`).
+   */
+  onEntries(entries: RecordEntry[], size?: number): void;
   /** 记录整份换掉了（分叉、被删重建、库被重置）。首次读取发现分叉时，须等重置完成才交付重读的条目。 */
   onReset(reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void | Promise<void>;
   /** A live source can no longer follow its record. Keep existing history and expose the failure. */
@@ -269,8 +292,11 @@ export interface SessionRecordSource {
   recordPath?(): Promise<string | null>;
   /** Changes whenever the record can have grown or been replaced; null = cannot tell (always read). */
   stamp?(): Promise<string | null>;
-  /** The committed turn at `line` (`RecordEntry.line`) read back, with its key; null when that line is gone. */
-  readCommitted?(line: RecordLine): Promise<{ key: string; committed: TranscriptTurn } | null>;
+  /**
+   * The committed turn at `line` (`RecordEntry.line`) read back, with its key and its pictures' places in that line
+   * (`imageOrigins`, as `locateImages` finds them); null when that line is gone.
+   */
+  readCommitted?(line: RecordLine): Promise<{ key: string; committed: TranscriptTurn; imageOrigins?: readonly (RecordImageRef | null)[] } | null>;
 }
 
 // ─── 时间线 ───────────────────────────────────────────────────────────────
@@ -569,6 +595,10 @@ export type AnsweredAsk = Pick<Settlement, 'itemId' | 'kind' | 'optionId' | 'res
 
 export type SettleResult = { ok: true; settlement: Settlement } | { ok: false; existing: Settlement };
 
+/** A journal turn's line id and the references of it the record does not hold (`FoldChange.missing`). */
+export type JournalMissing = { readonly line: string; readonly refs: readonly string[] };
+export type JournalFoldChange = { readonly missing?: readonly JournalMissing[]; readonly stored?: readonly string[] };
+
 export interface SessionTimeline {
   readonly epoch: string;
   getCursor(): RecordCursor;
@@ -599,6 +629,16 @@ export interface SessionTimeline {
   catchUp(): Promise<void>;
   /** 记录里这条提问型工具调用还没有结果 = 终端里的选择器还开着。与结算状态无关:认领了也还开着。 */
   questionOpen(itemId: string): boolean;
+  /**
+   * What the fold tells of the journal's turns that refer to the record (`journal-v2.ts`): those whose references the
+   * record turned out not to hold (`missing`, by line id, each told once), and the line ids of turns stored since
+   * (`stored`). Its host writes the former again from what it drew and lets its copies of both go (`@@@held-turn-copy`).
+   */
+  watchJournal?(listener: (change: JournalFoldChange) => void): () => void;
+  /** The journal turns held for what the record does not hold of them, as they are now (`watchJournal` `missing`). */
+  journalMissing?(): readonly JournalMissing[];
+  /** The journal holds the line `lineId` (`journalLineId`) and the fold has not stored its turn. */
+  journalHolds?(lineId: string): boolean;
   /**
    * 宿主把**活运行时**里此刻正在等人回答的请求整份同步进来（不是增量：这一批就是当前全集）。
    *

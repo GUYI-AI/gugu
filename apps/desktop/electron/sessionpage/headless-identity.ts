@@ -26,7 +26,7 @@ import { onSessionpageBirthGroupJoin, retrySessionpageBirthGroupJoin, sessionpag
 import { createSessionpageIdentityHost, type SessionpageIdentityAuthSnapshot } from './sessionpage-identity-host'
 import { createLocalDeviceIdResolver, detectDeviceCapabilities, type DeviceCapabilities, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
 import { makeIdentityClient } from '../supabase'
-import { deviceKind } from '../device-kind'
+import { deviceKind } from '../../shared/device-kind'
 import { setEmdashIdentityProvisioner, setEmdashMcpInjector } from '../session/main/core/acp/emdash-mcp-injector'
 import { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 import {
@@ -55,6 +55,7 @@ import { adoptLegacySessionNames, emdashPrivateFolder, emdashStartToBind, emdash
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
 import { createLogger } from '../lib/logger'
+import { deviceAgentCommands } from '../device-agent-commands'
 
 /** 浏览器推送的登录态,最近一份即真相。 */
 function createSessionpageIdentityAuthStore() {
@@ -104,7 +105,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       getAuth: auth.get,
       deviceKind: deviceKind(),
       heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
-      capabilities: () => (capabilities ??= detectDeviceCapabilities()),
+      capabilities: () => (capabilities ??= detectDeviceCapabilities({ agents: deviceAgentCommands() })),
       warn: (message) => log.warn(`[session-host] session-page ${message}`),
     }),
     birthGroupOf: (sessionId) => emdashBirthGroup(sessionId),

@@ -15,6 +15,7 @@ import {
 import { UI_EVENTS } from '../shared/ui-events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
+import { accountProcessModeOn } from '../shared/account-process-mode'
 import { FIRST_FRAME_CHANNEL, FIRST_FRAME_GLOBAL, type FirstFrameAnswer, type FirstFrameGlobal, type FirstFrameRequest } from '../shared/first-frame'
 import { documentStorage, removeStoredPreferences, storedPreferenceStrings } from '../shared/device-preferences'
 
@@ -123,6 +124,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   prepareAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:prepare', ownerId),
   finishAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:finish', ownerId),
+  // Only while accounts run in their own processes (decided at launch, as main decides it): the window then signs out
+  // through main's decision, and otherwise never touches its sign-in ahead of the ordinary sign-out.
+  commitAccountSignOut: accountProcessModeOn()
+    ? (ownerId: string): Promise<{ cleanupFailed: string | null }> => ipcRenderer.invoke('account-sign-out:commit', ownerId)
+    : undefined,
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
   // #5906 —— 渲染层把一条设备命令放回 pending 之后说一声(见 main.ts 的同名通道)。

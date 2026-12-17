@@ -78,11 +78,8 @@ export default {
   "installedManager": {
     "confirmRemove": "Confirm uninstall",
     "thisComputer": "This computer",
-    "grid": "Grid",
-    "list": "List",
     "manage": "Manage",
     "update": "Update",
-    "updateAvailable": "Update available",
     "remove": "Uninstall",
     "done": "Done",
     "selectAll": "Select all",

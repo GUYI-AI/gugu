@@ -2,7 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { followDesktopControl } from '../../../../apps/desktop/electron/server/desktop-account-control'
+import { followDesktopControl, grantIfSignedOut, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutAlone, signOutStored } from '../../../../apps/desktop/electron/server/desktop-account-control'
+
+const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach.sock' })
 
 async function* lines(...values: string[]): AsyncGenerator<string> { for (const value of values) yield value }
 
@@ -15,26 +17,117 @@ describe('the desktop account process control channel', () => {
   it('stops through the process stop when the window closes the channel', async () => {
     const kill = vi.spyOn(process, 'kill')
     const stop = vi.fn()
-    await followDesktopControl(lines(), '/nowhere', stop)
+    await followDesktopControl(lines(), stop)
     expect(stop).toHaveBeenCalledOnce()
     expect(kill).not.toHaveBeenCalled()
   })
 
-  it('signs out in its own directory, then stops the same way', async () => {
+  // The sign-out process (first line signOut: true), run once the account's own process has stopped.
+  it('signs out in its own directory, leaving the sessions and data', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
     fs.writeFileSync(path.join(dir, 'server-session.enc'), 'x')
-    const kill = vi.spyOn(process, 'kill')
-    const stop = vi.fn()
-    await followDesktopControl(lines('{"op":"sign-out"}'), dir, stop)
+    fs.writeFileSync(path.join(dir, 'server-session.enc.next'), 'renewed')
+    fs.writeFileSync(path.join(dir, 'gugu.db'), 'data')
+    signOutStored(dir)
     expect(fs.existsSync(path.join(dir, 'server-session.enc'))).toBe(false)
+    // The renewal slot may hold the newer tokens: it goes too.
+    expect(fs.existsSync(path.join(dir, 'server-session.enc.next'))).toBe(false)
     expect(fs.readdirSync(dir).some((name) => name.includes('signed-out'))).toBe(true)
-    expect(stop).toHaveBeenCalledOnce()
-    expect(kill).not.toHaveBeenCalled()
+    expect(fs.readFileSync(path.join(dir, 'gugu.db'), 'utf8')).toBe('data')
   })
 
-  it('refuses a command it does not know', async () => {
+  // Review (rounds 4, 5): the sign-out process is a process of the account: it removes the sign-in holding the account's
+  // lock, and refuses while an account process holds it (which it does from before any grant is written).
+  it('signs out holding the account lock, and refuses while the account runs', () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    const account = path.join(dir, 'accounts', 'acct-a')
+    const stored = path.join(account, 'server-session.enc')
+    const lock = { held: true, acquire: vi.fn(() => !lock.held), release: vi.fn() }
+    fs.mkdirSync(account, { recursive: true }); fs.mkdirSync(path.join(dir, 'account-sign-outs'))
+    fs.writeFileSync(stored, 'x'); fs.writeFileSync(path.join(dir, 'account-sign-outs', 'acct-a'), 'g1')
+    expect(() => signOutAlone(account, 'g1', lock)).toThrow('The account is running')
+    expect(fs.existsSync(stored)).toBe(true)
+    lock.held = false
+    signOutAlone(account, 'g1', lock)
+    expect(fs.existsSync(stored)).toBe(false)
+    expect(lock.acquire).toHaveBeenLastCalledWith(account)
+    expect(lock.release).toHaveBeenCalledOnce()
+    expect(() => signOutAlone(path.join(dir, 'accounts', 'never-ran'), 'g1', lock)).not.toThrow()
+  })
+
+  // Review (round 6): a sign-out held up before the lock is stale once a later window finished it and signed in again
+  // (the record gone) or the account signed out again (another generation): under the lock it removes nothing.
+  it('removes nothing for a sign-out whose record is gone or of another generation', () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    const account = path.join(dir, 'accounts', 'acct-a')
+    const stored = path.join(account, 'server-session.enc')
+    const record = path.join(dir, 'account-sign-outs', 'acct-a')
+    const lock = { acquire: vi.fn(() => true), release: vi.fn() }
+    fs.mkdirSync(account, { recursive: true }); fs.writeFileSync(stored, 'the new sign-in')
+    signOutAlone(account, 'g1', lock)
+    expect(fs.readFileSync(stored, 'utf8')).toBe('the new sign-in')
+    fs.mkdirSync(path.dirname(record)); fs.writeFileSync(record, 'g2')
+    signOutAlone(account, 'g1', lock)
+    expect(fs.readFileSync(stored, 'utf8')).toBe('the new sign-in')
+    expect(fs.readdirSync(account).some((name) => name.includes('signed-out'))).toBe(false)
+  })
+
+  // Review (round 5): whether the account's directory or its sign-in is there, and their removal, take only ENOENT as
+  // absence; a path that cannot be searched is an error, never "signed out".
+  it('fails a sign-out whose directory cannot be searched, instead of passing it as done', () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    const notADirectory = path.join(dir, 'file')
+    fs.writeFileSync(notADirectory, 'x')
+    const lock = { acquire: vi.fn(() => true), release: vi.fn() }
+    expect(() => signOutAlone(path.join(notADirectory, 'account'), 'g1', lock)).toThrow(/ENOTDIR/)
+    expect(() => signOutStored(path.join(notADirectory, 'account'))).toThrow(/ENOTDIR/)
+  })
+
+  it('reports to the window whether it serves', async () => {
+    const lines: string[] = []
+    await reportServingToWindow(serving, (line) => lines.push(line))
+    await reportServingToWindow(Promise.resolve({ ready: false, error: 'EADDRINUSE' }), (line) => lines.push(line))
+    reportDeviceToWindow('device-a', (line) => lines.push(line))
+    expect(lines).toEqual(['{"event":"ready","socket":"/run/pty-attach.sock"}\n', '{"event":"failed","error":"EADDRINUSE"}\n', '{"event":"device","deviceId":"device-a"}\n'])
+  })
+
+  it('refuses any command: a sign-out is no command of a running process', async () => {
     const stop = vi.fn()
-    await expect(followDesktopControl(lines('{"op":"reboot"}'), '/nowhere', stop)).rejects.toThrow('unknown command reboot')
+    await expect(followDesktopControl(lines('{"op":"sign-out"}'), stop)).rejects.toThrow('unknown command sign-out')
     expect(stop).not.toHaveBeenCalled()
+  })
+
+  // The window reads nothing in the account's directory (design §15.1): the process says when it needs a grant.
+  it('asks the window for a grant only when no session is stored, and takes the next line as it', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    const reports: string[] = []
+    const control = lines('{"op":"grant","grant":"device-code-0123456789"}', '{"op":"next"}')
+    await expect(grantIfSignedOut(control, dir, (line) => reports.push(line))).resolves.toBe('device-code-0123456789')
+    expect(reports).toEqual(['{"event":"needs-grant"}\n'])
+    expect((await control.next()).value).toBe('{"op":"next"}')
+
+    fs.writeFileSync(path.join(dir, 'server-session.enc'), 'x')
+    await expect(grantIfSignedOut(lines(), dir, (line) => reports.push(line))).resolves.toBeUndefined()
+    expect(reports).toHaveLength(1)
+  })
+
+  it('has nothing to sign in for when the window goes before the grant, and refuses another line in its place', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    await expect(grantIfSignedOut(lines(), dir, () => undefined)).resolves.toBeNull()
+    await expect(grantIfSignedOut(lines('{"op":"reboot"}'), dir, () => undefined)).rejects.toThrow('expected a grant, got reboot')
+  })
+
+  it('takes no sign-out in the grant\'s place: the window stops the process instead', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    await expect(grantIfSignedOut(lines('{"op":"sign-out"}'), dir, () => undefined)).rejects.toThrow('expected a grant, got sign-out')
+  })
+
+  it('reads the window\'s first line: an account process with its key, or a sign-out process that needs none', () => {
+    const directory = path.join(os.tmpdir(), 'userData', 'accounts', 'acct-a')
+    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, key: 'k' }))).toEqual({ account: 'acct-a', directory, key: 'k' })
+    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true, generation: 'g1' }))).toEqual({ account: 'acct-a', directory, key: null, generation: 'g1' })
+    expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true }))).toThrow('names its generation')
+    expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory }))).toThrow('no secret key')
+    expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory: path.join(os.tmpdir(), 'elsewhere', 'acct-a'), signOut: true }))).toThrow('not the account\'s session directory')
   })
 })

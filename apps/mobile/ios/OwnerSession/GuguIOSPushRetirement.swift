@@ -5,11 +5,23 @@ private final class GuguLocalSignOutRedirects: NSObject, URLSessionTaskDelegate 
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
 }
 
+enum GuguIOSPushCleanup {
+    case notOffered(GuguPushBinding)
+    case confirmed(GuguPushCleanupEvidence)
+
+    @MainActor static func run(_ transport: GuguIOSPushTransport, scope: GuguPushRetirementScope) async throws -> Self {
+        guard try await transport.mobilePushOffered() else { return .notOffered(scope.binding) }
+        let proof = try await GuguPushRPCProvider(retirementTransport: transport).closeInstallation(scope: scope)
+        try proof.validate(expectedScope: scope)
+        return .confirmed(proof)
+    }
+}
+
 /// One bounded attempt after local commit. This immutable original scope never
 /// reads current Auth, refreshes credentials or mutates a later login.
 @MainActor enum GuguIOSLocalSignOutCleanup {
     static func run(original: GuguIOSOwnerCredentials, configuration: GuguIOSBackendConfiguration,
-                    send injected: GuguIOSPushTransport.Send? = nil) async -> GuguPushCleanupEvidence? {
+                    send injected: GuguIOSPushTransport.Send? = nil) async -> GuguIOSPushCleanup? {
         do {
             let payload = original.accessToken.split(separator: ".", omittingEmptySubsequences: false)
             guard payload.count == 3 else { return nil }
@@ -39,7 +51,7 @@ private final class GuguLocalSignOutRedirects: NSObject, URLSessionTaskDelegate 
                 guard function == "mobile_push_close_installation", binding == original.binding, expires > Date() else { throw GuguPushFailure.stale }
                 return .init(credentials: original, validateReceipt: {})
             }, send: send)
-            let proof = try? await GuguPushRPCProvider(retirementTransport: transport).closeInstallation(scope: scope)
+            let result = try? await GuguIOSPushCleanup.run(transport, scope: scope)
             guard expires > Date() else { return nil }
             var request = URLRequest(url: try configuration.baseURL().appendingPathComponent("auth/v1/logout"))
             request.url = URL(string: request.url!.absoluteString + "?scope=local")
@@ -48,15 +60,15 @@ private final class GuguLocalSignOutRedirects: NSObject, URLSessionTaskDelegate 
             request.setValue("Bearer " + original.accessToken, forHTTPHeaderField: "Authorization")
             let (_, response) = try await send(request)
             guard response.url == request.url, (200..<300).contains(response.statusCode) else { return nil }
-            return proof
+            return result
         } catch { return nil }
     }
 }
 
-/// The native credential-write barrier. Empty local push state never proves
-/// server cleanup; only a matching original-session close can release the write.
+/// On a push installation only a matching original-session close can release the write.
+/// A failed capability read leaves the write sealed.
 @MainActor final class GuguIOSPushRetirement {
-    typealias Close = (GuguPushRetirementScope, GuguIOSRetirementAccess) async throws -> GuguPushCleanupEvidence
+    typealias Close = (GuguPushRetirementScope, GuguIOSRetirementAccess) async throws -> GuguIOSPushCleanup
     private let ownerSession: GuguIOSOwnerSession
     private let client: GuguPushClient
     private let close: Close
@@ -69,7 +81,7 @@ private final class GuguLocalSignOutRedirects: NSObject, URLSessionTaskDelegate 
     /// authorization. This provider has no register/revoke or APNs environment.
     static func close(configuration: GuguIOSBackendConfiguration, ownerSession: GuguIOSOwnerSession,
                       capability: GuguIOSRetirementAccess, scope: GuguPushRetirementScope,
-                      send: GuguIOSPushTransport.Send? = nil) async throws -> GuguPushCleanupEvidence {
+                      send: GuguIOSPushTransport.Send? = nil) async throws -> GuguIOSPushCleanup {
         let binding = capability.binding
         guard scope.binding == GuguPushBinding(ownerId: binding.ownerId, deviceId: binding.deviceId,
                                                installationId: binding.installationId) else { throw GuguPushFailure.stale }
@@ -83,7 +95,7 @@ private final class GuguLocalSignOutRedirects: NSObject, URLSessionTaskDelegate 
                     guard try current.originalSessionId() == scope.originalSessionId else { throw GuguPushFailure.stale }
                 })
             }, send: send)
-        return try await GuguPushRPCProvider(retirementTransport: transport).closeInstallation(scope: scope)
+        return try await GuguIOSPushCleanup.run(transport, scope: scope)
     }
 
     func retire(_ capability: GuguIOSRetirementAccess?) async throws {
@@ -99,14 +111,23 @@ private final class GuguLocalSignOutRedirects: NSObject, URLSessionTaskDelegate 
             return .init(binding: push, originalSessionId: try original.originalSessionId())
         }
         let scope = try validate(push)
+        var notOffered = false
         let report = try await client.retire(expectedBinding: push, retirementBinding: validate,
             cleanupEvidence: { expected in
                 guard expected == scope else { throw GuguPushFailure.stale }
-                let proof = try await self.close(expected, capability)
-                try proof.validate(expectedScope: scope)
-                return proof
+                switch try await self.close(expected, capability) {
+                case .confirmed(let proof):
+                    return proof
+                case .notOffered(let binding):
+                    guard binding == push else { throw GuguPushFailure.stale }
+                    try self.client.requireNoRegistration(for: binding)
+                    notOffered = true
+                    return nil
+                }
             })
-        guard try validate(push) == scope, report.serverCleanupVerified,
+        guard try validate(push) == scope else { throw GuguPushFailure.stale }
+        if notOffered { return }
+        guard report.serverCleanupVerified,
               let evidence = report.cleanupEvidence else {
             throw GuguPushFailure(code: "revocation_unknown", message: "Original notification installation cleanup remains unverified")
         }

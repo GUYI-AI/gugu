@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { TerminalState, TranscriptTurn } from '@gugu/session-core/acp';
 import { UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
-import { createSessionRecordSource, createSessionTimeline, emptyRecordSource } from '@gugu/session-core/session-record';
+import { createSessionRecordSource, createSessionTimeline, decodeJournalTurn, emptyRecordSource, encodeJournalTurn, type JournalV2Line } from '@gugu/session-core/session-record';
 
 const mocks = vi.hoisted(() => ({ userData: '', receipts: [] as unknown[] }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData } }));
@@ -30,15 +30,42 @@ const committed = (meta: Record<string, unknown> | undefined): TranscriptTurn =>
   ],
 } as TranscriptTurn);
 
-// A recorded agent's turn is journaled whole, as its host drew it: the input its agent keeps no record of (Codex records
-// a /goal as a thread goal, not a user message), gugu's own notices, the agent's work, in the order they were drawn. So
-// it stays as it was once the turn settles, on reload and on restart (the journal is a file the timeline reads like a record).
-it('journals a recorded agent\'s turn whole, under its own name', async () => {
+const journalFile = () => join(mocks.userData, 'session-journal', 'S.v2.jsonl');
+const v1File = () => join(mocks.userData, 'session-journal', 'S.jsonl');
+const v2Lines = async () => (await readFile(journalFile(), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as JournalV2Line);
+const turnLines = async () => (await v2Lines()).filter((line): line is Extract<JournalV2Line, { k: 'turn' }> => line.k === 'turn');
+const ids = async () => (await turnLines()).map((line) => line.key);
+/** A recorded turn as its line holds it, read back: what its agent numbered as references (their shells). */
+const asLine = (turn: TranscriptTurn) => decodeJournalTurn(encodeJournalTurn(turn, true))!;
+
+// A recorded agent's turn is journaled as its host drew it: the input its agent keeps no record of (Codex records a /goal
+// as a thread goal, not a user message), gugu's own notices, in the order they were drawn, and what the agent numbered as
+// references to its record (the timeline reads the words there). The journal's head comes first.
+it('journals a recorded agent\'s turn under its own name, what its agent numbered as references', async () => {
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed({ [UNRECORDED_PROMPT]: true }) });
-  const lines = (await readFile(join(mocks.userData, 'session-journal', 'S.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as { id: string; recorded?: true; turn: TranscriptTurn });
-  expect(lines.map((line) => [line.id, line.recorded])).toEqual([['S:turn:7@1000', true]]);
-  expect(lines[0]!.turn).toMatchObject({ id: 'S:turn:7', referenceId: 'source:7', startedAt: 1000 });
-  expect(lines[0]!.turn.items.map((item) => item.kind === 'message' ? item.text : '')).toEqual([goalLine, 'Here are ten places.']);
+  const [head, ...lines] = await v2Lines();
+  expect(head).toMatchObject({ k: 'head', v: 2, sessionId: 'S' });
+  expect(head).not.toHaveProperty('prefix');
+  expect(lines.map((line) => line.k === 'turn' ? [line.key, line.recorded] : line.k)).toEqual([['S:turn:7@1000', true]]);
+  const turn = (lines[0] as Extract<JournalV2Line, { k: 'turn' }>).turn;
+  expect(turn).toMatchObject({ id: 'S:turn:7', referenceId: 'source:7', startedAt: 1000 });
+  expect(turn.items).toEqual([
+    { o: expect.objectContaining({ text: goalLine }) },
+    { r: 'message:a1', t: 'text', len: 'Here are ten places.'.length, s: { kind: 'message', id: 'S:turn:7:message:a1', seq: 1, role: 'assistant' } },
+  ]);
+});
+
+// A session journaled before v2 goes on in a v2 file whose head names the v1 file and how long it was; nothing writes
+// the v1 file again, and its turns are read first.
+it('goes on from the v1 journal: its head names it, and the v1 file is never written again', async () => {
+  const old = { ...committed(undefined), id: 'S:turn:6', startedAt: 500 } as TranscriptTurn;
+  await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
+  const v1 = `${JSON.stringify({ id: 'S:turn:6@500', at: 500, turn: old })}\n`;
+  await writeFile(v1File(), v1, 'utf8');
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'pi', source: 'live', turn: committed(undefined) });
+  expect((await v2Lines())[0]).toMatchObject({ k: 'head', prefix: { v1: 'S.jsonl', size: Buffer.byteLength(v1) } });
+  expect(await readFile(v1File(), 'utf8')).toBe(v1);
+  expect((await journalTurns('S')).map((turn) => turn.id)).toEqual(['S:turn:6', 'S:turn:7']);
 });
 
 // A reconnect commits the same turn again; it must still be one line of the journal, not two.
@@ -46,8 +73,7 @@ it('writes a turn once when it is committed twice unchanged', async () => {
   const turn = committed(undefined);
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn });
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn });
-  const lines = (await readFile(join(mocks.userData, 'session-journal', 'S.jsonl'), 'utf8')).trim().split('\n');
-  expect(lines.map((line) => (JSON.parse(line) as { id: string }).id)).toEqual(['S:turn:7@1000']);
+  expect(await ids()).toEqual(['S:turn:7@1000']);
 });
 
 // The host died mid-reply (quit, crash, update): the runtime never committed the turn, and an agent that died with it
@@ -59,11 +85,11 @@ it('commits a running turn the last host left, as failed with its process closed
   expect(await commitLeftRunningTurns()).toEqual(['S']);
   // What it sent is kept as for a committed turn: its prompt's receipt and the session context it carried.
   expect(mocks.receipts).toEqual([{ sessionId: 'S', turn: expect.objectContaining({ id: 'S:turn:7', outcome: { kind: 'error', reason: 'process_closed' } }) }]);
-  const lines = (await readFile(join(mocks.userData, 'session-journal', 'S.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as { recorded?: true; turn: TranscriptTurn });
+  const lines = await turnLines();
   expect(lines).toHaveLength(1);
   expect(lines[0]!.recorded).toBe(true);
   expect(lines[0]!.turn.outcome).toEqual({ kind: 'error', reason: 'process_closed' });
-  expect(lines[0]!.turn.items.map((item) => item.kind === 'message' ? item.text : '')).toEqual([goalLine, 'Here are ten places.']);
+  expect(lines[0]!.turn.items.map((element) => 'o' in element ? (element.o as { text?: string }).text : element.r)).toEqual([goalLine, 'message:a1']);
   expect(await commitLeftRunningTurns()).toEqual([]);
 });
 
@@ -74,8 +100,6 @@ it('leaves nothing to commit once the runtime committed the turn itself', async 
   expect(await commitLeftRunningTurns()).toEqual([]);
 });
 
-const journalFile = () => join(mocks.userData, 'session-journal', 'S.jsonl');
-const ids = async () => (await readFile(journalFile(), 'utf8')).trim().split('\n').map((line) => (JSON.parse(line) as { id: string }).id);
 const failed = { ...committed(undefined), outcome: { kind: 'error', reason: 'prompt_failed', detail: 'quota exceeded' } } as TranscriptTurn;
 
 // The same turn committed again unchanged, by a reconnect, a revision or a backfill that changed nothing, or once more for every
@@ -91,17 +115,16 @@ it('writes a failed turn committed again unchanged once, whatever committed it a
   expect((await journalTurns('S')).map((turn) => turn.endedAt)).toEqual([6000]);
 });
 
-// A restarted host knows nothing of what the last one wrote: it reads the journal's last lines from the file, an old
-// journal with many copies of one turn included, and adds no copy of a turn it commits again unchanged.
-it('adds no copy to a journal a previous host wrote, old copies included', async () => {
-  const line = `${JSON.stringify({ id: 'S:turn:7@1000', at: 1000, turn: failed, recorded: true })}\n`;
-  await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
-  await writeFile(journalFile(), line.repeat(3), 'utf8');
+// A restarted host does not read the journal back to know what the last one wrote (design §3.4): a turn it commits again
+// unchanged is one line more, which replaces itself, and the turn is read once.
+it('a restarted host writes a turn committed again once more, and it is read once', async () => {
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: failed });
   vi.resetModules();
   const restarted = await import('./session-journal');
   await restarted.journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: failed });
-  expect(await ids()).toHaveLength(3);
-  expect(await restarted.journalTurns('S')).toEqual([failed]);
+  await restarted.journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: failed });
+  expect(await ids()).toEqual(['S:turn:7@1000', 'S:turn:7@1000']);
+  expect(await restarted.journalTurns('S')).toEqual([asLine(failed)]);
 });
 
 // The journal is the turn as drawn, its terminals too: a terminal the turn started that exits later is a revision of it.
@@ -122,8 +145,9 @@ it('keeps a revert point learned after the turn committed, and reverts to it', a
   await journalCommittedTurn({ sessionId: 'S', providerId: 'claude', source: 'revision', turn: anchored });
   expect(await ids()).toEqual(['S:turn:7@1000', 'S:turn:7@1000']);
   expect(await journalTurns('S')).toEqual([anchored]);
+  // The revert is a line of its own; the timeline takes the turns out (`TurnFold`).
   await revertJournal('S', 'native-7');
-  expect(await journalTurns('S')).toEqual([]);
+  expect((await v2Lines()).at(-1)).toMatchObject({ k: 'revert', anchor: 'native-7', startedAt: null });
 });
 
 const live = (startedAt: number): TranscriptTurn => ({ ...committed(undefined), startedAt, outcome: undefined, endedAt: undefined });
@@ -138,7 +162,7 @@ it('does not replace a completed stop with a stale copy after an interrupted cle
   vi.resetModules();
   const fresh = await import('./session-journal');
   expect(await fresh.commitLeftRunningTurns()).toEqual([]);
-  expect(await fresh.journalTurns('S')).toEqual([stopped]);
+  expect(await fresh.journalTurns('S')).toEqual([asLine(stopped)]);
   expect(await readdir(runningDir())).toEqual([]);
   expect(mocks.receipts).toEqual([]);
 });
@@ -165,7 +189,7 @@ it('keeps the previous single-file format readable when no journal entry exists 
   await mkdir(runningDir(), { recursive: true });
   await writeFile(join(runningDir(), 'S.json'), JSON.stringify({ providerId: 'codex', at: 2000, turn: live(1000) }));
   expect(await commitLeftRunningTurns()).toEqual(['S']);
-  expect(await journalTurns('S')).toEqual([{ ...live(1000), outcome: { kind: 'error', reason: 'process_closed' }, endedAt: 2000 }]);
+  expect(await journalTurns('S')).toEqual([asLine({ ...live(1000), outcome: { kind: 'error', reason: 'process_closed' }, endedAt: 2000 })]);
 });
 
 it('does not discard another unfinished turn on the next write after a failed commit', async () => {
@@ -279,7 +303,9 @@ it('draws a held message once while the turn it went into runs, and until the jo
     expect((await drawn())).toEqual(shown);
     timeline.syncActiveTurn(null);
     expect((await drawn())).toEqual(shown);
-    await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: settled });
+    await journalCommittedTurn({ sessionId: 'S', providerId: 'pi', source: 'live', turn: settled });
+    // As its host does once it wrote the journal (`onJournalWritten`): the v2 file the write made goes on from the v1 file.
+    await timeline.catchUp();
     await vi.waitFor(async () => expect((await timeline.getSnapshot()).turns.some((turn) => turn.id === settled.id && turn.endedAt !== undefined)).toBe(true), { timeout: 5000 });
     expect((await drawn())).toEqual(shown);
   } finally { timeline.dispose(); }
@@ -305,8 +331,8 @@ it.each([
   let timeline = await open();
   try {
     const first = turn(1, held ? at - 1000 : at + 1000, at + 1000);
-    await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: first });
-    if (held === 2) await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: turn(2, first.endedAt!, at + 2000) });
+    await journalCommittedTurn({ sessionId: 'S', providerId: 'pi', source: 'live', turn: first });
+    if (held === 2) await journalCommittedTurn({ sessionId: 'S', providerId: 'pi', source: 'live', turn: turn(2, first.endedAt!, at + 2000) });
     if (reopen) { timeline.dispose(); timeline = await open(); }
     await timeline.catchUp();
     const items = (await timeline.getSnapshot()).turns.flatMap(t => t.items.map(i => i.kind === 'message' ? i.text : i.kind));
@@ -314,7 +340,9 @@ it.each([
   } finally { timeline.dispose(); }
 });
 
-it.each(['revert', 'cut', 'merge', 'restart'])('invalidates a checkpoint before a longer journal replaces the original on %s', async mode => {
+// The journal is only appended to: a revert, a revision and a merge are lines read on from the checkpoint, and read the
+// same as from the start. A restart's history replaces the journal (a new head): the checkpoint is invalidated before.
+it.each(['revert', 'cut', 'earlier', 'restart'])('reads the journal after a %s the same from its checkpoint as from the start', async mode => {
   vi.resetModules();
   const journal = await import('./session-journal');
   const { timelineArchiveFile, timelineTurnsDir } = await import('../session-timeline/archive-store');
@@ -322,8 +350,8 @@ it.each(['revert', 'cut', 'merge', 'restart'])('invalidates a checkpoint before 
   const request = { sessionId: 'S', locator: null, journal: journal.journalLocator('S'), journalPrimary: true,
     checkpoint: timelineArchiveFile('S')!, turns: timelineTurnsDir('S')! };
   const warnings: string[] = [];
-  const read = async () => {
-    const { fold, write } = await openFold(request, { live: false, warn: message => warnings.push(message) });
+  const read = async (from = request) => {
+    const { fold, write } = await openFold(from, { live: false, warn: message => warnings.push(message) });
     try {
       const turns: TranscriptTurn[] = [];
       for await (const page of fold.pages()) turns.push(...page);
@@ -331,12 +359,10 @@ it.each(['revert', 'cut', 'merge', 'restart'])('invalidates a checkpoint before 
       return { turns, generation: fold.generation };
     } finally { fold.dispose(); }
   };
-  const file = join(mocks.userData, 'session-journal', 'S.jsonl');
   const one = committed(undefined);
   await journal.appendJournalTurn('S', one);
   const first = await read();
   expect(first.turns).toHaveLength(1);
-  const size = (await stat(file)).size;
   const two = { ...one, id: 'S:turn:8', startedAt: 6000, items: [{ ...one.items[0], revertAnchor: 'back' }] } as TranscriptTurn;
   if (mode === 'revert') {
     await journal.appendJournalTurn('S', two);
@@ -345,17 +371,47 @@ it.each(['revert', 'cut', 'merge', 'restart'])('invalidates a checkpoint before 
     await journal.appendJournalTurn('S', { ...one, items: [{ ...one.items[0], text: 'revised'.repeat(200) }] } as TranscriptTurn);
     await journal.appendJournalTurn('S', two);
     await journal.revertJournal('S', 'external', 6000);
-  } else if (mode === 'merge') {
-    await journal.mergeIntoJournal('S', [{ id: 'earlier', at: 10, turn: { ...two, startedAt: 10 } }]);
+  } else if (mode === 'earlier') {
+    await journal.appendJournalTurn('S', { ...two, startedAt: 10 });
   } else {
     await journal.keepHistoryAcrossRestart('S', 'old', (async function* () { yield [one]; })());
   }
-  expect((await stat(file)).size).toBeGreaterThan(size);
-  const rebuilt = await read();
-  expect(rebuilt.generation).not.toBe(first.generation);
-  expect(rebuilt.turns.map(t => t.id)).toEqual((await journal.journalTurns('S')).map(t => t.id));
-  if (mode === 'revert') expect(rebuilt.turns[0]!.items.at(-1)).toMatchObject({ code: 'history-reverted' });
-  if (mode === 'cut') expect(rebuilt.turns[0]!.items[0]).toMatchObject({ text: 'revised'.repeat(200) });
-  expect(await read()).toEqual(rebuilt);
-  expect(warnings).toEqual([expect.stringContaining('checkpoint not resumed')]);
+  const resumed = await read();
+  const fresh = await read({ ...request, checkpoint: join(mocks.userData, 'none.json'), turns: join(mocks.userData, 'none-turns') });
+  expect(resumed.turns).toEqual(fresh.turns);
+  if (mode === 'restart') {
+    expect(resumed.generation).not.toBe(first.generation);
+    expect(warnings).toEqual([expect.stringContaining('checkpoint not resumed')]);
+  }
+  if (mode === 'revert') expect(resumed.turns.map(t => t.id)).toEqual(['S:turn:7']);
+  if (mode === 'revert') expect(resumed.turns[0]!.items.at(-1)).toMatchObject({ code: 'history-reverted' });
+  if (mode === 'cut') expect(resumed.turns.map(t => t.id)).toEqual(['S:turn:7']);
+  if (mode === 'cut') expect(resumed.turns[0]!.items[0]).toMatchObject({ text: 'revised'.repeat(200) });
+  if (mode === 'earlier') expect(resumed.turns.map(t => t.id)).toEqual(['S:turn:8', 'S:turn:7']);
+});
+
+// @@@held-turn-copy: a committed turn that refers to its record is held as drawn until the fold has read the record past
+// it. What the record turned out not to hold is written again in the turn's line from that copy, and the copy goes.
+it('holds a turn that refers to its record, and fills what the record lacked from it', async () => {
+  const { announceHeldTurns, fillJournalTurn, heldTurnKeys, onTurnHeld, releaseHeldTurn } = await import('./session-journal');
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed(undefined) });
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'pi', source: 'live', turn: { ...committed(undefined), id: 'S:turn:9', startedAt: 9000 } });
+  const told: string[] = [];
+  const stop = onTurnHeld((sessionId) => told.push(sessionId));
+  await announceHeldTurns();
+  stop();
+  // A host's start tells of the sessions holding turns on disk.
+  expect(told).toContain('S');
+  expect(await heldTurnKeys('S')).toEqual(['S:turn:7@1000']);
+  await fillJournalTurn('S', 'S:turn:7@1000', ['message:a1/text']);
+  const filled = (await turnLines()).at(-1)!;
+  expect(filled.key).toBe('S:turn:7@1000');
+  expect(filled.turn.items.map((element) => 'o' in element ? (element.o as { text?: string }).text : element.r)).toEqual([goalLine, 'Here are ten places.']);
+  expect(await heldTurnKeys('S')).toEqual([]);
+  // A second word from the fold about it finds no copy: nothing more is written.
+  await fillJournalTurn('S', 'S:turn:7@1000', ['message:a1/text']);
+  expect(await ids()).toEqual(['S:turn:7@1000', 'S:turn:9@9000', 'S:turn:7@1000']);
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: { ...committed(undefined), id: 'S:turn:10', startedAt: 10000 } });
+  await releaseHeldTurn('S', 'S:turn:10@10000');
+  expect(await heldTurnKeys('S')).toEqual([]);
 });

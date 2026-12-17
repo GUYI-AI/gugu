@@ -799,6 +799,15 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const toggleOf = (manifest: ExtensionManifest) =>
     apps!.isPreinstalled(manifest.id) ? undefined : (enabled: boolean) => void switchApp(manifest, enabled);
 
+  const marketStatus = (item: MarketListItem) => {
+    const { id } = item.manifest;
+    const active = operation(id);
+    if (active?.phase) return { progress: pendingLabel(active.phase, translate, active.percent) };
+    const state = lifecycleOf(id, item);
+    if (installedById?.has(id)) return { status: translate(state?.kind === 'update' ? 'apps.updateAction' : 'apps.installedMark') };
+    return { status: state?.kind === 'word' ? state.text : undefined };
+  };
+
   const installedRows = installedRowsOf(apps, query);
   const appShelf: ShelfState = appShelfOf(shelf, debouncedQuery);
   const marketRows = marketRowsOf(shelf);
@@ -1221,7 +1230,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
                       query={appShelf.query}
                       category={chip}
                       onCategoryChange={setChip}
-                      installedIds={installedById ? new Set(installedById.keys()) : undefined}
+                      statusOf={marketStatus}
                       onOpen={openShelfDetail}
                       resourceOf={resourceOf}
                       sentinelRef={sentinelRef}

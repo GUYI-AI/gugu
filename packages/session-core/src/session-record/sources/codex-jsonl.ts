@@ -6,6 +6,7 @@ import { codexRolloutPath, codexRolloutRoot } from '@gugu/core/local/codex-rollo
 
 import { codexFilePatches } from '../../acp/transport/codex-file-patches';
 import { CODEX_IMAGE_TOOL, codexGeneratedImage } from '../../acp/transport/codex-generated-image';
+import { codexViewedImage } from '../../acp/transport/codex-viewed-image';
 import { codexMcpCall } from '../../acp/transport/codex-mcp-call';
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
 import { readCodexRecord, type CodexRecord, type CodexRecordItem } from '@gugu/core/local/agent/transcriptSources/codex';
@@ -61,10 +62,17 @@ type Ordinals = {
    * the live message and its receipt. That line gives the message the id (`guguNativeMessageId`), as the runtime's has.
    */
   userMessage: string | null;
+  /**
+   * @@@codex-exec-wrapper - Code mode's `exec` calls, whose code runs the tools: Codex completes each tool its code ran
+   * as an item of its own (`command`, `image_view`, `mcp_call`, …), which the app-server shows live under that item's
+   * id, and shows no row for the call around them. The record reads it the same way: the call and its output are left
+   * out, the items it ran are the rows.
+   */
+  wrappers: readonly string[];
 };
 
 const initialOrdinals = (): Ordinals => ({ turn: 0, item: -1, userSeen: false, calls: {}, children: {}, last: RECORD_START, turns: [], turnId: null,
-  outputItems: false, completed: [], held: [], userMessage: null, failedImageCalls: [] });
+  outputItems: false, completed: [], held: [], userMessage: null, failedImageCalls: [], wrappers: [] });
 
 export function createCodexJsonlSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions, nativeChild = false, ancestors: ReadonlySet<string> = new Set()): SessionRecordSource {
   const lineage = new Set(ancestors);
@@ -76,7 +84,8 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     // 13: messages carry Codex's own item ids (`@@@codex-user-item`).
     // 14: a native image generation keeps its original slot and explicit terminal status.
     // 15: replay pre-projection archives rather than reusing stored raw reply text.
-    resumeVersion: 15,
+    // 16: commands and viewed pictures are rows of their own, code mode's `exec` call none (`@@@codex-exec-wrapper`).
+    resumeVersion: 16,
     resolve: () => options?.readMode === 'snapshot' || nativeChild ? resolveRolloutFile(locator, options?.readMode === 'snapshot') : resolveLiveRollout(locator),
     watch: (failed) => new CodexRecordEvents({ ...locator, roots: threadRoots(locator) }, failed),
     continuesElsewhere: true,
@@ -138,19 +147,35 @@ function decodeCodexLine(
     ordinals.held = [];
     ordinals.completed = [];
     ordinals.failedImageCalls = [];
+    ordinals.wrappers = [];
   }
-  const item = codex.item;
-  if (item?.kind === 'image_generation' && item.status === 'failed') {
-    ordinals.failedImageCalls = [...ordinals.failedImageCalls, item.id];
-  }
-  // A model-facing explanation can follow the native failure without a failure flag of its own.
-  if (item?.kind === 'tool_result' && ordinals.failedImageCalls.includes(item.callId)) item.failed = true;
+  if (codex.item && !noteToolItem(codex.item, ordinals)) return released;
   if (nativeChild && codex.turnStart) return [...released, { key, at: parseTimestamp(codex.timestamp), event: childState(locator.providerSessionId, 'in_progress') }];
   const peer = decodeCodexPeer(record, codex, key, ordinals, lineage);
   if (peer) return peer;
   const completed = decodeCodexCompletion(codex, key, ordinals);
   if (completed) return completed;
   return decodeCodexItem(codex, key, ordinals, released, locator);
+}
+
+/**
+ * What a tool line tells of the calls around it; false: it is no row, being code mode's `exec` call or its output
+ * (`@@@codex-exec-wrapper`).
+ */
+function noteToolItem(item: CodexRecordItem, ordinals: Ordinals): boolean {
+  if (item.kind === 'tool_call' && item.wrapper) {
+    ordinals.wrappers = [...ordinals.wrappers, item.id];
+    return false;
+  }
+  if (item.kind === 'image_generation' && item.status === 'failed') ordinals.failedImageCalls = [...ordinals.failedImageCalls, item.id];
+  if (item.kind !== 'tool_result') return true;
+  if (ordinals.wrappers.includes(item.callId)) {
+    ordinals.wrappers = ordinals.wrappers.filter((id) => id !== item.callId);
+    return false;
+  }
+  // A model-facing explanation can follow the native failure without a failure flag of its own.
+  if (ordinals.failedImageCalls.includes(item.callId)) item.failed = true;
+  return true;
 }
 
 function decodeCodexCompletion(codex: CodexRecord, key: string, ordinals: Ordinals): RecordEntry[] | null {
@@ -462,6 +487,9 @@ function toEvent(item: CodexRecordItem, messageId: string, locator: SessionRecor
       return { ...toolCallResult(item.id, item.failed ? 'failed' : 'completed', { contentBlocks: codexFilePatches(item) }), title: 'apply_patch', toolKind: 'edit' };
     case 'tool_call':
       return toolCallStart(item.id, item.name, codexToolKind(item.name), item.input);
+    case 'command':
+    case 'image_view':
+      return nativeToolEvent(item);
     case 'image_generation': {
       const image = item.status === 'completed' && codexGeneratedImage(item.result, item.savedPath,
         threadRoots(locator).filter(root => basename(root) === 'sessions').map(dirname), locator.providerSessionId, item.id);
@@ -501,6 +529,17 @@ function toEvent(item: CodexRecordItem, messageId: string, locator: SessionRecor
       });
     }
   }
+}
+
+/** A tool Codex completed as an item, drawn as the live bridge draws the same app-server item. */
+function nativeToolEvent(item: Extract<CodexRecordItem, { kind: 'command' | 'image_view' }>): NormalizedEvent {
+  if (item.kind === 'command') {
+    // `commandExecutionTool`: the output as the terminal showed it.
+    return { ...toolCallResult(item.id, item.failed ? 'failed' : 'completed', { text: item.output, rawInput: item.input }), title: item.command || 'Command', toolKind: 'execute' };
+  }
+  // `imageViewTool`: the picture read from the file the item names.
+  const { path, image } = codexViewedImage(item.path);
+  return { ...toolCallResult(item.id, 'completed', { rawInput: { path }, ...(image ? { images: [image] } : {}) }), title: 'View image', toolKind: 'read', locations: [{ path }] };
 }
 
 /** Codex's own first item of an MCP tool's recorded result (see `tool_result`). */

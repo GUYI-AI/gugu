@@ -64,11 +64,11 @@ import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shar
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
 import { registerErrorSummaryConsent } from './error-summary-consent-host'
 import './lib/fatal-triage' // Preserve the process-failure handler's early module evaluation.
-import { existsSync } from 'fs'
 import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
+import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
 import './updaterCache' // load order only: used by ./update-host
@@ -113,6 +113,7 @@ import {
 } from '@gugu/core'
 import { createDeviceSelfHost } from './device-self-host'
 import { registerTeamPaymentHost } from './team-payment-host'
+import { startInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
 import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
 import { isOwnPage, registerAuxWindowShow } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
@@ -230,6 +231,7 @@ import './server/server-auth' // load order only: used by ./server/desktop-serve
 import type { ServerAuthProvider } from './server/server-auth'
 import './server/server-locale' // load order only: used by ./desktop-ready-stages
 import { SESSION_FILE } from './server/server-layout'
+import { storedPathPresent } from './server/stored-path'
 import { EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
 import { singleServerUpdater } from './server/server-updater'
 import { markStopped } from './server/server-keeper'
@@ -322,6 +324,12 @@ import { createAgentModelSelectionHost } from './sessionpage/agent-model-selecti
 import { createDesktopReadyStages } from './desktop-ready-stages'
 import { createSessionpageReadyStages } from './sessionpage-ready-stages'
 import { logMainEventLoopStalls } from './main-event-loop-log'
+import { setAccountDirectoryLock } from './sessionpage/host-api/session-data'
+import { holdDirectory, releaseDirectory } from './server/server-account-instance-lock'
+
+// Session data opens under its directory's lock, taken in this process's lock table (@@@process-locks): a window, or an
+// account process that already holds its directory; the kernel lets it go when this process ends.
+setAccountDirectoryLock(holdDirectory, releaseDirectory)
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
@@ -466,11 +474,26 @@ if (SERVER_MODE) {
   state.authProvider = state.serverAuth
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
+// @@@account-processes - behind GUGU_ACCOUNT_PROCESS_MODE=1 while they are built: each signed-in account's sessions in a
+// process of its own (account-process/account-processes.ts). That process is the account's device; the window then
+// starts no device runtime of its own, so no two processes write one device row.
+const accountProcessHost = createDesktopAccountProcessHost({
+  accountId,
+  // Resolving it announces the device the account process just reported to whoever waits (local-device-identity.ts).
+  deviceReported: () => { void localDeviceId() },
+  getAuth: async () => (state.authProvider ? state.authProvider.getAuth() : null),
+  window: () => state.mainWindow,
+  copy: () => hostCopy().accountProcess,
+})
 
 const cloudComputerClient = createCloudComputerClientHost(readAuth)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
 bindElectronSupabaseAuth(async (forceRefresh) =>
   (await readAuth({ forceRefresh }))?.accessToken ?? null)
+// The installation's optional services (official models, hosting, billing): read once, retried until answered.
+const capabilitiesLogger = createLogger('installation-capabilities')
+void app.whenReady().then(() => startInstallationCapabilities(error =>
+  capabilitiesLogger.error({ err: error }, 'capabilities() unreadable; optional services stay hidden, retrying')))
 const questionCardSync = startDesktopQuestionCardSync(readAuth)
 void app.whenReady().then(() => questionCardSync.wake())
 app.once('will-quit', questionCardSync.stop)
@@ -625,6 +648,7 @@ registerStickerTextIpc(() => deviceActionsRuntime().macHelper())
 
 const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   SERVER_MODE,
+  accountProcessesOwnDevice: accountProcessHost !== null,
   mainWindow: () => state.mainWindow,
   desktopAuthProvider,
   primaryGuguMcpHost: () => state.primaryGuguMcpHost,
@@ -655,12 +679,14 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
 }))
 
 const { localCapabilitiesOnce, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
-  runtimeReady: () => !!state.deviceRuntimeHost,
+  // With accounts in their own processes, the device runtime is the account process's; its reported id is the verified one.
+  runtimeReady: () => accountProcessHost !== null || !!state.deviceRuntimeHost,
   localDeviceId: () => localDeviceId(),
 })
 
 const { heartbeatRowSources, deviceLabelOption, localDeviceId } = createDeviceHeartbeatHost({
   serverMode: SERVER_MODE,
+  accountProcessDevice: accountProcessHost && ((options) => accountProcessHost.deviceId(options?.owner)),
   getAuth: async () => (state.authProvider ? state.authProvider.getAuth() : null),
   loadEmdashBridge,
   deviceActionsRuntime,
@@ -777,6 +803,8 @@ const { refresh: refreshPlatformCredentials, watchBoot: watchPlatformCredentials
 // awaited before they are replaced or cleared (contract v3.1 #10); a renewal of the same account changes nothing.
 const desktopClosureReady = Promise.withResolvers<void>()
 void desktopClosureReady.promise.catch(() => undefined)
+// No session host boots here when the accounts run in their own processes: closing an account from here fails, said.
+if (accountProcessHost) desktopClosureReady.reject(new Error('Account closure is not available while accounts run in their own processes'))
 function desktopClosureHost() {
   return getDesktopClosureHost({
     serverMode: SERVER_MODE,
@@ -825,24 +853,34 @@ registerErrorSummaryReporting({
 })
 const humanAuthSessionIpc = createHumanAuthSessionIpc({
   toAuth: runtimeAuthFromSupabaseTokens,
-  set: (auth) => { state.pushedHumanAuth = auth; state.humanAuthRevision += 1; errorSummaryConsent.identityChanged() },
+  set: (auth) => {
+    state.pushedHumanAuth = auth
+    state.humanAuthRevision += 1
+    errorSummaryConsent.identityChanged()
+    // The account processes follow the window's identity the moment it changes, not once it is written to disk. Never
+    // rejects: a start that fails is shown on the window by the host itself.
+    void accountProcessHost?.accountChanged()
+  },
   revoke: () => {
     projectionDeviceRuntime.invalidate()
     teamPaymentCheckout.identityChanged(state.pushedHumanAuth && typeof state.pushedHumanAuth === 'object' ? state.pushedHumanAuth : null)
   },
   persist: (mirror: Parameters<typeof writeHumanAuthSession>[0]) => writeHumanAuthSession(mirror),
   erase: () => clearHumanAuthSession(),
-  leaveIfChanging: sessionLifeLeaveIfChanging,
+  // Accounts in their own processes: signing out is recorded for the account leaving, and its process stops and its
+  // sign-in goes after (account-process-host.ts); nothing waits for it. The window runs no sessions of its own to drain.
+  leaveIfChanging: accountProcessHost ? (next) => accountProcessHost.leave(next) : sessionLifeLeaveIfChanging,
   enter: sessionLifeEnter,
   changed: onHumanAuthSessionChanged,
-  prepareChange: SERVER_MODE ? undefined : createClosureAuthChange({
+  // Account closure guards the sessions this process runs: none when they run in the accounts' own processes.
+  prepareChange: SERVER_MODE || accountProcessHost ? undefined : createClosureAuthChange({
     ready: () => desktopClosureReady.promise,
     fence: desktopClosureHost,
     source: () => ({ ownerId: accountId(), generation: state.humanAuthRevision }),
     leave: (source, next, qualify) => state.sessionLifeBooted
       ? bootedSessionLife().leaveForAuthChange(source, next, qualify) : qualify(),
   }),
-  mutate: createDesktopClosureAuthMutation({
+  mutate: accountProcessHost ? undefined : createDesktopClosureAuthMutation({
     serverMode: SERVER_MODE,
     ready: () => desktopClosureReady.promise,
     desktopClosureHost,
@@ -864,6 +902,7 @@ registerAccountSessionIpcHandlers({
   identityMigrationPause,
   accountId,
   humanAuthSessionIpc,
+  accountProcesses: accountProcessHost,
   desktopFiles,
   getLocalDeviceSelfSnapshot,
 })
@@ -979,7 +1018,7 @@ const signalExit = createSignalExit({
   exitSignedOut: EXIT_SIGNED_OUT,
   stopActivity: () => stopServerActivity(),
   singleRun: isSingleServerRun,
-  sessionFileExists: () => existsSync(join(app.getPath('userData'), SESSION_FILE)),
+  sessionFileExists: () => storedPathPresent(join(app.getPath('userData'), SESSION_FILE)),
   supervisedBy: () => process.env.GUGU_SERVER_SUPERVISED,
   markStopped: () => markStopped(process.env.GUGU_SERVER_HOME!),
   noteExitReason: () => noteExitReason(app.getPath('userData'), 'restart'),
@@ -1142,18 +1181,24 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
 }
 
 function stopDesktopOwnedResources(): Promise<void> {
-  return runDesktopOwnedShutdown({
+  // Every stop runs to its end before the quit goes on (the account processes are stopped even when another part
+  // fails); then what failed is reported.
+  return Promise.allSettled([accountProcessHost?.stopAll(), runDesktopOwnedShutdown({
     projectionDeviceRuntime,
     reportShutdownPhase,
     setLocalSessionActionDispatcher,
     state,
     deviceActionsRuntimeInstance,
     tunnelEndpoint: serverTunnelHost.currentEndpoint,
+  })]).then((results) => {
+    const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : [])
+    if (failures.length > 0) throw failures.length === 1 ? failures[0] : new AggregateError(failures, 'desktop resources did not stop cleanly')
   })
 }
 
 const startDesktop = createDesktopReadyStages({
   hasSingleInstanceLock, SERVER_MODE, IS_TEST_MODE, GUGU_LINK_SCHEME, mainEntryPath: __filename,
+  sessionsInAccountProcesses: accountProcessHost !== null,
   state,
   mcpHosts: {
     stableMcpPersistence,
@@ -1202,7 +1247,7 @@ const sessionpageReady = createSessionpageReadyStages({
     remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers, resumeAccountMessaging, recordDeviceSleep,
     ensureServerTunnelEndpoint, sshMachineStore, tunnelMachines: () => state.tunnelMachines, flushPendingGuguLinks,
     GUGU_LINK_SCHEME, appCallerSessionContext, getAppGatewayHost,
-    sessionpageActivityLogger,
+    sessionpageActivityLogger, localDeviceId: () => localDeviceId(),
   },
 })
 

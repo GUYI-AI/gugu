@@ -130,9 +130,10 @@ export function createVoiceAccess(invoke: VoiceAccessInvoke, chooseModel: () => 
  * `userId`: the login a recording started under; a different one signed in since is `signed_out`.
  */
 export async function gatewayVoiceInvoke(body: Record<string, unknown>, userId = getRendererSession()?.user.id): Promise<Record<string, unknown>> {
-  const [{ getSupabaseUrl, getSupabaseAnonKey }, { getRendererAccessToken }] = await Promise.all([
-    import('@gugu/core/cloud/config'), import('@/lib/sessionPublication'),
+  const [{ getSupabaseUrl, getSupabaseAnonKey }, { getRendererAccessToken }, { capabilityOffered }] = await Promise.all([
+    import('@gugu/core/cloud/config'), import('@/lib/sessionPublication'), import('@gugu/core/cloud/optionalServices'),
   ])
+  if (!await capabilityOffered('platform_models')) throw new VoiceAccessError('not_offered')
   const token = getRendererAccessToken()
   if (!token || !userId || getRendererSession()?.user.id !== userId) throw new VoiceAccessError('signed_out')
   let response: Response

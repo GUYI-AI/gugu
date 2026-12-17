@@ -1,18 +1,24 @@
 import type { AgentState } from '@gugu/session-core/acp';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import type { FoldChange, RecordLineageNode, Settlement } from '@gugu/session-core/session-record';
+import type { FoldChange, JournalMissing, RecordLineageNode, Settlement } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import type { FoldRequest } from './fold';
+import type { Conversion } from './journal-convert';
 import type { FoldLane } from './fold-schedule';
 
+/** The host's database, for the prompt receipts the fold names turns by: handed to the fold process in its environment. */
+export const FOLD_DATABASE_ENV = 'GUGU_FOLD_DATABASE';
+
 /**
- * Between the main thread and the fold thread (`fold-worker.ts`, `fold-client.ts`). A fold is asked for once (`fold`:
+ * Between the main thread and the fold process (`fold-worker.ts`, `fold-client.ts`). A fold is asked for once (`fold`:
  * read both sources to now, write the checkpoint, for the index) or kept live (`open`: a session open on the main
  * thread, which follows it through `FeedPush`es and asks it for what is not in its tail).
  */
 export type FoldMessage =
   | { id: number; fold: FoldRequest; lane: FoldLane }
   | { id: number; open: FoldRequest }
+  /** The session's v1 journal converted and checked (`journal-convert.ts`), in the index lane; answered with its verdict. */
+  | { id: number; convert: FoldRequest; conversion: Conversion }
   | { feed: number; close: true }
   | { feed: number; hostEnds: readonly HostTurnEnd[] }
   /** The runtime's turn as `learnable` gives it: the record's copies of its prompts are named by it. */
@@ -60,4 +66,6 @@ export type FeedPush = {
   lineage: readonly RecordLineageNode[] | null;
   /** The journal's lines not stored yet (`TurnFold.journaled`), when they changed. */
   journalKeys?: readonly string[];
+  /** The journal turns held for what the record does not hold of them, as they are now (`TurnFold.missingRefs`). */
+  missing: readonly JournalMissing[];
 };

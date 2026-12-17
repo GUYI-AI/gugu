@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Dialog } from '@/components/ui/Dialog'
-import { Button } from '@/components/ui/Button'
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { IconButton } from '@/components/ui/IconButton'
 import { ChevronLeft, X } from '@/lib/icons'
 import { PhoneBottomSheetHeader } from '../PhoneBottomSheetHeader'
@@ -42,19 +42,23 @@ export function PhoneComposerControlRow({ children, conversationKey }: { childre
   </div>
 }
 
+/**
+ * A key of the phone composer's toolbar. Its look is its own (phone-composer-controls.css): one rounded highlight, for an
+ * open panel and for a press alike, so it takes the bare button rather than a button variant's surface states.
+ */
 export function PhoneComposerControl({ label, icon, active, mark, disabled, onClick, testId, buttonRef, menuExpanded, ref, ...trigger }: {
   label: string; icon?: ReactNode; active?: boolean; disabled?: boolean
   mark?: { calls: number; news: boolean }
   onClick?: () => void; testId: string; buttonRef?: RefObject<HTMLButtonElement | null>; menuExpanded?: boolean
-} & Omit<ComponentProps<typeof Button>, 'children' | 'onClick' | 'className' | 'variant'>) {
+} & Omit<ComponentProps<typeof ButtonPrimitive>, 'children' | 'onClick' | 'className'>) {
   const count = mark?.calls ?? 0
-  return <Button ref={ref ?? buttonRef} variant="ghost" className="gg-phone-composer-control" disabled={disabled}
+  return <ButtonPrimitive ref={ref ?? buttonRef} type="button" className="gg-phone-composer-control" disabled={disabled}
     aria-label={label} aria-description={count ? String(count) : undefined} aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'}
     aria-expanded={menuExpanded} data-testid={testId} data-active={active || undefined} onClick={onClick} {...trigger}>
     {icon ?? label}
     {count > 0 ? <span className="gg-phone-topic-count" aria-hidden>{count > 99 ? '99+' : count}</span>
       : mark?.news && <span className="gg-phone-composer-control-dot" data-tone="news" aria-hidden />}
-  </Button>
+  </ButtonPrimitive>
 }
 
 export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, children, footer, testId, anchor, className, taskPicker = false }: {

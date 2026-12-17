@@ -397,7 +397,14 @@ export async function resolveSessionRuntimeCompatible(input: SessionRuntimeInput
     );
     output = `${result.stdout}\n${result.stderr}`.trim();
   } catch (cause) {
-    throw versionProbeFailure(cause, input, requirement, probeExecutable, probeArgs, probeStartedAt);
+    // @@@nonzero-exit-with-version — some CLIs print their version and still exit non-zero.
+    // The run printed a version, so gate on it; only a run that printed none is a failed probe
+    // (agent-run-context's brokenCodexProbe relies on that to replace a broken automatic Codex).
+    const printed = exitedWithOutput(cause, input.signal);
+    if (printed === null || !parseRuntimeVersion(printed, requirement.runtime === 'node' ? undefined : input.versionLine)) {
+      throw versionProbeFailure(cause, input, requirement, probeExecutable, probeArgs, probeStartedAt);
+    }
+    output = printed;
   }
 
   return finishVersionProbe(input, requirement, { executable, runtimeExecutable, probeExecutable, probeArgs, probeKey, stamp }, output);
@@ -476,6 +483,15 @@ function versionProbeIdentity(input: SessionRuntimeInput, requirement: SessionRu
   const stamp = input.fileStamp?.(probeExecutable) ?? null;
   const probeKey = `${runtimeExecutable} ${requirement.versionArgs.join(' ')}${stamp ? ` @${stamp}` : ''}`;
   return { probeExecutable, stamp, probeKey };
+}
+
+/** Output of a probe that ran and exited with a code; null for spawn failures, signals and cancellation. */
+function exitedWithOutput(cause: unknown, signal: AbortSignal | undefined): string | null {
+  if (signal?.aborted) return null;
+  const failed = cause as { code?: unknown; stdout?: unknown; stderr?: unknown };
+  if (typeof failed.code !== 'number') return null;
+  const printed = [failed.stdout, failed.stderr].map((part) => (typeof part === 'string' ? part : '')).join('\n').trim();
+  return printed || null;
 }
 
 function versionProbeFailure(

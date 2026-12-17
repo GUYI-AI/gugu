@@ -101,7 +101,6 @@ import {
 import { useHistoryBulk, useHistoryJobKind } from './use-history-bulk';
 import type { SessionHistorySourceFilter, SessionHistoryStatusFilter, SessionHistoryViewParams } from './session-history-import-part';
 import { useSessionHistoryDirectories, useSessionHistorySelectableTotal } from './use-session-history';
-import { LegacyDmArchiveButton } from '@/components/legacy-dm-history/LegacyDmHistoryEntry';
 import { useStableHandler } from '@/hooks/useStableHandler';
 import { Illustration } from '@/components/ui/Illustration';
 import { PaneEmptyState } from '@/components/ui/PaneEmptyState';
@@ -838,12 +837,12 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
           {/* 标题行:左标题,右侧只在批量导入时显示进度(模板右侧是「全部删除」,我们不做删除)。 */}
           <div className="flex min-h-8 items-center justify-between gap-4 [-webkit-app-region:drag]">
             <h2 className="shrink-0 font-display text-2xl leading-8 font-normal text-foreground">{translate('sessionHistory.title')}</h2>
-            {isImporting ? (
+            {isImporting && (
               <span className="flex items-center gap-2 text-xs text-foreground-muted" role="status" data-testid="session-history-importing">
                 <LoadingIndicator size="inline" />
                 {translate('sessionHistory.importingCount', { count: importedCount })}
               </span>
-            ) : <LegacyDmArchiveButton />}
+            )}
           </div>
 
           {/* 筛选行(模板):搜索框占满剩余宽度 + 筛选菜单(类型 / 状态 / 排序方式)+ 机器筛选(默认全部机器)。

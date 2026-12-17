@@ -21,7 +21,7 @@
 ## Current Behavior
 
 - database path is resolved by main-process db path helpers
-- `GUGU_SESSION_DB_FILE` overrides the default location
+- the database always lives in the session data directory and opens under its lock; isolate it by giving the instance its own userData
 - database initialization happens in `apps/desktop/electron/session/main/db/initialize.ts`
 
 ## Development Workflow
@@ -44,7 +44,7 @@ apps/desktop/session-tooling/
 
 ### Isolated dev database
 
-Point `GUGU_SESSION_DB_FILE` at a scratch path instead of using the default database
+Run a scratch instance with its own userData (and so its own session database)
 when working on migrations, so schema experiments cannot corrupt your real app
 data. There is no database-reset script. To start fresh, stop the scratch instance
 and run this block again from the repository root with a new temporary directory:
@@ -53,7 +53,6 @@ and run this block again from the repository root with a new temporary directory
 session_db_scratch="$(mktemp -d)"
 GUGU_DEV_HOME="$session_db_scratch/home" \
 GUGU_DEV_USER_DATA_DIR="$session_db_scratch/user-data" \
-GUGU_SESSION_DB_FILE="$session_db_scratch/session.db" \
   bash scripts/dev/dev-app.sh
 ```
 
@@ -78,7 +77,7 @@ installed under `apps/desktop/session-tooling/node-deps/` (compiled for system N
 
 ### Migration authoring checklist
 
-1. **Isolate your dev DB**: run the app with `GUGU_SESSION_DB_FILE` pointing at a scratch path
+1. **Isolate your dev DB**: run the scratch instance above (its own userData)
    so you're not working against your personal session database
 
 2. **Snapshot the pre-migration baseline**:

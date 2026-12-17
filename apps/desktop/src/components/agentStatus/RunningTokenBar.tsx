@@ -102,8 +102,7 @@ function RunningTokenItem({
   const pill = useRef<HTMLButtonElement | null>(null)
   const { dismiss, ...hover } = useRowHoverCardTrigger(card, key, !mobile && previewChatId !== null)
   const open = useRowHoverCardOpen(card, key)
-  const mention = () => onTokenClick?.(token.id)
-  const longPress = useLongPress(mention)
+  const longPress = useLongPress(() => card.open(key))
   const session = useAgentSessionEntry(onTokenOpen && token.mine ? token.id : null)
   const openSession = onTokenOpen && session ? () => {
     dismiss()
@@ -112,8 +111,7 @@ function RunningTokenItem({
   const pillStyle = overflow ? { className: 'rtb-otok', avatar: 16, align: 'center' } as const
     : { className: 'rtb-tok', avatar: 'xs', align: 'start' } as const
   const foldedData = folded ? '' : undefined
-  // Phone (#2715): the same gestures as a message-list avatar, tap opens the card and long-press mentions (the lift after
-  // the hold makes no click). Desktop: click mentions; the card opens on hover or keyboard focus.
+  // 单击仍然是 @;卡只由悬停、键盘焦点或手机长按打开。
   const pressHandlers = mobile
     ? { ...longPress, onContextMenu: (event: MouseEvent) => event.preventDefault() }
     : {
@@ -134,7 +132,7 @@ function RunningTokenItem({
         data-message-preview-trigger={token.id}
         aria-label={t('runtime.viewDetails', { name: displayName, status: stateWord })}
         {...pressHandlers}
-        onClick={mobile ? () => card.open(key) : mention}
+        onClick={() => onTokenClick?.(token.id)}
       >
         <Chip appearance="filled" className="rtb-pill" data-chat-dock-obstacle="">
           <Avatar name={displayName} avatarUrl={token.avatarUrl} seed={token.avatarSeed} size={pillStyle.avatar} isAgent />

@@ -47,7 +47,7 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
 附件使用自己的 Supabase Storage。多人协同编辑文件还需运行后端的 `services/files`，见[文件服务指南](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/files-service.md)。
 
-社区初始化默认关闭官方云托管、官方模型和远程隧道中继；本地 Agent 使用自己的认证。托管和模型服务的独立开关见[官方服务配置](optional-cloud-services.md)。官方托管、模型网关、支付和隧道中继的服务端不在下面两个公开仓库中。
+社区后端不运行任何官方服务（云托管、官方模型、计费、团队组织、移动推送）。客户端启动时向后端询问它运行哪些服务，只显示这些，见[可选官方服务](optional-cloud-services.md)。社区初始化也不配置远程隧道中继。本地 Agent 使用自己的认证。官方托管、模型网关、支付和隧道中继的服务端不在下面两个公开仓库中。
 
 ## 源码组成
 

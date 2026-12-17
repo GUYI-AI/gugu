@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeSocket, server as sockets } from '../../../../support/realtimeServer'
 import { IDBFactory, IDBObjectStore as FakeObjectStore, IDBKeyRange } from 'fake-indexeddb'
+import { ownDatabases } from '../../../../support/ownIndexedDb'
 import { olderDatabase, olderRow } from './olderBuild'
 import { asked, backend, counts, goOffline, goOnline, logs, push, pushOpen, resetBackend, startAccount, wait } from './account'
 import { PAGE, PAGES } from '../../../../../apps/desktop/src/lib/account/accountLog'
@@ -23,6 +24,7 @@ const { ownedAgents } = await import('../../../../../apps/desktop/src/lib/ownedA
 
 type Account = Awaited<ReturnType<typeof startAccount>>
 let disk: Awaited<ReturnType<typeof openLocalSyncDb>>
+let ownDisk: (db: IDBDatabase) => boolean = () => false
 let at: Account | null = null
 const start = async (): Promise<Account> => { at = await startAccount(disk); return at }
 
@@ -717,7 +719,9 @@ describe('who sits in a room', () => {
   describe('roster identity storage', () => {
     beforeEach(async () => {
       vi.stubGlobal('IDBKeyRange', IDBKeyRange)
-      disk = await openLocalSyncDb(new IDBFactory())
+      const factory = new IDBFactory()
+      ownDisk = ownDatabases(factory)
+      disk = await openLocalSyncDb(factory)
       const account = await start()
       await wait(1_000)
       await account.repository.transaction(() => {}) // drain the opening list's writes before injecting a fault
@@ -729,7 +733,7 @@ describe('who sits in a room', () => {
     function failWrite(reason: DOMException): void {
       const original = FakeObjectStore.prototype.put
       vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementation(function(this: InstanceType<typeof FakeObjectStore>, ...args: Parameters<typeof original>) {
-        if (this.name === 'identity') throw reason
+        if (ownDisk(this.transaction.db) && this.name === 'identity') throw reason
         return original.apply(this, args)
       })
     }

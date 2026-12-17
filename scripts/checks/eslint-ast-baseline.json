@@ -7,7 +7,7 @@
   {
     "rule": "cast-any",
     "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-store.session-absent.test.ts",
-    "count": 5
+    "count": 4
   },
   {
     "rule": "cast-any",
@@ -761,11 +761,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/legacy-dm-history/LegacyDmHistory.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/NewFriendsPanel.tsx",
     "count": 1
   },
@@ -877,11 +872,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/features/team/TeamMembers.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamPage.tsx",
     "count": 1
   },
   {
@@ -1418,11 +1408,6 @@
     "rule": "complexity",
     "file": "packages/session-core/src/agents/plugins/helpers/agent-home-import.ts",
     "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "packages/session-core/src/agents/plugins/session-runtime-compatibility.ts",
-    "count": 1
   },
   {
     "rule": "complexity",

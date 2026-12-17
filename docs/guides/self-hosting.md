@@ -47,7 +47,7 @@ After signing in and completing onboarding, use your local CLI login or connect 
 
 Attachments use your own Supabase Storage. Collaborative file editing also requires the backend's `services/files`; see the [file service guide](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/files-service.md).
 
-Community setup disables official cloud hosting, official models and the remote-tunnel relay by default; local Agents use your own credentials. Independent hosting and model switches are described in [official service configuration](optional-cloud-services.md). The servers for official hosting, the model gateway, payments and the tunnel relay are outside the two public repositories below.
+A community backend runs none of the official services (cloud hosting, official models, billing, team organization, mobile push). The client asks the backend which services it runs when it starts and shows only those; see [optional official services](optional-cloud-services.md). Community setup also leaves the remote-tunnel relay unset. Local Agents use your own credentials. The servers for official hosting, the model gateway, payments and the tunnel relay are outside the two public repositories below.
 
 ## Source repositories
 

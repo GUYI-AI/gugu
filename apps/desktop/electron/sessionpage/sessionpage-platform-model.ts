@@ -292,7 +292,10 @@ async function restoreRelaySessions(input: RelayRestoreInput): Promise<RelayRest
       persistence.sessions.remove(record.key)
       await Promise.all([record.settingsPath, record.credentialConfigPath, record.helperPath]
         .filter((file): file is string => Boolean(file))
-        .map((file) => rm(file, { force: true }).catch(() => undefined)))
+        .map((file) => rm(file, { force: true }).catch((error: unknown) => {
+          // A credential config among them stays on disk: said, never silently.
+          persistence.log.warn('平台转发口:丢弃的会话有文件删不掉,留在了磁盘上', { sessionId: record.key, file, error: String(error) })
+        })))
       result.dropped.push(record.key)
       return
     }

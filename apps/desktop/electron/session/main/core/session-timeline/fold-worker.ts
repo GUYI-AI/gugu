@@ -1,19 +1,26 @@
 import Database from 'better-sqlite3';
-import { parentPort, workerData } from 'node:worker_threads';
+import { resolveParentPort } from '@gugu/session-wire/util/process-runtime';
 import type { TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
-import type { FoldChange, TurnFold } from '@gugu/session-core/session-record';
+import { ReadBounds, type FoldChange, type TurnFold } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import { prepareFoldReceipts } from '../sessions/native-prompt-receipt-keys';
 import { openFold, type FoldRequest, type OpenedFold } from './fold';
+import { convertJournal, verifyConversion, type Conversion } from './journal-convert';
 import type { FeedCall, FeedPush, FoldMessage, FoldReply } from './fold-protocol';
 import { startable, type FoldJob, type FoldLane } from './fold-schedule';
+import { FOLD_DATABASE_ENV } from './fold-protocol';
 
-const port = parentPort;
-if (!port) throw new Error('The session timeline fold requires a worker thread');
-const send = (reply: FoldReply) => port.postMessage(reply);
+// @@@fold-process - the fold runs in a process of its own (`fold-client.ts`): one that runs out of memory ends alone.
+// A parent that can no longer be told anything has gone: this process goes too.
+const port = resolveParentPort((error) => {
+  process.stderr.write(`session timeline fold: parent unreachable: ${error.stack ?? error.message}\n`);
+  process.exit(1);
+});
+port.onDisconnect(() => process.exit(0));
+const send = (reply: FoldReply) => port.send(reply);
 
-/** The host's prompt receipts (`native-prompt-receipt-keys.ts`), read here through a connection of this thread's own. */
-const database = (workerData as { database?: string | null } | null)?.database ?? null;
+/** The host's prompt receipts (`native-prompt-receipt-keys.ts`), read here through a connection of this process's own. */
+const database = process.env[FOLD_DATABASE_ENV] || null;
 const receipts = database
   ? prepareFoldReceipts(new Database(database, { readonly: true, fileMustExist: true, timeout: 1000 }))
   : () => ({});
@@ -22,7 +29,7 @@ const receipts = database
 const CHECKPOINT_DELAY_MS = 30_000;
 
 /**
- * A session's fold kept live for the main thread's readers (`FoldMessage.open`): one per session, however many read it.
+ * A session's fold kept live for the main process's readers (`FoldMessage.open`): one per session, however many read it.
  * Each reader is a feed: it was sent the tail as it was at its last push (`sent`, by turn id), and is sent what changed.
  */
 type Live = {
@@ -65,8 +72,10 @@ function startReady(): void {
   }
 }
 
-port.on('message', (message: FoldMessage) => {
+port.onMessage((received) => {
+  const message = received as FoldMessage;
   if ('fold' in message) enqueue(message.fold.checkpoint, message.lane, () => foldOnce(message.id, message.fold));
+  else if ('convert' in message) enqueue(message.convert.checkpoint, 'index', () => convertOnce(message.id, message.convert, message.conversion));
   else if ('open' in message) {
     const known = sessions.get(message.open.checkpoint);
     if (known) void Promise.resolve(known).then((live) => attach(message.id, live), (error: unknown) => fail(message.id, error));
@@ -99,6 +108,18 @@ async function foldOnce(id: number, request: FoldRequest): Promise<void> {
       try { await opened.write(); } finally { opened.fold.dispose(); }
     }
     send({ id, folded: true });
+  } catch (error) {
+    fail(id, error);
+  }
+}
+
+/** The session's v1 journal converted, then checked against it: the verdict is the answer (`journal-convert.ts`). */
+async function convertOnce(id: number, request: FoldRequest, conversion: Conversion): Promise<void> {
+  try {
+    // One set of bounds for both: the check folds the session's files exactly as far as the conversion did.
+    const options = { receipts: receipts(request.sessionId), warn: warnFor(request), readBounds: new ReadBounds() };
+    await convertJournal(request, conversion, options);
+    send({ id, result: await verifyConversion(request, conversion, options) });
   } catch (error) {
     fail(id, error);
   }
@@ -193,6 +214,7 @@ function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): F
     awaiting: fold.awaiting(),
     lineage: fold.lineage(),
     ...(keysChanged ? { journalKeys: lines } : {}),
+    missing: fold.missingRefs(),
   };
 }
 

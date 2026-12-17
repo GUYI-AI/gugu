@@ -69,7 +69,9 @@ export class SessionAnnotations {
   private removers: readonly ((id: string) => void)[] = [];
 
   constructor() {
-    makeAutoObservable(this, { items: observable.ref }, { autoBind: true });
+    // @@@callbacks-by-ref - senders and removers hold the callbacks as given: a deep observable array wraps each function
+    // in an autoAction, so the unbind's identity filter never matched and every bound composer stayed (Air 12-16 heap).
+    makeAutoObservable<this, 'senders' | 'removers'>(this, { items: observable.ref, senders: observable.ref, removers: observable.ref }, { autoBind: true });
   }
 
   reserveNumber(): number { return this.nextNumber++; }

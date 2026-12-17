@@ -40,6 +40,8 @@
   top: calc(var(--phone-nav-viewport-height, 100lvh) - var(--phone-nav-height) - 8px - env(safe-area-inset-bottom));
   height: var(--phone-nav-height);
 }
+/* Every list that scrolls under the tab bar ends with this clearance, so its last row can scroll clear of the bar. */
+[data-phone-shell] [data-phone-nav-clearance] { padding-bottom: var(--phone-nav-clearance); }
 [data-phone-shell] :is(.gg-phone-nav-destinations, .gg-phone-nav-search) {
   background: var(--phone-glass);
   box-shadow: var(--phone-glass-shadow);
@@ -88,7 +90,7 @@
   [data-phone-shell] .gg-phone-nav-item { --hover: transparent; --press: transparent; }
 }
 [data-phone-shell] .gg-phone-nav-icon { display: flex; }
-[data-phone-shell] .gg-phone-nav-label { flex-shrink: 0; block-size: var(--phone-meta-line); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transform: translateY(-5px); }
+[data-phone-shell] .gg-phone-nav-label { flex-shrink: 0; block-size: var(--phone-meta-line); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-phone-shell] .gg-phone-nav-icon > svg { width: 24px; height: 24px; }
 [data-phone-shell] .gg-phone-nav-search {
   width: 44px;
@@ -117,7 +119,6 @@
   line-height: var(--phone-meta-line);
   font-variant-numeric: tabular-nums;
 }
-[data-phone-shell] [data-phone-root-list='contacts'] .gg-partners-scroll { padding-bottom: var(--phone-nav-clearance); }
 
 [data-phone-shell] [data-slot='search-field'] {
   padding-inline: var(--spacing-sm);
@@ -178,7 +179,8 @@
 }
 [data-phone-shell] .gg-chip { padding: 0 var(--spacing-sm); }
 [data-phone-shell] .gg-chip[data-shape='count'] { padding: 0 var(--spacing-xs); }
-[data-phone-shell] .gap-1\.5 { gap: var(--spacing-sm); }
+/* Remaps the 6px utility only: a component rule that sets its own gap still wins. */
+[data-phone-shell] :where(.gap-1\.5) { gap: var(--spacing-sm); }
 /* 组件里写死的 6px 间隔(行内 style)→ 8。 */
 [data-phone-shell] [style*='gap: 6px'] { gap: var(--spacing-sm) !important; }
 [data-phone-shell] .aui-tool-group-trigger { padding-block: var(--spacing-xs) !important; }

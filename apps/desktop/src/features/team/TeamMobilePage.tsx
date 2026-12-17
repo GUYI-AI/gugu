@@ -10,7 +10,8 @@ import { TeamPhoneNavigation } from './TeamPhoneNavigation'
 import { TeamUsageCredits } from './TeamUsageCredits'
 import { TeamInformation } from './TeamInformation'
 import { TeamPanelStyle } from './TeamPrimitives'
-import { teamSectionLabel, useTeamNavigation, type TeamSection } from './navigation'
+import { teamSectionLabel, teamSectionOpen, useTeamNavigation, type TeamSection } from './navigation'
+import { useCapability } from '@/lib/installationCapabilities'
 import './team.css'
 import './team-phone.css'
 
@@ -27,7 +28,8 @@ function MobileTeamContent() {
   const [view, setView] = useState<OrganizationView>('sky')
   const [closeDrawer, setCloseDrawer] = useState<(() => void) | null>(null)
   const onDrawerChange = useCallback((close: (() => void) | null) => setCloseDrawer(() => close), [])
-  const select = useCallback((page: TeamSection, roster: RosterArrival = {}) => { setArrival(roster); setSection(!admin && page === 'credits' ? 'members' : page) }, [admin])
+  const billing = useCapability('billing')
+  const select = useCallback((page: TeamSection, roster: RosterArrival = {}) => { setArrival(roster); setSection(teamSectionOpen(page, admin, billing) ? page : 'members') }, [admin, billing])
   useTeamNavigation(select)
   const first = section === 'organization'
   useSettingsDetail(closeDrawer ? 'team-member-drawer' : first ? null : `team-${section}`, first ? context.team_name : t(teamSectionLabel(section)),

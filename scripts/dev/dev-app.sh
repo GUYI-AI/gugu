@@ -28,6 +28,8 @@ export GUGU_HOME="${GUGU_DEV_HOME:-$profile_root/home}"
 export GUGU_USER_DATA_DIR="${GUGU_DEV_USER_DATA_DIR:-$profile_root/user-data}"
 export GUGU_DEBUG_PORT="${GUGU_DEBUG_PORT:-$((9300 + 0x${slot_hash:0:3} % 200))}"
 unset ELECTRON_RUN_AS_NODE
+# 账号进程里的终端还会继承它的账号与数据目录;开发实例(含网页宿主)不是那个账号进程,不能沿用。
+unset GUGU_SERVER_ACCOUNT GUGU_TASK_HOST_USER_DATA
 
 if [ -z "${GUGU_DB_TARGET:-}" ]; then
   echo "dev-app: 未指定 GUGU_DB_TARGET；请核对当前 .envs 配置。" >&2
