@@ -299,7 +299,7 @@ const TERMINAL_PROBES: readonly CapabilityProbe[] = [
 ] as const
 
 const RUNTIME_PROBES: readonly CapabilityProbe[] = [
-  { name: 'claude-code', target: 'claude', kind: 'which' },
+  { name: 'claude', target: 'claude', kind: 'which' },
   { name: 'codex', target: 'codex', kind: 'which' },
   { name: 'powershell', target: 'pwsh', kind: 'which' },
   { name: 'powershell', target: 'powershell', kind: 'which' }
