@@ -5,6 +5,9 @@ import { RETAINED_SURFACE_HIDDEN_STYLE, SurfaceShown } from '../lib/retainedSurf
 import { installPhoneChatMotion, type PhoneChatMotionState } from './phoneChatMotion'
 import './phone-chat-page.css'
 
+/** Takes no room and makes no stacking context: its fixed children are placed and stacked as if portaled to the app. */
+const PAGE_LAYERS_STYLE = { position: 'absolute', top: 0, left: 0, width: 0, height: 0 } as const
+
 export type PhoneChatPageHandle = { back(): boolean }
 
 /** One retained chat page, over the pager's real origin page on phones and beside its list on desktop. */
@@ -41,11 +44,12 @@ export function PhoneChatPage({ mobile, shown, covered = false, enabled, desktop
       inert={!visible || (mobile && covered)}
       style={visible ? undefined : RETAINED_SURFACE_HIDDEN_STYLE}>
       <SurfaceShown shown={visible && !(mobile && covered)}>
-        {/* On a phone the page is retained when left, not unmounted: what it opens (cards, menus, sheets) is drawn in its
-            own layer here, so it hides and shows with the page instead of staying over the list. */}
         {mobile ? <UiPortalContainerProvider value={layers}>{children}</UiPortalContainerProvider> : children}
       </SurfaceShown>
-      {mobile && <div ref={setLayers} data-phone-chat-layers="" />}
     </div>
+    {/* @@@page-layers - On a phone the page is retained when left, not unmounted: what it opens (cards, menus, sheets) is
+        drawn in this layer, hidden and shown with the page instead of staying over the list. It sits beside the page, not in
+        it: the page is its own stacking context, which would lift the notice stack (--z-notice) over the page's sheets. */}
+    {mobile && <div ref={setLayers} data-phone-chat-layers="" style={visible ? PAGE_LAYERS_STYLE : RETAINED_SURFACE_HIDDEN_STYLE} />}
   </>
 }
