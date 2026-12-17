@@ -303,15 +303,18 @@ it('lists my agents as one row per device and opens that device on its own page'
     id: `agent-${index}`, type: 'agent', owner_user_id: user.id, gugu_number: 100100 + index, display_name: `Long agent name number ${index} on this machine`,
     avatar: null, created_at: '2026-12-05T00:00:00Z', agent_public: false, desired_status: 'online', bio: null, device_id: 'aibox', project_path: null,
   }));
-  await renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
+  const draw = (contacts: ContactWithProfile[]) => renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
     <PhonePartnersPage user={user} active onPushedChange={() => {}} />
   </div></LocalizationProvider>, {
-    auth: user, contacts: { contacts: agents, groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready' },
+    auth: user, contacts: { contacts, groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready' },
   });
+  await draw(agents);
   const root = document.querySelector('[data-testid=phone-partners]')!;
   await until('the device row renders', () => root.querySelectorAll('[data-testid=contacts-section-nav]').length === 1);
   const row = root.querySelector('[data-testid=contacts-section-nav]')!;
   expect(row.textContent).toContain('6');
+  // It pushes a page, so it carries the phone's push mark like New requests and Add contact.
+  expect(row.querySelector('.gg-partners-navrow-chevron')).not.toBeNull();
   expect(agents.some((agent) => root.textContent!.includes(agent.display_name))).toBe(false);
   await capture('partners-device-row');
   await page.elementLocator(row).click();
@@ -321,4 +324,9 @@ it('lists my agents as one row per device and opens that device on its own page'
   await capture('partners-device-page');
   await page.elementLocator(device).getByRole('button', { name: i18n.t('contacts:common.back') }).click();
   await until('Back returns to Partners', () => !document.querySelector('[data-partner-page=device]'));
+  // A device that leaves the list while its page is open takes the page with it, back to Partners.
+  await page.elementLocator(root.querySelector('[data-testid=contacts-section-nav]')!).click();
+  await until('the device page opens again', () => !!document.querySelector('[data-partner-page=device] [data-testid=agent-families]'));
+  await draw([]);
+  await until('the emptied device page goes back', () => !document.querySelector('[data-partner-page=device]'));
 });
