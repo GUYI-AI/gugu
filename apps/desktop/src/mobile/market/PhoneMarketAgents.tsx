@@ -22,6 +22,7 @@ import { AppConnectionListPlaceholder } from '@/components/connections/AppConnec
 import { AGENT_MARKET_CATEGORIES, agentMarketCategoryOf, type AgentMarketCategory } from '@shared/extensions/catalog'
 import { queryScore } from '@shared/extensions/query-score'
 import { marketAgentDescription } from '@renderer/features/apps/panel/market-agent-description'
+import { marketAgentHasUpdate } from '@renderer/features/apps/panel/market-agent-install-plan'
 import { LibraryHostProvider, useLibraryHost } from '@renderer/features/library/library-host'
 import { compareAgents, isInstalledAgent } from '@renderer/features/settings/agents-page/agent-order'
 import { InstallSection } from '@renderer/features/settings/agents-page/InstallSection'
@@ -91,7 +92,7 @@ function AgentRows({ query, category, targets, installed, onOpen }: {
   onOpen(agent: AgentPayload): void
 }) {
   const { t } = useTranslation('main')
-  const { locale } = useSessionMessages()
+  const { locale, translate } = useSessionMessages()
   const host = useLibraryHost()
   const agents = useManagementAgents()
   if (agents.state !== 'value') {
@@ -106,14 +107,14 @@ function AgentRows({ query, category, targets, installed, onOpen }: {
     const description = marketAgentDescription(agent, locale)
     if ((installed && !local) || (category !== 'all' && agentMarketCategoryOf(agent.id) !== category)) return []
     if (query.trim() && !queryScore(query, [agent.id, agent.name, agent.publisher, agent.publisher && vendorName(agent.publisher), description].join(' '))) return []
-    return [{ agent, present, description }]
+    return [{ agent, present, description, update: local && marketAgentHasUpdate(agent) }]
   })
   return <>
     <RefreshFailed reading={agents} />
-    {rows.map(({ agent, present, description }) =>
+    {rows.map(({ agent, present, description, update }) =>
       <PhoneMarketRow key={agent.id} testId={`phone-market-agent-${agent.id}`} name={agent.name} description={description}
         icon={<AppIcon id={agent.id} size={42} />} onOpen={() => onOpen(agent)}
-        action={present ? <span className="phone-market-status">{t('phoneMarket.installed')}</span>
+        action={present ? <span className="phone-market-status">{update ? translate('agentsPage.updateAvailable') : t('phoneMarket.installed')}</span>
           : <PhoneMarketAction label={t('phoneMarket.install')} name={agent.name} onClick={() => onOpen(agent)} />} />)}
     {!rows.length && <SettingsNote role="status">{t(installed ? 'phoneMarket.noInstalled' : 'phoneMarket.noResults')}</SettingsNote>}
   </>

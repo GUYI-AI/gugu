@@ -21,7 +21,7 @@ import '@renderer/lib/stores/app-state'
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', () => import('../../../../../../../tests/support/contactsChatServiceTestDouble'))
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../../../../../tests/support/agentDisplayStatusTestDouble'))
-vi.mock('@/components/needsYou/useNeedsYouSessions', async original => ({ ...await original<object>(), useNeedsYouSessions: () => ({ rows: [], error: null, fresh: new Set() }) }))
+vi.mock('@/components/needsYou/useNeedsYouSessions', async original => ({ ...await original<object>(), useNeedsYouSessions: () => ({ rows: [], error: null, hosts: [] }) }))
 
 let harness: ReturnType<typeof createReactHarness> | undefined
 const capabilities = platform.capabilities as typeof platform.capabilities & { barcodeScan?: boolean }
