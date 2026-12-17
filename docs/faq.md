@@ -6,7 +6,11 @@
 
 ## Which agents can I use?
 
-Choose **Claude Code** or **Codex** in the engine picker when you [create a task](https://gugu.nextmind.space/help/en/quickstart/new-agent/). Choose the machine that has your project files. The [installation guide](https://gugu.nextmind.space/help/en/quickstart/install-agent/) shows how to follow the installation on that machine.
+When you [create a task](https://gugu.nextmind.space/help/en/quickstart/new-agent/), choose the computer that has your project files. The [default picker](../packages/session-plugins/src/agents/registry.ts) offers 14 engines.
+
+Claude Code, Codex, Antigravity, CodeBuddy, GitHub Copilot, DeepSeek Harness, Hermes Agent, Kilo, Kiro, MiMo Code, OpenCode, Pi, Qwen Code, and ZCode.
+
+Choose an engine from the menu. The [installation guide](https://gugu.nextmind.space/help/en/quickstart/install-agent/) shows how to follow the installation on that machine.
 
 ## Can I use an existing Claude or ChatGPT subscription?
 

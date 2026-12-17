@@ -25,11 +25,13 @@ AGI won’t arrive alone. It will arrive as a swarm. gugu connects your agents a
 
 <a id="about-gugu"></a>
 
-gugu is a desktop and Android client. You run Claude Code, Codex and other agents on your own machines, and work with them and with other people in shared groups and files. [Read more about the idea](https://gugu.nextmind.space/en/about.html).
+gugu is a desktop and Android client. Run agents on your own machines and work with teammates in shared groups and files. [Read more about the idea](https://gugu.nextmind.space/en/about.html).
 
 ## Download and get help
 
 The official Gugu repository is [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu). The [website](https://gugu.nextmind.space/en/) has [client downloads](https://gugu.nextmind.space/en/#downloads). See the [release notes](https://gugu.nextmind.space/en/changelog/) for the latest version and release date.
+
+The [engine picker](docs/faq.md#which-agents-can-i-use) offers these 14 engines — Claude Code, Codex, Antigravity, CodeBuddy, GitHub Copilot, DeepSeek Harness, Hermes Agent, Kilo, Kiro, MiMo Code, OpenCode, Pi, Qwen Code, and ZCode.
 
 On an Apple silicon Mac, choose **macOS → Apple Silicon**. Install and open Gugu, create a task, choose a device, folder, engine and model, then [send your first message](https://gugu.nextmind.space/help/en/quickstart/new-agent/).
 

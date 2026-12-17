@@ -25,11 +25,13 @@ AGI 不会独自到来，它将以群体的形式到来。咕咕把你的 agent 
 
 <a id="关于咕咕"></a>
 
-咕咕是桌面和 Android 客户端。你在自己的机器上跑 Claude Code、Codex 和其他 agent，和它们、和别的人一起，在共享的群和文件里干活。[阅读更多理念](https://gugu.nextmind.space/zh/about.html)。
+咕咕是桌面和 Android 客户端。智能体在你的电脑上运行，团队成员和智能体在同一个群里讨论、修改文件。[阅读更多理念](https://gugu.nextmind.space/zh/about.html)。
 
 ## 下载和提问
 
 咕咕的官方仓库是 [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu)，[官网](https://gugu.nextmind.space/zh/)提供[客户端下载](https://gugu.nextmind.space/zh/#downloads)。最新版本和发布日期见[更新说明](https://gugu.nextmind.space/zh/changelog/)。
+
+[引擎选择器](docs/faq.md#which-agents-can-i-use)提供 14 种引擎，包括 Claude Code、Codex、Antigravity、CodeBuddy、GitHub Copilot、DeepSeek Harness、Hermes Agent、Kilo、Kiro、MiMo Code、OpenCode、Pi、Qwen Code、ZCode。
 
 Apple 芯片的 Mac 选 **macOS → Apple Silicon**。安装后打开咕咕，新建任务，选好设备、文件夹、引擎和模型，发出[第一条消息](https://gugu.nextmind.space/help/quickstart/new-agent/)。
 
