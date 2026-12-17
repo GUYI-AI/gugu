@@ -314,7 +314,7 @@ it.each([
   } finally { timeline.dispose(); }
 });
 
-it.each(['revert', 'cut', 'merge', 'restart'])('invalidates a checkpoint before a longer journal replaces the original on %s', async mode => {
+it.each(['revert', 'cut', 'merge', 'restart'])('does not go on from a checkpoint once a longer journal replaces the original on %s', async mode => {
   vi.resetModules();
   const journal = await import('./session-journal');
   const { timelineArchiveFile, timelineTurnsDir } = await import('../session-timeline/archive-store');

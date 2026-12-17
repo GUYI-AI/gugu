@@ -71,7 +71,7 @@ it('rebuilds v1 once and carries only the complete-line offset across a move', a
   const v1 = { data: { version: 1, path: file, tail: { ino, size, mtimeMs, lineOffset: size } }, fingerprint: 'v1' };
   const { keys, point } = await read(root, v1);
   expect(keys).toEqual(['reset', 'gugu:one']);
-  expect(point!.data).toEqual({ version: 2, file: 'S.jsonl', lineOffset: Buffer.byteLength(first) });
+  expect(point!.data).toEqual({ version: 3, file: 'S.jsonl', lineOffset: Buffer.byteLength(first), mark: expect.any(String) });
   expect(JSON.stringify(point)).not.toContain(root);
   const moved = join(root, 'account');
   await mkdir(moved);
@@ -85,4 +85,26 @@ it('rebuilds v1 once and carries only the complete-line offset across a move', a
   expect(absent).toMatchObject({ keys: ['reset'], point: { data: { lineOffset: 0 } }, stamp: null });
   await writeFile(file, next);
   expect((await read(root, absent.point!)).keys).toEqual(['gugu:two']);
+});
+
+it('does not go on from a point in a journal rewritten with other lines before it', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'rewritten-journal-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'S.jsonl');
+  const read = async (resume?: SessionRecordResume) => {
+    const source = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [root] }, { tailDriver: 'external' });
+    cleanups.push(() => source.stop());
+    const keys: string[] = [];
+    await source.start({ onEntries: entries => keys.push(...entries.map(e => e.key)), onReset: () => { keys.push('reset'); } }, resume);
+    return { keys, point: await source.resumePoint!() };
+  };
+  await writeFile(file, line('one', 1, []) + line('two', 2, []));
+  const { point } = await read();
+  // Rewritten (a revert, a merge): other lines, longer than the point's offset, under the same name. Nothing tells the
+  // point it is stale but the bytes before it.
+  await writeFile(file, line('zero', 0, [{ kind: 'message', text: 'earlier' }]) + line('one', 1, []) + line('two', 2, []));
+  expect((await read(point!)).keys).toEqual(['reset', 'gugu:zero', 'gugu:one', 'gugu:two']);
+  // The same journal, copied elsewhere and grown, still goes on from it.
+  await writeFile(file, line('one', 1, []) + line('two', 2, []) + line('three', 3, []));
+  expect((await read(point!)).keys).toEqual(['gugu:three']);
 });

@@ -11,6 +11,7 @@ import { locateImages } from './record-images';
 import { initialTree, keepNode, markTurn, type RecordNode, type TreeState } from './record-tree';
 import { emitJsonLines, pollInterval, SessionRecordNotWrittenError, warnOf, type SessionRecordSourceOptions } from './shared';
 import { TailReader, type TailResume } from './tail-reader';
+import { createHash } from 'node:crypto';
 import { open, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import type { CodexRecordEvents } from './codex-record-events';
@@ -63,7 +64,33 @@ type Tracked<S> = { format: S; tree: TreeState };
 
 type ResumeData<S> = { version: number; path: string; tail: TailResume; state: Tracked<S>; prefixBytes?: number };
 
-type JournalPoint = { version: number; file: string; lineOffset: number };
+/** `mark`: what the bytes just before `lineOffset` were (`markAt`). A journal rewritten under the point fails it. */
+type JournalPoint = { version: number; file: string; lineOffset: number; mark: string };
+
+/** How many bytes before a journal point its mark covers. */
+const MARK_BYTES = 4096;
+
+/**
+ * The mark of the bytes before `offset` in the file at `path` (@@@journal-mark): null when the file is gone, shorter,
+ * or (with `ino`) not the file read. The journal is moved by copy, so its point cannot carry a file identity; its own
+ * content says whether it is still the journal the point was taken in.
+ */
+async function markAt(path: string, offset: number, ino: number | null): Promise<string | null> {
+  const handle = await open(path, 'r').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!handle) return null;
+  try {
+    const info = await handle.stat();
+    if ((ino !== null && info.ino !== ino) || info.size < offset) return null;
+    const from = Math.max(0, offset - MARK_BYTES);
+    const bytes = Buffer.alloc(offset - from);
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, from);
+    if (bytesRead !== bytes.length) return null;
+    return createHash('sha256').update(bytes).digest('base64url');
+  } finally { await handle.close(); }
+}
 
 function statIfPresent(path: string) {
   return stat(path).catch((error: NodeJS.ErrnoException) => {
@@ -293,7 +320,7 @@ class JsonlTailSource<S> {
     }
   }
 
-  /** Only the live reader needs local file identity. The journal writer invalidates the checkpoint on rewrite. */
+  /** Only the live reader needs local file identity. A journal rewritten since the point fails its mark. */
   private async journalResume(resume: SessionRecordResume, events: SessionRecordSourceEvents): Promise<SessionRecordResume | undefined> {
     const point = resume.data as JournalPoint | undefined;
     const path = await this.format.resolve();
@@ -302,7 +329,8 @@ class JsonlTailSource<S> {
       // An empty prefix always starts at zero, even before the journal is created. No saved turn is lost.
       if (lineOffset === 0) return;
       const info = await statIfPresent(path);
-      if (info && Number.isSafeInteger(lineOffset) && lineOffset > 0 && lineOffset <= info.size) {
+      if (info && Number.isSafeInteger(lineOffset) && lineOffset > 0 && lineOffset <= info.size
+        && await markAt(path, lineOffset, info.ino) === point.mark) {
         const tail = { ino: info.ino, size: lineOffset, mtimeMs: info.mtimeMs, lineOffset };
         const data: ResumeData<S> = { version: point.version, path, tail, state: this.format.initial() };
         return { data, fingerprint: resume.fingerprint };
@@ -389,7 +417,11 @@ class JsonlTailSource<S> {
     if (this.adapter.committedLines) {
       // A missing journal has no file identity. Save its empty prefix once so the record can still resume.
       if (!tail && reader.consumedBytes !== 0) return null;
-      const data: JournalPoint = { version: this.format.resumeVersion, file: basename(path), lineOffset: reader.consumedBytes };
+      const lineOffset = reader.consumedBytes;
+      // No file (an empty prefix, which always resumes) has nothing to mark.
+      const mark = tail ? await markAt(path, lineOffset, tail.ino) : '';
+      if (mark === null) return null;
+      const data: JournalPoint = { version: this.format.resumeVersion, file: basename(path), lineOffset, mark };
       return { data, fingerprint: `${this.format.name}:${data.file}:${data.lineOffset}` };
     }
     if (!tail) return null;

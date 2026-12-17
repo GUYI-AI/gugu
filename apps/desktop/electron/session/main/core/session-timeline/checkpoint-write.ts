@@ -1,24 +1,24 @@
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { FoldCheckpoint } from '@gugu/session-core/session-record';
-import { lockLocalFile } from '../../lib/proper-lockfile';
+import { keyedSerialQueue } from '../sessions/keyed-serial-queue';
+
+const writes = keyedSerialQueue();
 
 /**
- * The fold worker checks the live reader's file identity while taking its checkpoint. Keep that check and
- * publication together so a pending save cannot put an old offset back after the journal writer invalidated it.
+ * The fold is the only writer of checkpoints (@@@checkpoint-writer): its saves of one checkpoint run one at a
+ * time, so a pending save cannot put an older point back over a newer one. Nothing outside it takes part: a journal
+ * rewritten under a saved point fails that point's mark, and the fold then reads the journal whole.
  */
 export async function withCheckpointWrite(file: string | null, write: () => Promise<void>): Promise<void> {
   if (!file) return write();
-  await mkdir(dirname(file), { recursive: true });
-  let lost: Error | undefined;
-  const release = await lockLocalFile(file, 'checkpoint', error => { lost = error; });
-  try {
+  return writes(file, async () => {
+    await mkdir(dirname(file), { recursive: true });
     await write();
-    if (lost) throw lost;
-  } finally { await release(); }
+  });
 }
 
-export async function publishCheckpoint(file: string, point: FoldCheckpoint | null): Promise<void> {
+export async function publishCheckpoint(file: string, point: FoldCheckpoint): Promise<void> {
   const tmp = `${file}.${process.pid}.fold.tmp`;
   await writeFile(tmp, JSON.stringify(point), 'utf8');
   await rename(tmp, file);
