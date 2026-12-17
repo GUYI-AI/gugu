@@ -279,6 +279,35 @@ describe('account process host bridge', () => {
     }
   })
 
+  // The same account's process came up again while the window to the one before was still opening: what waits on that
+  // opening was asked under this account, so it follows to the new process.
+  it('hands a request waiting on the opening to the same account\'s new process', async () => {
+    const home = homeSource('device-a1')
+    const invoked: string[] = []
+    const openPipe = (deviceId: string): SessionHostPipeOpener => ({ onFrame }) => {
+      if (deviceId === 'device-a1') return new Promise<SessionHostPipe>(() => undefined)
+      return Promise.resolve({
+        send: (frame) => {
+          const message = decodeHostWsMessage(frame) as { t: string; id?: number; channel?: string }
+          if (message.t !== 'invoke') return
+          invoked.push(`${deviceId}:${message.channel}`)
+          queueMicrotask(() => onFrame(encodeHostWsMessage({ t: 'result', id: message.id!, ok: true, value: `${deviceId}:${message.channel}` })))
+        },
+        close: vi.fn(),
+      })
+    }
+    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    try {
+      const waiting = bridge.invoke('tasks.list')
+      await Promise.resolve()
+      home.set('device-a2', false, 'acct-a')
+      await expect(waiting).resolves.toBe('device-a2:tasks.list')
+      expect(invoked).toEqual(['device-a2:tasks.list'])
+    } finally {
+      client.close()
+    }
+  })
+
   it('moves to the account process of the account signed in now', async () => {
     const home = homeSource('device-a')
     const { openPipe, opened, pipes } = devicePipes()
