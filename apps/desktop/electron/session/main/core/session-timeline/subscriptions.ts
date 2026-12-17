@@ -11,7 +11,7 @@ import {
   sessionChangedChannel,
   sessionLifeViewChannel,
 } from '@shared/core/sessions/sessionEvents';
-import { readSessionRow, recordReadable } from './session-rows';
+import { opensOnJournal, readSessionRow, recordReadable } from './session-rows';
 import { stopRecordWait, waitForRecord } from './record-arrival';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { acquireForReader, entries, evict, fail, onRecordSourceFailed, release, standInOutdated, type SessionTimelineResult, type TimelineEntry } from './timeline-entries';
@@ -188,7 +188,7 @@ export async function subscribe(
   };
   const standInMoved = (entry: TimelineEntry) => {
     const row = entry.standIn ? readSessionRow(input.conversationId) : null;
-    return !!row && standInOutdated(entry, row);
+    return !!row && (opensOnJournal(row) || standInOutdated(entry, row));
   };
   stopFollow = tapMainEvents((channel, data) => {
     if (!attached) return;

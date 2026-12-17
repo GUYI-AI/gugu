@@ -17,3 +17,8 @@ export function marketAgentInstallPlan(agent: AgentPayload): MarketAgentInstallP
     registry,
   });
 }
+
+/** A detected agent has a newer version: its copy in use says so, or Gugu's own copy can update. Desktop and phone markets both mark it. */
+export function marketAgentHasUpdate(agent: AgentPayload): boolean {
+  return !!agent.reading && agent.reading !== 'not-detected' && (agent.updateAvailable || !!marketAgentInstallPlan(agent));
+}

@@ -124,7 +124,8 @@ it.each([320, 348])('keeps the running filter reachable after going offline at %
   const toggle = harness.container.querySelector<HTMLElement>('[data-testid="phone-running-only"]')!
   const bounds = toggle.getBoundingClientRect()
   expect(toggle.closest('[data-testid="phone-inbox-filters"]')).not.toBeNull()
-  expect(bounds.width).toBeGreaterThanOrEqual(44)
+  const hit = getComputedStyle(toggle, '::after')
+  expect([parseFloat(hit.width), parseFloat(hit.height)].every(side => side >= 44)).toBe(true)
   expect(toggle.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2))).toBe(true)
   const offline = harness.container.querySelector<HTMLElement>('[data-testid="link-down"]')!
   const dot = offline.firstElementChild!.firstElementChild!.getBoundingClientRect()
