@@ -278,24 +278,8 @@ class AppService implements IInitializable, IDisposable {
   }
 
   /**
-   * Restricted to the user home directory: terminal output drives these reads,
-   * and AI-injected paths must not be a vector for reading e.g. `/etc/passwd`.
-   * Symlinks are resolved before the home-jail check so they can't escape.
-   */
-  async readUserFile(rawPath: string, maxBytes = 1_048_576): Promise<{ content: string }> {
-    const realPath = await resolveHomeJailedPath(rawPath);
-    const stats = await stat(realPath);
-    if (stats.size > maxBytes) {
-      throw new Error(`File too large (${stats.size} bytes, max ${maxBytes})`);
-    }
-    const buffer = await readFile(realPath);
-    return { content: buffer.toString('utf8') };
-  }
-
-  /**
-   * 读一张**图**给渲染层显示(#5269)。与 `readUserFile` 同一道 home jail、同一套符号链接
-   * 先解析后判断 —— 这里只是把「读到的字节按 utf8 拼成字符串」换成「按 data URL 拼」:
-   * 图片是二进制,utf8 那条路会把它读成一堆替换字符。
+   * 读一张**图**给渲染层显示(#5269)。限在用户 home 目录里(符号链接先解析再判断,逃不出去):
+   * 终端输出和 AI 给的路径会驱动这一读,❌ 让它成为读 `/etc/passwd` 一类文件的口子。
    *
    * ⚠️ 只认图片扩展名。它的调用方是消息里的缩略图,给它一个 .env 的路径没有任何意义,
    * 而「能把任意文件读成 base64 递进渲染层」正是这道闸要防的那件事。

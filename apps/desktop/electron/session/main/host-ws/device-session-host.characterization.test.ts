@@ -4,7 +4,8 @@ import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth';
 import { SESSION_HOST_RPC, toPieces } from '@shared/lib/ipc/session-host-device-frames';
 import { encodeHostWsMessage } from '@shared/lib/ipc/host-ws-protocol';
 import { AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, OPEN_AGENT_FILE_CHANNEL, SESSION_SHELL_CHANNELS } from '@shared/lib/ipc/shell-port';
-import { createSessionHostDeviceRpcHandlers, installDeviceSessionHost, setDeviceSessionHostShellHandlers } from './device-session-host';
+import { NAMESPACE_ROUTES, windowChannels } from '@shared/lib/ipc/account-process-routes';
+import { createSessionHostDeviceRpcHandlers, installDeviceSessionHost, REMOTE_MACHINE_FACTS, setDeviceSessionHostShellHandlers } from './device-session-host';
 import { FrameSessionHost } from './frame-host';
 
 const client = 'fixture-client';
@@ -87,21 +88,30 @@ describe('session host windows over device RPC', () => {
     }
   });
 
-  // A widget capture reads pixels from a web contents of the computer showing the page, by its id: another computer
-  // never gets it. Asking for this machine's Apps stays open.
-  it('refuses another computer a capture of this screen\'s App widget, and still lists its Apps', async () => {
+  // What the window answers (account-process-routes.ts) belongs to the computer showing the page: another computer is
+  // refused every such row, now and when a row is added, but the facts of this machine its pages read. A link opened
+  // with no App page asking lands on this machine's screen, so it is refused too. The account's own requests stay open.
+  it('refuses another computer every request the window answers, and still answers the facts of this machine and the account\'s requests', async () => {
     const host = new FrameSessionHost();
-    const captured: unknown[] = [];
-    host.ipcMain.handle('extensions.captureWidget', (_event, args) => { captured.push(args); return 'data:image/png;base64,'; });
-    host.ipcMain.handle('extensions.list', () => ['notes']);
+    const reached: string[] = [];
+    const window = windowChannels(NAMESPACE_ROUTES);
+    const open = [...REMOTE_MACHINE_FACTS, 'app.getSessionHomeDir', 'extensions.list', 'resourceMonitor.getSnapshot'];
+    for (const channel of new Set([...window, 'extensions.openLink', ...open])) {
+      host.ipcMain.handle(channel, () => { reached.push(channel); return 'answered'; });
+    }
     const { handlers, dispose } = createSessionHostDeviceRpcHandlers({ host: () => host });
     try {
       const call = handlers[SESSION_HOST_RPC.call]!;
-      expect(await call({ channel: 'extensions.captureWidget', args: [{ webContentsId: 1, widgetId: 'w' }] }, requestContext()))
-        .toMatchObject({ error: { code: 'forbidden' } });
-      expect(captured).toEqual([]);
-      expect(await call({ channel: 'extensions.list', args: [] }, requestContext()))
-        .toMatchObject({ result: { value: ['notes'] } });
+      const refused = window.filter((channel) => !REMOTE_MACHINE_FACTS.has(channel)).concat('extensions.openLink');
+      expect(refused).toEqual(expect.arrayContaining(['extensions.captureWidget', 'resourceMonitor.capture', 'workspace.files.readStreamed', 'browser.captureScreenshot']));
+      for (const channel of refused) {
+        expect(await call({ channel, args: [] }, requestContext()), channel).toMatchObject({ error: { code: 'forbidden' } });
+      }
+      expect(reached).toEqual([]);
+      for (const channel of open) {
+        expect(await call({ channel, args: [] }, requestContext()), channel).toMatchObject({ result: { value: 'answered' } });
+      }
+      expect(reached).toEqual(open);
     } finally {
       dispose();
     }

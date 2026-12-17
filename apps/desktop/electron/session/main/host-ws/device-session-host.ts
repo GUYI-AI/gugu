@@ -25,6 +25,7 @@ import type { DeviceRpcAskerContext, DeviceRpcHandlers, PublishDeviceRpcEvent } 
 import { parseDesktopHello } from '@gugu/core/cloud/serverDesktopVersions';
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth';
 import { MACHINE_SHELL_CHANNELS } from '@shared/lib/ipc/machine-shell-channels';
+import { NAMESPACE_ROUTES, windowChannels } from '@shared/lib/ipc/account-process-routes';
 import { serializeHostWsError } from '@shared/lib/ipc/host-ws-protocol';
 import { log } from '../lib/logger';
 import { FrameSessionHost, type FrameInvokePolicy, type FrameSocket } from './frame-host';
@@ -32,31 +33,32 @@ import { createRemotePtyPacer } from './remote-pty-pacer';
 import { ptySessionRegistry } from '../core/pty/pty-session-registry';
 
 /**
- * 别的电脑连进来时不给的:属于「看界面的那台电脑」的动作(窗口、剪贴板、对话框、内置浏览器、界面布局记忆),
- * 以及只在桌面那一侧才有意义的 SSH 直连 / 端口转发。挡在这里还有一层用处:渲染层把本该留在本机的调用
- * 错发过来时,当场报错而不是悄悄在这台机器上执行。
+ * What another computer is refused here. Every request the window answers (account-process-routes.ts) belongs to the
+ * computer showing the page: its windows, dialogs, clipboard, web views, port forwards, the App views it draws and the
+ * previews it serves. The page never sends those to another machine (machine-routing.ts reads the same table), so a
+ * remote call to one is refused on the spot, never run on this machine's screen. Only these facts of this machine are
+ * read by the pages of another computer: its version and platform, its home directory, and an image under it.
  */
-const REMOTE_DENIED_NAMESPACES = new Set(['browser', 'remotePorts', 'viewState']);
-const REMOTE_ALLOWED_APP = new Set([
+export const REMOTE_MACHINE_FACTS: ReadonlySet<string> = new Set([
   'app.getAppVersion',
   'app.getPlatform',
-  'app.getHomeDirectory',
-  // 那台机器的任务工作区目录(#609 别的电脑在那台上开不选文件夹的任务;从前这里写的 getTaskHomeDir 早没有这条)。
-  'app.getSessionHomeDir',
   'app.getElectronVersion',
-  'app.readUserFile',
+  'app.getHomeDirectory',
+  // A picture in a message of a session on this machine (SessionConversation.tsx, acp-attachment-image.ts).
   'app.readUserImageDataUrl',
 ]);
-const REMOTE_DENIED_APPS = /^extensions\.(bindSurface|retargetSurface|invokeCommand|reportLayout|setAppState|setPickedDevices|programNotifiedElsewhere|downloadWorkingCopyFile|saveFile|captureWidget)$/;
-/** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */
-const REMOTE_DENIED_CHANNELS = new Set(['sessions.reportSessionsOnScreen']);
+const REMOTE_DENIED_CHANNELS: ReadonlySet<string> = new Set([
+  ...windowChannels(NAMESPACE_ROUTES).filter((channel) => !REMOTE_MACHINE_FACTS.has(channel)),
+  // Opens an App or a link's target on this machine's screen when nobody asked from an App page (gugu-links.ts).
+  'extensions.openLink',
+  /** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */
+  'sessions.reportSessionsOnScreen',
+]);
+/** The layout memory of the screen showing the page (the account's, but never another computer's to write). */
+const REMOTE_DENIED_NAMESPACES = new Set(['viewState']);
 
-const remoteInvokePolicy: FrameInvokePolicy = (channel) => {
-  const namespace = channel.split('.', 1)[0] ?? '';
-  if (REMOTE_DENIED_NAMESPACES.has(namespace) || REMOTE_DENIED_CHANNELS.has(channel)) return false;
-  if (namespace === 'app') return REMOTE_ALLOWED_APP.has(channel);
-  return !REMOTE_DENIED_APPS.test(channel);
-};
+const remoteInvokePolicy: FrameInvokePolicy = (channel) =>
+  !REMOTE_DENIED_NAMESPACES.has(channel.split('.', 1)[0] ?? '') && !REMOTE_DENIED_CHANNELS.has(channel);
 
 /**
  * What is packed for a reader that asked (`taskhost.open {pack}`): any frame (toPieces packs only the long ones), but a

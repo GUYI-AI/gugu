@@ -47,18 +47,7 @@ export const appController = createRPCController({
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
-  readUserFile: async (path: string) => {
-    try {
-      const result = await appService.readUserFile(path);
-      return { success: true as const, ...result };
-    } catch (error) {
-      return {
-        success: false as const,
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
-  },
-  /** 消息里那枚缩略图的字节:按绝对路径读一张图,走与 readUserFile 同一道 home jail(#5269)。 */
+  /** 消息里那枚缩略图的字节:按绝对路径读一张图,走 home jail(#5269)。 */
   readUserImageDataUrl: async (path: string) => {
     try {
       const result = await appService.readUserImageDataUrl(path);
