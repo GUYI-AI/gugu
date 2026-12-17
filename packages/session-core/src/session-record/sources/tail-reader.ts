@@ -47,7 +47,7 @@ export type TailResume = {
  */
 export class ReadBounds {
   private readonly sizes = new Map<string, number>();
-  private readonly scans = new Map<string, readonly string[]>();
+  private readonly scans = new Map<string, Promise<readonly string[]>>();
 
   /** How far `path` is read, its length now being `size`. */
   size(path: string, size: number): number {
@@ -57,12 +57,11 @@ export class ReadBounds {
   }
 
   /** What the scan named `key` finds: `scan()` the first time, then the same paths (each one's length fixed by it). */
-  async found(key: string, scan: () => Promise<readonly string[]>): Promise<readonly string[]> {
-    const fixed = this.scans.get(key);
-    if (fixed) return fixed;
-    const paths = await scan();
-    this.scans.set(key, paths);
-    return paths;
+  found(key: string, scan: () => Promise<readonly string[]>): Promise<readonly string[]> {
+    // The scan itself is kept, not its result: readers that ask while it runs wait for the same one.
+    let fixed = this.scans.get(key);
+    if (!fixed) this.scans.set(key, fixed = scan());
+    return fixed;
   }
 }
 

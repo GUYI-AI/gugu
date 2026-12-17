@@ -415,6 +415,15 @@ describe('claude jsonl 记录源', () => {
     expect(texts.join('')).not.toContain('\uFFFD');
   });
 
+  it('read bounds scan once for readers that ask while the scan runs', async () => {
+    const bounds = new ReadBounds();
+    let scans = 0;
+    const scan = async () => { scans += 1; await new Promise((resolve) => setTimeout(resolve, 5)); return [`file-${scans}`]; };
+    const [one, other] = await Promise.all([bounds.found('k', scan), bounds.found('k', scan)]);
+    expect(scans).toBe(1);
+    expect(other).toBe(one);
+  });
+
   // Two folds compared with each other (journal conversion and its check) share read bounds: a fork chain is read as the
   // first found it, however it is continued or grown before the second.
   it('reads a fork chain only as the first reader with the same bounds found it', async () => {
