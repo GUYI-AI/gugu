@@ -75,7 +75,7 @@ import { projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSe
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { useSessionLifeView } from './useSessionLifeView'
 import { usePendingDeliveryHistory } from './usePendingDeliveryHistory'
-import { creationMessageId, type LifeView } from '@/session/shared/core/sessions/session-life'
+import type { LifeView } from '@/session/shared/core/sessions/session-life'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
 import { pendingPromptLanded } from '@session-chat/state/pending-prompt'
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown'
@@ -189,7 +189,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const { openFile, handlers: outputHandlers } = outputs
   const background = usePhoneBackgroundTasks(deviceId, sessionId, timeline.turns, dismissals, !phoneHost, timeline.subagents, local, timeline.runtime)
   const { placeableLife, waiting, projectedInputs, pendingPrompt } = useSessionPendingPrompts(
-    timeline, sessionId, senderInputs, life.view, startupPrompt, (startupPrompt ?? pendingSends[0])?.id)
+    timeline, sessionId, senderInputs, life.view, startupPrompt)
   const { received, lifeView, receiptHistory, turns, pendingMessages } = useSessionReceivedInputs(
     timeline, { deviceId, sessionId, local, phoneHost, nativeRecord }, { life, placeableLife, waiting, pendingSends, projectedInputs, senderInputs })
   const commands = useSessionTranscriptCommands(
@@ -482,15 +482,15 @@ function useSessionConversationOutputs(deviceId: string, sessionId: string, loca
 }
 
 function useSessionPendingPrompts(timeline: AgentWatchTimeline, sessionId: string, senderInputs: readonly SessionInput[],
-  lifeView: LifeView | null, startupPrompt: SessionConversationProps['startupPrompt'], firstSendId: string | undefined,
+  lifeView: LifeView | null, startupPrompt: SessionConversationProps['startupPrompt'],
 ) {
   const nativeTurns = timeline.turns
   const pendingInput = useRef<{ sessionId: string; prompts: readonly PendingPrompt[] }>({ sessionId, prompts: [] })
   // A message waiting in the queue above the composer is drawn there, not in the conversation, until it goes.
   const tail = nativeTurns.at(-1)
-  const placeableLife = useMemo(() => withoutWaiting(asFirstSend(lifeView, sessionId, firstSendId), tail), [lifeView, sessionId, firstSendId, tail])
+  const placeableLife = useMemo(() => withoutWaiting(lifeView, tail), [lifeView, tail])
   // Drawn in the queue from here, whatever drew it in the conversation before (a stop held it after it went).
-  const waiting = useMemo(() => waitingIds(asFirstSend(lifeView, sessionId, firstSendId), tail), [lifeView, sessionId, firstSendId, tail])
+  const waiting = useMemo(() => waitingIds(lifeView, tail), [lifeView, tail])
   const hostInputs = useMemo(() => sessionHostInputs(placeableLife?.pending.items, timeline.queuedPrompts),
     [placeableLife?.pending.items, timeline.queuedPrompts])
   const projectedInputs = useMemo(() => projectPhonePendingInputs(pendingInput.current.sessionId === sessionId ? pendingInput.current.prompts : [],
@@ -739,14 +739,6 @@ function renderSessionComposer(
 
 function hasNativeOfflineDraft(mobile: boolean, nativeRecord: boolean, local: boolean, phoneHost: boolean) {
   return !mobile && nativeRecord && !local && !phoneHost
-}
-
-/** A host from before #2296 admits this page's own first message as its creation row 0, not under the id the page drew it
- * by: the same message, so it keeps the drawn id until the record has it. */
-function asFirstSend(view: LifeView | null, sessionId: string, firstSendId: string | undefined): LifeView | null {
-  const creation = creationMessageId({ id: sessionId, initialMessageId: undefined }, 0)
-  if (!view || !firstSendId || firstSendId === creation || !view.pending.items.some(row => row.messageId === creation)) return view
-  return { ...view, pending: { ...view.pending, items: view.pending.items.map(row => row.messageId === creation ? { ...row, messageId: firstSendId } : row) } }
 }
 
 /** The host's rows waiting in the queue above the composer (drawn there). */
