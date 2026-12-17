@@ -7,7 +7,7 @@ export const awaitsMe = ({ request, direction }: FriendRequestEntry) => directio
 
 /**
  * 「新的请求」只有一个顺序:按申请时间,新的在前;等我处理的不提前(owner msg:c0fe0890:不同类别按时间混排,像小铃铛、像微信)。
- * 好友申请、群邀请、入群申请共用这一条。
+ * 好友申请、群邀请、入群申请合成一张表后只在页面排这一次;各自的读取不排序。
  */
 export const newestFirst = (a: { created_at: string | null }, b: { created_at: string | null }) => (b.created_at ?? '').localeCompare(a.created_at ?? '')
 
@@ -24,7 +24,7 @@ export function friendRequestEntries(received: readonly FriendRequest[], sent: r
       if (!kept || kept.request.created_at < request.created_at) latest.set(key, { request, direction })
     }
   }
-  return [...latest.values()].sort((a, b) => newestFirst(a.request, b.request))
+  return [...latest.values()]
 }
 
 /** 行尾的灰字状态;收到·待处理没有状态(那一行是同意 / 忽略按钮)。 */
