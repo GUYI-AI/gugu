@@ -417,6 +417,12 @@ function disclosureMessageId(key: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
 
+function disclosureText(reason: AgentFailureReason, error: string | undefined): string {
+  if (!isReplyFailure(reason)) return turnFailureError(error) ?? FAILURE_CONTENT[reason]
+  const reset = agentQuotaResetAt(reason, error ?? '')
+  return FAILURE_CONTENT[reason] + (reset !== undefined ? replyFailureResetLine(reset) : '')
+}
+
 /**
  * The failure notice's row, the one shape a failure takes in a chat (desktop and phone alike): a system row with a stable
  * id, text and marker, on the source chat's timeline, addressed to the people of this batch who asked (`addressed`).
@@ -428,13 +434,11 @@ function disclosureMessageId(key: string): string {
 export function deliveryDisclosureMessage(input: DisclosureRow) {
   const id = disclosureMessageId(input.key)
   const answered = input.addressed ?? []
-  const reset = isReplyFailure(input.reason) ? agentQuotaResetAt(input.reason, input.error ?? '') : undefined
-  const raw = isReplyFailure(input.reason) ? undefined : turnFailureError(input.error)
   return {
     id,
     chat_id: input.chatId,
     sender_user_id: input.agentUserId,
-    content: raw ?? FAILURE_CONTENT[input.reason] + (reset !== undefined ? replyFailureResetLine(reset) : ''),
+    content: disclosureText(input.reason, input.error),
     content_type: 'system' as const,
     client_message_id: turnFailureMarker(id, input.reason),
     ...(answered.length ? { to_user_ids: answered.map(sender => sender.userId) } : {}),
