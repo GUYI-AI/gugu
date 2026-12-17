@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 // `public.capabilities()` without them, so every client call site that reaches one must sit behind that capability
 // (docs/guides/optional-cloud-services.md). Judged per call site, in every client language: a new site, a second site in
 // a known file or a function name built at run time fails here until it is listed below with its gate.
-const OFFICIAL_FUNCTIONS = ['account-deletion', 'account-migration', 'cloud-computer', 'model-access', 'pay-create', 'pay-notify', 'pay-return',
+const OFFICIAL_FUNCTIONS = ['account-deletion', 'account-migration', 'cloud-computer', 'dashboard-handoff', 'model-access', 'pay-create', 'pay-notify', 'pay-return',
   'public-model-pricing', 'team-billing', 'team-generate']
 
 const names = OFFICIAL_FUNCTIONS.join('|')
@@ -25,7 +25,7 @@ const SITE_RULES = [
 // (Reflect.get(client, 'functions')), and lines comment stripping misreads (continuation lines of a multi-line template
 // literal, a regex literal holding a quote or a comment marker). Review catches those; the check does not.
 const SOURCE = /\.(ts|tsx|mts|cts|mjs|cjs|js|jsx|swift|kt|java)$/
-const SKIPPED_DIRS = new Set(['node_modules', 'tests', '__tests__', 'test', 'androidTest', 'build', 'dist', 'Pods', 'DerivedData'])
+const SKIPPED_DIRS = new Set(['node_modules', 'tests', '__tests__', 'test', 'androidTest', 'build', 'dist', 'dist-electron', 'Pods', 'DerivedData'])
 
 type Site = { file: string; line: number; text: string }
 type Gate =
@@ -41,6 +41,9 @@ type Entry = { file: string; text: string; count?: number; gate: Gate }
 const ACCOUNT_DELETION = 'Account deletion moves into the community backend in a separate backend change; this site then needs no gate'
 const PHONE_AGENTS = 'Phone agents run only on official models; the phone host must wait for capabilities before it starts (follows separately)'
 const SITES: Entry[] = [
+  { file: 'apps/desktop/src/lib/session/openDashboard.ts', text: "functions.invoke('dashboard-handoff'",
+    gate: { capability: 'billing', check: "observedCapability('billing')", in: 'apps/desktop/src/lib/session/appLinks.ts',
+      why: 'openDashboard checks billingLinksAvailable before reserving the tab or asking for a handoff' } },
   { file: 'apps/desktop/electron/model-access.ts', text: '/functions/v1/model-access`',
     gate: { capability: 'platform_models', check: "await capabilityOffered('platform_models')", within: 3 } },
   { file: 'apps/desktop/electron/model-access.ts', text: "createLogger('model-access')", gate: { notCall: 'logger name' } },

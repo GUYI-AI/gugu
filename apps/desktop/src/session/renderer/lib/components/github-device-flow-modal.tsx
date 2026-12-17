@@ -1,3 +1,4 @@
+import { useCapability } from '@/lib/installationCapabilities';
 import { notify } from '@/lib/notices'
 import { i18n } from '@/i18n'
 import '@/lib/connection-copy'
@@ -53,6 +54,7 @@ export function GithubDeviceFlowModal({ host, ...props }: GithubDeviceFlowModalP
 function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubDeviceFlowModalProps, 'host'>) {
   const { toast } = useToast();
   const { translate } = useSessionMessages();
+  const feedback = useCapability('feedback');
   const library = useLibraryHost();
   const events = library.github;
   const cancelGithubConnect = useCallback(() => {
@@ -356,13 +358,13 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
                   <span>{translate('github.deviceExpiresIn', { time: formatTime(timeRemaining) })}</span>
                 ) : null}
               </div>
-              <button
+              {feedback && <button
                 type="button"
                 onClick={() => openShellFeedback()}
                 className="shrink-0 underline-offset-3 hover:text-foreground hover:underline focus:text-foreground focus:underline"
               >
                 {translate('github.deviceHelp')}
-              </button>
+              </button>}
             </div>
           </>
         )}
