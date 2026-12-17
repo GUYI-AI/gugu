@@ -1,7 +1,6 @@
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 import { chatService } from '../chat'
 import { isGroupManagerRole } from '../groupMemberPermissions'
-import { newestFirst } from '../requestHistory'
 import type { ManagedGroupJoinRequest } from '../groupJoinRequestRow'
 
 export type { ManagedGroupJoinRequest } from '../groupJoinRequestRow'
@@ -12,10 +11,10 @@ export function managedGroupChats(groupChats: readonly ContactGroupChat[]): Cont
 }
 
 /**
- * 读我管理的每个群的入群申请(含已处理的),等我处理的在前。一次读(list_managed_group_join_requests):
+ * 读我管理的每个群的入群申请(含已处理的);顺序由「新的请求」页统一排。一次读(list_managed_group_join_requests):
  * 哪些群归我管由服务端按同一道管理权限逐群判定,每行自带群名和头像 —— ❌ 再拿本地群列表筛一遍
  * (本地列表晚到或陈旧时会静默丢掉待审的申请,让管理员以为「没人申请」而漏审,#1125)。读失败整体 fail-loud。
  */
 export async function listManagedGroupJoinRequests(): Promise<ManagedGroupJoinRequest[]> {
-  return [...await chatService.listManagedGroupJoinRequests()].sort(newestFirst)
+  return [...await chatService.listManagedGroupJoinRequests()]
 }
