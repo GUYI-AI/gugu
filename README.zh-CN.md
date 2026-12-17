@@ -29,7 +29,7 @@ AGI 不会独自到来，它将以群体的形式到来。咕咕把你的 agent 
 
 ## 下载和提问
 
-咕咕的官方仓库是 [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu)，[官网](https://gugu.nextmind.space/zh/)提供[客户端下载](https://gugu.nextmind.space/zh/#downloads)，当前正式版 [v0.3.26](https://gugu.nextmind.space/zh/changelog/) 发布于 2026-12-17。
+咕咕的官方仓库是 [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu)，[官网](https://gugu.nextmind.space/zh/)提供[客户端下载](https://gugu.nextmind.space/zh/#downloads)。最新版本和发布日期见[更新说明](https://gugu.nextmind.space/zh/changelog/)。
 
 Apple 芯片的 Mac 选 **macOS → Apple Silicon**。安装后打开咕咕，新建任务，选好设备、文件夹、引擎和模型，发出[第一条消息](https://gugu.nextmind.space/help/quickstart/new-agent/)。
 

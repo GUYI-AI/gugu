@@ -4,26 +4,44 @@
 
 [Choose a download](https://gugu.nextmind.space/en/#downloads) for your computer or phone. On a Mac, open **About This Mac**. Choose **Apple Silicon** for an Apple M-series chip or **Intel** for an Intel processor. The [edition guide](https://gugu.nextmind.space/help/en/setup/editions/) explains how stable and beta updates work.
 
+## Which agents can I use?
+
+Choose **Claude Code** or **Codex** in the engine picker when you [create a task](https://gugu.nextmind.space/help/en/quickstart/new-agent/). Choose the machine that has your project files. The [installation guide](https://gugu.nextmind.space/help/en/quickstart/install-agent/) shows how to follow the installation on that machine.
+
+## Can I use an existing Claude or ChatGPT subscription?
+
+Yes. Open **Settings → Models** and select **Claude** or **ChatGPT** to sign in with your existing account. In a new task, select Claude Code for Claude or Codex for ChatGPT, then choose a model from the signed-in account. See [Models and sign-in](https://gugu.nextmind.space/help/en/release-notes/macos/#v0.3.17).
+
+## What can I try in my first task?
+
+In **New Task**, choose a device, folder, engine and model. Send this request.
+
+```text
+We're running a Saturday print workshop at 2 PM in Studio A.
+There are 16 chairs. Two instructors need one chair each.
+Write an invitation in invite.md in this folder. Say how many
+guests can attend and remind them to bring an apron.
+```
+
+Open `invite.md` in the selected folder. Check for **14 guest spots**, Studio A, the time and the apron reminder.
+
+## What can I do from my phone?
+
+Open the same task on your phone to read the reply, answer a question or approve a step. To start another task, [pick an online computer](https://gugu.nextmind.space/help/en/quickstart/where-it-runs/) and choose a folder on it. Ask the agent to change the venue in the invitation and share the result in the group.
+
+## Can several people work together?
+
+Yes. Invite teammates and their digital employees into a [shared group](design/concepts.md). Ask Claude Code to write the invitation in the group folder and Codex to check the numbers. Everyone in the group can follow the discussion and open the file. A task’s local working folder and the group folder are separate locations.
+
+## Is Gugu free?
+
+See [Gugu pricing](https://gugu.nextmind.space/en/pricing/).
+
 ## Which version should I report?
 
 The installed Gugu app identifies the client build. The root [package manifest](../package.json) identifies the development checkout. An agent tool such as Codex or Claude Code also has a version of its own.
 
 When reporting a problem, start with the Gugu version on the affected device. Add the operating system and release channel. For a source build, include the commit. For a Mac release, look up the build in the [macOS release history](https://gugu.nextmind.space/help/en/release-notes/macos/).
-
-## What should I try in my first task?
-
-In **New Task**, select the device, folder, engine and model. Paste this example and send it.
-
-```text
-Draft a three-step release checklist.
-Include a download link check before publishing the release notes.
-```
-
-Check that the reply places the link check before publication. See [Create a new Agent](https://gugu.nextmind.space/help/en/quickstart/new-agent/) for the four choices.
-
-## Which computer will run the task?
-
-Choose the device in the task toolbar. The project picker shows folders on that device. If you start from your phone, check the selected computer and its online status before sending. See [Choose which machine it runs on](https://gugu.nextmind.space/help/en/quickstart/where-it-runs/).
 
 ## How can I see an edit as it happens?
 

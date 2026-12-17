@@ -29,7 +29,7 @@ gugu is a desktop and Android client. You run Claude Code, Codex and other agent
 
 ## Download and get help
 
-The official Gugu repository is [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu), and the [website](https://gugu.nextmind.space/en/) offers [client downloads](https://gugu.nextmind.space/en/#downloads) for the current stable release [v0.3.26](https://gugu.nextmind.space/en/changelog/), published on 2026-12-17.
+The official Gugu repository is [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu). The [website](https://gugu.nextmind.space/en/) has [client downloads](https://gugu.nextmind.space/en/#downloads). See the [release notes](https://gugu.nextmind.space/en/changelog/) for the latest version and release date.
 
 On an Apple silicon Mac, choose **macOS → Apple Silicon**. Install and open Gugu, create a task, choose a device, folder, engine and model, then [send your first message](https://gugu.nextmind.space/help/en/quickstart/new-agent/).
 
