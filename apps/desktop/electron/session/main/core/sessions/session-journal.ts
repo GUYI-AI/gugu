@@ -547,20 +547,36 @@ const holds = (held: Held, { id, turn }: JournalLine) => held.ids.has(id) || hel
 async function keepRolledBack(sessionId: string, lead: Awaited<ReturnType<typeof leadOf>>): Promise<boolean> {
   const v1 = v1FileOf(sessionId);
   const size = (await stat(v1)).size;
-  const frozen = lead?.base?.from.size ?? lead?.head?.prefix?.size;
-  if (size === frozen) return true;
+  if (size === (lead?.base?.from.size ?? lead?.head?.prefix?.size)) return true;
   // Only the v1 file the head goes on from holds that history: one appended to ends a line where the head says it ends.
   const prefix = lead?.base ? undefined : lead?.head?.prefix?.size;
   const same = prefix !== undefined && size > prefix && endsLineAt(v1, prefix);
   const held: Held = { ids: new Set(), keys: new Set() };
+  const written = await v1Turns(v1, same ? prefix : 0, size, held);
+  if (written.size > 0) await appendUnheld(sessionId, lead, held, written);
+  if (same) await truncate(v1, prefix);
+  // Replaced, the v1 file is not the history the head names any more (a checkpoint holds places in that one): the v2
+  // file goes on from none, as a restart's history leaves it, its turns appended above.
+  else if (prefix !== undefined) await dropPrefix(sessionId);
+  return same;
+}
+
+/** The v1 file's turns from `from` on, the last line of each; those before it are held. Its lines must add up to it. */
+async function v1Turns(v1: string, from: number, size: number, held: Held): Promise<Map<string, JournalLine>> {
   const written = new Map<string, JournalLine>();
   let at = 0;
   await linesOf(v1, (raw) => {
     const line = JSON.parse(raw) as JournalLine;
-    if (same && at < prefix) hold(held, line.id, line.turn); else written.set(journalLineId(line.turn), line);
+    if (at < from) hold(held, line.id, line.turn); else written.set(journalLineId(line.turn), line);
     at += Buffer.byteLength(raw, 'utf8') + 1;
   });
-  if (written.size === 0) return same;
+  // A blank or CR-ended line counted short would put a written turn among the held ones.
+  if (from > 0 && at !== size) throw new Error(`v1 journal ${v1}: its lines add up to ${at} of ${size} bytes`);
+  return written;
+}
+
+/** Each turn of `written` the journal does not hold (its base and v2 file), appended whole. */
+async function appendUnheld(sessionId: string, lead: Awaited<ReturnType<typeof leadOf>>, held: Held, written: Map<string, JournalLine>): Promise<void> {
   const own = (raw: string) => {
     if (v2Key(raw) === null) return;
     const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'turn' }>;
@@ -571,8 +587,30 @@ async function keepRolledBack(sessionId: string, lead: Awaited<ReturnType<typeof
   for (const [key, line] of written) {
     if (!holds(held, line)) await appendLine(sessionId, { k: 'turn', key, at: line.at, turn: encodeJournalTurn(line.turn, false) });
   }
-  if (same) await truncate(v1, prefix);
-  return same;
+}
+
+/** The v2 file with its head naming no v1 file, replaced as `switchToBase` replaces it (the checkpoint dropped first). */
+async function dropPrefix(sessionId: string): Promise<void> {
+  const file = fileOf(sessionId);
+  const tmp = `${file}.prefix.tmp`;
+  try {
+    const output = await open(tmp, 'w');
+    try {
+      let head = true;
+      for await (const raw of readAllLines(file)) {
+        if (!raw.trim()) continue;
+        const { prefix: _named, ...rest } = head ? JSON.parse(raw) as Extract<JournalV2Line, { k: 'head' }> : { prefix: undefined };
+        await output.write(`${head ? JSON.stringify(rest) : raw}\n`);
+        head = false;
+      }
+      await output.sync();
+    } finally {
+      await output.close();
+    }
+    await replaceJournal(sessionId, tmp);
+  } finally {
+    await rm(tmp, { force: true });
+  }
 }
 
 /** The file has a line ending just before `offset`. */
