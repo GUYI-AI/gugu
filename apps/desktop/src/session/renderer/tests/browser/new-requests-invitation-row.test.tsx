@@ -367,7 +367,8 @@ it('marks an offline device row on Partners and leaves an online one unmarked', 
 // Design 12-17: a friend request, a join request and a group invitation are one row skeleton, measured. The time is on the
 // name's line; the actions or the status are on the second line, whose place does not depend on having buttons; the
 // right action lines up with the time. Phone: avatar 36, rows at least 64, actions are words 16 apart whose tap area
-// reaches 44 × 44 outward without taking layout, second line on one baseline. Desktop: avatar 32, second line 28,
+// (taking no layout) is at least 44 wide and runs from the time's lower edge to the row's bottom (37 in a 64 row), so
+// tapping the time opens the row instead of accepting; second line on one baseline. Desktop: avatar 32, second line 28,
 // equal-width buttons ≥76 × 28, gap 8.
 const shapeUser = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
 const shapeFriend: ContactUser = { id: 'shape-friend', type: 'human', display_name: '向一帆', avatar: null };
@@ -417,14 +418,30 @@ function measureRows() {
       sameLine: Math.abs((name.top + name.bottom) / 2 - (time.top + time.bottom) / 2) <= 1,
       buttonEdgeVsTime: boxes.length ? Math.round(boxes[1].right - time.right) : null,
       wordEdgeVsTime: words.length ? Math.round(words[1].right - time.right) : null,
-      // The tap area, scanned through the word's middle: at least 44 wide and 44 tall (the words themselves are smaller).
+      // The tap area, scanned 1 px at a time through the word's middle: [at least 44 wide, how tall] (the words are smaller).
       tap: buttons.map((button, index) => {
         const box = boxes[index], mid = (box.top + box.bottom) / 2, centre = (box.left + box.right) / 2;
         let wide = 0, tall = 0;
         for (let x = box.left - 60; x <= box.right + 60; x++) if (hit(button, x, mid)) wide++;
         for (let y = mid - 40; y <= mid + 40; y++) if (hit(button, centre, y)) tall++;
-        return wide >= 44 && tall >= 44;
+        return [wide >= 44, tall];
       }),
+      // What a tap opens elsewhere on the row: the time (left, middle, right, and just above its text's lower edge), the middle
+      // of the gap between the words and the description open the row; just past the row's right edge is not a button.
+      elsewhere: buttons.length ? (() => {
+        const at = (x: number, y: number) => { const element = document.elementFromPoint(x, y); return element?.closest('button') ? 'button' : element?.closest('.nfp-reqrow') === row ? 'row' : 'other'; };
+        const timeText = (() => { const range = document.createRange(); range.selectNodeContents(first.querySelector<HTMLElement>('.gg-list-row-meta')!); return range.getBoundingClientRect(); })();
+        const timeMid = (time.top + time.bottom) / 2, rowBox = row.getBoundingClientRect(), wordMid = (words[1].top + words[1].bottom) / 2;
+        const description = second.querySelector<HTMLElement>('.gg-list-row-subtitle')!.getBoundingClientRect();
+        return [at(time.left + 1, timeMid), at((time.left + time.right) / 2, timeMid), at(time.right - 1, timeMid), at((time.left + time.right) / 2, timeText.bottom - 1),
+          at((words[0].right + words[1].left) / 2, wordMid), at((description.left + description.right) / 2, wordMid), at(rowBox.right + 1, wordMid) === 'button' ? 'button' : 'not a button'];
+      })() : null,
+      // The two areas do not meet: the left one's last hit column is left of the right one's first.
+      apart: buttons.length ? (() => {
+        const columns = (button: HTMLElement, box: DOMRect) => { const mid = (box.top + box.bottom) / 2, xs: number[] = []; for (let x = box.left - 60; x <= box.right + 60; x++) if (hit(button, x, mid)) xs.push(x); return xs; };
+        const left = columns(buttons[0], boxes[0]), right = columns(buttons[1], boxes[1]);
+        return Math.max(...left) < Math.min(...right);
+      })() : null,
       nameToDescription: Math.round(textTop(second.querySelector<HTMLElement>('.gg-list-row-subtitle')!) - textTop(first.querySelector<HTMLElement>('.nfp-name')!)),
       baselineDelta: Math.round((baselineOf(trailing) - baselineOf(second.querySelector<HTMLElement>('.gg-list-row-subtitle')!)) * 10) / 10,
     };
@@ -449,7 +466,8 @@ it('gives the three kinds of request one row shape on the phone', async () => {
     expect(Math.abs(shape.baselineDelta)).toBeLessThanOrEqual(0.5);
   }
   for (const shape of shapes.filter((shape) => shape.buttons)) {
-    expect([shape.wordGap, shape.wordEdgeVsTime, shape.tap]).toEqual([16, 0, [true, true]]);
+    expect([shape.wordGap, shape.wordEdgeVsTime, shape.tap, shape.apart]).toEqual([16, 0, [[true, 37], [true, 37]], true]);
+    expect(shape.elsewhere).toEqual(['row', 'row', 'row', 'row', 'row', 'row', 'not a button']);
     expect(shape.height).toBeLessThan(44);
   }
   expect([...document.querySelectorAll('.nfp-reqactions')].map((actions) => actions.textContent)).toEqual(['IgnoreAccept', 'DeclineAccept', 'DeclineAccept']);
