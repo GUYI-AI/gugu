@@ -206,7 +206,9 @@ export function PhonePartnersPage({
             <div className="gg-partners-scroll" data-phone-nav-clearance="">
               {section ? (
                 <div className="gg-partners-list">
-                  <AgentFamilies forest={buildAgentForest(section.agents, parents)} selectedId={null} onSelect={openAgent} menuFor={noAgentMenu} />
+                  <div className="gg-partners-families">
+                    <AgentFamilies forest={buildAgentForest(section.agents, parents)} selectedId={null} onSelect={openAgent} menuFor={noAgentMenu} />
+                  </div>
                   {section.groups.length ? <SectionLabel>{sectionTitle(ct('common.groups'), section.groups.length)}</SectionLabel> : null}
                   {section.groups.map(room => <RoomRow key={room.id} room={room} open={onOpenGroupChat} />)}
                 </div>

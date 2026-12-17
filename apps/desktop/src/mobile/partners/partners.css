@@ -144,7 +144,8 @@
   background: var(--muted);
   padding-inline: 12px;
 }
-[data-phone-shell] .gg-partner-page .gg-list-row .gg-list-row-title {
+/* A device page's agent names are phone row names too (白石 12-17). */
+[data-phone-shell] .gg-partner-page :is(.gg-list-row .gg-list-row-title, .gg-partners-families [data-agent-name]) {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
   font-weight: 500;
@@ -282,3 +283,7 @@
   line-height: var(--phone-name-line);
   letter-spacing: -0.025em;
 }
+
+/* A device page's agents (the desktop's AgentFamilies) start on the list's 16 px line, where its groups' label and
+   avatars start (白石 12-17): the family row's own 8 px inset is taken back here, on the phone only. */
+.gg-partners .gg-partners-families { margin-inline-start: -8px; }
