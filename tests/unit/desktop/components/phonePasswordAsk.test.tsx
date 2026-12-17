@@ -21,7 +21,8 @@ async function phoneCard(respond: (input: SettlementResponse) => Promise<never>)
   const root = createRoot(host)
   const Card = () => {
     const approval = useSettlementApproval({ settlements: { [item.itemId]: item }, sessionId: null, runtime: 'acp', mobile: true, respond, restoreNote: () => {} })!
-    return <ApprovalCard mobile request={approval.request} onResolve={(id, note) => approval.resolve(id, note)} />
+    // As the phone composer passes it (SessionConversation.tsx): stop only where the approval keeps it.
+    return <ApprovalCard mobile request={approval.request} onResolve={(id, note) => approval.resolve(id, note)} onStop={approval.stoppable ? () => {} : undefined} />
   }
   await act(async () => root.render(<MessageProvider locale="en-US" translate={key => key}><Card /></MessageProvider>))
   return { host, unmount: () => act(() => root.unmount()) }
@@ -44,6 +45,7 @@ describe('a password request on the phone, until it draws the password card', ()
         expect(host.textContent).toContain(onComputer)
         const buttons = [...host.querySelectorAll<HTMLButtonElement>('[data-approval="option"]')]
         expect(buttons.map(button => button.textContent)).toEqual([refuse])
+        expect([...host.querySelectorAll('button')].map(button => button.textContent)).toEqual([refuse])
         await act(async () => buttons[0]!.click())
         await unmount()
       }

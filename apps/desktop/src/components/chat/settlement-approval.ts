@@ -42,7 +42,9 @@ export function useSettlementApproval({ sessionId, settlements, runtime, mobile,
   harness?: string
   restoreNote: (note: string) => void
   respond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>
-}): { request: ComposerPermissionRequest; queueCount: number; resolve: (optionId: string, note?: string) => Promise<unknown> } | null {
+}): { request: ComposerPermissionRequest; queueCount: number; resolve: (optionId: string, note?: string) => Promise<unknown>
+  /** Whether 「停止生成」 sits beside it: not for a password request, whose 「拒绝」 turns down that request only. */
+  stoppable: boolean } | null {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const approvals = answerableApprovals(settlements, runtime, mobile)
@@ -80,5 +82,5 @@ export function useSettlementApproval({ sessionId, settlements, runtime, mobile,
       failed(error)
     })
   }
-  return { request, queueCount: approvals.length, resolve }
+  return { request, queueCount: approvals.length, resolve, stoppable: !password }
 }
