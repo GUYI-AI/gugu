@@ -5,6 +5,8 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import { bindMembers } from '../../../../../../../tests/support/rosterCells';
 import { i18n, LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n';
 import type { ContactGroupChat, ContactUser, ContactWithProfile, FriendRequest, PublicGroupInviteGroup } from '@gugu/core/shared/types/contacts';
+import type { Device } from '@gugu/core/shared/types/chat';
+import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext';
 import { CameraPermissionSheet } from '@/components/CameraPermissionSheet';
 import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition';
 import '@/mobile/phone-shell.css';
@@ -329,4 +331,26 @@ it('lists my agents as one row per device and opens that device on its own page'
   await until('the device page opens again', () => !!document.querySelector('[data-partner-page=device] [data-testid=agent-families]'));
   await draw([]);
   await until('the emptied device page goes back', () => !document.querySelector('[data-partner-page=device]'));
+});
+
+// A device that is not connected says so beside its count on the phone (Offline); a connected one says nothing.
+it('marks an offline device row on Partners and leaves an online one unmarked', async () => {
+  await preparePhone();
+  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
+  const device = (device_id: string, is_online: boolean): Device => ({ device_id, label: device_id, hostname: device_id, platform: 'linux', status: is_online ? 'online' : 'offline', last_seen_at: '2026-12-17T00:00:00Z', is_online, capabilities: {} as Device['capabilities'] });
+  const agent = (id: string, device_id: string): ContactWithProfile => ({
+    id, type: 'agent', owner_user_id: user.id, gugu_number: 100200, display_name: id, avatar: null, created_at: '2026-12-05T00:00:00Z',
+    agent_public: false, desired_status: 'online', bio: null, device_id, project_path: null,
+  });
+  const devices: DevicesContextValue = { devices: [device('aibox', true), device('thinkpad', false)], loading: false, error: null, refresh: async () => {}, rename: async () => {}, remove: async () => {}, listBoundAgents: async () => [] };
+  await renderWithAppProviders(harness, <LocalizationProvider><DevicesContext.Provider value={devices}><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
+    <PhonePartnersPage user={user} active onPushedChange={() => {}} />
+  </div></DevicesContext.Provider></LocalizationProvider>, {
+    auth: user, contacts: { contacts: [agent('agent-on', 'aibox'), agent('agent-off', 'thinkpad')], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready' },
+  });
+  const row = (key: string) => document.querySelector(`[data-testid=phone-partners] [data-testid=contacts-section-nav][data-section-key="${key}"]`);
+  await until('both device rows render', () => !!row('aibox') && !!row('thinkpad'));
+  const offline = i18n.t('contacts:panel.deviceOffline');
+  expect(row('thinkpad')!.querySelector('.gg-list-row-meta')!.textContent).toBe(`${offline}1`);
+  expect(row('aibox')!.querySelector('.gg-list-row-meta')!.textContent).toBe('1');
 });
