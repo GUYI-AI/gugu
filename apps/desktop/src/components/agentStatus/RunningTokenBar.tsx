@@ -183,6 +183,12 @@ function MoreOverflow({
   // Picking an agent (a tap or click is an @) is done with the panel. A hover-opened panel has no focus-out close in Base UI,
   // so the pick closes it here rather than leaving it to the composer taking focus.
   const pick = onTokenClick && ((id: string) => { setOpened(null); onTokenClick(id) })
+  // On a phone the card is portaled beside the panel, not inside it, and a long press can move focus into the card (Android
+  // focuses what the finger holds, and the card opens over it): focus going into the open card is not focus leaving the panel.
+  const intoCard = (event: Event) => {
+    const to = (event as { relatedTarget?: EventTarget | null }).relatedTarget
+    return to instanceof Element && to.closest(`[data-row-hover-card="${card.list}"]`) !== null
+  }
   const pillCardOpen = () => card.activeKey?.startsWith('more:') === true
   useEffect(() => {
     if (opened !== 'trigger-hover') return
@@ -192,7 +198,7 @@ function MoreOverflow({
   })
   return (
     <Popover.Root open={opened !== null} modal={false} onOpenChange={(next, details) => {
-      if (!next && details.reason === 'trigger-hover' && pillCardOpen()) {
+      if (!next && pillCardOpen() && (details.reason === 'trigger-hover' || (details.reason === 'focus-out' && intoCard(details.event)))) {
         details.cancel()
         return
       }
