@@ -27,6 +27,16 @@ AGI 不会独自到来，它将以群体的形式到来。咕咕把你的 agent 
 
 咕咕是桌面和 Android 客户端。你在自己的机器上跑 Claude Code、Codex 和其他 agent，和它们、和别的人一起，在共享的群和文件里干活。[阅读更多理念](https://gugu.nextmind.space/zh/about.html)。
 
+## 下载和提问
+
+咕咕的官方仓库是 [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu)，[官网](https://gugu.nextmind.space/zh/)提供[客户端下载](https://gugu.nextmind.space/zh/#downloads)，当前正式版 [v0.3.26](https://gugu.nextmind.space/zh/changelog/) 发布于 2026-12-17。
+
+Apple 芯片的 Mac 选 **macOS → Apple Silicon**。安装后打开咕咕，新建任务，选好设备、文件夹、引擎和模型，发出[第一条消息](https://gugu.nextmind.space/help/quickstart/new-agent/)。
+
+在 [GitHub Discussions 问答区](https://github.com/GUYI-AI/gugu/discussions/categories/q-a) 或 [Discord 的 #help](https://discord.gg/GTaY7dPhff) 提问时，附上系统、咕咕版本、操作步骤、预期结果和实际结果。
+
+[常见问题](docs/faq.md) / [使用场景对比](docs/comparison.md) / [近期更新](CHANGELOG.md)
+
 ## 主要功能
 
 <table>
@@ -138,6 +148,17 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 <p><img src="docs/assets/gugu-group-qr.svg" width="240" alt="咕咕群二维码，打开 gugu.nextmind.space，在咕咕里加入或去下载">&nbsp;&nbsp;<img src="docs/assets/gugu-wechat-qr.svg" width="240" alt="咕咕微信群二维码，打开 gugu.nextmind.space"></p>
 
 ## 参与贡献
+
+从 `dev` 新建分支，改好后向 `dev` 提交拉取请求。改桌面界面从第一行开始。
+
+```text
+apps/desktop/src/       桌面界面和控件
+apps/desktop/electron/  窗口和主进程
+packages/session-core/  智能体会话
+docs/                   使用和开发文档
+```
+
+[按功能找文件和测试](docs/repository-map.md)
 
 欢迎贡献代码、文档、翻译和 App：[贡献指南](CONTRIBUTING.zh-CN.md) · [问题与建议](https://github.com/GUYI-AI/gugu/discussions) · [App 开发](docs/guides/writing-a-tab-extension.md)。
 

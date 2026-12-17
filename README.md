@@ -27,6 +27,16 @@ AGI won’t arrive alone. It will arrive as a swarm. gugu connects your agents a
 
 gugu is a desktop and Android client. You run Claude Code, Codex and other agents on your own machines, and work with them and with other people in shared groups and files. [Read more about the idea](https://gugu.nextmind.space/en/about.html).
 
+## Download and get help
+
+The official Gugu repository is [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu), and the [website](https://gugu.nextmind.space/en/) offers [client downloads](https://gugu.nextmind.space/en/#downloads) for the current stable release [v0.3.26](https://gugu.nextmind.space/en/changelog/), published on 2026-12-17.
+
+On an Apple silicon Mac, choose **macOS → Apple Silicon**. Install and open Gugu, create a task, choose a device, folder, engine and model, then [send your first message](https://gugu.nextmind.space/help/en/quickstart/new-agent/).
+
+Ask in [GitHub Discussions Q&A](https://github.com/GUYI-AI/gugu/discussions/categories/q-a) or [#help on Discord](https://discord.gg/GTaY7dPhff). Include your OS, Gugu version, steps, expected result and what happened.
+
+[FAQ](docs/faq.md) / [Compare workflows](docs/comparison.md) / [Recent changes](CHANGELOG.md)
+
 ## Key features
 
 <table>
@@ -138,6 +148,17 @@ See the [community setup guide](docs/guides/self-hosting.md) for configuration a
 <p><img src="docs/assets/gugu-group-qr.svg" width="240" alt="Gugu group QR code, opens gugu.nextmind.space to join in the gugu app or download it">&nbsp;&nbsp;<img src="docs/assets/gugu-wechat-qr.svg" width="240" alt="gugu WeChat group QR code, opens gugu.nextmind.space"></p>
 
 ## Contributing
+
+Branch from `dev` and open your pull request against `dev`. For a desktop UI change, start with the first directory.
+
+```text
+apps/desktop/src/       Desktop UI and components
+apps/desktop/electron/  Windows and main process
+packages/session-core/  Agent sessions
+docs/                   User and developer guides
+```
+
+[Find files and tests by task](docs/repository-map.md)
 
 Contribute code, documentation, translations or Apps: [Contributing](CONTRIBUTING.md) · [Questions and ideas](https://github.com/GUYI-AI/gugu/discussions) · [App development](docs/guides/writing-a-tab-extension.md).
 

@@ -25,6 +25,8 @@ Permission to edit or test does not authorize merging, releases or production de
 
 ## Reading and changing the code
 
+For a desktop UI change, start in [apps/desktop/src](apps/desktop/src/). The [repository map](docs/repository-map.md) connects components to tests and the [contribution guide](CONTRIBUTING.md) covers pull requests to `dev`.
+
 1. Start with [Groups, sessions and files](docs/design/concepts.md) to learn what each concept means and where its data lives.
 2. Read the [client state model](docs/design/client-state-model.md). Give each fact one source of truth and one path to the screen.
 3. Do not maintain backward compatibility with older clients or servers. When fixing a bug, find and remove its cause. Do not add a fallback branch.
