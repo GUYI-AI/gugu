@@ -80,19 +80,23 @@ final class GuguIOSBackendStore {
             try work(&value); rows[id] = value; state[collection] = rows
         }
     }
-    /// The bell's feed, as the desktop activity journal's `agent.status` error / needs_user rows (activity/journal.ts
-    /// `attention`): one row each time an agent goes into an error or a wait, appended and never rewritten. `seq` is given
-    /// when it happens, from a counter kept apart from the rows: pruning never sends it back.
-    func recordAttention(agentId: String) throws {
+    /// The one way an agent goes into an error or a wait. It is unread until seen again (`agentStatusSeen`, as the Android
+    /// and desktop hosts write it), and one row is appended to the bell's feed, as the desktop activity journal's
+    /// `agent.status` error / needs_user rows (activity/journal.ts `attention`). Rows are never rewritten. `seq` is given when
+    /// it happens, from a counter kept apart from the rows: pruning never sends it back. An archived agent is left as it is.
+    func enterAttention(agentId: String, status: String, _ change: (inout [String: Any]) -> Void = { _ in }) throws {
+        guard ["error", "needs_user"].contains(status) else { throw Self.failure("invalid_args", "Attention is an error or a wait") }
         try transaction { state in
-            guard let agent = (state["agents"] as? [String: [String: Any]])?[agentId], let status = agent["status"] as? String,
-                  ["error", "needs_user"].contains(status), let session = agent["sessionId"] as? String else { return }
+            var agents = state["agents"] as? [String: [String: Any]] ?? [:]
+            guard var agent = agents[agentId] else { throw Self.failure("record_unreadable", "Durable operation does not exist") }
+            guard agent["status"] as? String != "archived" else { return }
+            guard let session = agent["sessionId"] as? String else { throw Self.failure("record_unreadable", "Agent has no session") }
+            agent["status"] = status; agent["agentStatusSeen"] = 0; change(&agent); agents[agentId] = agent; state["agents"] = agents
             let now = Int(Date().timeIntervalSince1970 * 1000), seq = (state["attentionSeq"] as? Int ?? 0) + 1
             let kept = (state["attention"] as? [[String: Any]] ?? []).filter { ($0["at"] as? Int ?? 0) >= now - Self.attentionKeepMs }
             state["attentionSeq"] = seq
             state["attention"] = kept + [["event_id": UUID().uuidString.lowercased(), "seq": seq, "at": now, "session_id": session,
-                                          "status": status, "detail": status == "needs_user" ? "question" : NSNull(),
-                                          "unseen": agent["agentStatusSeen"] as? Int != 1]]
+                                          "status": status, "detail": status == "needs_user" ? "question" : NSNull(), "unseen": true]]
         }
     }
     /// `sessions.attentionEvents(after)`: the page after `after` (nil: the last 7 days), with each session's name and agent now.

@@ -6,15 +6,16 @@ const KEEP_MS = 7 * 24 * 60 * 60 * 1000
 const PAGE = 200
 
 /**
- * This phone's attention log, the desktop activity journal's `agent.status` error / needs_user rows (activity/journal.ts
- * `attention`): appended when an agent goes into a failure or a wait, never rewritten. `seq` is given when it happens, so a
- * cursor never skips an event written later for an earlier job.
+ * The one way a phone agent goes into a failure or a wait: it is unread until seen, and one row is appended to this phone's
+ * attention log, the desktop activity journal's `agent.status` error / needs_user rows (activity/journal.ts `attention`).
+ * Rows are never rewritten. `seq` is given when it happens, so a cursor never skips an event written later for an earlier job.
  */
-export function recordAttention(store, agent, status, detail) {
+export function enterAttention(state, agent, status) {
   const at = Date.now()
-  store.state.attentionSeq = (store.state.attentionSeq ?? 0) + 1
-  store.state.attention = [...(store.state.attention ?? []).filter(event => event.at >= at - KEEP_MS),
-    { event_id: randomUUID(), seq: store.state.attentionSeq, at, session_id: agent.sessionId, status, detail, unseen: agent.agentStatusSeen !== 1 }]
+  agent.status = status; agent.agentStatusSeen = 0
+  state.attentionSeq = (state.attentionSeq ?? 0) + 1
+  state.attention = [...(state.attention ?? []).filter(event => event.at >= at - KEEP_MS),
+    { event_id: randomUUID(), seq: state.attentionSeq, at, session_id: agent.sessionId, status, detail: status === 'needs_user' ? 'question' : null, unseen: true }]
 }
 
 /** `sessions.attentionEvents(after)`: the page after `after` (null: the last 7 days), with each session's name and agent now. */
