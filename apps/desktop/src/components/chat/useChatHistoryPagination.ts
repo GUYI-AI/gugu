@@ -103,7 +103,7 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, shown, s
       // A failed fill may be asked again from the same cursor once the rows change.
       void request().catch((error: unknown) => { cancel(); if (underfilled) asked.current = null; if (onError) onError(error); else throw error })
     }
-  }, [enabled, shown, resetKey, cursor, scrollerRef, nothingDrawn, readBackError, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
+  }, [enabled, shown, resetKey, cursor, scrollerRef, scrollerGeneration, nothingDrawn, readBackError, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
   // The edge check waits for the paint; a re-render in between must not cancel it (see useConversationScrollMemory).
   const requestAtEdgeRef = useRef(requestAtEdge)
   requestAtEdgeRef.current = requestAtEdge
