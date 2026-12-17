@@ -280,8 +280,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     mobile && surfaceVisible && tabs.chatUp,
     authStatus === 'authenticated' ? user?.id ?? null : null)
 
-  const originCard = topicOrigin && <PhoneTopicOrigin origin={topicOrigin} />
-
   const tourChatId = !mobile && blockHost && surfaceVisible && isGroupChat ? activeChatId : null
   const { composerGroupMembers, tourMembers } = useChatAreaRosters({ activeChat, snapshot: groupCollabSnapshot, identitiesById, tourChatId })
   // One presence subscription per agent drives headers, roster and profile cards.
@@ -542,7 +540,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages || readingBack ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages || readingBack ? <AwaitingNetwork>{t('chatArea.loadingMessages')}</AwaitingNetwork> : null}</div>
         ) : (
           <ChatAreaEmptyMessages viewportRef={emptyMessageViewport} mobile={mobile}
-            groupChatId={isGroupChat ? activeChat.id : null} origin={originCard} />
+            groupChatId={isGroupChat ? activeChat.id : null} origin={topicOrigin && <PhoneTopicOrigin origin={topicOrigin} />} />
         )
       )}
 
@@ -555,7 +553,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           scrollerRef={setScrollerRef}
           rows={chatListRows}
           rowProps={rowProps}
-          header={originCard}
+          header={topicOrigin && <PhoneTopicOrigin origin={topicOrigin} />}
           initialTopMostItemIndex={openLocation()}
           followTail={followTail} mentions={mentions} unreadAbove={unreadEntry ? { messageId: unreadEntry.locator.message_id, messageSeq: unreadEntry.locator.message_seq, calls: unreadEntry.calls, onSeen: unreadEntry.consume, onDismiss: dismissUnread, onJump: () => void jumpToUnreadEntry(scrollerRef.current).catch(onHistoryError) } : null}
           onAtBottomChange={onAtBottomChange}
