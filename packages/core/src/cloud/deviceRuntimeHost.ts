@@ -130,7 +130,7 @@ export interface DeviceRuntimeHostOptions {
   ownerWorkAllowed?: (ownerId: string) => Promise<boolean>
   makeIdentityClient: (accessToken: string) => DeviceRuntimeIdentityClient
   nowIso?: () => string
-  capabilities?: DeviceCapabilitiesSource
+  capabilities: DeviceCapabilitiesSource
   /** 会话状态摘要（离线时手机读它）。缺省 = 这台机器不报摘要。 */
   sessionDigest?: DeviceSessionDigestSource
   /** #7199 这台设备能被调用的动作清单(随心跳登记)。缺省 = 不登记。 */

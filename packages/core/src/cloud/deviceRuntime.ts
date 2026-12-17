@@ -96,7 +96,15 @@ export interface DeviceHeartbeatTableClient extends DeviceRegistrationClient {
   rpc(...args: Parameters<DeviceRegistrationClient['rpc']>): ReturnType<DeviceRegistrationClient['rpc']>
 }
 
+/** One agent the device can run: its plugin id (the name the device publishes) and the executables that mean it is installed. */
+export interface DeviceAgentCommand {
+  id: string
+  commands: readonly string[]
+}
+
 export interface DeviceCapabilityProbe {
+  // @@@agents-from-plugins - the plugin table owns which agents exist; the device publishes each one found under its plugin id.
+  agents: readonly DeviceAgentCommand[]
   // Test-only runners must honor the provided signal and terminal-settle the run after abort.
   runner?: CommandRunner
   platform?: () => string
@@ -185,7 +193,7 @@ export interface DeviceHeartbeatOptions {
   deviceKind: DeviceKind
   deviceId?: string
   nowIso?: () => string
-  capabilities?: DeviceCapabilitiesSource
+  capabilities: DeviceCapabilitiesSource
   capabilityTimeoutMs?: number
   sessionDigest?: DeviceSessionDigestSource
   deviceActions?: DeviceActionsSource
@@ -211,7 +219,7 @@ export interface DeviceRuntimeTickInput extends AgentRuntimeBridgeOptions {
   heartbeatClient: DeviceHeartbeatTableClient
   deviceId?: string
   nowIso?: () => string
-  capabilities?: DeviceCapabilitiesSource
+  capabilities: DeviceCapabilitiesSource
   capabilityTimeoutMs?: number
   sessionDigest?: DeviceSessionDigestSource
   deviceActions?: DeviceActionsSource
@@ -298,9 +306,7 @@ const TERMINAL_PROBES: readonly CapabilityProbe[] = [
   { name: 'terminal', target: '/System/Applications/Utilities/Terminal.app', kind: 'exists' }
 ] as const
 
-const RUNTIME_PROBES: readonly CapabilityProbe[] = [
-  { name: 'claude', target: 'claude', kind: 'which' },
-  { name: 'codex', target: 'codex', kind: 'which' },
+const SHELL_RUNTIME_PROBES: readonly CapabilityProbe[] = [
   { name: 'powershell', target: 'pwsh', kind: 'which' },
   { name: 'powershell', target: 'powershell', kind: 'which' }
 ] as const
@@ -656,7 +662,7 @@ async function readLocalDeviceId(path: string): Promise<string | null> {
 }
 
 export async function detectDeviceCapabilities(
-  probe: DeviceCapabilityProbe = {}
+  probe: DeviceCapabilityProbe
 ): Promise<DeviceCapabilities> {
   const timeoutMs = normalizeCapabilityTimeoutMs(probe.timeoutMs)
   const runner = probe.runner ?? createNodeCommandRunner()
@@ -701,9 +707,13 @@ async function detectDeviceCapabilitiesWithin(
     ...(currentPlatform() === 'win32' ? [{ name: 'terminal', target: 'powershell', kind: 'which' } satisfies CapabilityProbe] : []),
     ...TERMINAL_PROBES,
   ]
+  const runtimeProbes: readonly CapabilityProbe[] = [
+    ...probe.agents.flatMap(({ id, commands }) => commands.map((target) => ({ name: id, target, kind: 'which' }) satisfies CapabilityProbe)),
+    ...SHELL_RUNTIME_PROBES,
+  ]
   return {
     terminals: await collectCapabilities(terminalProbes, commandExists, commandSucceeds, pathExists, signal),
-    runtimes: await collectCapabilities(RUNTIME_PROBES, commandExists, commandSucceeds, pathExists, signal),
+    runtimes: await collectCapabilities(runtimeProbes, commandExists, commandSucceeds, pathExists, signal),
     host_runtime_capability: HOST_RUNTIME_CAPABILITY
   }
 }
@@ -740,11 +750,10 @@ async function withCapabilityTimeout<T>(
 }
 
 async function resolveDeviceCapabilities(
-  source: DeviceCapabilitiesSource | undefined,
+  source: DeviceCapabilitiesSource,
   timeoutMs: number | undefined,
 ): Promise<DeviceCapabilities> {
   const normalizedTimeoutMs = normalizeCapabilityTimeoutMs(timeoutMs)
-  if (!source) return await detectDeviceCapabilities({ timeoutMs: normalizedTimeoutMs })
   if (typeof source !== 'function') return source
   return await withCapabilityTimeout(normalizedTimeoutMs, (signal) => source({ signal }))
 }
