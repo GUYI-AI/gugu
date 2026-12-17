@@ -2,6 +2,7 @@ import { act } from 'react';
 import { GroupWebhookDetail, GroupWebhookList } from '@/components/chat/GroupWebhookPages';
 import type { GroupWebhook } from '@/lib/groups/groupWebhooks';
 import type { GroupWebhooksState } from '@/components/chat/useGroupWebhooks';
+import { until } from '../../../../../../../tests/support/awaitCondition';
 import { clickElement, createReactHarness, typeInto } from '../../../../../../../tests/support/testHarness';
 import { expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -30,6 +31,8 @@ it('fits the entire address above the right-aligned copy button only on narrow s
     expect(rect(copy).top).toBeGreaterThanOrEqual(rect(address).bottom);
     expect(rect(copy).right).toBeCloseTo(rect(address).right, 0);
     await page.viewport(1200, 900);
+    // The viewport can already be wide while useMobileShell still renders the phone column.
+    await until('the webhook address switches to a row', () => getComputedStyle(address.parentElement!).flexDirection === 'row');
     expect(rect(copy).left).toBeGreaterThan(rect(address).right);
   } finally {
     harness.cleanup();
