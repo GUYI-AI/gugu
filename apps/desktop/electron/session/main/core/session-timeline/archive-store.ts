@@ -8,6 +8,7 @@
  */
 import { lstat, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { app } from 'electron';
 
 import { FOLD_CHECKPOINT_VERSION } from '@gugu/session-core/session-record';
 
@@ -18,22 +19,13 @@ import { SESSION_ARCHIVE_DIR } from '../../../../../shared/session-layout';
 /** 存档目录名。放在这个账号的会话数据目录下（session-data-dir.ts），与用户的项目目录无关。 */
 const DIRECTORY_NAME = SESSION_ARCHIVE_DIR;
 
-let rootDir: string | null = null;
-let resolved = false;
-
 /**
- * 存档目录。取不到就返回 null —— **不存档只是慢，不是错**，所以这里不 throw：
- * 一个拿不到 userData 的环境（单测、无头工具）照样应该能打开会话。
+ * 存档目录。只有一种情况取不到：这个进程里没有 Electron 的 app（node 单测、无头工具），这时返回 null——不存档只是慢，不是错。
+ * 其余任何失败（目录锁、userData 被拒）都照抛：吞掉它就是把存档静默关掉。
  */
 function root(): string | null {
-  if (resolved) return rootDir;
-  resolved = true;
-  try {
-    rootDir = join(sessionDataDir(), DIRECTORY_NAME);
-  } catch {
-    rootDir = null;
-  }
-  return rootDir;
+  if (!app?.getPath) return null;
+  return join(sessionDataDir(), DIRECTORY_NAME);
 }
 
 function folderFor(sessionId: string): string | null {

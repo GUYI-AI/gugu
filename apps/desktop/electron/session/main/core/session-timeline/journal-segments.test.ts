@@ -1,4 +1,4 @@
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -14,7 +14,7 @@ vi.mock('../sessions/native-prompt-receipts', () => ({ keepNativePromptReceipts:
 vi.mock('../sessions/session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 vi.mock('./locate', async (original) => ({ ...await original<typeof import('./locate')>(), sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { journalCommittedTurn, journalLocator, journalRecords, ensureJournal } = await import('../sessions/session-journal');
+const { journalCommittedTurn, journalLocator, ensureJournal } = await import('../sessions/session-journal');
 const { openFold } = await import('./fold');
 const { rename, unlink } = await import('node:fs/promises');
 
@@ -58,15 +58,15 @@ async function session() {
     return [...stored, ...fold.tail()].map((one) => one.items.map((item) => item.kind === 'message' ? item.text : `${item.kind}:${(item as { detail?: string }).detail ?? ''}`.slice(0, 40)));
   };
   const drawn = async () => {
-    const opened = await openFold({ ...request, records: await journalRecords('S') } as never, { live: false });
+    const opened = await openFold(request as never, { live: false });
     try { return await said(opened.fold); } finally { opened.fold.dispose(); }
   };
-  const live = async () => openFold({ ...request, records: await journalRecords('S') } as never, { live: true });
+  const live = async () => openFold(request as never, { live: true });
   // A notification the agent sent its owner while turn `n` ran: no record, committed at once.
   const notify = (n: number) => journalCommittedTurn({ sessionId: 'S', source: 'live', turn: {
     id: `owner-notify:r${n}`, seq: 0, initiator: 'agent', trigger: { kind: 'agent' }, startedAt: at(n * 10 + 3), endedAt: at(n * 10 + 3), outcome: { kind: 'done' },
     items: [{ kind: 'message', id: `owner-notify:r${n}:message:r${n}`, seq: 0, role: 'assistant', text: `sent in ${n}`, at: at(n * 10 + 3) }] } as TranscriptTurn });
-  return { rollouts, commit, drawn, live, said, notify };
+  return { rollouts, commit, drawn, live, said, notify, request };
 }
 
 it('a session of two records draws each record\'s turns from it, in order', async () => {
@@ -133,6 +133,68 @@ it('a new record while open goes on after the first record\'s turns without read
   } finally { opened.fold.dispose(); }
   // Reopened from its checkpoint: the second record, after the first's stored turns.
   expect(await drawn()).toEqual([['q1', 'a1'], ['q2', 'a2'], ['q3', 'a3'], ['q4', 'a4'], ['q5', 'a5']]);
+});
+
+it('a record whose last turn has no end yet when the next record is named settles it, and the fold goes on', async () => {
+  const { rollouts, commit, live, said } = await session();
+  // The first record's second turn: its question written, then the agent restarted before it replied or ended the turn.
+  await appendFile(rollouts[0]!, lines(1) + lines(2).split('\n').slice(0, 2).join('\n') + '\n');
+  await commit(0, turn(1));
+  await commit(0, turn(2));
+  const opened = await live();
+  try {
+    await opened.fold.catchUp();
+    await appendFile(rollouts[1]!, lines(3));
+    await commit(1, turn(3));
+    for (let tries = 0; tries < 10 && opened.fold.segmentSrc !== 1; tries += 1) { await opened.fold.catchUp(); await new Promise((resolve) => setTimeout(resolve, 50)); }
+    expect(opened.fold.segmentSrc).toBe(1);
+    // Its reply is not in the record: said so, as for any turn whose record lacks what the journal drew.
+    const turns = await said(opened.fold);
+    expect(turns.map((one) => one[0])).toEqual(['q1', 'q2', 'q3']);
+    expect(turns[1]![1]).toMatch(/^session-notice:transcript file /);
+    expect([turns[0], turns[2]]).toEqual([['q1', 'a1'], ['q3', 'a3']]);
+  } finally { opened.fold.dispose(); }
+});
+
+// A record's `source` line is written before the first turn that names it: a checkpoint can fall between the two.
+it('a checkpoint written between a record\'s source line and its first turn goes on to that record when the turn comes', async () => {
+  const { rollouts, commit, live, drawn } = await session();
+  for (const n of [1, 2]) { await appendFile(rollouts[0]!, lines(n)); await commit(0, turn(n)); }
+  const file = join(journalLocator('S').roots[0]!, 'S.v2.jsonl');
+  const before = await readFile(file, 'utf8');
+  await appendFile(rollouts[1]!, lines(3));
+  await commit(1, turn(3));
+  const [sourceLine, turnLine] = (await readFile(file, 'utf8')).slice(before.length).trimEnd().split('\n');
+  expect([sourceLine!.startsWith('{"k":"source"'), turnLine!.startsWith('{"k":"turn"')]).toEqual([true, true]);
+  await writeFile(file, before);
+  const opened = await live();
+  try {
+    await opened.fold.catchUp();
+    await appendFile(file, sourceLine + '\n');
+    await opened.fold.catchUp();
+    // Checkpointed on the first record, past the second's source line.
+    expect(opened.fold.segmentSrc).toBe(0);
+    expect(await opened.write()).toBeNull();
+  } finally { opened.fold.dispose(); }
+  await appendFile(file, turnLine + '\n');
+  expect(await drawn()).toEqual([['q1', 'a1'], ['q2', 'a2'], ['q3', 'a3']]);
+});
+
+it('a journal turn of a record no source line names fails the fold, never read on as the record before', async () => {
+  const { rollouts, commit, request } = await session();
+  for (const n of [1, 2]) { await appendFile(rollouts[0]!, lines(n)); await commit(0, turn(n)); }
+  const errors: unknown[] = [];
+  const opened = await openFold(request as never, { live: true, onError: (error) => { errors.push(error); } });
+  try {
+    await opened.fold.catchUp();
+    const file = join(journalLocator('S').roots[0]!, 'S.v2.jsonl');
+    const written = await readFile(file, 'utf8');
+    const last = JSON.parse(written.trimEnd().split('\n').at(-1)!) as { src: number };
+    await appendFile(file, written.trimEnd().split('\n').at(-1)!.replace(`"src":${last.src}`, '"src":7').replace(/"key":"[^"]*"/, '"key":"stray"') + '\n');
+    await opened.fold.catchUp();
+    await opened.fold.catchUp();
+    expect(String(errors[0])).toContain('journal turn of record 7: no source line names it');
+  } finally { opened.fold.dispose(); }
 });
 
 it('an earlier record gone from disk does not fail the open: its turns are drawn from the journal, the later record\'s from it', async () => {

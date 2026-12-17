@@ -3,6 +3,7 @@ import {
   createSessionRecordSource,
   emptyRecordSource,
   FOLD_CHECKPOINT_VERSION,
+  journalRecordsIn,
   readRecordImage,
   TurnFold,
   type FoldCheckpoint,
@@ -24,10 +25,8 @@ import { placed, type RecordPlace } from './record-place';
 export type FoldRequest = {
   /** The agent's record, named by the session's row; null: it has none gugu reads, or its journal names it (`place`). */
   locator: SessionRecordLocator | null;
-  /** An ACP session: where its harness keeps records; the journal's `source` lines name its own (`records`). */
+  /** An ACP session: where its harness keeps records; the journal's `source` lines name its own (`@@@record-segments`). */
   place?: RecordPlace;
-  /** With `place`: the records the journal named when this was asked (`journalRecords`, `session-journal.ts`). */
-  records?: readonly JournalRecord[];
   /** Gugu's journal of the session (`session-journal.ts`), folded with the record. */
   journal: SessionRecordLocator | null;
   parentLineage?: readonly RecordLineageNode[];
@@ -161,33 +160,37 @@ export async function openFold(request: FoldRequest, options: {
  * @@@record-segments - the journal names each record the session's turns refer into (its `source` lines). A fold reads
  * one of them, after the earlier ones' turns, already stored: each earlier one is folded whole once, here, and a later
  * one's turn ends the one read (`nextRecord`). None is read again; a checkpoint says which one it was reading.
- * The records are the request's (`FoldRequest.records`), and those the journal names after (`onRecordNamed`).
+ * The records are the checkpoint's, else the journal's read here (`journalRecordsIn`), and those it names after
+ * (`onRecordNamed`). A turn of a record none names is the fold's failure: never read on as the record before.
  */
 async function recordSegments(request: FoldRequest, checkpoint: FoldCheckpoint | null,
   options: { live: boolean; receipts?: Receipts; readBounds?: ReadBounds }, failed: (error: unknown) => void) {
   const store = createTurnStore(request.turns);
-  const named = new Map((request.records ?? []).map((record) => [record.seq, record]));
+  const known = checkpoint ? checkpoint.records ?? [] : request.place && request.journal ? await journalRecordsIn(request.journal) : [];
+  const named = new Map(known.map((record) => [record.seq, record]));
   const records = () => [...named.values()].sort((a, b) => a.seq - b.seq);
   const segment = checkpoint ? checkpoint.segment : await foldEarlier(request, records(), store, options);
   const reading = segment ? segmentRequest(request, segment, null) : request;
   let sources = foldSources(reading, options.live, options.readBounds);
   let fold: TurnFold | null = null;
   let switching: Promise<void> | null = null;
-  const onNextRecord = () => {
-    switching ??= (async () => {
-      const from = fold!.segmentSrc ?? -1;
-      const list = records();
-      for (const index of list.keys()) {
-        if (list[index]!.seq <= from) continue;
+  let wanted = -1;
+  // One loop for every record a read goes on to, however many it names: a catch-up waits for all of it.
+  const onNextRecord = (src: number) => {
+    wanted = Math.max(wanted, src);
+    return switching ??= (async () => {
+      for (let list = records(), index = list.findIndex((one) => one.seq > (fold!.segmentSrc ?? -1)); (fold!.segmentSrc ?? -1) < wanted;
+        list = records(), index = list.findIndex((one) => one.seq > (fold!.segmentSrc ?? -1))) {
+        if (index < 0 || list[index]!.seq > wanted) throw new Error(`journal turn of record ${wanted}: no source line names it`);
         const one = segmentOf(list, index);
         sources = foldSources(segmentRequest(request, one, null), options.live, options.readBounds);
         await fold!.nextRecord(one, sources());
       }
     })().catch(failed).finally(() => { switching = null; });
   };
-  const deps: Pick<TurnFoldDeps, 'segment' | 'onNextRecord' | 'onRecordNamed'> = {
+  const deps: Pick<TurnFoldDeps, 'segment' | 'onNextRecord' | 'onRecordNamed' | 'records'> = {
     ...(segment ? { segment } : {}),
-    ...(request.place ? { onNextRecord, onRecordNamed: (record: JournalRecord) => { named.set(record.seq, record); } } : {}),
+    ...(request.place ? { onNextRecord, onRecordNamed: (record: JournalRecord) => { named.set(record.seq, record); }, records } : {}),
   };
   return { request: reading, store, deps, sources: () => sources(), reads: (one: TurnFold) => { fold = one; } };
 }

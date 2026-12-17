@@ -3,7 +3,7 @@ import { basename, dirname, join } from 'node:path';
 
 import { withoutRetiredNotices } from '../../acp/models/turns/session-notice';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
-import type { RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
+import type { JournalRecord, RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
 import { isFile } from './find-file';
 import { decodeJournalTurn, type JournalV2Line } from '../journal-v2';
 import { createJsonlTailSource } from './jsonl-tail-source';
@@ -93,6 +93,24 @@ function committedEntry(id: string, at: number, turn: TranscriptTurn, src?: numb
 export async function readJournalPrefix(path: string, size: number, take: LineSink): Promise<void> {
   const reader = new TailReader(path, 0, { onLines: () => {}, onRestart: () => {} }, () => {});
   try { await reader.readPrefix(size, take); } finally { reader.stop(); }
+}
+
+/**
+ * The records a journal names (its `source` lines), in their order: read in the fold process, once, by a fold with no
+ * checkpoint (a checkpoint keeps them, `FoldCheckpoint.records`). Only a v2 file names records.
+ */
+export async function journalRecordsIn(locator: SessionRecordLocator): Promise<JournalRecord[]> {
+  const path = await resolveJournal(locator);
+  const named = new Map<number, JournalRecord>();
+  if (!path.endsWith('.v2.jsonl') || !(await isFile(path))) return [];
+  await readJournalPrefix(path, (await stat(path)).size, (lines) => {
+    for (const raw of lines) {
+      // A path learned later is that seq's line again: the last one says it.
+      const record = raw.startsWith('{"k":"source"') ? decodeV2(JSON.parse(raw) as JournalV2Line)?.[0]?.record : undefined;
+      if (record) named.set(record.seq, record);
+    }
+  });
+  return [...named.values()].sort((a, b) => a.seq - b.seq);
 }
 
 /** The v2 journal file of a session, beside its v1 file. */

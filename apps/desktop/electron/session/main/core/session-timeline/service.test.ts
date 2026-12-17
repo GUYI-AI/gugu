@@ -155,6 +155,8 @@ vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
   enqueue: state.forkEnqueue,
 }) }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+// No Electron app: the timeline archive is not kept (`archive-store.ts` root), as in any node test.
+vi.mock('electron', () => ({ app: undefined }));
 const openedOutputs = vi.hoisted(() => new Map<string, ({ kind: 'file'; path: string } | { kind: 'page'; url: string })[]>());
 vi.mock('../sessions/session-outputs', () => ({
   sessionOutputs: async (sessionId: string) => openedOutputs.get(sessionId) ?? [],

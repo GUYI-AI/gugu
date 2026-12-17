@@ -85,6 +85,8 @@ export type FoldCheckpoint = {
   readonly recordAbsent?: true;
   /** The record this fold reads, of several the journal names, and the turns of the ones before it (`FoldSegment`). */
   readonly segment?: FoldSegment;
+  /** The records the journal named up to `journalResume` (`TurnFoldDeps.records`): a later turn's goes on from here. */
+  readonly records?: readonly JournalRecord[];
 };
 
 /**
@@ -138,9 +140,11 @@ export type TurnFoldDeps = {
   /** The record of several this fold reads (`FoldSegment`); a checkpoint's own is read on instead. */
   segment?: FoldSegment;
   /** A journal turn of a later record than this fold's (`FoldSegment.src`; any, reading none) was read: its owner goes on with it (`nextRecord`). */
-  onNextRecord?: (src: number) => void;
+  onNextRecord?: (src: number) => Promise<void>;
   /** A record the journal names, read (its `source` line): the one a later turn's `src` goes on to (`onNextRecord`). */
   onRecordNamed?: (record: JournalRecord) => void;
+  /** The records named so far, kept with the checkpoint (`FoldCheckpoint.records`). */
+  records?: () => readonly JournalRecord[];
   readRecordImage?: (ref: RecordImageRef) => Promise<string | null>;
   onError?: (error: unknown) => void;
   now?: () => number;
@@ -318,6 +322,8 @@ export class TurnFold {
   /** A record nothing more comes for (`fold.ts`): every turn it holds settles, none waiting for a line or a source. */
   async close(): Promise<StoredTurns> {
     this.closed = true;
+    // Its turn still running ends with it: no later line of this record ends it (the journal's own end is drawn over this one).
+    if (this.parser.activeTurn) this.parser.settleTurn({ kind: 'cancelled', reason: 'cancelled' }, this.lastAt ?? this.now());
     this.merged = null;
     this.drain();
     await this.whenWritten();
@@ -329,12 +335,6 @@ export class TurnFold {
    * on are its (read again with its part of the journal), and the fold goes on with it. The earlier record is not read again.
    */
   async nextRecord(next: Omit<FoldSegment, 'base'>, sources: { source: SessionRecordSource; journal: SessionRecordSource | null }): Promise<void> {
-    const going = this.goOn(next, sources);
-    this.switching = going;
-    try { await going; } finally { if (this.switching === going) this.switching = null; }
-  }
-
-  private async goOn(next: Omit<FoldSegment, 'base'>, sources: { source: SessionRecordSource; journal: SessionRecordSource | null }): Promise<void> {
     this.journal = this.journal.filter(({ turn }) => (ranFrom(turn) ?? -Infinity) < (next.from ?? -Infinity));
     this.journalRevision += 1;
     const base = await this.close();
@@ -351,13 +351,21 @@ export class TurnFold {
     this.changed({});
   }
 
+  /** Its owner goes on to the record of `src` (`onNextRecord`); a catch-up waits until it has, every record it goes through. */
+  private goingOn(src: number): void {
+    const going = this.deps.onNextRecord?.(src);
+    if (!going || this.switching === going) return;
+    this.switching = going;
+    void going.finally(() => { if (this.switching === going) this.switching = null; });
+  }
+
   /** Reads both sources as written by now, from the checkpoint when it still holds. */
   async begin(): Promise<void> {
     const checkpoint = this.deps.checkpoint;
     const restored = !!checkpoint && await this.restore(checkpoint);
     await this.read(restored ? checkpoint : undefined);
-    // A source started over while it was first read: the fold is read again whole.
-    while (this.restarting) await this.restarting;
+    // A source started over while it was first read: the fold is read again whole. A later record it read a turn of: gone on to.
+    while (this.restarting || this.switching) await (this.restarting ?? this.switching);
   }
 
   /**
@@ -742,6 +750,7 @@ export class TurnFold {
       journalImages: [...this.journalImages],
       ...(this.recordAbsent ? { recordAbsent: true as const } : {}),
       ...(this.ownSegment ? { segment: this.ownSegment } : {}),
+      ...(this.deps.records ? { records: this.deps.records() } : {}),
     };
   }
 
@@ -873,7 +882,7 @@ export class TurnFold {
       }
       if (entry.record) { this.deps.onRecordNamed?.(entry.record); continue; }
       if (!entry.committed) continue;
-      if (entry.src !== undefined && (this.ownSegment || this.deps.onNextRecord) && entry.src > (this.ownSegment?.src ?? -1)) { this.deps.onNextRecord?.(entry.src); continue; }
+      if (entry.src !== undefined && (this.ownSegment || this.deps.onNextRecord) && entry.src > (this.ownSegment?.src ?? -1)) { this.goingOn(entry.src); continue; }
       this.keepJournal(entry.key, entry.committed, entry.line, entry.imageOrigins);
       changed = true;
     }
