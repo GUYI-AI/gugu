@@ -3,8 +3,8 @@
 // to the screen in front of the person (dialogs, shell, clipboard, its windows, web views, port forwards, previews it
 // serves). This is the one table that says which side answers a request the page pins to this computer: the renderer
 // routes by it (account-process-host-bridge.ts) and the window registers exactly its `window` rows (window-host-boot.ts).
-// The split follows the one another computer already gets (device-session-host.ts `remoteInvokePolicy`). The same table
-// is the page's list of what never leaves this computer for another machine (machine-routing.ts).
+// The same table is the page's list of what never leaves this computer for another machine (machine-routing.ts), and
+// what another computer is refused here (device-session-host.ts `remoteInvokePolicy`).
 import { MACHINE_SHELL_CHANNELS } from './machine-shell-channels';
 export type ChannelSide = 'window' | 'account';
 
@@ -20,7 +20,7 @@ export type NamespaceRoutes = { readonly [Namespace in RoutedNamespace]: Readonl
  */
 export const NAMESPACE_ROUTES = {
   app: {
-    openExternal: W, openFileAccessSettings: W, openPath: W, showItemInFolder: W, readUserFile: W, readUserImageDataUrl: W,
+    openExternal: W, openFileAccessSettings: W, openPath: W, showItemInFolder: W, readUserImageDataUrl: W,
     clipboardWriteText: W, showTerminalContextMenu: W, quit: W, openIn: W, fileHandlers: W, openFileWith: W,
     checkInstalledApps: W, openInMenu: W, listInstalledFonts: W, openSelectDirectoryDialog: W, saveTextFile: W,
     minimizeWindow: W, toggleMaximizeWindow: W, closeWindow: W, isWindowMaximized: W, getAppVersion: W,
