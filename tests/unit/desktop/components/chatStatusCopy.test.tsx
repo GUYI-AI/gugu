@@ -1,24 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { turnFailureMarker } from '@gugu/core/shared/ui/systemNotice'
-import { SystemMessageNotice } from '@/components/chat/SystemMessageNotice'
 import { WebhookTargetsSummary } from '@/components/chat/WebhookTargets'
 import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPanel'
 import { getLocaleSnapshot, i18n, setLocalePreference } from '@/i18n'
 import '@/i18n/registerMessagingCatalog'
-import { createReactHarness, message, renderWithAppProviders } from '../../../support/testHarness'
+import { createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 const previous = getLocaleSnapshot().preference
 let h: ReturnType<typeof createReactHarness>
 beforeEach(() => { h = createReactHarness() })
 afterEach(() => { h.cleanup(); setLocalePreference(previous) })
-
-it.each(['zh-CN', 'en-US'] as const)('%s: an unnamed agent failure is not attributed to the personal assistant', async locale => {
-  setLocalePreference(locale)
-  const row = message({ id: 'failed', content_type: 'system', sender_user_id: 'unlisted', client_message_id: turnFailureMarker('failed', 'network') })
-  await renderWithAppProviders(h, <SystemMessageNotice message={row} />, { contacts: { contacts: [] } })
-  expect(h.container.querySelector('.tfc-name')?.textContent).toBe(locale === 'zh-CN' ? '智能体' : 'Agent')
-})
 
 it.each(['zh-CN', 'en-US'] as const)('%s: the webhook warning identifies recipients instead of a protocol code', async locale => {
   setLocalePreference(locale)

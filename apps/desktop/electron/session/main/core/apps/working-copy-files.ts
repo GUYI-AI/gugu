@@ -123,7 +123,8 @@ export async function listAppFolder(appId: string, place: WorkspacePlace, folder
     const code = listed.error?.code === 'permission_denied' ? 'denied' : listed.error?.code === 'not_found' ? 'not-found' : 'invalid';
     throw new AppFileError(code, listed.error?.message ?? `No folder ${folder} on this computer`);
   }
-  const at = listed.result.path;
+  // The App walks folders by the spelling it went in by (a link stays a link); the listing hands back the canonical one.
+  const at = path.resolve(folder);
   const entries = await Promise.all(listed.result.entries.map(async ({ name }): Promise<AppFileEntry | null> => {
     const absolutePath = path.join(at, name);
     const stat = await fsp.stat(absolutePath).catch(() => null);

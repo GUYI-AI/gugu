@@ -33,7 +33,7 @@ import type { PlatformCallableRoutes } from '@gugu/session-core/agents/plugins'
 import type { GuguCatalogReason } from '@gugu/session-core/session-record/contract'
 import { createLogger } from './lib/logger'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
-import { platformModelsEnabled } from '@gugu/core/cloud/optionalServices'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { withServerClock } from '@gugu/core/shared/serverClock'
 import { modelContextLengths } from '@gugu/session-core/models/context-threshold'
 import { parsePlatformCreditMultipliers, parsePlatformReasoningEfforts, platformDefaultReasoningEffort } from '../src/session/shared/core/agents/platform-model'
@@ -224,7 +224,7 @@ async function invokeModelAccessAs(
   body: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  if (!platformModelsEnabled()) throw new Error('Official model service is not configured')
+  if (!await capabilityOffered('platform_models')) throw new Error('Official model service is not offered by this installation')
   // Model credentials and other cloud requests share the selected egress backend and its connection pool.
   const response = await modelAccessFetch(`${getSupabaseUrl().replace(/\/$/, '')}/functions/v1/model-access`, {
     method: 'POST',
@@ -278,7 +278,7 @@ export async function assertAgentModelSelectionOpen(input: {
 }
 
 export async function listPlatformModels(authProvider: RuntimeAuthProvider): Promise<PlatformModelCatalogItem[]> {
-  if (!platformModelsEnabled()) return []
+  if (!await capabilityOffered('platform_models')) return []
   const payload = await invokeModelAccess(authProvider, { action: 'catalog' }, 'model catalog')
   if (!Array.isArray(payload.models)) throw new Error('model catalog response is malformed')
   return payload.models.flatMap((value) => {

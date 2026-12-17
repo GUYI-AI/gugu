@@ -1,15 +1,15 @@
-# Devices 抽象 + 设备管理面板（设计）
+# 设备与设备管理面板
 
 ## 意图
-把「设备」做成一个**通用抽象 + 设置内管理面板**,让用户能：认清哪台是哪台/哪台是本机、给设备起友好名、增删改查、在 create-agent 时挑设备（含在 Linux 服务器等远程设备上启动 agent）。源于维护者需求：Linux 作服务端(不看它面板、主用 Mac、同账号多设备),create agent 时指定设备。
 
-## 现状（已验证,别重造）
+[核心概念](concepts.md)定义了设备、群和工作目录的关系。设备管理面板让用户识别本机和远端设备、给设备改名、移除设备，并在创建 agent 时选择运行位置。
+
+## 当前实现与目标的差异
+
 - **按设备路由**：创建 agent 时指定[目标设备](../../packages/core/src/cloud/ownedAgent.ts)。设备命令由目标设备[认领并处理](../../packages/core/src/cloud/deviceCommands.ts)。例如从 Mac 发起、在 Linux 运行时，Linux 端需要运行咕咕。
 - **手机也是设备**：[手机设备运行时](../../apps/desktop/src/mobile/phone-device/phoneDeviceRuntime.ts)登记设备行、上报心跳、订阅这台手机的 RPC 频道。动作由手机执行，收发规则与桌面共用。
-- **`Device` 类型已存在**(`packages/core/src/shared/types/chat.ts`)：`device_id / label / hostname / platform / status / last_seen_at / is_online / capabilities{terminals,runtimes,host_runtime_capability}`。`listDevices`(`cloud/devices.ts`)已有。
-- **痛点**：`label` 现在≈OS hostname(丑,如 `macpro12414141`)、不可改、无 rename RPC;create-agent 里的选择器被简化;无设备管理面板;分不清本机;UI 不好看。
-- **本机可识别**：`platform.getLocalDeviceSelfSnapshot().device_id`(`apps/desktop/src/lib/chat.ts:1953`)已可用。
-- **presence 实时已有**：`agentPresenceStore.ts`(`computeDeviceOnline`)、`deviceRpc.ts`(realtime channel)→ 复用,别自建。
+- [设备服务](../../packages/core/src/cloud/devices.ts)已提供列举、改名与移除。[聊天服务](../../apps/desktop/src/lib/chat.ts)读取本机快照并标记当前设备。
+- [设备状态](../../apps/desktop/src/store/devices.tsx)按变更刷新列表，将机器和手机分开提供给界面。设备已登记只说明有这个设备，执行能力仍须按上报内容判定。下文选择器与管理面板的规则是设计目标。
 
 ## 领域模型：Device
 | 字段 | 说明 |
@@ -35,12 +35,13 @@
 6. **能力门控**：按设备上报的能力选择可执行的操作。手机作为动作设备时，能执行哪些动作看 `capabilities.actions`。能否托管某种 agent 另看运行时能力。缺少所需能力时明确报错。
 7. **抽象形态**：**前端更重的 store**(与 `store/chat` 同构),而非轻 hook(presence 一变即 stale)也非纯后端。
 
-## 抽象结构
-- **`apps/desktop/src/store/devices.tsx`**（单一事实源）：`list`(core service) + live online(复用 `agentPresenceStore`) + `isCurrent` + 排序 + `rename/remove` action + `refresh`。面板与 selector **都只订它**。
-- **core service `packages/core/src/cloud/devices.ts`**：已有 `listDevices`,补 `renameDevice(id,label)` / `removeDevice(id,{cascade})` → 对应新增 supabase RPC + RLS(owner-only,`identity` schema)。
-- **共享 `DeviceRow`**：平台图标 + label + 本机 badge + 在线/天数。selector(下拉,仅在线可选)与 panel(管理列表 + 改名/删除)复用。
+## 目标结构与分期
 
-## 分期
+- 设备面板与创建 agent 的选择器只订阅 [devices.tsx](../../apps/desktop/src/store/devices.tsx) 中的设备状态。它负责列表、实时在线状态、本机标记、排序和刷新，提供改名与移除操作。两处共用设备行，显示平台、名称、本机标记、在线状态和离线天数。
+- 设备服务通过 `listDevices`、`renameDevice` 和 `removeDevice` 处理列表、改名、移除和级联选项。后端通过 `identity` 和行级安全策略限定只有所有者可以管理自己的设备。
+
+以下记录设计顺序，当前实现见上文。
+
 - **Phase 1**（本 issue）：store + `renameDevice`/`removeDevice` RPC(a+c 语义)+ 设置「设备」pane(查/改名/删,本机不可删,僵尸天数提示)+ create-agent selector 改用 store(排序/门控/仅在线可选)。
 - **Phase 2**：**rebind**(把已有 agent 迁到另一台设备)→ 引入 orphan→救活;a 的「拦」处多一个「迁走」选项。
 - **前提线**：#1726（Linux 跑 gugu）——已验证跨设备可用,不阻塞本设计。

@@ -64,6 +64,8 @@ export function describeAgentInstallFailure(provider: string, error: DependencyI
         return `无法打开终端运行安装命令 / could not open a terminal: ${error.message}`;
       case 'command-failed':
         return '安装命令出错 / install command failed';
+      case 'release-unavailable':
+        return `下载源还没有 ${error.version} / no source serves ${error.version} yet`;
     }
   })();
   // The installer's own words (mise's error chain); the full output stays in the log.

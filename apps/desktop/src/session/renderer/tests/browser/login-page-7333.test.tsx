@@ -115,6 +115,16 @@ afterAll(() => document.documentElement.removeAttribute('data-theme'));
 
 describe('the login page in the master\'s roles (#7333)', () => {
   for (const theme of ['dark', 'light'] as const) {
+    it(`keeps the brand copy and animation on the same dark surface — ${theme}`, () => {
+      document.documentElement.setAttribute('data-theme', theme);
+      const background = token(theme === 'dark' ? '--page' : '--primary', 'background-color');
+      const foreground = token(theme === 'dark' ? '--fg' : '--primary-fg');
+      for (const selector of ['.gugu-auth-brand', '.gugu-auth-motion']) {
+        expect(css(q(selector)!, 'background-color')).toBe(background);
+        expect(css(q(selector)!, 'color')).toBe(foreground);
+      }
+    });
+
     it(`paints the primary button ink with the inverted foreground — ${theme}`, async () => {
       if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
       const button = submit();

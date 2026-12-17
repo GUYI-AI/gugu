@@ -25,10 +25,9 @@ import { SessionExpiredNotice } from '../components/SessionExpiredNotice'
 import { UpdateBanner } from '../components/UpdateBanner'
 import { WindowControls } from '../components/WindowControls'
 import { MOBILE_TABS, SIDEBAR_TABS, type SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
-import { useTeamSession } from '@/features/team/context'
+import { useTeamAccount, useTeamSession } from '@/features/team/context'
 import { TeamPanelHost } from '@/features/team/TeamPanel'
 import { useTeamNavigation } from '@/features/team/navigation'
-import { hasTeamAccountMarker } from '@/features/team/accountKind'
 import { AgentWatchPage, AgentWatchRoot } from '@/mobile/agent-watch/AgentWatchPage'
 import { PhoneDeviceRoot } from '@/mobile/phone-device/PhoneDeviceRoot'
 import { useAppShowSession } from '@/mobile/agent-watch/useAppShowSession'
@@ -62,7 +61,6 @@ import { useOwnedAgentConversationEntry } from '../hooks/useOwnedAgentConversati
 import { OutboxHost } from '../hooks/useOutboxHost'
 import { SentMessageBodyHost } from '../components/chat/SentMessageBodyHost'
 import { NeedsYouHost } from '../components/needsYou/NeedsYouHost'
-import { AgentFailureSlotHost } from '../components/AgentTurnFailureBar'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { AgentShareHost } from '../components/AgentShareHost'
 import { AgentSettingsHost } from '../components/AgentSettingsHost'
@@ -83,6 +81,7 @@ import { createOptimisticDmChat, createOptimisticGroupChat } from '@gugu/core/sh
 import { UI_EVENTS } from '../lib/uiEvents'
 import { showOnlyUnreadChats } from '../lib/sidebarChatsBridge'
 import { platform } from '../platform'
+import { machineShellIpc } from '../platform/desktopIpc'
 import { SessionModalHost } from '../components/SessionModalHost'
 import { useToast } from '../components/toastContext'
 import { askChat, askChatFile } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
@@ -93,6 +92,7 @@ import { draftWithPills } from '@gugu/session-shared/markdown'
 import { APP_COMPOSE_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_OPEN_WITH_EVENT, type AppComposeDetail, type AppOpenInChatDetail, type AppOpenWithDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { chatSlotKey } from '../lib/shellSlots'
 import { resourceChatIdOf } from '../session/shared/extensions/app-files-core'
+import { OPEN_AGENT_FILE_CHANNEL } from '../session/shared/lib/ipc/shell-port'
 import { getRendererAccessToken } from '../lib/sessionPublication'
 import { CameraPermissionSheet } from '../components/CameraPermissionSheet'
 import { useQrScan } from './mainLayout/useQrScan'
@@ -119,7 +119,6 @@ import { setComposerVerb } from '../lib/composerVerbBridge'
 import { useEmbeddedSessionPage } from './mainLayout/useEmbeddedSessionPage'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { useOpenSettingsSection } from './mainLayout/useOpenSettingsSection'
-import type { RequestsTab } from '@/lib/requestHistory'
 
 const openChatLog = rendererLogger('chat/open-dm')
 
@@ -525,13 +524,11 @@ function useShellContactChatHandlers({
     agentUserId: string,
     path: string,
   ): Promise<void> => {
-    const api = (window as unknown as {
-      electronAPI?: { invoke?: (channel: string, ...args: unknown[]) => Promise<unknown> }
-    }).electronAPI
-    if (!api?.invoke) throw new Error(t('shell.errors.taskBridgeUnavailable'))
+    const api = machineShellIpc()
+    if (!api) throw new Error(t('shell.errors.taskBridgeUnavailable'))
     // The session opens the one way; then its file there.
     if (!(await openLink({ kind: 'session', agentId: agentUserId }))) throw new Error(t('shell.errors.taskBridgeUnavailable'))
-    await api.invoke('sessionpage:open-agent-file', agentUserId, path)
+    await api.invoke(OPEN_AGENT_FILE_CHANNEL, agentUserId, path)
   }, [t])
   return { handleOpenProfileChat, handleReturnToGroup, contactsSwitchToChat, handleOpenGroupChat, contactsOpenGroupChat, slotOpenProfileChat, handleOpenSessionpageAgentFile }
 }
@@ -718,7 +715,7 @@ type ShellView = {
   phoneRootTab: SidebarTab
   watchParentTab: SidebarTab | null
   externalContact: { id: string } | undefined
-  openContactRequests: (tab: RequestsTab) => void
+  openContactRequests: () => void
   setPartnersPushed: SetState<boolean>
   handleSwitchToChat: SwitchToChat
   settingsSection: ActiveSection
@@ -1163,7 +1160,6 @@ function renderMainShell(view: ShellView) {
       {/* 摩擦单 F6: an install is consented to here, over whatever view is on screen. */}
       <AppConsentSheet />
       <NeedsYouHost onOpenContactRequests={openContactRequests} />
-      <AgentFailureSlotHost />
 
       {/* @@@822 frameless 自绘窗口控制(Windows/Linux 右上角 min/max/close);Mac/web 自渲染为 null。
           ⚠️ **必须挂在整棵壳的最后** —— Electron 把 Blink 收集到的 drag / no-drag 矩形按 **DOM 序**
@@ -1286,7 +1282,7 @@ function backFromShellPhoneChat(phoneChatPage: RefObject<PhoneChatPageHandle | n
 }
 
 function usePersonalUsageSync(user: AuthUser, effectsActive: boolean): void {
-  useBackgroundUsageSync(hasTeamAccountMarker(user) ? null : user?.id ?? null, effectsActive)
+  useBackgroundUsageSync(useTeamAccount() ? null : user?.id ?? null, effectsActive)
 }
 
 function usePhoneChatMirroring(mobile: boolean, activeChatId: string | null): void {
@@ -1437,10 +1433,10 @@ function InnerLayout({
     setSettingsSection, mobile, setSettingsPane, setActiveTab, setSettingsModalOpen,
     shellTab, activeChatId, focusComposerForUserEntry,
   }), [setActiveTab, shellTab, activeChatId, focusComposerForUserEntry, mobile])
-  const openContactRequests = useCallback((tab: RequestsTab) => {
+  const openContactRequests = useCallback(() => {
     setExternalContact(undefined)
     shellTab.setChatFrom(null)
-    openScanRoute({ nav: 'new_requests', tab })
+    openScanRoute({ nav: 'new_requests' })
   }, [openScanRoute, shellTab])
   useTeamNavigation(useCallback((section) => {
     if (mobile && team.status === 'ready') openSettingsSection(section === 'usage' ? 'usage' : 'team')

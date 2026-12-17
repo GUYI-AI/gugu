@@ -23,7 +23,7 @@ export class LocalAttachmentStore implements AttachmentStore {
   private loadPromise: Promise<void> | null = null;
   private persistQueue = Promise.resolve();
 
-  constructor(private readonly rootDir: string) {
+  constructor(private readonly rootDir: string, private readonly warn: (message: string, detail: Record<string, unknown>) => void) {
     this.indexPath = join(rootDir, 'index.json');
     this.objectsDir = join(rootDir, 'objects');
   }
@@ -92,7 +92,10 @@ export class LocalAttachmentStore implements AttachmentStore {
     const record = this.records.get(id);
     if (!record) return;
     this.records.delete(id);
-    await unlink(record.source.storedPath).catch(() => undefined);
+    await unlink(record.source.storedPath).catch((error: NodeJS.ErrnoException) => {
+      // The record goes either way: a stored copy that cannot be removed stays behind as an orphan, and that is said.
+      if (error.code !== 'ENOENT') this.warn('An attachment\'s stored copy could not be removed: it stays on disk without a record', { id, path: record.source.storedPath, error: String(error) });
+    });
     await this.persist();
   }
 

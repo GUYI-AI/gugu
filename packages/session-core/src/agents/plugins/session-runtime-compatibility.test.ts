@@ -170,6 +170,22 @@ describe('resolveSessionRuntimeCompatible — 引擎跑不起来时的报错 (#3
     expect(thrown!.message).toContain('/usr/bin:/bin');
   });
 
+  it('a probe that exits non-zero but prints a version is gated on that version, not refused', async () => {
+    const exited = (stdout: string) => Object.assign(new Error('Command failed: codex --version'), { code: 1, stderr: '', stdout });
+    const start = (stdout: string) => resolveSessionRuntimeCompatible({
+      providerId: 'codex',
+      surface: 'app-server',
+      descriptor: descriptor(),
+      executable: '/usr/local/bin/codex',
+      executionContext: failingContext(exited(stdout)),
+      env,
+    });
+
+    await expect(start('codex-cli 0.81.0')).resolves.toMatchObject({ harnessVersion: '0.81.0' });
+    await expect(start('codex-cli 0.79.9')).rejects.toThrow(/requires harness runtime 0\.80\.0 or newer; found 0\.79\.9/);
+    await expect(start('Error: missing runtime')).rejects.toMatchObject({ code: 'runtime-version-probe-failed' });
+  });
+
   it('可执行文件不存在时带出 errno=ENOENT 与 PATH', async () => {
     const failure = Object.assign(new Error('spawn /nonexistent/codex-abcdef ENOENT'), { code: 'ENOENT' });
     const thrown = await resolveSessionRuntimeCompatible({

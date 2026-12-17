@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
+import { useCapability } from '@/lib/installationCapabilities'
 import { InvitationPanel } from './InvitationPanel'
 import { ReferralClaimField, type ClaimOnContinue } from './ReferralClaimField'
 import { useTranslation } from 'react-i18next'
@@ -17,7 +17,7 @@ import { referralOffer } from './referralOffer'
 import '../../i18n/registerMainCatalog'
 import './referralPreview.css'
 
-const referralEnabled = () => officialServicesEnabled()
+const useReferralEnabled = () => useCapability('billing')
 
 /** Both entry points use the existing QR sheet; other people's cards stay unchanged. */
 export function PersonalSharePreview({
@@ -26,7 +26,7 @@ export function PersonalSharePreview({
 }: SharePosterDialogProps & { initialPurpose?: 'invite' | 'contact' }) {
   const { t } = useTranslation('main')
   const [purpose, setPurpose] = useState<'invite' | 'contact'>(initialPurpose)
-  if (!referralEnabled()) return <SharePosterDialog {...props} />
+  if (!useReferralEnabled()) return <SharePosterDialog {...props} />
   return (
     <SharePosterDialog
       {...props}
@@ -75,7 +75,7 @@ export function ReferralSharePreview({ onClose, zIndex }: { onClose: () => void;
 
 export function InviteFriendsMenuItem({ onSelect }: { onSelect: () => void }) {
   const { t } = useTranslation('main')
-  if (!referralEnabled()) return null
+  if (!useReferralEnabled()) return null
   return (
     <MenuItem data-testid="referral-preview-menu" icon={<Mail size={15} />} onClick={onSelect}>
       <span className="flex items-center gap-2">{t('referralPreview.invite')}</span>
@@ -86,7 +86,7 @@ export function InviteFriendsMenuItem({ onSelect }: { onSelect: () => void }) {
 export function InviteFriendsPreview() {
   const { t } = useTranslation('main')
   const [open, setOpen] = useState(false)
-  if (!referralEnabled()) return null
+  if (!useReferralEnabled()) return null
   return (
     <>
       <div className="mt-1 flex justify-center">
@@ -106,7 +106,7 @@ export function InviteFriendsPreview() {
 }
 
 export function ReferralAccountPreview() {
-  if (!referralEnabled()) return null
+  if (!useReferralEnabled()) return null
   return <ReferralAccountEntry />
 }
 function ReferralAccountEntry() {
@@ -129,6 +129,6 @@ function ReferralAccountEntry() {
 }
 
 export function ReferralCodePreview({ userId, claimOnContinue }: { userId: string; claimOnContinue: ClaimOnContinue }) {
-  if (!referralEnabled()) return null
+  if (!useReferralEnabled()) return null
   return <ReferralClaimField key={userId} userId={userId} claimOnContinue={claimOnContinue} />
 }

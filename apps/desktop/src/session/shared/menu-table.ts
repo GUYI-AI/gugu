@@ -26,7 +26,7 @@ export type MenuLabel = { ns: 'session' | 'messaging' | 'contacts'; key: string;
 
 export type MenuIcon =
   | 'read' | 'pin' | 'unpin' | 'sidebar' | 'sidebar-off' | 'rename' | 'bell' | 'archive' | 'fork' | 'copy'
-  | 'reload' | 'history' | 'trash' | 'chat' | 'alias' | 'leave' | 'hide' | 'window' | 'go'
+  | 'reload' | 'trash' | 'chat' | 'alias' | 'leave' | 'hide' | 'window' | 'go'
 
 export type MenuTableItem<A extends string> = {
   id: A

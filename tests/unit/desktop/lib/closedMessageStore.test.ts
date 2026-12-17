@@ -9,6 +9,7 @@ import { eraseClosedImAccount } from '../../../../apps/desktop/src/lib/imReposit
 import { openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { identityFromRow } from '../../../../apps/desktop/src/lib/displayIdentity'
 import { displayIdentity } from '../../../support/testHarness'
+import { ownDatabases } from '../../../support/ownIndexedDb'
 import { requestResult, transactionDone } from '../../../../apps/desktop/src/lib/indexedDbHandle'
 
 const names = ['messages', 'ranges', 'tombstones', 'access', 'overlays']
@@ -18,7 +19,8 @@ function fixture() {
   const factory = new IDBFactory()
   vi.stubGlobal('indexedDB', factory); vi.stubGlobal('IDBKeyRange', IDBKeyRange)
   const open = () => { const store = createLocalMessageStore({ indexedDb: factory }); stores.push(store); return store }
-  return { factory, open, a: crypto.randomUUID(), b: crypto.randomUUID() }
+  // The prototype spies below act on this test's databases only, never on another file's store still running here.
+  return { factory, own: ownDatabases(factory), open, a: crypto.randomUUID(), b: crypto.randomUUID() }
 }
 function batch(owner: string, id: string): ImMessageBatch {
   const message = messageItemFromRow({ id, chat_id: 'room', seq: 1, sender_user_id: owner,
@@ -130,7 +132,7 @@ describe('trusted deletion of the separate phone message database', () => {
     const original = FakeStore.prototype.put
     vi.spyOn(FakeStore.prototype, 'put').mockImplementation(function(this: InstanceType<typeof FakeStore>, ...args: Parameters<typeof original>) {
       const result = original.apply(this, args)
-      if (this.name === 'messages') entered()
+      if (f.own(this.transaction.db) && this.name === 'messages') entered()
       return result
     })
     const writing = second.ingest(f.a, batch(f.a, 'in-flight'))
@@ -148,7 +150,7 @@ describe('trusted deletion of the separate phone message database', () => {
     await store.ingest(f.a, batch(f.a, 'original'))
     const before = await snapshot(f.factory, f.a), original = FakeStore.prototype.delete
     const failure = vi.spyOn(FakeStore.prototype, 'delete').mockImplementation(function(this: InstanceType<typeof FakeStore>, ...args: Parameters<typeof original>) {
-      if (this.name === 'access') throw new Error('Injected message cleanup failure')
+      if (f.own(this.transaction.db) && this.name === 'access') throw new Error('Injected message cleanup failure')
       return original.apply(this, args)
     })
     await expect(store.retireAccount(f.a)).rejects.toThrow('Injected message cleanup failure')
@@ -226,7 +228,11 @@ it('reads bounded sequence pages across a cold durable store, preserving overlay
   await done
   db.close()
 
-  const getAll = vi.spyOn(IDBIndex.prototype, 'getAll')
+  const getAll = vi.fn(), ownGetAll = IDBIndex.prototype.getAll
+  vi.spyOn(IDBIndex.prototype, 'getAll').mockImplementation(function (this: IDBIndex, ...args: Parameters<typeof ownGetAll>) {
+    if (f.own(this.objectStore.transaction.db)) getAll(...args)
+    return ownGetAll.apply(this, args)
+  })
   const store = f.open()
   const older = await store.page(f.a, { chatId: 'room', beforeSeq: 201, limit: 100 })
   expect(older.rows.map(row => row.seq)).toEqual(Array.from({ length: 100 }, (_, i) => i + 101))
@@ -297,7 +303,7 @@ it('rebuilds cold writer state when another writer commits between hydration and
   let intervened: Promise<void> | undefined
   vi.spyOn(IDBIndex.prototype, 'openCursor').mockImplementation(function (this: IDBIndex, ...args) {
     const cursor = original.apply(this, args)
-    if (this.name === 'chat_sequence' && !intervened) cursor.addEventListener('success', () => {
+    if (f.own(this.objectStore.transaction.db) && this.name === 'chat_sequence' && !intervened) cursor.addEventListener('success', () => {
       if (intervened || !cursor.result) return
       const tx = db.transaction(['messages', 'read_revisions'], 'readwrite')
       intervened = transactionDone(tx)

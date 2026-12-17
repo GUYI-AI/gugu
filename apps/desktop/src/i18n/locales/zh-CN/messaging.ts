@@ -134,46 +134,7 @@ export default {
         "openSession": "打开会话",
         "sessionUnavailable": "找不到这个智能体的会话。"
       },
-      "card": {
-        "appUnavailable": "应用不可用",
-        "deliveryRejected": "消息未送达",
-        "outcomeUnknown": "发送失败",
-        "generic": "回复未完成",
-        "authentication": "模型服务拒绝了授权",
-        "network": "无法连接模型服务",
-        "timeout": "响应超时",
-        "rateLimited": "请求过于频繁",
-        "recovered": "{{name}} 之前 {{count}} 次未完成，现已恢复。",
-        "settings": "打开设置"
-      },
-      "state": {
-        "quota": "额度已用完",
-        "fiveHourQuota": "五小时额度已满",
-        "creditsQuota": "咕咕积分不足",
-        "weeklyQuota": "周限额度已满",
-        "monthlyQuota": "月限额度已满",
-        "modelUnavailable": "模型不可用"
-      },
-      "stateAction": "{{name}} {{state}}，点击切换模型",
-      "authentication": "模型服务拒绝了本次请求的授权，回复未完成。",
-      "network": "与模型服务的连接中断，本次回复未完成。",
-      "fiveHourQuota": "五小时额度不足，当前账号暂时无法回复。",
-      "creditsQuota": "咕咕积分不足，充值或切换模型后再试。",
-      "weeklyQuota": "周限额度不足，当前账号暂时无法回复。",
-      "monthlyQuota": "月限额度不足，当前账号暂时无法回复。",
-      "rateLimited": "请求过于频繁，请稍后重试。",
-      "quota": "当前模型账号的额度已用完，请切换模型或等待额度恢复。",
-      "modelUnavailable": "模型服务暂时不可用，请稍后重试或切换模型。",
-      "changeModel": "切换模型",
-      "close": "关闭",
-      "deliveryRejected": "该消息未送达助理，且不会自动重新发送。",
-      "notAdmitted": "消息已保留，助理就绪后回复。",
-      "outcomeUnknown": "消息发送失败。",
-      "undelivered": "消息暂未送达：没有运行中的咕咕实例承载该智能体。打开对应实例后，消息将被读取。",
-      "appUnavailable": "未送达：该消息来自应用，此应用无法在该智能体的运行设备上使用（未安装、已关闭、需要更新，或不支持手机）。",
-      "retry": "重试",
-      "retrying": "重试中…",
-      "timeout": "智能体长时间未响应，本次回复未完成"
+      "undelivered": "消息暂未送达：没有运行中的咕咕实例承载该智能体。打开对应实例后，消息将被读取。"
     }
   },
   "announcement": {

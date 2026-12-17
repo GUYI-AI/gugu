@@ -33,6 +33,11 @@ export type TimelineEntry = {
   recordPath?: string;
   /** Out of the cache because the row moved to another record; disposed when its last holder lets go. */
   evicted?: boolean;
+  /**
+   * Opened for one read and held by nobody else since (a batch of previews, `once`): disposed when its last holder lets
+   * go, not kept for the idle minute that a page refresh or switch comes back within.
+   */
+  once?: boolean;
 };
 
 export const entries = new Map<string, TimelineEntry>();

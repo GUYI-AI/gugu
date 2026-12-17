@@ -876,17 +876,14 @@ async function settleDeferredDeviceCommand(
 }
 
 /**
- * A failed `agent.deliver`'s result: whether the host said it in the source chat, and why it failed. The reason is classified
- * here, once, from what was thrown (a failure that knows its reason carries it); every surface reads this code. The raw error
- * stays in the `error` column, which the owner's composer shows for an unclassified (`generic`) failure.
+ * A failed `agent.deliver`'s result: why it failed. The reason is classified here, once, from what was thrown (a failure that
+ * knows its reason carries it). The raw error stays in the `error` column.
  */
-type AgentDeliverFailureResult = { reply_notice: 'in-chat' | 'context'; reason: AgentFailureReason }
+type AgentDeliverFailureResult = { reason: AgentFailureReason }
 
 function agentDeliverFailureResult(failure: unknown): AgentDeliverFailureResult {
   const carried = failure && typeof failure === 'object' && 'reason' in failure ? failure.reason : null
-  const disclosedInChat = Boolean(failure && typeof failure === 'object' && 'disclosedInChat' in failure && failure.disclosedInChat === true)
   return {
-    reply_notice: disclosedInChat ? 'in-chat' : 'context',
     // A failure after admission is the reader's DisclosedFailure and carries the reason it was told with; one that carries
     // none was thrown before the batch reached the agent (pull, lease, local runtime), so it is Gugu's, never the model's.
     reason: AGENT_FAILURE_REASONS.find((known) => known === carried) ?? 'notAdmitted',

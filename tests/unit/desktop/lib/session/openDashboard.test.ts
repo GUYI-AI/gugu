@@ -1,3 +1,5 @@
+import { autorun } from 'mobx'
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const invoke = vi.fn()
@@ -9,7 +11,7 @@ vi.mock('@/platform', () => ({ platform: { get kind() { return shell.kind } } })
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false, getPlatform: () => 'web' } }))
 
 const { openDashboard } = await import('../../../../../apps/desktop/src/lib/session/openDashboard')
-const { dashboardUrl } = await import('../../../../../apps/desktop/src/lib/session/appLinks')
+const { billingLinksAvailable, dashboardUrl } = await import('../../../../../apps/desktop/src/lib/session/appLinks')
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 let open: ReturnType<typeof vi.fn>
@@ -24,6 +26,27 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('openDashboard', () => {
+  it('refreshes observed billing links when the capability answer arrives', () => {
+    const answers: boolean[] = []
+    const stop = autorun(() => { answers.push(billingLinksAvailable()) })
+    try {
+      resetInstallationCapabilitiesForTest(null)
+      resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(['billing']) })
+      expect(answers).toEqual([true, false, true])
+    } finally { stop() }
+  })
+
+  it('does not open a tab or request a handoff without billing, even on stable', async () => {
+    shell.kind = 'web'
+    for (const answer of [null, { release: 'test', capabilities: new Set(['platform_models']) }]) {
+      resetInstallationCapabilitiesForTest(answer)
+      openDashboard('topup')
+      await settle()
+      expect(open).not.toHaveBeenCalled()
+      expect(invoke).not.toHaveBeenCalled()
+    }
+  })
+
   it('puts the handed-over login in the fragment, after the tab, and never in the query', () => {
     expect(dashboardUrl()).toBe('https://gugu.nextmind.space/dashboard/')
     expect(dashboardUrl('topup')).toBe('https://gugu.nextmind.space/dashboard/#topup')

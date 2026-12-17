@@ -1,17 +1,21 @@
 @import './phone-header-chrome.css';
 
 /* Shared phone composer geometry lives with ChatComposer in session-ui. */
-/* The reference capsule has a ~12px screen gutter; remove the nested desktop inset. */
-[data-phone-shell] [data-chat-bottom-dock] {
+/* Every phone composer column (a chat's dock, an agent's conversation, the New agent page, also as a group's sheet
+   outside the shell) has the reference capsule's ~12px screen gutter, so each composer, its caption and its expanded
+   editor share the same edges; the tray bleeds back to the screen edges by the same inset (phoneComposerPanel.css). */
+[data-phone-shell] :is([data-chat-bottom-dock], [data-agent-conversation] [data-chat-composer-placement='bottom']),
+:is([data-phone-shell], [data-phone-root]) .gg-aw .gg-aw-create-dock {
   --phone-chat-dock-inline-inset: 12px;
   padding-inline: var(--phone-chat-dock-inline-inset);
-  --phone-composer-inline-pad: 0px;
 }
-/* An agent's composer column and the New agent page keep the chat dock's gutter, so each composer and its expanded
-   editor share the same edges. */
-[data-phone-shell] [data-agent-conversation] [data-chat-composer-placement='bottom'] { padding-inline: 12px; }
-/* The page body already pads 8px below, so the dock adds only what the home bar needs beyond it, like the chat dock. */
-:is([data-phone-shell], [data-phone-root]) .gg-aw .gg-aw-create-dock { padding-inline: 0; padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - 8px)); }
+/* Remove the nested desktop inset. */
+[data-phone-shell] [data-chat-bottom-dock] { --phone-composer-inline-pad: 0px; }
+/* The New agent page keeps its dock's own bottom inset (agent-watch.css), the expanded editor's: Send and Expand stay put
+   while the editor expands. The tray takes the keyboard's place, that inset above it and down to the screen's edge. */
+:is([data-phone-shell], [data-phone-root]) .gg-aw .gg-aw-create-dock .gg-phone-composer-panel {
+  margin-block: var(--spacing-sm) calc(-1 * max(var(--spacing-sm), env(safe-area-inset-bottom)));
+}
 [data-phone-shell] {
   --phone-font-caption: calc((var(--font-caption) + var(--font-body)) / 2);
   --pane-pad-x: var(--spacing-lg);
@@ -160,7 +164,7 @@
   line-height: var(--lh-body);
 }
 
-/* 推在「消息 / 伙伴」首页上的一层(咕咕、项目、我的;owner 10-26,OpenDCAI/gugu#446):整屏盖住分页器,底栏这时不渲染。
+/* 推在「消息 / 伙伴」首页上的一层(咕咕、项目、我的;owner 10-26,GUYI-AI/gugu#446):整屏盖住分页器,底栏这时不渲染。
    藏着时由 RETAINED_SURFACE_HIDDEN_STYLE 接管,并且整层 inert(PhoneLayer,#1751)。 */
 [data-phone-layer] {
   position: absolute;

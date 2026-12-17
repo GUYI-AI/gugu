@@ -91,6 +91,27 @@ describe('machine picker projection', () => {
   });
 });
 
+describe('a machine this computer is not linked to', () => {
+  it('the projects its heartbeat digest lists resolve to it, though it never answered this computer', async () => {
+    const { machineRegistry } = await import('@renderer/lib/machine-routing');
+    const project = '5688b67b-9c70-4e8d-b2b3-79008729d541';
+    const digest = [{ conversationId: '9d5b2497-31e7-437a-9daa-03f6c2ab8712', projectId: project, projectName: 'shop', title: 'Count 1 to 400 with sleep', harness: 'codex', agentStatus: 'idle', lastInteractedAt: null, supported: true }];
+    const store = new RemoteHostsStore();
+    store.start();
+    const off = installRemoteHostsBridge({
+      listDevices: () => [device({ id: 'dev-unlinked', isOnline: false, directTerminal: false, sessionDigest: digest as never })],
+      subscribeDevices: () => () => {},
+      pickFolder: async () => null,
+    } as never);
+    try {
+      expect(store.sessionsOf('dev-unlinked').sessions.map((session) => session.projectId)).toEqual([project]);
+      expect(machineRegistry.machineOf(project)).toBe('dev-unlinked');
+    } finally {
+      off();
+    }
+  });
+});
+
 describe('侧栏那颗点:设备状况 + 到它任务页宿主的线(#6264 一套工作台)', () => {
   it('连上了 = 已连接;第一次连着还没拿到清单 = 正在连接', () => {
     expect(machineConnectionState({ device: device(), link: 'open', synced: true })).toBe('connected');

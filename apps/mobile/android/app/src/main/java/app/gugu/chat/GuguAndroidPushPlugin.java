@@ -88,6 +88,7 @@ public final class GuguAndroidPushPlugin extends Plugin {
             }
             // #3416 Conversation notifications and shortcuts are this account's too, whatever the push provider.
             GuguChatNotificationsPlugin.clear(getContext(), revokedOwner);
+            if (Boolean.TRUE.equals(call.getBoolean("localOnly"))) { call.resolve(); return; }
             BaseMixPushProvider selected = provider != null ? provider : available();
             if (selected == null) { call.resolve(); return; }
             selected.revoke(getContext()).whenComplete((unused, error) -> {

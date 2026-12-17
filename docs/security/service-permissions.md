@@ -44,7 +44,13 @@ The transport follows request/grant cancellation and does not replay an uncertai
 
 ## Tool inventory
 
-`permissions/inventory.ts` is the reviewed table of all **85 core tools and 94 device actions** on this implementation baseline. Each name has a risk and effect class. The inventory test connects to the actual product MCP composition in both provision roles and reads both native discovery and the complete paginated catalog, rather than maintaining a second list of registrars. It also constructs the real device families, including mixed-case names. An addition or removal without a corresponding reviewed classification fails the test.
+The [permission inventory](../../apps/desktop/electron/permissions/inventory.ts)
+assigns a risk and effect class to each core tool and device action.
+The [inventory test](../../tests/unit/desktop/electron/servicePermissionInventory.test.ts)
+connects to the desktop MCP host with a `social` grant. It collects native
+tools and walks the paginated catalog, including tool families. It also
+enumerates device actions from `createAllFamilies()`. Adding or removing a
+name without updating the corresponding inventory fails the test.
 
 Installed Apps and connected services are dynamic, so a static market-wide list cannot be complete. Each actual dynamic call receives a high-risk, unclassified operation; MCP read-only hints and similar names cannot downgrade it. Explicit denials still apply; an allow does not suppress its enforced confirmation requirement. New core tools fail closed as unclassified. Browser/Computer actions with opaque business effects are not treated as safe reads because their names resemble clicks or navigation.
 

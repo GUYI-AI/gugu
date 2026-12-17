@@ -266,11 +266,6 @@ export const electronPlatform: AppPlatform = {
     if (!api?.clearHumanAuthSession) throw unavailable('Local human auth session')
     await api.clearHumanAuthSession(reason)
   },
-  notifyDeviceCommandsChanged() {
-    const api = electronApi()
-    if (!api?.notifyDeviceCommandsChanged) throw unavailable('Device runtime notification')
-    api.notifyDeviceCommandsChanged()
-  },
   notifyScheduledTasksChanged() {
     const api = electronApi()
     if (!api?.notifyScheduledTasksChanged) throw unavailable('Device runtime notification')

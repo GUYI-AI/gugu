@@ -33,10 +33,10 @@ let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness(); viewer = 'owner'; displayName = 'Helper'; current = item; link = 'ok'; read.mockClear() })
 afterEach(() => { harness.cleanup() })
 
-async function render(overrides: Partial<MessageItem> = {}, readOnly = false) {
+async function render(overrides: Partial<MessageItem> = {}) {
   const message = { id: 'ask', chat_id: 'group', sender_user_id: 'agent', to_user_ids: ['owner'], is_whisper: true,
     created_at: new Date().toISOString(), ...overrides } as MessageItem
-  await renderWithAppProviders(harness, createNode(AppInstallCardView, { card, message, readOnly, time: '10:00' }))
+  await renderWithAppProviders(harness, createNode(AppInstallCardView, { card, message, time: '10:00' }))
   return harness.container.querySelectorAll('button').length
 }
 
@@ -59,9 +59,9 @@ describe('private install card', () => {
     expect(harness.container.textContent).toContain('Helper')
     expect(request.requester.name).toBe('Helper')
   })
-  it.each(['peer', 'history', 'old', 'public'])('never reads a private stream for %s', async variant => {
+  it.each(['peer', 'old', 'public'])('never reads a private stream for %s', async variant => {
     if (variant === 'peer') viewer = 'peer'
-    expect(await render(variant === 'old' ? { created_at: new Date(0).toISOString() } : { is_whisper: variant !== 'public' }, variant === 'history')).toBe(0)
+    expect(await render(variant === 'old' ? { created_at: new Date(0).toISOString() } : { is_whisper: variant !== 'public' })).toBe(0)
     expect(read).toHaveBeenCalledWith(null, null, false)
   })
   it.each(['cancelled', 'resolved', 'lost', 'sender', 'chat', 'copy', 'identity'])('has no controls after %s changes', async variant => {

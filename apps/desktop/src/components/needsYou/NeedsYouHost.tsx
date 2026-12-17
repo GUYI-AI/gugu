@@ -34,7 +34,6 @@ import { passwordNotifications, usePasswordVault, openPasswordRequest, openPassw
 import type { PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol'
 import { promptedRequests } from '../password/passwordModel'
 import { persistentNotices } from '@/lib/notices'
-import type { RequestsTab } from '@/lib/requestHistory'
 
 const entryRowEstimate = () => 56
 const mobileEntryRowEstimate = () => 72
@@ -115,7 +114,7 @@ function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: 
 }
 
 /** One account-owned notification list, shared by the desktop workspace and phone Messages header. */
-export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactRequests }: { onOpenContactRequests?: (tab: RequestsTab) => void }) {
+export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactRequests }: { onOpenContactRequests?: () => void }) {
   const { t } = useTranslation()
   const mobile = useMobileShell()
   const { user } = useAuth()
@@ -153,7 +152,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const openEntry = (entry: NotificationEntry) => {
     if (!mobile || entry.kind === 'group-join-request') setSidebarNotificationsOpen(false)
     markEntryRead(entry.key)
-    if (entry.kind === 'group-join-request') return onOpenContactRequests?.(entry.requestsTab ?? 'g')
+    if (entry.kind === 'group-join-request') return onOpenContactRequests?.()
     if (entry.kind === 'agent' && entry.agent) {
       const { deviceId, sessionId, userId } = entry.agent
       const session = sessions.find(row => row.deviceId === deviceId && row.session.conversationId === sessionId)
@@ -195,7 +194,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     </div>
     {showEmpty ? <div className="grid min-h-0 flex-1 place-items-center px-4 pb-4" data-testid="notification-list">
       <PaneEmptyState art={<Illustration name="no-notifications" className={mobile ? 'w-[104px]' : 'w-[88px]'} />} caption={t('settings.general.notificationsEmpty.title', { ns: 'main' })} hint={t('settings.general.notificationsEmpty.hint', { ns: 'main' })} />
-    </div> : <div ref={setScroller} data-testid="notification-list" data-notification-scroll="" data-growing-list="" role="listbox" aria-label={title} className="min-h-0 flex-1 overflow-auto px-2 pb-4">
+    </div> : <div ref={setScroller} data-testid="notification-list" data-notification-scroll="" data-phone-nav-clearance="" data-growing-list="" role="listbox" aria-label={title} className="min-h-0 flex-1 overflow-auto px-2 pb-4">
       {error && <p role="alert">{error}</p>}
       {readError && <p role="alert">{readError}</p>}
       <RefreshFailed error={vault.failure} onRetry={vault.retry} />

@@ -2,8 +2,8 @@
 
 ## Main Files
 
-- `apps/desktop/electron/session/main/core/pty/` — `local-pty.ts`, `ssh2-pty.ts`, `pty.ts`, `pty-env.ts`, `pty-session-registry.ts`, `exit-signals.ts`, `controller.ts`
-- `apps/desktop/electron/session/main/core/terminals/` — terminal lifecycle, local and SSH terminal providers
+- Under `apps/desktop/electron/session/main/core/pty/`, see `local-pty.ts` for spawning, `pty-session-registry.ts` for ownership, `pty-env.ts` for the environment and `exit-classification.ts` for exits.
+- [Local terminal provider](../../electron/session/main/core/terminals/impl/local-terminal-provider.ts) and [direct terminal connections](ssh.md) cover distinct parts of the terminal lifecycle.
 - `apps/desktop/electron/session/main/core/agent-hooks/` — hook server, event enrichment, OS notifications, hook config writer
 
 ## Core Risks

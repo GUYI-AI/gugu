@@ -166,7 +166,7 @@ it('offers Original with the selected photos only and applies it to the whole se
   const original = page.getByTestId('chat-composer-original')
   await page.getByTestId('chat-composer-attach-menu').click()
   await expect.element(original).not.toBeInTheDocument()
-  await page.getByTestId('chat-composer-attach-panel-close').click()
+  await page.getByTestId('chat-composer-attach-menu').click()
   const photo = await cameraFixture()
   const input = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
   await act(async () => {
@@ -188,6 +188,33 @@ it('offers Original with the selected photos only and applies it to the whole se
   await removeFirst()
   await removeFirst()
   await expect.element(original).not.toBeInTheDocument()
+})
+
+// Owner: tapping Original or a chip's × must not drop the keyboard, so neither takes focus from the editor.
+it('Original and a chip\'s remove × keep the editor focused', async () => {
+  await mount(<div data-chat-composer=""><ChatMessageComposer chatId="photo-focus" isGroupChat onSend={vi.fn(async () => {})} /></div>)
+  const photo = await cameraFixture()
+  const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
+  await act(async () => {
+    const transfer = new DataTransfer()
+    transfer.items.add(photo)
+    transfer.items.add(new File([photo], 'next-camera.png', { type: photo.type }))
+    picker.files = transfer.files
+    picker.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await vi.waitFor(() => expect(tiles()).toHaveLength(2), { timeout: 10000 })
+  const input = editor()
+  input.focus()
+  expect(document.activeElement).toBe(input)
+  const blur = vi.fn()
+  input.addEventListener('blur', blur)
+  const original = page.getByTestId('chat-composer-original')
+  await original.click()
+  await expect.element(original).toHaveAttribute('aria-checked', 'true')
+  expect({ active: document.activeElement === input, blurs: blur.mock.calls.length }).toEqual({ active: true, blurs: 0 })
+  await page.elementLocator(tiles()[0]!.querySelector<HTMLElement>('[data-slot="composer-attachment-remove"]')!).click()
+  await vi.waitFor(() => expect(tiles()).toHaveLength(1))
+  expect({ active: document.activeElement === input, blurs: blur.mock.calls.length }).toEqual({ active: true, blurs: 0 })
 })
 
 // Sent to people, a pasted screenshot keeps its pixels: only photos go compressed (sendsCompressed).

@@ -49,7 +49,7 @@ import { SystemMessageNotice } from './SystemMessageNotice'
 import { messageTimestamp } from './messageTimestamp'
 import { BubbleSender, BubbleTime, ReadReceiptRing } from './MessageBubbleChrome'
 import { ReactionBar } from './ReactionBar'
-import { AgentReplyFailureBody, ReplyFailureRecovery } from './AgentReplyFailure'
+import { AgentReplyFailureBody } from './AgentReplyFailure'
 import { replyFailureReason } from '@gugu/core/shared/replyFailure'
 import { closingAfter, messageLinkActions, senderFilePlace } from './messageLink'
 // Sending/failed state and its retry/discard menu live in MessageSendStatus.
@@ -253,7 +253,7 @@ export const MessageBubble = memo(function MessageBubble({
   const profile = memberProfile && memberProfileOpener ? { handle: memberProfileOpener.handle, payload: { member: memberProfile, preferredSide: msg.is_mine ? 'left' as const : 'right' as const } } : null
 
   const failure = replyFailureReason(msg)
-  if (msg.content_type === 'system' && !failure && !msg.unreadable) return <SystemMessageNotice message={msg} senderName={avatarName} onOpenTopic={onOpenTopicAnchor} />
+  if (msg.content_type === 'system' && !failure && !msg.unreadable) return <SystemMessageNotice message={msg} onOpenTopic={onOpenTopicAnchor} />
   const phoneFailed = compactMobile && msg.is_mine && !msg.retracted_at && sendState === 'failed'
   const showSender = (isGroup || !!msg.via_webhook) && !msg.is_mine && !groupedWithPrev && !card && !!avatarName
   // 时间在气泡右下角:正文是文字 ⇒ 和最后一行同一行;引用回复、附件、小组件 ⇒ 单独占最后一行。Agent 卡 自己绘制时间。
@@ -262,7 +262,7 @@ export const MessageBubble = memo(function MessageBubble({
   const timestamp = messageTimestamp(msg, streaming)
   const replyQuote = msg.reply_to_message_id && showReplyQuote ? (isGroup ? <MessageQuote disclosure={{ showMarker: true, mobile: compactMobile, phoneChat: compactMobile && !card }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : <DirectMessageQuote disclosure={{ showMarker: true, mobile: compactMobile, phoneChat: compactMobile && !card }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} />) : null
   return (
-    <ReplyFailureRecovery message={msg} name={avatarName}><div
+    <div
       data-kbd-scope=""
       style={{
         display: 'flex',
@@ -403,6 +403,6 @@ export const MessageBubble = memo(function MessageBubble({
         : showMenu && <MsgMoreMenu x={menuPos.x} y={menuPos.y} {...messageActions(() => setShowMenu(false), menuTarget)} />}
       {phone.selecting && phone.source && <PhoneTextSelection source={phone.source} onDone={() => phone.setSelecting(false)} onComment={hasWords ? (words) => commentOn(bubbleRef.current!.getBoundingClientRect(), words) : undefined} />}
 
-    </div></ReplyFailureRecovery>
+    </div>
   )
 })

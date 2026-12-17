@@ -78,6 +78,6 @@ Download handles are single-consumption: choose `chunks()`, `bytes()`, or `file(
 - Chunks are re-sliced to standalone buffers before posting to avoid cloning a much
   larger backing `ArrayBuffer`.
 
-Structured-clone transports carry `Uint8Array` chunks natively. `streamTransport`
-uses length-prefixed binary framing so workspace-server stdio/socket/SSH paths send
-raw bytes with no base64 expansion.
+Structured-clone transports carry `Uint8Array` chunks natively.
+[streamTransport](../../src/api/transports/stream.ts) uses length-prefixed
+binary frames to send raw bytes without base64 expansion.

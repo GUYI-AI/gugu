@@ -31,6 +31,16 @@ import { boundaryAction, boundaryLabel, boundaryLabelShrinkable, boundaryRow, bo
 /** 行高（px）。与 `compaction` / `context-reset` / 日界行同一个解剖。 */
 const SESSION_NOTICE_ROW_H = 24;
 
+/** Only what was looked for and where (owner 12-17): no file, the file without the item, or fewer words than drawn. */
+function missingLabel(data: TranscriptSessionNotice, translate: import('@session-chat/localization').ChatTranslator): string {
+  const path = data.requestedValue ?? '';
+  const key = data.effectiveValue;
+  if (key === undefined) return translate('transcript.sessionNotice.transcriptFileMissing', { path });
+  if (!data.title) return translate('transcript.sessionNotice.transcriptEntryMissing', { path, key });
+  const [had = '', drawn = ''] = data.title.split('/');
+  return translate('transcript.sessionNotice.transcriptEntryShort', { path, key, had, drawn });
+}
+
 function noticeLabel(data: TranscriptSessionNotice, translate: import('@session-chat/localization').ChatTranslator): string {
       // 供应商提示:它说什么行上就写什么(title 原文),description 在悬停提示里。
       if (data.code === 'provider-notice') return data.title ?? data.detail;
@@ -39,6 +49,7 @@ function noticeLabel(data: TranscriptSessionNotice, translate: import('@session-
       if (data.code === 'history-reverted') return translate('transcript.sessionNotice.historyReverted', { count: running ?? '' });
       // 宿主恒带被跳过的技能名(session-materialization skillUnmountedNotice);原因在悬停的 detail 里。
       if (data.code === 'skill-unmounted') return translate('transcript.sessionNotice.skillUnmounted', { skills: running ?? '' });
+      if (data.code === 'transcript-entry-missing') return missingLabel(data, translate);
       // 推理档那一条只在 provider 确认了现在的档之后才会发出(runtime applyInitialEffort),恒带 running。
       if (data.code === 'effort-unavailable') {
         return translate('transcript.sessionNotice.effortUnavailable', { running: running ? effortName(running, translate) : '' });

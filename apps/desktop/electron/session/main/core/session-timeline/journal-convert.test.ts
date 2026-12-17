@@ -1,0 +1,134 @@
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { TranscriptTurn } from '@gugu/session-core/acp';
+import { ReadBounds, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
+
+const mocks = vi.hoisted(() => ({ userData: '' }));
+vi.mock('electron', () => ({ app: { getPath: () => mocks.userData } }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataDir: () => mocks.userData }));
+// The session row: the record the fold reads, which the conversion's references are into.
+vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ get: () => ({ provider: 'claude', providerSessionId: 'f1b2c3d4-0000-4000-8000-000000000001' }) }) }) }) } }));
+vi.mock('@main/db/schema', () => ({ sessions: {} }));
+vi.mock('drizzle-orm', () => ({ eq: () => null }));
+vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock('../sessions/native-prompt-receipts', () => ({ keepNativePromptReceipts: () => {} }));
+vi.mock('../sessions/session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
+vi.mock('./locate', () => ({ sessionRecordHarnessForProvider: (provider?: string) => provider === 'claude' ? 'claude' : null }));
+
+const journal = await import('../sessions/session-journal');
+const { convertJournal, verifyConversion } = await import('./journal-convert');
+const { openFold } = await import('./fold');
+const { timelineArchiveFile, timelineTurnsDir } = await import('./archive-store');
+
+const FIXTURE = fileURLToPath(new URL('../../../../../../../packages/session-core/src/session-record/__fixtures__/claude-session.jsonl', import.meta.url));
+const PROVIDER_SESSION = 'f1b2c3d4-0000-4000-8000-000000000001';
+
+let record: SessionRecordLocator;
+beforeEach(async () => {
+  mocks.userData = await mkdtemp(join(tmpdir(), 'journal-convert-'));
+  const root = join(mocks.userData, 'claude-projects');
+  await mkdir(join(root, '-work-repo'), { recursive: true });
+  await writeFile(join(root, '-work-repo', `${PROVIDER_SESSION}.jsonl`), await readFile(FIXTURE));
+  record = { harness: 'claude', providerSessionId: PROVIDER_SESSION, roots: [root] };
+});
+afterEach(async () => { await rm(mocks.userData, { recursive: true, force: true }); });
+
+const dir = () => join(mocks.userData, 'session-journal');
+const request = () => ({ sessionId: 'S', locator: record, journal: journal.journalLocator('S'), checkpoint: timelineArchiveFile('S')!, turns: timelineTurnsDir('S')! });
+/** The session's turns as a reader pages them, the fold's checkpoint written after. */
+const read = async (from: Parameters<typeof openFold>[0]) => {
+  const { fold, write } = await openFold(from, { live: false });
+  try {
+    const turns: TranscriptTurn[] = [];
+    for await (const page of fold.pages()) turns.push(...page);
+    await write();
+    return turns;
+  } finally { fold.dispose(); }
+};
+
+/**
+ * A v1 journal as a host before v2 wrote it: the runtime's turns whole (here, as the agent's record draws them), each
+ * `recorded`, and a turn gugu added that no record holds.
+ */
+const writeV1 = async () => {
+  const drawn = await read({ sessionId: 'S', locator: record, journal: null, checkpoint: join(mocks.userData, 'r.json'), turns: join(mocks.userData, 'r-turns') });
+  expect(drawn.length).toBeGreaterThan(0);
+  const own: TranscriptTurn = { id: 'owner-notify:n1', seq: 0, initiator: 'agent', startedAt: (drawn.at(-1)!.startedAt ?? 0) + 1, outcome: { kind: 'done' },
+    items: [{ kind: 'message', id: 'owner-notify:n1:message', seq: 0, role: 'assistant', text: 'a word to the owner' }] } as TranscriptTurn;
+  const lines = [...drawn.map((turn) => ({ id: journal.journalLineId(turn), at: turn.startedAt ?? 0, turn, recorded: true })),
+    { id: journal.journalLineId(own), at: own.startedAt!, turn: own }];
+  await mkdir(dir(), { recursive: true });
+  await writeFile(join(dir(), 'S.jsonl'), lines.map((line) => `${JSON.stringify(line)}\n`).join(''));
+};
+
+// @@@journal-convert: the v1 journal becomes v2 lines that refer to the record for what it holds; the session folds the
+// same both ways, and only then does the journal switch to the conversion and the v1 file go.
+it('converts a v1 journal to references into the record, checks it folds the same, and only then deletes the v1 file', async () => {
+  await writeV1();
+  const before = await read(request());
+  const conversion = (await journal.journalConversion('S'))!;
+  expect(conversion).toMatchObject({ v1: join(dir(), 'S.jsonl'), base: join(dir(), 'S.v2base.jsonl'), src: 0 });
+  // The record is named in the v2 file before anything refers to it.
+  expect((await readFile(join(dir(), 'S.v2.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as JournalV2Line).filter((line) => line.k === 'source'))
+    .toEqual([{ k: 'source', seq: 0, at: expect.any(Number), harness: 'claude', providerSessionId: PROVIDER_SESSION }]);
+  await convertJournal(request(), conversion, { readBounds: new ReadBounds() });
+  const base = (await readFile(conversion.base, 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as Extract<JournalV2Line, { k: 'turn' }>);
+  // What the record holds is referred to; the turn no record holds stays whole.
+  expect(base.some((line) => line.turn.items.some((element) => 'r' in element))).toBe(true);
+  expect(base.at(-1)!.turn.items.every((element) => 'o' in element)).toBe(true);
+  // A turn that refers to the record names it; one kept whole names none (@@@journal-version).
+  for (const line of base) expect(line.src).toBe(line.turn.items.some((element) => 'r' in element) ? 0 : undefined);
+  // The first turn's words are the record's: its line holds none of them.
+  const said = before[0]!.items.flatMap((item) => (item.kind === 'message' && item.role === 'assistant') || item.kind === 'thinking' ? [item.text] : []);
+  expect(said.length).toBeGreaterThan(0);
+  for (const text of said) expect(JSON.stringify(base[0])).not.toContain(JSON.stringify(text).slice(1, -1));
+  // Converted again (a host stopped halfway): the same bytes.
+  const first = await readFile(conversion.base);
+  await writeFile(`${conversion.base}.part`, 'left by a stopped host');
+  const bounds = new ReadBounds();
+  await convertJournal(request(), conversion, { readBounds: bounds });
+  expect(await readFile(conversion.base)).toEqual(first);
+
+  // A turn written while the conversion is checked: the check reads only as far as the conversion did, and the turn is
+  // the v2 file's own, carried over by the switch.
+  const later: TranscriptTurn = { id: 'owner-notify:n2', seq: 0, initiator: 'agent', startedAt: before.at(-1)!.startedAt! + 10, outcome: { kind: 'done' },
+    items: [{ kind: 'message', id: 'owner-notify:n2:message', seq: 0, role: 'assistant', text: 'written meanwhile' }] } as TranscriptTurn;
+  await journal.appendJournalTurn('S', later);
+  expect(await verifyConversion(request(), conversion, { readBounds: bounds })).toEqual({ same: true });
+  // Unbounded, the same check sees the new turn as a difference.
+  expect((await verifyConversion(request(), conversion, { readBounds: new ReadBounds() })).same).toBe(false);
+  // D3: never deleted before the journal goes on from the checked conversion.
+  await expect(journal.deleteV1('S')).rejects.toThrow('the v1 file is kept');
+  expect(await journal.switchToBase('S', conversion)).toBe(true);
+  await journal.deleteV1('S');
+  await expect(stat(conversion.v1)).rejects.toThrow();
+  const lines = (await readFile(join(dir(), 'S.v2.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as JournalV2Line);
+  expect(lines.slice(0, 2).map((line) => line.k)).toEqual(['head', 'base']);
+  // The checkpoint held places in the v1 file: it was dropped, and the session reads the same from the conversion, the
+  // turn written meanwhile after it.
+  const after = await read(request());
+  expect(after.slice(0, -1)).toEqual(before);
+  expect(after.at(-1)!.id).toBe(journal.journalLineId(later));
+  // The host's own scans of the journal read it from the conversion too (its turns by their own ids).
+  expect((await journal.journalTurns('S')).map((turn) => turn.id)).toEqual([...before.map((turn) => turn.id.replace(/@\d+$/, '')), later.id]);
+  expect(await journal.journalConversion('S')).toBeNull();
+});
+
+it('keeps the v1 file, and does not try again, when the conversion folds differently', async () => {
+  await writeV1();
+  const conversion = (await journal.journalConversion('S'))!;
+  const bounds = new ReadBounds();
+  await convertJournal(request(), conversion, { readBounds: bounds });
+  // A conversion that lost a turn.
+  const kept = (await readFile(conversion.base, 'utf8')).trim().split('\n').slice(1);
+  await writeFile(conversion.base, kept.map((line) => `${line}\n`).join(''));
+  const verdict = await verifyConversion(request(), conversion, { readBounds: bounds });
+  expect(verdict.same).toBe(false);
+  await journal.keepV1('S', conversion, verdict.same ? '' : verdict.where);
+  await expect(stat(conversion.base)).rejects.toThrow();
+  expect((await stat(conversion.v1)).size).toBe(conversion.size);
+  expect(await journal.journalConversion('S')).toBeNull();
+});

@@ -3,7 +3,7 @@ type AgentQuotaReason = 'five-hour' | 'weekly' | 'monthly' | 'credits' | 'exhaus
 
 /**
  * Why an agent reply failed, as the host records it on the failure row (see `shared/ui/systemNotice.ts`) and on what an App
- * records of it. Each one is also the key of its line under `agent.turnFailure` in the messaging i18n namespace.
+ * records of it. The model-service ones are said in approved words (`replyFailure.ts`); the rest as the row's own text.
  * notAdmitted = Gugu never handed the batch to the agent; undelivered = no running Gugu instance holds the agent;
  * appUnavailable = the App it came from cannot run where the agent lives;
  * outcomeUnknown = Gugu handed it over but cannot know whether the agent took it, and does not resend it.
@@ -64,11 +64,6 @@ export function agentFailureReason(raw: string | null | undefined): AgentFailure
   if (/ETIMEDOUT|\btimeout\b|timed out/i.test(text)) return 'timeout'
   if (/ECONNRESET|EPIPE|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|fetch failed/i.test(text)) return 'network'
   return null
-}
-
-/** Another model would get past it: the failure offers 「换模型」. */
-export function agentFailureNeedsModelChoice(reason: AgentFailureReason | null): boolean {
-  return agentFailureIsQuota(reason) || reason === 'modelUnavailable'
 }
 
 /** A limit on the model account (or the Gugu credits) refused the turn: it says which, and when it resets if known. */

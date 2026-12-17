@@ -91,7 +91,7 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConne
     return <>
       <ConnectorMarketCatalog
         apps={apps.filter(app => app.id !== 'wechat' || channelList?.kinds.includes('wechat'))}
-        query={marketQuery} isConnectionKnown={app => app.id === 'wechat' ? !!channelList : connectionKnown}
+        query={marketQuery}
         open={setOpenId} icon={icon}
       />
       {detail}

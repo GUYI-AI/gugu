@@ -12,12 +12,13 @@ const host = vi.hoisted(() => ({
 }));
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => 'other' } }));
 vi.mock('@renderer/lib/ipc', () => ({ onMachineEvent: host.listen }));
-vi.mock('@renderer/lib/machine-clients', () => ({
-  machineClient: () => ({
+vi.mock('@renderer/lib/machine-clients', () => {
+  const link = () => ({
     state: () => host.connected ? 'open' : 'closed',
     onStateChange: (cb: (state: string) => void) => { host.back.add(cb); return () => host.back.delete(cb); },
-  }),
-}));
+  });
+  return { machineClient: link, machineLink: link };
+});
 vi.mock('./workspace-backend', () => ({
   workspaceEvents: { emit: host.emit, on: () => () => {} },
   workspaceRpc: () => ({

@@ -70,6 +70,12 @@ function legacy(ids: string[], bindings: string[][]) {
   }
 }
 
+/** The words of the turn the export wrote to a session's journal (its v2 file: a head, then the turn's line). */
+function exported(dir: string, id: string): string {
+  const [, line] = readFileSync(join(dir, 'session-journal', id + '.v2.jsonl'), 'utf8').trim().split('\n').map((one) => JSON.parse(one));
+  return line.turn.items[0].o.text;
+}
+
 async function boot(dir: string) {
   const db = new Database(join(dir, 'gugu4.db'));
   try {
@@ -96,9 +102,8 @@ it('exports each legacy history before 0055 even after a signed-out boot and an 
     expect(await boot(dir)).toEqual([id]);
     expect(readdirSync(join(dir, 'session-timeline-archive'))).toEqual([id]);
     expect(readdirSync(join(dir, 'session-journal', 'running'))).toEqual([id + '.json']);
-    expect(readdirSync(join(dir, 'session-journal')).sort()).toEqual([id + '.jsonl', 'running']);
-    const line = JSON.parse(readFileSync(join(dir, 'session-journal', id + '.jsonl'), 'utf8'));
-    expect(line.turn.items[0].text).toBe('history-' + id);
+    expect(readdirSync(join(dir, 'session-journal')).sort()).toEqual([id + '.jsonl', id + '.v2.jsonl', 'running']);
+    expect(exported(dir, id)).toBe('history-' + id);
     const index = new Database(join(dir, 'gugu4.db.session-search.sqlite'));
     expect(index.prepare('SELECT session_id FROM session_index_state').pluck().all()).toEqual([id]);
     index.close();
@@ -111,6 +116,22 @@ it('exports each legacy history before 0055 even after a signed-out boot and an 
   const old = new Database(join(backup, 'gugu4.db'), { readonly: true });
   expect(old.prepare('SELECT count(*) FROM session_turns').pluck().get()).toBe(4);
   old.close();
+});
+
+it('gives each split account a copy of the workspace layout, and session rows only to their own account', async () => {
+  legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
+  const db = new Database(join(state.root, 'gugu4.db'));
+  const insert = db.prepare("INSERT INTO kv (key, value) VALUES (?, '{}')");
+  for (const key of ['sidebar', 'navigation', 'chat:c1:tabs', 'view:A//screen', 'session:a:tabs', 'session:b:tabs']) insert.run('view-state:' + key);
+  db.close();
+  await open('A');
+  const layout = (account: string) => {
+    const copy = new Database(join(state.root, 'accounts', account, 'gugu4.db'), { readonly: true });
+    try { return copy.prepare("SELECT key FROM kv WHERE key LIKE 'view-state:%' ORDER BY key").pluck().all(); } finally { copy.close(); }
+  };
+  const shared = ['chat:c1:tabs', 'navigation', 'sidebar', 'view:A//screen'];
+  expect(layout('A')).toEqual([...shared, 'session:a:tabs'].map(key => 'view-state:' + key).sort());
+  expect(layout('B')).toEqual([...shared, 'session:b:tabs'].map(key => 'view-state:' + key).sort());
 });
 
 it('keeps unbound sessions on a single-account machine', async () => {
@@ -341,8 +362,7 @@ it.each(rosterCases)('partitions the $spelling roster before the naming migratio
   for (const account of ['B', 'A', 'B']) {
     const dir = await open(account), id = account.toLowerCase();
     expect(await boot(dir)).toEqual([id]);
-    const line = JSON.parse(readFileSync(join(dir, 'session-journal', id + '.jsonl'), 'utf8'));
-    expect(line.turn.items[0].text).toBe('history-' + id);
+    expect(exported(dir, id)).toBe('history-' + id);
   }
 });
 
@@ -553,7 +573,7 @@ for (const [moved, next] of [[1, 'gugu4.db.session-search.sqlite'], [2, 'session
     expect(existsSync(join(state.root, '.session-upgrade'))).toBe(true);
     expect(await boot(await open('A'))).toEqual(['a']);
     expect(existsSync(join(state.root, '.session-upgrade'))).toBe(false);
-    expect(readdirSync(join(dir, 'session-journal')).sort()).toEqual(['a.jsonl', 'running']);
+    expect(readdirSync(join(dir, 'session-journal')).sort()).toEqual(['a.jsonl', 'a.v2.jsonl', 'running']);
   });
 }
 

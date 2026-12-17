@@ -15,6 +15,7 @@ import { PluginIcon } from '@/session/renderer/lib/components/plugin-icon'
 import { PhoneMarketConnectorCatalog, type PhoneConnectorCatalogMode } from './PhoneMarketConnectorCatalog'
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker'
 import { machineChoiceFromDevice } from '@renderer/features/remote-hosts/machine-choice'
+import { useCapability } from '@/lib/installationCapabilities'
 
 type Props = {
   mode: PhoneConnectorCatalogMode
@@ -66,7 +67,7 @@ function ReadOnlyConnectorCatalog() {
   const { t, i18n } = useTranslation('main')
   const { t: assistant } = useTranslation('connections')
   const { t: settings } = useTranslation('settings')
-  const apps = connectedApps(builtinConnectionCatalog(i18n.language), UNKNOWN,
+  const apps = connectedApps(builtinConnectionCatalog(i18n.language, useCapability('cloud_computer')), UNKNOWN,
     id => settings(`channels.${id}`), assistant('connectors.wechatDescription'))
   return <div className="phone-market">
     <SettingsNote role="status">{t('phoneMarket.assistantRequired')}</SettingsNote>

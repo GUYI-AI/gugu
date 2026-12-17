@@ -1,7 +1,6 @@
 // Server and desktop share main. Dynamically load it after the Electron shim and account paths
 // are installed; a static import runs before the CommonJS loader hook.
 import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
-import type { DeviceKind } from '@gugu/core/cloud/deviceHostInfo'
 import fs from 'node:fs'
 import Module from 'node:module'
 import readline from 'node:readline'
@@ -31,6 +30,7 @@ import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
 import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
 import { accountServing, onAccountDevice } from './account-ready'
+import { launcherFact } from '../shared/launcher-facts'
 
 configureNodeNetwork()
 // Login/unregister CLI commands do not load main.ts. Install before dispatching any of them.
@@ -208,11 +208,9 @@ function prepareRuntimeInstallation(): void {
 }
 
 /** Both run and the deployed supervisor's boot probe enter this exact account body. */
-async function runAccount(userId: string, directory: string, kind: DeviceKind, dataDir = path.join(directory, 'data')): Promise<void> {
+async function runAccount(userId: string, directory: string, dataDir = path.join(directory, 'data')): Promise<void> {
   if (!fs.statSync(directory).isDirectory()) throw new Error(`Account directory is unavailable: ${directory}`)
   applyAccountEnv(userId, process.env, directory, dataDir)
-  // @@@device-kind (shared/device-kind.ts): this entry declares what device the account's process is, before main loads.
-  process.env.GUGU_DEVICE_KIND = kind
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_RECEIPT), { force: true })
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_PENDING), { force: true })
   ensureCaBundleForChildren(dataDir)
@@ -262,7 +260,7 @@ async function runServerSupervisor(): Promise<void> {
   await runSingleServer(() => {
     tightenOwnTree()
     prepareRuntimeInstallation()
-  }, (userId, directory) => runAccount(userId, directory, 'server'))
+  }, runAccount)
 }
 
 async function runDeployedAccount(args: string[]): Promise<void> {
@@ -272,7 +270,7 @@ async function runDeployedAccount(args: string[]): Promise<void> {
     stderr(`没有这个账号:${userId ?? '(未指定)'}`)
     process.exit(2)
   }
-  await runAccount(userId, path.join(serverHome, 'accounts', userId), 'server')
+  await runAccount(userId, path.join(serverHome, 'accounts', userId))
 }
 
 /**
@@ -289,7 +287,7 @@ async function runDeployedAccount(args: string[]): Promise<void> {
  *   (as `gugu-server logout`) if the window's record of that sign-out is still there with that generation, loads
  *   nothing and exits 0 (signOutAlone). The account process takes that lock before it writes a grant.
  * - its end is the window gone: the process stops, so a crashed window leaves no account process behind.
- * The process is the desktop's own device (`runAccount` declares it `desktop`, shared/device-kind.ts).
+ * The process is the desktop's own device (`runCommand` declares it `desktop`, shared/device-kind.ts).
  */
 /** The desktop account process's report channel to the window (desktop-account-control.ts). */
 const WINDOW_REPORT_FD = 3
@@ -321,7 +319,7 @@ async function runDesktopAccount(): Promise<void> {
     applyAccountEnv(input.account, process.env, input.directory, input.directory)
     await redeemDesktopGrant(grant, input.account, input.directory)
   }
-  await runAccount(input.account, input.directory, 'desktop', input.directory)
+  await runAccount(input.account, input.directory, input.directory)
 }
 
 async function startServerService(): Promise<void> {
@@ -380,7 +378,7 @@ function accountStatusOverview(
 async function reportServerStatus(args: string[]): Promise<void> {
   const { describeService, readRunningServer } = await import('./server/server-service')
   const running = readRunningServer()
-  out(`版本:${process.env.GUGU_TASK_HOST_VERSION ?? '(开发构建)'}`)
+  out(`版本:${launcherFact('GUGU_TASK_HOST_VERSION')}`)
   out(`数据目录:${serverHome}`)
   // 在跑的那个可能还是旧版本(等空闲才切):版本以它自己的为准,❌ 拿这条命令自己的版本冒充。
   out(`运行状态:${running ? `在运行(进程 ${running.pid}${running.version ? `,版本 ${running.version}` : ''})` : '没在运行'}`)
@@ -395,7 +393,7 @@ async function reportServerStatus(args: string[]): Promise<void> {
   for (const line of formatAccountLines(accounts, pidOf)) out(line)
   // 咕咕桌面经 SSH 读的那一份(机器显示离线时,问清是没开机还是登录没了)。
   if (args.includes('--json')) {
-    process.stdout.write(formatStatusJson({ version: process.env.GUGU_TASK_HOST_VERSION ?? null, installedVersion: installedPackageVersion(serverHome), supervisorVersion: running?.version ?? null, accounts, ...(migrationRequired ? { migrationRequired: true } : {}) }))
+    process.stdout.write(formatStatusJson({ version: launcherFact('GUGU_TASK_HOST_VERSION'), installedVersion: installedPackageVersion(serverHome), supervisorVersion: running?.version ?? null, accounts, ...(migrationRequired ? { migrationRequired: true } : {}) }))
   }
   return process.exit(0)
 }
@@ -502,7 +500,7 @@ async function matchServerVersion(args: string[]): Promise<void> {
 
 const printUsage = () => printAndExit(USAGE)
 // This prints the invoked binary's version. Status reports the live one, which may wait for idle before changing.
-const printServerVersion = () => printAndExit(process.env.GUGU_TASK_HOST_VERSION ?? '(开发构建)')
+const printServerVersion = () => printAndExit(launcherFact('GUGU_TASK_HOST_VERSION'))
 
 const commands = new Map<string, (args: string[]) => void | Promise<void>>([
   ['prepare-install', prepareServerInstall],
@@ -535,6 +533,10 @@ const commands = new Map<string, (args: string[]) => void | Promise<void>>([
 ])
 
 async function runCommand(command: string | undefined, args: string[]): Promise<void> {
+  // @@@device-kind (shared/device-kind.ts): declared before any command runs, main or not (login, logout, unregister and
+  // revoke-login reach the account's data directory without main). `desktop-account` is the desktop's account process;
+  // every other command is this server's own.
+  process.env.GUGU_DEVICE_KIND = command === 'desktop-account' ? 'desktop' : 'server'
   if (['start', 'run-account', 'login', 'logout', 'unregister', 'revoke-login', 'resume', 'match-version'].includes(command ?? '')
     || (command === 'service' && args[0] === 'install')) {
     prepareRuntimeInstallation()

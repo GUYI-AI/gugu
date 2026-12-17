@@ -26,7 +26,7 @@ async function watchFixture() {
   const files = new FilesRuntime({ watcher: service })
   const release = vi.fn(async () => {})
   acquire.mockResolvedValue({ value: { files }, release })
-  return { root, attached, release, async close() {
+  return { root, attached, release, service, async close() {
     await files.dispose()
     await service.dispose()
     await rm(root, { recursive: true, force: true })
@@ -196,4 +196,80 @@ it.runIf(process.platform === 'linux')('rebinds both readers after an immediate 
     await fixture.close()
   }
   expect(fixture.release).toHaveBeenCalledTimes(2)
+}, 12_000)
+
+it.runIf(process.platform === 'linux')('keeps the outer and nested folder feeds hearing writes after the nested directory is replaced behind a backlog', async () => {
+  const fixture = await watchFixture()
+  const root = canonicalPath(join(fixture.root, 'workspace'))
+  // Another folder feed, outside the outer one: only Parcel's one inotify queue connects them.
+  const noise = canonicalPath(await realpath(await mkdtemp(join(tmpdir(), 'linux-watch-noise-'))))
+  mkdirSync(root)
+  // Deleting its 3000 watched directories backs up that queue, so the outer tree reads the old delete late.
+  // About 9000 events: under the default 16,384-event queue. Parcel skips an overflow silently
+  // (parcel-bundler/watcher#280), and nothing on this side can tell that events were dropped.
+  const dirs = Array.from({ length: 3000 }, (_, i) => join(noise, 'd' + i))
+  for (const dir of dirs) mkdirSync(dir)
+  const heardNoise = new Set<string>()
+  // One ordered log: [reader, what] with reader 0 the outer feed.
+  const log: Array<[number, string]> = []
+  const hear = (reader: number) => (batch: ExtensionFileChangeBatch) => {
+    if (batch.kind === 'resync') log.push([reader, 'resync'])
+    if (batch.kind === 'changes') for (const change of batch.changes) log.push([reader, change.path])
+  }
+  const heard = (reader: number, what: string, from = 0) => log.slice(from).some(([r, w]) => r === reader && w === what)
+  const drain = async (marker: string) => {
+    writeFileSync(join(noise, marker), marker)
+    await until(`the shared queue drained (${marker})`, () => ({ noise: heardNoise.size, feeds: log.slice(-4) }), () => heardNoise.has(marker))
+  }
+  const stops: Array<() => void> = []
+  try {
+    stops.push(await watchFeed(fixture.root, fixture.root, undefined, hear(0)))
+    for (const reader of [1, 2]) stops.push(await watchFeed(root, root, undefined, hear(reader)))
+    stops.push(await watchFeed(noise, noise, undefined, (batch) => {
+      if (batch.kind === 'changes') for (const change of batch.changes) heardNoise.add(change.path)
+    }))
+    for (const dir of dirs) rmdirSync(dir)
+    rmdirSync(root)
+    mkdirSync(root)
+    await until('the nested readers resynced after the replacement', () => [1, 2].every(reader => heard(reader, 'resync')))
+    // A write now can still come before Parcel watches the new directory: each nested reader hears it, or resyncs after it.
+    const atOne = log.length
+    writeFileSync(join(root, 'one'), 'one')
+    await drain('one')
+    await until('the nested readers hear the first write or resync after it', () =>
+      [1, 2].every(reader => heard(reader, 'one') || heard(reader, 'resync', atOne)))
+    // Long after the replacement, the new directory is watched: every feed hears the next write.
+    writeFileSync(join(root, 'two'), 'two')
+    await drain('two')
+    await until('all three readers hear the second write', () => heard(0, 'workspace/two') && heard(1, 'two') && heard(2, 'two'))
+  } finally {
+    for (const stop of stops) stop()
+    await fixture.close()
+    await rm(noise, { recursive: true, force: true })
+  }
+}, 20_000)
+
+it.runIf(process.platform === 'linux')('catches nested readers up after a write while an outer folder feed takes over', async () => {
+  const fixture = await watchFixture()
+  const docs = canonicalPath(join(fixture.root, 'docs'))
+  mkdirSync(docs)
+  const nested: string[] = [], outer: string[] = []
+  const hear = (heard: string[]) => (batch: ExtensionFileChangeBatch) => {
+    if (batch.kind === 'resync') heard.push('resync')
+    if (batch.kind === 'changes') heard.push(...batch.changes.map(change => change.path))
+  }
+  const stops: Array<() => void> = []
+  try {
+    stops.push(await watchFeed(docs, docs, undefined, hear(nested)))
+    const taking = watchFeed(fixture.root, fixture.root, undefined, hear(outer))
+    writeFileSync(join(docs, 'during'), 'while the subscriptions move')
+    stops.push(await taking)
+    // The write may land in the gap between subscriptions; the resync after it is the catch-up.
+    await until('nested reader resyncs after the move', () => nested.includes('resync'))
+    writeFileSync(join(docs, 'after'), 'after the move')
+    await until('both readers hear the next write', () => nested.includes('after') && outer.includes('docs/after'))
+  } finally {
+    for (const stop of stops) stop()
+    await fixture.close()
+  }
 }, 12_000)

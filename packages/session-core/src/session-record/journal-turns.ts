@@ -1,9 +1,19 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from './contract';
 import { coveredBy, ownIds, ranFrom, turnAnchor } from './runtime-turn';
+import { hasRefs, resolveJournalTurn, type TranscriptPlace } from './journal-v2';
 
-/** A turn as the fold drew it (`foldJournal`): the record's turns it was drawn from (by row), and the journal's line. */
-export type FoldedTurn = { readonly turn: TranscriptTurn; readonly rows: readonly number[]; readonly line: number | null };
+/**
+ * A turn as the fold drew it (`foldJournal`): the record's turns it was drawn from (by row), and the journal's line.
+ * `missing`: the references of a v2 journal turn the record did not hold once the session went on past it
+ * (`resolveJournalTurn`), by key: what the runtime drew of them is to be filled in. `waiting`: the references of the last
+ * turn the record does not hold yet, a message sent into it still to be written there: it is not stored until they are.
+ */
+export type FoldedTurn = { readonly turn: TranscriptTurn; readonly rows: readonly number[]; readonly line: number | null; readonly missing?: readonly string[];
+  readonly waiting?: true };
+
+/** Where a fold with no record says its references were looked for: nowhere, there being no transcript. */
+const NO_TRANSCRIPT: TranscriptPlace = { path: null, read: false };
 
 /**
  * A session's turns from Gugu's journal and its agent's record. The journal holds each turn its host ran, whole and as
@@ -16,11 +26,12 @@ export type FoldedTurn = { readonly turn: TranscriptTurn; readonly rows: readonl
  * A record turn is covered by a journaled turn (`coveredBy`) when it holds something the agent numbered in that turn, or
  * began while that turn ran. Which of its harness's ways of writing a turn the record used is never asked: a record
  * that writes one turn as several, or a message sent into a turn as a turn of its own, reads the same. Both lists keep
- * their own order, so this is a pure function of the two lists. Each turn drawn says what it was drawn from (`rows`, the
+ * their own order, so this is a pure function of the two lists. `stored`: the turns are drawn to be stored, past
+ * which nothing more comes for them (their references are settled). Each turn drawn says what it was drawn from (`rows`, the
  * record turns by their index in `turns`; `line`, the journal turn by its index in `journal`), so the fold can let both
  * go together.
  */
-export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[]): FoldedTurn[] {
+export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[], place: TranscriptPlace = NO_TRANSCRIPT, stored = false): FoldedTurn[] {
   if (journal.length === 0) return turns.map((turn, row) => ({ turn, rows: [row], line: null }));
   const byId = new Map<string, number>();
   journal.forEach((turn, index) => {
@@ -47,7 +58,21 @@ export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly 
   turns.forEach((turn, row) => { const index = covering(turn); if (index < 0) own.push(row); else parts[index]!.push(row); });
   const out: FoldedTurn[] = [];
   let next = 0;
-  const drawn = (index: number): FoldedTurn => ({ turn: withRecord(journal[index]!, parts[index]!.map(row => turns[row]!)), rows: parts[index]!, line: index });
+  // A v2 turn's references are settled once the record went past it: a later journal turn, a record turn begun after it
+  // ended, or the record's own end of it (an ended turn whose record ended too has nothing more coming), unless a message
+  // sent into it (a steer) is still to be written: the record writes it as a turn of its own and ends the part before it
+  // first. Until then the record may still be catching up with it (`resolveJournalTurn`).
+  const lastOwn = own.length ? ranFrom(turns[own.at(-1)!]!) : undefined;
+  const drawn = (index: number): FoldedTurn => {
+    const turn = journal[index]!;
+    const covered = parts[index]!.map(row => turns[row]!);
+    if (!hasRefs(turn)) return { turn: withRecord(turn, covered), rows: parts[index]!, line: index };
+    const settled = stored || index < journal.length - 1 || (lastOwn !== undefined && turn.endedAt !== undefined && lastOwn > turn.endedAt)
+      || (turn.outcome !== undefined && covered.at(-1)?.outcome !== undefined && sentInto(covered) >= sentInto([turn]));
+    const found = resolved(turn, covered, settled, place);
+    return { turn: withRecord(found.turn, covered), rows: parts[index]!, line: index,
+      ...(found.missing.length ? settled ? { missing: found.missing } : { waiting: true as const } : {}) };
+  };
   for (const row of own) {
     const turn = turns[row]!;
     if (turn.startedAt !== undefined) {
@@ -59,46 +84,77 @@ export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly 
   return out;
 }
 
+/** The messages sent into turns: the one that opened each, and any sent while it ran. */
+function sentInto(turns: readonly TranscriptTurn[]): number {
+  return turns.reduce((count, turn) => count + turn.items.filter((item) => item.kind === 'message' && item.role === 'user').length, 0);
+}
+
 const supplied = new WeakMap<TranscriptTurn, { parts: readonly TranscriptTurn[]; turn: TranscriptTurn }>();
+
+const resolvedOf = new WeakMap<TranscriptTurn, { parts: readonly TranscriptTurn[]; settled: boolean; place: TranscriptPlace; value: ReturnType<typeof resolveJournalTurn> }>();
+
+/** `resolveJournalTurn`, the same object for the same parts, so `withRecord` and the timeline see it unchanged. */
+function resolved(turn: TranscriptTurn, parts: readonly TranscriptTurn[], settled: boolean, place: TranscriptPlace): ReturnType<typeof resolveJournalTurn> {
+  const known = resolvedOf.get(turn);
+  if (known && known.settled === settled && known.place === place && known.parts.length === parts.length && known.parts.every((part, index) => part === parts[index])) return known.value;
+  const value = resolveJournalTurn(turn, parts, settled, place);
+  resolvedOf.set(turn, { parts: [...parts], settled, place, value });
+  return value;
+}
 
 /**
  * A journaled turn with what only its agent's record holds, from the record's turns it covers (`parts`, oldest first):
- * a tool call as the record wrote it (its whole output, its pictures), under the id and place the journal drew it with;
- * the point a revert steps back to, on the message that opened the turn; its terminals; and why it failed, when the
- * runtime could name only a generic code. The same object for the same parts, so the timeline sees it unchanged.
+ * a call a legacy line holds whole, as the record wrote it (`withRecordedCalls`); the point a revert steps back to, on
+ * the message that opened the turn; its terminals; and why it failed, when the runtime could name only a generic code. The same object for the same parts, so the timeline sees it unchanged.
  */
 function withRecord(turn: TranscriptTurn, parts: readonly TranscriptTurn[]): TranscriptTurn {
   if (parts.length === 0) return turn;
   const known = supplied.get(turn);
   if (known && known.parts.length === parts.length && known.parts.every((part, index) => part === parts[index])) return known.turn;
-  const calls = new Map<string, TranscriptItem>();
-  const learn = (items: readonly TranscriptItem[]): void => {
-    for (const item of items) {
-      if (item.kind === 'tool-group') learn(item.children as TranscriptItem[]);
-      else if ('toolCallId' in item && typeof item.toolCallId === 'string') calls.set(`${item.kind}:${item.toolCallId}`, item);
-    }
-  };
-  for (const part of parts) learn(part.items);
   const anchor = parts.map(turnAnchor).find((one) => one !== null) ?? null;
   let opened = false;
-  const withCalls = (items: readonly TranscriptItem[]): TranscriptItem[] => items.map((item) => {
-    if (item.kind === 'tool-group') return { ...item, children: withCalls(item.children as TranscriptItem[]) } as TranscriptItem;
-    if ('toolCallId' in item && typeof item.toolCallId === 'string') { const copy = calls.get(`${item.kind}:${item.toolCallId}`); return copy ? { ...copy, id: item.id, seq: item.seq } as TranscriptItem : item; }
+  const anchored = (items: readonly TranscriptItem[]): TranscriptItem[] => items.map((item) => {
+    if (item.kind === 'tool-group') return { ...item, children: anchored(item.children as TranscriptItem[]) } as TranscriptItem;
     if (item.kind === 'message' && item.role === 'user' && !opened) {
       opened = true;
       if (anchor !== null && item.revertAnchor === undefined) return { ...item, revertAnchor: anchor };
     }
     return item;
   });
+  const items = anchored(withRecordedCalls(turn.items, parts));
   // The runtime says that and how the turn ended (turn-identity C6). An error it can name only by a generic code takes
   // the record's account of why, as the record wrote it (its detail and what it said), when the record has one.
   const bare = turn.outcome?.kind === 'error' && Object.keys(turn.outcome).every(key => key === 'kind' || key === 'reason');
   const why = parts.map((part) => part.outcome).findLast((outcome) => outcome?.kind === 'error' && (outcome.detail !== undefined || outcome.said !== undefined));
   const outcome = turn.outcome ? (bare && why ? why : turn.outcome) : parts.at(-1)!.outcome;
   const terminals = parts.findLast((part) => part.terminals)?.terminals;
-  const next: TranscriptTurn = { ...turn, items: withCalls(turn.items), ...(outcome ? { outcome } : {}), ...(terminals ? { terminals } : {}) };
+  const next: TranscriptTurn = { ...turn, items, ...(outcome ? { outcome } : {}), ...(terminals ? { terminals } : {}) };
   supplied.set(turn, { parts: [...parts], turn: next });
   return next;
+}
+
+/**
+ * @@@legacy-whole-calls - A tool call the journal holds whole, taken as the record wrote it (its whole output, its
+ * pictures) under the id and place the journal drew it with. Only legacy lines hold whole a call the record has: v1
+ * lines, and the old turn table's rows the export wrote whole. A v2 line refers to such a call (`resolveJournalTurn`),
+ * and a call it holds whole is one the record lacks. Goes with v1 reading once every session is converted.
+ */
+function withRecordedCalls(items: readonly TranscriptItem[], parts: readonly TranscriptTurn[]): readonly TranscriptItem[] {
+  const calls = new Map<string, TranscriptItem>();
+  const learn = (list: readonly TranscriptItem[]): void => {
+    for (const item of list) {
+      if (item.kind === 'tool-group') learn(item.children as TranscriptItem[]);
+      else if ('toolCallId' in item && typeof item.toolCallId === 'string') calls.set(`${item.kind}:${item.toolCallId}`, item);
+    }
+  };
+  for (const part of parts) learn(part.items);
+  if (calls.size === 0) return items;
+  const copied = (list: readonly TranscriptItem[]): TranscriptItem[] => list.map((item) => {
+    if (item.kind === 'tool-group') return { ...item, children: copied(item.children as TranscriptItem[]) } as TranscriptItem;
+    if ('toolCallId' in item && typeof item.toolCallId === 'string') { const copy = calls.get(`${item.kind}:${item.toolCallId}`); return copy ? { ...copy, id: item.id, seq: item.seq } as TranscriptItem : item; }
+    return item;
+  });
+  return copied(items);
 }
 
 /** The record of a session that has none of an agent's, only gugu's journal beside it. */

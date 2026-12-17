@@ -93,7 +93,7 @@ const unitModuleCache = process.env.GUGU_CI_SLOT_ID || process.env.GUGU_VITEST_M
 // itself (see there). The browser projects are not in this: they reload their page per file.
 const sharedWorker = (...setupFiles: string[]) => ({
   isolate: false,
-  setupFiles: [resolve(__dirname, 'tests/support/file-start-reset.ts'), ...setupFiles, resolve(__dirname, 'tests/support/file-start-globals.ts')],
+  setupFiles: [resolve(__dirname, 'tests/support/file-start-reset.ts'), ...setupFiles, resolve(__dirname, 'tests/support/official-installation.ts'), resolve(__dirname, 'tests/support/file-start-globals.ts')],
 })
 
 // Tests must not depend on a gitignored .env.local. Provide dummy Supabase
@@ -545,7 +545,7 @@ export default defineConfig({
             'apps/desktop/src/session/renderer/tests/browser/html-render-phone-height.test.tsx',
             ...SCROLLBARS_SHOWN,
           ]),
-          setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts'],
+          setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts'],
           include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}'],
         },
       },

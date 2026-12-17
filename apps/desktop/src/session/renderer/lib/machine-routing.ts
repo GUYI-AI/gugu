@@ -52,6 +52,11 @@ const LOCAL_ONLY_CHANNELS = new Set([
   'sessions.reportSessionsOnScreen',
 ]);
 
+/** A channel the computer showing the page answers itself, whichever machine holds the sessions. */
+export function windowOnlyChannel(channel: string): boolean {
+  return LOCAL_ONLY_NAMESPACES.has(channel.split('.', 1)[0] ?? '') || LOCAL_ONLY_CHANNELS.has(channel);
+}
+
 /** 值是实体 id 的键(会话页宿主自己的实体;❌ 咕咕云身份那类跨机器的 id,那会把本机调用错发出去)。 */
 const ENTITY_KEYS = new Set(['projectId', 'sessionId', 'workspaceId', 'terminalId']);
 /** 带了这些键的对象,它自己的 `id` 也是那台机器上的实体(会话、终端)。 */
@@ -148,8 +153,7 @@ class MachineRegistry {
 
   /** 这次调用该走哪台机器。 */
   route(channel: string, args: readonly unknown[]): RoutedMachine {
-    const namespace = channel.split('.', 1)[0] ?? '';
-    if (LOCAL_ONLY_NAMESPACES.has(namespace) || LOCAL_ONLY_CHANNELS.has(channel)) return null;
+    if (windowOnlyChannel(channel)) return null;
     const found = new Set<string>();
     this.scan(args, found, 0, { nodes: 0 });
     if (found.size === 0) return null;

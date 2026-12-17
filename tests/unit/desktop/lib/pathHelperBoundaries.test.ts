@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest'
 import { safePathSegment, shortHome } from '../../../../apps/desktop/src/session/shared/path-name'
-import { sameFolder } from '../../../../apps/desktop/src/session/shared/core/projects/folder-path'
 import { normalizeFileTreePath } from '../../../../apps/desktop/src/session/renderer/features/sessions/file-tree/tree-utils'
 import { displayPathForChange } from '../../../../apps/desktop/src/session/renderer/features/sessions/diff-view/changes-panel/components/changes-tree-utils'
 import { remotePageRoot } from '../../../../apps/desktop/src/session/shared/preview/remote-page-url'
@@ -26,11 +25,6 @@ it('abbreviates Windows home paths with forward and mixed slashes', () => {
   expect(shortHome('C:/Users/me/code')).toBe('~/code')
   expect(shortHome('C:\\Users/me\\code')).toBe('~\\code')
   expect(shortHome('C:/Users/me')).toBe('~')
-})
-
-it('compares equivalent Windows slash spellings without folding case', () => {
-  expect(sameFolder('C:\\work\\repo', 'C:/work/repo/')).toBe(true)
-  expect(sameFolder('/Work', '/work')).toBe(false)
 })
 
 it('preserves an absolute drive root when normalizing file-tree paths', () => {

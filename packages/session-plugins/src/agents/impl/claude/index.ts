@@ -46,7 +46,7 @@ import { CLAUDE_PERMISSION_MODES } from './permission-modes';
 
 /**
  * 咕咕需要的桥接改动(插消息走 `next`、`forkSession` 透传、UltraCode 档、确认过的上下文窗口跨进程保存)现在是
- * **咕咕维护的桥接构建** `@gugu-acp/claude-agent-acp`:shuxueshuxue/gugu-acp 仓里 `bridges/claude-agent-acp/`
+ * **咕咕维护的桥接构建** `@gugu-acp/claude-agent-acp`:GUYI-AI/gugu-acp 仓里 `bridges/claude-agent-acp/`
  * 的补丁打在上游源码 tag 上构建(每个补丁写明为什么、对应上游 PR、何时删),版本号是我们自己的(#6394)。❌ 再回到 pnpm `patchedDependencies` 改发布产物:那份补丁绑死
  * 一个版本,桥接因此三周没升级,与用户自动升级的 Claude 失配(2.1.270 起被插消息的回合永不结束)。
  *

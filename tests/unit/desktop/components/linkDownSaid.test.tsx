@@ -68,14 +68,14 @@ async function downShown() {
   vi.useRealTimers()
 }
 
-it('「新的请求」 on the phone, not read and no link: each tab says what it waits for, none says there is no request', async () => {
+it('「新的请求」 on the phone, not read and no link: the list says what it waits for, not that there is no request', async () => {
   await downShown()
   await renderWithAppProviders(harness, <NewFriendsPanel onBack={vi.fn()} />, { contacts: { requestsStatus: 'loading' } })
-  expect(harness.container.querySelectorAll('[role="tabpanel"] [data-testid="awaiting-network"]')).toHaveLength(3)
-  expect(harness.container.textContent).not.toContain('暂无')
+  expect(harness.container.querySelectorAll('[data-testid="new-requests"] [data-testid="awaiting-network"]')).toHaveLength(1)
+  expect(harness.container.textContent).not.toContain('没有新的请求')
   await network('online')
   await renderWithAppProviders(harness, <NewFriendsPanel onBack={vi.fn()} />, { contacts: { requestsStatus: 'ready' } })
-  expect(harness.container.textContent).toContain('暂无新的好友请求')
+  expect(harness.container.textContent).toContain('没有新的请求')
 })
 
 it('how many contacts: no number while they are not known, the number of those held, 0 only once read', async () => {

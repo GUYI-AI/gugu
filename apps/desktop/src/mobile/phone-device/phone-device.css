@@ -72,7 +72,7 @@ div.gg-phone-capabilities {
   overflow: hidden;
   background: var(--bg);
 }
-.gg-phone-setup-header { position: relative; flex: none; padding: max(24px, env(safe-area-inset-top)) var(--spacing-2xl) var(--spacing-lg); text-align: center; }
+.gg-phone-setup-header { position: relative; flex: none; padding: 24px var(--spacing-2xl) var(--spacing-lg); text-align: center; }
 .gg-phone-setup-heading { margin: 0; color: var(--fg); font-size: var(--font-size-xl); line-height: var(--lh-page); font-weight: var(--font-weight-semibold); }
 .gg-phone-setup-heading:focus { outline: none; }
 .gg-phone-setup-header > p { margin: var(--spacing-xs) 0 0; color: var(--muted-fg); font-size: var(--font-body); line-height: var(--lh-body); }

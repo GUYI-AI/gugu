@@ -24,9 +24,7 @@ import {
 import type { DeviceRpcAskerContext, DeviceRpcHandlers, PublishDeviceRpcEvent } from '@gugu/core/cloud/deviceRpcResponder';
 import { parseDesktopHello } from '@gugu/core/cloud/serverDesktopVersions';
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth';
-import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '@shared/core/agents/platform-model';
-import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '@shared/core/agents/session-reload';
-import { SESSION_SHELL_CHANNELS } from '@shared/lib/ipc/shell-port';
+import { MACHINE_SHELL_CHANNELS } from '@shared/lib/ipc/machine-shell-channels';
 import { serializeHostWsError } from '@shared/lib/ipc/host-ws-protocol';
 import { log } from '../lib/logger';
 import { FrameSessionHost, type FrameInvokePolicy, type FrameSocket } from './frame-host';
@@ -79,27 +77,12 @@ let installed: FrameSessionHost | null = null;
 
 type HostHandler = (event: unknown, ...args: unknown[]) => unknown;
 
-/**
- * 咕咕壳主进程里那几条别的电脑也要问的 handler(平台模型目录、会话重载、会话身份口 —— 它们看的是这台机器
- * 上的会话与登录态)。只放这张单子里的:分享名片、报障、启动失败这类是看界面那台电脑的事。
- */
-const REMOTE_SHELL_CHANNELS: ReadonlySet<string> = new Set([
-  SESSIONPAGE_PLATFORM_CATALOG_CHANNEL,
-  SESSIONPAGE_PLATFORM_RETRY_CHANNEL,
-  SESSIONPAGE_SESSION_RELOAD_CHANNEL,
-  SESSION_SHELL_CHANNELS.agentCard,
-  SESSION_SHELL_CHANNELS.agentNames,
-  SESSION_SHELL_CHANNELS.ensureAgentAddress,
-  SESSION_SHELL_CHANNELS.sessionPeers,
-  SESSION_SHELL_CHANNELS.birthGroupJoin,
-  SESSION_SHELL_CHANNELS.retryBirthGroupJoin,
-]);
 
 let shellLookup: ((channel: string) => HostHandler | undefined) | null = null;
 
 /** 别的设备能问的那几条壳口(远端桌面经窗口问、手机经设备 RPC 问,同一个 handler)。 */
 function remoteShellHandler(channel: string): HostHandler | undefined {
-  return REMOTE_SHELL_CHANNELS.has(channel) ? shellLookup?.(channel) : undefined;
+  return MACHINE_SHELL_CHANNELS.has(channel) ? shellLookup?.(channel) : undefined;
 }
 
 /** 主进程把自己记下的 handler 交过来(main.ts 启动时调)。 */
