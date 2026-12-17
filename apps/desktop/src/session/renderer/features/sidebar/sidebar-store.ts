@@ -60,6 +60,8 @@ type SidebarMachines = {
   isCloudComputer?(deviceId: string): boolean;
   /** 那台机器此刻连着。 */
   connected?(deviceId: string): boolean;
+  /** Every other machine's listed sessions (its directory, or its heartbeat digest while not linked), with the machine. */
+  listed?(): readonly { deviceId: string; summary: SessionpageSessionSummary }[];
 };
 
 /** 一条别的机器上的会话(侧栏远程行画它)。 */
@@ -258,6 +260,20 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
       });
     }
     return derived.get();
+  }
+
+  /**
+   * Sessions another machine lists that the placement cannot draw: the machine is not linked, so its projects are not in
+   * the project table. A group's agents still include them (a member stays listed when its machine is not connected); the
+   * entry is the same one the placement would draw, its state read from that listing.
+   */
+  get unplacedRemoteEntries(): SidebarSessionEntry[] {
+    const placed = this.placement.nodeById;
+    return (this.machines?.listed?.() ?? []).flatMap(({ deviceId, summary }) => {
+      if (placed.has(summary.conversationId) || this.machines?.machineOf(summary.projectId) !== deviceId) return [];
+      const entry = this.remoteEntry(deviceId, summary.projectId, summary.conversationId);
+      return entry ? [entry] : [];
+    });
   }
 
   /** #7199 这条会话是不是个人助理派出来的(父会话 / 由谁派的,一路往上有它自己的那条)。 */

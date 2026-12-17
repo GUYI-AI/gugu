@@ -10,7 +10,8 @@ import { viewAnchor, type InnerSidebarRoomAnchor, type InnerSidebarView } from '
 
 /** 侧栏里我的每一条会话,带上它背后的 agent(同 SidebarSessionItem 认身份的两条腿)。 */
 export function mySidebarAgents(): ChatAgentEntry[] {
-  return [...sidebarStore.placement.nodeById.values()].map(({ item }) => ({
+  const items = [...[...sidebarStore.placement.nodeById.values()].map(({ item }) => item), ...sidebarStore.unplacedRemoteEntries];
+  return items.map((item) => ({
     id: item.id,
     projectId: item.projectId,
     parentSessionId: item.parentSessionId,

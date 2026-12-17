@@ -328,6 +328,19 @@ describe('SidebarStore: 别的机器上的会话', () => {
     expect(store.remoteSession('local-proj', 'rc-listed')).toBeNull();
   });
 
+  it('a machine that is not linked: the sessions its digest lists, which no project of the table holds, are still entries, read from that listing', () => {
+    acquire('rt-placed', 'd22-app', 'rc-placed');
+    sessionRegistry.release('rt-placed');
+    listed.set('rc-ting', { ...listed.get('rc-placed')!, conversationId: 'rc-ting', projectId: 'd22-task', title: 'Tingting', bornInChatId: 'chat-shop', status: { status: 'needs_user', detail: null } });
+    // Only d22-app is in the project table: d22-task (where rc-ting works) was never read from d22.
+    const store = new SidebarStore(managerWithPaths([{ id: 'd22-app', path: '/root/app', sessionIds: [] }]));
+    store.machines = { ...machines, sessionsOf: () => ({ sessions: [...listed.values()], live: false }), listed: () => [...listed.values()].map((summary) => ({ deviceId: 'd22', summary })) };
+    expect(store.placement.nodeById.has('rc-ting')).toBe(false);
+    expect(store.unplacedRemoteEntries).toEqual([
+      expect.objectContaining({ id: 'rc-ting', projectId: 'd22-task', bornInChatId: 'chat-shop', group: 'needs-you', hostOnline: false }),
+    ]);
+  });
+
   it('不是此刻的读数(底稿 / 离线):行上「在跑」不算数;在等你照报;置顶照样记着', () => {
     for (const id of ['busy', 'ask', 'pin']) {
       acquire(`rt-${id}`, 'd22-app', `rc-${id}`);
