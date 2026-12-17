@@ -2,37 +2,15 @@
 
 ## Controller Pattern
 
-Each domain in `apps/desktop/electron/session/main/core/` exposes a `controller.ts` that defines RPC handlers:
+Trace a session creation request through these files.
 
-```ts
-// apps/desktop/electron/session/main/core/sessions/create-controller.ts
-import { createRPCController } from '@shared/ipc/rpc';
-import { createSession } from './createSession';
-import { getTasks } from './getTasks';
+1. The [project sessions store](../../src/session/renderer/features/sessions/stores/project-sessions-store.ts) calls `rpc.sessionCreate.createAndProvisionSession(params)` through `@renderer/lib/ipc`.
+2. [rpc.ts](../../electron/session/main/rpc.ts) registers `sessionCreateController` as `sessionCreate`.
+3. [create-controller.ts](../../electron/session/main/core/sessions/create-controller.ts) defines that controller with `createRPCController` from `@shared/lib/ipc/rpc`. Its `createAndProvisionSession` handler calls `createAndProvision`, which creates the session through `sessionService.createSessionStartingNow`, admits the first turn and provisions the workspace in one device crossing.
 
-export const sessionCreateController = createRPCController({
-  createSession,
-  getTasks,
-  deleteTask,
-  // ...
-});
-```
-
-Controllers are assembled into the router in `apps/desktop/electron/session/main/rpc.ts`:
-
-```ts
-export const rpcRouter = createRPCRouter({
-  tasks: sessionCreateController,
-  projects: projectController,
-  // ...
-});
-```
-
-**Rules:**
-- Controller handlers are imported functions — keep logic in separate operation files, not inline
-- Each controller becomes an RPC namespace (e.g., `rpc.sessionCreate.createSession(...)` on the renderer)
-- New domains need their controller added to `apps/desktop/electron/session/main/rpc.ts`
-
+Keep domain logic in services or operations. Add the controller to the router
+when introducing a new namespace. See [IPC conventions](ipc.md) for registration
+and the preload boundary.
 
 ## Service Pattern
 
@@ -51,30 +29,23 @@ export const appService = new AppService();
 
 **Rules:**
 - Module-level singleton export
-- Initialization method called from `apps/desktop/electron/session/main/index.ts`
+- Follow [session startup](../../electron/session/main/embedded-boot.ts) to find the phase that initializes the service.
 - Services hold long-lived state (caches, subscriptions, connections)
 
 ## Provider Pattern
 
-For domain logic with multiple backends (local vs SSH):
+[Project provider creation](../../electron/session/main/core/projects/create-project-provider.ts)
+combines a machine runtime, an execution context, a filesystem and Git operations.
+For a concrete terminal implementation see
+[LocalTerminalProvider](../../electron/session/main/core/terminals/impl/local-terminal-provider.ts).
+Trace connections separately in [remote development](../workflows/remote-development.md).
 
-```
-apps/desktop/electron/session/main/core/projects/
-├── project-provider.ts          # Interface
-├── impl/
-│   ├── local-project-provider.ts
-│   └── _ssh-project-provider.ts  # Prefixed with _ = not yet implemented
-└── project-manager.ts           # Orchestrates providers
-```
-
-Used in: projects, filesystem (`local-fs.ts` / `ssh-fs.ts`), terminals (`local-terminal-provider.ts` / `ssh-terminal-provider.ts`)
-
-## Result Type (`apps/desktop/electron/session/main/lib/result.ts`)
+## Result type
 
 Explicit error handling via discriminated union:
 
 ```ts
-import { ok, err, type Result } from '../lib/result';
+import { ok, err, type Result } from '@gugu/session-shared';
 
 async function doSomething(): Promise<Result<Data, SomeError>> {
   if (problem) return err({ type: 'not_found' as const });
@@ -91,7 +62,7 @@ async function doSomething(): Promise<Result<Data, SomeError>> {
 Topic-based event emitter for main ↔ renderer communication:
 
 ```ts
-import { events } from '../lib/events';
+import { events } from '@main/lib/events';
 
 // Emit to a specific topic (e.g., session ID)
 events.emit(ptyDataChannel, buffer, sessionId);
@@ -102,4 +73,4 @@ const unsub = events.on(ptyDataChannel, (data) => {...}, sessionId);
 
 Channel naming: without topic → `eventName`, with topic → `eventName.{topic}`
 
-Event type definitions live in `apps/desktop/src/session/shared/events/`.
+See [IPC conventions](ipc.md#event-system) for event definitions.

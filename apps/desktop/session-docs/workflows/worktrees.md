@@ -1,19 +1,15 @@
 # Worktrees
 
-## Main Files
+## From a folder to a worktree
 
-- `apps/desktop/electron/session/main/core/projects/worktrees/worktree-service.ts`
-- `apps/desktop/electron/session/main/core/projects/project-manager.ts`
-- `apps/desktop/electron/session/main/core/terminals/runLifecycleScript.ts`
-- `.gugu.json`
+Use the [group and folder model](../../../../docs/design/concepts.md) to locate
+the working directory on the selected machine. A folder can be used without
+a Git checkout. When there is a worktree, resolve it from the current
+workspace before applying Git operations.
 
-## Current Behavior
-
-- task worktrees are created under the project's DB-backed worktree directory setting
-- the branch prefix is configurable in app settings
-- generated task branch names use the configured prefix plus a random suffix by default; app repository settings can disable only the random suffix
-- selected gitignored files are preserved into worktrees
-- worktree creation is managed by the project provider pattern
+- [Project provider creation](../../electron/session/main/core/projects/create-project-provider.ts) connects the filesystem, execution context and Git runtime.
+- [Worktree operations](../../electron/session/main/core/git/worktree/mutations.ts) resolve the workspace and its Git state.
+- [Workspace creation](../../electron/session/main/core/workspaces/workspace-factory.ts) invokes the [lifecycle script coordinator](../../electron/session/main/core/terminals/lifecycle-script-coordinator.ts).
 
 ## `.gugu.json`
 
@@ -25,14 +21,9 @@
 - `scripts.teardown`
 - `shellSetup`
 
-Base project settings are DB-backed Project Settings, not runtime `.gugu.json` keys:
-
-- `worktreeDirectory`
-- `defaultBranch`
-- `baseRemote`
-- `pushRemote`
-- `tmux`
-- `workspaceProvider`
+The [project settings schema](../../src/session/shared/core/project-settings/project-settings.ts)
+separates these shareable keys from base settings such as `defaultBranch`,
+`baseRemote`, `pushRemote`, `githubAccountId` and `tmux`.
 
 ## Rules
 

@@ -16,11 +16,11 @@ Store accounts, messages and attachments in your own Supabase project, run the c
 Clone the client and community backend into neighboring directories:
 
 ```sh
-git clone --branch dev https://github.com/OpenDCAI/gugu.git
-git clone --branch dev https://github.com/OpenDCAI/gugu-supabase.git
+git clone --branch dev https://github.com/GUYI-AI/gugu.git
+git clone --branch dev https://github.com/GUYI-AI/gugu-supabase.git
 ```
 
-Follow the backend's [self-hosting guide](https://github.com/OpenDCAI/gugu-supabase/blob/dev/docs/self-hosting.md) to prepare the project, configure SMTP, and set `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` locally. Then initialize it:
+Follow the backend's [self-hosting guide](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md) to prepare the project, configure SMTP, and set `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` locally. Then initialize it:
 
 ```sh
 cd gugu-supabase
@@ -45,7 +45,7 @@ After signing in and completing onboarding, use your local CLI login or connect 
 
 ## Files and optional services
 
-Attachments use your own Supabase Storage. Collaborative file editing also requires the backend's `services/files`; see the [file service guide](https://github.com/OpenDCAI/gugu-supabase/blob/dev/docs/files-service.md).
+Attachments use your own Supabase Storage. Collaborative file editing also requires the backend's `services/files`; see the [file service guide](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/files-service.md).
 
 A community backend runs none of the official services (cloud hosting, official models, billing, team organization, mobile push). The client asks the backend which services it runs when it starts and shows only those; see [optional official services](optional-cloud-services.md). Community setup also leaves the remote-tunnel relay unset. Local Agents use your own credentials. The servers for official hosting, the model gateway, payments and the tunnel relay are outside the two public repositories below.
 
@@ -53,7 +53,7 @@ A community backend runs none of the official services (cloud hosting, official 
 
 | Repository | Contents |
 | --- | --- |
-| [gugu](https://github.com/OpenDCAI/gugu) | Desktop client, Android shell, headless server, and shared session, assistant, memory and task-orchestration code |
-| [gugu-supabase](https://github.com/OpenDCAI/gugu-supabase) | Identity, messaging, sync, device communication, permissions and basic file services |
+| [gugu](https://github.com/GUYI-AI/gugu) | Desktop client, Android shell, headless server, and shared session, assistant, memory and task-orchestration code |
+| [gugu-supabase](https://github.com/GUYI-AI/gugu-supabase) | Identity, messaging, sync, device communication, permissions and basic file services |
 
 See [development tools](development-tools.md) for check commands and the [contributing guide](../../CONTRIBUTING.md) for contribution rules. License conditions are in [LICENSE](../../LICENSE); the complete Apache 2.0 text is in [LICENSE-APACHE-2.0](../../LICENSE-APACHE-2.0).

@@ -216,26 +216,22 @@ Sans(`--font-sans`)是阅读正文,Mono(`--font-mono`)只有一个职责:**你�
 
 移动壳正文不得小于 14px（既有不变量，见 `design-system` spec）。
 
-**判据（#3334 P1 落地）**：`tests/visual-scale-guard-3334.test.ts`，跑在 `session-main`（四门 + CI）。
-逃生口是**显式标记 token**，不是把某处摘出扫描面——摘出去的话改回违规写法不会有任何东西变红：
+以下是字阶的设计约束。现行检查范围及已删除的测试见[第 10 节](#10-本文档的判据)。
+例外必须用显式的角色标记，不能把整个文件排除在检查范围外。
 
 | 标记 | 含义 | 放行 |
 |---|---|---|
 | `gg-type-page-title` | 这是页级标题 | `text-xl` |
 | `gg-type-display` | 字号由**内容/可读性**驱动而非 chrome 字阶（渲染出来的 markdown 标题、要照着念的配对码） | `text-xl` 及以上 |
 
-标记写在 class 串里而不是注释里：注释会悄悄过时，class 在 devtools 里看得见，
-而且拿掉标记这条判据立刻变红（变异自测钉住了这一点）。会话页产品源码当前
-`gg-type-page-title` 8 处、`gg-type-display` 3 处（markdown 的 h1/h2 与 GitHub 配对码），
-其余一律受上限约束。
+标记写在 class 串里，方便在开发者工具里检查。没有标记的文字一律受上限约束。
 
-**`gg-type-page-title` / `gg-type-display` 现在真有 CSS 定义了(2026-09-22,Refs #6104)。**
-它们从 #3334 起就写在源码里,但**全仓零 CSS 定义** —— 只是上面那张表里的逃生标记,
-一个只有尺子读得懂、浏览器读不懂的类名。于是「页级标题」这件事靠每个消费点自己再写一遍
-`text-xl font-semibold tracking-tight`,写漏一样就少一样(实测 `lib/components/page-header.tsx`、
-`lib/components/page-layout.tsx`、`features/onboarding/components/import-header.tsx` **三处都没写
-`font-semibold`**);`features/onboarding/` 后来已整体删除)。design.md:「Type roles are a closed set … **Use the role.
-Do not compose a one-off size.**」⇒ 角色自己得带上它的排版:
+**角色样式的来源（2026-09-22，Refs #6104）**
+
+最初这两个类只作标记，每个标题都要自己写一遍 `text-xl font-semibold tracking-tight`。
+当时的 `lib/components/page-header.tsx`、`lib/components/page-layout.tsx` 和
+`features/onboarding/components/import-header.tsx` 都漏了 `font-semibold`。
+这是当时的排查记录，`features/onboarding/` 后来已删除。角色应当自带排版。
 
 | 类 | 定义(在 `tokens.css` 的 `@layer components`) |
 |---|---|
@@ -265,17 +261,11 @@ Do not compose a one-off size.**」⇒ 角色自己得带上它的排版:
 字阶这两份靠人工同步。这与 §5.2 的三张圆角表是同一类问题(同一件事写多处、机制上拿不到彼此),
 区别只是圆角那边有判据、这边没有。⇒ 这一格在 §10 里记作「只有纸面约定」,不假装它守住了。
 
-**`text-md` 从哑类变成真的(Refs #6104)。** 主 app 那张表(`tailwind.config.cjs` 的 `fontSize.md`)
-本来就有 15px,会话页那张**没有** ⇒ 会话页里 6 处 `text-md`
-(`features/library/prompts/prompt-library-view.tsx:44`、
-`features/automations/components/AutomationTemplatesEmptyState.tsx:19`、
-`features/onboarding/components/import-header.tsx:52,56`、
-`features/onboarding/onboarding-shell.tsx:32`、
-`features/automations/components/AutomationRow.tsx:94`)的字号一直**静默落回继承值**。
-(其中 `features/onboarding/` 两处所在的目录后来已整体删除,现存 4 处。)
-两张表各登记一份逐字等值的 `--text-md: 15px` / line-height 22px(= 字阶的 `--font-title` 那一档)。
-❌ 没改成 `text-base`:会话页那边 `text-base` 是 Tailwind 默认的 16px,不在字阶(11/13/15/17/20)上
-—— 那是把 6 处从「没字号」换成「错字号」。
+**`text-md` 的修复记录（Refs #6104）**。当时主应用已定义 15px，会话页缺少对应定义，
+提示词库、自动化和引导页的 `text-md` 都回退到继承值。引导页目录后来已删除。
+修复时两张表各登记了一份逐字等值的 `text-md`。#7333 起字级是 12/14/16/20/24，`text-md` 现为 16px / 行高 24px
+(主应用 `tailwind.config.cjs` 的 `md: '16px'` 与 `apps/desktop/src/styles/tokens.css` 的 `--text-md: var(--font-size-md)`;
+会话页 `apps/desktop/src/session/renderer/index.css` 的 `--text-md: calc(16px * var(--text-scale, 1))`),与 `text-base` 同值。
 
 会话页现有的 `--text-code: 13px` / `--text-tiny: 11px` / `--text-micro: 10px` 三个自定义档继续保留：
 它们服务于文件树、diff 行号等密集工具 UI，删除会伤可读性。`--text-micro: 10px` 低于移动壳 14px 下限，
@@ -305,14 +295,9 @@ Do not compose a one-off size.**」⇒ 角色自己得带上它的排版:
   光学补偿**而不是层级）。与主 app `MessageMarkdown` 的 `[&_code]:text-[0.92em]` 同一条约定；
   13 × 0.92 = 11.96，与原来写死的 12px 差 0.04px，且标题里的行内代码从此会跟着标题放大。
 
-**两道闸挡的不是同一件事**：字阶本体由 token 契约守——删掉的键再被引用 tsc 直接编不过；
-字面量那一路由 `scripts/checks/check-ui-visual-spec.mts` 守——绕开 token 直接写 `fontSize: '12px'`
-不动契约，tsc 照样过。禁用字号的扫描面因此从 `apps/desktop/src`（主 renderer）扩到
-**主 renderer + `apps/desktop/src/session/renderer` + `packages/session-ui/src`** 共 1705 个文件。
-`tests/unit/scripts/uiVisualSpecGeometryDebt.test.ts` 里两条**可达性阳控**钉住后两支：
-把扫描面缩回去，恰好那两条红、其余全绿。
-❌ 别用「跑一次真守卫看它是绿的」代替这两条——守卫在真仓上绿，既可能是真没有违规，
-也可能是它压根没扫那两棵树，两种解释在数值上都是 0。
+类型检查能发现已删除的 token 引用。直接写 `fontSize: '12px'` 会绕过类型检查，
+需要另外检查源码。现有扫描范围见[第 10 节](#10-本文档的判据)。
+验证扫描范围时，给每个目标目录放一个应该被检出的反例。单看零违规，无法区分没有违规和没有扫描。
 
 **未动**：`packages/session-chat-ui` 的转录正文字阶。它由 #3369 把关，而那道
 `measure() === offsetHeight` 的防线目前并不存在（实测把 lineHeight 20 改 21，232 个测试无一变红）
@@ -505,12 +490,12 @@ dist/assets/task-*.css    逐字相同
 ### 5.4 三条有界例外（2026-09-22 裁决，Refs #6103）
 
 shape 表是法,例外只能**有界**:写清范围、写清理由,超出范围就是违规。
-本文目前只承认这三条,❌ 不许再靠「我这处也差不多」往上加 —— 一条无界的例外不是例外,是第二套刻度:
+下表记录当时的三项裁决。例外只对列出的组件和属性有效，组件删除后不得沿用到其他位置。
 
 | 例外 | 范围（闭集，超出即违规） | 理由 | 判据 |
 |---|---|---|---|
 | composer 的圆形图标钮**可以**保持 `--radius-capsule` | **仅** composer 的发送 / 停止 / 滚到底三枚（是**许可**不是要求：本来就不圆的那枚不必改圆） | 它们在视觉上接近**状态点**而非按钮:一枚实心 ink 圆点,语义落在 shape 表 `status dot` 那一格;而 design.md 对最小图标按钮的口径是 6px(`--radius-sm`) | 无（同 §5.1.1 的理由：源码文本层分不开「圆按钮」与「状态点」） |
-| `AgentInstallForm` 的 `rounded-[7px]` / `rounded-[5px]!` | **仅** `task/renderer/features/settings/agents-page/AgentInstallForm.tsx` 的分段控件底槽与段块 | **照稿复刻**:7/5/26/10 是设计稿 `.seg`/`.sg` 定死的一组数,把它改到 6/8 会让这颗控件与设计稿对不上,而它是逐像素复刻件 | `inlineRadiusLiterals` 棘轮计入（只减不增，所以它不会悄悄繁殖） |
+| `AgentInstallForm`（历史例外，组件已删除） | 仅原分段控件的底槽与段块 | 设计稿规定的 7px 和 5px 圆角 | 原组件已不存在，此例外没有现行适用对象 |
 | 页签「耳朵」的 9px（`--radius-tab-ear`） | **仅**活动页签的上两角与 `.session-tab-ears` 那两枚外探伪元素 | 9px 不是刻度上的一档,是**外探几何**:页签与下方内容连体,它自己的上两角与外探伪元素**必须是同一个数**,差 1px 接缝处就露一条亮边 | 有名字就有单一出处：两处共用 `--radius-tab-ear`，`rounded-t-tab-ear` 是真 utility ⇒ ❌ 别写回 `rounded-t-[9px]`，也别在伪元素里再拍一个 9 |
 
 ⚠️ **「照稿复刻」不是一张免死金牌。** 同一处的阴影就**没有**豁免:`data-pressed:shadow-sm`
@@ -637,7 +622,7 @@ bg-background-quaternary + rounded-[--radius-surface | --radius-xl] + shadow-lif
 > **它自己的文件头注释把「ring + lift」写成了正确配方** —— 改形状时要连注释一起改,
 > 否则下一个照着注释写的人会原样再造一个,而判据看不见注释。
 
-原 §6.1 的收敛读数(**保留**,它记录的是上一版公式兑现后的形态):
+以下是上一版公式实施时的历史读数，表中的文件名和行号只对应当时的版本。
 
 | 文件 | 收敛前 | 收敛后 |
 |---|---|---|
@@ -661,8 +646,8 @@ bg-background-quaternary + rounded-[--radius-surface | --radius-xl] + shadow-lif
 它们是 `packages/session-ui` 的 vanilla-extract，圆角/阴影写成属性值而不是类名。P1 收敛完之后，
 composer 的卡片仍是 14px 圆角 + 12px 扩散的第二层投影，模型菜单仍是 `shadow-md` 那条公式。
 
-**这不是疏忽，是判据的量程**：`visual-scale-guard` 按 class token 分词，对属性值结构上不可见
-⇒ 它报的「0 违规」是真的，只是那个 0 的主语不包含这半边。补齐的判据见 §10。
+当时的 `visual-scale-guard` 按 class token 分词，无法检查属性值。
+下表是那次迁移的历史记录。当前检查范围见第 10 节。
 
 | 文件 | 收敛前 | 收敛后 |
 |---|---|---|
@@ -797,19 +782,18 @@ design.md 的 Reject 列表逐字点名 glass 与 ornamental shadows
 模态反而比它盖住的页面更亮,「压下去」这件事整个反向。
 design.md 那条「never write `#fff` / `bg-white` / `text-black`」因此不构成反例。
 
-**建议(尚未落地):遮罩该有自己的语义 token。** 现在它散成四套写法,不透明度四个值:
+**设计建议**　用统一的语义 token 表示遮罩。下表记录提出建议时的写法，
+其中 `sheet.tsx` 已删除。
 
-| 落点 | 现在写的是什么 |
+| 当时的落点 | 当时的取值 |
 |---|---|
 | `styles/tokens.css:402-404 / 656-658` | `--bg-overlay-soft / -modal / -strong`(暗 0.28/0.56/0.35,浅 0.18/0.44/0.28)—— **已经是语义 token**,消费者是主 app 的几处二次封装 |
 | `session/renderer/lib/ui/dialog.tsx` · `sheet.tsx` | 字面 Tailwind 类 `bg-black/30`,**不消费**上面那族 |
 | `packages/session-ui/.../dialog/dialog.css.ts` | 字面 `rgba(0, 0, 0, 0.4)`,文件注释自陈「留作规格增补建议」 |
 | `components/imagePreview.css`(看图查看器) | `--gg-viewer-scrim` = `--image-bg` 掺 80%,两套主题同值(2026-11-27:对话框那档 0.56/0.44 太透,图片边沿看不清) |
 
-⇒ 同一件事(压暗底下那一层)现在**四处各写各的数字**:0.30 / 0.40 / 0.80,外加语义那族自己的三档。
-这与 §6.0 把 13 档具名投影并成一档 lift 是同一类收敛,只是还没做。
-❌ 别顺手「各自改成 0.4」——那是把四个数字改成一个数字,定义处仍然是四处;要的是**一个名字**。
-**判据**:无。当前连「遮罩一共有几种」都只能靠人工 grep 数出来。
+目标是让同一用途的遮罩共用一个名字。仅把各处的数字改成相同的值，仍然会留下多个定义。
+检查时要追到 token 的定义处。
 
 ---
 
@@ -828,9 +812,8 @@ not on dividers」和「Prefer a change of density over a box」,但它们是**�
 
 **「空槽位」的密度档**:原来用 `border-dashed` 表示「这里还没填东西」。虚线不在词汇表里
 (design.md 的线只有 hairline 一种),而「空」这件事本来就该由**密度**说,不该由线型说。
-⇒ 现在写作 `border border-foreground/10 bg-foreground/[0.02] dark:bg-foreground/[0.03]` ——
-一条正常 hairline + 最低那一档底色。实测落点:`settings/components/IntegrationDetailSidebar.tsx`、
-`settings/components/GitHubAccountsSection.tsx`、`integrations/components/github-auth-disclaimer.tsx`。
+空槽位采用 `border border-foreground/10 bg-foreground/[0.02] dark:bg-foreground/[0.03]`，
+即普通 hairline 加最低一档底色。原先的设置页和 GitHub 集成示例只记录当时的设计。
 
 **判据**:无。这条判不了 —— 「这一组行该不该有线」在源码文本层与「这是一张独立内容卡」同形
 (同 §5.3 末尾 `rounded-full` 那条的处境)。所以它是**评审时的对照条文**,不是闸。
@@ -1087,14 +1070,29 @@ Tailwind utility。`--color-ring` 位于 `@theme inline`，是编译期映射而
 
 ## 10. 本文档的判据
 
-规格不是口头约定。当前已有机器判据的条目：
+### 当前检查范围
+
+- [视觉规格检查](../../scripts/checks/check-ui-visual-spec.mts)按项目分别统计。
+  半步间距检查覆盖主 renderer、会话页 renderer 和主应用的 `components/assistant-ui`。
+  禁用字号还检查 `packages/session-ui/src` 和 `packages/session-chat-ui/src`。
+  各项计数和分组见[基线](../../scripts/checks/ui-visual-spec-baseline.json)。
+- [转录几何检查](../../scripts/checks/check-session-chat-ui-geometry.mjs)检查
+  `packages/session-chat-ui` 中的类名和 `@apply`。这两份源码检查都不能替代已删的
+  字阶、圆角、阴影测试和扫描范围测试。设计要求仍然适用。
+- 浏览器测试分开运行。[ci.yml](../../.github/workflows/ci.yml) 的 `session-browser`
+  分片执行会话页测试。[ci-mac-session.yml](../../.github/workflows/ci-mac-session.yml)
+  运行 `session-chat-ui-browser`。本地命令见根目录 [package.json](../../package.json)。
+
+### 历史核对记录
+
+以下保留当时的读数、路径和覆盖结论，用于追溯判据的变化。当前检查以本节上方的入口为准。
 
 > ⚠️ **本表在 2026-09-11 之后失真过一段时间,2026-09-22 重新逐行核过一遍(Refs #6103)。**
 > 两件事同时发生过:① `f7332ce85` 一次删掉五条判据、七个文件(见 §8 条 0),而本表一直写着它们「✔ 在 CI」;
 > ② 反过来,`5ce49e368`(2026-09-19)把两个 browser project 接进了 CI,而本表还写着它们 ✘。
 > ⇒ **一张判据表会朝两个方向失真**,而「写着有其实没有」与「写着没有其实有」造成的伤害不对称:
 > 前者让人以为守住了,后者只是让人多跑一遍。所以核的时候两头都要核,❌ 别只找变差的那一半。
-> 下面 **🗑️ 已删** 一律指 `f7332ce85`;✔/✘ 一律按 `.github/workflows/ci.yml` 当前内容判定。
+> 下面 **🗑️ 已删** 指 `f7332ce85`，✔/✘ 按核对时的工作流判定。
 
 | 条目 | 判据 | 在 CI |
 |---|---|---|
@@ -1118,17 +1116,12 @@ Tailwind utility。`--color-ring` 位于 `@theme inline`，是编译期映射而
 | task renderer 保持 desktop-only（移动壳引用为 0） | 同上 | ✔（`pnpm lint`） |
 | 「在等」只有一个样子（product spec）：手转图标 `animate-spin` 按文件只减不增，新写的一律用 `@/lib/loading/LoadingIndicator`（行内 `size="inline"`） | 同上的 `handRotatedSpinners`（基线在 `ui-visual-spec-baseline.json`，扫主 renderer + 会话页 + session-ui + session-chat-ui） | ✔（`pnpm lint`，2026-09-24 新增，Refs #6264） |
 
-**两个 browser project 已经在 CI 里了(2026-09-19,`5ce49e368`)。**
-`ci.yml` 的 `session-db` job 有一步 `Browser projects (Vitest browser mode)` 跑 `pnpm test:browser`
-(= `--project session-browser --project session-chat-ui-browser`),前一步 `playwright install chromium` 备浏览器。
-⇒ 本表里所有 computed-style 判据现在都是**门**,不再只是「产品层证据」。
-
-**三条判据的量程，写下来免得下次又把 0 读成合格：**
+**当时各项判据的范围**
 
 | 判据 | 它看得见什么 | ❌ 它看不见什么 |
 |---|---|---|
 | `check-ui-visual-spec.mts` 的**硬闸**(12 / 14 / 半像素) | 五个扫描根:主 renderer、`…/session/renderer`、`…/components/assistant-ui`、`packages/session-ui/src`、**`packages/session-chat-ui/src`**(2026-09-22 新接入)。正则吃得下 `fontSize: '12px'` 这种 CSS-in-JS 写法 | 中台与顾客面板已拆出本仓,不在本仓任何一个根里 |
-| 同文件的**棘轮**(半步间距 / 内联字号 / 内联圆角 / 裸 button / 内联 style) | 前四个根,各自一档独立基线 | **`packages/session-chat-ui/src` 不在棘轮里** —— 硬闸接了它,棘轮没接 ⇒ 本包里「不在字阶上但不犯硬闸」的值(9px / 10px / 一批 11px)没有东西判 |
+| 同文件当时的棘轮（半步间距、内联字号、内联圆角、裸 button、内联 style） | 各有独立基线 | 后续扫描范围已调整，见本节开头 |
 | `check-session-chat-ui-geometry.mjs` | `packages/session-chat-ui/src` 里 JSX 的 `class` / `className` / `classList` **字符串**与 CSS `@apply` | **vanilla-extract 的对象字面量**(`style({ fontSize: '12px' })`)——本包几乎全是这种写法,结构上抓不到 |
 | `radiusScaleParity` | 两张 Tailwind 表的**七档数字别名** + `tokens.css` 的九档语义表 | 两张 Tailwind 表里的 `surface` 档(见 §5.2) |
 

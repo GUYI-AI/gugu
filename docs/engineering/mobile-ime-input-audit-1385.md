@@ -1,10 +1,16 @@
-# 手机单行输入法收起覆盖清单（#1385）
+# 手机单行输入法收起行为与原始核对记录
+
+当前入口见 [App](../../apps/desktop/src/App.tsx) 和 [usePhoneImeDismiss](../../apps/desktop/src/mobile/usePhoneImeDismiss.ts)。
+单行文本输入处理 Enter 后，只在原输入框仍保持焦点且没有进行输入法合成时收起键盘。
+[入口测试](../../tests/unit/mobile/phoneImeEntryPoints1385.test.tsx) 覆盖相关交互。
 
 公共机制挂在 App 根部，登录、加入页、首次引导、已登录手机壳及 React Portal 弹层共用同一 document 监听；只有 useMobileShell 判定手机时安装，Electron 始终不安装。只在非组字 Enter 后延迟到当前输入动作完成再 blur 原输入，既有搜索、提交和自动保存先运行；若已换焦点，不打扰新焦点。
 
 旧修复：43df62d4d94200c23edacb3f419029e1ce532e04（共享 ChatComposer 的提交路径；较早的 90573463126b7149efd585eae06008b54fb5dab0 移除了手机发送后的抢焦点）。它们针对多行聊天输入，不覆盖本清单的普通单行表单；本次保留原聊天换行／发送规则。
 
-## 入口核对
+## 原始入口核对（#1385）
+
+以下两张表是当时的排查记录。组件可能已迁移或删除，路径与行号保留用于对照当时的版本。
 
 | 入口 | 实际控件／来源 | 处理 |
 | --- | --- | --- |
@@ -34,7 +40,7 @@
 | 文件、照片、复选框、开关、范围等系统控件 | file / checkbox / range 等 input | 特殊边界：类型过滤，不当成文本输入处理 |
 | 桌面（包括窄 Electron 窗口） | 所有相同组件 | 特殊边界：机制不安装，Enter 不额外 blur |
 
-## 源码声明逐项扫描
+## 原始源码扫描（#1385）
 
 以下逐项列出客户端及共享会话 UI 的输入声明，包含一些仅桌面可达的组件；“单行：公共机制”指该控件进入手机 document 时覆盖，不能把源码存在当成手机已有入口。动态类型在事件发生时按真实 input.type 判定，render 为 textarea 的 Field.Input 按多行排除。
 

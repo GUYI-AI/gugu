@@ -16,11 +16,11 @@
 将客户端与社区后端放在相邻目录：
 
 ```sh
-git clone --branch dev https://github.com/OpenDCAI/gugu.git
-git clone --branch dev https://github.com/OpenDCAI/gugu-supabase.git
+git clone --branch dev https://github.com/GUYI-AI/gugu.git
+git clone --branch dev https://github.com/GUYI-AI/gugu-supabase.git
 ```
 
-按后端的[自部署指南](https://github.com/OpenDCAI/gugu-supabase/blob/dev/docs/self-hosting.md)准备项目、配置 SMTP，并在本机设置 `SUPABASE_PROJECT_REF` 和 `SUPABASE_ACCESS_TOKEN`。然后初始化：
+按后端的[自部署指南](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md)准备项目、配置 SMTP，并在本机设置 `SUPABASE_PROJECT_REF` 和 `SUPABASE_ACCESS_TOKEN`。然后初始化：
 
 ```sh
 cd gugu-supabase
@@ -45,7 +45,7 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
 ## 文件与可选服务
 
-附件使用自己的 Supabase Storage。多人协同编辑文件还需运行后端的 `services/files`，见[文件服务指南](https://github.com/OpenDCAI/gugu-supabase/blob/dev/docs/files-service.md)。
+附件使用自己的 Supabase Storage。多人协同编辑文件还需运行后端的 `services/files`，见[文件服务指南](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/files-service.md)。
 
 社区后端不运行任何官方服务（云托管、官方模型、计费、团队组织、移动推送）。客户端启动时向后端询问它运行哪些服务，只显示这些，见[可选官方服务](optional-cloud-services.md)。社区初始化也不配置远程隧道中继。本地 Agent 使用自己的认证。官方托管、模型网关、支付和隧道中继的服务端不在下面两个公开仓库中。
 
@@ -53,7 +53,7 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
 | 仓库 | 内容 |
 | --- | --- |
-| [gugu](https://github.com/OpenDCAI/gugu) | 桌面客户端、Android 壳、无界面 server，以及共用的会话、助理、记忆与任务编排代码 |
-| [gugu-supabase](https://github.com/OpenDCAI/gugu-supabase) | 身份、消息、同步、设备通信、权限与基础文件服务 |
+| [gugu](https://github.com/GUYI-AI/gugu) | 桌面客户端、Android 壳、无界面 server，以及共用的会话、助理、记忆与任务编排代码 |
+| [gugu-supabase](https://github.com/GUYI-AI/gugu-supabase) | 身份、消息、同步、设备通信、权限与基础文件服务 |
 
 检查命令见[开发入口](development-tools.md)，贡献规则见[贡献指南](../../CONTRIBUTING.zh-CN.md)。许可条件以 [LICENSE](../../LICENSE) 为准，完整 Apache 2.0 文本见 [LICENSE-APACHE-2.0](../../LICENSE-APACHE-2.0)。

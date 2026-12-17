@@ -3,14 +3,14 @@
 Apps that ship inside gugu. Each subdirectory is an ordinary App bundle (`manifest.json` + its
 pages) written against the public `window.gugu` API only — no host back doors (真源 原则 1).
 
-- **Installed by gugu at every start** (`electron/session/main/core/apps/preinstalled-apps.ts`),
+- **Installed by gugu at every start** ([preinstalled-apps.ts](../electron/session/main/core/apps/preinstalled-apps.ts)),
   origin `preinstalled`, from `Resources/preinstalled-apps/` in a package (electron-builder.cjs) or this
   directory in dev. `GUGU_PREINSTALLED_APPS_DIR` overrides the location.
 - **Never uninstalled or switched off**, and no other package may take a preinstalled App's id. The only
-  one is the workspace (群文件夹): the platform's ground every chat's files sit in, attachments included —
+  one is the workspace (群文件夹): the workspace for a chat’s [shared files](../../../docs/design/concepts.md), including attachments —
   every other App lives in the market and can be switched off and uninstalled. One a later build stops
   shipping becomes the person's market App at the next start (`releasePreinstalled`; 咕咕办公 and 全能搜索,
-  2026-10-16, now at `shuxueshuxue/gugu-apps` `sources/office`, `sources/omnisearch`).
+  2026-10-16, now at `GUYI-AI/gugu-apps` `sources/office`, `sources/omnisearch`).
 - **Not asked about by the market**: a preinstalled App is updated with gugu; the market's versions of the
   same id could not replace it, so nothing offers one (controller `marketUpdates`).
 - **Not a tab in every task session**: a preinstalled App appears only where the host puts it — the
