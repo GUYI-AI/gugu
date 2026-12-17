@@ -1,7 +1,7 @@
 diff --git a/dist/index.d.mts b/dist/index.d.mts
 --- a/dist/index.d.mts
 +++ b/dist/index.d.mts
-@@ -96,4 +96,5 @@
+@@ -96,4 +96,5 @@ type Offset = {
  } | string | number;
  interface ToasterProps {
 +    endTouchRef?: React.Ref<() => void>;
@@ -10,7 +10,7 @@ diff --git a/dist/index.d.mts b/dist/index.d.mts
 diff --git a/dist/index.d.ts b/dist/index.d.ts
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -96,4 +96,5 @@
+@@ -96,4 +96,5 @@ type Offset = {
  } | string | number;
  interface ToasterProps {
 +    endTouchRef?: React.Ref<() => void>;
@@ -19,19 +19,19 @@ diff --git a/dist/index.d.ts b/dist/index.d.ts
 diff --git a/dist/index.js b/dist/index.js
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -587,4 +587,5 @@
+@@ -649,4 +649,5 @@ const Toast = (props)=>{
      ]);
      React__default.default.useEffect(()=>{
 +        if (removed) return;
          if (toast.promise && toastType === 'loading' || toast.duration === Infinity || toast.type === 'loading') return;
          let timeoutId;
-@@ -617,4 +618,5 @@
+@@ -679,4 +680,5 @@ const Toast = (props)=>{
          return ()=>clearTimeout(timeoutId);
      }, [
 +        removed,
          expanded,
          interacting,
-@@ -947,4 +949,8 @@
+@@ -1010,4 +1012,8 @@ const Toaster = /*#__PURE__*/ React__default.default.forwardRef(function Toaster
      const [expanded, setExpanded] = React__default.default.useState(false);
      const [interacting, setInteracting] = React__default.default.useState(false);
 +    React__default.default.useImperativeHandle(props.endTouchRef, ()=>()=>{
@@ -43,19 +43,19 @@ diff --git a/dist/index.js b/dist/index.js
 diff --git a/dist/index.mjs b/dist/index.mjs
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
-@@ -580,4 +580,5 @@
+@@ -642,4 +642,5 @@ const Toast = (props)=>{
      ]);
      React.useEffect(()=>{
 +        if (removed) return;
          if (toast.promise && toastType === 'loading' || toast.duration === Infinity || toast.type === 'loading') return;
          let timeoutId;
-@@ -610,4 +611,5 @@
+@@ -672,4 +673,5 @@ const Toast = (props)=>{
          return ()=>clearTimeout(timeoutId);
      }, [
 +        removed,
          expanded,
          interacting,
-@@ -940,4 +942,8 @@
+@@ -1003,4 +1005,8 @@ const Toaster = /*#__PURE__*/ React.forwardRef(function Toaster(props, ref) {
      const [expanded, setExpanded] = React.useState(false);
      const [interacting, setInteracting] = React.useState(false);
 +    React.useImperativeHandle(props.endTouchRef, ()=>()=>{

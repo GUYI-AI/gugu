@@ -1,4 +1,4 @@
-import { settingsSectionsForAccount } from './settings/sectionsForAccount'
+import { useSettingsSectionsForAccount } from './settings/sectionsForAccount'
 import { PasswordSection } from './settings/PasswordSection'
 import { lazy, Suspense, useRef, useState } from 'react'
 import { useAuth } from '../store/auth'
@@ -55,7 +55,7 @@ const sectionsFor = (mobile: boolean): ActiveSection[] => SETTINGS_SECTIONS.filt
 })
 const MOBILE_SECTIONS_FOR_PLATFORM = sectionsFor(true)
 const DESKTOP_SECTIONS_FOR_PLATFORM = sectionsFor(false)
-const AVAILABILITY_GATED_SECTIONS: readonly ActiveSection[] = ['data-import', 'apps', 'prompts']
+const AVAILABILITY_GATED_SECTIONS: readonly ActiveSection[] = ['data-import', 'apps', 'prompts', 'help', 'subscriptions']
 /** 内页自己没有一句话说明的几页:由这里补在最上面(其余各页自己有,❌ 重复)。 */
 const DataImportSection = lazy(() => import('./settings/data-import/DesktopDataImportSection').then((module) => ({ default: module.DesktopDataImportSection })))
 const PhoneMarketplace = lazy(() => import('../mobile/market/PhoneMarketplace').then((module) => ({ default: module.PhoneMarketplace })))
@@ -94,7 +94,7 @@ export function SettingsPanel({
   const teamAccount = useTeamAccount(), teamName = useTeamSession().context?.team_name
   const { t } = useTranslation('main')
   const platformSections = mobile ? MOBILE_SECTIONS_FOR_PLATFORM : DESKTOP_SECTIONS_FOR_PLATFORM
-  const sections = settingsSectionsForAccount(platformSections, teamAccount, mobile)
+  const sections = useSettingsSectionsForAccount(platformSections, teamAccount, mobile)
 
   // @@@1507 初始 section 可由调用方指定(如侧栏「额度」直接开到 quota);缺省 account。
   const [internalSection, setInternalSection] = useState<ActiveSection>(initialSection)
@@ -179,7 +179,7 @@ export function SettingsPanel({
       >
         {(!mobile || mobilePane === 'nav') && (
           // inline(tab 页)时 nav 是顶层页,无出口箭头;仅弹窗形态(有 onClose)才给返回
-          <SettingsNav scrollRef={navShown ? attachBody : undefined} activeSection={activeSection} sections={sections} mobile={mobile} user={user} onSelect={selectSection} onBack={mobile && onClose ? () => onClose() : undefined} />
+          <SettingsNav scrollRef={navShown ? attachBody : undefined} activeSection={activeSection} sections={platformSections} mobile={mobile} user={user} onSelect={selectSection} onBack={mobile && onClose ? () => onClose() : undefined} />
         )}
         {(!mobile || mobilePane === 'detail') && (
           <Pane paneRole="detail" mobile={mobile} className="gg-settings-detail" data-testid={mobile ? `phone-settings-${activeSection}` : undefined}>

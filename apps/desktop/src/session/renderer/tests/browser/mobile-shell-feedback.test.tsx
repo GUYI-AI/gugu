@@ -1,3 +1,5 @@
+import { egress } from '@gugu/core/shared/egress'
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import type { Session } from '@supabase/supabase-js'
 import { createRoot } from 'react-dom/client'
 import { createInstance } from 'i18next'
@@ -27,10 +29,6 @@ vi.mock('@capacitor/core', async (original) => {
     isNativePlatform: () => fixture.platform !== 'web',
   } }
 })
-vi.mock('@gugu/core/shared/egress', async (original) => {
-  const actual = await original<typeof import('@gugu/core/shared/egress')>()
-  return { ...actual, egress: { ...actual.egress, fetch: fixture.send } }
-})
 
 const safe = 'Maximum update depth exceeded.'
 const unsafe = 'PRIVATE-CHAT fixture@example.invalid /Users/fixture/notes.md ggwh_fake-only'
@@ -46,7 +44,15 @@ afterEach(() => {
   fixture.send.mockReset()
 })
 
-async function mount(language: string, theme: string, platform: string, signedIn = true, message = unsafe) {
+async function mount(language: string, theme: string, platform: string, signedIn = true, message = unsafe, feedback = true) {
+  // Browser setup already imports egress. Spy on that instance and reserve the one-shot failure for the POST.
+  vi.spyOn(egress, 'fetch').mockImplementation((input, init) => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname
+    if (path === '/rest/v1/rpc/capabilities') return Promise.resolve(Response.json({ release: 'test', capabilities: feedback ? ['feedback'] : [] }))
+    if (path !== '/rest/v1/feedback') throw new Error('Unexpected feedback test request')
+    return fixture.send(input, init)
+  })
+  resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(feedback ? ['feedback'] : []) })
   await page.viewport(390,844)
   const i18n=createInstance()
   await i18n.init({ lng:language, defaultNS:'main', resources:{'en-US':{main:en,common:enCommon},'zh-CN':{main:zh,common:zhCommon}}, interpolation:{escapeValue:false} })
@@ -99,6 +105,12 @@ it.each([['zh-CN','light','android'],['zh-CN','dark','android'],['en-US','light'
 it.each([['web',true],['android',false]] as const)('hides the action outside an authenticated phone shell: %s %s', async (os,signedIn)=>{
   await mount('en-US','light',os,signedIn)
   await expect.element(page.getByRole('button',{name:'Send error summary',exact:true})).not.toBeInTheDocument()
+  expect(fixture.send).not.toHaveBeenCalled()
+})
+
+it('hides the action on an authenticated phone when feedback is absent', async () => {
+  await mount('en-US', 'light', 'ios', true, unsafe, false)
+  await expect.element(page.getByRole('button', { name: 'Send error summary', exact: true })).not.toBeInTheDocument()
   expect(fixture.send).not.toHaveBeenCalled()
 })
 

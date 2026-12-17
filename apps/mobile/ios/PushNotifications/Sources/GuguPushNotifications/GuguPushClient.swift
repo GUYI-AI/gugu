@@ -317,6 +317,14 @@ import Foundation
     }
     var hasUnattributedDeduplication: Bool { !seen.isEmpty }
 
+    /// An installation without push cannot confirm a previous registration.
+    func requireNoRegistration(for binding: GuguPushBinding) throws {
+        guard rpc?.request.ticket.binding != binding, uncertain?.ticket.binding != binding,
+              waitingForClose?.binding != binding, !known.values.contains(where: { $0.ticket.binding == binding }) else {
+            throw GuguPushFailure(code: "revocation_unknown", message: "Previous push registration still requires cleanup")
+        }
+    }
+
     /// Ordinary logout completes after the next login may already have published.
     /// The close proves absence for exactly one login, never for its successor.
     func confirmLocalSignOut(_ proof: GuguPushCleanupEvidence) throws {

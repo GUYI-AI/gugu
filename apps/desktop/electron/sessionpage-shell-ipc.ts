@@ -1,3 +1,4 @@
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { ipcMain } from 'electron'
 import type { DeviceRuntimeHost, DeviceRuntimeIdentityClient, RuntimeAuth, RuntimeAuthProvider } from '@gugu/core'
 import { createDeviceCommandHoldingResolver } from '@gugu/core/local/agent/deviceCommandRuntime'
@@ -126,6 +127,7 @@ export function registerSessionpageShellIpcHandlers(deps: SessionpageShellIpcDep
   // 会话页里的「报障」入口(出错那一轮的「报告问题」、命令面板、GitHub 登录弹窗的 Having trouble)。会话页侧不自建
   // 反馈通路,main 只转达(连同那一轮的 id),由渲染层打开那一个问题反馈。
   ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async (_event, context?: FeedbackContext) => {
+    if (!await capabilityOffered('feedback')) return false
     sendUiEvent(MAIN_UI_EVENTS.sessionpageOpenFeedback, context ?? {})
     return true
   })
