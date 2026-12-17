@@ -1,6 +1,7 @@
 import type { KeyboardEvent, ReactNode } from 'react'
 import { Button } from '../ui/Button'
 import { ListRowContent } from '../ui/ListRow'
+import { formatCalendarDay } from '@/i18n/format'
 
 // 「新的请求」里每一种请求(好友 / Agent、入群申请、群邀请)共用的一行与详情底部。
 const openOnKey = (open: () => void) => (event: KeyboardEvent<HTMLDivElement>) => {
@@ -11,10 +12,12 @@ const openOnKey = (open: () => void) => (event: KeyboardEvent<HTMLDivElement>) =
 
 // @@@6418 好友申请、入群申请、群邀请是同一种表达:头像 · 谁 · 一行说明 · 行尾。行的几何与按钮只此一份,
 // 各种请求各自只决定「显示什么」和「点了做什么」。行尾:等我处理的是同意 / 拒绝,其余是灰字状态;点行看详情。
+// 名字那一行的末尾是申请时间,与小铃铛的行同一种写法(formatCalendarDay):各类请求混排在一张表里,先后一眼看得出。
 export function RequestRow({
   avatar,
   name,
   sub,
+  createdAt,
   status,
   onOpen,
   loading,
@@ -30,6 +33,8 @@ export function RequestRow({
   avatar: ReactNode
   name: ReactNode
   sub: ReactNode
+  /** When it was asked (created_at). */
+  createdAt: string | null
   status: string | null
   onOpen: () => void
   loading: boolean
@@ -45,7 +50,7 @@ export function RequestRow({
 }) {
   return (
     <div className="nfp-reqrow gg-list-row gg-row" role="button" tabIndex={0} data-selected={selected || undefined} onClick={onOpen} onKeyDown={openOnKey(onOpen)} {...rowData}>
-      <ListRowContent leading={avatar} title={<span className="nfp-name">{name}</span>} subtitle={sub} />
+      <ListRowContent leading={avatar} title={<span className="nfp-name">{name}</span>} meta={formatCalendarDay(createdAt)} subtitle={sub} />
       {/* 行尾只放一样东西,右对齐、与头像同一条中线:等我处理的是拒绝 · 同意(次要在左、主要在右,同确认框),其余是灰字状态。 */}
       {status ? <span className="shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{status}</span> : <div className="flex shrink-0 gap-2" onClick={(event) => event.stopPropagation()}>
         <Button variant="secondary" size="sm" {...rejectData} onClick={onReject} disabled={loading}>{rejectLabel}</Button>

@@ -8,7 +8,6 @@ export default {
     "statusRejected": "Declined"
   },
   "groupInvitations": {
-    "title": "Group invitations",
     "invitedByHuman": "{{inviter}} invited you to “{{group}}”",
     "invitedBy": "{{inviter}} ({{owner}}’s Agent) invited you to “{{group}}”",
     "agent": "Invited Agent: {{name}}",
@@ -107,18 +106,11 @@ export default {
     "nameRequired": "A name is required"
   },
   "friendRequests": {
-    "emptyGroups": "No new join requests or group invitations",
-    "groupTab": "Groups",
     "accept": "Accept",
     "addAgent": "Request to add Agent: {{name}}",
     "agentJoin": "Agent join request",
-    "agentTab": "Agents",
-    "emptyAgents": "No new Agent requests",
-    "emptyFriends": "No new friend requests",
-    "friendsTab": "Friends",
     "ignore": "Ignore",
     "myNote": "Me: {{message}}",
-    "sectionsLabel": "New request sections",
     "sentByMe": "Your request",
     "statusAdded": "Added",
     "statusDeclined": "Not accepted",

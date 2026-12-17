@@ -20,7 +20,6 @@
  *   or the latest 100. What is still true is not history and is kept, however old: a card the person closed that still
  *   holds is what keeps it closed.
  */
-import type { RequestsTab } from './messages/requestHistory'
 
 type NotificationKind = 'agent' | 'password' | 'card' | 'event' | 'group-join-request'
 type NotificationTone = 'needs_user' | 'error' | 'handled' | 'info'
@@ -39,8 +38,6 @@ export interface NotificationEntry {
   tone?: NotificationTone
   /** A card's or event's tier: its icon, as on the deck. */
   tier?: 'error' | 'warning' | 'success' | 'info'
-  /** A request's row opens 「新的请求」 on the tab it is in. */
-  requestsTab?: RequestsTab
   /** An agent session's row opens that session, from history too. */
   agent?: { userId?: string; deviceId: string; sessionId: string }
 }
@@ -150,7 +147,6 @@ export function setNotificationAccount(account: string | null): void {
 /** One request of 「新的请求」 as the bell shows it; `key` names its source and id (`friend-request:<id>`, …). */
 export type RequestNotification = {
   key: string
-  tab: RequestsTab
   at: number
   title: string
   detail: string
@@ -175,7 +171,7 @@ export function setRequestNotifications(account: string, source: readonly Reques
     const decidedAt = previous?.handled?.at ?? (previous ? now : item.at)
     if (item.outcome !== null && !historyKeeps(decidedAt, now)) continue
     rows.push({
-      key, kind: REQUEST_KIND, at: item.at, title: item.title, detail: item.detail, requestsTab: item.tab,
+      key, kind: REQUEST_KIND, at: item.at, title: item.title, detail: item.detail,
       read: item.outcome !== null || (!previous?.handled && previous?.read === true),
       handled: item.outcome !== null ? { at: decidedAt, outcome: item.outcome } : undefined,
     })

@@ -101,17 +101,6 @@
   font-weight: 600;
   letter-spacing: -0.025em;
 }
-[data-phone-shell] .gg-partner-page .nfp-reqtabs { margin: 22px 20px 8.5px; }
-[data-phone-shell] .gg-partner-page .nfp-reqtabs [role='tab'] {
-  min-height: 36px;
-  border-radius: 100px;
-  font-size: var(--phone-label);
-  line-height: var(--phone-label-line);
-}
-[data-phone-shell] .gg-partner-page .nfp-reqtabs [aria-selected='true'] {
-  background: var(--primary);
-  color: var(--primary-fg);
-}
 [data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow {
   padding-inline-start: 12px;
   gap: 12px;
