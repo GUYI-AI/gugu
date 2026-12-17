@@ -83,6 +83,10 @@ describe('a hook-reported provider session id', () => {
     expect(await providerSessionIdOf(BRANCH)).toBe(BRANCH);
   });
 
+  it('fails loudly when the id cannot be written (its session is gone): the hook entry reports it', async () => {
+    await expect(handleSessionEvent({ ...ctx, sessionId: 'gone' }, CLEARED)).rejects.toThrow(/session gone: .*could not be written: session-not-found/);
+  });
+
   it('still follows a new id that is no other session\'s (`/clear`, a provider-minted id)', async () => {
     await expect(handleSessionEvent(ctx, CLEARED)).resolves.toBe(CLEARED);
 
