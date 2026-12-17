@@ -21,7 +21,7 @@ export function createAccountProcessHost(
   failed: (accountId: string, error: unknown) => void,
   /**
    * The signed-in account's process as a machine, on every change: the account with no device while its process comes up,
-   * then its device once it serves; null when signed out and when its start failed.
+   * then its device once it serves, or `down` once it will not; null when signed out.
    */
   homeChanged: (home: AccountProcessHome | null) => void = () => undefined,
   /** How long a process that serves gets to report its device row before nothing waits for it any more. */
@@ -42,11 +42,8 @@ export function createAccountProcessHost(
   const publish = () => {
     const deviceId = serving && serving.accountId === current ? processes.device(serving.accountId) : null
     if (deviceId) stopComingUp()
-    const next = current === null ? null
-      : deviceId ? { accountId: current, deviceId }
-      : comingUp === current ? { accountId: current, deviceId: null }
-      : null
-    if (next?.accountId === published?.accountId && next?.deviceId === published?.deviceId) return
+    const next = current === null ? null : { accountId: current, deviceId, down: !deviceId && comingUp !== current }
+    if (next?.accountId === published?.accountId && next?.deviceId === published?.deviceId && next?.down === published?.down) return
     published = next
     homeChanged(next)
   }
@@ -120,7 +117,7 @@ export function createAccountProcessHost(
     },
     /** Its process reported its device row (`deviceReported`): the home is known once it also serves. */
     deviceReported: publish,
-    /** The signed-in account's process as a machine: no device while it comes up; null when signed out or its start failed. */
+    /** The signed-in account's process as a machine: no device while it comes up, `down` once it will not; null when signed out. */
     home: (): AccountProcessHome | null => published,
     /**
      * The attach socket of the signed-in account's process when `deviceId` is its device: the window's link
