@@ -15,8 +15,6 @@ export type SessionInput = {
   queued?: boolean
   /** Sent to go now while the agent works: into its running turn where it takes one, else that turn stops first (the host decides). */
   steerIfBusy?: true
-  baseline?: string[]
-  afterTurnId?: string
   /**
    * The files its words link that this device holds (`holdTurnFile`): drawn from here; one not in the agent's folder yet
    * the send puts into `folderChatId`'s folder, and the words go with the folder file's link in place of the held one's.

@@ -554,7 +554,7 @@ describe('sender custody uses the ordinary transcript row', () => {
     life.pend(store.sessionId, 'dormant', [], 'user-stop');
     Object.assign(inputState(), { accountId: 'test-owner', valid: () => true, rows: [{ id: 'sender-input',
       sessionId: store.runtimeSessionId, accountId: 'test-owner', deviceId: null, text: 'hello', createdAt: 5000,
-      queued: false, baseline: ['s0-m', 's1-m'], afterTurnId: 's1' }] });
+      queued: false }] });
     inputsChanged();
     expect(drawnNext(store)).toMatchObject({ id: 'sender-input', delivery: { state: 'sending' } });
     const revision = store.transcriptRevision;
@@ -567,8 +567,9 @@ describe('sender custody uses the ordinary transcript row', () => {
     store.chatState.transcript.history.seed([...store.chatState.transcript.state.committedTurns, turn('extra-history', 2)]);
     runInAction(() => { store.transcriptRevision++; });
     expect(drawnNext(store)?.id).toBe('sender-input');
+    // The runtime stamps the input's own id on its echo (`createSubmittedPromptMessage`); its words never name it.
     const echo = { ...turn('echo', 3), startedAt: 5001,
-      items: [{ kind: 'message' as const, id: 'native-user', seq: 0, role: 'user' as const, text: 'hello' }] };
+      items: [{ kind: 'message' as const, id: 'native-user', seq: 0, role: 'user' as const, text: 'hello', _meta: { guguClientMessageId: 'sender-input' } }] };
     store.chatState.transcript.activeTurn.set(echo);
     runInAction(() => { store.transcriptRevision++; });
     inputsChanged();
