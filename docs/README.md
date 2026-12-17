@@ -6,6 +6,7 @@
 
 - [Community development setup](guides/ONBOARDING.md)
 - [Development tools](guides/development-tools.md)
+- [Send build notifications to a group](guides/group-webhooks.md) | [把构建通知发到群里](guides/group-webhooks.zh-CN.md)
 - [Run Gugu yourself](guides/self-hosting.md) · [自己部署咕咕](guides/self-hosting.zh-CN.md)
 - [Optional official services](guides/optional-cloud-services.md)
 - [Write an App](guides/writing-a-tab-extension.md) · [App API](guides/apps/) · [Publish an App](https://github.com/GUYI-AI/gugu-apps#publish-a-local-app)
