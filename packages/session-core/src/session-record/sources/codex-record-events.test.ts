@@ -21,9 +21,9 @@ vi.mock('../../services/fs-watch/impl/directory-watch', async (load) => {
   const { DirectoryWatch } = await load<typeof import('../../services/fs-watch/impl/directory-watch')>();
   return {
     DirectoryWatch: class extends DirectoryWatch {
-      constructor(...[root, deliver, resync, onError, recover]: ConstructorParameters<typeof DirectoryWatch>) {
+      constructor(...[root, deliver, resync, onError]: ConstructorParameters<typeof DirectoryWatch>) {
         super(root, events => { if (directoryDelivery.enabled) deliver(events); },
-          () => { if (directoryDelivery.enabled) resync(); }, onError, recover);
+          () => { if (directoryDelivery.enabled) resync(); }, onError);
         directoryDelivery.watches.push({ root, deliver });
       }
     },
@@ -103,6 +103,24 @@ async function awaitingTimeline(s: Awaited<ReturnType<typeof setup>>, sessionId:
 }
 
 describe('a Codex record not written yet', () => {
+  // @@@codex-shared-watches: macOS fails every folder watch in the process past 4096 folders in its FSEvents stream.
+  it('watches each folder once however many records follow it', async () => {
+    const { root, locator, create } = await setup();
+    await create();
+    const records = (count: number) => Array.from({ length: count }, (_, index) => {
+      const driver = new CodexRecordEvents({ ...locator, providerSessionId: THREAD.slice(0, -4) + String(index).padStart(4, '0') }, vi.fn());
+      cleanups.push(() => driver.stop());
+      return driver;
+    });
+    for (const driver of records(1)) await driver.ready();
+    const one = directoryDelivery.watches.length;
+    expect(one).toBeGreaterThan(0);
+    await Promise.all(records(50).map(driver => driver.ready()));
+    expect(directoryDelivery.watches.length).toBe(one);
+    expect(new Set(directoryDelivery.watches.map(watch => watch.root)).size).toBe(one);
+    expect(directoryDelivery.watches.every(watch => watch.root.startsWith(dirname(root)))).toBe(true);
+  });
+
   it('watches a day created while its parent subscription is starting, without a parent event', async () => {
     const { file, locator } = await setup();
     const month = dirname(dirname(file));

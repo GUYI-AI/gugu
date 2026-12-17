@@ -1,14 +1,27 @@
 import { watch as watchFile, type FSWatcher } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
-import { DirectoryWatch } from '../../services/fs-watch/impl/directory-watch';
-import type { WatchEvent } from '../../services/fs-watch/api';
+import type { IWatchService, WatchEvent } from '../../services/fs-watch/api';
+import { nativeWatchBackend } from '../../services/fs-watch/impl/native-backend';
+import { createWatchService } from '../../services/fs-watch/impl/watch-service';
 import type { SessionRecordLocator } from '../contract';
 
 type Handle = { ready(): Promise<void>; dispose(): Promise<void> };
 type RecordDirectoryWatch = (path: string, changed: (events?: readonly WatchEvent[]) => void, failed: (error: unknown) => void) => Handle;
-const watchDirectory: RecordDirectoryWatch = (path, changed, failed) =>
-  new DirectoryWatch(path, changed, () => changed(), (_context, error) => failed(error), false);
+
+/**
+ * @@@codex-shared-watches - Every Codex record watches the same few folders (the sessions root, its date folders), so
+ * they share one watch per folder in the process. macOS puts each folder watch into one FSEvents stream, which takes
+ * 4096 folders: past that, every folder watch in the process fails with EMFILE ("too many open files, watch") and each
+ * new one blocks the thread on the stream's restart. A watch per record per folder reached it with a few hundred
+ * sessions. A lost folder watch is reopened by the service, and its readers locate the rollout again (`onResync`).
+ */
+let shared: IWatchService | undefined;
+const watchDirectory: RecordDirectoryWatch = (path, changed, failed) => {
+  shared ??= createWatchService({ backend: nativeWatchBackend() });
+  const handle = shared.watch(path, events => changed(events), { recursive: false, onResync: () => changed(), onError: failed });
+  return { ready: () => handle.ready(), dispose: () => handle.release() };
+};
 
 /** Shallow discovery watches and one watch on the active rollout. */
 export class CodexRecordEvents {
