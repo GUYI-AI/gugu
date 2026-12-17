@@ -36,7 +36,7 @@ import { besideLink, followLink } from '../../lib/guguLinks'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { useOpenWebLink, type WebLinkClick } from '@/hooks/useOpenWebLink'
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
-import { mayContainFluentEmoji, rehypeFluentEmojiText, revealFluentStill } from '../chat/fluentEmojiText'
+import { mayContainFluentEmoji, rehypeFluentEmojiText, revealDrawnStills, revealFluentStill } from '../chat/fluentEmojiText'
 import '../chat/fluent-emoji.css'
 
 export type MarkdownDensity = 'compact' | 'comfortable'
@@ -212,6 +212,7 @@ export const Markdown = memo(function Markdown({
   // Before the first paint: the hosts are in place and their components drawn in the same frame as the words. Once per HTML:
   // a drawn pill is itself a link that takeSlots takes, and React still holds it.
   useLayoutEffect(() => { if (root.current) setSlots(takeSlots(root.current, { chat: trust === 'chat', pictures })) }, [html, trust, pictures])
+  useLayoutEffect(() => { if (decorateEmoji && root.current) revealDrawnStills(root.current) }, [html, decorateEmoji])
   useLayoutEffect(() => {
     const painted = root.current
     if (!painted) return

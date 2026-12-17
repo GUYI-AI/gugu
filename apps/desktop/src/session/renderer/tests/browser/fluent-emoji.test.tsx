@@ -333,6 +333,46 @@ it('preserves the original Unicode in the Chromium accessibility tree and plain 
   }
 })
 
+// CI 50124709429: a streamed chunk re-creates the images, and a still that had loaded once was marked ready on its new
+// image before that image could draw, hiding the character over a blank. With no cache the new images load again: each
+// frame shows every glyph, as its image once that image can draw, else as its character.
+it('shows every glyph on every frame of a streaming reply when its stills must load again', async () => {
+  await page.viewport(760, 480)
+  harness = createReactHarness()
+  const first = '一条回复 😀 with ❤️ and 👏'
+  let append!: (next: string) => void
+  function Stream() {
+    const [content, setContent] = useState(first)
+    append = setContent
+    return body(content, false, true)
+  }
+  await renderWithAppProviders(harness, <Stream />)
+  const container = harness.container
+  await until('all three original images painted', () => container.querySelectorAll(inlineStill + '[data-ready]').length === 3)
+  const chromium = cdp() as unknown as Cdp
+  await chromium.send('Network.enable', {})
+  await chromium.send('Network.setCacheDisabled', { cacheDisabled: true })
+  const frames: { frame: number, blank: string[] }[] = []
+  try {
+    await new Promise<void>(resolve => {
+      const sample = () => {
+        const frame = frames.length
+        if (frame % 3 === 1) act(() => flushSync(() => append(first + ' more'.repeat((frame + 2) / 3))))
+        frames.push({ frame, blank: [...container.querySelectorAll<HTMLImageElement>(inlineStill)]
+          .filter(image => getComputedStyle(image.nextElementSibling!).opacity === '0'
+            && !(getComputedStyle(image).visibility === 'visible' && image.complete && image.naturalWidth > 0))
+          .map(image => image.nextElementSibling!.textContent ?? '') })
+        if (frame === 30) resolve()
+        else requestAnimationFrame(sample)
+      }
+      requestAnimationFrame(sample)
+    })
+  } finally {
+    await chromium.send('Network.setCacheDisabled', { cacheDisabled: false })
+  }
+  expect(frames.filter(frame => frame.blank.length > 0)).toEqual([])
+})
+
 it('decoration also reaches the visible plain-text excerpt reply, not the quoted author metadata', async () => {
   const reply = 'Here is a reply 👏 with a URL ftp://example.invalid/😀'
   harness = createReactHarness()
