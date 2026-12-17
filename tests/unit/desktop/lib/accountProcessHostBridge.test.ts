@@ -112,6 +112,7 @@ describe('account process host bridge', () => {
     // The screen in front of the person: its dialogs, App views and the previews it serves.
     expect(accountProcessAnswers('app.openSelectDirectoryDialog')).toBe(false)
     expect(accountProcessAnswers('extensions.bindSurface')).toBe(false)
+    expect(accountProcessAnswers('extensions.captureWidget')).toBe(false)
     expect(accountProcessAnswers('resourceMonitor.capture')).toBe(false)
     expect(accountProcessAnswers('workspace.files.createDocumentPreview')).toBe(false)
     // The account's: its Apps and their links, its layout memory, its task folder, its resource history, its idle reclamation.

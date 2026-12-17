@@ -3,7 +3,9 @@
 // to the screen in front of the person (dialogs, shell, clipboard, its windows, web views, port forwards, previews it
 // serves). This is the one table that says which side answers a request the page pins to this computer: the renderer
 // routes by it (account-process-host-bridge.ts) and the window registers exactly its `window` rows (window-host-boot.ts).
-// The split follows the one another computer already gets (device-session-host.ts `remoteInvokePolicy`).
+// The split follows the one another computer already gets (device-session-host.ts `remoteInvokePolicy`). The same table
+// is the page's list of what never leaves this computer for another machine (machine-routing.ts).
+import { MACHINE_SHELL_CHANNELS } from './machine-shell-channels';
 export type ChannelSide = 'window' | 'account';
 
 const W = 'window' as const;
@@ -41,12 +43,12 @@ export const NAMESPACE_ROUTES = {
   // account's directory), their data, settings, market and links are the account's.
   extensions: {
     bindSurface: W, retargetSurface: W, invokeCommand: W, reportLayout: W, setAppState: W, setPickedDevices: W,
-    programNotifiedElsewhere: W, downloadWorkingCopyFile: W, saveFile: W,
+    programNotifiedElsewhere: W, downloadWorkingCopyFile: W, saveFile: W, captureWidget: W,
     liveWindowSources: A, observeLiveWindowSources: A, unobserveLiveWindowSources: A, watchLiveWindow: A,
     sendLiveWindow: A, unwatchLiveWindow: A,
     variants: A, switchVariant: A, openLink: A, resourceLink: A, list: A, activate: A, appInChat: A, groupFileOpener: A,
     sessionFilePlace: A, readChatFolderText: A, groupWorkspaceChanged: A, groupMountsChanged: A, devicesOnlineChanged: A,
-    accountRevisionsSkipped: A, openWithDefaults: A, setOpenWithDefault: A, chatMembersChanged: A, captureWidget: A,
+    accountRevisionsSkipped: A, openWithDefaults: A, setOpenWithDefault: A, chatMembersChanged: A,
     market: A, marketRefresh: A, marketEntry: A, marketHistory: A, marketRead: A, marketListing: A, marketUpdates: A,
     marketOffers: A, retryFirstRun: A, installFromMarket: A, packInstalled: A, installFromFolder: A,
     conversationUnreadBindings: A, appCredentials: A, setAppCredential: A, saveAppCredential: A,
@@ -65,9 +67,13 @@ export const NAMESPACE_ROUTES = {
 } as const satisfies NamespaceRoutes;
 
 /**
- * Requests of the session host's own namespaces that the page keeps on this computer (machine-routing.ts
- * LOCAL_ONLY_CHANNELS): the `gugu-preview://` registry and the streamed reads are the window's, which serves them;
- * which sessions are on screen is told to the account's process, whose idle reclamation reads it.
+ * Requests of the session host's own namespaces that carry a project or session id yet belong to this computer:
+ *  · the `gugu-preview://` registry is in the main process of the computer showing the page (another machine's pages
+ *    are fetched piece by piece and drawn here, preview-protocol.ts), so the window answers it;
+ *  · a streamed read of another machine's file (`readStreamed`, `streamsFrom`): this computer's main process fetches it
+ *    over that machine's device link, so the window answers it;
+ *  · which sessions are on screen is told to this computer's own idle reclamation (sessions-on-screen.ts), which runs
+ *    where the sessions do: the account's process.
  */
 export const CHANNEL_ROUTES: Readonly<Record<string, ChannelSide>> = {
   'workspace.files.createDocumentPreview': W,
@@ -81,11 +87,20 @@ export const CHANNEL_ROUTES: Readonly<Record<string, ChannelSide>> = {
   'sessions.reportSessionsOnScreen': A,
 };
 
+/** Shell ports (`sessionpage:…`, `app:…`) carry a colon; the session host's own procedures are `<namespace>.<procedure>`. */
+function shellPort(channel: string): boolean {
+  const colon = channel.indexOf(':');
+  return colon >= 0 && (channel.indexOf('.') < 0 || colon < channel.indexOf('.'));
+}
+
 /**
- * The side that answers a `<namespace>.<procedure>` request. A namespace in the table with no row for the procedure is
- * an error, never a guess; any other namespace is the session host's own, so the account's process answers it.
+ * The side that answers a request. A shell port is the window's, but those that speak for the machine holding the
+ * sessions (machine-shell-channels.ts). A namespace in the table with no row for the procedure is an error, never a
+ * guess; any other namespace is the session host's own, so the account's process answers it.
  */
 export function channelSide(channel: string): ChannelSide {
+  if (MACHINE_SHELL_CHANNELS.has(channel)) return A;
+  if (shellPort(channel)) return W;
   const exact = CHANNEL_ROUTES[channel];
   if (exact) return exact;
   const dot = channel.indexOf('.');

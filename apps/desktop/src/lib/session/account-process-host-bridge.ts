@@ -12,20 +12,12 @@ import {
   type SessionHostClientMessages,
   type SessionHostPipeOpener,
 } from '@/session/shared/lib/ipc/session-host-client'
-import { MACHINE_SHELL_CHANNELS } from '@/session/shared/lib/ipc/machine-shell-channels'
 import { channelSide } from '@/session/shared/lib/ipc/account-process-routes'
 import type { SessionHostBridge } from '@/session/renderer/lib/electron-api'
 
-/** Shell ports (`sessionpage:…`, `app:…`) carry a colon; the session host's own procedures are `<namespace>.<procedure>`. */
-function windowShellChannel(channel: string): boolean {
-  const colon = channel.indexOf(':')
-  return colon >= 0 && (channel.indexOf('.') < 0 || colon < channel.indexOf('.'))
-}
-
 /** Whether the account's process answers `channel`, not the window. */
 export function accountProcessAnswers(channel: string): boolean {
-  if (MACHINE_SHELL_CHANNELS.has(channel)) return true
-  return !windowShellChannel(channel) && channelSide(channel) === 'account'
+  return channelSide(channel) === 'account'
 }
 
 export type AccountProcessHomeSource = {
