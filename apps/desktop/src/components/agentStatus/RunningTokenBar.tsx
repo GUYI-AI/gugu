@@ -166,7 +166,8 @@ function MoreOverflow({
   previewChatId: string | null
 }) {
   const { t } = useTranslation('agents')
-  const [open, setOpen] = useState(false)
+  // Why the panel is open (Base UI's reason), null when closed: only a panel the pointer's hover opened goes away by hover.
+  const [opened, setOpened] = useState<string | null>(null)
   const popup = useRef<HTMLDivElement | null>(null)
   const groups = [
     { label: t('runtime.groupMine'), tokens: tokens.filter((token) => token.mine) },
@@ -176,22 +177,26 @@ function MoreOverflow({
   const labeled = groups.length > 1
   const trigger = useRef<HTMLButtonElement | null>(null)
   // A pill in this panel has its card outside the panel (the card is portaled). The pointer moving into that card leaves the
-  // panel, but it is still looking at one of the panel's agents: the panel stays while that card is open, and goes with it
-  // when the card closes with the pointer outside both (closing the panel unmounted the pill and took its card along).
+  // panel, but it is still looking at one of the panel's agents: a panel hover opened stays while that card is open, and goes
+  // with it when the card closes with the pointer outside both. A panel a tap, click or key opened stays until dismissed,
+  // also when its card closes because the agent moved up into the bar.
+  // Picking an agent (a tap or click is an @) is done with the panel. A hover-opened panel has no focus-out close in Base UI,
+  // so the pick closes it here rather than leaving it to the composer taking focus.
+  const pick = onTokenClick && ((id: string) => { setOpened(null); onTokenClick(id) })
   const pillCardOpen = () => card.activeKey?.startsWith('more:') === true
   useEffect(() => {
-    if (!open) return
+    if (opened !== 'trigger-hover') return
     return card.subscribe(() => {
-      if (!pillCardOpen() && !popup.current?.matches(':hover') && !trigger.current?.matches(':hover')) setOpen(false)
+      if (!pillCardOpen() && !popup.current?.matches(':hover') && !trigger.current?.matches(':hover')) setOpened(null)
     })
   })
   return (
-    <Popover.Root open={open} modal={false} onOpenChange={(next, details) => {
+    <Popover.Root open={opened !== null} modal={false} onOpenChange={(next, details) => {
       if (!next && details.reason === 'trigger-hover' && pillCardOpen()) {
         details.cancel()
         return
       }
-      setOpen(next)
+      setOpened(next ? details.reason : null)
     }}>
       <Popover.Trigger
         ref={trigger}
@@ -200,7 +205,7 @@ function MoreOverflow({
         delay={0}
         closeDelay={200}
         aria-label={t('runtime.viewMore', { count: tokens.length })}
-        onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) setOpen(true) }}
+        onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) setOpened('trigger-focus') }}
       >
         <Chip appearance="filled" className="rtb-pill" data-chat-dock-obstacle="">+{tokens.length}</Chip>
       </Popover.Trigger>
@@ -218,7 +223,7 @@ function MoreOverflow({
               <div key={group.label} className="rtb-og" role="group" aria-label={labeled ? group.label : undefined}>
                 {labeled && <div className="rtb-oh">{group.label}</div>}
                 {group.tokens.map((token) => (
-                  <RunningTokenItem key={token.id} token={token} overflow onTokenClick={onTokenClick} onTokenOpen={onTokenOpen} card={card} previewChatId={previewChatId} />
+                  <RunningTokenItem key={token.id} token={token} overflow onTokenClick={pick} onTokenOpen={onTokenOpen} card={card} previewChatId={previewChatId} />
                 ))}
               </div>
             ))}

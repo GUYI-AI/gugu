@@ -246,6 +246,18 @@ describe('running strip: one row, +N opens a grouped, capped, scrolling panel', 
       expect(panel()).toBe(popup)
     }
   })
+
+  // Desktop: hovering +N opens the panel; clicking a pill in it picks that agent (an @, and the composer takes focus). The
+  // pick is done with the panel, even with the pointer still resting on it.
+  it('picking an agent in a hover-opened panel closes the panel', async () => {
+    const onTokenClick = vi.fn(() => composer().focus())
+    await mount(1200, tokens(60, () => false), onTokenClick)
+    await userEvent.hover(column!.querySelector<HTMLElement>('.rtb-more')!)
+    await until('the panel opens', () => (panel()?.getBoundingClientRect().height ?? 0) > 0)
+    await userEvent.click(panel()!.querySelector<HTMLElement>('[data-message-preview-trigger]')!)
+    expect(onTokenClick).toHaveBeenCalledTimes(1)
+    await until('the panel closes', () => panel() === null)
+  })
 })
 
 type Session = { send: (method: string, params: object) => Promise<unknown> }
@@ -297,16 +309,21 @@ describe("phone: a running agent's card from the +N panel", () => {
     expect(pill.isConnected).toBe(true)
   })
 
-  // Android focuses what a finger holds. When the panel reorders under a held finger the card, which follows its pill,
-  // can slide under it: Android then focuses inside the card, and that focus later goes nowhere (relatedTarget null).
-  // The card is portaled out of the panel, so this blur is not focus leaving the panel.
-  it('the panel stays when focus inside its card goes nowhere', async () => {
-    const { popup } = await openFromPanel()
-    const body = openCard()!.querySelector<HTMLElement>('[data-testid="preview-body"]')!
-    body.focus()
-    body.blur()
-    await rest(300)
+  // The running list reorders while a card is read: the agent held in the panel can move up into the bar. Its panel pill
+  // unmounts and takes its card along, but the panel was opened by a tap and stays until the reader dismisses it.
+  it('the panel stays when the agent whose card is open moves from +N into the bar', async () => {
+    const { list, render, pill, popup } = await openFromPanel()
+    const id = pill.getAttribute('data-message-preview-trigger')
+    const held = list.find(token => token.id === id)!
+    // A touch leaves :hover on whatever it last touched, where an Android finger's next press moves it; the mouse is parked
+    // out of the way so no stale hover from the earlier presses stands in for a pointer over the panel.
+    await (cdp() as unknown as Session).send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })
+    await rest(100)
     expect(panel()).toBe(popup)
     expect(openCard()).not.toBeNull()
+    flushSync(() => render([held, ...list.filter(token => token !== held)]))
+    await rest(300)
+    expect(pill.isConnected).toBe(false)
+    expect(panel()).toBe(popup)
   })
 })
