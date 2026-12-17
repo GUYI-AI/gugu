@@ -23,6 +23,10 @@ export function accountProcessAnswers(channel: string): boolean {
 export type AccountProcessHomeSource = {
   /** The device of the signed-in account's process once it serves; null while there is none. */
   deviceId(): string | null
+  /** The account whose process this is (serving or coming up); null when none, or before the window has said. */
+  accountId(): string | null
+  /** No device yet, but one is coming: the window has not said yet, or the account's process is starting. */
+  comingUp(): boolean
   subscribe(listener: () => void): () => void
 }
 
@@ -38,30 +42,48 @@ export function createAccountProcessHostBridge(options: {
   deliverPortToPage: (channel: string, port: MessagePort) => void
 }): AccountProcessHostBridge {
   const { home } = options
-  // No account process serving (signed out, or it is still coming up): not reachable, and no window is opened for it.
-  // It becomes reachable when its process reports ready with its device; the client then opens at once.
-  const opener: SessionHostPipeOpener = (handlers) => {
-    const deviceId = home.deviceId()
-    if (!deviceId) return Promise.reject(Object.assign(new Error('No account process is serving on this computer'), { code: 'unreachable' }))
-    return options.openPipe(deviceId)(handlers)
-  }
+  // While the account's process comes up (a new account's first seconds), the window opens once its device is known, and
+  // the requests made meanwhile wait for it. Signed out, or its start failed: not reachable, and nothing waits. A wait is
+  // for the account it began under (the first one the window names, if it had not said yet): another account's device
+  // never answers it, so nothing asked under one account goes out to another's process.
+  const notServing = () => Object.assign(new Error('No account process is serving on this computer'), { code: 'unreachable' })
+  const servingDevice = (): Promise<string> => new Promise((resolve, reject) => {
+    let account = home.accountId()
+    const settle = (): boolean => {
+      const now = home.accountId()
+      if (account === null) account = now
+      const deviceId = home.deviceId()
+      if (now !== account) reject(notServing())
+      else if (deviceId) resolve(deviceId)
+      else if (!home.comingUp()) reject(notServing())
+      else return false
+      return true
+    }
+    if (settle()) return
+    const off = home.subscribe(() => { if (settle()) off() })
+  })
+  const opener: SessionHostPipeOpener = (handlers) => servingDevice().then((deviceId) => options.openPipe(deviceId)(handlers))
   const client = createSessionHostClient(opener, {
     subscribeEvents: true,
     // The account's process drops a window that stays silent past its beat, as any session host does.
     heartbeatMs: SESSION_HOST_CLIENT_HEARTBEAT_MS,
-    isReachable: () => home.deviceId() !== null,
+    isReachable: () => home.deviceId() !== null || home.comingUp(),
     subscribeReachability: home.subscribe,
     messages: options.messages,
     deliverPortToPage: options.deliverPortToPage,
   })
-  // The account's process changed (the window signed in as another account, or the process came up again with its device):
-  // the window it has open is to the one before, so it opens anew on the current one.
+  // The account's process changed: the window it has open is to the one before, so it opens anew, waiting for the current
+  // one's device if that is still to come. Another account: what was asked under the one before fails, opening or not, and
+  // none of it goes out to the new one. The same account's process come up again: the waiting requests follow. The first
+  // device of a window that was waiting needs nothing: the opening that waits takes it.
   let device = home.deviceId()
+  let signedIn = home.accountId()
   home.subscribe(() => {
-    const next = home.deviceId()
-    if (next === device) return
-    device = next
-    if (next) client.reconnectNow()
+    const previous = { device, account: signedIn }
+    device = home.deviceId()
+    signedIn = home.accountId()
+    if (previous.account !== null && signedIn !== previous.account) client.startOver()
+    else if (previous.device !== null && device !== previous.device) client.reconnectNow()
   })
   const account: SessionHostBridgeApi = client.api
   const window = options.window

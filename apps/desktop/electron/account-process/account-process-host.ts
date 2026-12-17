@@ -4,7 +4,7 @@ import type { RuntimeAuth } from '@gugu/core'
 import { createLogger } from '../lib/logger'
 import { cloudMintGrant } from '../server/ssh-install/system'
 import type { MintGrant } from '../server/ssh-install/runner'
-import { AccountProcessStoppedError, createAccountProcesses, KeychainUnavailableError, type AccountProcesses } from './account-processes'
+import { ACCOUNT_READY_TIMEOUT_MS, AccountProcessStoppedError, createAccountProcesses, KeychainUnavailableError, type AccountProcesses } from './account-processes'
 import { accountProcessModeOn, type AccountProcessHome } from '../../shared/account-process-mode'
 import { makeAccountDirectory } from '../sessionpage/host-api/session-data'
 
@@ -19,16 +19,33 @@ export function createAccountProcessHost(
   /** Where a run of `account` gets its sign-in grant: the window's sign-in as it is when that run is asked for. */
   mintFor: (account: string) => MintGrant,
   failed: (accountId: string, error: unknown) => void,
-  /** The signed-in account's process as a machine: null at once on every change, then it once it serves with its device. */
+  /**
+   * The signed-in account's process as a machine, on every change: the account with no device while its process comes up,
+   * then its device once it serves; null when signed out and when its start failed.
+   */
   homeChanged: (home: AccountProcessHome | null) => void = () => undefined,
+  /** How long a process that serves gets to report its device row before nothing waits for it any more. */
+  deviceWaitMs = ACCOUNT_READY_TIMEOUT_MS,
 ) {
   let current: string | null = null
   /** The account whose process serves now (its `ready` came), with its socket; null while none of the current one does. */
   let serving: { accountId: string; socket: string } | null = null
+  /** The account whose process was asked for and is not home yet: not serving, or serving with no device row reported. */
+  let comingUp: string | null = null
+  let deviceDeadline: ReturnType<typeof setTimeout> | null = null
+  const stopComingUp = () => {
+    comingUp = null
+    if (deviceDeadline) clearTimeout(deviceDeadline)
+    deviceDeadline = null
+  }
   let published: AccountProcessHome | null = null
   const publish = () => {
     const deviceId = serving && serving.accountId === current ? processes.device(serving.accountId) : null
-    const next = serving && deviceId ? { accountId: serving.accountId, deviceId } : null
+    if (deviceId) stopComingUp()
+    const next = current === null ? null
+      : deviceId ? { accountId: current, deviceId }
+      : comingUp === current ? { accountId: current, deviceId: null }
+      : null
     if (next?.accountId === published?.accountId && next?.deviceId === published?.deviceId) return
     published = next
     homeChanged(next)
@@ -52,6 +69,7 @@ export function createAccountProcessHost(
       }
       current = null
       serving = null
+      stopComingUp()
       publish()
       signingOut.catch((error: unknown) => {
         if (!(error instanceof AccountProcessStoppedError)) failed(previous, error)
@@ -68,14 +86,26 @@ export function createAccountProcessHost(
       if (next === current) return Promise.resolve()
       current = next
       serving = null
+      stopComingUp()
+      comingUp = next
       publish()
       if (next === null) return Promise.resolve()
+      // Requests waiting for it are told at once when it will not be home: it failed, or it ended before this saw it serve.
+      const notComing = () => {
+        if (comingUp !== next) return
+        stopComingUp()
+        publish()
+      }
       return processes.ensure(next, mintFor(next)).then((running) => {
         // Switched on while it came up (A → B, or A → B → A with a later run): that later change publishes its own.
-        if (current !== next || processes.ready(next) === null) return
+        if (current !== next) return
+        if (processes.ready(next) === null) return notComing()
         serving = { accountId: next, socket: running.socket }
+        // It serves; its device row is reported apart (deviceReported). It gets the start's budget for it, no more.
+        if (processes.device(next) === null) deviceDeadline = setTimeout(notComing, deviceWaitMs)
         publish()
       }, (error: unknown) => {
+        notComing()
         if (!(error instanceof AccountProcessStoppedError)) failed(next, error)
       })
     },
@@ -90,7 +120,7 @@ export function createAccountProcessHost(
     },
     /** Its process reported its device row (`deviceReported`): the home is known once it also serves. */
     deviceReported: publish,
-    /** The signed-in account's process as a machine: null when signed out, while it comes up, or before its device is known. */
+    /** The signed-in account's process as a machine: no device while it comes up; null when signed out or its start failed. */
     home: (): AccountProcessHome | null => published,
     /**
      * The attach socket of the signed-in account's process when `deviceId` is its device: the window's link
@@ -99,7 +129,10 @@ export function createAccountProcessHost(
     localSocket(deviceId: string): string | null {
       return published?.deviceId === deviceId && serving ? serving.socket : null
     },
-    stopAll: () => processes.stopAll(),
+    stopAll: () => {
+      stopComingUp()
+      return processes.stopAll()
+    },
   }
 }
 
