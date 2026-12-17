@@ -89,7 +89,6 @@ vi.mock('@/lib/voice/voice-models', async original => ({
     dispose: vi.fn(),
   }),
 }))
-vi.mock('@/lib/voice/voice-journal', () => ({ openVoiceJournal: async () => ({ save: async () => {}, remove: async () => {}, clear: async () => {} }) }))
 
 const voicePrompt = '请整理今天的会议纪要'
 const group = { chatId: 'fixture-group', name: '项目群' }

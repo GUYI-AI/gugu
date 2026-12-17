@@ -18,7 +18,7 @@ function bridge(): ElectronBridge | null {
 }
 
 function set(next: AccountProcessHome | null): void {
-  if (next?.accountId === home?.accountId && next?.deviceId === home?.deviceId) return
+  if (next?.accountId === home?.accountId && next?.deviceId === home?.deviceId && next?.down === home?.down) return
   home = next
   for (const listener of [...listeners]) listener()
 }
@@ -44,11 +44,11 @@ export function isAccountProcessHome(deviceId: string): boolean {
   return home?.deviceId === deviceId
 }
 
-/** The device of the signed-in account's process once it serves (account-process-host-bridge.ts reaches it). */
+/** The window's account's process, as main last said (null before it has); account-process-host-bridge.ts reaches it. */
 export const accountProcessHome = {
-  deviceId(): string | null {
+  home(): AccountProcessHome | null {
     watch()
-    return home?.deviceId ?? null
+    return home
   },
   subscribe(listener: () => void): () => void {
     watch()

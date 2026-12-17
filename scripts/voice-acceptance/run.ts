@@ -1,5 +1,5 @@
 // Voice input acceptance: plays each fixed clip through the desktop client's own transcription path (gateway ticket,
-// WebSocket, session.update assembly, turn cutting, script conversion) against the real service and judges the text
+// WebSocket, session.update assembly, streaming, script conversion) against the real service and judges the text
 // that would land in the composer draft. It spends real transcription credits, so it runs only by hand and never in CI.
 //
 //   GUGU_SUPABASE_URL=… GUGU_SUPABASE_ANON_KEY=… pnpm voice:acceptance --session <supabase session JSON> [--only <case>]
@@ -7,15 +7,17 @@
 //     [--model <id>]      transcribe with this model from the service's list instead of its recommended one
 //
 // Exit code 0 only when every case passes. See README.md for the clips and what each one expects.
+import type { VoiceInputLanguage } from '../../apps/desktop/shared/device-preferences'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { publishRendererSession } from '../../apps/desktop/src/lib/account/sessionPublication'
+import { getRendererSession, publishRendererSession } from '../../apps/desktop/src/lib/account/sessionPublication'
 import { chooseVoiceModel, createGatewayVoiceAccess, fetchVoiceModels } from '../../apps/desktop/src/lib/voice/voice-models'
-import { RealtimeTranscription, type VoiceJournal } from '../../apps/desktop/src/lib/voice/realtime-transcription'
+import { RealtimeTranscription } from '../../apps/desktop/src/lib/voice/realtime-transcription'
+import { wholeTranscriber } from '../../apps/desktop/src/lib/voice/whole-transcription'
 import * as voiceLanguage from '../../apps/desktop/src/lib/voice/voice-language'
 
-interface Case { name: string; file: string; language: string; locale: string; empty?: boolean; nonSpeech?: boolean; noHan?: boolean; noLatin?: boolean; include?: string[]; exclude?: string[]; dir: string }
+interface Case { name: string; file: string; language: VoiceInputLanguage; locale: string; empty?: boolean; nonSpeech?: boolean; noHan?: boolean; noLatin?: boolean; include?: string[]; exclude?: string[]; dir: string }
 const here = __dirname
 const { values: args } = parseArgs({ options: { session: { type: 'string' }, only: { type: 'string' }, private: { type: 'string' }, model: { type: 'string' } } })
 /** A clip directory holds `cases.json` and the WAV files it names; `--private` adds one kept outside this repository. */
@@ -33,7 +35,7 @@ publishRendererSession('SIGNED_IN', JSON.parse(readFileSync(args.session, 'utf8'
 // there `transcriptionLanguage` took the interface locale too and there was no script conversion, so both are optional.
 const lang = voiceLanguage as unknown as Record<string, unknown>
 const language = (choice: string, locale: string) =>
-  (lang.transcriptionLanguage as (choice: string, locale: string) => Record<string, string>)(choice, locale)
+  (lang.transcriptionLanguage as (choice: string, locale: string) => voiceLanguage.TranscriptionLanguage)(choice, locale)
 const converter = async (choice: string, locale: string): Promise<(text: string) => string> => {
   if (typeof lang.transcriptConverter !== 'function') return text => text
   const script = (lang.transcriptScript as (choice: string, locale: string) => unknown)(choice, locale)
@@ -61,7 +63,6 @@ function pcm(dir: string, file: string) {
   return new Uint8Array(wav.subarray(at + 8, at + 8 + wav.readUInt32LE(at + 4)))
 }
 
-const memoryJournal: VoiceJournal = { async save() {}, async remove() {}, async clear() {} }
 const CHUNK = 24000 * 2 / 10
 
 async function transcribe(item: Case) {
@@ -71,19 +72,23 @@ async function transcribe(item: Case) {
   let draft = ''
   const failures: string[] = []
   const client = new RealtimeTranscription({
-    connect: () => access.connect(), language: language(item.language, item.locale), journal: memoryJournal,
+    connect: () => access.connect(), language: language(item.language, item.locale),
+    recover: wholeTranscriber(getRendererSession()?.user.id, voiceLanguage.explicitLanguage(item.language)),
     append: text => { draft += convert(text) }, partial: () => {}, changed: () => {},
     failure: (kind, reason) => failures.push(reason ? `${kind}:${reason}` : kind),
   })
   try {
-    await client.start()
-    // Real time, in the worklet's 100 ms chunks: the client cuts turns by the quiet it measures between them.
+    const start = performance.now()
+    void client.start()
+    // Real time, in the worklet's 100 ms chunks: follow the audio clock, including the time spent processing each frame.
     const audio = pcm(item.dir, item.file)
     for (let at = 0; at < audio.length && !failures.length; at += CHUNK) {
-      client.audio(audio.subarray(at, at + CHUNK))
-      await new Promise(resolve => setTimeout(resolve, 100))
+      const frame = audio.subarray(at, at + CHUNK)
+      const due = start + (at + frame.length) / 48
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, due - performance.now())))
+      client.audio(frame)
     }
-    await Promise.race([client.finish(), new Promise(resolve => setTimeout(resolve, 60000)).then(() => failures.push('timeout'))])
+    await client.finish()
   } finally { client.dispose(); access.dispose() }
   return { draft, failures, sent: [...sent] }
 }

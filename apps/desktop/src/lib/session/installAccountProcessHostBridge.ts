@@ -6,6 +6,7 @@ import { i18n } from '@/i18n'
 import { createAccountProcessHostBridge } from '@/lib/session/account-process-host-bridge'
 import { accountProcessHome } from '@/lib/devices/accountProcessHome'
 import { openMachineSessionHostPipe } from '@/lib/remoteSessionHost'
+import { sessionCoordinator } from '@/lib/sessionCoordinator'
 import { SESSION_HOST_BRIDGE_KEY } from '@/session/renderer/lib/electron-api'
 
 export function installAccountProcessHostBridge(): void {
@@ -14,6 +15,14 @@ export function installAccountProcessHostBridge(): void {
   const { bridge, client } = createAccountProcessHostBridge({
     window: electron,
     home: accountProcessHome,
+    // The page holds the sign-in; until it has restored a saved one, who is signed in is not known yet.
+    signedIn: {
+      account: () => {
+        const { status, session } = sessionCoordinator.getSnapshot()
+        return status === 'boot-restoring' ? undefined : session?.user.id ?? null
+      },
+      subscribe: (listener) => sessionCoordinator.subscribe(listener),
+    },
     openPipe: openMachineSessionHostPipe,
     messages: () => ({
       hostNotConnected: i18n.t('shell.taskFrame.hostNotConnected', { ns: 'main' }),

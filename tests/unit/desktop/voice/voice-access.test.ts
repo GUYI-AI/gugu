@@ -106,7 +106,7 @@ it('stops renewing a ticket the service ended mid-recording and reconnects with 
     }
     const access = createVoiceAccess(invoke, model, factory), failure = vi.fn()
     const client = new RealtimeTranscription({ connect: () => access.connect(), language: {}, append: vi.fn(), partial: vi.fn(), changed: vi.fn(), failure,
-      journal: { save: async () => {}, remove: async () => {}, clear: async () => {} } })
+      recover: async () => { throw new Error('unexpected recovery') } })
     await client.start()
     revoked = true
     await vi.advanceTimersByTimeAsync(300000 + 60000)

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -131,4 +131,153 @@ it('keeps the v1 file, and does not try again, when the conversion folds differe
   await expect(stat(conversion.base)).rejects.toThrow();
   expect((await stat(conversion.v1)).size).toBe(conversion.size);
   expect(await journal.journalConversion('S')).toBeNull();
+});
+
+// @@@rollback-v1: a build before v2 (0.3.26) run again after the upgrade writes its turns into a v1 file; the upgrade
+// back keeps them, each turn once, and the v1 file goes.
+const rolledBack = (after: TranscriptTurn[], n: number): TranscriptTurn => ({ id: `rb-${n}`, seq: 0, initiator: 'user', trigger: { kind: 'owner' },
+  startedAt: (after.at(-1)!.startedAt ?? 0) + n * 1000, endedAt: (after.at(-1)!.startedAt ?? 0) + n * 1000 + 500, outcome: { kind: 'done' },
+  items: [{ kind: 'message', id: `rb-${n}:u`, seq: 0, role: 'user', text: `asked while rolled back ${n}` },
+    { kind: 'message', id: `rb-${n}:a`, seq: 1, role: 'assistant', text: `answered while rolled back ${n}` }] } as TranscriptTurn);
+/** As 0.3.26 commits a turn into its v1 file (`journalLineId`). */
+const v1Line = (turn: TranscriptTurn) => `${JSON.stringify({ id: journal.journalLineId(turn), at: turn.startedAt, turn })}\n`;
+const texts = (turns: TranscriptTurn[]) => turns.map((turn) => turn.items.flatMap((item) => item.kind === 'message' ? [item.text] : []).join(' | '));
+/** Converted as a run of the upgrade does it, up to (not) deleting the v1 file; the timeline read, its checkpoint written. */
+const upgraded = async (deleteV1 = true) => {
+  await writeV1();
+  const conversion = (await journal.journalConversion('S'))!;
+  await convertJournal(request(), conversion, { readBounds: new ReadBounds() });
+  expect(await journal.switchToBase('S', conversion)).toBe(true);
+  if (deleteV1) await journal.deleteV1('S');
+  return read(request());
+};
+/** Drawn once, resumed from the checkpoint written before the rollback, and read again from the start. */
+const drawnOnce = async (expected: string[]) => {
+  expect(texts(await read(request()))).toEqual(expected);
+  await rm(timelineArchiveFile('S')!, { force: true });
+  expect(texts(await read(request()))).toEqual(expected);
+};
+
+it('keeps the turns a rolled-back build wrote into a new v1 file after the v1 file was deleted', async () => {
+  const before = await upgraded();
+  const turns = [rolledBack(before, 1), rolledBack(before, 2)];
+  await writeFile(join(dir(), 'S.jsonl'), turns.map(v1Line).join(''));
+  expect(await journal.journalConversion('S')).toBeNull();
+  await expect(stat(join(dir(), 'S.jsonl'))).rejects.toThrow();
+  await drawnOnce(texts([...before, ...turns]));
+});
+
+it('keeps the turns a rolled-back build appended to the v1 file a conversion had replaced but not yet deleted', async () => {
+  const before = await upgraded(false);
+  const turns = [rolledBack(before, 1), rolledBack(before, 2)];
+  await appendFile(join(dir(), 'S.jsonl'), turns.map(v1Line).join(''));
+  expect(await journal.journalConversion('S')).toBeNull();
+  await expect(stat(join(dir(), 'S.jsonl'))).rejects.toThrow();
+  await drawnOnce(texts([...before, ...turns]));
+});
+
+it('keeps the turns a rolled-back build appended to a v1 file whose conversion had not run yet, and converts the rest as before', async () => {
+  await writeV1();
+  const size = (await stat(join(dir(), 'S.jsonl'))).size;
+  const first = (await journal.journalConversion('S'))!;
+  const before = await read(request());
+  const turns = [rolledBack(before, 1), rolledBack(before, 2)];
+  await appendFile(join(dir(), 'S.jsonl'), turns.map(v1Line).join(''));
+  const conversion = (await journal.journalConversion('S'))!;
+  expect(conversion.size).toBe(first.size);
+  // Cut back to what the v2 file goes on from: asked again, nothing more is kept.
+  expect((await stat(join(dir(), 'S.jsonl'))).size).toBe(size);
+  await drawnOnce(texts([...before, ...turns]));
+  await convertJournal(request(), conversion, { readBounds: new ReadBounds() });
+  expect(await journal.switchToBase('S', conversion)).toBe(true);
+  await journal.deleteV1('S');
+  await drawnOnce(texts([...before, ...turns]));
+});
+
+it('keeps the turns of a v1 file a rolled-back build made beside a v2 file that goes on from none', async () => {
+  const own: TranscriptTurn = { id: 'owner-notify:n0', seq: 0, initiator: 'agent', startedAt: 1_000, outcome: { kind: 'done' },
+    items: [{ kind: 'message', id: 'owner-notify:n0:message', seq: 0, role: 'assistant', text: 'written on the upgraded build' }] } as TranscriptTurn;
+  await journal.appendJournalTurn('S', own);
+  // A session whose agent keeps no record gugu reads: the journal is all its turns.
+  const alone = { ...request(), locator: null };
+  const before = await read(alone);
+  const turns = [rolledBack(before, 1), rolledBack(before, 2)];
+  await writeFile(join(dir(), 'S.jsonl'), turns.map(v1Line).join(''));
+  expect(await journal.journalConversion('S')).toBeNull();
+  expect(texts(await read(alone))).toEqual(texts([...before, ...turns]));
+  await rm(timelineArchiveFile('S')!, { force: true });
+  expect(texts(await read(alone))).toEqual(texts([...before, ...turns]));
+});
+
+it('keeps only the new turns of a v1 file a rolled-back build replaced with its history on a restart', async () => {
+  const before = await upgraded();
+  const turns = [rolledBack(before, 1), rolledBack(before, 2)];
+  // 0.3.26 `keepHistoryAcrossRestart`: the history its runtime read back, each turn under its own id, then the boundary.
+  const at = turns.at(-1)!.endedAt! + 1;
+  const boundary = { id: 'restart@next', seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
+    items: [{ kind: 'context-reset', id: 'restart@next:context-reset', seq: 0, at, reason: 'The session continued in a new engine session.' }] } as TranscriptTurn;
+  await writeFile(join(dir(), 'S.jsonl'), [...before, ...turns, boundary].map((turn) => `${JSON.stringify({ id: turn.id, at: turn.startedAt ?? 0, turn })}\n`).join(''));
+  expect(await journal.journalConversion('S')).toBeNull();
+  const drawn = await read(request());
+  expect(texts(drawn.filter((turn) => turn.id !== boundary.id && !turn.id.startsWith('restart@')))).toEqual(texts([...before, ...turns]));
+  expect(drawn.filter((turn) => turn.id.startsWith('restart@'))).toHaveLength(1);
+});
+
+/** 0.3.26 `keepHistoryAcrossRestart`: the history its runtime read back, each turn under the id it was drawn with, then the boundary. */
+const restartHistory = (turns: TranscriptTurn[]) => {
+  const at = turns.at(-1)!.endedAt! + 1;
+  const boundary = { id: 'restart@next', seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
+    items: [{ kind: 'context-reset', id: 'restart@next:context-reset', seq: 0, at, reason: 'The session continued in a new engine session.' }] } as TranscriptTurn;
+  return [...turns, boundary].map((turn) => `${JSON.stringify({ id: turn.id, at: turn.startedAt ?? 0, turn })}\n`).join('');
+};
+const withoutBoundary = (turns: TranscriptTurn[]) => turns.filter((turn) => !turn.id.startsWith('restart@'));
+
+it('a replayed turn the journal holds as references into the record, under another turn id, is not added again', async () => {
+  const before = await upgraded();
+  // The base holds the record's turns as references (no words): only what the agent numbered in them names them.
+  const base = (await readFile(join(dir(), 'S.v2base.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as Extract<JournalV2Line, { k: 'turn' }>);
+  expect(base.some((line) => line.turn.items.some((element) => 'r' in element))).toBe(true);
+  const turns = [rolledBack(before, 1), rolledBack(before, 2)];
+  const replayed = before.map((turn) => turn.id.startsWith('owner-notify:') ? turn : { ...turn, id: `record-turn:${turn.startedAt}` });
+  await writeFile(join(dir(), 'S.jsonl'), restartHistory([...replayed, ...turns]));
+  expect(await journal.journalConversion('S')).toBeNull();
+  for (const read2 of [() => read(request()), async () => { await rm(timelineArchiveFile('S')!, { force: true }); return read(request()); }]) {
+    const drawn = await read2();
+    expect(texts(withoutBoundary(drawn))).toEqual(texts([...before, ...turns]));
+    expect(drawn.filter((turn) => turn.id.startsWith('restart@'))).toHaveLength(1);
+  }
+});
+
+it('a v1 file a pending conversion went on from, replaced by a rolled-back restart, is kept in the v2 file and the head names none', async () => {
+  await writeV1();
+  const prefix = (await stat(join(dir(), 'S.jsonl'))).size;
+  expect(await journal.journalConversion('S')).not.toBeNull();
+  const before = await read(request());
+  const turns = [rolledBack(before, 1), rolledBack(before, 2)];
+  await writeFile(join(dir(), 'S.jsonl'), restartHistory([...before, ...turns]));
+  // Not a line's end where the head says the history ends: not the file it went on from.
+  expect((await readFile(join(dir(), 'S.jsonl')))[prefix - 1]).not.toBe(0x0a);
+  expect(await journal.journalConversion('S')).toBeNull();
+  await expect(stat(join(dir(), 'S.jsonl'))).rejects.toThrow();
+  const head = JSON.parse((await readFile(join(dir(), 'S.v2.jsonl'), 'utf8')).split('\n')[0]!) as Extract<JournalV2Line, { k: 'head' }>;
+  expect(head.k === 'head' && head.prefix).toBeUndefined();
+  for (const read2 of [() => read(request()), async () => { await rm(timelineArchiveFile('S')!, { force: true }); return read(request()); }]) {
+    const drawn = await read2();
+    expect(texts(withoutBoundary(drawn))).toEqual(texts([...before, ...turns]));
+    expect(drawn.filter((turn) => turn.id.startsWith('restart@'))).toHaveLength(1);
+  }
+});
+
+it('a v1 file whose lines do not add up to what the head goes on from fails the conversion, keeping it as it is', async () => {
+  await writeV1();
+  const v1 = join(dir(), 'S.jsonl');
+  const [first, ...rest] = (await readFile(v1, 'utf8')).split('\n');
+  // A blank line inside the history: counted short, a turn past it would be taken for one the history holds.
+  await writeFile(v1, [first, '', ...rest].join('\n'));
+  expect(await journal.journalConversion('S')).not.toBeNull();
+  const before = await read(request());
+  await appendFile(v1, v1Line(rolledBack(before, 1)));
+  const size = (await stat(v1)).size;
+  await expect(journal.journalConversion('S')).rejects.toThrow('its lines add up to');
+  expect((await stat(v1)).size).toBe(size);
 });

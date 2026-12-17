@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
-import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, journalV2Name, journalV3Lines, turnLine, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
+import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalV2Name, journalV3Lines, turnLine, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
@@ -505,24 +505,121 @@ export function revertJournal(sessionId: string, anchor: string, startedAt: numb
 /**
  * The conversion of a session's v1 journal (`journal-convert.ts`), when it has one to convert; its v2 file is made
  * first, its head naming how much of the v1 file it goes on from. None: no v1 file, or a conversion of it folded
- * differently (`keepV1`). A v1 file the v2 file no longer goes on from is deleted here: one a verified conversion
- * replaced (a host that ended before `deleteV1`), or one a restart's history replaced (`keepHistoryAcrossRestart`).
+ * differently (`keepV1`). What a build before v2 wrote into the v1 file since is kept first (@@@rollback-v1). A v1 file
+ * the v2 file no longer goes on from is then deleted here: one a verified conversion replaced (a host that ended before
+ * `deleteV1`), one a restart's history replaced (`keepHistoryAcrossRestart`), or one made again.
  */
 export function journalConversion(sessionId: string): Promise<Conversion | null> {
   return queued(sessionId, async () => {
     const v1 = v1FileOf(sessionId);
-    if (journalClosed(sessionId) || !(await exists(v1)) || await exists(differsFileOf(sessionId))) return null;
+    if (journalClosed(sessionId) || !(await exists(v1))) return null;
     await createJournalFile(sessionId);
     const lead = await leadOf(fileOf(sessionId));
     const prefix = lead?.head?.prefix;
-    if (lead?.base || !prefix) {
+    const goesOnFromV1 = await keepRolledBack(sessionId, lead);
+    if (lead?.base || !prefix || !goesOnFromV1) {
       await rm(v1, { force: true });
       return null;
     }
+    if (await exists(differsFileOf(sessionId))) return null;
     // The record the conversion's references are into: the one the fold reads them from, the session row's.
     const source = rowSource(sessionId);
     return { v1, size: prefix.size, base: baseFileOf(sessionId), work: convertWorkOf(sessionId), src: source ? await sourceSeq(sessionId, source, 0) : null };
   });
+}
+
+type Held = { ids: Set<string>; keys: Set<string> };
+const hold = (held: Held, id: string, turn: TranscriptTurn) => {
+  held.ids.add(id).add(journalLineId(turn));
+  for (const key of identityKeys(turn)) held.keys.add(key);
+};
+const holds = (held: Held, { id, turn }: JournalLine) => held.ids.has(id) || held.ids.has(journalLineId(turn)) || [...identityKeys(turn)].some((key) => held.keys.has(key));
+
+/**
+ * @@@rollback-v1 - A v1 file the v2 file does not go on from as it is, written by a build before v2 (a rollback):
+ * appended to (a commit's line, `<turn id>@<start>`), made again, or replaced with the history its runtime read back
+ * on a restart (`<turn id>`). Its turns the journal does not hold are appended to the v2 file whole, before the v1 file
+ * goes or is cut back to what the v2 head goes on from. A turn the journal holds (by its line id, or what its agent
+ * numbered in it, `identityKeys`) is skipped, a revision of it too: a late line of a stored turn is drawn twice. The
+ * journal is read whole for it, in the session's queue, only when the v1 file holds something past what the v2 file
+ * goes on from. Goes with the v1 reader. False: the v1 file is no longer the one the v2 head goes on from.
+ */
+async function keepRolledBack(sessionId: string, lead: Awaited<ReturnType<typeof leadOf>>): Promise<boolean> {
+  const v1 = v1FileOf(sessionId);
+  const size = (await stat(v1)).size;
+  if (size === (lead?.base?.from.size ?? lead?.head?.prefix?.size)) return true;
+  // Only the v1 file the head goes on from holds that history: one appended to ends a line where the head says it ends.
+  const prefix = lead?.base ? undefined : lead?.head?.prefix?.size;
+  const same = prefix !== undefined && size > prefix && endsLineAt(v1, prefix);
+  const held: Held = { ids: new Set(), keys: new Set() };
+  const written = await v1Turns(v1, same ? prefix : 0, size, held);
+  if (written.size > 0) await appendUnheld(sessionId, lead, held, written);
+  if (same) await truncate(v1, prefix);
+  // Replaced, the v1 file is not the history the head names any more (a checkpoint holds places in that one): the v2
+  // file goes on from none, as a restart's history leaves it, its turns appended above.
+  else if (prefix !== undefined) await dropPrefix(sessionId);
+  return same;
+}
+
+/** The v1 file's turns from `from` on, the last line of each; those before it are held. Its lines must add up to it. */
+async function v1Turns(v1: string, from: number, size: number, held: Held): Promise<Map<string, JournalLine>> {
+  const written = new Map<string, JournalLine>();
+  let at = 0;
+  await linesOf(v1, (raw) => {
+    const line = JSON.parse(raw) as JournalLine;
+    if (at < from) hold(held, line.id, line.turn); else written.set(journalLineId(line.turn), line);
+    at += Buffer.byteLength(raw, 'utf8') + 1;
+  });
+  // A blank or CR-ended line counted short would put a written turn among the held ones.
+  if (from > 0 && at !== size) throw new Error(`v1 journal ${v1}: its lines add up to ${at} of ${size} bytes`);
+  return written;
+}
+
+/** Each turn of `written` the journal does not hold (its base and v2 file), appended whole. */
+async function appendUnheld(sessionId: string, lead: Awaited<ReturnType<typeof leadOf>>, held: Held, written: Map<string, JournalLine>): Promise<void> {
+  const own = (raw: string) => {
+    if (v2Key(raw) === null) return;
+    const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'turn' }>;
+    hold(held, line.key, decodeJournalTurn(line.turn) ?? { ...line.turn, items: [] });
+  };
+  if (lead?.base) await linesOf(baseFileOf(sessionId), own);
+  await linesOf(fileOf(sessionId), own);
+  for (const [key, line] of written) {
+    if (!holds(held, line)) await appendLine(sessionId, { k: 'turn', key, at: line.at, turn: encodeJournalTurn(line.turn, false) });
+  }
+}
+
+/** The v2 file with its head naming no v1 file, replaced as `switchToBase` replaces it (the checkpoint dropped first). */
+async function dropPrefix(sessionId: string): Promise<void> {
+  const file = fileOf(sessionId);
+  const tmp = `${file}.prefix.tmp`;
+  try {
+    const output = await open(tmp, 'w');
+    try {
+      let head = true;
+      for await (const raw of readAllLines(file)) {
+        if (!raw.trim()) continue;
+        const { prefix: _named, ...rest } = head ? JSON.parse(raw) as Extract<JournalV2Line, { k: 'head' }> : { prefix: undefined };
+        await output.write(`${head ? JSON.stringify(rest) : raw}\n`);
+        head = false;
+      }
+      await output.sync();
+    } finally {
+      await output.close();
+    }
+    await replaceJournal(sessionId, tmp);
+  } finally {
+    await rm(tmp, { force: true });
+  }
+}
+
+/** The file has a line ending just before `offset`. */
+function endsLineAt(file: string, offset: number): boolean {
+  const fd = openSync(file, 'r');
+  try {
+    const byte = Buffer.alloc(1);
+    return readSync(fd, byte, 0, 1, offset - 1) === 1 && byte[0] === 0x0a;
+  } finally { closeSync(fd); }
 }
 
 /**

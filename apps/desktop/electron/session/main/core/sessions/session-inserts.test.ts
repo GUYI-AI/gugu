@@ -5,7 +5,7 @@ import type { LifeView } from '@shared/core/sessions/session-life';
 
 let view: LifeView;
 vi.mock('./session-life', () => ({ sessionLife: () => ({ read: () => view }) }));
-vi.mock('./session-pending', () => ({ isAcpSession: (sessionId: string) => !sessionId.startsWith('pty-') }));
+vi.mock('./session-row-readers', () => ({ sessionRuntime: (sessionId: string) => sessionId.startsWith('pty-') ? 'pty' : 'acp' }));
 vi.mock('./host-session-feeds', () => ({ onSessionLifeView: () => () => undefined }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
