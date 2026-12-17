@@ -119,6 +119,23 @@ it('reads only the WorkBuddy account used last when an earlier one is still on d
   expect(scan.items.map((item) => [item.name, item.status, item.reason])).toEqual([['New', 'ready', undefined]]);
 });
 
+it('reads the WorkBuddy account used last even when only another account changed its skills', async () => {
+  // Set up in one account, add a skill in another, then go back to the first only to chat.
+  const chatted = join(state.home, '.workbuddy', 'user-2-b');
+  const configured = join(state.home, '.workbuddy', 'user-1-a');
+  await write(join(chatted, 'skills', 'chat', 'SKILL.md'), '---\nname: Chat\ndescription: c\n---\nchat\n');
+  await write(join(chatted, 'history.db'), 'chat');
+  await write(join(configured, 'skills', 'setup', 'SKILL.md'), '---\nname: Setup\ndescription: s\n---\nsetup\n');
+  const touch = async (paths: string[], seconds: number) => { for (const path of paths) await fs.utimes(path, seconds, seconds); };
+  const tree = (account: string, skill: string) => [join(account, 'skills', skill, 'SKILL.md'), join(account, 'skills', skill), join(account, 'skills'), account];
+  await touch(tree(chatted, 'chat'), 1_700_000_000);
+  await touch(tree(configured, 'setup'), 1_800_000_000);
+  await touch([join(chatted, 'history.db')], 1_900_000_000);
+
+  const scan = await scanOutsideImport('workbuddy', 'skills');
+  expect(scan.items.map((item) => [item.name, item.status, item.reason])).toEqual([['Chat', 'ready', undefined]]);
+});
+
 it('says no permission when an account folder cannot be read, instead of importing the other account', async () => {
   if (process.getuid?.() === 0) return; // root reads through any mode
   const unreadable = join(state.home, '.workbuddy', 'user-1-a', 'skills');
