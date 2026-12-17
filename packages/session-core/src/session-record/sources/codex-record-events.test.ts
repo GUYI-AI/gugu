@@ -15,7 +15,7 @@ import type { WatchEvent } from '../../services/fs-watch/api';
 /** `enabled: false` holds back what the OS reports; `watches` keeps each directory watch's own delivery for a case to drive. */
 const directoryDelivery = vi.hoisted(() => ({
   enabled: true,
-  watches: [] as Array<{ root: string; deliver: (events: WatchEvent[]) => void }>,
+  watches: [] as Array<{ root: string; deliver: (events: WatchEvent[]) => void; onError: (context: string, error: unknown) => void }>,
 }));
 vi.mock('../../services/fs-watch/impl/directory-watch', async (load) => {
   const { DirectoryWatch } = await load<typeof import('../../services/fs-watch/impl/directory-watch')>();
@@ -24,7 +24,7 @@ vi.mock('../../services/fs-watch/impl/directory-watch', async (load) => {
       constructor(...[root, deliver, resync, onError]: ConstructorParameters<typeof DirectoryWatch>) {
         super(root, events => { if (directoryDelivery.enabled) deliver(events); },
           () => { if (directoryDelivery.enabled) resync(); }, onError);
-        directoryDelivery.watches.push({ root, deliver });
+        directoryDelivery.watches.push({ root, deliver, onError });
       }
     },
   };
@@ -105,11 +105,24 @@ async function awaitingTimeline(s: Awaited<ReturnType<typeof setup>>, sessionId:
 
 describe('a Codex record not written yet', () => {
   // @@@codex-shared-watches: macOS fails every folder watch in the process past 4096 folders in its FSEvents stream.
+  it('tells the records watching a folder when its watch fails', async () => {
+    const { root, locator, create } = await setup();
+    await create();
+    const warn = vi.fn();
+    const driver = new CodexRecordEvents(locator, vi.fn(), warn);
+    cleanups.push(() => driver.stop());
+    await driver.ready();
+    const watched = directoryDelivery.watches.find(watch => watch.root === root)!;
+    watched.onError('reattach ' + root, new Error('EMFILE: too many open files, watch'));
+    expect(warn).toHaveBeenCalledWith('Codex record folder watch failed',
+      { context: 'reattach ' + root, error: 'Error: EMFILE: too many open files, watch' });
+  });
+
   it('watches each folder once however many records follow it', async () => {
     const { root, locator, create } = await setup();
     await create();
     const records = (count: number) => Array.from({ length: count }, (_, index) => {
-      const driver = new CodexRecordEvents({ ...locator, providerSessionId: THREAD.slice(0, -4) + String(index).padStart(4, '0') }, vi.fn());
+      const driver = new CodexRecordEvents({ ...locator, providerSessionId: THREAD.slice(0, -4) + String(index).padStart(4, '0') }, vi.fn(), vi.fn());
       cleanups.push(() => driver.stop());
       return driver;
     });
@@ -130,7 +143,7 @@ describe('a Codex record not written yet', () => {
     await mkdir(month, { recursive: true });
     const watches = new Map<string, (events?: readonly WatchEvent[]) => void>();
     const read = Promise.withResolvers<string>();
-    const driver = new CodexRecordEvents(locator, read.reject, (path, changed) => ({
+    const driver = new CodexRecordEvents(locator, read.reject, vi.fn(), (path, changed) => ({
       async ready() {
         if (path === month) await mkdir(day);
         watches.set(path, changed);
@@ -157,7 +170,7 @@ describe('a Codex record not written yet', () => {
     const day = join(month, '23');
     await mkdir(month, { recursive: true });
     const active = new Set<string>();
-    const driver = new CodexRecordEvents(locator, vi.fn(), path => ({
+    const driver = new CodexRecordEvents(locator, vi.fn(), vi.fn(), path => ({
       async ready() {
         active.add(path);
         if (path === month) await mkdir(day);
@@ -249,7 +262,7 @@ describe('a Codex record not written yet', () => {
       await mkdir(month, { recursive: true });
       const read = Promise.withResolvers<string>();
       const watched = new Set<string>();
-      const driver = new CodexRecordEvents(locator, read.reject, path => ({
+      const driver = new CodexRecordEvents(locator, read.reject, vi.fn(), path => ({
         async ready() {
           watched.add(path);
           // The 23rd was still missing when checked. It appears while installing the 24th's watch.
