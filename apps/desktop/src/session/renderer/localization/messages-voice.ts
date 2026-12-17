@@ -1,6 +1,9 @@
 export const enUSVoiceMessages = {
   'voice.start': 'Start voice input',
   'voice.call.start': 'Voice call',
+  'voice.call.noticeTitle': 'Start a voice call?',
+  'voice.call.noticeBody': 'Call audio, your requests and the agent’s replies will be sent to Doubao. Replies may contain file contents.',
+  'voice.call.noticeStart': 'Start call',
   'voice.call.task.idle': "There is no task in progress on this call.",
   'voice.call.task.approval': "Waiting for the user to approve or answer in the Gugu conversation.",
   'voice.call.task.working': "The Agent is working on the task.",
@@ -102,6 +105,9 @@ export const enUSVoiceMessages = {
 export const zhCNVoiceMessages: Record<keyof typeof enUSVoiceMessages, string> = {
   'voice.start': '开始语音输入',
   'voice.call.start': '语音通话',
+  'voice.call.noticeTitle': '开始语音通话？',
+  'voice.call.noticeBody': '通话语音、你交代的事和智能体的回复会发给豆包，回复里可能有文件内容。',
+  'voice.call.noticeStart': '开始通话',
   'voice.call.task.idle': "当前通话没有在途任务。",
   'voice.call.task.approval': "正在等待用户在咕咕会话中审批或回答。",
   'voice.call.task.working': "Agent 正在执行任务。",

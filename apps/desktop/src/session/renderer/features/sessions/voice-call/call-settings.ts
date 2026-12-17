@@ -1,4 +1,4 @@
-import { defaultRealtimeVoicePrompt, defaultSingleVoicePrompt, realtimeVoicePromptMaxLength } from '../../../../../../shared/agent-voice-call'
+import { voiceCallSpeakers, type VoiceCallPreferences, defaultRealtimeVoicePrompt, defaultSingleVoicePrompt, realtimeVoicePromptMaxLength } from '../../../../../../shared/agent-voice-call'
 
 const key = 'gugu.agentVoiceCall.settings'
 type CallSettings = { greetOnConnect: boolean; prompt: string; singlePrompt: string }
@@ -31,4 +31,42 @@ export function updateCallSettings(patch: Partial<CallSettings>): CallSettings {
   try { localStorage.setItem(key, JSON.stringify(settings)) }
   catch { /* Keep the in-memory settings if storage is unavailable. */ }
   return settings
+}
+
+type CallDefaults = {
+  mode: 'single' | 'dual'
+  preferences: VoiceCallPreferences
+  dualNoticeAccepted: boolean
+}
+
+const memory = new Map<string, CallDefaults>()
+
+export function readCallDefaults(owner: string): CallDefaults {
+  const key = `gugu.agentVoiceCall.defaults.${owner}`
+  let stored = memory.get(owner)
+  if (!stored) {
+    try { stored = JSON.parse(localStorage.getItem(key) ?? 'null') }
+    catch { /* Use defaults when storage is unavailable. */ }
+  }
+  const { speaker, rate } = stored?.preferences ?? {}
+  return {
+    mode: stored?.mode === 'single' ? 'single' : 'dual',
+    dualNoticeAccepted: stored?.dualNoticeAccepted === true,
+    preferences: {
+      speaker: typeof speaker === 'string' && Object.hasOwn(voiceCallSpeakers, speaker)
+        ? speaker as keyof typeof voiceCallSpeakers : 'default',
+      rate: typeof rate === 'number' && Number.isInteger(rate) && rate >= -25 && rate <= 50 && rate % 5 === 0 ? rate : 0,
+    },
+  }
+}
+
+export function saveCallDefaults(owner: string, patch: Partial<CallDefaults>): CallDefaults {
+  const next = { ...readCallDefaults(owner), ...patch }
+  try {
+    localStorage.setItem(`gugu.agentVoiceCall.defaults.${owner}`, JSON.stringify(next))
+    memory.delete(owner)
+  } catch {
+    memory.set(owner, next)
+  }
+  return next
 }

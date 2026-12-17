@@ -30,7 +30,8 @@ import { sendThroughCustody } from '../acp/queue-native-input'
 import { AgentVoiceCall } from './voice-call'
 import { createWaitPhrasePicker } from './wait-phrases'
 import { pickCallGreeting } from './call-greeting'
-import { readCallSettings } from './call-settings'
+import { Dialog, DialogContent, DialogContentArea, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog'
+import { readCallDefaults, saveCallDefaults, readCallSettings } from './call-settings'
 import { desktopVoiceCallTransport, deviceVoiceCallTransport } from './voice-call-transport'
 import { platform } from '@/platform'
 
@@ -93,6 +94,19 @@ function retainVoiceCallStore(windowOwned: boolean, store?: AcpChatStore) {
   return windowOwned && store ? retainAcpChatStore(store) : undefined
 }
 
+function useCallDefaults() {
+  const { ownerName: callerName, ownerId } = useShellIdentity() ?? {}
+  const account = ownerId ?? ''
+  const [settings, showSettings] = useState(() => readCallDefaults(account))
+  const setPreferredMode = (mode: 'single' | 'dual') => {
+    showSettings(saveCallDefaults(account, { mode }))
+  }
+  const setPreferences = (preferences: VoiceCallPreferences) => {
+    showSettings(saveCallDefaults(account, { preferences }))
+  }
+  return { account, callerName, settings, setPreferredMode, setPreferences, showSettings }
+}
+
 export function VoiceCallEntry({ sessionId, eligible, deviceId, agentId, agentName, panel, panelRef, send, store, turns, mobileState }: {
   sessionId: string
   eligible: boolean
@@ -108,7 +122,8 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, agentId, agentNa
 }) {
   const { translate } = useSessionMessages()
   const confirm = useConfirm()
-  const callerName = useShellIdentity()?.ownerName
+  const { account, callerName, settings, setPreferredMode, setPreferences, showSettings } = useCallDefaults()
+  const { mode: preferredMode, preferences } = settings
   const call = useRef<AgentVoiceCall | null>(null)
   const sendRef = useRef(send)
   sendRef.current = send
@@ -126,12 +141,11 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, agentId, agentNa
     typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function' && typeof globalThis.AudioWorkletNode === 'function'
   const available = valueOf(useReplica(voiceCallAvailability, canProbe ? [deviceId] : null)) === true
   const canUseRealtime = valueOf(useReplica(realtimeAvailability, canProbe ? [deviceId] : null)) === true
-  const [preferredMode, setPreferredMode] = useState<'single' | 'dual'>('dual')
+  const [noticeOpen, setNoticeOpen] = useState(false)
   const [activeDual, setActiveDual] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'connecting' | 'active'>('idle')
   const [muted, setMuted] = useState(false)
   const [level, setLevel] = useState(0)
-  const [preferences, setPreferences] = useState<VoiceCallPreferences>({ speaker: 'default', rate: 0 })
   const [error, setError] = useState<{ kind: CallError; detail?: string } | null>(null)
 
   useMobileCallLifecycle(call, setAppActive)
@@ -162,7 +176,9 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, agentId, agentNa
 
   if (!canProbe || !transport || !available) return null
 
-  const start = (mode = preferredMode) => {
+  const start = (mode: 'dual' | 'single') => {
+    const defaults = readCallDefaults(account)
+    const dual = canUseRealtime && mode === 'dual'
     const existing = windowOwned ? windowCall.get() : null
     if (existing) {
       if (existing.sessionId === sessionId) return
@@ -183,7 +199,8 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, agentId, agentNa
     setMuted(false)
     setLevel(0)
     setPhase('connecting')
-    const dual = canUseRealtime && mode === 'dual'
+    const preferences = defaults.preferences
+    showSettings(defaults)
     const callSettings = readCallSettings()
     setActiveDual(dual)
     let lease: (() => void) | undefined
@@ -273,7 +290,7 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, agentId, agentNa
             },
             controls: {
               connecting: true, muted: false, level: 0, activeDual: dual, preferences,
-              mode: canUseRealtime ? preferredMode : undefined,
+              mode: canUseRealtime ? defaults.mode : undefined,
               onMode: mode => { setPreferredMode(mode); windowCall.update(entry, { mode }) },
               onEnd: close,
               onMute: () => {
@@ -311,16 +328,37 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, agentId, agentNa
   const label = translate('voice.call.start')
   const desktopCall = windowOwned && eligible && activeWindowCall?.sessionId === sessionId ? activeWindowCall : null
   const mobileCall = !windowOwned && phase !== 'idle'
-  return <VoiceCallEntryView {...{ label, desktopCall, mobileCall, portalTarget, deviceId, agentId, agentName, error,
-    start: () => start(),
-    retrySingle: () => start('single'),
-    dismiss: () => setError(null),
-    phase, muted, level, preferences, activeDual, mode: canUseRealtime ? preferredMode : undefined, setPreferredMode,
-    onMute: () => { call.current?.mute(!muted); setMuted(!muted); setLevel(0) },
-    onEnd: () => call.current?.close(),
-    onPreferences: (value: VoiceCallPreferences) => { setPreferences(value); call.current?.setPreferences(value) },
-    onPreview: (value: VoiceCallPreferences) => call.current?.preview(translate('voice.call.previewText'), value) ?? false,
-  }} />
+  return <>
+    <Dialog open={noticeOpen} onOpenChange={setNoticeOpen}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{translate('voice.call.noticeTitle')}</DialogTitle></DialogHeader>
+        <DialogContentArea>
+          <DialogDescription>{translate('voice.call.noticeBody')}</DialogDescription>
+        </DialogContentArea>
+        <DialogFooter>
+          <Button type="button" onClick={() => {
+            setNoticeOpen(false)
+            saveCallDefaults(account, { dualNoticeAccepted: true })
+            start('dual')
+          }}>{translate('voice.call.noticeStart')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <VoiceCallEntryView {...{ label, desktopCall, mobileCall, portalTarget, deviceId, agentId, agentName, error,
+      start: () => {
+        const defaults = readCallDefaults(account)
+        if (canUseRealtime && defaults.mode === 'dual' && !defaults.dualNoticeAccepted) setNoticeOpen(true)
+        else start(defaults.mode)
+      },
+      retrySingle: () => start('single'),
+      dismiss: () => setError(null),
+      phase, muted, level, preferences, activeDual, mode: canUseRealtime ? preferredMode : undefined, setPreferredMode,
+      onMute: () => { call.current?.mute(!muted); setMuted(!muted); setLevel(0) },
+      onEnd: () => call.current?.close(),
+      onPreferences: (value: VoiceCallPreferences) => { setPreferences(value); call.current?.setPreferences(value) },
+      onPreview: (value: VoiceCallPreferences) => call.current?.preview(translate('voice.call.previewText'), value) ?? false,
+    }} />
+  </>
 }
 
 function VoiceCallEntryView({ label, desktopCall, mobileCall, portalTarget, deviceId, agentId, agentName, start, retrySingle, dismiss, error,
