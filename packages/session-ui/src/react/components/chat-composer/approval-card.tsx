@@ -136,8 +136,7 @@ export function ApprovalCard({
     <div ref={cardRef} tabIndex={-1} role="group" aria-label={request.title} data-slot="composer-permission-request" data-composer-top-band="permission"
       data-mobile={mobile || undefined} className={cx(composerShell(), styles.card, className)} onKeyDown={onCardKeyDown}>
       <div className={noticeBandHeader}>
-        <ShieldAlertIcon className={styles.icon} aria-hidden />
-        <span className={cx(noticeBandTitle, styles.title)}>{request.title}</span>
+        <span className={cx(noticeBandTitle, styles.title)}><ShieldAlertIcon className={styles.icon} aria-hidden />{request.title}</span>
         {mobile && queueCount > 1 && (
           <Text tone="muted">{translate('composer.queuePosition', { current: 1, total: queueCount })}</Text>
         )}
