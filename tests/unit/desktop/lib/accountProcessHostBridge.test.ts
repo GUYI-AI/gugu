@@ -248,6 +248,37 @@ describe('account process host bridge', () => {
     }
   })
 
+  // Review: A's device is known and its window is still opening when the window switches to B. The request waiting on
+  // that opening was asked under A: it fails, rather than following the next opening out to B's process.
+  it('fails a request waiting on the account before\'s opening when the window switches account', async () => {
+    const home = homeSource('device-a')
+    const invoked: string[] = []
+    const openPipe = (deviceId: string): SessionHostPipeOpener => ({ onFrame }) => {
+      if (deviceId === 'device-a') return new Promise<SessionHostPipe>(() => undefined)
+      return Promise.resolve({
+        send: (frame) => {
+          const message = decodeHostWsMessage(frame) as { t: string; id?: number; channel?: string }
+          if (message.t !== 'invoke') return
+          invoked.push(`${deviceId}:${message.channel}`)
+          queueMicrotask(() => onFrame(encodeHostWsMessage({ t: 'result', id: message.id!, ok: true, value: `${deviceId}:${message.channel}` })))
+        },
+        close: vi.fn(),
+      })
+    }
+    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    try {
+      const askedUnderA = bridge.invoke('tasks.list')
+      await Promise.resolve()
+      home.set(null, true, 'acct-b')
+      home.set('device-b', false, 'acct-b')
+      await expect(askedUnderA).rejects.toMatchObject({ code: 'unreachable' })
+      expect(invoked).toEqual([])
+      await expect(bridge.invoke('tasks.list')).resolves.toBe('device-b:tasks.list')
+    } finally {
+      client.close()
+    }
+  })
+
   it('moves to the account process of the account signed in now', async () => {
     const home = homeSource('device-a')
     const { openPipe, opened, pipes } = devicePipes()
