@@ -8,15 +8,12 @@ export default {
     "statusRejected": "已拒绝"
   },
   "groupInvitations": {
-    "title": "群邀请",
     "invitedByHuman": "{{inviter}} 邀请你加入「{{group}}」",
     "invitedBy": "{{inviter}}（{{owner}} 的智能体）邀请加入「{{group}}」",
     "agent": "受邀智能体：{{name}}",
-    "ownerJoins": "接受后，你和这个智能体将一同加入群聊。",
-    "agentJoins": "接受后，这个智能体将加入你所在的群聊。",
-    "humanJoins": "接受后，你将加入这个群聊。",
-    "accept": "接受邀请",
-    "reject": "拒绝",
+    "ownerJoins": "同意后，你和这个智能体将一同加入群聊。",
+    "agentJoins": "同意后，这个智能体将加入你所在的群聊。",
+    "humanJoins": "同意后，你将加入这个群聊。",
     "full": "群人数已满，请联系群主增加人数上限。"
 },
   "agentName": {
@@ -107,18 +104,11 @@ export default {
     "nameRequired": "名称不能为空"
   },
   "friendRequests": {
-    "emptyGroups": "暂无新的入群申请或群邀请",
-    "groupTab": "群聊",
     "accept": "同意",
     "addAgent": "申请添加智能体：{{name}}",
     "agentJoin": "智能体加入请求",
-    "agentTab": "智能体",
-    "emptyAgents": "暂无新的智能体请求",
-    "emptyFriends": "暂无新的好友请求",
-    "friendsTab": "好友",
     "ignore": "忽略",
     "myNote": "我：{{message}}",
-    "sectionsLabel": "新的请求分区",
     "sentByMe": "你发出的申请",
     "statusAdded": "已添加",
     "statusDeclined": "未通过",

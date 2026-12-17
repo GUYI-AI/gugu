@@ -74,7 +74,7 @@ vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify }))
 const { readPeopleMock, readOwnedMock } = vi.hoisted(() => ({ readPeopleMock: vi.fn(), readOwnedMock: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: readPeopleMock, readRequiredDisplayIdentities: readPeopleMock, readOwnedDisplayIdentities: readOwnedMock }))
 
-import { contactGroups, decidedRequests } from '../../../../apps/desktop/src/lib/contactsReplicas'
+import { contactGroups } from '../../../../apps/desktop/src/lib/contactsReplicas'
 import { useReadContacts } from '../../../../apps/desktop/src/hooks/useReadContacts'
 import { followRendererSession, queryClient, useReplica } from '../../../../apps/desktop/src/lib/replica'
 import { ContactsProvider } from '../../../../apps/desktop/src/store/contacts'
@@ -407,16 +407,17 @@ it('puts received friend requests and group invitations in the bell, unread, wit
   try {
     await flushReact()
     expect(requestEntries()).toMatchObject([
-      { key: 'friend-request:fr-1', title: 'sender-human', detail: 'Hello, it is me', read: false, requestsTab: 'f' },
-      { key: 'group-invitation:inv-1', title: 'Inviter', read: false, requestsTab: 'g' },
+      { key: 'friend-request:fr-1', title: 'sender-human', detail: 'Hello, it is me', read: false },
+      { key: 'group-invitation:inv-1', title: 'Inviter', read: false },
     ])
     expect(requestEntries()[1]!.detail).toContain('Invited group')
     expect(requestEntries()[1]!.detail).toContain('Come along')
-    expect(contactsServiceMock.getDecidedRequests).not.toHaveBeenCalled()
+    // The answered ones are read with them, once, at the start: ❌ a read of their own where 「新的请求」 opens.
+    expect(contactsServiceMock.getDecidedRequests).toHaveBeenCalledOnce()
   } finally { harness.cleanup() }
 })
 
-it('a decided friend request is handled history where the decided requests are read, as the contacts page reads them', async () => {
+it('a decided friend request becomes handled history from the request event itself, nobody opening 「新的请求」', async () => {
   contactsServiceMock.getPendingRequests.mockResolvedValue([friendRequest()])
   const harness = await renderShell()
   try {
@@ -426,10 +427,6 @@ it('a decided friend request is handled history where the decided requests are r
     contactsServiceMock.getDecidedRequests.mockResolvedValue([friendRequest({ status: 'accepted' })])
     const relay = revisionHooks.get('friend_requests_changed')!
     await act(async () => { await relay([{ revision: '51', event: 'friend_requests_changed', payload: {} }]) })
-    // Nobody showed the decided requests: the bell did not read them, and the decided request is not in it.
-    expect(contactsServiceMock.getDecidedRequests).not.toHaveBeenCalled()
-    expect(requestEntries()).toEqual([])
-    await act(async () => { await decidedRequests.reread() })
     await flushReact()
     expect(requestEntries()).toMatchObject([{ key: 'friend-request:fr-1', read: true, handled: { outcome: expect.any(String) } }])
   } finally { harness.cleanup() }
