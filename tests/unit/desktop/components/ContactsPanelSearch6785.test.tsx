@@ -153,7 +153,7 @@ describe('contacts search (desktop: box in the left column, results in the right
     await clickElement(hits()[0])
     expect(hits()[0].getAttribute('aria-pressed')).toBe('true')
     expect(input().value).toBe('张')
-    expect(harness.container.textContent).toContain('已选 1 人')
+    expect(harness.container.textContent).toContain('已选 1 个')
   })
 
   it('⌘F on the contacts page focuses this box, and finds people in other groups than the one open', async () => {
