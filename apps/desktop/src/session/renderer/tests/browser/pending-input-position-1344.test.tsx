@@ -268,7 +268,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
       const frame = { case: name, phase, label: eventLabel, frame: ++frameSerial, raf: performance.now(), qId: knownQ?.id ?? null, qStarted,
         bodyQ: body.filter(visible).length, queueQ: [...tray, ...band].filter(visible).length,
         body: geometry(body), tray: geometry(tray), band: geometry(band),
-        outbox: own.rows.map(row => ({ id: row.id, queued: row.queued, baseline: row.baseline, afterTurnId: row.afterTurnId })),
+        outbox: own.rows.map(row => ({ id: row.id, queued: row.queued })),
         life: { version: sessionLifeView(sessionId)?.version, pending: sessionLifeView(sessionId)?.pending.items.map(row => ({ id: row.messageId, state: row.state })) },
         active: store.chatState.transcript.state.activeTurnSnapshot?.id ?? null,
         pending: store.chatState.session.state.pendingPrompt,
@@ -347,7 +347,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
   }
   if (direct) {
     // Generate the earlier same-text message through the SAME real editor/outbox, then commit it.
-    // The second submit must exclude that first native ID from its new receipt baseline.
+    // The second submit carries the same words; only its own id may claim an echo, never the first one's.
     await send(); await lifeRow('accepted'); await accept();
     await nativeQ('previous-same', 'previous-same:user');
     historyTurns = [{ ...session.activeTurn.current()!, endedAt: Date.now(), outcome: { kind: 'done' } }];
@@ -365,8 +365,6 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
   await send();
   if (direct) {
     expect(q!.queued).toBe(false);
-    // Same text is already in baseline under a different ID. It must not consume this new pending row.
-    expect(q!.baseline).toContain('previous-same:user');
     if (name === 'direct-ack-first') { await lifeRow('queued'); await accept(); await lifeRow('accepted'); await nativeQ(); }
     else { await nativeQ(); await lifeRow('accepted'); await accept(); }
   } else if (busy) {

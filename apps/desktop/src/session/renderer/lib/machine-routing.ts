@@ -10,6 +10,7 @@
 
 import { action, makeObservable, observable } from 'mobx';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
+import { CHANNEL_ROUTES, NAMESPACE_ROUTES } from '@shared/lib/ipc/account-process-routes';
 
 /** 一次调用里认出的机器:null = 本机。 */
 type RoutedMachine = string | null;
@@ -24,36 +25,15 @@ class MachineRoutingConflictError extends Error {
   }
 }
 
-/** 这些命名空间属于看界面的这台电脑,永不外发(宿主那一侧也挡着,见 device-session-host.ts)。 */
-const LOCAL_ONLY_NAMESPACES = new Set([
-  'app',
-  'browser',
-  'remotePorts',
-  'viewState',
-  'extensions',
-  'resourceMonitor',
-]);
-
 /**
- * 带着项目 / 会话 id、却属于这台电脑的几条:
- *  · `gugu-preview://` 的登记表在看界面的这台电脑的主进程里(别的机器上的页面由这台电脑按块取来渲染,见 preview-protocol.ts);
- *  · 别的机器上一份文件的流式读(`readStreamed`):这台电脑的主进程经那台机器的设备连接取,工作区按那台机器的叫法给;
- *  · 屏上有哪些会话,报给这台电脑自己的闲置回收(app/sessions-on-screen.ts)—— 屏上摆着别的机器上的会话也一样。
+ * 属于看界面的这台电脑、永不外发的命名空间与通道(宿主那一侧也挡着,见 device-session-host.ts)。名单只有一份:
+ * account-process-routes.ts 那张表 —— 它同时说了这台电脑上由窗口还是账号进程答。
  */
-const LOCAL_ONLY_CHANNELS = new Set([
-  'workspace.files.createDocumentPreview',
-  'workspace.files.createChatFolderPreview',
-  'workspace.files.createRemotePreview',
-  'workspace.files.setPreviewDocument',
-  'workspace.files.previewAssetsChanged',
-  'workspace.files.releasePreview',
-  'workspace.files.readStreamed',
-  'workspace.files.streamsFrom',
-  'sessions.reportSessionsOnScreen',
-]);
+const LOCAL_ONLY_NAMESPACES: ReadonlySet<string> = new Set(Object.keys(NAMESPACE_ROUTES));
+const LOCAL_ONLY_CHANNELS: ReadonlySet<string> = new Set(Object.keys(CHANNEL_ROUTES));
 
 /** A channel the computer showing the page answers itself, whichever machine holds the sessions. */
-export function windowOnlyChannel(channel: string): boolean {
+function windowOnlyChannel(channel: string): boolean {
   return LOCAL_ONLY_NAMESPACES.has(channel.split('.', 1)[0] ?? '') || LOCAL_ONLY_CHANNELS.has(channel);
 }
 

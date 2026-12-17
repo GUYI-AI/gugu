@@ -93,7 +93,8 @@ describe('account process host bridge', () => {
     const { openPipe, opened } = devicePipes()
     const { bridge, client } = bridgeOf(home.source, window, openPipe)
     try {
-      await expect(bridge.invoke('browser.openTab', 'https://example.com')).resolves.toBe('window:browser.openTab')
+      await expect(bridge.invoke('browser.mountPage', 'https://example.com')).resolves.toBe('window:browser.mountPage')
+      await expect(bridge.invoke('app.openSelectDirectoryDialog', { title: 't', message: 'm' })).resolves.toBe('window:app.openSelectDirectoryDialog')
       await expect(bridge.invoke('app.getAppVersion')).resolves.toBe('window:app.getAppVersion')
       await expect(bridge.invoke('workspace.files.createDocumentPreview', {})).resolves.toBe('window:workspace.files.createDocumentPreview')
       await expect(bridge.invoke(SESSION_SHELL_CHANNELS.fatalBoot, 'x')).resolves.toBe(`window:${SESSION_SHELL_CHANNELS.fatalBoot}`)
@@ -106,10 +107,26 @@ describe('account process host bridge', () => {
 
   it('classifies channels by who holds what they are about', () => {
     expect(accountProcessAnswers('appSettings.getWithMeta')).toBe(true)
-    expect(accountProcessAnswers('viewState.read')).toBe(false)
-    expect(accountProcessAnswers('resourceMonitor.snapshot')).toBe(false)
     expect(accountProcessAnswers('updates:check')).toBe(false)
     expect(accountProcessAnswers(SESSION_SHELL_CHANNELS.agentNames)).toBe(true)
+    // The screen in front of the person: its dialogs, App views and the previews it serves.
+    expect(accountProcessAnswers('app.openSelectDirectoryDialog')).toBe(false)
+    expect(accountProcessAnswers('extensions.bindSurface')).toBe(false)
+    expect(accountProcessAnswers('extensions.captureWidget')).toBe(false)
+    expect(accountProcessAnswers('resourceMonitor.capture')).toBe(false)
+    expect(accountProcessAnswers('workspace.files.createDocumentPreview')).toBe(false)
+    // The account's: its Apps and their links, its layout memory, its task folder, its resource history, its idle reclamation.
+    expect(accountProcessAnswers('extensions.openLink')).toBe(true)
+    expect(accountProcessAnswers('extensions.list')).toBe(true)
+    expect(accountProcessAnswers('viewState.get')).toBe(true)
+    expect(accountProcessAnswers('app.getSessionHomeDir')).toBe(true)
+    expect(accountProcessAnswers('resourceMonitor.history')).toBe(true)
+    expect(accountProcessAnswers('sessions.reportSessionsOnScreen')).toBe(true)
+  })
+
+  it('refuses a request of a window namespace that the routing table does not name, rather than guessing a side', () => {
+    expect(() => accountProcessAnswers('extensions.notAProcedure')).toThrow(/No route for extensions\.notAProcedure/)
+    expect(() => accountProcessAnswers('app')).toThrow(/No route for app/)
   })
 
   // Opening one of my agents asks the machine holding its session which session it maps to, whether it is held, and to

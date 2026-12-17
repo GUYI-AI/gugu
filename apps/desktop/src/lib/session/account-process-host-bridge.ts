@@ -2,7 +2,8 @@
 // sessions: the session page's host is the signed-in account's process, reached over the local link to its attach socket,
 // as the web shell reaches its headless host (EmdashSessionFrame.tsx). Installed under the same bridge key at renderer
 // boot (installAccountProcessHostBridge.ts). What only the computer showing the page answers (its windows, built-in browser, App views,
-// previews, share card, feedback) stays with the window's own bridge.
+// previews, share card, feedback) stays with the window's own bridge: which side answers a request is one table
+// (shared/lib/ipc/account-process-routes.ts).
 import {
   createSessionHostClient,
   SESSION_HOST_CLIENT_HEARTBEAT_MS,
@@ -11,20 +12,12 @@ import {
   type SessionHostClientMessages,
   type SessionHostPipeOpener,
 } from '@/session/shared/lib/ipc/session-host-client'
-import { MACHINE_SHELL_CHANNELS } from '@/session/shared/lib/ipc/machine-shell-channels'
-import { windowOnlyChannel } from '@/session/renderer/lib/machine-routing'
+import { channelSide } from '@/session/shared/lib/ipc/account-process-routes'
 import type { SessionHostBridge } from '@/session/renderer/lib/electron-api'
-
-/** Shell ports (`sessionpage:…`, `app:…`) carry a colon; the session host's own procedures are `<namespace>.<procedure>`. */
-function windowShellChannel(channel: string): boolean {
-  const colon = channel.indexOf(':')
-  return colon >= 0 && (channel.indexOf('.') < 0 || colon < channel.indexOf('.'))
-}
 
 /** Whether the account's process answers `channel`, not the window. */
 export function accountProcessAnswers(channel: string): boolean {
-  if (MACHINE_SHELL_CHANNELS.has(channel)) return true
-  return !windowShellChannel(channel) && !windowOnlyChannel(channel)
+  return channelSide(channel) === 'account'
 }
 
 export type AccountProcessHomeSource = {
