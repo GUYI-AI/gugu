@@ -210,6 +210,31 @@ it.each([false, true])('opening the bell reads nothing; a read failure stays lis
   expect(rows().map(line => line.dataset.sessionLine)).toEqual(['approval', 'error-a'])
   expect(row('error-a')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('出错了')
 })
+// shuxue 12-17: "I mark them read and they keep coming back." Each failure is its own notification; a read one stays read.
+it('a failure marked read stays read when the same agent fails again; the new failure is its own notification at its own time', async () => {
+  const first = { ...sessionRow('lead', 'error'), lastInteractedAt: hoursAgo(2) }
+  state.sessions = [first]
+  await mount(); await open()
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="notification-mark-all-read"]')!.click())
+  // The next message starts a turn that fails again.
+  state.sessions = [{ ...first, lastInteractedAt: hoursAgo(1) }]
+  await mount()
+  const lines = [...(list()?.querySelectorAll<HTMLElement>('[data-session-line="lead"]') ?? [])]
+  expect(lines.map(line => line.dataset.read ?? 'unread')).toEqual(['unread', 'true'])
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
+})
+it('the host seeing a session reads only the failure it is still in, not the ones before', async () => {
+  const failing = { ...sessionRow('lead', 'error'), lastInteractedAt: hoursAgo(2) }
+  state.sessions = [failing]
+  await mount()
+  state.sessions = [{ ...failing, lastInteractedAt: hoursAgo(1) }]
+  await mount()
+  // Opened on the host: seen, still in the second failure.
+  state.sessions = [{ ...failing, lastInteractedAt: hoursAgo(1), unseen: false }]
+  await mount(); await open()
+  const lines = [...(list()?.querySelectorAll<HTMLElement>('[data-session-line="lead"]') ?? [])]
+  expect(lines.map(line => line.dataset.read ?? 'unread')).toEqual(['unread', 'true'])
+})
 it('mark all reads global unexpanded errors across groups and leaves pending actions', async () => {
   state.sessions = [sessionRow('agent-a', 'error'), sessionRow('agent-b', 'error'), sessionRow('approval', 'needs_user', false)]
   await mount(); await open()

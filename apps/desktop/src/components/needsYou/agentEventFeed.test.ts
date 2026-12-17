@@ -73,3 +73,12 @@ it('any other failure to read is the caller\'s to show, and the cursor stays', a
   await expect(readAgentEvents('down', async () => { throw new Error('host unreachable') })).rejects.toThrow('host unreachable')
   expect(journalCursor('down')).toBe(99)
 })
+
+it('an event the host sends again (read again after a reset) leaves its notification as it was, read', async () => {
+  await met('again')
+  await readAgentEvents('again', async () => page([failure(6)]))
+  markEntryRead('agent:again/status-6')
+  await readAgentEvents('again', async () => page([failure(6, { title: 'Renamed', at: FAILED_AT[12]!, unseen: true })]))
+  expect(of('again')).toMatchObject([{ key: 'agent:again/status-6', title: 'Lead', at: FAILED_AT[6], read: true }])
+  expect(of('again')).toHaveLength(1)
+})

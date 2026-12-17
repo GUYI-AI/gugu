@@ -257,6 +257,12 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     dismissNotice('later')
   })
 
+  it('同一个 key 的事件 toast 出两次,铃铛里是两条:每一次是它自己的一次', () => {
+    notify({ key: 'sync', title: 'Sync failed', tier: 'error' })
+    notify({ key: 'sync', title: 'Sync failed', tier: 'error' })
+    expect(readEntries().filter(item => item.kind === 'event' && item.title === 'Sync failed')).toHaveLength(2)
+  })
+
   it('事件 toast(error / warning)进铃铛、已读、不计数;回执不进', () => {
     notify({ title: 'Upload failed', tier: 'error' })
     notify({ title: 'Copied', tier: 'success' })
