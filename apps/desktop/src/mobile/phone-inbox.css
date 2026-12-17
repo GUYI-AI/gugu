@@ -133,7 +133,8 @@
 }
 [data-phone-shell] .gg-phone-filters > button[data-phone-filter-trigger]::before { inset: 2.5px 0; }
 /* @@@filter-row-running — in the compact inbox the running count sits beside the filter pill. Its box is the pill row's
-   (33 px, face centred like the trigger's), so the row keeps its height; the 44 px hit area overhangs that box. */
+   (33 px, face centred like the trigger's), so the row keeps its height. The 44 px hit area grows only up, into the
+   empty title space, never over the first conversation row below. */
 [data-phone-shell] .gg-phone-filters > .gg-phone-running-only {
   position: relative;
   z-index: 1;
@@ -145,12 +146,11 @@
 [data-phone-shell] .gg-phone-filters > .gg-phone-running-only::after {
   content: '';
   position: absolute;
-  inset-block-start: 50%;
+  inset-block-end: 0;
   /* Reach left no further than the 8 px gap, so the filter trigger keeps all of its own hit area. */
   inset-inline-start: max(-8px, (100% - var(--phone-header-hit-size)) / 2);
   inline-size: max(100%, var(--phone-header-hit-size));
   block-size: var(--phone-header-hit-size);
-  translate: 0 -50%;
 }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-list-row[data-mobile] {
   min-height: 64px;

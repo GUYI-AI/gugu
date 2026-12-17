@@ -59,8 +59,10 @@ it.each([['en-US', 348], ['zh-CN', 348], ['en-US', 320], ['zh-CN', 320]] as cons
   expect(pill.top + pill.height / 2).toBeCloseTo((faceTop + faceBottom) / 2, 1)
   expect(pill.height).toBeCloseTo(faceBottom - faceTop, 1)
   expect(pill.left - trigger.right).toBeCloseTo(8, 0)
-  // The hit area stays 44 × 44: from the trigger's edge across the pill, 22 px above and below its centre.
-  const y = pill.top + pill.height / 2
-  for (const [x, dy] of [[trigger.right + 1.5, 0], [trigger.right + 43.5, 0], [pill.left + 1, -21.5], [pill.left + 1, 21.5]]) expect(toggle.contains(document.elementFromPoint(x, y + dy))).toBe(true)
+  // The hit area stays 44 × 44: from the trigger's edge across the pill, and from the button's bottom 44 px up
+  // into the empty title space. It covers neither the trigger nor the first conversation row.
+  const y = pill.top + pill.height / 2, button = toggle.getBoundingClientRect()
+  for (const [x, at] of [[trigger.right + 1.5, y], [trigger.right + 43.5, y], [pill.left + 1, pill.top - 10], [pill.left + 1, button.bottom - 43.5]]) expect(toggle.contains(document.elementFromPoint(x, at))).toBe(true)
   expect(document.elementFromPoint(trigger.right - 1.5, y)?.closest('[data-phone-filter-trigger]')).not.toBeNull()
+  expect(document.elementFromPoint(pill.left + pill.width / 2, list.top + 0.5)?.closest('[data-chat-row="dm"]')).not.toBeNull()
 })
