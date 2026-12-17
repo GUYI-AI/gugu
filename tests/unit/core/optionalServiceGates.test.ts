@@ -96,7 +96,7 @@ const DOCUMENT_SERVICE_SITES: Entry[] = [
   { file: 'apps/desktop/src/session/shared/extensions/file-sync-core.ts', text: 'serviceUrl(): string', gate: { notCall: 'the platform type' } },
   { file: 'apps/desktop/src/session/shared/extensions/file-sync-core.ts', text: "SUBPROTOCOL = 'gugu-files.v1'", gate: { notCall: 'the protocol name' } },
   { file: 'apps/desktop/src/session/shared/extensions/file-sync-core.ts', text: 'relay.platform.serviceUrl()',
-    gate: { ...LIVE_GATE, why: 'a connection opens only for frames of a granted document; openLiveAppFile grants one after the check' } },
+    gate: { ...LIVE_GATE, why: 'a page gets its socket to the service only after a successful open; openLiveAppFile opens a document only after the check' } },
   { file: 'apps/desktop/electron/session/main/core/apps/file-sync.ts', text: 'export function fileServiceUrl()', gate: { notCall: 'the address' } },
   { file: 'apps/desktop/electron/session/main/core/apps/file-sync.ts', text: 'process.env.GUGU_FILES_URL', gate: { notCall: 'the address' } },
   { file: 'apps/desktop/electron/session/main/core/apps/file-sync.ts', text: 'serviceUrl: () => webSocketUrl(fileServiceUrl())',
