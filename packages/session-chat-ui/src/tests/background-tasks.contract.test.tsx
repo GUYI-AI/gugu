@@ -306,9 +306,9 @@ describe('background tasks at the end of the transcript', () => {
     expect(panel()!.textContent).toContain('claude-sonnet')
     const steps = [...panel()!.querySelectorAll<HTMLElement>('[data-slot="subagent-timeline-step"]')]
     expect(steps.map((s) => [s.dataset.status, s.querySelector('[data-slot="subagent-step-action"]')?.textContent, s.querySelector('[data-slot="subagent-step-summary"]')?.textContent])).toEqual([
-      ['done', 'Read 1 file', 'src/ChatRoot.tsx'],
-      ['error', 'Searched for 1 pattern', '"virtualizer"'],
-      ['running', 'Ran 1 shell command', 'pnpm test']
+      ['done', '1 file read', 'src/ChatRoot.tsx'],
+      ['error', '1 search', '"virtualizer"'],
+      ['running', '1 command', 'pnpm test']
     ])
 
     // 名单来了更新(新对象):浮层还开着,多出来的那一步也画上。
@@ -440,13 +440,13 @@ it('summarizes a single live command, discloses semantic details and keeps the o
   await until('owner-steer process is visible', () => host.querySelector('[data-conversation-process="origin:process@owner-steer"]') !== null)
   const step = host.querySelector<HTMLElement>('[data-slot="tool-run"]')!
   expect(step).not.toBeNull()
-  expect(step.textContent).toContain('Ran 1 shell command')
+  expect(step.textContent).toContain('1 command')
   expect(step.textContent).not.toContain('Bash')
   expect(step.getAttribute('data-step-count')).toBe('1')
   step.querySelector<HTMLButtonElement>('[data-collapse-id]')!.click()
   await until('the semantic command detail appears', () => host.querySelector('[data-conversation-step="single"]') !== null)
   expect(host.textContent).not.toContain('Bash')
-  expect(host.querySelector('[data-conversation-step="single"]')!.textContent).toContain('Ran 1 shell command')
+  expect(host.querySelector('[data-conversation-step="single"]')!.textContent).toContain('1 command')
   expect(host.querySelector<HTMLElement>('[data-slot="tool-run"]')!.offsetHeight).toBeGreaterThan(0)
   const process = host.querySelector<HTMLElement>('[data-conversation-process="origin:process@owner-steer"]')!
   expect(process.textContent).not.toContain('background task')

@@ -527,14 +527,14 @@ describe('agent-centered conversation bubbles', () => {
       expect(Math.abs(view.host.firstElementChild!.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     } finally { view.dispose(); }
   });
-  it('truncates narration to 160 characters with the same measured 32px row', async () => {
+  it('truncates narration to 160 characters with the same measured 23px desktop row', async () => {
     const view = await mount({ kind: 'message', id: 'narration', role: 'assistant', text: 'word '.repeat(80), conversationNarration: true });
     try {
       const row = view.host.querySelector<HTMLElement>('[data-conversation-narration]')!;
       expect(row.textContent).toHaveLength(160);
-      expect(row.offsetHeight).toBe(32);
-      expect(getComputedStyle(row).fontSize).toBe('14px');
-      expect(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!)).toBe(32);
+      expect(row.offsetHeight).toBe(23);
+      expect(getComputedStyle(row).fontSize).toBe('15px');
+      expect(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!)).toBe(23);
     } finally { view.dispose(); }
   });
   it('keeps whole graphemes in the narration preview and the original text for expansion', async () => {

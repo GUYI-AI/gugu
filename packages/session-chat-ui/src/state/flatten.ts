@@ -18,7 +18,7 @@ import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { agentSendOf, turnInputs, type TurnInputs } from '@gugu/session-core/session-record/reply-process';
 import { conversationGaps, resolveSeamGap } from '@session-chat/core/spacing';
 import type { FoldGate, ItemSegmenter, Margin, RenderUnit, SegmentCtx } from '@session-chat/core/units';
-import { hasConversationActions } from '@session-chat/components/rows/message/conversation-body';
+import { hasConversationActions, runLogType } from '@session-chat/components/rows/message/conversation-body';
 import { stampGroupRoles, withUnitFields } from '@session-chat/core/units';
 import { localDayKey } from '@session-chat/lib/day-boundary';
 import type { ChatItem, ChatMessage, DaySeparatorItem, SyntheticItem, TranscriptItem, TranscriptTurn } from '@session-chat/model';
@@ -171,6 +171,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
   let activityEvent: AgentActivityEvent | undefined;
   // Incremental flattening carries the last utterance through the committed/live seam.
   let lastUtterance = seam.utterance;
+  let lastStep: 'narration' | 'stats' | 'other' | null = null;
 
   const processItem = (item: ChatItem | SyntheticItem, folds?: readonly FoldGate[], owner = conversationOwner): void => {
     if (isSubagentChild(item)) return;
@@ -205,8 +206,17 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       if (utterance && lastUtterance) {
         group[0].gapBefore = conversationGaps(ctx.phone)[lastUtterance === utterance ? 'block' : 'utterance'];
       }
+      // Desktop run log (design B): a tally line hangs 4 px under its progress line; the next progress line starts 17 px below.
+      // Any step row before a progress line counts (an opened tally's rows too), so opening a tally moves nothing below it.
+      const step = item.kind === 'message' && 'conversationNarration' in item && item.conversationNarration ? 'narration' : item.kind === 'tool-run' ? 'stats' : 'other';
+      const seams = runLogType(ctx.phone).seams;
+      if (seams && utterance && lastUtterance === utterance) {
+        if (lastStep === 'narration' && step === 'stats') group[0].gapBefore = seams.underNarration;
+        else if (lastStep !== 'narration' && step === 'narration') group[0].gapBefore = seams.betweenSteps;
+      }
       if (utterance) for (const u of group) u.conversationUtterance = utterance;
       lastUtterance = utterance;
+      lastStep = step;
     }
 
   }
