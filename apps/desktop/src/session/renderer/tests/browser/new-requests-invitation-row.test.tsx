@@ -323,6 +323,14 @@ it('lists my agents as one row per device and opens that device on its own page'
   await until('the device page opens', () => !!document.querySelector('[data-partner-page=device] [data-testid=agent-families]'));
   const device = document.querySelector('[data-partner-page=device]')!;
   expect(agents.every((agent) => device.textContent!.includes(agent.display_name))).toBe(true);
+  // Its agents are phone rows: avatar on the list's content edge (where its groups start), 12 px to the name, 48 px lines.
+  const scroll = device.querySelector('.gg-partners-scroll')!;
+  const contentLeft = scroll.getBoundingClientRect().left + parseFloat(getComputedStyle(scroll).paddingLeft);
+  const node = device.querySelector('[data-testid=agent-families] [data-contact-id]')!;
+  const avatar = node.firstElementChild!.getBoundingClientRect();
+  expect(avatar.left).toBeCloseTo(contentLeft, 0);
+  expect(node.querySelector('[data-agent-name]')!.getBoundingClientRect().left - avatar.right).toBeCloseTo(12, 0);
+  expect(node.parentElement!.getBoundingClientRect().height).toBeCloseTo(48, 0);
   await capture('partners-device-page');
   await page.elementLocator(device).getByRole('button', { name: i18n.t('contacts:common.back') }).click();
   await until('Back returns to Partners', () => !document.querySelector('[data-partner-page=device]'));
