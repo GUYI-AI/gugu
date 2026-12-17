@@ -55,7 +55,7 @@ import { ContactsIndex } from './contacts/ContactsIndex'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { messageForUser } from '../lib/userFacingError'
-import { confirmOwnedAgentArchive, confirmOwnedAgentsArchive } from '../lib/archiveOwnedAgent'
+import { confirmOwnedAgentArchive } from '../lib/archiveOwnedAgent'
 import { isOwnedAgent } from '../lib/ownedAgentConversation'
 import { confirmConversationAction, confirmDelete } from '../lib/confirmDanger'
 import { ContactDetail, GroupChatRow, PaneBackButton } from './contacts/ContactDetail'
@@ -814,27 +814,6 @@ export const ContactsPanel = memo(function ContactsPanel({
     }
   }
 
-  // My agents among the selection: what Archive takes. People stay selected for the other actions.
-  const selectedAgents = agentContacts.filter((agent) => selectedContactIds.has(agent.id))
-  const archiveSelectedAgents = async () => {
-    try {
-      const result = await confirmOwnedAgentsArchive(selectedAgents.map((agent) => ({ id: agent.id, name: displayName(agent) })), removeOwnedAgent)
-      if (!result) return
-      const left = new Set(selectedContactIds)
-      for (const agent of result.archived) left.delete(agent.id)
-      setSelectedContactIds(left)
-      if (result.failed.length === 0) {
-        toast(ct('toast.archivedAgents', { count: result.archived.length }), 'success')
-        if (left.size === 0) finishContactSelectionMode()
-        return
-      }
-      toast(ct('toast.archiveAgentsPartial', { archived: result.archived.length, count: result.archived.length + result.failed.length }), 'error',
-        result.failed.map(({ agent, error }) => `${agent.name}: ${messageForUser(error)}`).join('\n'))
-    } catch (error) {
-      toast(ct('toast.deleteAgentFailed'), 'error', messageForUser(error))
-    }
-  }
-
   const groupModal = <CreateGroupChatSheet open={showGroupModal} initialSelectedIds={[...selectedContactIds]} onClose={() => setShowGroupModal(false)}
     onCreated={() => {
       setShowGroupModal(false)
@@ -984,11 +963,10 @@ export const ContactsPanel = memo(function ContactsPanel({
           onSelectNewFriends={selectNewFriends}
           onSelectAddFriend={selectAddFriendDesktop}
         />
-        <div className="relative flex min-w-0 flex-1">
+        <ContactsSelectionBar open={contactSelectionMode} contacts={contacts} selectedIds={selectedContactIds} ownerId={user?.id} archive={removeOwnedAgent}
+          onSelectionChange={(left) => left.size ? setSelectedContactIds(left) : finishContactSelectionMode()} onCreateGroupFromSelection={() => setShowGroupModal(true)}>
           {cpaneRight}
-          {contactSelectionMode ? <ContactsSelectionBar selectedCount={selectedContactIds.size} archiveCount={selectedAgents.length}
-            onArchiveSelection={() => void archiveSelectedAgents()} onCreateGroupFromSelection={() => setShowGroupModal(true)} /> : null}
-        </div>
+        </ContactsSelectionBar>
         {groupModal}
         {groupInviteJoinModal}
       </div>

@@ -60,7 +60,8 @@ export default {
   "confirmations": {
     "archiveAgent": "Archive agent “{{name}}”? Its conversation history, files and configuration are kept.",
     "archiveAgentNoTask": "This agent no longer runs on any device. It will only be removed from groups and contacts.",
-    "archiveAgents": "Archive these {{count}} agents? Their conversation history, files and configuration are kept.\n{{names}}",
+    "archiveAgents": "Their conversation history, files and configuration are kept.\n{{names}}",
+    "moreNames": "and {{count}} more",
     "archiveAgentsNoTask": "Not running on any device, so only removed from groups and contacts: {{names}}",
     "archiveAgentsRetired": "Retired assistant, keeps its identity, group memberships and contact relationships: {{names}}",
     "archiveAgentsTitle": "Archive {{count}} agents",

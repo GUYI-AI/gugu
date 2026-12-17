@@ -5,6 +5,7 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import { SessionModalHost } from '@/components/SessionModalHost';
 import { NoticeHost } from '@/components/NoticeHost';
 import { notify } from '@/lib/notices';
+import { toast as sonner } from 'sonner';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import { getLocaleSnapshot, setLocalePreference } from '@/i18n';
 import '@/i18n/registerMainCatalog';
@@ -16,7 +17,9 @@ import '@renderer/index.css';
 
 vi.mock('@/lib/chat', () => import('../../../../../../../tests/support/contactsChatServiceTestDouble'));
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../../../../../tests/support/agentDisplayStatusTestDouble'));
-vi.mock('@/lib/assistantBindingQuery', () => ({ assistantBindingQuery: async () => ({ data: [], error: null }) }));
+// The retired assistant, if any (its archive keeps the identity: mode keep).
+const assistantRows = vi.hoisted(() => [] as { agent_user_id: string; device_id: string }[]);
+vi.mock('@/lib/assistantBindingQuery', () => ({ assistantBindingQuery: async () => ({ data: [...assistantRows], error: null }) }));
 // Which agents still have a task on a registered device: what the archive confirmation asks for each (choice / only).
 const taskDevice = vi.hoisted(() => new Map<string, string | null>());
 vi.mock('@/lib/supabase', async (original) => {
@@ -47,8 +50,11 @@ let harness: ReturnType<typeof createReactHarness>;
 beforeEach(async () => {
   await page.viewport(1280, 800);
   taskDevice.clear();
+  assistantRows.length = 0;
 });
 afterEach(() => {
+  // The notice store outlives a render: clear it so one case's result does not show in the next one's pictures.
+  sonner.dismiss();
   modalStore.closeModal();
   harness?.cleanup();
   document.documentElement.removeAttribute('data-theme');
@@ -56,7 +62,10 @@ afterEach(() => {
 });
 
 const agent = (id: string, name: string) => contactWithProfile({ id, type: 'agent', display_name: name, owner_user_id: 'owner-1', device_id: null });
-const agents = [agent('a-1', 'Release notes writer'), agent('a-2', 'Tunnel patrol'), agent('a-3', 'BU/CU regression'), agent('a-4', 'Code quality daily')];
+const agents = [agent('a-1', 'Release notes writer'), agent('a-2', 'Tunnel patrol'), agent('a-3', 'BU/CU regression'), agent('a-4', 'Code quality daily'),
+  agent('a-5', 'Weekly metrics digest'), agent('a-6', 'Staging smoke runner'), agent('a-7', 'Design review notes')];
+// A person: selectable alongside my agents, never archived.
+const person = contactWithProfile({ id: 'p-1', type: 'human', display_name: 'Lin Qiao' });
 
 async function render(removeOwnedAgent: (id: string) => Promise<void>, theme: 'light' | 'dark', locale: 'en-US' | 'zh-CN') {
   setLocalePreference(locale);
@@ -74,7 +83,7 @@ async function render(removeOwnedAgent: (id: string) => Promise<void>, theme: 'l
     // As ToastProvider: a toast is a notice on the one NoticeHost.
     toast: (title, tier, description) => notify({ title, description, tier }),
     auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
-    contacts: { contacts: agents, groupChats: [], removeOwnedAgent },
+    contacts: { contacts: [...agents, person], groupChats: [], removeOwnedAgent },
     chat: { chats: [] },
   });
 }
@@ -84,8 +93,11 @@ async function select(ids: string[]) {
   const enter = [...harness.container.querySelectorAll<HTMLElement>('button')].find((button) => button.title === 'Select' || button.title === '多选')!;
   await page.elementLocator(enter).click();
   for (const id of ids) {
+    if (id.startsWith('p-')) await page.elementLocator(q('[data-section-key="people"]')!).click();
     await until(`row ${id} is drawn`, () => !!q(`[data-testid="contacts-section-pane"] [data-contact-id="${id}"]`));
-    await page.elementLocator(q(`[data-testid="contacts-section-pane"] [data-contact-id="${id}"]`)!).click();
+    // A DOM click: a locator click on the people row timed out (its role name doubles the name) while a DOM click selects it.
+    const row = q(`[data-testid="contacts-section-pane"] [data-contact-id="${id}"]`)!;
+    row.click();
   }
   await until('the selection bar is up', () => !!q('[data-contacts-selection-bar]'));
 }
@@ -112,36 +124,72 @@ it.each([
   await page.screenshot({ path: `__screenshots__/contacts-selection-bar/confirm-${theme}-${locale}.png` });
 });
 
-it('archives each selected agent through the one confirmation and names the one that failed, with its reason', async () => {
+it('archives each of my selected agents as it would be archived alone, names the one that failed, and leaves the rest selected', async () => {
   taskDevice.set('a-1', 'dev-1');
   taskDevice.set('a-2', 'dev-1');
+  taskDevice.set('a-4', 'dev-1');
+  assistantRows.push({ agent_user_id: 'a-4', device_id: 'dev-1' });
   const removeOwnedAgent = vi.fn(async (id: string, _options?: { removeSocialIdentity?: boolean }) => {
     if (id === 'a-2') throw new Error('The device is offline. Try again when it is back online.');
   });
   await render(removeOwnedAgent, 'light', 'en-US');
-  await select(['a-1', 'a-2', 'a-3']);
-  expect(q('[data-contacts-selection-bar]')!.textContent).toContain('3 selected');
+  await select(['a-1', 'a-2', 'a-3', 'a-4', 'p-1']);
+  expect(q('[data-contacts-selection-bar]')!.textContent).toContain('5 selected');
   await page.elementLocator(q('[data-testid="contacts-archive-selection"]')!).click();
-  const dialog = page.getByRole('dialog', { name: 'Archive 3 agents' });
+  const dialog = page.getByRole('dialog', { name: 'Archive 4 agents' });
   await expect.element(dialog).toBeVisible();
   const text = dialog.element().textContent!;
-  for (const name of ['Release notes writer', 'Tunnel patrol', 'BU/CU regression']) expect(text).toContain(name);
-  // a-3 has no task on any device: it can only be removed, and the box says so by name.
+  for (const name of ['Release notes writer', 'Tunnel patrol', 'BU/CU regression', 'Code quality daily']) expect(text).toContain(name);
+  expect(text).not.toContain('Lin Qiao');
+  // a-3 has no task on any device: it can only be removed; a-4 is the retired assistant: it keeps its identity.
   expect(text).toContain('Not running on any device, so only removed from groups and contacts: BU/CU regression');
+  expect(text).toContain('Retired assistant, keeps its identity, group memberships and contact relationships: Code quality daily');
   await page.screenshot({ path: '__screenshots__/contacts-selection-bar/confirm-mixed-light-en-US.png' });
-  await dialog.getByRole('button', { name: 'Archive 3 agents' }).click();
-  await until('each agent was archived once', () => removeOwnedAgent.mock.calls.length === 3);
+  await dialog.getByRole('button', { name: 'Archive 4 agents' }).click();
+  await until('each agent was archived once', () => removeOwnedAgent.mock.calls.length === 4);
+  // Only my agents, each with its own option: the person is never archived.
   expect(removeOwnedAgent.mock.calls.map(([id, options]) => [id, options])).toEqual([
-    ['a-1', { removeSocialIdentity: true }], ['a-2', { removeSocialIdentity: true }], ['a-3', { removeSocialIdentity: true }],
+    ['a-1', { removeSocialIdentity: true }], ['a-2', { removeSocialIdentity: true }], ['a-3', { removeSocialIdentity: true }], ['a-4', { removeSocialIdentity: false }],
   ]);
   await until('the failure is reported by name', () => document.body.textContent!.includes('Tunnel patrol: The device is offline. Try again when it is back online.'));
-  expect(document.body.textContent).toContain('Archived 2 of 3 agents. Not archived:');
-  // The one that failed stays selected, ready for another try; the archived ones leave the selection.
-  await until('only the failed agent is still selected', () => q('[data-contacts-selection-bar]')?.textContent?.includes('1 selected') ?? false);
+  expect(document.body.textContent).toContain('Archived 3 of 4 agents. Not archived:');
+  // The failed agent and the person stay selected; the archived ones leave the selection.
+  await until('two are still selected', () => q('[data-contacts-selection-bar]')?.textContent?.includes('2 selected') ?? false);
+  expect(q('[data-testid="contacts-section-pane"] [data-contact-id="p-1"]')!.getAttribute('aria-pressed')).toBe('true');
   // The result is told right above the bar that ran it (the bar is a notice anchor, as a composer is).
   const notice = document.querySelector<HTMLElement>('[data-sonner-toast]')!;
   await until('the notice has settled', () => notice.dataset.mounted === 'true'
     && notice.getAnimations({ subtree: true }).every((animation) => animation.playState !== 'running'));
   expect(Math.round(q('[data-contacts-selection-bar]')!.getBoundingClientRect().top - notice.getBoundingClientRect().bottom)).toBe(8);
   await page.screenshot({ path: '__screenshots__/contacts-selection-bar/partial-failure-light-en-US.png' });
+});
+
+it.each([
+  ['light', 'en-US', 'and 2 more'], ['dark', 'en-US', 'and 2 more'], ['light', 'zh-CN', '等 2 个'], ['dark', 'zh-CN', '等 2 个'],
+] as const)('a long selection lists five names and counts the rest, in the box and in the failure notice (%s, %s)', async (theme, locale, more) => {
+  const ids = ['a-1', 'a-2', 'a-3', 'a-4', 'a-5', 'a-6', 'a-7'];
+  for (const id of ids) taskDevice.set(id, 'dev-1');
+  await render(async () => { throw new Error('The device is offline.'); }, theme, locale);
+  await select(ids);
+  await page.elementLocator(q('[data-testid="contacts-archive-selection"]')!).click();
+  await until('the archive confirmation opens', () => !!document.querySelector('[role="dialog"]'));
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const names = agents.map((contact) => contact.display_name!);
+  for (const name of names.slice(0, 5)) expect(dialog.textContent).toContain(name);
+  for (const name of names.slice(5)) expect(dialog.textContent).not.toContain(name);
+  expect(dialog.textContent).toContain(more);
+  await page.screenshot({ path: `__screenshots__/contacts-selection-bar/confirm-seven-${theme}-${locale}.png` });
+  if (locale !== 'en-US' || theme !== 'light') return;
+  await page.getByRole('dialog').getByRole('button', { name: 'Archive 7 agents' }).click();
+  await until('the failures are reported', () => document.body.textContent!.includes('Archived 0 of 7 agents. Not archived:'));
+  const notice = document.querySelector<HTMLElement>('[data-sonner-toast]')!;
+  expect(notice.textContent).toContain('Code quality daily: The device is offline.');
+  expect(notice.textContent).not.toContain('Staging smoke runner');
+  expect(notice.textContent).toContain('and 2 more');
+  // One failure per line.
+  expect(notice.querySelector<HTMLElement>('[data-description]')!.innerText.split('\n')).toHaveLength(6);
+  await until('the notice has settled', () => notice.dataset.mounted === 'true'
+    && notice.getAnimations({ subtree: true }).every((animation) => animation.playState !== 'running'));
+  expect(Math.round(q('[data-contacts-selection-bar]')!.getBoundingClientRect().top - notice.getBoundingClientRect().bottom)).toBe(8);
+  await page.screenshot({ path: '__screenshots__/contacts-selection-bar/failure-seven-light-en-US.png' });
 });

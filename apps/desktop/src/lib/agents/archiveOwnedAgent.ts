@@ -171,9 +171,16 @@ function archiveDescription(planned: { agent: ArchiveAgent; mode: ArchiveMode }[
   const names = (mode: ArchiveMode) => planned.filter((plan) => plan.mode === mode).map((plan) => plan.agent.name)
   const notes = ([['only', 'confirmations.archiveAgentsNoTask'], ['keep', 'confirmations.archiveAgentsRetired']] as const)
     .filter(([mode]) => names(mode).length > 0)
-    .map(([mode, key]) => t(key, { names: names(mode).join(', ') }))
-  const list = planned.map((plan) => `· ${plan.agent.name}`).join('\n')
-  return [t('confirmations.archiveAgents', { count: planned.length, names: list }), ...notes].join('\n\n')
+    .map(([mode, key]) => t(key, { names: shortNameList(names(mode)).join(', ') }))
+  const list = shortNameList(planned.map((plan) => `· ${plan.agent.name}`)).join('\n')
+  return [t('confirmations.archiveAgents', { names: list }), ...notes].join('\n\n')
+}
+
+/** At most five names; the rest become one「等 N 个」entry (the confirmation and the failure notice both list this way). */
+export function shortNameList(names: readonly string[]): string[] {
+  const shown = 5
+  if (names.length <= shown) return [...names]
+  return [...names.slice(0, shown), i18n.t('confirmations.moreNames', { ns: 'contacts', count: names.length - shown })]
 }
 
 /**
