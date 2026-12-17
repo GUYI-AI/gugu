@@ -10,7 +10,7 @@ import { ChatListPanel } from '@/components/ChatListPanel'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { link } from '@/lib/connection/link'
 import { NeedsYouHost } from '@/components/needsYou/NeedsYouHost'
-import { readEntries, unreadCount, upsertEntry } from '@/lib/notification-center'
+import { addEntry, readEntries, unreadCount } from '@/lib/notification-center'
 import { setSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge'
 import { chat, displayIdentity, createReactHarness, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness'
 import '@renderer/index.css'
@@ -214,8 +214,8 @@ it('marks the phone notification fixture read once and returns to the same inbox
     auth: { id: 'phone-a-notifications' }, chat: { chats: [chat({ id: 'fixture-room', name: '项目讨论', kind: 'group' })] },
   })
   await act(async () => {
-    upsertEntry({ kind: 'event', key: 'fixture-upload', title: '文件已上传', detail: '样例文档已准备好。', tone: 'info', read: false })
-    upsertEntry({ kind: 'event', key: 'fixture-sync', title: '同步失败', detail: '请检查连接后重试。', tone: 'error', read: false })
+    addEntry({ kind: 'event', key: 'fixture-upload', at: Date.now(), title: '文件已上传', detail: '样例文档已准备好。', tone: 'info', read: false })
+    addEntry({ kind: 'event', key: 'fixture-sync', at: Date.now(), title: '同步失败', detail: '请检查连接后重试。', tone: 'error', read: false })
   })
   expect(unreadCount(readEntries())).toBe(2)
   await page.getByTestId('notification-toggle').click()

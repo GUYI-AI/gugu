@@ -1,17 +1,14 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import { createPortal } from 'react-dom'
 import { observer } from 'mobx-react-lite'
 import { isNeedsYou } from '@gugu/core/shared/agentStatusPresentation'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { sessionPresentation } from '@/lib/agent-wait/watch-status'
+import { sessionPresentation, sessionReading } from '@/lib/agent-wait/watch-status'
 import { followLink } from '@/lib/guguLinks'
 import { Bell, ChevronLeft } from '@/lib/icons'
 import { useAuth } from '@/store/auth'
-import { agentStatusText } from '@/lib/agentStatusText'
-import { responderName } from '@/components/session-watch/responder'
-import { batchEntries, entryOf, historyKeeps, markAllEntriesRead, markEntryRead, readEntries, setNotificationAccount, settleEntry, settleUnlisted, subscribeEntries, unreadCount, upsertEntry, type NotificationEntry } from '@/lib/notification-center'
+import { addEntry, batchEntries, markAllEntriesRead, markEntryRead, readEntries, setNotificationAccount, subscribeEntries, unreadCount, type NotificationEntry } from '@/lib/notification-center'
 import { installShellSlots, readShellSlots } from '@/lib/shellSlots'
 import { setSidebarNotificationsOpen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge'
 import { Button } from '../ui/Button'
@@ -29,89 +26,79 @@ import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant'
 import { retiredAssistantChatId } from '@/lib/retiredAssistantRoutes'
 import { readShellIdentityBridge } from '@/lib/shellIdentity'
-import { markNeedsYouSessionSeen, useNeedsYouSessions, type NeedsYouSession } from './useNeedsYouSessions'
+import { markNeedsYouSessionSeen, useNeedsYouSessions, type NeedsYouHostList, type NeedsYouSession } from './useNeedsYouSessions'
+import { readAgentEvents } from './agentEventFeed'
+import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
+import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { passwordNotifications, usePasswordVault, openPasswordRequest, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
-import type { PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol'
+import type { PasswordRequestView, PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
 import { promptedRequests } from '../password/passwordModel'
 import { persistentNotices } from '@/lib/notices'
 
 const entryRowEstimate = () => 56
 const mobileEntryRowEstimate = () => 72
-const sessionEntryKey = (deviceId: string, sessionId: string) => `agent:${deviceId}/${sessionId}`
-
 installShellSlots()
 const EMPTY_SLOTS: ReadonlyMap<string, HTMLElement> = new Map()
 const unread = (session: NeedsYouSession) => isNeedsYou(sessionPresentation(session.session, true), session.session.unseen === true)
 /** Unread first, then the newest. */
-const bellOrder = (a: NotificationEntry, b: NotificationEntry) => Number(a.read) - Number(b.read) || (b.handled?.at ?? b.at) - (a.handled?.at ?? a.at)
+const bellOrder = (a: NotificationEntry, b: NotificationEntry) => Number(a.read) - Number(b.read) || b.at - a.at
 
-type SessionAgent = NonNullable<NotificationEntry['agent']>
-type MainT = TFunction<'main'>
-const sessionAt = (row: NeedsYouSession) => Date.parse(row.session.lastInteractedAt ?? '') || 0
-
-/** Answered: written once as what it was, then settled with the answer's own words (replacing a bare "handled" written when the
- * session left the list before its answer was known); an answer older than the history keeps is not written at all. */
-function writeHandled(row: NeedsYouSession, key: string, agent: SessionAgent, t: MainT) {
-  const handled = row.handled!
-  const by = responderName(handled.resolvedBy, t)
-  const kind = handled.option?.kind ?? ''
-  const outcome = kind.startsWith('allow') ? 'Allowed' : kind.startsWith('reject') ? 'Declined' : handled.kind === 'question' ? 'Answered' : ''
-  const words = by ? t(`agentWatch.settlement.handled${outcome}By`, { by }) : t(`agentWatch.settlement.handled${outcome}`)
-  if (entryOf(key)?.handled?.outcome === words || !historyKeeps(handled.resolvedAt ?? Date.now())) return
-  if (!entryOf(key)) upsertEntry({ key, kind: 'agent', title: row.session.title, agent, tone: 'needs_user', at: sessionAt(row) })
-  settleEntry(key, words, handled.resolvedAt ?? Date.now())
-}
-
-/** Waiting or in error: unread while it needs you — a wait until it is over, an error until it is seen on the host. The host
- * says so (`isNeedsYou`, the rule the old count read), not the bell. */
-function writeLive(row: NeedsYouSession, key: string, agent: SessionAgent) {
-  const presentation = sessionPresentation(row.session, true)
-  if (!presentation) return
-  upsertEntry({ key, kind: 'agent', title: row.session.title, agent, tone: presentation.tone === 'error' ? 'error' : 'needs_user',
-    detail: agentStatusText(presentation.label), read: !isNeedsYou(presentation, row.session.unseen === true), at: sessionAt(row) })
+/**
+ * Whether the host says this very occurrence is over (the only way it changes an entry: unread to read). An error: its
+ * session was seen there and is still that failure (the same time). A wait: its session has done something since. A
+ * session not listed says nothing.
+ */
+function overOnHost(entry: NotificationEntry, session: SessionpageSessionSummary | undefined): boolean {
+  if (!session) return false
+  const status = sessionReading(session)?.status
+  const at = Date.parse(session.lastInteractedAt ?? '') || 0
+  return entry.tone === 'error' ? session.unseen === false && status === 'error' && at === entry.at : at > entry.at
 }
 
 /**
- * The agents' side of the notification centre (lib/notification-center.ts): a session waiting on you or in error is an
- * entry, read as the host's read bit says; when it is over — answered, or a new turn — it is settled with its outcome and
- * stays as history. Only a device whose list was read live this time can say a session is over.
+ * The agents' side of the notification centre (lib/notification-center.ts): each failure and wait its host recorded, read
+ * from that host's journal whenever its session list changes (agentEventFeed.ts). Hosts on a phone are not read yet.
  */
-function useSessionEntries(rows: readonly NeedsYouSession[], fresh: ReadonlySet<string>) {
-  const { t } = useTranslation('main')
-  useEffect(() => batchEntries(() => {
-    const listed = new Set<string>()
-    for (const row of rows) {
-      const key = sessionEntryKey(row.deviceId, row.session.conversationId)
-      listed.add(key)
-      const agent = { userId: row.session.agent?.userId, deviceId: row.deviceId, sessionId: row.session.conversationId }
-      if (row.handled) writeHandled(row, key, agent, t)
-      else writeLive(row, key, agent)
+function useAgentEntries(hosts: readonly NeedsYouHostList[]): string | null {
+  const seen = useRef(new Map<string, readonly SessionpageSessionSummary[]>())
+  const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map())
+  useEffect(() => {
+    for (const host of hosts) {
+      if (seen.current.get(host.deviceId) === host.sessions) continue
+      seen.current.set(host.deviceId, host.sessions)
+      void readAgentEvents(host.deviceId, after => machineRpc(host.deviceId, host.local).sessions.attentionEvents(after)).then(
+        () => setFailures(previous => previous.has(host.deviceId) ? new Map([...previous].filter(([id]) => id !== host.deviceId)) : previous),
+        (error: unknown) => setFailures(previous => new Map(previous).set(host.deviceId, `${host.machine}: ${error instanceof Error ? error.message : String(error)}`)))
     }
-    // Only a device whose list was read live this time can say a session is over.
-    settleUnlisted('agent', listed, entry => entry.agent && fresh.has(entry.agent.deviceId)
-      ? t(entry.tone === 'error' ? 'agentWatch.settlement.recovered' : 'agentWatch.settlement.handled') : null)
-  }), [rows, fresh, t])
+    const byKey = new Map(hosts.flatMap(host => host.sessions.map(session => [`${host.deviceId}/${session.conversationId}`, session] as const)))
+    const listed = new Set(hosts.map(host => host.deviceId))
+    batchEntries(() => {
+      for (const entry of readEntries()) {
+        if (entry.kind !== 'agent' || entry.read || !entry.agent || !listed.has(entry.agent.deviceId)) continue
+        if (overOnHost(entry, byKey.get(`${entry.agent.deviceId}/${entry.agent.sessionId}`))) markEntryRead(entry.key)
+      }
+    })
+  })
+  return failures.size ? [...failures.values()].join('\n') : null
 }
 
-/** Password requests and new devices: an entry while the vault asks, settled once it no longer does. */
-function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: readonly { deviceId: string; label?: string | null }[], known: boolean) {
+/** Password requests and new devices: one entry each time the vault asks. */
+function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: readonly PasswordSyncRequest[], known: boolean) {
   const { t } = useTranslation('settings')
   useEffect(() => batchEntries(() => {
     if (!known) return
-    const listed = new Set<string>()
+    const now = Date.now()
     for (const request of passwords) {
-      const key = `password:${request.requestId}`
-      listed.add(key)
-      upsertEntry({ key, kind: 'password', title: t(request.kind === 'save' ? 'passwords.notifySave' : 'passwords.notifyUse'), detail: request.origin })
+      addEntry({ key: `password:${request.requestId}`, kind: 'password', at: now,
+        title: t(request.kind === 'save' ? 'passwords.notifySave' : 'passwords.notifyUse'), detail: request.origin })
     }
     for (const device of devices) {
-      const key = `password-device:${device.deviceId}`
-      listed.add(key)
-      upsertEntry({ key, kind: 'password', title: t('passwords.notifyDevice', { name: device.label || t('passwords.newDevice') }) })
+      addEntry({ key: passwordDeviceKey(device), kind: 'password', at: now, title: t('passwords.notifyDevice', { name: device.label || t('passwords.newDevice') }) })
     }
-    settleUnlisted('password', listed, () => t('agentWatch.settlement.handled', { ns: 'main' }))
   }), [passwords, devices, known, t])
 }
+/** A device asking for the passwords: one pairing attempt per code (its prompt carries no request id). */
+const passwordDeviceKey = (device: PasswordSyncRequest) => `password-device:${device.deviceId}${device.code ? `/${device.code}` : ''}`
 
 /** One account-owned notification list, shared by the desktop workspace and phone Messages header. */
 export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactRequests }: { onOpenContactRequests?: () => void }) {
@@ -119,11 +106,12 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const mobile = useMobileShell()
   const { user } = useAuth()
   useEffect(() => { setNotificationAccount(user?.id ?? null) }, [user?.id])
-  const { rows: sessions, error, fresh } = useNeedsYouSessions()
+  const { rows: sessions, error: listError, hosts } = useNeedsYouSessions()
   const vault = usePasswordVault()
   const passwords = passwordNotifications(vault.snapshot)
   const devices = promptedRequests(vault.snapshot?.sync)
-  useSessionEntries(sessions, fresh)
+  const eventsError = useAgentEntries(hosts)
+  const error = [listError, eventsError].filter(Boolean).join('\n') || null
   usePasswordEntries(passwords, devices, vault.snapshot != null)
   const all = useSyncExternalStore(subscribeEntries, readEntries, readEntries)
   const shown = useMemo(() => [...all].sort(bellOrder), [all])
@@ -169,12 +157,12 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     if (entry.kind === 'password') {
       const request = passwords.find(item => `password:${item.requestId}` === entry.key)
       if (request) return openPasswordRequest(request)
-      const device = devices.find(item => `password-device:${item.deviceId}` === entry.key)
+      const device = devices.find(item => passwordDeviceKey(item) === entry.key)
       if (device) return openPasswordDevicePrompt(device.deviceId)
       return
     }
     if (entry.kind === 'card') {
-      const noticeKey = entry.key.slice('card:'.length)
+      const noticeKey = entry.key.slice('card:'.length, entry.key.lastIndexOf('@'))
       const notice = persistentNotices.read().find(card => card.key === noticeKey)
       markEntryRead(entry.key)
       // A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own

@@ -105,7 +105,7 @@ describe('boot-installed collector and real committed producers', () => {
     expect(query().events).toEqual([]);
     const at = Date.parse('2026-10-20T05:00:00Z');
     await mocks.status?.({ ...change, activityAt: at });
-    expect(query().events).toMatchObject([{ kind: 'agent.status', occurred_at: at, status: 'idle', detail: 'done' }]);
+    expect(query().events).toMatchObject([{ kind: 'agent.status', occurred_at: at, status: 'idle', detail: 'done', unseen: true }]);
   });
   it('reads a committed activity through the real HTTP grant and catalog tool, without a preview call', async () => {
     sessionEvents._emit('session:renamed', 's1', 'p1', 'SECRET RENAMED TITLE');
