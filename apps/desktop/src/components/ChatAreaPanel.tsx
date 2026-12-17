@@ -540,7 +540,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages || readingBack ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages || readingBack ? <AwaitingNetwork>{t('chatArea.loadingMessages')}</AwaitingNetwork> : null}</div>
         ) : (
           <ChatAreaEmptyMessages viewportRef={emptyMessageViewport} mobile={mobile}
-            groupChatId={isGroupChat ? activeChat.id : null} origin={topicOrigin && <PhoneTopicOrigin origin={topicOrigin} />} />
+            groupChatId={isGroupChat ? activeChat.id : null} origin={topicOrigin} />
         )
       )}
 
