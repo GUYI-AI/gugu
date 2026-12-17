@@ -28,7 +28,7 @@ function deliveryReceipt(row: LifeView['pending']['items'][number] | undefined, 
  * person's stop held waits there too (`waitingMessage`). */
 export function waitingInQueue(view: LifeView | null | undefined, row: LifeView['pending']['items'][number], tail?: TranscriptTurn): boolean {
   if (view?.awaitsPerson) return false
-  if (waitingMessage(row)) return true
+  if (waitingMessage(row, view?.hold ?? null)) return true
   if (row.waits !== true) return false
   return row.state === 'dispatching' && !row.inserted && !!tail && !tail.outcome
     && !tail.items.some(item => item.kind === 'message' && item.role === 'user' && item._meta?.guguClientMessageId === row.messageId)

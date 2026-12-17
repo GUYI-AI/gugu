@@ -75,7 +75,7 @@ function attachPendingRequests(entry: TimelineEntry): void {
 function hostWaiting(sessionId: string): Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'origin'>[] {
   if (!isLifeSession(sessionId)) return [];
   const view = sessionLife().read(sessionId);
-  return view.pending.items.filter(item => waitingMessage(item))
+  return view.pending.items.filter(item => waitingMessage(item, view.hold))
     .map(item => ({ id: item.messageId, text: item.text, origin: 'manual' as const, ...(item.queueEdit ? { queueEdit: item.queueEdit } : {}) }));
 }
 

@@ -15,6 +15,7 @@ import { sessions, projects, type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { locateSessionRecord, type SessionRecordLocation } from './locate';
 import { journalHasTurns, journalLocator } from '../sessions/session-journal';
+import { sessionLife } from '../sessions/session-life';
 import { isAgentActive, parseAgentStatus } from '@gugu/core/shared/agentStatus';
 import { knownHarnessConfigRoots } from '@main/core/agent-hooks/harness-config-roots';
 
@@ -195,14 +196,15 @@ export async function sessionRecordFile(sessionId: string) {
 
 /**
  * The session opens on gugu's journal: an ACP session's turns are the journal's, whatever record its agent keeps, once it
- * holds a turn or a turn runs. The first turn is journaled only when it ends; a stand-in while it runs would hide it,
- * since a stand-in takes no live turn.
+ * holds a turn, a turn runs or a message was sent to it. The first turn is journaled only when it ends, and a message
+ * sent is drawn by the timeline (`syncInserts`, `syncQueuedPrompts`): a stand-in takes neither, and would hide them.
  */
 export function opensOnJournal(row: SessionRow): boolean {
   if (!row.providerSessionId && journalHasTurns(row.id)) return true;
   if (summaryRuntime(row.runtime) !== 'acp') return false;
   const status = parseAgentStatus(row.agentStatus);
-  return journalHasTurns(row.id) || isAgentActive(status === null ? null : { status });
+  return journalHasTurns(row.id) || isAgentActive(status === null ? null : { status })
+    || sessionLife().read(row.id).pending.items.length > 0;
 }
 
 /** The session has a record to read by now: a stand-in for it gives way to the timeline of that record. */

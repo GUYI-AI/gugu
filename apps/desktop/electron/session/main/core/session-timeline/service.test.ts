@@ -721,57 +721,63 @@ describe('session timeline service', () => {
     ).resolves.toMatchObject({ ok: false, error: { code: 'session_not_started' } });
   });
 
-  it('a first message the session life still holds is drawn from that pending row, not a second time by the stand-in', async () => {
+  it('an ACP session the session life holds a message for opens on its journal, which draws it; a stand-in only when none is held', async () => {
     const factory = vi.fn(async () => makeTimeline().timeline);
     service.setSessionTimelineFactory(factory);
-    const firstTurnText = async () => {
-      const read = await service.snapshot({ conversationId: 'conv-1' });
-      return read.ok ? read.value.turns.flatMap((turn) => turn.items.map((item) => (item as { text?: string }).text)) : read;
+    const read = async () => {
+      const result = await service.snapshot({ conversationId: 'conv-held' });
+      service.resetSessionTimelineService();
+      service.setSessionTimelineFactory(factory);
+      if (!result.ok) return result;
+      return { standIn: result.value.cursor.epoch.startsWith('stand-in:'),
+        texts: result.value.turns.flatMap((turn) => turn.items.map((item) => (item as { text?: string }).text)) };
     };
-    state.rows = [row({ providerSessionId: null, config: { type: 'acp', initialQueue: [{ text: 'hi' }], firstUtterance: 'hi' } })];
-    state.lifePending = ['conv-1:creation:0'];
-    expect(await firstTurnText()).toEqual([]);
-    state.rows = [row({ providerSessionId: null, config: { type: 'acp', initialQueue: [{ text: 'hi' }], firstUtterance: 'hi', initialMessageId: 'msg-1' } })];
+    // Its own session: a message the host held stays held for that session (session-inserts.ts), for every later case.
+    // A message held (the creation turn, or any other): the timeline draws it (`syncInserts`), which a stand-in takes not.
+    state.rows = [row({ id: 'conv-held', providerSessionId: null, config: { type: 'acp', initialQueue: [{ text: 'hi' }], firstUtterance: 'hi' } })];
+    state.lifePending = ['conv-held:creation:0'];
+    expect(await read()).toEqual({ standIn: false, texts: [] });
     state.lifePending = ['msg-1'];
-    expect(await firstTurnText()).toEqual([]);
+    expect(await read()).toEqual({ standIn: false, texts: [] });
+    expect(factory).toHaveBeenCalledTimes(2);
     // Nothing holds it (never admitted, or withdrawn): the stand-in is the only place it is shown.
     state.lifePending = [];
-    expect(await firstTurnText()).toEqual(['hi']);
+    expect(await read()).toEqual({ standIn: true, texts: ['hi'] });
     // Words without a creation queue (a first turn with files) are sent afterwards as an ordinary input: before an agent
-    // session exists nothing has taken them, their sender draws them, then their pending row.
-    state.rows = [row({ providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
-    state.lifePending = [];
-    expect(await firstTurnText()).toEqual([]);
-    state.lifePending = ['conv-1:creation:0'];
-    expect(await firstTurnText()).toEqual([]);
+    // session exists nothing has taken them, their sender draws them.
+    state.rows = [row({ id: 'conv-held', providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
+    expect(await read()).toEqual({ standIn: true, texts: [] });
     // A terminal leg has no pending rows: its stand-in always says it.
-    state.rows = [row({ runtime: 'pty', providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
-    expect(await firstTurnText()).toEqual(['hi']);
-    expect(factory).not.toHaveBeenCalled();
+    state.rows = [row({ id: 'conv-held', runtime: 'pty', providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
+    state.lifePending = ['conv-held:creation:0'];
+    expect(await read()).toEqual({ standIn: true, texts: ['hi'] });
+    expect(factory).toHaveBeenCalledTimes(2);
   });
 
-  it('a page that opened the stand-in while its first message with files is on its way reads no finished first turn', async () => {
+  it('a page that opened the stand-in while its first message with files is on its way reads no finished first turn, then follows to the journal once the host holds it', async () => {
     // The order the create box meets for a first turn with files (use-create-session-callback `filesAfterCreation`): the
     // session row is written with the words only (`firstUtterance`, no creation queue), the page subscribes, and only then
     // are the words sent as an ordinary input under the creation id. Rows and ids as the product writes them (gd#2493).
+    // Its own session: a message the host held stays held for that session (session-inserts.ts).
     const factory = vi.fn(async () => makeTimeline().timeline);
     service.setSessionTimelineFactory(factory);
-    state.rows = [row({ providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi', startupOrigin: 'session-page' } })];
+    state.rows = [row({ id: 'conv-files', providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi', startupOrigin: 'session-page' } })];
     state.lifePending = [];
     const userTexts = (result: TimelineAfterResult) => (result.ok ? result.batch.turns : result.snapshot.turns)
       .flatMap((turn) => turn.items.filter((item) => item.kind === 'message' && item.role === 'user').map((item) => (item as { text: string }).text));
     const events: Array<{ result: TimelineAfterResult }> = [];
-    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN },
+    expect(await service.subscribe({ conversationId: 'conv-files', subscriptionId: 'sub-1', cursor: UNKNOWN },
       (event) => events.push(event as never))).toMatchObject({ ok: true });
     // Still its sender's: ❌ a finished turn under the id the page draws it with.
     expect(userTexts(events.at(-1)!.result)).toEqual([]);
 
     const { sessionLifeViewChannel } = await import('@shared/core/sessions/sessionEvents');
-    state.lifePending = ['conv-1:creation:0'];
-    broadcast(sessionLifeViewChannel.name, { sessionId: 'conv-1' });
-    // Its pending row draws it now: the stand-in already says nothing, so nothing is swapped.
-    expect(events).toHaveLength(1);
-    expect(factory).not.toHaveBeenCalled();
+    state.lifePending = ['conv-files:creation:0'];
+    broadcast(sessionLifeViewChannel.name, { sessionId: 'conv-files' });
+    // The host holds it now: the page follows to the journal, whose timeline draws it (a stand-in takes no inserts).
+    // (This fake timeline pushes nothing on attach: that it was opened is the follow.)
+    await awaitFact('the page followed to the journal', () => (factory.mock.calls.length > 0 ? true : undefined));
+    expect(factory).toHaveBeenCalledTimes(1);
     service.unsubscribe('sub-1');
   });
 
