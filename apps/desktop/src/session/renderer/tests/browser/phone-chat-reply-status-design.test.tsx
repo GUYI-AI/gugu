@@ -75,7 +75,7 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) 
   })
 }
 
-it.each(['running', 'thinking'] as const)('draws the same %s mark on the phone dock as on desktop', async stateKey => {
+it.each(['running', 'thinking'] as const)('draws the same %s mark on the phone dock as on desktop, and keeps the token action', async stateKey => {
   await page.viewport(390, 844)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
@@ -90,10 +90,11 @@ it.each(['running', 'thinking'] as const)('draws the same %s mark on the phone d
   expect(glyph(tokenButton).left).toBeGreaterThan(tokenButton.querySelector('.rtb-nm')!.getBoundingClientRect().right)
   expect(tokenButton.getAttribute('aria-label')).toContain('Agent')
   expect(tokenButton.getAttribute('aria-label')).toContain(i18n.t(`runtime.stateWord.${stateKey}`, { ns: 'agents' }))
+  await act(async () => { await userEvent.click(tokenButton) })
+  expect(clicked).toHaveBeenCalledWith('agent')
 })
 
-// #2715: a running agent's avatar takes the message-list avatar's gestures on the phone.
-it('opens the running agent card on tap and mentions it on long press, with no card from the lift', async () => {
+it('keeps the existing phone running-token long press separate from its mention click', async () => {
   await page.viewport(390, 844)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
@@ -103,25 +104,16 @@ it('opens the running agent card on tap and mentions it on long press, with no c
     tokens={[{ id: 'agent', name: 'Agent', avatarUrl: null, avatarSeed: 'agent', stateKey: 'running', toolCount: 0, lastActiveAt: null }]}
     previewChatId="test-chat" onTokenClick={clicked} />}><div>Input</div></ChatBottomDock>)
   const button = harness.container.querySelector<HTMLElement>('.rtb-tok')!
-  const card = () => document.querySelector('[data-row-hover-card="running-agent"]')
-  await act(async () => { await userEvent.click(button) })
-  await until('a tap opens the running agent card', () => !!card())
-  expect(card()!.getAttribute('aria-label')).toBe('Agent')
-  expect(clicked).not.toHaveBeenCalled()
-  await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-  await until('the card closes', () => !card())
-
   await act(async () => { button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: 10, clientY: 10 })) })
-  await until('a long press mentions the agent', () => clicked.mock.calls.length > 0)
-  expect(clicked).toHaveBeenCalledWith('agent')
+  await until('existing running detail opens from long press', () => !!document.querySelector('[data-row-hover-card="running-agent"]'))
+  expect(document.querySelector('[data-row-hover-card="running-agent"]')!.getAttribute('aria-label')).toBe('Agent')
   await act(async () => {
     button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }))
     const release = new Event('touchend', { bubbles: true, cancelable: true })
     button.dispatchEvent(release)
     expect(release.defaultPrevented).toBe(true)
   })
-  expect(clicked).toHaveBeenCalledTimes(1)
-  expect(card()).toBeNull()
+  expect(clicked).not.toHaveBeenCalled()
 })
 
 it('reserves the signed plain timestamp minimum but grows for a larger caption', async () => {
