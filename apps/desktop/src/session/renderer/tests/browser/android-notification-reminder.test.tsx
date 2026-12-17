@@ -56,7 +56,8 @@ it.each([
   const description = toast()!.querySelector<HTMLElement>('[data-description]')
   const phase = import.meta.env.VITE_Q_CAPTURE
   if (phase) await page.screenshot({ path: `__screenshots__/Q704-${locale}-${theme}-${phase}.png`, animations: 'disabled' })
-  const entry = readEntries().find(one => one.key.startsWith('event:android-chat-notification-settings#'))!
+  // Each showing of the reminder is its own entry (append-only): this case's is the newest.
+  const entry = readEntries().findLast(one => one.key.startsWith('event:android-chat-notification-settings#'))!
   await renderWithAppProviders(harness, <NotificationRow entry={entry} mobile onOpen={vi.fn()} />)
   const bellTitle = harness.container.querySelector<HTMLElement>('.gg-list-row-title')!
   const bellDescription = harness.container.querySelector<HTMLElement>('.gg-list-row-subtitle')
