@@ -131,16 +131,21 @@ const scopedSearchIcon = (chatId: string | null, rootIcon: IconComponent, scoped
  */
 function useStarHold(live: SearchView, key: string) {
   const [held, setHeld] = useState<{ key: string; view: SearchView; starred: ReadonlyMap<string, boolean> } | null>(null)
+  // Another search ends the hold: coming back to these words reads them afresh, ❌ the held rows again.
+  if (held !== null && held.key !== key) setHeld(null)
   const hold = held?.key === key ? held : null
   const view = hold?.view ?? live
   const setStar = useSetMessageStar()
   const toggleStar = (hit: Extract<SearchHit, { kind: 'message' }>, on: boolean) => {
-    const mark = (value: boolean) => setHeld((prev) => {
+    // The answer this hold keeps: the one on screen.
+    setHeld((prev) => {
       const base = prev?.key === key ? prev : { key, view, starred: new Map<string, boolean>() }
-      return { ...base, starred: new Map(base.starred).set(hit.id, value) }
+      return { ...base, starred: new Map(base.starred).set(hit.id, on) }
     })
-    mark(on)
-    void setStar({ chat_id: hit.chatId, seq: hit.seq, id: hit.messageId }, on).then((done) => { if (!done) mark(!on) })
+    // A failed change puts the star back only on the hold it was made on; a hold that has ended stays ended.
+    void setStar({ chat_id: hit.chatId, seq: hit.seq, id: hit.messageId }, on).then((done) => {
+      if (!done) setHeld((prev) => prev?.key === key && prev.view === view ? { ...prev, starred: new Map(prev.starred).set(hit.id, !on) } : prev)
+    })
   }
   /** A starred hit shows its star; one unstarred here keeps a hollow star. */
   const hitStar = (hit: SearchHit) => {

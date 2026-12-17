@@ -368,6 +368,24 @@ describe('global search panel', () => {
     expect(options()).toHaveLength(1)
   })
 
+  it('a hold ends with its search: changing the words and coming back reads them afresh, without the held row', async () => {
+    const starred = rows.map((row) => ({ ...row, starred: true }))
+    remote.messages.mockResolvedValue({ data: starred, error: null })
+    await act(async () => updateSearchSession({ chips: [{ kind: 'type', type: 'starred' }] }))
+    await render('回滚', false)
+    remote.messages.mockResolvedValue({ data: [starred[1]], error: null })
+    await act(async () => host.querySelector<HTMLElement>('[data-testid=global-search-star]')!.click())
+    await settle()
+    expect(options()).toHaveLength(2)
+    await act(async () => updateSearchSession({ text: '回滚方案' }))
+    await settle()
+    await act(async () => updateSearchSession({ text: '回滚' }))
+    await settle()
+    expect(options()).toHaveLength(1)
+    expect(host.querySelector('.opacity-45')).toBeNull()
+    expect(tab('globalSearch.facet.all').textContent).toBe('globalSearch.facet.all1')
+  })
+
   it('a filter with no words that finds nothing says so: no stars yet, or nothing matching; ❌ "type words"', async () => {
     remote.messages.mockResolvedValue({ data: [], error: null })
     await act(async () => updateSearchSession({ chips: [{ kind: 'type', type: 'starred' }] }))
