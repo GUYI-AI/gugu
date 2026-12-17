@@ -536,7 +536,7 @@ function useSessionReceivedInputs(timeline: AgentWatchTimeline,
   const settledInputs = useMemo(() => receivedInputs.filter(input => input.delivery?.state !== 'accepted' || !pendingPromptLanded(input, turns)), [receivedInputs, turns])
   received.current = { key: receivedKey, inputs: settledInputs }
   const pendingMessages = useMemo(() => [...settledInputs.filter(receiptHistory.visible), ...projectedInputs.slice(1), ...projectRejectedSessionInputs(senderInputs, nativeTurns), ...pendingSends.slice(1).map(send => ({
-    ...send, held: true, baselineMessageIds: [...send.baseline], delivery: { state: 'sending' as const },
+    ...send, held: true, delivery: { state: 'sending' as const },
   }))], [settledInputs, projectedInputs, receiptHistory.visible, pendingSends, senderInputs, nativeTurns])
   return { received, lifeView, receiptHistory, turns, pendingMessages }
 }

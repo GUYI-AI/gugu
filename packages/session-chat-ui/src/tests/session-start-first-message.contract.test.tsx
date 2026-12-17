@@ -330,7 +330,7 @@ describe('session start with a first message', () => {
 
   it('a first message the host has taken stays through a seed that does not hold it, and leaves with the one that does', async () => {
     const { state, host } = mount('double', { agentConversation: true })
-    state.session.setPendingPrompt({ id: 'row', text: FIRST, sentAt: Date.now() - 3000, baselineMessageIds: [], held: false })
+    state.session.setPendingPrompt({ id: 'row', text: FIRST, sentAt: Date.now() - 3000, held: false })
     await until('the message on screen', () => host.textContent?.includes(FIRST) === true)
 
     // The record is not written yet: the timeline is read again and still holds nothing.
