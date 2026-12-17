@@ -53,11 +53,13 @@ it.each([false, true])('native keyboard dismissal keeps controls available (draf
   }
   keyboard(true)
   await page.viewport(390, 500)
+  await until('the shell is 500px tall', () => harness!.container.querySelector<HTMLElement>('.gg-phone-viewport-shell')!.offsetHeight === 500)
   expect(row.hidden).toBe(false)
   expect(row.getBoundingClientRect().height).toBe(40)
   editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: 'zhong' }))
   keyboard(false)
   await page.viewport(390, 844)
+  await until('the shell is 844px tall', () => harness!.container.querySelector<HTMLElement>('.gg-phone-viewport-shell')!.offsetHeight === 844)
   expect(row.hidden).toBe(false)
   expect(row.getBoundingClientRect().height).toBe(40)
   expect(row.querySelectorAll('button')).toHaveLength(1)
@@ -100,7 +102,7 @@ it('panel search keeps focus while the composer menu stays put', async () => {
   expect(harness.container.querySelector('[contenteditable]')?.textContent?.trim()).toBe('')
 })
 
-it.each([347, 390])('uses the measured 280px keyboard slot for emoji and opens attachments separately at %spx', async width => {
+it.each([347, 390])('uses the same measured 280px slot for the keyboard, emoji and attachment at %spx', async width => {
   await page.viewport(width, 844)
   document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
@@ -149,7 +151,11 @@ it.each([347, 390])('uses the measured 280px keyboard slot for emoji and opens a
   await page.viewport(width, 844)
   await until('the emoji picker takes the released slot', () => panel()?.getBoundingClientRect().height === 280)
   expect(top()).toBeCloseTo(keyboardTop, 0)
-  await emoji.click()
+  await attach.click()
+  await until('the attachment picker takes the same slot', () => !!node('[data-testid="chat-composer-attach-panel"]'))
+  expect(panel()!.getBoundingClientRect().height).toBe(280)
+  expect(top()).toBeCloseTo(keyboardTop, 0)
+  await attach.click()
   await until('the trusted click restores focus', () => document.activeElement === node('[contenteditable]'))
   expect(panel()).not.toBeNull()
   keyboard(true)
@@ -163,7 +169,4 @@ it.each([347, 390])('uses the measured 280px keyboard slot for emoji and opens a
   visibleSend()
   draft('<p></p>')
   await until('empty draft hides Send', () => !send())
-  await attach.click()
-  await expect.element(page.getByTestId('chat-composer-attach-panel')).toBeVisible()
-  expect(panel()).toBeNull()
 })

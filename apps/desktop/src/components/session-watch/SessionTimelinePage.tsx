@@ -19,13 +19,11 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { remoteFailureKind, type SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
-import { AgentFailureSlot } from '@/components/AgentFailureSlot'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { AgentWatchScreen } from './AgentWatchChrome'
 import { SessionConversation } from './SessionConversation'
 import { enqueueSessionInput, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
-import { sessionInputBaseline } from '@/lib/pendingSessionInput'
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue'
 import { SessionAvatar } from './StatusGlyph'
 import { DeviceOfflineHelp } from '@/components/connection/DeviceOfflineHelp'
@@ -167,7 +165,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     await enqueueSessionInput({ deviceId: device.device_id, sessionId: session.conversationId, text,
       queued: id ? queuedInput : false, ...(id ? { id } : {}),
       ...(!id && foregroundWorking ? { steerIfBusy: true as const } : {}),
-      ...sessionInputBaseline(conversation.turns), ...(annotations?.length ? { annotations } : {}) })
+      ...(annotations?.length ? { annotations } : {}) })
   }
   // Identified agents share the group/avatar reading; transport only governs timeline access.
   const shownStatus = useShownAgentStatus()
@@ -320,7 +318,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           timelineUnavailable={timelineUnavailable}
           onStop={cancel}
           stopping={cancelling}
-          footerNotice={<>{agentUserId ? <AgentFailureSlot agentUserId={agentUserId} /> : null}<SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}</>}
+          footerNotice={<><SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}</>}
           onLoadOlder={loadOlder}
           onHeldShown={fillHeld}
           emptyNote={answering && waitingForRecord && (phase === 'loading' || timeline.turns.length > 0) ? (

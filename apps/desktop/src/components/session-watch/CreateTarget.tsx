@@ -31,6 +31,8 @@ export type CreationConfiguration = {
   onChange: (next: CreateSelection, modelPicked?: boolean) => void
   models: SessionpageSessionCreateModels | null; modelsState: 'idle' | 'loading' | 'ready' | 'failed'
   onOpenModels?: () => void
+  /** Opens the Agent sheet at its model list, for the model chip above the input. */
+  workView?: RefObject<((view: 'model') => void) | null>
 }
 
 /**
@@ -77,6 +79,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
     if (existingSession) existingModel?.onOpen?.()
     else configuration?.onOpenModels?.()
   }
+  useImperativeHandle(configuration?.workView, () => () => openModels())
   useImperativeHandle(existingModel?.workView, () => view => {
     if (!Object.keys((view === 'model' ? existingModel?.options : existingModel?.effortOptions) ?? {}).length) setView('device')
     else if (view === 'model') openModels()
@@ -134,7 +137,8 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
       </div>}
       {view === 'model' && configuration && <ModelChoices sessionOptions={existingModel?.options ?? undefined} models={configuration.models} state={configuration.modelsState} selection={existingSession ? { ...configuration.selection, model: existingModel?.selected ?? null } : configuration.selection}
         harnessName={phone ? tf('phoneAgent') : selectedHarness?.name ?? configuration.selection.harness ?? ''} platformOnly={phone || selectedHarness?.chatAvailable === true && !selectedHarness.watchable}
-        onPick={(model) => { if (existingSession) { if (model !== null) existingModel?.onPick?.(model); setView('device') } else select({ ...configuration.selection, model }, true) }} onLeave={() => setView(null)} />}
+        onPick={(model) => { if (existingSession) { if (model !== null) existingModel?.onPick?.(model); setView('device') } else select({ ...configuration.selection, model }, true) }} onLeave={() => setView(null)}
+        machine={!machine || machine.device.is_current_device ? null : machine.device.device_id} />}
       {view === 'effort' && thinking && <PhoneThinkingOptions {...thinking} fastMode={undefined} disabled={busy}
         onEffortChange={effort => {
           if (existingSession) existingModel?.onEffortChange?.(effort)

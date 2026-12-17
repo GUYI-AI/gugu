@@ -19,8 +19,9 @@ import './sticker-library/stickerPicker.css'
 type Tab = 'stickers' | 'emoji' | 'pigeon'
 type PackReader = (signal: AbortSignal) => Promise<File>
 /**
- * Every composer opens this one picker. A tab shows only when the composer gives its send path:
- * favorites with `shelfUserId` and `onSticker`, the pigeon pack with `onPackSticker`.
+ * Every composer opens this one picker. A tab shows only when the composer says where a picked sticker goes:
+ * favorites with `shelfUserId` and `onSticker`, the pigeon pack with `onPackSticker`. A conversation sends it at once;
+ * an agent's composer puts it into the draft as an attachment. A composer that takes no files has the emoji tab only.
  */
 type Props = {
   accountId?: string | null; shelfUserId?: string | null; onClose: () => void

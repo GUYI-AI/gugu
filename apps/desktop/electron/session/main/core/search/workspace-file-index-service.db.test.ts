@@ -17,6 +17,9 @@ type FileIndexMetaRow = {
 };
 
 let loadedService: LoadedService | undefined;
+const dbFile = vi.hoisted(() => ({ path: '' }));
+// The app's database file is always its session directory's (db/path.ts); this suite opens a scratch file instead.
+vi.mock('@main/db/path', () => ({ resolveDatabasePath: () => dbFile.path }));
 
 describe('WorkspaceFileIndexService', () => {
   afterEach(async () => {
@@ -28,7 +31,7 @@ describe('WorkspaceFileIndexService', () => {
     }
     loadedService = undefined;
     vi.resetModules();
-    delete process.env.GUGU_SESSION_DB_FILE;
+    dbFile.path = '';
   });
 
   it('indexes files from core enumeration when a workspace is activated', async () => {
@@ -199,7 +202,7 @@ describe('WorkspaceFileIndexService', () => {
 async function loadService(options: WorkspaceFileIndexServiceOptions = {}) {
   vi.resetModules();
   const tempDir = await mkdtemp(join(tmpdir(), 'emdash-file-index-'));
-  process.env.GUGU_SESSION_DB_FILE = join(tempDir, 'test.db');
+  dbFile.path = join(tempDir, 'test.db');
 
   const [{ WorkspaceFileIndexService }, { sqlite }, { WORKSPACE_FILE_INDEX_SQL }] = await Promise.all([
     import('./workspace-file-index-service'),

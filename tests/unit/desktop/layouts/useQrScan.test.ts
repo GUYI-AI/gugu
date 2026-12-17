@@ -99,8 +99,8 @@ describe('useQrScan', () => {
   })
 
   it('leaves the notification route behind when Contacts is closed and opened normally again', async () => {
-    await act(async () => { scan.openScanRoute({ nav: 'new_requests', tab: 'f' }) })
-    expect(scan.scanSeed?.route).toEqual({ nav: 'new_requests', tab: 'f' })
+    await act(async () => { scan.openScanRoute({ nav: 'new_requests' }) })
+    expect(scan.scanSeed?.route).toEqual({ nav: 'new_requests' })
     await act(async () => { changeTab('chats') })
     await act(async () => { changeTab('contacts') })
     expect(scan.scanSeed).toBeNull()

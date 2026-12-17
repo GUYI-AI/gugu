@@ -55,7 +55,7 @@ export function MessageQuote({ msg, quoterIsAgent, memberProfiles, onShowMessage
 /**
  * 私聊里引的那一条:气泡上方一行「发送者 · 短摘要」(owner 10-28,与会话页 #705 同一格式),点一下跳到被引用的消息。
  * 私聊里能引的只有这条私聊自己的消息,所以没有群名那一段;发送者写被引那条自己的发送者(本人、对方、agent 照写),
- * 引的是 Agent 卡 时照 gugu-dev#181 写卡头。明确回复目标保留无字标记；只在悬停标记或手机点击标记时展示引用正文。
+ * 引的是 Agent 卡 时照 gugu-dev#181 写卡头。明确回复目标保留无字标记；悬停标记时展示引用正文（只有桌面），按标记跳到被引那条。
  * 群里照旧是上面的 MessageQuote。
  */
 export function DirectMessageQuote({ msg, quoterIsAgent, memberProfiles, onShowMessage, disclosure }: {

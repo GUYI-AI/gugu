@@ -69,7 +69,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
     machine,
     onlineComputer: onlineComputers[0],
     cwd,
-    label: chosen && placeLabel(chosen, machine, machineLabel, collisionParent),
+    where: chosen && placeWords(chosen, machine, machineLabel, collisionParent),
     collisionParent,
     placeReady,
     pickerOpen: !!picker,
@@ -102,8 +102,8 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   }
 }
 
-/** The folder control's words: 「Computer · folder」, or the phone's name. */
-function placeLabel(place: Place, machine: CreateMachine | undefined, machineLabel: (device: CreateMachine['device']) => string, parent?: string) {
-  if (isPhone(place)) return machineLabel(place.phone.device)
-  return `${machine ? machineLabel(machine.device) : place.folder.deviceId} · ${folderName(place.folder.path)}${parent ? ` · ${parent}` : ''}`
+/** The place's words: its computer (or the phone), and its folder (「notes · parent」 when names collide), when it has one. */
+function placeWords(place: Place, machine: CreateMachine | undefined, machineLabel: (device: CreateMachine['device']) => string, parent?: string) {
+  if (isPhone(place)) return { device: machineLabel(place.phone.device), folder: null }
+  return { device: machine ? machineLabel(machine.device) : place.folder.deviceId, folder: `${folderName(place.folder.path)}${parent ? ` · ${parent}` : ''}` }
 }

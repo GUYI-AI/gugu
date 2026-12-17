@@ -2027,6 +2027,9 @@ export class SessionManager implements InboundRouter {
       emit({
         sessionId: record.input.sessionId,
         providerId: record.input.providerId,
+        // The record the turn's references are into (the journal's `source` line), as the agent reported it.
+        ...(record.cell.acpSessionId ? { providerSessionId: record.cell.acpSessionId } : {}),
+        ...(record.cell.transcriptPath ? { transcriptPath: record.cell.transcriptPath } : {}),
         hostCredentials: usesHostCredentials(record.input),
         source,
         turn: structuredClone(turn),

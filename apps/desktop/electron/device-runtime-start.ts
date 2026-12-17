@@ -25,7 +25,7 @@ import {
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import { createDesktopGuguMcpHost, type AcpMcpServer, type DesktopGuguMcpHost } from './acp-engine-utils'
 import type { ServerAuthProvider } from './server/server-auth'
-import { deviceKind } from './device-kind'
+import { deviceKind } from '../shared/device-kind'
 
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
@@ -36,6 +36,8 @@ type DeviceRpcSubscriptionOptions = Parameters<typeof createDesktopDeviceRpcSubs
 interface DeviceRuntimeStartDeps {
   /** main.ts `const SERVER_MODE`. */
   SERVER_MODE: boolean
+  /** Account processes are on (@@@account-processes): each account's process is its device, so the window runs none. */
+  accountProcessesOwnDevice: boolean
   /** main.ts `let mainWindow`: read on entry and again at the end, as before. */
   mainWindow: () => BrowserWindow | null
   desktopAuthProvider: () => RuntimeAuthProvider
@@ -79,6 +81,7 @@ interface DeviceRuntimeStartDeps {
 }
 
 function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
+  if (deps.accountProcessesOwnDevice) return
   const {
     SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
     integrationMcpServersFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,

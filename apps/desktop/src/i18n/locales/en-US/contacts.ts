@@ -8,15 +8,12 @@ export default {
     "statusRejected": "Declined"
   },
   "groupInvitations": {
-    "title": "Group invitations",
     "invitedByHuman": "{{inviter}} invited you to “{{group}}”",
     "invitedBy": "{{inviter}} ({{owner}}’s Agent) invited you to “{{group}}”",
     "agent": "Invited Agent: {{name}}",
     "ownerJoins": "Accepting adds both you and this Agent to the group.",
     "agentJoins": "Accepting adds this Agent to your group.",
     "humanJoins": "Accepting adds you to this group.",
-    "accept": "Accept invitation",
-    "reject": "Decline",
     "full": "This group is full. Ask the group owner to increase the member limit."
 },
   "agentName": {
@@ -60,6 +57,11 @@ export default {
   "confirmations": {
     "archiveAgent": "Archive agent “{{name}}”? Its conversation history, files and configuration are kept.",
     "archiveAgentNoTask": "This agent no longer runs on any device. It will only be removed from groups and contacts.",
+    "archiveAgents": "Their conversation history, files and configuration are kept.\n{{names}}",
+    "moreNames": "and {{count}} more",
+    "archiveAgentsNoTask": "Not running on any device, so only removed from groups and contacts: {{names}}",
+    "archiveAgentsRetired": "Retired assistant, keeps its identity, group memberships and contact relationships: {{names}}",
+    "archiveAgentsTitle": "Archive {{count}} agents",
     "archiveRetiredAssistant": "This assistant is retired. Archiving keeps its identity, group memberships and contact relationships.",
     "deleteContact": "Delete contact “{{name}}”? This also removes them from your friends.",
     "leaveGroup": "Leave this group chat?"
@@ -102,18 +104,11 @@ export default {
     "nameRequired": "A name is required"
   },
   "friendRequests": {
-    "emptyGroups": "No new join requests or group invitations",
-    "groupTab": "Groups",
     "accept": "Accept",
     "addAgent": "Request to add Agent: {{name}}",
     "agentJoin": "Agent join request",
-    "agentTab": "Agents",
-    "emptyAgents": "No new Agent requests",
-    "emptyFriends": "No new friend requests",
-    "friendsTab": "Friends",
     "ignore": "Ignore",
     "myNote": "Me: {{message}}",
-    "sectionsLabel": "New request sections",
     "sentByMe": "Your request",
     "statusAdded": "Added",
     "statusDeclined": "Not accepted",
@@ -291,6 +286,7 @@ export default {
     "groupSectionTitle": "Groups",
     "localDeviceSectionTitle": "This device",
     "devicesHeading": "Devices",
+    "deviceOffline": "Offline",
     "lookupGuguNumber": "Look up Gugu ID {{number}}",
     "newRequests": "New requests",
     "noAgents": "No Agents",
@@ -308,6 +304,7 @@ export default {
     "selectedCount_one": "{{count}} selected",
     "selectedCount_other": "{{count}} selected",
     "createGroupWithSelected": "Create group with selected",
+    "archiveSelected": "Archive",
     "selectContactDetail": "Select a contact to view details",
     "selectGroupDetail": "Select a group chat to view details",
     "shared": "Shared",
@@ -400,6 +397,10 @@ export default {
     "archiveAgentDeviceOffline": "The device is offline. Try again when it is back online.",
     "archiveAgentUnconfirmed": "Could not confirm the archive with the server. Check your connection and try again.",
     "archivedAgentIdentity": "Archived. If the device is offline, it will stop the agent when it reconnects.",
+    "archivedAgents": "Archived {{count}} agents",
+    "archivedAgents_one": "Archived {{count}} agent",
+    "archivedAgents_other": "Archived {{count}} agents",
+    "archiveAgentsPartial": "Archived {{archived}} of {{count}} agents. Not archived:",
     "deletedContact": "Contact deleted",
     "leaveFailed": "Could not leave group chat",
     "leftGroup": "Left group chat"

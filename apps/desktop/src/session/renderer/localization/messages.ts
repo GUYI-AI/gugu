@@ -8,7 +8,7 @@ import { enUSRemoteHostMessages, zhCNRemoteHostMessages } from './messages-remot
 import { enUSRemotePortMessages, zhCNRemotePortMessages } from './messages-remote-ports';
 import { enUSSubscriptionMessages, zhCNSubscriptionMessages } from './messages-subscriptions';
 import { enUSSessionWorkflowMessages, zhCNSessionWorkflowMessages } from './messages-session-workflows';
-import { enUSLegacyDmMessages, zhCNLegacyDmMessages } from './messages-legacy-dm';
+import { enUSConversationMessages, zhCNConversationMessages } from './messages-conversations';
 import { enUSSessionHistoryBatchMessages, zhCNSessionHistoryBatchMessages } from './messages-session-history-batch';
 import { enUSSessionScheduleMessages, zhCNSessionScheduleMessages } from './messages-session-schedules';
 import { enUSAgentStatusMessages, zhCNAgentStatusMessages } from './messages-agent-status';
@@ -409,6 +409,8 @@ const enUSCoreMessages = {
   'apps.allAgents': 'All agents',
   'apps.allMarketApps': 'All apps',
   'apps.marketCategoryAll': 'All',
+  'apps.recommended': 'Recommended',
+  'apps.viewDetails': 'View details',
   'apps.agentCategory.coding': 'Coding',
   'apps.agentCategory.general': 'General',
   'apps.searchAgents': 'Search agents',
@@ -958,6 +960,7 @@ const enUSCoreMessages = {
   'transcript.outputMode.choose': 'Open with',
   'transcript.outputOpenLabel': 'Open {name}',
   'transcript.outputOpenWith': 'Ways to open {name}',
+  'transcript.outputActionOf': '{action}: {name}',
   'transcript.outputMode.side': 'Side panel',
   'transcript.outputMenu.app': 'Open with default app',
   'transcript.outputMenu.linkCopied': 'Link copied',
@@ -1213,6 +1216,9 @@ const enUSCoreMessages = {
   'transcript.sessionNotice.changePermission': 'Change permission',
   'transcript.sessionNotice.historyReverted': 'Rewound {count} turns',
   'transcript.sessionNotice.skillUnmounted': 'Skills not loaded: {skills} (hover for why)',
+  'transcript.sessionNotice.transcriptFileMissing': 'Original text not here: transcript file not found {path}',
+  'transcript.sessionNotice.transcriptEntryMissing': 'Original text not here: {key} not found in transcript file {path}',
+  'transcript.sessionNotice.transcriptEntryShort': 'Original text only partly here: {key} has {had} characters in transcript file {path}, {drawn} were drawn',
   'transcript.condition.harnessMissing': 'This engine is not installed yet',
   'transcript.condition.harnessUpdating': 'Engine updating…',
   'transcript.condition.authRequired': 'Sign in to continue',
@@ -1783,6 +1789,8 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'apps.allAgents': '全部智能体',
   'apps.allMarketApps': '全部应用',
   'apps.marketCategoryAll': '全部',
+  'apps.recommended': '推荐',
+  'apps.viewDetails': '查看详情',
   'apps.agentCategory.coding': '编程',
   'apps.agentCategory.general': '通用',
   'apps.searchAgents': '搜索智能体',
@@ -2304,6 +2312,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.outputMode.choose': '打开方式',
   'transcript.outputOpenLabel': '打开 {name}',
   'transcript.outputOpenWith': '{name} 的打开方式',
+  'transcript.outputActionOf': '{action}：{name}',
   'transcript.outputMode.side': '侧边栏',
   'transcript.outputMenu.app': '用默认应用打开',
   'transcript.outputMenu.linkCopied': '链接已复制',
@@ -2551,6 +2560,9 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.sessionNotice.changePermission': '更换权限',
   'transcript.sessionNotice.historyReverted': '已退回 {count} 轮',
   'transcript.sessionNotice.skillUnmounted': '以下技能未能加载：{skills}（悬停查看原因）',
+  'transcript.sessionNotice.transcriptFileMissing': '原文不在了：找不到 transcript 文件 {path}',
+  'transcript.sessionNotice.transcriptEntryMissing': '原文不在了：transcript 文件 {path} 里找不到 {key}',
+  'transcript.sessionNotice.transcriptEntryShort': '原文只剩一部分：transcript 文件 {path} 里 {key} 有 {had} 字，画出来时是 {drawn} 字',
   'transcript.condition.harnessMissing': '尚未安装此引擎',
   'transcript.condition.harnessUpdating': '引擎更新中…',
   'transcript.condition.authRequired': '请登录后继续',
@@ -2776,7 +2788,7 @@ export const enUSMessages = {
   ...enUSAnnotationMessages,
   ...enUSSessionWorkflowMessages,
   ...enUSSessionHistoryBatchMessages,
-  ...enUSLegacyDmMessages,
+  ...enUSConversationMessages,
   ...enUSProjectMessages,
   ...enUSCapabilityMessages,
   ...enUSSharedMessages,
@@ -2805,7 +2817,7 @@ export const zhCNMessages: Record<SessionMessageKey, string> = {
   ...zhCNAnnotationMessages,
   ...zhCNSessionWorkflowMessages,
   ...zhCNSessionHistoryBatchMessages,
-  ...zhCNLegacyDmMessages,
+  ...zhCNConversationMessages,
   ...zhCNProjectMessages,
   ...zhCNCapabilityMessages,
   ...zhCNSharedMessages,

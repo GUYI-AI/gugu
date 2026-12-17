@@ -57,10 +57,10 @@ export function withSubagentSources(
     children.set(id, source);
     const read = source.start({
       onError: error => sink?.onError?.(error),
-      onEntries(entries) {
+      onEntries(entries, size) {
         const mapped = entries.flatMap(entry => projectChildEntry(id, entry));
         if (stopped || children.get(id) !== source) return;
-        sink?.onEntries(mapped);
+        sink?.onEntries(mapped, size);
       },
       onReset: (reason) => {
         void restartChildSources(reason).catch((error: unknown) => options?.warn?.('Native child record restart failed', { error: String(error) }));
@@ -89,8 +89,8 @@ export function withSubagentSources(
           childResumes = {};
           return events.onReset(reason);
         },
-        onEntries(entries) {
-          events.onEntries(entries);
+        onEntries(entries, size) {
+          events.onEntries(entries, size);
           // Deliver the launch before its child records so the reducer can resolve their owner.
           for (const entry of entries) {
             if (entry.event?.kind === 'subagent' && entry.event.subagentSessionId) childIds.add(entry.event.subagentSessionId);

@@ -11,7 +11,7 @@ import { createAgentRuntimeStateReporter } from '../../../packages/core/src/clou
 import { createPhoneAgentReporter, recordPhoneToolStart } from './phone-agent-presence.mjs'
 import { handleAgentCreateDeviceCommand, resolveGuguIds } from '../../../packages/core/src/local/agent/deviceCommandRuntime.ts'
 import { deliveryDisclosureMessage, pullAgentInbox, unreadRowFromRpc } from '../../../packages/core/src/local/agent/agentInboxReader.ts'
-import { agentFailureNeedsModelChoice, agentFailureReason } from '../../../packages/core/src/shared/agentQuotaReason.ts'
+import { agentFailureReason } from '../../../packages/core/src/shared/agentQuotaReason.ts'
 import { buildSessionDirectEnvelope, readDeliveryEnvelope, formatDeliveryTimestamp } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { setCoreLoggerFactory } from '../../../packages/core/src/log.ts'
 import { REMOTE_PROTOCOL_VERSION, MIN_CLIENT_PROTOCOL } from '../../../packages/core/src/cloud/serverMachineHealth.ts'
@@ -921,19 +921,16 @@ async function executePhoneJobTurn(host, agent, job, checkCancelled, skillTurn, 
 
 async function disclosePhoneJobFailure(host, agent, job, error) {
   const { store } = host
-  // A failed chat turn is said in its chat the way the desktop says it (agentInboxReader's notice): the reason's fixed text,
-  // addressing no one (a reply target or a recipient wakes that member: two failing agents woke each other in turn), and
-  // never the raw error, which stays in this task's own state. A quota or model failure stays out of the chat, as there.
-  // A whispered source keeps its failure out of the public chat (it would tell the chat who was whispered to).
-    const reason = agentFailureReason(error.message) ?? 'generic'
-    if (!agentFailureNeedsModelChoice(reason)) {
-      const notice = deliveryDisclosureMessage({ agentUserId: agent.agentUserId, chatId: job.route.chatId, key: `turn-failure:phone:${job.id}`, reason })
-      // Durable before it is said (a crash after the notice leaves the job failed, not interrupted). A disk that refuses
-      // does not silence the chat: the notice has a stable id, so saying it again is harmless.
-      await store.save().catch((failure) => host.warn(failure.message))
-      const { error: posting } = await host.cloud.chat.from('messages').insert(notice)
-      if (posting && posting.code !== '23505') host.warn(`turn-failure notice not posted; the failure stays in the task: ${posting.message}`)
-    }
+  // A failed chat turn is said in its chat the way the desktop says it (agentInboxReader's notice), addressing no one (a
+  // reply target or a recipient wakes that member: two failing agents woke each other in turn). The notice builder says a
+  // classified reason (quota with its reset time, model) in its fixed text and anything else as the raw error.
+  const reason = agentFailureReason(error.message) ?? 'generic'
+  const notice = deliveryDisclosureMessage({ agentUserId: agent.agentUserId, chatId: job.route.chatId, key: `turn-failure:phone:${job.id}`, reason, error: error.message })
+  // Durable before it is said (a crash after the notice leaves the job failed, not interrupted). A disk that refuses
+  // does not silence the chat: the notice has a stable id, so saying it again is harmless.
+  await store.save().catch((failure) => host.warn(failure.message))
+  const { error: posting } = await host.cloud.chat.from('messages').insert(notice)
+  if (posting && posting.code !== '23505') host.warn(`turn-failure notice not posted; the failure stays in the task: ${posting.message}`)
 }
 
 function recordPhoneJobError(host, agent, job, error) {

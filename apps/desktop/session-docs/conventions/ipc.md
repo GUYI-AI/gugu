@@ -4,14 +4,14 @@
 
 The primary IPC mechanism is a typed RPC system:
 
-- **Controllers**: `apps/desktop/electron/session/main/core/*/controller.ts` — define handler functions using `createRPCController`.
-- **Router**: `apps/desktop/electron/session/main/rpc.ts` — assembles all controllers into a typed router using `createRPCRouter`.
-- **Registration**: `registerRPCRouter(router, ipcMain)` in `apps/desktop/electron/session/main/index.ts` — auto-registers `namespace.method` channels.
-- **Client**: `apps/desktop/src/session/renderer/lib/ipc.ts` — creates a proxy-based typed client using `createRPCClient<RpcRouter>`.
+- Controllers under `apps/desktop/electron/session/main/core/` define handlers.
+- [rpc.ts](../../electron/session/main/rpc.ts) assigns each controller a namespace.
+- [embedded-boot.ts](../../electron/session/main/embedded-boot.ts) calls `registerRPCRouter`.
+- [lib/ipc.ts](../../src/session/renderer/lib/ipc.ts) creates the typed renderer client.
 
 ```ts
-// Main — apps/desktop/electron/session/main/core/example/controller.ts
-import { createRPCController } from '@shared/ipc/rpc';
+// Illustrative main-process controller
+import { createRPCController } from '@shared/lib/ipc/rpc';
 export const exampleController = createRPCController({
   async doSomething(id: string) {
     return await service.doSomething(id);
@@ -25,14 +25,16 @@ const result = await rpc.example.doSomething('123');
 
 ## Preload Bridge
 
-The preload bridge in `src/preload/index.ts` is intentionally tiny. It exposes only
-`invoke` (for the RPC client), `eventSend`/`eventOn` (for the typed event emitter), and
-`getPathForFile` on `window.electronAPI`. Add direct `window.electronAPI` surface only
-when a browser/Electron primitive cannot fit the RPC/event path.
+The [desktop preload](../../electron/preload.ts) exposes `window.electronAPI`.
+Its session bridge provides `invoke`, `eventSend`, `eventOn`, `getPathForFile`
+and `requestWirePort` alongside host-specific methods. Prefer the typed RPC
+and event paths for session calls.
 
 ## Event System
 
-Typed events use `createEventEmitter` from `apps/desktop/src/session/shared/ipc/events.ts`. Event type definitions live in `apps/desktop/src/session/shared/events/`.
+[Shared event primitives](../../src/session/shared/lib/ipc/events.ts) define
+`createEventEmitter`. Find event definitions in `shared/events/` and beside
+the corresponding domain in `shared/core/`.
 
 ## Rules
 

@@ -5,6 +5,7 @@ import { isStoredConversation } from '../../../../apps/desktop/src/lib/sync/conv
 import { olderRow } from './sync/olderBuild'
 import { displayIdentity } from '../../../support/testHarness'
 import { openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
+import { ownDatabases } from '../../../support/ownIndexedDb'
 
 // #3967: the cache moves from `gugu.localSync.v1` (indexes full of dead entries, #3956) into the index-free
 // `gugu.localSync.v2`. The old database is the source of truth until the copy reads back identical; only then is it
@@ -92,9 +93,11 @@ describe('local IM cache moves into an index-free database (#3967)', () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     const factory = new IDBFactory()
     await seedLegacy(factory)
+    // Only this test's databases: another file's store still running in this worker must not take the fault.
+    const own = ownDatabases(factory)
     const put = FakeObjectStore.prototype.put
     vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementation(function (this: InstanceType<typeof FakeObjectStore>, ...args: Parameters<typeof put>) {
-      if (this.name === 'outbox' && this.transaction.mode === 'versionchange') throw new Error('killed mid-copy')
+      if (own(this.transaction.db) && this.name === 'outbox' && this.transaction.mode === 'versionchange') throw new Error('killed mid-copy')
       return put.apply(this, args)
     })
     await expect(openLocalSyncDb(factory)).rejects.toThrow()
@@ -108,9 +111,10 @@ describe('local IM cache moves into an index-free database (#3967)', () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     const factory = new IDBFactory()
     await seedLegacy(factory)
+    const own = ownDatabases(factory)
     const put = FakeObjectStore.prototype.put
     vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementation(function (this: InstanceType<typeof FakeObjectStore>, ...args: Parameters<typeof put>) {
-      if (this.name === 'migration' && (args[0] as { state?: string }).state === 'verified') throw new Error('killed before verifying')
+      if (own(this.transaction.db) && this.name === 'migration' && (args[0] as { state?: string }).state === 'verified') throw new Error('killed before verifying')
       return put.apply(this, args)
     })
     await expect(openLocalSyncDb(factory)).rejects.toThrow('killed before verifying')

@@ -30,7 +30,7 @@ import { committedTurnsObserved, forgetRevertedTurns, observeCommittedTurn } fro
 import { openNativeConversationPreviews } from '@main/core/sessions/session-conversation-live';
 import { publishNativeMessagePreviewChanged } from '../../session-timeline/native-preview-events';
 import { createHistoryReverter } from './history-revert';
-import { commitLeftRunningTurns, revertJournal } from '@main/core/sessions/session-journal';
+import { announceHeldTurns, commitLeftRunningTurns, revertJournal } from '@main/core/sessions/session-journal';
 import { watchRunningTurns } from '../running-turns';
 import { connectNativePromptPreparation } from './native-prompt-preparation';
 import { applyStartToAuthExpiry, applyTurnToAuthExpiry, type AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns';
@@ -266,6 +266,8 @@ const acpWorker = lazyWorker(
       // holds. A failure here never reaches the runtime: a lost side effect must not stop the session.
       const runningTurns = await watchRunningTurns(handle.client);
       handle.scope.add(() => runningTurns.dispose());
+      // Turns an ended host held for what their record may lack (`@@@journal-fill`).
+      void announceHeldTurns().catch((error: unknown) => log.error('Held journal turns were not listed', { error: String(error) }));
       handle.scope.add(await handle.client.turnCommitted.subscribe(undefined, {
         onEvent: event => {
           void observeCommittedTurn(event).catch((error: unknown) => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
@@ -855,12 +857,10 @@ export async function persistSessionMcpServers(
 
 export async function persistReturnedProviderSessionId(sessionId: string, providerSessionId: string): Promise<void> {
   const result = await setProviderSessionId(sessionId, providerSessionId);
+  // Unwritten, the session would run on while it is read without its agent's record, and the next start would open a
+  // new agent session instead of resuming this one: the start fails, as a terminal session's does (`local-session.ts`).
   if (!result.success) {
-    log.warn('ACP runtime failed to persist returned session id', {
-      sessionId,
-      error: result.error,
-    });
-    return;
+    throw new Error(`ACP session ${sessionId} started, but its agent's session id ${providerSessionId} could not be written: ${result.error.type}`);
   }
   // 起来了 ⇒「引擎那边没有这条」不再成立(#7223:没聊过的常驻 agent 被同一个引擎新开了)。
   if (await clearProviderSessionMissing(sessionId, providerSessionId)) {

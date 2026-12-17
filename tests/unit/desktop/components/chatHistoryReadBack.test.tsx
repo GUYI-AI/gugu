@@ -18,6 +18,7 @@ const newest = (version = 0) => Array.from({ length: 30 }, (_, i) => hidden(i + 
 const frames = () => act(async () => { for (let i = 0; i < 3; i += 1) await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve))) })
 
 let harness: ReturnType<typeof createReactHarness> | null = null
+const noScroller = { current: null }
 afterEach(() => { harness?.cleanup(); harness = null })
 
 function mount(fetchPage: FetchHistoryPage) {
@@ -27,7 +28,7 @@ function mount(fetchPage: FetchHistoryPage) {
   const seen: Array<ReturnType<typeof useChatHistoryPagination>> = []
   const Probe = ({ shown }: { shown: boolean }) => {
     const window = useSyncExternalStore(history.subscribe, history.getSnapshot)
-    seen.push(useChatHistoryPagination({ resetKey: chatId, messages: window.messages, enabled: true, shown, scroller: null, atBottom: true, loadOlder, window }))
+    seen.push(useChatHistoryPagination({ resetKey: chatId, messages: window.messages, enabled: true, shown, scrollerRef: noScroller, scrollerGeneration: 0, atBottom: true, loadOlder, window }))
     return null
   }
   harness = createReactHarness()
@@ -104,7 +105,7 @@ function panel() {
   const seen: Array<ReturnType<typeof useChatHistoryPagination>> = []
   const Probe = ({ history, resetKey, loadOlder }: { history: ChatHistoryWindow; resetKey: string; loadOlder: () => Promise<void> }) => {
     const window = useSyncExternalStore(history.subscribe, history.getSnapshot)
-    seen.push(useChatHistoryPagination({ resetKey, messages: window.messages, enabled: true, shown: true, scroller: null, atBottom: true, loadOlder, window }))
+    seen.push(useChatHistoryPagination({ resetKey, messages: window.messages, enabled: true, shown: true, scrollerRef: noScroller, scrollerGeneration: 0, atBottom: true, loadOlder, window }))
     return null
   }
   harness = createReactHarness()

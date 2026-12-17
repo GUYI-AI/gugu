@@ -17,13 +17,14 @@ vi.mock('@gugu/session-wire', async (importOriginal) => ({
     constructor(list: boolean, options: { onChange(turn: TranscriptTurn): void }) {
       if (!list) host.update = options.onChange;
     }
-    current() { return { s: { sessionId: 's', lifecycle: 'working', providerId: 'codex' } }; }
+    current() { return { s: { sessionId: 's', lifecycle: 'working', providerId: 'codex', providerSessionId: 'T' } }; }
     dispose() {}
   },
 }));
 vi.mock('@main/core/sessions/session-journal', () => ({
   journalLineId: (t: TranscriptTurn) => `${t.id}@${t.startedAt}`,
   keepRunningTurn: host.copy,
+  recordSource: (provider: string, providerSessionId?: string) => providerSessionId ? { harness: provider, providerSessionId } : null,
   journalCommittedTurn: host.commit,
 }));
 vi.mock('@main/core/sessions/host-session-feeds', () => ({
@@ -83,7 +84,7 @@ it('does not cancel the next copy when a previous turn commits late or its strea
     await watcher.committed({ ...end(active('previous')), source: 'revision' });
     host.update(active('late'));
     await vi.advanceTimersByTimeAsync(1000);
-    expect(host.copy).toHaveBeenCalledExactlyOnceWith('s', 'codex', { ...active('next', 20), id: 'new' });
+    expect(host.copy).toHaveBeenCalledExactlyOnceWith('s', { harness: 'codex', providerSessionId: 'T' }, { ...active('next', 20), id: 'new' });
     await watcher.committed({ ...end(active('next', 20)), source: 'replay' });
     expect(host.commit).toHaveBeenCalledTimes(1);
   } finally { watcher.dispose(); }

@@ -185,7 +185,6 @@ export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mo
       </div>
     )}
     <ContactsListDock
-      mobile={mobile}
       selectionMode={selectionMode}
       selectedCount={selectedContactIds.size}
       summaryLabel={summaryLabel ?? t('panel.contactCountSummary', { count: contacts.length })}

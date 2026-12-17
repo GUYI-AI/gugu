@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import type { HistoryWindow } from '../../store/chatHistoryWindow'
 
 type Anchor = { id: string; top: number; version: number; resetKey: string }
 
 /** A virtual index preserves identity; sliding a measured variable-height window also needs its pixel offset. */
-export function useHistoryPageAnchor({ resetKey, enabled, scroller, window, onError }: {
+export function useHistoryPageAnchor({ resetKey, enabled, scrollerRef, scrollerGeneration, window, onError }: {
   resetKey: string
   enabled: boolean
-  scroller: HTMLElement | null
+  scrollerRef: RefObject<HTMLElement | null>
+  scrollerGeneration: number
   window?: HistoryWindow
   onError?: (error: unknown) => void
 }) {
@@ -16,6 +17,7 @@ export function useHistoryPageAnchor({ resetKey, enabled, scroller, window, onEr
   const isRestoring = useCallback(() => restoring.current, [])
   const cancel = useCallback(() => { pending.current = null; restoring.current = false }, [])
   const capture = useCallback(() => {
+    const scroller = scrollerRef.current
     if (!scroller || !window) return
     const bounds = scroller.getBoundingClientRect()
     const rows = [...scroller.querySelectorAll<HTMLElement>('[data-msg-id]')]
@@ -26,10 +28,11 @@ export function useHistoryPageAnchor({ resetKey, enabled, scroller, window, onEr
     pending.current = row?.dataset.msgId
       ? { id: row.dataset.msgId, top: row.getBoundingClientRect().top - bounds.top, version: window.navigationVersion, resetKey }
       : null
-  }, [resetKey, scroller, window])
+  }, [resetKey, scrollerRef, window])
 
   useEffect(() => {
     cancel()
+    const scroller = scrollerRef.current
     if (!scroller) return
     // User input takes precedence over an in-progress automatic restoration.
     const interrupt = () => { if (pending.current) cancel() }
@@ -42,10 +45,11 @@ export function useHistoryPageAnchor({ resetKey, enabled, scroller, window, onEr
       scroller.removeEventListener('touchstart', interrupt)
       scroller.removeEventListener('pointerdown', interrupt)
     }
-  }, [resetKey, scroller, enabled, cancel])
+  }, [resetKey, scrollerRef, scrollerGeneration, enabled, cancel])
 
   useLayoutEffect(() => {
     const anchor = pending.current
+    const scroller = scrollerRef.current
     if (!enabled || !scroller || !window || !anchor || anchor.version === window.navigationVersion) return
     if (anchor.resetKey !== resetKey || (window.navigation !== 'older' && window.navigation !== 'newer')) { cancel(); return }
     if (!window.messages.some((row) => row.id === anchor.id)) { cancel(); return }
@@ -72,7 +76,7 @@ export function useHistoryPageAnchor({ resetKey, enabled, scroller, window, onEr
     // 第一次纠正就在这次提交里做(布局之后、绘制之前):推到下一帧,接进来的那页先把视口顶走一帧再拉回 = 抽一下(#6595)。
     settle(performance.now())
     return () => { cancelAnimationFrame(frame); restoring.current = false }
-  }, [enabled, resetKey, scroller, window, onError, cancel])
+  }, [enabled, resetKey, scrollerRef, scrollerGeneration, window, onError, cancel])
 
   return { capture, cancel, isRestoring }
 }

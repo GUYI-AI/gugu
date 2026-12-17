@@ -4,7 +4,6 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { parseAttachmentContent, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
-import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import { formatVoiceDuration, parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import { openSenderFile } from '@/lib/openMessageSender'
 import { Markdown } from '../markdown/Markdown'
@@ -47,8 +46,6 @@ type MessageBodyProps = {
   onOpenFile?: (meta: ParsedAttachment, message?: MessageItem) => void
   /** A link to a file in the sender's working folder. Default: open it through the sender; a task timeline opens it in that task. */
   onOpenWorkspaceFile?: (link: Extract<ReturnType<typeof classifyFileLink>, { kind: 'workspace-file' }>) => void
-  /** History nobody acts on any more (an old private chat): a question takes no answer, a widget is its text, ❌ its live App. */
-  readOnly?: boolean
   onShowAnnotationSource?: (messageId: string) => void
 }
 
@@ -76,14 +73,14 @@ export function MessageBody(props: MessageBodyProps) {
 }
 
 function MessageBodyContent({
-  message: msg, compact, isGroup, senderName, time, star, mention, memberProfiles, album, onOpenTopic, onOpenFile, onOpenWorkspaceFile, readOnly = false,
+  message: msg, compact, isGroup, senderName, time, star, mention, memberProfiles, album, onOpenTopic, onOpenFile, onOpenWorkspaceFile,
 }: MessageBodyProps & { album: ReturnType<typeof useMessageAlbum> }) {
   const { t } = useTranslation('messaging')
   const card = msg.content_type === 'card' ? parseComposerCard(msg.content) : null
-  if (card?.type === 'app-install') return <AppInstallCardView card={card} message={msg} time={time} mobile={compact} readOnly={readOnly} />
-  if (card?.type === 'question') return <QuestionCardView card={card} chatId={msg.chat_id} messageId={msg.id} agentUserId={msg.sender_user_id ?? ''} time={star ? <span className="msg-card-time">{time}{star}</span> : time} mobile={compact} readOnly={readOnly} />
+  if (card?.type === 'app-install') return <AppInstallCardView card={card} message={msg} time={time} mobile={compact} />
+  if (card?.type === 'question') return <QuestionCardView card={card} chatId={msg.chat_id} messageId={msg.id} agentUserId={msg.sender_user_id ?? ''} time={star ? <span className="msg-card-time">{time}{star}</span> : time} mobile={compact} />
   if (card) return <ComposerCardView card={card} messageId={msg.id} isMine={msg.is_mine} isGroup={isGroup} chatId={msg.chat_id} senderName={senderName} time={time} star={star} memberProfiles={memberProfiles} onOpenTopic={compact && onOpenTopic && card.type === 'task' ? () => onOpenTopic(msg.id) : undefined} onOpenFile={onOpenFile} />
-  if (msg.content_type === 'widget') return readOnly ? <p>{parseWidgetMessage(msg.content)?.text ?? t('message.widget')}</p> : <WidgetBubble message={msg} />
+  if (msg.content_type === 'widget') return <WidgetBubble message={msg} />
   if (msg.content_type === 'attachment') {
     if (album) return <MessageAlbumBubble members={album} isMine={msg.is_mine} chatId={msg.chat_id} senderName={senderName} onOpenFile={onOpenFile} mention={mention} />
     const voice = parseVoiceAttachmentContent(msg.content)

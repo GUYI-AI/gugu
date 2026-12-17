@@ -121,7 +121,7 @@ async function forward(request: IncomingMessage, response: ServerResponse, token
     maxRequestBytes: 50 * 1024 * 1024,
     ...(target.priority ? { body: withPriorityTier } : {}),
     // A session's Auto mode reviewer on another of the user's connections (Anthropic wire only).
-    ...(protocol.data === 'anthropic-messages' ? { divert: reviewDivert(from.sessionId, path, url.search, reviewTarget) } : {}),
+    ...(protocol.data === 'anthropic-messages' ? reviewDivert(from.sessionId, path, url.search, reviewTarget) : {}),
     warn: () => {}, // The caller receives the transport failure without logging provider data.
   });
 }

@@ -224,14 +224,14 @@ export interface AppPlatform {
   subscribeNotificationClicks?: (listener: (click: { chatId: string | null }) => void) => () => void
   prepareAccountIdentityMigration?: (ownerId: string) => Promise<void>
   finishAccountIdentityMigration?: (ownerId: string) => Promise<void>
+  /**
+   * 主进程先定下这个账号登出(只在账号各跑自己的进程时有此口):记下登出、账号进程退场;定下之后窗口的登录镜像还没删掉的,
+   * 以 cleanupFailed 答回(要接着清),❌ 不当成没登出。定不下就抛错,账号照旧。
+   */
+  commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>
-  /**
-   * 本机刚把一条设备命令放回了 pending(失败条的「重试」)—— 告诉本机的设备 runtime 当场去取。
-   * 可选:只有带本机设备 runtime 的宿主(Electron)有这个口;网页与移动端没有可通知的对象。
-   */
-  notifyDeviceCommandsChanged?: () => void
   /** 渲染层建 / 改 / 删了定时任务:本机设备 runtime 当场重排(表上没有事件)。只有 Electron 有。 */
   notifyScheduledTasksChanged?: () => void
   /**

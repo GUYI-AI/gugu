@@ -65,6 +65,7 @@ describe('SSH links at desktop startup', () => {
         requireAuth: vi.fn(),
         deviceActionsRuntime: () => runtime,
         crossMachine: vi.fn(),
+        localAccountSocket: null,
       }
       installSshMachines(deps)
       await nextTurn()

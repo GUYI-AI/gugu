@@ -344,19 +344,6 @@ export class AgentAuthManager {
     return ok();
   }
 
-  resizeLogin(
-    providerId: string,
-    cols: number,
-    rows: number,
-    connectionId?: string
-  ): Result<void, AgentConfigAuthError> {
-    if (!this.hasProvider(providerId)) return err({ type: 'unknown-provider', providerId });
-    const session = this.currentLogin(authKey(providerId, connectionId));
-    if (!session?.pty) return noLogin(providerId);
-    session.pty.resize(cols, rows);
-    return ok();
-  }
-
   markUrlHandled(
     providerId: string,
     urlId: string,

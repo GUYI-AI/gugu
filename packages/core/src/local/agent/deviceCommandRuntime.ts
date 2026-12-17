@@ -953,8 +953,8 @@ export async function syncAgentRuntimeSessions(
 }
 
 /**
- * #5041 — 无人持有的 agent 的 deliver 终态。`disclosed` = 来源 chat 已落 system 披露(用户已看见),宿主不再叠通用失败条 /
- * Retry(Retry 只会把同一条再送回同一个「无人持有」)。消息文本保持 `Local agent not found for <id>`(日志与命令 error 列的既有形状)。
+ * #5041 — 无人持有的 agent 的 deliver 终态。`disclosed` = 来源 chat 已落 system 披露(用户已看见)。
+ * 消息文本保持 `Local agent not found for <id>`(日志与命令 error 列的既有形状)。
  */
 class UndeliverableAgentCommandError extends Error {
   readonly reason = 'undelivered' as const

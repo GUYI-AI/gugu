@@ -368,6 +368,7 @@ export function SubscriptionConnections({
     }
     setOpen(false)
     const codexDraft = agent.id === 'codex' && fresh
+    const remote = signInRemote(machine, host)
     const finished = () => {
       if (adoptWhenSignedIn && !codexDraft) adopt(connectionId)
       else action.mutate({ kind: 'refresh', id: connectionId }, {
@@ -382,16 +383,7 @@ export function SubscriptionConnections({
       providerName: agent.name,
       connectionId,
       step: { methodId: method.id },
-      ...(machine
-        ? {
-            remote: {
-              deviceId: machine,
-              deviceLabel: host.remote?.deviceLabel ?? '',
-              headless: true,
-              command: agent.id
-            }
-          }
-        : {}),
+      ...(remote ? { remote: { ...remote, headless: true, command: agent.id } } : {}),
       onSuccess: finished,
       onClose: codexDraft ? () => {
         void getAgentConfigRuntimeClient(machine).then(async client => {

@@ -1,3 +1,5 @@
+import { observer } from 'mobx-react-lite';
+import { MarketFeatured } from './market-featured';
 import { useMemo, type Ref } from 'react';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { localizedManifestText, MARKET_CATEGORIES, marketCategoryOf, type MarketCategory } from '@shared/extensions/catalog';
@@ -5,16 +7,16 @@ import { marketHome } from '@renderer/lib/apps/market-home';
 import type { MarketListItem } from '@shared/extensions/market';
 import type { ResourceContext } from '@shared/resource-actions';
 import type { MarketShelfFull } from '../market-replicas';
-import { MarketCard, MarketCategoryBar, MarketGrid, type MarketCategoryChoice } from './desktop-market-cards';
+import { MarketRow, MarketCategoryBar, MarketList, type MarketCategoryChoice } from './desktop-market-list';
 import { MarketAppIcon } from './market-app-icon';
-import { ShelfMoreSkeleton } from './app-skeletons';
+import { ShelfSkeleton } from './app-skeletons';
 
 type AppMarketFilter = 'all' | MarketCategory;
 /** The shelf as the page draws it: which search it is (`query`, '' = none) and whether the next page is on its way. */
 export type DesktopMarketShelf = Omit<MarketShelfFull, 'fetchedAt'> & { status: 'ready'; query: string; loadingMore: boolean };
 
-export function DesktopAppMarket({
-  shelf, scores, query, category, onCategoryChange, installedIds, onOpen, resourceOf, sentinelRef, stale, selectedId,
+export const DesktopAppMarket = observer(function DesktopAppMarket({
+  shelf, scores, query, category, onCategoryChange, statusOf, onOpen, resourceOf, sentinelRef, stale, selectedId,
 }: {
   shelf: DesktopMarketShelf;
   /** Installs per App, which puts the most installed first (market-home); null = unreadable. */
@@ -22,7 +24,8 @@ export function DesktopAppMarket({
   query: string;
   category: AppMarketFilter;
   onCategoryChange: (category: AppMarketFilter) => void;
-  installedIds?: ReadonlySet<string>;
+  /** What the row says beside its name (installed, update, …), or the install in progress in place of its subtitle. */
+  statusOf: (item: MarketListItem) => { status?: string; progress?: string };
   onOpen: (item: MarketListItem) => void;
   resourceOf: (id: string) => ResourceContext;
   sentinelRef: Ref<HTMLDivElement>;
@@ -51,19 +54,18 @@ export function DesktopAppMarket({
   const title = query ? translate('apps.searchResults') : activeCategory === 'all'
     ? translate('apps.allMarketApps') : categoryLabel(activeCategory);
 
-  const card = (item: MarketListItem) => {
+  const row = (item: MarketListItem) => {
     const id = item.manifest.id;
     const { name, subtitle } = localizedManifestText(item.manifest, locale);
+    const { status, progress } = statusOf(item);
     return (
-      <MarketCard
+      <MarketRow
         key={id}
         testId={`app-card-${id}`}
         name={name}
         icon={<MarketAppIcon name={name} iconUrl={item.cloud.iconUrl} />}
-        publisher={translate('apps.official')}
-        category={categoryLabel(marketCategoryOf(item.manifest))}
-        description={locale.startsWith('zh') ? subtitle.replace(/\bagents?\b/gi, '智能体') : subtitle}
-        installed={installedIds?.has(id)}
+        description={progress ?? (locale.startsWith('zh') ? subtitle.replace(/\bagents?\b/gi, '智能体') : subtitle)}
+        status={status}
         deprecated={Boolean(item.cloud.deprecated)}
         selected={id === selectedId}
         onOpen={() => onOpen(item)}
@@ -76,16 +78,19 @@ export function DesktopAppMarket({
     <>
       {/* No counts here: the market is read a page at a time, so this list cannot say how many a category holds. */}
       <MarketCategoryBar choices={choices} selected={activeCategory} onChange={onCategoryChange} testIdPrefix="apps-market-chip" />
+      {!selectedId && !query && activeCategory === 'all' && home && home.length > 0 && (
+        <MarketFeatured items={home} onOpen={onOpen} />
+      )}
       {visible.length > 0 ? (
-        <MarketGrid title={title} heading={!!query} stale={stale} testId={`apps-market-section-${query ? 'results' : activeCategory}`}>
-          {visible.map((item) => card(item))}
-        </MarketGrid>
+        <MarketList title={title} heading={!!query} stale={stale} testId={`apps-market-section-${query ? 'results' : activeCategory}`}>
+          {visible.map(row)}
+        </MarketList>
       ) : !shelf.hasMore ? (
         <div className="mk-empty">{query ? translate('apps.noMatch', { query }) : translate('apps.appMarketEmpty')}</div>
       ) : null}
       {shelf.hasMore && (
         <div className="mk-foot" ref={sentinelRef} data-testid="app-market-more">
-          {shelf.loadingMore ? <ShelfMoreSkeleton label={translate('apps.loading')} />
+          {shelf.loadingMore ? <ShelfSkeleton more label={translate('apps.loading')} />
             : translate('apps.marketShown', { shown: entries.length, total: shelf.total })}
         </div>
       )}
@@ -98,4 +103,4 @@ export function DesktopAppMarket({
       )}
     </>
   );
-}
+});

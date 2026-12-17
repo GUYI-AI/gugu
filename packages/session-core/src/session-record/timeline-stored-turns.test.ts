@@ -1,12 +1,13 @@
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
 import type { TranscriptTurn } from '../acp/models/turns/turn';
 import { RECENT_ACTION_MAX_ENTRIES } from '../acp/recent-actions';
-import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineSegment, TimelineTurnStore } from './index';
-import { createSessionTimeline, TurnFold } from './index';
+import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineTurnStore } from './index';
+import { memoryTurnStore } from './test-support';
+import { createSessionTimeline, readRecordImage, TurnFold } from './index';
 import { createCodexJsonlSource } from './sources/codex-jsonl';
 import { createGuguJournalSource } from './sources/gugu-journal';
 
@@ -20,8 +21,8 @@ afterEach(async () => {
   while (disposers.length > 0) await disposers.pop()?.();
 });
 
-/** Codex rollout lines for turns `from`…`to`, a minute apart, each a prompt, a command and a reply. */
-function turnLines(from: number, to: number): string {
+/** Codex rollout lines for turns `from`…`to`, a minute apart, each a prompt, a command and a reply (`output` long). */
+function turnLines(from: number, to: number, output = 0): string {
   const lines: string[] = [];
   for (let turn = from; turn < to; turn += 1) {
     const at = (second: number) => new Date(START + turn * 60_000 + second * 1000).toISOString();
@@ -30,7 +31,7 @@ function turnLines(from: number, to: number): string {
       line(0, 'event_msg', { type: 'task_started' }),
       line(1, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: `question ${turn}` }] }),
       line(2, 'response_item', { type: 'function_call', name: 'exec_command', call_id: `call-${turn}`, arguments: JSON.stringify({ cmd: `step ${turn}` }) }),
-      line(3, 'response_item', { type: 'function_call_output', call_id: `call-${turn}`, output: `output ${turn}` }),
+      line(3, 'response_item', { type: 'function_call_output', call_id: `call-${turn}`, output: output > 0 ? 'x'.repeat(output) : `output ${turn}` }),
       line(4, 'response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `answer ${turn}` }] }),
       line(5, 'event_msg', { type: 'task_complete' }),
     );
@@ -48,18 +49,7 @@ async function stage(turns: number): Promise<{ root: string; file: string }> {
   return { root, file };
 }
 
-function memoryStore(): TimelineTurnStore & { segments: Map<string, string> } {
-  const segments = new Map<string, string>();
-  return {
-    segments,
-    async write(generation, segment, data) { segments.set(`${generation}/${segment}`, JSON.stringify(data)); },
-    async read(generation, segment) {
-      const data = segments.get(`${generation}/${segment}`);
-      if (data === undefined) throw new Error(`no segment ${generation}/${segment}`);
-      return JSON.parse(data) as TimelineSegment;
-    },
-  };
-}
+const memoryStore = memoryTurnStore;
 
 /** Gugu's journal: whole turns the record does not hold, placed among the record's by when they started. */
 function journal(starts: readonly number[]): SessionRecordSource {
@@ -88,7 +78,7 @@ async function open(root: string, options: { store?: TimelineTurnStore; checkpoi
   return timeline;
 }
 
-/** As the fold thread does: read on from the checkpoint, hand over the next one, stop. */
+/** As the fold process does: read on from the checkpoint, hand over the next one, stop. */
 async function fold(root: string, store: TimelineTurnStore, checkpoint: FoldCheckpoint | null): Promise<FoldCheckpoint> {
   const timeline = await open(root, { store, checkpoint });
   const next = await timeline.archive!();
@@ -346,7 +336,7 @@ it('reads a journal turn back whole only as its segment is written: segments que
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let writes = 0;
-  const slow: TimelineTurnStore = { ...store, async write(generation, segment, data) { writes += 1; await gate; await store.write(generation, segment, data); } };
+  const slow: TimelineTurnStore = { ...store, async append(generation, segment, data) { writes += 1; await gate; await store.append(generation, segment, data); } };
   const opening = (await open(root, { store: slow, journal: counted }));
   await expect.poll(() => writes).toBe(1);
   await new Promise((resolve) => setTimeout(resolve, 100));
@@ -550,9 +540,9 @@ it('a store write rejected once is written again; one that keeps failing ends th
 
   const store = memoryStore();
   let rejected = 0;
-  const flaky: TimelineTurnStore = { ...store, async write(generation, segment, data) {
+  const flaky: TimelineTurnStore = { ...store, async append(generation, segment, data) {
     if (segment === 2 && rejected++ === 0) throw new Error('disk full');
-    await store.write(generation, segment, data);
+    await store.append(generation, segment, data);
   } };
   const once = await open(root, { store: flaky, journal: missing(journalRoot, () => null).source });
   expect(await allPages(once)).toEqual(expected);
@@ -562,7 +552,7 @@ it('a store write rejected once is written again; one that keeps failing ends th
   expect(await allPages(await open(root, { store, checkpoint, journal: missing(journalRoot, () => null).source }))).toEqual(expected);
 
   const errors: unknown[] = [];
-  const dead: TimelineTurnStore = { ...memoryStore(), async write() { throw new Error('disk gone'); } };
+  const dead: TimelineTurnStore = { ...memoryStore(), async append() { throw new Error('disk gone'); } };
   const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
   const failing = await createSessionTimeline(source(), {
     sessionId: 'long', newEpoch: () => 'e', turnStore: dead, journal: missing(journalRoot, () => null).source, onError: (error) => errors.push(error),
@@ -581,12 +571,37 @@ it('a store write rejected once is written again; one that keeps failing ends th
   expect(await failing.getSnapshot({ limit: 5000 })).toMatchObject({ hasOlder: false, olderLost: true });
 });
 
+// 12-17 mac1: a 0.96 GB codex record ran out of memory in its first read. Its settled turns left memory only as whole
+// segments (`TIMELINE_SEGMENT_TURNS`), so up to 63 long turns stayed held at once. They leave once what they were read
+// from passes a few MB, whole segment or not.
+it('while the record is first read, long settled turns leave memory by the size read, not only as whole segments', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'stored-turns-'));
+  disposers.push(() => rm(root, { recursive: true, force: true }));
+  const dayDir = join(root, '2026', '06', '18');
+  await mkdir(dayDir, { recursive: true });
+  await writeFile(join(dayDir, `rollout-2026-06-18T07-00-00-${THREAD_ID}.jsonl`), turnLines(0, 40, 1 << 20));
+  const drain = (TurnFold.prototype as unknown as { drain(): void }).drain;
+  let most = 0;
+  (TurnFold.prototype as unknown as { drain(): void }).drain = function (this: TurnFold) {
+    drain.call(this);
+    if ((this as unknown as { reading: boolean }).reading) most = Math.max(most, this.tail().length);
+  };
+  disposers.push(() => { (TurnFold.prototype as unknown as { drain(): void }).drain = drain; });
+  const timeline = await open(root, { store: memoryStore() });
+  const turns = await allPages(timeline);
+  expect(turns.map(({ id }) => id)).toHaveLength(40);
+  // 40 turns of 1 MB each, fewer than a segment: before, all 40 were held until the read ended.
+  expect(most).toBeGreaterThan(0);
+  expect(most).toBeLessThanOrEqual(8);
+});
+
 // A store that keeps failing must not leave the whole session in memory either: past `FAILED_STORE_TURNS` settled turns
 // the oldest are let go unwritten, and a reader reaching back is told that older turns are missing (`olderLost`).
 it('with the store failed, memory keeps the newest turns only, and a reader is told the older ones are missing', async () => {
-  const { root } = await stage(2000);
+  // About 5 MB: the record is read in 1 MB segments, and one read after the store failed ends inside a turn.
+  const { root } = await stage(5000);
   const expected = await allPages(await open(root, {}));
-  expect(expected).toHaveLength(2000);
+  expect(expected).toHaveLength(5000);
   const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
   // What memory holds after every drain (each batch a source sends), the first read included.
   const drain = (TurnFold.prototype as unknown as { drain(): void }).drain;
@@ -597,7 +612,7 @@ it('with the store failed, memory keeps the newest turns only, and a reader is t
   };
   disposers.push(() => { (TurnFold.prototype as unknown as { drain(): void }).drain = drain; });
   const timeline = await createSessionTimeline(source(), {
-    sessionId: 'long', newEpoch: () => 'e', turnStore: { ...memoryStore(), async write() { throw new Error('disk gone'); } },
+    sessionId: 'long', newEpoch: () => 'e', turnStore: { ...memoryStore(), async append() { throw new Error('disk gone'); } },
     onError: () => {}, reopen: () => ({ source: source(), journal: null }),
   });
   disposers.push(() => timeline.dispose());
@@ -607,8 +622,10 @@ it('with the store failed, memory keeps the newest turns only, and a reader is t
   // Every turn has settled (the record's last ended): memory holds exactly `FAILED_STORE_TURNS` of them. While the record
   // was read, never more than those and the record's turn in progress.
   expect(fold.tail()).toHaveLength(512);
+  // Once a segment ends inside a turn, the batches after it end inside turns too: the drains after them see the turn in
+  // progress, held beside them.
   expect(most).toBe(512 + 1);
-  expect(fold.lostCount).toBe(2000 - 512);
+  expect(fold.lostCount).toBe(5000 - 512);
 
   // The newest page says more is above; reaching back as far as memory goes says the rest is missing, not absent.
   const snapshot = await timeline.getSnapshot();
@@ -630,8 +647,8 @@ it('a read waiting on queued segments when the store fails ends with the turns h
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let failing = false;
-  const flaky: TimelineTurnStore = { ...store, async write(generation, segment, data) {
-    if (!failing) return store.write(generation, segment, data);
+  const flaky: TimelineTurnStore = { ...store, async append(generation, segment, data) {
+    if (!failing) return store.append(generation, segment, data);
     await gate;
     throw new Error('disk gone');
   } };
@@ -690,7 +707,7 @@ for (const how of ['healthy', 'failed'] as const) {
     };
     disposers.push(() => { (TurnFold.prototype as unknown as { drain(): void }).drain = drain; });
     const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
-    const store = how === 'healthy' ? memoryStore() : { ...memoryStore(), async write() { throw new Error('disk gone'); } };
+    const store = how === 'healthy' ? memoryStore() : { ...memoryStore(), async append() { throw new Error('disk gone'); } };
     const timeline = await createSessionTimeline(source(), {
       sessionId: 'long', newEpoch: () => 'e', now, turnStore: store, onError: () => {}, reopen: () => ({ source: source(), journal: null }),
     });
@@ -729,4 +746,125 @@ it('rereads the journal prefix when a first-pass record rewind discards the gene
   const expected = await allPages(await open(root, { journal: notes() }));
   expect(turns).toEqual(expected);
   expect(turns.filter(t => t.id.startsWith('note-'))).toHaveLength(91);
+});
+
+// 12-16: every fold kept open held its tail's journal turns read back with their pictures (a 70 MB line held per fold),
+// and seven or eight open folds ran the fold thread out of heap.
+it('a journal turn of the tail is held without its pictures, read or written while open, its pictures read from the journal where they are, checkpointed or not', async () => {
+  const { root } = await stage(2);
+  const journalRoot = await mkdtemp(join(tmpdir(), 'tail-pictures-'));
+  disposers.push(() => rm(journalRoot, { recursive: true, force: true }));
+  const data = Buffer.alloc(300_000, 7).toString('base64');
+  const startedAt = START + 5 * 60_000;
+  const item = { kind: 'mcp-tool-call', id: 'shot:tool:0', seq: 1, toolCallId: 'call-shot', title: 'screenshot', tool: 'screenshot', status: 'completed',
+    images: [{ mimeType: 'image/png', data }] };
+  await writeFile(join(journalRoot, 'S.jsonl'), JSON.stringify({ id: 'shot', at: startedAt, turn: { id: 'shot', seq: 0, initiator: 'agent', startedAt,
+    endedAt: startedAt + 1000, outcome: { kind: 'done' }, items: [{ kind: 'message', id: 'shot:message:ask', seq: 0, role: 'user', text: 'look' }, item] } }) + '\n');
+  const store = memoryStore();
+  const opened = async (checkpoint?: FoldCheckpoint) => {
+    const record = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+    const journal = () => createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+    const timeline = await createSessionTimeline(record(), { sessionId: 'pictures', newEpoch: () => 'e', turnStore: store, readRecordImage,
+      reopen: () => ({ source: record(), journal: journal() }), journal: journal(), ...(checkpoint ? { checkpoint } : {}) });
+    disposers.push(() => timeline.dispose());
+    return timeline;
+  };
+  const held = (timeline: SessionTimeline) => JSON.stringify((timeline as unknown as { feed: { journal: unknown[] } }).feed.journal);
+
+  const first = await opened();
+  expect(held(first)).not.toContain(data);
+  const shown = (await first.getSnapshot()).turns.find((turn) => turn.id === 'shot')!.items.find((one) => one.id === item.id);
+  expect(shown).toMatchObject({ imageRefs: [{ mimeType: 'image/png', chars: data.length }] });
+  expect(await first.readToolImage!(item.id, 0)).toEqual({ mimeType: 'image/png', data });
+  // A turn written while the fold is open is held the same way.
+  const later = Buffer.alloc(300_000, 9).toString('base64');
+  const laterAt = startedAt + 60_000;
+  await appendFile(join(journalRoot, 'S.jsonl'), JSON.stringify({ id: 'later', at: laterAt, turn: { id: 'later', seq: 0, initiator: 'agent',
+    startedAt: laterAt, endedAt: laterAt + 1000, outcome: { kind: 'done' }, items: [{ ...item, id: 'later:tool:0', toolCallId: 'call-later',
+      images: [{ mimeType: 'image/png', data: later }] }] } }) + '\n');
+  await first.catchUp();
+  expect((await first.getSnapshot()).turns.map((turn) => turn.id)).toContain('later');
+  expect(held(first)).not.toContain(later);
+  expect(await first.readToolImage!('later:tool:0', 0)).toEqual({ mimeType: 'image/png', data: later });
+  const checkpoint = (await first.archive!())!;
+  expect(JSON.stringify(checkpoint)).not.toContain(data);
+  expect(JSON.stringify(checkpoint)).not.toContain(later);
+  first.dispose();
+
+  const again = await opened(checkpoint);
+  expect(held(again)).not.toContain(data);
+  expect(await again.readToolImage!(item.id, 0)).toEqual({ mimeType: 'image/png', data });
+  expect(await again.readToolImage!('later:tool:0', 0)).toEqual({ mimeType: 'image/png', data: later });
+});
+
+/**
+ * A session of a journal holding one picture and a record, read from files that a test may replace or move: two turns
+ * settled (stored), or one just begun after the journal turn, which it has not gone past (nothing stored).
+ */
+async function picturedSession(record: 'settled' | 'running' = 'settled') {
+  const { root, file } = await stage(2);
+  const lines = record === 'settled' ? turnLines(0, 2) : turnLines(9, 10).split('\n').slice(0, 1).join('\n') + '\n';
+  await writeFile(file, lines);
+  const journalRoot = await mkdtemp(join(tmpdir(), 'journal-pictures-'));
+  disposers.push(() => rm(journalRoot, { recursive: true, force: true }));
+  const data = Buffer.alloc(200_000, 5).toString('base64');
+  const startedAt = START + 5 * 60_000;
+  const itemId = 'shot:tool:0';
+  await writeFile(join(journalRoot, 'S.jsonl'), JSON.stringify({ id: 'shot', at: startedAt, turn: { id: 'shot', seq: 0, initiator: 'agent', startedAt,
+    endedAt: startedAt + 1000, outcome: { kind: 'done' }, items: [{ kind: 'mcp-tool-call', id: itemId, seq: 0, toolCallId: 'call-shot', title: 'screenshot',
+      tool: 'screenshot', status: 'completed', images: [{ mimeType: 'image/png', data }] }] } }) + '\n');
+  const store = memoryStore();
+  const opened = async (journalAt: string, checkpoint?: FoldCheckpoint) => {
+    const record = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+    const journal = () => createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalAt] });
+    const timeline = await createSessionTimeline(record(), { sessionId: 'pictures', newEpoch: () => 'e', turnStore: store, readRecordImage,
+      reopen: () => ({ source: record(), journal: journal() }), journal: journal(), ...(checkpoint ? { checkpoint } : {}) });
+    disposers.push(() => timeline.dispose());
+    return timeline;
+  };
+  /** The record written again as a new file over the old one: the record alone is read again. */
+  const replaceRecord = async () => {
+    await writeFile(`${file}.next`, lines);
+    await rename(`${file}.next`, file);
+  };
+  /** Read to now, and read again as far if the record was replaced. */
+  const settled = async (timeline: SessionTimeline) => {
+    await timeline.catchUp();
+    const feed = (timeline as unknown as { feed: { restarting: Promise<void> | null; reading: boolean; stored: { count: number } } }).feed;
+    // A record replaced with none stored is read again beside the journal (`reset`), turns stored fold both again.
+    while (feed.restarting || feed.reading) await (feed.restarting ?? new Promise((resolve) => setTimeout(resolve, 5)));
+    return feed.stored.count;
+  };
+  return { journalRoot, data, itemId, opened, replaceRecord, settled };
+}
+
+// Review of #5811: the record read again dropped the journal's picture places with the record's.
+it.each(['settled', 'running'] as const)('a journal picture is read from the journal after the record (%s) alone is read again, while open or between a checkpoint and a reopen', async (record) => {
+  const session = await picturedSession(record);
+  const picture = { mimeType: 'image/png', data: session.data };
+  const open = await session.opened(session.journalRoot);
+  await session.replaceRecord();
+  expect(await session.settled(open)).toBe(record === 'settled' ? 2 : 0);
+  expect(await open.readToolImage!(session.itemId, 0)).toEqual(picture);
+  const checkpoint = (await open.archive!())!;
+  open.dispose();
+  expect(await (await session.opened(session.journalRoot, checkpoint)).readToolImage!(session.itemId, 0)).toEqual(picture);
+
+  await session.replaceRecord();
+  const reopened = await session.opened(session.journalRoot, checkpoint);
+  expect(await reopened.readToolImage!(session.itemId, 0)).toEqual(picture);
+  expect(await (await session.opened(session.journalRoot, (await reopened.archive!())!)).readToolImage!(session.itemId, 0)).toEqual(picture);
+});
+
+// Review of #5811: a checkpoint named the journal file its pictures were in, and the journal resumed from another place.
+it('a journal picture is read from the journal where it is now, moved since the checkpoint', async () => {
+  const session = await picturedSession();
+  const first = await session.opened(session.journalRoot);
+  const checkpoint = (await first.archive!())!;
+  first.dispose();
+  const movedRoot = await mkdtemp(join(tmpdir(), 'journal-moved-'));
+  disposers.push(() => rm(movedRoot, { recursive: true, force: true }));
+  await rename(join(session.journalRoot, 'S.jsonl'), join(movedRoot, 'S.jsonl'));
+  const moved = await session.opened(movedRoot, checkpoint);
+  expect(await moved.readToolImage!(session.itemId, 0)).toEqual({ mimeType: 'image/png', data: session.data });
 });

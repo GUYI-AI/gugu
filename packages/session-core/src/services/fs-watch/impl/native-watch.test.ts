@@ -74,9 +74,8 @@ describe('NativeWatch', () => {
     const onError = vi.fn();
     const watch = await openWatch(resync, onError);
 
-    // 传输层不再按平台挑 backend：darwin 走 fsevents-transport（默认传输,见 defaultSubscribeFn）,
-    // 其余平台走 @parcel/watcher 的默认后端 —— 两边都只需要 ignore。
-    expect(subscribe).toHaveBeenCalledWith(root, expect.any(Function), { ignore: [] });
+    expect(subscribe).toHaveBeenCalledWith(root, expect.any(Function),
+      process.platform === 'linux' ? { ignore: [], backend: 'inotify' } : { ignore: [] });
 
     const dropped = new Error(
       'Events were dropped by the FSEvents client. File system must be re-scanned.'

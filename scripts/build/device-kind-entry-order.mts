@@ -1,6 +1,6 @@
 /**
  * @@@device-kind - A built desktop entry declares its device kind before it loads any of its own chunks: the main process
- * reads the kind while it loads (apps/desktop/electron/device-kind.ts). Source order is not enough, a bundler evaluates a
+ * reads the kind while it loads (apps/desktop/shared/device-kind.ts). Source order is not enough, a bundler evaluates a
  * statically imported shared chunk before the entry's own lines, so this reads the built file.
  */
 export const DESKTOP_DECLARATION = 'process.env.GUGU_DEVICE_KIND = "desktop"'

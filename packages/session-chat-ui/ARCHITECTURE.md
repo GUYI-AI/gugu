@@ -4,19 +4,20 @@
 renderer built on **SolidJS**. It is designed to render very long, continuously
 streaming AI conversations (10k+ rows) at 60fps without layout thrash.
 
-It achieves this by separating three concerns that most chat UIs entangle:
+The renderer splits transcript items into [render units](#5-render-units).
+A single message may yield several units. The virtualizer tracks heights by
+unit index and the renderer preserves identity by unit ID.
 
-1. **Measurement** — computing the exact pixel height/geometry of every row in
-   pure JavaScript _before_ touching the DOM (using [`pretext`](#3-pretext--off-dom-text-measurement) for text shaping).
-2. **Virtualization** — only mounting the handful of rows currently on screen,
-   using a [Fenwick tree](#4-the-fenwick-tree-virtualizer) for O(log n) scroll math.
-3. **Projection** — rendering each visible row by walking a precomputed
-   [layout tree](#5-the-measurecomposeproject-rendering-pipeline) and applying
-   geometry via inline styles (no CSS-driven reflow).
+1. **Measurement** supplies a height estimate and then the measured height.
+   Text can use [pretext](#3-pretext--off-dom-text-measurement). HTML blocks
+   use an offscreen DOM measurement.
+2. **Virtualization** uses a [Fenwick tree](#4-the-fenwick-tree-virtualizer)
+   for offsets and height updates.
+3. **Rendering** mounts the selected units with a buffer around the viewport
+   and places each unit at its computed offset.
 
-The result is a renderer where adding a token to a streaming message, or
-scrolling through thousands of rows, costs `O(log n)` rather than `O(n)`, and
-where the browser never re-flows content it has already laid out.
+The logarithmic cost of an offset lookup does not bound the cost of parsing,
+measuring or rendering the contents of a changed message.
 
 ---
 
@@ -26,7 +27,7 @@ where the browser never re-flows content it has already laid out.
 - [2. SolidJS — the reactive substrate](#2-solidjs--the-reactive-substrate)
 - [3. pretext — off-DOM text measurement](#3-pretext--off-dom-text-measurement)
 - [4. The Fenwick tree virtualizer](#4-the-fenwick-tree-virtualizer)
-- [5. The measure/compose/project rendering pipeline](#5-the-measurecomposeproject-rendering-pipeline)
+- [5. Render units](#5-render-units)
 - [6. The data model & transcript store](#6-the-data-model--transcript-store)
 - [7. End-to-end flow: a streaming token](#7-end-to-end-flow-a-streaming-token)
 - [8. Scroll virtualization in motion](#8-scroll-virtualization-in-motion)
@@ -62,16 +63,16 @@ flowchart TD
   State --> View
 
   subgraph Engine["ChatRoot (Solid root, owned by ChatView)"]
-    Transcript["transcript signals"] --> CountEffect["count-sync effect<br/>virt.setCount(estimate)"]
-    CountEffect --> Virt["Virtualizer<br/>(Fenwick tree)"]
-    Scroll["scroll / resize signals"] --> VisRange["visibleRange memo"]
-    Virt --> VisRange
-    VisRange --> For["For each visible index"]
-    For --> Row["Row"]
-    Row -->|measure| Measure["ComponentDef.measure()"]
-    Measure -->|"Measured tree"| Project["Project (tree walker)"]
-    Measure -->|"exact height"| Virt
-    Project --> DOM["Positioned DOM"]
+    Transcript["transcript signals"] --> Segment["SEGMENTERS"]
+    Segment --> Units["committed + active units"]
+    Units --> Virt["Virtualizer"]
+    Scroll["scroll and resize"] --> Range["overscan range"]
+    Virt --> Range
+    Range --> Rows["UnitRow by stable ID"]
+    Rows --> Measure["UnitDef.measure"]
+    Measure -->|height and leading gap| Virt
+    Rows --> Render["UnitDef.Render"]
+    Render --> DOM["Positioned DOM"]
     Slot["Composer slot<br/>(sticky bottom)"] -->|ResizeObserver| PadBottom["padBottom signal"]
   end
 
@@ -86,10 +87,10 @@ flowchart TD
   Measure -.reads.-> Theme
 ```
 
-The key architectural inversion: **layout is computed first, in JS, and the DOM
-is a pure projection of that layout.** The browser is never asked to measure or
-wrap text — `pretext` does that off-DOM, and every element is positioned with an
-explicit `top`/`left`/`height`.
+A unit definition owns both measurement and rendering. When its measured
+height changes, the virtualizer updates offsets for the units below it.
+See [HTML measurement](#markdown-text-the-shared-dialect-measured-in-the-dom)
+for the browser layout path.
 
 ### State-view separation
 
@@ -114,7 +115,7 @@ surfaces the error; `forceReconcile()` re-arms the loop on attach and model swap
 
 | Cache type | Owner | Key | Lifetime |
 | --- | --- | --- | --- |
-| `SharedCaches` | `ChatContext` | Content hash | Process-long |
+| `SharedCaches` | `ChatContext` | Content | Context lifetime |
 | `ParseCaches` | `ChatState` | messageId | Conversation lifetime |
 
 `SharedCaches` are safe to share across conversations because they are keyed by
@@ -139,21 +140,20 @@ afterward, only the individual reactive computations (`createMemo`,
 | --- | --- | --- |
 | `createSignal` | `ChatRoot` (`scrollTop`, `viewHeight`, `totalHeight`, `containerWidth`) | Scalar reactive state driving the visible range. |
 | `createStore` | `state/transcript.ts` | Fine-grained nested reactivity: mutating one item's `text` only notifies readers of that path. |
-| `createMemo` | `ChatRoot` (`visibleRange`, `visibleIndexes`), `Row` (`layout`) | Cached derived values; recompute only when dependencies change. |
-| `createEffect` | `Row` (height bridge), `ChatRoot` (count-sync, width flush) | Side effects synchronizing JS state into the virtualizer / DOM. |
+| `createMemo` | `ChatRoot` and `UnitRow` | Derive the active unit and visible IDs |
+| `createEffect` | `UnitRow` and `ChatRoot` | Synchronize measurements and viewport state |
 | `createContext` / `useContext` | `ThemeContext`, `CachesContext`, `CommandsContext` | Dependency injection without prop drilling. |
 | `createRoot` | `createChatState`, `createChatContext` | Owner-scoped reactive roots; `dispose()` cleans up all signals and effects. |
-| `<For>` | `ChatRoot` (visible rows), `Project` (placed children) | Keyed list rendering — reuses DOM nodes by key. |
-| `<Switch>/<Match>` | `Project` | Dispatch a layout node to the right sub-renderer by `layout.kind`. |
+| `mapArray` | `OrderedRows` in `ChatRoot` | Preserve mounted rows by unit ID |
 
 ### The "Lane A / Lane B" state split
 
 A core discipline (documented in `src/core/define.ts`) divides state into two lanes:
 
-- **Lane A — layout-affecting state.** Only `width`, `theme.version`, and
-  resolved `expanded` state may flow into `measure()`/`estimate()`. These are the
-  _only_ inputs allowed in the memo fingerprint and the _only_ things that can
-  trigger `virt.setSize`.
+- **Lane A — layout-affecting state.** Width, collapse state, the expanded
+  message ID and font measurement epoch can all affect height. See
+  [the measurement context](src/components/engine/UnitRow.tsx) for the inputs
+  available to each unit.
 - **Lane B — presentational/ephemeral state.** Copy-button "copied" flags, hover,
   shimmer, timer ticks — these live as local signals inside `Render` components
   and **never** enter measurement.
@@ -165,8 +165,8 @@ invalidate a height and cause a scroll jump.
 flowchart LR
   subgraph LaneA["Lane A — affects height"]
     W[width] --> Measure
-    TV[theme.version] --> Measure
-    EX["expanded(id)"] --> Measure
+    TV[measureEpoch] --> Measure
+    EX["collapse state and expandedId"] --> Measure
     Measure["measure() / estimate()"] --> Fingerprint["memo fingerprint"]
     Fingerprint --> Virt["virt.setSize"]
   end
@@ -197,10 +197,10 @@ The rendered DOM must reproduce the measurement _exactly_. This is enforced by:
 
 - **Font shorthands** in `FontConfig` (`src/core/config.ts`) that exactly
   match the CSS `font` applied to each measured variant (body/code/…).
-- **Browser contract tests** (`*.contract.test.tsx`) that mount the real
-  component and assert `def.measure(...).height` against the rendered box. A
-  BlockFrame is given its height, so for markdown text the box compared is the
-  run element inside it.
+- **Browser contract tests** (`*.contract.test.tsx`) mount the real component
+  and compare measured and rendered heights. For a fixed-height frame, inspect
+  the content inside the frame as well. Otherwise the test can pass while the
+  contents overflow.
 
 ### Markdown text: the shared dialect, measured in the DOM
 
@@ -283,114 +283,46 @@ delta to `scrollTop` so the content the user is looking at doesn't jump.
 
 ---
 
-## 5. The measure/compose/project rendering pipeline
+## 5. Render units
 
-Every row kind (message, thinking, diff, tool, file-op, execute) and every block
-tier (html, code, math, mermaid) is described by a **`ComponentDef`** (`src/core/define.ts`):
+[Unit definitions](src/core/units.ts) separate the item's meaning from the
+individual rows the user sees. A short item can occupy one row. Longer items
+can yield several independently measured rows. This keeps scrolling and
+mounting costs tied to the visible part of a large item.
 
-```ts
-type ComponentDef<TNode, L> = {
-  kind: string;
-  padY?: number;
-  collapse?: CollapseDecl;
-  estimate(node, ctx: MeasureCtx): number;          // O(1) heuristic
-  measure(node, ctx: MeasureCtx): Measured<L>;       // exact geometry
-  Render: Component<{ item; layout: Measured<L>; ctx }>;
-};
-```
+### From a transcript item to a visible unit
 
-All defs are gathered in a single `REGISTRY` (`src/components/registry.ts`) keyed
-by node kind. `Row.tsx` dispatches through it; composite rows dispatch their
-block children through the same map.
+[Two registries](src/components/engine/unit-registry.ts) answer different questions.
 
-### Step 1 — `estimate`: cheap height for every row
+| Lookup | Key | Result |
+| ---| ---| ---|
+| `SEGMENTERS` | transcript item kind | A segmenter that chooses the units to display |
+| `UNIT_REGISTRY` | unit kind | The definition that estimates, measures and renders that unit |
 
-When the item count changes, `ChatRoot` seeds the virtualizer with an `O(1)`
-character-count heuristic for **every** row (visible or not). This gives a
-plausible total canvas height instantly without measuring off-screen content.
+The [flattening code](src/state/flatten.ts) combines committed and active
+turns into a single indexed view. It preserves stable unit IDs across changes.
+The segmenter can group several units from the same item. An empty group
+contributes no rows.
 
-### Step 2 — `measure`: exact geometry for visible rows only
+### Measuring a unit
 
-`measure` runs only for rows in the visible range. It returns a `Measured<L>`:
+1. Seed the virtualizer with estimated heights. Estimates allow the user to
+   scroll before every unit has been measured.
+2. On mount, [UnitRow](src/components/engine/UnitRow.tsx) resolves the unit's
+   definition. The definition's `measure` returns a **number** for content height.
+   Individual blocks may use richer layout data internally.
+3. Reserve the height once. `unitReservedHeight` includes the leading gap
+   computed during flattening. Adjacent units share one seam and the lower
+   unit owns that gap.
+4. Render through the unit's `Render` component using the same inputs.
+   When the height changes, the row and the
+   [tween registry](src/components/engine/tween-registry.ts) coordinate
+   updates to the virtualizer. A collapse can have a new target height while
+   the visible height is still changing.
 
-```ts
-type Measured<L> = { height: number; width: number; layout: L };
-```
-
-Rather than each def hand-rolling its geometry, layout is assembled from **pure
-combinators** in `src/core/compose.ts`. Each returns a `Measured` whose
-`layout.kind` discriminates its payload:
-
-| Combinator | Builds |
-| --- | --- |
-| `stack(children, {padY, gap})` | vertical sequence; accumulates child heights |
-| `pad(child, {padX, padY, border})` | uniform padding + border |
-| `bubble(child, {padX, variantClass, width})` | hug-width user message bubble |
-| `collapsible({headerH, headerSlot, expanded, body})` | header + optional body |
-| `scrollWindow(child, maxH, {overlay, autoScrollBottom})` | clip tall content to a viewport |
-| `slot(name, height)` | named placeholder for non-generic chrome (headers/footers) |
-
-> **Width flows down, height flows up.** Callers narrow the width budget before
-> calling `measure`; combinators sum child heights upward. This is the
-> single invariant that keeps the whole tree consistent.
-
-For example, an assistant message's `measure` produces:
-
-```mermaid
-flowchart TD
-  msg["messageDef.measure()"] --> stack["stack"]
-  stack --> bs["layoutBlockStack(blocks)"]
-  stack --> footer["slot('message:footer')"]
-  bs --> p1["html leaf"]
-  bs --> c1["code leaf"]
-  bs --> p2["html leaf"]
-```
-
-### Step 3 — `Project`: render the tree
-
-`src/components/Project.tsx` is a generic tree-walker. Given the `Measured` tree,
-it recurses by `layout.kind` through a Solid `<Switch>`:
-
-- **Combinator nodes** (stack/pad/bubble/collapsible/window) → positioned `<div>`s
-  with explicit geometry, recursing into children.
-- **Slot nodes** → resolved from the `slots` map the Render shell supplies
-  (this is how non-generic chrome like a diff header or message footer is injected
-  into the otherwise-generic walk).
-- **Block leaves** (html/code/math/mermaid) → `renderBlockLeaf`, which uses the
-  `raw` back-reference on each leaf to construct the block's view without a
-  second lookup.
-
-So a `Render` component is a thin shell: it sets the row height, supplies slots,
-and delegates the entire body to `<Project>`.
-
-```mermaid
-flowchart TD
-  Render["ComponentDef.Render (shell)"] --> Project["Project(node, slots)"]
-  Project -->|"kind === 'stack'"| PStack["ProjectStack"]
-  Project -->|"kind === 'collapsible'"| PColl["ProjectCollapsible"]
-  Project -->|"kind === 'window'"| PWin["ProjectWindow (auto-scroll)"]
-  Project -->|"kind === 'slot'"| Slots["slots[name] → header/footer chrome"]
-  Project -->|"block leaf"| Leaf["renderBlockLeaf → Html / Code / Math / Mermaid"]
-  PStack --> Project
-  PColl --> Project
-  PWin --> Project
-```
-
-### The height bridge (`Row.tsx`)
-
-`Row` ties measurement to the virtualizer:
-
-```ts
-const layout = createMemo(() => cachedMeasure(item, isActiveTurn, measureCtx()));
-const reserved = () => layout().height + 2 * padY();
-createEffect(() => {
-  const delta = virt.setSize(index, reserved());
-  if (delta !== 0) onHeightChanged(index, delta);
-});
-```
-
-When measurement yields a new height, the effect writes it into the Fenwick tree
-and triggers scroll-anchor correction if needed — closing the loop.
+For an example, [message.def.tsx](src/components/rows/message/message.def.tsx)
+pairs the message's measurement with its rendering. Compare its use of message
+content and theme variables on both paths before changing padding or text size.
 
 ---
 
@@ -415,10 +347,10 @@ flowchart LR
   Path --> Solid["Solid notifies only<br/>readers of that path"]
 ```
 
-The two-tier split is a **performance boundary**: committed items are stable
-object references, which lets the identity-based memo (`nodeMemo`, a `WeakMap`
-keyed by the item object) skip re-measuring them entirely. Only `activeTurn` rows
-— the ones actually changing — bypass that cache and re-measure each tick.
+[Committed groups](src/state/committed-groups.ts) can retain their units while
+the active turn changes. Flattening the two tiers separately allows the
+renderer to preserve unchanged active rows as well. A width or theme change
+can still invalidate an earlier measurement.
 
 Collapse flags are owned by `ChatView` as view state (a `createStore` keyed by
 item id). They survive within a view's lifetime and can be snapshotted via
@@ -428,348 +360,130 @@ item id). They survive within a view's lifetime and can be snapshotted via
 
 ## 7. End-to-end flow: a streaming token
 
-This sequence shows what happens when the host appends one token to a streaming
-assistant message — the hot path that must stay cheap.
+A streaming update first changes the active transcript. The same unit ID
+can now refer to new data, so reusing a mounted row must not freeze its contents.
 
 ```mermaid
 sequenceDiagram
-  participant Host
-  participant Store as Transcript store
+  participant Store as Transcript
   participant Root as ChatRoot
-  participant Row
-  participant Def as messageDef
-  participant Pretext
+  participant Units as Flattening
+  participant Row as UnitRow
   participant Virt as Virtualizer
-  participant DOM
-
-  Host->>Store: dispatch(message_chunk)
-  Store->>Store: activeTurn item.text += chunk (path-set)
-  Store-->>Row: reactive: item.text changed
-  Row->>Def: measure(item, ctx)  (activeTurn → bypass nodeMemo)
-  Def->>Def: parseBlocks(id, text) (cached; reuses old Block refs)
-  Def->>Pretext: prepareRichInline(last block only)
-  Note over Def,Pretext: earlier blocks hit blockMemo (WeakMap by Block identity)
-  Pretext-->>Def: line geometry
-  Def-->>Row: Measured tree (new height)
-  Row->>Virt: setSize(index, height) → delta
-  alt row above viewport
-    Virt-->>Root: onHeightChanged → adjust scrollTop
-  end
-  Row->>DOM: Project walks tree → positioned spans
-  alt stuck to bottom
-    Root->>DOM: scroll to bottom
-  end
+  Store->>Root: Active turn changes
+  Root->>Units: Segment the updated content
+  Units-->>Root: Updated unit view
+  Root->>Row: Resolve visible unit by ID
+  Row->>Row: Measure and render with its definition
+  Row->>Virt: Report reserved height
+  Virt-->>Root: Updated offsets
 ```
 
-The reason this is cheap despite firing on every token:
-
-- **`parseBlocks`** reuses Block object references for unchanged content, so only
-  the last (growing) block is new.
-- **`blockMemo`** (a `WeakMap` keyed by Block identity) means every earlier block
-  is a measurement cache hit; only the last block is laid out again.
-- **`setSize`** is `O(log n)` regardless of transcript length.
+When a unit's height changes above the viewport, preserve the scroll anchor.
+When the reader is following the end, keep the latest content in view. The
+[committed row tests](src/committed-row-reuse.test.ts) exercise reuse while
+the transcript changes.
 
 ---
 
 ## 8. Scroll virtualization in motion
 
-When the user scrolls, only signals change — no data is touched.
+[Viewport geometry](src/chat-root/chat-root-geometry.ts) computes an
+overscanned range. At rest the buffer is symmetric. During a scroll there
+is more room ahead of travel than behind. The same module decides which
+mounted rows to retain.
 
 ```mermaid
 sequenceDiagram
-  participant User
-  participant Scroll as scroll listener (rAF)
+  participant Reader
   participant Root as ChatRoot
   participant Virt as Virtualizer
-  participant For as For (visible rows)
-  participant Row
-
-  User->>Scroll: scroll event
-  Scroll->>Root: setScrollTop / setScrollVelocity (rAF-batched)
-  Root->>Virt: range(scrollTop, viewH, before, after)
-  Note over Root,Virt: direction-aware overscan<br/>(more buffer ahead of travel)
-  Virt-->>Root: { start, end } (binary lift, O(log n))
-  Root->>For: visibleIndexes memo updates
-  For->>Row: mount entering rows / unmount leaving rows
-  Row->>Row: measure on first appearance
-  Row->>Virt: setSize (estimate → exact); settle scroll
+  participant Row as UnitRow
+  Reader->>Root: Scroll
+  Root->>Virt: Query visible range
+  Virt-->>Root: Start and end indexes
+  Root->>Root: Compute buffered unit IDs
+  Root->>Row: Mount entering units and retain stable IDs
+  Row->>Virt: Update estimated height after measurement
 ```
 
-Key details:
-
-- The scroll handler is **rAF-batched** and writes only signals; the visible
-  range is a `createMemo` so it recomputes only when `scrollTop`/`velocity`/
-  `totalHeight` change.
-- **Direction-aware overscan**: a larger leading buffer in the direction of
-  travel (`OVERSCAN_LEADING = 12`) and a small trailing one (`OVERSCAN_TRAILING = 3`)
-  pre-mount rows just before they enter, avoiding blank flashes.
-- Rows are positioned with `transform: translateY(top)` against an absolutely
-  sized canvas (`totalHeight + padTop + padBottom`), and carry
-  `contain: layout paint style` to isolate their reflow.
+Scroll position changes the mounted set. It does not change the transcript.
+A row's index can change after an insertion, so look up the current index
+before reporting its height.
 
 ---
 
 ## 9. Caching strategy
 
-Caching is layered, and **all mutable data caches are per-instance** (owned by a
-`ChatCaches` bundle created in `ChatRoot`, `src/core/caches.ts`) so two mounted
-chats never share state and teardown is a single `caches.clear()`.
+See [the cache split](#cache-split) for ownership. [ChatCaches](src/core/caches.ts)
+combines shared and conversation-specific caches for measurement and rendering.
 
-```mermaid
-flowchart TD
-  subgraph PerInstance["ChatCaches (per ChatRoot)"]
-    PB["parseBlocks — markdown→Block[] by id"]
-    HL["highlight — Shiki tokens (LRU 200)"]
-    DF["computeDiff — Myers rows (LRU 100)"]
-  end
-
-  subgraph Identity["Identity memos (WeakMap, GC'd)"]
-    NM["nodeMemo — by ChatItem (Row.tsx)"]
-    BM["blockMemo — by Block (block-stack.ts)"]
-  end
-
-  subgraph Global["Shared global (stateless / immutable)"]
-    Engine["Shiki highlighter engine"]
-    Consts["fonts, lang tables, metrics"]
-  end
-
-  Measure["measure path"] -->|ctx.caches| PerInstance
-  Render["render leaves (Code, Diff)"] -->|useCaches()| PerInstance
-  Row --> NM
-  BlockStack["layoutBlockStack"] --> BM
-  PerInstance -.token engine.-> Engine
-```
-
-| Layer | Key | Bound | Reach |
-| --- | --- | --- | --- |
-| `nodeMemo` | `ChatItem` identity | `WeakMap` (auto-GC) | skips whole-row re-measure for committed rows |
-| `blockMemo` | `Block` identity | `WeakMap` (auto-GC) | skips per-block re-measure inside streaming rows |
-| `parseBlocks` | `messageId` + text | per-instance Map | identity-stable Block refs across re-renders |
-| `measureHtml` | html + width + type | module LRU(2000) | reuse an html block's offscreen box; flushed on font load |
-| `highlight` | `lang + code` | per-instance LRU(200) | Shiki tokenisation |
-| `computeDiff` | `oldText + newText` | per-instance LRU(100) | Myers diff rows |
-
-Two reach channels exist because caches are touched in two execution contexts:
-
-- **Measure path** has a `MeasureCtx` → reached via `ctx.caches`.
-- **Render leaves** (`Code`, `Diff`) live deep in `Project` with no `MeasureCtx`
-  → reached via a Solid `CachesContext` + `useCaches()`.
-
-**Invalidation:** on font-load change, `caches.clearTextMeasure()` drops the
-html and math box caches _and_ flushes pretext's internal global metrics (which
-are keyed only by font string and would otherwise hold stale fallback-font widths
-from before the webfont loaded). The identity memos self-invalidate via their
-fingerprint (`theme.version | width | collapsed | expanded`).
-
-The **Shiki highlighter engine** stays a global singleton — it is stateless and
-expensive to initialize (grammar/theme construction); only its token _results_
-are cached per-instance.
+- Reuse content-keyed results such as highlighting across conversations in
+  the same context.
+- Keep message parsing scoped to the conversation. Two conversations can
+  use the same message ID for different text.
+- Preserve object identity for unchanged committed groups, while allowing
+  a different width or updated fonts to invalidate their geometry.
+- Pass the active cache bundle to deep rendering components through
+  [CachesContext](src/components/contexts/CachesContext.ts). Test changes to
+  cache keys with both cold and warm renders.
 
 ---
 
 ## 10. How the concepts interact
 
-Putting it together, the four pillars compose into one tight loop:
+A transcript item determines **what** to show. Its segmenter determines
+**which units** exist. Each unit definition controls **how much room** it
+needs and **how to draw** it. The virtualizer uses those heights to decide
+**which units are visible**.
 
 ```mermaid
-flowchart TB
-  subgraph Data["Data layer (SolidJS stores)"]
-    TS["Transcript store (committed + activeTurn)"]
-    VS["View state (collapse flags, expandedUserId)"]
-  end
-
-  subgraph MeasureLayer["Measurement (pure JS, off-DOM)"]
-    Parse["markdown → Block[]"]
-    PT["pretext: glyph metrics + line-breaking"]
-    Comp["compose combinators → Measured tree"]
-  end
-
-  subgraph VirtLayer["Virtualization"]
-    FT["Fenwick tree: heights, offsets, visible range"]
-  end
-
-  subgraph RenderLayer["Projection (SolidJS DOM)"]
-    Pr["Project: walk tree, position via inline styles"]
-  end
-
-  TS -->|"item count"| FT
-  TS -->|"visible item text"| Parse
-  Parse --> PT
-  PT --> Comp
-  Comp -->|"exact height"| FT
-  Comp -->|"Measured tree"| Pr
-  VS -->|"expanded/collapsed"| Comp
-  FT -->|"which rows + offsets"| Pr
-  Pr --> Screen["Screen"]
-  Screen -->|"scroll / resize"| FT
+flowchart LR
+  Store[Transcript] --> Segment[Segment items]
+  Segment --> Units[Units by ID]
+  Units --> View[Visible units]
+  View --> Measure[Measure]
+  View --> Render[Render]
+  Measure --> Heights[Height index]
+  Heights --> View
+  Width[Width and theme] --> Measure
+  State[View state] --> Render
 ```
 
-1. **SolidJS** stores hold the conversation and view state, and notify exactly the
-   computations that read changed paths.
-2. **pretext** turns text into exact geometry _before_ the DOM exists, satisfying
-   the precondition for virtualization.
-3. The **Fenwick tree** uses those heights to answer "what's on screen?" and
-   "where does row _i_ sit?" in `O(log n)`, and absorbs height changes without
-   `O(n)` recomputation.
-4. **Projection** renders only the visible rows by walking the precomputed
-   `Measured` tree and applying geometry as inline styles — so the browser never
-   re-wraps or re-flows content the engine already laid out.
-
-The discipline that makes it hold together is the **Lane A / Lane B** split and
-the **width-down / height-up** invariant: measurement depends only on layout
-inputs, geometry is computed purely, and the DOM is a faithful projection of that
-geometry — never a source of truth.
+Keep layout inputs consistent on the measure and render paths. A change
+that affects a row's height must reach measurement. A paint-only change
+does not require re-segmenting the conversation.
 
 ---
 
 ## Adding a new row kind
 
-This recipe walks through adding a hypothetical `'status'` row kind. Replace `status` / `ChatStatus` / `StatusLayout` with your actual names throughout.
+1. Define the transcript item and its stable identity in [the model](src/model.ts).
+   Decide which updates change the item's structure and which only change its content.
+2. Implement an `ItemSegmenter` using the examples in the
+   [unit registry](src/components/engine/unit-registry.ts). Choose stable
+   segment keys. Do not use the current viewport index as an ID.
+3. Implement a `UnitDef` for each new unit kind. Use
+   [the message definition](src/components/rows/message/message.def.tsx)
+   as a reference for `defineUnit`, margins, optional preparation, estimates,
+   measurement and the Solid component. A unit supplies its own content height.
+   The engine resolves each gap from the adjacent units' margins and stores it
+   on the following unit's `gapBefore`.
+4. Register the item in `SEGMENTERS` and its units in `UNIT_REGISTRY`.
+   Verify the empty, single-unit and multi-unit cases that apply to the item.
+5. Add representative items to the appropriate fixtures. Check that a
+   streaming change preserves IDs for unchanged units and that the next
+   committed turn keeps the same content and spacing.
+6. Add a browser height contract alongside the [existing tests](src/tests/).
+   Compare reserved height with rendered content after resizing and after
+   toggling any expandable parts. Test both the initial and settled heights
+   for animated rows. Every suite must assert that it measured at least one
+   row or block and rendered at least one DOM element, so a broken collector
+   cannot pass vacuously.
 
-### 1. Define the model type
-
-Add your item shape to `src/model.ts`:
-
-```ts
-export type ChatStatus = {
-  kind: 'status';
-  id: string;
-  text: string;
-};
-
-export type ChatItem = ChatMessage | ChatThinking | ChatDiff | ChatFileOpToolCall | ChatStatus;
-```
-
-### 2. Implement the `ComponentDef`
-
-Create `src/components/status/status.def.tsx`. A `ComponentDef<Item, Layout>` requires:
-
-| Member | Role |
-| --- | --- |
-| `kind` | String literal matching `ChatItem.kind` |
-| `padY` | Symmetric vertical padding (px) around the row |
-| `estimate(item, ctx)` | O(1) height heuristic; used before measure for scroll-thumb sizing |
-| `measure(item, ctx)` | Exact geometry; returns `Measured<Layout>` (may use compose combinators) |
-| `Render` | SolidJS component `(props: { item, layout, ctx }) => JSX.Element` |
-
-Example skeleton:
-
-```tsx
-import { defineComponent, type Measured, type MeasureCtx, type RenderCtx } from '../../core/define';
-import type { ChatStatus } from '../../model';
-
-type StatusLayout = { kind: 'status'; height: number };
-
-export const statusDef = defineComponent<ChatStatus, StatusLayout>({
-  kind: 'status',
-  padY: 4,
-
-  estimate(_item, ctx: MeasureCtx): number {
-    return ctx.theme.fonts.body.lineHeight;
-  },
-
-  measure(item, ctx: MeasureCtx): Measured<StatusLayout> {
-    const height = ctx.theme.fonts.body.lineHeight;
-    return { height, width: ctx.width, layout: { kind: 'status', height } };
-  },
-
-  Render(props: { item: ChatStatus; layout: Measured<StatusLayout>; ctx: RenderCtx }) {
-    return (
-      <div style={{ height: `${props.layout.height}px` }}>
-        {props.item.text}
-      </div>
-    );
-  },
-});
-```
-
-#### Using slots
-
-If your row needs injected chrome (a header, footer, or side-panel):
-
-1. Add a new entry to `SLOT_NAMES` in `src/core/compose.ts`:
-
-   ```ts
-   STATUS_HEADER: 'status:header',
-   ```
-
-2. Use it in `measure()`:
-
-   ```ts
-   import { SLOT_NAMES, slot, stack } from '../../core/compose';
-
-   const headerSlot = SLOT_NAMES.STATUS_HEADER;
-   const tree = stack([
-     { id: `${item.id}:header`, measured: slot(headerSlot, headerH) },
-     { id: `${item.id}:body`,   measured: body },
-   ], { gap: 0 });
-   ```
-
-3. Supply the slot renderer in `Render`:
-
-   ```tsx
-   <Project
-     node={props.layout.layout.tree}
-     slots={{ [SLOT_NAMES.STATUS_HEADER]: () => <StatusHeader item={props.item} /> }}
-   />
-   ```
-
-### 3. Register the def
-
-Add one line to `src/components/registry.ts`:
-
-```ts
-import { statusDef } from './status/status.def';
-
-export const REGISTRY: Record<string, ComponentDef<ChatItem, any>> = {
-  // … existing entries …
-  status: statusDef,
-};
-```
-
-### 4. Add fixtures
-
-Add representative `ChatStatus` items to the mock transcript fixture
-(`src/mock-transcript.ts` or the fixture generator) so that the benchmark
-and visual snapshot tests cover the new kind:
-
-```ts
-{ kind: 'status', id: 'status-1', text: 'Indexing…' },
-```
-
-### 5. Add a height contract test
-
-Create `src/tests/status.contract.test.tsx`. The contract test verifies that
-`measure()` returns an exact height, protecting against slot-height drift. It
-must run in the `session-chat-ui-browser` project, which is part of the root
-`pnpm test:unit` gate:
-
-```tsx
-import { describe, expect, it } from 'vitest';
-import { makeContractCtx, renderAndMeasureUnit } from './contract';
-import { statusDef } from '../components/status/status.def';
-
-const ctx = makeContractCtx({ width: 640 });
-const item: ChatStatus = { kind: 'status', id: 's1', text: 'Indexing…' };
-
-describe('statusDef height contract', () => {
-  it('measure height matches rendered height', async () => {
-    const { computed, dom, renderedElements } = await renderAndMeasureUnit(statusDef, item, ctx);
-    expect(renderedElements).toBeGreaterThan(0);
-    expect(dom).toBe(computed);
-  });
-});
-```
-
-The `renderAndMeasureUnit` helper (see `src/tests/contract.tsx`) mounts the
-component in a headless browser, reads the actual DOM height, and compares
-it to the engine's prediction. `renderAndMeasureBlock` provides the same
-same-layer check for a rendered `BlockFrame`. A failing test here means a slot
-height constant or padding value is wrong. Every suite must also assert that it
-measured at least one row/block and rendered at least one DOM element, so a
-broken collector cannot report a vacuous pass.
-
----
+Run `pnpm test:browser` at the repository root for the
+`session-chat-ui-browser` project and `pnpm test:unit` for non-browser tests.
+See [the test configuration](../../vitest.config.ts) for file selection.
 
 ## File map
 
@@ -783,11 +497,10 @@ broken collector cannot report a vacuous pass.
 | Markdown | `src/core/markdown/{document,parse,plain-text}.ts` |
 | Measurement | `src/core/measure/*` (pretext), `src/components/rows/markdown/html/layout.ts` (DOM) |
 | Virtualization | `src/core/virtualizer.ts`, `src/core/stick-to-bottom.ts` |
-| Frame scheduler | `src/components/engine/frame-scheduler.ts`, `src/core/tween-registry.ts` |
-| Layout system | `src/core/define.ts`, `src/core/compose.ts`, `src/core/layout/*` |
-| Rendering | `src/components/Project.tsx`, `src/components/Row.tsx`, `src/components/*/` |
-| Registry | `src/components/registry.ts` |
-| Slot names | `src/core/compose.ts` (`SLOT_NAMES`, `SlotName`) |
-| Caching | `src/core/caches.ts`, `src/components/CachesContext.ts` |
-| Theme | `src/core/theme.ts`, `src/core/metrics.ts` |
-| Contexts | `src/components/{ThemeContext,CachesContext,CommandsContext}.ts` |
+| Frame scheduler and tweens | `src/components/engine/frame-scheduler.ts`, `src/components/engine/tween-registry.ts` |
+| Units and layout helpers | `src/core/units.ts`, `src/core/define.ts`, `src/core/compose.ts`, `src/core/layout/` |
+| Rendering | `src/components/engine/UnitRow.tsx`, `src/components/rows/` |
+| Segmentation and registry | `src/state/flatten.ts`, `src/components/engine/unit-registry.ts` |
+| Caching | `src/core/caches.ts`, `src/state/committed-groups.ts` |
+| Theme and metrics | `src/core/theme.ts`, `src/core/config.ts`, `src/components/engine/row-metrics.ts` |
+| Contexts | `src/components/contexts/` |

@@ -1,6 +1,7 @@
 // The local session action dispatcher, split out of main.ts: the one host entry for an agent's session_* /
 // device_* / group_folder_* / ask_user / activity_list actions on this machine.
 import { join } from 'path'
+import { canonicalPath } from '@gugu/session-core/files'
 import { requireRuntimeAuth, resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import type { DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
 import type { RemoteSessionCaller } from '@gugu/session-core/session-record/contract'
@@ -221,7 +222,13 @@ async function runGroupFolderAction(auth: RuntimeAuth, record: Record<string, un
   }
   const deviceId = typeof record.device === 'string' ? record.device : (await machines.thisDevice()).deviceId
   if (!devices.some((device) => device.deviceId === deviceId)) throw new Error(`device:${deviceId} is not one of your devices; session_devices lists them`)
-  const place = { deviceId, chatId, path: String(record.path ?? '') }
+  const named = String(record.path ?? '')
+  // A mount is written in the spelling its machine writes projects in (`@@@canonical-path`), or the Folders page draws the
+  // folder twice. Removing takes the path as stored: a mount from before this rule keeps its old spelling.
+  const path = record.action !== 'group_folder_add' ? named
+    : await machines.isThisDevice(deviceId) ? canonicalPath(named)
+      : await machines.folderOnDevice(deviceId, named)
+  const place = { deviceId, chatId, path }
   const changed = record.action === 'group_folder_add' ? await mountGroupFolder(identity, place) : await unmountGroupFolder(identity, place)
   return { group_id: chatId, device_id: deviceId, path: place.path, changed }
 }

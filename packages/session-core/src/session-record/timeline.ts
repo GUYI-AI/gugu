@@ -35,7 +35,7 @@ import type {
   TimelineTurnStore,
   TurnPatch
 } from './contract';
-import { TIMELINE_SEGMENT_TURNS, TIMELINE_SUBAGENT_STEPS, TIMELINE_SUBAGENT_TEXT } from './contract';
+import { TIMELINE_SEGMENT_TURNS, TIMELINE_SUBAGENT_STEPS, TIMELINE_SUBAGENT_TEXT, type JournalFoldChange, type JournalMissing } from './contract';
 
 type PublishedSubagent = {
   source: readonly ToolNode[];
@@ -81,6 +81,8 @@ export interface TurnFeed {
   hostEndsChanged?(): void;
   /** The journal holds the line `key` (`gugu:` and the line id its host writes a runtime turn under, `journalLineId`), not stored yet. */
   journaled(key: string): boolean;
+  /** The journal turns held for what the record does not hold of them (`FoldChange.missing`). */
+  missingRefs?(): readonly JournalMissing[];
   /** The runtime's turn: what its person sent, and the agent's ids for its prompts, name the record's copies (`HostPrompts.learn`). */
   learn?(turn: TranscriptTurn): void;
   dispose(): void;
@@ -183,7 +185,7 @@ export async function createSessionTimeline(source: SessionRecordSource, deps: S
   return createFeedTimeline(fold, deps);
 }
 
-/** A timeline over a fold that is folding already (`TurnFeed`): the chat's, following the fold thread. */
+/** A timeline over a fold that is folding already (`TurnFeed`): the chat's, following the fold process. */
 export function createFeedTimeline(feed: TurnFeed, deps: Omit<SessionTimelineDeps, 'journal' | 'turnStore' | 'checkpoint'>): SessionTimeline {
   return new RecordTimeline(feed, deps);
 }
@@ -787,6 +789,21 @@ class RecordTimeline implements SessionTimeline {
    * 记录里这道提问还没有结果。只看记录:有 `questions` 的是记录认出来、宿主能代答的提问,
    * 结果一到就记 `resultRecorded` —— 认领(`settle`)不算结果,认领了选择器也还开着。
    */
+  watchJournal(listener: (change: JournalFoldChange) => void): () => void {
+    return this.feed.subscribe((change) => {
+      const stored = change.left?.map((turn) => `${turn.id}@${turn.startedAt ?? 0}`);
+      if (change.missing?.length || stored?.length) listener({ ...(change.missing?.length ? { missing: change.missing } : {}), ...(stored?.length ? { stored } : {}) });
+    });
+  }
+
+  journalMissing(): readonly JournalMissing[] {
+    return this.feed.missingRefs?.() ?? [];
+  }
+
+  journalHolds(lineId: string): boolean {
+    return this.feed.journaled(`gugu:${lineId}`);
+  }
+
   questionOpen(itemId: string): boolean {
     const settlement = this.settlements.get(itemId);
     return !!settlement?.questions && !settlement.resultRecorded && settlement.state !== 'cancelled';

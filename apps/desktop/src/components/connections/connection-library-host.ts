@@ -9,6 +9,7 @@ import { isConnectionActionRefusal } from '@/lib/connectionActionRefusal'
 import { rendererLogger } from '@/lib/log'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { supportedCliIntegrations } from '@shared/integration-cli-platform'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 
 const log = rendererLogger('connections/authorization')
 
@@ -68,7 +69,7 @@ export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetada
     return () => { subscriptions.delete(subscription); subscription.dispose?.() }
   }
   const requirePanel = () => { if (!panel) throw loadError ?? new Error('Connection account is still loading'); return panel }
-  const read = (locale = 'en-US') => readOwnerConnectionMetadata(requirePanel(),locale)
+  const read = async (locale = 'en-US') => readOwnerConnectionMetadata(requirePanel(),locale,await capabilityOffered('cloud_computer'))
   async function accounts(provider: string) {
     return (await requirePanel().collection('integrations')).filter(row => row.data.providerId === provider && typeof row.data.accountId === 'string')
   }
@@ -77,7 +78,7 @@ export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetada
     return { success: true as const }
   }
   const integrations: LibraryIntegrationsRpc = {
-    list: async locale => supportedCliIntegrations(builtinConnectionCatalog(locale ?? 'en-US'),base.executionHost),
+    list: async locale => supportedCliIntegrations(builtinConnectionCatalog(locale ?? 'en-US',await capabilityOffered('cloud_computer')),base.executionHost),
     checkConfiguredConnections: async () => (await read()).configured,
     checkAllConnections: async () => (await read()).statuses,
     accounts: async provider => Promise.all((await accounts(provider)).map(async row => {

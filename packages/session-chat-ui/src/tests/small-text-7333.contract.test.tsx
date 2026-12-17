@@ -171,7 +171,7 @@ const documentCard: TurnOutputsItem = {
   kind: 'turn-outputs', active: false, id: 't1:outputs', turnId: 't1',
   outputs: [{ id: 'report', kind: 'opened', output: { kind: 'file', path: '/reports/汇报-10-15.html' } }],
 }
-const withMenu: ChatCommands = { onOpenOutput: () => undefined, outputOpenMode: () => '侧边栏', onOutputMenu: () => undefined }
+const withMenu: ChatCommands = { onOpenOutput: () => undefined, outputOpenMode: () => ({ label: '侧边栏', menu: true }), onOutputMenu: () => undefined }
 
 describe('the delivery tile typography', () => {
   it('keeps the title, format and open method within the square', async () => {

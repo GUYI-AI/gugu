@@ -8,7 +8,8 @@ import { useReplica, valueOf } from '@/lib/replica'
 import { teamDepartments } from './replicas'
 import { useAuth } from '@/store/auth'
 import { useTeamSession } from './context'
-import { teamSectionLabel, useTeamNavigation, type TeamSection } from './navigation'
+import { teamSectionLabel, teamSectionOpen, useTeamNavigation, type TeamSection } from './navigation'
+import { useCapability } from '@/lib/installationCapabilities'
 import { TeamPanelStyle } from './TeamPrimitives'
 import '@/components/usage/usage.css'
 import { TeamPage } from './TeamPage'
@@ -32,7 +33,8 @@ function TeamPanelContent({ initialSection, onClose }: { initialSection: TeamSec
   const admin = session.context?.role !== 'member'
   const [requestedSection, setSection] = useState(initialSection), [arrival, setArrival] = useState<RosterArrival>({})
   const select = (next: TeamSection, roster: RosterArrival = {}) => { setArrival(roster); setSection(next) }
-  const section = !admin && requestedSection === 'credits' ? 'members' : requestedSection
+  const billing = useCapability('billing')
+  const section = teamSectionOpen(requestedSection, admin, billing) ? requestedSection : 'members'
   const [view, setView] = useState<OrganizationView>('sky')
   const [closeDrawer, setCloseDrawer] = useState<(() => void) | null>(null)
   const onDrawerChange = useCallback((close: (() => void) | null) => setCloseDrawer(() => close), [])
@@ -67,8 +69,8 @@ const NAV = [
 ] as const
 
 export function TeamNavItems({ admin, section, select }: { admin: boolean; section: TeamSection; select: (page: TeamSection) => void }) {
-  const { t } = useTranslation('team')
-  return NAV.filter(item => admin || item.section !== 'credits').map(item => <div className="gg-team-nav-group" key={item.section}>
+  const { t } = useTranslation('team'), billing = useCapability('billing')
+  return NAV.filter(item => teamSectionOpen(item.section, admin, billing)).map(item => <div className="gg-team-nav-group" key={item.section}>
     {'label' in item && <div className="gg-team-nav-label">{t(item.label)}</div>}
     <Button variant="ghost" aria-label={t(teamSectionLabel(item.section))} aria-current={section === item.section ? 'page' : undefined}
       onClick={() => select(item.section)}><item.icon size={18} /><span>{t(teamSectionLabel(item.section))}</span></Button>

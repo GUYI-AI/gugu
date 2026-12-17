@@ -229,8 +229,9 @@ it.each(collisionCases)('$kind: shows the work location and keeps each exact cho
     const label = `mini · notes · ${parent}`
     await expect.element(control).toHaveAccessibleName(`工作位置 ${label}`)
     const caption = part('phone-task-target-caption')!
-    const place = [...caption.children].find((item): item is HTMLElement => item instanceof HTMLElement && item.textContent === label)!
-    expect(place).toBeDefined()
+    expect(caption.querySelector('[data-testid="phone-task-target-device"]')?.textContent).toBe('mini')
+    const place = caption.querySelector<HTMLElement>('[data-testid="phone-task-target-folder"][data-collision-path] > span')!
+    expect(place.textContent).toBe(`notes · ${parent}`)
     expectVisiblePathGlyph(place, parent, glyph, caption)
     await openMenu()
     expect(rows('phone-task-folder').filter(row => row.getAttribute('aria-checked') === 'true')

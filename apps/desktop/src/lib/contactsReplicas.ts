@@ -81,28 +81,20 @@ export const contactGroups = replica({
 
 const peopleOf = (requests: readonly FriendRequest[]): string[] => [...new Set(requests.flatMap((request) => [request.sender_id, request.receiver_id]))]
 
-/** What waits for an answer, mine or theirs (friend requests both ways), and the group invitations: the badge counts these. */
+/**
+ * Every request of 「新的请求」 that is mine to see: what waits for an answer, mine or theirs (friend requests both ways),
+ * the latest already answered (both ways), and the group invitations. The badge counts the waiting ones. Read with the
+ * account and again on its request events, like the rest of the journal-fed lists: opening the page reads nothing.
+ */
 export const contactRequests = replica({
   name: 'contactRequests',
   scope: 'account',
   fresh: Infinity,
   toldBy: 'log',
-  read: async (owner: string): Promise<{ pending: FriendRequest[]; invitations: GroupInvitation[] }> => {
-    const [pending, invitations] = await Promise.all([contactsService.getPendingRequests(), listGroupInvitations()])
-    await readRequiredPeople(owner, peopleOf(pending))
-    return { pending, invitations }
-  },
-})
-
-/** Friend requests already answered, both ways: only 「新的请求」 shows them, and reads them each time it opens. */
-export const decidedRequests = replica({
-  name: 'decidedRequests',
-  scope: 'account',
-  toldBy: 'log',
-  read: async (owner: string): Promise<FriendRequest[]> => {
-    const decided = await contactsService.getDecidedRequests(owner)
-    await readRequiredPeople(owner, peopleOf(decided))
-    return decided
+  read: async (owner: string): Promise<{ pending: FriendRequest[]; decided: FriendRequest[]; invitations: GroupInvitation[] }> => {
+    const [pending, decided, invitations] = await Promise.all([contactsService.getPendingRequests(), contactsService.getDecidedRequests(owner), listGroupInvitations()])
+    await readRequiredPeople(owner, peopleOf([...pending, ...decided]))
+    return { pending, decided, invitations }
   },
 })
 
