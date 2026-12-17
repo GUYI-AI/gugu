@@ -4,6 +4,7 @@
 // 账号侧的活(给会话开账号、查名片、开私聊)壳委托给宿主的 `sessionpageIdentity.*`:登录态由壳按次交给
 // 宿主(session-shell-auth-handoff.ts),roster 在宿主机上,两样只有宿主能一起拿到。壳仍是应答方:
 // 分享名片由壳用自己的通讯录数据打开(与桌面版同一条 UI 事件 → MainLayout → SharePosterDialog)。
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { createRPCClient } from '@/session/shared/lib/ipc/rpc'
 import type { SessionShellAnswers, SessionShellInvoke } from '@/session/shared/lib/ipc/shell-port'
@@ -32,6 +33,7 @@ export function createWebSessionShellAnswers(hostInvoke: SessionShellInvoke): Se
       return true
     },
     openFeedback: async (context) => {
+      if (!await capabilityOffered('feedback')) return false
       window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback, { detail: context ?? {} }))
       return true
     },
