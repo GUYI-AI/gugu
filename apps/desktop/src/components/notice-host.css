@@ -18,6 +18,13 @@
   display: contents;
 }
 
+/* The close button in light keeps sonner's own grays, as it has always looked: since 2.0.8 sonner draws it with
+   --normal-text / --normal-border, and the border here is transparent. In dark sonner already drew it so. */
+.gugu-notices[data-sonner-toaster][data-sonner-theme='light'] [data-sonner-toast][data-styled='true'] [data-close-button] {
+  color: var(--gray12);
+  border-color: var(--gray4);
+}
+
 .gugu-notices [data-sonner-toast][data-styled='true'] {
   box-shadow: var(--shadow-toast-card);
   font-size: var(--font-body);
