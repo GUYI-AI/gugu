@@ -29,7 +29,6 @@ import { groupRunningTokens, latestSpokeAt } from '../lib/groupRunningTokenModel
 import { useReadReceiptPanel } from '@/hooks/useReadReceiptPanel'
 import { useMessageDelivery } from '@/hooks/useMessageDelivery'
 import { ProductTourGroup } from './productTour/ProductTourGroup'
-import { AgentConversationNoticeSlot } from './AgentTurnFailureBar'
 import { RunningBarSlot, RunningTokenBar } from './RunningTokenBar'
 import { useAgentDisplayStatuses, useAgentRecentActivity } from '../hooks/useAgentDisplayStatus'
 import { useMessageFilePreview } from './chat/useMessageFilePreview'
@@ -582,8 +581,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           }}
         />
       </RunningBarSlot>}>
-      {/* #2115 — 普通 ACP 回合终态失败条（运行条同槽位;重试=CAS error→pending 重排原命令,详见 Slot）。 */}
-      <AgentConversationNoticeSlot chatId={activeChatId} profiles={messageMemberProfiles} />
       {/* Input area — white card with rounded border floating in gray.
           @@@multi-select (#988) — 多选态用底部批量操作条替换输入框（同槽位 + 同 --bg 外壳）。 */}
       {selectMode && (

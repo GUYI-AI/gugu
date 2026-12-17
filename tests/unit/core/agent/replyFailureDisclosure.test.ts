@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { deliveryDisclosureMessage, postDeliveryDisclosureRow } from '@gugu/core/local/agent/agentInboxReader'
-import { turnFailureDetail, turnFailureSummary } from '@gugu/core/shared/replyFailure'
+import { turnFailureError } from '@gugu/core/shared/replyFailure'
 
 vi.mock('@gugu/core/cloud/config', () => ({ getSupabaseUrl: () => 'https://failure.invalid', getSupabaseAnonKey: () => 'test-anon' }))
 vi.mock('@gugu/core/shared/egress', async original => ({ ...await original<typeof import('@gugu/core/shared/egress')>(),
@@ -10,30 +10,19 @@ afterEach(() => vi.unstubAllGlobals())
 const source = { agentUserId: 'agent', chatId: 'group', key: 'first', reason: 'network' as const }
 
 describe('persisted group failure disclosure', () => {
-  it('an unclassified failure carries its raw error, as written, after the fixed sentence', () => {
+  it('an unclassified failure says its raw error, as written; without one, and for a classified reason, the fixed text', () => {
     const raw = 'Missing environment variable: ikun\n  at /home/me/.codex/config.toml'
-    const row = deliveryDisclosureMessage({ ...source, reason: 'generic', detail: raw })
-    expect(row.content.startsWith('This reply could not be completed.')).toBe(true)
-    expect(turnFailureDetail(row.content)).toBe(raw)
-    expect(turnFailureDetail(deliveryDisclosureMessage(source).content)).toBeNull()
+    expect(deliveryDisclosureMessage({ ...source, reason: 'generic', detail: raw }).content).toBe(raw)
+    expect(deliveryDisclosureMessage({ ...source, reason: 'generic' }).content).toBe('This reply could not be completed. Please try again later.')
+    expect(deliveryDisclosureMessage(source).content).toBe('The connection to the model service was interrupted; this reply could not be completed.')
   })
 
-  it('keeps whole characters at the error detail limit', () => {
-    const detail = (text: string) => turnFailureDetail(deliveryDisclosureMessage({ ...source, reason: 'generic', detail: text }).content)
+  it('the error gate keeps whole characters at its limit', () => {
     const prefix = 'x'.repeat(1998)
-    expect(detail(prefix + '😀')).toBe(prefix + '😀')
-    expect(detail(prefix + '😀 tail')).toBe(prefix + '😀…')
-    expect(detail(prefix + 'x😀')).toBe(prefix + 'x…')
-  })
-
-  it.each([
-    ['{"error": {"message": "Unsupported parameter: x", "code": "bad"}}\ncode=-32603, codexErrorInfo=other', 'Unsupported parameter: x'],
-    ['{"message": "top-level message"} trailing', 'top-level message'],
-    ['{"detail": "no message here"}\nsecond line', '{"detail": "no message here"}'],
-    ['{not json\nsecond line', '{not json'],
-    ['Missing environment variable: ikun\n  at config.toml', 'Missing environment variable: ikun'],
-  ])('the card line of %j is %j', (detail, line) => {
-    expect(turnFailureSummary(detail)).toBe(line)
+    expect(turnFailureError(prefix + '😀')).toBe(prefix + '😀')
+    expect(turnFailureError(prefix + '😀 tail')).toBe(prefix + '😀…')
+    expect(turnFailureError(prefix + 'x😀')).toBe(prefix + 'x…')
+    expect(turnFailureError('  \n ')).toBeUndefined()
   })
 
   it('answers the one person who asked by quoting their message and addressing them; nobody asked, nobody is addressed', () => {

@@ -39,7 +39,7 @@ import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
 import { effectiveGroupRules, groupRulesToTell, recordGroupRulesTold, resetSessionContextRulesForTests, sessionRulesKnown, type ChatFactsRow } from './groupRules'
 import { agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '../../shared/agentQuotaReason'
-import { replyFailureResetLine, turnFailureDetailLine } from '../../shared/replyFailure'
+import { replyFailureResetLine, turnFailureError } from '../../shared/replyFailure'
 import { turnFailureMarker } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
@@ -420,10 +420,11 @@ function disclosureMessageId(key: string): string {
 
 /**
  * The failure notice's row, the one shape a failure takes in a chat (desktop and phone alike): a system row with a stable
- * id, fixed text and marker, on the source chat's timeline, addressed to the people of this batch who asked (`addressed`).
+ * id, text and marker, on the source chat's timeline, addressed to the people of this batch who asked (`addressed`).
  * Answering one message, it quotes it; the backend keeps that reference out of Agent routing. Nothing is read back:
  * each failed batch answers its own askers, so a person who asks three times gets three answers.
- * An unclassified failure also says the agent's own error, unfiltered (owner 12-05: no redaction).
+ * An unclassified failure's text is the agent's own error, through the one error gate (`turnFailureError`); without one,
+ * and for every classified reason, it is the reason's fixed text.
  */
 export function deliveryDisclosureMessage(input: DisclosureRow) {
   const id = disclosureMessageId(input.key)
@@ -433,7 +434,7 @@ export function deliveryDisclosureMessage(input: DisclosureRow) {
     id,
     chat_id: input.chatId,
     sender_user_id: input.agentUserId,
-    content: FAILURE_CONTENT[input.reason] + (reset !== undefined ? replyFailureResetLine(reset) : '') + turnFailureDetailLine(input.detail),
+    content: turnFailureError(input.detail) ?? FAILURE_CONTENT[input.reason] + (reset !== undefined ? replyFailureResetLine(reset) : ''),
     content_type: 'system' as const,
     client_message_id: turnFailureMarker(id, input.reason),
     ...(answered.length ? { to_user_ids: answered.map(sender => sender.userId) } : {}),
@@ -1254,10 +1255,10 @@ async function discloseBatchFailure(
     // A failed turn is said as failed, whatever the agent said before it failed: whether it answered is the delivery's
     // fact, never the turn's outcome (owner 11-30: 「失败不就是失败, 和有没有回复有毛线关系」; turn-identity contract C6).
     // The row is public: saying it about whispers alone would tell the chat who was whispered to (the rule
-    // `discloseUndeliverable` follows). Left unsaid, the command records reply_notice=context and the owner sees it at the composer.
-    // The owner's switch off: the agent answers no one in the chat either, and the owner sees it the same way.
-    const unsaid = chatMembers.every((member) => member.row.isWhisper) ? 'turn failure on whispers kept out of the public chat; shown to the owner'
-      : autoReply ? null : 'automatic failure reply is off for this agent; shown to the owner'
+    // `discloseUndeliverable` follows). Left unsaid, the chat shows nothing of it: what is only the
+    // owner's is never drawn in a group's conversation (owner 12-17). The owner's switch off: the same.
+    const unsaid = chatMembers.every((member) => member.row.isWhisper) ? 'turn failure on whispers kept out of the public chat'
+      : autoReply ? null : 'automatic failure reply is off for this agent'
     if (unsaid) {
       said = false
       log.warn({ agentUserId, chatId, messageIds: ids, reason }, unsaid)

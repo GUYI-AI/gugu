@@ -831,7 +831,7 @@ test('two separately admitted owner notices retain distinct IDs even when their 
   } finally { await fx.close() }
 })
 
-test('a failed chat turn is said in the chat as the desktop says it: one system notice, its fixed text, addressing no one', async () => {
+test('a failed chat turn is said in the chat as the desktop says it: one system notice, its raw error, addressing no one', async () => {
   const fx = await fixture(async (command) => {
     if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
     return { status: 'failed', text: '', error: 'simulated model failure with private detail' }
@@ -861,9 +861,9 @@ test('a failed chat turn is said in the chat as the desktop says it: one system 
     assert.equal(notice.chat_id, chatId)
     assert.equal(notice.sender_user_id, agentId)
     assert.equal(notice.content_type, 'system')
-    assert.equal(notice.content, 'This reply could not be completed. Please try again later.')
+    assert.equal(notice.content, 'simulated model failure with private detail')
     assert.equal(fx.messages.some((message) => message.p_sender_user_id === agentId), false)
-    // The raw error stays in the task: failed job, its error.
+    // The task keeps the failure too: failed job, its error.
     const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
     assert.equal(inboxJob(journal, messageId).status, 'failed')
     assert.match(inboxJob(journal, messageId).error, /simulated model failure/)
@@ -2081,7 +2081,7 @@ test('a delivery from an App is recorded as failed with its reason, and reads no
     await flushInbox()
     const command = fx.commands.at(-1)
     assert.equal(command.status, 'error')
-    assert.deepEqual(command.result, { reply_notice: 'context', reason: 'appUnavailable' })
+    assert.deepEqual(command.result, { reason: 'appUnavailable' })
     assert.equal(inboxCalls(fx).length, before)
   } finally { await fx.close() }
 })

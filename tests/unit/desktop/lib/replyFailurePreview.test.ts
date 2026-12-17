@@ -15,6 +15,6 @@ it.each([
   expect(chatPreviewText({ last_message_notice: { kind: 'turn-failure', reason }, last_message_preview: 'legacy provider error' })).toBe(expected)
 })
 
-it('an unclassified failure previews its card title, not a reason', () => {
-  expect(chatPreviewText({ last_message_notice: { kind: 'turn-failure', reason: 'generic' }, last_message_preview: 'This reply could not be completed.\nError: boom' })).toBe('回复未完成')
+it('an unclassified failure previews what it says: the agent error as written', () => {
+  expect(chatPreviewText({ last_message_notice: { kind: 'turn-failure', reason: 'generic' }, last_message_preview: 'Authentication required' })).toBe('Authentication required')
 })
