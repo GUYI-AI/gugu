@@ -14,7 +14,7 @@ vi.mock('../sessions/native-prompt-receipts', () => ({ keepNativePromptReceipts:
 vi.mock('../sessions/session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 vi.mock('./locate', async (original) => ({ ...await original<typeof import('./locate')>(), sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { journalCommittedTurn, journalLocator, ensureJournal } = await import('../sessions/session-journal');
+const { journalCommittedTurn, journalConversion, journalLineId, journalLocator, ensureJournal } = await import('../sessions/session-journal');
 const { openFold } = await import('./fold');
 const { rename, unlink } = await import('node:fs/promises');
 
@@ -236,4 +236,21 @@ it('a session opened before its agent named a record draws the first turn from t
     await opened.fold.catchUp();
     expect(await said(opened.fold)).toEqual([['q1', 'a1']]);
   } finally { opened.fold.dispose(); }
+});
+
+// @@@rollback-v1: rolled back to a build before v2 (0.3.26), the agent went on in its record, and that build committed
+// the turns into a v1 file; the upgrade back keeps them whole, and the record's copy of each is the same turn.
+it('turns a rolled-back build committed into a v1 file, which the record holds too, are drawn once, from the checkpoint and from the start', async () => {
+  const { rollouts, commit, drawn, request } = await session();
+  for (const n of [1, 2]) { await appendFile(rollouts[0]!, lines(n)); await commit(0, turn(n)); }
+  const opened = await openFold(request as never, { live: false });
+  try { expect(await opened.write()).toBeNull(); } finally { opened.fold.dispose(); }
+  await appendFile(rollouts[0]!, lines(3) + lines(4));
+  const v1 = join(journalLocator('S').roots[0]!, 'S.jsonl');
+  await writeFile(v1, [turn(3), turn(4)].map((one) => `${JSON.stringify({ id: journalLineId(one), at: one.startedAt, turn: one, recorded: true })}\n`).join(''));
+  expect(await journalConversion('S')).toBeNull();
+  const all = [['q1', 'a1'], ['q2', 'a2'], ['q3', 'a3'], ['q4', 'a4']];
+  expect(await drawn()).toEqual(all);
+  await rm(request.checkpoint, { force: true });
+  expect(await drawn()).toEqual(all);
 });
