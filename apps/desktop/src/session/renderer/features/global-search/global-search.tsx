@@ -63,14 +63,15 @@ const ResultAvatar = observer(function ResultAvatar({ hit, name }: { hit: Search
  * A starred hit: its row, and the star as its own button beside it (a button holds no button). A click on the star never
  * opens the hit, and the star takes no focus (not even on a press, so typing goes on in the field): the keyboard (arrows
  * and Enter) only moves and opens. It sits over the row's trailing slot, which keeps the sender's name clear of it. In a
- * starred-only search a hit unstarred here is dimmed (@@@search-star-held).
+ * starred-only search a hit unstarred here is dimmed (@@@search-star-held), all but its star: the one thing on the row still
+ * to click (it stars again) keeps its colour, not a disabled look.
  */
 function StarredHit({ starred, dimmed, onToggle, children }: { starred: boolean; dimmed: boolean; onToggle: () => void; children: ReactNode }) {
   const { t } = useTranslation('messaging')
   const label = t(starred ? 'message.actions.unstar' : 'message.actions.star')
   return (
-    <div className={cn('relative', dimmed && 'opacity-45')}>
-      {children}
+    <div className="relative">
+      <div className={cn(dimmed && 'opacity-45')}>{children}</div>
       <IconButton size="sm" tabIndex={-1} data-testid="global-search-star" data-starred={starred || undefined} aria-label={label} title={label}
         className="gg-search-star" onMouseDown={(event) => event.preventDefault()} onClick={(event) => { event.stopPropagation(); onToggle() }}>
         {starred ? <StarFilled aria-hidden /> : <Star aria-hidden />}

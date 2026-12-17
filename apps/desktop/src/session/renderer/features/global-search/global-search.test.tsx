@@ -360,6 +360,8 @@ describe('global search panel', () => {
     expect(remote.messages.mock.calls.at(-1)?.[1]).toMatchObject({ p_starred: true })
     expect(options()).toHaveLength(2)
     expect(options()[0]!.parentElement!.className).toContain('opacity-45')
+    // The star that puts it back is not dimmed with the row.
+    expect(host.querySelector<HTMLElement>('[data-testid=global-search-star]')!.closest('.opacity-45')).toBeNull()
     expect(tab('globalSearch.facet.all').textContent).toBe(countBefore)
     await act(async () => updateSearchSession({ text: '回滚 ' }))
     await settle()
