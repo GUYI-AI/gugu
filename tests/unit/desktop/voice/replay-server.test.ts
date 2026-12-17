@@ -29,7 +29,7 @@ it('replays the browser handshake and OpenAI wire events over a real local WebSo
   const finals: string[] = [], partials: string[] = []
   const client = new RealtimeTranscription({ connect: async () => ({ socket: new WebSocket(`ws://127.0.0.1:${address.port}/v1/realtime?model=gpt-4o-transcribe`, ['realtime', 'openai-insecure-api-key.fixture-only']), model: 'gpt-4o-transcribe', release() {} }),
     language: {},
-    journal: { save: async () => {}, remove: async () => {}, clear: async () => {} },
+    recover: async () => { throw new Error('unexpected recovery') },
     append: text => finals.push(text), partial: text => partials.push(text), changed() {}, failure: kind => { throw new Error(kind) } })
   try {
     await client.start(); client.audio(new Uint8Array(14400).fill(7)); await client.finish()
