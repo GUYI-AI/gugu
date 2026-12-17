@@ -16,7 +16,7 @@ export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess
   const { editorApiRef } = props
   const editor = useRef<PromptEditorRef | null>(null)
   const voiceOffered = useCapability('platform_models')
-  const { voice, finish, active } = useVoiceInput(editor, createVoiceAccess, voiceEnabled && voiceOffered, props.mobile && props.phoneChatActions ? 'caret' : undefined)
+  const { voice, finish, active } = useVoiceInput(editor, createVoiceAccess, voiceEnabled && voiceOffered, 'caret')
   const receive = useCallback((handle: PromptEditorRef | null) => {
     editor.current = handle
     if (typeof editorApiRef === 'function') editorApiRef(handle)

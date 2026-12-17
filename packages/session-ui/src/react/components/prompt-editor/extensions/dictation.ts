@@ -2,7 +2,7 @@ import { Extension, type Editor } from '@tiptap/core'
 import { Plugin, PluginKey, Selection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 
-interface PartialDictation { text: string; anchor?: number }
+interface PartialDictation { text: string; anchor?: number; retainedEnd?: number; edited?: boolean }
 const partialKey = new PluginKey<PartialDictation | null>('dictation-partial')
 
 function caretAnchor(editor: Editor, current?: number): number {
@@ -21,13 +21,17 @@ export const Dictation = Extension.create({
           const next = transaction.getMeta(partialKey) as PartialDictation | null | undefined
           if (next !== undefined) return next
           if (previous?.anchor === undefined) return previous
-          return { ...previous, anchor: transaction.mapping.map(previous.anchor) }
+          if (previous.retainedEnd === undefined) return { ...previous, anchor: transaction.mapping.map(previous.anchor) }
+          const anchor = transaction.mapping.map(previous.anchor, 1)
+          const retainedEnd = transaction.mapping.map(previous.retainedEnd, -1)
+          const edited = previous.edited || retainedEnd < anchor || transaction.doc.textBetween(anchor, retainedEnd) !== previous.text
+          return { ...previous, anchor, retainedEnd, edited }
         },
       },
       props: {
         decorations(state) {
           const partial = partialKey.getState(state)
-          if (!partial) return DecorationSet.empty
+          if (!partial?.text || partial.retainedEnd !== undefined) return DecorationSet.empty
           const { text, anchor = state.doc.content.size - 1 } = partial
           return DecorationSet.create(state.doc, [Decoration.widget(anchor, () => {
             const span = document.createElement('span')
@@ -43,6 +47,11 @@ export const Dictation = Extension.create({
 export function beginDictation(editor: Editor, placement: 'end' | 'caret' = 'end') {
   const snapshot = editor.state.doc
   const selection = editor.state.selection.toJSON()
+  // The user can move the caret or edit the surrounding draft while the
+  // microphone is starting. Track the original position before the first word.
+  if (placement === 'caret') {
+    editor.view.dispatch(editor.state.tr.setMeta(partialKey, { text: '', anchor: caretAnchor(editor) }).setMeta('addToHistory', false))
+  }
   let previous: { doc: typeof snapshot; end: number } | undefined
   const partial = (text: string) => {
     if (editor.isDestroyed) return
@@ -51,8 +60,25 @@ export function beginDictation(editor: Editor, placement: 'end' | 'caret' = 'end
   }
   return {
     partial,
+    // On timeout make the preview editable. A retry can replace only its own
+    // untouched range, even if the person edits the surrounding draft.
+    retain() {
+      if (editor.isDestroyed) return
+      const preview = partialKey.getState(editor.state)
+      if (!preview?.text || preview.retainedEnd !== undefined) return
+      const anchor = preview.anchor ?? editor.state.doc.content.size - 1
+      editor.view.dispatch(editor.state.tr.insertText(preview.text, anchor).setMeta(partialKey,
+        { ...preview, anchor, retainedEnd: anchor + preview.text.length }))
+    },
     append(text: string) {
       if (editor.isDestroyed || !text) return
+      const retained = partialKey.getState(editor.state)
+      if (retained?.retainedEnd !== undefined) {
+        const tr = editor.state.tr.setMeta(partialKey, null)
+        if (!retained.edited) tr.insertText(text, retained.anchor, retained.retainedEnd)
+        editor.view.dispatch(tr)
+        return
+      }
       const position = placement === 'caret'
         ? caretAnchor(editor, partialKey.getState(editor.state)?.anchor)
         : editor.state.doc.content.size - 1

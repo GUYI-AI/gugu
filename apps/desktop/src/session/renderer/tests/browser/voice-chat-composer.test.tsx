@@ -14,6 +14,7 @@ import { i18n } from '@/i18n'
 import { VoiceChatComposer } from '@/components/chat/VoiceChatComposer'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import type { VoiceSocket } from '@/lib/voice/realtime-transcription'
+import type { RecoverRecording } from '@/lib/voice/whole-transcription'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -24,11 +25,14 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
 const capture = vi.hoisted(() => ({ audio: null as null | ((pcm: Uint8Array, level: number) => void), failed: undefined as undefined | (() => void), stop: vi.fn() }))
+const recover = vi.hoisted(() => vi.fn<RecoverRecording>())
+vi.mock('@/lib/voice/whole-transcription', async original => ({
+  ...await original<typeof import('@/lib/voice/whole-transcription')>(), wholeTranscriber: () => recover,
+}))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: async (_signal: AbortSignal, audio: typeof capture.audio, failed?: () => void) => {
   capture.audio = audio; capture.failed = failed
   return { stop: capture.stop }
 } }))
-vi.mock('@/lib/voice/voice-journal', () => ({ openVoiceJournal: async () => ({ save: async () => {}, remove: async () => {}, clear: async () => {} }) }))
 let root: Root | undefined, host: HTMLDivElement | undefined
 /** 0.3 s at speech level. Quiet alone is never transcribed (`realtime-transcription`), so a spoken frame is not zeros. */
 const speech = () => new Uint8Array(14400).fill(0x22)
@@ -74,6 +78,75 @@ it('voice Send waits for the tail and uses the host callback from the finalized 
   expect(sent).toHaveBeenCalledExactlyOnceWith('最后一句')
   expect(capture.stop).toHaveBeenCalledOnce(); expect(dispose).toHaveBeenCalledOnce()
   expect(socket.sent).toContain('input_audio_buffer.commit')
+})
+async function sendInterruptedRecording() {
+  const sent = vi.fn(), socket = new FakeSocket(false), dispose = vi.fn()
+  mountDraftHost(socket, dispose, sent)
+  await until('microphone ready', () => !!host!.querySelector('[data-voice-microphone]'))
+  host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')!.click()
+  await until('capturing', () => !!capture.audio && socket.sent.includes('session.update'))
+  capture.audio!(speech(), .5)
+  socket.event('conversation.item.input_audio_transcription.delta', { item_id: 'lost', content_index: 0, delta: '半句' })
+  socket.onclose?.(new CloseEvent('close', { code: 1006 }))
+  const button = host!.querySelector<HTMLButtonElement>('[data-slot="composer-voice-row"] button:last-child')!
+  button.click()
+  button.click()
+  await until('waiting for recovery', () => recover.mock.calls.length === 1)
+  return { sent, dispose }
+}
+it('shows progress during recovery and sends only one complete message after a double tap', async () => {
+  let resolve!: (text: string) => void
+  recover.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+  const { sent } = await sendInterruptedRecording()
+  await until('pending Send', () => !!host!.querySelector('button[aria-busy="true"]:disabled'))
+  expect(host!.querySelector('.gugu-dictation-partial')?.textContent).toBe('半句')
+  expect(sent).not.toHaveBeenCalled()
+  resolve('一整句')
+  await until('full draft sent', () => sent.mock.calls.length === 1)
+  expect(sent).toHaveBeenCalledExactlyOnceWith('一整句')
+})
+it('cancels a pending upload and preserves the visible draft when the document is hidden', async () => {
+  let late!: (text: string) => void
+  recover.mockImplementationOnce(() => new Promise(done => { late = done }))
+  const { sent, dispose } = await sendInterruptedRecording()
+  const [recording, signal] = recover.mock.calls[0]
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  try {
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(signal.aborted).toBe(true)
+    expect([...recording.files()]).toHaveLength(0)
+    late('迟到的整稿')
+    await until('preserved draft', () => host!.querySelector('[contenteditable]')?.textContent === '半句')
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(sent).not.toHaveBeenCalled()
+  } finally { hidden.mockRestore() }
+})
+it.each(['retry', 'send', 'leave'])('keeps incomplete text without automatically sending it (%s)', async action => {
+  recover.mockRejectedValueOnce(new Error('offline'))
+  const { sent, dispose } = await sendInterruptedRecording()
+  const notice = () => persistentNotices.read().find(item => item.key === 'voice-input')
+  await until('incomplete draft and retry action', () => !!notice()?.action && host!.querySelector('[contenteditable]')?.textContent === '半句')
+  const retry = notice()!.action!.onClick
+  expect(sent).not.toHaveBeenCalled()
+  if (action === 'retry') {
+    recover.mockResolvedValueOnce('补全')
+    retry()
+    await until('preview replaced', () => host!.querySelector('[contenteditable]')?.textContent === '补全')
+    expect(sent).not.toHaveBeenCalled()
+  } else if (action === 'send') {
+    const send = () => host!.querySelector<HTMLButtonElement>('button[aria-label="Send message"]:enabled, button[aria-label="发送消息"]:enabled')
+    await until('explicit Send enabled', () => !!send())
+    send()!.click()
+    await until('visible draft sent once', () => sent.mock.calls.length === 1)
+    expect(sent).toHaveBeenCalledExactlyOnceWith('半句')
+  } else {
+    root!.unmount()
+    root = undefined
+    retry()
+    expect(recover).toHaveBeenCalledOnce()
+  }
+  expect(dispose).toHaveBeenCalledOnce()
+  expect([...recover.mock.calls[0][0].files()]).toHaveLength(0)
 })
 it('a recording with no speech in it sends nothing and gives the composer back', async () => {
   const sent = vi.fn(), socket = new FakeSocket(), dispose = vi.fn()
@@ -147,8 +220,8 @@ it.each([
   await until('the audio gateway is ready', () => !!capture.audio && socket.sent.includes('session.update'))
   capture.audio!(new Uint8Array(144000).fill(0x22), .7)
   capture.audio!(new Uint8Array(14400), 0)
-  await until('a phrase is committed to the fake gateway', () => socket.sent.includes('input_audio_buffer.commit'))
-  socket.event('input_audio_buffer.committed', { item_id: 'segment' })
+  await until('audio is streaming', () => socket.sent.includes('input_audio_buffer.append'))
+  expect(socket.sent).not.toContain('input_audio_buffer.commit')
   socket.event('conversation.item.input_audio_transcription.delta', { item_id: 'segment', content_index: 0, delta: '临时字' })
   await until('the real composer paints the provisional text', () => host!.querySelector('.gugu-dictation-partial')?.textContent === '临时字')
   expect(editable.textContent).toBe('左边临时字右边')
@@ -165,10 +238,12 @@ it.each([
     await page.screenshot({ path: `__screenshots__/phone-chat-actions/d2-voice-composer/${width}-${theme}-voice.png`, animations: 'disabled' })
   }
   editable.editor.commands.setTextSelection(1)
+  await page.elementLocator(mic).click()
+  await until('stop commits the stream', () => socket.sent.includes('input_audio_buffer.commit'))
+  socket.event('input_audio_buffer.committed', { item_id: 'segment' })
   socket.event('conversation.item.input_audio_transcription.completed', { item_id: 'segment', content_index: 0, transcript: '定稿' })
   await until('normalized final lands at the same location', () => editor.current!.getText() === '左边定稿右边')
   expect(host.querySelector('.gugu-dictation-partial')).toBeNull()
-  await page.elementLocator(mic).click()
   await until('same mic stops listening', () => !mic.hasAttribute('data-listening'))
 })
 
@@ -194,4 +269,25 @@ it.each(['no_credits', 'credits_exhausted'])('shows the conversation quota words
   } finally {
     window.removeEventListener(UI_EVENTS.openSettings, openSettings)
   }
+})
+
+it('inserts the desktop transcript in the middle of a draft without moving it to the end', async () => {
+  const socket = new FakeSocket()
+  const editor = createRef<PromptEditorRef>()
+  host = document.body.appendChild(document.createElement('div'))
+  root = createRoot(host)
+  root.render(<SessionLocalizationProvider><VoiceChatComposer editorApiRef={editor} onSubmit={vi.fn()}
+    createVoiceAccess={() => ({ connect: async () => ({ socket, model: 'gpt-live-transcribe', release: vi.fn() }), dispose: vi.fn() })} />
+  </SessionLocalizationProvider>)
+  await until('desktop editor', () => !!editor.current && !!host!.querySelector('[data-voice-microphone]'))
+  editor.current!.setText('左右')
+  const editable = host.querySelector('[contenteditable]') as HTMLElement & { editor: { commands: { setTextSelection: (pos: number) => void } } }
+  editable.focus()
+  editable.editor.commands.setTextSelection(2)
+  await page.elementLocator(host.querySelector<HTMLButtonElement>('[data-voice-microphone]')!).click()
+  await until('capturing', () => !!capture.audio)
+  capture.audio!(speech(), .5)
+  await page.elementLocator(host.querySelector<HTMLButtonElement>('[data-slot="voice-stop-glyph"]')!.closest('button')!).click()
+  await until('final transcript', () => !!editor.current?.getText().includes('最后一句'))
+  expect(editor.current!.getText()).toBe('左最后一句右')
 })

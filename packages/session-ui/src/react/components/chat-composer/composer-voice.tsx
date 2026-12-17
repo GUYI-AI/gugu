@@ -8,6 +8,7 @@ import { ComposerToolbarButton, type ComposerToolbarButtonProps } from './compos
 export interface ComposerVoice {
   button?: ComponentType<ComposerToolbarButtonProps>
   recording: boolean
+  pending?: boolean
   busy: boolean
   denied: boolean
   offline: boolean
