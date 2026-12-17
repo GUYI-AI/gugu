@@ -5,7 +5,7 @@ import type { LifeView } from '@shared/core/sessions/session-life';
 
 let view: LifeView;
 vi.mock('./session-life', () => ({ sessionLife: () => ({ read: () => view }) }));
-vi.mock('./session-pending', () => ({ isLifeSession: () => true }));
+vi.mock('./session-pending', () => ({ isAcpSession: (sessionId: string) => !sessionId.startsWith('pty-') }));
 vi.mock('./host-session-feeds', () => ({ onSessionLifeView: () => () => undefined }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
@@ -174,5 +174,14 @@ describe('an Agent card\'s opening pair', () => {
     turnEnded('pair', { ...turn('C', [command], true), startedAt: 5000 });
     expect(holds('pair', id)).toBe(false);
     expect(vi.mocked(log.warn).mock.calls.filter(([, fields]) => (fields as { sessionId?: string }).sessionId === 'pair')).toHaveLength(0);
+  });
+});
+
+describe('a terminal session', () => {
+  it('is never held: no timeline draws it and no turn of its would ever let go', () => {
+    view = lifeOf('pty-1', [{ id: 'a', state: 'dispatching' }]);
+    expect(sessionInserts('pty-1')).toEqual([]);
+    view = lifeOf('pty-1', []);
+    expect(sessionInserts('pty-1')).toEqual([]);
   });
 });
