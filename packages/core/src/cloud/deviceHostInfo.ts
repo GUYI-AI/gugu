@@ -105,15 +105,15 @@ function readBusyAgents(text: string, nowMs: number): number | undefined {
 
 /** Read a watchdog rollback that still describes the current supervisor version. */
 // The account process is pinned to the desktop version and cannot tell whether the supervisor actually rolled back.
-export function parseServerRollback(text: string, nowMs: number, supervisorVersion: string | undefined): DeviceServerRollback | null {
+export function parseServerRollback(text: string, nowMs: number, runningVersion: string | undefined): DeviceServerRollback | null {
   const record = readRecord<{ version?: unknown; restored?: unknown; at?: unknown; lastOutcome?: { kind?: unknown; bad?: unknown; back?: unknown; at?: unknown } }>(text)
   if (!record) return null
   const last = record.lastOutcome
   const data = last?.kind === 'rolledBack' ? { version: last.bad, restored: last.back, at: last.at } : record
   if (typeof data.version !== 'string' || !data.version || typeof data.restored !== 'string' || !data.restored) return null
   if (typeof data.at !== 'number' || !Number.isFinite(data.at) || nowMs - data.at > SERVER_ROLLBACK_REPORT_MS) return null
-  // The currently running supervisor has moved on; the old rollback no longer describes this device.
-  if (supervisorVersion && supervisorVersion !== data.restored) return null
+  // The version this process runs is no longer the restored one; the old rollback no longer describes this device.
+  if (runningVersion && runningVersion !== data.restored) return null
   return { version: data.version, restored: data.restored }
 }
 
