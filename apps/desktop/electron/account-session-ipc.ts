@@ -74,11 +74,6 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
       return { cleanupFailed: String(error) }
     })
   })
-  // #5906 —— 渲染层刚把一条设备命令放回了 pending(失败条的「重试」)。那是 UPDATE,库那侧的 `command_created`
-  // 广播只挂在 INSERT 上 ⇒ 没有任何事件会叫醒宿主;由发起方在这里说一声。
-  ipcMain.on('device-runtime:commands-changed', () => {
-    deps.state.deviceRuntimeHost?.notifyCommandsChanged()
-  })
   // 渲染层刚建 / 改 / 删了定时任务。agent_scheduled_tasks 上没有任何事件,宿主只在兜底周期(wake 订着时 5 分钟)重读 ⇒ 由发起方说一声。
   ipcMain.on('device-runtime:scheduled-tasks-changed', () => {
     deps.state.deviceRuntimeHost?.notifyScheduledTasksChanged()

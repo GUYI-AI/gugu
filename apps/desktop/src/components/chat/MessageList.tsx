@@ -318,7 +318,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
   if (!view) return null
   const { msg, memberProfile, selected: isSelected } = view
   const { isRoomChat, selectMode, bubbleMemberProfiles } = shared
-  const notice = parseSystemNotice(msg) // @@@6386 服务端落的「X 加入了群聊」;回合失败那种由气泡里的 SystemMessageNotice 画
+  const notice = parseSystemNotice(msg) // @@@6386 服务端落的「X 加入了群聊」;回合失败那种是 agent 自己的气泡(AgentReplyFailureBody)
   const onSenderAvatar = (event: { target: EventTarget }) => (event.target as Element).closest('[data-message-sender-id]') !== null
   const mentionGestures = mentionTarget ? {
     ...avatarLongPress,

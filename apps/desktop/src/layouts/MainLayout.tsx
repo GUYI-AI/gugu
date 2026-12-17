@@ -61,7 +61,6 @@ import { useOwnedAgentConversationEntry } from '../hooks/useOwnedAgentConversati
 import { OutboxHost } from '../hooks/useOutboxHost'
 import { SentMessageBodyHost } from '../components/chat/SentMessageBodyHost'
 import { NeedsYouHost } from '../components/needsYou/NeedsYouHost'
-import { AgentFailureSlotHost } from '../components/AgentTurnFailureBar'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { AgentShareHost } from '../components/AgentShareHost'
 import { AgentSettingsHost } from '../components/AgentSettingsHost'
@@ -1152,7 +1151,6 @@ function renderMainShell(view: ShellView) {
       {/* 摩擦单 F6: an install is consented to here, over whatever view is on screen. */}
       <AppConsentSheet />
       <NeedsYouHost onOpenContactRequests={openContactRequests} />
-      <AgentFailureSlotHost />
 
       {/* @@@822 frameless 自绘窗口控制(Windows/Linux 右上角 min/max/close);Mac/web 自渲染为 null。
           ⚠️ **必须挂在整棵壳的最后** —— Electron 把 Blink 收集到的 drag / no-drag 矩形按 **DOM 序**

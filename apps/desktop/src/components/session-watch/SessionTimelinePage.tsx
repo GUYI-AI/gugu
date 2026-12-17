@@ -19,7 +19,6 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { remoteFailureKind, type SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
-import { AgentFailureSlot } from '@/components/AgentFailureSlot'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { AgentWatchScreen } from './AgentWatchChrome'
@@ -319,7 +318,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           timelineUnavailable={timelineUnavailable}
           onStop={cancel}
           stopping={cancelling}
-          footerNotice={<>{agentUserId ? <AgentFailureSlot agentUserId={agentUserId} /> : null}<SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}</>}
+          footerNotice={<><SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}</>}
           onLoadOlder={loadOlder}
           onHeldShown={fillHeld}
           emptyNote={answering && waitingForRecord && (phase === 'loading' || timeline.turns.length > 0) ? (

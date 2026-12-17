@@ -56,7 +56,6 @@ interface Window {
     commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
     writeHumanAuthSession: (session: unknown) => Promise<void>
     clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>
-    notifyDeviceCommandsChanged: () => void
     notifyScheduledTasksChanged: () => void
   }
   // @@@host-system-languages — 桌面宿主注入的真实系统语言列表(app.getPreferredSystemLanguages());

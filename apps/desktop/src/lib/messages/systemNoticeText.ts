@@ -48,7 +48,7 @@ export function systemNoticeText(notice: SystemNotice | null, content: string): 
     case 'migration-placeholder':
       return say('group.notice.migrationPlaceholder')
     case 'turn-failure':
-      return agentFailureText(notice.reason)
+      return agentFailureText(notice.reason, content)
     case 'agent-flood':
       return content.startsWith('这条话题') ? say('group.notice.agentFloodTopic') : say('group.notice.agentFloodGroup')
     case 'member-joined': {

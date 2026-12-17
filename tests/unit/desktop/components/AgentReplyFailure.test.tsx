@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AgentReplyFailureBody, ReplyFailureRecovery } from '../../../../apps/desktop/src/components/chat/AgentReplyFailure'
+import { AgentReplyFailureBody } from '../../../../apps/desktop/src/components/chat/AgentReplyFailure'
 import zh from '../../../../apps/desktop/src/i18n/locales/zh-CN/messaging'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { turnFailureMarker } from '@gugu/core/shared/ui/systemNotice'
@@ -43,18 +43,17 @@ describe('approved failure reply copy and session entry', () => {
     expect(harness.container.textContent).toContain('恢复后再发我一次。')
   })
 
-  it('does not invent a session entry and uses plural copy for a merged failure', async () => {
+  it('does not invent a session entry and uses plural copy when it answers no one message', async () => {
     state.session = undefined
-    await harness.render(createNode(AgentReplyFailureBody, { message: { ...row(), reply_to_message_id: null, turnFailure: { count: 3, recovered: false } } }))
+    await harness.render(createNode(AgentReplyFailureBody, { message: { ...row(), reply_to_message_id: null } }))
     expect(harness.container.querySelector('button')).toBeNull()
     expect(harness.container.textContent).toContain('刚才的消息没回上')
-    expect(harness.container.textContent).not.toContain('×3')
   })
 
-  it('restores the old text only when the recovered one-line summary is expanded', async () => {
-    await harness.render(createNode(ReplyFailureRecovery, { message: { ...row(), turnFailure: { count: 2, recovered: true } }, name: 'Agent' }, createNode('span', {}, 'original text')))
-    expect(harness.container.textContent).toBe('Agent 之前 2 次未完成，现已恢复。')
-    await clickElement(harness.container.querySelector('button')!)
-    expect(harness.container.textContent).toContain('original text')
+  it.each(['generic', 'deliveryRejected', 'outcomeUnknown', 'appUnavailable'] as const)('%s says the row as written: the error is what it is', async reason => {
+    const content = 'Authentication required\n{"error": {"message": "token expired"}}'
+    await harness.render(createNode(AgentReplyFailureBody, { message: { ...row(reason), content } }))
+    expect(harness.container.textContent).toBe(content)
+    expect(harness.container.querySelector('button')).toBeNull()
   })
 })

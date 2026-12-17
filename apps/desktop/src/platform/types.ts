@@ -232,11 +232,6 @@ export interface AppPlatform {
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>
-  /**
-   * 本机刚把一条设备命令放回了 pending(失败条的「重试」)—— 告诉本机的设备 runtime 当场去取。
-   * 可选:只有带本机设备 runtime 的宿主(Electron)有这个口;网页与移动端没有可通知的对象。
-   */
-  notifyDeviceCommandsChanged?: () => void
   /** 渲染层建 / 改 / 删了定时任务:本机设备 runtime 当场重排(表上没有事件)。只有 Electron 有。 */
   notifyScheduledTasksChanged?: () => void
   /**

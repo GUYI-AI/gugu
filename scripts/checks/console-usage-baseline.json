@@ -76,11 +76,6 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/components/agentStatus/AgentTurnFailureBar.tsx",
-    "count": 2
-  },
-  {
-    "rule": "console-member",
     "file": "apps/desktop/src/components/agentsettings/AgentProfilePane.tsx",
     "count": 1
   },

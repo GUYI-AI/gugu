@@ -134,50 +134,7 @@ export default {
         "openSession": "Open session",
         "sessionUnavailable": "This Agent’s session could not be found."
       },
-      "card": {
-        "appUnavailable": "App unavailable",
-        "deliveryRejected": "Message not delivered",
-        "outcomeUnknown": "Failed to send",
-        "generic": "Reply not completed",
-        "authentication": "Model authorization refused",
-        "network": "Cannot reach the model service",
-        "timeout": "Response timed out",
-        "rateLimited": "Too many requests",
-        "recovered_one": "{{name}} has recovered after {{count}} earlier failed reply.",
-        "recovered_other": "{{name}} has recovered after {{count}} earlier failed replies.",
-        "settings": "Open settings"
-      },
-      "state": {
-        "quota": "out of credits",
-        "fiveHourQuota": "5-hour limit reached",
-        "creditsQuota": "out of Gugu credits",
-        "weeklyQuota": "weekly limit reached",
-        "monthlyQuota": "monthly limit reached",
-        "modelUnavailable": "model unavailable"
-      },
-      "stateAction": "{{name}}: {{state}}. Click to change model",
-      "stateWithAction": "{{name}}: {{state}}. {{action}}",
-      "switchAccount": "Switch account",
-      "switchAccountOn": "Switch account on {{machine}}",
-      "authentication": "The model service refused authorization for this reply.",
-      "network": "The connection to the model service was interrupted; this reply could not be completed.",
-      "fiveHourQuota": "5-hour usage limit reached. This account cannot reply right now.",
-      "creditsQuota": "Out of Gugu credits. Top up or choose another model, then retry.",
-      "weeklyQuota": "Weekly usage limit reached. This account cannot reply right now.",
-      "monthlyQuota": "Monthly usage limit reached. This account cannot reply right now.",
-      "rateLimited": "Too many requests. Please try again shortly.",
-      "quota": "This model account has reached its usage limit. Switch models or wait for the limit to reset.",
-      "modelUnavailable": "The model service is unavailable. Retry later or choose another model.",
-      "changeModel": "Change model",
-      "close": "Close",
-      "deliveryRejected": "This message did not reach the assistant and will not be resent automatically.",
-      "notAdmitted": "Messages retained. Your assistant will reply when ready.",
-      "outcomeUnknown": "Failed to send this message.",
-      "undelivered": "Not delivered yet: no running Gugu instance holds this Agent. The message will be read once that instance is open.",
-      "appUnavailable": "Not delivered: this message came from an App that cannot run on this Agent's runtime device (not installed, turned off, needs an update, or not supported on phones).",
-      "retry": "Retry",
-      "retrying": "Retrying…",
-      "timeout": "This Agent did not respond in time"
+      "undelivered": "Not delivered yet: no running Gugu instance holds this Agent. The message will be read once that instance is open."
     }
   },
   "announcement": {
