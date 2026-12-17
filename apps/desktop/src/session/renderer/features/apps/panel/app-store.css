@@ -861,35 +861,35 @@
   overflow: hidden;
   min-height: 172px;
   background:
-    repeating-radial-gradient(circle at 34% 50%, transparent 0 37px, #fff3 38px, transparent 39px),
-    radial-gradient(ellipse at 16% 95%, #60deef 0, transparent 65%),
-    radial-gradient(ellipse at 96% 0%, #f1bde7 0, transparent 62%),
-    linear-gradient(120deg, #6a98f6, #7662ce);
+    repeating-radial-gradient(circle at 34% 50%, transparent 0 37px, var(--mk-featured-ring) 38px, transparent 39px),
+    radial-gradient(ellipse at 16% 95%, var(--mk-featured-0-glow-low) 0, transparent 65%),
+    radial-gradient(ellipse at 96% 0%, var(--mk-featured-0-glow-high) 0, transparent 62%),
+    linear-gradient(120deg, var(--mk-featured-0-from), var(--mk-featured-0-to));
 }
 .mk-featured-art[data-slide='1'] {
   background:
-    repeating-radial-gradient(circle at 34% 50%, transparent 0 37px, #fff3 38px, transparent 39px),
-    radial-gradient(ellipse at 20% 95%, #eb92be, transparent 70%),
-    linear-gradient(120deg, #a05895, #ffa174 80%, #ffcd8c);
+    repeating-radial-gradient(circle at 34% 50%, transparent 0 37px, var(--mk-featured-ring) 38px, transparent 39px),
+    radial-gradient(ellipse at 20% 95%, var(--mk-featured-1-glow), transparent 70%),
+    linear-gradient(120deg, var(--mk-featured-1-from), var(--mk-featured-1-mid) 80%, var(--mk-featured-1-to));
 }
 .mk-featured-art[data-slide='2'] {
   background:
-    repeating-radial-gradient(circle at 34% 50%, transparent 0 37px, #fff3 38px, transparent 39px),
-    radial-gradient(ellipse at 14% 10%, #b9edb7, transparent 65%),
-    linear-gradient(140deg, #359c98, #4383ad);
+    repeating-radial-gradient(circle at 34% 50%, transparent 0 37px, var(--mk-featured-ring) 38px, transparent 39px),
+    radial-gradient(ellipse at 14% 10%, var(--mk-featured-2-glow), transparent 65%),
+    linear-gradient(140deg, var(--mk-featured-2-from), var(--mk-featured-2-to));
 }
-[data-theme='dark'] .mk-featured-art::before { content: ''; position: absolute; inset: 0; background: #0a0d294f; }
+.mk-featured-art::before { content: ''; position: absolute; inset: 0; background: var(--mk-featured-veil); }
 .mk-featured-art .mk-icon {
   position: absolute;
   translate: -50% -50%;
-  box-shadow: 0 12px 18px -6px #1211344d, 0 2px 4px #12113424, 0 0 0 1px #fff4;
+  box-shadow: 0 12px 18px -6px var(--mk-featured-shadow-far), 0 2px 4px var(--mk-featured-shadow-near), 0 0 0 1px var(--mk-featured-edge);
 }
 .mk-featured-art .mk-icon:first-child {
   --icon-size: 88px;
   top: 50%;
   left: 34%;
   rotate: -7deg;
-  outline: 5px solid #fff3;
+  outline: 5px solid var(--mk-featured-ring);
 }
 .mk-featured-art .mk-icon:nth-child(2) { --icon-size: 58px; top: 63%; left: 82%; rotate: -9deg; }
 .mk-featured-art .mk-icon:nth-child(3) { --icon-size: 46px; top: 23%; left: 66%; rotate: 9deg; }

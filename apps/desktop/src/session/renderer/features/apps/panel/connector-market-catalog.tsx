@@ -8,7 +8,6 @@ import { MarketRow, MarketCategoryBar, MarketList } from './desktop-market-list'
 type ConnectorMarketProps<T extends CatalogApp> = {
   apps: readonly T[];
   query: string;
-  isConnectionKnown: (app: T) => boolean;
   open: (id: string) => void;
   icon: (app: T, size: number) => ReactNode;
 };
