@@ -161,3 +161,18 @@ describe('a taken message a later turn does not show', () => {
     expect(holds('unshown', 'a')).toBe(true);
   });
 });
+
+describe('an Agent card\'s opening pair', () => {
+  it('is let go of, unsaid, by its command turn: the command is sent under the message id with `:command` after it', () => {
+    // A row id as the host writes it (a UUID); its command's item id is the client id it was sent under (`messageEntityId`).
+    const id = '7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f';
+    view = lifeOf('pair', [{ id, state: 'dispatching' }]);
+    expect(holds('pair', id)).toBe(true);
+    view = lifeOf('pair', []);
+    expect(holds('pair', id)).toBe(true);
+    const command: TranscriptItem = { kind: 'message', id: `${id}:command`, seq: 0, role: 'user', text: '/model x', _meta: { guguClientMessageId: `${id}:command` } };
+    turnEnded('pair', { ...turn('C', [command], true), startedAt: 5000 });
+    expect(holds('pair', id)).toBe(false);
+    expect(vi.mocked(log.warn).mock.calls.filter(([, fields]) => (fields as { sessionId?: string }).sessionId === 'pair')).toHaveLength(0);
+  });
+});
