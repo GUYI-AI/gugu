@@ -143,6 +143,8 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
         await client().fold({ ...request, ...(source.hostEnds ? { hostEnds: source.hostEnds } : {}) }, 'index');
         return { ...source, folded };
       } catch (error) {
+        // A record that is nowhere is said as missing; the index tries it again a day later (`session-index/worker.ts`).
+        if ((error as Error).name === 'SessionRecordNotFoundError') log.warn('sessionTimeline: record missing', { sessionId: row.id, error: (error as Error).message });
         return { ...source, folded: { ...folded, failure: { name: (error as Error).name, message: (error as Error).message } } };
       }
     },

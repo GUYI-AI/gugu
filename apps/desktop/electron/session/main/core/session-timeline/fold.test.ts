@@ -205,7 +205,9 @@ describe('fold off the main thread', () => {
     const warnings: string[] = [];
     const opened = await folded({ locator, journal: null, sessionId: 'session', checkpoint, turns }, (warning) => warnings.push(warning));
     // After an upgrade every session folds from the start once: never silently.
-    expect(warnings).toEqual([`checkpoint not resumed, written by version 13 (this build reads ${FOLD_CHECKPOINT_VERSION}): reading from the start`]);
+    // …and says when that read is done, how long it took and how much it read.
+    expect(warnings).toEqual([`checkpoint not resumed, written by version 13 (this build reads ${FOLD_CHECKPOINT_VERSION}): reading from the start`,
+      expect.stringMatching(/^read from the start in \d+ ms: \d+ characters of the record and journal, record file \d+ bytes$/)]);
     expect((await shown(opened.timeline))).toEqual((await shown(await whole(locator))));
     await opened.write();
     const written = JSON.parse(await readFile(checkpoint, 'utf8'));
@@ -223,7 +225,8 @@ describe('fold off the main thread', () => {
 
     const warnings: string[] = [];
     const again = await folded(request, warning => warnings.push(warning));
-    expect(warnings).toEqual([expect.stringContaining(`checkpoint not resumed, the record was read whole: generation ${broken.stored.generation}`)]);
+    expect(warnings).toEqual([expect.stringContaining(`checkpoint not resumed, the record was read whole: generation ${broken.stored.generation}`),
+      expect.stringMatching(/^read from the start in \d+ ms: \d+ characters of the record and journal, record file \d+ bytes$/)]);
     expect(warnings[0]).toContain('ENOENT');
     await again.write();
     expect(JSON.parse(await readFile(checkpoint, 'utf8')).stored.generation).toBe(again.fold.generation);
@@ -231,7 +234,8 @@ describe('fold off the main thread', () => {
 
     const next = await folded(request, warning => warnings.push(warning));
     expect(next.fold.generation).toBe(again.fold.generation);
-    expect(warnings).toHaveLength(1);
+    // Gone on from: nothing more said than the read from the start before it.
+    expect(warnings).toHaveLength(2);
     expect(await allPages(next.timeline)).toEqual(await allPages(await whole(locator)));
   });
 });
@@ -284,5 +288,7 @@ it.each(['shorter', 'missing'])('drops even a single checkpointed tail and warns
   const third = await folded(request, message => warnings.push(message));
   expect(third.fold.generation).toBe(second.fold.generation);
   expect(await allPages(third.timeline)).toEqual([]);
-  expect(warnings).toEqual([expect.stringContaining('checkpoint not resumed')]);
+  // A journal alone: no record file to name.
+  expect(warnings).toEqual([expect.stringContaining('checkpoint not resumed'),
+    expect.stringMatching(/^read from the start in \d+ ms: \d+ characters of the record and journal, record file null bytes$/)]);
 });

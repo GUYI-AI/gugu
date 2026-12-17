@@ -381,7 +381,9 @@ it.each(['revert', 'cut', 'earlier', 'restart'])('reads the journal after a %s t
   expect(resumed.turns).toEqual(fresh.turns);
   if (mode === 'restart') {
     expect(resumed.generation).not.toBe(first.generation);
-    expect(warnings).toEqual([expect.stringContaining('checkpoint not resumed')]);
+    // The read from the start it began says when it is done, and how much of the journal it read (no record here).
+    expect(warnings).toEqual([expect.stringContaining('checkpoint not resumed'),
+      expect.stringMatching(/^read from the start in \d+ ms: [1-9]\d* characters of the record and journal, record file null bytes$/)]);
   }
   if (mode === 'revert') expect(resumed.turns.map(t => t.id)).toEqual(['S:turn:7']);
   if (mode === 'revert') expect(resumed.turns[0]!.items.at(-1)).toMatchObject({ code: 'history-reverted' });
