@@ -112,6 +112,11 @@
   height: var(--lh-body); /* 说明那一行的行高:按钮字、状态字字号不同也不把这一行撑高 */
   align-items: baseline;
 }
+/* 状态字与说明、按钮字同字号同行高:行高不同,基线就不同,对齐基线时会把说明往下推,有按钮和没按钮的行第二行位置就不一样 */
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow .gg-list-row-trailing > span {
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
 /* 手机:按钮是字,宽度跟着字走,字与字之间 16,右边的字与上面的时间右对齐。按钮不占比字更多的地方(不把行撑高、
    不把 16 撑大);点击范围另由 ::after 给到至少 44 × 44,往外侧伸:左边的往左;右边的往右,但右边只有到列表边上的
    16(行的右内边距),不够 44 的部分往回补,且补不到左边那个的范围里(两个之间还隔着 16)。 */
