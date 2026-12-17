@@ -31,7 +31,7 @@ it('fits the entire address above the right-aligned copy button only on narrow s
     expect(rect(copy).top).toBeGreaterThanOrEqual(rect(address).bottom);
     expect(rect(copy).right).toBeCloseTo(rect(address).right, 0);
     await page.viewport(1200, 900);
-    // The viewport can already be wide while useMobileShell still renders the phone column.
+    // The viewport can already be wide while the page still renders the phone column from before the resize event.
     await until('the webhook address switches to a row', () => getComputedStyle(address.parentElement!).flexDirection === 'row');
     expect(rect(copy).left).toBeGreaterThan(rect(address).right);
   } finally {
