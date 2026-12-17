@@ -171,6 +171,7 @@ export class RemoteHostsStore {
       session: (deviceId, conversationId) => this.session(deviceId, conversationId),
       isCloudComputer: (deviceId) => this.device(deviceId)?.cloudComputerHost === true,
       connected: (deviceId) => this.connectionState(deviceId) === 'connected',
+      listed: () => this.allListedSessions(),
     };
     // 哪个 agent 是哪条会话(这台电脑与连着的每台机器上的):资料卡「发消息」据此打开它的会话。
     reaction(
@@ -572,6 +573,8 @@ export class RemoteHostsStore {
       if (device.cloudComputer === 'awake' && this.wakes.get(device.id)?.status === 'failed') this.wakes.delete(device.id);
     });
     if (!current) this.watch(device.id);
+    // The projects its listing names are on it, linked or not: a session there resolves to it before its project table is read.
+    machineRegistry.propose(device.id, this.sessionsOf(device.id).sessions.map((session) => session.projectId));
     // 心跳说它在(远程 SSH:设备连接没报问题)就连;刚从离线回来的不等退避。
     if (remoteHostReachable(device)) {
       const client = machineClient(device.id);
