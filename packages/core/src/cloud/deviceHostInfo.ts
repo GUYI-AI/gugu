@@ -103,8 +103,7 @@ function readBusyAgents(text: string, nowMs: number): number | undefined {
     && Number.isSafeInteger(busyAgents) && busyAgents >= 0) return busyAgents
 }
 
-/** Read a watchdog rollback that still describes the current supervisor version. */
-// The account process is pinned to the desktop version and cannot tell whether the supervisor actually rolled back.
+/** Read a watchdog rollback that still describes this device: recent, and the version this process runs is the restored one. */
 export function parseServerRollback(text: string, nowMs: number, runningVersion: string | undefined): DeviceServerRollback | null {
   const record = readRecord<{ version?: unknown; restored?: unknown; at?: unknown; lastOutcome?: { kind?: unknown; bad?: unknown; back?: unknown; at?: unknown } }>(text)
   if (!record) return null
