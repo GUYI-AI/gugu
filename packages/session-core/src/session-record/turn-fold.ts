@@ -33,6 +33,7 @@ import type {
   TimelineTurnStore,
 } from './contract';
 import { TIMELINE_SEGMENT_TURNS } from './contract';
+import type { JournalMissing } from './contract';
 
 /**
  * @@@one-fold - a session's turns are folded once, here, from its two sources: the agent's record and gugu's journal
@@ -97,7 +98,8 @@ type Parked = { readonly seq: number; readonly rows: readonly string[]; journal:
 /** A picture's place in the journal: a `RecordImageRef` without its file, which is the journal as it is now (`journalPath`). */
 export type JournalImagePlace = Omit<RecordImageRef, 'path'>;
 /** A journal turn the fold holds: whole, or its skeleton (`journalSkeleton`) until it is read back from its line. */
-type JournalTurn = { readonly key: string; turn: TranscriptTurn; readonly line?: RecordLine; whole: boolean };
+/** `reverted`: the reverts that marked a turn held as its skeleton (`markHistoryReverted`), marked again when read back. */
+type JournalTurn = { readonly key: string; turn: TranscriptTurn; readonly line?: RecordLine; whole: boolean; reverted?: Array<{ count: number; at: number }> };
 
 export type TurnFoldDeps = {
   sessionId: string;
@@ -138,7 +140,7 @@ export type FoldChange = {
   missing?: readonly FoldMissing[];
 };
 /** A journal turn's line id (`journalLineId`) and the references of it the record does not hold. */
-export type FoldMissing = { readonly line: string; readonly refs: readonly string[] };
+export type FoldMissing = JournalMissing;
 
 /** Turns parked at most (`Parked`): past it the oldest is let go as last written, its call left as it then stood. */
 const PARKED_TURNS = 16;
@@ -803,7 +805,10 @@ export class TurnFold {
     for (const one of removed) this.journalKeys.delete(one.key);
     this.journal = kept;
     const last = kept.findLast(({ turn }) => !turn.items.some((item) => item.kind === 'message' && item.ownerNotification));
-    if (last && asked > 0) last.turn = markHistoryReverted(last.turn, asked, at);
+    if (last && asked > 0) {
+      last.turn = markHistoryReverted(last.turn, asked, at);
+      if (!last.whole) last.reverted = [...(last.reverted ?? []), { count: asked, at }];
+    }
     this.journalRevision += 1;
     return true;
   }
@@ -838,7 +843,7 @@ export class TurnFold {
       const found = await this.journalSource?.readCommitted?.(one.line).catch((error: unknown) => { this.deps.onError?.(error); return null; });
       if (found?.key === one.key) {
         keepCommittedOrigins(origins, found.committed, found.imageOrigins);
-        return found.committed;
+        return (one.reverted ?? []).reduce((turn, { count, at }) => markHistoryReverted(turn, count, at), found.committed);
       }
     }
     this.deps.onError?.(new Error(`turn fold: journal line of ${one.key} could not be read back`));

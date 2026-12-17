@@ -595,6 +595,10 @@ export type AnsweredAsk = Pick<Settlement, 'itemId' | 'kind' | 'optionId' | 'res
 
 export type SettleResult = { ok: true; settlement: Settlement } | { ok: false; existing: Settlement };
 
+/** A journal turn's line id and the references of it the record does not hold (`FoldChange.missing`). */
+export type JournalMissing = { readonly line: string; readonly refs: readonly string[] };
+export type JournalFoldChange = { readonly missing?: readonly JournalMissing[]; readonly stored?: readonly string[] };
+
 export interface SessionTimeline {
   readonly epoch: string;
   getCursor(): RecordCursor;
@@ -625,6 +629,16 @@ export interface SessionTimeline {
   catchUp(): Promise<void>;
   /** 记录里这条提问型工具调用还没有结果 = 终端里的选择器还开着。与结算状态无关:认领了也还开着。 */
   questionOpen(itemId: string): boolean;
+  /**
+   * What the fold tells of the journal's turns that refer to the record (`journal-v2.ts`): those whose references the
+   * record turned out not to hold (`missing`, by line id, each told once), and the line ids of turns stored since
+   * (`stored`). Its host writes the former again from what it drew and lets its copies of both go (`@@@held-turn-copy`).
+   */
+  watchJournal?(listener: (change: JournalFoldChange) => void): () => void;
+  /** The journal turns held for what the record does not hold of them, as they are now (`watchJournal` `missing`). */
+  journalMissing?(): readonly JournalMissing[];
+  /** The journal holds the line `lineId` (`journalLineId`) and the fold has not stored its turn. */
+  journalHolds?(lineId: string): boolean;
   /**
    * 宿主把**活运行时**里此刻正在等人回答的请求整份同步进来（不是增量：这一批就是当前全集）。
    *

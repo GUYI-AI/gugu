@@ -10,7 +10,8 @@ export { resolveRolloutFile } from './sources/codex-jsonl';
 export { readNativeInputTail, type NativeInputTail } from './native-input-evidence';
 export { identityKeys } from './runtime-turn';
 export { slimTurn } from './slim-turn';
-export type { JournalLine } from './sources/gugu-journal';
+export { journalV2Name, type JournalLine } from './sources/gugu-journal';
+export { JOURNAL_V2, decodeJournalTurn, encodeJournalTurn, type JournalTurnBody, type JournalV2Line } from './journal-v2';
 export { emptyRecordSource } from './journal-turns';
 
 export {

@@ -102,6 +102,7 @@ vi.mock('../sessions/session-journal', () => ({
   journalHasTurns: () => false,
   journalLocator: (sessionId: string) => ({ harness: 'gugu', providerSessionId: sessionId, roots: [] }),
   onJournalWritten: () => () => undefined,
+  onTurnHeld: () => () => undefined,
 }));
 vi.mock('../apps/app-bridge-relay', () => ({ requestAppInstallConsent: vi.fn(), closeAppInstallConsent: vi.fn() }));
 vi.mock('@renderer/features/apps/install-consent', () => ({ askInShell: vi.fn(), installConsentPrompt: vi.fn() }));

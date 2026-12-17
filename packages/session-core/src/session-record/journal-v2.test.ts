@@ -7,7 +7,7 @@ import type { RecordEntry } from './contract';
 import { emptyRecordSource, foldJournal } from './journal-turns';
 import { memoryTurnStore } from './test-support';
 import { TurnFold } from './turn-fold';
-import { decodeJournalTurn, hasRefs, resolveJournalTurn, shellOf, type JournalElement, type TranscriptPlace } from './journal-v2';
+import { decodeJournalTurn, encodeJournalTurn, hasRefs, resolveJournalTurn, shellOf, type JournalElement, type TranscriptPlace } from './journal-v2';
 import { createGuguJournalSource } from './sources/gugu-journal';
 
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -187,5 +187,60 @@ describe('the fold with a v2 journal', () => {
     const shown = fold.tail();
     expect(shown.map((turn) => turn.id)).toEqual(['S:turn:1']);
     expect(shown[0]!.items.map((item) => item.kind === 'session-notice' ? `${item.code}:${item.effectiveValue}` : item.kind)).toEqual(['message', 'message', 'history-reverted:2']);
+  });
+});
+
+describe('a turn written as its line (encodeJournalTurn)', () => {
+  // As the runtime drew it: the person's message, the agent's thinking and words cut by a message sent into them, a
+  // grouped call, and a notice of gugu's own.
+  const drawn = {
+    id: T, seq: 4, initiator: 'user', startedAt: 1_000, endedAt: 2_000, outcome: { kind: 'done' },
+    items: [
+      { kind: 'message', id: `${T}:message:u1`, seq: 0, role: 'user', text: 'look', _meta: { guguNativeMessageId: 'u1' } },
+      { kind: 'thinking', id: `${T}:thinking:m1`, seq: 1, segmentId: 'g', status: 'done', startedAt: 1_000, text: 'deep' },
+      { kind: 'message', id: `${T}:message:m1`, seq: 2, role: 'assistant', text: 'hello' },
+      { ...sent('wait'), id: 'ins-2', seq: 3 },
+      { kind: 'message', id: `${T}:message:m1~ins-2`, seq: 4, role: 'assistant', text: ' world' },
+      { kind: 'tool-group', id: `${T}:group:1`, seq: 5, children: [
+        { kind: 'read-tool-call', id: `${T}:tool:c1`, seq: 5, toolCallId: 'c1', title: 'Read', status: 'done', outputText: 'drawn output' },
+      ] },
+      { kind: 'session-notice', id: `${T}:notice`, seq: 6, code: 'skill-unmounted', detail: 'x', effectiveValue: 'k' },
+    ],
+  } as unknown as TranscriptTurn;
+
+  it('refers to what the agent numbered, cut where it was drawn cut, and keeps gugu\'s own whole', () => {
+    const { items } = encodeJournalTurn(drawn, true);
+    expect(items.map((element) => 'o' in element ? `o:${element.o.kind}` : [element.r, element.t, element.from, element.to, element.len].filter((one) => one !== undefined).join(' ')))
+      .toEqual(['o:message', 'message:m1 thinking 4', 'message:m1 text 5', 'o:message', 'message:m1 text 5 11', `group:${T}:group:1`, 'o:session-notice']);
+    expect(JSON.stringify(items)).not.toContain('drawn output');
+    expect(JSON.stringify(items)).not.toContain('hello');
+  });
+
+  it('drawn from a transcript holding it all, reads as drawn; with no record, is all its own', () => {
+    const rec = record([said('m1', 'deep', 'thinking'), said('m1', 'hello world'),
+      { kind: 'read-tool-call', id: 'rec-4:tool:c1', seq: 9, toolCallId: 'c1', title: 'Read', status: 'done', outputText: 'drawn output' }]);
+    const { turn, missing } = resolveJournalTurn(decodeJournalTurn(encodeJournalTurn(drawn, true))!, [rec], true, PLACE);
+    expect(missing).toEqual([]);
+    expect(words(turn)).toEqual(['look', 'deep', 'hello', 'wait', ' world', 'tool-group:', '[x]']);
+    expect(encodeJournalTurn(drawn, false).items.every((element) => 'o' in element)).toBe(true);
+  });
+
+  it('what the transcript turned out not to hold, written again whole (the fill), reads as drawn', () => {
+    // The transcript holds fewer of m1's words than were drawn (a cancel cut them), and not the call.
+    const rec = record([said('m1', 'deep', 'thinking'), said('m1', 'hello')]);
+    const first = resolveJournalTurn(decodeJournalTurn(encodeJournalTurn(drawn, true))!, [rec], true, PLACE);
+    expect(first.missing).toEqual(['message:m1/text', 'tool:c1']);
+    const filled = resolveJournalTurn(decodeJournalTurn(encodeJournalTurn(drawn, true, new Set(first.missing)))!, [rec], true, PLACE);
+    expect(filled.missing).toEqual([]);
+    expect(words(filled.turn)).toEqual(['look', 'deep', 'hello', 'wait', ' world', 'tool-group:', '[x]']);
+    expect((filled.turn.items[5] as { children: TranscriptItem[] }).children.map((child) => (child as { outputText?: string }).outputText)).toEqual(['drawn output']);
+  });
+
+  it('is settled once the record ended the turn too, with no turn after it', () => {
+    const rec = { ...record([said('m1', 'deep', 'thinking')]), endedAt: 2_000, outcome: { kind: 'cancelled' } } as TranscriptTurn;
+    const journal = decodeJournalTurn(encodeJournalTurn(drawn, true))!;
+    expect(foldJournal([rec], [journal], PLACE)[0]!.missing).toEqual(['message:m1/text', 'tool:c1']);
+    const { outcome: _outcome, ...going } = rec;
+    expect(foldJournal([going as TranscriptTurn], [journal], PLACE)[0]!.missing).toBeUndefined();
   });
 });

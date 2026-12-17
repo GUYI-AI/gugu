@@ -55,14 +55,16 @@ export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly 
   turns.forEach((turn, row) => { const index = covering(turn); if (index < 0) own.push(row); else parts[index]!.push(row); });
   const out: FoldedTurn[] = [];
   let next = 0;
-  // A v2 turn's references are settled once the session went on past it: a later journal turn, or a record turn begun
-  // after it ended. Until then the record may still be catching up with it (`resolveJournalTurn`).
+  // A v2 turn's references are settled once the record went past it: a later journal turn, a record turn begun after it
+  // ended, or the record's own end of it (an ended turn whose record ended too has nothing more coming). Until then the
+  // record may still be catching up with it (`resolveJournalTurn`).
   const lastOwn = own.length ? ranFrom(turns[own.at(-1)!]!) : undefined;
   const drawn = (index: number): FoldedTurn => {
     const turn = journal[index]!;
     const covered = parts[index]!.map(row => turns[row]!);
     if (!hasRefs(turn)) return { turn: withRecord(turn, covered), rows: parts[index]!, line: index };
-    const settled = index < journal.length - 1 || (lastOwn !== undefined && turn.endedAt !== undefined && lastOwn > turn.endedAt);
+    const settled = index < journal.length - 1 || (lastOwn !== undefined && turn.endedAt !== undefined && lastOwn > turn.endedAt)
+      || (turn.outcome !== undefined && covered.at(-1)?.outcome !== undefined);
     const found = resolved(turn, covered, settled, place);
     return { turn: withRecord(found.turn, covered), rows: parts[index]!, line: index, ...(settled && found.missing.length ? { missing: found.missing } : {}) };
   };

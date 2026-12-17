@@ -32,7 +32,7 @@ export type JournalElement = { o: TranscriptItem } | (JournalRef & { s: Transcri
 export type JournalV2Line =
   | { k: 'head'; v: typeof JOURNAL_V2; journalId: string; sessionId: string; createdAt: number; prefix?: { v1: string; size: number } }
   | { k: 'source'; seq: number; harness: string; providerSessionId: string; at: number }
-  | { k: 'turn'; key: string; at: number; recorded?: true; turn: Omit<TranscriptTurn, 'items'> & { items: JournalElement[] } }
+  | { k: 'turn'; key: string; at: number; recorded?: true; turn: JournalTurnBody }
   /** A revert to the person's message `anchor` (its `revertAnchor`); none there: the turns from `startedAt` on. */
   | { k: 'revert'; anchor: string; startedAt?: number | null; at: number }
   | { k: 'base'; file: string; from: { v1: string; size: number } };
@@ -88,6 +88,74 @@ export function hasRefs(turn: TranscriptTurn): boolean {
   const visit = (items: readonly TranscriptItem[]): boolean => items.some((item) =>
     refOf(item) !== undefined || (item.kind === 'tool-group' && visit(item.children as TranscriptItem[])));
   return visit(turn.items);
+}
+
+/** A turn line's turn: the turn's own fields, its items as elements. */
+export type JournalTurnBody = Omit<TranscriptTurn, 'items'> & { items: JournalElement[] };
+
+/**
+ * The identity key an agent gave an item, which its transcript is looked up by (`RecordIndex`): its tool call, a
+ * background command's end, a compaction, its own message or thinking. None: the item is gugu's own (the person's
+ * messages as gugu sent them, notices, separators, items with no number of the agent's), kept whole.
+ */
+function keyOf(item: TranscriptItem): { r: string; t?: JournalRefType } | null {
+  const call = (item as { toolCallId?: unknown }).toolCallId;
+  if (typeof call === 'string' && call) return { r: item.kind === 'background-command-done-tool-call' ? `done:${call}` : `tool:${call}` };
+  if (item.kind === 'compaction' && item.compactionId) return { r: `compaction:${item.compactionId}` };
+  if (item.kind === 'message' && item.role === 'user') return null;
+  // A piece a sent message cut off is named after the message, `~` and the message sent (`inserts.ts`): the agent's id
+  // is before that.
+  const own = ownMessageId(item)?.replace(/~.*$/, '');
+  return own ? { r: `message:${own}`, t: item.kind === 'thinking' ? 'thinking' : 'text' } : null;
+}
+
+const refName = (ref: { r: string; t?: JournalRefType }) => ref.t ? `${ref.r}/${ref.t}` : ref.r;
+
+/**
+ * A turn as its line holds it (`JournalV2Line` `turn`). Its agent keeps a record of it (`recorded`): each item the agent
+ * numbered is a reference with its shell, which the writer decides by its key alone (what the transcript holds is the
+ * fold's to find, `resolveJournalTurn`); the rest is kept whole. A message a sent message cut is cut where it was
+ * (`from`/`to`, characters of its words of that type in the order drawn), its last piece saying how many were drawn
+ * (`len`). No record: every item is kept whole. `whole`: references written whole instead, by name (`key` or `key/type`,
+ * as `FoldMissing` names them): the fill of what the transcript turned out not to hold.
+ */
+export function encodeJournalTurn(turn: TranscriptTurn, recorded: boolean, whole: ReadonlySet<string> = new Set()): JournalTurnBody {
+  const pieces = new Map<string, number[]>();
+  const count = (items: readonly TranscriptItem[]): void => {
+    for (const item of items) {
+      if (item.kind === 'tool-group') { count(item.children as TranscriptItem[]); continue; }
+      const key = recorded ? keyOf(item) : null;
+      if (!key?.t) continue;
+      const name = refName(key);
+      const list = pieces.get(name);
+      if (list) list.push(textOf(item).length); else pieces.set(name, [textOf(item).length]);
+    }
+  };
+  count(turn.items);
+  const seen = new Map<string, number>();
+  const encode = (item: TranscriptItem): JournalElement => {
+    if (item.kind === 'tool-group') {
+      const children = (item.children as TranscriptItem[]).map(encode);
+      if (children.every((child) => 'o' in child)) return { o: item };
+      return { r: `group:${item.id}`, s: { ...item, children } as unknown as TranscriptItem };
+    }
+    const key = recorded ? keyOf(item) : null;
+    if (!key || whole.has(refName(key))) return { o: item };
+    if (!key.t) return { r: key.r, s: shellOf(item) };
+    const name = refName(key);
+    const lengths = pieces.get(name)!;
+    const index = seen.get(name) ?? 0;
+    seen.set(name, index + 1);
+    const from = lengths.slice(0, index).reduce((sum, one) => sum + one, 0);
+    const last = index === lengths.length - 1;
+    return {
+      r: key.r, t: key.t,
+      ...(from > 0 ? { from } : {}),
+      ...(last ? { len: from + lengths[index]! } : { to: from + lengths[index]! }),
+      s: shellOf(item),
+    };
+  };
+  return { ...turn, items: turn.items.map(encode) };
 }
 
 /** What the fold knows of the transcript a turn's references are looked up in. */
@@ -156,7 +224,8 @@ export function resolveJournalTurn(turn: TranscriptTurn, parts: readonly Transcr
     }
     const found = ref.r.startsWith('message:') ? messageOf(shell, ref, index.message(ref)) : callOf(shell, index.item(ref));
     if (found && !found.short) return [found.item];
-    if (!ref.final) missing.push(ref.t ? `${ref.r}/${ref.t}` : ref.r);
+    const name = ref.t ? `${ref.r}/${ref.t}` : ref.r;
+    if (!ref.final && !missing.includes(name)) missing.push(name);
     if (!settled && !ref.final) return [];
     const line = missingLine(shell, ref, place, found?.short ? { had: found.had!, drawn: ref.len! } : undefined);
     return found ? [found.item, line] : [line];

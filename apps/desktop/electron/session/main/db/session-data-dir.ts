@@ -117,7 +117,9 @@ const databases = [CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME];
 const data = databases.flatMap(name => ['', '.session-search.sqlite'].flatMap(ext =>
   ['', '-wal', '-shm'].map(suffix => name + ext + suffix),
 )).concat(SESSION_JOURNAL_DIR, SESSION_ARCHIVE_DIR);
-const journalFolders = [SESSION_JOURNAL_DIR, `${SESSION_JOURNAL_DIR}/running`, SESSION_ARCHIVE_DIR];
+// A journal's copies of turns (`running`, `held`: session-journal.ts) are named by their session like the journals.
+const journalFolders = [SESSION_JOURNAL_DIR, `${SESSION_JOURNAL_DIR}/running`, `${SESSION_JOURNAL_DIR}/held`, SESSION_ARCHIVE_DIR];
+const copyFolders = new Set(['running', 'held']);
 
 type Plan = { accounts: string[]; single: boolean; unassigned: number; files: string[] };
 
@@ -196,7 +198,7 @@ function prepare(root: string, staging: string, current: string): Omit<Plan, 'fi
       const path = join(root, folder);
       if (!existsSync(path)) continue;
       for (const file of readdirSync(path)) {
-        if (folder === SESSION_JOURNAL_DIR && file === 'running') continue;
+        if (folder === SESSION_JOURNAL_DIR && copyFolders.has(file)) continue;
         const owner = ownerOf(file.split('.')[0]);
         if (!owner) continue;
         const dest = join(sessionDataDirFor(staging, owner), folder);
@@ -303,7 +305,7 @@ function returnRootSessions(root: string, account: string): string {
     const path = join(root, folder);
     if (!existsSync(path)) continue;
     for (const file of readdirSync(path)) {
-      if ((folder === SESSION_JOURNAL_DIR && file === 'running') || !own.has(file.split('.')[0])) continue;
+      if ((folder === SESSION_JOURNAL_DIR && copyFolders.has(file)) || !own.has(file.split('.')[0])) continue;
       const dest = join(target, folder, file);
       if (existsSync(dest)) { left++; continue; }
       mkdirSync(join(target, folder), { recursive: true });
