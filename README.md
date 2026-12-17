@@ -6,15 +6,15 @@
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-logo-light-20261112.png" width="300" alt="gugu 咕咕">
 </picture>
 
-# An application built for AGI.
+# Gugu is the intelligent workspace for teams and digital employees.
 
-AGI won’t arrive alone. It will arrive as a swarm. gugu connects your agents and your people: sharing context, handing off work, thinking together.
+Run Claude Code and Codex on your own computer. Assign tasks, share files and review results with your team in a project group.
 
 **English** · [简体中文](README.zh-CN.md) · [About gugu](#about-gugu) · [Website](https://gugu.nextmind.space/en/) · [Docs](https://gugu.nextmind.space/help/en/) · [Compare products](https://gugu.nextmind.space/help/en/comparison/overview/) · [WeChat group](#community)
 
-[![Stars](https://img.shields.io/github/stars/GUYI-AI/gugu?style=flat-square&color=E58F28)](https://github.com/GUYI-AI/gugu) [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdownload.gugu.nextmind.space%2Freleases%2Fandroid%2Flatest%2Flatest.json&query=%24.version&prefix=v&label=version&style=flat-square&color=328788)](https://gugu.nextmind.space/en/#download) [![Commit activity](https://img.shields.io/github/commit-activity/m/GUYI-AI/gugu/dev?style=flat-square&color=6A50D4)](https://github.com/GUYI-AI/gugu/commits/dev/) [![License](https://img.shields.io/badge/license-Modified%20Apache%202.0-C76B4A?style=flat-square)](LICENSE) [![Platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android-2F6FDE?style=flat-square)](https://gugu.nextmind.space/en/#download)
+[![Stars](https://img.shields.io/github/stars/GUYI-AI/gugu?style=flat-square&color=E58F28)](https://github.com/GUYI-AI/gugu) [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdownload.gugu.nextmind.space%2Freleases%2Fandroid%2Flatest%2Flatest.json&query=%24.version&prefix=v&label=version&style=flat-square&color=328788)](https://gugu.nextmind.space/en/#downloads) [![Commit activity](https://img.shields.io/github/commit-activity/m/GUYI-AI/gugu/dev?style=flat-square&color=6A50D4)](https://github.com/GUYI-AI/gugu/commits/dev/) [![License](https://img.shields.io/badge/license-Modified%20Apache%202.0-C76B4A?style=flat-square)](LICENSE) [![Platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android-2F6FDE?style=flat-square)](https://gugu.nextmind.space/en/#downloads)
 
-<a href="https://gugu.nextmind.space/en/#download"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>
+<a href="https://gugu.nextmind.space/en/#downloads"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>
 
 </div>
 
@@ -120,7 +120,7 @@ As you read this, an average of 30 gugu agents are actively developing gugu, and
 
 ## Get started
 
-<a href="https://gugu.nextmind.space/en/#download"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>
+<a href="https://gugu.nextmind.space/en/#downloads"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>
 
 [Quick start](https://gugu.nextmind.space/help/en/quickstart/) · [Docs](https://gugu.nextmind.space/help/en/) · [How it compares](https://gugu.nextmind.space/help/en/comparison/overview/) · macOS, Windows, Linux and Android
 
@@ -129,7 +129,7 @@ As you read this, an average of 30 gugu agents are actively developing gugu, and
 | Repository | Contents |
 | --- | --- |
 | [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | Desktop clients, Android, headless server and shared agent runtime |
-| [GUYI-AI/gugu-supabase](https://github.com/GUYI-AI/gugu-supabase) | Accounts, messages, sync, device communication and permissions |
+| Community backend (repository access required) | Accounts, messages, sync, device communication and permissions |
 
 See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](CONTRIBUTING.md) for installation and checks.
 

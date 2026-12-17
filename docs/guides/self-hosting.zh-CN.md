@@ -4,6 +4,8 @@
 
 用自己的 Supabase 项目保存账号、消息与附件，从源码运行客户端，并使用本机 Agent CLI 的登录或自己的模型 API 配置。
 
+> 开始前，请先确认能打开下文的社区后端仓库和部署指南。如果看到 404，请先停在这里。只想体验客户端，可以[下载安装包](https://gugu.nextmind.space/zh/#downloads)。
+
 ## 准备
 
 - Git、[`.node-version`](../../.node-version) 指定的 Node 和 [`package.json`](../../package.json) 指定的 pnpm。
