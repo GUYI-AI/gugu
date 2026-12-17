@@ -2,11 +2,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createReactHarness, displayIdentity, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
-import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext';
-import type { Device } from '@gugu/core/shared/types/chat';
 import { bindMembers } from '../../../../../../../tests/support/rosterCells';
 import { i18n, LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n';
 import type { ContactGroupChat, ContactUser, ContactWithProfile, FriendRequest, PublicGroupInviteGroup } from '@gugu/core/shared/types/contacts';
+import type { Device } from '@gugu/core/shared/types/chat';
+import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext';
 import { CameraPermissionSheet } from '@/components/CameraPermissionSheet';
 import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition';
 import '@/mobile/phone-shell.css';
@@ -434,7 +434,8 @@ function measureRows() {
 it('gives the three kinds of request one row shape on the phone', async () => {
   await preparePhone();
   setLocalePreference('en-US');
-  await renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
+  // As wide as the phone, as the app's shell is: a flex item would otherwise grow to the longest description.
+  await renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1, minWidth: 0 }}>
     <PhonePartnersPage user={shapeUser} active onPushedChange={() => {}} />
   </div></LocalizationProvider>, { auth: shapeUser, contacts: shapeContacts, chat: shapeChat });
   await page.getByTestId('phone-partners-requests').click();
