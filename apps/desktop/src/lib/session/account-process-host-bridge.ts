@@ -72,16 +72,18 @@ export function createAccountProcessHostBridge(options: {
     messages: options.messages,
     deliverPortToPage: options.deliverPortToPage,
   })
-  // The account's process changed (the window signed in as another account, or the process came up again): the window it
-  // has open is to the one before, so it opens anew, waiting for the current one's device if that is still to come. The
-  // first device of a window that was waiting needs nothing: the opening that waits takes it.
+  // The account's process changed: the window it has open is to the one before, so it opens anew, waiting for the current
+  // one's device if that is still to come. Another account: what was asked under the one before fails, opening or not, and
+  // none of it goes out to the new one. The same account's process come up again: the waiting requests follow. The first
+  // device of a window that was waiting needs nothing: the opening that waits takes it.
   let device = home.deviceId()
+  let signedIn = home.accountId()
   home.subscribe(() => {
-    const next = home.deviceId()
-    if (next === device) return
-    const previous = device
-    device = next
-    if (previous !== null) client.reconnectNow()
+    const previous = { device, account: signedIn }
+    device = home.deviceId()
+    signedIn = home.accountId()
+    if (previous.account !== null && signedIn !== previous.account) client.startOver()
+    else if (previous.device !== null && device !== previous.device) client.reconnectNow()
   })
   const account: SessionHostBridgeApi = client.api
   const window = options.window
