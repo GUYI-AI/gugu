@@ -1,0 +1,191 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { transcriptTurnSchema, type TranscriptItem, type TranscriptTurn } from '../acp/models/turns/turn';
+import type { RecordEntry } from './contract';
+import { emptyRecordSource, foldJournal } from './journal-turns';
+import { memoryTurnStore } from './test-support';
+import { TurnFold } from './turn-fold';
+import { decodeJournalTurn, hasRefs, resolveJournalTurn, shellOf, type JournalElement, type TranscriptPlace } from './journal-v2';
+import { createGuguJournalSource } from './sources/gugu-journal';
+
+const cleanups: Array<() => void | Promise<void>> = [];
+afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
+
+const T = 'S:turn:4';
+const PLACE: TranscriptPlace = { path: '/r/rec.jsonl', read: true };
+const sent = (text: string): TranscriptItem => ({ kind: 'message', id: 'ins-1', seq: 0, role: 'user', text, _meta: { guguClientMessageId: 'ins-1' } }) as TranscriptItem;
+// As the runtime drew them, then without what they show (`shellOf`).
+const shell = (kind: string, id: string, seq: number, extra: object = {}) => shellOf(({ kind, id, seq,
+  ...(kind === 'thinking' ? { segmentId: 'g', status: 'done', startedAt: 1_000, text: 'drawn thoughts' } : {}),
+  ...(kind === 'message' ? { text: 'drawn words' } : {}), ...extra }) as unknown as TranscriptItem);
+const ref = (r: string, s: TranscriptItem, more: object = {}): JournalElement => ({ r, s, ...more }) as JournalElement;
+const line = (items: JournalElement[], extra: object = {}) =>
+  decodeJournalTurn({ id: T, seq: 4, initiator: 'user', startedAt: 1_000, endedAt: 2_000, outcome: { kind: 'done' }, items, ...extra })!;
+const words = (turn: TranscriptTurn) => turn.items.map((item) => item.kind === 'message' || item.kind === 'thinking' ? item.text
+  : item.kind === 'session-notice' ? `[${item.detail}]` : `${item.kind}:${(item as { outputText?: string }).outputText ?? ''}`);
+const record = (items: object[]): TranscriptTurn => ({ id: 'rec-4', seq: 0, initiator: 'user', startedAt: 1_000, items } as unknown as TranscriptTurn);
+const said = (id: string, text: string, kind = 'message') => ({ kind, id: `rec-4:${kind}:${id}`, seq: 3, role: 'assistant', text });
+
+describe('a v2 journal turn drawn from the transcript', () => {
+  const journal = line([
+    { o: sent('look') },
+    ref('message:m1', shell('thinking', `${T}:thinking:m1`, 1), { t: 'thinking' }),
+    ref('message:m1', shell('message', `${T}:message:m1`, 2, { role: 'assistant' }), { t: 'text', to: 5 }),
+    { o: { ...sent('wait'), id: 'ins-2', _meta: { guguClientMessageId: 'ins-2' } } as TranscriptItem },
+    ref('message:m1', shell('message', `${T}:message:m1~ins-2`, 2, { role: 'assistant' }), { t: 'text', from: 5, len: 11 }),
+    ref('tool:c1', shell('read-tool-call', `${T}:tool:c1`, 3, { toolCallId: 'c1', title: 'Read', status: 'done' })),
+  ]);
+
+  it('holds no words of the agent, only shells that say what they refer to', () => {
+    expect(hasRefs(journal)).toBe(true);
+    expect(words(journal)).toEqual(['look', '', '', 'wait', '', 'read-tool-call:']);
+    // Each shell is a valid item: the fold keeps journal turns in its checkpoint as items.
+    for (const item of journal.items) expect(transcriptTurnSchema.safeParse({ ...journal, items: [item] }).success, item.kind).toBe(true);
+  });
+
+  it('takes each reference from the transcript, joined across its items and cut where a message was sent into it', () => {
+    const rec = record([said('m1', 'deep', 'thinking'), said('m1', 'hello'), said('m1', ' world'),
+      { kind: 'read-tool-call', id: 'rec-4:tool:c1', seq: 9, toolCallId: 'c1', title: 'Read', status: 'done', outputText: 'the whole output' }]);
+    const { turn, missing } = resolveJournalTurn(journal, [rec], true, PLACE);
+    expect(missing).toEqual([]);
+    expect(words(turn)).toEqual(['look', 'deep', 'hello', 'wait', ' world', 'read-tool-call:the whole output']);
+    // Under the ids and places the journal drew them with.
+    expect(turn.items.map((item) => item.id)).toEqual(journal.items.map((item) => item.id));
+    expect(turn.items.some((item) => JSON.stringify(item).includes('guguRef'))).toBe(false);
+  });
+
+  it('leaves out what the transcript does not hold while it may catch up, and says what was not found once settled', () => {
+    const rec = record([said('m1', 'deep', 'thinking'), said('m1', 'hello')]);
+    const waiting = resolveJournalTurn(journal, [rec], false, PLACE);
+    expect(words(waiting.turn)).toEqual(['look', 'deep', 'hello', 'wait']);
+    expect(waiting.missing).toEqual(['message:m1/text', 'tool:c1']);
+    const settled = resolveJournalTurn(journal, [rec], true, PLACE);
+    expect(words(settled.turn)).toEqual(['look', 'deep', 'hello', 'wait', '',
+      '[transcript file /r/rec.jsonl: message:m1 has 5 characters, 11 were drawn]', '[transcript file /r/rec.jsonl: tool:c1 not found]']);
+  });
+
+  it('says no transcript file was found when there is none, naming where it looked', () => {
+    const { turn } = resolveJournalTurn(journal, [], true, { path: '/r/rec.jsonl', read: false });
+    expect(words(turn).filter((one) => one.startsWith('['))).toEqual(Array(4).fill('[transcript file not found: /r/rec.jsonl]'));
+  });
+
+  it('draws a reference written final as not found at once, and asks nothing more for it', () => {
+    const final = line([ref('tool:c1', shell('tool', `${T}:tool:c1`, 3, { toolCallId: 'c1' }), { final: true })]);
+    const { turn, missing } = resolveJournalTurn(final, [], false, PLACE);
+    expect(missing).toEqual([]);
+    expect(words(turn)).toEqual(['[transcript file /r/rec.jsonl: tool:c1 not found]']);
+  });
+});
+
+describe('foldJournal with v2 turns', () => {
+  const first = line([{ o: sent('one') }, ref('message:a', shell('message', `${T}:message:a`, 1, { role: 'assistant' }), { t: 'text' })]);
+  const second = decodeJournalTurn({ ...line([{ o: sent('two') }]), id: 'S:turn:5', startedAt: 3_000, endedAt: 4_000, items: [{ o: sent('two') }] })!;
+
+  it('tells a reference missing only once the session went on past its turn', () => {
+    expect(foldJournal([], [first], PLACE)[0]!.missing).toBeUndefined();
+    const folded = foldJournal([], [first, second], PLACE);
+    expect(folded[0]!.missing).toEqual(['message:a/text']);
+    expect(folded[1]!.missing).toBeUndefined();
+  });
+});
+
+describe('the journal source', () => {
+  it('reads a v2 journal on from the v1 file its head names, as long as it was, and a revert line', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'journal-v2-'));
+    cleanups.push(() => rm(root, { recursive: true, force: true }));
+    const v1 = JSON.stringify({ id: 'S:turn:0@1', at: 1, turn: { id: 'S:turn:0', seq: 0, initiator: 'user', startedAt: 1, items: [] } }) + '\n';
+    // Written to v1 after the v2 file was made: not part of the history v2 goes on from.
+    const late = JSON.stringify({ id: 'S:turn:9@9', at: 9, turn: { id: 'S:turn:9', seq: 0, initiator: 'user', startedAt: 9, items: [] } }) + '\n';
+    await writeFile(join(root, 'S.jsonl'), v1 + late);
+    await writeFile(join(root, 'S.v2.jsonl'), [
+      { k: 'head', v: 2, journalId: 'j1', sessionId: 'S', createdAt: 2, prefix: { v1: 'S.jsonl', size: Buffer.byteLength(v1) } },
+      { k: 'source', seq: 0, harness: 'claude', providerSessionId: 'P', at: 2 },
+      { k: 'turn', key: 'S:turn:1@3', at: 3, turn: { id: 'S:turn:1', seq: 1, initiator: 'user', startedAt: 3, items: [{ o: sent('hi') }, ref('tool:c', shell('tool', 'S:turn:1:tool:c', 1, { toolCallId: 'c' }))] } },
+      { k: 'revert', anchor: 'u-1', startedAt: 3, at: 4 },
+    ].map((one) => JSON.stringify(one) + '\n').join(''));
+    const source = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [root] });
+    cleanups.push(() => source.stop());
+    const entries: RecordEntry[] = [];
+    await source.start({ onEntries: (batch) => entries.push(...batch), onReset: () => {} });
+    expect(entries.map((entry) => entry.key)).toEqual(['gugu:S:turn:0@1', 'gugu:S:turn:1@3', 'gugu-revert:4:u-1']);
+    expect(entries[1]!.committed && hasRefs(entries[1]!.committed)).toBe(true);
+    expect(entries[2]!.revert).toEqual({ anchor: 'u-1', startedAt: 3 });
+  });
+});
+
+describe('the fold with a v2 journal', () => {
+  /** Gugu's journal, fed by the test as the host appends to it. */
+  const fedJournal = () => {
+    let take: ((entries: RecordEntry[]) => void) | null = null;
+    const lines: RecordEntry[] = [];
+    return {
+      locator: { harness: 'gugu' as const, providerSessionId: 'S', roots: [] as string[] },
+      async start(events: { onEntries: (entries: RecordEntry[]) => void }) { take = events.onEntries; if (lines.length) take(lines); },
+      stop() {},
+      append(entry: RecordEntry) { lines.push(entry); take?.([entry]); },
+    };
+  };
+  const turnLine = (n: number, items: JournalElement[], anchor?: string): RecordEntry => {
+    const id = `S:turn:${n}`;
+    const opened = anchor ? [{ o: { ...sent(`ask ${n}`), id: `${id}:message:u`, revertAnchor: anchor } as TranscriptItem }] : [];
+    return { key: `gugu:${id}@${n}`, at: n * 1_000,
+      committed: decodeJournalTurn({ id, seq: n, initiator: 'user', startedAt: n * 1_000, endedAt: n * 1_000 + 500, outcome: { kind: 'done' }, items: [...opened, ...items] })! };
+  };
+  const call = (n: number) => ref(`tool:c${n}`, shell('read-tool-call', `S:turn:${n}:tool:c${n}`, 1, { toolCallId: `c${n}`, title: 'Read', status: 'done' }));
+  const open = async (journal: ReturnType<typeof fedJournal>) => {
+    const record = emptyRecordSource({ harness: 'claude', providerSessionId: 'P', roots: [] });
+    const fold = new TurnFold(record, { sessionId: 'S', journal, turnStore: memoryTurnStore(),
+      reopen: () => ({ source: emptyRecordSource({ harness: 'claude', providerSessionId: 'P', roots: [] }), journal }) });
+    cleanups.push(() => fold.dispose());
+    await fold.begin();
+    return fold;
+  };
+
+  it('holds a turn whose reference the record does not hold until its line is written again with what was drawn', async () => {
+    const journal = fedJournal();
+    journal.append(turnLine(1, [call(1)]));
+    journal.append(turnLine(2, [{ o: sent('two') }]));
+    const fold = await open(journal);
+    const told: unknown[] = [];
+    fold.subscribe((change) => { if (change.missing) told.push(...change.missing); });
+    expect(fold.missingRefs()).toEqual([{ line: 'S:turn:1@1', refs: ['tool:c1'] }]);
+    expect(fold.storedCount).toBe(0);
+    // The host writes the turn again, the call as the runtime drew it.
+    const drawn = { kind: 'read-tool-call', id: 'S:turn:1:tool:c1', seq: 1, toolCallId: 'c1', title: 'Read', status: 'done', outputText: 'as drawn' } as TranscriptItem;
+    journal.append(turnLine(1, [{ o: drawn }]));
+    journal.append(turnLine(3, [{ o: sent('three') }]));
+    await fold.whenWritten();
+    expect(fold.missingRefs()).toEqual([]);
+    expect(told).toEqual([]);
+    expect(fold.storedCount).toBe(2);
+    const stored = (await fold.segment(0)).turns;
+    expect(stored.map(words)).toEqual([['read-tool-call:as drawn'], ['two']]);
+  });
+
+  it('tells a reference missing once, when the session goes on past its turn', async () => {
+    const journal = fedJournal();
+    journal.append(turnLine(1, [{ o: sent('one') }]));
+    const fold = await open(journal);
+    const told: unknown[] = [];
+    fold.subscribe((change) => { if (change.missing) told.push(...change.missing); });
+    journal.append(turnLine(2, [call(2)]));
+    expect(told).toEqual([]);
+    journal.append(turnLine(3, [{ o: sent('three') }]));
+    journal.append(turnLine(4, [{ o: sent('four') }]));
+    expect(told).toEqual([{ line: 'S:turn:2@2', refs: ['tool:c2'] }]);
+  });
+
+  it('reads a revert line: the turn of its message and those after it leave, the last kept says how many', async () => {
+    const journal = fedJournal();
+    journal.append(turnLine(1, [{ o: sent('one') }], 'u-1'));
+    journal.append(turnLine(2, [{ o: sent('two') }], 'u-2'));
+    journal.append(turnLine(3, [{ o: sent('three') }], 'u-3'));
+    journal.append({ key: 'gugu-revert:9:u-2', at: 9_000, revert: { anchor: 'u-2', startedAt: 2_000 } });
+    const fold = await open(journal);
+    const shown = fold.tail();
+    expect(shown.map((turn) => turn.id)).toEqual(['S:turn:1']);
+    expect(shown[0]!.items.map((item) => item.kind === 'session-notice' ? `${item.code}:${item.effectiveValue}` : item.kind)).toEqual(['message', 'message', 'history-reverted:2']);
+  });
+});

@@ -4,6 +4,8 @@ import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts } from '.
 import { applyHostTurnEnd, type HostTurnEnd } from './host-turn-end';
 import { ownIds, ranFrom } from './runtime-turn';
 import { journalSkeleton } from './journal-skeleton';
+import type { TranscriptPlace } from './journal-v2';
+import { markHistoryReverted } from '../acp/models/turns/history-reverted';
 import { slimTurn } from './slim-turn';
 import { withoutRanInserts } from './inserts';
 import { guguToolEvent } from '../acp/transport/gugu-tool-identity';
@@ -18,6 +20,7 @@ import { upstreamSaid } from '../acp/upstream-said';
 import { redactSecrets } from '@gugu/session-shared/logger';
 import { questionAnswered, readQuestion } from './sources/question-tools';
 import type {
+  JournalRevert,
   RecordBoundary,
   RecordEntry,
   RecordImageRef,
@@ -128,10 +131,22 @@ export type FoldChange = {
   questions?: readonly string[];
   /** Turns written to the store since the last change, as written: a reader following the tail is told how they ended. */
   left?: readonly TranscriptTurn[];
+  /**
+   * Journal turns whose references the record turned out not to hold (`FoldedTurn.missing`), each told once: what the
+   * runtime drew of them is to be written again in their line (`journal-v2.ts`), which the fold holds them for.
+   */
+  missing?: readonly FoldMissing[];
 };
+/** A journal turn's line id (`journalLineId`) and the references of it the record does not hold. */
+export type FoldMissing = { readonly line: string; readonly refs: readonly string[] };
 
 /** Turns parked at most (`Parked`): past it the oldest is let go as last written, its call left as it then stood. */
 const PARKED_TURNS = 16;
+/**
+ * How many turns may follow a journal turn held for what is to be filled in (`FoldChange.missing`) before it leaves
+ * without: it is then drawn saying what was not found (`missingLine`), and a fill that comes later is not drawn.
+ */
+const HELD_FOR_FILL_TURNS = 16;
 /** Tries at a segment write (`writeSegment`), and at reading a journal turn back (`readBack`). */
 const WRITE_TRIES = 3;
 const READ_BACK_TRIES = 2;
@@ -226,6 +241,10 @@ export class TurnFold {
   /** Folded without the record its agent has not written yet (`journalPrimary`); `looking`: looking for it again. */
   private recordAbsent = false;
   private looking: Promise<void> | null = null;
+  /** Where the record is read (`TranscriptPlace`): a v2 journal turn's reference not found there is said so. */
+  private place: TranscriptPlace = { path: null, read: false };
+  /** Journal turns told as missing references (`FoldChange.missing`), by line key. */
+  private told = new Set<string>();
   /** Why the checkpoint begun from could not be gone on from, when its store had lost its turns. */
   notResumed: unknown = null;
   private listeners = new Set<(change: FoldChange) => void>();
@@ -270,12 +289,15 @@ export class TurnFold {
       if (record !== this.record || this.disposed) return;
       this.reading = true;
       try {
+        await this.learnPlace(record);
         await this.startRecord(record, checkpoint?.recordAbsent ? undefined : checkpoint?.resume ?? undefined);
       } catch (error) {
         if (!this.foldsWithout(error)) throw error;
         record.stop();
         record = this.record = emptyRecordSource(record.locator);
         this.recordAbsent = true;
+        // Where it was looked for: what a reference not found says (`missingLine`).
+        this.place = { path: (error as SessionRecordNotFoundError).searched.join(', ') || null, read: false };
         await this.startRecord(record);
       }
     } finally {
@@ -303,6 +325,13 @@ export class TurnFold {
     }, resume ?? undefined);
     // Resumed, its turns held from the checkpoint read their pictures from the journal where it is now.
     if (journal?.recordPath && journal === this.journalSource) this.journalPath = await journal.recordPath();
+  }
+
+  /** Where `record` is read: its file as it is now, or none (`recordPath` absent: a record that is not a file). */
+  private async learnPlace(record: SessionRecordSource): Promise<void> {
+    const path = record.recordPath ? await record.recordPath().catch(() => null) : null;
+    this.place = { path, read: !record.recordPath || path !== null };
+    this.merged = null;
   }
 
   private startRecord(record: SessionRecordSource, resume?: SessionRecordResume): Promise<void> {
@@ -366,6 +395,7 @@ export class TurnFold {
       this.merged = null;
       this.reading = true;
       try {
+        await this.learnPlace(record);
         await this.startRecord(record);
       } catch (error) {
         if (record !== this.record) return;
@@ -410,6 +440,13 @@ export class TurnFold {
 
   /** The merged turns not in the store, oldest first, each with its place. */
   tail(): readonly TranscriptTurn[] { return this.fold().tail; }
+
+  /** The journal turns held for what the record does not hold of them (`FoldChange.missing`), as they are now. */
+  missingRefs(): FoldMissing[] {
+    if (this.recordAbsent) return [];
+    const { value, lines } = this.fold();
+    return value.flatMap(({ line, missing }) => line === null || !missing ? [] : [{ line: lines[line]!.key.replace(/^gugu:/, ''), refs: missing }]);
+  }
 
   /** The record's turn in progress (none: the last one ended), as the tail holds it. */
   get activeRecordTurn(): TranscriptTurn | null { return this.parser.activeTurn; }
@@ -704,6 +741,11 @@ export class TurnFold {
     if (this.disposed) return;
     let changed = false;
     for (const entry of entries) {
+      if (entry.revert) {
+        if (!this.revertJournal(entry.revert, entry.at!)) { this.reset('journal', 'source_replaced'); return; }
+        changed = true;
+        continue;
+      }
       if (!entry.committed) continue;
       this.keepJournal(entry.key, entry.committed, entry.line, entry.imageOrigins);
       changed = true;
@@ -738,6 +780,32 @@ export class TurnFold {
     this.journal.splice(low, 0, kept);
     this.journalKeys.set(key, kept);
     this.journalRevision += 1;
+  }
+
+  /**
+   * A revert the journal holds (`JournalRevert`): the journal turn of the person's message `anchor` and every one after
+   * it leave, and the last turn kept says how many went (`markHistoryReverted`). No such message among the turns held,
+   * those from `startedAt` on leave. False when a turn that leaves may be in the store already: the fold is read again
+   * from the start, where the revert is read before anything is stored.
+   */
+  private revertJournal(revert: JournalRevert, at: number): boolean {
+    const opens = (turn: TranscriptTurn) => turn.items.some((item) => item.kind === 'message' && item.role === 'user' && item.revertAnchor === revert.anchor);
+    let from = this.journal.findIndex(({ turn }) => opens(turn));
+    if (from < 0) {
+      if (this.stored.count > 0) return false;
+      if (revert.startedAt === null) return true;
+      from = this.journal.findIndex(({ turn }) => (ranFrom(turn) ?? -Infinity) >= revert.startedAt!);
+      if (from < 0) return true;
+    } else if (this.stored.count > 0 && from === 0) return false;
+    const removed = this.journal.slice(from);
+    const kept = this.journal.slice(0, from);
+    const asked = removed.filter(({ turn }) => turn.items.some((item) => item.kind === 'message' && item.role === 'user')).length;
+    for (const one of removed) this.journalKeys.delete(one.key);
+    this.journal = kept;
+    const last = kept.findLast(({ turn }) => !turn.items.some((item) => item.kind === 'message' && item.ownerNotification));
+    if (last && asked > 0) last.turn = markHistoryReverted(last.turn, asked, at);
+    this.journalRevision += 1;
+    return true;
   }
 
   /**
@@ -844,6 +912,7 @@ export class TurnFold {
 
   private clearJournal(): void {
     this.journal = [];
+    this.told = new Set();
     this.journalImages = new Map();
     this.journalKeys = new Map();
     this.journalRevision += 1;
@@ -885,6 +954,17 @@ export class TurnFold {
     if (!this.disposed) this.changed({ reset: reason });
   }
 
+  /** The journal turns of the tail with references the record does not hold, not told yet (`FoldChange.missing`). */
+  private missingToTell(): FoldMissing[] {
+    // No record yet (`recordAbsent`): it is not missing what its agent has not written; the fold is read again once it is.
+    return this.missingRefs().filter(({ line, refs }) => {
+      const told = `${line}\n${refs.join('\n')}`;
+      if (this.told.has(told)) return false;
+      this.told.add(told);
+      return true;
+    });
+  }
+
   private changed(change: FoldChange): void {
     if (this.disposed) return;
     const questions = [...this.changedQuestions];
@@ -893,7 +973,9 @@ export class TurnFold {
     this.resetPending = null;
     const left = [...this.left.values()];
     this.left = new Map();
-    const next: FoldChange = { ...(reset ? { reset } : {}), ...(questions.length ? { questions } : {}), ...(left.length && !reset ? { left } : {}) };
+    const missing = this.suspended ? [] : this.missingToTell();
+    const next: FoldChange = { ...(reset ? { reset } : {}), ...(questions.length ? { questions } : {}), ...(left.length && !reset ? { left } : {}),
+      ...(missing.length ? { missing } : {}) };
     if (this.restarting && !reset) return;
     if (this.suspended) {
       // The first read is one change, however many batches it came in.
@@ -923,7 +1005,7 @@ export class TurnFold {
     const known = frontier === null ? this.journal : this.journal.slice(0, this.journalBefore(frontier));
     const drawn = new Set(withoutRanInserts(known.map(({ turn }) => turn)));
     const lines = known.filter(({ turn }) => drawn.has(turn));
-    const value = foldJournal(shown.map(({ turn }) => turn), lines.map(({ turn }) => turn))
+    const value = foldJournal(shown.map(({ turn }) => turn), lines.map(({ turn }) => turn), this.place)
       .map((one) => ({ ...one, rows: one.rows.map((row) => shown[row]!.row) }));
     const tail = value.map(({ turn }, index) => this.withSeq(turn, this.stored.count + index));
     this.merged = { history, active, journal: this.journalRevision, sent: this.sent.revision, hostEnds: this.hostEnds, lines, value, tail };
@@ -1083,6 +1165,8 @@ export class TurnFold {
       // The record's turn in progress is its last row.
       if (rows.some((row) => row >= history)) break;
       if (cut === value.length - 1 && !this.complete(rows.length > 0, line !== null)) break;
+      // Held while what the runtime drew of it may still be written in its line (`FoldChange.missing`), not for long.
+      if (value[cut]!.missing && !this.recordAbsent && value.length - cut <= HELD_FOR_FILL_TURNS) break;
       cut += 1;
     }
     return whole && this.reading && this.readSince < SETTLED_READ_CHARS ? Math.floor((start + cut) / TIMELINE_SEGMENT_TURNS) * TIMELINE_SEGMENT_TURNS - start : cut;

@@ -767,9 +767,40 @@ describe('codex rollout 记录源', () => {
       const lines = (await readFile(new URL('../__fixtures__/codex-code-mode-widget-send.jsonl', import.meta.url), 'utf8')).split('\n').filter(Boolean);
       const { timeline } = await build(lines);
       const tools = collectItems((await timeline.getSnapshot()).turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
-      expect(tools.map((tool) => tool.kind)).toEqual(['unknown-tool-call', 'mcp-tool-call']);
-      expect(tools[1]).toMatchObject({ server: 'gugu', tool: 'catalog_call', status: 'done' });
-      expect(sentChatMessagesOf(tools[1]!)[0]).toMatchObject({ id: '00000000-0000-4000-8000-0000000000b1', chat_id: '00000000-0000-4000-8000-0000000000d1', content_type: 'widget' });
+      // The `exec` call around it is no row, as live (`@@@codex-exec-wrapper`).
+      expect(tools.map((tool) => tool.kind)).toEqual(['mcp-tool-call']);
+      expect(tools[0]).toMatchObject({ server: 'gugu', tool: 'catalog_call', status: 'done' });
+      expect(sentChatMessagesOf(tools[0]!)[0]).toMatchObject({ id: '00000000-0000-4000-8000-0000000000b1', chat_id: '00000000-0000-4000-8000-0000000000d1', content_type: 'widget' });
+    });
+
+    // Code mode (R10, two measured sessions): every tool the `exec` code ran is an item Codex completes, keyed by the id
+    // the app-server streams it under live; the `exec` call and its output are no row.
+    it('code mode: commands and viewed pictures are rows under their own ids, the exec call none', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'codex-view-'));
+      const picture = join(dir, 'shot.png');
+      const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
+      await writeFile(picture, Buffer.from(pixel, 'base64'));
+      const line = (type: string, payload: unknown) => JSON.stringify({ timestamp: '2026-12-17T08:00:00.000Z', type, payload });
+      const completed = (item: unknown) => line('event_msg', { type: 'item_completed', thread_id: THREAD_ID, turn_id: 't1', item });
+      const command = (id: string, script: string, status: string, exit: number, output: string) => completed({
+        type: 'CommandExecution', id, process_id: '1', command: ['/bin/zsh', '-lc', script], cwd: '/w', parsed_cmd: [], source: 'unified_exec_startup',
+        status, stdout: '', stderr: '', aggregated_output: output, exit_code: exit, duration: { secs: 0, nanos: 1 }, formatted_output: '' });
+      const { timeline } = await build([
+        line('event_msg', { type: 'task_started', turn_id: 't1' }),
+        line('response_item', { type: 'custom_tool_call', call_id: 'call_exec', name: 'exec', input: 'await tools.exec_command({cmd: "ls"})' }),
+        command('exec-1', 'ls', 'completed', 0, 'a\nb\n'),
+        command('exec-2', "echo 'x y'", 'failed', -1, ''),
+        completed({ type: 'ImageView', id: 'view-1', path: picture }),
+        line('response_item', { type: 'custom_tool_call_output', call_id: 'call_exec', output: [{ type: 'input_text', text: 'Script completed' }] }),
+        line('event_msg', { type: 'task_complete', turn_id: 't1' }),
+      ]);
+      disposers.push(() => rm(dir, { recursive: true, force: true }));
+      const tools = collectItems((await timeline.getSnapshot()).turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      expect(tools).toMatchObject([
+        { toolCallId: 'exec-1', title: '/bin/zsh -lc ls', status: 'done', outputText: 'a\nb\n' },
+        { toolCallId: 'exec-2', title: `/bin/zsh -lc 'echo '"'"'x y'"'"''`, status: 'error' },
+        { toolCallId: 'view-1', title: 'View image', status: 'done', images: [{ mimeType: 'image/png', data: pixel }] },
+      ]);
     });
 
     // 复核 10f3ea946c:同一批图别存两份(rawOutput 一份、images 一份 —— 真记录里存档 6.7 → 13.4 MB)。

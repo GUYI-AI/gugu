@@ -1,17 +1,20 @@
-import { join } from 'node:path';
+import { open } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 
 import { withoutRetiredNotices } from '../../acp/models/turns/session-notice';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
-import type { SessionRecordLocator, SessionRecordSource } from '../contract';
+import type { RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
 import { isFile } from './find-file';
+import { decodeJournalTurn, type JournalV2Line } from '../journal-v2';
 import { createJsonlTailSource } from './jsonl-tail-source';
 import { SessionRecordNotFoundError, type SessionRecordSourceOptions } from './shared';
 
 /**
- * Gugu's own journal of a session: what no agent record holds. A harness gugu has no reader for, and the turns gugu
- * itself adds to a session (an agent's notification to its owner), are written here, one whole turn per line, only
- * appended: `{ id, at, turn }`. `<root>/<session id>.jsonl`, `providerSessionId` being gugu's session id.
- * `recorded`: a turn the agent's record holds too, kept for how it ended when only the runtime knows that.
+ * Gugu's own journal of a session: what no agent record holds. `<root>/<session id>.v2.jsonl` (`journal-v2.ts`): its
+ * turns hold gugu's own items whole and refer to the agent's transcript for the rest; it goes on from the session's v1
+ * file, `<root>/<session id>.jsonl`, which held one whole turn per line, as drawn: `{ id, at, turn }`.
+ * `providerSessionId` is gugu's session id. `recorded`: a turn the agent's record holds too, kept for how it ended when
+ * only the runtime knows that.
  *
  * It is read like any record (the same tail reader); its turns come already folded (`RecordEntry.committed`), and the
  * timeline places them among the record's turns by when they started (`foldJournal`).
@@ -23,29 +26,89 @@ export function createGuguJournalSource(locator: SessionRecordLocator, options?:
     name: 'gugu',
     resumeVersion: 2,
     committedLines: true,
+    // A session's v2 file is made beside its v1 file on the first write after an upgrade: catching up finds it there.
+    continuesElsewhere: true,
     resolve: () => resolveJournal(locator),
+    // @@@journal-v2 - a v2 journal goes on from the history before it: the v1 journal it was started beside, as long as
+    // it was when the v2 file was made (`head.prefix`). v1 is no longer written once a v2 file exists.
+    prefixes: (path) => journalPrefixes(path),
     initial: () => null,
-    decode: (line) => {
-      if (typeof line.id !== 'string' || typeof line.at !== 'number' || !line.turn || typeof line.turn !== 'object') return null;
-      const turn = line.turn as TranscriptTurn;
-      // A notice the host no longer writes is dropped here (RETIRED_SESSION_NOTICE_CODES); a turn that held only such notices is gone.
-      const items = withoutRetiredNotices(turn.items ?? []);
-      if (items !== turn.items && items.length === 0) return null;
-      // A named turn keeps its own id, as every record's copy of it does (@@@turn-identity in the reducer): the running
-      // turn, its settled copy and an owner notification sent from it all name it so. Only a counted id restarts with
-      // the runtime, so an unnamed turn goes by its line id (`<id>@<start>`).
-      const id = turn.referenceId !== undefined ? turn.id : line.id;
-      return [{ key: `gugu:${line.id}`, at: line.at, committed: { ...turn, items: [...items], id }, ...(line.recorded === true ? { recorded: true as const } : {}) }];
-    },
+    decode: (line) => ('k' in line ? decodeV2(line as JournalV2Line) : decodeV1(line)),
   });
 }
 
+function decodeV1(line: Record<string, unknown>): RecordEntry[] | null {
+  if (typeof line.id !== 'string' || typeof line.at !== 'number' || !line.turn || typeof line.turn !== 'object') return null;
+  return committedEntry(line.id, line.at, line.turn as TranscriptTurn, line.recorded === true);
+}
+
+function decodeV2(line: JournalV2Line): RecordEntry[] | null {
+  switch (line.k) {
+    case 'turn': {
+      if (typeof line.key !== 'string' || typeof line.at !== 'number' || !line.turn || !Array.isArray(line.turn.items)) return null;
+      const turn = decodeJournalTurn(line.turn);
+      return turn ? committedEntry(line.key, line.at, turn, line.recorded === true) : null;
+    }
+    case 'revert':
+      if (typeof line.anchor !== 'string' || typeof line.at !== 'number') return null;
+      return [{ key: `gugu-revert:${line.at}:${line.anchor}`, at: line.at, revert: { anchor: line.anchor, startedAt: line.startedAt ?? null } }];
+    case 'head':
+    case 'source':
+    case 'base':
+      return [];
+    default:
+      return null;
+  }
+}
+
+function committedEntry(id: string, at: number, turn: TranscriptTurn, recorded: boolean): RecordEntry[] | null {
+  // A notice the host no longer writes is dropped here (RETIRED_SESSION_NOTICE_CODES); a turn that held only such notices is gone.
+  const items = withoutRetiredNotices(turn.items ?? []);
+  if (items !== turn.items && items.length === 0) return null;
+  // A named turn keeps its own id, as every record's copy of it does (@@@turn-identity in the reducer): the running
+  // turn, its settled copy and an owner notification sent from it all name it so. Only a counted id restarts with
+  // the runtime, so an unnamed turn goes by its line id (`<id>@<start>`).
+  const named = turn.referenceId !== undefined ? turn.id : id;
+  return [{ key: `gugu:${id}`, at, committed: { ...turn, items: [...items], id: named }, ...(recorded ? { recorded: true as const } : {}) }];
+}
+
+/** The v2 journal file of a session, beside its v1 file. */
+export function journalV2Name(sessionId: string): string {
+  return `${sessionId}.v2.jsonl`;
+}
+
+/** The history a v2 journal goes on from: its head names the v1 file and how long it was. */
+async function journalPrefixes(path: string): Promise<{ path: string; endByteOffset: number }[]> {
+  if (!path.endsWith('.v2.jsonl')) return [];
+  const head = await firstLine(path);
+  const prefix = head?.k === 'head' ? head.prefix : undefined;
+  if (!prefix) return [];
+  const v1 = join(dirname(path), basename(prefix.v1));
+  return (await isFile(v1)) ? [{ path: v1, endByteOffset: prefix.size }] : [];
+}
+
+async function firstLine(path: string): Promise<JournalV2Line | null> {
+  const file = await open(path, 'r').catch(() => null);
+  if (!file) return null;
+  try {
+    const chunk = Buffer.alloc(64 * 1024);
+    const { bytesRead } = await file.read(chunk, 0, chunk.length, 0);
+    const end = chunk.subarray(0, bytesRead).indexOf(0x0a);
+    if (end < 0) return null;
+    try { return JSON.parse(chunk.subarray(0, end).toString('utf8')) as JournalV2Line; } catch { return null; }
+  } finally {
+    await file.close();
+  }
+}
+
 async function resolveJournal(locator: SessionRecordLocator): Promise<string> {
-  const paths = locator.roots.map((root) => join(root, `${locator.providerSessionId}.jsonl`));
+  // The v2 file when there is one (it goes on from the v1 file, `journalPrefixes`), else the v1 file.
+  const paths = locator.roots.flatMap((root) => [join(root, journalV2Name(locator.providerSessionId)), join(root, `${locator.providerSessionId}.jsonl`)]);
   for (const path of paths) {
     if (await isFile(path)) return path;
   }
-  // A missing journal has no prefix left. TailReader starts at zero and follows the file when it appears.
-  if (paths[0]) return paths[0];
+  // A missing journal has no prefix left. TailReader starts at zero and follows the v1 file when it appears; a v2 file
+  // made instead is found by catching up (`continuesElsewhere`).
+  if (paths[1]) return paths[1];
   throw new SessionRecordNotFoundError(`no gugu journal: sessionId=${locator.providerSessionId}`, paths);
 }

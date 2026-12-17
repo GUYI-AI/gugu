@@ -1,9 +1,17 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from './contract';
 import { coveredBy, ownIds, ranFrom, turnAnchor } from './runtime-turn';
+import { hasRefs, resolveJournalTurn, type TranscriptPlace } from './journal-v2';
 
-/** A turn as the fold drew it (`foldJournal`): the record's turns it was drawn from (by row), and the journal's line. */
-export type FoldedTurn = { readonly turn: TranscriptTurn; readonly rows: readonly number[]; readonly line: number | null };
+/**
+ * A turn as the fold drew it (`foldJournal`): the record's turns it was drawn from (by row), and the journal's line.
+ * `missing`: the references of a v2 journal turn the record did not hold once the session went on past it
+ * (`resolveJournalTurn`), by key: what the runtime drew of them is to be filled in.
+ */
+export type FoldedTurn = { readonly turn: TranscriptTurn; readonly rows: readonly number[]; readonly line: number | null; readonly missing?: readonly string[] };
+
+/** Where a fold with no record says its references were looked for: nowhere, there being no transcript. */
+const NO_TRANSCRIPT: TranscriptPlace = { path: null, read: false };
 
 /**
  * A session's turns from Gugu's journal and its agent's record. The journal holds each turn its host ran, whole and as
@@ -20,7 +28,7 @@ export type FoldedTurn = { readonly turn: TranscriptTurn; readonly rows: readonl
  * record turns by their index in `turns`; `line`, the journal turn by its index in `journal`), so the fold can let both
  * go together.
  */
-export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[]): FoldedTurn[] {
+export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[], place: TranscriptPlace = NO_TRANSCRIPT): FoldedTurn[] {
   if (journal.length === 0) return turns.map((turn, row) => ({ turn, rows: [row], line: null }));
   const byId = new Map<string, number>();
   journal.forEach((turn, index) => {
@@ -47,7 +55,17 @@ export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly 
   turns.forEach((turn, row) => { const index = covering(turn); if (index < 0) own.push(row); else parts[index]!.push(row); });
   const out: FoldedTurn[] = [];
   let next = 0;
-  const drawn = (index: number): FoldedTurn => ({ turn: withRecord(journal[index]!, parts[index]!.map(row => turns[row]!)), rows: parts[index]!, line: index });
+  // A v2 turn's references are settled once the session went on past it: a later journal turn, or a record turn begun
+  // after it ended. Until then the record may still be catching up with it (`resolveJournalTurn`).
+  const lastOwn = own.length ? ranFrom(turns[own.at(-1)!]!) : undefined;
+  const drawn = (index: number): FoldedTurn => {
+    const turn = journal[index]!;
+    const covered = parts[index]!.map(row => turns[row]!);
+    if (!hasRefs(turn)) return { turn: withRecord(turn, covered), rows: parts[index]!, line: index };
+    const settled = index < journal.length - 1 || (lastOwn !== undefined && turn.endedAt !== undefined && lastOwn > turn.endedAt);
+    const found = resolved(turn, covered, settled, place);
+    return { turn: withRecord(found.turn, covered), rows: parts[index]!, line: index, ...(settled && found.missing.length ? { missing: found.missing } : {}) };
+  };
   for (const row of own) {
     const turn = turns[row]!;
     if (turn.startedAt !== undefined) {
@@ -60,6 +78,17 @@ export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly 
 }
 
 const supplied = new WeakMap<TranscriptTurn, { parts: readonly TranscriptTurn[]; turn: TranscriptTurn }>();
+
+const resolvedOf = new WeakMap<TranscriptTurn, { parts: readonly TranscriptTurn[]; settled: boolean; place: TranscriptPlace; value: ReturnType<typeof resolveJournalTurn> }>();
+
+/** `resolveJournalTurn`, the same object for the same parts, so `withRecord` and the timeline see it unchanged. */
+function resolved(turn: TranscriptTurn, parts: readonly TranscriptTurn[], settled: boolean, place: TranscriptPlace): ReturnType<typeof resolveJournalTurn> {
+  const known = resolvedOf.get(turn);
+  if (known && known.settled === settled && known.place === place && known.parts.length === parts.length && known.parts.every((part, index) => part === parts[index])) return known.value;
+  const value = resolveJournalTurn(turn, parts, settled, place);
+  resolvedOf.set(turn, { parts: [...parts], settled, place, value });
+  return value;
+}
 
 /**
  * A journaled turn with what only its agent's record holds, from the record's turns it covers (`parts`, oldest first):
