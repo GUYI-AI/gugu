@@ -87,7 +87,7 @@ export const CHANNEL_ROUTES: Readonly<Record<string, ChannelSide>> = {
   'sessions.reportSessionsOnScreen': A,
 };
 
-/** Shell ports (`sessionpage:…`, `app:…`) carry a colon; the session host's own procedures are `<namespace>.<procedure>`. */
+/** A shell port's name has a colon before any dot; the session host's own procedures are `<namespace>.<procedure>`. */
 function shellPort(channel: string): boolean {
   const colon = channel.indexOf(':');
   return colon >= 0 && (channel.indexOf('.') < 0 || colon < channel.indexOf('.'));
