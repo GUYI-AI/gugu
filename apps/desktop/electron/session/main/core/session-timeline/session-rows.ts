@@ -7,7 +7,6 @@ import { mcpToolNamesOn } from '@gugu/session-core/agents/plugins';
 import type { GuguToolSpelling } from '@gugu/session-core/acp';
 import {
   type SessionpageProjectSummary,
-  type SessionpageSessionSummary,
 } from '@gugu/session-core/session-record';
 import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry';
 import { db } from '@main/db/client';
