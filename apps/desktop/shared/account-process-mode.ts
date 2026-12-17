@@ -8,9 +8,13 @@ export function accountProcessModeOn(env: NodeJS.ProcessEnv = process.env): bool
 
 /**
  * The window's IPC for the signed-in account's process as a machine: `invoke` reads it, the event pushes
- * each change. `{ accountId, deviceId } | null`; the renderer reaches that device over the local link.
+ * each change. `{ accountId, deviceId } | null`; the renderer reaches that device over the local link, and waits for it
+ * while `deviceId` is still null.
  */
 export const ACCOUNT_PROCESS_HOME_CHANNEL = 'account-process:home'
 
-/** The signed-in account's process as a machine: its device is the machine reached over the local link. */
-export type AccountProcessHome = { accountId: string; deviceId: string }
+/**
+ * The signed-in account's process as a machine: its device is the machine reached over the local link. `deviceId` is null
+ * while that process comes up (requests wait for it); the whole value is null when signed out or when its start failed.
+ */
+export type AccountProcessHome = { accountId: string; deviceId: string | null }

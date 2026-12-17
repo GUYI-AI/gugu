@@ -7,13 +7,15 @@ import { mcpToolNamesOn } from '@gugu/session-core/agents/plugins';
 import type { GuguToolSpelling } from '@gugu/session-core/acp';
 import {
   type SessionpageProjectSummary,
+  type SessionRecordLocator,
 } from '@gugu/session-core/session-record';
 import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry';
 import { db } from '@main/db/client';
 import { sessions, projects, type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { summaryRuntime } from '../sessions/session-row-readers';
-import { locateSessionRecord, type SessionRecordLocation } from './locate';
+import { locateRecordPlace, locateSessionRecord, type SessionRecordLocation } from './locate';
+import type { RecordPlace } from './record-place';
 import { journalHasTurns, journalLocator } from '../sessions/session-journal';
 import { sessionLife } from '../sessions/session-life';
 import { isAgentActive, parseAgentStatus } from '@gugu/core/shared/agentStatus';
@@ -155,20 +157,40 @@ function toolSpellingFor(row: SessionRow): GuguToolSpelling {
   return mcpToolNamesOn(getPlugin(row.provider).capabilities.mcp, leg === 'acp' ? 'acp' : 'tui');
 }
 
-export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLocation {
+/** Where the row's harness keeps its records: the roots looked in, whichever session's record; a string: why none. */
+function recordHomes(row: SessionRow, managedOnly: boolean) {
   const managed = managedConfigRootFor(row.provider);
-  if (managed.problem) return { supported: false, reason: managed.problem };
+  if (managed.problem) return managed.problem;
   const legacy = managedOnly && managed.root ? null : connectionRootFor(row);
-  const location = locateSessionRecord({
+  return {
     provider: row.provider,
-    providerSessionId: row.providerSessionId,
-    recordPath: row.config?.nativeRecord?.providerSessionId === row.providerSessionId ? row.config.nativeRecord.path : undefined,
     managedConfigRoot: managed.root,
     managedOnly: managedOnly && !!managed.root,
     // 这一家在本机 hook 里报过的配置目录(包装器在进程里改过的那种)排在默认根之后一起找。
     fallbackConfigRoots: [...(legacy ? [legacy] : []), ...knownHarnessConfigRoots(row.provider)],
+  };
+}
+
+export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLocation {
+  const homes = recordHomes(row, managedOnly);
+  if (typeof homes === 'string') return { supported: false, reason: homes };
+  const location = locateSessionRecord({
+    ...homes,
+    providerSessionId: row.providerSessionId,
+    recordPath: row.config?.nativeRecord?.providerSessionId === row.providerSessionId ? row.config.nativeRecord.path : undefined,
   });
   return location.supported ? { ...location, locator: { ...location.locator, toolNames: toolSpellingFor(row) } } : location;
+}
+
+/**
+ * Where an ACP session's records are, for its journal to name which (`source` lines, `fold.ts`): the row's id is not
+ * read, so a record the row has not caught up with, or has moved on from, is read all the same. Null: no harness record.
+ */
+export function placeRow(row: SessionRow): RecordPlace | null {
+  const homes = recordHomes(row, false);
+  if (typeof homes === 'string') return null;
+  const place = locateRecordPlace(homes);
+  return place.supported ? { ...place.place, toolNames: toolSpellingFor(row) } : null;
 }
 
 /**
@@ -203,11 +225,22 @@ export function recordReadable(conversationId: string): boolean {
   return row !== null && (locateRow(row).supported || opensOnJournal(row));
 }
 
+/**
+ * What a session's timeline reads its records by: an ACP session's journal names them, in the place its harness keeps
+ * them (`placeRow`); a pty session's is the one its row names.
+ */
+export function timelineRecords(row: SessionRow, location: SessionRecordLocation): { locator: SessionRecordLocator | null; place?: RecordPlace } {
+  if (summaryRuntime(row.runtime) !== 'acp') return { locator: location.supported ? location.locator : null };
+  const place = placeRow(row);
+  return { locator: null, ...(place ? { place } : {}) };
+}
+
 export function indexSource(row: SessionRow, location: SessionRecordLocation): IndexSource {
-  const locator = location.supported ? location.locator : null;
   const acp = summaryRuntime(row.runtime) === 'acp';
+  const { locator, place } = timelineRecords(row, location);
   return {
     locator,
+    ...(place ? { place } : {}),
     // As the session's timeline folds it (`timeline-entries.ts`): both folds go on from one checkpoint.
     journal: acp || journalHasTurns(row.id) ? journalLocator(row.id) : null,
     ...(!acp && locator ? { hostEnds: ptyTurnEnds(row.id, locator.providerSessionId).read() } : {}),

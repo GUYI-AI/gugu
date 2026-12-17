@@ -171,10 +171,13 @@ export type RecordBoundary = { messageId?: string } & (
  * （不进时间线，只关掉当前这一轮）。❌ 不许一条同时是两者 —— 那样"这条要不要去重"没有答案。
  */
 export type RecordEntry =
-  | { key: string; at?: number; turn?: string; committed?: never; src?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; revert?: never }
-  | { key: string; at?: number; turn?: never; committed?: never; src?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never; revert?: never }
-  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; src?: number; event?: never; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; line?: RecordLine; revert?: never }
-  | { key: string; at: number; turn?: never; committed?: never; src?: never; event?: never; boundary?: never; imageOrigins?: never; revert: JournalRevert };
+  | { key: string; at?: number; turn?: string; committed?: never; src?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; record?: never; revert?: never }
+  | { key: string; at?: number; turn?: never; committed?: never; src?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never; record?: never; revert?: never }
+  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; src?: number; event?: never; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; line?: RecordLine; record?: never; revert?: never }
+  | { key: string; at: number; turn?: never; committed?: never; src?: never; event?: never; boundary?: never; imageOrigins?: never; record?: never; revert: JournalRevert }
+  | { key: string; at: number; turn?: never; committed?: never; src?: never; event?: never; boundary?: never; imageOrigins?: never; revert?: never; record: JournalRecord };
+/** A record the journal names (`journal-v2.ts`'s `source` line), the `seq` its turns' `src` says. */
+export type JournalRecord = { readonly seq: number; readonly at: number; readonly providerSessionId: string; readonly path?: string };
 /** A revert the journal holds (`journal-v2.ts`): the turn of the person's message `anchor` and those after it leave. */
 export type JournalRevert = { readonly anchor: string; readonly startedAt: number | null };
 // `committed`: a whole turn the record holds already folded (gugu's journal); it goes beside the folded turns, not
@@ -182,7 +185,7 @@ export type JournalRevert = { readonly anchor: string; readonly startedAt: numbe
 // `turn`: this entry is the person's message that starts a turn; the record line's tree id (`record-tree.ts`), which
 // is also the turn's id. A turn a record opens otherwise takes the key of the entry that opened it.
 // `line`: where a committed turn's line is in its file, so the turn can leave memory and be read back
-// (`SessionRecordSource.readCommitted`). `revert`: the journal's revert line (`JournalRevert`).
+// (`SessionRecordSource.readCommitted`). `revert`: the journal's revert line (`JournalRevert`). `record`: its `source` line.
 
 /** A line of a record file: its first byte and its length in bytes. */
 export type RecordLine = { readonly path: string; readonly start: number; readonly bytes: number };

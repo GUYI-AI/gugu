@@ -28,9 +28,11 @@ export type TimelineEntry = {
   standIn?: { firstMessage: string | null };
   /** Stops keeping the session index current from this timeline (`followSessionIndex`). */
   stopIndex?: () => void;
-  /** The agent session whose record this timeline reads; null = journal only. */
-  providerSessionId: string | null;
-  recordPath?: string;
+  /**
+   * A pty session's record as its row named it when this opened, followed when the row moves on (@@@record-moved).
+   * Absent: a stand-in, or an ACP session, whose journal names its records.
+   */
+  row?: { providerSessionId: string | null; recordPath?: string };
   /** Out of the cache because the row moved to another record; disposed when its last holder lets go. */
   evicted?: boolean;
   /**

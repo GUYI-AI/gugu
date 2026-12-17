@@ -45,7 +45,17 @@ export type SessionRecordSourceOptions = {
   journalBase?: string;
   /** Each file read only as far as these bounds say (`ReadBounds`): folds compared with each other read alike. */
   readBounds?: ReadBounds;
+  /** A gugu journal read for one of the session's records only (`JournalSegment`). */
+  journalSegment?: JournalSegment;
 };
+
+/**
+ * One record's part of a gugu journal: the turns whose references are into it (`src`), wherever their lines are, the
+ * turns of later records (each ends this one: `TurnFoldDeps.onNextRecord`), and
+ * the turns with none (no `src`: an owner notification, a turn before any record) that began from its registration
+ * (`from`, null: the first) until the next one's (`until`, null: the last), as the timeline places them by when they ran.
+ */
+export type JournalSegment = { src: number; from: number | null; until: number | null };
 
 const DEFAULT_POLL_INTERVAL_MS = 500;
 

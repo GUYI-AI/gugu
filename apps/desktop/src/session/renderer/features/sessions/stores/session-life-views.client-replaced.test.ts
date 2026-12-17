@@ -72,6 +72,7 @@ vi.mock('@shared/lib/ipc/session-host-client', async (importOriginal) => ({
       hello: () => null,
       connect: async () => {},
       reconnectNow: () => {},
+      startOver: () => {},
       close: () => { client.closed = true; client.setState('closed'); },
       openWireTransport: async () => { throw new Error('no wire here'); },
     };

@@ -41,8 +41,8 @@ export interface PasswordSaveDraft { origin: string; name?: string; account: str
 export const PASSWORD_REQUEST_PREFIX = 'gugu-password-request-v1\n'
 /** A pending request is an Ask of its Agent's session with this source; its payload is the `PasswordRequestView`. */
 export const PASSWORD_ASK_SOURCE = 'password'
-/** The Ask's one option, for surfaces that do not draw the card: refused, it says where to answer. */
-export const PASSWORD_ASK_OPEN = 'open'
+/** The Ask's one option, for surfaces that do not draw the card: turns down this request only. */
+export const PASSWORD_ASK_REJECT = 'reject'
 /** The request a session's `password` Ask carries, when it is one. */
 export function passwordAskOf(origin: { source: string; payload?: unknown } | undefined): PasswordRequestView | null {
   if (origin?.source !== PASSWORD_ASK_SOURCE) return null

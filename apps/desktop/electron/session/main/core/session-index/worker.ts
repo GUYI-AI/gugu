@@ -4,11 +4,14 @@ import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { createSessionRecordSource, TurnFold, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import { readCheckpoint } from '../session-timeline/fold';
+import type { RecordPlace } from '../session-timeline/record-place';
 import { createTurnStore } from '../session-timeline/turn-store';
 import { createSessionIndexStore, openSessionIndex, readIndexState } from './store';
 
 export type IndexSource = {
   locator: SessionRecordLocator | null;
+  /** Where the records the journal names are (an ACP session: `placeRow`); only the fold reads them. */
+  place?: RecordPlace;
   journal: SessionRecordLocator | null;
   hostEnds?: readonly HostTurnEnd[];
   /**

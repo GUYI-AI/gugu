@@ -3,13 +3,13 @@ import { basename, dirname, join } from 'node:path';
 
 import { withoutRetiredNotices } from '../../acp/models/turns/session-notice';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
-import type { RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
+import type { JournalRecord, RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
 import { isFile } from './find-file';
 import { decodeJournalTurn, type JournalV2Line } from '../journal-v2';
 import { createJsonlTailSource } from './jsonl-tail-source';
 import type { LineSink } from './jsonl-lines';
 import { TailReader } from './tail-reader';
-import { SessionRecordNotFoundError, type SessionRecordSourceOptions } from './shared';
+import { SessionRecordNotFoundError, type JournalSegment, type SessionRecordSourceOptions } from './shared';
 
 /**
  * Gugu's own journal of a session: what no agent record holds. `<root>/<session id>.v2.jsonl` (`journal-v2.ts`): its
@@ -35,8 +35,20 @@ export function createGuguJournalSource(locator: SessionRecordLocator, options?:
     // it was when the v2 file was made (`head.prefix`), or that history converted (`base`). Neither is written again.
     prefixes: (path) => journalPrefixes(path, options?.journalBase),
     initial: () => null,
-    decode: (line) => ('k' in line ? decodeV2(line as JournalV2Line) : decodeV1(line)),
+    decode: (line) => {
+      const entries = 'k' in line ? decodeV2(line as JournalV2Line) : decodeV1(line);
+      const segment = options?.journalSegment;
+      return segment && entries ? entries.filter((entry) => inSegment(entry, segment)) : entries;
+    },
   });
+}
+
+function inSegment(entry: RecordEntry, segment: JournalSegment): boolean {
+  if (entry.record) return true;
+  // A later record's turn is told (`TurnFoldDeps.onNextRecord`); an earlier one's is not this record's.
+  if (entry.src !== undefined) return entry.src >= segment.src;
+  const at = entry.committed?.startedAt ?? entry.at ?? 0;
+  return (segment.from === null || at >= segment.from) && (segment.until === null || at < segment.until);
 }
 
 function decodeV1(line: Record<string, unknown>): RecordEntry[] | null {
@@ -54,8 +66,11 @@ function decodeV2(line: JournalV2Line): RecordEntry[] | null {
     case 'revert':
       if (typeof line.anchor !== 'string' || typeof line.at !== 'number') return null;
       return [{ key: `gugu-revert:${line.at}:${line.anchor}`, at: line.at, revert: { anchor: line.anchor, startedAt: line.startedAt ?? null } }];
-    case 'head':
     case 'source':
+      if (typeof line.seq !== 'number' || typeof line.at !== 'number' || typeof line.providerSessionId !== 'string') return null;
+      return [{ key: `gugu-source:${line.seq}`, at: line.at,
+        record: { seq: line.seq, at: line.at, providerSessionId: line.providerSessionId, ...(line.path ? { path: line.path } : {}) } }];
+    case 'head':
     case 'base':
       return [];
     default:
@@ -78,6 +93,24 @@ function committedEntry(id: string, at: number, turn: TranscriptTurn, src?: numb
 export async function readJournalPrefix(path: string, size: number, take: LineSink): Promise<void> {
   const reader = new TailReader(path, 0, { onLines: () => {}, onRestart: () => {} }, () => {});
   try { await reader.readPrefix(size, take); } finally { reader.stop(); }
+}
+
+/**
+ * The records a journal names (its `source` lines), in their order: read in the fold process, once, by a fold with no
+ * checkpoint (a checkpoint keeps them, `FoldCheckpoint.records`). Only a v2 file names records.
+ */
+export async function journalRecordsIn(locator: SessionRecordLocator): Promise<JournalRecord[]> {
+  const path = await resolveJournal(locator);
+  const named = new Map<number, JournalRecord>();
+  if (!path.endsWith('.v2.jsonl') || !(await isFile(path))) return [];
+  await readJournalPrefix(path, (await stat(path)).size, (lines) => {
+    for (const raw of lines) {
+      // A path learned later is that seq's line again: the last one says it.
+      const record = raw.startsWith('{"k":"source"') ? decodeV2(JSON.parse(raw) as JournalV2Line)?.[0]?.record : undefined;
+      if (record) named.set(record.seq, record);
+    }
+  });
+  return [...named.values()].sort((a, b) => a.seq - b.seq);
 }
 
 /** The v2 journal file of a session, beside its v1 file. */

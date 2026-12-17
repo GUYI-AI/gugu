@@ -8,7 +8,7 @@ const ratio = (value: number) => Number.isFinite(value) ? Math.min(1, Math.max(0
 const key = (context: LiveWindowContext) => JSON.stringify([context.conversationId, context.deviceId, context.sessionId, context.agentId]);
 const initial = (): LiveWindowPresentation => ({
   mode: 'closed', selectedSourceId: null, controlsRevealed: false, orientation: 'portrait',
-  small: { corner: 'bottom-right' }, dock: { edge: 'right', ratio: .34 }, dismissedSourceIds: [],
+  small: { corner: 'top-right' }, dock: { edge: 'right', ratio: .34 }, dismissedSourceIds: [],
 });
 const sameSource = (a: LiveWindowSource, b: LiveWindowSource) => a.id === b.id && a.kind === b.kind
   && a.deviceId === b.deviceId && a.sessionId === b.sessionId && a.agentId === b.agentId && a.title === b.title
