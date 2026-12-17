@@ -261,11 +261,11 @@ Sans(`--font-sans`)是阅读正文,Mono(`--font-mono`)只有一个职责:**你�
 字阶这两份靠人工同步。这与 §5.2 的三张圆角表是同一类问题(同一件事写多处、机制上拿不到彼此),
 区别只是圆角那边有判据、这边没有。⇒ 这一格在 §10 里记作「只有纸面约定」,不假装它守住了。
 
-**`text-md` 的修复记录（Refs #6104）**。主应用已定义 15px，会话页曾缺少对应定义，
-当时提示词库、自动化和引导页的 `text-md` 都回退到继承值。引导页目录后来已删除。
-两张表各登记一份逐字等值的 `--text-md: 15px` / line-height 22px(= 字阶的 `--font-title` 那一档)。
-❌ 没改成 `text-base`:会话页那边 `text-base` 是 Tailwind 默认的 16px,不在字阶(11/13/15/17/20)上
-—— 那是把 6 处从「没字号」换成「错字号」。
+**`text-md` 的修复记录（Refs #6104）**。当时主应用已定义 15px，会话页缺少对应定义，
+提示词库、自动化和引导页的 `text-md` 都回退到继承值。引导页目录后来已删除。
+修复时两张表各登记了一份逐字等值的 `text-md`。#7333 起字级是 12/14/16/20/24，`text-md` 现为 16px / 行高 24px
+(主应用 `tailwind.config.cjs` 的 `md: '16px'` 与 `apps/desktop/src/styles/tokens.css` 的 `--text-md: var(--font-size-md)`;
+会话页 `apps/desktop/src/session/renderer/index.css` 的 `--text-md: calc(16px * var(--text-scale, 1))`),与 `text-base` 同值。
 
 会话页现有的 `--text-code: 13px` / `--text-tiny: 11px` / `--text-micro: 10px` 三个自定义档继续保留：
 它们服务于文件树、diff 行号等密集工具 UI，删除会伤可读性。`--text-micro: 10px` 低于移动壳 14px 下限，

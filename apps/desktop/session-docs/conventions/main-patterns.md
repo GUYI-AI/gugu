@@ -4,9 +4,9 @@
 
 Trace a session creation request through these files.
 
-1. [create-controller.ts](../../electron/session/main/core/sessions/create-controller.ts) defines `sessionCreateController` with `createRPCController` from `@shared/lib/ipc/rpc`. Its `createSession` handler delegates to `sessionService.createSession`.
-2. [rpc.ts](../../electron/session/main/rpc.ts) registers that controller as `sessionCreate`.
-3. The renderer calls `rpc.sessionCreate.createSession(params)` through `@renderer/lib/ipc`.
+1. The [project sessions store](../../src/session/renderer/features/sessions/stores/project-sessions-store.ts) calls `rpc.sessionCreate.createAndProvisionSession(params)` through `@renderer/lib/ipc`.
+2. [rpc.ts](../../electron/session/main/rpc.ts) registers `sessionCreateController` as `sessionCreate`.
+3. [create-controller.ts](../../electron/session/main/core/sessions/create-controller.ts) defines that controller with `createRPCController` from `@shared/lib/ipc/rpc`. Its `createAndProvisionSession` handler calls `createAndProvision`, which creates the session through `sessionService.createSessionStartingNow`, admits the first turn and provisions the workspace in one device crossing.
 
 Keep domain logic in services or operations. Add the controller to the router
 when introducing a new namespace. See [IPC conventions](ipc.md) for registration

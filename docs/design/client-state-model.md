@@ -175,7 +175,7 @@
 
 **当前源码检查的范围**
 
-[effect-fetch-state.mts](../../scripts/checks/effect-fetch-state.mts) 在 `lint:source` 中执行以下规则，没有存量豁免清单。
+[effect-fetch-state.mts](../../scripts/checks/effect-fetch-state.mts) 在 `lint:source` 中执行以下规则。没有基线；不属于「读数放进组件 state」的发现逐条登记在 [effect-fetch-state-exemptions.txt](../../scripts/checks/effect-fetch-state-exemptions.txt)，每条带类别和理由，类别以脚本里的 `EXEMPTIONS` 为准。
 
 - **读取**。在 `lib/replica.ts` 之外，不直接使用 React Query 的读取或取数状态 hook（例如 `useQuery`、`useInfiniteQuery`、`useIsFetching`、`useQueryClient`），也不直接调用 `queryClient` 的方法。
 - **写入及基础设施**。写入仍可用 `useMutation`。检查也允许写入状态、Provider 和结构共享辅助函数，具体导出名以脚本里的 `REACT_QUERY_ALLOWED` 为准。

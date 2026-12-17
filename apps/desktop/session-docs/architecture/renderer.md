@@ -41,4 +41,4 @@ from the library. Other features include `settings/`, `integrations/`,
 
 - Follow the [renderer conventions](../conventions/renderer-patterns.md) for modal, view, PTY and store patterns.
 - Register new modals in `app/modal-registry.ts` and new views in `app/view-registry.ts`.
-- For a typed call such as `rpc.sessionCreate.createSession(params)`, follow the [IPC guide](../conventions/ipc.md).
+- For a typed call such as `rpc.sessionCreate.createAndProvisionSession(params)`, follow the [IPC guide](../conventions/ipc.md).

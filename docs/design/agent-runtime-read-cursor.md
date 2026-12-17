@@ -101,9 +101,12 @@ does not prove that the model saw the message or started a turn.
   enqueueing transfers responsibility to the host. The [session lifecycle](../../packages/core/src/local/session-life/step.ts)
   emits `mark-source-read` on acceptance.
 - [The host](../../apps/desktop/electron/sessionpage/life-source-host.ts)
-  calls `markInboxRowsRead` for accepted inbox sources. It can also settle
-  sources on the cursor after discard or an unknown outcome to prevent
-  redelivery. These paths do not all wait for `UserPromptSubmit`.
+  calls `markInboxRowsRead` for accepted inbox sources. When a person lets a
+  failed row go, it settles that row's sources on the cursor
+  (`settleInboxRowsOnCursor`) so no later pull hands them over again. A failed
+  row or one with an unknown outcome stays unread; its source membership, not
+  the cursor, keeps it from being resent. These paths do not all wait for
+  `UserPromptSubmit`.
 - [The receipt writer](../../packages/core/src/local/agent/deliveredReadMarkers.ts)
   calls `identity.mark_read_on_deliver` for a specific message. An earlier gap
   can hold back the group watermark even when an individual receipt exists.

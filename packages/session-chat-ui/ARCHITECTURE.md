@@ -467,7 +467,8 @@ does not require re-segmenting the conversation.
    [the message definition](src/components/rows/message/message.def.tsx)
    as a reference for `defineUnit`, margins, optional preparation, estimates,
    measurement and the Solid component. A unit supplies its own content height.
-   The engine adds the gap to the preceding unit.
+   The engine resolves each gap from the adjacent units' margins and stores it
+   on the following unit's `gapBefore`.
 4. Register the item in `SEGMENTERS` and its units in `UNIT_REGISTRY`.
    Verify the empty, single-unit and multi-unit cases that apply to the item.
 5. Add representative items to the appropriate fixtures. Check that a
@@ -476,7 +477,9 @@ does not require re-segmenting the conversation.
 6. Add a browser height contract alongside the [existing tests](src/tests/).
    Compare reserved height with rendered content after resizing and after
    toggling any expandable parts. Test both the initial and settled heights
-   for animated rows.
+   for animated rows. Every suite must assert that it measured at least one
+   row or block and rendered at least one DOM element, so a broken collector
+   cannot pass vacuously.
 
 Run `pnpm test:browser` at the repository root for the
 `session-chat-ui-browser` project and `pnpm test:unit` for non-browser tests.

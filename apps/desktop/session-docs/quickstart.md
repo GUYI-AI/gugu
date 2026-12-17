@@ -2,7 +2,8 @@
 
 Start at the repository root. [Community setup](../../../docs/guides/ONBOARDING.md)
 covers the backend, the Node version in `.node-version` and the package manager in
-`package.json`. The desktop package lists dependencies. Run the scripts below
+`package.json`. Most dependencies are listed in the root `package.json`;
+`apps/desktop/package.json` adds a few renderer-only ones. Run the scripts below
 from the root.
 
 ## Development

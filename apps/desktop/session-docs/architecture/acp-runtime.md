@@ -108,6 +108,9 @@ The standalone [server launcher](../../../../scripts/gugu-server/launcher.mjs)
 starts `dist-electron/server.js` using the Node executable shipped with the server.
 The [build entry list](../../../../scripts/build/product-build-entries.mts)
 distinguishes this entry from the desktop window and worker entries.
+The headless session host and worker processes still run the Electron binary with
+`ELECTRON_RUN_AS_NODE`, so the packaged app keeps the `runAsNode` fuse enabled
+(see [electron-fuses.cjs](../../../../scripts/build/electron-fuses.cjs)).
 
 ## Models and protocol changes
 
