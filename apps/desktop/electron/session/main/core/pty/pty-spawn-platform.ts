@@ -184,23 +184,27 @@ function resolveWindowsCommandPath({
   fileExists: FileExists;
   powershell?: boolean;
 }): string | null {
-  if (path.win32.extname(command)) {
-    return null;
-  }
+  const bare = isBareWindowsCommand(command);
+  const named = path.win32.extname(command) !== '';
+  if (named && !bare) return null;
 
-  const baseCandidates =
-    hasWindowsPathSeparator(command) || path.win32.isAbsolute(command)
-      ? [path.win32.isAbsolute(command) ? command : path.win32.join(cwd, command)]
-      : getWindowsPathDirs(env).map((dir) => path.win32.join(dir, command));
+  const baseCandidates = bare
+    ? getWindowsPathDirs(env).map((dir) => path.win32.join(dir, command))
+    : [path.win32.isAbsolute(command) ? command : path.win32.join(cwd, command)];
+  const exts = named ? [''] : getWindowsPathExts(env, { powershell });
 
   for (const base of baseCandidates) {
-    for (const ext of getWindowsPathExts(env, { powershell })) {
+    for (const ext of exts) {
       const candidate = `${base}${ext}`;
       if (fileExists(candidate)) return candidate;
     }
   }
 
   return null;
+}
+
+function isBareWindowsCommand(command: string): boolean {
+  return !hasWindowsPathSeparator(command) && !path.win32.isAbsolute(command);
 }
 
 function windowsWarnings(intent: PtySpawnIntent): LocalPtySpawnWarning[] {
@@ -313,14 +317,19 @@ function resolveWindowsSpawn(
     });
   }
 
-  const resolvedCommand =
-    resolveWindowsCommandPath({
-      command,
-      cwd: intent.cwd,
-      env,
-      fileExists,
-      powershell: intent.shellProfile?.family === 'powershell',
-    }) ?? command;
+  const found = resolveWindowsCommandPath({
+    command,
+    cwd: intent.cwd,
+    env,
+    fileExists,
+    powershell: intent.shellProfile?.family === 'powershell',
+  });
+  // @@@bare-name-not-on-path — CreateProcess and cmd.exe both look in the current (project) folder before PATH, so
+  // handing either a bare name PATH did not resolve would run a same-named program planted in the project.
+  if (!found && isBareWindowsCommand(command)) {
+    throw new Error(`${command} was not found on PATH`);
+  }
+  const resolvedCommand = found ?? command;
   const ext = path.win32.extname(resolvedCommand).toLowerCase();
 
   if (ext === '.cmd' || ext === '.bat') {
@@ -340,11 +349,6 @@ function resolveWindowsSpawn(
         shellProfile: intent.shellProfile,
         warnings,
       });
-    }
-    // @@@bare-name-not-on-path — cmd.exe looks in the current (project) folder before PATH, so handing it a bare
-    // name PATH did not resolve would run a same-named program planted in the project. Fail loudly instead.
-    if (!hasWindowsPathSeparator(command) && !path.win32.isAbsolute(command)) {
-      throw new Error(`${command} was not found on PATH`);
     }
     // ⚠️ 无扩展名的路径 CreateProcess 起不来,只能包 cmd.exe,所以这一支仍在自己拼命令行 ——
     // 也就仍然带着上面 `.cmd` 那一支刚摘掉的那个毛病:**带双引号的参数会被送坏**。
