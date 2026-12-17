@@ -138,11 +138,14 @@ function unavailableReason(error: unknown, status: number | undefined, t: TFunct
 /** A used-up transfer allowance (`@@@transfer-full`): said as that, with nothing to read again (it asks into the same refusal). */
 function failureOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
   const full = transferBudgetText(error)
-  return full ? { content: null, errorStatus: 'failed', retryable: false, error: full } : refusalOf(error, t)
+  return full ? { content: null, errorStatus: 'failed', retryable: false, error: full } : refusalOf(deniedAsAccess(error), t)
+}
+/** A read the server answered `denied` (the file stands, its message did not reach this reader) is an access refusal. */
+function deniedAsAccess(error: unknown): unknown {
+  return error instanceof Error && error.message === 'denied' ? new FileReadRevokedError('access') : error
 }
 
 function refusalOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
-  if (error instanceof Error && error.message === 'denied') return { content: null, errorStatus: 'failed', retryable: false, error: t('attachmentView.fileNoAccess') }
   if (error instanceof FileReadRevokedError && (error.reason === 'access' || error.reason === 'revision')) return { content: null, errorStatus: 'failed', error: t(error.reason === 'access' ? 'attachmentView.fileNoAccess' : 'attachmentView.fileUpdated') }
   // The same bytes come again on a retry: not retryable.
   if (isFileIntegrityError(error)) return { content: null, errorStatus: 'failed', retryable: false, error: t('attachmentView.fileIntegrity') }
@@ -164,10 +167,11 @@ function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead 
   return { ...read, error: read.transient ? read.error : said }
 }
 /** Only a server refusal takes already shown bytes down; a network/5xx failure says nothing about them. */
-function previewRefusal(error: unknown): Error | null {
+function previewRefusal(read: unknown): Error | null {
+  const error = deniedAsAccess(read)
   if (isFileReadRefusal(error)) return error as Error
   const status = (error as { status?: number } | null)?.status
-  if (status === 401 || status === 403 || (error instanceof Error && error.message === 'denied')) return new FileReadRevokedError('access')
+  if (status === 401 || status === 403) return new FileReadRevokedError('access')
   return error instanceof Error && ['gone', 'expired', 'missing'].includes(error.message) ? error : null
 }
 function metadataRefusal(metadata: FileMetadata | undefined, error: Error | null): Error | null {
