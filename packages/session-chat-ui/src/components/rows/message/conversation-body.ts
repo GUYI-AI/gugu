@@ -36,12 +36,12 @@ export const CONVERSATION_FOOTER_H = 16;
 export const CONVERSATION_EXPAND_H = 24;
 /**
  * 过程里 agent 中途说的话(一行灰字,设计稿 0 号,❌ 一个气泡)和它下面那句统计。
- * 桌面按运行记录定稿 B(进展 15/23、统计 13/20、进展到统计 4 px、步与步 17 px);手机照旧。
+ * 桌面按运行记录定稿 B(进展 15/23、最多折两行、统计 13/20、进展到统计 4 px、步与步 17 px);手机照旧(一行)。
  * 量和画都读这一份。
  */
 const RUN_LOG = {
-  phone: { narration: { size: 14, lineHeight: 20 }, narrationPadY: 6, code: 12, stats: { size: 12, lineHeight: 18 }, seams: null },
-  desktop: { narration: { size: 15, lineHeight: 23 }, narrationPadY: 0, code: 13, stats: { size: 13, lineHeight: 20 }, seams: { statsPadY: 2, underNarration: 2, betweenSteps: 15 } },
+  phone: { narration: { size: 14, lineHeight: 20 }, narrationPadY: 6, narrationLines: 1, code: 12, stats: { size: 12, lineHeight: 18 }, seams: null },
+  desktop: { narration: { size: 15, lineHeight: 23 }, narrationPadY: 0, narrationLines: 2, code: 13, stats: { size: 13, lineHeight: 20 }, seams: { statsPadY: 2, underNarration: 2, betweenSteps: 15 } },
 } as const;
 export const runLogType = (phone: boolean | undefined) => RUN_LOG[phone ? 'phone' : 'desktop'];
 

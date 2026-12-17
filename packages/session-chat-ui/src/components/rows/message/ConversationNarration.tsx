@@ -6,9 +6,9 @@ import type { MeasureCtx, RenderCtx } from '@session-chat/core/define';
 import { layoutBlockStack } from '@session-chat/core/layout/block-stack';
 import { plainTextBlock } from '@session-chat/core/markdown/to-html';
 import type { ChatMessage } from '@session-chat/model';
-import { NARRATION_CODE_PAD_X, conversationNarrationText, narrationParts, runLogType } from './conversation-body';
+import { NARRATION_CODE_PAD_X, runLogType } from './conversation-body';
 import * as styles from './conversation-narration.css';
-import { conversationTextTheme, narrationCanExpand } from './conversation-text-overflow';
+import { conversationTextTheme, narrationCanExpand, narrationPreview } from './conversation-text-overflow';
 
 export const conversationTextKey = (id: string) => `${id}:conversation-text`;
 
@@ -28,7 +28,7 @@ export function conversationTextBodyHeight(item: ChatMessage, ctx: MeasureCtx, c
 export function conversationNarrationHeight(item: ChatMessage, ctx: MeasureCtx, canExpand = narrationCanExpand(item.text, ctx)): number {
   const type = runLogType(ctx.theme.layout?.phone);
   const bodyHeight = conversationTextBodyHeight(item, ctx, canExpand, type.narration, type.narrationPadY);
-  return (bodyHeight || type.narration.lineHeight + type.narrationPadY) + type.narrationPadY;
+  return (bodyHeight || narrationPreview(item.text, ctx).lines.length * type.narration.lineHeight + type.narrationPadY) + type.narrationPadY;
 }
 
 export function ConversationTextBody(props: { data: ChatMessage; ctx: RenderCtx; canExpand?: boolean; type?: TextType; padBottom?: number }) {
@@ -51,20 +51,26 @@ export function ConversationNarration(props: { data: ChatMessage; ctx: RenderCtx
     const ctx = props.ctx.measureCtx?.();
     return ctx ? conversationNarrationHeight(props.data, ctx, canExpand()) : type().narration.lineHeight + 2 * type().narrationPadY;
   };
+  const preview = createMemo(() => {
+    const ctx = props.ctx.measureCtx?.();
+    return ctx ? narrationPreview(props.data.text, ctx).lines : [];
+  });
   return <div class={styles.root} classList={{ [styles.desktop]: !props.ctx.measureCtx?.().theme.layout?.phone }} data-conversation-narration={props.data.id}
     data-agent-conversation-message={!canExpand() || expanded() ? props.data.id : undefined}
     data-conversation-terminal-reason={props.data.conversationTerminalReason || undefined}
     style={{ height: `${height()}px`, 'font-size': `${type().narration.size}px`, 'line-height': `${type().narration.lineHeight}px` }}>
     <button type="button" class={styles.trigger}
-      style={{ height: canExpand() && expanded() ? undefined : `${type().narration.lineHeight + 2 * type().narrationPadY}px`, 'padding-top': `${type().narrationPadY}px`, 'padding-bottom': canExpand() && expanded() ? '0' : `${type().narrationPadY}px` }} classList={{ [styles.expandedTrigger]: canExpand() && expanded() }} data-collapse-id={canExpand() ? conversationTextKey(props.data.id) : undefined}
+      style={{ height: canExpand() && expanded() ? undefined : `${height()}px`, 'padding-top': `${type().narrationPadY}px`, 'padding-bottom': canExpand() && expanded() ? '0' : `${type().narrationPadY}px` }} classList={{ [styles.expandedTrigger]: canExpand() && expanded() }} data-collapse-id={canExpand() ? conversationTextKey(props.data.id) : undefined}
       data-collapse-anchor={props.data.id} aria-expanded={canExpand() ? expanded() : undefined} disabled={!canExpand()} title={expanded() ? undefined : props.data.text}
       on:click={event => {
         // A pointer release after selecting the full text is not a request to fold it. Keyboard activation still is.
         const selection = window.getSelection();
         if (expanded() && event.detail && selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) event.stopPropagation();
       }}>
-      <Show when={canExpand() && expanded()} fallback={<For each={narrationParts(conversationNarrationText(props.data.text))}>{part => part.code
-        ? <code class={styles.code} style={{ 'font-size': `${type().code}px`, padding: `0 ${NARRATION_CODE_PAD_X}px` }}>{part.text}</code> : part.text}</For>}>
+      <Show when={canExpand() && expanded()} fallback={<For each={preview()}>{line => <span class={styles.line}>
+        <For each={line}>{part => part.code
+          ? <code class={styles.code} style={{ 'font-size': `${type().code}px`, padding: `0 ${NARRATION_CODE_PAD_X}px` }}>{part.text}</code> : part.text}</For>
+      </span>}</For>}>
         <ConversationTextBody {...props} canExpand type={type().narration} padBottom={type().narrationPadY} />
       </Show>
     </button>

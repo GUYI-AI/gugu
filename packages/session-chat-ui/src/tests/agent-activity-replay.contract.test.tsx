@@ -70,10 +70,10 @@ it.each([
   const headers = host.querySelectorAll('[data-agent-activity]');
   expect(headers).toHaveLength(1);
   expect(host.textContent).not.toContain('此段未回复');
-  expect(host.textContent).not.toContain('调用了 1 个 MCP 工具');
+  expect(host.textContent).not.toContain('MCP 工具 1 个');
   headers[0].querySelector<HTMLButtonElement>('[data-collapse-id]')!.click();
   await until('original sent text restored', () => !!host.textContent?.includes('23:00 给我定论'));
   await untilStable('opened replay geometry settles', () => host.querySelector('[data-chat-canvas]')?.getBoundingClientRect().height);
   await page.screenshot({ element: host, path: `__screenshots__/activity-replay-${width}-${appearance}-open.png` });
-  expect(host.textContent).not.toContain('调用了 1 个 MCP 工具');
+  expect(host.textContent).not.toContain('MCP 工具 1 个');
 });

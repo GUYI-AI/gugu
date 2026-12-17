@@ -49,8 +49,11 @@ it('lays out the desktop run log as design B', async () => {
   const box = (el: Element) => el.getBoundingClientRect();
   const narrations = [...host.querySelectorAll<HTMLElement>('[data-conversation-narration]')];
   const tallies = [...host.querySelectorAll<HTMLElement>('[data-slot="tool-run"]')];
+  // The first progress line does not fit one line at this width: it folds onto a second line instead of losing words.
   expect(narrations.map(el => [el.offsetHeight, getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight]))
-    .toEqual(Array(3).fill([23, '15px', '23px']));
+    .toEqual([[46, '15px', '23px'], [23, '15px', '23px'], [23, '15px', '23px']]);
+  expect(narrations[0].textContent).toBe('我会先查 #5788 的失败日志，修复后跟到所有 CI 通过，再核实杨的 Agent 身份并请他合并。');
+  expect(narrations[0].querySelector('[aria-expanded]')).toBeNull();
   const labels = tallies.map(el => el.querySelector<HTMLElement>('[data-collapse-id] span[style]')!);
   expect(labels.map(el => [el.textContent, getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual([
     ['思考 1 次 · 命令 7 条 · MCP 工具 4 个', '13px', '20px'],

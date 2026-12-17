@@ -59,7 +59,7 @@ describe.each([390, 900])('expanded text appears once at width %s', width => {
     const next = () => v.host.querySelector<HTMLElement>('[data-slot="tool-run"]')!;
     await until('collapsed narration and following step mount', () => !!row() && !!next());
     await v.settle();
-    expect(row().offsetHeight).toBe(23);
+    expect(row().offsetHeight).toBe(46);
     expect(row().textContent).toContain('…');
     const collapsedDistance = next().getBoundingClientRect().top - row().getBoundingClientRect().top;
     toggle().focus();
@@ -77,7 +77,7 @@ describe.each([390, 900])('expanded text appears once at width %s', width => {
     const bottomGap = row().getBoundingClientRect().bottom - [...tail.getClientRects()].at(-1)!.bottom;
     expect(bottomGap).toBeGreaterThanOrEqual(0);
     expect(bottomGap).toBeLessThanOrEqual(12);
-    const grown = row().offsetHeight - 23;
+    const grown = row().offsetHeight - 46;
     expect(Math.abs(next().getBoundingClientRect().top - row().getBoundingClientRect().top - collapsedDistance - grown)).toBeLessThanOrEqual(1);
     select(row(), marker);
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
@@ -86,7 +86,7 @@ describe.each([390, 900])('expanded text appears once at width %s', width => {
     await userEvent.keyboard(' ');
     await until('narration collapses with aria state', () => toggle().getAttribute('aria-expanded') === 'false');
     await v.settle();
-    expect(row().offsetHeight).toBe(23);
+    expect(row().offsetHeight).toBe(46);
     expect(Math.abs(next().getBoundingClientRect().top - row().getBoundingClientRect().top - collapsedDistance)).toBeLessThanOrEqual(1);
   });
 
