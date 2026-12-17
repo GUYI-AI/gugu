@@ -154,12 +154,12 @@ export function composerModelFooter(
   platformModels: readonly PlatformModelRow[],
   machine: string | null,
   translate: Translate = translateSessionMessage,
-  billing?: boolean
+  billing = false
 ): { onManageModels: () => void; modelUpgrade: ComposerModelUpgrade | null; onModelUpgrade: () => void } {
   const locked = platformModels.filter((model) => model.requiresMembership).map((model) => model.displayName);
   return {
     onManageModels: () => openShellSettings('model', undefined, machine),
-    modelUpgrade: locked.length && billingLinksAvailable(billing)
+    modelUpgrade: locked.length && billing && billingLinksAvailable()
       ? {
           label: translate('composer.platformModelUpgrade'),
           title: translate('composer.platformModelUpgradeTitle'),

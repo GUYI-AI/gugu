@@ -25,7 +25,7 @@ const SITE_RULES = [
 // (Reflect.get(client, 'functions')), and lines comment stripping misreads (continuation lines of a multi-line template
 // literal, a regex literal holding a quote or a comment marker). Review catches those; the check does not.
 const SOURCE = /\.(ts|tsx|mts|cts|mjs|cjs|js|jsx|swift|kt|java)$/
-const SKIPPED_DIRS = new Set(['node_modules', 'tests', '__tests__', 'test', 'androidTest', 'build', 'dist', 'Pods', 'DerivedData'])
+const SKIPPED_DIRS = new Set(['node_modules', 'tests', '__tests__', 'test', 'androidTest', 'build', 'dist', 'dist-electron', 'Pods', 'DerivedData'])
 
 type Site = { file: string; line: number; text: string }
 type Gate =
@@ -42,7 +42,7 @@ const ACCOUNT_DELETION = 'Account deletion moves into the community backend in a
 const PHONE_AGENTS = 'Phone agents run only on official models; the phone host must wait for capabilities before it starts (follows separately)'
 const SITES: Entry[] = [
   { file: 'apps/desktop/src/lib/session/openDashboard.ts', text: "functions.invoke('dashboard-handoff'",
-    gate: { capability: 'billing', check: "billingLinksAvailable(billing = hasCapability('billing'))", in: 'apps/desktop/src/lib/session/appLinks.ts',
+    gate: { capability: 'billing', check: "observedCapability('billing')", in: 'apps/desktop/src/lib/session/appLinks.ts',
       why: 'openDashboard checks billingLinksAvailable before reserving the tab or asking for a handoff' } },
   { file: 'apps/desktop/electron/model-access.ts', text: '/functions/v1/model-access`',
     gate: { capability: 'platform_models', check: "await capabilityOffered('platform_models')", within: 3 } },

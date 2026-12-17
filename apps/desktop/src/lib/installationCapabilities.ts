@@ -1,3 +1,4 @@
+import { createAtom } from 'mobx'
 import { useSyncExternalStore } from 'react'
 import {
   hasCapability, installationCapabilities, startInstallationCapabilities, subscribeInstallationCapabilities, type InstallationCapability,
@@ -19,6 +20,18 @@ function ensureCapabilitiesRead(): void {
 export function followInstallationCapabilities(listener: () => void): () => void {
   ensureCapabilitiesRead()
   return subscribeInstallationCapabilities(listener)
+}
+
+// Command providers and other MobX computations observe the same answer as React.
+let stopObserving: (() => void) | undefined
+const capabilitiesAtom = createAtom('installation-capabilities',
+  () => { stopObserving = followInstallationCapabilities(() => capabilitiesAtom.reportChanged()) },
+  () => { stopObserving?.(); stopObserving = undefined },
+)
+
+export function observedCapability(name: InstallationCapability): boolean {
+  capabilitiesAtom.reportObserved()
+  return hasCapability(name)
 }
 
 /** Whether this installation offers `name`; re-renders when the answer arrives. */

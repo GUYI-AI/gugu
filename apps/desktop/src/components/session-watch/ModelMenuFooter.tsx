@@ -24,7 +24,7 @@ export function ModelMenuFooter({
   /** The machine the models run on (null = this computer). */
   machine: string | null
 }) {
-  const showUpgrade = billingLinksAvailable(useCapability('billing')) && lockedModels.length > 0
+  const showUpgrade = useCapability('billing') && lockedModels.length > 0 && billingLinksAvailable()
   return (
     <div className="gg-aw-model-footer" data-testid="agent-watch-model-footer">
       <div className="gg-aw-model-footer-actions">
