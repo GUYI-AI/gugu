@@ -225,8 +225,8 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
 })
 
 it.each([
-  [true, 'Codex 在「Test device」上的登录已失效。请在那台电脑上打开咕咕重新登录，再回来新建。'],
-  [false, 'Codex 在「Test device」上还没登录。请在那台电脑上打开咕咕登录，再回来新建。'],
+  [true, 'Codex 在「Test device」上的登录已失效。请在那台电脑上打开咕咕并重新登录，再回来新建。'],
+  [false, 'Codex 在「Test device」上还没登录。请在那台电脑上打开咕咕并登录，再回来新建。'],
 ] as const)('says which computer the selected native model signs in on (expired=%s)', async (expired, message) => {
   fixture.models.mockResolvedValue({
     ...originalModels, harnessState: 'auth-required', harnessAuth: 'signed-out',
