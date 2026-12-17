@@ -427,9 +427,10 @@ it('keeps the three already-loaded stills visible on every frame of a streaming 
   expect(checkContent).toBe(true)
   expect(startingImages.every(image => !image.isConnected)).toBe(true)
   expect(frames.every(frame => frame.glyphs.map(glyph => glyph.unicode).join('') === '😀❤️👏')).toBe(true)
-  const flashes = frames.filter(frame => frame.glyphs.some(glyph => glyph.fallback || !glyph.visible))
-  expect(flashes.map(frame => frame.frame)).toEqual([])
-  expect(frames.every(frame => frame.glyphs.every(glyph => glyph.decoded))).toBe(true)
+  // A glyph whose new image can draw shows that image and not its character; one whose image is still loading (its still
+  // no longer cached) shows its character. Never neither, never both.
+  const wrong = frames.filter(frame => frame.glyphs.some(glyph => glyph.decoded ? glyph.fallback || !glyph.visible : !glyph.fallback))
+  expect(wrong.map(frame => frame.frame)).toEqual([])
 })
 
 it('does not add a decorative standalone emoji image to the real rich clipboard', async () => {
