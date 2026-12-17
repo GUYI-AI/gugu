@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
-import { listOrEmpty, lstatOrNull, readPlainFile, readSkillFolder, remoteWhere, sha256, type OutsideRead } from './outside-read';
+import { listOrEmpty, lstatOrNull, readPlainFile, readSkillFolder, remoteWhere, sha256, TREE_MAX_FILES, type OutsideRead } from './outside-read';
 
 /**
  * WorkBuddy (Tencent) keeps everything under ~/.workbuddy, and, signed in, under ~/.workbuddy/user-<uid>-<org>/:
@@ -40,16 +40,19 @@ async function folders(path: string): Promise<string[]> {
 
 /**
  * @@@last-used account - WorkBuddy keeps signed-out accounts' folders, so the account used last is the one with the
- * newest change among: the account folder and each entry directly in it (what any use touches, chat included), and
- * what the reader opens below that (mcp.json, the expert marketplace and its manifest, each skill folder and its
- * SKILL.md). Never a walk of the whole folder, so a large cache costs one listing. Not checked against a real WorkBuddy
- * with two accounts: it assumes an account in use changes one of these and a signed-out one does not. An unreadable
- * entry says import-permission-denied, like every other read here, rather than make an account look older.
+ * newest change among: the account folder, each entry directly in it (what any use touches, chat included, even a file
+ * rewritten in place), and what the reader opens below that (the expert marketplace and its manifest, each skill
+ * folder and its SKILL.md). With more than TREE_MAX_FILES entries directly in the account folder, only the folder's own
+ * time counts for that level, so a scan never stats more than that per level. Never a walk of the whole folder. Not
+ * checked against a real WorkBuddy with two accounts: it assumes an account in use changes one of these and a
+ * signed-out one does not. An unreadable entry says import-permission-denied, like every other read here, rather than
+ * make an account look older.
  */
 async function lastChange(home: string): Promise<number> {
   const skills = join(home, 'skills');
   const market = join(home, 'plugins', 'marketplaces', 'my-experts');
-  const paths = [home, ...(await listOrEmpty(home)).map((name) => join(home, name)), market, join(market, '.codebuddy-plugin', 'marketplace.json')];
+  const top = await listOrEmpty(home);
+  const paths = [home, ...(top.length <= TREE_MAX_FILES ? top.map((name) => join(home, name)) : []), market, join(market, '.codebuddy-plugin', 'marketplace.json')];
   for (const name of await listOrEmpty(skills)) paths.push(join(skills, name), join(skills, name, 'SKILL.md'));
   let newest = 0;
   for (const path of paths) newest = Math.max(newest, (await lstatOrNull(path))?.mtimeMs ?? 0);

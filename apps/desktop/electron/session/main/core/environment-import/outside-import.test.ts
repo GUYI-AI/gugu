@@ -136,6 +136,22 @@ it('reads the WorkBuddy account used last even when only another account changed
   expect(scan.items.map((item) => [item.name, item.status, item.reason])).toEqual([['Chat', 'ready', undefined]]);
 });
 
+it('counts only the WorkBuddy account folder itself when it holds more entries than a scan stats', async () => {
+  // 501 entries directly in the chatted account: its newest file is not looked at, only the folder's own time.
+  const chatted = join(state.home, '.workbuddy', 'user-2-b');
+  const configured = join(state.home, '.workbuddy', 'user-1-a');
+  await write(join(chatted, 'skills', 'chat', 'SKILL.md'), '---\nname: Chat\ndescription: c\n---\nchat\n');
+  for (let i = 0; i < 500; i++) await write(join(chatted, `cache-${i}`), 'x');
+  await write(join(configured, 'skills', 'setup', 'SKILL.md'), '---\nname: Setup\ndescription: s\n---\nsetup\n');
+  const touch = async (paths: string[], seconds: number) => { for (const path of paths) await fs.utimes(path, seconds, seconds); };
+  await touch([...Array.from({ length: 500 }, (_, i) => join(chatted, `cache-${i}`)), join(chatted, 'skills', 'chat', 'SKILL.md'), join(chatted, 'skills', 'chat'), join(chatted, 'skills'), chatted], 1_700_000_000);
+  await touch([join(configured, 'skills', 'setup', 'SKILL.md'), join(configured, 'skills', 'setup'), join(configured, 'skills'), configured], 1_800_000_000);
+  await touch([join(chatted, 'cache-0')], 1_900_000_000);
+
+  const scan = await scanOutsideImport('workbuddy', 'skills');
+  expect(scan.items.map((item) => [item.name, item.status, item.reason])).toEqual([['Setup', 'ready', undefined]]);
+});
+
 it('says no permission when an account folder cannot be read, instead of importing the other account', async () => {
   if (process.getuid?.() === 0) return; // root reads through any mode
   const unreadable = join(state.home, '.workbuddy', 'user-1-a', 'skills');
