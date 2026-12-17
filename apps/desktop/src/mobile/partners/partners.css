@@ -105,7 +105,7 @@
   padding-inline-start: 12px;
   gap: 12px;
 }
-[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow > div:last-child > button {
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions > button {
   min-height: 36px;
   padding-inline: 6px;
   border-color: transparent;
@@ -115,11 +115,11 @@
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
 }
-[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow[data-request-direction='received'] > div:last-child {
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow[data-request-direction='received'] .nfp-reqactions {
   gap: var(--spacing-xs);
   padding-inline-end: 3px;
 }
-[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow[data-request-direction='received'] > div:last-child > button {
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow[data-request-direction='received'] .nfp-reqactions > button {
   padding-inline: var(--spacing-xs);
 }
 [data-phone-shell] .gg-partner-page :is(.nfp-reqbody, [data-slot='search-field-input']) {
