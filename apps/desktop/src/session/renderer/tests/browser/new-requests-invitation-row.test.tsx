@@ -294,10 +294,11 @@ it('shows the phone friend and external-agent details and reopens the same exter
   await capture('F16');
 });
 
-// Design 12-17: a friend request, a join request and a group invitation are one row shape, measured. The time is on the
-// name's line; the two actions are equal-width grid columns under it; their right side lines up with the time (desktop:
-// the button's edge, phone: the right button's text). Phone: avatar 36, actions ≥56 × 36, gap 4. Desktop: avatar 32,
-// actions ≥76 × 28, gap 8.
+// Design 12-17: a friend request, a join request and a group invitation are one row skeleton, measured. The time is on the
+// name's line; the actions or the status are on the second line, whose place does not depend on having buttons; the
+// right action lines up with the time. Phone: avatar 36, rows at least 64, actions are words 16 apart whose tap area
+// reaches 44 × 44 outward without taking layout, second line on one baseline. Desktop: avatar 32, second line 28,
+// equal-width buttons ≥76 × 28, gap 8.
 const shapeUser = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
 const shapeFriend: ContactUser = { id: 'shape-friend', type: 'human', display_name: '向一帆', avatar: null };
 const shapeContacts = {
@@ -309,23 +310,49 @@ const shapeContacts = {
 };
 const shapeChat = { identitiesById: { 'shape-joiner': displayIdentity('shape-joiner', { display_name: '申请人甲' }) } };
 
-function measureRows(textRight: boolean) {
+// Where a piece of text sits on its baseline: the bottom of its text box minus its font's descent.
+const fontMeter = document.createElement('canvas').getContext('2d')!;
+function baselineOf(element: HTMLElement) {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, { acceptNode: (node) => node.textContent!.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP });
+  const text = walker.nextNode()!;
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  fontMeter.font = getComputedStyle(text.parentElement!).font;
+  return range.getBoundingClientRect().bottom - fontMeter.measureText(text.textContent!).fontBoundingBoxDescent;
+}
+
+function measureRows() {
   const rows = [...document.querySelectorAll<HTMLElement>('.nfp-reqrow')];
-  expect(rows).toHaveLength(3);
   return rows.map((row) => {
-    const [first] = row.querySelectorAll<HTMLElement>('.gg-list-row-line');
+    const [first, second] = row.querySelectorAll<HTMLElement>('.gg-list-row-line');
     const name = first.querySelector<HTMLElement>('.nfp-name')!.getBoundingClientRect();
     const time = first.querySelector<HTMLElement>('.gg-list-row-meta')!.getBoundingClientRect();
-    const [left, right] = [...row.querySelectorAll<HTMLElement>('.nfp-reqactions > button')].map((button) => button.getBoundingClientRect());
-    const rightButton = row.querySelectorAll<HTMLElement>('.nfp-reqactions > button')[1];
-    const text = document.createRange();
-    text.selectNodeContents(rightButton);
-    const actionRight = textRight ? text.getBoundingClientRect().right : right.right;
+    const buttons = [...row.querySelectorAll<HTMLElement>('.nfp-reqactions > button')];
+    const boxes = buttons.map((button) => button.getBoundingClientRect());
+    const words = buttons.map((button) => { const range = document.createRange(); range.selectNodeContents(button); return range.getBoundingClientRect(); });
+    const hit = (button: HTMLElement, x: number, y: number) => document.elementFromPoint(x, y)?.closest('button') === button;
+    const trailing = second.querySelector<HTMLElement>('.gg-list-row-trailing')!;
     return {
+      buttons: buttons.length,
+      rowHeight: Math.round(row.getBoundingClientRect().height),
+      secondLine: Math.round(second.getBoundingClientRect().height),
       avatar: Math.round(row.querySelector<HTMLElement>('.gg-list-row-leading > *')!.getBoundingClientRect().width),
-      widths: [Math.round(left.width), Math.round(right.width)], height: Math.round(right.height), gap: Math.round(right.left - left.right),
+      widths: boxes.map((box) => Math.round(box.width)),
+      height: boxes.length ? Math.round(boxes[1].height) : null,
+      gap: boxes.length ? Math.round(boxes[1].left - boxes[0].right) : null,
+      wordGap: words.length ? Math.round(words[1].left - words[0].right) : null,
       sameLine: Math.abs((name.top + name.bottom) / 2 - (time.top + time.bottom) / 2) <= 1,
-      rightAligned: Math.abs(actionRight - time.right) <= 1,
+      buttonEdgeVsTime: boxes.length ? Math.round(boxes[1].right - time.right) : null,
+      wordEdgeVsTime: words.length ? Math.round(words[1].right - time.right) : null,
+      // The tap area, scanned through the word's middle: at least 44 wide and 44 tall (the words themselves are smaller).
+      tap: buttons.map((button, index) => {
+        const box = boxes[index], mid = (box.top + box.bottom) / 2, centre = (box.left + box.right) / 2;
+        let wide = 0, tall = 0;
+        for (let x = box.left - 60; x <= box.right + 60; x++) if (hit(button, x, mid)) wide++;
+        for (let y = mid - 40; y <= mid + 40; y++) if (hit(button, centre, y)) tall++;
+        return wide >= 44 && tall >= 44;
+      }),
+      baselineDelta: Math.round((baselineOf(trailing) - baselineOf(second.querySelector<HTMLElement>('.gg-list-row-subtitle')!)) * 10) / 10,
     };
   });
 }
@@ -338,11 +365,12 @@ it('gives the three kinds of request one row shape on the phone', async () => {
   </div></LocalizationProvider>, { auth: shapeUser, contacts: shapeContacts, chat: shapeChat });
   await page.getByTestId('phone-partners-requests').click();
   await until('three request rows', () => document.querySelectorAll('[data-partner-page=requests] .nfp-reqrow').length === 3);
-  for (const shape of measureRows(true)) {
-    expect(shape.avatar).toBe(36);
-    expect(shape.widths[0]).toBe(shape.widths[1]);
-    expect(shape.widths[0]).toBeGreaterThanOrEqual(56);
-    expect([shape.height, shape.gap, shape.sameLine, shape.rightAligned]).toEqual([36, 4, true, true]);
+  const shapes = measureRows();
+  expect(shapes.map((shape) => shape.buttons)).toEqual([2, 2, 2]);
+  for (const shape of shapes) {
+    expect([shape.avatar, shape.rowHeight, shape.wordGap, shape.wordEdgeVsTime, shape.sameLine, shape.tap]).toEqual([36, 64, 16, 0, true, [true, true]]);
+    expect(Math.abs(shape.baselineDelta)).toBeLessThanOrEqual(0.5);
+    expect(shape.height).toBeLessThan(44);
   }
   expect([...document.querySelectorAll('.nfp-reqactions')].map((actions) => actions.textContent)).toEqual(['IgnoreAccept', 'DeclineAccept', 'DeclineAccept']);
 });
@@ -356,10 +384,11 @@ it('gives the three kinds of request one row shape on desktop', async () => {
     </div>, { shellTab: 'contacts', auth: shapeUser, contacts: shapeContacts, chat: { ...shapeChat, chats: [] } });
   await page.elementLocator(harness.container.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.contactsNewFriendsNav}"]`)!).click();
   await until('three request rows', () => document.querySelectorAll('.nfp-reqrow').length === 3);
-  for (const shape of measureRows(false)) {
-    expect(shape.avatar).toBe(32);
+  const shapes = measureRows();
+  for (const shape of shapes) {
+    expect([shape.avatar, shape.secondLine, shape.sameLine]).toEqual([32, 28, true]);
     expect(shape.widths[0]).toBe(shape.widths[1]);
     expect(shape.widths[0]).toBeGreaterThanOrEqual(76);
-    expect([shape.height, shape.gap, shape.sameLine, shape.rightAligned]).toEqual([28, 8, true, true]);
+    expect([shape.height, shape.gap, shape.buttonEdgeVsTime]).toEqual([28, 8, 0]);
   }
 });

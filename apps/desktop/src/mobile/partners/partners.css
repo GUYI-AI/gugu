@@ -101,20 +101,30 @@
   font-weight: 600;
   letter-spacing: -0.025em;
 }
+/* 手机:三种请求行同一副骨架(设计 12-17):行至少 64(大字号时撑开),两行字的位置与有没有按钮无关;第二行的说明、
+   按钮字、状态字同一条基线。 */
 [data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow {
   padding-inline-start: 12px;
   gap: 12px;
+  min-height: 64px;
 }
-/* 手机:三种请求行同一组动作。两个等宽的文字按钮(每个至少 56、高 36、间距 4),文字贴右,右按钮的字与上面的时间右对齐(设计 12-17)。 */
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow .gg-list-row-line + .gg-list-row-line {
+  height: var(--lh-body); /* 说明那一行的行高:按钮字、状态字字号不同也不把这一行撑高 */
+  align-items: baseline;
+}
+/* 手机:按钮是字,宽度跟着字走,字与字之间 16,右边的字与上面的时间右对齐。按钮不占比字更多的地方(不把行撑高、
+   不把 16 撑大);点击范围另由 ::after 给到至少 44 × 44,往外侧伸:左边的往左;右边的往右,但右边只有到列表边上的
+   16(行的右内边距),不够 44 的部分往回补,且补不到左边那个的范围里(两个之间还隔着 16)。 */
 [data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions {
-  gap: 4px;
+  display: flex;
+  gap: 16px;
 }
 [data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions > button {
-  min-width: 56px;
-  min-height: 36px;
-  height: 36px;
-  padding-inline: 0;
-  justify-content: flex-end;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: 0;
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -122,6 +132,16 @@
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
 }
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions > button::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: max(100%, 44px);
+  height: 44px;
+  transform: translateY(-50%);
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions > button:first-child::after { right: 0; }
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions > button:last-child::after { right: calc(-1 * clamp(0px, 44px - 100%, 16px)); }
 [data-phone-shell] .gg-partner-page :is(.nfp-reqbody, [data-slot='search-field-input']) {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);

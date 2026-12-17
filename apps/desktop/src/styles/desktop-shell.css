@@ -244,3 +244,6 @@
   background: var(--card);
   box-shadow: var(--shadow-lift);
 }
+
+/* 「新的请求」的三种行同一副骨架(设计 12-17):第二行一律 28 高,有没有按钮行高都一样。 */
+[data-desktop-shell] .nfp-reqrow .gg-list-row-line + .gg-list-row-line { height: 28px; }
