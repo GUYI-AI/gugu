@@ -1,7 +1,7 @@
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 import { chatService } from '../chat'
 import { isGroupManagerRole } from '../groupMemberPermissions'
-import { pendingFirst } from '../requestHistory'
+import { newestFirst } from '../requestHistory'
 import type { ManagedGroupJoinRequest } from '../groupJoinRequestRow'
 
 export type { ManagedGroupJoinRequest } from '../groupJoinRequestRow'
@@ -17,5 +17,5 @@ export function managedGroupChats(groupChats: readonly ContactGroupChat[]): Cont
  * (本地列表晚到或陈旧时会静默丢掉待审的申请,让管理员以为「没人申请」而漏审,#1125)。读失败整体 fail-loud。
  */
 export async function listManagedGroupJoinRequests(): Promise<ManagedGroupJoinRequest[]> {
-  return [...await chatService.listManagedGroupJoinRequests()].sort(pendingFirst)
+  return [...await chatService.listManagedGroupJoinRequests()].sort(newestFirst)
 }

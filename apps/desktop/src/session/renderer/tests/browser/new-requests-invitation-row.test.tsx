@@ -79,7 +79,7 @@ it('a group invitation row in the contacts modal shows who invites and to which 
 
 it('opens the existing desktop Requests page from an outside request without clicking the sidebar', async () => {
   harness = createReactHarness();
-  await renderWithAppProviders(harness, <ContactsPanel scanSeed={{ route: { nav: 'new_requests', tab: 'g' }, token: 1 }} />, { contacts: {} });
+  await renderWithAppProviders(harness, <ContactsPanel scanSeed={{ route: { nav: 'new_requests' }, token: 1 }} />, { contacts: {} });
   await expect.element(page.getByTestId('new-requests')).toBeInTheDocument();
 });
 
@@ -103,8 +103,8 @@ it('opens the same Requests page in the phone Partners stack', async () => {
   document.documentElement.setAttribute('data-phone-root', '');
   const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
   harness = createReactHarness();
-  await renderWithAppProviders(harness, <PhonePartnersPage user={user} active onPushedChange={vi.fn()} scanSeed={{ route: { nav: 'new_requests', tab: 'g' }, token: 1 }} />, { contacts: {} });
-  await expect.element(page.getByRole('tab', { name: i18n.t('contacts:friendRequests.groupTab'), selected: true })).toBeInTheDocument();
+  await renderWithAppProviders(harness, <PhonePartnersPage user={user} active onPushedChange={vi.fn()} scanSeed={{ route: { nav: 'new_requests' }, token: 1 }} />, { contacts: {} });
+  await expect.element(page.getByTestId('new-requests')).toBeInTheDocument();
   const back = harness.container.querySelector<HTMLElement>('[data-phone-header-row] [data-phone-header-round]')!;
   const header = back.closest('[data-phone-header-row]')!.getBoundingClientRect();
   const hit = back.getBoundingClientRect();
@@ -242,7 +242,7 @@ it('opens existing phone request and add-contact pages from Partners', async () 
   await page.getByTestId('phone-partners-requests').click();
   await until('the requests page opens', () => !!document.querySelector('[data-partner-page=requests]'));
   const requests = page.elementLocator(document.querySelector('[data-partner-page=requests]')!);
-  await expect.element(requests.getByRole('tab', { name: i18n.t('contacts:friendRequests.groupTab') })).toBeVisible();
+  await expect.element(requests.getByText('向一帆')).toBeVisible();
   const requestsHeader = document.querySelector('[data-partner-page="requests"] [data-phone-header-row]')!;
   const requestsTitle = document.createRange();
   requestsTitle.selectNode(requestsHeader.lastChild!);

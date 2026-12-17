@@ -29,11 +29,10 @@ import { useContactsStore, type ContactsContextValue } from '@/store/contactsCon
 import { usePartnerDirectory } from './usePartnerDirectory'
 import { partnerGroupAgents } from './partnersModel'
 import './partners.css'
-import type { RequestsTab } from '@/lib/requestHistory'
 
 /** 推在「伙伴」首页上的一页:整屏、没有底栏,返回一步回到下面那一页。 */
 type PartnersPage =
-  | { kind: 'requests'; focus?: RequestsTab }
+  | { kind: 'requests' }
   | { kind: 'add'; seed: { query: string; token: number } | null }
   | { kind: 'friend'; contactId: string }
 
@@ -126,7 +125,7 @@ export function PhonePartnersPage({
     if (!scanSeed) return
     const { route } = scanSeed
     if (route.nav === 'group_join') setGroupInviteJoin({ publicId: route.publicId, joinToken: route.joinToken, token: Date.now() })
-    else if (route.nav === 'new_requests') setStack([{ kind: 'requests', focus: route.tab }])
+    else if (route.nav === 'new_requests') setStack([{ kind: 'requests' }])
     else setStack([{ kind: 'add', seed: { query: route.query, token: Date.now() } }])
   }, [scanSeed])
 
@@ -156,7 +155,7 @@ export function PhonePartnersPage({
     if (!top) return null
     switch (top.kind) {
       case 'requests':
-        return <NewFriendsPanel onOpenGroupChat={onOpenGroupChat} onBack={pop} focus={top.focus} />
+        return <NewFriendsPanel onOpenGroupChat={onOpenGroupChat} onBack={pop} />
       case 'add':
         return <AddFriendSearch seed={top.seed} autoFocus showHeader phoneDirectory onBack={pop} />
       case 'friend': {
