@@ -20,7 +20,7 @@ afterEach(() => { root?.unmount(); container?.remove(); root = null; container =
 // A command title long enough to wrap on a phone and on a desktop pane.
 const title = "/bin/bash -lc 'mkdir -p /root/pwa-work/a-very-long-directory-name-used-to-check-how-the-approval-title-wraps-on-a-narrow-phone-screen && ls /root/pwa-work'"
 
-it.each([375, 560])('at %ipx a wrapped title starts with its icon on the first line and wraps back to the edge of the card\'s content', async width => {
+it.each([375, 560])('at %ipx a wrapped title starts with its icon on the first line, wraps back to the edge of the card\'s content, and its controls follow that line', async width => {
   await page.viewport(Math.max(width, 400), 800)
   setLocalePreference('en-US')
   container = document.body.appendChild(document.createElement('div'))
@@ -28,7 +28,7 @@ it.each([375, 560])('at %ipx a wrapped title starts with its icon on the first l
   container.style.width = `${width}px`
   root = createRoot(container)
   await act(async () => root!.render(<SessionLocalizationProvider>
-    <ChatComposer agentName="Agent" mobile={width === 375} onSubmit={() => {}} onResolvePermission={() => {}}
+    <ChatComposer agentName="Agent" mobile={width === 375} onSubmit={() => {}} onResolvePermission={() => {}} onStop={() => {}}
       permissionRequest={{ requestId: 'r', title, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] }} />
   </SessionLocalizationProvider>))
   const card = () => container!.querySelector<HTMLElement>('[data-slot="composer-permission-request"]')
@@ -46,4 +46,8 @@ it.each([375, 560])('at %ipx a wrapped title starts with its icon on the first l
   // Centred on the first line, not on the whole wrapped block.
   expect(Math.abs((icon.top + icon.bottom) / 2 - (lines[0]!.top + lines[0]!.bottom) / 2)).toBeLessThanOrEqual(1)
   expect(lines[0]!.left - icon.right).toBeCloseTo(6, 0)
+  if (width === 375) return
+  // Desktop's ✕ follows the first line too, on the icon's centre line.
+  const stop = card()!.querySelector('button[aria-label="Stop generation"]')!.getBoundingClientRect()
+  expect(Math.abs((stop.top + stop.bottom) / 2 - (lines[0]!.top + lines[0]!.bottom) / 2)).toBeLessThanOrEqual(1)
 })

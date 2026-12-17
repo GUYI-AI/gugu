@@ -1,4 +1,4 @@
-import { style } from '@vanilla-extract/css';
+import { fallbackVar, style } from '@vanilla-extract/css';
 import { vars } from '@session-ui/theme/core/contract/contract.css';
 import { tokenVars } from '@session-ui/theme/tokens.css';
 
@@ -16,6 +16,14 @@ export const card = style({
 export const icon = style({
   display: 'inline-block', verticalAlign: 'top', width: '0.875rem', height: '0.875rem',
   marginTop: 'calc((1lh - 0.875rem) / 2)', marginInlineEnd: '0.375rem', color: vars.foregroundMuted,
+});
+
+// Controls beside a wrapped title follow its first line, as its icon does, not the middle of the block.
+export const header = style({ alignItems: 'flex-start' });
+
+// One title line tall (the notice band title's 13px × 1.375): what sits in it centres on the first line.
+export const firstLine = style({
+  display: 'flex', alignItems: 'center', flexShrink: 0, height: `calc(${fallbackVar(tokenVars.textSm, '13px')} * 1.375)`,
 });
 
 export const title = style({ color: vars.foreground, flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontWeight: 500 });
