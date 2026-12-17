@@ -142,6 +142,7 @@ function failureOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
 }
 
 function refusalOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
+  if (error instanceof Error && error.message === 'denied') return { content: null, errorStatus: 'failed', retryable: false, error: t('attachmentView.fileNoAccess') }
   if (error instanceof FileReadRevokedError && (error.reason === 'access' || error.reason === 'revision')) return { content: null, errorStatus: 'failed', error: t(error.reason === 'access' ? 'attachmentView.fileNoAccess' : 'attachmentView.fileUpdated') }
   // The same bytes come again on a retry: not retryable.
   if (isFileIntegrityError(error)) return { content: null, errorStatus: 'failed', retryable: false, error: t('attachmentView.fileIntegrity') }
@@ -166,11 +167,12 @@ function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead 
 function previewRefusal(error: unknown): Error | null {
   if (isFileReadRefusal(error)) return error as Error
   const status = (error as { status?: number } | null)?.status
-  if (status === 401 || status === 403) return new FileReadRevokedError('access')
+  if (status === 401 || status === 403 || (error instanceof Error && error.message === 'denied')) return new FileReadRevokedError('access')
   return error instanceof Error && ['gone', 'expired', 'missing'].includes(error.message) ? error : null
 }
 function metadataRefusal(metadata: FileMetadata | undefined, error: Error | null): Error | null {
   if (metadata?.status === 'gone' || metadata?.status === 'expired') return new FileReadRevokedError(metadata.status)
+  if (metadata?.status === 'denied') return new FileReadRevokedError('access')
   if (metadata?.status === 'missing') return new MissingFileObjectError()
   return previewRefusal(error)
 }
