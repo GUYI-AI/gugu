@@ -217,7 +217,7 @@ export function resolveDeviceHostInfo(kind: DeviceKind, env: NodeJS.ProcessEnv =
     // #6264 Report data-volume space on the 30 s heartbeat. A full disk broke updates, saves and auth renewal while the device still appeared online.
     const disk = readDiskSpace(home, deps.statfs ?? statfsSync)
     if (disk) info.server_disk = disk
-    const rollback = text ? parseServerRollback(text, nowMs, env.GUGU_APP_VERSION ?? env.GUGU_TASK_HOST_VERSION) : null
+    const rollback = text ? parseServerRollback(text, nowMs, env.GUGU_APP_VERSION) : null
     if (rollback) info.server_rollback = rollback
     addConnectionState()
 
