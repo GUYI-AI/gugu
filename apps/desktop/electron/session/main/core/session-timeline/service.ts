@@ -92,7 +92,8 @@ import {
   type SessionWriteTarget,
 } from './write-bridge';
 import { foldedIndexSources } from './record-timeline';
-import { locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
+import { locateRow, readLocalProjects, readSessionRow, readSessionRows } from './session-rows';
+import { summaryRuntime } from '../sessions/session-row-readers';
 import { unsubscribeAll } from './subscriptions';
 import { stopAllRecordWaits } from './record-arrival';
 import { acquire, beginEntriesReset, disposeAllEntries, entries, fail, release, withTimeline, type SessionTimelineResult } from './timeline-entries';

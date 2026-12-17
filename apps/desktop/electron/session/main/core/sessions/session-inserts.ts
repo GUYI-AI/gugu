@@ -5,7 +5,7 @@ import { lifeInserts, waitingMessage, type LifeView } from '@shared/core/session
 import { log } from '@main/lib/logger';
 import { onSessionLifeView } from './host-session-feeds';
 import { sessionLife } from './session-life';
-import { isAcpSession } from './session-pending';
+import { sessionRuntime } from './session-row-readers';
 
 /**
  * Where the messages sent to each session stand among what its agent wrote (session-core `inserts.ts`): decided here,
@@ -22,7 +22,7 @@ const unshown = new Set<string>();
 
 function hold(sessionId: string, published?: LifeView): InsertPlaces | null {
   // A terminal session runs no timeline that draws them: held, they would stay for good (no ACP turn ever ends there).
-  if (!isAcpSession(sessionId)) return places.get(sessionId) ?? null;
+  if (sessionRuntime(sessionId) !== 'acp') return places.get(sessionId) ?? null;
   let one = places.get(sessionId);
   if (!one) places.set(sessionId, one = new InsertPlaces());
   const view = published ?? sessionLife().read(sessionId);

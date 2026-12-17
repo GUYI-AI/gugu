@@ -23,6 +23,7 @@ import { sessionOnScreen } from './sessions-on-screen';
 import { tuiResumesExactly } from './tui-resume-exactness';
 import { mapSessionRowToSession } from './utils';
 import { sessionLife } from './session-life';
+import { summaryRuntime } from './session-row-readers';
 
 export function acpAtRest(summary: SessionSummary | undefined): boolean {
   return summary !== undefined && summary.lifecycle === 'ready'
@@ -45,7 +46,7 @@ async function readLive(): Promise<{ live: LiveSession[]; withTerminals: Set<str
     if (parentId !== null) continue;
     const row = db.select({ projectId: sessions.projectId, runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get();
     if (!row) throw new Error(`idle reclaim: running session ${sessionId} has no row`);
-    live.push(row.runtime === 'acp'
+    live.push(summaryRuntime(row.runtime) === 'acp'
       ? { projectId: row.projectId, sessionId, runtime: 'acp', acpAtRest: acpAtRest(summaries.get(sessionId)) }
       : { projectId: row.projectId, sessionId, runtime: 'pty' });
   }
@@ -87,7 +88,7 @@ function readFacts(sessionId: string): SessionFacts | null {
   const settled = !config?.providerSessionState && !config?.pendingRestart;
   let resumable = false;
   if (settled) {
-    if (row.runtime === 'acp') {
+    if (summaryRuntime(row.runtime) === 'acp') {
       resumable = !!row.providerSessionId;
     } else {
       try {
