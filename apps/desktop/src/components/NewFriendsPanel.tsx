@@ -1,39 +1,29 @@
 import { useGroupDisplayName } from '../hooks/useGroupDisplayName'
-import { GroupInvitationRow, GroupInvitationsPanel } from './contacts/GroupInvitationsPanel'
+import { GroupInvitationRow } from './contacts/GroupInvitationsPanel'
 import { ContactsPageFrame, ContactsPanelHeader } from './contacts/ContactsPageFrame'
 import { Illustration } from './ui/Illustration'
 import { PaneEmptyState } from './ui/PaneEmptyState'
 import { messageForUser } from '../lib/userFacingError'
 import { Button } from './ui/Button'
 import { DetailFooter, RequestRow } from './requests/RequestRow'
-import { SectionLabel } from './ui/SectionLabel'
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { decidedRequests } from '../lib/contactsReplicas'
-import { useReplica } from '../lib/replica'
 import { useContactsStore } from '../store/contactsContext'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 import { Avatar } from './Avatar'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
-import { SegmentedTabs } from './ui/SegmentedTabs'
 import { useTranslation } from 'react-i18next'
 import { useChatStore } from '../store/chatContext'
 import { chatService } from '../lib/chat'
 import { rendererLogger } from '../lib/log'
 import type { ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
-import { awaitsMe, friendRequestStatusKey, type FriendRequestEntry, type RequestsTab } from '../lib/requestHistory'
+import { awaitsMe, friendRequestStatusKey, newestFirst, type FriendRequestEntry } from '../lib/requestHistory'
 import { RequestDetailSheet } from './requests/RequestDetailSheet'
 import { useBackLayer } from './ui/sheetStack'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 const joinRequestLog = rendererLogger('contacts/group-join-requests')
-
-
-// @@@2088 Reuse the accessible segmented tabs; phone F12 uses signed pills with inline counts.
-const requestTabsClass = 'nfp-reqtabs mx-3.5 mb-3'
-const requestBodyClass = 'nfp-reqbody flex-1 overflow-y-auto px-2 py-0.5'
-const requestEmptyClass = 'nfp-req-empty !py-[54px] text-center text-[length:var(--font-body)] text-[var(--text-secondary)]'
 
 // ── Shared inline styles ──────────────────────────────────────────────────────
 
@@ -70,7 +60,7 @@ function FriendRequestItem({
   }
 
   // "申请添加 Agent：<name>" for agent receiver, "Agent 加入请求" for agent sender,
-  // "想加你为联系人" for plain human↔human requests (@@@1944 mirrors the tab bucketing below).
+  // "想加你为联系人" for plain human↔human requests.
   const context = direction === 'sent'
     ? t('friendRequests.sentByMe')
     : req.receiver?.type === 'agent'
@@ -91,6 +81,7 @@ function FriendRequestItem({
         )}
         name={resolveOrLoud(peer?.display_name, `friend-request ${direction} peer ${req.id}`)}
         sub={note ? (direction === 'sent' ? t('friendRequests.myNote', { message: note }) : note) : context}
+        createdAt={req.created_at}
         status={status}
         onOpen={() => setOpen(true)}
         selected={open}
@@ -162,6 +153,7 @@ function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoi
       avatar={<Avatar name={requester?.display_name ?? ''} avatarUrl={requester?.avatar ?? null} seed={request.requester_user_id} size="sm" isAgent={request.requester_type === 'agent'} />}
       name={resolveOrLoud(requester?.display_name, `group join requester ${request.requester_user_id}`)}
       sub={note ? `${joinLine}: ${note}` : joinLine}
+      createdAt={request.created_at}
       status={status}
       onOpen={() => setOpen(true)}
       selected={open}
@@ -194,11 +186,10 @@ function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoi
 // 面板里切两种用途（那正是「点添加联系人却落到请求列表」的根因）。
 // @@@1944 onBack 是移动 pane 流的 affordance：传了才渲染「返回」chevron 且真返回；
 // 桌面 master-detail 常驻双栏不传 → 不渲染（控件要么真生效要么不渲染）。
-const REQ_PANEL_F = 'gg-req-panel-friends'
-const REQ_PANEL_A = 'gg-req-panel-agents'
-const requestTabLabel = (label: string, count: number) => count > 0 ? `${label} ${count}` : label
-
-export function NewFriendsPanel({ onOpenGroupChat, onBack, focus = 'f' }: { onOpenGroupChat?: (group: ContactGroupChat) => void; onBack?: () => void; focus?: RequestsTab }) {
+// @@@one-timeline 好友 / Agent 申请(收发两个方向)、入群申请、群邀请是一张列表,按申请时间新的在前,桌面与手机同一张
+// (owner msg:c0fe0890,取代 11-20 的分节版 msg:3626c999):❌ 页签、❌ 分节、❌ 等我处理的提前。行尾的时间与小铃铛同一种写法。
+// 列表全部来自通讯录的读数(启动时与请求事件时读):打开这一页什么都不读,首帧就是全部。
+export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?: (group: ContactGroupChat) => void; onBack?: () => void }) {
   const { t } = useTranslation('contacts')
   useBackLayer(onBack) // 手机整页:安卓返回键 = 左上返回
   const {
@@ -213,36 +204,9 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack, focus = 'f' }: { onOp
     acceptRequest,
     rejectRequest,
   } = useContactsStore()
-  // Requests already answered are read here and nowhere else, each time this opens.
-  useReplica(decidedRequests, [])
-  const readAgain = () => { void refreshRequests(); void decidedRequests.refresh() }
-
-  // Tab state: 'f' = 好友 (Friends), 'a' = Agent — mirrors prototype #reqtabs data-reqtab values
-  const [activeTab, setActiveTab] = useState<RequestsTab>(focus)
-  // Opening 「新的请求」 reads the requests again, group join requests and the people in them with them: someone who is
-  // neither a friend nor in a conversation of mine changes name or picture and nobody tells me (@@@profile-read-on-show).
-  useEffect(() => { void refreshRequests() }, [refreshRequests])
-  const groupPendingCount = [...groupInvitations, ...groupJoinRequests].filter((request) => request.status === 'pending').length
-  const showJoinSection = groupJoinRequests.length > 0 || Boolean(groupJoinRequestsError)
-
-  // Split requests into human-friend vs agent tabs. @@@1944 a request is "Agent" when
-  // EITHER side is an agent: receiver-agent = someone asking to add your agent, sender-agent =
-  // an agent asking to join. If both sides are absent/human (data gap included), it falls into
-  // the "好友" bucket.
-  const involvesAgent = ({ request }: FriendRequestEntry) =>
-    request.receiver?.type === 'agent' || request.sender?.type === 'agent'
-  const friendEntries = friendRequests.filter((entry) => !involvesAgent(entry))
-  const agentEntries = friendRequests.filter(involvesAgent)
-  const friendPendingCount = friendEntries.filter(awaitsMe).length
-  const agentPendingCount = agentEntries.filter(awaitsMe).length
-
-  // SegmentedTabs 的键盘处理依赖 items 的身份；行内字面量每次渲染都是新对象，
-  // 那个 useCallback 就等于没写。只有待处理数量变了才需要新身份。
-  const tabItems = useMemo(() => [
-    { value: 'f' as const, label: requestTabLabel(t('friendRequests.friendsTab'), friendPendingCount), panelId: REQ_PANEL_F },
-    { value: 'a' as const, label: requestTabLabel(t('friendRequests.agentTab'), agentPendingCount), panelId: REQ_PANEL_A },
-    { value: 'g' as const, label: requestTabLabel(t('friendRequests.groupTab'), groupPendingCount), panelId: 'gg-req-panel-groups' },
-  ], [friendPendingCount, agentPendingCount, groupPendingCount, t])
+  const phone = Boolean(onBack)
+  const pending = friendRequests.filter(awaitsMe).length
+    + [...groupInvitations, ...groupJoinRequests].filter((request) => request.status === 'pending').length
 
   // 同意别人加我的 Agent 会建一个「主人 + Agent + 对方」小群,直接带过去;真人好友那一行就地变成「已添加」。
   const acceptFriendRequest = async (requestId: string) => {
@@ -256,151 +220,70 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack, focus = 'f' }: { onOp
       is_muted: false,
     })
   }
-  const friendItems = (entries: FriendRequestEntry[]) => entries.map((entry) => (
-    <FriendRequestItem
-      key={entry.request.id}
-      entry={entry}
-      phone={Boolean(onBack)}
-      onAccept={() => acceptFriendRequest(entry.request.id)}
-      onReject={() => rejectRequest(entry.request.id)}
-    />
-  ))
-  /** A tab with no request in it. 「暂无」 only once they were read; a failed reading is said above the tabs. */
-  const noRequests = (empty: string) => requestsStatus === 'error' ? null
-    : <div className={requestEmptyClass}>{requestsStatus === 'ready' ? empty : <AwaitingNetwork>{t('common.loading')}</AwaitingNetwork>}</div>
-  const renderFriendEntries = (entries: FriendRequestEntry[], empty: string) => entries.length === 0 ? noRequests(empty) : friendItems(entries)
+  const rows = [
+    ...friendRequests.map((entry) => ({ key: `friend:${entry.request.id}`, created_at: entry.request.created_at, node: (
+      <FriendRequestItem
+        entry={entry}
+        phone={phone}
+        onAccept={() => acceptFriendRequest(entry.request.id)}
+        onReject={() => rejectRequest(entry.request.id)}
+      />
+    ) })),
+    ...groupJoinRequests.map((request) => ({ key: `join:${request.id}`, created_at: request.created_at, node: <GroupJoinRequestItem request={request} onDecided={refreshGroupJoinRequests} /> })),
+    ...groupInvitations.map((invitation) => ({ key: `invitation:${invitation.id}`, created_at: invitation.created_at, node: <GroupInvitationRow invitation={invitation} /> })),
+  ].sort(newestFirst)
 
-  // 桌面:与分组页同一副版式(ContactsPageFrame:页头 + 计数、右边抽屉)。三类请求按节排(好友 / Agent / 群),
-  // ❌ 页签:有就出那一节,一眼看全。请求要逐条处理:单列(最宽 720,靠左),行尾直接同意 / 拒绝,点行在抽屉里看详情。
-  // 手机整页照旧是页签。
-  if (!onBack) {
-    const pending = friendPendingCount + agentPendingCount + groupPendingCount
-    const kinds = [
-      { key: 'f', label: t('friendRequests.friendsTab'), count: friendEntries.length, body: friendItems(friendEntries) },
-      { key: 'a', label: t('friendRequests.agentTab'), count: agentEntries.length, body: friendItems(agentEntries) },
-      {
-        key: 'g', label: t('friendRequests.groupTab'), count: groupJoinRequests.length + groupInvitations.length,
-        body: <>
-          {groupJoinRequests.map((request) => <GroupJoinRequestItem key={request.id} request={request} onDecided={refreshGroupJoinRequests} />)}
-          {groupInvitations.map((invitation) => <GroupInvitationRow key={invitation.id} invitation={invitation} />)}
-        </>,
-      },
-    ].filter((kind) => kind.count > 0)
+  const failures = <>
+    {requestsStatus === 'error' ? (
+      <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
+        {messageForUser(new Error(requestsError ?? ''))}
+        <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshRequests()}>{t('common.retry')}</Button>
+      </div>
+    ) : null}
+    {groupJoinRequestsError ? (
+      <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
+        {messageForUser(new Error(groupJoinRequestsError))}
+        <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshGroupJoinRequests()}>{t('common.retry')}</Button>
+      </div>
+    ) : null}
+  </>
+  // Rows take the card's full width (the modal already caps it). The open drawer may float over a row's actions; that
+  // row's actions are in the drawer's footer too.
+  const body = <>
+    {failures}
+    {rows.length > 0 ? <div className="!mt-4 flex flex-col" data-testid="new-requests-list">
+      {rows.map((row) => <Fragment key={row.key}>{row.node}</Fragment>)}
+    </div> : null}
+    {rows.length === 0 && requestsStatus === 'loading' ? (
+      <AwaitingNetwork><div aria-busy="true" data-testid="new-requests-pending" className="!mt-4 flex max-w-[560px] flex-col gap-4">
+        {['w-[38%]', 'w-[30%]', 'w-[44%]'].map((width) => (
+          <div key={width} className="flex items-center gap-3">
+            <div className="size-[var(--avatar-sm)] shrink-0 rounded-full bg-[var(--muted)]" />
+            <div className="flex flex-1 flex-col gap-2"><div className={`h-2.5 rounded-full bg-[var(--muted)] ${width}`} /><div className="h-2 w-1/5 rounded-full bg-[var(--muted)]" /></div>
+          </div>
+        ))}
+      </div></AwaitingNetwork>
+    ) : null}
+    {rows.length === 0 && requestsStatus === 'ready' ? (
+      <div className="grid min-h-[60%] place-items-center">
+        <PaneEmptyState art={<Illustration name="no-requests" className="w-[84px]" />} caption={t('requestsPane.empty')} hint={t('requestsPane.emptyHint')} />
+      </div>
+    ) : null}
+  </>
+
+  // 桌面:与分组页同一副版式(ContactsPageFrame:页头 + 计数、右边抽屉)。请求要逐条处理:单列,行尾直接同意 / 拒绝,
+  // 点行在抽屉里看详情。手机整页:同一张列表,页头带返回。
+  if (!phone) {
     return (
       <ContactsPageFrame testId="new-requests" title={t('friendRequests.title')} subtitle={pending > 0 ? t('requestsPane.pending', { count: pending }) : t('requestsPane.nonePending')}>
-        {requestsStatus === 'error' ? (
-          <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
-            {messageForUser(new Error(requestsError ?? ''))}
-            <Button variant="ghost" size="sm" className="ml-2 underline" onClick={readAgain}>{t('common.retry')}</Button>
-          </div>
-        ) : null}
-        {groupJoinRequestsError ? (
-          <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
-            {messageForUser(new Error(groupJoinRequestsError))}
-            <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshGroupJoinRequests()}>{t('common.retry')}</Button>
-          </div>
-        ) : null}
-        {kinds.map((kind) => (
-          <section key={kind.key} data-request-kind={kind.key}>
-            <SectionLabel className="!mt-4">{kind.label} · {kind.count}</SectionLabel>
-            {/* Rows take the card's full width (the modal already caps it). The open drawer may float over a row's actions;
-                that row's actions are in the drawer's footer too. */}
-            <div className="flex flex-col">{kind.body}</div>
-          </section>
-        ))}
-        {kinds.length === 0 && requestsStatus === 'loading' ? (
-          <AwaitingNetwork><div aria-busy="true" data-testid="new-requests-pending" className="!mt-4 flex max-w-[560px] flex-col gap-4">
-            {['w-[38%]', 'w-[30%]', 'w-[44%]'].map((width) => (
-              <div key={width} className="flex items-center gap-3">
-                <div className="size-[var(--avatar-sm)] shrink-0 rounded-full bg-[var(--muted)]" />
-                <div className="flex flex-1 flex-col gap-2"><div className={`h-2.5 rounded-full bg-[var(--muted)] ${width}`} /><div className="h-2 w-1/5 rounded-full bg-[var(--muted)]" /></div>
-              </div>
-            ))}
-          </div></AwaitingNetwork>
-        ) : null}
-        {kinds.length === 0 && requestsStatus === 'ready' ? (
-          <div className="grid min-h-[60%] place-items-center">
-            <PaneEmptyState art={<Illustration name="no-requests" className="w-[84px]" />} caption={t('requestsPane.empty')} hint={t('requestsPane.emptyHint')} />
-          </div>
-        ) : null}
+        {body}
       </ContactsPageFrame>
     )
   }
-
   return (
-    <div
-      style={{
-        flex: 1,
-        height: '100%',
-        background: 'var(--bg)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-      }}
-    >
+    <div data-testid="new-requests" className="flex h-full flex-1 flex-col overflow-hidden bg-[var(--bg)]">
       <ContactsPanelHeader title={t('friendRequests.title')} onBack={onBack} />
-
-      {/* Segmented tabs — prototype .avseg.reqtabs (line 790). @@@1944 每个 tab 带自己桶的
-          待处理计数：入口角标只给总数，落在非默认 tab 的请求（如发给你 Agent 的申请）必须在
-          这里可发现，否则「角标 1 + 默认 tab 空态」= 幽灵请求。 */}
-      {/* @@@2088 分段切换器收敛到共享 <SegmentedTabs>：原来这里是两个裸 <button>，
-          Tab 到得了，但没有 role=tab / aria-selected，读屏听不出「这是一组标签、当前第几个」，
-          也不接 ←/→。F12 改视觉为胶囊，不另写键盘行为。 */}
-      <div className={requestTabsClass}>
-        <SegmentedTabs
-          items={tabItems}
-          value={activeTab}
-          onChange={setActiveTab}
-          variant="pill"
-          ariaLabel={t('friendRequests.sectionsLabel')}
-        />
-      </div>
-
-      {requestsStatus === 'error' && (
-        <div role="alert" className="mx-4 mb-3 text-sm text-[var(--danger-fg)]">
-          {messageForUser(new Error(requestsError ?? ''))}
-          <Button variant="ghost" size="sm" className="ml-2 underline" onClick={readAgain}>{t('common.retry')}</Button>
-        </div>
-      )}
-      {/* Content — tab panes (prototype .reqbody[data-reqpane], lines 791–797).
-          Both panes stay in the DOM (inactive hidden via display:none) so tests can find
-          buttons in either pane. */}
-      <div style={{ flex: 1, overflowY: 'auto' }}>
-        <div id="gg-req-panel-groups" role="tabpanel" tabIndex={-1} hidden={activeTab !== 'g'}>
-          {/* @@@6418 群页签 = 我管理的群收到的入群申请 + 别人邀请我入群。两类都有时各带小标题;
-              空的那类不占位(❌ 在入群申请下面再挂一个「群邀请 · 暂无」);两类都确实为空时给一句合并的空态(noRequests)。 */}
-          {showJoinSection ? (
-            <div className={requestBodyClass} data-testid="group-join-requests">
-              <SectionLabel>{t('groupJoinRequests.title')}</SectionLabel>
-              {groupJoinRequestsError ? (
-                <div role="alert" style={styleRowError}>
-                  {messageForUser(new Error(groupJoinRequestsError))}
-                  <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshGroupJoinRequests()}>{t('common.retry')}</Button>
-                </div>
-              ) : null}
-              {groupJoinRequests.map((request) => (
-                <GroupJoinRequestItem
-                  key={request.id}
-                  request={request}
-                  onDecided={refreshGroupJoinRequests}
-                />
-              ))}
-              {groupInvitations.length > 0 ? <SectionLabel>{t('groupInvitations.title')}</SectionLabel> : null}
-            </div>
-          ) : null}
-          {groupInvitations.length > 0 ? <GroupInvitationsPanel />
-            : showJoinSection && requestsStatus === 'ready' ? null : noRequests(t('friendRequests.emptyGroups'))}
-        </div>
-        {/* 好友 pane (data-reqpane="f") */}
-        <div className={requestBodyClass} id={REQ_PANEL_F} role="tabpanel" tabIndex={-1} style={{ display: activeTab === 'f' ? undefined : 'none' }}>
-          {renderFriendEntries(friendEntries, t('friendRequests.emptyFriends'))}
-        </div>
-
-        {/* Agent pane (data-reqpane="a") — prototype line 795–797 */}
-        <div className={requestBodyClass} id={REQ_PANEL_A} role="tabpanel" tabIndex={-1} style={{ display: activeTab === 'a' ? undefined : 'none' }}>
-          {renderFriendEntries(agentEntries, t('friendRequests.emptyAgents'))}
-        </div>
-      </div>
+      <div className="nfp-reqbody flex-1 overflow-y-auto px-2 py-0.5">{body}</div>
     </div>
   )
 }

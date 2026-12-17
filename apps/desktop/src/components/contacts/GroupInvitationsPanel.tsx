@@ -59,6 +59,7 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
         name={invitation.inviter_name}
         // 同意按钮就在行上:谁会进群(你和 Agent 一同 / 只有 Agent / 你)这句同意前必须看得到,不能只放进详情。
         sub={[invitedLine, invitation.invitee_type === 'agent' ? t('groupInvitations.agent', { name: invitation.invitee_name }) : null, membership, note].filter(Boolean).join(' · ')}
+        createdAt={invitation.created_at}
         onOpen={() => setOpen(true)}
         selected={open}
         {...actions}
@@ -78,9 +79,4 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
       ) : null}
     </div>
   )
-}
-
-export function GroupInvitationsPanel() {
-  const { groupInvitations } = useContactsStore()
-  return <>{groupInvitations.map((invitation) => <GroupInvitationRow key={invitation.id} invitation={invitation} />)}</>
 }

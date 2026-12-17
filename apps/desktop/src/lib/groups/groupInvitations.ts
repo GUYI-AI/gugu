@@ -1,5 +1,5 @@
 import { currentGroupAdmin } from '../groupAdmin'
-import { pendingFirst } from '../requestHistory'
+import { newestFirst } from '../requestHistory'
 
 export interface GroupInvitation {
   id: string
@@ -21,7 +21,7 @@ export interface GroupInvitation {
 
 export async function listGroupInvitations(): Promise<GroupInvitation[]> {
   const data = await (await currentGroupAdmin()).invitations(false)
-  return (data as unknown as GroupInvitation[]).sort(pendingFirst)
+  return (data as unknown as GroupInvitation[]).sort(newestFirst)
 }
 
 export async function decideGroupInvitation(invitationId: string, accept: boolean): Promise<void> {
