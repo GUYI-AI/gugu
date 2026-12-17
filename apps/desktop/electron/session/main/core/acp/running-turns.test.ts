@@ -30,7 +30,7 @@ vi.mock('@main/core/sessions/session-journal', () => ({
 vi.mock('@main/core/sessions/host-session-feeds', () => ({
   onSessionLifeView(cb: typeof host.life) { host.life = cb; return () => {}; },
 }));
-vi.mock('@main/core/sessions/session-pending', () => ({ isLifeSession: () => true }));
+vi.mock('@main/core/sessions/session-pending', () => ({ isLifeSession: () => true, isAcpSession: () => true }));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({ read: host.read }) }));
 vi.mock('@main/core/sessions/native-prompt-receipts', () => ({ keepNativePromptReceipts: vi.fn() }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));

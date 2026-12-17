@@ -150,6 +150,11 @@ export function sessionRuntimeOf(sessionId: string): string | null {
   return row.runtime;
 }
 
+/** Whether this id is a persisted ACP session: only its timeline draws the messages the host places (`live-feed.ts`). */
+export function isAcpSession(sessionId: string): boolean {
+  return db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get()?.runtime === 'acp';
+}
+
 /** Whether this id is a persisted session (Life runs every one), not a side chat or a plain terminal. */
 export function isLifeSession(sessionId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get() !== undefined;
