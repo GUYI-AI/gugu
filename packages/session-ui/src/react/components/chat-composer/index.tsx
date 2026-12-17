@@ -460,7 +460,7 @@ function useComposerAttachments(
   // Only the request is a dependency: inlineImageItems reads attachmentsRef, which this render has already brought up
   // to date, and a new list alone is the sync effect's job.
   const [writtenBack, setWrittenBack] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (writtenBack) editorRef.current?.updateInlineImages(inlineImageItems());
   }, [writtenBack]);
   const matchWrittenBack = () => setWrittenBack((count) => count + 1);
@@ -487,7 +487,9 @@ function useSyncComposerInlineImages(
   inlineImageItems: () => import('../prompt-editor/types').InlineImageItem[],
   dropPointRef: React.RefObject<{ left: number; top: number } | null>,
 ) {
-  useEffect(() => {
+  // The editor is an outside object that event handlers change synchronously: matching it against a rendered list has
+  // to finish in the same task as the commit, with no gap a handler could land in.
+  useLayoutEffect(() => {
     const editor = editorRef.current;
     // A queued prompt being edited borrows this editor; the draft's pictures stay out of it.
     if (!inlineImages || !editor || queueEdit) return;
