@@ -524,7 +524,7 @@ export class RemoteHostsStore {
     this.rosterRead = false;
     if (!bridge) {
       setCloudHostProjects([]);
-      for (const deviceId of [...this.hosts.keys()]) this.forget(deviceId);
+      for (const deviceId of [...this.hosts.keys()]) this.forget(deviceId, 'bridge removed');
       return;
     }
     const offDevices = bridge.subscribeDevices(() => this.reconcile());
@@ -552,7 +552,7 @@ export class RemoteHostsStore {
     let changed = !this.rosterRead && bridge.devicesRead?.() !== false;
     this.reconciling = true;
     for (const device of devices) if (this.reconcileDevice(device)) changed = true;
-    for (const deviceId of [...this.hosts.keys()]) if (!seen.has(deviceId)) this.forget(deviceId);
+    for (const deviceId of [...this.hosts.keys()]) if (!seen.has(deviceId)) this.forget(deviceId, 'not in the device list');
     this.reconciling = false;
     if (changed) {
       if (bridge.devicesRead?.() !== false) this.rosterRead = true;
@@ -657,7 +657,9 @@ export class RemoteHostsStore {
   }
 
   /** 名下没有这台机器了(被移除 / 换了账号):它的项目、线、缓存一起收掉。 */
-  private forget(deviceId: string): void {
+  private forget(deviceId: string, reason: string): void {
+    // Which of the two took a machine away is otherwise invisible: its client closes and a later one replaces it.
+    log.info('[machines] forgetting machine', { deviceId, reason });
     this.listSyncs.get(deviceId)?.();
     this.listSyncs.delete(deviceId);
     this.waits?.forget(deviceId);

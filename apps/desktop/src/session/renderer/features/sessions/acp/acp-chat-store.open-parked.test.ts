@@ -42,6 +42,7 @@ vi.mock('@renderer/lib/machine-clients', async (original) => ({
     invoke: (channel: string, ...args: unknown[]) => window.electronAPI!.invoke(channel, ...args),
     eventOn: (channel: string, listener: (data: unknown) => void) => window.electronAPI!.eventOn(channel, listener),
   } }),
+  machineEventOn: (_machine: string, channel: string, listener: (data: unknown) => void) => window.electronAPI!.eventOn(channel, listener),
   machineLinkState: () => link.state,
   machineLinkHandingOff: () => false,
   onMachineReconnected: (_machine: string, listener: () => void) => {

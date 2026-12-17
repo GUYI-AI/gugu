@@ -3,7 +3,7 @@ import { createEventEmitter, type EmitterAdapter } from '@shared/lib/ipc/events'
 import { createRPCClient } from '@shared/lib/ipc/rpc';
 import type { SessionHostBridgeApi } from '@shared/lib/ipc/session-host-client';
 import { findSessionHostBridge, type SessionHostBridge } from './electron-api';
-import { machineClient, reportMachineOutdated } from './machine-clients';
+import { machineClient, machineEventOn, reportMachineOutdated } from './machine-clients';
 import { collectEntityIds, machineCodec as codecOf, machineOfChannel, machineRegistry } from './machine-routing';
 
 // @@@task-fusion (#2802) / @@@task-web-host — 桥的解析在 electron-api.ts(桌面 preload 或网页版
@@ -55,6 +55,13 @@ function remoteApi(deviceId: string): SessionHostBridgeApi {
   const client = machineClient(deviceId);
   if (!client) throw new MachineUnreachableError(deviceId);
   return client.api;
+}
+
+/** An event of that machine, followed onto each new client of it (`machineEventOn`). */
+function machineEventOnOrThrow(deviceId: string, channel: string, cb: (data: unknown) => void): () => void {
+  const off = machineEventOn(deviceId, channel, cb);
+  if (!off) throw new MachineUnreachableError(deviceId);
+  return off;
 }
 
 /** 从那台机器收进来的一份数据:固定 id 换成这边的别名,里面的实体 id 记到它名下。 */
@@ -148,11 +155,7 @@ function createRendererAdapter(): EmitterAdapter {
       // 事件总线只给拼好的频道(`<事件>.<topic>`),topic 参数通常是空的:按频道认机器。
       const channel = channelOf(eventName, topic);
       const deviceId = machineOfChannel(machineRegistry, channel);
-      if (deviceId) {
-        return remoteApi(deviceId).eventOn(codecOf(deviceId).outboundChannel(channel), (data) =>
-          cb(receiveFrom(deviceId, data))
-        );
-      }
+      if (deviceId) return machineEventOnOrThrow(deviceId, codecOf(deviceId).outboundChannel(channel), (data) => cb(receiveFrom(deviceId, data)));
       return electronAPI.eventOn(channel, cb);
     },
   };
@@ -170,7 +173,5 @@ export function onMachineEvent<T>(
   cb: (data: T) => void
 ): () => void {
   if (!machine) return events.on(event as never, cb);
-  return remoteApi(machine).eventOn(codecOf(machine).outboundChannel(event.name), (data) =>
-    cb(receiveFrom(machine, data) as T)
-  );
+  return machineEventOnOrThrow(machine, codecOf(machine).outboundChannel(event.name), (data) => cb(receiveFrom(machine, data) as T));
 }
