@@ -11,7 +11,15 @@ The screenshots use a fixed response in the real composer. Start with “Let’s
 
 Warm up Chromium with the desktop caret test. The composer browser tests record `voice-stop-to-editable/<layout>/<action>` in the browser’s Performance timeline. Each measurement starts when Stop is pressed and ends when the preview is editable and Send is enabled. The tests withhold the final response until both conditions are met. They cover ordinary completion, missing words and a disconnected socket, and verify that late responses preserve user edits and sent messages.
 
-The music check uses [librosa example recordings](https://librosa.org/doc/latest/recordings.html). Append 60 seconds of instrumental audio to 10 seconds of speech, looping short recordings. Use the waltz, ragtime, Brahms, Nutcracker, Vibe Ace, Choice, both Drese performances and solo trumpet. Replay mono PCM16 at 24 kHz in 100 ms frames. Stop providing words 0.6 seconds into the music, report all sent audio as received, and check that no file request starts. Separately withhold words after 22.7 seconds of a 90-second monologue and 10.4 seconds of a 60-second conversation. Both should request recovery. A disconnect must trigger recovery independently of the music check.
+Direct Send waits up to 15 seconds for the live final. Stop lets the user edit immediately and gives the live final 30 seconds before requesting recovery. The file request gets a separate 30 seconds plus one third of the recording duration. A retry resumes at the first unfinished file. The capture limit is 30 minutes. Check that the draft remains editable when capture stops automatically.
+
+## Recorded gateway events
+
+The tests in `tests/unit/desktop/voice/realtime-transcription.test.ts` replay anonymized events from two stalls, two reconnects and two music checks. The music checks use [librosa example recordings](https://librosa.org/doc/latest/recordings.html), with 30 seconds of Vibe Ace following 10 seconds of speech, and 30 seconds of ragtime alone. Sustained music can trigger a background file request. The instrumental recording returned empty text on both paths.
+
+- Each frame stores elapsed milliseconds, the number of active 10 ms steps in a 100 ms frame, and their RMS in PCM16 units. For a quiet frame the RMS covers all steps.
+- Each event stores elapsed milliseconds, event type and a character count or duration where applicable. Tests substitute repeated characters using the recorded lengths. No recording, transcript or service identifiers are included.
+- A second session update marks the first observed request on a new connection. The tests simulate the close there and verify that no old audio is sent to the new connection. A separate test isolates the service duration shortfall by delivering a fresh final without a disconnect.
 
 ## Follow-up
 

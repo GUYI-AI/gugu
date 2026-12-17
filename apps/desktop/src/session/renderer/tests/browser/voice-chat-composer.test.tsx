@@ -79,6 +79,28 @@ it('voice Send waits for the tail and uses the host callback from the finalized 
   expect(capture.stop).toHaveBeenCalledOnce(); expect(dispose).toHaveBeenCalledOnce()
   expect(socket.sent).toContain('input_audio_buffer.commit')
 })
+it('stops at 30 minutes and leaves the words editable without sending', async () => {
+  const sent = vi.fn(), socket = new FakeSocket(false)
+  mountDraftHost(socket, vi.fn(), sent)
+  await until('microphone control', () => !!host!.querySelector('[data-voice-microphone]'))
+  host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')!.click()
+  await until('capture started', () => !!capture.audio && socket.sent.includes('session.update'))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    capture.audio!(speech(), .5)
+    socket.event('conversation.item.input_audio_transcription.delta', { item_id: 'limit', content_index: 0, delta: '保留' })
+    await vi.advanceTimersByTimeAsync(30 * 60 * 1000 - 1)
+    expect(capture.stop).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(capture.stop).toHaveBeenCalledOnce()
+    socket.event('input_audio_buffer.committed', { item_id: 'limit' })
+    socket.event('conversation.item.input_audio_transcription.completed', { item_id: 'limit', content_index: 0, transcript: '保留' })
+  } finally { vi.useRealTimers() }
+  const draft = () => host!.querySelector<HTMLElement>('[contenteditable]')
+  await until('editable transcript', () => !!draft()?.isContentEditable && draft()?.textContent === '保留')
+  expect(sent).not.toHaveBeenCalled()
+})
+
 async function sendInterruptedRecording() {
   const sent = vi.fn(), socket = new FakeSocket(false), dispose = vi.fn()
   mountDraftHost(socket, dispose, sent)
@@ -110,6 +132,7 @@ it.each([
   { mobile: true, action: 'send' }, { mobile: false, action: 'edit' },
   { mobile: true, action: 'accept' }, { mobile: false, action: 'send' },
   { mobile: false, action: 'live' }, { mobile: true, action: 'live' },
+  { mobile: false, action: 'outside' }, { mobile: true, action: 'outside' },
   { mobile: false, action: 'stall' }, { mobile: true, action: 'stall' },
 ])('Stop leaves the draft editable and sendable during recovery (phone=$mobile, $action)', async ({ mobile, action }) => {
   await page.viewport(mobile ? 390 : 1024, 844)
@@ -154,6 +177,10 @@ it.each([
       transcript: action === 'live' ? '完整句' : '半句' })
   }
   if (action !== 'live') await until('background recovery', () => recover.mock.calls.length === 1)
+  if (action === 'outside') {
+    editable.editor.commands.insertContentAt({ from: 3, to: 3 }, '后')
+    editable.editor.commands.insertContentAt({ from: 1, to: 1 }, '前')
+  }
   if (action === 'edit') editable.editor.commands.insertContentAt({ from: 1, to: 3 }, '手写')
   if (action === 'send') {
     await page.elementLocator(send()!).click()
@@ -163,7 +190,8 @@ it.each([
   }
   if (action !== 'live') complete('完整句')
   await until('capture released', () => dispose.mock.calls.length === 1)
-  expect(editor.current?.getText()).toBe(action === 'send' ? '' : action === 'edit' ? '手写' : '完整句')
+  const expected = new Map([['send', ''], ['edit', '手写'], ['outside', '前完整句后']])
+  expect(editor.current?.getText()).toBe(expected.get(action) ?? '完整句')
   expect(sent).toHaveBeenCalledTimes(action === 'send' ? 1 : 0)
 })
 it('cancels a pending upload and preserves the visible draft when the document is hidden', async () => {

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { BYTES_PER_SECOND, Recording, wholeTranscriber } from '../../../../apps/desktop/src/lib/voice/whole-transcription'
 
-const setup = (blocked = false) => {
+const setup = (blocked = false, language?: string) => {
   const invoke = vi.fn(async (body: Record<string, unknown>) => ({
     session_id: body.session_id, relay_url: 'https://relay.example.test/', token: 'fixture',
     callable_routes: { '/v1/audio/transcriptions': ['gpt-transcribe'] },
@@ -12,7 +12,7 @@ const setup = (blocked = false) => {
   const recording = new Recording()
   const audio = new Uint8Array(BYTES_PER_SECOND).fill(34)
   recording.add(audio, audio.length)
-  return { invoke, request, recording, recover: wholeTranscriber('fixture', invoke) }
+  return { invoke, request, recording, recover: wholeTranscriber('fixture', language, invoke) }
 }
 afterEach(() => vi.unstubAllGlobals())
 
@@ -52,4 +52,32 @@ it('splits long WAV uploads at a quiet interval without losing or duplicating sa
   expect(files.reduce((n, f) => n + f.size - 44, 0)).toBe(5000 * speech.length)
   recording.clear()
   expect([...recording.files()]).toHaveLength(0)
+})
+
+it('retries only the failed file and sends the explicit language on every upload', async () => {
+  const { recording, request, recover } = setup(false, 'ja')
+  const frame = new Uint8Array(BYTES_PER_SECOND).fill(34)
+  for (let i = 1; i < 480; i++) recording.add(frame, frame.length)
+  for (let i = 0; i < 4; i++) recording.add(new Uint8Array(4800), 0)
+  expect(recording.durationMs).toBe(480400)
+  request.mockResolvedValueOnce(Response.json({ text: '前段' }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ text: '后段' }))
+  await expect(recover(recording, new AbortController().signal)).rejects.toThrow()
+  expect(await recover(recording, new AbortController().signal)).toBe('前段后段')
+  const bodies = request.mock.calls.map(([, options]) => options.body as FormData)
+  expect(bodies.map(body => body.get('language'))).toEqual(['ja', 'ja', 'ja'])
+  const sizes = bodies.map(body => (body.get('file') as File).size - 44)
+  expect(sizes).toEqual([480 * BYTES_PER_SECOND + 4800, 14400, 14400])
+  recording.clear()
+  expect(recording.durationMs).toBe(0)
+  expect(await recording.transcribe(vi.fn(), new AbortController().signal)).toBe('')
+})
+
+it('can retry an empty response when a preview exists', async () => {
+  const { request, recording, recover } = setup()
+  request.mockResolvedValueOnce(Response.json({ text: '' }))
+  expect(await recover(recording, new AbortController().signal)).toBe('')
+  expect(await recover(recording, new AbortController().signal)).toBe('完整')
+  expect(request).toHaveBeenCalledTimes(2)
 })

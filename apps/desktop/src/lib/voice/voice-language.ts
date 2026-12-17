@@ -7,6 +7,11 @@ export interface TranscriptionLanguage { languages?: string[] }
 // ISO-639-1 codes: Simplified and Traditional Chinese share `zh`; the script is fixed afterwards by `transcriptScript`.
 const FIXED: Record<Exclude<VoiceInputLanguage, 'follow' | 'auto'>, string> = { 'zh-CN': 'zh', 'zh-TW': 'zh', en: 'en', ja: 'ja' }
 
+/** File transcription accepts one language. Do not turn UI hints into a forced choice. */
+export function explicitLanguage(choice: VoiceInputLanguage) {
+  return choice === 'auto' || choice === 'follow' ? undefined : FIXED[choice]
+}
+
 /** Auto leaves detection to the service. Follow uses the UI and preferred OS languages. */
 export function transcriptionLanguage(choice: VoiceInputLanguage, locale: SupportedLocale, preferred: readonly string[] = globalThis.navigator?.languages ?? []): TranscriptionLanguage {
   if (choice === 'auto') return {}
@@ -37,7 +42,9 @@ export async function transcriptConverter(script: TranscriptScript | undefined):
   return text => text
 }
 
-/** A language explicitly requested by the user must never trigger a second request. */
+// A Chinese recording produced Hangul in 3/3 gateway runs and 0/3 with zh + en.
+// A shorter excerpt still produced Hangul once with hints. Another Chinese
+// recording acquired Hebrew characters. Respect Auto and requested scripts.
 export function unexpectedScript(text: string, { languages }: TranscriptionLanguage) {
   return !!languages && ((!languages.includes('ko') && /\p{Script=Hangul}/u.test(text))
     || (!languages.includes('he') && /\p{Script=Hebrew}/u.test(text)))

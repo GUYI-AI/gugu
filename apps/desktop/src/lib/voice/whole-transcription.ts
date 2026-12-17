@@ -28,8 +28,13 @@ export class Recording {
   private bytes = 0
   private quiet = 0
   private lastPause = 0
+  private totalBytes = 0
+  private readonly transcripts: string[] = []
+
+  get durationMs() { return this.totalBytes * 1000 / BYTES_PER_SECOND }
 
   add(frame: Uint8Array, voiced: number) {
+    this.totalBytes += frame.length
     this.quiet = voiced ? 0 : this.quiet + frame.length
     if (this.quiet >= BYTES_PER_SECOND * 0.3) this.lastPause = this.frames.length - 1
     if (this.bytes + frame.length > MAX_BYTES || (this.bytes >= TARGET_BYTES && this.lastPause === this.frames.length - 1)) {
@@ -42,21 +47,36 @@ export class Recording {
     this.frames.push(frame)
     this.bytes += frame.length
   }
-  *files() {
-    let start = 0
-    for (const end of [...this.breaks, this.frames.length]) {
+  *files(skip = 0) {
+    let start = skip ? this.breaks[skip - 1] : 0
+    for (const end of [...this.breaks, this.frames.length].slice(skip)) {
       const frames = this.frames.slice(start, end)
       if (frames.length) yield wav(frames, frames.reduce((n, frame) => n + frame.length, 0))
       start = end
     }
   }
-  clear() { this.frames = []; this.breaks = []; this.bytes = 0; this.quiet = 0; this.lastPause = 0 }
+  /** Upload in order. Only a successful response advances the retry position. */
+  async transcribe(upload: (file: File) => Promise<string>, signal: AbortSignal) {
+    for (const file of this.files(this.transcripts.length)) {
+      const text = await upload(file)
+      signal.throwIfAborted()
+      this.transcripts.push(text)
+    }
+    const result = this.transcripts.join('')
+    // An empty result with a live preview is retryable. Don't reuse an empty response forever.
+    if (!result.trim()) this.transcripts.length = 0
+    return result
+  }
+  clear() {
+    this.frames = []; this.breaks = []; this.transcripts.length = 0
+    this.totalBytes = this.bytes = this.quiet = this.lastPause = 0
+  }
 }
 
 export type RecoverRecording = (recording: Recording, signal: AbortSignal) => Promise<string>
 
 /** Same account, ticket purpose and model as the desktop audio transcription tool. */
-export function wholeTranscriber(userId: string | undefined, invoke: VoiceAccessInvoke = body => gatewayVoiceInvoke(body, userId)): RecoverRecording {
+export function wholeTranscriber(userId: string | undefined, language?: string, invoke: VoiceAccessInvoke = body => gatewayVoiceInvoke(body, userId)): RecoverRecording {
   return async (recording, signal) => {
     const ticket = { purpose: 'account_tools', session_id: crypto.randomUUID() }
     signal.throwIfAborted()
@@ -67,19 +87,19 @@ export function wholeTranscriber(userId: string | undefined, invoke: VoiceAccess
       if (result.spend_blocked || !routes?.[ROUTE]?.includes(MODEL) || result.session_id !== ticket.session_id ||
         typeof result.token !== 'string' || !result.token || typeof result.relay_url !== 'string' ||
         new URL(result.relay_url).protocol !== 'https:') throw new VoiceAccessError('unavailable')
-      const texts: string[] = []
-      for (const file of recording.files()) {
+      const url = result.relay_url.replace(/\/$/, '') + ROUTE
+      return await recording.transcribe(async file => {
         const body = new FormData()
         body.set('file', file); body.set('model', MODEL); body.set('response_format', 'json')
-        const response = await fetch(result.relay_url.replace(/\/$/, '') + ROUTE, {
+        if (language) body.set('language', language)
+        const response = await fetch(url, {
           method: 'POST', headers: { Authorization: `Bearer ${result.token}` }, body, signal, redirect: 'error',
         })
         if (!response.ok) throw new VoiceAccessError('transcription')
         const value = await response.json() as { text?: unknown }
         if (typeof value.text !== 'string') throw new VoiceAccessError('transcription')
-        texts.push(value.text)
-      }
-      return texts.join('')
+        return value.text
+      }, signal)
     } finally {
       void invoke({ ...ticket, action: 'revoke' }).catch(() => {})
     }

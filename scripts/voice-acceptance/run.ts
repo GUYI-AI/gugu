@@ -7,6 +7,7 @@
 //     [--model <id>]      transcribe with this model from the service's list instead of its recommended one
 //
 // Exit code 0 only when every case passes. See README.md for the clips and what each one expects.
+import type { VoiceInputLanguage } from '../../apps/desktop/shared/device-preferences'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -16,7 +17,7 @@ import { RealtimeTranscription } from '../../apps/desktop/src/lib/voice/realtime
 import { wholeTranscriber } from '../../apps/desktop/src/lib/voice/whole-transcription'
 import * as voiceLanguage from '../../apps/desktop/src/lib/voice/voice-language'
 
-interface Case { name: string; file: string; language: string; locale: string; empty?: boolean; nonSpeech?: boolean; noHan?: boolean; noLatin?: boolean; include?: string[]; exclude?: string[]; dir: string }
+interface Case { name: string; file: string; language: VoiceInputLanguage; locale: string; empty?: boolean; nonSpeech?: boolean; noHan?: boolean; noLatin?: boolean; include?: string[]; exclude?: string[]; dir: string }
 const here = __dirname
 const { values: args } = parseArgs({ options: { session: { type: 'string' }, only: { type: 'string' }, private: { type: 'string' }, model: { type: 'string' } } })
 /** A clip directory holds `cases.json` and the WAV files it names; `--private` adds one kept outside this repository. */
@@ -71,7 +72,8 @@ async function transcribe(item: Case) {
   let draft = ''
   const failures: string[] = []
   const client = new RealtimeTranscription({
-    connect: () => access.connect(), language: language(item.language, item.locale), recover: wholeTranscriber(getRendererSession()?.user.id),
+    connect: () => access.connect(), language: language(item.language, item.locale),
+    recover: wholeTranscriber(getRendererSession()?.user.id, voiceLanguage.explicitLanguage(item.language)),
     append: text => { draft += convert(text) }, partial: () => {}, changed: () => {},
     failure: (kind, reason) => failures.push(reason ? `${kind}:${reason}` : kind),
   })

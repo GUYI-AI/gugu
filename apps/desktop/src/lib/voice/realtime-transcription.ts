@@ -1,7 +1,7 @@
 import { BYTES_PER_SECOND, Recording, type RecoverRecording } from './whole-transcription'
 import { DeviceFreeCreditsFullError, VoiceAccessError } from './voice-access'
 import { unexpectedScript, type TranscriptionLanguage } from './voice-language'
-import { AudioGap } from './audio-gap'
+
 /** OpenAI transcription protocol; audio and credentials never enter application logs. */
 export interface VoiceSocket {
   readyState: number
@@ -23,7 +23,7 @@ interface Dependencies {
   partial(text: string): void
   changed(state: VoiceState): void
   failure(kind: VoiceFailure, reason?: string): void
-  stopCapture?(): Promise<void>
+  autoStop?(): void
   completed?(): void
 }
 interface Turn {
@@ -61,7 +61,13 @@ function speechBytes(chunk: Uint8Array) {
   return total
 }
 const OFFLINE_LIMIT_MS = 120000
-const FINAL_LIMIT_MS = 15000
+const RECORDING_LIMIT_MS = 30 * 60 * 1000
+const SEND_WAIT_MS = 15000
+const STALL_BYTES = 6 * BYTES_PER_SECOND
+
+function letterOrDigitCount(text: string) {
+  return text.match(/[\p{L}\p{N}]/gu)?.length ?? 0
+}
 
 export class RealtimeTranscription {
   private turns: Turn[] = []
@@ -77,7 +83,10 @@ export class RealtimeTranscription {
   private readonly audioBuffer = new Recording()
   private confirmed = ''
   private interrupted = false
-  private readonly gap = new AudioGap()
+  private missingBytes = 0
+  private limitTimer?: ReturnType<typeof setTimeout>
+  private stopping = false
+  private previewAtStop = ''
   private short = false
   private recovery?: AbortController
   private retryable = false
@@ -99,15 +108,25 @@ export class RealtimeTranscription {
     await this.open()
   }
   audio(chunk: Uint8Array) {
-    if (!this.active || !this.recording || !chunk.length) return
-    for (let at = 0; at < chunk.length; at += FRAME_BYTES) {
-      this.capture(chunk.subarray(at, at + FRAME_BYTES))
+    if (!this.active || !this.recording || this.stopping || !chunk.length) return
+    this.limitTimer ??= setTimeout(() => this.autoStop(), RECORDING_LIMIT_MS)
+    const remaining = Math.round((RECORDING_LIMIT_MS - this.audioBuffer.durationMs) * BYTES_PER_SECOND / 1000)
+    const end = Math.min(chunk.length, remaining)
+    for (let at = 0; at < end; at += FRAME_BYTES) {
+      this.capture(chunk.subarray(at, Math.min(end, at + FRAME_BYTES)))
     }
+    if (end === remaining) this.autoStop()
+  }
+  private autoStop() {
+    if (!this.active || !this.recording || this.stopping) return
+    this.stopping = true
+    if (this.deps.autoStop) this.deps.autoStop()
+    else void this.finish()
   }
   private capture(chunk: Uint8Array) {
     const speech = speechBytes(chunk)
     this.audioBuffer.add(chunk, speech)
-    this.gap.add(chunk, speech)
+    this.missingBytes += speech
     if (this.interrupted && !this.ready) return
     this.quiet = speech ? 0 : this.quiet + chunk.length
     // Keep a short lead-in. A click alone does not open a stream. After a second
@@ -136,10 +155,12 @@ export class RealtimeTranscription {
     this.pump()
     if (frame.length < chunk.length) this.enqueue(chunk.subarray(frame.length))
   }
-  finish(): Promise<void> {
+  finish(mode: 'stop' | 'send' = 'stop'): Promise<void> {
     if (!this.active) return Promise.resolve()
     if (this.finishPromise) return this.finishPromise
     this.recording = false
+    clearTimeout(this.limitTimer)
+    this.previewAtStop = this.confirmed + this.partial
     const tail = this.turns.at(-1)
     if (tail && !tail.sealed) {
       if (tail.bytes < FRAME_BYTES) this.enqueue(new Uint8Array(FRAME_BYTES - tail.bytes))
@@ -147,9 +168,14 @@ export class RealtimeTranscription {
     }
     this.leadIn = []
     this.waitForFinal()
+    // A direct Send may time out waiting for the live acknowledgement.
+    // Stop already exposes the draft and can recover a missing final in the background.
+    this.deadline = mode === 'send'
+      ? setTimeout(() => this.incompleteResult(), SEND_WAIT_MS)
+      : setTimeout(() => this.recover(), 30000)
     this.publish()
     if (this.interrupted) {
-      if (this.voiced >= MIN_SPEECH_BYTES || this.gap.voicedBytes >= MIN_SPEECH_BYTES || this.confirmed) this.recover()
+      if (this.voiced >= MIN_SPEECH_BYTES || this.missingBytes >= MIN_SPEECH_BYTES || this.confirmed) this.recover()
       else this.commitText('')
     } else { this.pump(); this.completeIfDrained() }
     return this.finishPromise!
@@ -174,10 +200,11 @@ export class RealtimeTranscription {
   dispose() {
     this.active = false; this.recording = false
     this.disconnect()
+    clearTimeout(this.limitTimer)
     clearTimeout(this.deadline)
     this.recovery?.abort(); this.recovery = undefined
     this.audioBuffer.clear()
-    this.gap.reset()
+    this.previewAtStop = ''
     this.turns = []; this.leadIn = []
     this.deps.partial('')
     this.drained?.(); this.drained = undefined
@@ -261,7 +288,7 @@ export class RealtimeTranscription {
     if (expected && expected !== event.item_id) return
     flight.preview = event.item_id
     this.partial += event.delta
-    if (/[\p{L}\p{N}]/u.test(event.delta)) this.gap.reset()
+    if (/[\p{L}\p{N}]/u.test(event.delta)) this.missingBytes = 0
     this.deps.partial(this.confirmed + this.partial)
   }
   private receiveFinal(event: ServerEvent) {
@@ -270,7 +297,7 @@ export class RealtimeTranscription {
     if (!flight.item) { flight.earlyFinal = event; return }
     if (flight.item !== event.item_id) return
     clearTimeout(this.responseTimer)
-    if (event.transcript.slice(this.partial.length).match(/[\p{L}\p{N}]/u)) this.gap.reset()
+    if (event.transcript.slice(this.partial.length).match(/[\p{L}\p{N}]/u)) this.missingBytes = 0
     this.confirmed += event.transcript
     this.partial = ''
     this.deps.partial(this.confirmed)
@@ -314,7 +341,7 @@ export class RealtimeTranscription {
       this.offline = true
       this.offlineTimer = setTimeout(() => {
         this.deps.failure('offline-timeout')
-        void (this.deps.stopCapture?.() ?? Promise.resolve()).then(() => this.finish())
+        this.autoStop()
       }, OFFLINE_LIMIT_MS)
     }
     this.publish()
@@ -333,7 +360,7 @@ export class RealtimeTranscription {
   }
   private completeIfDrained() {
     if (this.recording || this.turns.length || !this.active) return
-    if (this.interrupted || this.short || this.gap.stalled || unexpectedScript(this.confirmed, this.deps.language)) this.recover()
+    if (this.interrupted || this.short || this.missingBytes >= STALL_BYTES || unexpectedScript(this.confirmed, this.deps.language)) this.recover()
     else this.commitText(this.confirmed)
   }
   private commitText(text: string) {
@@ -346,18 +373,24 @@ export class RealtimeTranscription {
     this.disconnect()
     this.turns = []; this.inFlight = undefined
     this.offline = false
+    // A file request gets a separate allowance for setup and processing the
+    // recording, including all sequential uploads. Retries resume at the first unfinished file.
+    clearTimeout(this.deadline)
+    this.deadline = setTimeout(() => this.incompleteResult(), 30000 + this.audioBuffer.durationMs / 3)
     const attempt = this.recovery = new AbortController()
     this.publish()
     void this.deps.recover(this.audioBuffer, attempt.signal).then(text => {
       if (!this.active || this.recovery !== attempt) return
-      if (!text.trim() && (this.confirmed || this.partial)) { this.incompleteResult(); return }
-      this.commitText(text)
+      const live = this.confirmed + this.partial
+      const preview = letterOrDigitCount(this.previewAtStop) > letterOrDigitCount(live) ? this.previewAtStop : live
+      if (!text.trim() && preview) { this.incompleteResult(); return }
+      // Ignore punctuation and spacing. Losing over a quarter of the letters or digits
+      // is a stronger signal of truncation than of normal corrections.
+      this.commitText(letterOrDigitCount(text) < letterOrDigitCount(preview) * 0.75 ? preview : text)
     }, () => { if (this.recovery === attempt) this.incompleteResult() })
   }
   private waitForFinal() {
     this.finishPromise = new Promise<void>(resolve => { this.drained = resolve })
-    // The final live acknowledgement and any file request share the same wait.
-    this.deadline = setTimeout(() => this.incompleteResult(), FINAL_LIMIT_MS)
   }
   private incompleteResult() {
     if (!this.active || this.retryable) return

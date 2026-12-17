@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs'
 import type { RecoverRecording } from '../../../../apps/desktop/src/lib/voice/whole-transcription'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RealtimeTranscription, type VoiceSocket } from '../../../../apps/desktop/src/lib/voice/realtime-transcription'
-import { transcriptConverter, transcriptionLanguage, transcriptScript, type TranscriptionLanguage } from '../../../../apps/desktop/src/lib/voice/voice-language'
+import { explicitLanguage, transcriptConverter, transcriptionLanguage, transcriptScript, type TranscriptionLanguage } from '../../../../apps/desktop/src/lib/voice/voice-language'
 import { VOICE_INPUT_LANGUAGES, type VoiceInputLanguage } from '../../../../apps/desktop/shared/device-preferences'
 
 class Socket implements VoiceSocket {
@@ -58,7 +59,11 @@ describe('Voice input language', () => {
       ja: { model: 'gpt-live-transcribe', languages: ['ja'] },
     }
     expect(transcriptionLanguage('follow', 'en-US', ['en-US', 'fr-CA', 'fr-FR', 'ja-JP'])).toEqual({ languages: ['en', 'fr', 'ja'] })
-    for (const choice of VOICE_INPUT_LANGUAGES) expect(await sent(choice), choice).toEqual(expected[choice])
+    for (const choice of VOICE_INPUT_LANGUAGES) {
+      expect(await sent(choice), choice).toEqual(expected[choice])
+      const languages = expected[choice].languages as string[] | undefined
+      expect(explicitLanguage(choice)).toBe(languages?.length === 1 ? languages[0] : undefined)
+    }
   })
   it('converts transcripts to the picked script, or the interface script by default', async () => {
     const convert = async (choice: VoiceInputLanguage, locale: 'zh-CN' | 'en-US') => (await transcriptConverter(transcriptScript(choice, locale)))('這是測試，这是测试')
@@ -149,23 +154,6 @@ describe('Realtime dictation', () => {
     expect(f.recover).toHaveBeenCalledTimes(caughtUp ? 0 : 1)
     expect(f.append).toHaveBeenCalledExactlyOnceWith(caughtUp ? '前后' : '补回')
   })
-  it.each([false, true])('discounts a sustained instrumental tail only for the no-word check (disconnect: %s)', async disconnected => {
-    const f = fixture(); const s = await ready(f)
-    say(f)
-    s.event('conversation.item.input_audio_transcription.delta', { item_id: 'a', content_index: 0, delta: '前' })
-    const tail = new Int16Array(12 * 24000)
-    for (let i = 0; i < tail.length; i++) {
-      const frequency = [262, 330, 392, 523][Math.floor(i / 12000) % 4]
-      tail[i] = Math.round(6000 * Math.sin(2 * Math.PI * frequency * i / 24000))
-    }
-    f.client.audio(new Uint8Array(tail.buffer))
-    if (disconnected) s.onclose?.({ code: 1006 })
-    const done = f.client.finish()
-    if (!disconnected) complete(s, 'a', '前。')
-    await done
-    expect(f.recover).toHaveBeenCalledTimes(disconnected ? 1 : 0)
-    expect(f.append).toHaveBeenCalledExactlyOnceWith(disconnected ? '补回' : '前。')
-  })
   it('checks the billed duration against audio sent, excluding omitted silence', async () => {
     const f = fixture(); const s = await ready(f)
     f.client.audio(speech(0x22, 4 * 48000))
@@ -175,7 +163,7 @@ describe('Realtime dictation', () => {
     await done
     expect(f.append).toHaveBeenCalledExactlyOnceWith('补回')
   })
-  it.each(['안녕', 'כן'])('does not finalize an unexpected script (%s)', async transcript => {
+  it.each(['네모', 'אב'])('does not finalize an unexpected script (%s)', async transcript => {
     const f = fixture({ languages: ['zh', 'en'] }); const s = await ready(f)
     say(f); const done = f.client.finish(); complete(s, 'wrong', transcript)
     await done
@@ -189,7 +177,9 @@ describe('Realtime dictation', () => {
     say(f); s.event('conversation.item.input_audio_transcription.delta', { item_id: 'a', content_index: 0, delta: '前' })
     s.onclose?.({ code: 1006 })
     const done = f.client.finish()
-    await vi.advanceTimersByTimeAsync(15000); await done
+    await vi.advanceTimersByTimeAsync(30199)
+    expect(f.failure).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1); await done
     expect(f.failure).toHaveBeenCalledExactlyOnceWith('incomplete')
     expect(f.recover.mock.calls[0][1].aborted).toBe(true)
     late('迟到'); await settle()
@@ -198,23 +188,59 @@ describe('Realtime dictation', () => {
     await f.client.retry()
     expect(f.append).toHaveBeenCalledExactlyOnceWith('补回')
   })
-  it('shares the 15 second Send deadline between the live response and recovery', async () => {
+  it('limits the live final on direct Send to 15 seconds without sending a partial draft', async () => {
     vi.useFakeTimers()
     const f = fixture(); const s = await ready(f)
-    f.recover.mockImplementationOnce(() => new Promise(() => {}))
-    f.client.audio(speech(0x22, 6 * 48000))
-    s.event('conversation.item.input_audio_transcription.delta', { item_id: 'a', content_index: 0, delta: '。' })
-    const done = f.client.finish()
+    say(f)
+    s.event('conversation.item.input_audio_transcription.delta', { item_id: 'a', content_index: 0, delta: '半句' })
+    const done = f.client.finish('send')
+    await vi.advanceTimersByTimeAsync(14999)
+    expect(f.failure).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1); await done
+    expect(f.failure).toHaveBeenCalledExactlyOnceWith('incomplete')
+    complete(s, 'a', '迟到')
+    expect(f.append).not.toHaveBeenCalled()
+    expect(f.recover).not.toHaveBeenCalled()
+    f.client.dispose()
+  })
+  it.each(['send', 'stop'] as const)('gives file recovery its own time after %s', async mode => {
+    vi.useFakeTimers()
+    const f = fixture(); const s = await ready(f)
+    let finish!: (text: string) => void
+    f.recover.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    f.client.audio(speech(0x22, 90 * 48000))
+    const done = f.client.finish(mode)
     await vi.advanceTimersByTimeAsync(9000)
     complete(s, 'a', '。')
     expect(f.recover).toHaveBeenCalledOnce()
-    await vi.advanceTimersByTimeAsync(5999)
+    await vi.advanceTimersByTimeAsync(59999)
     expect(f.failure).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(1)
-    await done
-    expect(f.failure).toHaveBeenCalledExactlyOnceWith('incomplete')
-    expect(f.recover.mock.calls[0][1].aborted).toBe(true)
-    f.client.dispose()
+    expect(f.recover.mock.calls[0][1].aborted).toBe(false)
+    finish('补全'); await done
+    expect(f.append).toHaveBeenCalledExactlyOnceWith('补全')
+  })
+  it('recovers a missing live final in the background after Stop', async () => {
+    vi.useFakeTimers()
+    const f = fixture(); await ready(f)
+    say(f)
+    const done = f.client.finish()
+    await vi.advanceTimersByTimeAsync(29999)
+    expect(f.recover).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1); await done
+    expect(f.append).toHaveBeenCalledExactlyOnceWith('补回')
+    expect(f.failure).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['短句…… ！', '一二三四五六七八'],
+    ['一二三四五六', '一二三四五六'],
+  ])('protects the visible preview if the file result is truncated (%s)', async (result, expected) => {
+    const f = fixture(); const s = await ready(f)
+    f.recover.mockResolvedValueOnce(result)
+    say(f)
+    s.event('conversation.item.input_audio_transcription.delta', { item_id: 'a', content_index: 0, delta: '一二三四五六七八' })
+    s.onclose?.({ code: 1006 })
+    await f.client.finish()
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(expected)
   })
   it('skips extended silence, keeps a lead-in on resumption and never commits a click', async () => {
     const f = fixture(); const s = await ready(f)
@@ -258,5 +284,101 @@ describe('Realtime dictation', () => {
     expect(f.changed).toHaveBeenLastCalledWith(expect.objectContaining({ recording: false }))
     expect(f.recover).toHaveBeenCalledTimes(1)
     expect(f.append).toHaveBeenCalledExactlyOnceWith('补回')
+  })
+})
+
+type Trace = {
+  reportedSeconds: number
+  frames: [at: number, activeSteps: number, rms: number][]
+  events: [at: number, type: string, value: number][]
+}
+
+function trace(name: string): Trace {
+  return JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'))
+}
+
+// Each captured 100 ms frame is represented by the count of 10 ms steps
+// above the threshold and their RMS. Constant samples preserve the energy
+// decision without reconstructing the speaker or retaining any audio.
+function frame(steps: number, rms: number) {
+  return new Uint8Array(new Int16Array(2400).fill(rms, 0, 240 * steps).buffer)
+}
+
+async function replay(data: Trace, replacement = '乙'.repeat(1024)) {
+  vi.useFakeTimers()
+  const f = fixture()
+  f.recover.mockResolvedValue(replacement)
+  await f.client.start()
+  let socket = f.sockets[0]
+  let clock = 0, connections = 0
+  let done: Promise<void> | undefined
+  const frames = data.frames.map(([at, steps, rms]) => [at, 'frame', steps, rms] as const)
+  const timeline = [...frames, ...data.events].sort((a, b) => a[0] - b[0])
+  for (const [at, type, n, rms] of timeline) {
+    vi.advanceTimersByTime(at - clock)
+    clock = at
+    const item = { item_id: 'item', content_index: 0 }
+    switch (type) {
+      case 'frame': f.client.audio(frame(n, rms!)); break
+      case 'update':
+        // A second outbound update is the recorded restart boundary.
+        if (connections++) {
+          socket.onclose?.({ code: 1006 })
+          f.client.reconnectNow(); await settle()
+          socket = f.sockets.at(-1)!
+          expect(appended(socket)).toHaveLength(0)
+        }
+        socket.onopen?.(); break
+      case 'updated': socket.event('session.updated'); break
+      case 'commit': done = f.client.finish(); break
+      case 'committed': socket.event('input_audio_buffer.committed', item); break
+      case 'delta': socket.event('conversation.item.input_audio_transcription.delta', { ...item, delta: '甲'.repeat(n) }); break
+      case 'completed': socket.event('conversation.item.input_audio_transcription.completed', { ...item, transcript: '甲'.repeat(n) }); break
+      case 'done': socket.event('response.done', { response: { usage: { seconds: n } } }); break
+      default: throw new Error('Unknown trace event')
+    }
+  }
+  expect(done).toBeDefined()
+  await done
+  expect(f.failure).not.toHaveBeenCalled()
+  return { ...f, replacement }
+}
+
+describe('Recorded gateway events', () => {
+  it.each([
+    ['stalled', 22702], ['conversation', 10375],
+  ] as const)('detects a stalled stream in %s', async (name, cutoff) => {
+    const data = trace(name)
+    expect(data.events.filter(([, type]) => type === 'delta').at(-1)?.[0]).toBe(cutoff)
+    const f = await replay(data)
+    expect(f.recover).toHaveBeenCalledOnce()
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(f.replacement)
+  })
+  it.each(['interrupted', 'restarted'])('recovers once after a new session in %s', async name => {
+    const f = await replay(trace(name))
+    expect(f.sockets).toHaveLength(2)
+    expect(f.recover).toHaveBeenCalledOnce()
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(f.replacement)
+  })
+  it('catches a short service duration even without a close or a stalled preview', async () => {
+    const data = trace('restarted')
+    const f = fixture(); const s = await ready(f)
+    for (const [, count, rms] of data.frames) f.client.audio(frame(count, rms))
+    expect(appended(s).length).toBeGreaterThan((data.reportedSeconds + 1) * 48000)
+    const done = f.client.finish()
+    s.event('response.done', { response: { usage: { seconds: data.reportedSeconds } } })
+    complete(s, 'a', '甲')
+    await done
+    expect(f.recover).toHaveBeenCalledOnce()
+  })
+  it('allows background recovery when instrumental music follows speech', async () => {
+    const f = await replay(trace('instrumental-tail'))
+    expect(f.recover).toHaveBeenCalledOnce()
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(f.replacement)
+  })
+  it('keeps an instrumental recording empty after an empty file response', async () => {
+    const f = await replay(trace('instrumental'), '')
+    expect(f.recover).toHaveBeenCalledOnce()
+    expect(f.append).not.toHaveBeenCalled()
   })
 })

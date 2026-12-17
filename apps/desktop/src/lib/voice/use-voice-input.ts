@@ -13,7 +13,7 @@ import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './rea
 
 import type { VoiceAccess } from './voice-access'
 import { createGatewayVoiceAccess } from './voice-models'
-import { transcriptConverter, transcriptionLanguage, transcriptScript } from './voice-language'
+import { explicitLanguage, transcriptConverter, transcriptionLanguage, transcriptScript } from './voice-language'
 import { link } from '@/lib/connection/link'
 import { readDevicePreferences } from '@/lib/devicePreferences'
 import { getLocaleSnapshot, i18n } from '@/i18n'
@@ -30,7 +30,7 @@ interface Run {
   finishing?: Promise<boolean>
   failed: boolean
   stopped?: boolean
-  editableText?: string
+  editable?: boolean
 }
 const IDLE: VoiceState = { recording: false, pending: false, offline: false }
 /** Levels kept for the recording row's wave: a bar is 2px wide and 2px apart, so 600 fill a 2400px row. */
@@ -105,8 +105,39 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.failed'),
       description: () => translate(descriptionKey) })
   }, [cancel])
+  const finish = useCallback((send = false): Promise<boolean> => {
+    const run = current.current
+    if (!run) return Promise.resolve(false)
+    // An explicit Send after Stop submits exactly the visible draft. No late
+    // response may then insert words into this or the next message.
+    if (send && run.editable) { cancel(false); return Promise.resolve(true) }
+    if (run.finishing) return run.finishing
+    if (run.client?.incomplete) {
+      run.client.acceptPreview()
+      dismissNotice('voice-input')
+      return Promise.resolve(true)
+    }
+    if (!send) {
+      run.stopped = true
+      if (run.draft.retain?.()) run.editable = true
+    }
+    setBusy(!run.editable)
+    run.finishing = (async () => {
+      try {
+        await run.microphone?.stop()
+        run.microphone = undefined
+        if (current.current !== run) return false
+        await run.client?.finish(send ? 'send' : 'stop')
+        if (current.current !== run || run.client?.incomplete) return false
+        run.access.dispose()
+        current.current = null; setState(IDLE); setBusy(false); setLevels([])
+        return !run.failed
+      } catch { if (current.current === run) failed('transcription'); return false }
+    })()
+    return run.finishing
+  }, [cancel, failed])
   const start = useCallback(async () => {
-    if (current.current?.editableText !== undefined || current.current?.client?.incomplete) cancel(false)
+    if (current.current?.editable || current.current?.client?.incomplete) cancel(false)
     if (!available.current || document.hidden || current.current) return
     const draft = editor.current?.beginDictation(placement)
     if (!draft) return
@@ -122,21 +153,15 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       if (current.current !== run) return
       const client = new RealtimeTranscription({
         connect: () => run.access.connect(), language: transcriptionLanguage(choice, locale),
-        recover: wholeTranscriber(run.userId),
-        stopCapture: () => run.microphone?.stop() ?? Promise.resolve(),
-        append: text => {
-          if (run.editableText !== undefined && run.editableText !== editor.current?.getText()) {
-            draft.partial('')
-            return
-          }
-          flushSync(() => draft.append(convert(text)))
-        },
+        recover: wholeTranscriber(run.userId, explicitLanguage(choice)),
+        autoStop: () => { if (current.current === run) void finish() },
+        append: text => flushSync(() => draft.append(convert(text))),
         partial: text => {
-          if (run.editableText !== undefined) return
+          if (run.editable) return
           draft.partial(convert(text))
           // A short utterance may get its first word after Stop.
           if (run.stopped && text && draft.retain?.()) {
-            run.editableText = editor.current?.getText()
+            run.editable = true
             setBusy(false)
           }
         }, failure: runFailed,
@@ -169,38 +194,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
           void platform.openSystemPermissionSettings('microphone')
         } } : undefined })
     }
-  }, [createAccess, editor, cancel, failed, placement])
-  const finish = useCallback((send = false): Promise<boolean> => {
-    const run = current.current
-    if (!run) return Promise.resolve(false)
-    // An explicit Send after Stop submits exactly the visible draft. No late
-    // response may then insert words into this or the next message.
-    if (send && run.editableText !== undefined) { cancel(false); return Promise.resolve(true) }
-    if (run.finishing) return run.finishing
-    if (run.client?.incomplete) {
-      run.client.acceptPreview()
-      dismissNotice('voice-input')
-      return Promise.resolve(true)
-    }
-    if (!send) {
-      run.stopped = true
-      if (run.draft.retain?.()) run.editableText = editor.current?.getText()
-    }
-    setBusy(run.editableText === undefined)
-    run.finishing = (async () => {
-      try {
-        await run.microphone?.stop()
-        run.microphone = undefined
-        if (current.current !== run) return false
-        await run.client?.finish()
-        if (current.current !== run || run.client?.incomplete) return false
-        run.access.dispose()
-        current.current = null; setState(IDLE); setBusy(false); setLevels([])
-        return !run.failed
-      } catch { if (current.current === run) failed('transcription'); return false }
-    })()
-    return run.finishing
-  }, [cancel, editor, failed])
+  }, [createAccess, editor, cancel, failed, finish, placement])
   useEffect(() => {
     const online = () => current.current?.client?.reconnectNow()
     const unsubscribe = observeRendererSession(({ session }) => {
@@ -223,7 +217,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     document.addEventListener('visibilitychange', hidden)
     return () => document.removeEventListener('visibilitychange', hidden)
   }, [enabled, shown, finish, cancel])
-  const pending = state.pending && current.current?.editableText === undefined
+  const pending = state.pending && !current.current?.editable
   const voice: ComposerVoice = { ...state, pending, busy: busy || pending && !state.recording, denied, levels, start: () => { void start() }, cancel: () => cancel(),
     stop: () => { void finish() }, send: () => {} }
   return { voice, finish, active: () => current.current !== null }
