@@ -702,6 +702,21 @@ it('Lane B F26: an empty phone topic shows its attributed source without adding 
   await captureLaneB('F26-source')
 })
 
+it('a phone topic with replies draws its original message as the first item of the list, scrolling with it', async () => {
+  topicOriginFixture.enabled = true
+  const { host } = await mount('topic', 'messages', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
+  await until('the original message is drawn', () => host.querySelector('[data-testid="phone-topic-origin"]') !== null)
+  const origin = host.querySelector<HTMLElement>('[data-testid="phone-topic-origin"]')!
+  const flow = host.querySelector('[data-message-list-flow]')!
+  // It is a row of the list, not a card pinned over it: before the first message, inside the same scroller.
+  expect(origin.parentElement).toBe(flow)
+  expect(origin.compareDocumentPosition(flow.querySelector('[data-msg-id="text-0"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  // In the message flow, in normal flow: the list's own scrolling carries it away; nothing holds it on screen.
+  expect(flow.parentElement!.getAttribute('data-testid')).toBe(ids.chatMessageList)
+  expect(getComputedStyle(origin).position).toBe('static')
+  await captureLaneB('topic-origin-in-list')
+})
+
 it('Lane B F26/F33: shows topic action and switches the real menu to More and back', async () => {
   const { host } = await mountLaneB('group', 'messages')
   const target = host.querySelector<HTMLElement>('[data-msg-id="text-0"] [data-testid="message-bubble-action-target"]')!

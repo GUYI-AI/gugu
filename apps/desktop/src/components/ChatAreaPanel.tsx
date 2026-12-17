@@ -280,6 +280,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     mobile && surfaceVisible && tabs.chatUp,
     authStatus === 'authenticated' ? user?.id ?? null : null)
 
+  const originCard = topicOrigin && <PhoneTopicOrigin origin={topicOrigin} />
+
   const tourChatId = !mobile && blockHost && surfaceVisible && isGroupChat ? activeChatId : null
   const { composerGroupMembers, tourMembers } = useChatAreaRosters({ activeChat, snapshot: groupCollabSnapshot, identitiesById, tourChatId })
   // One presence subscription per agent drives headers, roster and profile cards.
@@ -521,8 +523,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         </div>
       )}
 
-      {topicOrigin && <PhoneTopicOrigin origin={topicOrigin} />}
-
       {/* Message list —— 有行就画列表,与 loading 无关:加载中已有的行(盘缓存/乐观发送)照样可见,
           列表不会因为 loading 翻转被卸载重挂。骨架只在「在加载且一行都没有」时占位。 */}
       {mobile && surfaceVisible && creationGroup && <PhoneGroupAgentCreation key={activeChat.id} chatId={creationGroup.id} name={isTopic ? sourceName ?? '' : shownActiveChatName} />}
@@ -542,7 +542,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages || readingBack ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages || readingBack ? <AwaitingNetwork>{t('chatArea.loadingMessages')}</AwaitingNetwork> : null}</div>
         ) : (
           <ChatAreaEmptyMessages viewportRef={emptyMessageViewport} mobile={mobile}
-            groupChatId={isGroupChat ? activeChat.id : null} hasOrigin={Boolean(topicOrigin)} />
+            groupChatId={isGroupChat ? activeChat.id : null} origin={originCard} />
         )
       )}
 
@@ -555,6 +555,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           scrollerRef={setScrollerRef}
           rows={chatListRows}
           rowProps={rowProps}
+          header={originCard}
           initialTopMostItemIndex={openLocation()}
           followTail={followTail} mentions={mentions} unreadAbove={unreadEntry ? { messageId: unreadEntry.locator.message_id, messageSeq: unreadEntry.locator.message_seq, calls: unreadEntry.calls, onSeen: unreadEntry.consume, onDismiss: dismissUnread, onJump: () => void jumpToUnreadEntry(scrollerRef.current).catch(onHistoryError) } : null}
           onAtBottomChange={onAtBottomChange}
