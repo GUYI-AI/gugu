@@ -119,7 +119,7 @@ export function RosterMemberDrawer({ member, nodes, ownContext, usage, cap, edit
   const path = departments.length > 1 ? departments.map(item => item.name).join(t('nameSeparator'))
     : departments.map(item => [...item.ancestors, item.name].join(' › ')).join('')
   return <aside ref={drawerRef} className="gg-team-drawer gg-team-roster-drawer" aria-label={member.name}>
-    <header><Avatar name={member.name} avatarUrl={member.avatar} seed={member.identity_id} isAgent={false} size="lg" /><div>
+    <header><Avatar name={member.name} avatarUrl={member.avatar} seed={member.identity_id} isAgent={false} size="lg" /><div className="gg-team-roster-drawer-title">
       <h3>{member.name}</h3>{path && <span title={path}>{path}</span>}</div>{actions}<ModalClose label={t('close')} onClose={close} /></header>
     {ownContext.role !== 'member' && usage && <div className="gg-team-drawer-credit">
       <span>{t('monthCredits')}</span><div className="gg-team-drawer-cap-line"><strong>{formatCredits(usage.used_credits)}</strong>
