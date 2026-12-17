@@ -1183,10 +1183,13 @@ export class TurnFold {
     const history = this.parser.history.length;
     let cut = 0;
     while (cut < value.length) {
-      const { rows, line } = value[cut]!;
+      const { rows, line, waiting } = value[cut]!;
       // The record's turn in progress is its last row.
       if (rows.some((row) => row >= history)) break;
-      if (cut === value.length - 1 && !this.complete(rows.length > 0, line !== null)) break;
+      // The last turn, nothing having gone past it: held while a source still lacks it, or the record does not hold all
+      // its journal line refers to (`FoldedTurn.waiting`): a message sent into it, written by the record as a turn of its
+      // own, brings what the agent said after it later. Stored, a turn is drawn settled (`foldJournal`).
+      if (cut === value.length - 1 && (waiting || !this.complete(rows.length > 0, line !== null))) break;
       // Held while what the runtime drew of it may still be written in its line (`FoldChange.missing`), not for long.
       if (value[cut]!.missing && !this.recordAbsent && value.length - cut <= HELD_FOR_FILL_TURNS) break;
       cut += 1;

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -218,6 +218,89 @@ describe('the fold with a v2 journal', () => {
     expect(fold.missingRefs()).toEqual([]);
   });
 
+  describe('a turn a message was sent into, the record writing what came after it as a turn of its own (a steer)', () => {
+    // A Claude record as its agent writes it, line by line: the fold reads on from where it was as each part is written.
+    const at = (seconds: number) => new Date(Date.UTC(2026, 11, 17, 9, 35, seconds)).toISOString();
+    const T0 = Date.parse(at(0));
+    let parent: string | null = null;
+    const lines = (...parts: Array<['user', string, number] | ['assistant', string, number, string?]>) => parts.map(([type, id, seconds, stop]) => {
+      const uuid = `${type}-${id}`;
+      const line = { type, uuid, parentUuid: parent, sessionId: 'P', timestamp: at(seconds), isSidechain: false, version: '2.1.0',
+        message: type === 'user' ? { role: 'user', content: `ask ${id}` }
+          : { id: `msg_${id}`, role: 'assistant', content: [{ type: 'text', text: `said ${id}` }], stop_reason: stop ?? 'end_turn' } };
+      parent = uuid;
+      return `${JSON.stringify(line)}\n`;
+    }).join('');
+    const said = (id: string) => ref(`message:msg_${id}`, shell('message', `S:turn:1:message:msg_${id}`, 1, { role: 'assistant' }), { t: 'text', len: `said ${id}`.length });
+    const sentAt = (id: string, seconds: number) => ({ o: { ...sent(`ask ${id}`), id: `u-${id}`, at: T0 + seconds * 1_000,
+      _meta: { guguClientMessageId: `u-${id}`, guguNativeMessageId: `user-${id}` } } as TranscriptItem });
+    const turn = (n: number, from: number, to: number, items: JournalElement[], outcome: 'done' | 'cancelled' = 'done'): RecordEntry => {
+      const id = `S:turn:${n}`;
+      return { key: `gugu:${id}@${T0 + from * 1_000}`, at: T0 + from * 1_000, committed: decodeJournalTurn({ id, seq: n, initiator: 'user',
+        startedAt: T0 + from * 1_000, endedAt: T0 + to * 1_000, outcome: { kind: outcome }, items })! };
+    };
+    const open = async () => {
+      parent = null;
+      const dir = await mkdtemp(join(tmpdir(), 'claude-steer-'));
+      cleanups.push(() => rm(dir, { recursive: true, force: true }));
+      const path = join(dir, 'P.jsonl');
+      await writeFile(path, '');
+      const locator = { harness: 'claude' as const, providerSessionId: 'P', roots: [dir], recordPath: path };
+      const journal = fedJournal();
+      const sources = () => ({ source: createSessionRecordSource(locator, { tailDriver: 'external' }), journal });
+      const first = sources();
+      // The host's receipt of the message that opened the turn, as it keeps one: the record's copy of the turn is named by it.
+      const promptTurns = { byReceipt: () => [], byNativeId: (nativeId: string) => nativeId === 'user-a'
+        ? { turn: 'S:turn:1', referenceId: 'turn:1', opened: true, clientMessageId: 'u-a' } : undefined };
+      const fold = new TurnFold(first.source, { sessionId: 'S', journal, journalPrimary: true, turnStore: memoryTurnStore(), reopen: sources,
+        hostPrompts: () => undefined, promptTurns });
+      cleanups.push(() => fold.dispose());
+      const write = async (text: string) => { await appendFile(path, text); await fold.catchUp(); await fold.whenWritten(); };
+      return { fold, journal, write, path };
+    };
+    const drawnOf = async (fold: TurnFold) => [...(fold.storedCount > 0 ? (await fold.segment(0)).turns : []), ...fold.tail()]
+      .filter((one) => one.id === 'S:turn:1').map((one) => words(one).filter((word) => !word.startsWith('ask ')));
+
+    it('draws what the agent said after one message sent into it, written after the record ended the part before', async () => {
+      const { fold, journal, write } = await open();
+      journal.append(turn(1, 0, 9, [sentAt('a', 0), sentAt('b', 3), said('a'), said('b')]));
+      await fold.begin();
+      await write(lines(['user', 'a', 1], ['assistant', 'a', 2]));
+      // The record ended the part before the message sent into the turn: what came after it is still to come, not missing.
+      expect(await drawnOf(fold)).toEqual([['said a']]);
+      expect(fold.storedCount).toBe(0);
+      await write(lines(['user', 'b', 5], ['assistant', 'b', 8]));
+      expect(await drawnOf(fold)).toEqual([['said a', 'said b']]);
+      expect(fold.missingRefs()).toEqual([]);
+    });
+
+    it('draws what the agent said after each of two messages sent into it', async () => {
+      const { fold, journal, write } = await open();
+      journal.append(turn(1, 0, 12, [sentAt('a', 0), sentAt('b', 3), sentAt('c', 6), said('a'), said('b'), said('c')]));
+      await fold.begin();
+      await write(lines(['user', 'a', 1], ['assistant', 'a', 2]));
+      expect(await drawnOf(fold)).toEqual([['said a']]);
+      await write(lines(['user', 'b', 4], ['assistant', 'b', 5]));
+      expect(await drawnOf(fold)).toEqual([['said a', 'said b']]);
+      expect(fold.storedCount).toBe(0);
+      await write(lines(['user', 'c', 7], ['assistant', 'c', 11]));
+      expect(await drawnOf(fold)).toEqual([['said a', 'said b', 'said c']]);
+      expect(fold.missingRefs()).toEqual([]);
+    });
+
+    it('a cancelled last turn the record does not hold all of: not drawn as not found until a turn comes after it', async () => {
+      const { fold, journal, write, path } = await open();
+      journal.append(turn(1, 0, 4, [sentAt('a', 0), said('a'), said('gone')], 'cancelled'));
+      await fold.begin();
+      await write(lines(['user', 'a', 1], ['assistant', 'a', 2, 'stop_sequence']));
+      expect(await drawnOf(fold)).toEqual([['said a']]);
+      expect(fold.missingRefs()).toEqual([]);
+      journal.append(turn(2, 20, 21, [sentAt('next', 20)]));
+      await write(lines(['user', 'next', 20], ['assistant', 'next', 21]));
+      expect(await drawnOf(fold)).toEqual([['said a', `[transcript file ${path}: message:msg_gone not found]`]]);
+    });
+  });
+
   it('reads a revert line: the turn of its message and those after it leave, the last kept says how many', async () => {
     const journal = fedJournal();
     journal.append(turnLine(1, [{ o: sent('one') }], 'u-1'));
@@ -277,11 +360,11 @@ describe('a turn written as its line (encodeJournalTurn)', () => {
     expect((filled.turn.items[5] as { children: TranscriptItem[] }).children.map((child) => (child as { outputText?: string }).outputText)).toEqual(['drawn output']);
   });
 
-  it('is settled once the record ended the turn too, with no turn after it', () => {
+  it('is not settled by the record ending the turn: a turn after it settles it', () => {
     const rec = { ...record([said('m1', 'deep', 'thinking')]), endedAt: 2_000, outcome: { kind: 'cancelled' } } as TranscriptTurn;
     const journal = decodeJournalTurn(encodeJournalTurn(drawn, true))!;
-    expect(foldJournal([rec], [journal], PLACE)[0]!.missing).toEqual(['message:m1/text', 'tool:c1']);
-    const { outcome: _outcome, ...going } = rec;
-    expect(foldJournal([going as TranscriptTurn], [journal], PLACE)[0]!.missing).toBeUndefined();
+    expect(foldJournal([rec], [journal], PLACE)[0]!.missing).toBeUndefined();
+    const next = { ...rec, id: 'rec-5', startedAt: 9_000, endedAt: 9_500, items: [] } as TranscriptTurn;
+    expect(foldJournal([rec, next], [journal], PLACE)[0]!.missing).toEqual(['message:m1/text', 'tool:c1']);
   });
 });
