@@ -21,7 +21,7 @@ const { rename, unlink } = await import('node:fs/promises');
 beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-segments-')); });
 afterEach(async () => { await rm(mocks.userData, { recursive: true, force: true }); });
 
-const THREADS = ['019a0000-0000-7000-8000-000000000001', '019a0000-0000-7000-8000-000000000002'];
+const THREADS = ['019a0000-0000-7000-8000-000000000001', '019a0000-0000-7000-8000-000000000002', '019a0000-0000-7000-8000-000000000003'];
 const at = (s: number) => Date.UTC(2026, 11, 17, 14, 0, 0) + s * 1000;
 const iso = (s: number) => new Date(at(s)).toISOString();
 const turn = (n: number, revised = false): TranscriptTurn => ({
@@ -194,6 +194,22 @@ it('a journal turn of a record no source line names fails the fold, never read o
     await opened.fold.catchUp();
     await opened.fold.catchUp();
     expect(String(errors[0])).toContain('journal turn of record 7: no source line names it');
+  } finally { opened.fold.dispose(); }
+});
+
+it('one read that names two new records goes on to the last before a catch-up returns', async () => {
+  const { rollouts, commit, live, said } = await session();
+  for (const n of [1, 2]) { await appendFile(rollouts[0]!, lines(n)); await commit(0, turn(n)); }
+  const opened = await live();
+  try {
+    await opened.fold.catchUp();
+    await appendFile(rollouts[1]!, lines(3));
+    await commit(1, turn(3));
+    await appendFile(rollouts[2]!, lines(4));
+    await commit(2, turn(4));
+    await opened.fold.catchUp();
+    expect(opened.fold.segmentSrc).toBe(2);
+    expect(await said(opened.fold)).toEqual([['q1', 'a1'], ['q2', 'a2'], ['q3', 'a3'], ['q4', 'a4']]);
   } finally { opened.fold.dispose(); }
 });
 

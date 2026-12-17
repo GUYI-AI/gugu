@@ -690,6 +690,8 @@ export class TurnFold {
     while (this.restarting) await this.restarting;
     await this.record.catchUp?.();
     await this.journalSource?.catchUp?.();
+    // A later record this read named a turn of: caught up once gone on to it.
+    while (this.switching) await this.switching;
   }
 
   /** Where the record was looked for when this fold went on without it (`recordAbsent`); null: it has its record. */

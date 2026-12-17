@@ -176,9 +176,11 @@ async function recordSegments(request: FoldRequest, checkpoint: FoldCheckpoint |
   let switching: Promise<void> | null = null;
   let wanted = -1;
   // One loop for every record a read goes on to, however many it names: a catch-up waits for all of it.
-  const onNextRecord = (src: number) => {
+  const onNextRecord = (src: number): Promise<void> => {
     wanted = Math.max(wanted, src);
-    return switching ??= (async () => {
+    // A record asked for while a switch is ending is gone on to after it: the loop looks at `wanted` again.
+    if (switching) return switching.then(() => onNextRecord(src));
+    return switching = (async () => {
       for (let list = records(), index = list.findIndex((one) => one.seq > (fold!.segmentSrc ?? -1)); (fold!.segmentSrc ?? -1) < wanted;
         list = records(), index = list.findIndex((one) => one.seq > (fold!.segmentSrc ?? -1))) {
         if (index < 0 || list[index]!.seq > wanted) throw new Error(`journal turn of record ${wanted}: no source line names it`);
