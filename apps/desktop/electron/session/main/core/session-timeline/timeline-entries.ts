@@ -17,7 +17,8 @@ import { sessionLife } from '@main/core/sessions/session-life';
 import { attachInteractive } from './live-feed';
 import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
-import { opensOnJournal, locateRow, readSessionRow, remoteAnswerFor, summaryRuntime } from './session-rows';
+import { opensOnJournal, locateRow, readSessionRow, remoteAnswerFor } from './session-rows';
+import { summaryRuntime } from '../sessions/session-row-readers';
 
 /**
  * 宿主侧会话时间线服务。

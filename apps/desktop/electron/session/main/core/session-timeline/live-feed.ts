@@ -7,7 +7,7 @@ import { waitingMessage } from '@shared/core/sessions/session-life';
 import { type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { watchSessionState } from './live-permissions';
-import { summaryRuntime } from './session-rows';
+import { summaryRuntime } from '../sessions/session-row-readers';
 import type { TimelineEntry } from './timeline-entries';
 import { syncPending } from './asked-sync';
 import type { QueuedPrompt } from '@gugu/session-core/acp/client';

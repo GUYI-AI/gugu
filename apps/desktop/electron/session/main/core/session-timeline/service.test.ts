@@ -147,7 +147,15 @@ vi.mock('@main/db/client', () => ({
   },
 }));
 
-vi.mock('../sessions/session-pending', async (importOriginal) => ({ ...await importOriginal<object>(), isLifeSession: () => true, isAcpSession: () => true }));
+vi.mock('../sessions/session-pending', async (importOriginal) => ({ ...await importOriginal<object>(), isLifeSession: () => true }));
+// The fake db above answers list reads only: a session's runtime is read from the same rows.
+vi.mock('../sessions/session-row-readers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../sessions/session-row-readers')>();
+  return { ...actual, sessionRuntime: (sessionId: string) => {
+    const one = state.rows.find(row => row.session.id === sessionId);
+    return one ? actual.summaryRuntime(one.session.runtime as string | null) : null;
+  } };
+});
 const originalTurn = vi.hoisted(() => Symbol());
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
   busyTurn: () => originalTurn,

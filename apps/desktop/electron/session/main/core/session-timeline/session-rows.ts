@@ -13,6 +13,7 @@ import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry'
 import { db } from '@main/db/client';
 import { sessions, projects, type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
+import { summaryRuntime } from '../sessions/session-row-readers';
 import { locateSessionRecord, type SessionRecordLocation } from './locate';
 import { journalHasTurns, journalLocator } from '../sessions/session-journal';
 import { sessionLife } from '../sessions/session-life';
@@ -70,16 +71,6 @@ export function remoteAnswerFor(row: SessionRow): boolean {
   if (summaryRuntime(row.runtime) !== 'pty' || !row.provider || !isValidProviderId(row.provider)) return false;
   const plugin = getPlugin(row.provider);
   return Boolean(plugin.capabilities.sessionBundle.sessionTuiQuestionAnswer);
-}
-
-/**
- * `runtime` 列为空时按 'pty' 读 —— 与 `mapSessionRowToSession` 同一条既有约定
- * （这一列是后加的，存量行为空且它们全是终端腿）。'acp'/'pty' 之外（今天是 'node'）如实报 unknown。
- */
-export function summaryRuntime(runtime: string | null): SessionpageSessionSummary['runtime'] {
-  if (runtime === 'acp') return 'acp';
-  if (runtime === 'pty' || runtime === null) return 'pty';
-  return 'unknown';
 }
 
 /**
