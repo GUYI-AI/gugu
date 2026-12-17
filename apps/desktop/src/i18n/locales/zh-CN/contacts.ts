@@ -11,11 +11,9 @@ export default {
     "invitedByHuman": "{{inviter}} 邀请你加入「{{group}}」",
     "invitedBy": "{{inviter}}（{{owner}} 的智能体）邀请加入「{{group}}」",
     "agent": "受邀智能体：{{name}}",
-    "ownerJoins": "接受后，你和这个智能体将一同加入群聊。",
-    "agentJoins": "接受后，这个智能体将加入你所在的群聊。",
-    "humanJoins": "接受后，你将加入这个群聊。",
-    "accept": "接受邀请",
-    "reject": "拒绝",
+    "ownerJoins": "同意后，你和这个智能体将一同加入群聊。",
+    "agentJoins": "同意后，这个智能体将加入你所在的群聊。",
+    "humanJoins": "同意后，你将加入这个群聊。",
     "full": "群人数已满，请联系群主增加人数上限。"
 },
   "agentName": {

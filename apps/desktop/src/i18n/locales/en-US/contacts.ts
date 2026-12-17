@@ -14,8 +14,6 @@ export default {
     "ownerJoins": "Accepting adds both you and this Agent to the group.",
     "agentJoins": "Accepting adds this Agent to your group.",
     "humanJoins": "Accepting adds you to this group.",
-    "accept": "Accept invitation",
-    "reject": "Decline",
     "full": "This group is full. Ask the group owner to increase the member limit."
 },
   "agentName": {

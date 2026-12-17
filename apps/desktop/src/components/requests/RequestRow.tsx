@@ -1,4 +1,5 @@
 import type { KeyboardEvent, ReactNode } from 'react'
+import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
 import { ListRowContent } from '../ui/ListRow'
 import { formatCalendarDay } from '@/i18n/format'
@@ -10,11 +11,16 @@ const openOnKey = (open: () => void) => (event: KeyboardEvent<HTMLDivElement>) =
 
 // ── Request row (shared) ──────────────────────────────────────────────────────
 
-// @@@6418 好友申请、入群申请、群邀请是同一种表达:头像 · 谁 · 一行说明 · 行尾。行的几何与按钮只此一份,
-// 各种请求各自只决定「显示什么」和「点了做什么」。行尾:等我处理的是同意 / 拒绝,其余是灰字状态;点行看详情。
-// 行尾上方是申请时间,与小铃铛的行同一种写法(formatCalendarDay),各行右对齐:各类请求混排在一张表里,先后一眼看得出。
+// @@@6418 好友申请、入群申请、群邀请是同一种表达:头像 · 谁 · 一行说明 · 行尾。行的几何、头像大小与按钮只此一份,
+// 各种请求各自只决定「显示什么」和「点了做什么」。点行看详情。
+// 第一行:名字 · 申请时间(与小铃铛的行同一种写法,formatCalendarDay),时间和名字在同一条线上;
+// 第二行:说明 · 行尾。行尾:等我处理的是两个等宽按钮(次要在左、主要在右,同确认框),其余是灰字状态;右边与时间对齐。
+// 头像:手机 36、桌面 32(设计 12-17)。
+export type RequestPerson = { name: string; avatarUrl?: string | null; seed: string; isAgent: boolean }
+
 export function RequestRow({
-  avatar,
+  person,
+  phone,
   name,
   sub,
   createdAt,
@@ -30,7 +36,9 @@ export function RequestRow({
   rowData,
   selected,
 }: {
-  avatar: ReactNode
+  /** Who asked; null while their profile is not read yet (a placeholder of the same size). */
+  person: RequestPerson | null
+  phone: boolean
   name: ReactNode
   sub: ReactNode
   /** When it was asked (created_at). */
@@ -48,17 +56,19 @@ export function RequestRow({
   /** 它的详情正开着(桌面抽屉)。 */
   selected?: boolean
 }) {
+  const avatarSize = phone ? 36 : 'sm'
+  const avatar = person
+    ? <Avatar name={person.name} avatarUrl={person.avatarUrl ?? null} seed={person.seed} size={avatarSize} isAgent={person.isAgent} />
+    : <div className={phone ? 'size-9 rounded-full bg-[var(--card)]' : 'size-[var(--avatar-sm)] rounded-full bg-[var(--card)]'} />
+  const trailing = status
+    ? <span className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{status}</span>
+    : <div className="nfp-reqactions grid grid-cols-2 gap-2" onClick={(event) => event.stopPropagation()}>
+      <Button variant="secondary" size="sm" className="min-w-[76px]" {...rejectData} onClick={onReject} disabled={loading}>{rejectLabel}</Button>
+      <Button variant="primary" size="sm" className="min-w-[76px]" {...acceptData} onClick={onAccept} disabled={loading}>{acceptLabel}</Button>
+    </div>
   return (
     <div className="nfp-reqrow gg-list-row gg-row" role="button" tabIndex={0} data-selected={selected || undefined} onClick={onOpen} onKeyDown={openOnKey(onOpen)} {...rowData}>
-      <ListRowContent leading={avatar} title={<span className="nfp-name">{name}</span>} subtitle={sub} />
-      {/* 行尾右对齐:上面是时间;下面只放一样东西:等我处理的是拒绝 · 同意(次要在左、主要在右,同确认框),其余是灰字状态。 */}
-      <div className="flex shrink-0 flex-col items-end gap-1">
-        <span className="gg-list-row-meta">{formatCalendarDay(createdAt)}</span>
-        {status ? <span className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{status}</span> : <div className="nfp-reqactions flex gap-2" onClick={(event) => event.stopPropagation()}>
-          <Button variant="secondary" size="sm" {...rejectData} onClick={onReject} disabled={loading}>{rejectLabel}</Button>
-          <Button variant="primary" size="sm" {...acceptData} onClick={onAccept} disabled={loading}>{acceptLabel}</Button>
-        </div>}
-      </div>
+      <ListRowContent leading={avatar} title={<span className="nfp-name">{name}</span>} meta={formatCalendarDay(createdAt)} subtitle={sub} trailing={trailing} />
     </div>
   )
 }

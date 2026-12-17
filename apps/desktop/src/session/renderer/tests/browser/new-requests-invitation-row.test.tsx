@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { createReactHarness, displayIdentity, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { bindMembers } from '../../../../../../../tests/support/rosterCells';
 import { i18n, LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n';
@@ -362,4 +362,74 @@ it('marks an offline device row on Partners and leaves an online one unmarked', 
   const offline = i18n.t('contacts:panel.deviceOffline');
   expect(row('thinkpad')!.querySelector('.gg-list-row-meta')!.textContent).toBe(`${offline}1`);
   expect(row('aibox')!.querySelector('.gg-list-row-meta')!.textContent).toBe('1');
+});
+
+// Design 12-17: a friend request, a join request and a group invitation are one row shape, measured. The time is on the
+// name's line; the two actions are equal-width grid columns under it; their right side lines up with the time (desktop:
+// the button's edge, phone: the right button's text). Phone: avatar 36, actions ≥56 × 36, gap 4. Desktop: avatar 32,
+// actions ≥76 × 28, gap 8.
+const shapeUser = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
+const shapeFriend: ContactUser = { id: 'shape-friend', type: 'human', display_name: '向一帆', avatar: null };
+const shapeContacts = {
+  contacts: [], groupChats: [], contactsStatus: 'ready' as const, groupChatsStatus: 'ready' as const,
+  friendRequests: [{ direction: 'received' as const, request: { id: 'shape-fr', sender_id: shapeFriend.id, receiver_id: shapeUser.id, sender: shapeFriend, status: 'pending' as const, message: null, created_at: '2026-12-10T03:00:00Z' } satisfies FriendRequest }],
+  groupJoinRequests: [{ id: 'shape-join', chat_id: 'g-2', requester_user_id: 'shape-joiner', requester_type: 'human' as const, requested_by_user_id: null, message: null, status: 'pending' as const, created_at: '2026-12-10T02:00:00Z', group: { id: 'g-2', name: '产品组', avatar_url: null } }],
+  groupInvitations: [{ id: 'shape-inv', chat_id: 'g-1', group_name: '论文评审', inviter_user_id: 'shape-inviter', inviter_type: 'human' as const, inviter_name: '周一', inviter_owner_name: '',
+    invitee_user_id: shapeUser.id, invitee_name: 'User', invitee_type: 'human' as const, decision_user_id: shapeUser.id, owner_will_join: false, message: '', status: 'pending' as const, created_at: '2026-12-10T01:00:00Z' }],
+};
+const shapeChat = { identitiesById: { 'shape-joiner': displayIdentity('shape-joiner', { display_name: '申请人甲' }) } };
+
+function measureRows(textRight: boolean) {
+  const rows = [...document.querySelectorAll<HTMLElement>('.nfp-reqrow')];
+  expect(rows).toHaveLength(3);
+  return rows.map((row) => {
+    const [first] = row.querySelectorAll<HTMLElement>('.gg-list-row-line');
+    const name = first.querySelector<HTMLElement>('.nfp-name')!.getBoundingClientRect();
+    const time = first.querySelector<HTMLElement>('.gg-list-row-meta')!.getBoundingClientRect();
+    const [left, right] = [...row.querySelectorAll<HTMLElement>('.nfp-reqactions > button')].map((button) => button.getBoundingClientRect());
+    const rightButton = row.querySelectorAll<HTMLElement>('.nfp-reqactions > button')[1];
+    const text = document.createRange();
+    text.selectNodeContents(rightButton);
+    const actionRight = textRight ? text.getBoundingClientRect().right : right.right;
+    return {
+      avatar: Math.round(row.querySelector<HTMLElement>('.gg-list-row-leading > *')!.getBoundingClientRect().width),
+      widths: [Math.round(left.width), Math.round(right.width)], height: Math.round(right.height), gap: Math.round(right.left - left.right),
+      sameLine: Math.abs((name.top + name.bottom) / 2 - (time.top + time.bottom) / 2) <= 1,
+      rightAligned: Math.abs(actionRight - time.right) <= 1,
+    };
+  });
+}
+
+it('gives the three kinds of request one row shape on the phone', async () => {
+  await preparePhone();
+  setLocalePreference('en-US');
+  await renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
+    <PhonePartnersPage user={shapeUser} active onPushedChange={() => {}} />
+  </div></LocalizationProvider>, { auth: shapeUser, contacts: shapeContacts, chat: shapeChat });
+  await page.getByTestId('phone-partners-requests').click();
+  await until('three request rows', () => document.querySelectorAll('[data-partner-page=requests] .nfp-reqrow').length === 3);
+  for (const shape of measureRows(true)) {
+    expect(shape.avatar).toBe(36);
+    expect(shape.widths[0]).toBe(shape.widths[1]);
+    expect(shape.widths[0]).toBeGreaterThanOrEqual(56);
+    expect([shape.height, shape.gap, shape.sameLine, shape.rightAligned]).toEqual([36, 4, true, true]);
+  }
+  expect([...document.querySelectorAll('.nfp-reqactions')].map((actions) => actions.textContent)).toEqual(['IgnoreAccept', 'DeclineAccept', 'DeclineAccept']);
+});
+
+it('gives the three kinds of request one row shape on desktop', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+  await renderWithAppProviders(harness,
+    <div data-desktop-shell="" style={{ display: 'flex', flex: 1, minHeight: 0 }}>
+      <div data-contacts-modal="" style={{ flex: 1, minHeight: 0 }}><ContactsPanel mobile={false} /></div>
+    </div>, { shellTab: 'contacts', auth: shapeUser, contacts: shapeContacts, chat: { ...shapeChat, chats: [] } });
+  await page.elementLocator(harness.container.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.contactsNewFriendsNav}"]`)!).click();
+  await until('three request rows', () => document.querySelectorAll('.nfp-reqrow').length === 3);
+  for (const shape of measureRows(false)) {
+    expect(shape.avatar).toBe(32);
+    expect(shape.widths[0]).toBe(shape.widths[1]);
+    expect(shape.widths[0]).toBeGreaterThanOrEqual(76);
+    expect([shape.height, shape.gap, shape.sameLine, shape.rightAligned]).toEqual([28, 8, true, true]);
+  }
 });
