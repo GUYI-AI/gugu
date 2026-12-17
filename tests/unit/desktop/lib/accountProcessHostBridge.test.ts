@@ -25,11 +25,13 @@ function windowBridge() {
   } satisfies SessionHostBridge
 }
 
-function homeSource(initial: string | null) {
+function homeSource(initial: string | null, initiallyComingUp = false) {
   let deviceId = initial
+  let comingUp = initiallyComingUp
   const listeners = new Set<() => void>()
   const source: AccountProcessHomeSource = {
     deviceId: () => deviceId,
+    comingUp: () => comingUp,
     subscribe: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
@@ -37,8 +39,10 @@ function homeSource(initial: string | null) {
   }
   return {
     source,
-    set(next: string | null) {
+    /** A device, or none: coming up (`comingUp`), or not (signed out, its start failed). */
+    set(next: string | null, nextComingUp = false) {
       deviceId = next
+      comingUp = next === null && nextComingUp
       for (const listener of [...listeners]) listener()
     },
   }
@@ -166,6 +170,58 @@ describe('account process host bridge', () => {
       home.set('device-a')
       await vi.waitFor(() => expect(opened).toEqual(['device-a']))
       await expect(bridge.invoke('tasks.list')).resolves.toBe('device-a:tasks.list')
+    } finally {
+      client.close()
+    }
+  })
+
+  // A new account's first run asks before its process has served (about 2 s): those requests wait for it, and the window
+  // opens once, on its device. Nothing is retried.
+  it('holds the requests made while the account process comes up, and answers them once it serves', async () => {
+    const home = homeSource(null, true)
+    const { openPipe, opened } = devicePipes()
+    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    try {
+      const early = bridge.invoke('tasks.list')
+      const settled = vi.fn()
+      early.then(settled, settled)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(settled).not.toHaveBeenCalled()
+      expect(opened).toEqual([])
+      home.set('device-a')
+      await expect(early).resolves.toBe('device-a:tasks.list')
+      expect(opened).toEqual(['device-a'])
+    } finally {
+      client.close()
+    }
+  })
+
+  it('tells the waiting requests at once when the account process does not come up', async () => {
+    const home = homeSource(null, true)
+    const { openPipe, opened } = devicePipes()
+    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    try {
+      const early = bridge.invoke('tasks.list')
+      home.set(null)
+      await expect(early).rejects.toMatchObject({ code: 'unreachable' })
+      expect(opened).toEqual([])
+    } finally {
+      client.close()
+    }
+  })
+
+  it('leaves the account before at once on a switch, and waits for the next one\'s process', async () => {
+    const home = homeSource('device-a')
+    const { openPipe, opened, pipes } = devicePipes()
+    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    try {
+      await expect(bridge.invoke('tasks.list')).resolves.toBe('device-a:tasks.list')
+      home.set(null, true)
+      await vi.waitFor(() => expect(pipes.get('device-a')!.close).toHaveBeenCalled())
+      const waiting = bridge.invoke('tasks.list')
+      home.set('device-b')
+      await expect(waiting).resolves.toBe('device-b:tasks.list')
+      expect(opened).toEqual(['device-a', 'device-b'])
     } finally {
       client.close()
     }

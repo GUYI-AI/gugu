@@ -479,6 +479,8 @@ describe('the window following its sign-in', () => {
 
   // The window's session page reaches the signed-in account's process as a machine, by the device
   // it reported, over the attach socket it reported ready with. Nothing else is a home: not another account's process.
+  // While it comes up the home is the account with no device yet, so the page's first requests wait for it (a new
+  // account's first run asked before its process served, and was told there was no host).
   it('publishes the signed-in account\'s process as the home once it serves with its device, and moves it with the sign-in', async () => {
     const { createAccountProcessHost } = await hostModule()
     let signedIn: string | null = A
@@ -488,25 +490,30 @@ describe('the window following its sign-in', () => {
     host = createAccountProcessHost(following, () => signedIn, () => mint, () => undefined, (home) => homes.push(home))
     try {
       expect(host.home()).toBeNull()
-      await host.accountChanged()
-      await vi.waitFor(() => expect(host!.home()).toMatchObject({ accountId: A }))
+      const starting = host.accountChanged()
+      expect(host.home()).toEqual({ accountId: A, deviceId: null })
+      await starting
+      await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-a-/))
       const homeA = host.home()!
-      expect(homeA.deviceId).toMatch(/^device-of-acct-a-/)
-      expect(host.localSocket(homeA.deviceId)).toBe('/run/acct-a.sock')
+      expect(host.localSocket(homeA.deviceId!)).toBe('/run/acct-a.sock')
       expect(host.localSocket('device-of-someone-else')).toBeNull()
 
       // Switching straight to B (no leave: switching does not sign A out). At once on the change, before B's process
       // has answered: A's process keeps running but is no longer the window's home.
       signedIn = B
       const switching = host.accountChanged()
-      expect(host.home()).toBeNull()
-      expect(host.localSocket(homeA.deviceId)).toBeNull()
-      expect(homes).toEqual([homeA, null])
+      expect(host.home()).toEqual({ accountId: B, deviceId: null })
+      expect(host.localSocket(homeA.deviceId!)).toBeNull()
       await switching
-      await vi.waitFor(() => expect(host!.home()).toMatchObject({ accountId: B }))
-      expect(host.localSocket(host.home()!.deviceId)).toBe('/run/acct-b.sock')
+      await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-b-/))
+      expect(host.localSocket(host.home()!.deviceId!)).toBe('/run/acct-b.sock')
       expect(following.running().sort()).toEqual([A, B])
-      expect(homes).toEqual([homeA, null, host.home()])
+      expect(homes).toEqual([{ accountId: A, deviceId: null }, homeA, { accountId: B, deviceId: null }, host.home()])
+
+      // Signed out: no home, and nothing coming.
+      signedIn = null
+      await host.leave(null)
+      expect(host.home()).toBeNull()
     } finally {
       await following.stopAll()
     }
@@ -692,6 +699,16 @@ describe('the window following its sign-in', () => {
   })
 
   // Without a keychain the account does not run, and the person is told why on the window, not only in the log.
+  it('stops promising a home when its process cannot start, so nothing waits for it', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    deps.seal = { ...deps.seal, available: () => false }
+    const homes: unknown[] = []
+    const host = createAccountProcessHost(createAccountProcesses(deps), () => A, () => mint, () => undefined, (home) => homes.push(home))
+    await host.accountChanged()
+    expect(homes).toEqual([{ accountId: A, deviceId: null }, null])
+    expect(host.home()).toBeNull()
+  })
+
   it('shows on the window why an account cannot run', async () => {
     const { createAccountProcessHost, showAccountProcessFailure } = await hostModule()
     deps.seal = { ...deps.seal, available: () => false }
