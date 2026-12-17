@@ -47,7 +47,7 @@ vi.mock('@/components/needsYou/useNeedsYouSessions', () => ({
     rows: tasks.map(session => ({ deviceId: 'host', machine: 'Host', local: false, phoneHost: false, session })) }),
 }))
 // The host's journal: each task's wait, once, after the cursor this bell already holds for it (seeded below).
-vi.mock('@/components/session-watch/sessionpage-rpc', () => ({ machineRpc: () => ({ sessions: {
+vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...await original<typeof import('@/components/session-watch/sessionpage-rpc')>(), machineRpc: () => ({ sessions: {
   attentionEvents: async (after: number | null) => after !== 0 ? { events: [], cursor: 100, more: false } : { cursor: 100, more: false,
     events: tasks.map((task, index) => ({ event_id: task.conversationId, seq: index + 1, at: Date.parse(task.lastInteractedAt), session_id: task.conversationId,
       status: 'needs_user', detail: 'approval', unseen: true, title: task.title, agentUserId: null })) },
