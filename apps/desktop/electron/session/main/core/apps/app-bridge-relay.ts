@@ -207,7 +207,7 @@ export function actInWindow(action: AppHostAction): Promise<AppHostActionResult>
  * account process would call here if the sessions ran in this window.
  */
 export function answerWindowCall(method: string, params: unknown): Promise<unknown> {
-  return Promise.resolve().then(() => {
+  return Promise.resolve().then((): Promise<unknown> => {
     const window = requireHostWindow();
     if (method === 'act') return window.act(params as AppHostActionCommand);
     if (method === 'listedSession') {

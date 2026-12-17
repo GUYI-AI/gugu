@@ -57,7 +57,7 @@ describe('SSH links at desktop startup', () => {
       const deps = {
         serverMode: false,
         sshMachineStore: { list: () => machines, remember: vi.fn(), forget: vi.fn(), onChange: vi.fn() },
-        state: { mainWindow: null, crossMachineRequester: null, sshLinks: null, tunnelMachines: null, closeTunnelMachines: null },
+        state: { mainWindow: null, crossMachineRequester: null, sshLinks: null, tunnelMachines: null, closeTunnelMachines: null, emdashBridge: null },
         pushedHumanAuth: () => pushed,
         desktopAuthProvider: () => provider,
         readAuth: () => provider.getAuth(),

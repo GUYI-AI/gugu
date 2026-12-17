@@ -45,6 +45,8 @@ interface SshMachinesDeps {
     sshLinks: ReturnType<typeof registerSshLinkIpc> | null
     tunnelMachines: TunnelMachines | null
     closeTunnelMachines: (() => void) | null
+    /** The loaded session module: it answers this window's account process (window-calls.ts). */
+    readonly emdashBridge: { answerWindowCall(method: string, params: unknown): Promise<unknown> } | null
   }
   /** Resolves when the renderer first reports a signed-in or signed-out account. */
   rendererAccountKnown: Promise<void>

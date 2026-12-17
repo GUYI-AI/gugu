@@ -113,7 +113,7 @@ export function registerSshLinkIpc(options: {
     },
     controlPath: terminalControlPath,
     onMessage: (deviceId, message) => {
-      const asked = (message as { payload?: { type?: unknown } } | null)?.payload
+      const asked = (message as { payload?: { type?: unknown; request_id?: unknown; method?: unknown; params?: unknown } } | null)?.payload
       if (asked?.type === WINDOW_CALL && options.localAccountSocket?.(deviceId)) return answerWindow(deviceId, asked)
       send(SSH_LINK_CHANNELS.message, { deviceId, message })
       for (const tap of [...(taps.get(deviceId) ?? [])]) tap.onMessage(message)
