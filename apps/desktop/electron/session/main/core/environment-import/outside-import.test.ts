@@ -119,6 +119,19 @@ it('reads only the WorkBuddy account used last when an earlier one is still on d
   expect(scan.items.map((item) => [item.name, item.status, item.reason])).toEqual([['New', 'ready', undefined]]);
 });
 
+it('says no permission when an account folder cannot be read, instead of importing the other account', async () => {
+  if (process.getuid?.() === 0) return; // root reads through any mode
+  const unreadable = join(state.home, '.workbuddy', 'user-1-a', 'skills');
+  await write(join(unreadable, 'new', 'SKILL.md'), '---\nname: New\ndescription: n\n---\nnew\n');
+  await write(join(state.home, '.workbuddy', 'user-2-b', 'skills', 'old', 'SKILL.md'), '---\nname: Old\ndescription: o\n---\nold\n');
+  await fs.chmod(unreadable, 0o000);
+  try {
+    await expect(scanOutsideImport('workbuddy', 'skills')).rejects.toThrow('import-permission-denied:skills');
+  } finally {
+    await fs.chmod(unreadable, 0o700);
+  }
+});
+
 it('says a source is absent and reports no permission instead of nothing', async () => {
   expect(await scanOutsideImport('workbuddy', 'skills')).toEqual({ count: 0, items: [], absent: true });
   expect(await scanOutsideImport('grok-bot', 'skills')).toEqual({ count: 0, items: [], absent: true });

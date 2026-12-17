@@ -1,4 +1,3 @@
-import { promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { listOrEmpty, lstatOrNull, readPlainFile, readSkillFolder, remoteWhere, sha256, type OutsideRead } from './outside-read';
@@ -12,8 +11,6 @@ import { listOrEmpty, lstatOrNull, readPlainFile, readSkillFolder, remoteWhere, 
  * values are never carried, only header and env names. With more than one account folder, only the one used last is read.
  */
 const MAX_JSON = 1024 * 1024;
-/** How deep `lastChange` looks into an account folder. */
-const LAST_CHANGE_DEPTH = 4;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -42,16 +39,19 @@ async function folders(path: string): Promise<string[]> {
 }
 
 /**
- * @@@last-used account - WorkBuddy keeps signed-out accounts' folders, so the account used last is the folder holding
- * the newest change. Not checked against a real WorkBuddy with two accounts: it assumes an account in use writes some
- * file under its own folder. Links are not followed and what cannot be read is passed over, so one bad entry never
- * stops the import.
+ * @@@last-used account - WorkBuddy keeps signed-out accounts' folders, so the account used last is the one whose
+ * imported files changed last: mcp.json, the expert marketplace and its manifest, the skills folder, and each skill
+ * folder with its SKILL.md. Only those, so a large cache elsewhere in the account costs nothing. Not checked against a
+ * real WorkBuddy with two accounts: it assumes an account in use changes these files and a signed-out one does not.
+ * An unreadable entry says import-permission-denied, like every other read here, rather than make an account look older.
  */
-async function lastChange(path: string, depth = LAST_CHANGE_DEPTH): Promise<number> {
-  const stat = await fs.lstat(path).catch(() => null);
-  if (!stat?.isDirectory() || depth === 0) return stat?.mtimeMs ?? 0;
-  let newest = stat.mtimeMs;
-  for (const name of await fs.readdir(path).catch(() => [])) newest = Math.max(newest, await lastChange(join(path, name), depth - 1));
+async function lastChange(home: string): Promise<number> {
+  const skills = join(home, 'skills');
+  const market = join(home, 'plugins', 'marketplaces', 'my-experts');
+  const paths = [join(home, 'mcp.json'), market, join(market, '.codebuddy-plugin', 'marketplace.json'), skills];
+  for (const name of await listOrEmpty(skills)) paths.push(join(skills, name), join(skills, name, 'SKILL.md'));
+  let newest = 0;
+  for (const path of paths) newest = Math.max(newest, (await lstatOrNull(path))?.mtimeMs ?? 0);
   return newest;
 }
 
