@@ -1,0 +1,230 @@
+/**
+ * Accounts in their own processes: the session page's host is the signed-in account's process,
+ * reached over the local link. Its session calls never reach a handler of the window; what only the window answers
+ * (its browser, App views, share card) stays with it.
+ */
+import { describe, expect, it, vi } from 'vitest'
+import {
+  accountProcessAnswers,
+  createAccountProcessHostBridge,
+  type AccountProcessHomeSource,
+} from '../../../../apps/desktop/src/lib/session/account-process-host-bridge'
+import { SESSION_HOST_CLIENT_HEARTBEAT_MS, type SessionHostPipe, type SessionHostPipeOpener } from '../../../../apps/desktop/src/session/shared/lib/ipc/session-host-client'
+import { decodeHostWsMessage, encodeHostWsMessage } from '../../../../apps/desktop/src/session/shared/lib/ipc/host-ws-protocol'
+import { SESSION_SHELL_CHANNELS, AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, OPEN_AGENT_FILE_CHANNEL } from '../../../../apps/desktop/src/session/shared/lib/ipc/shell-port'
+import { SESSION_HOST_BRIDGE_KEY, type SessionHostBridge } from '../../../../apps/desktop/src/session/renderer/lib/electron-api'
+import { machineShellIpc } from '../../../../apps/desktop/src/platform/desktopIpc'
+
+function windowBridge() {
+  return {
+    invoke: vi.fn(async (channel: string) => `window:${channel}`),
+    eventSend: vi.fn(),
+    eventOn: vi.fn(() => () => undefined),
+    getPathForFile: vi.fn(() => '/picked'),
+    requestWirePort: vi.fn(async () => undefined),
+  } satisfies SessionHostBridge
+}
+
+function homeSource(initial: string | null) {
+  let deviceId = initial
+  const listeners = new Set<() => void>()
+  const source: AccountProcessHomeSource = {
+    deviceId: () => deviceId,
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+  return {
+    source,
+    set(next: string | null) {
+      deviceId = next
+      for (const listener of [...listeners]) listener()
+    },
+  }
+}
+
+/** Each device's pipe answers every invoke with `<device>:<channel>`. */
+function devicePipes() {
+  const opened: string[] = []
+  const pipes = new Map<string, { close: ReturnType<typeof vi.fn> }>()
+  const openPipe = (deviceId: string): SessionHostPipeOpener => async ({ onFrame }) => {
+    opened.push(deviceId)
+    const close = vi.fn()
+    pipes.set(deviceId, { close })
+    const pipe: SessionHostPipe = {
+      send: (frame) => {
+        const message = decodeHostWsMessage(frame) as { t: string; id?: number; channel?: string }
+        if (message.t === 'invoke') queueMicrotask(() => onFrame(encodeHostWsMessage({ t: 'result', id: message.id!, ok: true, value: `${deviceId}:${message.channel}` })))
+      },
+      close,
+    }
+    return pipe
+  }
+  return { opened, pipes, openPipe }
+}
+
+function bridgeOf(home: AccountProcessHomeSource, window: SessionHostBridge, openPipe: (deviceId: string) => SessionHostPipeOpener) {
+  return createAccountProcessHostBridge({ window, home, openPipe, messages: () => ({}), deliverPortToPage: () => undefined })
+}
+
+describe('account process host bridge', () => {
+  it('sends the session host calls to the account process, never to a handler of the window', async () => {
+    const window = windowBridge()
+    const home = homeSource('device-a')
+    const { openPipe, opened } = devicePipes()
+    const { bridge, client } = bridgeOf(home.source, window, openPipe)
+    try {
+      await expect(bridge.invoke('appSettings.getWithMeta')).resolves.toBe('device-a:appSettings.getWithMeta')
+      await expect(bridge.invoke('tasks.list', { projectId: 'p1' })).resolves.toBe('device-a:tasks.list')
+      // The shell ports that speak for the machine holding the sessions go there too.
+      await expect(bridge.invoke(SESSION_SHELL_CHANNELS.sessionPeers)).resolves.toBe(`device-a:${SESSION_SHELL_CHANNELS.sessionPeers}`)
+      await expect(bridge.invoke(AGENT_HOLDING_CHANNEL, [])).resolves.toBe(`device-a:${AGENT_HOLDING_CHANNEL}`)
+      expect(window.invoke).not.toHaveBeenCalled()
+      expect(opened).toEqual(['device-a'])
+    } finally {
+      client.close()
+    }
+  })
+
+  it('keeps what only the window answers with the window', async () => {
+    const window = windowBridge()
+    const home = homeSource('device-a')
+    const { openPipe, opened } = devicePipes()
+    const { bridge, client } = bridgeOf(home.source, window, openPipe)
+    try {
+      await expect(bridge.invoke('browser.mountPage', 'https://example.com')).resolves.toBe('window:browser.mountPage')
+      await expect(bridge.invoke('app.openSelectDirectoryDialog', { title: 't', message: 'm' })).resolves.toBe('window:app.openSelectDirectoryDialog')
+      await expect(bridge.invoke('app.getAppVersion')).resolves.toBe('window:app.getAppVersion')
+      await expect(bridge.invoke('workspace.files.createDocumentPreview', {})).resolves.toBe('window:workspace.files.createDocumentPreview')
+      await expect(bridge.invoke(SESSION_SHELL_CHANNELS.fatalBoot, 'x')).resolves.toBe(`window:${SESSION_SHELL_CHANNELS.fatalBoot}`)
+      expect(bridge.getPathForFile({} as File)).toBe('/picked')
+      expect(opened).toEqual([])
+    } finally {
+      client.close()
+    }
+  })
+
+  it('classifies channels by who holds what they are about', () => {
+    expect(accountProcessAnswers('appSettings.getWithMeta')).toBe(true)
+    expect(accountProcessAnswers('updates:check')).toBe(false)
+    expect(accountProcessAnswers(SESSION_SHELL_CHANNELS.agentNames)).toBe(true)
+    // The screen in front of the person: its dialogs, App views and the previews it serves.
+    expect(accountProcessAnswers('app.openSelectDirectoryDialog')).toBe(false)
+    expect(accountProcessAnswers('extensions.bindSurface')).toBe(false)
+    expect(accountProcessAnswers('extensions.captureWidget')).toBe(false)
+    expect(accountProcessAnswers('resourceMonitor.capture')).toBe(false)
+    expect(accountProcessAnswers('workspace.files.createDocumentPreview')).toBe(false)
+    // The account's: its Apps and their links, its layout memory, its task folder, its resource history, its idle reclamation.
+    expect(accountProcessAnswers('extensions.openLink')).toBe(true)
+    expect(accountProcessAnswers('extensions.list')).toBe(true)
+    expect(accountProcessAnswers('viewState.get')).toBe(true)
+    expect(accountProcessAnswers('app.getSessionHomeDir')).toBe(true)
+    expect(accountProcessAnswers('resourceMonitor.history')).toBe(true)
+    expect(accountProcessAnswers('sessions.reportSessionsOnScreen')).toBe(true)
+  })
+
+  it('refuses a request of a window namespace that the routing table does not name, rather than guessing a side', () => {
+    expect(() => accountProcessAnswers('extensions.notAProcedure')).toThrow(/No route for extensions\.notAProcedure/)
+    expect(() => accountProcessAnswers('app')).toThrow(/No route for app/)
+  })
+
+  // Opening one of my agents asks the machine holding its session which session it maps to, whether it is held, and to
+  // open its file there. The shell asks through the session host bridge only: the window's own answer with the switch
+  // off, the account's process with it on — one route, no branch in the window's handlers.
+  it('sends the shell\'s agent questions to the account process when it is the session host, and to the window otherwise', async () => {
+    const window = windowBridge()
+    vi.stubGlobal('window', { electronAPI: window })
+    try {
+      await expect(machineShellIpc()!.invoke(AGENT_CONTEXT_CHANNEL, 'agent-1')).resolves.toBe(`window:${AGENT_CONTEXT_CHANNEL}`)
+      const home = homeSource('device-a')
+      const { openPipe } = devicePipes()
+      const { bridge, client } = bridgeOf(home.source, window, openPipe)
+      ;(globalThis.window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY] = bridge
+      try {
+        window.invoke.mockClear()
+        const shell = machineShellIpc()!
+        await expect(shell.invoke(AGENT_CONTEXT_CHANNEL, 'agent-1')).resolves.toBe(`device-a:${AGENT_CONTEXT_CHANNEL}`)
+        await expect(shell.invoke(AGENT_HOLDING_CHANNEL, [])).resolves.toBe(`device-a:${AGENT_HOLDING_CHANNEL}`)
+        await expect(shell.invoke(OPEN_AGENT_FILE_CHANNEL, 'agent-1', 'a.md')).resolves.toBe(`device-a:${OPEN_AGENT_FILE_CHANNEL}`)
+        expect(window.invoke).not.toHaveBeenCalled()
+      } finally {
+        client.close()
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('opens no window while no account process serves, and opens one as soon as it does', async () => {
+    const home = homeSource(null)
+    const { openPipe, opened } = devicePipes()
+    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    try {
+      await expect(bridge.invoke('tasks.list')).rejects.toMatchObject({ code: 'unreachable' })
+      expect(opened).toEqual([])
+      home.set('device-a')
+      await vi.waitFor(() => expect(opened).toEqual(['device-a']))
+      await expect(bridge.invoke('tasks.list')).resolves.toBe('device-a:tasks.list')
+    } finally {
+      client.close()
+    }
+  })
+
+  it('moves to the account process of the account signed in now', async () => {
+    const home = homeSource('device-a')
+    const { openPipe, opened, pipes } = devicePipes()
+    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    try {
+      await expect(bridge.invoke('tasks.list')).resolves.toBe('device-a:tasks.list')
+      home.set('device-b')
+      await vi.waitFor(() => expect(opened).toEqual(['device-a', 'device-b']))
+      expect(pipes.get('device-a')!.close).toHaveBeenCalled()
+      await expect(bridge.invoke('tasks.list')).resolves.toBe('device-b:tasks.list')
+    } finally {
+      client.close()
+    }
+  })
+
+  it('tells both the window and the account process what the page sends on an event channel', async () => {
+    const window = windowBridge()
+    const home = homeSource('device-a')
+    const sent: unknown[] = []
+    const openPipe = (deviceId: string): SessionHostPipeOpener => async ({ onFrame }) => ({
+      send: (frame) => {
+        const message = decodeHostWsMessage(frame) as { t: string; id?: number }
+        sent.push(message)
+        if (message.t === 'invoke') queueMicrotask(() => onFrame(encodeHostWsMessage({ t: 'result', id: message.id!, ok: true, value: deviceId })))
+      },
+      close: () => undefined,
+    })
+    const { bridge, client } = bridgeOf(home.source, window, openPipe)
+    try {
+      await bridge.invoke('tasks.list')
+      bridge.eventSend('session:open-file-in-pane-result', { requestId: 'r1' })
+      expect(window.eventSend).toHaveBeenCalledWith('session:open-file-in-pane-result', { requestId: 'r1' })
+      await vi.waitFor(() => expect(sent).toContainEqual({ t: 'send', channel: 'session:open-file-in-pane-result', data: { requestId: 'r1' } }))
+    } finally {
+      client.close()
+    }
+  })
+
+  it('beats on the link while idle, so the account process keeps the window it opened', async () => {
+    vi.useFakeTimers()
+    const sent: string[] = []
+    const openPipe = (): SessionHostPipeOpener => async () => ({
+      send: (frame) => { sent.push((decodeHostWsMessage(frame) as { t: string }).t) },
+      close: vi.fn(),
+    })
+    const { client } = bridgeOf(homeSource('device-a').source, windowBridge(), openPipe)
+    try {
+      await client.connect()
+      sent.length = 0
+      await vi.advanceTimersByTimeAsync(SESSION_HOST_CLIENT_HEARTBEAT_MS * 3)
+      expect(sent.filter((t) => t === 'hb').length).toBeGreaterThanOrEqual(3)
+    } finally {
+      client.close()
+      vi.useRealTimers()
+    }
+  })
+})

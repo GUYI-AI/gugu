@@ -651,3 +651,77 @@ describe('a device link over a remote tunnel', () => {
     expect(tunnels.linkRefused).toHaveBeenCalledTimes(1)
   })
 })
+
+/** A local socket as the window sees it: what the window writes, and the account process's side to answer on. */
+function fakeLocalSocket() {
+  const socket = new EventEmitter() as EventEmitter & { written: Buffer[]; write(bytes: Buffer): boolean; destroy(): void; destroyed: boolean }
+  socket.written = []
+  socket.destroyed = false
+  socket.write = (bytes: Buffer) => {
+    socket.written.push(Buffer.from(bytes))
+    return true
+  }
+  socket.destroy = () => {
+    if (socket.destroyed) return
+    socket.destroyed = true
+    socket.emit('close')
+  }
+  return socket
+}
+
+describe('the window and its own account process: the local link', () => {
+  it('greets the attach socket with L, opens on its L ack, then speaks the same frames as over SSH', async () => {
+    const socket = fakeLocalSocket()
+    const messages: unknown[] = []
+    const spawnSsh = vi.fn()
+    const connectLocal = vi.fn(() => socket as unknown as net.Socket)
+    const links = createSshLinkManager({
+      machineFor: async () => ({ via: 'local', socket: '/run/acct.sock' }),
+      controlPath: () => null,
+      onMessage: (_id, message) => messages.push(message),
+      onClosed: vi.fn(),
+      spawnSsh,
+      connectLocal,
+    })
+    const opening = links.open('device-a')
+    await flush()
+    expect(connectLocal).toHaveBeenCalledWith('/run/acct.sock')
+    expect(spawnSsh).not.toHaveBeenCalled()
+    const greeting = new FrameDecoder().push(Buffer.concat(socket.written))
+    expect(greeting).toHaveLength(1)
+    expect(greeting[0]!.type).toBe(FRAME.link)
+    expect('code' in parseLinkHello(greeting[0]!.payload)).toBe(false)
+    // The ack and a message right behind it in one chunk: the message is not lost.
+    socket.emit('data', Buffer.concat([encodeFrame(FRAME.link), encodeJsonFrame(FRAME.message, { hello: 1 })]))
+    await expect(opening).resolves.toEqual({ ok: true })
+    expect(messages).toEqual([{ hello: 1 }])
+    expect(links.send('device-a', { ask: 2 })).toBe(true)
+    const sent = new FrameDecoder().push(Buffer.concat(socket.written.slice(1)))
+    expect(sent.map((frame) => JSON.parse(frame.payload.toString('utf8')))).toEqual([{ ask: 2 }])
+    links.close('device-a')
+    expect(socket.destroyed).toBe(true)
+  })
+
+  it('no account process listening → notRunning at once, nothing kept; a refusal reads as the link command reports it', async () => {
+    const gone = fakeLocalSocket()
+    const refusing = fakeLocalSocket()
+    const sockets = [gone, refusing]
+    const links = createSshLinkManager({
+      machineFor: async () => ({ via: 'local', socket: '/run/acct.sock' }),
+      controlPath: () => null,
+      onMessage: vi.fn(),
+      onClosed: vi.fn(),
+      connectLocal: () => sockets.shift() as unknown as net.Socket,
+    })
+    const first = links.open('device-a')
+    await flush()
+    gone.emit('error', Object.assign(new Error('connect ENOENT'), { code: 'ENOENT' }))
+    gone.emit('close')
+    await expect(first).resolves.toMatchObject({ ok: false, reason: 'notRunning' })
+    const second = links.open('device-a')
+    await flush()
+    refusing.emit('data', encodeJsonFrame(FRAME.error, { code: 'bad_request', message: 'this process does not accept device links' }))
+    await expect(second).resolves.toMatchObject({ ok: false })
+    expect(refusing.destroyed).toBe(true)
+  })
+})

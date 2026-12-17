@@ -260,11 +260,12 @@ export type ChatCommands = {
   outputUnavailable?: (output: OpenedOutput) => string | null;
 
   /**
-   * 附件卡右边「打开方式」那枚(「Open in ▾」):`label` 是点整行时的打开方式(桌面「侧边栏」、
-   * 手机「预览」),写在下拉钮上;点它宿主在 `anchor` 旁边弹出全部打开方式(owner 10-15:「应该是以什么方式打开,
-   * 默认是打开在侧边栏」)。不接 = 没有这枚下拉。
+   * 附件卡右边「打开方式」那枚(「Open in ▾」):`label` 写在钮上(桌面「打开方式」、手机「预览」= 点整行时的打开方式);
+   * `menu` 时点它宿主在 `anchor` 旁边弹出全部打开方式(owner 10-15:「应该是以什么方式打开,默认是打开在侧边栏」)。
+   * 菜单只会有一项时 `menu: false`、`label` 就是那一项的字:钮就是那一项,点它宿主直接做,❌ 弹只有一项的菜单。
+   * 返回 null / 不接 = 没有这枚钮。
    */
-  outputOpenMode?: (output: OpenedOutput) => string | null;
+  outputOpenMode?: (output: OpenedOutput) => { label: string; menu: boolean } | null;
   onOutputMenu?: (arg: { output: OpenedOutput; itemId: string; anchor: HTMLElement }) => void;
 
   /**

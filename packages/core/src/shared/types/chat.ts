@@ -126,6 +126,10 @@ export interface MessageItem {
   /** A file an agent handed its owner in the task timeline (an owner notification): it stays in that session's folder on
    * the session's machine and is read the way that session's timeline reads it. `session_id`: filled in by the host. */
   session_file?: { path: string; sha256: string; session_id?: string | null } | null
+  /** A message an agent sent, drawn in its task timeline: that agent, whose message it is, reads its file (a whisper
+   * reaches only its sender and recipients, not the agent's owner). Filled in by the host; absent elsewhere, where the
+   * signed-in person reads. */
+  read_as?: string | null
   /** Authorized pinned-file display metadata; original reads still use the file resolver. */
   file_metadata?: FileMetadata | null
   /**

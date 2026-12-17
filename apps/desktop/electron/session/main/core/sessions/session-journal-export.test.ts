@@ -22,8 +22,8 @@ const turn = (id: string, startedAt: number, outcome: TranscriptTurn['outcome'])
 } as TranscriptTurn);
 /** The turn lines of a session's journal (its v2 file), each by its key as `id`. */
 const lines = async (sessionId: string) => (await readFile(join(mocks.userData, 'session-journal', `${sessionId}.v2.jsonl`), 'utf8'))
-  .trim().split('\n').map((line) => JSON.parse(line) as { k: string; key: string; recorded?: true })
-  .filter((line) => line.k === 'turn').map(({ key, recorded }) => ({ id: key, ...(recorded ? { recorded } : {}) }));
+  .trim().split('\n').map((line) => JSON.parse(line) as { k: string; key: string })
+  .filter((line) => line.k === 'turn').map(({ key }) => ({ id: key }));
 
 beforeEach(async () => {
   mocks.userData = await mkdtemp(join(tmpdir(), 'journal-export-'));
@@ -43,11 +43,8 @@ afterEach(async () => { sqlite.close(); await rm(mocks.userData, { recursive: tr
 
 it('moves what only the turn table holds into the journals, once', async () => {
   await exportStoredTurnsToJournals(sqlite, mocks.userData);
-  expect(await lines('R')).toEqual([
-    expect.objectContaining({ id: 'R:turn:1@20', recorded: true }),
-    expect.not.objectContaining({ recorded: true }),
-  ]);
-  expect((await lines('R'))[1]!.id).toBe('owner-notify:n1@30');
+  // A recorded session's turn only for how it ended, and an owner notification: both kept whole.
+  expect(await lines('R')).toEqual([{ id: 'R:turn:1@20' }, { id: 'owner-notify:n1@30' }]);
   expect((await lines('G')).map((line) => line.id)).toEqual(['G:turn:0@10', 'G:turn:1@20']);
   // Marked done: a later start does nothing, and a rerun after a crash adds nothing.
   await rm(join(mocks.userData, 'session-journal-export.done'));

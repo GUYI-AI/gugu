@@ -9,8 +9,10 @@ import { ReadBounds, type JournalV2Line, type SessionRecordLocator } from '@gugu
 const mocks = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData } }));
 vi.mock('@main/db/session-data-dir', () => ({ sessionDataDir: () => mocks.userData }));
-vi.mock('@main/db/client', () => ({ db: {} }));
+// The session row: the record the fold reads, which the conversion's references are into.
+vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ get: () => ({ provider: 'claude', providerSessionId: 'f1b2c3d4-0000-4000-8000-000000000001' }) }) }) }) } }));
 vi.mock('@main/db/schema', () => ({ sessions: {} }));
+vi.mock('drizzle-orm', () => ({ eq: () => null }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../sessions/native-prompt-receipts', () => ({ keepNativePromptReceipts: () => {} }));
 vi.mock('../sessions/session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
@@ -68,12 +70,17 @@ it('converts a v1 journal to references into the record, checks it folds the sam
   await writeV1();
   const before = await read(request());
   const conversion = (await journal.journalConversion('S'))!;
-  expect(conversion).toMatchObject({ v1: join(dir(), 'S.jsonl'), base: join(dir(), 'S.v2base.jsonl') });
+  expect(conversion).toMatchObject({ v1: join(dir(), 'S.jsonl'), base: join(dir(), 'S.v2base.jsonl'), src: 0 });
+  // The record is named in the v2 file before anything refers to it.
+  expect((await readFile(join(dir(), 'S.v2.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as JournalV2Line).filter((line) => line.k === 'source'))
+    .toEqual([{ k: 'source', seq: 0, at: expect.any(Number), harness: 'claude', providerSessionId: PROVIDER_SESSION }]);
   await convertJournal(request(), conversion, { readBounds: new ReadBounds() });
   const base = (await readFile(conversion.base, 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as Extract<JournalV2Line, { k: 'turn' }>);
   // What the record holds is referred to; the turn no record holds stays whole.
   expect(base.some((line) => line.turn.items.some((element) => 'r' in element))).toBe(true);
   expect(base.at(-1)!.turn.items.every((element) => 'o' in element)).toBe(true);
+  // A turn that refers to the record names it; one kept whole names none (@@@journal-version).
+  for (const line of base) expect(line.src).toBe(line.turn.items.some((element) => 'r' in element) ? 0 : undefined);
   // The first turn's words are the record's: its line holds none of them.
   const said = before[0]!.items.flatMap((item) => (item.kind === 'message' && item.role === 'assistant') || item.kind === 'thinking' ? [item.text] : []);
   expect(said.length).toBeGreaterThan(0);

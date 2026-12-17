@@ -61,7 +61,6 @@ import { useOwnedAgentConversationEntry } from '../hooks/useOwnedAgentConversati
 import { OutboxHost } from '../hooks/useOutboxHost'
 import { SentMessageBodyHost } from '../components/chat/SentMessageBodyHost'
 import { NeedsYouHost } from '../components/needsYou/NeedsYouHost'
-import { AgentFailureSlotHost } from '../components/AgentTurnFailureBar'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { AgentShareHost } from '../components/AgentShareHost'
 import { AgentSettingsHost } from '../components/AgentSettingsHost'
@@ -80,7 +79,9 @@ import { usePendingRequestCount } from '../store/contactsContext'
 import { chatService } from '../lib/chat'
 import { createOptimisticDmChat, createOptimisticGroupChat } from '@gugu/core/shared/ui/chatModels'
 import { UI_EVENTS } from '../lib/uiEvents'
+import { showOnlyUnreadChats } from '../lib/sidebarChatsBridge'
 import { platform } from '../platform'
+import { machineShellIpc } from '../platform/desktopIpc'
 import { SessionModalHost } from '../components/SessionModalHost'
 import { useToast } from '../components/toastContext'
 import { askChat, askChatFile } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
@@ -91,6 +92,7 @@ import { draftWithPills } from '@gugu/session-shared/markdown'
 import { APP_COMPOSE_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_OPEN_WITH_EVENT, type AppComposeDetail, type AppOpenInChatDetail, type AppOpenWithDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { chatSlotKey } from '../lib/shellSlots'
 import { resourceChatIdOf } from '../session/shared/extensions/app-files-core'
+import { OPEN_AGENT_FILE_CHANNEL } from '../session/shared/lib/ipc/shell-port'
 import { getRendererAccessToken } from '../lib/sessionPublication'
 import { CameraPermissionSheet } from '../components/CameraPermissionSheet'
 import { useQrScan } from './mainLayout/useQrScan'
@@ -117,7 +119,6 @@ import { setComposerVerb } from '../lib/composerVerbBridge'
 import { useEmbeddedSessionPage } from './mainLayout/useEmbeddedSessionPage'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { useOpenSettingsSection } from './mainLayout/useOpenSettingsSection'
-import type { RequestsTab } from '@/lib/requestHistory'
 
 const openChatLog = rendererLogger('chat/open-dm')
 
@@ -359,8 +360,10 @@ function useShellLinkRoutes({
 
 function useShellNotificationsAndGroupCreation({
   mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry,
-  readChats, t,
+  readChats, t, selectTab,
 }: {
+  /** Shows a top-level tab on its root page. */
+  selectTab: (tab: SidebarTab) => void
   mobile: boolean
   openChatBlock: OpenChatBlock
   setActiveChatId: ShellChatStore['setActiveChatId']
@@ -384,8 +387,15 @@ function useShellNotificationsAndGroupCreation({
     window.addEventListener(UI_EVENTS.notificationClicked, handler)
     return () => window.removeEventListener(UI_EVENTS.notificationClicked, handler)
   }, [openNotification])
+  // Android's message card holding several conversations opens the unread list: the chat list, only its unread rows.
+  const openUnreadList = useCallback(() => {
+    selectTab('chats')
+    showOnlyUnreadChats()
+  }, [selectTab])
+  const openUnreadListRef = useRef(openUnreadList)
+  openUnreadListRef.current = openUnreadList
   // Keep the first native listener alive: the plugin delivers the retained cold-start tap only once.
-  useEffect(() => platform.subscribeNotificationClicks?.(({ chatId }) => openNotificationRef.current(chatId)), [])
+  useEffect(() => platform.subscribeNotificationClicks?.(({ chatId, unread }) => unread ? openUnreadListRef.current() : openNotificationRef.current(chatId)), [])
 
 
   // On phones the visible group handles the creation event in its own sheet.
@@ -514,13 +524,11 @@ function useShellContactChatHandlers({
     agentUserId: string,
     path: string,
   ): Promise<void> => {
-    const api = (window as unknown as {
-      electronAPI?: { invoke?: (channel: string, ...args: unknown[]) => Promise<unknown> }
-    }).electronAPI
-    if (!api?.invoke) throw new Error(t('shell.errors.taskBridgeUnavailable'))
+    const api = machineShellIpc()
+    if (!api) throw new Error(t('shell.errors.taskBridgeUnavailable'))
     // The session opens the one way; then its file there.
     if (!(await openLink({ kind: 'session', agentId: agentUserId }))) throw new Error(t('shell.errors.taskBridgeUnavailable'))
-    await api.invoke('sessionpage:open-agent-file', agentUserId, path)
+    await api.invoke(OPEN_AGENT_FILE_CHANNEL, agentUserId, path)
   }, [t])
   return { handleOpenProfileChat, handleReturnToGroup, contactsSwitchToChat, handleOpenGroupChat, contactsOpenGroupChat, slotOpenProfileChat, handleOpenSessionpageAgentFile }
 }
@@ -707,7 +715,7 @@ type ShellView = {
   phoneRootTab: SidebarTab
   watchParentTab: SidebarTab | null
   externalContact: { id: string } | undefined
-  openContactRequests: (tab: RequestsTab) => void
+  openContactRequests: () => void
   setPartnersPushed: SetState<boolean>
   handleSwitchToChat: SwitchToChat
   settingsSection: ActiveSection
@@ -1152,7 +1160,6 @@ function renderMainShell(view: ShellView) {
       {/* 摩擦单 F6: an install is consented to here, over whatever view is on screen. */}
       <AppConsentSheet />
       <NeedsYouHost onOpenContactRequests={openContactRequests} />
-      <AgentFailureSlotHost />
 
       {/* @@@822 frameless 自绘窗口控制(Windows/Linux 右上角 min/max/close);Mac/web 自渲染为 null。
           ⚠️ **必须挂在整棵壳的最后** —— Electron 把 Blink 收集到的 drag / no-drag 矩形按 **DOM 序**
@@ -1426,10 +1433,10 @@ function InnerLayout({
     setSettingsSection, mobile, setSettingsPane, setActiveTab, setSettingsModalOpen,
     shellTab, activeChatId, focusComposerForUserEntry,
   }), [setActiveTab, shellTab, activeChatId, focusComposerForUserEntry, mobile])
-  const openContactRequests = useCallback((tab: RequestsTab) => {
+  const openContactRequests = useCallback(() => {
     setExternalContact(undefined)
     shellTab.setChatFrom(null)
-    openScanRoute({ nav: 'new_requests', tab })
+    openScanRoute({ nav: 'new_requests' })
   }, [openScanRoute, shellTab])
   useTeamNavigation(useCallback((section) => {
     if (mobile && team.status === 'ready') openSettingsSection(section === 'usage' ? 'usage' : 'team')
@@ -1452,7 +1459,7 @@ function InnerLayout({
     }
   }, [mobile, activeTab])
 
-  useShellNotificationsAndGroupCreation({ mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, readChats, t })
+  useShellNotificationsAndGroupCreation({ mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, readChats, t, selectTab })
   useEffect(() => bindShellAppEvents({
     activeChatIdRef, focusComposerForUserEntry, openOwnedAgent, openChatTarget,
     readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper, t, toast, ownerId: () => user.id,

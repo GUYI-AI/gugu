@@ -1,9 +1,10 @@
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { cdp, page, userEvent } from 'vitest/browser'
 import { RunningBarSlot, RunningTokenBar, type RunningToken } from '@/components/RunningTokenBar'
 import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
+import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives'
 import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { i18n } from '@/i18n'
 import '@/i18n/registerAgentsCatalog'
@@ -13,12 +14,14 @@ import '@renderer/index.css'
 // Real token, flex row, dock, ResizeObserver and Base UI popover; avatar drawing and message fetching
 // do not own this geometry contract.
 vi.mock('@/components/Avatar', () => ({ Avatar: () => <span style={{ display: 'inline-block', width: 16, height: 16, flexShrink: 0 }} /> }))
-vi.mock('@/components/MessagePreviewCard', () => ({ MessagePreviewCard: () => null }))
+vi.mock('@/components/MessagePreviewCard', () => ({ MessagePreviewCard: () => <div data-testid="preview-body" tabIndex={-1} style={{ width: 300, height: 360 }} /> }))
 vi.mock('@/platform', () => ({ platform: { kind: 'web' } }))
 
 const VIEWPORT_HEIGHT = 800
 let root: Root | null = null
 let column: HTMLDivElement | null = null
+/** The phone shell's portal layer: on a phone every popup (the +N panel, a card) is portaled into it, side by side. */
+let layer: HTMLDivElement | undefined
 
 const tokens = (count: number, mine: (index: number) => boolean): RunningToken[] => Array.from({ length: count }, (_, index) => ({
   id: `agent-${index}`, name: `Agent ${index} with a long task name`, avatarUrl: null, avatarSeed: String(index),
@@ -28,17 +31,21 @@ const tokens = (count: number, mine: (index: number) => boolean): RunningToken[]
 const shown = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
   .filter(element => getComputedStyle(element).visibility !== 'hidden' && element.getBoundingClientRect().width > 0)
 const rowTops = () => new Set(shown('.rtb-bar > .rtb-tok, .rtb-bar > .rtb-more').map(element => Math.round(element.getBoundingClientRect().top)))
-const panel = () => document.querySelector<HTMLElement>('.rtb-ov')
+// The open panel. A closed one stays in the document while its exit animations run (how long depends on the machine:
+// past 300 ms on Linux headless Chromium, not on macOS), with data-open already gone: an open panel is one with data-open.
+const panel = () => document.querySelector<HTMLElement>('.rtb-ov[data-open]')
 const composer = () => column!.querySelector<HTMLElement>('[data-composer-geometry]')!
 
-async function mount(width: number, list: RunningToken[], onTokenClick = vi.fn()) {
+async function mount(width: number, list: RunningToken[], onTokenClick = vi.fn(), previewChatId: string | null = null) {
   column!.style.width = `${width}px`
   const render = (items: RunningToken[]) => root!.render(
-    <ChatBottomDock reserve={false} above={<RunningBarSlot>
-      <RunningTokenBar tokens={items} previewChatId={null} onTokenClick={onTokenClick} />
-    </RunningBarSlot>}>
-      <textarea data-composer-geometry="" style={{ display: 'block', width: '100%', height: 110, resize: 'none', boxSizing: 'border-box' }} />
-    </ChatBottomDock>,
+    <UiPortalContainerProvider value={layer}>
+      <ChatBottomDock reserve={false} above={<RunningBarSlot>
+        <RunningTokenBar tokens={items} previewChatId={previewChatId} onTokenClick={onTokenClick} />
+      </RunningBarSlot>}>
+        <textarea data-composer-geometry="" style={{ display: 'block', width: '100%', height: 110, resize: 'none', boxSizing: 'border-box' }} />
+      </ChatBottomDock>
+    </UiPortalContainerProvider>,
   )
   render([])
   await until('the dock and composer are laid out', () => composer()?.getBoundingClientRect().height === 110)
@@ -65,6 +72,8 @@ beforeEach(async () => {
 afterEach(() => {
   root?.unmount()
   column?.remove()
+  layer?.remove()
+  layer = undefined
   root = null
   column = null
 })
@@ -245,5 +254,107 @@ describe('running strip: one row, +N opens a grouped, capped, scrolling panel', 
       expect(unmounted).toBe(false)
       expect(panel()).toBe(popup)
     }
+  })
+
+  // Desktop: hovering +N opens the panel; clicking a pill in it picks that agent (an @, and the composer takes focus). The
+  // pick is done with the panel, even with the pointer still resting on it.
+  it('picking an agent in a hover-opened panel closes the panel', async () => {
+    const onTokenClick = vi.fn(() => composer().focus())
+    await mount(1200, tokens(60, () => false), onTokenClick)
+    await userEvent.hover(column!.querySelector<HTMLElement>('.rtb-more')!)
+    await until('the panel opens', () => (panel()?.getBoundingClientRect().height ?? 0) > 0)
+    await userEvent.click(panel()!.querySelector<HTMLElement>('[data-message-preview-trigger]')!)
+    expect(onTokenClick).toHaveBeenCalledTimes(1)
+    await until('the panel closes', () => panel() === null)
+  })
+})
+
+type Session = { send: (method: string, params: object) => Promise<unknown> }
+/** CDP takes top-page coordinates; map through every test frame's offset and scale. */
+function toPage(x: number, y: number) {
+  for (let current: Window = window; current.frameElement; current = current.parent) {
+    const frame = current.frameElement as HTMLElement, box = frame.getBoundingClientRect()
+    const scale = box.width / frame.offsetWidth
+    x = box.left + (frame.clientLeft + x) * scale
+    y = box.top + (frame.clientTop + y) * scale
+  }
+  return { x, y }
+}
+const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: { x: number; y: number }) =>
+  (cdp() as unknown as Session).send('Input.dispatchTouchEvent', { type, touchPoints: at ? [toPage(at.x, at.y)] : [] })
+const middle = (element: Element) => { const box = element.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } }
+const rest = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+async function press(element: Element, ms: number) {
+  await touch('touchStart', middle(element))
+  await rest(ms)
+  await touch('touchEnd')
+  await rest(300)
+}
+const openCard = () => document.querySelector<HTMLElement>('[data-row-hover-card="running-agent"]')
+
+// Phone: a long press opens a running agent's card; the card and the +N panel it came from stay until the reader dismisses
+// them. The presses are real touches (CDP), so the pointer events a lifting finger makes are the browser's own.
+describe("phone: a running agent's card from the +N panel", () => {
+  beforeEach(() => {
+    layer = document.createElement('div')
+    document.body.appendChild(layer)
+  })
+
+  async function openFromPanel() {
+    await page.viewport(390, VIEWPORT_HEIGHT)
+    window.dispatchEvent(new Event('resize'))
+    Object.assign(column!.style, { left: '0px' })
+    const list = tokens(6, () => true)
+    const { render } = await mount(390, list, vi.fn(), 'room')
+    await press(column!.querySelector('.rtb-more')!, 40)
+    await until('the panel opens', () => (panel()?.getBoundingClientRect().height ?? 0) > 0)
+    const pill = panel()!.querySelector<HTMLElement>('[data-message-preview-trigger]')!
+    await press(pill, 700)
+    await until('the long press opens the card', () => openCard() !== null)
+    return { list, render, pill, popup: panel()! }
+  }
+
+  // A finger lifting off the card is a pointerout with nowhere to go: that is not the pointer leaving the card. The finger
+  // scrolls the card (a tap on it would open the agent's session).
+  it('a touch on the card itself leaves the card open when the finger lifts', async () => {
+    const { pill } = await openFromPanel()
+    const key = openCard()!.getAttribute('data-row-hover-key')
+    const from = middle(openCard()!.querySelector('[data-testid="preview-body"]')!)
+    await touch('touchStart', from)
+    for (const dy of [20, 40, 60, 80, 100, 120]) await touch('touchMove', { x: from.x, y: from.y - dy })
+    await touch('touchEnd')
+    await rest(300)
+    expect(openCard()?.getAttribute('data-row-hover-key')).toBe(key)
+    expect(pill.isConnected).toBe(true)
+  })
+
+  // Android focuses what a finger holds, and the card opens over the held pill: the long press moves focus from +N (focused
+  // by the tap that opened the panel) into the card. The card is portaled beside the panel, not inside it, but it is one of
+  // the panel's agents being read: the panel stays.
+  it('the panel stays when the long press moves focus from +N into its card', async () => {
+    const { popup } = await openFromPanel()
+    column!.querySelector<HTMLElement>('.rtb-more')!.focus()
+    openCard()!.querySelector<HTMLElement>('[data-testid="preview-body"]')!.focus()
+    await rest(300)
+    expect(panel()).toBe(popup)
+    expect(openCard()).not.toBeNull()
+  })
+
+  // The running list reorders while a card is read: the agent held in the panel can move up into the bar. Its panel pill
+  // unmounts and takes its card along, but the panel was opened by a tap and stays until the reader dismisses it.
+  it('the panel stays when the agent whose card is open moves from +N into the bar', async () => {
+    const { list, render, pill, popup } = await openFromPanel()
+    const id = pill.getAttribute('data-message-preview-trigger')
+    const held = list.find(token => token.id === id)!
+    // A touch leaves :hover on whatever it last touched, where an Android finger's next press moves it; the mouse is parked
+    // out of the way so no stale hover from the earlier presses stands in for a pointer over the panel.
+    await (cdp() as unknown as Session).send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })
+    await rest(100)
+    expect(panel()).toBe(popup)
+    expect(openCard()).not.toBeNull()
+    flushSync(() => render([held, ...list.filter(token => token !== held)]))
+    await rest(300)
+    expect(pill.isConnected).toBe(false)
+    expect(panel()).toBe(popup)
   })
 })

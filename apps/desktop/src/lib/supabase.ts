@@ -190,20 +190,3 @@ export async function getCurrentAuthUserId(): Promise<string> {
   if (!userId) throw new Error('Not authenticated')
   return userId
 }
-
-// #2115 — 失败条「重试」：把终态 error 的 agent.deliver 命令 CAS 回 pending（清 error/认领/完成痕迹），
-// 设备重新认领、全链路（listen-mode 门/投递 claim/bootstrap）原样重走 = 真重投递，非假按钮。
-// ⚠️ 这是一次 UPDATE:`command_created` 广播只挂在 INSERT 上(#5906)⇒ **调用方**必须在成功后
-//    `platform.notifyDeviceCommandsChanged?.()`,否则这条行要等下一个对账节拍才被取走。
-// CAS 语义：status 条件不满足（命令已被别处改走）→ 返回 false，调用方
-// 放弃本次重试，不盲改。owner RLS 允许更新这些列（migration 030，与 #2145 同一权限面）。
-export async function requeueErroredDeviceCommand(commandId: string): Promise<boolean> {
-  const { data, error } = await identityDb
-    .from('gugu_device_commands')
-    .update({ status: 'pending', error: null, claimed_at: null, claimed_by: null, claim_token: null, completed_at: null })
-    .eq('id', commandId)
-    .eq('status', 'error')
-    .select('id')
-  if (error) throw new Error(error.message)
-  return (data ?? []).length > 0
-}

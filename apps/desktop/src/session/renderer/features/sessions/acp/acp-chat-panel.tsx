@@ -32,6 +32,7 @@ import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown';
 import { createPortal } from 'react-dom';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
+import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
 // TODO(conversations-extraction): Inject task editor/file-opening behavior into ACP chat.
@@ -616,6 +617,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const messageEditPending = store?.reverting ?? false;
   // The agent speaking in this transcript is this task; its name is the task's one name.
   const conversationAgentName = sessionStore?.data.title ?? null;
+  const conversationAgentUserId = store ? sessionAgentBindings.bindingFor(store.sessionId)?.agentUserId ?? null : null;
   const canForkSession = !!store && agentForksOn(agents?.find(agent => agent.id === providerId)?.capabilities, 'acp');
   const quotes = useSessionMessageQuotes(store, editorApiRef, {
     canEdit: (itemId) => (store?.isRejectedInput(itemId) ?? false) || (historyActionsEnabled && (store?.canRevertMessage(itemId) ?? false)),
@@ -638,6 +640,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       flashMessageId: sourceMessage.flashMessageId,
       conversationAgentName: () => conversationAgentName,
       conversationAgentSession: () => store?.sessionId ?? null,
+      conversationAgentUserId: () => conversationAgentUserId,
       // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
       conversationClock: () => hostNow(store ? machineRegistry.machineOf(store.runtimeSessionId) : null),
       readConversationFile: readSessionFile,
@@ -795,7 +798,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       },
       });
     },
-    [store, feedback, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink, machine]
+    [store, feedback, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, conversationAgentUserId, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink, machine]
   );
 
   // A freshly-created task can publish its tab before the resource manager has finished attaching

@@ -25,7 +25,7 @@ export interface AttachmentMeta {
 export type AttachmentSource =
   | { kind: 'url'; url: string }
   | { kind: 'item'; itemId: string }
-  | { kind: 'message'; messageId: string }
+  | { kind: 'message'; messageId: string; as?: string }
   | { kind: 'attachment'; attachmentId: string }
   | { kind: 'session-file'; sessionId: string | null; path: string; sha256: string }
   | { kind: 'gone' }
@@ -54,6 +54,7 @@ interface MessageFileRef {
   file_blob_id?: string | null
   session_file?: { path: string; sha256: string; session_id?: string | null } | null
   local_send_state?: 'sending' | 'failed' | null
+  read_as?: string | null
   file_metadata?: FileMetadata | null
   image_dimensions?: { width: number; height: number }
 }
@@ -137,15 +138,18 @@ export function parseAttachmentContent(content: string | null, ref?: MessageFile
   }
 }
 
+/** Who reads the file: the agent a task timeline names for its own send (`read_as`), else the signed-in person. */
+const readAs = (ref: MessageFileRef): { as?: string } => ref.read_as ? { as: ref.read_as } : {}
+
 function attachmentSource(url: string | undefined, ref?: MessageFileRef | null): AttachmentSource | null {
   if (url !== undefined) {
     if (!url) return null
     // A row this device has not delivered yet (sending, or failed with its file still here) reads its own preview.
     const local = ref?.local_send_state === 'sending' || ref?.local_send_state === 'failed'
-    return ref?.id && !(local && url.startsWith('blob:')) ? { kind: 'message', messageId: ref.id } : { kind: 'url', url }
+    return ref?.id && !(local && url.startsWith('blob:')) ? { kind: 'message', messageId: ref.id, ...readAs(ref) } : { kind: 'url', url }
   }
   if (ref?.file_item_id) return { kind: 'item', itemId: ref.file_item_id }
-  if (ref?.file_blob_id && ref.id) return { kind: 'message', messageId: ref.id }
+  if (ref?.file_blob_id && ref.id) return { kind: 'message', messageId: ref.id, ...readAs(ref) }
   if (ref?.session_file) {
     const { session_id, path, sha256 } = ref.session_file
     return { kind: 'session-file', sessionId: session_id ?? null, path, sha256 }

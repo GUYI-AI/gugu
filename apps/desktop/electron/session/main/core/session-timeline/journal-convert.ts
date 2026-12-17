@@ -3,7 +3,7 @@ import { closeSync, fsyncSync, openSync, writeSync } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import { basename, join } from 'node:path';
-import { encodeJournalTurn, readJournalPrefix, readRecordImage, TIMELINE_SEGMENT_TURNS, type JournalV2Line, type ReadBounds, type TurnFold } from '@gugu/session-core/session-record';
+import { encodeJournalTurn, readJournalPrefix, readRecordImage, TIMELINE_SEGMENT_TURNS, turnLine, type ReadBounds, type TurnFold } from '@gugu/session-core/session-record';
 import type { ToolImage, ToolImageRef, TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
 import { openFold, type FoldRequest, type Receipts } from './fold';
 
@@ -28,6 +28,8 @@ export type Conversion = {
   base: string;
   /** The conversion's own directory, for the folds' checkpoints and stores: made anew, removed by the host after. */
   work: string;
+  /** The `source` line of the record the fold reads references from; null: none is known, every turn is kept whole. */
+  src: number | null;
 };
 
 export type ConversionVerdict = { same: true } | { same: false; where: string };
@@ -73,10 +75,8 @@ export async function convertJournal(request: FoldRequest, conversion: Conversio
       const line = v1Line(text);
       if (!line) return;
       const refs = missing.get(starts[index]!);
-      const v2: JournalV2Line = {
-        k: 'turn', key: line.id, at: line.at, ...(line.recorded ? { recorded: true as const } : {}),
-        turn: encodeJournalTurn(line.turn, line.recorded && refs !== undefined, new Set([...refs ?? [], ...compactionsOf(line.turn.items)])),
-      };
+      const src = line.recorded && refs !== undefined ? conversion.src : null;
+      const v2 = turnLine(line.id, line.at, encodeJournalTurn(line.turn, src !== null, new Set([...refs ?? [], ...compactionsOf(line.turn.items)])), src);
       writeSync(output, `${JSON.stringify(v2)}\n`);
     }));
     fsyncSync(output);

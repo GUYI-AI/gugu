@@ -1192,6 +1192,12 @@ input {
 /* The search panel's loading line: a short bar crossing under its filter row. */
 @keyframes gs-scan { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 
+/* A starred hit's star (global-search.tsx @@@search-star-held): the bubble star's 14px glyph and colour, over the row's trailing
+   slot at the second line's centre; hollow and muted once unstarred there. Above .gg-ghost's rest and hover colours. */
+.gg-search-star.gg-ghost { --icon-sm: 14px; position: absolute; right: 1px; bottom: calc(var(--row-pad) + var(--lh-body) / 2 - 14px); }
+.gg-search-star.gg-ghost, .gg-search-star.gg-ghost:hover { color: var(--message-star-fg); }
+.gg-search-star.gg-ghost:not([data-starred]), .gg-search-star.gg-ghost:not([data-starred]):hover { color: var(--muted-fg); }
+
 @keyframes spin {
   to { transform: rotate(360deg); }
 }

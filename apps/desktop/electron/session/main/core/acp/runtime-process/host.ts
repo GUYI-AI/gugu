@@ -855,12 +855,10 @@ export async function persistSessionMcpServers(
 
 export async function persistReturnedProviderSessionId(sessionId: string, providerSessionId: string): Promise<void> {
   const result = await setProviderSessionId(sessionId, providerSessionId);
+  // Unwritten, the session would run on while it is read without its agent's record, and the next start would open a
+  // new agent session instead of resuming this one: the start fails, as a terminal session's does (`local-session.ts`).
   if (!result.success) {
-    log.warn('ACP runtime failed to persist returned session id', {
-      sessionId,
-      error: result.error,
-    });
-    return;
+    throw new Error(`ACP session ${sessionId} started, but its agent's session id ${providerSessionId} could not be written: ${result.error.type}`);
   }
   // 起来了 ⇒「引擎那边没有这条」不再成立(#7223:没聊过的常驻 agent 被同一个引擎新开了)。
   if (await clearProviderSessionMissing(sessionId, providerSessionId)) {

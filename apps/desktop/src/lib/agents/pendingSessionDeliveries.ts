@@ -1,7 +1,6 @@
 import { pendingPromptLanded, type PendingPrompt } from '@session-chat/state/pending-prompt'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { lifeHoldIsFailure, waitingMessage, type LifeView } from '@/session/shared/core/sessions/session-life'
-import { sessionInputBaseline } from '../pendingSessionInput'
 import { messageForUser } from '../userFacingError'
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 
@@ -50,7 +49,6 @@ export function projectSessionPendingDeliveries(previous: readonly PendingPrompt
   // A row that waits in the queue is drawn there, whatever this projection drew before (a stop held it after it went).
   const waiting = new Set(view.pending.items.filter(row => !rows.includes(row)).map(row => row.messageId))
   const ids = new Set([...previous.map(input => input.id), ...rows.map(row => row.messageId)].filter(id => !waiting.has(id)))
-  const tail = turns.at(-1)
   return [...ids].flatMap(id => {
     const prior = previous.find(input => input.id === id)
     const row = rows.find(input => input.messageId === id)
@@ -58,7 +56,7 @@ export function projectSessionPendingDeliveries(previous: readonly PendingPrompt
     // has the message, so there is no frame without it; a failed or unknown one has nothing to wait for.
     if (!row && (!prior || prior.delivery?.state === 'unknown' || prior.delivery?.state === 'failed')) return []
     const input: PendingPrompt = prior ?? { id, text: row!.text, sentAt: row!.sentAt, received: readDeliveryEnvelope(row!.text) !== null,
-      hostSequence: row!.seq, baselineMessageIds: sessionInputBaseline(turns).baseline, afterTurnId: tail?.id, held: true,
+      hostSequence: row!.seq, held: true,
       ...(row!.annotations?.length ? { annotations: row!.annotations } : {}) }
     const delivery = deliveryReceipt(row, view)
     // Taken by the agent and on the timeline: nothing is left to say of it.

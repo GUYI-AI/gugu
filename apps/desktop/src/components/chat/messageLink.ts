@@ -25,9 +25,12 @@ export type LinkFilePlace = {
  * working copy. A row past its bound could only fail, so it is not offered. A path that cannot be read keeps the words it
  * was written with. Attachment card and link menu alike.
  */
-/** Holds this computer's home folder while messages show, so the first menu on a local file already knows it. */
-export function useLinkHome(): void {
-  useReplica(homeDirectory, platform.kind === 'electron' ? [] : null)
+/**
+ * Holds this computer's home folder while messages show, so the first menu on a local file already knows it. Says
+ * whether it is read: what is drawn from `placedFile` (a card's button) is drawn again when it is.
+ */
+export function useLinkHome(): boolean {
+  return useReplica(homeDirectory, platform.kind === 'electron' ? [] : null).state === 'value'
 }
 
 export function placedFile(place: LinkFilePlace | null, named: string): { path: string; reveal: boolean; openWithApp: boolean } {

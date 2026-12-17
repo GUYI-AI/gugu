@@ -16,13 +16,12 @@ import { SessionRecordNotFoundError, type SessionRecordSourceOptions } from './s
  * turns hold gugu's own items whole and refer to the agent's transcript for the rest; it goes on from the session's v1
  * file, `<root>/<session id>.jsonl`, which held one whole turn per line, as drawn: `{ id, at, turn }`, or from that
  * file converted to v2 lines (`<root>/<session id>.v2base.jsonl`, named by its `base` line).
- * `providerSessionId` is gugu's session id. `recorded`: a turn the agent's record holds too, kept for how it ended when
- * only the runtime knows that.
+ * `providerSessionId` is gugu's session id. A turn's `src`: the record its references are into (`journal-v2.ts`).
  *
  * It is read like any record (the same tail reader); its turns come already folded (`RecordEntry.committed`), and the
  * timeline places them among the record's turns by when they started (`foldJournal`).
  */
-export type JournalLine = { id: string; at: number; turn: TranscriptTurn; recorded?: true };
+export type JournalLine = { id: string; at: number; turn: TranscriptTurn };
 
 export function createGuguJournalSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions): SessionRecordSource {
   return createJsonlTailSource<null>(locator, options, {
@@ -42,7 +41,7 @@ export function createGuguJournalSource(locator: SessionRecordLocator, options?:
 
 function decodeV1(line: Record<string, unknown>): RecordEntry[] | null {
   if (typeof line.id !== 'string' || typeof line.at !== 'number' || !line.turn || typeof line.turn !== 'object') return null;
-  return committedEntry(line.id, line.at, line.turn as TranscriptTurn, line.recorded === true);
+  return committedEntry(line.id, line.at, line.turn as TranscriptTurn);
 }
 
 function decodeV2(line: JournalV2Line): RecordEntry[] | null {
@@ -50,7 +49,7 @@ function decodeV2(line: JournalV2Line): RecordEntry[] | null {
     case 'turn': {
       if (typeof line.key !== 'string' || typeof line.at !== 'number' || !line.turn || !Array.isArray(line.turn.items)) return null;
       const turn = decodeJournalTurn(line.turn);
-      return turn ? committedEntry(line.key, line.at, turn, line.recorded === true) : null;
+      return turn ? committedEntry(line.key, line.at, turn, line.src) : null;
     }
     case 'revert':
       if (typeof line.anchor !== 'string' || typeof line.at !== 'number') return null;
@@ -64,7 +63,7 @@ function decodeV2(line: JournalV2Line): RecordEntry[] | null {
   }
 }
 
-function committedEntry(id: string, at: number, turn: TranscriptTurn, recorded: boolean): RecordEntry[] | null {
+function committedEntry(id: string, at: number, turn: TranscriptTurn, src?: number): RecordEntry[] | null {
   // A notice the host no longer writes is dropped here (RETIRED_SESSION_NOTICE_CODES); a turn that held only such notices is gone.
   const items = withoutRetiredNotices(turn.items ?? []);
   if (items !== turn.items && items.length === 0) return null;
@@ -72,7 +71,7 @@ function committedEntry(id: string, at: number, turn: TranscriptTurn, recorded: 
   // turn, its settled copy and an owner notification sent from it all name it so. Only a counted id restarts with
   // the runtime, so an unnamed turn goes by its line id (`<id>@<start>`).
   const named = turn.referenceId !== undefined ? turn.id : id;
-  return [{ key: `gugu:${id}`, at, committed: { ...turn, items: [...items], id: named }, ...(recorded ? { recorded: true as const } : {}) }];
+  return [{ key: `gugu:${id}`, at, committed: { ...turn, items: [...items], id: named }, ...(src !== undefined ? { src } : {}) }];
 }
 
 /** The lines of a journal file's first `size` bytes, each with where it starts there, read as the source reads its prefix. */

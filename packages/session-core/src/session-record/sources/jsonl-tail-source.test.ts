@@ -62,7 +62,7 @@ describe('shared JSONL record source', () => {
     const { file, locator, order, events, format, keep } = await fixture();
     const ready = Promise.withResolvers<void>();
     let written = false;
-    const driver = new CodexRecordEvents(locator, vi.fn());
+    const driver = new CodexRecordEvents(locator, vi.fn(), vi.fn());
     vi.spyOn(driver, 'ready').mockReturnValue(ready.promise);
     const includeFile = vi.spyOn(driver, 'includeFile').mockResolvedValue(undefined);
     const activate = vi.spyOn(driver, 'activate').mockImplementation(() => {});
@@ -116,7 +116,7 @@ describe('shared JSONL record source', () => {
     const prefixLine = '{"id":"parent"}\n';
     await writeFile(prefix, prefixLine + '{"id":"past-fork"}\n');
     await writeFile(file, '{"id":"child"}\n');
-    const watch = vi.fn(() => new CodexRecordEvents(locator, vi.fn()));
+    const watch = vi.fn(() => new CodexRecordEvents(locator, vi.fn(), vi.fn()));
     const source = keep(createJsonlTailSource(locator, { readMode: 'snapshot' }, {
       ...format, watch,
       prefixes: async () => [{ path: prefix, endByteOffset: Buffer.byteLength(prefixLine) }],

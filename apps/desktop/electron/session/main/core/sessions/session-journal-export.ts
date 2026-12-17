@@ -12,7 +12,7 @@ const DONE = 'session-journal-export.done';
 /**
  * The history that only the old turn table (`session_turns`) holds goes into each session's journal: every turn of a
  * session whose agent keeps no record gugu reads, every owner notification, and a recorded session's turns that ended
- * in an error only the runtime saw (kept as `recorded`, for their outcome, as `journalCommittedTurn` keeps them now).
+ * in an error only the runtime saw (kept for their outcome, as `journalCommittedTurn` keeps them now).
  * Each goes in as a line of its own, kept whole: no runtime drew it in this run, so there is nothing to fill in what its
  * record turns out not to hold. Runs before the database migrates, since a migration drops that table; once it is gone
  * there is nothing to do. A crash halfway runs it again next start: a line written again for a turn replaces the one
@@ -35,7 +35,7 @@ export async function exportStoredTurnsToJournals(sqlite: Database.Database, use
         const turn = JSON.parse(row.data) as TranscriptTurn;
         const recorded = !row.turnId.startsWith('owner-notify:') && sessionRecordHarnessForProvider(row.provider) !== null;
         if (recorded && turn.outcome?.kind !== 'error') continue;
-        lines.push({ id: `${row.turnId}@${turn.startedAt ?? 0}`, at: turn.startedAt ?? 0, turn, ...(recorded ? { recorded: true as const } : {}) });
+        lines.push({ id: `${row.turnId}@${turn.startedAt ?? 0}`, at: turn.startedAt ?? 0, turn });
       }
       if (lines.length === 0) continue;
       await appendJournalLines(sessionId, lines);

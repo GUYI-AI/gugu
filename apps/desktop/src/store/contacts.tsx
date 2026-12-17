@@ -4,7 +4,7 @@ import { rendererLogger } from '../lib/log'
 import { contactsService } from '../lib/contacts'
 import { contactGroupChatsOf } from '../lib/contactGroupChats'
 import { contactOf, projectContact } from './sharedGroupAgents'
-import { contactAliases, contactGroups, contactRequests, decidedRequests, friendIds, friends, groupJoinRequests, placeContactGroup, refreshStrictly } from '../lib/contactsReplicas'
+import { contactAliases, contactGroups, contactRequests, friendIds, friends, groupJoinRequests, placeContactGroup, refreshStrictly } from '../lib/contactsReplicas'
 import { ownedAgents, placeOwnedAgents, tell } from '../lib/ownedAgents'
 import { useReplica, useReplicaFetching, type Reading } from '../lib/replica'
 import { useAuth } from './auth'
@@ -54,7 +54,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const ownedReading = useReplica(ownedAgents, userId ? [] : null, HELD)
   const aliasesReading = useReplica(contactAliases, userId ? [] : null, HELD)
   const groupsReading = useReplica(contactGroups, userId ? [] : null, HELD)
-  const decidedReading = useReplica(decidedRequests, userId ? [] : null, HELD)
   const requestsReading = useReplica(contactRequests, userId ? [] : null)
   // 「我在哪些群」只有一份:会话投影(chat store 的 chats)。从前这里另拉一张整表(探针 + 全部成员 + 分块 chats + 共享 agent),
   // 每来一条消息、每次已读都重拉一遍。
@@ -79,47 +78,45 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const contactsStatus: ContactsLoadStatus = !userId ? 'idle' : statusOf([friendsReading, ownedReading, aliasesReading])
   // #2118 投影读失败 = error(旧行照常画,空着不冒充「没有群」);冷启还没有一行 = loading。
   const groupChatsStatus: ContactsLoadStatus = !userId ? 'idle' : chatsLoadFailed ? 'error' : loadingChats && groupChats.length === 0 ? 'loading' : 'ready'
-  const requestsStatus: ContactsLoadStatus = !userId ? 'idle' : statusOf([requestsReading, decidedReading])
-  const requestsError = failureOf(requestsReading) ?? failureOf(decidedReading)
+  const requestsStatus: ContactsLoadStatus = !userId ? 'idle' : statusOf([requestsReading])
+  const requestsError = failureOf(requestsReading)
   const groupJoinRequestsError = failureOf(joinRequestsReading)
   const friendRows = friendsReading.state === 'value' ? friendsReading.value : null,
     ownedRows = ownedReading.state === 'value' ? ownedReading.value : null,
     aliases = aliasesReading.state === 'value' ? aliasesReading.value : null,
     groups = groupsReading.state === 'value' ? groupsReading.value : NO_GROUPS,
     pendingRequests = requestsReading.state === 'value' ? requestsReading.value.pending : NO_REQUESTS,
-    answeredRequests = decidedReading.state === 'value' ? decidedReading.value : NO_REQUESTS,
+    answeredRequests = requestsReading.state === 'value' ? requestsReading.value.decided : NO_REQUESTS,
     groupInvitations = requestsReading.state === 'value' ? requestsReading.value.invitations : NO_INVITATIONS,
     managedJoinRequests = joinRequestsReading.state === 'value' ? joinRequestsReading.value : NO_JOIN_REQUESTS
 
   // The bell lists what 「新的请求」 holds for me to decide (lib/notification-center.ts): received friend requests, group
-  // invitations, join requests to groups I manage. One list from the readings that wait for an answer: while one of them is
-  // unknown or failed the bell shows none of them (null keeps their read marks). An account that manages no group has no
-  // join requests. Decided friend requests are only held (read where the contacts are shown, #1020): their outcomes join
-  // the history when they are here, and the bell never reads them.
+  // invitations, join requests to groups I manage, and the outcomes of those already answered. One list from the same
+  // readings the page draws: while one of them is unknown or failed the bell shows none of them (null keeps their read
+  // marks). An account that manages no group has no join requests.
   useEffect(() => {
     if (!userId) return
     const valid = <T,>(reading: Reading<T>) => reading.state === 'value' && !reading.error ? reading.value : null
-    const requests = valid(requestsReading), decided = valid(decidedReading) ?? NO_REQUESTS
+    const requests = valid(requestsReading)
     const joins = managedGroupKey ? valid(joinRequestsReading) : NO_JOIN_REQUESTS
     if (!requests || !joins) { setRequestNotifications(userId, null); return }
     const groupAliases = new Map(groupChats.map(group => [group.id, group.alias]))
-    const received = [...requests.pending, ...decided].filter(request => request.sender_id !== userId)
+    const received = [...requests.pending, ...requests.decided].filter(request => request.sender_id !== userId)
     setRequestNotifications(userId, [
       ...received.map(request => receivedFriendRequestNotification(request, id => identitiesById[id], requestCopy)),
       ...requests.invitations.map(invitation => groupInvitationNotification(invitation, groupAliases.get(invitation.chat_id), requestCopy)),
       ...joins.map(row => managedJoinNotification(row, id => identitiesById[id]?.display_name, groupAliases.get(row.chat_id), requestCopy)),
     ])
-  }, [userId, requestsReading, decidedReading, joinRequestsReading, managedGroupKey, identitiesById, groupChats, requestCopy])
+  }, [userId, requestsReading, joinRequestsReading, managedGroupKey, identitiesById, groupChats, requestCopy])
 
   const loadFriends = useCallback(async () => { await Promise.all([friendIds.refresh(), friends.refresh()]) }, [])
   const loadContacts = useCallback(async () => { await Promise.all([loadFriends(), ownedAgents.refresh(), contactAliases.refresh()]) }, [loadFriends])
   const loadGroups = useCallback(() => contactGroups.refresh(), [])
-  const loadPending = useCallback(() => contactRequests.refresh(), [])
-  const loadRequests = useCallback(async () => { await Promise.all([loadPending(), decidedRequests.refresh()]) }, [loadPending])
+  const loadRequests = useCallback(() => contactRequests.refresh(), [])
   const loadGroupJoinRequests = useCallback(() => groupJoinRequests.refresh(), [])
   const refreshAllRequests = useCallback(async () => {
-    await Promise.all([loadPending(), loadGroupJoinRequests()])
-  }, [loadGroupJoinRequests, loadPending])
+    await Promise.all([loadRequests(), loadGroupJoinRequests()])
+  }, [loadGroupJoinRequests, loadRequests])
 
   /** One person's row, read now. */
   const readPerson = useCallback(async (id: string) => readPeopleInto(await getImRepository(), [id]), [getImRepository])
@@ -138,7 +135,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     type Read = 'friends' | 'requests'
     const readOnce = (reads: ReadonlySet<Read>) => Promise.all([...reads].flatMap((read) => read === 'friends'
       ? [refreshStrictly(friendIds), refreshStrictly(friends)]
-      : [refreshStrictly(contactRequests), refreshStrictly(decidedRequests), refreshStrictly(groupJoinRequests, managedGroupKeyRef.current)])).then(() => undefined)
+      : [refreshStrictly(contactRequests), refreshStrictly(groupJoinRequests, managedGroupKeyRef.current)])).then(() => undefined)
     const handleChanges = (operations: readonly AccountRevisionOperation[]) => {
       const reads = new Set<Read>()
       const aliases = new Map<string, string | null>()
@@ -178,9 +175,9 @@ export function ContactsProvider({ children, active = true }: { children: React.
     async (targetUserId: string, message?: string | null) => {
       if (!userId) return
       await contactsService.sendRequest(userId, targetUserId, message)
-      await loadPending()
+      await loadRequests()
     },
-    [userId, loadPending],
+    [userId, loadRequests],
   )
 
   const acceptRequest = useCallback(

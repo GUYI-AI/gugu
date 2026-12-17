@@ -268,7 +268,7 @@ export const DEVICE_COMMAND_DRAIN_RETRY_INTERVAL_MS = 2_000
 /**
  * 对账节拍:事件之外**唯一**周期性的一轮 tick。它做天然周期的事(孤儿恢复闸、activity 对账闸、订阅自检与重订),
  * 并且取一次命令 —— 事件是提示,pending 队列才是真值:`realtime.send` 把自己的失败吞成 WARNING(INSERT 成功、
- * 广播静默丢失),而把行放回 pending 的几条 UPDATE(失败条的重试、别处的孤儿恢复)根本不发广播。
+ * 广播静默丢失),而把行放回 pending 的 UPDATE(孤儿恢复)根本不发广播。
  * 对账取到「没有任何事件通知过」的行时宿主响亮告警,所以它同时是丢失率的仪器,❌ 不是一个安静的兜底。
  */
 export const DEVICE_SUPERVISE_INTERVAL_MS = 30_000
@@ -1090,7 +1090,7 @@ export async function runDeviceRuntimeTick(
           )
           return
         }
-        // The failure's surfaces read the command row (reply_notice + reason + error, `deviceCommands`).
+        // The command row keeps the failure (reason + error, `deviceCommands`).
         log.error(
           { commandId: command.id, agentUserId, chatId, saidInChat: isSaidInChat(failure), err: error, ...(cause ? { cause } : {}) },
           'agent.deliver failed terminally',
