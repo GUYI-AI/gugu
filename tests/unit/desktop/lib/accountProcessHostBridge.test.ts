@@ -71,6 +71,36 @@ function devicePipes() {
   return { opened, pipes, openPipe }
 }
 
+type Home = { accountId: string; deviceId: string | null; down: boolean } | null
+/** The page's sign-in (undefined while it restores a saved one) and the window's home, as the bridge reads them. */
+function pageAndHome(initialPage: string | null | undefined, initialHome: Home) {
+  let page = initialPage
+  let home = initialHome
+  const listeners = new Set<() => void>()
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  }
+  const notify = () => { for (const listener of [...listeners]) listener() }
+  return {
+    page: { account: () => page, subscribe },
+    home: {
+      home: () => home,
+      subscribe,
+      // The window's home as the bridge before this change read it (main had answered).
+      deviceId: () => home?.deviceId ?? null,
+      accountId: () => home?.accountId ?? null,
+      comingUp: () => home !== null && home.deviceId === null && !home.down,
+    },
+    setPage(next: string | null) { page = next; notify() },
+    setHome(next: Home) { home = next; notify() },
+  }
+}
+
+function bridgeWith(both: ReturnType<typeof pageAndHome>, openPipe: (deviceId: string) => SessionHostPipeOpener) {
+  return createAccountProcessHostBridge({ window: windowBridge(), home: both.home, signedIn: both.page, openPipe, messages: () => ({}), deliverPortToPage: () => undefined } as Parameters<typeof createAccountProcessHostBridge>[0])
+}
+
 function bridgeOf(home: AccountProcessHomeSource, window: SessionHostBridge, openPipe: (deviceId: string) => SessionHostPipeOpener) {
   return createAccountProcessHostBridge({ window, home, openPipe, messages: () => ({}), deliverPortToPage: () => undefined })
 }
@@ -160,6 +190,51 @@ describe('account process host bridge', () => {
       }
     } finally {
       vi.unstubAllGlobals()
+    }
+  })
+
+  // The page holds the sign-in and tells the window after it shows itself signed in (renderer-is-auth-server): until
+  // the window has heard, its home says nothing of the account. ① A start with a saved sign-in: the page is still
+  // restoring it when the first reads go out. ② A sign-in on the page: the window still says signed out. Both wait for
+  // the account's process; only the page signing out, or the window saying the account's process will not serve, fails them.
+  it('holds what the page asks on a start with a saved sign-in until the window hears of it and its process serves', async () => {
+    const both = pageAndHome(undefined, null)
+    const { openPipe, opened } = devicePipes()
+    const { bridge, client } = bridgeWith(both, openPipe)
+    try {
+      const early = bridge.invoke('tasks.list')
+      const settled = vi.fn()
+      early.then(settled, settled)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      both.setPage('acct-a')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(settled).not.toHaveBeenCalled()
+      both.setHome({ accountId: 'acct-a', deviceId: null, down: false })
+      both.setHome({ accountId: 'acct-a', deviceId: 'device-a', down: false })
+      await expect(early).resolves.toBe('device-a:tasks.list')
+      expect(opened).toEqual(['device-a'])
+    } finally {
+      client.close()
+    }
+  })
+
+  it('holds what the page asks right after it signs in, while the window still says signed out', async () => {
+    const both = pageAndHome(null, null)
+    const { openPipe, opened } = devicePipes()
+    const { bridge, client } = bridgeWith(both, openPipe)
+    try {
+      await expect(bridge.invoke('tasks.list')).rejects.toMatchObject({ code: 'unreachable' })
+      both.setPage('acct-a')
+      const early = bridge.invoke('tasks.list')
+      const settled = vi.fn()
+      early.then(settled, settled)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(settled).not.toHaveBeenCalled()
+      both.setHome({ accountId: 'acct-a', deviceId: 'device-a', down: false })
+      await expect(early).resolves.toBe('device-a:tasks.list')
+      expect(opened).toEqual(['device-a'])
+    } finally {
+      client.close()
     }
   })
 
