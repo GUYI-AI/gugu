@@ -9,7 +9,7 @@ The screenshots use a fixed response in the real composer. Start with “Let’s
 
 ## Stop and recovery
 
-Warm up Chromium with the desktop caret test. Set `VITE_VOICE_TIMING=1` for the composer browser tests to log the elapsed time from pressing Stop until the preview is editable and Send is enabled. Hold the final response until both conditions are met. Exercise ordinary completion, missing words and a disconnected socket. Verify that user edits and sent messages survive a late response.
+Warm up Chromium with the desktop caret test. The composer browser tests record `voice-stop-to-editable/<layout>/<action>` in the browser’s Performance timeline. Each measurement starts when Stop is pressed and ends when the preview is editable and Send is enabled. The tests withhold the final response until both conditions are met. They cover ordinary completion, missing words and a disconnected socket, and verify that late responses preserve user edits and sent messages.
 
 The music check uses [librosa example recordings](https://librosa.org/doc/latest/recordings.html). Append 60 seconds of instrumental audio to 10 seconds of speech, looping short recordings. Use the waltz, ragtime, Brahms, Nutcracker, Vibe Ace, Choice, both Drese performances and solo trumpet. Replay mono PCM16 at 24 kHz in 100 ms frames. Stop providing words 0.6 seconds into the music, report all sent audio as received, and check that no file request starts. Separately withhold words after 22.7 seconds of a 90-second monologue and 10.4 seconds of a 60-second conversation. Both should request recovery. A disconnect must trigger recovery independently of the music check.
 

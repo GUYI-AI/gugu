@@ -143,10 +143,9 @@ it.each([
   await page.elementLocator(stop).click()
   await until('usable text while the final response is withheld', () =>
     editor.current?.getText() === '半句' && !!send() && editable.isContentEditable)
-  const elapsed = performance.now() - start
   expect(start).toBeGreaterThan(0)
-  expect(elapsed).toBeLessThan(1500)
-  if (import.meta.env.VITE_VOICE_TIMING) console.info('Stop to editable (ms)', mobile, action, Math.round(elapsed))
+  const timing = performance.measure(`voice-stop-to-editable/${mobile ? 'phone' : 'desktop'}/${action}`, { start })
+  expect(timing.duration).toBeLessThan(1500)
   expect(focus).not.toHaveBeenCalled()
   if (action === 'live' || action === 'stall') {
     await until('live commit requested', () => socket.sent.includes('input_audio_buffer.commit'))
