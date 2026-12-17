@@ -891,6 +891,17 @@
   --pele-radius: var(--radius-xs);
 }
 
+/* App market Recommended banner (app-store.css .mk-featured-art): three artwork palettes, the same in both themes;
+   dark mode lays a navy veil over the artwork so it sits back on the dark page. */
+:root {
+  --mk-featured-ring: #fff3; --mk-featured-edge: #fff4; --mk-featured-shadow-far: #1211344d; --mk-featured-shadow-near: #12113424;
+  --mk-featured-veil: #0a0d294f;
+  --mk-featured-0-glow-low: #60deef; --mk-featured-0-glow-high: #f1bde7; --mk-featured-0-from: #6a98f6; --mk-featured-0-to: #7662ce;
+  --mk-featured-1-glow: #eb92be; --mk-featured-1-from: #a05895; --mk-featured-1-mid: #ffa174; --mk-featured-1-to: #ffcd8c;
+  --mk-featured-2-glow: #b9edb7; --mk-featured-2-from: #359c98; --mk-featured-2-to: #4383ad;
+}
+[data-theme="light"] { --mk-featured-veil: transparent; }
+
 /* Organization star map */
 :root {
   --team-sky-star: #f6f8fa; --team-sky-glow: .45; --team-sky-line: rgb(190 210 255 / 30%); --team-sky-dust: #c9d6ff;

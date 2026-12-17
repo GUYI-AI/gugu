@@ -11,7 +11,7 @@ import {
   AGENT_MARKET_CATEGORIES, agentMarketCategoryOf, type AgentMarketCategory,
 } from '@shared/extensions/catalog';
 import { queryScore } from '@shared/extensions/query-score';
-import { MarketCard, MarketCategoryBar, MarketGrid, type MarketCategoryChoice } from './desktop-market-cards';
+import { MarketRow, MarketCategoryBar, MarketList, type MarketCategoryChoice } from './desktop-market-list';
 import { ShelfSkeleton } from './app-skeletons';
 import { marketAgentDescription } from './market-agent-description';
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
@@ -52,16 +52,15 @@ export function AgentMarketContent({
   const title = search ? translate('apps.searchResults') : activeCategory === 'all'
     ? translate('apps.allAgents') : categoryLabel(activeCategory);
   const agentCard = ({ agent, group, description }: typeof rows[number]) => (
-    <MarketCard
+    <MarketRow
       key={agent.id}
       testId={`agent-market-card-${agent.id}`}
       name={agent.name}
-      icon={<AppIcon id={agent.id} size={44} />}
-      publisher={agent.publisher === '开源' ? translate('apps.openSourcePublisher')
-        : agent.publisher ? translate('apps.marketPublisher', { name: vendorName(agent.publisher) }) : undefined}
-      category={categoryLabel(group)}
+      icon={<AppIcon id={agent.id} size={36} />}
+      detail={[agent.name, categoryLabel(group), agent.publisher === '开源' ? translate('apps.openSourcePublisher')
+        : agent.publisher ? translate('apps.marketPublisher', { name: vendorName(agent.publisher) }) : undefined].filter(Boolean).join(' · ')}
       description={description}
-      installed={isInstalledAgent(agent)}
+      status={isInstalledAgent(agent) ? translate('apps.installedMark') : undefined}
       onOpen={() => onOpenAgentDetail(agent.id)}
     />
   );
@@ -78,9 +77,9 @@ export function AgentMarketContent({
         </div>
       )}
       {matching.length > 0 ? (
-        <MarketGrid title={title} heading={!!search} testId="agent-market-grid">
+        <MarketList title={title} heading={!!search} testId="agent-market-grid">
           {matching.map((item) => agentCard(item))}
-        </MarketGrid>
+        </MarketList>
       ) : isPending ? (
         <div className="mk-sec"><AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork></div>
       ) : !isError ? (

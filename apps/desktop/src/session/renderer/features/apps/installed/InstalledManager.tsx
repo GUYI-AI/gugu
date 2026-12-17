@@ -16,7 +16,7 @@ import { InstalledAgents } from './InstalledAgents'
 import { InstalledConnectors } from './InstalledConnectors'
 import { FolderInstallations } from './FolderInstallations'
 import { AddSkillButton, InstalledSkills } from './InstalledSkills'
-import { InstalledItems, type InstalledItemsState, type InventoryView } from './InstalledItems'
+import { InstalledItems, type InstalledItemsState } from './InstalledItems'
 import type { InstalledItem, InstalledSection } from './installed-item'
 import type { AppsLocation } from '@renderer/features/apps/apps-location'
 import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller'
@@ -24,7 +24,7 @@ import './installed-manager.css'
 
 type InstalledPlace = NonNullable<AppsLocation['installed']>
 
-/** The Installed page, at `place` (the Apps location's `installed`), listing `section` (the tab): every change of device or layout moves it. */
+/** The Installed page, at `place` (the Apps location's `installed`), listing `section` (the tab): every change of device moves it. */
 export const InstalledManager = observer(function InstalledManager({
   place, section, onPlace, onOpenAgent, onOpenApp,
 }: {
@@ -37,9 +37,7 @@ export const InstalledManager = observer(function InstalledManager({
   const { translate } = useSessionMessages()
   const { t, i18n } = useTranslation('main')
   const itemsRef = useRef<HTMLDivElement>(null)
-  const layout = place.layout ?? (section === 'apps' || section === 'skills' ? 'list' : 'grid')
   const selected = place.deviceId ?? LOCAL_IMPORT_DEVICE
-  const setLayout = (next: InventoryView) => onPlace({ ...place, layout: next })
   const setSelected = (id: string) => onPlace({ ...place, deviceId: id === LOCAL_IMPORT_DEVICE ? undefined : id, scroll: undefined, focusId: undefined, query: undefined })
   const choices = orderMachines(useInstalledMachines(), i18n.language)
 
@@ -68,7 +66,7 @@ export const InstalledManager = observer(function InstalledManager({
           const reading = devicesModel.peek()
           return reading.state === 'value' && !reading.error && reading.value.some(row => row.device_id === deviceId && row.is_online)
         } : undefined}
-        section={section} layout={layout} setLayout={setLayout}
+        section={section}
         remoteLabel={deviceId ? machine.label : undefined} itemsRef={itemsRef} scroll={place.scroll} focusId={place.focusId}
         query={place.query ?? ''} setQuery={(query) => onPlace({ ...place, query, focusId: undefined })}
         searchLabel={section === 'skills' ? t('installedManager.searchSkills') : undefined} />
