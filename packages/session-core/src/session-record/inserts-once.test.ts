@@ -13,7 +13,7 @@ import { createSessionTimeline } from './timeline';
  */
 const envelope = (id: string) => renderDeliveryEnvelope({ route: 'session-direct', from: 'Sender', fromType: 'agent', fromId: 'session:sender',
   messageId: `msg:${id}`, at: '2026-12-17 16:00 UTC+8', content: 'hello' });
-const insert = (id: string): TimelineInsert => ({ id, text: envelope(id), sentAt: 4000 });
+const insert = (id: string): TimelineInsert => ({ id, text: envelope(id), sentAt: 4000, delivery: { state: 'receiving' as const }, sending: true });
 const tool = (id: string): TranscriptItem => ({ kind: 'execute-tool-call', id, seq: 1, toolCallId: id, title: id, status: 'done' });
 // The runtime's own copy of a message it submitted: named by the message id (`createSubmittedPromptMessage`).
 const submitted = (id: string): TranscriptItem => ({ kind: 'message', id: `native-${id}`, seq: 0, role: 'user', text: envelope(id),

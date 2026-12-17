@@ -148,7 +148,7 @@ it('reads a long record in segments across checkpoint round trips as one whole r
 
 it('shows an undelivered message where it was sent, in a whole read and by paging back alike', async () => {
   const { root } = await stage(300);
-  const failed = [10, 299].map((after) => ({ place: null, insert: { id: `failed-${after}`, text: 'not sent', sentAt: START + after * 60_000 + 30_000, undelivered: true as const } }));
+  const failed = [10, 299].map((after) => ({ place: null, insert: { id: `failed-${after}`, text: 'not sent', sentAt: START + after * 60_000 + 30_000, delivery: { state: 'failed' as const, resendable: true, failure: 'not sent' } } }));
   const whole = await open(root, {});
   const stored = await open(root, { store: memoryStore() });
   whole.syncInserts(failed);
@@ -180,7 +180,7 @@ it('remembers an echo in the next native segment in either read order and after 
   const whole = await open(root, {});
   const expected = (await whole.getSnapshot({ limit: 500 })).turns;
   const echoed = expected[64]!.items.find(item => item.kind === 'message' && item.role === 'user')!;
-  const failed = [{ place: null, insert: { id: echoed.id, text: 'not the same words', sentAt: START + 63 * 60_000 + 30_000, undelivered: true as const } }];
+  const failed = [{ place: null, insert: { id: echoed.id, text: 'not the same words', sentAt: START + 63 * 60_000 + 30_000, delivery: { state: 'failed' as const, resendable: true, failure: 'not sent' } } }];
   for (const reverse of [false, true]) {
     const stored = await open(root, { store, checkpoint });
     stored.syncInserts(failed);
@@ -198,7 +198,7 @@ it('a journal echo stands for a pending input it went to the store before, and a
   let sink!: Parameters<SessionRecordSource['start']>[0];
   note.start = async events => { sink = events; };
   const timeline = await open(root, { store: memoryStore(), journal: note });
-  const input = { id: 'failed-next-page', text: 'sent from another device', sentAt: START + 10 * 60_000 + 30_000, undelivered: true as const };
+  const input = { id: 'failed-next-page', text: 'sent from another device', sentAt: START + 10 * 60_000 + 30_000, delivery: { state: 'failed' as const, resendable: true, failure: 'not sent' } };
   const real: TranscriptTurn = { id: 'held', seq: 0, initiator: 'user', startedAt: notes[0], items: [
     { id: input.id, kind: 'message', role: 'user', text: input.text, seq: 1 },
   ] };
@@ -224,7 +224,7 @@ it('retires a visible placeholder as an older segment first supplies its message
   const history = (await whole.getSnapshot({ limit: 500 })).turns;
   const id = history[5]!.items.find(item => item.kind === 'message' && item.role === 'user')!.id;
   const timeline = await open(root, { store, checkpoint });
-  const inputs = [{ place: null, insert: { id, text: 'delayed', sentAt: START + 291 * 60_000, undelivered: true as const } }];
+  const inputs = [{ place: null, insert: { id, text: 'delayed', sentAt: START + 291 * 60_000, delivery: { state: 'failed' as const, resendable: true, failure: 'not sent' } } }];
   timeline.syncInserts(inputs);
   const placeholder = 'pending:' + id + ':turn';
   const visible = async () => (await timeline.getSnapshot()).turns.some(row => row.id === placeholder);
@@ -253,7 +253,7 @@ it('drops native evidence on a new branch, even if the pending id survives', asy
   disposers.push(() => timeline.dispose());
   sink.onEntries([{ key: 't', event: { kind: 'message', messageId: 'input', role: 'user', text: 'sent' }, at: START }]);
   const id = (await timeline.getSnapshot()).turns[0]!.items[0]!.id;
-  timeline.syncInserts([{ place: null, insert: { id, text: 'sent', sentAt: START, undelivered: true } }]);
+  timeline.syncInserts([{ place: null, insert: { id, text: 'sent', sentAt: START, delivery: { state: 'failed' as const, resendable: true, failure: 'not sent' } } }]);
   expect((await timeline.getSnapshot()).turns.map(t => t.id)).not.toContain('pending:' + id + ':turn');
   sink.onReset('source_replaced');
   sink.onEntries([{ key: 'changed', event: { kind: 'message', messageId: 'other', role: 'user', text: 'sent' }, at: START + 1 }]);

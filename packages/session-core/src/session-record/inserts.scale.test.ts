@@ -1,7 +1,7 @@
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { describe, expect, it } from 'vitest';
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
-import type { SessionRecordSource, TimelineInsert } from './contract';
+import { undelivered, type SessionRecordSource, type TimelineInsert } from './contract';
 import { InsertPlaces, drawnWith } from './inserts';
 import { createSessionTimeline } from './timeline';
 
@@ -13,7 +13,7 @@ import { createSessionTimeline } from './timeline';
 const body = 'x'.repeat(1500);
 const envelope = (n: number) => renderDeliveryEnvelope({ route: 'chat', from: 'Peer', fromType: 'agent', fromId: 'user:peer',
   chat: 'room', messageId: `msg:00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, at: '2026-12-01 04:00 UTC+0', content: `${body} ${n}` });
-const insert = (n: number): TimelineInsert => ({ id: `11111111-0000-4000-8000-${String(n).padStart(12, '0')}`, text: envelope(n), sentAt: n });
+const insert = (n: number): TimelineInsert => ({ id: `11111111-0000-4000-8000-${String(n).padStart(12, '0')}`, text: envelope(n), sentAt: n, delivery: { state: 'receiving' as const } });
 const tool = (id: string): TranscriptItem => ({ kind: 'execute-tool-call', id, seq: 1, toolCallId: id, title: id, status: 'done' });
 const says = (id: string): TranscriptItem => ({ kind: 'message', id, seq: 2, role: 'assistant', text: `said ${id}` });
 const echo = (n: number): TranscriptItem => ({ kind: 'message', id: `native-${n}`, seq: 3, role: 'user', text: envelope(n) });
@@ -32,7 +32,7 @@ function hostAfter(turns: number): InsertPlaces {
   // Every tenth turn leaves a message its agent never got (failed, or lost to a restart): the host holds it on.
   const failed: TimelineInsert[] = [];
   for (let t = 0; t < turns; t += 1) {
-    if (t % 10 === 9) failed.push({ ...insert(1_000_000 + t), undelivered: true });
+    if (t % 10 === 9) failed.push({ ...insert(1_000_000 + t), delivery: { state: 'failed' as const, resendable: true, failure: 'not sent' } });
     places.hold([...failed, insert(2 * t)], null);
     places.hold(failed, fresh(turnOf(t, 3)));
     places.hold([...failed, insert(2 * t + 1)], fresh(turnOf(t, 4)));
@@ -45,7 +45,7 @@ function hostAfter(turns: number): InsertPlaces {
 /** A tick of the running turn's copy (`running-turns.ts`: hold, then `turnAsDrawn`), after `turns` turns. */
 function hostTicks(turns: number): () => void {
   const places = hostAfter(turns);
-  const failed = places.list().flatMap((one) => (one.insert.undelivered ? [one.insert] : []));
+  const failed = places.list().flatMap((one) => (undelivered(one.insert) ? [one.insert] : []));
   const running = turnOf(turns, 5);
   return () => {
     const turn = fresh(running);

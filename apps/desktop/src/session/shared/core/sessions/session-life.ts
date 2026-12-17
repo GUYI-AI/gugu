@@ -3,6 +3,7 @@ import type { AgentStatus } from '@gugu/core/shared/agentStatus';
 import type { AcpStartStage } from '@gugu/session-core/acp';
 import type { StartPhase, StartWord } from '@gugu/session-chat-ui';
 import type { Session } from '@shared/core/sessions/sessions';
+import type { InsertDelivery, TimelineInsert } from '@gugu/session-core/session-record/contract';
 
 /** A start the ACP runtime refused: the failure cause carries its AcpRuntimeError as JSON `data`. */
 export const ACP_START_FAILED = 'AcpStartFailed';
@@ -62,10 +63,22 @@ export function waitingMessage(row: LifeView['pending']['items'][number]): boole
  * The rows the conversation draws (`SessionTimeline.syncInserts`), oldest first: every row the host holds but the ones
  * waiting in the queue above the composer (`waitingMessage`), which are not sent yet.
  */
-export function lifeInserts(view: Pick<LifeView, 'pending' | 'hold'>): import('@gugu/session-core/session-record/contract').TimelineInsert[] {
+export function lifeInserts(view: Pick<LifeView, 'pending' | 'hold' | 'awaitsPerson' | 'failure'>): TimelineInsert[] {
   return view.pending.items.filter(row => !waitingMessage(row)).sort((a, b) => a.seq - b.seq)
     .map(row => ({ id: row.messageId, text: row.text, ...(row.sentAt !== undefined ? { sentAt: row.sentAt } : {}), ...(row.annotations?.length ? { annotations: row.annotations } : {}),
-      ...(row.state === 'failed' || row.state === 'unknown' ? { undelivered: true as const } : {}) }));
+      delivery: rowDelivery(row, view), ...(row.state === 'dispatching' ? { sending: true as const } : {}) }));
+}
+
+/** Where a held row's delivery stands, as the page draws it. A failed start holds what was queued or on its way: drawn as
+ * failed, or as waiting for the person's choice when the start waits for one. */
+function rowDelivery(row: LifeView['pending']['items'][number], view: Pick<LifeView, 'hold' | 'awaitsPerson' | 'failure'>): InsertDelivery {
+  const discardable = row.discardable ? { discardable: true as const } : {};
+  if (row.state === 'unknown') return { state: 'unknown', resendable: row.resendable === true, ...discardable, failure: row.failure };
+  const failedStart = lifeHoldIsFailure(view.hold) && (row.state === 'queued' || row.state === 'dispatching');
+  if (failedStart && view.awaitsPerson) return { state: 'awaiting-choice' };
+  if (row.state === 'failed' || failedStart) return { state: 'failed', resendable: failedStart || row.resendable === true, ...discardable,
+    failure: row.failure ?? view.failure?.message ?? '' };
+  return { state: 'receiving' };
 }
 
 /** Inputs held by a failed start stay queued until the person retries. Sign-out is not a send failure. */

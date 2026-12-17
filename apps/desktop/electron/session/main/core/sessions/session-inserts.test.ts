@@ -9,14 +9,17 @@ vi.mock('./session-pending', () => ({ isLifeSession: () => true }));
 vi.mock('./host-session-feeds', () => ({ onSessionLifeView: () => () => undefined }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
-const { runningTurnIs, sessionInserts, turnEnded } = await import('./session-inserts');
+const { runningTurnIs, sessionInserts, turnAsDrawn, turnEnded } = await import('./session-inserts');
+const { drawnWith } = await import('@gugu/session-core/session-record/inserts');
 
 const envelope = (id: string) => renderDeliveryEnvelope({ route: 'session-direct', from: 'Sender', fromType: 'agent', fromId: 'session:sender',
   messageId: `msg:${id}`, at: '2026-12-17 16:00 UTC+8', content: 'hello' });
-const lifeOf = (sessionId: string, rows: { id: string; state: 'dispatching' | 'accepted' }[]) => ({ sessionId, version: 1, kind: 'ready', stage: null,
-  hold: null, failure: null, lastExit: null, nativeSession: null,
+type Row = { id: string; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown'; waits?: true; held?: true };
+const lifeOf = (sessionId: string, rows: Row[], hold: LifeView['hold'] = null) => ({ sessionId, version: 1,
+  kind: hold ? 'failed' : 'ready', stage: null, hold, failure: hold ? { at: null, message: 'start failed', cause: { name: 'Error', message: 'start failed' } } : null, lastExit: null, nativeSession: null,
   pending: { count: rows.length, items: rows.map((row, i) => ({ seq: i + 1, messageId: row.id, preview: 'hello', text: envelope(row.id),
-    kind: 'session-direct' as const, sentAt: 4000, state: row.state, failure: null })) } }) as unknown as LifeView;
+    kind: 'session-direct' as const, sentAt: 4000, state: row.state, failure: null,
+    ...(row.waits ? { waits: true } : {}), ...(row.held ? { held: true } : {}) })) } }) as unknown as LifeView;
 // The runtime's own copy of a message it submitted, named by the message id (`createSubmittedPromptMessage`).
 const submitted = (id: string): TranscriptItem => ({ kind: 'message', id: `native-${id}`, seq: 0, role: 'user', text: envelope(id),
   _meta: { guguClientMessageId: id } });
@@ -45,5 +48,89 @@ describe('the host lets go of a message on its own once the turn that took it en
     expect(holds('early-end', 'a')).toBe(true);
     turnEnded('early-end', turn('A0', [submitted('earlier')], true));
     expect(holds('early-end', 'a')).toBe(true);
+  });
+});
+
+describe('a message the host lets go of without any turn taking it', () => {
+  it('is gone for good once its session failed to start and the person discarded it', () => {
+    // The session failed to start: the row stays queued, held by the failure, until the person chooses.
+    view = lifeOf('failed-start', [{ id: 'a', state: 'queued' }], 'start-failed');
+    expect(holds('failed-start', 'a')).toBe(true);
+    // The person discards it: the host lets go, and no turn ever shows it.
+    view = lifeOf('failed-start', []);
+    for (const id of ['T1', 'T2']) {
+      runningTurnIs('failed-start', turn(id, [submitted(`other-${id}`)]));
+      turnEnded('failed-start', turn(id, [submitted(`other-${id}`)], true));
+    }
+    expect(holds('failed-start', 'a')).toBe(false);
+  });
+});
+
+// Every way a row leaves the session life view (`lifeStore.unaccepted`: queued, dispatching, failed, unknown), each
+// followed by turns that do not show it: the host keeps it only while a turn may still show it.
+describe('every way a row leaves the life view', () => {
+  const twoTurns = (sessionId: string) => {
+    for (const id of ['T1', 'T2']) {
+      runningTurnIs(sessionId, turn(id, [submitted(`other-${id}`)]));
+      turnEnded(sessionId, turn(id, [submitted(`other-${id}`)], true));
+    }
+  };
+
+  it('stopped while it was being sent: it goes back to the queue, held by the stop, and is not drawn in the conversation', () => {
+    view = lifeOf('stop-send', [{ id: 'a', state: 'dispatching' }]);
+    expect(holds('stop-send', 'a')).toBe(true);
+    view = lifeOf('stop-send', [{ id: 'a', state: 'queued', held: true }], 'user-stop');
+    expect(holds('stop-send', 'a')).toBe(false);
+    // The person discards it from the queue.
+    view = lifeOf('stop-send', []);
+    twoTurns('stop-send');
+    expect(holds('stop-send', 'a')).toBe(false);
+  });
+
+  it('in flight when its session restarted: claimed as unknown, then settled by hand', () => {
+    view = lifeOf('restart', [{ id: 'a', state: 'dispatching' }]);
+    expect(holds('restart', 'a')).toBe(true);
+    view = lifeOf('restart', [{ id: 'a', state: 'unknown' }]);
+    expect(holds('restart', 'a')).toBe(true);
+    view = lifeOf('restart', []);
+    twoTurns('restart');
+    expect(holds('restart', 'a')).toBe(false);
+  });
+
+  it('sent back to the queue from dispatching (its channel lost), waiting there: drawn in the queue only', () => {
+    view = lifeOf('requeue', [{ id: 'a', state: 'dispatching' }]);
+    expect(holds('requeue', 'a')).toBe(true);
+    view = lifeOf('requeue', [{ id: 'a', state: 'queued', waits: true }]);
+    expect(holds('requeue', 'a')).toBe(false);
+    view = lifeOf('requeue', []);
+    twoTurns('requeue');
+    expect(holds('requeue', 'a')).toBe(false);
+  });
+
+  it('sent back to the queue from dispatching, not waiting, then discarded: no turn ever shows it', () => {
+    view = lifeOf('requeue-discard', [{ id: 'a', state: 'dispatching' }]);
+    expect(holds('requeue-discard', 'a')).toBe(true);
+    view = lifeOf('requeue-discard', [{ id: 'a', state: 'queued' }]);
+    expect(holds('requeue-discard', 'a')).toBe(true);
+    view = lifeOf('requeue-discard', []);
+    twoTurns('requeue-discard');
+    expect(holds('requeue-discard', 'a')).toBe(false);
+  });
+});
+
+describe('where a held message\'s delivery stands', () => {
+  const itemOf = (drawn: TranscriptTurn, id: string) => drawn.items.find((item) => item.id === id) as { _meta?: Record<string, unknown> } | undefined;
+
+  it('is drawn with the message, and never written to the journal', () => {
+    const running = turn('A', [submitted('earlier')]);
+    runningTurnIs('journal', running);
+    view = lifeOf('journal', [{ id: 'a', state: 'dispatching' }]);
+    expect(holds('journal', 'a')).toBe(true);
+    // What readers draw: the message, with where its delivery stands.
+    expect(itemOf(drawnWith(running, sessionInserts('journal')), 'a')?._meta).toMatchObject({ guguClientMessageId: 'a', guguDelivery: { state: 'receiving' } });
+    // What the journal keeps of the same turn: the message, and no delivery (an item without one was delivered).
+    const kept = itemOf(turnAsDrawn('journal', running), 'a');
+    expect(kept?._meta).toMatchObject({ guguClientMessageId: 'a' });
+    expect(kept?._meta).not.toHaveProperty('guguDelivery');
   });
 });

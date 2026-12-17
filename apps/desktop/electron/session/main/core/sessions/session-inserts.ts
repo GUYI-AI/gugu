@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { drawnWith, InsertPlaces, type HeldInsert } from '@gugu/session-core/session-record/inserts';
+import { drawnWith, InsertPlaces, withoutDeliveries, type HeldInsert } from '@gugu/session-core/session-record/inserts';
 import { lifeInserts, waitingMessage, type LifeView } from '@shared/core/sessions/session-life';
 import { log } from '@main/lib/logger';
 import { onSessionLifeView } from './host-session-feeds';
@@ -44,7 +44,7 @@ export function runningTurnIs(sessionId: string, turn: TranscriptTurn | null): v
   else running.delete(sessionId);
 }
 
-/** `turn` as it is drawn: with the messages that stand in it. */
+/** `turn` as the journal keeps it: drawn with the messages that stand in it, without where their delivery stood. */
 export function turnAsDrawn(sessionId: string, turn: TranscriptTurn): TranscriptTurn {
   // Life publishes a complete view on every change. Only the first drawing may predate our subscription.
   const inserts = places.get(sessionId)?.list() ?? sessionInserts(sessionId);
@@ -53,8 +53,8 @@ export function turnAsDrawn(sessionId: string, turn: TranscriptTurn): Transcript
   const prior = drawings.get(sessionId);
   if (prior?.inserts === inserts && prior.turn.id === turn.id && prior.turn.startedAt === turn.startedAt
     && isDeepStrictEqual(prior.turn.items, turn.items)) return { ...turn, items: prior.items };
-  const drawn = drawnWith(turn, inserts,
-    (insert) => log.warn('sessionInserts: the item an insert stood after is gone from its turn', { sessionId, turnId: turn.id, insertId: insert.id }));
+  const drawn = withoutDeliveries(drawnWith(turn, inserts,
+    (insert) => log.warn('sessionInserts: the item an insert stood after is gone from its turn', { sessionId, turnId: turn.id, insertId: insert.id })));
   if (!turn.outcome && turn.endedAt === undefined) drawings.set(sessionId, { turn, inserts, items: drawn.items });
   return drawn;
 }

@@ -216,7 +216,7 @@ async function world(record: HarnessRecord, form: Form, seed: number) {
     }],
     // The host holds a message while no turn runs for it, or lets go of the ones it held: a turn of its own comes and goes.
     [4, () => {
-      held = held.length > 0 ? [] : [{ insert: { id: `held-${++holds}`, text: 'held by the host', sentAt: 97 }, place: null }]
+      held = held.length > 0 ? [] : [{ insert: { id: `held-${++holds}`, text: 'held by the host', sentAt: 97, delivery: { state: 'receiving' as const } }, place: null }]
       host.syncInserts(held)
     }],
     // The next answers do not come.

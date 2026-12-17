@@ -426,9 +426,36 @@ export type TimelineInsert = {
   text: string;
   sentAt?: number;
   annotations?: readonly import('../acp/models/turn-annotations').TurnAnnotation[];
-  /** The host did not get it to the agent, or cannot tell: when the host lets go of it then, it was discarded. */
-  undelivered?: true;
+  /** Where its delivery stands, as the page draws it: carried on its item (`DELIVERY_META`), never into the journal. */
+  delivery: InsertDelivery;
+  /**
+   * Its row is on its way to the agent (`dispatching`): the host's own fact for `InsertPlaces.hold`, never on an item. The
+   * one way a row leaves the host taken is its accepted receipt, written only from `dispatching`, and published as
+   * `dispatching` first (session-life `apply`); every other way out is a discard. Not read from `delivery`: a row on its
+   * way when its session failed to start is drawn as failed.
+   */
+  sending?: true;
 };
+
+/**
+ * A held message's delivery, for the page: on its way (`receiving`), taken (`accepted`), held by a failed start until the
+ * person chooses (`awaiting-choice`), or not got to the agent (`failed`), or not known to have been (`unknown`). `failure`
+ * is the host's own words; the page says them to the person. An item without it is a message delivered.
+ */
+export type InsertDelivery =
+  | { state: 'receiving' }
+  | { state: 'accepted' }
+  | { state: 'awaiting-choice' }
+  | { state: 'failed'; resendable: boolean; discardable?: true; failure: string }
+  | { state: 'unknown'; resendable: boolean; discardable?: true; failure: string | null };
+
+/** The `_meta` key a held message's item carries its `InsertDelivery` under. */
+export const DELIVERY_META = 'guguDelivery';
+
+/** Not got to the agent, or not known to have been: when the host lets go of it, nobody took it. */
+export function undelivered(insert: Pick<TimelineInsert, 'delivery'>): boolean {
+  return insert.delivery.state !== 'receiving' && insert.delivery.state !== 'accepted';
+}
 
 export type TimelineRuntime = {
   lifecycle: SessionLifecycle;
