@@ -104,6 +104,16 @@ export async function createAgyProbeRoot(managed: string, scratch: string): Prom
   return root;
 }
 
+/**
+ * The environment that points an agy command without `--gemini-dir` at a probe root made in `scratch`. On Windows agy
+ * finds its root only under the profile (`%USERPROFILE%\\.gemini`; `GEMINI_HOME` does not move it, agy 1.5.32), so the
+ * probe's profile is `scratch`, whose `.gemini` the probe root is. Elsewhere nothing changes: a macOS keychain sign-in
+ * is found through the real `HOME`.
+ */
+export function agyProbeProfileEnv(scratch: string, platform = process.platform): Record<string, string> {
+  return platform === 'win32' ? { HOME: scratch, USERPROFILE: scratch } : {};
+}
+
 /** Reuse or coalesce reads only while their credential identity is detectable. */
 export async function readAgyAcpTier(ctx: AgentAuthContext): Promise<AgyAcpTier> {
   if (!ctx.env.GEMINI_HOME?.trim()) return null;

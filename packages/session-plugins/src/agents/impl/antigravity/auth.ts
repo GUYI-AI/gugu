@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentAuthContext, AgentAuthStatus } from '@gugu/session-core/agents/plugins';
-import { createAgyProbeRoot } from './acp-tier';
+import { agyProbeProfileEnv, createAgyProbeRoot } from './acp-tier';
 import { rememberedAgyAccount } from './account-memory';
 import { ANTIGRAVITY_PROBE_LAUNCH_SCRIPT } from './session-bundle';
 import { jwtPayload, readJsonObject } from '../../helpers/subscription';
@@ -122,7 +122,7 @@ export async function execAntigravityCli(
     const scratch = await mkdtemp(join(tmpdir(), 'gugu-agy-status-'));
     try {
       await createAgyProbeRoot(geminiHome, scratch);
-      return await ctx.exec(ctx.cli, args, { timeout, env: { HOME: scratch, USERPROFILE: scratch } });
+      return await ctx.exec(ctx.cli, args, { timeout, env: agyProbeProfileEnv(scratch, platform) });
     } finally {
       await rm(scratch, { recursive: true, force: true });
     }
