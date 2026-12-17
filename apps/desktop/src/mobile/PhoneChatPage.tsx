@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
-import { useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react'
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives'
 import { RETAINED_SURFACE_HIDDEN_STYLE, SurfaceShown } from '../lib/retainedSurface'
 import { installPhoneChatMotion, type PhoneChatMotionState } from './phoneChatMotion'
 import './phone-chat-page.css'
@@ -17,6 +18,7 @@ export function PhoneChatPage({ mobile, shown, covered = false, enabled, desktop
   state.current = { shown: visible, enabled, place, onBack }
   const motion = useRef<ReturnType<typeof installPhoneChatMotion> | null>(null)
   const wasShown = useRef(shown)
+  const [layers, setLayers] = useState<HTMLDivElement | null>(null)
   useImperativeHandle(ref, () => ({ back: () => motion.current?.back() ?? false }), [])
   useLayoutEffect(() => {
     const element = page.current, shade = dim.current
@@ -38,7 +40,12 @@ export function PhoneChatPage({ mobile, shown, covered = false, enabled, desktop
     <div ref={page} data-shell-chat-detail="" className="gg-phone-chat-page" data-mobile={mobile || undefined}
       inert={!visible || (mobile && covered)}
       style={visible ? undefined : RETAINED_SURFACE_HIDDEN_STYLE}>
-      <SurfaceShown shown={visible && !(mobile && covered)}>{children}</SurfaceShown>
+      <SurfaceShown shown={visible && !(mobile && covered)}>
+        {/* On a phone the page is retained when left, not unmounted: what it opens (cards, menus, sheets) is drawn in its
+            own layer here, so it hides and shows with the page instead of staying over the list. */}
+        {mobile ? <UiPortalContainerProvider value={layers}>{children}</UiPortalContainerProvider> : children}
+      </SurfaceShown>
+      {mobile && <div ref={setLayers} data-phone-chat-layers="" />}
     </div>
   </>
 }

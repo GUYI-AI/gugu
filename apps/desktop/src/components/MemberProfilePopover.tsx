@@ -1,3 +1,4 @@
+import { cn } from '@/lib/cn'
 import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../lib/automationDom'
@@ -130,7 +131,7 @@ export function MemberProfilePopover({
   if (mobile) {
     return (
       <Sheet onClose={_onClose} focusFrame mobileFitContent testId={testId} ariaLabel={ariaLabel}>
-        <div {...memberData} className={profile.member.profileScope === 'group' ? 'gg-room-profile-sheet' : undefined}>
+        <div {...memberData} className={cn('gg-phone-profile-sheet', profile.member.profileScope === 'group' && 'gg-room-profile-sheet')}>
           <PhoneBottomSheetHeader title={ariaLabel} onClose={_onClose} />
           {card}
         </div>
