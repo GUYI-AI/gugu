@@ -105,6 +105,9 @@ it('shows the F48 owner menu and F49 empty schedule with its add and back action
   await expect.element(nav).toBeVisible();
   const frame = page.getByTestId('agent-settings-modal');
   await until('the mobile modal opens on its frame rather than the Back control', () => document.activeElement === frame.element());
+  // The rows are measured where the person meets them: while the Sheet slides in, each box is mapped through a
+  // fractional translate and a 48px row reads as 47.99997.
+  await until('the Sheet has finished opening', () => frame.element().getAnimations().length === 0);
   const rows = Array.from(nav.element().querySelectorAll('button'));
   expect(rows).toHaveLength(5);
   for (const row of rows) {
