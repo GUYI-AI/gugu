@@ -81,6 +81,16 @@ async function invoke(...args: string[]) {
   return { code: exit.mock.calls[0][0], stdout, stderr }
 }
 
+// Only the launcher knows the version (scripts/gugu-server/launcher.mjs and every other start path set it): a run
+// without it is a broken start, said as one, not a version called "(开发构建)".
+it('fails a version request when its launcher did not say the version', async () => {
+  vi.stubEnv('GUGU_TASK_HOST_VERSION', undefined)
+  const { code, stdout, stderr } = await invoke('version')
+  expect(code).toBe(1)
+  expect(stdout).toBe('')
+  expect(stderr).toContain('GUGU_TASK_HOST_VERSION is not set')
+})
+
 it.each([
   ['version', '4.0.0'],
   ['-v', '4.0.0'],

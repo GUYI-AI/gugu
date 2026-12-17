@@ -30,6 +30,7 @@ import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
 import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
 import { accountServing, onAccountDevice } from './account-ready'
+import { launcherFact } from '../shared/launcher-facts'
 
 configureNodeNetwork()
 // Login/unregister CLI commands do not load main.ts. Install before dispatching any of them.
@@ -377,7 +378,7 @@ function accountStatusOverview(
 async function reportServerStatus(args: string[]): Promise<void> {
   const { describeService, readRunningServer } = await import('./server/server-service')
   const running = readRunningServer()
-  out(`版本:${process.env.GUGU_TASK_HOST_VERSION ?? '(开发构建)'}`)
+  out(`版本:${launcherFact('GUGU_TASK_HOST_VERSION')}`)
   out(`数据目录:${serverHome}`)
   // 在跑的那个可能还是旧版本(等空闲才切):版本以它自己的为准,❌ 拿这条命令自己的版本冒充。
   out(`运行状态:${running ? `在运行(进程 ${running.pid}${running.version ? `,版本 ${running.version}` : ''})` : '没在运行'}`)
@@ -392,7 +393,7 @@ async function reportServerStatus(args: string[]): Promise<void> {
   for (const line of formatAccountLines(accounts, pidOf)) out(line)
   // 咕咕桌面经 SSH 读的那一份(机器显示离线时,问清是没开机还是登录没了)。
   if (args.includes('--json')) {
-    process.stdout.write(formatStatusJson({ version: process.env.GUGU_TASK_HOST_VERSION ?? null, installedVersion: installedPackageVersion(serverHome), supervisorVersion: running?.version ?? null, accounts, ...(migrationRequired ? { migrationRequired: true } : {}) }))
+    process.stdout.write(formatStatusJson({ version: launcherFact('GUGU_TASK_HOST_VERSION'), installedVersion: installedPackageVersion(serverHome), supervisorVersion: running?.version ?? null, accounts, ...(migrationRequired ? { migrationRequired: true } : {}) }))
   }
   return process.exit(0)
 }
@@ -499,7 +500,7 @@ async function matchServerVersion(args: string[]): Promise<void> {
 
 const printUsage = () => printAndExit(USAGE)
 // This prints the invoked binary's version. Status reports the live one, which may wait for idle before changing.
-const printServerVersion = () => printAndExit(process.env.GUGU_TASK_HOST_VERSION ?? '(开发构建)')
+const printServerVersion = () => printAndExit(launcherFact('GUGU_TASK_HOST_VERSION'))
 
 const commands = new Map<string, (args: string[]) => void | Promise<void>>([
   ['prepare-install', prepareServerInstall],

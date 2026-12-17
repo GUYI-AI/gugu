@@ -12,6 +12,7 @@ import { removeLegacyBrowserLogins } from '../lib/remove-legacy-browser-logins'
 import { rotateByCopyTruncate, SERVICE_LOG_CHECK_MS } from './server-log-rotate'
 import { SUPERVISOR_HEALTH_MS, writeSupervisorHealth } from './server-health'
 import { killServerDescendantsSync } from './server-processes'
+import { launcherFact } from '../../shared/launcher-facts'
 
 export async function runSingleServer(prepare: () => void, runAccount: (userId: string, directory: string) => Promise<void>): Promise<void> {
   const home = serverHome()
@@ -35,7 +36,7 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
       warn('Installation lock ownership was lost; stopping this server.')
       exitServer(EXIT_CONFIG)
     }
-    writeSupervisorHealth(home, { version: process.env.GUGU_TASK_HOST_VERSION ?? null, pid: process.pid, startedAt })
+    writeSupervisorHealth(home, { version: launcherFact('GUGU_TASK_HOST_VERSION'), pid: process.pid, startedAt })
   }
   health()
   setInterval(health, SUPERVISOR_HEALTH_MS).unref()
