@@ -204,6 +204,7 @@ export async function lifeSettledAfter(sessionId: string, before: LifeView): Pro
   }
 }
 
+/** The person stopped this session (also mid-start): its host's session-life tears it down and holds it. */
 export function stopSessionLife(sessionId: string, confirmedVersion?: number): Promise<void> {
   return rpcOn(machineRegistry.machineOf(sessionId)).sessions.lifeStop(sessionId, confirmedVersion);
 }
