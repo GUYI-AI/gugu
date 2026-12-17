@@ -80,6 +80,7 @@ import { chatService } from '../lib/chat'
 import { createOptimisticDmChat, createOptimisticGroupChat } from '@gugu/core/shared/ui/chatModels'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { platform } from '../platform'
+import { machineShellIpc } from '../platform/desktopIpc'
 import { SessionModalHost } from '../components/SessionModalHost'
 import { useToast } from '../components/toastContext'
 import { askChat, askChatFile } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
@@ -90,6 +91,7 @@ import { draftWithPills } from '@gugu/session-shared/markdown'
 import { APP_COMPOSE_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_OPEN_WITH_EVENT, type AppComposeDetail, type AppOpenInChatDetail, type AppOpenWithDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { chatSlotKey } from '../lib/shellSlots'
 import { resourceChatIdOf } from '../session/shared/extensions/app-files-core'
+import { OPEN_AGENT_FILE_CHANNEL } from '../session/shared/lib/ipc/shell-port'
 import { getRendererAccessToken } from '../lib/sessionPublication'
 import { CameraPermissionSheet } from '../components/CameraPermissionSheet'
 import { useQrScan } from './mainLayout/useQrScan'
@@ -512,13 +514,11 @@ function useShellContactChatHandlers({
     agentUserId: string,
     path: string,
   ): Promise<void> => {
-    const api = (window as unknown as {
-      electronAPI?: { invoke?: (channel: string, ...args: unknown[]) => Promise<unknown> }
-    }).electronAPI
-    if (!api?.invoke) throw new Error(t('shell.errors.taskBridgeUnavailable'))
+    const api = machineShellIpc()
+    if (!api) throw new Error(t('shell.errors.taskBridgeUnavailable'))
     // The session opens the one way; then its file there.
     if (!(await openLink({ kind: 'session', agentId: agentUserId }))) throw new Error(t('shell.errors.taskBridgeUnavailable'))
-    await api.invoke('sessionpage:open-agent-file', agentUserId, path)
+    await api.invoke(OPEN_AGENT_FILE_CHANNEL, agentUserId, path)
   }, [t])
   return { handleOpenProfileChat, handleReturnToGroup, contactsSwitchToChat, handleOpenGroupChat, contactsOpenGroupChat, slotOpenProfileChat, handleOpenSessionpageAgentFile }
 }

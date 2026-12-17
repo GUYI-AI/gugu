@@ -77,6 +77,11 @@ export function registerSshLinkIpc(options: {
    * 不替它升级(它自己经咕咕云升级)、不问登录(只用咕咕钥匙)。
    */
   tunnels?: Pick<TunnelMachines, 'linkMachine' | 'reportBroken' | 'linkRefused' | 'linkOpened'>
+  /**
+   * This computer's own account process when `deviceId` is its device: the link goes to its attach
+   * socket. Never upgraded or signed in to: it is this build, started by this window.
+   */
+  localAccountSocket?: (deviceId: string) => string | null
 }): SshLinkManager & SharedSshLinks & HeldFileSshLinks {
   const send = (channel: string, payload: unknown) => {
     const win = options.getWindow()
@@ -96,6 +101,8 @@ export function registerSshLinkIpc(options: {
   const taps = new Map<string, Set<Parameters<SharedSshLinks['tap']>[1]>>()
   const links = createSshLinkManager({
     machineFor: async (deviceId) => {
+      const socket = options.localAccountSocket?.(deviceId)
+      if (socket) return { via: 'local', socket }
       const machine = await machineFor(deviceId)
       if (machine) return { target: sshTargetOf(machine), accountUserId: machine.ownerUserId, deviceLinkPaused: machine.deviceLinkPaused }
       const tunnel = options.tunnels?.linkMachine(deviceId)

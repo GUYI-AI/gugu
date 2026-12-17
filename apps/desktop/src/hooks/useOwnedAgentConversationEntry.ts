@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { directoryDevices, directoryRows, liveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { APP_SHOW_SESSION_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
-import { desktopIpc } from '@/platform/desktopIpc'
+import { machineShellIpc } from '@/platform/desktopIpc'
 import { agentConversationOf, installOwnedAgentEntry, isOwnedAgent, ownedAgentConversation, type OwnedAgentOpenReceipt, type OwnedAgentPlace } from '@/lib/ownedAgentConversation'
 import { parseSessionpageAgentContext } from '@/lib/sessionpageAgentProjection'
 import { openTarget, type SenderFile } from '@/lib/guguLinks'
@@ -16,6 +16,7 @@ import { messageForUser } from '@/lib/userFacingError'
 import { readSessionpageViewRequestBridge } from '@/lib/sessionpageViewRequestBridge'
 import { requestComposerEntryFocus } from '@/lib/composerEntryFocus'
 import type { GroupParticipantRequest } from '@/session/renderer/features/chats/group-participant-requests'
+import { AGENT_CONTEXT_CHANNEL } from '@/session/shared/lib/ipc/shell-port'
 
 /** Open a file beside its session, or over it when the session already shares the window with a group. */
 async function openFileInSession(target: Awaited<ReturnType<typeof ownedAgentConversation>>, file: SenderFile, besideGroup: boolean): Promise<void> {
@@ -64,11 +65,11 @@ export function useOwnedAgentConversationEntry(input: {
     const text = incoming?.append ? appendToDraft(existing, incoming.text) : incoming?.text ?? existing
     const carried = [...(chatId ? store.draftAttachments?.[chatId] ?? [] : []), ...(incoming?.files ?? []).map(file => ({ id: crypto.randomUUID(), file, kind: file.type.startsWith('image/') ? 'image' as const : 'file' as const }))]
     if (incoming && chatId) { store.writeDraft(chatId, text); store.setDraftAttachments(chatId, carried) }
-    const api = desktopIpc()
+    const api = machineShellIpc()
     void ownedAgentConversation(agentId, {
       // Read the directory on demand so device heartbeats do not re-render the shell.
       rows: directoryRows(directoryDevices(), liveDeviceSessions()),
-      localContext: async () => api ? parseSessionpageAgentContext(await api.invoke('sessionpage:agent-context', agentId)) : null,
+      localContext: async () => api ? parseSessionpageAgentContext(await api.invoke(AGENT_CONTEXT_CHANNEL, agentId)) : null,
     }).then(async target => {
       const superseded = () => receipt?.reject(new Error('The conversation opening was superseded'))
       if (!isCurrent()) return superseded()
