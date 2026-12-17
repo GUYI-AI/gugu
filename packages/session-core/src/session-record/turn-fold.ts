@@ -1223,6 +1223,11 @@ export class TurnFold {
    */
   private settled(value: readonly FoldedTurn[], start: number, whole = true): number {
     const history = this.parser.history.length;
+    // The record's newest turn waits for its line as the last turn does when a turn with no record began inside it (an
+    // owner notification, journaled as it was sent): its line comes after that one.
+    const newest = value.findLastIndex(({ rows }) => rows.length > 0);
+    const after = value[newest + 1]?.turn;
+    const inside = newest >= 0 && after !== undefined && (ranFrom(after) ?? Infinity) <= (value[newest]!.turn.endedAt ?? Infinity);
     let cut = 0;
     while (cut < value.length) {
       const { rows, line, waiting } = value[cut]!;
@@ -1231,6 +1236,7 @@ export class TurnFold {
       // The last turn: held while a source still lacks it, or the record has not yet written what it refers to
       // (`FoldedTurn.waiting`): stored, a turn is drawn settled (`foldJournal`) and never drawn again.
       if (cut === value.length - 1 && (waiting || !this.complete(rows.length > 0, line !== null))) break;
+      if (cut === newest && inside && !this.complete(true, line !== null)) break;
       // Held while what the runtime drew of it may still be written in its line (`FoldChange.missing`), not for long.
       if (value[cut]!.missing && !this.recordAbsent && value.length - cut <= HELD_FOR_FILL_TURNS) break;
       cut += 1;
