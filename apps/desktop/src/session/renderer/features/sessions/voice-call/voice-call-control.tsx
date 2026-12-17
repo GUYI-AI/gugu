@@ -349,7 +349,7 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, devic
           <DialogDescription>{translate('voice.call.noticeBody')}</DialogDescription>
         </DialogContentArea>
         <DialogFooter>
-          <Button type="button" onClick={() => {
+          <Button type="button" variant="primary" onClick={() => {
             if (!pendingMode) return
             setPendingMode(null)
             saveCallDefaults(account, { noticeAccepted: true })
