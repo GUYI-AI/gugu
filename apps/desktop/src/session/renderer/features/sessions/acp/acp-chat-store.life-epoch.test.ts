@@ -86,8 +86,8 @@ function makeStore() {
   const sessionId = `6f1e0c2a-0000-4000-8000-${String(n).padStart(12, '0')}`;
   machineRegistry.propose(MACHINE, [sessionId]);
   const store = new AcpChatStore(sessionId, 'proj-life-epoch');
-  // oxlint-disable-next-line typescript/no-explicit-any -- the start wait is private; this is its contract
-  const start = (retry: boolean) => (store as any)._startThroughLife(retry) as Promise<boolean>;
+  // The start wait is private; this is its contract.
+  const start = (retry: boolean) => (store as unknown as { _startThroughLife(retry: boolean): Promise<boolean> })._startThroughLife(retry);
   return { store, sessionId, start };
 }
 
