@@ -1,4 +1,4 @@
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -288,17 +288,46 @@ describe('the fold with a v2 journal', () => {
       expect(fold.missingRefs()).toEqual([]);
     });
 
-    it('a cancelled last turn the record does not hold all of: not drawn as not found until a turn comes after it', async () => {
+    it('a cancelled last turn the record does not hold all of, no message sent into it: settled as the record ends it, what it lacks told for the fill', async () => {
       const { fold, journal, write, path } = await open();
       journal.append(turn(1, 0, 4, [sentAt('a', 0), said('a'), said('gone')], 'cancelled'));
       await fold.begin();
       await write(lines(['user', 'a', 1], ['assistant', 'a', 2, 'stop_sequence']));
-      expect(await drawnOf(fold)).toEqual([['said a']]);
-      expect(fold.missingRefs()).toEqual([]);
-      journal.append(turn(2, 20, 21, [sentAt('next', 20)]));
-      await write(lines(['user', 'next', 20], ['assistant', 'next', 21]));
       expect(await drawnOf(fold)).toEqual([['said a', `[transcript file ${path}: message:msg_gone not found]`]]);
+      expect(fold.missingRefs().map(({ refs }) => refs)).toEqual([['message:msg_gone/text']]);
     });
+  });
+
+  it('reads a Claude session whole, a message sent into its turn: the reply after it, its part named by the reply\'s receipt, is drawn', async () => {
+    // A product session (its record trimmed to its messages): the record wrote the message sent in as a turn of its own,
+    // with no receipt; the agent's reply in it has one, so both parts are joined as the turn the journal holds
+    // (`HostPrompts.restore`). The joined turn leaves memory with both of the record's turns, not the first alone.
+    const SESSION = '5e55a0a0-0000-4000-8000-000000000001';
+    const RECORD = 'c1a0de00-0000-4000-8000-000000000002';
+    const fixture = (name: string) => new URL(`./__fixtures__/claude-steer-receipt/${name}`, import.meta.url);
+    const dir = await mkdtemp(join(tmpdir(), 'claude-steer-receipt-'));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    await mkdir(join(dir, 'journal'));
+    await mkdir(join(dir, 'claude'));
+    await copyFile(fixture('journal.v2.jsonl'), join(dir, 'journal', `${SESSION}.v2.jsonl`));
+    await copyFile(fixture('record.jsonl'), join(dir, 'claude', `${RECORD}.jsonl`));
+    const rows = JSON.parse(await readFile(fixture('receipts.json'), 'utf8')) as Array<[string, string, string]>;
+    const kept = (kind: string, key: string) => rows.find(([one, at]) => one === kind && at === key)?.[2];
+    const journalAt = { harness: 'gugu' as const, providerSessionId: SESSION, roots: [join(dir, 'journal')] };
+    const recordAt = { harness: 'claude' as const, providerSessionId: RECORD, roots: [dir], recordPath: join(dir, 'claude', `${RECORD}.jsonl`) };
+    const sources = () => ({ source: createSessionRecordSource(recordAt, { tailDriver: 'external' }), journal: createSessionRecordSource(journalAt, { tailDriver: 'external' }) });
+    const first = sources();
+    const fold = new TurnFold(first.source, { sessionId: SESSION, journal: first.journal, journalPrimary: true, turnStore: memoryTurnStore(), reopen: sources,
+      hostPrompts: (digest: string) => { const one = kept('prompt', digest); return one === undefined ? undefined : JSON.parse(one); },
+      promptTurns: { byReceipt: (digest: string) => JSON.parse(kept('turns', digest) ?? '[]'),
+        byNativeId: (nativeId: string) => { const one = kept('turn-id', nativeId); return one === undefined ? undefined : JSON.parse(one); } } });
+    cleanups.push(() => fold.dispose());
+    await fold.begin();
+    const turns = [...(fold.storedCount > 0 ? (await fold.segment(0)).turns : []), ...fold.tail()];
+    const said = turns.flatMap((turn) => turn.items).filter((item) => item.kind === 'message' && item.role === 'assistant')
+      .map((item) => (item as { text: string }).text);
+    expect(said).toEqual(['CL1-3xm84 and CL2-rcdd6.', 'CL3-azsk2.']);
+    expect(JSON.stringify(turns)).not.toContain('not found');
   });
 
   it('reads a revert line: the turn of its message and those after it leave, the last kept says how many', async () => {
@@ -360,11 +389,24 @@ describe('a turn written as its line (encodeJournalTurn)', () => {
     expect((filled.turn.items[5] as { children: TranscriptItem[] }).children.map((child) => (child as { outputText?: string }).outputText)).toEqual(['drawn output']);
   });
 
-  it('is not settled by the record ending the turn: a turn after it settles it', () => {
-    const rec = { ...record([said('m1', 'deep', 'thinking')]), endedAt: 2_000, outcome: { kind: 'cancelled' } } as TranscriptTurn;
+  // The record's copy of the messages sent: the one that opened the turn, and the one sent into it.
+  const asked = (id: string, text: string) => ({ kind: 'message', id: `rec-4:message:${id}`, seq: 0, role: 'user', text });
+
+  it('is settled once the record ended the turn too, with no turn after it', () => {
+    const rec = { ...record([asked('u1', 'look'), said('m1', 'deep', 'thinking'), asked('u2', 'wait')]), endedAt: 2_000,
+      outcome: { kind: 'cancelled' } } as TranscriptTurn;
     const journal = decodeJournalTurn(encodeJournalTurn(drawn, true))!;
-    expect(foldJournal([rec], [journal], PLACE)[0]!.missing).toBeUndefined();
-    const next = { ...rec, id: 'rec-5', startedAt: 9_000, endedAt: 9_500, items: [] } as TranscriptTurn;
-    expect(foldJournal([rec, next], [journal], PLACE)[0]!.missing).toEqual(['message:m1/text', 'tool:c1']);
+    expect(foldJournal([rec], [journal], PLACE)[0]!.missing).toEqual(['message:m1/text', 'tool:c1']);
+    const { outcome: _outcome, ...going } = rec;
+    expect(foldJournal([going as TranscriptTurn], [journal], PLACE)[0]!.missing).toBeUndefined();
+  });
+
+  it('is not settled by the record ending the part before the message sent into it: that message is written as a turn of its own after', () => {
+    const before = { ...record([asked('u1', 'look'), said('m1', 'deep', 'thinking')]), endedAt: 1_500, outcome: { kind: 'done' } } as TranscriptTurn;
+    const journal = decodeJournalTurn(encodeJournalTurn(drawn, true))!;
+    expect(foldJournal([before], [journal], PLACE)[0]).toMatchObject({ waiting: true });
+    expect(foldJournal([before], [journal], PLACE)[0]!.missing).toBeUndefined();
+    const after = { ...record([asked('u2', 'wait')]), id: 'rec-5', startedAt: 1_600, endedAt: 2_000, outcome: { kind: 'done' } } as TranscriptTurn;
+    expect(foldJournal([before, after], [journal], PLACE)[0]!.missing).toEqual(['message:m1/text', 'tool:c1']);
   });
 });

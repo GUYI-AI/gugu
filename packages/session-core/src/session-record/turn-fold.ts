@@ -1017,9 +1017,15 @@ export class TurnFold {
     if (kept && kept.history === history && kept.active === active && kept.journal === this.journalRevision && kept.sent === this.sent.revision
       && kept.hostEnds === this.hostEnds) return kept;
     const all = this.recordTurns(active ? [...history, active] : [...history]);
-    // `rows` name the record's turns by their place in the parser's history; one a stored journal turn covers is left out.
+    // `rows` name the record's turns by their place in the parser's history, each of those a turn joined from several
+    // stands for (`HostPrompts.partsOf`: a message sent into a turn, written as a turn of its own); one a stored journal
+    // turn covers is left out.
     const parked = this.parkedRows();
-    const shown = all.flatMap((turn, row) => this.coveredByStored(turn) || parked.has(turn.id) ? [] : [{ turn, row }]);
+    let place = 0;
+    const shown = all.flatMap((turn) => {
+      const rows = Array.from({ length: this.sent.partsOf(turn) }, () => place++);
+      return this.coveredByStored(turn) || parked.has(turn.id) ? [] : [{ turn, rows }];
+    });
     // While the record is first read, only the journal turns it has gone past (or that ran with no time) can be merged.
     const frontier = this.frontier(all);
     // A message held while its session was lost, copied by a restart as a turn of its own, steps aside where the turn it
@@ -1028,7 +1034,7 @@ export class TurnFold {
     const drawn = new Set(withoutRanInserts(known.map(({ turn }) => turn)));
     const lines = known.filter(({ turn }) => drawn.has(turn));
     const value = foldJournal(shown.map(({ turn }) => turn), lines.map(({ turn }) => turn), this.place)
-      .map((one) => ({ ...one, rows: one.rows.map((row) => shown[row]!.row) }));
+      .map((one) => ({ ...one, rows: one.rows.flatMap((row) => shown[row]!.rows) }));
     const tail = value.map(({ turn }, index) => this.withSeq(turn, this.stored.count + index));
     this.merged = { history, active, journal: this.journalRevision, sent: this.sent.revision, hostEnds: this.hostEnds, lines, value, tail };
     return this.merged;
@@ -1186,9 +1192,8 @@ export class TurnFold {
       const { rows, line, waiting } = value[cut]!;
       // The record's turn in progress is its last row.
       if (rows.some((row) => row >= history)) break;
-      // The last turn, nothing having gone past it: held while a source still lacks it, or the record does not hold all
-      // its journal line refers to (`FoldedTurn.waiting`): a message sent into it, written by the record as a turn of its
-      // own, brings what the agent said after it later. Stored, a turn is drawn settled (`foldJournal`).
+      // The last turn: held while a source still lacks it, or the record has not yet written what it refers to
+      // (`FoldedTurn.waiting`): stored, a turn is drawn settled (`foldJournal`) and never drawn again.
       if (cut === value.length - 1 && (waiting || !this.complete(rows.length > 0, line !== null))) break;
       // Held while what the runtime drew of it may still be written in its line (`FoldChange.missing`), not for long.
       if (value[cut]!.missing && !this.recordAbsent && value.length - cut <= HELD_FOR_FILL_TURNS) break;

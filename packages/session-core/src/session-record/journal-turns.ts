@@ -6,8 +6,8 @@ import { hasRefs, resolveJournalTurn, type TranscriptPlace } from './journal-v2'
 /**
  * A turn as the fold drew it (`foldJournal`): the record's turns it was drawn from (by row), and the journal's line.
  * `missing`: the references of a v2 journal turn the record did not hold once the session went on past it
- * (`resolveJournalTurn`), by key: what the runtime drew of them is to be filled in. `waiting`: the last turn's references
- * the record does not hold yet, the session not having gone past it: the record may still bring them.
+ * (`resolveJournalTurn`), by key: what the runtime drew of them is to be filled in. `waiting`: the references of the last
+ * turn the record does not hold yet, a message sent into it still to be written there: it is not stored until they are.
  */
 export type FoldedTurn = { readonly turn: TranscriptTurn; readonly rows: readonly number[]; readonly line: number | null; readonly missing?: readonly string[];
   readonly waiting?: true };
@@ -58,16 +58,17 @@ export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly 
   turns.forEach((turn, row) => { const index = covering(turn); if (index < 0) own.push(row); else parts[index]!.push(row); });
   const out: FoldedTurn[] = [];
   let next = 0;
-  // A v2 turn's references are settled once the record went past it: a later journal turn, or a record turn begun after
-  // it ended. ❌ The record's end of it: a record that writes a message sent into the turn (a steer) as a turn of its own
-  // ends the part before it first, and what the agent said after that message is still to come. Until then the record
-  // may still be catching up with it (`resolveJournalTurn`).
+  // A v2 turn's references are settled once the record went past it: a later journal turn, a record turn begun after it
+  // ended, or the record's own end of it (an ended turn whose record ended too has nothing more coming), unless a message
+  // sent into it (a steer) is still to be written: the record writes it as a turn of its own and ends the part before it
+  // first. Until then the record may still be catching up with it (`resolveJournalTurn`).
   const lastOwn = own.length ? ranFrom(turns[own.at(-1)!]!) : undefined;
   const drawn = (index: number): FoldedTurn => {
     const turn = journal[index]!;
     const covered = parts[index]!.map(row => turns[row]!);
     if (!hasRefs(turn)) return { turn: withRecord(turn, covered), rows: parts[index]!, line: index };
-    const settled = stored || index < journal.length - 1 || (lastOwn !== undefined && turn.endedAt !== undefined && lastOwn > turn.endedAt);
+    const settled = stored || index < journal.length - 1 || (lastOwn !== undefined && turn.endedAt !== undefined && lastOwn > turn.endedAt)
+      || (turn.outcome !== undefined && covered.at(-1)?.outcome !== undefined && sentInto(covered) >= sentInto([turn]));
     const found = resolved(turn, covered, settled, place);
     return { turn: withRecord(found.turn, covered), rows: parts[index]!, line: index,
       ...(found.missing.length ? settled ? { missing: found.missing } : { waiting: true as const } : {}) };
@@ -81,6 +82,11 @@ export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly 
   }
   while (next < journal.length) out.push(drawn(next++));
   return out;
+}
+
+/** The messages sent into turns: the one that opened each, and any sent while it ran. */
+function sentInto(turns: readonly TranscriptTurn[]): number {
+  return turns.reduce((count, turn) => count + turn.items.filter((item) => item.kind === 'message' && item.role === 'user').length, 0);
 }
 
 const supplied = new WeakMap<TranscriptTurn, { parts: readonly TranscriptTurn[]; turn: TranscriptTurn }>();
