@@ -61,10 +61,9 @@ describe('the fold process', () => {
     expect(folds.map((fold) => fold.session)).toEqual(['big', 'small', 'other', 'third', 'big']);
   });
 
-  it('folds a live session again from the record a later open names, and attaches that open to the same fold; an index fold does not move it', async () => {
+  it('folds a live pty session again from the record a later open names, and attaches that open to the same fold; an index fold does not move it', async () => {
     const request = (providerSessionId: string) => ({ sessionId: 'moved', checkpoint: '/archive/moved.json', turns: '/archive/moved.turns',
-      journalPrimary: true, journal: { harness: 'gugu', providerSessionId: 'moved', roots: [] },
-      locator: { harness: 'codex', providerSessionId, roots: ['/codex/sessions'] } });
+      journal: null, locator: { harness: 'codex', providerSessionId, roots: ['/codex/sessions'] } });
     port.emit('message', { id: ++id, open: request('thread-a') });
     await settle();
     const live = folds.at(-1)!;
@@ -92,5 +91,22 @@ describe('the fold process', () => {
     expect(live.renamed).toBe(1);
     expect(live.request.locator?.providerSessionId).toBe('thread-b');
     expect(folds.filter((fold) => fold.session === 'moved')).toHaveLength(1);
+  });
+
+  it('attaches a later open of a live ACP session to its fold as it is: its journal names its records', async () => {
+    const request = { sessionId: 'acp', checkpoint: '/archive/acp.json', turns: '/archive/acp.turns', journalPrimary: true,
+      journal: { harness: 'gugu', providerSessionId: 'acp', roots: [] }, locator: null, place: { harness: 'codex', roots: ['/codex/sessions'] } };
+    port.emit('message', { id: ++id, open: request });
+    await settle();
+    const live = folds.at(-1)!;
+    live.finish();
+    await settle();
+    live.written();
+    await settle();
+
+    port.emit('message', { id: ++id, open: request });
+    await settle();
+    expect(live.renamed).toBe(0);
+    expect(folds.filter((fold) => fold.session === 'acp')).toHaveLength(1);
   });
 });

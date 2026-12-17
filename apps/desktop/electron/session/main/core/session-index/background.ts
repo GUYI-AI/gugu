@@ -3,6 +3,7 @@ import { sqlite } from '@main/db/client';
 import { setSearchBackfillProgress } from '@main/db/search-backfill-state';
 import { backfillSessionIndex } from '../session-timeline/service';
 import { convertJournalsInBackground } from '../session-timeline/convert-journals';
+import { checkpointOutdated } from '../session-timeline/archive-store';
 import { sessionEvents } from '../sessions/session-events';
 import { prepareSessionIndex, removeSessionFromIndex, sessionIndexDue, sessionIndexed } from './session-index';
 
@@ -27,12 +28,16 @@ export async function indexSessionsInBackground(log: SessionIndexLogger): Promis
     throw error;
   }
   if (own.signal.aborted) return;
-  const ids = (sqlite.prepare(`SELECT s.id FROM sessions s JOIN projects p ON p.id = s.project_id
-    WHERE s.archived_at IS NULL AND p.workspace_provider = 'local' ORDER BY s.updated_at DESC`).all() as { id: string }[])
-    .map(row => row.id).filter(id => sessionIndexDue(id, started));
+  const ids: { id: string; outdated: boolean }[] = [];
+  for (const { id } of sqlite.prepare(`SELECT s.id FROM sessions s JOIN projects p ON p.id = s.project_id
+    WHERE s.archived_at IS NULL AND p.workspace_provider = 'local' ORDER BY s.updated_at DESC`).all() as { id: string }[]) {
+    // An indexed session whose checkpoint an older build wrote is folded again here, not on its next open.
+    const outdated = await checkpointOutdated(id);
+    if (outdated || sessionIndexDue(id, started)) ids.push({ id, outdated });
+  }
 
-  const process = async (id: string, respectRetry: boolean) => {
-    try { return await backfillSessionIndex(id, respectRetry); }
+  const process = async (id: string, respectRetry: boolean, refold = false) => {
+    try { return await backfillSessionIndex(id, respectRetry, refold); }
     catch (error) {
       if (!own.signal.aborted) log.error({ sessionId: id, error: String(error) }, 'Session index read failed');
       return 'failed';
@@ -46,9 +51,9 @@ export async function indexSessionsInBackground(log: SessionIndexLogger): Promis
   unsubscribe = () => { stopCreated(); stopDeleted(); };
   setSearchBackfillProgress({ state: 'running', done: 0, total: ids.length });
   let failed = 0, missing = 0, done = 0;
-  for (const id of ids) {
+  for (const { id, outdated } of ids) {
     if (own.signal.aborted) return;
-    const result = await process(id, true);
+    const result = await process(id, true, outdated);
     if (result === 'missing') missing++;
     if (result === 'failed') failed++;
     setSearchBackfillProgress({ state: 'running', done: ++done, total: ids.length });

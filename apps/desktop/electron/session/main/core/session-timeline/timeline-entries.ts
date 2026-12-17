@@ -17,7 +17,7 @@ import { sessionLife } from '@main/core/sessions/session-life';
 import { attachInteractive } from './live-feed';
 import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
-import { opensOnJournal, locateRow, readSessionRow, remoteAnswerFor, summaryRuntime } from './session-rows';
+import { opensOnJournal, locateRow, readSessionRow, remoteAnswerFor, summaryRuntime, timelineRecords } from './session-rows';
 
 /**
  * 宿主侧会话时间线服务。
@@ -99,19 +99,20 @@ function scheduleIdleDispose(entry: TimelineEntry): void {
   entry.idleTimer.unref?.();
 }
 
-/** The record file the session row names (`config.nativeRecord`), for the agent session it is on now. */
+/** The record file a pty session's row names (`config.nativeRecord`), for the agent session it is on now. */
 function knownRecordPath(row: SessionRow): string | undefined {
   const providerSessionId = row.providerSessionId?.trim();
   return row.config?.nativeRecord?.providerSessionId === providerSessionId ? row.config?.nativeRecord?.path : undefined;
 }
 
 // Compared with what the row named when the entry opened, not with where the locator looked: a Codex locator names no
-// file when the row's file is not one it reads.
+// file when the row's file is not one it reads. An ACP timeline follows no row: its journal names its records.
 function recordMoved(cached: TimelineEntry, row: SessionRow): boolean {
-  if (cached.recordPath !== knownRecordPath(row)) return true;
-  if (cached.standIn || cached.providerSessionId === (row.providerSessionId?.trim() || null)) return false;
+  if (!cached.row) return false;
+  if (cached.row.recordPath !== knownRecordPath(row)) return true;
+  if (cached.row.providerSessionId === (row.providerSessionId?.trim() || null)) return false;
   const location = locateRow(row);
-  return cached.providerSessionId !== (location.supported ? location.locator.providerSessionId : null);
+  return cached.row.providerSessionId !== (location.supported ? location.locator.providerSessionId : null);
 }
 
 export async function acquire(conversationId: string, { cachedOnly = false, once = false } = {}): Promise<SessionTimelineResult<TimelineEntry>> {
@@ -166,7 +167,7 @@ export async function acquire(conversationId: string, { cachedOnly = false, once
   const generation = resetGeneration;
   // 审批只有 ACP 腿有可结算的请求 id；TUI 腿的审批画在终端里，没有通道
   // （`write-bridge` 对它 fail loud）。所以这条订阅只对 ACP 腿开。
-  const promise = factory({ locator: location.supported ? location.locator : null, journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
+  const promise = factory({ ...timelineRecords(row, location), journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
     onError: error => recordFailed(conversationId, error) }).then((timeline) => registerOpenedTimeline(timeline, conversationId, generation, location, row, once));
   opening.set(conversationId, promise);
   try {
@@ -207,8 +208,9 @@ function registerOpenedTimeline(
     pendingWatch: null,
     runtimeRequests: [],
     disposed: false,
-    providerSessionId: location.supported ? location.locator.providerSessionId : null,
-    ...(knownRecordPath(row) ? { recordPath: knownRecordPath(row) } : {}),
+    ...(summaryRuntime(row.runtime) === 'acp' ? {} : {
+      row: { providerSessionId: location.supported ? location.locator.providerSessionId : null, ...(knownRecordPath(row) ? { recordPath: knownRecordPath(row) } : {}) },
+    }),
     ...(once ? { once: true } : {}),
   };
   entries.set(conversationId, entry);
@@ -271,7 +273,6 @@ function standInEntry(row: SessionRow): TimelineEntry {
     runtimeRequests: [],
     disposed: false,
     standIn: { firstMessage },
-    providerSessionId: null,
   };
 }
 

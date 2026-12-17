@@ -33,7 +33,7 @@ import type {
   TimelineTurnStore,
 } from './contract';
 import { TIMELINE_SEGMENT_TURNS } from './contract';
-import type { JournalMissing } from './contract';
+import type { JournalMissing, JournalRecord } from './contract';
 
 /**
  * @@@one-fold - a session's turns are folded once, here, from its two sources: the agent's record and gugu's journal
@@ -51,7 +51,9 @@ import type { JournalMissing } from './contract';
 
 // 14: a stored count need not end a segment (the last one is written again as turns settle); `parked` turns.
 // 16: a held journal turn keeps its pictures' places only (`journalImages`); before, they were inline in `journal`.
-export const FOLD_CHECKPOINT_VERSION = 16;
+// 17: a journal's records are folded one after another (`FoldSegment`), each turn by its `src`; turns an out-of-order
+// journal line stored twice before are folded once. Keep `version` the first key: `checkpointOutdated` reads only it.
+export const FOLD_CHECKPOINT_VERSION = 17;
 
 /** Why a fold has no checkpoint to write now (`TurnFold.checkpoint`). */
 type CheckpointWithheld = { readonly withheld: string };
@@ -81,7 +83,18 @@ export type FoldCheckpoint = {
   readonly journalImages: readonly (readonly [string, readonly JournalImagePlace[]])[];
   /** The journal was folded without the record, which its agent had not written yet (`TurnFoldDeps.journalPrimary`). */
   readonly recordAbsent?: true;
+  /** The record this fold reads, of several the journal names, and the turns of the ones before it (`FoldSegment`). */
+  readonly segment?: FoldSegment;
+  /** The records the journal named up to `journalResume` (`TurnFoldDeps.records`): a later turn's goes on from here. */
+  readonly records?: readonly JournalRecord[];
 };
+
+/**
+ * One of the records a session's journal names (its `source` line `src`): the fold reads it and its part of the journal
+ * from `from` on (null: the first), after the earlier records' turns, already stored (`base`; null: none before it). Only a later record's
+ * turn ends it (`nextRecord`); none of them is read again.
+ */
+export type FoldSegment = { readonly src: number; readonly from: number | null; readonly providerSessionId: string; readonly recordPath?: string; readonly base: StoredTurns | null };
 
 /**
  * The merged turns in the store, whole segments of them; how many of the record's turns went with them; and when the
@@ -124,6 +137,14 @@ export type TurnFoldDeps = {
   promptTurns?: PromptTurnReceipts;
   answerableQuestions?: boolean;
   checkpoint?: FoldCheckpoint | null;
+  /** The record of several this fold reads (`FoldSegment`); a checkpoint's own is read on instead. */
+  segment?: FoldSegment;
+  /** A journal turn of a later record than this fold's (`FoldSegment.src`; any, reading none) was read: its owner goes on with it (`nextRecord`). */
+  onNextRecord?: (src: number) => Promise<void>;
+  /** A record the journal names, read (its `source` line): the one a later turn's `src` goes on to (`onNextRecord`). */
+  onRecordNamed?: (record: JournalRecord) => void;
+  /** The records named so far, kept with the checkpoint (`FoldCheckpoint.records`). */
+  records?: () => readonly JournalRecord[];
   readRecordImage?: (ref: RecordImageRef) => Promise<string | null>;
   onError?: (error: unknown) => void;
   now?: () => number;
@@ -207,6 +228,11 @@ export class TurnFold {
   private record: SessionRecordSource;
   private journalSource: SessionRecordSource | null;
   private stored: StoredTurns;
+  private ownSegment: FoldSegment | null;
+  /** Closed (`close`): every turn settles. */
+  private closed = false;
+  /** Going on to the next record (`nextRecord`): read to where it is written once this is done. */
+  private switching: Promise<void> | null = null;
   private cover: StoredCover[] = [];
   private parked: Parked[] = [];
   /**
@@ -277,8 +303,60 @@ export class TurnFold {
     this.parser = new AcpTranscriptParser({ sessionId: deps.sessionId });
     this.sent = new HostPrompts(deps.hostPrompts, deps.promptTurns);
     this.hostEnds = deps.hostTurnEnds?.() ?? [];
-    this.stored = { generation: this.newGeneration(), count: 0, records: 0, ends: [] };
+    this.ownSegment = deps.segment ?? null;
+    this.stored = this.firstStored();
     this.epochValue = this.stored.generation;
+  }
+
+  /** The turns this fold's own record put in the store, after the earlier records' (`FoldSegment.base`). */
+  private get storedOwn(): number { return this.stored.count - (this.ownSegment?.base?.count ?? 0); }
+
+  /** The record of several this fold reads (`FoldSegment.src`), or none. */
+  get segmentSrc(): number | null { return this.ownSegment?.src ?? null; }
+
+  /** A store to start over in: after the earlier records' turns, in their generation; or a new generation. */
+  private firstStored(): StoredTurns {
+    return this.ownSegment?.base ? { ...this.ownSegment.base, records: 0 } : { generation: this.newGeneration(), count: 0, records: 0, ends: [] };
+  }
+
+  /** A record nothing more comes for (`fold.ts`): every turn it holds settles, none waiting for a line or a source. */
+  async close(): Promise<StoredTurns> {
+    this.closed = true;
+    // Its turn still running ends with it: no later line of this record ends it (the journal's own end is drawn over this one).
+    if (this.parser.activeTurn) this.parser.settleTurn({ kind: 'cancelled', reason: 'cancelled' }, this.lastAt ?? this.now());
+    this.merged = null;
+    this.drain();
+    await this.whenWritten();
+    return this.stored;
+  }
+
+  /**
+   * The session's next record (`FoldSegment`): this one's turns settle and stay stored, the journal turns from `next.from`
+   * on are its (read again with its part of the journal), and the fold goes on with it. The earlier record is not read again.
+   */
+  async nextRecord(next: Omit<FoldSegment, 'base'>, sources: { source: SessionRecordSource; journal: SessionRecordSource | null }): Promise<void> {
+    this.journal = this.journal.filter(({ turn }) => (ranFrom(turn) ?? -Infinity) < (next.from ?? -Infinity));
+    this.journalRevision += 1;
+    const base = await this.close();
+    this.closed = false;
+    this.ownSegment = { ...next, base };
+    this.record.stop();
+    this.journalSource?.stop();
+    this.record = sources.source;
+    this.journalSource = sources.journal;
+    this.clearRecord();
+    this.clearJournal();
+    this.stored = this.firstStored();
+    await this.read(undefined);
+    this.changed({});
+  }
+
+  /** Its owner goes on to the record of `src` (`onNextRecord`); a catch-up waits until it has, every record it goes through. */
+  private goingOn(src: number): void {
+    const going = this.deps.onNextRecord?.(src);
+    if (!going || this.switching === going) return;
+    this.switching = going;
+    void going.finally(() => { if (this.switching === going) this.switching = null; });
   }
 
   /** Reads both sources as written by now, from the checkpoint when it still holds. */
@@ -286,8 +364,8 @@ export class TurnFold {
     const checkpoint = this.deps.checkpoint;
     const restored = !!checkpoint && await this.restore(checkpoint);
     await this.read(restored ? checkpoint : undefined);
-    // A source started over while it was first read: the fold is read again whole.
-    while (this.restarting) await this.restarting;
+    // A source started over while it was first read: the fold is read again whole. A later record it read a turn of: gone on to.
+    while (this.restarting || this.switching) await (this.restarting ?? this.switching);
   }
 
   /**
@@ -369,7 +447,7 @@ export class TurnFold {
    * again from disk before this reader continues. Otherwise its current tail still contains every line.
    */
   private async rewind(): Promise<void> {
-    const drained = this.stored.count > 0;
+    const drained = this.storedOwn > 0;
     this.newRead(drained);
     if (!drained || !this.journalSource) return;
     this.journalSource.stop();
@@ -398,7 +476,7 @@ export class TurnFold {
       const found = await fresh.source.recordPath?.().catch(() => null);
       if (!found || !this.recordAbsent || this.restarting || this.disposed) { fresh.source.stop(); return; }
       this.recordAbsent = false;
-      if (this.stored.count > 0) {
+      if (this.storedOwn > 0) {
         fresh.source.stop();
         this.restarting = this.refold('source_replaced');
         return;
@@ -406,9 +484,9 @@ export class TurnFold {
       this.record.stop();
       const record = this.record = fresh.source;
       this.clearRecord();
-      this.stored = { generation: this.newGeneration(), count: 0, records: 0, ends: [] };
+      this.stored = this.firstStored();
       this.lost = 0;
-      this.epochValue = this.stored.generation;
+      this.epochValue = this.ownSegment?.base ? this.newGeneration() : this.stored.generation;
       this.merged = null;
       this.reading = true;
       try {
@@ -596,10 +674,7 @@ export class TurnFold {
     this.changed({});
   }
 
-  /**
-   * The session's record is named anew (`reopen` now opens another one, or one where none was named): both sources are
-   * folded again from their start, and a turn drawn without the record is drawn from it.
-   */
+  /** A pty session's record is another now (`@@@follow-record`, `fold-worker.ts`): folded again from it. */
   recordRenamed(): void {
     if (this.disposed) return;
     this.recordAbsent = false;
@@ -609,11 +684,14 @@ export class TurnFold {
 
   /** Reads both sources on to where they are written now. */
   async catchUp(): Promise<void> {
+    while (this.switching) await this.switching;
     while (this.restarting) await this.restarting;
     await this.lookForRecord();
     while (this.restarting) await this.restarting;
     await this.record.catchUp?.();
     await this.journalSource?.catchUp?.();
+    // A later record this read named a turn of: caught up once gone on to it.
+    while (this.switching) await this.switching;
   }
 
   /** Where the record was looked for when this fold went on without it (`recordAbsent`); null: it has its record. */
@@ -673,6 +751,8 @@ export class TurnFold {
       images,
       journalImages: [...this.journalImages],
       ...(this.recordAbsent ? { recordAbsent: true as const } : {}),
+      ...(this.ownSegment ? { segment: this.ownSegment } : {}),
+      ...(this.deps.records ? { records: this.deps.records() } : {}),
     };
   }
 
@@ -706,7 +786,7 @@ export class TurnFold {
       // Folded without the record: one written since is read from its start, beside the journal's turns, while none is
       // stored; with turns stored, both are folded again.
       if (!this.deps.journalPrimary) return false;
-      if (checkpoint.stored.count > 0 && await this.record.recordPath?.().catch(() => null)) return false;
+      if (checkpoint.stored.count > (checkpoint.segment?.base?.count ?? 0) && await this.record.recordPath?.().catch(() => null)) return false;
     } else if (!checkpoint.resume && this.record.resumePoint) return false;
     if (!!this.journalSource !== !!checkpoint.journalResume) return false;
     // Its store must still hold its turns (a generation is removed whole): the newest segment is read, and kept.
@@ -737,6 +817,7 @@ export class TurnFold {
   }
 
   private load(checkpoint: FoldCheckpoint): void {
+    this.ownSegment = checkpoint.segment ?? null;
     this.stored = checkpoint.stored;
     this.epochValue = checkpoint.epoch;
     this.parser.restoreState(checkpoint.parser);
@@ -801,7 +882,9 @@ export class TurnFold {
         changed = true;
         continue;
       }
+      if (entry.record) { this.deps.onRecordNamed?.(entry.record); continue; }
       if (!entry.committed) continue;
+      if (entry.src !== undefined && (this.ownSegment || this.deps.onNextRecord) && entry.src > (this.ownSegment?.src ?? -1)) { this.goingOn(entry.src); continue; }
       this.keepJournal(entry.key, entry.committed, entry.line, entry.imageOrigins);
       changed = true;
     }
@@ -847,11 +930,11 @@ export class TurnFold {
     const opens = (turn: TranscriptTurn) => turn.items.some((item) => item.kind === 'message' && item.role === 'user' && item.revertAnchor === revert.anchor);
     let from = this.journal.findIndex(({ turn }) => opens(turn));
     if (from < 0) {
-      if (this.stored.count > 0) return false;
+      if (this.storedOwn > 0) return false;
       if (revert.startedAt === null) return true;
       from = this.journal.findIndex(({ turn }) => (ranFrom(turn) ?? -Infinity) >= revert.startedAt!);
       if (from < 0) return true;
-    } else if (this.stored.count > 0 && from === 0) return false;
+    } else if (this.storedOwn > 0 && from === 0) return false;
     const removed = this.journal.slice(from);
     const kept = this.journal.slice(0, from);
     const asked = removed.filter(({ turn }) => turn.items.some((item) => item.kind === 'message' && item.role === 'user')).length;
@@ -920,7 +1003,7 @@ export class TurnFold {
   private reset(which: 'record' | 'journal', reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void {
     if (this.disposed) return;
     if (this.restarting) { this.again = true; return; }
-    if (this.stored.count > 0) {
+    if (this.storedOwn > 0) {
       this.restarting = this.refold(reason);
       return;
     }
@@ -960,9 +1043,9 @@ export class TurnFold {
   }
 
   private startGeneration(): void {
-    this.stored = { generation: this.newGeneration(), count: 0, records: 0, ends: [] };
+    this.stored = this.firstStored();
     this.lost = 0;
-    this.epochValue = this.stored.generation;
+    this.epochValue = this.ownSegment?.base ? this.newGeneration() : this.stored.generation;
     this.writing = new Map();
     this.segments = new Map();
     this.merged = null;
@@ -1128,7 +1211,8 @@ export class TurnFold {
     this.writeParked(store);
     const { value, tail, lines } = this.fold();
     const start = this.stored.count;
-    const cut = this.settled(value, start);
+    // A closed fold (an earlier record, `close`) holds nothing: its record has no next turn.
+    const cut = this.closed ? value.length : this.settled(value, start);
     if (cut <= 0) return;
     this.readSince = 0;
     const leaving = value.slice(0, cut);
@@ -1223,8 +1307,9 @@ export class TurnFold {
    */
   private settled(value: readonly FoldedTurn[], start: number, whole = true): number {
     const history = this.parser.history.length;
-    // The record's newest turn waits for its line as the last turn does when a turn with no record began inside it (an
-    // owner notification, journaled as it was sent): its line comes after that one.
+    // The record's newest turn waits for its line as the last turn does when a turn with no record began before it ended
+    // (an owner notification, journaled as it was sent: its line comes after that one), or when it has no end yet and is
+    // not running: until the record's next turn.
     const newest = value.findLastIndex(({ rows }) => rows.length > 0);
     const after = value[newest + 1]?.turn;
     const inside = newest >= 0 && after !== undefined && (ranFrom(after) ?? Infinity) <= (value[newest]!.turn.endedAt ?? Infinity);

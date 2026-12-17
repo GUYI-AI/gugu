@@ -519,11 +519,12 @@ async function findTurn(timeline: SessionTimeline, test: (turn: TranscriptTurn) 
   return undefined;
 }
 
-export async function backfillSessionIndex(conversationId: string, respectRetry = true) {
+/** `refold`: fold it even when the index is current (its checkpoint is outdated: `checkpointOutdated`). */
+export async function backfillSessionIndex(conversationId: string, respectRetry = true, refold = false) {
   const row = readSessionRow(conversationId);
   if (!row || entries.has(conversationId)) return 'unchanged';
   const location = locateRow(row, true);
-  const result = await indexFoldedRecord(conversationId, foldedIndexSources(row, location), { backfill: true, respectRetry });
+  const result = await indexFoldedRecord(conversationId, foldedIndexSources(row, location), { backfill: true, respectRetry, ...(refold ? { force: true } : {}) });
   if (result === 'missing' && location.supported) {
     log.warn('sessionIndex: record not found', { sessionId: conversationId, harness: location.locator.harness, roots: location.locator.roots });
   }
