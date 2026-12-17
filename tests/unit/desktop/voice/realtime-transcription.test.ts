@@ -149,6 +149,23 @@ describe('Realtime dictation', () => {
     expect(f.recover).toHaveBeenCalledTimes(caughtUp ? 0 : 1)
     expect(f.append).toHaveBeenCalledExactlyOnceWith(caughtUp ? '前后' : '补回')
   })
+  it.each([false, true])('discounts a sustained instrumental tail only for the no-word check (disconnect: %s)', async disconnected => {
+    const f = fixture(); const s = await ready(f)
+    say(f)
+    s.event('conversation.item.input_audio_transcription.delta', { item_id: 'a', content_index: 0, delta: '前' })
+    const tail = new Int16Array(12 * 24000)
+    for (let i = 0; i < tail.length; i++) {
+      const frequency = [262, 330, 392, 523][Math.floor(i / 12000) % 4]
+      tail[i] = Math.round(6000 * Math.sin(2 * Math.PI * frequency * i / 24000))
+    }
+    f.client.audio(new Uint8Array(tail.buffer))
+    if (disconnected) s.onclose?.({ code: 1006 })
+    const done = f.client.finish()
+    if (!disconnected) complete(s, 'a', '前。')
+    await done
+    expect(f.recover).toHaveBeenCalledTimes(disconnected ? 1 : 0)
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(disconnected ? '补回' : '前。')
+  })
   it('checks the billed duration against audio sent, excluding omitted silence', async () => {
     const f = fixture(); const s = await ready(f)
     f.client.audio(speech(0x22, 4 * 48000))

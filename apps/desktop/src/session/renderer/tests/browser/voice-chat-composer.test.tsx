@@ -105,6 +105,68 @@ it('shows progress during recovery and sends only one complete message after a d
   await until('full draft sent', () => sent.mock.calls.length === 1)
   expect(sent).toHaveBeenCalledExactlyOnceWith('一整句')
 })
+it.each([
+  { mobile: false, action: 'accept' }, { mobile: true, action: 'edit' },
+  { mobile: true, action: 'send' }, { mobile: false, action: 'edit' },
+  { mobile: true, action: 'accept' }, { mobile: false, action: 'send' },
+  { mobile: false, action: 'live' }, { mobile: true, action: 'live' },
+  { mobile: false, action: 'stall' }, { mobile: true, action: 'stall' },
+])('Stop leaves the draft editable and sendable during recovery (phone=$mobile, $action)', async ({ mobile, action }) => {
+  await page.viewport(mobile ? 390 : 1024, 844)
+  const socket = new FakeSocket(false), sent = vi.fn(), dispose = vi.fn()
+  const editor = createRef<PromptEditorRef>()
+  let complete!: (text: string) => void
+  if (action !== 'live') recover.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+  host = document.body.appendChild(document.createElement('div'))
+  if (mobile) host.setAttribute('data-phone-shell', '')
+  host.style.cssText = 'position:fixed;inset:auto 12px 8px;'
+  root = createRoot(host)
+  root.render(<SessionLocalizationProvider><VoiceChatComposer mobile={mobile} editorApiRef={editor}
+    phoneChatActions={mobile ? () => <PhoneComposerExpressionButton open={false} disabled={false} onClick={() => {}} /> : undefined}
+    createVoiceAccess={() => ({ connect: async () => ({ socket, model: 'gpt-live-transcribe', release: vi.fn() }), dispose })}
+    onSubmit={sent} /></SessionLocalizationProvider>)
+  const mic = () => host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')!
+  const send = () => host!.querySelector<HTMLButtonElement>('button[aria-label="Send message"]:enabled, button[aria-label="发送消息"]:enabled')
+  await until('composer mounted', () => !!editor.current && !!mic())
+  const editable = host.querySelector('[contenteditable]') as HTMLElement & { editor: { commands: { insertContentAt(range: { from: number; to: number }, text: string): void } } }
+  const focus = vi.fn()
+  editable.addEventListener('focus', focus)
+  await page.elementLocator(mic()).click()
+  await until('live capture', () => !!capture.audio && socket.sent.includes('session.update'))
+  capture.audio!(speech(), .5)
+  socket.event('conversation.item.input_audio_transcription.delta', { item_id: 'lost', content_index: 0, delta: '半句' })
+  if (action === 'stall') capture.audio!(new Uint8Array(6 * 48000).fill(0x22), .5)
+  else if (action !== 'live') socket.onclose?.(new CloseEvent('close', { code: 1006 }))
+  const stop = mobile ? mic() : host.querySelector('[data-slot="voice-stop-glyph"]')!.closest('button')!
+  let start = 0
+  stop.addEventListener('pointerdown', () => { start = performance.now() }, { once: true })
+  await page.elementLocator(stop).click()
+  await until('usable text while the final response is withheld', () =>
+    editor.current?.getText() === '半句' && !!send() && editable.isContentEditable)
+  const elapsed = performance.now() - start
+  expect(start).toBeGreaterThan(0)
+  expect(elapsed).toBeLessThan(1500)
+  if (import.meta.env.VITE_VOICE_TIMING) console.info('Stop to editable (ms)', mobile, action, Math.round(elapsed))
+  expect(focus).not.toHaveBeenCalled()
+  if (action === 'live' || action === 'stall') {
+    await until('live commit requested', () => socket.sent.includes('input_audio_buffer.commit'))
+    socket.event('input_audio_buffer.committed', { item_id: 'lost' })
+    socket.event('conversation.item.input_audio_transcription.completed', { item_id: 'lost', content_index: 0,
+      transcript: action === 'live' ? '完整句' : '半句' })
+  }
+  if (action !== 'live') await until('background recovery', () => recover.mock.calls.length === 1)
+  if (action === 'edit') editable.editor.commands.insertContentAt({ from: 1, to: 3 }, '手写')
+  if (action === 'send') {
+    await page.elementLocator(send()!).click()
+    await until('preview sent', () => sent.mock.calls.length === 1)
+    expect(sent.mock.calls[0][0]).toBe('半句')
+    expect(recover.mock.calls[0][1].aborted).toBe(true)
+  }
+  if (action !== 'live') complete('完整句')
+  await until('capture released', () => dispose.mock.calls.length === 1)
+  expect(editor.current?.getText()).toBe(action === 'send' ? '' : action === 'edit' ? '手写' : '完整句')
+  expect(sent).toHaveBeenCalledTimes(action === 'send' ? 1 : 0)
+})
 it('cancels a pending upload and preserves the visible draft when the document is hidden', async () => {
   let late!: (text: string) => void
   recover.mockImplementationOnce(() => new Promise(done => { late = done }))

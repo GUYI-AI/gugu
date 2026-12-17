@@ -60,15 +60,16 @@ export function beginDictation(editor: Editor, placement: 'end' | 'caret' = 'end
   }
   return {
     partial,
-    // On timeout make the preview editable. A retry can replace only its own
-    // untouched range, even if the person edits the surrounding draft.
+    // Stop makes the preview editable immediately. A late final can replace
+    // only its own untouched range, preserving the surrounding draft.
     retain() {
-      if (editor.isDestroyed) return
+      if (editor.isDestroyed) return false
       const preview = partialKey.getState(editor.state)
-      if (!preview?.text || preview.retainedEnd !== undefined) return
+      if (!preview?.text || preview.retainedEnd !== undefined) return false
       const anchor = preview.anchor ?? editor.state.doc.content.size - 1
       editor.view.dispatch(editor.state.tr.insertText(preview.text, anchor).setMeta(partialKey,
         { ...preview, anchor, retainedEnd: anchor + preview.text.length }))
+      return true
     },
     append(text: string) {
       if (editor.isDestroyed || !text) return

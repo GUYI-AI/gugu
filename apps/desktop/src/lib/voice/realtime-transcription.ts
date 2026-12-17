@@ -1,6 +1,7 @@
 import { BYTES_PER_SECOND, Recording, type RecoverRecording } from './whole-transcription'
 import { DeviceFreeCreditsFullError, VoiceAccessError } from './voice-access'
 import { unexpectedScript, type TranscriptionLanguage } from './voice-language'
+import { AudioGap } from './audio-gap'
 /** OpenAI transcription protocol; audio and credentials never enter application logs. */
 export interface VoiceSocket {
   readyState: number
@@ -37,7 +38,6 @@ interface Flight {
   preview?: string
   earlyFinal?: Record<string, unknown>
 }
-const STALL_BYTES = 6 * BYTES_PER_SECOND
 const FRAME_BYTES = BYTES_PER_SECOND / 10
 // Ordinary pauses never commit a turn. Bound the length of each live item.
 const MAX_TURN_BYTES = 120 * BYTES_PER_SECOND
@@ -76,7 +76,7 @@ export class RealtimeTranscription {
   private readonly audioBuffer = new Recording()
   private confirmed = ''
   private interrupted = false
-  private missingBytes = 0
+  private readonly gap = new AudioGap()
   private short = false
   private recovery?: AbortController
   private retryable = false
@@ -106,7 +106,7 @@ export class RealtimeTranscription {
   private capture(chunk: Uint8Array) {
     const speech = speechBytes(chunk)
     this.audioBuffer.add(chunk, speech)
-    this.missingBytes += speech
+    this.gap.add(chunk, speech)
     if (this.interrupted && !this.ready) return
     this.quiet = speech ? 0 : this.quiet + chunk.length
     // Keep a short lead-in. A click alone does not open a stream. After a second
@@ -148,7 +148,7 @@ export class RealtimeTranscription {
     this.waitForFinal()
     this.publish()
     if (this.interrupted) {
-      if (this.voiced >= MIN_SPEECH_BYTES || this.missingBytes >= MIN_SPEECH_BYTES || this.confirmed) this.recover()
+      if (this.voiced >= MIN_SPEECH_BYTES || this.gap.voicedBytes >= MIN_SPEECH_BYTES || this.confirmed) this.recover()
       else this.commitText('')
     } else { this.pump(); this.completeIfDrained() }
     return this.finishPromise!
@@ -176,6 +176,7 @@ export class RealtimeTranscription {
     clearTimeout(this.deadline)
     this.recovery?.abort(); this.recovery = undefined
     this.audioBuffer.clear()
+    this.gap.reset()
     this.turns = []; this.leadIn = []
     this.deps.partial('')
     this.drained?.(); this.drained = undefined
@@ -251,7 +252,7 @@ export class RealtimeTranscription {
         if (expected && expected !== event.item_id) break
         flight.preview = event.item_id
         this.partial += event.delta
-        if (/[\p{L}\p{N}]/u.test(event.delta)) this.missingBytes = 0
+        if (/[\p{L}\p{N}]/u.test(event.delta)) this.gap.reset()
         this.deps.partial(this.confirmed + this.partial)
         break
       }
@@ -260,7 +261,7 @@ export class RealtimeTranscription {
         if (!flight.item) { flight.earlyFinal = event; break }
         if (flight.item !== event.item_id) break
         clearTimeout(this.responseTimer)
-        if (event.transcript.slice(this.partial.length).match(/[\p{L}\p{N}]/u)) this.missingBytes = 0
+        if (event.transcript.slice(this.partial.length).match(/[\p{L}\p{N}]/u)) this.gap.reset()
         this.confirmed += event.transcript
         this.partial = ''
         this.deps.partial(this.confirmed)
@@ -326,7 +327,7 @@ export class RealtimeTranscription {
   }
   private completeIfDrained() {
     if (this.recording || this.turns.length || !this.active) return
-    if (this.interrupted || this.short || this.missingBytes >= STALL_BYTES || unexpectedScript(this.confirmed, this.deps.language)) this.recover()
+    if (this.interrupted || this.short || this.gap.stalled || unexpectedScript(this.confirmed, this.deps.language)) this.recover()
     else this.commitText(this.confirmed)
   }
   private commitText(text: string) {
