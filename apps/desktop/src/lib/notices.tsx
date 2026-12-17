@@ -76,11 +76,8 @@ export type NoticeSpec = Notice extends infer N ? N extends unknown ? Omit<N, 'k
 export type TransientNoticeSpec = Extract<NoticeSpec, { ongoing?: false }>
 
 /**
- * key → 它此刻在 sonner 里的 id。一条提示结束了(被收、被关、到点消失)这个 id 就作废,同 key 再发是新的一条:
- *  · sonner 的收(dismiss)排到下一帧才执行,同 id 紧接着再发,新的那条会被这次收顺手杀掉,还会触发它的 onDismiss
- *    (实测:新建页切到项目页,离线提示没了、而且被当成用户关的,不再回来);
- *  · 同 id 的更新是 `{...旧的, ...新的}`,沿用结束了的 id 就会继承上一条的字段。
- * 还活着的同 key 提示照旧原地更新(同一个 id)。
+ * key → 它此刻在 sonner 里的 id。一条提示结束了(被收、被关、到点消失)这个 id 就作废,同 key 再发是新的一条,
+ * 用新的 id;还活着的同 key 提示照旧原地更新(同一个 id)。
  */
 const liveIds = new Map<string, string>()
 /** `dismissNotice` 收掉的 id:sonner 收完照样回调 onDismiss,那不是用户关的。 */

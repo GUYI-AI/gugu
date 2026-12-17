@@ -1,3 +1,4 @@
+import { capabilityOffered, hasCapability } from '@gugu/core/cloud/optionalServices'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { platform } from '@/platform'
@@ -16,7 +17,7 @@ type TokenBinding = PushBinding & { token: string }
 const native = registerPlugin<{
   status(input: OwnerRequest): Promise<PushBinding>
   register(input: OwnerRequest): Promise<TokenBinding>
-  revoke(input: OwnerRequest): Promise<void>
+  revoke(input: OwnerRequest & { localOnly: boolean }): Promise<void>
   addListener(event: 'tokenChanged' | 'opened', listener: (data: Record<string, unknown>) => void): Promise<{ remove(): Promise<void> }>
 }>('GuguAndroidPush')
 const available = () => Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('GuguAndroidPush')
@@ -87,6 +88,11 @@ const runtime = new AndroidPushSync({
     return data === true
   },
   async close(scope, endpoint) {
+    // Sign-out and account closure can run before App starts push, including on a cold launch.
+    if (!await capabilityOffered('mobile_push')) {
+      if (localStorage.getItem(receiptKey(scope, endpoint)) !== null) throw new Error('Previous push registration still requires cleanup')
+      return
+    }
     const { data, error } = await scopedClient(scope, 'identity').rpc('mobile_push_close_installation', {
       p_installation_id: endpoint.installationId, p_device_id: endpoint.deviceId, p_original_session_id: scope.sessionId,
     })
@@ -96,7 +102,7 @@ const runtime = new AndroidPushSync({
         || data.evidence === 'session_absent' && data.fence_id === null)) throw new Error('Android push cleanup was not confirmed')
     localStorage.removeItem(receiptKey(scope, endpoint))
   },
-  revokeNative: scope => native.revoke(nativeInput(scope)),
+  revokeNative: scope => native.revoke({ ...nativeInput(scope), localOnly: !hasCapability('mobile_push') }),
   authority: setAndroidPushConfirmed,
 })
 

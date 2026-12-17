@@ -1,3 +1,4 @@
+import { useCapability } from '@/lib/installationCapabilities';
 import { valueOf } from '@/lib/replica';
 import { hostNow } from '@/lib/devices/hostClocks';
 import { sessionStartFailureLine } from '../session-input-failure-copy';
@@ -138,6 +139,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   tabKind?: 'acp-chat' | 'side-chat';
 }) {
   const { translate } = useSessionMessages();
+  const feedback = useCapability('feedback');
   const { navigate } = useNavigate();
   const { pane } = usePaneContext();
 
@@ -680,7 +682,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       // A failed compaction's 「重试」: the same `/compact` the person typed, through the composer's one send.
       onRetryCompaction: () => continueSessionTurn(store, '/compact'),
       // 报错那一轮的「报告问题」:问题反馈带上这个会话和这一轮,附件按这一轮的时间去截。
-      onReportTurn: ({ turnId, startedAt, endedAt, summary }) => openShellFeedback({ sessionId: store?.sessionId, turn: { id: turnId, startedAt, endedAt }, summary }),
+      onReportTurn: feedback ? ({ turnId, startedAt, endedAt, summary }) => openShellFeedback({ sessionId: store?.sessionId, turn: { id: turnId, startedAt, endedAt }, summary }) : undefined,
       // 计划审批卡上的选项（#7139）：与输入框上那条审批同一个答法。
       onResolvePermission: ({ requestId, optionId }) => store?.resolvePermission(requestId, optionId),
       // #1878 「这个模型不支持 Auto」那一行的「更换权限」:打开输入框的权限档菜单。
@@ -793,7 +795,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       },
       });
     },
-    [store, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink, machine]
+    [store, feedback, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink, machine]
   );
 
   // A freshly-created task can publish its tab before the resource manager has finished attaching

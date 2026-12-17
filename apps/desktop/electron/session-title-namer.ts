@@ -168,7 +168,7 @@ export function createSessionTitleNamer(deps: SessionTitleNamerDeps) {
           egress.fetch(`${access.relayUrl}/v1/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access.token}` },
-            body: JSON.stringify(sessionTitleRequestBody(model, access.model, state.firstUtterance ?? '', instructions)),
+            body: JSON.stringify(sessionTitleRequestBody(access.model, access.reasoningEfforts, state.firstUtterance ?? '', instructions)),
             signal: controller.signal,
           }),
           expired,
