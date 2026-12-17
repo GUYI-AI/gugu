@@ -38,6 +38,7 @@ const hostRpc = vi.hoisted(() => ({ invoke: vi.fn(), eventOn: vi.fn(), toast: vi
 vi.mock('@renderer/lib/machine-clients', () => ({
   machineClient: () => ({ api: { invoke: hostRpc.invoke, eventOn: hostRpc.eventOn, eventSend() {} } }),
   machineEventOn: (_machine: string, channel: string, cb: (data: unknown) => void) => hostRpc.eventOn(channel, cb),
+  machineLink: () => ({ state: () => 'open', onStateChange: () => () => {} }),
   machineLinkState: () => 'open', machineLinkHandingOff: () => false,
   reportMachineOutdated: () => {},
   onMachineReconnected: () => () => {}, subscribeMachineLink: () => () => {},
