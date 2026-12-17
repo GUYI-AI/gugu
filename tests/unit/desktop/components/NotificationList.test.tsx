@@ -227,10 +227,11 @@ it('the host seeing a session reads only the failure it is still in, not the one
   const failing = { ...sessionRow('lead', 'error'), lastInteractedAt: hoursAgo(2) }
   state.sessions = [failing]
   await mount()
-  state.sessions = [{ ...failing, lastInteractedAt: hoursAgo(1) }]
+  const second = hoursAgo(1)
+  state.sessions = [{ ...failing, lastInteractedAt: second }]
   await mount()
   // Opened on the host: seen, still in the second failure.
-  state.sessions = [{ ...failing, lastInteractedAt: hoursAgo(1), unseen: false }]
+  state.sessions = [{ ...failing, lastInteractedAt: second, unseen: false }]
   await mount(); await open()
   const lines = [...(list()?.querySelectorAll<HTMLElement>('[data-session-line="lead"]') ?? [])]
   expect(lines.map(line => line.dataset.read ?? 'unread')).toEqual(['unread', 'true'])
