@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, lstatSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalFileMissing, journalV2Name, journalV3Lines, turnLine, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
+import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalFileMissing, journalV2Name, unreachableLink, journalV3Lines, turnLine, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
@@ -270,10 +270,9 @@ export function journalHasTurns(sessionId: string): boolean {
   try { return statSync(fileOf(sessionId)).size > firstLineBytes(fileOf(sessionId)); } catch (error) { return !missingSync(fileOf(sessionId), error); }
 }
 
-/** `journalFileMissing` where only a synchronous answer will do: not there, and not a link to something out of reach. */
+/** `journalFileMissing` where only a synchronous answer will do: not there, and not behind a link out of reach. */
 function missingSync(file: string, error: unknown): boolean {
-  if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') return false;
-  try { lstatSync(file); return false; } catch { return true; }
+  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT' && unreachableLink(file) === null;
 }
 
 /** The bytes of a file's first line (its newline included); the whole file when it has none. */

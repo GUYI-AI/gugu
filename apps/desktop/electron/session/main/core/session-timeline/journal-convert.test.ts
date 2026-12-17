@@ -284,7 +284,7 @@ it('a v1 file whose lines do not add up to what the head goes on from fails the 
 
 // @@@unreachable-journal: a v1 journal moved to another disk and linked back. With that disk not connected, nothing is
 // made, read past or deleted in its place: the open fails saying so, and once the disk is back the session is whole.
-const UNREACHABLE = /S\.jsonl is a link whose target cannot be reached; is the disk it is on connected\?/;
+const UNREACHABLE = /S(\.v2)?\.jsonl cannot be reached: .* links to a place that is not there; is the disk it is on connected\?/;
 /** The v1 journal on a disk of its own, linked from the journal directory; `plug(false)` disconnects the disk. */
 const linkV1 = async () => {
   await writeV1();
@@ -318,4 +318,25 @@ it('fails a fold whose v1 history is out of reach rather than drawing the sessio
   expect((await read(request())).length).toBeGreaterThan(0);
   await plug(false);
   await expect(read({ ...request(), checkpoint: join(mocks.userData, 'c2.json'), turns: join(mocks.userData, 'c2-turns') })).rejects.toThrow(UNREACHABLE);
+});
+
+it('opens no journal, and writes none, under a journal folder linked to a disk out of reach; once it is back, its history is whole', async () => {
+  await writeV1();
+  const before = await read(request());
+  await rm(timelineArchiveFile('S')!, { force: true });
+  const disk = join(mocks.userData, 'disk');
+  await mkdir(disk);
+  await rename(dir(), join(disk, 'session-journal'));
+  await symlink(join(disk, 'session-journal'), dir());
+  await rename(disk, `${disk}-off`);
+  const turn = { id: 'later', seq: 0, initiator: 'user', startedAt: Date.now(), outcome: { kind: 'done' }, items: [] } as unknown as TranscriptTurn;
+  expect(journal.journalHasTurns('S')).toBe(true);
+  await expect(journal.ensureJournal('S')).rejects.toThrow(UNREACHABLE);
+  await expect(journal.appendJournalTurn('S', turn)).rejects.toThrow(UNREACHABLE);
+  await expect(journal.journalConversion('S')).rejects.toThrow(UNREACHABLE);
+  // Nothing made anywhere: not the disk's folder, not a folder in the link's place.
+  await expect(stat(disk)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect((await lstat(dir())).isSymbolicLink()).toBe(true);
+  await rename(`${disk}-off`, disk);
+  expect(await read(request())).toEqual(before);
 });
