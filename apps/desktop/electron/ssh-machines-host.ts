@@ -150,7 +150,13 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         return requester.call(...args)
       },
       ...(state.tunnelMachines ? { tunnels: state.tunnelMachines } : {}),
-      ...(localAccountSocket ? { localAccountSocket } : {}),
+      ...(localAccountSocket ? {
+        localAccountSocket,
+        answerWindowCall: (method: string, params: unknown) => {
+          if (!state.emdashBridge) throw new Error('The session module is not loaded')
+          return state.emdashBridge.answerWindowCall(method, params)
+        },
+      } : {}),
     })
     state.sshLinks = links
     app.on('will-quit', () => links.closeAll())

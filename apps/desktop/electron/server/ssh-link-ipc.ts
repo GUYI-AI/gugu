@@ -24,6 +24,7 @@ import { sshBatchArgs } from './ssh-batch'
 import { remoteServerStartCommand } from './server-names'
 import { updateVerifiedHostKey } from './ssh-host-key-recovery'
 import { classifyLinkExit, createSshLinkManager, type SshLinkManager } from './ssh-link'
+import { WINDOW_CALL, WINDOW_REPLY } from '../foundation/server/attach-protocol'
 import { findSshMachine, sshTargetOf, terminalControlPath, type SshMachine, type SshMachineStore } from './ssh-machines'
 import { createTerminalAskpass } from './ssh-prompts'
 
@@ -82,6 +83,8 @@ export function registerSshLinkIpc(options: {
    * socket. Never upgraded or signed in to: it is this build, started by this window.
    */
   localAccountSocket?: (deviceId: string) => string | null
+  /** What this window answers its own account process (window-calls.ts): only over a link to that process. */
+  answerWindowCall?: (method: string, params: unknown) => Promise<unknown>
 }): SshLinkManager & SharedSshLinks & HeldFileSshLinks {
   const send = (channel: string, payload: unknown) => {
     const win = options.getWindow()
@@ -110,6 +113,8 @@ export function registerSshLinkIpc(options: {
     },
     controlPath: terminalControlPath,
     onMessage: (deviceId, message) => {
+      const asked = (message as { payload?: { type?: unknown } } | null)?.payload
+      if (asked?.type === WINDOW_CALL && options.localAccountSocket?.(deviceId)) return answerWindow(deviceId, asked)
       send(SSH_LINK_CHANNELS.message, { deviceId, message })
       for (const tap of [...(taps.get(deviceId) ?? [])]) tap.onMessage(message)
     },
@@ -126,6 +131,20 @@ export function registerSshLinkIpc(options: {
     },
     log: options.log,
   })
+  // The account process asks the window (design §16.3); the answer goes back on the same link.
+  const answerWindow = (deviceId: string, call: { request_id?: unknown; method?: unknown; params?: unknown }) => {
+    const reply = (body: { result: unknown } | { error: { code: string; message: string } }) =>
+      links.send(deviceId, { type: 'broadcast', event: 'broadcast', payload: { type: WINDOW_REPLY, request_id: call.request_id, ...body } })
+    if (!options.answerWindowCall) return void reply({ error: { code: 'unknown_method', message: 'This window answers no calls' } })
+    const answer = options.answerWindowCall
+    Promise.resolve().then(() => answer(String(call.method), call.params)).then(
+      (result) => reply({ result }),
+      (error: unknown) => reply({ error: {
+        code: typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : 'window_failed',
+        message: error instanceof Error ? error.message : String(error),
+      } }),
+    )
+  }
   // 主动收掉不报 onClosed(ssh-link.ts):窗口那头关、机器被移除时,挂着的那几位(主进程)由这里告诉,否则它们一直以为线还在。
   const rawClose = links.close
   const close = (deviceId: string) => {
