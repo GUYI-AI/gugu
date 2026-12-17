@@ -66,7 +66,7 @@
   - `maxEntries`：这个模型在快照里最多保留几个键，超出时淘汰最旧的。
   - 写快照时任一项超限就不写这一条，控制台打 error（带模型名和大小），诊断计数加一。内存里的读数不受影响，下次启动这一条按「未知」重读。❌ 静默吞掉。
   - 上限写在模型定义里，审代码时直接看得到，测试也能直接验证。
-- **快照块**（localStorage，一个账号一块 JSON，每次整块读写）的总量 = 各模型 `maxBytes × maxEntries` 之和，必须小于 64 KB 的预算。由一条测试把这个和算出来、守住。
+- **快照块**（localStorage，一个账号一块 JSON，每次整块读写）的总量 = 各模型 `maxBytes × maxEntries` 之和，必须小于 64 KB 的预算。
 - **名册、话题、会话行、身份、消息、成员和公告列表**：大小跟着数据走，给不出有意义的上限。它们不进快照，要么按条存进 IndexedDB（IM 库那一层，豁免 I5），要么不持久化。
 - **现有的定法：**
   - `devices`、`sshMachineAddresses`：persist，每条 8 KB，`maxEntries: 1`。设备页是这次闪换最早的例子之一，不能退回去。超限就退回「未知」并报出来。
@@ -104,7 +104,7 @@
 | 机制 | 档 | 处置 |
 |---|---|---|
 | 原 readModel 的 44 个模型 | 日志 / 信号 / 无推送，逐个标 | 就是 replica（PR 2 改名） |
-| 26 个文件里直接用的 44 个 `useQuery` | 多为信号或无推送 | 并进 replica：置顶并进 PR 2，其余并进 PR 3（实际清点是 32 个文件里的 54 个 `useQuery`，另有 `useQueries`、`useInfiniteQuery`；PR 3 之后 `lib/replica.ts` 以外不再直接用 react-query，源码检查是硬规则） |
+| 26 个文件里直接用的 44 个 `useQuery` | 多为信号或无推送 | 并进 replica：置顶并进 PR 2，其余并进 PR 3（实际清点是 32 个文件里的 54 个 `useQuery`，另有 `useQueries`、`useInfiniteQuery`；源码检查现在管到哪里，见第 6 节「当前源码检查的范围」） |
 | `useRoomCollab` / `useGroupCollabLoader` 和联系人群详情的加载器、`lastTopics`、各处 `useGroupChatSettings` | 日志 | 换成 `groupRoster`、`topicsOfChat`、`groupSettings`（PR 2） |
 | 联系人 store 里的各个列表 | 日志 | 并进 replica（PR 2） |
 | 会话列表投影 `chatProjection`（实体格加修订戳） | 日志 | 每个实体格变成一个 replica 条目 `chatRow(chatId)`，修订戳就是版本，批量调度器变成批量读取器（PR 4） |
@@ -124,7 +124,7 @@
 | 助理面板缓存、助理工作记录、`myAssistant`、`cloudComputerStore`、App 市场的 kept-shelf 和 `installedExtensionsStore` | 信号 / 宿主 | 并进 replica，kept-shelf 改成持久化条目（PR 3） |
 | `forwardedSourceCache`、`sharedPackages`、`remote-forward-cache`、`running-sessions` | 按所属域 | 随所属的域并进。前三个在 PR 3 并进；`running-sessions` 是会话宿主流（会话域），留到 PR 5 |
 | 附件字节、二维码、缩略图 | — | 保留：内容不可变，是内容缓存，不是副本 |
-| 草稿存储、`chatWindowCache.view`、localStorage 里的视图偏好 | — | 属于 ③：先用 `rpc.viewState.save` 统一落盘，等视图状态表建好后迁进去（连续性车道） |
+| 草稿存储、`chatWindowCache.view`、localStorage 里的视图偏好 | — | 属于 ③：视图状态表已建（[viewStateTable.ts](../../apps/desktop/src/lib/session/viewStateTable.ts)，存储层 [view-state-cache.ts](../../apps/desktop/src/session/renderer/lib/stores/view-state-cache.ts)：桌面经 `rpc.viewState.save` 写进主进程的库，网页和手机用 localStorage）。草稿（`store/chatDraftStorage.ts`）、窗格宽度（`lib/platform/paneWidth.ts`）已迁入 |
 | 现存的 localStorage 设备偏好（例如语言、主题） | — | 属于 ②。桌面：迁进 `appSettings` 的键，迁完删掉 localStorage 那份，首帧值由 preload 同步交出（PR 3）。web 和手机没有主进程，localStorage 就是它们的设备存储（§5），照旧放在那里；两种后端在 `lib/devicePreferences.ts` 后面，每个壳只用一种 |
 
 ## 4. 名字
