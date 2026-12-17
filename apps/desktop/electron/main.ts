@@ -490,12 +490,12 @@ const cloudComputerClient = createCloudComputerClientHost(readAuth)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
 bindElectronSupabaseAuth(async (forceRefresh) =>
   (await readAuth({ forceRefresh }))?.accessToken ?? null)
-const questionCardSync = startDesktopQuestionCardSync(readAuth)
-void app.whenReady().then(() => questionCardSync.wake())
 // The installation's optional services (official models, hosting, billing): read once, retried until answered.
 const capabilitiesLogger = createLogger('installation-capabilities')
 void app.whenReady().then(() => startInstallationCapabilities(error =>
   capabilitiesLogger.error({ err: error }, 'capabilities() unreadable; optional services stay hidden, retrying')))
+const questionCardSync = startDesktopQuestionCardSync(readAuth)
+void app.whenReady().then(() => questionCardSync.wake())
 app.once('will-quit', questionCardSync.stop)
 
 const stableMcpPersistence = createSessionMcpPersistence({
