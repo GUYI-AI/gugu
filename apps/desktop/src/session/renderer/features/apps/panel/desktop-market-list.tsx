@@ -53,7 +53,7 @@ export function MarketList({ title, heading, stale, testId, children }: {
   );
 }
 
-export function MarketRow({ testId, name, icon, description, status, selected, deprecated, onOpen, resource, action, detail }: {
+export function MarketRow({ testId, name, icon, description, status, selected, deprecated, onOpen, resource, detail }: {
   testId: string;
   name: string;
   icon: ReactNode;
@@ -63,7 +63,7 @@ export function MarketRow({ testId, name, icon, description, status, selected, d
   deprecated?: boolean;
   onOpen: () => void;
   resource?: ResourceContext;
-  action?: ReactNode;
+  /** The hover title when the row's name alone does not say enough. */
   detail?: string;
 }) {
   const open = (
@@ -81,7 +81,6 @@ export function MarketRow({ testId, name, icon, description, status, selected, d
   return (
     <li className="gg-row mk-market-row" data-selected={selected || undefined}>
       {resource ? <ResourceMenu resource={resource} allowOnTrigger>{open}</ResourceMenu> : open}
-      {action}
     </li>
   );
 }

@@ -783,10 +783,12 @@
 .mk-market-section > .mk-stale {
   margin-bottom: 12px;
 }
+/* @@@market-list - every tab's list (market, experts, installed, skills): as many columns as fit the list's own
+   width at 272 or more each, 24 apart, so the count follows the window and any pane beside it; no breakpoints. */
 .mk-market-list {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px var(--spacing-2xl);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 272px), 1fr));
+  gap: 2px 24px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -799,7 +801,6 @@
   padding-inline-end: var(--spacing-xs);
   border-radius: var(--radius-control);
 }
-.mk-market-row > button:last-child:not(:first-child) { color: var(--foreground-muted); }
 .mk-market-open {
   display: flex;
   align-items: center;
@@ -902,18 +903,10 @@
   .mk-featured { margin-block: 0 var(--spacing-md); }
 }
 @container (width < 560px) {
-  .mk-market-list { grid-template-columns: minmax(0, 1fr); }
   .mk-featured { display: none; }
-}
-
-/* Experts use their own cards with faces, tags and a separate reading pane. */
-.mk-expert-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-@container (width >= 932px) {
-  .mk-expert-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @container (width < 492px) {
   .mk-market-header { gap: 8px; }
-  .mk-expert-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ── 「应用」里点开一个 App:清单收到左边,它的市场页在右边(照 Obsidian 的插件浏览);窄了只放市场页 ── */
@@ -929,7 +922,7 @@
   padding-bottom: 56px;
 }
 .mk-browse[data-browsing] > .mk-browse-list {
-  /* 清单自己一栏:按这一栏的宽度排成一列(上面的容器查询),和右边的页分开滚。它钉在起点不动,高度正好到滚动区
+  /* 清单自己一栏:340 只放得下一列(@@@market-list),和右边的页分开滚。它钉在起点不动,高度正好到滚动区
      底边(use-browse-list 量出起点和高度);滚到头也不带动外面那层,❌ 一边滚、另一边跟着走。 */
   container-type: inline-size;
   position: sticky;

@@ -1,6 +1,6 @@
 import { observer } from 'mobx-react-lite';
 import { MarketFeatured } from './market-featured';
-import { useMemo, type ReactNode, type Ref } from 'react';
+import { useMemo, type Ref } from 'react';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { localizedManifestText, MARKET_CATEGORIES, marketCategoryOf, type MarketCategory } from '@shared/extensions/catalog';
 import { marketHome } from '@renderer/lib/apps/market-home';
@@ -16,7 +16,7 @@ type AppMarketFilter = 'all' | MarketCategory;
 export type DesktopMarketShelf = Omit<MarketShelfFull, 'fetchedAt'> & { status: 'ready'; query: string; loadingMore: boolean };
 
 export const DesktopAppMarket = observer(function DesktopAppMarket({
-  shelf, scores, query, category, onCategoryChange, controlsFor, onOpen, resourceOf, sentinelRef, stale, selectedId,
+  shelf, scores, query, category, onCategoryChange, statusOf, onOpen, resourceOf, sentinelRef, stale, selectedId,
 }: {
   shelf: DesktopMarketShelf;
   /** Installs per App, which puts the most installed first (market-home); null = unreadable. */
@@ -24,7 +24,8 @@ export const DesktopAppMarket = observer(function DesktopAppMarket({
   query: string;
   category: AppMarketFilter;
   onCategoryChange: (category: AppMarketFilter) => void;
-  controlsFor: (item: MarketListItem) => { action?: ReactNode; status?: string; progress?: string };
+  /** What the row says beside its name (installed, update, …), or the install in progress in place of its subtitle. */
+  statusOf: (item: MarketListItem) => { status?: string; progress?: string };
   onOpen: (item: MarketListItem) => void;
   resourceOf: (id: string) => ResourceContext;
   sentinelRef: Ref<HTMLDivElement>;
@@ -56,7 +57,7 @@ export const DesktopAppMarket = observer(function DesktopAppMarket({
   const row = (item: MarketListItem) => {
     const id = item.manifest.id;
     const { name, subtitle } = localizedManifestText(item.manifest, locale);
-    const { action, status, progress } = controlsFor(item);
+    const { status, progress } = statusOf(item);
     return (
       <MarketRow
         key={id}
@@ -65,7 +66,6 @@ export const DesktopAppMarket = observer(function DesktopAppMarket({
         icon={<MarketAppIcon name={name} iconUrl={item.cloud.iconUrl} />}
         description={progress ?? (locale.startsWith('zh') ? subtitle.replace(/\bagents?\b/gi, '智能体') : subtitle)}
         status={status}
-        action={action}
         deprecated={Boolean(item.cloud.deprecated)}
         selected={id === selectedId}
         onOpen={() => onOpen(item)}

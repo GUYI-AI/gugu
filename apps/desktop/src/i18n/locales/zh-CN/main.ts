@@ -77,11 +77,8 @@ export default {
   "installedManager": {
     "confirmRemove": "确认卸载",
     "thisComputer": "这台电脑",
-    "grid": "网格",
-    "list": "列表",
     "manage": "管理",
     "update": "更新",
-    "updateAvailable": "有可用更新",
     "remove": "卸载",
     "done": "完成",
     "selectAll": "全选",

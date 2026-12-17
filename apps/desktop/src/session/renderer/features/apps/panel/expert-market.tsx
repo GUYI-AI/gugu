@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Check, CircleAlert, Search, UserRound, Users, X } from '@/lib/icons';
+import { CircleAlert, Search, UserRound, Users, X } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
@@ -13,13 +13,14 @@ import { MarketRailList, MarketRailRow, MarketShellSlot } from './market-rail';
 import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
 import { ExpertFace, teamPeople, useLocalizedCatalog } from '@renderer/features/sessions/composer-expert-picker';
 import { ShelfSkeleton } from './app-skeletons';
+import { MarketList, MarketRow } from './desktop-market-list';
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
 
 type Kind = Expert['kind'];
 
 /**
  * The market's 专家 tab (dev management msg:2fdb9cd1, design 「专家市场-定稿」): 专家 / 专家团 and the twelve categories on
- * the left, the cards in the middle (by category when nothing narrows them), the one clicked open on the right with
+ * the left, the rows in the middle (by category when nothing narrows them), the one clicked open on the right with
  * 「用这个专家 / 用这个专家团」. The page's search box narrows by name, profession, category, description and tags; the
  * page's 市场 / 已安装 shows only the used and the account's own. Nothing is created or published here.
  */
@@ -65,11 +66,13 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
   const otherKind: Kind = kind === 'expert' ? 'team' : 'expert';
   const otherCount = query.trim() ? shown.of(otherKind).length : 0;
   const pickKind = (next: Kind) => { onKindChange(next); setOpenId(null); };
+  // Description and tags are on its page beside the list; the row names it and says what it is.
   const card = (expert: Expert) => (
-    <li key={expert.id} className="min-w-0">
-      <ExpertCard catalog={catalog} expert={expert} selected={expert.id === openId}
-        installed={isInstalled(catalog, expert)} onOpen={() => setOpenId(expert.id === openId ? null : expert.id)} />
-    </li>
+    <MarketRow key={expert.id} testId={`expert-market-card-${expert.slug ?? expert.id}`} name={expert.name}
+      icon={<ExpertFace catalog={catalog} expert={expert} size={36} ring="var(--background)" />}
+      description={expert.kind === 'team' ? translate('expert.leadAndMembers', { count: expert.teamMemberIds.length }) : expert.profession}
+      detail={expert.description} status={isInstalled(catalog, expert) ? translate('expert.installed') : undefined}
+      selected={expert.id === openId} onOpen={() => setOpenId(expert.id === openId ? null : expert.id)} />
   );
 
   return (
@@ -120,49 +123,17 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
           EXPERT_CATEGORIES.map((id) => {
             const inCategory = cards.filter((expert) => expert.category === id);
             return inCategory.length ? (
-              <section key={id} className="mb-4">
-                <h3 className="px-1 pb-2 pt-2 text-xs font-medium text-[var(--foreground-muted)]">{categoryLabel(id)}</h3>
-                <ul className={cn('mk-expert-grid', open && '!grid-cols-1')}>{inCategory.map(card)}</ul>
-              </section>
+              <div key={id} className="mb-4">
+                <MarketList title={categoryLabel(id)} heading testId={`expert-market-category-list-${id}`}>{inCategory.map(card)}</MarketList>
+              </div>
             ) : null;
           })
         ) : (
-          <ul className={cn('mk-expert-grid', open && '!grid-cols-1')} data-testid="expert-market-grid">{cards.map(card)}</ul>
+          <MarketList title={translate('expert.all')} testId="expert-market-grid">{cards.map(card)}</MarketList>
         )}
       </div>
       {open && <ExpertPage catalog={catalog} expert={open} categoryLabel={categoryLabel} onClose={() => setOpenId(null)} onUse={onUse} />}
     </div>
-  );
-}
-
-/** A market card as the design draws it: face, name over profession, the one line, then tags and 已安装. */
-function ExpertCard({ catalog, expert, selected, installed, onOpen }: {
-  catalog: ExpertCatalog;
-  expert: Expert;
-  selected: boolean;
-  installed: boolean;
-  onOpen: () => void;
-}) {
-  const { translate } = useSessionMessages();
-  return (
-    <button type="button" data-testid={`expert-market-card-${expert.slug ?? expert.id}`} aria-current={selected || undefined} onClick={onOpen}
-      className="flex h-[132px] w-full min-w-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--background)] p-5 text-left transition-colors hover:border-[var(--foreground-passive)] aria-[current]:border-[var(--primary)] aria-[current]:shadow-[0_0_0_1px_var(--primary)]">
-      <span className="flex min-w-0 items-center gap-3">
-        <ExpertFace catalog={catalog} expert={expert} size={40} ring="var(--background)" />
-        <span className="flex min-w-0 flex-col">
-          <b className="truncate text-[length:var(--font-title)] leading-[22px]">{expert.name}</b>
-          <span className="truncate text-[length:var(--font-body)] leading-[18px] text-[var(--foreground-muted)]">
-            {expert.kind === 'team' ? translate('expert.leadAndMembers', { count: expert.teamMemberIds.length }) : expert.profession}
-          </span>
-        </span>
-      </span>
-      <span className="mt-3 truncate text-sm leading-5 text-[var(--foreground-muted)]" title={expert.description}>{expert.description}</span>
-      {/* One line of whole tags: a tag that does not fit wraps to a second line the card's height hides, so none is cut mid-word. */}
-      <span className="mt-auto flex h-[18px] flex-wrap gap-2 overflow-hidden whitespace-nowrap text-xs leading-[18px] text-[var(--foreground-muted)]">
-        {installed && <span className="inline-flex items-center gap-px"><Check className="size-3" aria-hidden />{translate('expert.installed')}</span>}
-        {expert.tags.map((tag) => <span key={tag}>{tag}</span>)}
-      </span>
-    </button>
   );
 }
 
