@@ -87,6 +87,26 @@ describe('session host windows over device RPC', () => {
     }
   });
 
+  // A widget capture reads pixels from a web contents of the computer showing the page, by its id: another computer
+  // never gets it. Asking for this machine's Apps stays open.
+  it('refuses another computer a capture of this screen\'s App widget, and still lists its Apps', async () => {
+    const host = new FrameSessionHost();
+    const captured: unknown[] = [];
+    host.ipcMain.handle('extensions.captureWidget', (_event, args) => { captured.push(args); return 'data:image/png;base64,'; });
+    host.ipcMain.handle('extensions.list', () => ['notes']);
+    const { handlers, dispose } = createSessionHostDeviceRpcHandlers({ host: () => host });
+    try {
+      const call = handlers[SESSION_HOST_RPC.call]!;
+      expect(await call({ channel: 'extensions.captureWidget', args: [{ webContentsId: 1, widgetId: 'w' }] }, requestContext()))
+        .toMatchObject({ error: { code: 'forbidden' } });
+      expect(captured).toEqual([]);
+      expect(await call({ channel: 'extensions.list', args: [] }, requestContext()))
+        .toMatchObject({ result: { value: ['notes'] } });
+    } finally {
+      dispose();
+    }
+  });
+
   // The machine holding an agent's session answers which session it maps to, whether it is held, and opens its file in
   // that session's pane: asked by this computer's window of its account process, and by another of the owner's
   // computers showing a session page of this machine. What only the computer showing the page answers stays closed.
