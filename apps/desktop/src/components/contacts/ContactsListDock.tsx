@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { ListChecks, Users } from '@/lib/icons'
+import { Archive, ListChecks, Users } from '@/lib/icons'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { Button } from '../ui/Button'
 
@@ -39,6 +39,30 @@ export function ContactsListDock({ mobile = false, selectionMode, selectedCount,
           {canEnterSelectionMode && onEnterSelectionMode ? <Button variant="ghost" size={size} className="shrink-0" data-testid={AUTOMATION_TEST_IDS.contactsSelectModeButton} onClick={onEnterSelectionMode}><ListChecks size={mobile ? 16 : 14} />{t('panel.selectMode')}</Button> : null}
         </>
       )}
+    </div>
+  )
+}
+
+/**
+ * The desktop selection bar (shuxue 12-17: the actions go to the bottom of the content area, ❌ the list column's foot):
+ * it floats at the bottom centre of the right pane, as Agent history's bulk bar does, and holds the count and the batch
+ * actions. Archive takes my agents among the selection; with none of them selected it is off.
+ */
+export function ContactsSelectionBar({ selectedCount, archiveCount, onArchiveSelection, onCreateGroupFromSelection }: {
+  selectedCount: number
+  archiveCount: number
+  onArchiveSelection: () => void
+  onCreateGroupFromSelection: () => void
+}) {
+  const { t } = useTranslation('contacts')
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-6 z-10 flex justify-center">
+      <div role="toolbar" aria-label={t('panel.selectedCount', { count: selectedCount })} data-contacts-selection-bar=""
+        className="pointer-events-auto flex h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-[var(--popover)] pr-1.5 pl-4 text-[length:var(--font-body)] text-[var(--text-secondary)] shadow-[var(--shadow-lift)]">
+        <span className="pr-2 tabular-nums">{t('panel.selectedCount', { count: selectedCount })}</span>
+        <Button variant="secondary" size="md" data-testid={AUTOMATION_TEST_IDS.contactsArchiveSelection} disabled={archiveCount === 0} onClick={onArchiveSelection}><Archive size={14} />{t('panel.archiveSelected')}</Button>
+        <Button variant="primary" size="md" data-testid={AUTOMATION_TEST_IDS.contactsCreateGroupFromSelection} disabled={selectedCount === 0} onClick={onCreateGroupFromSelection}><Users size={14} />{t('panel.createGroupWithSelected')}</Button>
+      </div>
     </div>
   )
 }

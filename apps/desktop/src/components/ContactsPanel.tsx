@@ -37,7 +37,7 @@ import { ContactsSectionPane } from './contacts/ContactsSectionPane'
 import { useDesktopContactSearch } from './contacts/ContactsSearchPane'
 import type { ContactsRowHandlers } from './contacts/ContactRows'
 import { ContactSearch } from './contacts/ContactSearch'
-import { ContactsListDock } from './contacts/ContactsListDock'
+import { ContactsSelectionBar } from './contacts/ContactsListDock'
 import { GroupChatDetailPane } from './contacts/GroupChatDetailPane'
 import { sortGroupsByActivity } from './contacts/groupRowFacts'
 import { useToast } from './toastContext'
@@ -55,7 +55,7 @@ import { ContactsIndex } from './contacts/ContactsIndex'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { messageForUser } from '../lib/userFacingError'
-import { confirmOwnedAgentArchive } from '../lib/archiveOwnedAgent'
+import { confirmOwnedAgentArchive, confirmOwnedAgentsArchive } from '../lib/archiveOwnedAgent'
 import { isOwnedAgent } from '../lib/ownedAgentConversation'
 import { confirmConversationAction, confirmDelete } from '../lib/confirmDanger'
 import { ContactDetail, GroupChatRow, PaneBackButton } from './contacts/ContactDetail'
@@ -124,8 +124,8 @@ function NavButton({
 
 // 桌面左栏:新的请求 + 分组(一行一个,❌ 折叠展开)。点分组 → 右边大区域铺开这一组(ContactsSectionPane)。
 function ContactsThreeSectionSidebar({
-  mobile, searchField, pendingCount, sections, selectedSectionKey, onSelectSection, selectionMode, selectedContactIds, newFriendsActive,
-  onEnterSelectionMode, onFinishSelectionMode, onCreateGroupFromSelection, onSelectNewFriends, onSelectAddFriend,
+  mobile, searchField, pendingCount, sections, selectedSectionKey, onSelectSection, selectionMode, newFriendsActive,
+  onEnterSelectionMode, onFinishSelectionMode, onSelectNewFriends, onSelectAddFriend,
 }: {
   mobile?: boolean
   /** 搜索框(结果铺在右边大区域,见 ContactsSearchPane)。 */
@@ -135,11 +135,9 @@ function ContactsThreeSectionSidebar({
   selectedSectionKey: string | null
   onSelectSection: (key: string) => void
   selectionMode: boolean
-  selectedContactIds: Set<string>
   newFriendsActive?: boolean
   onEnterSelectionMode: () => void
   onFinishSelectionMode: () => void
-  onCreateGroupFromSelection: () => void
   onSelectNewFriends: () => void
   onSelectAddFriend: (mode: 'contact' | 'group', seed?: string) => void
 }) {
@@ -147,8 +145,8 @@ function ContactsThreeSectionSidebar({
     // @@@ui-ruler 导航列 = Pane nav:列宽 --nav-col-w、底色 --sidebar、右分隔线全由原语给,
     // 与会话列表同宽同色 —— 切 tab 时分隔线不再左右跳。
     <Pane paneRole="nav" mobile={mobile}>
-      {/* @@@4322-selection-dock 标题不再在多选态换成计数 —— 计数与批量动作一起收在底部坞里
-          （见 contacts/ContactsListDock.tsx）；头部只留稳定标题与模式进出，切模式时不再抖一下。
+      {/* @@@4322-selection-dock 标题不再在多选态换成计数 —— 桌面的计数与批量动作在右侧内容区底部的浮条里
+          （ContactsSelectionBar，见 contacts/ContactsListDock.tsx）；头部只留稳定标题与模式进出，切模式时不再抖一下。
           添加联系人走独立的 add_friend 路由（@@@add-friend-unify），不是「新的请求」。 */}
       <PaneHeader
         mobile={mobile}
@@ -170,12 +168,6 @@ function ContactsThreeSectionSidebar({
         <ContactsSectionNav sections={sections} selectedKey={selectedSectionKey} onSelect={onSelectSection}
           requests={{ count: pendingCount, active: !!newFriendsActive, disabled: selectionMode, onSelect: onSelectNewFriends }} />
       </div>
-      <ContactsListDock
-        mobile={mobile}
-        selectionMode={selectionMode}
-        selectedCount={selectedContactIds.size}
-        onCreateGroupFromSelection={onCreateGroupFromSelection}
-      />
     </Pane>
   )
 }
@@ -822,6 +814,27 @@ export const ContactsPanel = memo(function ContactsPanel({
     }
   }
 
+  // My agents among the selection: what Archive takes. People stay selected for the other actions.
+  const selectedAgents = agentContacts.filter((agent) => selectedContactIds.has(agent.id))
+  const archiveSelectedAgents = async () => {
+    try {
+      const result = await confirmOwnedAgentsArchive(selectedAgents.map((agent) => ({ id: agent.id, name: displayName(agent) })), removeOwnedAgent)
+      if (!result) return
+      const left = new Set(selectedContactIds)
+      for (const agent of result.archived) left.delete(agent.id)
+      setSelectedContactIds(left)
+      if (result.failed.length === 0) {
+        toast(ct('toast.archivedAgents', { count: result.archived.length }), 'success')
+        if (left.size === 0) finishContactSelectionMode()
+        return
+      }
+      toast(ct('toast.archiveAgentsPartial', { archived: result.archived.length, count: result.archived.length + result.failed.length }), 'error',
+        result.failed.map(({ agent, error }) => `${agent.name}: ${messageForUser(error)}`).join('\n'))
+    } catch (error) {
+      toast(ct('toast.deleteAgentFailed'), 'error', messageForUser(error))
+    }
+  }
+
   const groupModal = <CreateGroupChatSheet open={showGroupModal} initialSelectedIds={[...selectedContactIds]} onClose={() => setShowGroupModal(false)}
     onCreated={() => {
       setShowGroupModal(false)
@@ -965,15 +978,17 @@ export const ContactsPanel = memo(function ContactsPanel({
           selectedSectionKey={search.pane ? null : section.key}
           onSelectSection={(key) => { setQuery(''); setSelectedNav('contacts'); setSelectedSectionKey(key); closeDetail() }}
           selectionMode={contactSelectionMode}
-          selectedContactIds={selectedContactIds}
           newFriendsActive={!search.pane && selectedNav === 'new_friends'}
           onEnterSelectionMode={enterContactSelectionMode}
           onFinishSelectionMode={finishContactSelectionMode}
-          onCreateGroupFromSelection={() => setShowGroupModal(true)}
           onSelectNewFriends={selectNewFriends}
           onSelectAddFriend={selectAddFriendDesktop}
         />
-        {cpaneRight}
+        <div className="relative flex min-w-0 flex-1">
+          {cpaneRight}
+          {contactSelectionMode ? <ContactsSelectionBar selectedCount={selectedContactIds.size} archiveCount={selectedAgents.length}
+            onArchiveSelection={() => void archiveSelectedAgents()} onCreateGroupFromSelection={() => setShowGroupModal(true)} /> : null}
+        </div>
         {groupModal}
         {groupInviteJoinModal}
       </div>

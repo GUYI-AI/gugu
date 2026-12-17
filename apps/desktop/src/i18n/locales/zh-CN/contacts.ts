@@ -60,6 +60,10 @@ export default {
   "confirmations": {
     "archiveAgent": "归档智能体「{{name}}」？保留对话历史、文件和配置。",
     "archiveAgentNoTask": "该智能体已不在任何设备上运行，此操作仅将其移出群聊和联系人。",
+    "archiveAgents": "归档这 {{count}} 个智能体？保留各自的对话历史、文件和配置。\n{{names}}",
+    "archiveAgentsNoTask": "已不在任何设备上运行，只会移出群聊和联系人：{{names}}",
+    "archiveAgentsRetired": "已退役的助理，归档保留身份、群席位和联系人关系：{{names}}",
+    "archiveAgentsTitle": "归档 {{count}} 个智能体",
     "archiveRetiredAssistant": "该助理已退役。归档将保留身份、群席位和联系人关系。",
     "deleteContact": "删除联系人「{{name}}」？删除后将解除好友关系。",
     "leaveGroup": "确认退出该群聊？"
@@ -308,6 +312,7 @@ export default {
     "selectedCount_one": "已选 {{count}} 人",
     "selectedCount_other": "已选 {{count}} 人",
     "createGroupWithSelected": "与已选联系人新建群聊",
+    "archiveSelected": "归档",
     "selectContactDetail": "选择联系人查看详情",
     "selectGroupDetail": "选择群聊查看详情",
     "shared": "已分享",
@@ -400,6 +405,10 @@ export default {
     "archiveAgentDeviceOffline": "设备离线，上线后再试",
     "archiveAgentUnconfirmed": "无法向服务器确认归档结果，请检查网络后重试。",
     "archivedAgentIdentity": "已归档。设备离线时，会在上线后停止它。",
+    "archivedAgents": "已归档 {{count}} 个智能体",
+    "archivedAgents_one": "已归档 {{count}} 个智能体",
+    "archivedAgents_other": "已归档 {{count}} 个智能体",
+    "archiveAgentsPartial": "已归档 {{archived}}/{{count}} 个智能体，以下未归档：",
     "deletedContact": "已删除联系人",
     "leaveFailed": "退出群聊失败",
     "leftGroup": "已退出群聊"

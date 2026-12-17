@@ -156,20 +156,75 @@ async function archiveConfirmationMode(agentUserId: string): Promise<'keep' | 'c
   return await registeredAgentDeviceId(agentUserId) ? 'choice' : 'only'
 }
 
-export async function confirmOwnedAgentArchive(agentUserId: string, name: string, archive: (id: string, options: AgentArchiveOptions) => Promise<void>): Promise<ArchiveToast | null> {
-  const identity = await archiveConfirmationMode(agentUserId).catch(archiveUnconfirmed)
-  const description = identity === 'keep' ? 'confirmations.archiveRetiredAssistant'
-    : identity === 'choice' ? 'confirmations.archiveAgent' : 'confirmations.archiveAgentNoTask'
+type ArchiveMode = Awaited<ReturnType<typeof archiveConfirmationMode>>
+type ArchiveAgent = { id: string; name: string }
+type ArchivePlan = { agent: ArchiveAgent; mode: ArchiveMode; removeSocialIdentity: boolean }
+
+/** One agent's sentence, or for several the count, their names and a line for each that cannot take the identity choice. */
+function archiveDescription(planned: { agent: ArchiveAgent; mode: ArchiveMode }[]): string {
+  const t = (key: string, values: Record<string, unknown>) => i18n.t(key, { ns: 'contacts', ...values })
+  if (planned.length === 1) {
+    const [{ agent, mode }] = planned as [typeof planned[number]]
+    const key = mode === 'keep' ? 'confirmations.archiveRetiredAssistant' : mode === 'choice' ? 'confirmations.archiveAgent' : 'confirmations.archiveAgentNoTask'
+    return t(key, { name: agent.name })
+  }
+  const names = (mode: ArchiveMode) => planned.filter((plan) => plan.mode === mode).map((plan) => plan.agent.name)
+  const notes = ([['only', 'confirmations.archiveAgentsNoTask'], ['keep', 'confirmations.archiveAgentsRetired']] as const)
+    .filter(([mode]) => names(mode).length > 0)
+    .map(([mode, key]) => t(key, { names: names(mode).join(', ') }))
+  const list = planned.map((plan) => `· ${plan.agent.name}`).join('\n')
+  return [t('confirmations.archiveAgents', { count: planned.length, names: list }), ...notes].join('\n\n')
+}
+
+/**
+ * The one archive confirmation for my agents, for one agent or several selected together: the same box (confirmArchive),
+ * the same identity choice applied to each agent as its own case allows (a retired assistant keeps its identity, an agent with
+ * no task can only be removed). Null when cancelled.
+ */
+async function confirmArchivePlan(agents: ArchiveAgent[]): Promise<ArchivePlan[] | null> {
+  const modes = await Promise.all(agents.map((agent) => archiveConfirmationMode(agent.id))).catch(archiveUnconfirmed)
+  const planned = agents.map((agent, index) => ({ agent, mode: modes[index]! }))
+  const identity = modes.includes('choice') ? 'choice' : modes.includes('only') ? 'only' : 'keep'
+  const title = agents.length > 1 ? i18n.t('confirmations.archiveAgentsTitle', { ns: 'contacts', count: agents.length }) : undefined
   const choice = await new Promise<boolean | null>((resolve) => confirmArchive({
     childCount: 0,
-    description: i18n.t(description, { ns: 'contacts', name }),
+    title,
+    confirmLabel: title,
+    description: archiveDescription(planned),
     identity,
     proceed: (_withChildren, removeSocialIdentity) => resolve(removeSocialIdentity),
     onCancel: () => resolve(null),
   }))
   if (choice === null) return null
-  await archive(agentUserId, { removeSocialIdentity: choice })
-  return identity === 'choice' && choice ? 'toast.archivedAgentIdentity' : 'toast.deletedAgent'
+  return planned.map((plan) => ({ ...plan, removeSocialIdentity: plan.mode === 'keep' ? false : plan.mode === 'only' ? true : choice }))
+}
+
+const archivedToast = (plan: ArchivePlan): ArchiveToast => plan.mode === 'choice' && plan.removeSocialIdentity ? 'toast.archivedAgentIdentity' : 'toast.deletedAgent'
+
+export async function confirmOwnedAgentArchive(agentUserId: string, name: string, archive: (id: string, options: AgentArchiveOptions) => Promise<void>): Promise<ArchiveToast | null> {
+  const plans = await confirmArchivePlan([{ id: agentUserId, name }])
+  if (!plans) return null
+  const [plan] = plans as [ArchivePlan]
+  await archive(agentUserId, { removeSocialIdentity: plan.removeSocialIdentity })
+  return archivedToast(plan)
+}
+
+export type AgentsArchiveResult = { archived: ArchiveAgent[]; failed: { agent: ArchiveAgent; error: unknown }[] }
+
+/** Several of my agents, one confirmation: each is archived as it would be alone, and each failure is kept with its agent. */
+export async function confirmOwnedAgentsArchive(agents: ArchiveAgent[], archive: (id: string, options: AgentArchiveOptions) => Promise<void>): Promise<AgentsArchiveResult | null> {
+  const plans = await confirmArchivePlan(agents)
+  if (!plans) return null
+  const result: AgentsArchiveResult = { archived: [], failed: [] }
+  for (const plan of plans) {
+    try {
+      await archive(plan.agent.id, { removeSocialIdentity: plan.removeSocialIdentity })
+      result.archived.push(plan.agent)
+    } catch (error) {
+      result.failed.push({ agent: plan.agent, error })
+    }
+  }
+  return result
 }
 
 /**
