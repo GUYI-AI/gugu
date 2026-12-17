@@ -1222,7 +1222,7 @@ async function discloseBatchFailure(
   beforeAdmission = false,
 ): Promise<Disclosure> {
   const post = deps.postDisclosure ?? ((input: DisclosureRow) => postDeliveryDisclosureRow(input, deps.accessToken))
-  const rawError = completionError === undefined ? undefined : errorText(completionError)
+  const rawError = failureErrorText(completionError)
   const byChat = new Map<string, Pick<PreparedMessage, 'row'>[]>()
   const byApp = new Map<string, { source: string; key: string }>()
   for (const member of members) {
@@ -1313,6 +1313,11 @@ function errorText(error: unknown): string {
   if (error instanceof Error) return error.message
   const message = error && typeof error === 'object' && 'message' in error ? error.message : null
   return typeof message === 'string' ? message : String(error)
+}
+
+/** The raw error a failure came with, or nothing when it came with none (a start that failed, an unknown outcome). */
+function failureErrorText(completionError: unknown): string | undefined {
+  return completionError === undefined ? undefined : errorText(completionError)
 }
 
 /** 受理后那一轮失败的原因,按上游的错误说。没受理的(notAdmitted / deliveryRejected / outcomeUnknown)由调用处按阶段直接给。 */
