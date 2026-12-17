@@ -293,3 +293,32 @@ it('shows the phone friend and external-agent details and reopens the same exter
   expect(profile()!.querySelector('[data-common-group-card=shared-room]')).not.toBeNull();
   await capture('F16');
 });
+
+// My agents on Partners are one row per device, as in the desktop contacts' left column (ContactsSectionRow); the
+// device's page draws them in families (AgentFamilies). The root page never lists a device's agents one by one.
+it('lists my agents as one row per device and opens that device on its own page', async () => {
+  await preparePhone();
+  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
+  const agents: ContactWithProfile[] = Array.from({ length: 6 }, (_, index) => ({
+    id: `agent-${index}`, type: 'agent', owner_user_id: user.id, gugu_number: 100100 + index, display_name: `Long agent name number ${index} on this machine`,
+    avatar: null, created_at: '2026-12-05T00:00:00Z', agent_public: false, desired_status: 'online', bio: null, device_id: 'aibox', project_path: null,
+  }));
+  await renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
+    <PhonePartnersPage user={user} active onPushedChange={() => {}} />
+  </div></LocalizationProvider>, {
+    auth: user, contacts: { contacts: agents, groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready' },
+  });
+  const root = document.querySelector('[data-testid=phone-partners]')!;
+  await until('the device row renders', () => root.querySelectorAll('[data-testid=contacts-section-nav]').length === 1);
+  const row = root.querySelector('[data-testid=contacts-section-nav]')!;
+  expect(row.textContent).toContain('6');
+  expect(agents.some((agent) => root.textContent!.includes(agent.display_name))).toBe(false);
+  await capture('partners-device-row');
+  await page.elementLocator(row).click();
+  await until('the device page opens', () => !!document.querySelector('[data-partner-page=device] [data-testid=agent-families]'));
+  const device = document.querySelector('[data-partner-page=device]')!;
+  expect(agents.every((agent) => device.textContent!.includes(agent.display_name))).toBe(true);
+  await capture('partners-device-page');
+  await page.elementLocator(device).getByRole('button', { name: i18n.t('contacts:common.back') }).click();
+  await until('Back returns to Partners', () => !document.querySelector('[data-partner-page=device]'));
+});
