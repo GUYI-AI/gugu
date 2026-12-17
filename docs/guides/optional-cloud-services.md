@@ -1,7 +1,7 @@
 # Optional official services
 
 Supabase identity, messages, device permissions and the local agent runtime are the community core. Official hosting,
-official models, billing, team organization and mobile push are optional services an installation may or may not run.
+official models, billing, feedback, team organization and mobile push are optional services an installation may or may not run.
 
 The client does not decide this at build time. At startup each process (Electron main and every renderer window) reads
 `public.capabilities()` from the backend it is connected to. The answer names the services the installation offers:
@@ -16,9 +16,10 @@ A community installation answers no capabilities, so every entry below is absent
 |---|---|
 | `platform_models` | Official model catalog and credentials, voice input, account tools |
 | `cloud_computer` | Cloud computer and platform-held connection credentials |
-| `billing` | Membership, credits and usage, referral prompts, device free credits, team credits and top-up, team model funding |
+| `billing` | Membership, credits and usage, referral prompts, device free credits, team credits and top-up, team model funding, dashboard links and dashboard-handoff |
 | `team_org` | Team accounts: team context, team panel and settings, team menu credits; account migration into a team; team read tools for agents (also need `billing`). Without it a team-marked account is served as a personal one |
-| `mobile_push` | iOS and Android push registration |
+| `mobile_push` | iOS and Android remote registration and original-session push cleanup. Local notification cleanup and Auth sign-out remain available without push. |
+| `feedback` | Feedback actions, diagnostic collection, private uploads and report submission |
 
 Code reads capabilities through `packages/core/src/cloud/optionalServices.ts`: `useCapability(name)` (or
 `useCapabilityAnswer(name)` where "not answered yet" must wait) in React (`apps/desktop/src/lib/installationCapabilities.ts`),

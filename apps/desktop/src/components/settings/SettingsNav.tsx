@@ -1,3 +1,5 @@
+import { platform } from '@/platform'
+import { useCapability } from '@/lib/installationCapabilities'
 import { settingsSectionsForAccount } from './sectionsForAccount'
 import type { JSX, Ref } from 'react'
 import { SETTINGS_GROUPS, type ActiveSection, type SettingsGroupId } from '@gugu/core/shared/enums/settingsSectionModels'
@@ -172,7 +174,11 @@ function warmSettingsSection(key: string): void {
 
 export function SettingsNav({ activeSection, sections: availableSections, mobile = false, scrollRef, user, onSelect, onBack }: SettingsNavProps) {
   const { t } = useTranslation('main')
+  const feedbackAvailable = useCapability('feedback')
+  const billing = useCapability('billing')
   const sections = settingsSectionsForAccount(availableSections, useTeamAccount(), mobile)
+    .filter(key => key !== 'help' || feedbackAvailable || (!mobile && platform.kind === 'electron'))
+    .filter(key => key !== 'subscriptions' || billing)
   const navTitle = t(mobile ? 'settings.my' : 'settings.title')
   if (!mobile && import.meta.env.DEV) {
     const missing = sections.filter((section) => !DESKTOP_NAV_GROUPS.some((group) => group.sections.includes(section)))

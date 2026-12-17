@@ -1,3 +1,4 @@
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const invoke = vi.fn()
@@ -24,6 +25,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('openDashboard', () => {
+  it('does not open a tab or request a handoff without billing, even on stable', async () => {
+    shell.kind = 'web'
+    for (const answer of [null, { release: 'test', capabilities: new Set(['platform_models']) }]) {
+      resetInstallationCapabilitiesForTest(answer)
+      openDashboard('topup')
+      await settle()
+      expect(open).not.toHaveBeenCalled()
+      expect(invoke).not.toHaveBeenCalled()
+    }
+  })
+
   it('puts the handed-over login in the fragment, after the tab, and never in the query', () => {
     expect(dashboardUrl()).toBe('https://gugu.nextmind.space/dashboard/')
     expect(dashboardUrl('topup')).toBe('https://gugu.nextmind.space/dashboard/#topup')

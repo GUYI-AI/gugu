@@ -1,3 +1,4 @@
+import { hasCapability } from '@gugu/core/cloud/optionalServices'
 import { Capacitor } from '@capacitor/core'
 
 // @@@app-links - shared deploy-time download links. QR codes and share links point at the official site instead (qrPayload.ts @@@short-qr).
@@ -14,8 +15,8 @@ export const GUGU_BILLING_URL = 'https://gugu.nextmind.space/dashboard/'
 export const GUGU_TOPUP_URL = `${GUGU_BILLING_URL}#topup`
 
 /** The first iOS package displays account entitlements without purchase links. */
-export function billingLinksAvailable(): boolean {
-  return !(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios')
+export function billingLinksAvailable(billing = hasCapability('billing')): boolean {
+  return billing && !(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios')
 }
 
 /** vite define(vite.config.mts serverChannelForDb):这次构建连的是正式库就是 `stable`。单测里没有。 */

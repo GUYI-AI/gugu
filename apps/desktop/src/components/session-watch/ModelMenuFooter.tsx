@@ -1,3 +1,4 @@
+import { useCapability } from '@/lib/installationCapabilities'
 import { metadataSeparator } from '@/i18n/format'
 import { Button } from '@/components/ui/Button'
 import { billingLinksAvailable } from '@/lib/appLinks'
@@ -23,6 +24,7 @@ export function ModelMenuFooter({
   /** The machine the models run on (null = this computer). */
   machine: string | null
 }) {
+  const showUpgrade = billingLinksAvailable(useCapability('billing')) && lockedModels.length > 0
   return (
     <div className="gg-aw-model-footer" data-testid="agent-watch-model-footer">
       <div className="gg-aw-model-footer-actions">
@@ -38,13 +40,13 @@ export function ModelMenuFooter({
         >
           {translateSessionMessage('composer.manageModels')}
         </Button>
-        {lockedModels.length > 0 && billingLinksAvailable() && (
+        {showUpgrade && (
           <Button variant="ghost" size="sm" data-testid="agent-watch-model-upgrade" onClick={() => openDashboard()}>
             {translateSessionMessage('composer.platformModelUpgrade')}
           </Button>
         )}
       </div>
-      {lockedModels.length > 0 && billingLinksAvailable() && (
+      {showUpgrade && (
         <div className="gg-aw-choice-desc gg-aw-choice-note">
           {translateSessionMessage('composer.platformModelUpgradeList', { models: lockedModels.join(metadataSeparator()) })}
         </div>
