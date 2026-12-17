@@ -42,7 +42,7 @@ export function loadInstallationCapabilities(fetchImpl: (input: string, init: Re
     const response = await fetchImpl(`${url.replace(/\/+$/, '')}/rest/v1/rpc/capabilities`, {
       method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(15_000),
       headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json' },
-      body: '{}',
+      body: JSON.stringify({}),
     })
     const payload: unknown = await response.json().catch(() => null)
     if (!response.ok) {
