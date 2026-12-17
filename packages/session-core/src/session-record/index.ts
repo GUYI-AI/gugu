@@ -110,4 +110,4 @@ export function createSessionRecordSource(
 }
 
 export { questionAnswerError } from './question-answer';
-export { PROBE_CHARS as IMAGE_PROBE_CHARS, readRecordImage } from './sources/record-images';
+export { readRecordImage } from './sources/record-images';

@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import { closeSync, fsyncSync, openSync, writeSync } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import { basename, join } from 'node:path';
-import { encodeJournalTurn, IMAGE_PROBE_CHARS, readJournalPrefix, TIMELINE_SEGMENT_TURNS, type JournalV2Line, type ReadBounds, type RecordImageRef, type TurnFold } from '@gugu/session-core/session-record';
+import { encodeJournalTurn, readJournalPrefix, readRecordImage, TIMELINE_SEGMENT_TURNS, type JournalV2Line, type ReadBounds, type TurnFold } from '@gugu/session-core/session-record';
 import type { ToolImage, ToolImageRef, TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
 import { openFold, type FoldRequest, type Receipts } from './fold';
 
@@ -87,7 +88,7 @@ export async function convertJournal(request: FoldRequest, conversion: Conversio
 /**
  * The session folded with `conversion.base` in place of its v1 file gives the turns it folded to as it was
  * (`convertJournal`'s `as-is.timeline`), in order, reading its files as far (`readBounds`); pictures compared by what they
- * are, not where or whether they are kept apart (`said`). Where they first differ, by turn id, when they do not.
+ * are, whole, not where or whether they are kept apart (`said`). Where they first differ, by turn id, when they do not.
  */
 export async function verifyConversion(request: FoldRequest, conversion: Conversion, options: Options): Promise<ConversionVerdict> {
   // Folded from the start, never on from an earlier check's checkpoint.
@@ -102,9 +103,10 @@ export async function verifyConversion(request: FoldRequest, conversion: Convers
     for (let index = 0; ; index += 1) {
       const [one, other] = await Promise.all([asIs.next(), now.next()]);
       if (one.done && other.done) return { same: true };
-      if (one.done || other.done || one.value !== other.value) {
+      if (one.done || other.done || one.value !== other.value || one.value.includes(UNREAD)) {
         const said = (other.done ? one.value : other.value) as string;
-        return { same: false, where: `turn ${index} (${(JSON.parse(said) as TranscriptTurn).id})` };
+        const unread = !one.done && !other.done && one.value === other.value ? ': a picture could not be read' : '';
+        return { same: false, where: `turn ${index} (${(JSON.parse(said) as TranscriptTurn).id})${unread}` };
       }
     }
   } finally {
@@ -130,31 +132,51 @@ async function* timelineOf(fold: TurnFold): AsyncGenerator<string> {
   for (let index = 0; index * TIMELINE_SEGMENT_TURNS < fold.storedCount; index += 1) {
     const segment = await fold.segment(index);
     const places = new Map(segment.images);
-    for (const turn of segment.turns) yield said(turn, places);
+    const picture = async (id: string, index: number) => { const place = places.get(id)?.[index]; return place ? readRecordImage(place) : null; };
+    for (const turn of segment.turns) yield await said(turn, picture);
   }
-  for (const turn of fold.tail()) yield said(turn, new Map());
+  const picture = async (id: string, index: number) => (await fold.readToolImage(id, index))?.data ?? null;
+  for (const turn of fold.tail()) yield await said(turn, picture);
 }
 
+/** A picture kept apart from its item (`imageRefs`), read whole; null when it cannot be. */
+type Picture = (itemId: string, index: number) => Promise<string | null>;
+
+/** Said of a picture that could not be read: a turn holding one is never the same (`verifyConversion`). */
+const UNREAD = '"pictureUnread":true';
+
 /**
- * A turn as compared. A tool's pictures are said by what they are, their size and ends, whether they are in the item
- * (`images`) or kept apart (`imageRefs`, with their places in the segment): a picture the record holds in a place the
- * source cannot point to stays in the item, where v1 kept it apart in its own line.
+ * A turn as compared. A tool's pictures are said by the sha-256 of their decoded contents, whether they are in the item
+ * (`images`) or kept apart (`imageRefs`, read where the fold left them): a picture the record holds where the
+ * source cannot point to it stays in the item, where v1 kept it apart in its own line. One read at a time.
  */
-function said(turn: TranscriptTurn, places: ReadonlyMap<string, readonly RecordImageRef[]>): string {
+async function said(turn: TranscriptTurn, picture: Picture): Promise<string> {
+  const pictures = new Map<object, unknown[]>();
+  const visit = async (items: readonly TranscriptItem[]): Promise<void> => {
+    for (const item of items) {
+      const { id, images, imageRefs, children } = item as { id: string; images?: ToolImage[]; imageRefs?: ToolImageRef[]; children?: TranscriptItem[] };
+      if (images?.length) pictures.set(item, images.map(({ mimeType, data }) => ({ mimeType, sha256: sha256(data) })));
+      else if (imageRefs?.length) {
+        const said: unknown[] = [];
+        for (const [index, { mimeType }] of imageRefs.entries()) {
+          const data = await picture(id, index);
+          said.push(data === null ? { mimeType, pictureUnread: true } : { mimeType, sha256: sha256(data) });
+        }
+        pictures.set(item, said);
+      }
+      if (children) await visit(children);
+    }
+  };
+  await visit(turn.items);
   return JSON.stringify(turn, (_key, inner: unknown) => {
-    if (!inner || typeof inner !== 'object' || Array.isArray(inner)) return inner;
-    const { images, imageRefs, ...rest } = inner as { id?: string; images?: ToolImage[]; imageRefs?: ToolImageRef[] };
-    if (!images?.length && !imageRefs?.length) return inner;
-    const kept = rest.id === undefined ? undefined : places.get(rest.id);
-    const pictures = images?.length
-      ? images.map(({ mimeType, data }) => ({ mimeType, chars: data.length, head: data.slice(0, IMAGE_PROBE_CHARS), tail: data.slice(-IMAGE_PROBE_CHARS) }))
-      : imageRefs!.map(({ mimeType, chars }, index) => {
-        const place = kept?.[index];
-        return place ? { mimeType, chars: place.chars, head: place.head, tail: place.tail } : { mimeType, chars };
-      });
-    return { ...rest, pictures };
+    const said = inner && typeof inner === 'object' ? pictures.get(inner) : undefined;
+    if (!said) return inner;
+    const { images: _images, imageRefs: _refs, ...rest } = inner as Record<string, unknown>;
+    return { ...rest, pictures: said };
   });
 }
+
+const sha256 = (base64: string) => createHash('sha256').update(Buffer.from(base64, 'base64')).digest('hex');
 
 /**
  * A v1 turn's compactions, by reference: kept whole. v1 drew a compaction as its line holds it (the runtime's summary and
