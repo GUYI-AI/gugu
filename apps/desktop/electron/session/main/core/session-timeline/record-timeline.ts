@@ -15,6 +15,7 @@ import type { SessionRow } from '@main/db/schema';
 import type { IndexSources } from '../session-index/session-index';
 import type { SessionRecordLocation } from './locate';
 import { indexSource, readSessionRow, remoteAnswerFor } from './session-rows';
+import { ensureJournal } from '../sessions/session-journal';
 
 /** 记录源:一条会话的记录 + journal 怎么开成 timeline(`setSessionTimelineFactory` 换实现)。 */
 
@@ -138,6 +139,8 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
       const request = foldRequest({ locator: source.locator, journal: source.journal, sessionId: row.id,
         ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}), journalPrimary: row.runtime === 'acp' });
       if (!request || (!source.locator && !source.journal)) return source;
+      // In the format the fold reads, as the timeline opens it (`@@@journal-v3-migration`).
+      if (source.journal) await ensureJournal(row.id);
       const folded = { checkpoint: request.checkpoint, turns: request.turns };
       try {
         await client().fold({ ...request, ...(source.hostEnds ? { hostEnds: source.hostEnds } : {}) }, 'index');

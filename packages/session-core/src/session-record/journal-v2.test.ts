@@ -7,7 +7,7 @@ import type { RecordEntry, SessionRecordSource } from './contract';
 import { emptyRecordSource, foldJournal } from './journal-turns';
 import { memoryTurnStore } from './test-support';
 import { TurnFold } from './turn-fold';
-import { decodeJournalTurn, encodeJournalTurn, hasRefs, resolveJournalTurn, shellOf, type JournalElement, type TranscriptPlace } from './journal-v2';
+import { decodeJournalTurn, encodeJournalTurn, hasRefs, journalV3Lines, resolveJournalTurn, shellOf, type JournalElement, type TranscriptPlace } from './journal-v2';
 import { createGuguJournalSource } from './sources/gugu-journal';
 import { createSessionRecordSource } from './index';
 
@@ -298,18 +298,16 @@ describe('the fold with a v2 journal', () => {
     });
   });
 
-  it('reads a Claude session whole, a message sent into its turn: the reply after it, its part named by the reply\'s receipt, is drawn', async () => {
-    // A product session (its record trimmed to its messages): the record wrote the message sent in as a turn of its own,
-    // with no receipt; the agent's reply in it has one, so both parts are joined as the turn the journal holds
-    // (`HostPrompts.restore`). The joined turn leaves memory with both of the record's turns, not the first alone.
-    const SESSION = '5e55a0a0-0000-4000-8000-000000000001';
-    const RECORD = 'c1a0de00-0000-4000-8000-000000000002';
-    const fixture = (name: string) => new URL(`./__fixtures__/claude-steer-receipt/${name}`, import.meta.url);
+  // A product session (its record trimmed to its messages, `claude-steer-receipt`), folded from `journal`, its journal file.
+  const SESSION = '5e55a0a0-0000-4000-8000-000000000001';
+  const RECORD = 'c1a0de00-0000-4000-8000-000000000002';
+  const fixture = (name: string) => new URL(`./__fixtures__/claude-steer-receipt/${name}`, import.meta.url);
+  async function foldProduct(journal: string): Promise<TranscriptTurn[]> {
     const dir = await mkdtemp(join(tmpdir(), 'claude-steer-receipt-'));
     cleanups.push(() => rm(dir, { recursive: true, force: true }));
     await mkdir(join(dir, 'journal'));
     await mkdir(join(dir, 'claude'));
-    await copyFile(fixture('journal.v2.jsonl'), join(dir, 'journal', `${SESSION}.v2.jsonl`));
+    await writeFile(join(dir, 'journal', `${SESSION}.v2.jsonl`), journal);
     await copyFile(fixture('record.jsonl'), join(dir, 'claude', `${RECORD}.jsonl`));
     const rows = JSON.parse(await readFile(fixture('receipts.json'), 'utf8')) as Array<[string, string, string]>;
     const kept = (kind: string, key: string) => rows.find(([one, at]) => one === kind && at === key)?.[2];
@@ -323,11 +321,34 @@ describe('the fold with a v2 journal', () => {
         byNativeId: (nativeId: string) => { const one = kept('turn-id', nativeId); return one === undefined ? undefined : JSON.parse(one); } } });
     cleanups.push(() => fold.dispose());
     await fold.begin();
-    const turns = [...(fold.storedCount > 0 ? (await fold.segment(0)).turns : []), ...fold.tail()];
+    return [...(fold.storedCount > 0 ? (await fold.segment(0)).turns : []), ...fold.tail()];
+  }
+
+  it('reads a Claude session whole, a message sent into its turn: the reply after it, its part named by the reply\'s receipt, is drawn', async () => {
+    // The record wrote the message sent in as a turn of its own, with no receipt; the agent's reply in it has one, so
+    // both parts are joined as the turn the journal holds (`HostPrompts.restore`). The joined turn leaves memory with
+    // both of the record's turns, not the first alone.
+    const turns = await foldProduct(await readFile(fixture('journal.v2.jsonl'), 'utf8'));
     const said = turns.flatMap((turn) => turn.items).filter((item) => item.kind === 'message' && item.role === 'assistant')
       .map((item) => (item as { text: string }).text);
     expect(said).toEqual(['CL1-3xm84 and CL2-rcdd6.', 'CL3-azsk2.']);
     expect(JSON.stringify(turns)).not.toContain('not found');
+  });
+
+  // @@@journal-version: the same journal migrated to format 3 (`journalV3Lines`) folds to the same turns, turn by turn.
+  it('folds a product journal of format 2 the same once it is migrated to format 3, and migrating it again changes nothing', async () => {
+    const v2 = await readFile(fixture('journal.v2.jsonl'), 'utf8');
+    const migrate = async (text: string) => {
+      const out: string[] = [];
+      for await (const one of journalV3Lines(text.split('\n'), { harness: 'claude', providerSessionId: RECORD }, 5)) out.push(one);
+      return out.map((one) => `${one}\n`).join('');
+    };
+    const v3 = await migrate(v2);
+    const lines = v3.trim().split('\n').map((one) => JSON.parse(one) as Record<string, unknown>);
+    expect(lines.map((line) => [line.k, line.v ?? line.seq ?? line.src, 'recorded' in line])).toEqual([['head', 3, false], ['source', 0, false], ['turn', 0, false]]);
+    expect(lines[1]).toEqual({ k: 'source', seq: 0, at: 5, harness: 'claude', providerSessionId: RECORD });
+    expect(await migrate(v3)).toBe(v3);
+    expect(await foldProduct(v3)).toEqual(await foldProduct(v2));
   });
 
   it('reads a revert line: the turn of its message and those after it leave, the last kept says how many', async () => {

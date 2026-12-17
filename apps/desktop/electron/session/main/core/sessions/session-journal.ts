@@ -4,7 +4,7 @@ import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile
 import { basename, join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { JOURNAL_V2, decodeJournalTurn, encodeJournalTurn, journalV2Name, type JournalLine, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
+import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, journalV2Name, journalV3Lines, turnLine, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
@@ -21,8 +21,8 @@ import { SESSION_JOURNAL_DIR } from '../../../../../shared/session-layout';
 
 /**
  * Gugu's journal of each session (`@gugu/session-core` `sources/gugu-journal.ts` reads it, `journal-v2.ts` says its
- * lines): every turn its runtime committed, as the host drew it (`recorded`: its agent keeps a record of it too, and
- * each item the agent numbered is a reference into that record), and the turns gugu adds to any session (an agent's
+ * lines): every turn its runtime committed, as the host drew it (`src`: the record its agent keeps of it, named by a
+ * `source` line, which each item the agent numbered is a reference into), and the turns gugu adds to any session (an agent's
  * notification to its owner). A later turn line with the same key is that turn again, changed (a late tail, a
  * revision, what the record turned out not to hold), and takes its place; a revert is a line too.
  *
@@ -70,7 +70,7 @@ const differsFileOf = (sessionId: string) => join(root(), CONVERT, `${checked(se
  */
 export function dropJournal(sessionId: string): Promise<void> {
   return queued(sessionId, async () => {
-    written.delete(fileOf(sessionId));
+    forget(fileOf(sessionId));
     await rm(fileOf(sessionId), { force: true });
     await rm(v1FileOf(sessionId), { force: true });
     await rm(baseFileOf(sessionId), { force: true });
@@ -119,24 +119,135 @@ export function ensureJournal(sessionId: string): Promise<void> {
   return queued(sessionId, () => createJournalFile(sessionId));
 }
 
+/** The journal files this run made or found in the current format (`JOURNAL_VERSION`). */
+const current = new Set<string>();
+
 /**
  * Inside the session's queue (a delete's `dropJournal` is in it too): the journal with only its head, unless the
- * session was deleted or it is there. The head names the v1 file the session's history goes on from, and how long it
- * is: nothing writes that file again.
+ * session was deleted or it is there; one that is there in an older format is migrated first (`migrateJournal`). The
+ * head names the v1 file the session's history goes on from, and how long it is: nothing writes that file again.
  */
 async function createJournalFile(sessionId: string): Promise<void> {
   if (journalClosed(sessionId)) return;
   const file = fileOf(sessionId);
-  if (await stat(file).then(() => true, () => false)) return;
+  if (current.has(file)) return;
+  if (await exists(file)) {
+    await migrateJournal(sessionId);
+    current.add(file);
+    return;
+  }
   await mkdir(root(), { recursive: true });
   const v1 = await stat(v1FileOf(sessionId)).catch(() => null);
   const head: JournalV2Line = {
-    k: 'head', v: JOURNAL_V2, journalId: randomUUID(), sessionId, createdAt: Date.now(),
+    k: 'head', v: JOURNAL_VERSION, journalId: randomUUID(), sessionId, createdAt: Date.now(),
     ...(v1 && v1.size > 0 ? { prefix: { v1: `${sessionId}.jsonl`, size: v1.size } } : {}),
   };
   const tmp = `${file}.${process.pid}.head.tmp`;
   await writeFile(tmp, `${JSON.stringify(head)}\n`, 'utf8');
   await rename(tmp, file);
+  current.add(file);
+}
+
+/**
+ * @@@journal-v3-migration - A journal of format 2, and the base it goes on from, rewritten as format 3
+ * (`journalV3Lines`) once, before anything of this run reads or writes it: the record its turns referred to is the one
+ * the session row names (`rowSource`). Copied line by line (a journal can be longer than a string may be), and replaced
+ * as `switchToBase` replaces it: the checkpoint is invalidated before the renames. Goes once every stable client has
+ * migrated its journals.
+ */
+async function migrateJournal(sessionId: string): Promise<void> {
+  const file = fileOf(sessionId);
+  const lead = await leadOf(file);
+  if ((lead?.head?.v as number | undefined) !== 2) return;
+  const source = rowSource(sessionId);
+  const at = Date.now();
+  const base = lead?.base ? baseFileOf(sessionId) : null;
+  const files = base ? [base, file] : [file];
+  try {
+    for (const one of files) await writeLines(`${one}.v3.tmp`, journalV3Lines(readAllLines(one), source, at));
+    await replaceJournal(sessionId, `${file}.v3.tmp`, base ? { tmp: `${base}.v3.tmp`, file: base } : undefined);
+  } finally {
+    for (const one of files) await rm(`${one}.v3.tmp`, { force: true });
+  }
+}
+
+async function writeLines(file: string, lines: AsyncIterable<string>): Promise<void> {
+  const output = await open(file, 'w');
+  try {
+    for await (const raw of lines) await output.write(`${raw}\n`);
+    await output.sync();
+  } finally {
+    await output.close();
+  }
+}
+
+/**
+ * The record a turn's references are into: the agent session its harness ran, and the file the harness said it
+ * writes. None: the harness keeps no record gugu reads, or which session it ran is not known; its turns are kept whole.
+ */
+export function recordSource(provider: string | null | undefined, providerSessionId: string | null | undefined, path?: string): JournalSource | null {
+  const harness = sessionRecordHarnessForProvider(provider ?? null);
+  return harness && providerSessionId ? { harness, providerSessionId, ...(path ? { path } : {}) } : null;
+}
+
+/** The record the session row names: its agent session, else the one its harness reported a file for (`nativeRecord`). */
+function rowSource(sessionId: string): JournalSource | null {
+  const row = db.select({ provider: sessions.provider, providerSessionId: sessions.providerSessionId, config: sessions.config })
+    .from(sessions).where(eq(sessions.id, sessionId)).get();
+  const reported = row?.config?.nativeRecord;
+  const id = row?.providerSessionId ?? reported?.providerSessionId;
+  return recordSource(row?.provider, id, reported?.providerSessionId === id ? reported?.path : undefined);
+}
+
+/** A record the journal names: its seq, and its path once known. */
+type Named = { seq: number; path?: string };
+/** The `source` lines of each journal file this run read or wrote: the records of each agent session in order, and the next seq. */
+const sources = new Map<string, { records: Map<string, Named[]>; next: number }>();
+const sourceName = (source: JournalSource) => `${source.harness}\u0000${source.providerSessionId}`;
+
+/**
+ * Inside the session's queue: the seq of `source`'s line, found by its agent session (a late commit of an earlier
+ * session refers to that session's record, not the last one named), or appended when the journal names it nowhere.
+ * A harness may say where it writes the record only after the first commit (Claude Code from its first prompt's hook):
+ * a path learned for a record named without one is that seq's line again. Another path for the same agent session
+ * (Claude Code after `/clear`) is another record, a new seq, so the turns before it keep referring to the file they
+ * were written into. A commit with a path finds its record by it; one without, the agent session's latest record.
+ */
+async function sourceSeq(sessionId: string, source: JournalSource): Promise<number> {
+  await createJournalFile(sessionId);
+  const file = fileOf(sessionId);
+  let known = sources.get(file);
+  if (!known) {
+    const found = { records: new Map<string, Named[]>(), next: 0 };
+    await linesOf(file, (raw) => {
+      if (!raw.startsWith('{"k":"source"')) return;
+      const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'source' }>;
+      const list = found.records.get(sourceName(line)) ?? [];
+      const again = list.find((one) => one.seq === line.seq);
+      if (again) again.path = line.path; else list.push({ seq: line.seq, ...(line.path ? { path: line.path } : {}) });
+      found.records.set(sourceName(line), list);
+      found.next = Math.max(found.next, line.seq + 1);
+    });
+    sources.set(file, known = found);
+  }
+  const list = known.records.get(sourceName(source)) ?? [];
+  const latest = list.at(-1);
+  const named = source.path === undefined ? latest : list.find((one) => one.path === source.path);
+  if (named) return named.seq;
+  // Its path learned: the record named without one. Otherwise a record the journal does not name yet.
+  const learned = latest?.path === undefined ? latest : undefined;
+  const seq = learned?.seq ?? known.next++;
+  await appendLine(sessionId, { k: 'source', seq, at: Date.now(), ...source });
+  if (learned) learned.path = source.path; else list.push({ seq, ...(source.path ? { path: source.path } : {}) });
+  known.records.set(sourceName(source), list);
+  return seq;
+}
+
+/** What this run knows of a journal file, forgotten when the file is replaced or deleted. */
+function forget(file: string): void {
+  written.delete(file);
+  current.delete(file);
+  sources.delete(file);
 }
 
 /** Whether the session's journal holds a turn: its v1 file is not empty, or its v2 file holds more than its head. */
@@ -159,27 +270,27 @@ function firstLineBytes(file: string): number {
 }
 
 /**
- * A turn's line. Its agent keeps a record of it (`recorded`): what the agent numbered is a reference into that record
- * (`encodeJournalTurn`); `whole`: references written whole instead, what the record turned out not to hold.
+ * A turn's line. `src`: the `source` line of the record its agent keeps of it, what the agent numbered being references
+ * into that record (`encodeJournalTurn`), which the line names when it holds one; `whole`: references written whole
+ * instead, what the record turned out not to hold.
  */
-function lineOf(turn: TranscriptTurn, recorded: boolean, whole?: ReadonlySet<string>): Extract<JournalV2Line, { k: 'turn' }> {
-  return { k: 'turn', key: journalLineId(turn), at: turn.startedAt ?? Date.now(), ...(recorded ? { recorded: true as const } : {}), turn: encodeJournalTurn(turn, recorded, whole) };
+function lineOf(turn: TranscriptTurn, src: number | null, whole?: ReadonlySet<string>): Extract<JournalV2Line, { k: 'turn' }> {
+  return turnLine(journalLineId(turn), turn.startedAt ?? Date.now(), encodeJournalTurn(turn, src !== null, whole), src);
 }
 
 /**
  * A turn gugu adds, kept whole: no runtime is drawing it, so nothing would fill in what a record turned out not to hold
- * (an owner notification; a turn only the old turn table held). `recorded`: its agent's record holds it too, and it is
- * kept for how it ended.
+ * (an owner notification; a turn only the old turn table held).
  */
-export function appendJournalTurn(sessionId: string, turn: TranscriptTurn, recorded = false): Promise<void> {
-  return appendJournalLines(sessionId, [{ id: journalLineId(turn), at: turn.startedAt ?? Date.now(), turn, ...(recorded ? { recorded: true as const } : {}) }]);
+export function appendJournalTurn(sessionId: string, turn: TranscriptTurn): Promise<void> {
+  return appendJournalLines(sessionId, [{ id: journalLineId(turn), at: turn.startedAt ?? Date.now(), turn }]);
 }
 
 /** Turns gugu adds, kept whole as `appendJournalTurn` keeps one, each under its line id. */
 export function appendJournalLines(sessionId: string, lines: readonly JournalLine[]): Promise<void> {
   return queued(sessionId, async () => {
-    for (const { id, at, turn, recorded } of lines) {
-      await appendLine(sessionId, { k: 'turn', key: id, at, ...(recorded ? { recorded: true as const } : {}), turn: encodeJournalTurn(turn, false) });
+    for (const { id, at, turn } of lines) {
+      await appendLine(sessionId, { k: 'turn', key: id, at, turn: encodeJournalTurn(turn, false) });
     }
   });
 }
@@ -241,7 +352,7 @@ async function eachTurnLine(sessionId: string, take: (id: string, read: () => Jo
     if (key === null) return;
     take(key, () => {
       const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'turn' }>;
-      return { id: line.key, at: line.at, turn: decodeJournalTurn(line.turn) ?? { ...line.turn, items: [] }, ...(line.recorded ? { recorded: true as const } : {}) };
+      return { id: line.key, at: line.at, turn: decodeJournalTurn(line.turn) ?? { ...line.turn, items: [] } };
     });
   });
   // A base the v2 file names and that is not there is a journal that cannot be read, as the journal source finds it.
@@ -268,14 +379,18 @@ async function leadOf(file: string): Promise<{ head: Extract<JournalV2Line, { k:
   return { head: head?.k === 'head' ? head : null, base: second?.k === 'base' ? second : null };
 }
 
-/** Invalidate before rename. Even a crash between the two can then only cost a reread. */
-async function replaceJournal(sessionId: string, tmp: string): Promise<void> {
+/**
+ * Invalidate before rename. Even a crash between the two can then only cost a reread. `base`: the file it goes on from,
+ * replaced first.
+ */
+async function replaceJournal(sessionId: string, tmp: string, base?: { tmp: string; file: string }): Promise<void> {
   const file = fileOf(sessionId);
   const checkpoint = timelineArchiveFile(sessionId);
   await withCheckpointWrite(checkpoint, async () => {
     if (checkpoint) await publishCheckpoint(checkpoint, null);
+    if (base) await rename(base.tmp, base.file);
     await rename(tmp, file);
-    written.delete(file);
+    forget(file);
   });
 }
 
@@ -297,7 +412,7 @@ export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: s
       let hasTurns = false;
       let hasBoundary = false;
       try {
-        await write({ k: 'head', v: JOURNAL_V2, journalId: randomUUID(), sessionId, createdAt: Date.now() });
+        await write({ k: 'head', v: JOURNAL_VERSION, journalId: randomUUID(), sessionId, createdAt: Date.now() });
         for await (const turns of pages) {
           for (const turn of turns) {
             hasTurns = true;
@@ -396,7 +511,9 @@ export function journalConversion(sessionId: string): Promise<Conversion | null>
       await rm(v1, { force: true });
       return null;
     }
-    return { v1, size: prefix.size, base: baseFileOf(sessionId), work: convertWorkOf(sessionId) };
+    // The record the conversion's references are into: the one the fold reads them from, the session row's.
+    const source = rowSource(sessionId);
+    return { v1, size: prefix.size, base: baseFileOf(sessionId), work: convertWorkOf(sessionId), src: source ? await sourceSeq(sessionId, source) : null };
   });
 }
 
@@ -469,31 +586,30 @@ async function syncDirectory(dir: string): Promise<void> {
 /**
  * A turn the runtime committed, kept here as its host drew it: the journal is where what was drawn, and in which order,
  * is kept (what the agent wrote, the messages sent into the turn where they stood, gugu's own notices, an input the
- * agent keeps no record of, how the turn ended). An agent's record of the same turn (`recorded`) is read beside it,
+ * agent keeps no record of, how the turn ended). An agent's record of the same turn (`src`) is read beside it,
  * for what the agent numbered (`resolveJournalTurn`) and what only the record holds (`foldJournal`); the turn as drawn
  * is held (`@@@held-turn-copy`) until the fold has read the record past it. A replay is history the runtime read back,
  * already here.
  */
-export function journalCommittedTurn(event: { sessionId: string; providerId?: string; source: string; turn: TranscriptTurn }): Promise<void> {
+export function journalCommittedTurn(event: { sessionId: string; providerId?: string; providerSessionId?: string; transcriptPath?: string; source: string; turn: TranscriptTurn }): Promise<void> {
   if (event.source === 'replay') return Promise.resolve();
   const { sessionId, turn } = event;
   return queued(sessionId, async () => {
-    const provider = event.providerId ?? db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get()?.provider;
-    await commitTurn(sessionId, turn, provider ?? null);
+    await commitTurn(sessionId, turn, recordSource(event.providerId, event.providerSessionId, event.transcriptPath));
     await rm(runningFileOf(sessionId, turn), { force: true });
   });
 }
 
 /** Inside the session's queue: the turn's line, and the turn held while its line refers to the record. */
-async function commitTurn(sessionId: string, turn: TranscriptTurn, provider: string | null): Promise<void> {
+async function commitTurn(sessionId: string, turn: TranscriptTurn, source: JournalSource | null): Promise<void> {
   // The journal is the turn as drawn, its terminals too (@@@one-fold: an ACP session's turns are the journal's; the
   // record only fills in what the journal lacks). A terminal ending after its turn is a revision of the turn, a line.
-  const line = lineOf(turn, sessionRecordHarnessForProvider(provider) !== null);
+  const line = lineOf(turn, source ? await sourceSeq(sessionId, source) : null);
   await appendLine(sessionId, line);
   if (journalClosed(sessionId) || line.turn.items.every((element) => 'o' in element)) return;
   const file = heldFileOf(sessionId, line.key);
   await mkdir(join(root(), HELD), { recursive: true });
-  await writeFile(`${file}.tmp`, JSON.stringify({ key: line.key, provider, turn }), 'utf8');
+  await writeFile(`${file}.tmp`, JSON.stringify({ key: line.key, source, turn }), 'utf8');
   await rename(`${file}.tmp`, file);
   noteHeld(sessionId);
 }
@@ -554,8 +670,9 @@ export function fillJournalTurn(sessionId: string, key: string, refs: readonly s
       throw error;
     });
     if (raw === null) return;
-    const held = JSON.parse(raw) as { key: string; provider: string | null; turn: TranscriptTurn };
-    await appendLine(sessionId, lineOf(held.turn, sessionRecordHarnessForProvider(held.provider) !== null, new Set(refs)));
+    // A copy held before it named its record (`source`) is written whole.
+    const held = JSON.parse(raw) as { key: string; source?: JournalSource | null; turn: TranscriptTurn };
+    await appendLine(sessionId, lineOf(held.turn, held.source ? await sourceSeq(sessionId, held.source) : null, new Set(refs)));
     await rm(file, { force: true });
   });
 }
@@ -584,13 +701,14 @@ function runningFileOf(sessionId: string, turn: TranscriptTurn): string {
   return join(root(), RUNNING, `${checked(sessionId)}.${digest(journalLineId(turn))}.running`);
 }
 
-export function keepRunningTurn(sessionId: string, providerId: string, turn: TranscriptTurn): Promise<void> {
+/** `source`: the record the turn's references will be into (`recordSource`). */
+export function keepRunningTurn(sessionId: string, source: JournalSource | null, turn: TranscriptTurn): Promise<void> {
   const owner = generation;
   return queued(sessionId, async () => {
     if (journalClosed(sessionId)) return;
     const file = runningFileOf(sessionId, turn);
     await mkdir(join(root(), RUNNING), { recursive: true });
-    await writeFile(`${file}.tmp`, JSON.stringify({ at: Date.now(), providerId, turn, owner }), 'utf8');
+    await writeFile(`${file}.tmp`, JSON.stringify({ at: Date.now(), source, turn, owner }), 'utf8');
     await rename(`${file}.tmp`, file);
   });
 }
@@ -607,7 +725,8 @@ async function recoverRunningTurn(sessionId: string, file: string): Promise<bool
     await rm(file, { force: true });
     return false;
   }
-  const left = JSON.parse(raw) as { at: number; providerId: string; turn: TranscriptTurn; owner?: string };
+  // A copy kept before it named its record (`source`) is committed whole.
+  const left = JSON.parse(raw) as { at: number; source?: JournalSource | null; turn: TranscriptTurn; owner?: string };
   if (left.owner === generation) return false;
   const key = journalLineId(left.turn);
   let saved = false;
@@ -615,7 +734,7 @@ async function recoverRunningTurn(sessionId: string, file: string): Promise<bool
   if (!saved) {
     const turn: TranscriptTurn = { ...left.turn, outcome: { kind: 'error', reason: 'process_closed' }, endedAt: left.at };
     keepNativePromptReceipts(sessionId, turn);
-    await commitTurn(sessionId, turn, left.providerId);
+    await commitTurn(sessionId, turn, left.source ?? null);
   }
   await rm(file, { force: true });
   return !saved;

@@ -11,7 +11,12 @@ import { ownMessageId } from '../acp/native-prompt';
  * (`resolveJournalTurn`); a line written again for the same key replaces the earlier one, which is how what the
  * transcript turned out not to hold is filled in from what the runtime drew (`final`: nothing more will be filled).
  */
-export const JOURNAL_V2 = 2;
+/**
+ * @@@journal-version - 3: a turn line names the record its references are into (`src`, the `seq` of a `source` line
+ * before it), and a turn line with no `src` holds no reference. A file of format 2 said only that the agent kept some
+ * record (`recorded`); it is migrated (`journalV3Lines`) before anything reads or writes it.
+ */
+export const JOURNAL_VERSION = 3;
 
 /** Which of an agent message's words a reference takes: its thinking, or its text. */
 export type JournalRefType = 'thinking' | 'text';
@@ -30,9 +35,15 @@ export type JournalElement = { o: TranscriptItem } | (JournalRef & { s: Transcri
 
 /** The lines of a v2 journal file (`<session id>.v2.jsonl`), by `k`. */
 export type JournalV2Line =
-  | { k: 'head'; v: typeof JOURNAL_V2; journalId: string; sessionId: string; createdAt: number; prefix?: { v1: string; size: number } }
-  | { k: 'source'; seq: number; harness: string; providerSessionId: string; at: number }
-  | { k: 'turn'; key: string; at: number; recorded?: true; turn: JournalTurnBody }
+  | { k: 'head'; v: typeof JOURNAL_VERSION; journalId: string; sessionId: string; createdAt: number; prefix?: { v1: string; size: number } }
+  /**
+   * A record turns refer into by its `seq` (`src`): `JournalSource`. A later line of the same `seq` is that record again,
+   * its `path` learned since (it had none), and takes its place, as a turn line of the same key does. Another path for
+   * the same agent session is another record, another `seq`: a turn keeps referring to the file it was written into.
+   */
+  | ({ k: 'source'; seq: number; at: number } & JournalSource)
+  /** `src`: the `source` line of the record its references are into; none: it holds no reference. */
+  | { k: 'turn'; key: string; at: number; src?: number; turn: JournalTurnBody }
   /** A revert to the person's message `anchor` (its `revertAnchor`); none there: the turns from `startedAt` on. */
   | { k: 'revert'; anchor: string; startedAt?: number | null; at: number }
   /**
@@ -40,6 +51,37 @@ export type JournalV2Line =
    * place of the v1 file and size its head names (`from`).
    */
   | { k: 'base'; file: string; from: { v1: string; size: number } };
+
+/** A record: the agent session its harness ran (`providerSessionId`), and the file the harness said it writes (`path`). */
+export type JournalSource = { harness: string; providerSessionId: string; path?: string };
+
+/**
+ * A format 2 journal file's lines as format 3 (`JOURNAL_VERSION`), one at a time. Its head says 3; `source`, the record
+ * its turns referred to, which a format 2 file never named, is the `source` line of seq 0 after the head (and after its
+ * `base` line); each turn line that said `recorded` and holds a reference refers into it (`src: 0`). No `source`: those
+ * turns keep their references with no `src`, a record nobody can name. A base file (no head) has only its turn lines
+ * changed; a format 3 line is passed on as it is, so migrating twice changes nothing.
+ */
+export async function* journalV3Lines(lines: AsyncIterable<string> | Iterable<string>, source: JournalSource | null, at: number): AsyncGenerator<string> {
+  const registered = source ? JSON.stringify({ k: 'source', seq: 0, at, ...source } satisfies JournalV2Line) : null;
+  let insert: string | null = null;
+  for await (const raw of lines) {
+    if (!raw.trim()) continue;
+    const line = JSON.parse(raw) as { k: string; key: string; at: number; v?: number; recorded?: true; turn: JournalTurnBody };
+    if (insert !== null && line.k !== 'base') { yield insert; insert = null; }
+    if (line.k === 'head' && line.v === 2) {
+      yield JSON.stringify({ ...line, v: JOURNAL_VERSION });
+      insert = registered;
+      continue;
+    }
+    if (line.k === 'turn' && line.recorded) {
+      yield JSON.stringify(turnLine(line.key, line.at, line.turn, source ? 0 : null));
+      continue;
+    }
+    yield raw;
+  }
+  if (insert !== null) yield insert;
+}
 
 export const REF_META = 'guguRef';
 
@@ -104,6 +146,11 @@ export function hasRefs(turn: TranscriptTurn): boolean {
 /** A turn line's turn: the turn's own fields, its items as elements. */
 export type JournalTurnBody = Omit<TranscriptTurn, 'items'> & { items: JournalElement[] };
 
+/** A turn's line: it names the record `src` when it refers into it, and only then (@@@journal-version). */
+export function turnLine(key: string, at: number, turn: JournalTurnBody, src: number | null): Extract<JournalV2Line, { k: 'turn' }> {
+  return { k: 'turn', key, at, ...(src !== null && turn.items.some((element) => 'r' in element) ? { src } : {}), turn };
+}
+
 /**
  * The identity key an agent gave an item, which its transcript is looked up by (`RecordIndex`): its tool call, a
  * background command's end, a compaction, its own message or thinking. None: the item is gugu's own (the person's
@@ -123,7 +170,7 @@ function keyOf(item: TranscriptItem): { r: string; t?: JournalRefType } | null {
 const refName = (ref: { r: string; t?: JournalRefType }) => ref.t ? `${ref.r}/${ref.t}` : ref.r;
 
 /**
- * A turn as its line holds it (`JournalV2Line` `turn`). Its agent keeps a record of it (`recorded`): each item the agent
+ * A turn as its line holds it (`JournalV2Line` `turn`). Its agent keeps a record of it (`recorded`, the line's `src`): each item the agent
  * numbered is a reference with its shell, which the writer decides by its key alone (what the transcript holds is the
  * fold's to find, `resolveJournalTurn`); the rest is kept whole. A message a sent message cut is cut where it was
  * (`from`/`to`, characters of its words of that type in the order drawn), its last piece saying how many were drawn
