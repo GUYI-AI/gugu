@@ -81,13 +81,13 @@ type SessionHostServicePorts = {
   installAppAgentChangeFeed(): void
   onAgentStatus: NonNullable<Parameters<typeof setSessionStatusFeed>[0]>
   ensureEmdashSession: NonNullable<Parameters<typeof setSessionWake>[0]>
-  cancelEmdashTurn: NonNullable<Parameters<typeof setSessionCancel>[0]>
+  cancelSessionTurn: NonNullable<Parameters<typeof setSessionCancel>[0]>
 }
 
 export function connectSessionHostServices({
   browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
   installPlatformCheckpointFeed, installAppAgentChangeFeed, onAgentStatus, openLink,
-  ensureEmdashSession, cancelEmdashTurn,
+  ensureEmdashSession, cancelSessionTurn,
 }: SessionHostServicePorts): void {
   // 写入者先于任何事件来源就位:它订 hook 总线,births / 收残 / 回收都经它(spec agent-status-writer)。
   setAgentNotificationOpener(openLink)
@@ -145,7 +145,7 @@ export function connectSessionHostServices({
   // 同样是注入(write-bridge 被本模块经 session-timeline 引着,反向 import 成环)。
   setSessionWake(ensureEmdashSession)
   // 手机端的「停止」= 桌面端删忙 agent 用的同一条取消口(ACP cancel / 终端腿中断键),❌ 不另写一份。
-  setSessionCancel(cancelEmdashTurn)
+  setSessionCancel(cancelSessionTurn)
   // 资源库 → MCP 关掉的内置工具组:咕咕那台 server 每次有客户端连上都现读这一份。
   setGuguToolsOffReader(() => mcpLibraryService.guguToolsOff())
 

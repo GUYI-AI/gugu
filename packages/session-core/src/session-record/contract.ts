@@ -812,7 +812,7 @@ export type SessionpageSessionUpdateRequest = {
 };
 export type SessionpageSessionUpdateResult = { title: string; isPinned: boolean; archived: boolean };
 /** `cancelled=false` = 这条会话此刻没有在飞的东西可停(引擎不在 / 终端腿没起),不是失败。 */
-export type SessionpageSessionCancelResult = { cancelled: boolean };
+export type SessionpageSessionCancelResult = { cancelled: boolean; alreadyEnded?: true };
 
 export type SessionpageSessionSetOptionRequest = {
   conversationId: string;

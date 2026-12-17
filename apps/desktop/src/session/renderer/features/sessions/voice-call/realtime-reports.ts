@@ -63,13 +63,6 @@ export class RealtimeReports {
     return { type: item.attempts === maxAutomaticAttempts ? 'synthesize' : 'binary', report }
   }
 
-  disconnected(): TaskReport | undefined {
-    for (const { report } of this.pending) {
-      if (report.callId) this.sentCalls.add(report.callId)
-    }
-    return this.pending.some(item => item.report === this.latest) ? undefined : this.latest
-  }
-
   private remove(report: TaskReport): void {
     const index = this.pending.findIndex(item => item.report === report)
     if (index >= 0) this.pending.splice(index, 1)

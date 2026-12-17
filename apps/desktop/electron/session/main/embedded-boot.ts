@@ -417,7 +417,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
     browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
     installPlatformCheckpointFeed, onAgentStatus, openLink,
     installAppAgentChangeFeed: () => installAppAgentChangeFeed(heardAgentEvent, notifyAppAgentsChanged),
-    ensureEmdashSession, cancelEmdashTurn,
+    ensureEmdashSession, cancelSessionTurn,
   })
 
   // --- Surface #1: the RPC router registration (index.ts:183). ---
@@ -460,7 +460,7 @@ export async function openEmdashLink(url: string): Promise<LinkOpenOutcome> {
   return await openLink(url)
 }
 
-const { cancelEmdashTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
+const { cancelSessionTurn, cancelEmdashTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
   getSessions, getAcpRuntimeClient, peekAcpRuntimeClient, interruptTuiTurn, createStageLedger, sessionService, hydrateSession,
 })
 export { cancelEmdashTurn, ensureEmdashSession, announceEmdashSession }

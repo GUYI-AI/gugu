@@ -86,21 +86,6 @@ it('speaks after a new user turn and removes the result only after playback', ()
   expect(reports.drained()).toBe(true)
   expect(reports.nextDelivery(2)).toBeUndefined()
   expect(reports.read()).toEqual(result)
-  expect(reports.disconnected()).toEqual(result)
-})
-
-it('does not reuse a tool call ID after an interruption or reconnect', () => {
-  const result = { ...task, callId: 'call-1', userTurn: 1 }
-  const interrupted = new RealtimeReports()
-  interrupted.enqueue(result)
-  expect(interrupted.nextDelivery(1)?.type).toBe('tool')
-  interrupted.interrupt()
-  expect(interrupted.nextDelivery(2)?.type).toBe('binary')
-
-  const reconnecting = new RealtimeReports()
-  reconnecting.enqueue(result)
-  expect(reconnecting.disconnected()).toBeUndefined()
-  expect(reconnecting.nextDelivery(1)?.type).toBe('binary')
 })
 
 it('retries a silent original tool result through the binary protocol', () => {

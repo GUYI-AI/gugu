@@ -52,7 +52,7 @@ async function working(timing: Timing, admit?: LegAdapter['dispatch'], leg: LegA
     await life.quiescent('s');
   };
   mocks.life = life;
-  setSessionCancel(async () => true);
+  setSessionCancel(async () => ({ cancelled: true }));
   const stop = () => deliverSessionCancel({ id: 's' } as SessionWriteTarget);
   await life.signIn('A');
   await send('work');

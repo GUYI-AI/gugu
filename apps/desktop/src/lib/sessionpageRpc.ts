@@ -47,6 +47,7 @@ import type {
   SessionpageSessionCreateModels,
   SessionpageSessionCreateOptions,
   SessionpageSessionView,
+  SessionpageSessionCancelResult,
   SessionpageSessionCreateRequest,
   SessionpageSessionCreateResult,
   SessionpageProjectSummary,
@@ -258,7 +259,7 @@ export function readOpenedFileChunk(deviceId: string, request: SessionpageOpened
 }
 
 /** 停掉正在飞的一轮。受理即返回,停没停下来看时间线。 */
-export function cancelSessionTurn(deviceId: string, sessionId: string, turnId?: string): Promise<{ cancelled: boolean }> {
+export function cancelSessionTurn(deviceId: string, sessionId: string, turnId?: string): Promise<SessionpageSessionCancelResult> {
   return value(rpc(deviceId).sessionTimeline.sessionCancel({ conversationId: sessionId, ...(turnId !== undefined && { turnId }) }))
 }
 

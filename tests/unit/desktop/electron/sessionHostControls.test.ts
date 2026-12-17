@@ -24,6 +24,7 @@ function loadSessionControls() {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const host = runInNewContext(`${outputText}\nexports.createHostSessionControls(options)`, { options: globals, exports: {} }) as {
+    cancelSessionTurn: (id: string, personStop: true, turnId: string) => Promise<{ cancelled: boolean; alreadyEnded?: true }>
     cancelEmdashTurn: (id: string) => Promise<boolean>
     ensureEmdashSession: (id: string) => Promise<void>
     announceEmdashSession: (input: { sessionId: string; caption: string }) => Promise<{ delivered: boolean }>
@@ -47,6 +48,17 @@ describe('embedded host session controls', () => {
     expect(f.cancelTurn).toHaveBeenCalledExactlyOnceWith({ sessionId: 'acp' })
     f.cancelTurn.mockResolvedValueOnce({ success: false, error: { type: 'stopped' } })
     await expect(f.host.cancelEmdashTurn('acp')).rejects.toThrow('cancel turn failed for acp: stopped')
+  })
+
+  it('preserves an ended ACP turn and never interrupts a TUI for a targeted stop', async () => {
+    const f = loadSessionControls()
+    f.getSessions.mockResolvedValue([tui, acp])
+    f.cancelTurn.mockResolvedValueOnce({ success: true, data: { alreadyEnded: true } })
+    await expect(f.host.cancelSessionTurn('acp', true, 'acp:1')).resolves.toEqual({ cancelled: false, alreadyEnded: true })
+    expect(f.cancelTurn).toHaveBeenCalledExactlyOnceWith({ sessionId: 'acp', personStop: true, turnId: 'acp:1' })
+    await expect(f.host.cancelSessionTurn('acp', true, 'acp:2')).resolves.toEqual({ cancelled: true })
+    await expect(f.host.cancelSessionTurn('tui', true, 'tui:1')).resolves.toEqual({ cancelled: false })
+    expect(f.interruptTuiTurn).not.toHaveBeenCalled()
   })
 
   it('mounts a known TUI session before reusing its provider session and records each stage', async () => {
