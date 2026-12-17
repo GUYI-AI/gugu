@@ -328,15 +328,17 @@ function showPersistent(notice: Notice): string {
   return key
 }
 
+let cardSeq = 0
 /** The card leaves the deck: one bell entry for this time, with the words it has now. */
 function putInBell(key: string, read: boolean): void {
   const notice = persistent().live.find(entry => entry.key === key)
   if (!notice) return
   const at = Date.now()
+  const entryKey = `card:${key}@${at}.${++cardSeq}`
   const words = noticeText(notice.description)
-  addEntry({ key: `card:${key}@${at}`, kind: 'card', at, read, title: noticeText(notice.title) ?? '', detail: typeof words === 'string' ? words : undefined,
+  addEntry({ key: entryKey, kind: 'card', at, read, title: noticeText(notice.title) ?? '', detail: typeof words === 'string' ? words : undefined,
     tone: isEvent(notice) ? 'error' : 'info', tier: notice.tier ?? (notice.variant === 'destructive' ? 'error' : undefined) })
-  setOffDeck(key, `card:${key}@${at}`)
+  setOffDeck(key, entryKey)
   refresh()
 }
 

@@ -53,13 +53,7 @@ it('ignores cached, offline and failed host snapshots while still reporting an a
   updateDeviceSessions('test-live', {
     cached: false, loading: false,
     sessions: [
-      session('handled', {
-        status: { status: 'idle', detail: null },
-        lastAnswered: {
-          itemId: 'ask', kind: 'permission', optionId: 'allow', option: null,
-          resolvedBy: 'reader', resolvedAt: Date.UTC(2026, 10, 3),
-        },
-      }),
+      session('resting', { status: { status: 'idle', detail: null } }),
       session('unread-error', { status: { status: 'error', detail: null }, unseen: true }),
       session('approval', { lastInteractedAt: '2026-11-02T10:00:00Z' }),
     ],
@@ -70,13 +64,12 @@ it('ignores cached, offline and failed host snapshots while still reporting an a
   updateDeviceSessions('test-loading', { cached: true, loading: true, sessions: [] })
 
   await renderWithAppProviders(harness, <DevicesContext.Provider value={devices}><Probe /></DevicesContext.Provider>)
-  expect(result.rows.map(row => row.session.conversationId).sort()).toEqual(['approval', 'handled', 'unread-error'])
-  expect(result.rows.find(row => row.session.conversationId === 'handled')?.handled?.itemId).toBe('ask')
-  // Only a list read live this time can say a session is over: not a cached copy, a failed read, or one still loading.
-  expect([...result.fresh]).toEqual(['test-live'])
+  expect(result.rows.map(row => row.session.conversationId).sort()).toEqual(['approval', 'unread-error'])
+  // The bell reads the journal of a host whose list was read live this time: not a cached copy, a failed read, or one still loading.
+  expect(result.hosts.map(host => host.deviceId)).toEqual(['test-live'])
 
   await act(async () => updateDeviceSessions('test-loading', { cached: false, loading: false }))
-  expect([...result.fresh].sort()).toEqual(['test-live', 'test-loading'])
+  expect(result.hosts.map(host => host.deviceId).sort()).toEqual(['test-live', 'test-loading'])
   expect(result.rows.every(row => row.deviceId === 'test-live')).toBe(true)
 })
 
@@ -87,7 +80,7 @@ it("reads this machine's own sessions from the directory (no second subscription
 
   await renderWithAppProviders(harness, <DevicesContext.Provider value={here}><Probe /></DevicesContext.Provider>)
   expect(result.rows.map(row => [row.session.conversationId, row.local])).toEqual([['local-approval', true]])
-  expect([...result.fresh]).toEqual(['test-here'])
+  expect(result.hosts.map(host => [host.deviceId, host.local])).toEqual([['test-here', true]])
 
   await act(async () => updateDeviceSessions('test-here', { loading: true, error: 'host restarting' }))
   expect(result.rows.map(row => row.session.conversationId)).toEqual(['local-approval'])
