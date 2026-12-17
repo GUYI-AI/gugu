@@ -1,3 +1,4 @@
+import { promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { listOrEmpty, lstatOrNull, readPlainFile, readSkillFolder, remoteWhere, sha256, type OutsideRead } from './outside-read';
@@ -8,9 +9,11 @@ import { listOrEmpty, lstatOrNull, readPlainFile, readSkillFolder, remoteWhere, 
  *   plugins/marketplaces/my-experts/…/plugin.json `skills`   the skills of experts the person made;
  *   mcp.json `mcpServers`                                    MCP servers (url, or command + args, headers, env).
  * Seen in WorkBuddy 5.11.3 on macOS. Only those files are opened; an MCP server's command, arguments, header and env
- * values are never carried, only header and env names. Data from two accounts is refused rather than mixed.
+ * values are never carried, only header and env names. With more than one account folder, only the one used last is read.
  */
 const MAX_JSON = 1024 * 1024;
+/** How deep `lastChange` looks into an account folder. */
+const LAST_CHANGE_DEPTH = 4;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -36,6 +39,29 @@ async function folders(path: string): Promise<string[]> {
   const names = [];
   for (const name of await listOrEmpty(path)) if ((await lstatOrNull(join(path, name)))?.isDirectory()) names.push(name);
   return names;
+}
+
+/**
+ * @@@last-used account - WorkBuddy keeps signed-out accounts' folders, so the account used last is the folder holding
+ * the newest change. Not checked against a real WorkBuddy with two accounts: it assumes an account in use writes some
+ * file under its own folder. Links are not followed and what cannot be read is passed over, so one bad entry never
+ * stops the import.
+ */
+async function lastChange(path: string, depth = LAST_CHANGE_DEPTH): Promise<number> {
+  const stat = await fs.lstat(path).catch(() => null);
+  if (!stat?.isDirectory() || depth === 0) return stat?.mtimeMs ?? 0;
+  let newest = stat.mtimeMs;
+  for (const name of await fs.readdir(path).catch(() => [])) newest = Math.max(newest, await lastChange(join(path, name), depth - 1));
+  return newest;
+}
+
+async function lastUsedAccount(root: string): Promise<string[]> {
+  let last: { home: string; time: number } | null = null;
+  for (const name of (await folders(root)).filter((one) => one.startsWith('user-'))) {
+    const time = await lastChange(join(root, name));
+    if (!last || time > last.time) last = { home: join(root, name), time };
+  }
+  return last ? [last.home] : [];
 }
 
 async function addSkill(read: OutsideRead, root: string, folder: string): Promise<void> {
@@ -74,9 +100,7 @@ export async function readWorkBuddy(osHome = homedir()): Promise<OutsideRead | n
   const root = join(osHome, '.workbuddy');
   if (!(await lstatOrNull(root))?.isDirectory()) return null;
   const read: OutsideRead = { skills: [], connectors: [], refused: [] };
-  const accounts = (await folders(root)).filter((name) => name.startsWith('user-'));
-  if (accounts.length > 1) { read.refused.push('import-multiple-accounts:WorkBuddy'); return read; }
-  for (const home of [root, ...accounts.map((name) => join(root, name))]) {
+  for (const home of [root, ...await lastUsedAccount(root)]) {
     for (const name of await folders(join(home, 'skills'))) await addSkill(read, root, join(home, 'skills', name));
     await readExpertSkills(read, root, home);
     await readConnectors(read, home);

@@ -101,14 +101,27 @@ it('imports Grok Bot skills from the export in Downloads and says which export i
   expect(await fs.readFile(join(downloads, 'Grok Bot connectors to reconnect.md'), 'utf8')).toContain('## Desk\n\n- **Gmail**: connected app\n- **Linear**: MCP server https://mcp.linear.app/mcp');
 });
 
-it('says a source is absent, refuses two WorkBuddy accounts, and reports no permission instead of nothing', async () => {
+it('reads only the WorkBuddy account used last when an earlier one is still on disk', async () => {
+  // The account used last sorts first, so name order alone cannot pick it.
+  const current = join(state.home, '.workbuddy', 'user-1-a');
+  const signedOut = join(state.home, '.workbuddy', 'user-2-b');
+  await write(join(current, 'skills', 'new', 'SKILL.md'), '---\nname: New\ndescription: n\n---\nnew\n');
+  await write(join(signedOut, 'skills', 'old', 'SKILL.md'), '---\nname: Old\ndescription: o\n---\nold\n');
+  const touch = async (account: string, skill: string, seconds: number) => {
+    for (const path of [account, join(account, 'skills'), join(account, 'skills', skill), join(account, 'skills', skill, 'SKILL.md')]) {
+      await fs.utimes(path, seconds, seconds);
+    }
+  };
+  await touch(current, 'new', 1_800_000_000);
+  await touch(signedOut, 'old', 1_700_000_000);
+
+  const scan = await scanOutsideImport('workbuddy', 'skills');
+  expect(scan.items.map((item) => [item.name, item.status, item.reason])).toEqual([['New', 'ready', undefined]]);
+});
+
+it('says a source is absent and reports no permission instead of nothing', async () => {
   expect(await scanOutsideImport('workbuddy', 'skills')).toEqual({ count: 0, items: [], absent: true });
   expect(await scanOutsideImport('grok-bot', 'skills')).toEqual({ count: 0, items: [], absent: true });
-
-  await fs.mkdir(join(state.home, '.workbuddy', 'user-1-a'), { recursive: true });
-  await fs.mkdir(join(state.home, '.workbuddy', 'user-2-b'), { recursive: true });
-  expect((await scanOutsideImport('workbuddy', 'skills')).items.map((item) => item.reason)).toEqual(['import-multiple-accounts:WorkBuddy']);
-  await fs.rm(join(state.home, '.workbuddy', 'user-2-b'), { recursive: true });
 
   if (process.getuid?.() === 0) return; // root reads through any mode
   await write(join(state.home, '.workbuddy', 'skills', 'x', 'SKILL.md'), '# x\n');
