@@ -244,6 +244,8 @@ async function eachTurnLine(sessionId: string, take: (id: string, read: () => Jo
       return { id: line.key, at: line.at, turn: decodeJournalTurn(line.turn) ?? { ...line.turn, items: [] }, ...(line.recorded ? { recorded: true as const } : {}) };
     });
   });
+  // A base the v2 file names and that is not there is a journal that cannot be read, as the journal source finds it.
+  if (lead?.base && !(await exists(baseFileOf(sessionId)))) throw new Error(`session ${sessionId}: the journal goes on from ${lead.base.file}, which is not there`);
   if (lead?.base) await v2Lines(baseFileOf(sessionId));
   else if (lead === undefined || lead.head?.prefix) await linesOf(v1FileOf(sessionId), (raw) => take(v1Id(raw), () => JSON.parse(raw) as JournalLine));
   if (lead === undefined) return;
@@ -426,6 +428,8 @@ export function switchToBase(sessionId: string, conversion: Conversion): Promise
         await output.close();
       }
       await replaceJournal(sessionId, tmp);
+      // The rename on disk before `deleteV1` removes what the file went on from.
+      await syncDirectory(root());
       return true;
     } finally {
       await rm(tmp, { force: true });
@@ -456,6 +460,11 @@ export async function journalsToConvert(): Promise<string[]> {
 }
 
 const exists = (file: string) => stat(file).then(() => true, () => false);
+
+async function syncDirectory(dir: string): Promise<void> {
+  const handle = await open(dir, 'r');
+  try { await handle.sync(); } finally { await handle.close(); }
+}
 
 /**
  * A turn the runtime committed, kept here as its host drew it: the journal is where what was drawn, and in which order,

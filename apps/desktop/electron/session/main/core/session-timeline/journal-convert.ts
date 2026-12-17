@@ -1,7 +1,8 @@
 import { closeSync, fsyncSync, openSync, writeSync } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
+import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import { basename, join } from 'node:path';
-import { encodeJournalTurn, readJournalPrefix, TIMELINE_SEGMENT_TURNS, type JournalV2Line, type TurnFold } from '@gugu/session-core/session-record';
+import { encodeJournalTurn, readJournalPrefix, TIMELINE_SEGMENT_TURNS, type JournalV2Line, type ReadBounds, type TurnFold } from '@gugu/session-core/session-record';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { openFold, type FoldRequest, type Receipts } from './fold';
 
@@ -12,6 +13,9 @@ import { openFold, type FoldRequest, type Receipts } from './fold';
  * it read from the v1 file keeps whole only the references the agent's record does not hold (`journalResolved`); a turn
  * the agent keeps no record of stays whole. The result is checked by folding the session both ways
  * (`verifyConversion`); only a conversion that folds to the same turns replaces the v1 file, and only then is it deleted.
+ * Both folds read the session's files only as far as the first read them (`ReadBounds`): what is written meanwhile is
+ * the v2 file's to carry on with (`switchToBase` keeps every line), not a difference. One fold is open at a time: the
+ * first leaves its turns in a file (`as-is.timeline`), which the second is compared with turn by turn.
  */
 export type Conversion = {
   /** The v1 file, and how much of it the v2 file goes on from (its head's `prefix`). */
@@ -25,13 +29,14 @@ export type Conversion = {
 
 export type ConversionVerdict = { same: true } | { same: false; where: string };
 
-type Options = { receipts?: Receipts; warn?: (message: string) => void };
+/** `readBounds`: the same for the conversion and its check, so that both fold the same files as far. */
+type Options = { receipts?: Receipts; warn?: (message: string) => void; readBounds: ReadBounds };
 
 /**
  * Writes `conversion.base`: each turn line of the v1 file's first `size` bytes as a v2 line, in order. A conversion
  * stopped halfway leaves `<base>.part`, which the next one removes and writes again: only the rename makes the base.
  */
-export async function convertJournal(request: FoldRequest, conversion: Conversion, options: Options = {}): Promise<void> {
+export async function convertJournal(request: FoldRequest, conversion: Conversion, options: Options): Promise<void> {
   await rm(conversion.work, { recursive: true, force: true });
   await rm(`${conversion.base}.part`, { force: true });
   await mkdir(conversion.work, { recursive: true });
@@ -45,8 +50,15 @@ export async function convertJournal(request: FoldRequest, conversion: Conversio
   });
   try {
     await opened.fold.resolveTail();
-    // The stored segments written (and with them every stored turn told), and a checkpoint `verifyConversion` goes on from.
+    // The stored segments written, and with them every stored turn told.
     await opened.write();
+    // The session as it folds now, for `verifyConversion` to compare with.
+    const output = openSync(timelineFile(conversion), 'w');
+    try {
+      for await (const line of timelineOf(opened.fold)) writeSync(output, `${line}\n`);
+    } finally {
+      closeSync(output);
+    }
   } finally {
     opened.fold.dispose();
   }
@@ -72,34 +84,35 @@ export async function convertJournal(request: FoldRequest, conversion: Conversio
 }
 
 /**
- * The session folded as it is and folded with `conversion.base` in place of its v1 file give the same turns, in order,
- * pictures compared by what they are, not where they are kept. Where they first differ, by turn id, when they do not.
+ * The session folded with `conversion.base` in place of its v1 file gives the turns it folded to as it was
+ * (`convertJournal`'s `as-is.timeline`), in order, reading its files as far (`readBounds`); pictures compared by what they
+ * are, not where they are kept. Where they first differ, by turn id, when they do not.
  */
-export async function verifyConversion(request: FoldRequest, conversion: Conversion, options: Options = {}): Promise<ConversionVerdict> {
-  const asIs = await openFold(folded(request, conversion, 'as-is'), { live: false, ...options });
+export async function verifyConversion(request: FoldRequest, conversion: Conversion, options: Options): Promise<ConversionVerdict> {
+  // Folded from the start, never on from an earlier check's checkpoint.
+  const fold = folded(request, conversion, 'converted');
+  await rm(fold.checkpoint, { force: true });
+  await rm(fold.turns, { recursive: true, force: true });
+  const converted = await openFold(fold, { live: false, ...options });
   try {
-    const converted = await openFold(folded(request, conversion, 'converted'), { live: false, ...options });
-    try {
-      await Promise.all([asIs.write(), converted.write()]);
-      // Turn by turn, stored then the tail: where each fold drew its line between the two is its own.
-      const pictures = [new Map<string, string>(), new Map<string, string>()] as const;
-      const [a, b] = [turnsOf(asIs.fold, pictures[0]), turnsOf(converted.fold, pictures[1])];
-      for (let index = 0; ; index += 1) {
-        const [one, other] = await Promise.all([a.next(), b.next()]);
-        if (one.done && other.done) break;
-        if (one.done || other.done || said(one.value) !== said(other.value)) {
-          return { same: false, where: `turn ${index} (${(one.done ? null : one.value.id) ?? (other.done ? null : other.value.id)})` };
-        }
+    await converted.write();
+    const asIs = readAllLines(timelineFile(conversion))[Symbol.asyncIterator]();
+    const now = timelineOf(converted.fold);
+    for (let index = 0; ; index += 1) {
+      const [one, other] = await Promise.all([asIs.next(), now.next()]);
+      if (one.done && other.done) return { same: true };
+      if (one.done || other.done || one.value !== other.value) {
+        const said = (other.done ? one.value : other.value) as string;
+        return { same: false, where: said.startsWith('[') ? 'pictures' : `turn ${index} (${(JSON.parse(said) as TranscriptTurn).id})` };
       }
-      for (const [item, places] of pictures[0]) if (pictures[1].get(item) !== places) return { same: false, where: `pictures of ${item}` };
-      return pictures[0].size === pictures[1].size ? { same: true } : { same: false, where: 'pictures' };
-    } finally {
-      converted.fold.dispose();
     }
   } finally {
-    asIs.fold.dispose();
+    converted.fold.dispose();
   }
 }
+
+/** The session's turns as it folded at conversion (`timelineOf`), one line each. */
+const timelineFile = (conversion: Conversion) => join(conversion.work, 'as-is.timeline');
 
 /** The session's fold in the conversion's directory: as it is, or with the converted history (`journalBase`). */
 function folded(request: FoldRequest, conversion: Conversion, which: 'as-is' | 'converted'): FoldRequest {
@@ -111,14 +124,19 @@ function folded(request: FoldRequest, conversion: Conversion, which: 'as-is' | '
   };
 }
 
-/** A fold's turns, stored then its tail, one segment held at a time; the stored pictures' places put in `pictures`. */
-async function* turnsOf(fold: TurnFold, pictures: Map<string, string>): AsyncGenerator<TranscriptTurn> {
+/**
+ * A fold's turns as compared (`said`), stored then its tail, one segment held at a time; then, last, the places of the
+ * stored pictures, by item.
+ */
+async function* timelineOf(fold: TurnFold): AsyncGenerator<string> {
+  const pictures = new Map<string, string>();
   for (let index = 0; index * TIMELINE_SEGMENT_TURNS < fold.storedCount; index += 1) {
     const segment = await fold.segment(index);
     for (const [item, places] of segment.images) pictures.set(item, said(places));
-    yield* segment.turns;
+    for (const turn of segment.turns) yield said(turn);
   }
-  yield* fold.tail();
+  for (const turn of fold.tail()) yield said(turn);
+  yield said([...pictures].sort(([a], [b]) => a.localeCompare(b)));
 }
 
 /** A value as compared: a picture's place (`RecordImageRef`) said by its contents' size and ends, not by file and offset. */

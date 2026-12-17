@@ -219,7 +219,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
           events.onReset(reason);
         }
       },
-      this.warn
+      this.warn,
+      this.options?.readBounds
     );
   }
 

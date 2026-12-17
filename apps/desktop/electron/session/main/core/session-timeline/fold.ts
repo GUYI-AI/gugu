@@ -6,6 +6,7 @@ import {
   readRecordImage,
   TurnFold,
   type FoldCheckpoint,
+  type ReadBounds,
   type RecordLineageNode,
   type SessionRecordLocator,
   type SessionRecordSource,
@@ -45,15 +46,16 @@ export type OpenedFold = {
 };
 
 /** A session's two sources, opened anew each time the fold reads them from the start. */
-function foldSources(request: FoldRequest, live: boolean): () => { source: SessionRecordSource; journal: SessionRecordSource | null } {
+function foldSources(request: FoldRequest, live: boolean, readBounds?: ReadBounds): () => { source: SessionRecordSource; journal: SessionRecordSource | null } {
   const own = request.locator ?? request.journal;
   if (!own) throw new Error(`session ${request.sessionId}: neither a record nor a journal to read`);
   // A fold that is not live reads once and lets go: its readers start no poll or watch after their read.
-  const reading = live ? {} : { tailDriver: 'external' as const };
+  const reading = { ...(live ? {} : { tailDriver: 'external' as const }), ...(readBounds ? { readBounds } : {}) };
   return () => ({
     source: request.locator ? createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, ...reading }) : emptyRecordSource(own),
     // The host that writes the journal says when it did (`onJournalWritten`): the fold reads it on when asked to catch up.
-    journal: request.journal ? createSessionRecordSource(request.journal, { tailDriver: 'external', ...(request.journalBase ? { journalBase: request.journalBase } : {}) }) : null,
+    journal: request.journal ? createSessionRecordSource(request.journal, { tailDriver: 'external', ...(request.journalBase ? { journalBase: request.journalBase } : {}),
+      ...(readBounds ? { readBounds } : {}) }) : null,
   });
 }
 
@@ -72,8 +74,10 @@ export async function openFold(request: FoldRequest, options: {
   warn?: (message: string) => void;
   onError?: (error: unknown) => void;
   journalResolved?: TurnFoldDeps['journalResolved'];
+  /** Both sources read only as far as these bounds say (`ReadBounds`): for folds compared with each other. */
+  readBounds?: ReadBounds;
 }): Promise<OpenedFold> {
-  const sources = foldSources(request, options.live);
+  const sources = foldSources(request, options.live, options.readBounds);
   const startedAt = Date.now();
   const checkpoint = await readCheckpoint(request.checkpoint, options.warn);
   // @@@failure-as-text - the first failure, as it is said: its message and stack, as text. An error object keeps alive

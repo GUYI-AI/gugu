@@ -116,7 +116,8 @@ async function foldOnce(id: number, request: FoldRequest): Promise<void> {
 /** The session's v1 journal converted, then checked against it: the verdict is the answer (`journal-convert.ts`). */
 async function convertOnce(id: number, request: FoldRequest, conversion: Conversion): Promise<void> {
   try {
-    const options = { receipts: receipts(request.sessionId), warn: warnFor(request) };
+    // One set of bounds for both: the check folds the session's files exactly as far as the conversion did.
+    const options = { receipts: receipts(request.sessionId), warn: warnFor(request), readBounds: new Map<string, number>() };
     await convertJournal(request, conversion, options);
     send({ id, result: await verifyConversion(request, conversion, options) });
   } catch (error) {

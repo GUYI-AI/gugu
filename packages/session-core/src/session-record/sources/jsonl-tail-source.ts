@@ -120,7 +120,8 @@ function createJsonlReadState<S>(
             events.onReset(reason);
           }
         },
-        warn
+        warn,
+        options?.readBounds
       );
       if (options?.readMode === 'snapshot') {
         if (resume) events.onReset('source_replaced');

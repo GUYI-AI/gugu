@@ -62,6 +62,13 @@ export function shellOf(item: TranscriptItem): TranscriptItem {
   return out as TranscriptItem;
 }
 
+/** A shell's own fields, without the empty stand-ins for what it shows (`SHOWN`) that keep it a valid item. */
+function unshown(shell: TranscriptItem): Partial<TranscriptItem> {
+  const out: Record<string, unknown> = { ...shell };
+  for (const key of SHOWN) delete out[key];
+  return out as Partial<TranscriptItem>;
+}
+
 /** A turn line's elements as the items the fold places: references as their shells, marked with what they refer to. */
 export function decodeJournalTurn(turn: Omit<TranscriptTurn, 'items'> & { items: readonly unknown[] }): TranscriptTurn | null {
   const items: TranscriptItem[] = [];
@@ -221,7 +228,8 @@ export function resolveJournalTurn(turn: TranscriptTurn, parts: readonly Transcr
     const children = item.kind === 'tool-group' ? resolve(item.children as TranscriptItem[]) : undefined;
     if (!ref) return [children ? { ...item, children } as TranscriptItem : item];
     const { [REF_META]: _ref, ...meta } = (item as { _meta?: Record<string, unknown> })._meta ?? {};
-    const shell = { ...item, ...(Object.keys(meta).length ? { _meta: meta } : {}) } as TranscriptItem;
+    const { _meta: _marked, ...own } = item as TranscriptItem & { _meta?: unknown };
+    const shell = { ...own, ...(Object.keys(meta).length ? { _meta: meta } : {}) } as TranscriptItem;
     if (children) {
       // A group stands for its calls; it goes when none of them is drawn.
       return children.length ? [{ ...shell, children } as TranscriptItem] : [];
@@ -263,9 +271,9 @@ function messageOf(shell: TranscriptItem, ref: JournalRef, found: readonly Trans
   const cut = text !== whole || found.length > 1;
   const blocks = (first as { content?: readonly { type: string }[] }).content;
   const item = {
+    // As drawn (its id, place, time, status): only its words are the transcript's.
     ...first,
-    id: shell.id,
-    seq: shell.seq,
+    ...unshown(shell),
     ...(cut ? { text, ...(blocks ? { content: [{ type: 'text' as const, text }] } : {}) } : {}),
   } as TranscriptItem;
   return whole.length < (ref.len ?? 0) ? { item, short: true, had: whole.length } : { item };

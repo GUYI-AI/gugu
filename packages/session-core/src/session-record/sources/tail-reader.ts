@@ -39,6 +39,12 @@ export type TailResume = {
   readonly lineOffset: number;
 };
 
+/**
+ * How far each file is read, by path: the first reader of a file fixes it at the file's length then, and every reader
+ * given the same bounds reads it that far and no further. Two folds of one session read alike however it grows meanwhile.
+ */
+export type ReadBounds = Map<string, number>;
+
 export class TailReader {
   private offset = 0;
   /**
@@ -62,7 +68,8 @@ export class TailReader {
     private path: string,
     private readonly pollIntervalMs: number,
     private readonly events: TailReaderEvents,
-    private readonly warn: RecordSourceWarn
+    private readonly warn: RecordSourceWarn,
+    private readonly bounds?: ReadBounds
   ) {}
 
   /** 此刻盯着的那份文件。分叉串联会把它换掉，所以续读点要连它一起记。 */
@@ -102,6 +109,14 @@ export class TailReader {
   }
 
   /** 换一份文件（claude 的分叉串联会把尾读交接到链条最后一份上）。 */
+  /** The length read to: the file's, or the one its bounds fixed (`ReadBounds`). */
+  private bounded(size: number): number {
+    if (!this.bounds) return size;
+    const fixed = this.bounds.get(this.path);
+    if (fixed === undefined) { this.bounds.set(this.path, size); return size; }
+    return Math.min(fixed, size);
+  }
+
   retarget(path: string): void {
     if (path === this.path) return;
     this.path = path;
@@ -357,7 +372,7 @@ export class TailReader {
       }
       this.missing = false;
       this.ino = info.ino;
-      return { handle, size: info.size, restart };
+      return { handle, size: this.bounded(info.size), restart };
     } catch (error) {
       await handle.close();
       throw error;

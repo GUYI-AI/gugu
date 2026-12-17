@@ -11,6 +11,7 @@ export { readNativeInputTail, type NativeInputTail } from './native-input-eviden
 export { identityKeys } from './runtime-turn';
 export { slimTurn } from './slim-turn';
 export { journalV2Name, readJournalPrefix, type JournalLine } from './sources/gugu-journal';
+export type { ReadBounds } from './sources/tail-reader';
 export { JOURNAL_V2, decodeJournalTurn, encodeJournalTurn, type JournalTurnBody, type JournalV2Line } from './journal-v2';
 export { emptyRecordSource } from './journal-turns';
 
@@ -76,6 +77,12 @@ import type { SessionRecordSourceOptions } from './sources/shared';
  * 读侧再猜一次只会让"三家之外"这件事变成一条静默走错路的分支，而不是一句
  * 「不支持」。三家之外由调用方在 `SessionpageSessionSummary.supported` 上如实标出来。
  */
+/** A record in a database is read as it is: it cannot be read to a fixed length (`readBounds`), and says so. */
+function unbounded(locator: SessionRecordLocator, options: SessionRecordSourceOptions | undefined): SessionRecordSourceOptions | undefined {
+  if (options?.readBounds) throw new Error(`a ${locator.harness} record cannot be read to a fixed length`);
+  return options;
+}
+
 export function createSessionRecordSource(
   locator: SessionRecordLocator,
   options?: SessionRecordSourceOptions
@@ -86,11 +93,11 @@ export function createSessionRecordSource(
     case 'codex':
       return createCodexJsonlSource(locator, options);
     case 'opencode':
-      return createOpencodeSqliteSource(locator, options);
+      return createOpencodeSqliteSource(locator, unbounded(locator, options));
     case 'copilot':
       return createCopilotEventsSource(locator, options);
     case 'hermes':
-      return createHermesSqliteSource(locator, options);
+      return createHermesSqliteSource(locator, unbounded(locator, options));
     case 'qwen':
       return createQwenJsonlSource(locator, options);
     case 'pi':
