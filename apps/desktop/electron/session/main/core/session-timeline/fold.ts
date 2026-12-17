@@ -104,26 +104,30 @@ export async function openFold(request: FoldRequest, options: {
   if (!checkpoint) {
     const records = await journalRecords(request);
     let base: FoldSegment['base'] = null;
-    for (const [index, one] of records.slice(0, -1).entries()) {
+    for (const index of records.keys()) {
+      if (index === records.length - 1) break;
+      const one = segmentOf(records, index);
       const past = foldSources(segmentRequest(request, one, records[index + 1]!.at), false, options.readBounds);
       const { source, journal } = past();
       const fold = new TurnFold(source, { sessionId: request.sessionId, journal, turnStore: store, reopen: past, readRecordImage, ...options.receipts,
-        segment: { src: one.seq, from: index === 0 ? null : one.at, providerSessionId: one.providerSessionId, ...(one.path ? { recordPath: one.path } : {}), base },
+        segment: { ...one, base },
         ...(request.journalPrimary && request.journal ? { journalPrimary: true } : {}) });
       try { await fold.begin(); base = await fold.close(); } finally { fold.dispose(); }
     }
-    const last = records.at(-1);
-    if (last) segment = { src: last.seq, from: records.length > 1 ? last.at : null, providerSessionId: last.providerSessionId, ...(last.path ? { recordPath: last.path } : {}), base };
+    if (records.length > 0) segment = { ...segmentOf(records, records.length - 1), base };
   }
-  if (segment) request = segmentRequest(request, { seq: segment.src, at: segment.from, providerSessionId: segment.providerSessionId, ...(segment.recordPath ? { path: segment.recordPath } : {}) }, null);
+  if (segment) request = segmentRequest(request, segment, null);
   let sources = foldSources(request, options.live, options.readBounds);
   let switching: Promise<void> | null = null;
   const onNextRecord = () => {
     switching ??= (async () => {
       const reading = fold.segmentSrc ?? -1;
-      for (const one of (await journalRecords(own)).filter((record) => record.seq > reading)) {
+      const records = await journalRecords(own);
+      for (const index of records.keys()) {
+        if (records[index]!.seq <= reading) continue;
+        const one = segmentOf(records, index);
         sources = foldSources(segmentRequest(own, one, null), options.live, options.readBounds);
-        await fold.nextRecord({ src: one.seq, from: one.at, providerSessionId: one.providerSessionId, ...(one.path ? { recordPath: one.path } : {}) }, sources());
+        await fold.nextRecord(one, sources());
       }
     })().catch((error: unknown) => { failure ??= told(error); options.onError?.(error); }).finally(() => { switching = null; });
   };
@@ -210,12 +214,21 @@ async function journalRecords(request: FoldRequest): Promise<JournalRecord[]> {
   return [...named.values()].sort((a, b) => a.seq - b.seq);
 }
 
+/**
+ * The `index`th record the journal names, as a fold reads it. The first one's part of the journal has no start: a turn
+ * that ran before any record was named (before the session had its id) is its.
+ */
+function segmentOf(records: readonly JournalRecord[], index: number): Omit<FoldSegment, 'base'> {
+  const record = records[index]!;
+  return { src: record.seq, from: index === 0 ? null : record.at, providerSessionId: record.providerSessionId, ...(record.path ? { recordPath: record.path } : {}) };
+}
+
 /** The request for one of the records the journal names: it, and its part of the journal (`JournalSegment`) until `until`. */
-function segmentRequest(request: FoldRequest, record: JournalRecord, until: number | null): FoldRequest {
+function segmentRequest(request: FoldRequest, segment: Omit<FoldSegment, 'base'>, until: number | null): FoldRequest {
   return {
     ...request,
-    locator: placed(request.place!, record.providerSessionId, record.path),
-    journalSegment: { src: record.seq, from: record.seq === 0 ? null : record.at, until },
+    locator: placed(request.place!, segment.providerSessionId, segment.recordPath),
+    journalSegment: { src: segment.src, from: segment.from, until },
   };
 }
 

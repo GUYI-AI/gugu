@@ -656,6 +656,14 @@ export class TurnFold {
     this.changed({});
   }
 
+  /** A pty session's record is another now (`@@@follow-record`, `fold-worker.ts`): folded again from it. */
+  recordRenamed(): void {
+    if (this.disposed) return;
+    this.recordAbsent = false;
+    if (this.restarting) { this.again = true; return; }
+    this.restarting = this.refold('source_replaced');
+  }
+
   /** Reads both sources on to where they are written now. */
   async catchUp(): Promise<void> {
     while (this.restarting) await this.restarting;

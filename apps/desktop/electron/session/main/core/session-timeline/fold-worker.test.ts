@@ -9,13 +9,13 @@ const port = vi.hoisted(() => {
   return { onMessage: (listener: (message: unknown) => void) => { listeners.push(listener); return () => {}; },
     onDisconnect: () => () => {}, emit: (_event: 'message', message: unknown) => listeners.forEach((listener) => listener(message)), send: () => {} };
 });
-const folds = vi.hoisted(() => [] as Array<{ session: string; request: FoldRequest; finish(): void; written(): void; writing: boolean }>);
+const folds = vi.hoisted(() => [] as Array<{ session: string; request: FoldRequest; renamed: number; finish(): void; written(): void; writing: boolean }>);
 vi.mock('@gugu/session-wire/util/process-runtime', () => ({ resolveParentPort: () => port }));
 vi.mock('./fold', () => ({
   openFold: (request: FoldRequest) => new Promise((resolve) => {
-    const entry = { session: request.sessionId, request, writing: false, finish: () => {}, written: () => {} };
-    // A fold with nothing in it yet, as a feed reads one.
-    const fold = { dispose: () => {}, subscribe: () => () => {}, tail: () => [],
+    const entry = { session: request.sessionId, request, renamed: 0, writing: false, finish: () => {}, written: () => {} };
+    // A fold with nothing in it yet, as a feed reads one; `recordRenamed` counted.
+    const fold = { dispose: () => {}, subscribe: () => () => {}, recordRenamed: () => { entry.renamed += 1; }, tail: () => [],
       questions: () => new Map(), journalLines: () => [], epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: () => [],
       recentActions: () => [], agents: [], awaiting: () => [], lineage: () => [], missingRefs: () => [] };
     entry.finish = () => resolve({ fold, write: () => new Promise<void>((done) => { entry.writing = true; entry.written = done; }) });
@@ -61,11 +61,42 @@ describe('the fold process', () => {
     expect(folds.map((fold) => fold.session)).toEqual(['big', 'small', 'other', 'third', 'big']);
   });
 
-  it('attaches a later open of a live session to its fold, whatever record the open names (the journal names them)', async () => {
+  it('folds a live pty session again from the record a later open names, and attaches that open to the same fold; an index fold does not move it', async () => {
     const request = (providerSessionId: string) => ({ sessionId: 'moved', checkpoint: '/archive/moved.json', turns: '/archive/moved.turns',
-      journalPrimary: true, journal: { harness: 'gugu', providerSessionId: 'moved', roots: [] },
-      locator: { harness: 'codex', providerSessionId, roots: ['/codex/sessions'] } });
+      journal: null, locator: { harness: 'codex', providerSessionId, roots: ['/codex/sessions'] } });
     port.emit('message', { id: ++id, open: request('thread-a') });
+    await settle();
+    const live = folds.at(-1)!;
+    expect(live.session).toBe('moved');
+    live.finish();
+    await settle();
+    live.written();
+    await settle();
+
+    // The same record, its roots looked in differently (an index read): the fold goes on as it is.
+    port.emit('message', { id: ++id, open: { ...request('thread-a'), locator: { harness: 'codex', providerSessionId: 'thread-a', roots: [] } } });
+    await settle();
+    expect(live.renamed).toBe(0);
+
+    // The agent forked onto a new record while a reader holds the fold: the next open names it, and the fold reads it.
+    port.emit('message', { id: ++id, open: request('thread-b') });
+    await settle();
+    expect(live.renamed).toBe(1);
+    expect(live.request.locator?.providerSessionId).toBe('thread-b');
+
+    // An index fold of an entry held past its eviction still names the record it was opened on: the live fold stays
+    // on the one its reader follows.
+    port.emit('message', { id: ++id, lane: 'index', fold: request('thread-a') });
+    await settle();
+    expect(live.renamed).toBe(1);
+    expect(live.request.locator?.providerSessionId).toBe('thread-b');
+    expect(folds.filter((fold) => fold.session === 'moved')).toHaveLength(1);
+  });
+
+  it('attaches a later open of a live ACP session to its fold as it is: its journal names its records', async () => {
+    const request = { sessionId: 'acp', checkpoint: '/archive/acp.json', turns: '/archive/acp.turns', journalPrimary: true,
+      journal: { harness: 'gugu', providerSessionId: 'acp', roots: [] }, locator: null, place: { harness: 'codex', roots: ['/codex/sessions'] } };
+    port.emit('message', { id: ++id, open: request });
     await settle();
     const live = folds.at(-1)!;
     live.finish();
@@ -73,8 +104,9 @@ describe('the fold process', () => {
     live.written();
     await settle();
 
-    port.emit('message', { id: ++id, open: request('thread-b') });
+    port.emit('message', { id: ++id, open: request });
     await settle();
-    expect(folds.filter((fold) => fold.session === 'moved')).toHaveLength(1);
+    expect(live.renamed).toBe(0);
+    expect(folds.filter((fold) => fold.session === 'acp')).toHaveLength(1);
   });
 });
