@@ -6,8 +6,10 @@
  * it (version, resume point; anything off means a fold from the start) and writes the next one atomically. A
  * checkpoint is derived data: deleting one only costs the next open a whole fold, on that thread.
  */
-import { lstat, rm } from 'node:fs/promises';
+import { lstat, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+
+import { FOLD_CHECKPOINT_VERSION } from '@gugu/session-core/session-record';
 
 import { sessionDataDir } from '@main/db/session-data-dir';
 import { log } from '@main/lib/logger';
@@ -46,6 +48,27 @@ function folderFor(sessionId: string): string | null {
 export function timelineArchiveFile(sessionId: string): string | null {
   const folder = folderFor(sessionId);
   return folder && join(folder, 'checkpoint.json');
+}
+
+/**
+ * The session's checkpoint was written by an older fold, which this build folds again from the start: due a fold in the
+ * background, before someone opens the session and waits for it. Only its first bytes are read (`version` is its first key).
+ */
+export async function checkpointOutdated(sessionId: string): Promise<boolean> {
+  const file = timelineArchiveFile(sessionId);
+  if (!file) return false;
+  const handle = await open(file, 'r').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!handle) return false;
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(32), 0, 32, 0);
+    const version = /^\{"version":(\d+),/.exec(buffer.toString('utf8', 0, bytesRead))?.[1];
+    return version !== undefined && Number(version) < FOLD_CHECKPOINT_VERSION;
+  } finally {
+    await handle.close();
+  }
 }
 
 /** Where a session's stored turns live (`turn-store.ts`), beside its checkpoint. */

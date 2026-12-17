@@ -21,7 +21,7 @@ export {
   type SessionTimelineDeps,
   type TurnFeed,
 } from './timeline';
-export { FOLD_CHECKPOINT_VERSION, TurnFold, type FoldChange, type FoldCheckpoint, type TurnFoldDeps } from './turn-fold';
+export { FOLD_CHECKPOINT_VERSION, TurnFold, type FoldChange, type FoldCheckpoint, type FoldSegment, type TurnFoldDeps } from './turn-fold';
 export { learnable } from './host-prompts';
 
 export {
@@ -54,6 +54,7 @@ export { permissionToPendingRequest } from './live-requests';
 
 export {
   SessionRecordNotFoundError,
+  type JournalSegment,
   type RecordSourceWarn,
   type SessionRecordSourceOptions
 } from './sources/shared';

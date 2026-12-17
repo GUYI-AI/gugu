@@ -1,11 +1,17 @@
+import { createReadStream } from 'node:fs';
 import { open, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import {
   createSessionRecordSource,
   emptyRecordSource,
   FOLD_CHECKPOINT_VERSION,
+  journalV2Name,
   readRecordImage,
   TurnFold,
   type FoldCheckpoint,
+  type FoldSegment,
+  type JournalSegment,
   type ReadBounds,
   type RecordLineageNode,
   type SessionRecordLocator,
@@ -15,10 +21,13 @@ import {
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import { publishCheckpoint, withCheckpointWrite } from './checkpoint-write';
 import { createTurnStore, keepTurnGeneration } from './turn-store';
+import { placed, type RecordPlace } from './record-place';
 
 export type FoldRequest = {
-  /** The agent's record; null: it has none gugu reads, and the journal is all there is. */
+  /** The agent's record, named by the session's row; null: it has none gugu reads, or its journal names it (`place`). */
   locator: SessionRecordLocator | null;
+  /** An ACP session: where its harness keeps records; the journal's `source` lines name its own (`journalRecords`). */
+  place?: RecordPlace;
   /** Gugu's journal of the session (`session-journal.ts`), folded with the record. */
   journal: SessionRecordLocator | null;
   parentLineage?: readonly RecordLineageNode[];
@@ -34,6 +43,8 @@ export type FoldRequest = {
   turns: string;
   /** The journal read with this converted history in place of the one its v2 file goes on from (`journal-convert.ts`). */
   journalBase?: string;
+  /** The journal read for one of the session's records only (`journalSegments`). */
+  journalSegment?: JournalSegment;
 };
 
 /** The host's prompt receipts of the session (`native-prompt-receipt-keys.ts`), as the fold names turns by them. */
@@ -58,7 +69,7 @@ function foldSources(request: FoldRequest, live: boolean, readBounds?: ReadBound
     source: request.locator ? createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, ...reading }) : emptyRecordSource(own),
     // The host that writes the journal says when it did (`onJournalWritten`): the fold reads it on when asked to catch up.
     journal: request.journal ? createSessionRecordSource(request.journal, { tailDriver: 'external', ...(request.journalBase ? { journalBase: request.journalBase } : {}),
-      ...(readBounds ? { readBounds } : {}) }) : null,
+      ...(request.journalSegment ? { journalSegment: request.journalSegment } : {}), ...(readBounds ? { readBounds } : {}) }) : null,
   });
 }
 
@@ -80,11 +91,43 @@ export async function openFold(request: FoldRequest, options: {
   /** Both sources read only as far as these bounds say (`ReadBounds`): for folds compared with each other. */
   readBounds?: ReadBounds;
 }): Promise<OpenedFold> {
-  const sources = foldSources(request, options.live, options.readBounds);
   const startedAt = Date.now();
   // A checkpoint that was there and not gone on from: this open reads both sources from the start, and says when it is done.
   let notResumed = false;
   const checkpoint = await readCheckpoint(request.checkpoint, (message) => { notResumed = true; options.warn?.(message); });
+  // @@@record-segments - the journal names each record the session's turns refer into (its `source` lines). A fold reads
+  // one of them, after the earlier ones' turns, already stored: each earlier one is folded whole once, here, and a later
+  // one's turn ends the one read (`nextRecord`). None is read again; a checkpoint says which one it was reading.
+  const store = createTurnStore(request.turns);
+  const own = request;
+  let segment: FoldSegment | undefined = checkpoint?.segment;
+  if (!checkpoint) {
+    const records = await journalRecords(request);
+    let base: FoldSegment['base'] = null;
+    for (const [index, one] of records.slice(0, -1).entries()) {
+      const past = foldSources(segmentRequest(request, one, records[index + 1]!.at), false, options.readBounds);
+      const { source, journal } = past();
+      const fold = new TurnFold(source, { sessionId: request.sessionId, journal, turnStore: store, reopen: past, readRecordImage, ...options.receipts,
+        segment: { src: one.seq, from: index === 0 ? null : one.at, providerSessionId: one.providerSessionId, ...(one.path ? { recordPath: one.path } : {}), base },
+        ...(request.journalPrimary && request.journal ? { journalPrimary: true } : {}) });
+      try { await fold.begin(); base = await fold.close(); } finally { fold.dispose(); }
+    }
+    const last = records.at(-1);
+    if (last) segment = { src: last.seq, from: records.length > 1 ? last.at : null, providerSessionId: last.providerSessionId, ...(last.path ? { recordPath: last.path } : {}), base };
+  }
+  if (segment) request = segmentRequest(request, { seq: segment.src, at: segment.from, providerSessionId: segment.providerSessionId, ...(segment.recordPath ? { path: segment.recordPath } : {}) }, null);
+  let sources = foldSources(request, options.live, options.readBounds);
+  let switching: Promise<void> | null = null;
+  const onNextRecord = () => {
+    switching ??= (async () => {
+      const reading = fold.segmentSrc ?? -1;
+      for (const one of (await journalRecords(own)).filter((record) => record.seq > reading)) {
+        sources = foldSources(segmentRequest(own, one, null), options.live, options.readBounds);
+        await fold.nextRecord({ src: one.seq, from: one.at, providerSessionId: one.providerSessionId, ...(one.path ? { recordPath: one.path } : {}) }, sources());
+      }
+    })().catch((error: unknown) => { failure ??= told(error); options.onError?.(error); }).finally(() => { switching = null; });
+  };
+
   // @@@failure-as-text - the first failure, as it is said: its message and stack, as text. An error object keeps alive
   // what the frames of its stack held (a whole fold's turns) for as long as this fold is open.
   let failure: string | null = null;
@@ -94,8 +137,10 @@ export async function openFold(request: FoldRequest, options: {
     sessionId: request.sessionId,
     journal,
     checkpoint,
-    turnStore: createTurnStore(request.turns),
-    reopen: sources,
+    ...(segment ? { segment } : {}),
+    ...(own.place ? { onNextRecord } : {}),
+    turnStore: store,
+    reopen: () => sources(),
     readRecordImage,
     onError: (error) => { failure ??= told(error); options.onError?.(error); },
     ...(hostEnds ? { hostTurnEnds: hostEnds } : {}),
@@ -140,6 +185,38 @@ export async function openFold(request: FoldRequest, options: {
     return null;
   }));
   return { fold, write };
+}
+
+type JournalRecord = { seq: number; at: number | null; providerSessionId: string; path?: string };
+
+/**
+ * The records the journal names (its `source` lines; a seq's last line holds its path), in their order. Read only when
+ * a fold starts with no checkpoint, or a later record's turn is read: one scan of the journal.
+ */
+async function journalRecords(request: FoldRequest): Promise<JournalRecord[]> {
+  if (!request.journal || !request.place) return [];
+  const named = new Map<number, JournalRecord>();
+  const file = join(request.journal.roots[0]!, journalV2Name(request.journal.providerSessionId));
+  try {
+    for await (const line of createInterface({ input: createReadStream(file), crlfDelay: Infinity })) {
+      if (!line.startsWith('{"k":"source"')) continue;
+      const one = JSON.parse(line) as JournalRecord;
+      named.set(one.seq, one);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  return [...named.values()].sort((a, b) => a.seq - b.seq);
+}
+
+/** The request for one of the records the journal names: it, and its part of the journal (`JournalSegment`) until `until`. */
+function segmentRequest(request: FoldRequest, record: JournalRecord, until: number | null): FoldRequest {
+  return {
+    ...request,
+    locator: placed(request.place!, record.providerSessionId, record.path),
+    journalSegment: { src: record.seq, from: record.seq === 0 ? null : record.at, until },
+  };
 }
 
 /** An error as it is said, stack and all (@@@failure-as-text). */

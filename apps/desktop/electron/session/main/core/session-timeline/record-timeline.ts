@@ -14,6 +14,7 @@ import type { Conversion, ConversionVerdict } from './journal-convert';
 import type { SessionRow } from '@main/db/schema';
 import type { IndexSources } from '../session-index/session-index';
 import type { SessionRecordLocation } from './locate';
+import type { RecordPlace } from './record-place';
 import { indexSource, readSessionRow, remoteAnswerFor } from './session-rows';
 import { ensureJournal } from '../sessions/session-journal';
 
@@ -28,6 +29,8 @@ export type SessionTimelineFactory = (input: {
   onError?: (error: unknown) => void;
   /** The agent's record; null = it has none gugu reads, and the journal is all there is. */
   locator: SessionRecordLocator | null;
+  /** Where the records an ACP session's journal names are (`placeRow`); its `locator` is null. */
+  place?: RecordPlace;
   /** Gugu's journal of the session (`session-journal.ts`): an ACP session's turns; a pty session's sent turns. */
   journal?: SessionRecordLocator | null;
   /** The journal is the session's turns and the record only fills them in (an ACP session); else the record is. */
@@ -46,7 +49,7 @@ export type SessionTimelineFactory = (input: {
  * The session's record and journal are folded in the fold process (@@@one-fold, `fold-worker.ts`), and followed here
  * (`FoldFeed`): this process holds the tail the fold pushes, the runtime's turn and the live state, never the record.
  */
-const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal, journalPrimary, conversationId: sessionId, answerableQuestions, parentLineage, onError }) => {
+const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, place, journal, journalPrimary, conversationId: sessionId, answerableQuestions, parentLineage, onError }) => {
   const { createFeedTimeline, createSessionRecordSource, createSessionTimeline, emptyRecordSource, readRecordImage } = await import(
     '@gugu/session-core/session-record'
   );
@@ -55,7 +58,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
   const row = readSessionRow(sessionId, { includeArchived: true });
   const pty = row && row.runtime !== 'acp';
   const hostTurnEnds = pty && locator ? ptyTurnEnds(sessionId, locator.providerSessionId) : undefined;
-  const request = foldRequest({ locator, journal: journal ?? null, sessionId, parentLineage, answerableQuestions, journalPrimary });
+  const request = foldRequest({ locator, ...(place ? { place } : {}), journal: journal ?? null, sessionId, parentLineage, answerableQuestions, journalPrimary });
   let timeline: SessionTimeline;
   if (request) {
     const feed = await openFeed({ ...request, ...(hostTurnEnds ? { hostEnds: hostTurnEnds.read() } : {}) }, hostTurnEnds, onError);
@@ -96,7 +99,7 @@ let foldClient: FoldClient | null = null;
 const client = () => foldClient ??= createFoldClient((message, detail) => log.warn(message, detail), (message, detail) => log.info(message, detail));
 
 /** What the fold process folds a session from; null when there is no place for its checkpoint. */
-function foldRequest(input: { locator: SessionRecordLocator | null; journal: SessionRecordLocator | null; sessionId: string;
+function foldRequest(input: { locator: SessionRecordLocator | null; place?: RecordPlace; journal: SessionRecordLocator | null; sessionId: string;
   parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean; journalPrimary?: boolean }): FoldRequest | null {
   const checkpoint = timelineArchiveFile(input.sessionId);
   const turns = timelineTurnsDir(input.sessionId);
@@ -104,6 +107,7 @@ function foldRequest(input: { locator: SessionRecordLocator | null; journal: Ses
   void retireFlatArchive(input.sessionId);
   return {
     locator: input.locator,
+    ...(input.place ? { place: input.place } : {}),
     journal: input.journal,
     sessionId: input.sessionId,
     checkpoint,
@@ -136,7 +140,7 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
     plain,
     async folded() {
       const source = plain();
-      const request = foldRequest({ locator: source.locator, journal: source.journal, sessionId: row.id,
+      const request = foldRequest({ locator: source.locator, ...(source.place ? { place: source.place } : {}), journal: source.journal, sessionId: row.id,
         ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}), journalPrimary: row.runtime === 'acp' });
       if (!request || (!source.locator && !source.journal)) return source;
       // In the format the fold reads, as the timeline opens it (`@@@journal-v3-migration`).
@@ -160,7 +164,7 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
  */
 export async function convertJournalInFold(row: SessionRow, location: SessionRecordLocation, conversion: Conversion): Promise<ConversionVerdict | null> {
   const source = indexSource(row, location);
-  const request = foldRequest({ locator: source.locator, journal: source.journal, sessionId: row.id,
+  const request = foldRequest({ locator: source.locator, ...(source.place ? { place: source.place } : {}), journal: source.journal, sessionId: row.id,
     ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}), journalPrimary: row.runtime === 'acp' });
   if (!request || !source.journal) return null;
   return client().convert({ ...request, ...(source.hostEnds ? { hostEnds: source.hostEnds } : {}) }, conversion);

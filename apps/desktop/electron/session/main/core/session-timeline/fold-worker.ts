@@ -34,7 +34,7 @@ const CHECKPOINT_DELAY_MS = 30_000;
  */
 type Live = {
   key: string;
-  /** What the fold reads: its sources are opened from it anew each time it folds again (`followRecord`). */
+  /** What the fold reads: its sources are opened from it anew each time it folds again. */
   request: FoldRequest;
   opened: OpenedFold;
   hostEnds: readonly HostTurnEnd[];
@@ -80,7 +80,7 @@ port.onMessage((received) => {
   else if ('convert' in message) enqueue(message.convert.checkpoint, 'index', () => convertOnce(message.id, message.convert, message.conversion));
   else if ('open' in message) {
     const known = sessions.get(message.open.checkpoint);
-    if (known) void Promise.resolve(known).then((live) => { followRecord(live, message.open); attach(message.id, live); }, (error: unknown) => fail(message.id, error));
+    if (known) void Promise.resolve(known).then((live) => attach(message.id, live), (error: unknown) => fail(message.id, error));
     else enqueue(message.open.checkpoint, 'open', () => openLive(message.id, message.open));
   } else if ('close' in message) close(message.feed);
   else if ('hostEnds' in message) {
@@ -150,24 +150,6 @@ async function openLive(id: number, request: FoldRequest): Promise<void> {
     sessions.delete(request.checkpoint);
     fail(id, error);
   }
-}
-
-/** The record a request names: where its roots are looked in is not the record (an index read looks in fewer). */
-const recordOf = ({ locator }: FoldRequest) => locator
-  ? JSON.stringify([locator.harness, locator.providerSessionId, locator.recordPath ?? null]) : null;
-
-/**
- * @@@follow-record - an open of a session folded live names its record as the session's row does now: once that is
- * another (the agent forked onto a new one, a model switch), the live fold folds again from it. ❌ Attached as it is: a
- * reader following the move (`subscriptions.ts`) opens while the old reader still holds the fold, and both would go on
- * reading the record it was opened on for as long as it lives. ❌ Followed from an index fold: an entry held past its
- * eviction (`journal-fill.ts`) still folds with the locator it was opened on, and would move the fold back.
- */
-function followRecord(live: Live, request: FoldRequest): void {
-  if (recordOf(request) === recordOf(live.request)) return;
-  live.request.locator = request.locator;
-  if (request.parentLineage) live.request.parentLineage = request.parentLineage; else delete live.request.parentLineage;
-  live.opened.fold.recordRenamed();
 }
 
 function attach(id: number, live: Live): void {

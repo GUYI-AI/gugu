@@ -203,9 +203,9 @@ export async function subscribe(
     const { sessionId, changes } = data as { sessionId?: string; changes?: { providerSessionId?: unknown; nativeRecordPath?: true } };
     if (sessionId !== input.conversationId) return;
     const next = changes?.providerSessionId;
-    const moved = changes?.nativeRecordPath === true || (attached.entry.standIn
-      ? recordReadable(input.conversationId)
-      : next !== undefined && next !== attached.entry.providerSessionId);
+    const { standIn, row } = attached.entry;
+    const moved = standIn ? changes?.nativeRecordPath === true || recordReadable(input.conversationId)
+      : !!row && (changes?.nativeRecordPath === true || (next !== undefined && next !== row.providerSessionId));
     if (moved) follow();
   });
 

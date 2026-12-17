@@ -788,7 +788,7 @@ describe('session timeline service', () => {
     const factory = vi.fn(async () => makeTimeline().timeline);
     service.setSessionTimelineFactory(factory);
     service.setConnectionConfigRootResolver((provider, id) => (provider === 'claude' && id !== 'native' ? `/conn/${id}/.claude` : null));
-    const rootsOf = () => (factory.mock.calls.at(-1) as unknown as [{ locator: { roots: string[] } }])[0].locator.roots;
+    const rootsOf = () => (factory.mock.calls.at(-1) as unknown as [{ place: { roots: string[] } }])[0].place.roots;
 
     state.rows = [row({ config: { type: 'acp', subscriptionConnectionId: 'conn-1' } })];
     await service.snapshot({ conversationId: 'conv-1' });
@@ -806,7 +806,7 @@ describe('session timeline service', () => {
     const factory = vi.fn(async () => makeTimeline().timeline);
     service.setSessionTimelineFactory(factory);
     service.setConnectionConfigRootResolver((_provider, id) => `/conn/${id}/.claude`);
-    const rootsOf = () => (factory.mock.calls.at(-1) as unknown as [{ locator: { roots: string[] } }])[0].locator.roots;
+    const rootsOf = () => (factory.mock.calls.at(-1) as unknown as [{ place: { roots: string[] } }])[0].place.roots;
     state.rows = [
       row({ id: 'src', providerSessionId: 'sess-src', config: { type: 'acp', subscriptionConnectionId: 'conn-1' } }),
       row({ id: 'fork', providerSessionId: 'sess-fork', config: { type: 'pty', forkedFrom: { sessionId: 'src' } } }),
@@ -1330,13 +1330,35 @@ describe('session timeline service', () => {
     expect(timeline.listenerCount()).toBe(0);
   });
 
-  it('follows the session onto the record a model switch forked it to', async () => {
+  it('keeps an ACP session on its timeline when its row names another agent session: its journal names the records', async () => {
+    let opens = 0;
+    const { timeline } = makeTimeline();
+    service.setSessionTimelineFactory(async ({ locator, place }) => {
+      expect(locator).toBeNull();
+      expect(place?.harness).toBe('claude');
+      opens += 1;
+      return timeline;
+    });
+    await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null }, () => {});
+    const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+    state.rows = [row({ providerSessionId: 'sess-2' })];
+    broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { providerSessionId: 'sess-2' } });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: true });
+    expect(opens).toBe(1);
+    expect(timeline.disposed).toBe(0);
+    expect(timeline.listenerCount()).toBe(1);
+    service.unsubscribe('sub-1');
+  });
+
+  it('follows a pty session onto the record a model switch forked it to', async () => {
     const opened = new Map<string, ReturnType<typeof makeTimeline>>();
     service.setSessionTimelineFactory(async ({ locator }) => {
       const fake = makeTimeline();
       opened.set(locator!.providerSessionId, fake);
       return fake.timeline;
     });
+    state.rows = [row({ runtime: 'pty' })];
     const events: Array<{ result: TimelineAfterResult }> = [];
     await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null }, (event) => events.push(event as never));
     const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
@@ -1346,7 +1368,7 @@ describe('session timeline service', () => {
     await Promise.resolve();
     expect([...opened.keys()]).toEqual(['sess-1']);
 
-    state.rows = [row({ providerSessionId: 'sess-2' })];
+    state.rows = [row({ runtime: 'pty', providerSessionId: 'sess-2' })];
     broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { providerSessionId: 'sess-2' } });
     await awaitFact('moved record attached', () => opened.get('sess-2')?.timeline.listenerCount() === 1 || undefined);
     const old = opened.get('sess-1')!.timeline;
@@ -1445,9 +1467,10 @@ describe('session timeline service', () => {
 
   it('a subscriber of a session not started yet gets its timeline the moment the session gets its agent session, with no record wait', async () => {
     const opened = new Map<string, ReturnType<typeof makeTimeline>>();
-    service.setSessionTimelineFactory(async ({ locator }) => {
+    service.setSessionTimelineFactory(async ({ locator, place }) => {
+      expect(locator).toBeNull();
       const fake = makeTimeline();
-      opened.set(locator!.providerSessionId, fake);
+      opened.set(place?.harness === 'codex' ? 'thread-1' : 'unplaced', fake);
       return fake.timeline;
     });
     state.rows = [row({ provider: 'codex', providerSessionId: null, config: { type: 'acp', initialQueue: [{ text: 'hi' }] } })];
@@ -1514,17 +1537,18 @@ describe('session timeline service', () => {
 
   describe('a record its agent has not written yet (@@@record-arrival)', () => {
     // The factory finds no record (as Claude Code's, written after the first prompt) until the file is there; the wait
-    // watches the very file the harness reported (`nativeRecord`), on the real file system.
-    const notWrittenYet = async ({ reported = true } = {}) => {
+    // watches the very file the harness reported (`nativeRecord`), on the real file system. A pty session's: an ACP
+    // session opens on its journal, which names its records as they come (`fold.ts`).
+    const notWrittenYet = async ({ reported = true, runtime = 'pty' } = {}) => {
       const dir = await mkdtemp(join(tmpdir(), 'gugu-record-arrival-service-'));
       const file = join(dir, 'sess-1.jsonl');
       const opened: string[] = [];
-      service.setSessionTimelineFactory(async ({ locator }) => {
-        if (!existsSync(file)) throw new SessionRecordNotFoundError(`no record for ${locator!.providerSessionId} yet`, [file]);
-        opened.push(locator!.providerSessionId);
+      service.setSessionTimelineFactory(async ({ locator, place }) => {
+        if (!existsSync(file)) throw new SessionRecordNotFoundError('no record yet', [file]);
+        opened.push(locator?.providerSessionId ?? `${place?.harness} place`);
         return makeTimeline().timeline;
       });
-      state.rows = [row({ providerSessionId: 'sess-1', config: { type: 'acp', firstUtterance: 'hi',
+      state.rows = [row({ runtime, providerSessionId: 'sess-1', config: { type: 'acp', firstUtterance: 'hi',
         ...(reported ? { nativeRecord: { providerSessionId: 'sess-1', path: file } } : {}) } })];
       const events: Array<{ result: TimelineAfterResult }> = [];
       const statuses: Array<{ error?: { code: string } }> = [];
@@ -1552,7 +1576,7 @@ describe('session timeline service', () => {
       // The pending row draws the first message with the turn's progress; a stand-in made now would say it as a finished
       // turn and the page would take the row over to that (only the agent's name left until the record lands).
       state.lifePending = ['conv-1:creation:0'];
-      const { dir, file, opened, events } = await notWrittenYet();
+      const { dir, file, opened, events } = await notWrittenYet({ runtime: 'acp' });
       expect(userTexts(events.at(-1)!.result), 'the pending row draws it, not the stand-in').toEqual([]);
       const pushed = events.length;
       const { sessionLifeViewChannel } = await import('@shared/core/sessions/sessionEvents');
@@ -1570,7 +1594,7 @@ describe('session timeline service', () => {
       // A real build (two takes): attached at once, the record's first push came 1–17 ms before the runtime's reading,
       // with no running turn in it; the page drew a frame with the turn's progress gone.
       state.liveReadHeld = true;
-      const { dir, file, events } = await notWrittenYet();
+      const { dir, file, events } = await notWrittenYet({ runtime: 'acp' });
       const record = makeTimeline();
       service.setSessionTimelineFactory(async () => {
         if (!existsSync(file)) throw new SessionRecordNotFoundError('no record yet', [file]);
@@ -1615,7 +1639,7 @@ describe('session timeline service', () => {
 
   describe('a Codex record read as any other: a snapshot, then a subscription from its cursor', () => {
     // The reader does not subscribe first or wait for a first push for one harness: these go through the real Codex
-    // source and a real timeline, on the real file system.
+    // source and a real timeline, on the real file system. A pty session's: its row names its record.
     const THREAD = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
     const rollout = new URL('../../../../../../../packages/session-core/src/session-record/__fixtures__/codex-rollout.jsonl', import.meta.url);
     const codex = async () => {
@@ -1656,7 +1680,7 @@ describe('session timeline service', () => {
     it('a new session whose rollout is not written yet: the snapshot is the empty timeline, and the record arrives as batches after its cursor', { timeout: 30_000 }, async ({ onTestFinished, signal }) => {
       const { write, events, statuses, read, turnsNow, done } = await codex();
       onTestFinished(done, 10_000);
-      state.rows = [row({ provider: 'codex', providerSessionId: THREAD })];
+      state.rows = [row({ runtime: 'pty', provider: 'codex', providerSessionId: THREAD })];
       const first = await read();
       expect(first.turns).toEqual([]);
       expect(first.cursor.epoch.startsWith('stand-in:'), 'the timeline itself, not a stand-in').toBe(false);
@@ -1678,12 +1702,12 @@ describe('session timeline service', () => {
     it('an old session whose rollout is in a store the desktop does not know: the subscription follows the location its agent reports on resume', async () => {
       const { file, write, events, statuses, read, turnsNow, done } = await codex();
       await write('elsewhere');
-      state.rows = [row({ provider: 'codex', providerSessionId: THREAD })];
+      state.rows = [row({ runtime: 'pty', provider: 'codex', providerSessionId: THREAD })];
       const first = await read();
       expect(first.turns, 'not found in the stores it knows').toEqual([]);
 
       const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
-      state.rows = [row({ provider: 'codex', providerSessionId: THREAD, config: { nativeRecord: { providerSessionId: THREAD, path: file('elsewhere') } } })];
+      state.rows = [row({ runtime: 'pty', provider: 'codex', providerSessionId: THREAD, config: { nativeRecord: { providerSessionId: THREAD, path: file('elsewhere') } } })];
       broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { nativeRecordPath: true } });
       await awaitFact('the reported record was pushed', () => events.some((result) => !result.ok && result.snapshot.turns.length > 0) || undefined);
       // The record is another timeline: it comes as a reset with its whole snapshot, which the reader swaps in.

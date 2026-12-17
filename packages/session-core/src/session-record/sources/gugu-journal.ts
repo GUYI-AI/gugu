@@ -9,7 +9,7 @@ import { decodeJournalTurn, type JournalV2Line } from '../journal-v2';
 import { createJsonlTailSource } from './jsonl-tail-source';
 import type { LineSink } from './jsonl-lines';
 import { TailReader } from './tail-reader';
-import { SessionRecordNotFoundError, type SessionRecordSourceOptions } from './shared';
+import { SessionRecordNotFoundError, type JournalSegment, type SessionRecordSourceOptions } from './shared';
 
 /**
  * Gugu's own journal of a session: what no agent record holds. `<root>/<session id>.v2.jsonl` (`journal-v2.ts`): its
@@ -35,8 +35,19 @@ export function createGuguJournalSource(locator: SessionRecordLocator, options?:
     // it was when the v2 file was made (`head.prefix`), or that history converted (`base`). Neither is written again.
     prefixes: (path) => journalPrefixes(path, options?.journalBase),
     initial: () => null,
-    decode: (line) => ('k' in line ? decodeV2(line as JournalV2Line) : decodeV1(line)),
+    decode: (line) => {
+      const entries = 'k' in line ? decodeV2(line as JournalV2Line) : decodeV1(line);
+      const segment = options?.journalSegment;
+      return segment && entries ? entries.filter((entry) => inSegment(entry, segment)) : entries;
+    },
   });
+}
+
+function inSegment(entry: RecordEntry, segment: JournalSegment): boolean {
+  // A later record's turn is told (`TurnFoldDeps.onNextRecord`); an earlier one's is not this record's.
+  if (entry.src !== undefined) return entry.src >= segment.src;
+  const at = entry.committed?.startedAt ?? entry.at ?? 0;
+  return (segment.from === null || at >= segment.from) && (segment.until === null || at < segment.until);
 }
 
 function decodeV1(line: Record<string, unknown>): RecordEntry[] | null {

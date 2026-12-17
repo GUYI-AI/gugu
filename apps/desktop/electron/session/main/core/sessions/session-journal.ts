@@ -200,7 +200,7 @@ function rowSource(sessionId: string): JournalSource | null {
 }
 
 /** A record the journal names: its seq, and its path once known. */
-type Named = { seq: number; path?: string };
+type Named = { seq: number; at: number; path?: string };
 /** The `source` lines of each journal file this run read or wrote: the records of each agent session in order, and the next seq. */
 const sources = new Map<string, { records: Map<string, Named[]>; next: number }>();
 const sourceName = (source: JournalSource) => `${source.harness}\u0000${source.providerSessionId}`;
@@ -212,8 +212,10 @@ const sourceName = (source: JournalSource) => `${source.harness}\u0000${source.p
  * a path learned for a record named without one is that seq's line again. Another path for the same agent session
  * (Claude Code after `/clear`) is another record, a new seq, so the turns before it keep referring to the file they
  * were written into. A commit with a path finds its record by it; one without, the agent session's latest record.
+ * A record's line says when it began (`at`): when the turn that named it began, so a turn with no record that ran in
+ * that turn (an owner notification, committed before it) is placed with it (`JournalSegment`), not with the record before.
  */
-async function sourceSeq(sessionId: string, source: JournalSource): Promise<number> {
+async function sourceSeq(sessionId: string, source: JournalSource, at: number): Promise<number> {
   await createJournalFile(sessionId);
   const file = fileOf(sessionId);
   let known = sources.get(file);
@@ -224,7 +226,7 @@ async function sourceSeq(sessionId: string, source: JournalSource): Promise<numb
       const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'source' }>;
       const list = found.records.get(sourceName(line)) ?? [];
       const again = list.find((one) => one.seq === line.seq);
-      if (again) again.path = line.path; else list.push({ seq: line.seq, ...(line.path ? { path: line.path } : {}) });
+      if (again) again.path = line.path; else list.push({ seq: line.seq, at: line.at, ...(line.path ? { path: line.path } : {}) });
       found.records.set(sourceName(line), list);
       found.next = Math.max(found.next, line.seq + 1);
     });
@@ -237,8 +239,9 @@ async function sourceSeq(sessionId: string, source: JournalSource): Promise<numb
   // Its path learned: the record named without one. Otherwise a record the journal does not name yet.
   const learned = latest?.path === undefined ? latest : undefined;
   const seq = learned?.seq ?? known.next++;
-  await appendLine(sessionId, { k: 'source', seq, at: Date.now(), ...source });
-  if (learned) learned.path = source.path; else list.push({ seq, ...(source.path ? { path: source.path } : {}) });
+  const began = learned?.at ?? at;
+  await appendLine(sessionId, { k: 'source', seq, at: began, ...source });
+  if (learned) learned.path = source.path; else list.push({ seq, at: began, ...(source.path ? { path: source.path } : {}) });
   known.records.set(sourceName(source), list);
   return seq;
 }
@@ -513,7 +516,7 @@ export function journalConversion(sessionId: string): Promise<Conversion | null>
     }
     // The record the conversion's references are into: the one the fold reads them from, the session row's.
     const source = rowSource(sessionId);
-    return { v1, size: prefix.size, base: baseFileOf(sessionId), work: convertWorkOf(sessionId), src: source ? await sourceSeq(sessionId, source) : null };
+    return { v1, size: prefix.size, base: baseFileOf(sessionId), work: convertWorkOf(sessionId), src: source ? await sourceSeq(sessionId, source, 0) : null };
   });
 }
 
@@ -604,7 +607,7 @@ export function journalCommittedTurn(event: { sessionId: string; providerId?: st
 async function commitTurn(sessionId: string, turn: TranscriptTurn, source: JournalSource | null): Promise<void> {
   // The journal is the turn as drawn, its terminals too (@@@one-fold: an ACP session's turns are the journal's; the
   // record only fills in what the journal lacks). A terminal ending after its turn is a revision of the turn, a line.
-  const line = lineOf(turn, source ? await sourceSeq(sessionId, source) : null);
+  const line = lineOf(turn, source ? await sourceSeq(sessionId, source, turn.startedAt ?? Date.now()) : null);
   await appendLine(sessionId, line);
   if (journalClosed(sessionId) || line.turn.items.every((element) => 'o' in element)) return;
   const file = heldFileOf(sessionId, line.key);
@@ -672,7 +675,7 @@ export function fillJournalTurn(sessionId: string, key: string, refs: readonly s
     if (raw === null) return;
     // A copy held before it named its record (`source`) is written whole.
     const held = JSON.parse(raw) as { key: string; source?: JournalSource | null; turn: TranscriptTurn };
-    await appendLine(sessionId, lineOf(held.turn, held.source ? await sourceSeq(sessionId, held.source) : null, new Set(refs)));
+    await appendLine(sessionId, lineOf(held.turn, held.source ? await sourceSeq(sessionId, held.source, held.turn.startedAt ?? Date.now()) : null, new Set(refs)));
     await rm(file, { force: true });
   });
 }
