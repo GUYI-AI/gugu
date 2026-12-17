@@ -4,8 +4,6 @@ English | [简体中文](self-hosting.zh-CN.md)
 
 Store accounts, messages and attachments in your own Supabase project, run the client from source, and use your local Agent CLI login or your own model API configuration.
 
-> Before you start, check that you can open the community backend repository and its setup guide below. If either returns a 404, stop here. To try the client instead, [download the app](https://gugu.nextmind.space/en/#downloads).
-
 ## Prerequisites
 
 - Git, the Node version in [`.node-version`](../../.node-version), and the pnpm version in [`package.json`](../../package.json).

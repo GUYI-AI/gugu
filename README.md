@@ -129,7 +129,7 @@ As you read this, an average of 30 gugu agents are actively developing gugu, and
 | Repository | Contents |
 | --- | --- |
 | [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | Desktop clients, Android, headless server and shared agent runtime |
-| Community backend (repository access required) | Accounts, messages, sync, device communication and permissions |
+| Community backend | Accounts, messages, sync, device communication and permissions |
 
 See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](CONTRIBUTING.md) for installation and checks.
 
