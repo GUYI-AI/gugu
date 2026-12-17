@@ -1,4 +1,4 @@
-import { appendFile, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, open, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -54,7 +54,8 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 async function setup(missing = false) {
-  const temp = await mkdtemp(join(tmpdir(), 'codex-record-events-'));
+  // The watch service names folders by their real path (`/var` is `/private/var` on macOS), as the watches here are counted.
+  const temp = await realpath(await mkdtemp(join(tmpdir(), 'codex-record-events-')));
   cleanups.push(() => rm(temp, { recursive: true, force: true }));
   const root = missing ? join(temp, 'agent', 'sessions') : temp;
   const file = join(root, '2026', '11', '24', `rollout-${THREAD}.jsonl`);

@@ -1,8 +1,9 @@
 import { watch as watchFile, type FSWatcher } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { IWatchService, WatchEvent } from '../../services/fs-watch/api';
 import { nativeWatchBackend } from '../../services/fs-watch/impl/native-backend';
+import { realpathOrResolve } from '../../services/fs-watch/impl/paths';
 import { createWatchService } from '../../services/fs-watch/impl/watch-service';
 import type { SessionRecordLocator } from '../contract';
 
@@ -19,7 +20,10 @@ type RecordDirectoryWatch = (path: string, changed: (events?: readonly WatchEven
 let shared: IWatchService | undefined;
 const watchDirectory: RecordDirectoryWatch = (path, changed, failed) => {
   shared ??= createWatchService({ backend: nativeWatchBackend() });
-  const handle = shared.watch(path, events => changed(events), { recursive: false, onResync: () => changed(), onError: failed });
+  // The service names a folder by its real path (`/var` is `/private/var` on macOS); the record follows the names it asked for.
+  const real = realpathOrResolve(path);
+  const named = (events: WatchEvent[]) => events.map(event => ({ ...event, path: join(path, relative(real, event.path)) }));
+  const handle = shared.watch(path, events => changed(named(events)), { recursive: false, onResync: () => changed(), onError: failed });
   return { ready: () => handle.ready(), dispose: () => handle.release() };
 };
 
