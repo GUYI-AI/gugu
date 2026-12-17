@@ -97,6 +97,13 @@ it.each(['superadmin', 'admin', 'member'] as TeamRole[])('shows only permitted d
     expect(document.querySelector('.gg-team-page')?.textContent).toContain('lin@example.test')
     expect(document.querySelector('.gg-team-usage-column')?.textContent).toContain('本月积分')
     expect(document.querySelector('.gg-team-member-usage')?.textContent).toContain('126 / 200')
+    await userEvent.click(rows()[0])
+    await until('the member drawer shows its credits', () => !!document.querySelector('.gg-team-drawer-credit'))
+    // The credits block starts on the drawer's content edge, the edge its rows start on.
+    const creditLabel = document.querySelector('.gg-team-drawer-credit > span')!.getBoundingClientRect()
+    const rowLabel = document.querySelector('.gg-team-drawer .gg-team-value-row > span')!.getBoundingClientRect()
+    expect(creditLabel.left).toBe(rowLabel.left)
+    await userEvent.keyboard('{Escape}')
     await userEvent.click(page.getByRole('tab', { name: /^待加入/ }))
     await expect.element(page.getByRole('textbox', { name: '成员邮箱' })).toBeVisible()
     await userEvent.click(page.getByRole('tab', { name: /^在职/ }))
