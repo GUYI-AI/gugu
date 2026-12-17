@@ -5,6 +5,7 @@
 // previews, share card, feedback) stays with the window's own bridge.
 import {
   createSessionHostClient,
+  SESSION_HOST_CLIENT_HEARTBEAT_MS,
   type SessionHostBridgeApi,
   type SessionHostClient,
   type SessionHostClientMessages,
@@ -53,6 +54,8 @@ export function createAccountProcessHostBridge(options: {
   }
   const client = createSessionHostClient(opener, {
     subscribeEvents: true,
+    // The account's process drops a window that stays silent past its beat, as any session host does.
+    heartbeatMs: SESSION_HOST_CLIENT_HEARTBEAT_MS,
     isReachable: () => home.deviceId() !== null,
     subscribeReachability: home.subscribe,
     messages: options.messages,

@@ -9,7 +9,7 @@ import {
   createAccountProcessHostBridge,
   type AccountProcessHomeSource,
 } from '../../../../apps/desktop/src/lib/session/account-process-host-bridge'
-import type { SessionHostPipe, SessionHostPipeOpener } from '../../../../apps/desktop/src/session/shared/lib/ipc/session-host-client'
+import { SESSION_HOST_CLIENT_HEARTBEAT_MS, type SessionHostPipe, type SessionHostPipeOpener } from '../../../../apps/desktop/src/session/shared/lib/ipc/session-host-client'
 import { decodeHostWsMessage, encodeHostWsMessage } from '../../../../apps/desktop/src/session/shared/lib/ipc/host-ws-protocol'
 import { SESSION_SHELL_CHANNELS, AGENT_HOLDING_CHANNEL } from '../../../../apps/desktop/src/session/shared/lib/ipc/shell-port'
 import type { SessionHostBridge } from '../../../../apps/desktop/src/session/renderer/lib/electron-api'
@@ -161,6 +161,25 @@ describe('account process host bridge', () => {
       await vi.waitFor(() => expect(sent).toContainEqual({ t: 'send', channel: 'session:open-file-in-pane-result', data: { requestId: 'r1' } }))
     } finally {
       client.close()
+    }
+  })
+
+  it('beats on the link while idle, so the account process keeps the window it opened', async () => {
+    vi.useFakeTimers()
+    const sent: string[] = []
+    const openPipe = (): SessionHostPipeOpener => async () => ({
+      send: (frame) => { sent.push((decodeHostWsMessage(frame) as { t: string }).t) },
+      close: vi.fn(),
+    })
+    const { client } = bridgeOf(homeSource('device-a').source, windowBridge(), openPipe)
+    try {
+      await client.connect()
+      sent.length = 0
+      await vi.advanceTimersByTimeAsync(SESSION_HOST_CLIENT_HEARTBEAT_MS * 3)
+      expect(sent.filter((t) => t === 'hb').length).toBeGreaterThanOrEqual(3)
+    } finally {
+      client.close()
+      vi.useRealTimers()
     }
   })
 })
