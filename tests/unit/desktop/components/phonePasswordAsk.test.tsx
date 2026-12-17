@@ -9,7 +9,7 @@ import type { PasswordSaveRequest } from '../../../../packages/core/src/shared/p
 const view: PasswordSaveRequest = { kind: 'save', requestId: '55555555-5555-4555-8555-555555555555', origin: 'https://github.com', agent: 'agent-1', agentName: 'Research helper',
   sessionTitle: 'Sign up', sessionId: 'session-1', deviceId: 'device-1', expiresAt: Date.now() + 60_000 }
 const item: Settlement = { itemId: view.requestId, state: 'pending', kind: 'permission', title: 'Research helper asks you to save a credential for github.com',
-  options: [{ optionId: 'reject', name: 'Refuse', kind: 'reject_once' }], origin: { source: 'password', payload: view } } as Settlement
+  options: [{ optionId: 'reject', name: 'Refuse', kind: 'reject_once' }], origin: { source: 'password', payload: view }, optionId: null, resolvedBy: null, resolvedAt: null }
 
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
 afterEach(() => { document.body.innerHTML = '' })
