@@ -64,3 +64,28 @@ export async function readAgentEvents(deviceId: string, read: ReadJournal): Prom
     reading.delete(deviceId)
   }
 }
+
+const failures = new Map<string, string>()
+let failureText: string | null = null
+const failureListeners = new Set<() => void>()
+function setFailure(deviceId: string, words: string | null): void {
+  if (words === null ? !failures.delete(deviceId) : failures.get(deviceId) === words) return
+  if (words !== null) failures.set(deviceId, words)
+  failureText = failures.size ? [...failures.values()].join('\n') : null
+  for (const listener of failureListeners) listener()
+}
+
+/** Reads one host's journal for the bell; a host that could not be read is said (`journalFailures`) until a read succeeds. */
+export function refreshAgentEvents(deviceId: string, machine: string, read: ReadJournal): void {
+  readAgentEvents(deviceId, read).then(() => setFailure(deviceId, null),
+    (error: unknown) => setFailure(deviceId, `${machine}: ${error instanceof Error ? error.message : String(error)}`))
+}
+
+/** The hosts whose journal could not be read, in words (null: none), for `useSyncExternalStore`. */
+export const journalFailures = {
+  read: (): string | null => failureText,
+  subscribe(listener: () => void): () => void {
+    failureListeners.add(listener)
+    return () => { failureListeners.delete(listener) }
+  },
+}

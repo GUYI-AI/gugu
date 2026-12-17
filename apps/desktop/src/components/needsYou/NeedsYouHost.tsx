@@ -27,7 +27,7 @@ import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant'
 import { retiredAssistantChatId } from '@/lib/retiredAssistantRoutes'
 import { readShellIdentityBridge } from '@/lib/shellIdentity'
 import { markNeedsYouSessionSeen, useNeedsYouSessions, type NeedsYouHostList, type NeedsYouSession } from './useNeedsYouSessions'
-import { readAgentEvents } from './agentEventFeed'
+import { journalFailures, refreshAgentEvents } from './agentEventFeed'
 import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { passwordNotifications, usePasswordVault, openPasswordRequest, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
@@ -61,14 +61,11 @@ function overOnHost(entry: NotificationEntry, session: SessionpageSessionSummary
  */
 function useAgentEntries(hosts: readonly NeedsYouHostList[]): string | null {
   const seen = useRef(new Map<string, readonly SessionpageSessionSummary[]>())
-  const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map())
   useEffect(() => {
     for (const host of hosts) {
       if (seen.current.get(host.deviceId) === host.sessions) continue
       seen.current.set(host.deviceId, host.sessions)
-      void readAgentEvents(host.deviceId, after => machineRpc(host.deviceId, host.local).sessions.attentionEvents(after)).then(
-        () => setFailures(previous => previous.has(host.deviceId) ? new Map([...previous].filter(([id]) => id !== host.deviceId)) : previous),
-        (error: unknown) => setFailures(previous => new Map(previous).set(host.deviceId, `${host.machine}: ${error instanceof Error ? error.message : String(error)}`)))
+      refreshAgentEvents(host.deviceId, host.machine, after => machineRpc(host.deviceId, host.local).sessions.attentionEvents(after))
     }
     const byKey = new Map(hosts.flatMap(host => host.sessions.map(session => [`${host.deviceId}/${session.conversationId}`, session] as const)))
     const listed = new Set(hosts.map(host => host.deviceId))
@@ -79,7 +76,7 @@ function useAgentEntries(hosts: readonly NeedsYouHostList[]): string | null {
       }
     })
   })
-  return failures.size ? [...failures.values()].join('\n') : null
+  return useSyncExternalStore(journalFailures.subscribe, journalFailures.read, journalFailures.read)
 }
 
 /** Password requests and new devices: one entry each time the vault asks. */
