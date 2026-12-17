@@ -136,6 +136,9 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
             type="button"
             data-slot="composer-attachment-remove"
             aria-label={translate(state === 'uploading' ? 'composer.cancelAttachment' : 'composer.removeAttachment', { name: att.name })}
+            // Taking a file back out is part of typing: the editor keeps focus, so a phone keyboard stays up.
+            onPointerDown={(event) => event.preventDefault()}
+            onMouseDown={(event) => event.preventDefault()}
             // ⚠️ 整块 chip 现在是触发器 —— 不拦住冒泡的话,点 × 会在删掉它的同一下把预览开出来。
             onClick={(event) => {
               event.stopPropagation();

@@ -75,7 +75,7 @@ it.each([true])('group=%s: the session controls stay visible without moving or r
 })
 
 // Owner 2026-11-16 13:29 supersedes the earlier attachment-only DM menu.
-it('human direct messages keep the plus below the composer and open the attachment sheet', async () => {
+it('human direct messages keep the plus below the composer and open the attachment tray', async () => {
   await page.viewport(390, 844); setLocalePreference('zh-CN'); document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
   await renderWithAppProviders(harness, <LocalizationProvider><ChatBottomDock reserve={false}>
@@ -139,13 +139,13 @@ it('selects and removes multiple photos inside one open panel and retains the in
   await expect.element(first).toHaveAttribute('aria-pressed', 'false')
   await expect.element(page.getByRole('button', { name: '发送消息' })).not.toBeInTheDocument()
   media.list.mockResolvedValue([])
-  await page.getByTestId('chat-composer-attach-panel-close').click()
+  await plus.click()
   await plus.click()
   await expect.element(page.getByTestId('chat-composer-attach-photos')).toBeVisible()
   await expect.element(recent).not.toBeInTheDocument()
 })
 
-it('the sheet grows to fit one row only after photos are allowed', async () => {
+it('the tray keeps the keyboard\'s place before and after photos are allowed', async () => {
   await page.viewport(375, 817)
   document.documentElement.setAttribute('data-phone-shell', '')
   media.available = true
@@ -160,15 +160,15 @@ it('the sheet grows to fit one row only after photos are allowed', async () => {
     <ChatMessageComposer chatId="no-photos" currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
   </ChatBottomDock></LocalizationProvider>)
   await page.getByTestId('chat-composer-attach-menu').click()
-  const tray = () => page.getByTestId('chat-composer-attach-panel').element()
+  const tray = () => harness!.container.querySelector<HTMLElement>('.gg-phone-composer-panel')!
+  await expect.element(page.getByTestId('chat-composer-attach-panel')).toBeVisible()
   await waitForEntranceSettled(tray())
   expect(media.ask).toHaveBeenCalledOnce()
-  const empty = tray().getBoundingClientRect().height
+  expect(tray().getBoundingClientRect().height).toBe(296)
   expect(tray().querySelector('.gg-phone-recent-photos')).toBeNull()
   allow()
   await until('the photos are shown', () => !!tray().querySelector('.gg-phone-recent-photo'))
-  await waitForEntranceSettled(tray())
-  expect(tray().getBoundingClientRect().height).toBeGreaterThanOrEqual(empty + 64)
+  expect(tray().getBoundingClientRect().height).toBe(296)
 })
 
 it.each([
@@ -193,9 +193,11 @@ it.each([
   </ChatBottomDock></LocalizationProvider>)
   await page.getByTestId('chat-composer-attach-menu').click()
   const tray = page.getByTestId('chat-composer-attach-panel').element()
-  await waitForEntranceSettled(tray)
+  // The tray rises like the keyboard; its measured place is where that ends.
+  await waitForEntranceSettled(tray.closest<HTMLElement>('.gg-phone-composer-panel')!)
   await until('single strip', () => tray.querySelectorAll('.gg-phone-recent-photo').length === 20)
-  expect(tray.querySelector('.gg-phone-bottom-sheet-header h2')?.textContent).toBe('附件')
+  expect(tray.getAttribute('aria-label')).toBe('附件')
+  expect(tray.closest('.gg-phone-composer-panel'), 'the attachments take the keyboard\'s place').not.toBeNull()
   const strip = tray.querySelector<HTMLElement>('.gg-phone-recent-strip')!
   const tiles = [...strip.querySelectorAll('button')]
   const top = strip.getBoundingClientRect().top
@@ -226,7 +228,7 @@ it.each([
   }
 })
 
-it('dismissal closes the attachment sheet and a reopen reads the photos again', async () => {
+it('dismissal closes the attachment tray and a reopen reads the photos again', async () => {
   await page.viewport(390, 844)
   setLocalePreference('zh-CN')
   document.documentElement.setAttribute('data-phone-shell', '')

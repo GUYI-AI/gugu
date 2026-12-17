@@ -1,3 +1,4 @@
+import { preserveComposerFocus } from '@/mobile/composer/composer-focus'
 import { VoiceChatComposer as ChatComposer } from './VoiceChatComposer'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { observer } from 'mobx-react-lite'
@@ -243,7 +244,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           onFilesDropped={enqueueFiles} onImageFilesDropped={enqueueImages} inlineImages onDirectoriesDropped={onDirectoriesDropped}
           attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
           photoOption={mobile && attachments.some(item => item.photo) && <Button variant="ghost" className="gg-phone-photo-quality"
-            role="checkbox" aria-checked={originalPick} disabled={!expressionsEnabled} data-testid="chat-composer-original" onClick={toggleOriginal}>
+            role="checkbox" aria-checked={originalPick} disabled={!expressionsEnabled} data-testid="chat-composer-original"
+            onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={toggleOriginal}>
             <span aria-hidden>{originalPick && <PhoneChatCheck />}</span>{t('composer.originalPhotos')}
           </Button>}
           attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={canSubmit && !disabled && !sending && !hidden && !takenOver} /> : null}
