@@ -140,7 +140,6 @@ export async function acquire(conversationId: string, { cachedOnly = false, once
     // 为什么、怎么再试由各端按会话摘要画在转录末尾。❌ 回 record_unsupported 让它变成一行点不开的灰字。
     return { ok: true, value: standInEntry(row) };
   }
-  if (journal) await ensureJournal(conversationId);
   if (!timelineFactory) {
     return fail(
       'timeline_unavailable',
@@ -167,8 +166,9 @@ export async function acquire(conversationId: string, { cachedOnly = false, once
   const generation = resetGeneration;
   // 审批只有 ACP 腿有可结算的请求 id；TUI 腿的审批画在终端里，没有通道
   // （`write-bridge` 对它 fail loud）。所以这条订阅只对 ACP 腿开。
-  const promise = factory({ ...timelineRecords(row, location), journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
-    onError: error => recordFailed(conversationId, error) }).then((timeline) => registerOpenedTimeline(timeline, conversationId, generation, location, row, once));
+  // The journal made first, in the format the fold reads; one out of reach fails the open as a read would.
+  const promise = (journal ? ensureJournal(conversationId) : Promise.resolve()).then(() => factory({ ...timelineRecords(row, location), journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
+    onError: error => recordFailed(conversationId, error) })).then((timeline) => registerOpenedTimeline(timeline, conversationId, generation, location, row, once));
   opening.set(conversationId, promise);
   try {
     return { ok: true, value: await promise };

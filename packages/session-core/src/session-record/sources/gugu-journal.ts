@@ -1,4 +1,4 @@
-import { open, stat } from 'node:fs/promises';
+import { lstat, open, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 import { withoutRetiredNotices } from '../../acp/models/turns/session-notice';
@@ -118,6 +118,19 @@ export function journalV2Name(sessionId: string): string {
   return `${sessionId}.v2.jsonl`;
 }
 
+/**
+ * @@@unreachable-journal - Whether `error`, met reading a journal file at `path`, says the file is not there. A link
+ * whose target cannot be reached (its disk is not connected) is not "not there": nothing may be made, read past or
+ * deleted in its place, so it throws.
+ */
+export async function journalFileMissing(path: string, error: unknown): Promise<boolean> {
+  if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') return false;
+  if (await lstat(path).then(() => true, () => false)) {
+    throw new Error(`The session's journal ${path} is a link whose target cannot be reached; is the disk it is on connected? Nothing was changed: the session opens once its target is back.`);
+  }
+  return true;
+}
+
 /** The history a v2 journal goes on from: its `base` line's file, else the v1 file its head names, as long as it was. */
 async function journalPrefixes(path: string, base?: string): Promise<{ path: string; endByteOffset: number }[]> {
   if (!path.endsWith('.v2.jsonl')) return [];
@@ -130,7 +143,10 @@ async function journalPrefixes(path: string, base?: string): Promise<{ path: str
   const prefix = head?.k === 'head' ? head.prefix : undefined;
   if (!prefix) return [];
   const v1 = join(dirname(path), basename(prefix.v1));
-  return (await isFile(v1)) ? [{ path: v1, endByteOffset: prefix.size }] : [];
+  if (await isFile(v1)) return [{ path: v1, endByteOffset: prefix.size }];
+  // Gone (a restart's history replaced it, `journalConversion`): nothing to go on from. Out of reach: thrown.
+  await stat(v1).catch(async (error: unknown) => { if (!(await journalFileMissing(v1, error))) throw error; });
+  return [];
 }
 
 /** The first `count` lines of a file, as far as its first 64 KiB hold them (a head and a base line are small). */

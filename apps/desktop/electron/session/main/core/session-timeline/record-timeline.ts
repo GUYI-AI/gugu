@@ -143,10 +143,10 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
       const request = foldRequest({ locator: source.locator, ...(source.place ? { place: source.place } : {}), journal: source.journal, sessionId: row.id,
         ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}), journalPrimary: row.runtime === 'acp' });
       if (!request || (!source.locator && !source.journal)) return source;
-      // In the format the fold reads, as the timeline opens it (`@@@journal-v3-migration`).
-      if (source.journal) await ensureJournal(row.id);
       const folded = { checkpoint: request.checkpoint, turns: request.turns };
       try {
+        // In the format the fold reads, as the timeline opens it (`@@@journal-v3-migration`).
+        if (source.journal) await ensureJournal(row.id);
         await client().fold({ ...request, ...(source.hostEnds ? { hostEnds: source.hostEnds } : {}) }, 'index');
         return { ...source, folded };
       } catch (error) {

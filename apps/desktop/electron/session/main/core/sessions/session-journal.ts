@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readSync, statSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalV2Name, journalV3Lines, turnLine, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
+import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalFileMissing, journalV2Name, journalV3Lines, turnLine, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
@@ -137,7 +137,10 @@ async function createJournalFile(sessionId: string): Promise<void> {
     return;
   }
   await mkdir(root(), { recursive: true });
-  const v1 = await stat(v1FileOf(sessionId)).catch(() => null);
+  const v1 = await stat(v1FileOf(sessionId)).catch(async (error: unknown) => {
+    if (await journalFileMissing(v1FileOf(sessionId), error)) return null;
+    throw error;
+  });
   const head: JournalV2Line = {
     k: 'head', v: JOURNAL_VERSION, journalId: randomUUID(), sessionId, createdAt: Date.now(),
     ...(v1 && v1.size > 0 ? { prefix: { v1: `${sessionId}.jsonl`, size: v1.size } } : {}),
@@ -258,10 +261,19 @@ function forget(file: string): void {
   sources.delete(file);
 }
 
-/** Whether the session's journal holds a turn: its v1 file is not empty, or its v2 file holds more than its head. */
+/**
+ * Whether the session's journal holds a turn: its v1 file is not empty, or its v2 file holds more than its head. A file
+ * that cannot be read (a link out of reach, @@@unreachable-journal) is taken to: opening the journal says why.
+ */
 export function journalHasTurns(sessionId: string): boolean {
-  try { if (statSync(v1FileOf(sessionId)).size > 0) return true; } catch { /* no v1 file */ }
-  try { return statSync(fileOf(sessionId)).size > firstLineBytes(fileOf(sessionId)); } catch { return false; }
+  try { if (statSync(v1FileOf(sessionId)).size > 0) return true; } catch (error) { if (!missingSync(v1FileOf(sessionId), error)) return true; }
+  try { return statSync(fileOf(sessionId)).size > firstLineBytes(fileOf(sessionId)); } catch (error) { return !missingSync(fileOf(sessionId), error); }
+}
+
+/** `journalFileMissing` where only a synchronous answer will do: not there, and not a link to something out of reach. */
+function missingSync(file: string, error: unknown): boolean {
+  if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') return false;
+  try { lstatSync(file); return false; } catch { return true; }
 }
 
 /** The bytes of a file's first line (its newline included); the whole file when it has none. */
@@ -329,7 +341,7 @@ async function linesOf(file: string, take: (raw: string) => void): Promise<void>
   try {
     for await (const raw of readAllLines(file)) if (raw.trim()) take(raw);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    if (await journalFileMissing(file, error)) return;
     throw error;
   }
 }
@@ -380,7 +392,7 @@ async function leadOf(file: string): Promise<{ head: Extract<JournalV2Line, { k:
       if (lines.length === 2) break;
     }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    if (await journalFileMissing(file, error)) return undefined;
     throw error;
   }
   const [head, second] = lines;
@@ -681,7 +693,10 @@ export async function journalsToConvert(): Promise<string[]> {
   return (await namesIn('')).flatMap((name) => /^([A-Za-z0-9_-]{1,128})\.jsonl$/.exec(name)?.[1] ?? []);
 }
 
-const exists = (file: string) => stat(file).then(() => true, () => false);
+const exists = (file: string) => stat(file).then(() => true, async (error: unknown) => {
+  if (await journalFileMissing(file, error)) return false;
+  throw error;
+});
 
 async function syncDirectory(dir: string): Promise<void> {
   const handle = await open(dir, 'r');
@@ -757,7 +772,11 @@ export async function heldTurnKeys(sessionId: string): Promise<string[]> {
   const keys: string[] = [];
   for (const name of await namesIn(HELD)) {
     if (sessionOfCopy(name) !== sessionId) continue;
-    const raw = await readFile(join(root(), HELD, name), 'utf8').catch(() => null);
+    const copy = join(root(), HELD, name);
+    const raw = await readFile(copy, 'utf8').catch(async (error: unknown) => {
+      if (await journalFileMissing(copy, error)) return null;
+      throw error;
+    });
     if (raw !== null) keys.push((JSON.parse(raw) as { key: string }).key);
   }
   return keys;
@@ -770,8 +789,8 @@ export async function heldTurnKeys(sessionId: string): Promise<string[]> {
 export function fillJournalTurn(sessionId: string, key: string, refs: readonly string[]): Promise<void> {
   return queued(sessionId, async () => {
     const file = heldFileOf(sessionId, key);
-    const raw = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return null;
+    const raw = await readFile(file, 'utf8').catch(async (error: unknown) => {
+      if (await journalFileMissing(file, error)) return null;
       throw error;
     });
     if (raw === null) return;
@@ -788,8 +807,9 @@ export function releaseHeldTurn(sessionId: string, key: string): Promise<void> {
 }
 
 async function namesIn(dir: string): Promise<string[]> {
-  return readdir(join(root(), dir)).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return [] as string[];
+  const path = join(root(), dir);
+  return readdir(path).catch(async (error: unknown) => {
+    if (await journalFileMissing(path, error)) return [] as string[];
     throw error;
   });
 }
@@ -820,8 +840,8 @@ export function keepRunningTurn(sessionId: string, source: JournalSource | null,
 
 /** Inside the session queue. A crash after the append but before removal must never change a stop to an error. */
 async function recoverRunningTurn(sessionId: string, file: string): Promise<boolean> {
-  const raw = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return null; // An earlier queued commit removed it.
+  const raw = await readFile(file, 'utf8').catch(async (error: unknown) => {
+    if (await journalFileMissing(file, error)) return null; // An earlier queued commit removed it.
     throw error;
   });
   if (raw === null) return false;
