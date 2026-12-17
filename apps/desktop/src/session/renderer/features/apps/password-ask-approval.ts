@@ -13,6 +13,6 @@ export function passwordAskWords(
   return {
     title: translate(view.kind === 'save' ? 'password.askSaveBand' : 'password.askFillBand', { agent: view.agentName, site }),
     description: translate('password.askOnComputer'),
-    label: (optionId) => optionId === PASSWORD_ASK_REJECT ? translate('password.askRefuse') : undefined,
+    label: (optionId) => optionId === PASSWORD_ASK_REJECT ? translate('composer.rejectOnce') : undefined,
   };
 }

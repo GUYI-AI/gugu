@@ -9,7 +9,7 @@ import type { PasswordSaveRequest } from '../../../../packages/core/src/shared/p
 const view: PasswordSaveRequest = { kind: 'save', requestId: '55555555-5555-4555-8555-555555555555', origin: 'https://github.com', agent: 'agent-1', agentName: 'Research helper',
   sessionTitle: 'Sign up', sessionId: 'session-1', deviceId: 'device-1', expiresAt: Date.now() + 60_000 }
 const item: Settlement = { itemId: view.requestId, state: 'pending', kind: 'permission', title: 'Research helper asks you to save a credential for github.com',
-  options: [{ optionId: 'reject', name: 'Refuse', kind: 'reject_once' }], origin: { source: 'password', payload: view }, optionId: null, resolvedBy: null, resolvedAt: null }
+  options: [{ optionId: 'reject', name: 'Deny', kind: 'reject_once' }], origin: { source: 'password', payload: view }, optionId: null, resolvedBy: null, resolvedAt: null }
 
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
 afterEach(() => { document.body.innerHTML = '' })
@@ -36,7 +36,7 @@ describe('a password request on the phone, until it draws the password card', ()
     const respond = async (input: SettlementResponse) => { answers.push(input); return { accepted: true } as never }
     try {
       for (const [locale, title, onComputer, refuse] of [
-        ['en-US', 'Research helper asks you to save a password for github.com', 'Handle this on a computer.', 'Refuse'],
+        ['en-US', 'Research helper asks you to save a password for github.com', 'Handle this on a computer.', 'Deny'],
         ['zh-CN', 'Research helper 请你保存 github.com 的密码', '请在电脑上处理', '拒绝'],
       ] as const) {
         act(() => setLocalePreference(locale))

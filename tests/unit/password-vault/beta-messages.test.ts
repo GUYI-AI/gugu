@@ -36,7 +36,7 @@ describe('a password request waits as an Ask of its session', () => {
     const reject = vi.fn()
     await openPasswordRequest({ ...view, requestId: '77777777-7777-4777-8777-777777777777' }, reject)
     const { request, options, answer } = asked.at(-1)!
-    expect(request.options).toEqual([{ optionId: 'reject', name: 'Refuse', kind: 'reject_once' }])
+    expect(request.options).toEqual([{ optionId: 'reject', name: 'Deny', kind: 'reject_once' }])
     expect(options.refuse?.({ optionId: 'reject', by: 'phone' })).toBeNull()
     expect(options.refuse?.({ optionId: 'open', by: 'phone' })).toMatch(/computer/)
     answer({ optionId: 'reject', by: 'phone' })
