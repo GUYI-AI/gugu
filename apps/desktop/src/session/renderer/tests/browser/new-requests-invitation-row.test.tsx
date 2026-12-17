@@ -364,7 +364,8 @@ function measureRows() {
 it('gives the three kinds of request one row shape on the phone', async () => {
   await preparePhone();
   setLocalePreference('en-US');
-  await renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
+  // As wide as the phone, as the app's shell is: a flex item would otherwise grow to the longest description.
+  await renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1, minWidth: 0 }}>
     <PhonePartnersPage user={shapeUser} active onPushedChange={() => {}} />
   </div></LocalizationProvider>, { auth: shapeUser, contacts: shapeContacts, chat: shapeChat });
   await page.getByTestId('phone-partners-requests').click();
