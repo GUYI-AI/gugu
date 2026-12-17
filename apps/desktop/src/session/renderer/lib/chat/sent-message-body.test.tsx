@@ -12,15 +12,15 @@ import { openSentFile } from './sent-message-open';
 // @@@whisper-read-as - A file an agent whispered to someone else is not its owner's to read: the message reached only the
 // agent and its recipient. Its task timeline draws that send for the owner, so the card reads the file as the agent,
 // whose message it is. Read as the owner, the server answers `gone` and the card says the file was deleted.
-const owner = 'cc6e6aec-a4f2-4bbc-8530-ee7cb16a2065';
-const agent = '08d0ab8b-e87a-44f8-8933-28b44fc08ea9';
-const recipient = '81bfa969-dea1-4ad5-a2b4-fdfe190ea401';
-const chat = 'b0c62fd4-11d5-4a77-acef-89b06e394179';
+const owner = '11111111-1111-4111-8111-111111111111';
+const agent = '44444444-4444-4444-8444-444444444444';
+const recipient = '55555555-5555-4555-8555-555555555555';
+const chat = '33333333-3333-4333-8333-333333333333';
 // The receipt of a real whisper of a picture (agent → recipient, in a group the owner is not part of the whisper of).
 const receipt = {
-  status: 'sent', message_id: 'msg:2848b854-06fc-43fc-a61c-b15ca35a14b3', file_name: 'green.png', size_bytes: 73,
-  mime_type: 'image/png', file_blob_id: '0dc96472-1836-4624-b8e1-31ed26dc2e30',
-  source_link: `gugu-chat://${chat}/2848b854-06fc-43fc-a61c-b15ca35a14b3`,
+  status: 'sent', message_id: 'msg:22222222-2222-4222-8222-222222222222', file_name: 'green.png', size_bytes: 73,
+  mime_type: 'image/png', file_blob_id: '66666666-6666-4666-8666-666666666666',
+  source_link: `gugu-chat://${chat}/22222222-2222-4222-8222-222222222222`,
 };
 
 const mocks = vi.hoisted(() => ({ shown: [] as MessageItem[], opened: [] as unknown[] }));
