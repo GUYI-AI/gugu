@@ -186,7 +186,8 @@ it('opens the existing requests destination from a group join row and reads only
   expect(openRequests).toHaveBeenCalledTimes(1)
   expect(openRequests).toHaveBeenCalledWith()
   expect(entryOf(key)?.read).toBe(true)
-  expect(entryOf('agent:host/task-1')?.read).toBe(false)
+  // Only that row: another entry nobody opened stays unread (task-1 was opened above, and once read stays read).
+  expect(entryOf('agent:host/task-2')?.read).toBe(false)
 })
 
 
