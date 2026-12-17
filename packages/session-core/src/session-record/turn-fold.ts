@@ -53,6 +53,9 @@ import type { JournalMissing } from './contract';
 // 16: a held journal turn keeps its pictures' places only (`journalImages`); before, they were inline in `journal`.
 export const FOLD_CHECKPOINT_VERSION = 16;
 
+/** Why a fold has no checkpoint to write now (`TurnFold.checkpoint`). */
+type CheckpointWithheld = { readonly withheld: string };
+
 export type FoldCheckpoint = {
   readonly version: number;
   readonly resume: SessionRecordResume | null;
@@ -194,6 +197,8 @@ export class TurnFold {
   private reading = false;
   /** How much of the record (`onEntries` size) was read since turns last left memory (`settled`). */
   private readSince = 0;
+  /** How much of both sources this fold has read in all (`onEntries` size: characters decoded). */
+  private readTotal = 0;
   /** Both sources being folded again from their start (`refold`); `again`: one started over meanwhile. */
   private restarting: Promise<void> | null = null;
   private again = false;
@@ -596,18 +601,33 @@ export class TurnFold {
     await this.journalSource?.catchUp?.();
   }
 
-  /** The checkpoint of this fold as it stands; null when the record cannot be read on from here. */
-  async checkpoint(): Promise<FoldCheckpoint | null> {
-    if (this.disposed || this.restarting) return null;
+  /** Characters of the record and journal this fold has read (`onEntries` size), from wherever it started. */
+  get readChars(): number {
+    return this.readTotal;
+  }
+
+  /**
+   * The checkpoint of this fold as it stands, or why there is none now (`withheld`): a fold that writes none is read
+   * from the start the next time, so its reason is said, never dropped.
+   */
+  async checkpoint(): Promise<FoldCheckpoint | CheckpointWithheld> {
+    if (this.disposed) return { withheld: 'the fold was disposed' };
+    if (this.restarting) return { withheld: 'a source started over and is being read again' };
     const reading = this.record.resumePoint?.();
     const journalReading = this.journalSource?.resumePoint?.();
     // The checkpoint names the stored segments: each must be on disk first.
     await this.writes;
     const [resume, journalResume] = await Promise.all([reading, journalReading]);
-    if (this.restarting || (resume === undefined && this.record.resumePoint)) return null;
-    if (resume === null || journalResume === null || this.writing.size > 0) return null;
+    if (this.restarting) return { withheld: 'a source started over and is being read again' };
+    if (resume === undefined && this.record.resumePoint) return { withheld: 'the record gave no place to read on from' };
+    if (resume === null) return { withheld: 'the record has no place to read on from (not opened, gone, or replaced on disk)' };
+    if (journalResume === null) return { withheld: 'the journal has no place to read on from (not opened, gone, or replaced on disk)' };
+    if (this.writing.size > 0) return { withheld: `${this.writing.size} stored segments are still being written` };
     // A turn not read back whole stands as its skeleton: the last good checkpoint stays, to be read on from again.
-    if (this.storeFailed || this.unread === this.stored.generation || this.journal.some((one) => !one.whole)) return null;
+    if (this.storeFailed) return { withheld: 'a stored segment failed to write' };
+    if (this.unread === this.stored.generation) return { withheld: 'a stored segment could not be read back' };
+    const skeletons = this.journal.filter((one) => !one.whole).length;
+    if (skeletons > 0) return { withheld: `${skeletons} of ${this.journal.length} journal turns are not read back whole` };
     const { parser, images } = this.parserForCheckpoint();
     return {
       version: FOLD_CHECKPOINT_VERSION,
@@ -715,6 +735,7 @@ export class TurnFold {
   private apply(entries: RecordEntry[], size = 0): void {
     if (this.disposed) return;
     this.readSince += size;
+    this.readTotal += size;
     let changed = false;
     for (const entry of entries) {
       // 去重按 key：同一件事从两个来源各报一次（分叉抄录、轮询重读）也只算一次。

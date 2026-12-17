@@ -100,13 +100,16 @@ const warnFor = (request: FoldRequest) => (warning: string) => send({ warning: `
 async function foldOnce(id: number, request: FoldRequest): Promise<void> {
   try {
     const known = sessions.get(request.checkpoint);
+    let withheld: string | null;
     if (known) {
-      await (await known).opened.write();
+      withheld = await (await known).opened.write();
     } else {
       const opened = await openFold(request, { live: false, receipts: receipts(request.sessionId), warn: warnFor(request),
         started: (fileBytes, at) => send({ id, started: { fileBytes, at } }) });
-      try { await opened.write(); } finally { opened.fold.dispose(); }
+      try { withheld = await opened.write(); } finally { opened.fold.dispose(); }
     }
+    // The index reads the checkpoint this fold was asked for: none written is said with its reason, where it happened.
+    if (withheld) warnFor(request)(`the fold wrote no checkpoint: ${withheld}`);
     send({ id, folded: true });
   } catch (error) {
     fail(id, error);
