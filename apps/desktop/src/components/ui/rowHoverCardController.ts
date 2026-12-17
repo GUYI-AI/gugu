@@ -7,7 +7,8 @@ import { useCallback, useEffect, useSyncExternalStore, type PointerEvent as Reac
  *
  * Opening and closing:
  *  · **Pointer only.** The pointer rests on a row for ROW_HOVER_CARD_OPEN_DELAY_MS before the card opens, so sweeping
- *    down a list does not flash cards. Touch never opens it (no hover there).
+ *    down a list does not flash cards. Touch never opens it and never closes it by leaving (no hover there: a finger
+ *    lifting off a card a long press opened is not the pointer going away).
  *  · With a card already open, entering another row of the same list swaps to it **at once** (warm swap).
  *  · **A press is not a hover**: pressing a row closes its card (and a pending open), and that row does not open again
  *    until the pointer has left it (owner 2026-09-24).
@@ -108,7 +109,8 @@ export class RowHoverCardController {
   }
 
   /** The pointer left a row or its card for `to`. Leaving also ends "just pressed": the next entry is a fresh hover. */
-  leave(key: string, to: EventTarget | null): void {
+  leave(key: string, pointerType: string, to: EventTarget | null): void {
+    if (pointerType === 'touch') return
     this.forget(key)
     this.cancel(key)
     if (this.suppressedKey === key) this.suppressedKey = null
@@ -159,7 +161,7 @@ export function useRowHoverCardTrigger(card: RowHoverCardController, key: string
   // shared controller and the card pops up by itself when the row mounts again.
   useEffect(() => () => card.close(key), [card, key])
   const onPointerEnter = useCallback((event: ReactPointerEvent) => { if (enabled) card.enter(key, event.pointerType, event.metaKey || event.ctrlKey) }, [card, enabled, key])
-  const onPointerLeave = useCallback((event: ReactPointerEvent) => card.leave(key, event.relatedTarget), [card, key])
+  const onPointerLeave = useCallback((event: ReactPointerEvent) => card.leave(key, event.pointerType, event.relatedTarget), [card, key])
   const onPointerDown = useCallback((event: ReactPointerEvent) => card.press(key, event.pointerType), [card, key])
   const dismiss = useCallback(() => card.close(key), [card, key])
   return { 'data-row-hover-trigger': card.list, onPointerEnter, onPointerLeave, onPointerDown, dismiss }

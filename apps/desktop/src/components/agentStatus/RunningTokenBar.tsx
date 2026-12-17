@@ -149,7 +149,7 @@ function RunningTokenItem({
   )
 }
 
-// +N 溢出：Base UI Popover 负责悬停意图/点按(触屏)/Escape/点外关闭；键盘焦点落到 +N 也展开。
+// +N 溢出：Base UI Popover 负责悬停意图/点按(触屏)/Escape/点外关闭/焦点移到别处关闭；键盘焦点落到 +N 也展开。
 function MoreOverflow({
   anchor,
   tokens,
@@ -175,9 +175,6 @@ function MoreOverflow({
   // 只有一组时组名是废话,不画。
   const labeled = groups.length > 1
   const trigger = useRef<HTMLButtonElement | null>(null)
-  const closeUnlessInside = (event: FocusEvent) => {
-    if (!popup.current?.contains(event.relatedTarget as Node | null)) setOpen(false)
-  }
   // A pill in this panel has its card outside the panel (the card is portaled). The pointer moving into that card leaves the
   // panel, but it is still looking at one of the panel's agents: the panel stays while that card is open, and goes with it
   // when the card closes with the pointer outside both (closing the panel unmounted the pill and took its card along).
@@ -204,7 +201,6 @@ function MoreOverflow({
         closeDelay={200}
         aria-label={t('runtime.viewMore', { count: tokens.length })}
         onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) setOpen(true) }}
-        onBlur={closeUnlessInside}
       >
         <Chip appearance="filled" className="rtb-pill" data-chat-dock-obstacle="">+{tokens.length}</Chip>
       </Popover.Trigger>
@@ -217,7 +213,6 @@ function MoreOverflow({
             finalFocus={false}
             role="dialog"
             aria-label={t('runtime.more')}
-            onBlur={closeUnlessInside}
           >
             {groups.map((group) => (
               <div key={group.label} className="rtb-og" role="group" aria-label={labeled ? group.label : undefined}>

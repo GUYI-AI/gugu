@@ -1,7 +1,7 @@
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { cdp, page, userEvent } from 'vitest/browser'
 import { RunningBarSlot, RunningTokenBar, type RunningToken } from '@/components/RunningTokenBar'
 import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
 import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
@@ -13,7 +13,7 @@ import '@renderer/index.css'
 // Real token, flex row, dock, ResizeObserver and Base UI popover; avatar drawing and message fetching
 // do not own this geometry contract.
 vi.mock('@/components/Avatar', () => ({ Avatar: () => <span style={{ display: 'inline-block', width: 16, height: 16, flexShrink: 0 }} /> }))
-vi.mock('@/components/MessagePreviewCard', () => ({ MessagePreviewCard: () => null }))
+vi.mock('@/components/MessagePreviewCard', () => ({ MessagePreviewCard: () => <div data-testid="preview-body" tabIndex={-1} style={{ width: 300, height: 360 }} /> }))
 vi.mock('@/platform', () => ({ platform: { kind: 'web' } }))
 
 const VIEWPORT_HEIGHT = 800
@@ -31,11 +31,11 @@ const rowTops = () => new Set(shown('.rtb-bar > .rtb-tok, .rtb-bar > .rtb-more')
 const panel = () => document.querySelector<HTMLElement>('.rtb-ov')
 const composer = () => column!.querySelector<HTMLElement>('[data-composer-geometry]')!
 
-async function mount(width: number, list: RunningToken[], onTokenClick = vi.fn()) {
+async function mount(width: number, list: RunningToken[], onTokenClick = vi.fn(), previewChatId: string | null = null) {
   column!.style.width = `${width}px`
   const render = (items: RunningToken[]) => root!.render(
     <ChatBottomDock reserve={false} above={<RunningBarSlot>
-      <RunningTokenBar tokens={items} previewChatId={null} onTokenClick={onTokenClick} />
+      <RunningTokenBar tokens={items} previewChatId={previewChatId} onTokenClick={onTokenClick} />
     </RunningBarSlot>}>
       <textarea data-composer-geometry="" style={{ display: 'block', width: '100%', height: 110, resize: 'none', boxSizing: 'border-box' }} />
     </ChatBottomDock>,
@@ -245,5 +245,68 @@ describe('running strip: one row, +N opens a grouped, capped, scrolling panel', 
       expect(unmounted).toBe(false)
       expect(panel()).toBe(popup)
     }
+  })
+})
+
+type Session = { send: (method: string, params: object) => Promise<unknown> }
+/** CDP takes top-page coordinates; map through every test frame's offset and scale. */
+function toPage(x: number, y: number) {
+  for (let current: Window = window; current.frameElement; current = current.parent) {
+    const frame = current.frameElement as HTMLElement, box = frame.getBoundingClientRect()
+    const scale = box.width / frame.offsetWidth
+    x = box.left + (frame.clientLeft + x) * scale
+    y = box.top + (frame.clientTop + y) * scale
+  }
+  return { x, y }
+}
+const touch = (type: 'touchStart' | 'touchEnd', at?: { x: number; y: number }) =>
+  (cdp() as unknown as Session).send('Input.dispatchTouchEvent', { type, touchPoints: at ? [toPage(at.x, at.y)] : [] })
+const middle = (element: Element) => { const box = element.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } }
+const rest = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+async function press(element: Element, ms: number) {
+  await touch('touchStart', middle(element))
+  await rest(ms)
+  await touch('touchEnd')
+  await rest(300)
+}
+const openCard = () => document.querySelector<HTMLElement>('[data-row-hover-card="running-agent"]')
+
+// Phone: a long press opens a running agent's card; the card and the +N panel it came from stay until the reader dismisses
+// them. The presses are real touches (CDP), so the pointer events a lifting finger makes are the browser's own.
+describe("phone: a running agent's card from the +N panel", () => {
+  async function openFromPanel() {
+    await page.viewport(390, VIEWPORT_HEIGHT)
+    window.dispatchEvent(new Event('resize'))
+    Object.assign(column!.style, { left: '0px' })
+    const list = tokens(6, () => true)
+    const { render } = await mount(390, list, vi.fn(), 'room')
+    await press(column!.querySelector('.rtb-more')!, 40)
+    await until('the panel opens', () => (panel()?.getBoundingClientRect().height ?? 0) > 0)
+    const pill = panel()!.querySelector<HTMLElement>('[data-message-preview-trigger]')!
+    await press(pill, 700)
+    await until('the long press opens the card', () => openCard() !== null)
+    return { list, render, pill, popup: panel()! }
+  }
+
+  // A finger lifting off the card is a pointerout with nowhere to go: that is not the pointer leaving the card.
+  it('a touch on the card itself leaves the card open when the finger lifts', async () => {
+    const { pill } = await openFromPanel()
+    const key = openCard()!.getAttribute('data-row-hover-key')
+    await press(openCard()!.querySelector('[data-testid="preview-body"]')!, 80)
+    expect(openCard()?.getAttribute('data-row-hover-key')).toBe(key)
+    expect(pill.isConnected).toBe(true)
+  })
+
+  // Android focuses what a finger holds. When the panel reorders under a held finger the card, which follows its pill,
+  // can slide under it: Android then focuses inside the card, and that focus later goes nowhere (relatedTarget null).
+  // The card is portaled out of the panel, so this blur is not focus leaving the panel.
+  it('the panel stays when focus inside its card goes nowhere', async () => {
+    const { popup } = await openFromPanel()
+    const body = openCard()!.querySelector<HTMLElement>('[data-testid="preview-body"]')!
+    body.focus()
+    body.blur()
+    await rest(300)
+    expect(panel()).toBe(popup)
+    expect(openCard()).not.toBeNull()
   })
 })
