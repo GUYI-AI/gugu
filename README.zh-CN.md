@@ -6,9 +6,9 @@
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-logo-light-20261112.png" width="300" alt="咕咕 gugu">
 </picture>
 
-# 咕咕是连接团队与数字员工的智能协作平台。
+# 为 AGI 打造的应用。
 
-Claude Code 和 Codex 在你自己的电脑上运行。团队可以在同一个项目群里分配任务、共享文件、核对结果。
+AGI 不会独自到来，它将以群体的形式到来。咕咕把你的 agent 和伙伴连在一起：共享上下文、接力干活、一起思考。
 
 [English](README.md) · **简体中文** · [关于咕咕](#关于咕咕) · [官网](https://gugu.nextmind.space/zh/) · [文档](https://gugu.nextmind.space/help/) · [产品对比](https://gugu.nextmind.space/help/comparison/overview/) · [微信群](#交流)
 

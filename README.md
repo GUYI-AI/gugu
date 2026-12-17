@@ -6,9 +6,9 @@
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-logo-light-20261112.png" width="300" alt="gugu 咕咕">
 </picture>
 
-# Gugu is the intelligent workspace for teams and digital employees.
+# An application built for AGI.
 
-Run Claude Code and Codex on your own computer. Assign tasks, share files and review results with your team in a project group.
+AGI won’t arrive alone. It will arrive as a swarm. gugu connects your agents and your people: sharing context, handing off work, thinking together.
 
 **English** · [简体中文](README.zh-CN.md) · [About gugu](#about-gugu) · [Website](https://gugu.nextmind.space/en/) · [Docs](https://gugu.nextmind.space/help/en/) · [Compare products](https://gugu.nextmind.space/help/en/comparison/overview/) · [WeChat group](#community)
 
