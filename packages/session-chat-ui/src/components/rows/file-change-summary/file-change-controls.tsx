@@ -6,7 +6,7 @@ import { IconChevronDown, IconChevronRight } from '@session-chat/components/prim
 import { useChatTranslator } from '@session-chat/localization';
 import type { OpenedOutput } from '@session-chat/model';
 import { readableLabel } from '../readable-label';
-import { chevron, modeButton, modeLabel } from './file-change-summary.css';
+import { actionButton, chevron, modeButton, modeLabel } from './file-change-summary.css';
 
 export const FILE_CHANGE_ROW_HEIGHT = 72;
 
@@ -21,8 +21,8 @@ export function outputControlWidth(output: OpenedOutput, ctx: MeasureCtx, canOpe
   const narrow = ctx.width - 26 <= 260;
   if (mode.menu && narrow) return 26;
   const label = readableLabel(mode.label, ctx, ctx.width, 14, 20).width;
-  // The button's padding and border: 10 + 6 + 2, narrow 6 + 6 + 2; a menu's ▾ adds 14.
-  return label + (mode.menu ? 32 : narrow ? 14 : 18);
+  // Padding and border: a menu's 10 + 6 + 2 and its ▾ (2 + 12); one action's 10 + 10 + 2, narrow 6 + 6 + 2.
+  return label + (mode.menu ? 32 : narrow ? 14 : 22);
 }
 
 /**
@@ -50,7 +50,7 @@ export function OutputRowEnd(props: { output: OpenedOutput; itemId: string; name
         <button
           type="button"
           data-slot="file-change-mode"
-          class={modeButton}
+          class={mode().menu ? modeButton : `${modeButton} ${actionButton}`}
           aria-haspopup={mode().menu ? 'menu' : undefined}
           aria-label={mode().menu ? translate('transcript.outputOpenWith', { name: props.name }) : undefined}
           onClick={(event) => {
