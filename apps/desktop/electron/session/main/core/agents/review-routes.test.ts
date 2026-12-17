@@ -17,7 +17,7 @@ it('diverts only this session\'s reviewer alias, to the reviewer connection with
 });
 
 it('leaves the session\'s own models, other sessions and unparsable bodies on the session upstream', async () => {
-  const alias = reviewRouteAlias('session-a', target);
+  reviewRouteAlias('session-a', target);
   expect(await reviewDivert('session-a', '/v1/messages', '', resolve).divert!(body('glm-5'))).toBeNull();
   expect(await reviewDivert('session-a', '/v1/messages', '', resolve).divert!(Buffer.from('not json'))).toBeNull();
   // A session without a reviewer route gets no divert at all: its bodies are never read whole.
