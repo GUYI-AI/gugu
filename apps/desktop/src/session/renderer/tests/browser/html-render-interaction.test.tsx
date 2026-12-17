@@ -3,7 +3,7 @@ import { createChatContext, createChatState } from '@gugu/session-chat-ui';
 import { AgentConversationView } from '@renderer/lib/chat/agent-conversation-view';
 import { Markdown } from '@/components/markdown/Markdown';
 import { buildBubbleStyle } from '@/components/chat/messageBubbleStyle';
-import { act, useCallback, useState, useSyncExternalStore } from 'react';
+import { act, useCallback, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ChatHistoryWindow, type FetchHistoryPage } from '@/store/chatHistoryWindow';
 import { MAX_WINDOW } from '@/store/chatMessageWindow';
@@ -331,14 +331,18 @@ function pagedHistory() {
 
 function GroupHistory({ history, readPage }: ReturnType<typeof pagedHistory>) {
   const window = useSyncExternalStore(history.subscribe, history.getSnapshot);
-  const [scroller, setScroller] = useState<HTMLElement | null>(null);
-  const setScrollElement = useCallback((el: HTMLElement | Window | null) => setScroller(el instanceof HTMLElement ? el : null), []);
+  const scrollerRef = useRef<HTMLElement | null>(null);
+  const [scrollerGeneration, scrollerChanged] = useReducer((n: number) => n + 1, 0);
+  const setScrollElement = useCallback((el: HTMLElement | Window | null) => {
+    scrollerRef.current = el instanceof HTMLElement ? el : null;
+    scrollerChanged();
+  }, []);
   const [atBottom, setAtBottom] = useState(true);
   const [resetKey, setResetKey] = useState('group-first');
   const { messages } = window;
   const rows = messages.map(msg => ({ type: 'message' as const, message: msg }));
   const rowProps: MessageListRowProps = readOnlyRowProps({ rows, messages, isRoomChat: true, memberProfiles: {}, topicAnchors: undefined });
-  useChatHistoryPagination({ resetKey, messages, enabled: true, shown: true, scroller, atBottom, window,
+  useChatHistoryPagination({ resetKey, messages, enabled: true, shown: true, scrollerRef, scrollerGeneration, atBottom, window,
     loadOlder: async () => { await history.load('older', readPage); },
     loadNewer: async () => { await history.load('newer', readPage); },
   });

@@ -103,6 +103,16 @@ describe('chat navigation uses the same page history and real panes as tasks', (
     closeChatTab(id, first);
     expect(restored).toBe(1);
   });
+  it('lets go of a restore once its page is gone without closing: the same item opened later hands nothing back', () => {
+    const id = 'restore-released'; const restored = vi.fn();
+    const tab = openPanelItem(id, board, { restore: restored })!;
+    expect(openPanelItem(id, file('README'), { from: tab })).toBe(tab);
+    const again = openPanelItem(id, board, { intent: 'newTab' })!;
+    expect(again).not.toBe(tab);
+    closeChatTab(id, again);
+    closeChatTab(id, tab);
+    expect(restored).not.toHaveBeenCalled();
+  });
   it.each(['button', 'strip'])('restores only after the last tab leaves its animated pane via %s', async (path) => {
     const id = `animated-close-${path}`;
     const layout = chatLayoutOf(id);

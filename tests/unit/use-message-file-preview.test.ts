@@ -127,7 +127,7 @@ describe('useMessageFilePreview', () => {
     await act(async () => { root.render(React.createElement(Probe)) })
     await act(async () => { openPreview?.(deck) })
     expect(appMocks.openResource).toHaveBeenCalledTimes(toApp ? 1 : 0)
-    if (toApp) expect(appMocks.openResource).toHaveBeenCalledWith({ kind: 'file', itemId: 'item-1' }, { message: undefined, restore: expect.any(Function), fileName: deck.fileName })
+    if (toApp) expect(appMocks.openResource).toHaveBeenCalledWith({ kind: 'file', itemId: 'item-1' }, { message: undefined, fileName: deck.fileName })
     expect(closeRightSurfaces).toHaveBeenCalledTimes(toApp ? 0 : 1)
     expect(container.querySelector('[data-testid="preview-content"]') !== null).toBe(!toApp)
   })

@@ -38,10 +38,12 @@ export function useMessageFilePreview({ mobile, visible, closeRightSurfaces, toa
   const onTrack = !(host && 'target' in host) && !mobile
   const opening = useRef(0)
   const restoreRef = useRef<(() => void) | null>(null)
-  const open = useCallback((file: PreviewFile, message?: MessageItem, restore: () => void = () => {}) => {
+  // @@@no-default-restore - no stand-in closure: a restore is kept with the tab it opens (chat-tab-restores) for as long as
+  // that tab lives, and a closure made here holds this hook's scope and, through its callbacks, the whole chat panel.
+  const open = useCallback((file: PreviewFile, message?: MessageItem, restore?: () => void) => {
     const showHere = () => {
       closeRightSurfaces()
-      restoreRef.current = restore
+      restoreRef.current = restore ?? null
       setPreview({ file, message, opening: ++opening.current })
     }
     if (isRenderableImage(file.fileName, file.mimeType)) {
@@ -57,7 +59,7 @@ export function useMessageFilePreview({ mobile, visible, closeRightSurfaces, toa
       const item = file.source.kind === 'item' ? Promise.resolve(file.source.itemId) : sendingFileItem(sending!.id)
       void item.then((itemId) => {
         if (sending && askedSince(sending.chat_id, mark)) return
-        return openLinkTarget({ kind: 'file', itemId }, { message, restore, fileName: file.fileName })
+        return openLinkTarget({ kind: 'file', itemId }, { message, ...(restore ? { restore } : {}), fileName: file.fileName })
       }).catch((error) => {
         if (error instanceof OpenSuperseded) return
         // @@@open-offline - which App opens the file is the backend's answer; offline there is none, so the file opens in

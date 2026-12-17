@@ -6,6 +6,10 @@ const isHostCommand = (id: string): id is CommandId => Object.hasOwn(COMMANDS, i
 
 export class CommandRegistry {
   // The main renderer owns the React tree for every pop-out. Only global providers have no document.
+  // @@@providers-not-observable - a plain Map: commands are looked up when a key or the palette asks, nothing reacts to
+  // the set. As a mobx map, a read inside a derivation outside any reaction left a never-removed hasMap_ entry per
+  // provider, and every provider holds its component's closures (Air 12-16 heap: 126 entries for 28 live providers,
+  // pinning unmounted chat panels with their whole message lists).
   private providers = new Map<CommandProvider, Document | null>();
   private contexts = new Map<Document, HTMLElement>();
   /** Holders that own the keyboard outright for now (image viewer, the shortcut recorder). Shortcuts resume when the last lets go. */
@@ -19,7 +23,7 @@ export class CommandRegistry {
 
   constructor() {
     makeAutoObservable<this, 'providers' | 'contexts' | 'pauses'>(this, {
-      providers: observable.shallow, contexts: observable.shallow, pauses: true,
+      providers: false, contexts: observable.shallow, pauses: true,
     });
   }
 
