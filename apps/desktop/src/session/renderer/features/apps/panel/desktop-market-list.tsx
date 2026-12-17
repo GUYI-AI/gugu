@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Check, Plus, type IconComponent } from '@/lib/icons';
+import { type IconComponent } from '@/lib/icons';
 import { ResourceMenu } from '@/components/ResourceMenu';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { MarketRailList, MarketRailRow, MarketShellSlot } from './market-rail';
@@ -37,7 +37,7 @@ export function MarketCategoryBar<T extends string>({
   );
 }
 
-export function MarketGrid({ title, heading, stale, testId, children }: {
+export function MarketList({ title, heading, stale, testId, children }: {
   title: string;
   heading?: boolean;
   stale?: string | null;
@@ -48,54 +48,40 @@ export function MarketGrid({ title, heading, stale, testId, children }: {
     <section className="mk-market-section" data-testid={testId}>
       {heading && <h3>{title}</h3>}
       {stale && <p className="mk-stale" data-testid="app-market-stale">{stale}</p>}
-      <ul className="mk-market-grid" aria-label={title}>{children}</ul>
+      <ul className="mk-market-list" aria-label={title}>{children}</ul>
     </section>
   );
 }
 
-export function MarketCard({ testId, name, icon, publisher, category, description, installed, statusLabel, deprecated, selected, onOpen, resource }: {
+export function MarketRow({ testId, name, icon, description, status, selected, deprecated, onOpen, resource, action, detail }: {
   testId: string;
   name: string;
   icon: ReactNode;
-  publisher?: string;
-  category?: string;
   description: string;
-  installed?: boolean;
-  statusLabel?: string;
-  deprecated?: boolean;
-  /** The one whose page is open beside the list. */
+  status?: string;
   selected?: boolean;
+  deprecated?: boolean;
   onOpen: () => void;
   resource?: ResourceContext;
+  action?: ReactNode;
+  detail?: string;
 }) {
-  const { translate } = useSessionMessages();
-  const card = (
-    <button type="button" className="mk-market-card" data-testid={testId} aria-current={selected || undefined} onClick={onOpen}>
-      <span className="mk-market-card-header">
-        {icon}
-        <span className="mk-market-card-identity">
-          <span className="mk-market-card-name" data-deprecated={deprecated || undefined} title={name}>{name}</span>
-          <span className="mk-market-card-description" title={description}>{description}</span>
+  const open = (
+    <button type="button" className="mk-market-open" data-testid={testId} aria-current={selected || undefined} onClick={onOpen}>
+      {icon}
+      <span className="mk-market-copy">
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="truncate font-semibold" data-deprecated={deprecated || undefined} title={detail || name}>{name}</span>
+          {status && <span className="mk-market-sub truncate" title={status}>{status}</span>}
         </span>
-        {installed !== undefined && (
-          <span className="mk-market-card-mark" data-installed={installed} aria-hidden>
-            {installed ? <Check className="size-4" /> : <Plus className="size-4" />}
-          </span>
-        )}
+        <span className="mk-market-sub truncate" title={description}>{description}</span>
       </span>
-      {(publisher || category || installed) && (
-        <span className="mk-market-card-meta">
-          {publisher && <span className="truncate" title={publisher}>{publisher}</span>}
-          {category && <span>{category}</span>}
-          {installed && (
-            <span className="mk-market-card-installed">
-              <Check className="size-3" aria-hidden />
-              {statusLabel ?? translate('apps.installedMark')}
-            </span>
-          )}
-        </span>
-      )}
     </button>
   );
-  return <li>{resource ? <ResourceMenu resource={resource} allowOnTrigger>{card}</ResourceMenu> : card}</li>;
+  return (
+    <li className="gg-row mk-market-row" data-selected={selected || undefined}>
+      {resource ? <ResourceMenu resource={resource} allowOnTrigger>{open}</ResourceMenu> : open}
+      {action}
+    </li>
+  );
 }

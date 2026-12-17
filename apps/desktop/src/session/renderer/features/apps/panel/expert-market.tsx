@@ -122,12 +122,12 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
             return inCategory.length ? (
               <section key={id} className="mb-4">
                 <h3 className="px-1 pb-2 pt-2 text-xs font-medium text-[var(--foreground-muted)]">{categoryLabel(id)}</h3>
-                <ul className={cn('mk-market-grid', open && '!grid-cols-1')}>{inCategory.map(card)}</ul>
+                <ul className={cn('mk-expert-grid', open && '!grid-cols-1')}>{inCategory.map(card)}</ul>
               </section>
             ) : null;
           })
         ) : (
-          <ul className={cn('mk-market-grid', open && '!grid-cols-1')} data-testid="expert-market-grid">{cards.map(card)}</ul>
+          <ul className={cn('mk-expert-grid', open && '!grid-cols-1')} data-testid="expert-market-grid">{cards.map(card)}</ul>
         )}
       </div>
       {open && <ExpertPage catalog={catalog} expert={open} categoryLabel={categoryLabel} onClose={() => setOpenId(null)} onUse={onUse} />}

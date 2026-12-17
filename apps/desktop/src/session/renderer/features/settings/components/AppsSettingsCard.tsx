@@ -7,7 +7,7 @@ import { useAppDetailRequest } from '@renderer/features/apps/use-app-detail-requ
 import { closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
-import { BookOpen, CircleAlert, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
+import { BookOpen, CircleAlert, Compass, Download, LayoutGrid, Plug, Plus, SquareTerminal, UserRound } from '@/lib/icons';
 import type { Expert } from '@/lib/experts';
 import { ExpertMarket } from '@renderer/features/apps/panel/expert-market';
 import { expertChoices } from '@renderer/features/sessions/expert-choice';
@@ -59,6 +59,7 @@ import { MarketAppDevices } from '@renderer/features/apps/panel/market-detail-ap
 import { useBrowseList } from '@renderer/features/apps/panel/use-browse-list';
 import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller';
 import type { AppLifecycle } from '@renderer/features/apps/panel/app-lifecycle-button';
+import { AppMoreMenu } from '@renderer/features/apps/panel/app-more-menu';
 import { AppManagePage } from '@renderer/features/apps/panel/app-manage-page';
 import { AppProductPage } from '@renderer/features/apps/panel/app-product-page';
 import { AppPromptsSection } from '@renderer/features/library/prompts/prompt-library-view';
@@ -799,6 +800,28 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const toggleOf = (manifest: ExtensionManifest) =>
     apps!.isPreinstalled(manifest.id) ? undefined : (enabled: boolean) => void switchApp(manifest, enabled);
 
+  const marketControls = (item: MarketListItem) => {
+    const { id } = item.manifest;
+    const active = operation(id);
+    if (active?.phase) return { progress: pendingLabel(active.phase, translate, active.percent) };
+    const state = lifecycleOf(id, item);
+    const installed = installedById?.get(id);
+    const { name } = localizedManifestText(item.manifest, locale);
+    const run = () => runLifecycle(id, state, item);
+    if (apps && installed) return {
+      status: translate(state?.kind === 'update' ? 'apps.updateAction' : 'apps.installedMark'),
+      action: <AppMoreMenu {...menuOf(installed)} name={name} translate={translate} disabled={switching[id]}
+        enabled={apps.isEnabled(id)} docked={apps.dock.includes(id)} onToggleEnabled={toggleOf(installed)}
+        onUpdate={state?.kind === 'update' ? run : undefined} testId={`app-menu-${id}`} />,
+    };
+    if (state?.kind !== 'get') return { status: state?.kind === 'word' ? state.text : undefined };
+    const label = translate('apps.installAction');
+    return {
+      action: <Button type="button" variant="ghost" size="icon-sm" title={label} aria-label={`${label} ${name}`}
+        data-testid={`app-install-${id}`} onClick={run}><Plus className="size-4" aria-hidden /></Button>,
+    };
+  };
+
   const installedRows = installedRowsOf(apps, query);
   const appShelf: ShelfState = appShelfOf(shelf, debouncedQuery);
   const marketRows = marketRowsOf(shelf);
@@ -1221,7 +1244,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
                       query={appShelf.query}
                       category={chip}
                       onCategoryChange={setChip}
-                      installedIds={installedById ? new Set(installedById.keys()) : undefined}
+                      controlsFor={marketControls}
                       onOpen={openShelfDetail}
                       resourceOf={resourceOf}
                       sentinelRef={sentinelRef}

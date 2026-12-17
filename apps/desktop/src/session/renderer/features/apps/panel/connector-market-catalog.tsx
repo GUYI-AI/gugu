@@ -3,7 +3,7 @@ import {
   appCategory, connectedAppsCatalog, type AppCategoryId, type CatalogApp,
 } from '@/components/connections/connected-app-catalog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { MarketCard, MarketCategoryBar, MarketGrid } from './desktop-market-cards';
+import { MarketRow, MarketCategoryBar, MarketList } from './desktop-market-list';
 
 type ConnectorMarketProps<T extends CatalogApp> = {
   apps: readonly T[];
@@ -14,7 +14,7 @@ type ConnectorMarketProps<T extends CatalogApp> = {
 };
 
 export function ConnectorMarketCatalog<T extends CatalogApp>({
-  apps, query, isConnectionKnown, open, icon,
+  apps, query, open, icon,
 }: ConnectorMarketProps<T>) {
   const { translate, locale } = useSessionMessages();
   const [category, setCategory] = useState<AppCategoryId | 'all'>('all');
@@ -30,15 +30,14 @@ export function ConnectorMarketCatalog<T extends CatalogApp>({
     .filter((app) => active === 'all' || appCategory(app) === active)
     .sort((a, b) => Number(b.state === 'connected') - Number(a.state === 'connected'));
   const card = (app: T) => (
-    <MarketCard
+    <MarketRow
       key={app.id}
       testId={`connector-market-card-${app.id}`}
       name={app.name}
       description={app.description}
-      category={directory.categories.find(({ id }) => id === appCategory(app))?.title}
-      icon={icon(app, 44)}
-      installed={app.state === 'connected' ? true : isConnectionKnown(app) && !app.saved ? false : undefined}
-      statusLabel={translate('integrations.deviceConnected')}
+      detail={directory.categories.find(({ id }) => id === appCategory(app))?.title}
+      icon={icon(app, 36)}
+      status={app.state === 'connected' ? translate('integrations.deviceConnected') : undefined}
       onOpen={() => open(app.id)}
     />
   );
@@ -46,9 +45,9 @@ export function ConnectorMarketCatalog<T extends CatalogApp>({
     <>
       <MarketCategoryBar choices={choices} selected={active} onChange={setCategory} testIdPrefix="connector-market-chip" />
       {visible.length > 0 ? (
-        <MarketGrid title={translate(directory.searching ? 'apps.searchResults' : 'apps.tabConnectors')} heading={directory.searching} testId="connector-market-grid">
+        <MarketList title={translate(directory.searching ? 'apps.searchResults' : 'apps.tabConnectors')} heading={directory.searching} testId="connector-market-grid">
           {visible.map((app) => card(app))}
-        </MarketGrid>
+        </MarketList>
       ) : (
         <div className="mk-empty" role="status">{translate('apps.noConnectors')}</div>
       )}
