@@ -134,3 +134,13 @@ describe('where a held message\'s delivery stands', () => {
     expect(kept?._meta).not.toHaveProperty('guguDelivery');
   });
 });
+
+describe('a failed start', () => {
+  it('holds a message waiting in the queue as one in the conversation, drawn as failed: once, not in the queue too', () => {
+    view = lifeOf('failed-queue', [{ id: 'a', state: 'queued', waits: true }]);
+    expect(holds('failed-queue', 'a')).toBe(false);
+    view = lifeOf('failed-queue', [{ id: 'a', state: 'queued', waits: true }], 'start-failed');
+    expect(sessionInserts('failed-queue').find((one) => one.insert.id === 'a')?.insert.delivery)
+      .toEqual({ state: 'failed', resendable: true, failure: 'start failed' });
+  });
+});

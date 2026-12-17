@@ -46,7 +46,7 @@ function rig() {
     markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {},
     publish: (view) => {
       views.push(view);
-      places.hold(lifeInserts(view), null, view.pending.items.filter(waitingMessage).map(row => row.messageId));
+      places.hold(lifeInserts(view), null, view.pending.items.filter(row => waitingMessage(row, view.hold)).map(row => row.messageId));
     },
     removed: () => {}, failed, now: Date.now });
   return { owner, dispatch, failed, views, places,

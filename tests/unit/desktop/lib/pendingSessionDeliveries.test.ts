@@ -114,9 +114,9 @@ describe('incoming delivery custody', () => {
     const held = { ...view([own, { ...row('b', 2), waits: true }, row('done', 3, 'accepted')]), hold: 'start-failed' as const, kind: 'failed' as const, awaitsPerson: true as const }
     const drawn = projectSessionPendingDeliveries([], held, [])
     expect(drawn.map(input => [input.id, input.delivery?.state])).toEqual([['first', 'awaiting-choice'], ['b', 'awaiting-choice'], ['done', 'accepted']])
-    // Any other failed start is still a failure, and leaves the person's own message to its failed turn.
+    // Any other failed start is still a failure: every queued row with it, the waiting one too (drawn once, not in the queue).
     const failed = projectSessionPendingDeliveries([], { ...held, awaitsPerson: undefined }, [])
-    expect(failed.map(input => [input.id, input.delivery?.state])).toEqual([['first', 'failed'], ['done', 'accepted']])
+    expect(failed.map(input => [input.id, input.delivery?.state])).toEqual([['first', 'failed'], ['b', 'failed'], ['done', 'accepted']])
   })
 
   it('offers resend and discard on a failed host row the host marks resendable and discardable', () => {

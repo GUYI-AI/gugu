@@ -23,7 +23,7 @@ function hold(sessionId: string, published?: LifeView): InsertPlaces | null {
   let one = places.get(sessionId);
   if (!one) places.set(sessionId, one = new InsertPlaces());
   const view = published ?? sessionLife().read(sessionId);
-  const waiting = view.pending.items.filter(waitingMessage).map(row => row.messageId);
+  const waiting = view.pending.items.filter(row => waitingMessage(row, view.hold)).map(row => row.messageId);
   if (one.hold(lifeInserts(view), running.get(sessionId) ?? null, waiting)) for (const listener of listeners) listener(sessionId);
   return one;
 }
