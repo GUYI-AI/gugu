@@ -296,6 +296,7 @@ export default {
     "groupSectionTitle": "群聊",
     "localDeviceSectionTitle": "本机",
     "devicesHeading": "设备",
+    "deviceOffline": "离线",
     "lookupGuguNumber": "用咕咕号 {{number}} 查找",
     "newRequests": "新的请求",
     "noAgents": "暂无智能体",

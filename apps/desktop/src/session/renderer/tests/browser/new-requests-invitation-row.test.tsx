@@ -5,6 +5,8 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import { bindMembers } from '../../../../../../../tests/support/rosterCells';
 import { i18n, LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n';
 import type { ContactGroupChat, ContactUser, ContactWithProfile, FriendRequest, PublicGroupInviteGroup } from '@gugu/core/shared/types/contacts';
+import type { Device } from '@gugu/core/shared/types/chat';
+import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext';
 import { CameraPermissionSheet } from '@/components/CameraPermissionSheet';
 import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition';
 import '@/mobile/phone-shell.css';
@@ -292,4 +294,72 @@ it('shows the phone friend and external-agent details and reopens the same exter
   await expect.element(page.getByTestId('contacts-detail-send-message-button')).toBeVisible();
   expect(profile()!.querySelector('[data-common-group-card=shared-room]')).not.toBeNull();
   await capture('F16');
+});
+
+// My agents on Partners are one row per device, as in the desktop contacts' left column (ContactsSectionRow); the
+// device's page draws them in families (AgentFamilies). The root page never lists a device's agents one by one.
+it('lists my agents as one row per device and opens that device on its own page', async () => {
+  await preparePhone();
+  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
+  const agents: ContactWithProfile[] = Array.from({ length: 6 }, (_, index) => ({
+    id: `agent-${index}`, type: 'agent', owner_user_id: user.id, gugu_number: 100100 + index, display_name: `Long agent name number ${index} on this machine`,
+    avatar: null, created_at: '2026-12-05T00:00:00Z', agent_public: false, desired_status: 'online', bio: null, device_id: 'aibox', project_path: null,
+  }));
+  const draw = (contacts: ContactWithProfile[]) => renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
+    <PhonePartnersPage user={user} active onPushedChange={() => {}} />
+  </div></LocalizationProvider>, {
+    auth: user, contacts: { contacts, groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready' },
+  });
+  await draw(agents);
+  const root = document.querySelector('[data-testid=phone-partners]')!;
+  await until('the device row renders', () => root.querySelectorAll('[data-testid=contacts-section-nav]').length === 1);
+  const row = root.querySelector('[data-testid=contacts-section-nav]')!;
+  expect(row.textContent).toContain('6');
+  // It pushes a page, so it carries the phone's push mark like New requests and Add contact.
+  expect(row.querySelector('.gg-partners-navrow-chevron')).not.toBeNull();
+  expect(agents.some((agent) => root.textContent!.includes(agent.display_name))).toBe(false);
+  await capture('partners-device-row');
+  await page.elementLocator(row).click();
+  await until('the device page opens', () => !!document.querySelector('[data-partner-page=device] [data-testid=agent-families]'));
+  const device = document.querySelector('[data-partner-page=device]')!;
+  expect(agents.every((agent) => device.textContent!.includes(agent.display_name))).toBe(true);
+  // Its agents are phone rows: avatar on the list's content edge (where its groups start), 12 px to the name, 48 px lines.
+  const scroll = device.querySelector('.gg-partners-scroll')!;
+  const contentLeft = scroll.getBoundingClientRect().left + parseFloat(getComputedStyle(scroll).paddingLeft);
+  const node = device.querySelector('[data-testid=agent-families] [data-contact-id]')!;
+  const avatar = node.firstElementChild!.getBoundingClientRect();
+  expect(avatar.left).toBeCloseTo(contentLeft, 0);
+  expect(node.querySelector('[data-agent-name]')!.getBoundingClientRect().left - avatar.right).toBeCloseTo(12, 0);
+  const [first, second] = [...device.querySelectorAll('[data-testid=agent-families] [data-contact-id]')].map((row) => row.firstElementChild!.getBoundingClientRect().top);
+  expect(second - first).toBeCloseTo(48, 0);
+  await capture('partners-device-page');
+  await page.elementLocator(device).getByRole('button', { name: i18n.t('contacts:common.back') }).click();
+  await until('Back returns to Partners', () => !document.querySelector('[data-partner-page=device]'));
+  // A device that leaves the list while its page is open takes the page with it, back to Partners.
+  await page.elementLocator(root.querySelector('[data-testid=contacts-section-nav]')!).click();
+  await until('the device page opens again', () => !!document.querySelector('[data-partner-page=device] [data-testid=agent-families]'));
+  await draw([]);
+  await until('the emptied device page goes back', () => !document.querySelector('[data-partner-page=device]'));
+});
+
+// A device that is not connected says so beside its count on the phone (Offline); a connected one says nothing.
+it('marks an offline device row on Partners and leaves an online one unmarked', async () => {
+  await preparePhone();
+  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
+  const device = (device_id: string, is_online: boolean): Device => ({ device_id, label: device_id, hostname: device_id, platform: 'linux', status: is_online ? 'online' : 'offline', last_seen_at: '2026-12-17T00:00:00Z', is_online, capabilities: {} as Device['capabilities'] });
+  const agent = (id: string, device_id: string): ContactWithProfile => ({
+    id, type: 'agent', owner_user_id: user.id, gugu_number: 100200, display_name: id, avatar: null, created_at: '2026-12-05T00:00:00Z',
+    agent_public: false, desired_status: 'online', bio: null, device_id, project_path: null,
+  });
+  const devices: DevicesContextValue = { devices: [device('aibox', true), device('thinkpad', false)], loading: false, error: null, refresh: async () => {}, rename: async () => {}, remove: async () => {}, listBoundAgents: async () => [] };
+  await renderWithAppProviders(harness, <LocalizationProvider><DevicesContext.Provider value={devices}><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
+    <PhonePartnersPage user={user} active onPushedChange={() => {}} />
+  </div></DevicesContext.Provider></LocalizationProvider>, {
+    auth: user, contacts: { contacts: [agent('agent-on', 'aibox'), agent('agent-off', 'thinkpad')], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready' },
+  });
+  const row = (key: string) => document.querySelector(`[data-testid=phone-partners] [data-testid=contacts-section-nav][data-section-key="${key}"]`);
+  await until('both device rows render', () => !!row('aibox') && !!row('thinkpad'));
+  const offline = i18n.t('contacts:panel.deviceOffline');
+  expect(row('thinkpad')!.querySelector('.gg-list-row-meta')!.textContent).toBe(`${offline}1`);
+  expect(row('aibox')!.querySelector('.gg-list-row-meta')!.textContent).toBe('1');
 });

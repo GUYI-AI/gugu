@@ -296,6 +296,7 @@ export default {
     "groupSectionTitle": "Groups",
     "localDeviceSectionTitle": "This device",
     "devicesHeading": "Devices",
+    "deviceOffline": "Offline",
     "lookupGuguNumber": "Look up Gugu ID {{number}}",
     "newRequests": "New requests",
     "noAgents": "No Agents",
