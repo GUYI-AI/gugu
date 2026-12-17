@@ -23,6 +23,8 @@ export function accountProcessAnswers(channel: string): boolean {
 export type AccountProcessHomeSource = {
   /** The device of the signed-in account's process once it serves; null while there is none. */
   deviceId(): string | null
+  /** The account whose process this is (serving or coming up); null when none, or before the window has said. */
+  accountId(): string | null
   /** No device yet, but one is coming: the window has not said yet, or the account's process is starting. */
   comingUp(): boolean
   subscribe(listener: () => void): () => void
@@ -41,12 +43,18 @@ export function createAccountProcessHostBridge(options: {
 }): AccountProcessHostBridge {
   const { home } = options
   // While the account's process comes up (a new account's first seconds), the window opens once its device is known, and
-  // the requests made meanwhile wait for it. Signed out, or its start failed: not reachable, and nothing waits.
+  // the requests made meanwhile wait for it. Signed out, or its start failed: not reachable, and nothing waits. A wait is
+  // for the account it began under (the first one the window names, if it had not said yet): another account's device
+  // never answers it, so nothing asked under one account goes out to another's process.
   const notServing = () => Object.assign(new Error('No account process is serving on this computer'), { code: 'unreachable' })
   const servingDevice = (): Promise<string> => new Promise((resolve, reject) => {
+    let account = home.accountId()
     const settle = (): boolean => {
+      const now = home.accountId()
+      if (account === null) account = now
       const deviceId = home.deviceId()
-      if (deviceId) resolve(deviceId)
+      if (now !== account) reject(notServing())
+      else if (deviceId) resolve(deviceId)
       else if (!home.comingUp()) reject(notServing())
       else return false
       return true

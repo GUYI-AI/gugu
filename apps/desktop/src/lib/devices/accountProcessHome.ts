@@ -54,6 +54,11 @@ export const accountProcessHome = {
     watch()
     return home?.deviceId ?? null
   },
+  /** The signed-in account whose process this is, serving or coming up; null when there is none or main has not said. */
+  accountId(): string | null {
+    watch()
+    return home?.accountId ?? null
+  },
   /** Its device is still to come: main has not answered yet, or the account's process is coming up. */
   comingUp(): boolean {
     watch()
