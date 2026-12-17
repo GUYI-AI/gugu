@@ -31,12 +31,13 @@ interface Turn {
   bytes: number
   sealed: boolean
 }
+type ServerEvent = Record<string, unknown>
 interface Flight {
   sent: number
   committed: boolean
   item?: string
   preview?: string
-  earlyFinal?: Record<string, unknown>
+  earlyFinal?: ServerEvent
 }
 const FRAME_BYTES = BYTES_PER_SECOND / 10
 // Ordinary pauses never commit a turn. Bound the length of each live item.
@@ -207,7 +208,7 @@ export class RealtimeTranscription {
       }
       socket.onmessage = event => {
         if (!this.active || generation !== this.generation) return
-        try { this.receive(JSON.parse(event.data) as Record<string, unknown>) } catch { this.fail('transcription') }
+        try { this.receive(JSON.parse(event.data) as ServerEvent) } catch { this.fail('transcription') }
       }
       socket.onclose = event => {
         if (!this.active || generation !== this.generation) return
@@ -225,52 +226,57 @@ export class RealtimeTranscription {
       } else this.disconnected()
     } finally { this.connecting = false }
   }
-  private receive(event: Record<string, unknown>) {
-    const flight = this.inFlight
+  private receive(event: ServerEvent) {
     switch (event.type) {
       case 'session.updated':
         clearTimeout(this.responseTimer); clearTimeout(this.offlineTimer)
         this.ready = true; this.offline = false; this.retryDelay = 1000; this.publish(); this.pump(); break
-      case 'input_audio_buffer.committed':
-        if (!flight?.committed || flight.item || typeof event.item_id !== 'string') break
-        flight.item = event.item_id
-        if (flight.preview && flight.preview !== flight.item) this.resetPartial()
-        if (flight.earlyFinal?.item_id === flight.item) this.receive(flight.earlyFinal)
-        break
-      case 'response.done': {
-        const response = event.response as { usage?: { seconds?: number; input_token_details?: { audio_tokens?: number } } } | undefined
-        const usage = response?.usage
-        const seconds = usage?.seconds ?? (usage?.input_token_details?.audio_tokens ?? NaN) / 1000
-        if (flight?.committed && (seconds + 1) * BYTES_PER_SECOND < this.turns[0].bytes) this.short = true
-        break
-      }
-      case 'conversation.item.input_audio_transcription.delta': {
-        if (!flight || event.content_index !== 0 || typeof event.item_id !== 'string' || typeof event.delta !== 'string') break
-        // The service streams deltas before the commit acknowledgement. Only
-        // the acknowledged item can ever become editable text.
-        const expected = flight.item ?? flight.preview
-        if (expected && expected !== event.item_id) break
-        flight.preview = event.item_id
-        this.partial += event.delta
-        if (/[\p{L}\p{N}]/u.test(event.delta)) this.gap.reset()
-        this.deps.partial(this.confirmed + this.partial)
-        break
-      }
-      case 'conversation.item.input_audio_transcription.completed':
-        if (!flight?.committed || event.content_index !== 0 || typeof event.transcript !== 'string' || typeof event.item_id !== 'string') break
-        if (!flight.item) { flight.earlyFinal = event; break }
-        if (flight.item !== event.item_id) break
-        clearTimeout(this.responseTimer)
-        if (event.transcript.slice(this.partial.length).match(/[\p{L}\p{N}]/u)) this.gap.reset()
-        this.confirmed += event.transcript
-        this.partial = ''
-        this.deps.partial(this.confirmed)
-        this.turns.shift()
-        this.inFlight = undefined
-        this.publish(); this.pump(); this.completeIfDrained(); break
+      case 'input_audio_buffer.committed': this.acknowledgeCommit(event.item_id); break
+      case 'response.done': this.checkDuration(event); break
+      case 'conversation.item.input_audio_transcription.delta': this.receiveDelta(event); break
+      case 'conversation.item.input_audio_transcription.completed': this.receiveFinal(event); break
       case 'conversation.item.input_audio_transcription.failed':
       case 'error': this.fail('transcription'); break
     }
+  }
+  private acknowledgeCommit(itemId: unknown) {
+    const flight = this.inFlight
+    if (!flight?.committed || flight.item || typeof itemId !== 'string') return
+    flight.item = itemId
+    if (flight.preview && flight.preview !== itemId) this.resetPartial()
+    if (flight.earlyFinal?.item_id === itemId) this.receiveFinal(flight.earlyFinal)
+  }
+  private checkDuration(event: ServerEvent) {
+    const response = event.response as { usage?: { seconds?: number; input_token_details?: { audio_tokens?: number } } } | undefined
+    const usage = response?.usage
+    const seconds = usage?.seconds ?? (usage?.input_token_details?.audio_tokens ?? NaN) / 1000
+    if (this.inFlight?.committed && (seconds + 1) * BYTES_PER_SECOND < this.turns[0].bytes) this.short = true
+  }
+  private receiveDelta(event: ServerEvent) {
+    const flight = this.inFlight
+    if (!flight || event.content_index !== 0 || typeof event.item_id !== 'string' || typeof event.delta !== 'string') return
+    // Deltas can arrive before the commit acknowledgement. Only a matching
+    // item may extend the preview or supply the final transcript.
+    const expected = flight.item ?? flight.preview
+    if (expected && expected !== event.item_id) return
+    flight.preview = event.item_id
+    this.partial += event.delta
+    if (/[\p{L}\p{N}]/u.test(event.delta)) this.gap.reset()
+    this.deps.partial(this.confirmed + this.partial)
+  }
+  private receiveFinal(event: ServerEvent) {
+    const flight = this.inFlight
+    if (!flight?.committed || event.content_index !== 0 || typeof event.transcript !== 'string' || typeof event.item_id !== 'string') return
+    if (!flight.item) { flight.earlyFinal = event; return }
+    if (flight.item !== event.item_id) return
+    clearTimeout(this.responseTimer)
+    if (event.transcript.slice(this.partial.length).match(/[\p{L}\p{N}]/u)) this.gap.reset()
+    this.confirmed += event.transcript
+    this.partial = ''
+    this.deps.partial(this.confirmed)
+    this.turns.shift()
+    this.inFlight = undefined
+    this.publish(); this.pump(); this.completeIfDrained()
   }
   private partial = ''
   private resetPartial() {
