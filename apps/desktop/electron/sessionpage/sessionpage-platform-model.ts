@@ -434,7 +434,7 @@ async function proxyPlatformRequest(
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${held.relayUrl.replace(/\/$/, '')}${suffix}${search}`),
     // The Auto mode reviewer the user picked on one of their own connections leaves here, under its alias.
-    divert: reviewDivert(sessionId, suffix, search, async (connectionId) =>
+    ...reviewDivert(sessionId, suffix, search, async (connectionId) =>
       (await import('../session/main/core/agents/custom-models')).customReviewTarget(connectionId)),
     credential: async () => {
       const token = await credential()
