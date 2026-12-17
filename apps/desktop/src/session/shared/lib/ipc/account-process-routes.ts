@@ -4,17 +4,18 @@
 // serves). This is the one table that says which side answers a request the page pins to this computer: the renderer
 // routes by it (account-process-host-bridge.ts) and the window registers exactly its `window` rows (window-host-boot.ts).
 // The split follows the one another computer already gets (device-session-host.ts `remoteInvokePolicy`).
-import type { RpcRouter } from '@main/rpc';
-
 export type ChannelSide = 'window' | 'account';
 
 const W = 'window' as const;
 const A = 'account' as const;
 
-type Routes<Controller> = { readonly [Procedure in keyof Controller]: ChannelSide };
-type RoutedNamespace = 'app' | 'browser' | 'remotePorts' | 'extensions' | 'resourceMonitor' | 'viewState';
+export type RoutedNamespace = 'app' | 'browser' | 'remotePorts' | 'extensions' | 'resourceMonitor' | 'viewState';
+export type NamespaceRoutes = { readonly [Namespace in RoutedNamespace]: Readonly<Record<string, ChannelSide>> };
 
-/** Every procedure of the namespaces the page keeps on this computer, each with the side that answers it. */
+/**
+ * Every procedure of the namespaces the page keeps on this computer, each with the side that answers it. The window
+ * checks it against the session host's router when it compiles (window-host-boot.ts): a procedure with no row does not.
+ */
 export const NAMESPACE_ROUTES = {
   app: {
     openExternal: W, openFileAccessSettings: W, openPath: W, showItemInFolder: W, readUserFile: W, readUserImageDataUrl: W,
@@ -61,7 +62,7 @@ export const NAMESPACE_ROUTES = {
   },
   // The layout memory is the account's (owner msg 6bbebd72).
   viewState: { save: A, get: A, getAll: A, getForRestore: A, del: A, reset: A },
-} as const satisfies { [Namespace in RoutedNamespace]: Routes<RpcRouter[Namespace]> };
+} as const satisfies NamespaceRoutes;
 
 /**
  * Requests of the session host's own namespaces that the page keeps on this computer (machine-routing.ts
@@ -97,9 +98,9 @@ export function channelSide(channel: string): ChannelSide {
 }
 
 /** The requests the window answers itself, by their full channel. */
-export function windowChannels(): string[] {
+export function windowChannels(namespaces: NamespaceRoutes): string[] {
   const channels: string[] = [];
-  for (const [namespace, routes] of Object.entries(NAMESPACE_ROUTES)) {
+  for (const [namespace, routes] of Object.entries(namespaces)) {
     for (const [procedure, side] of Object.entries(routes)) if (side === W) channels.push(`${namespace}.${procedure}`);
   }
   for (const [channel, side] of Object.entries(CHANNEL_ROUTES)) if (side === W) channels.push(channel);

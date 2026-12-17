@@ -15,9 +15,9 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('../../../../apps/desktop/electron/session/main/rpc', async () => {
-  const { windowChannels } = await import('../../../../apps/desktop/src/session/shared/lib/ipc/account-process-routes')
+  const { NAMESPACE_ROUTES, windowChannels } = await import('../../../../apps/desktop/src/session/shared/lib/ipc/account-process-routes')
   const router: Record<string, Record<string, unknown>> = {}
-  for (const channel of windowChannels()) {
+  for (const channel of windowChannels(NAMESPACE_ROUTES)) {
     const path = channel.split('.')
     let node: Record<string, unknown> = router
     for (const key of path.slice(0, -1)) node = (node[key] ??= {}) as Record<string, unknown>
@@ -29,7 +29,7 @@ vi.mock('../../../../apps/desktop/electron/session/main/rpc', async () => {
 })
 
 const { bootWindowHost, windowRouter } = await import('../../../../apps/desktop/electron/session/main/window-host-boot')
-const { windowChannels } = await import('../../../../apps/desktop/src/session/shared/lib/ipc/account-process-routes')
+const { NAMESPACE_ROUTES, windowChannels } = await import('../../../../apps/desktop/src/session/shared/lib/ipc/account-process-routes')
 
 const ipcMain = {
   handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) => { handled.set(channel, handler) },
@@ -41,7 +41,7 @@ const ipcMain = {
 describe('window host (accounts in their own processes)', () => {
   it('answers picking a folder and every other request the table gives the window, and none of the account\'s', async () => {
     bootWindowHost(ipcMain as never)
-    expect([...handled.keys()].sort()).toEqual(windowChannels().sort())
+    expect([...handled.keys()].sort()).toEqual(windowChannels(NAMESPACE_ROUTES).sort())
     const sender = { id: 1, once: vi.fn(), on: vi.fn() }
     const options = { title: 'Add a folder', message: 'Pick one' }
     await expect(handled.get('app.openSelectDirectoryDialog')!({ sender }, options)).resolves.toBe('/picked/folder')
