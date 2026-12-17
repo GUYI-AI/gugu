@@ -46,7 +46,7 @@ import { agentIdsBySession, sessionAgents } from '@main/core/sessionpage/session
 import { db } from '@main/db/client';
 import { sessions, type SessionRow } from '@main/db/schema';
 import { persistedWorkspacePath } from '@main/core/projects/utils';
-import { events, tapMainEvents } from '@main/lib/events';
+import { tapMainEvents } from '@main/lib/events';
 import { listSessionSchedules } from '@main/core/automations/repo';
 import {
   automationChangedChannel,
