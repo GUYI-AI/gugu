@@ -284,6 +284,7 @@
   letter-spacing: -0.025em;
 }
 
-/* A device page's agents (the desktop's AgentFamilies) start on the list's 16 px line, where its groups' label and
-   avatars start (白石 12-17): the family row's own 8 px inset is taken back here, on the phone only. */
-.gg-partners .gg-partners-families { margin-inline-start: -8px; }
+/* A device page's agents (the desktop's AgentFamilies, @@@outline-rails) are phone rows (白石 12-17): no inset of their
+   own, so avatars start on the list's 16 px line with its groups; 12 px avatar to name and 48 px lines, as the group
+   rows below them. */
+.gg-partners .gg-partners-families { --node-pad: 0px; --node-gap: 12px; --line-h: 48px; }
