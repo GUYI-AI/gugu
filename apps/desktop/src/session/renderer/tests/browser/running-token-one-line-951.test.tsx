@@ -219,4 +219,31 @@ describe('running strip: one row, +N opens a grouped, capped, scrolling panel', 
     await until('the tapped panel stays open', () => (panel()?.getBoundingClientRect().height ?? 0) > 0)
     expect(panel()!.querySelectorAll('[role="group"]')).toHaveLength(2)
   })
+
+  // The list reorders whenever an agent speaks and grows or shrinks as agents start and stop: none of that is a reason to
+  // take away the +N panel someone is reading. A changed list used to be shown whole for one render, so the +N unmounted.
+  it('an open +N panel stays open while the running list reorders, grows and shrinks', async () => {
+    const list = tokens(20, () => false)
+    const { render } = await mount(390, list)
+    await userEvent.click(column!.querySelector<HTMLElement>('.rtb-more')!)
+    await until('the panel opens', () => (panel()?.getBoundingClientRect().height ?? 0) > 0)
+    const popup = panel()!
+    const frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)))
+    const updates = [
+      [list[19]!, ...list.slice(0, 19)], // the last one spoke: it moves to the front
+      [...list, ...tokens(22, () => false).slice(20)], // two more started
+      list.slice(0, 18), // and stopped again
+    ]
+    for (const next of updates) {
+      let unmounted = false
+      const watch = new MutationObserver(() => { if (!popup.isConnected) unmounted = true })
+      watch.observe(document.body, { childList: true, subtree: true })
+      flushSync(() => render(next))
+      await frame()
+      await frame()
+      watch.disconnect()
+      expect(unmounted).toBe(false)
+      expect(panel()).toBe(popup)
+    }
+  })
 })
