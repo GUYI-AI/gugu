@@ -17,6 +17,8 @@ const places = new Map<string, InsertPlaces>();
 const running = new Map<string, TranscriptTurn>();
 const drawings = new Map<string, { turn: TranscriptTurn; inserts: readonly HeldInsert[]; items: TranscriptTurn['items'] }>();
 const listeners = new Set<(sessionId: string) => void>();
+/** The messages a later turn ended without showing, said once each (`turnEnded`). */
+const unshown = new Set<string>();
 
 function hold(sessionId: string, published?: LifeView): InsertPlaces | null {
   if (!isLifeSession(sessionId)) return places.get(sessionId) ?? null;
@@ -71,6 +73,12 @@ export function turnEnded(sessionId: string, turn: TranscriptTurn): void {
   const one = places.get(sessionId);
   const listed = one?.list();
   one?.ended(turn);
+  for (const messageId of one?.unshownBy(turn) ?? []) {
+    if (unshown.has(`${sessionId}/${messageId}`)) continue;
+    unshown.add(`${sessionId}/${messageId}`);
+    log.warn('sessionInserts: a turn that started after a taken message ended without it; still drawn on its own',
+      { sessionId, messageId, turnId: turn.id });
+  }
   const current = running.get(sessionId);
   const ran = !current || same(current);
   if (ran) running.delete(sessionId);

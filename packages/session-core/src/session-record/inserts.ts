@@ -249,6 +249,17 @@ export class InsertPlaces {
     for (const [id, entry] of this.known) if (!entry.held && entry.place === null && echoOf(entry.insert, turn.items)) this.forget(id);
   }
 
+  /**
+   * Those `ended` kept though `turn` started after they were sent: let go of as taken, standing on their own, and `turn`
+   * does not show them. A turn that started later may still be another than the one that took it (it is said, never let
+   * go of: an identity the turn should carry and does not is a fault to see, not to hide).
+   */
+  unshownBy(turn: TranscriptTurn): string[] {
+    if (turn.startedAt === undefined) return [];
+    return [...this.known].flatMap(([id, entry]) => !entry.held && entry.place === null && entry.insert.sentAt !== undefined
+      && entry.insert.sentAt < turn.startedAt! && !echoOf(entry.insert, turn.items) ? [id] : []);
+  }
+
   /** The same list while nothing changed: what is drawn from it is worked out once for it (`drawnWith`). */
   list(): readonly HeldInsert[] {
     return this.listed ??= [...this.known.values()].map(({ insert, place }) => ({ insert, place }));

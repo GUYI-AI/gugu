@@ -10,6 +10,7 @@ vi.mock('./host-session-feeds', () => ({ onSessionLifeView: () => () => undefine
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
 const { runningTurnIs, sessionInserts, turnAsDrawn, turnEnded } = await import('./session-inserts');
+const { log } = await import('@main/lib/logger');
 const { drawnWith } = await import('@gugu/session-core/session-record/inserts');
 
 const envelope = (id: string) => renderDeliveryEnvelope({ route: 'session-direct', from: 'Sender', fromType: 'agent', fromId: 'session:sender',
@@ -142,5 +143,21 @@ describe('a failed start', () => {
     view = lifeOf('failed-queue', [{ id: 'a', state: 'queued', waits: true }], 'start-failed');
     expect(sessionInserts('failed-queue').find((one) => one.insert.id === 'a')?.insert.delivery)
       .toEqual({ state: 'failed', resendable: true, failure: 'start failed' });
+  });
+});
+
+describe('a taken message a later turn does not show', () => {
+  it('is said once, with its session, message and turn, and still drawn: never let go of by the clock', () => {
+    view = lifeOf('unshown', [{ id: 'a', state: 'dispatching' }]);
+    expect(holds('unshown', 'a')).toBe(true);
+    view = lifeOf('unshown', []);
+    expect(holds('unshown', 'a')).toBe(true);
+    const warned = () => vi.mocked(log.warn).mock.calls.filter(([, fields]) => (fields as { sessionId?: string }).sessionId === 'unshown');
+    // A turn that started before it was sent (an earlier one, ended late) says nothing.
+    turnEnded('unshown', turn('early', [submitted('other')], true));
+    expect(warned()).toHaveLength(0);
+    for (const id of ['L1', 'L2']) turnEnded('unshown', { ...turn(id, [submitted(`other-${id}`)], true), startedAt: 5000 });
+    expect(warned().map(([, fields]) => fields)).toEqual([{ sessionId: 'unshown', messageId: 'a', turnId: 'L1' }]);
+    expect(holds('unshown', 'a')).toBe(true);
   });
 });
