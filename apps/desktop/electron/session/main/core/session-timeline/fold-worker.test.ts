@@ -61,7 +61,7 @@ describe('the fold process', () => {
     expect(folds.map((fold) => fold.session)).toEqual(['big', 'small', 'other', 'third', 'big']);
   });
 
-  it('folds a live session again from the record a later open or fold names, and attaches that open to the same fold', async () => {
+  it('folds a live session again from the record a later open names, and attaches that open to the same fold; an index fold does not move it', async () => {
     const request = (providerSessionId: string) => ({ sessionId: 'moved', checkpoint: '/archive/moved.json', turns: '/archive/moved.turns',
       journalPrimary: true, journal: { harness: 'gugu', providerSessionId: 'moved', roots: [] },
       locator: { harness: 'codex', providerSessionId, roots: ['/codex/sessions'] } });
@@ -85,10 +85,12 @@ describe('the fold process', () => {
     expect(live.renamed).toBe(1);
     expect(live.request.locator?.providerSessionId).toBe('thread-b');
 
-    port.emit('message', { id: ++id, lane: 'index', fold: request('thread-c') });
+    // An index fold of an entry held past its eviction still names the record it was opened on: the live fold stays
+    // on the one its reader follows.
+    port.emit('message', { id: ++id, lane: 'index', fold: request('thread-a') });
     await settle();
-    expect(live.renamed).toBe(2);
-    expect(live.request.locator?.providerSessionId).toBe('thread-c');
+    expect(live.renamed).toBe(1);
+    expect(live.request.locator?.providerSessionId).toBe('thread-b');
     expect(folds.filter((fold) => fold.session === 'moved')).toHaveLength(1);
   });
 });

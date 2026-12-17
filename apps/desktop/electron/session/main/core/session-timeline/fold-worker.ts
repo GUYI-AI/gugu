@@ -103,9 +103,7 @@ async function foldOnce(id: number, request: FoldRequest): Promise<void> {
   try {
     const known = sessions.get(request.checkpoint);
     if (known) {
-      const live = await known;
-      followRecord(live, request);
-      await live.opened.write();
+      await (await known).opened.write();
     } else {
       const opened = await openFold(request, { live: false, receipts: receipts(request.sessionId), warn: warnFor(request),
         started: (fileBytes, at) => send({ id, started: { fileBytes, at } }) });
@@ -156,10 +154,11 @@ const recordOf = ({ locator }: FoldRequest) => locator
   ? JSON.stringify([locator.harness, locator.providerSessionId, locator.recordPath ?? null]) : null;
 
 /**
- * @@@follow-record - an open or fold of a session folded live names its record as the session's row does now: once
- * that is another (the agent forked onto a new one, a model switch), the live fold folds again from it. ❌ Attached as
- * it is: a reader following the move (`subscriptions.ts`) opens while the old reader still holds the fold, and both
- * would go on reading the record it was opened on for as long as it lives.
+ * @@@follow-record - an open of a session folded live names its record as the session's row does now: once that is
+ * another (the agent forked onto a new one, a model switch), the live fold folds again from it. ❌ Attached as it is: a
+ * reader following the move (`subscriptions.ts`) opens while the old reader still holds the fold, and both would go on
+ * reading the record it was opened on for as long as it lives. ❌ Followed from an index fold: an entry held past its
+ * eviction (`journal-fill.ts`) still folds with the locator it was opened on, and would move the fold back.
  */
 function followRecord(live: Live, request: FoldRequest): void {
   if (recordOf(request) === recordOf(live.request)) return;
