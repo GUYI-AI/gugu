@@ -276,11 +276,10 @@ async function reloadEmdashSessionNow(input: {
       const resumed = (await getSessions()).find((candidate) => candidate.id === sessionId)
       // 分叉换掉 id 是本意(新 id 带着全部上下文);换掉 / 分叉之外,id 变了就是续错了。
       if (!resumed || (!replaceProviderSession && !forkProviderSession && resumed.providerSessionId !== providerSessionId)) {
-        if (resumed?.providerSessionId && resumed.providerSessionId !== providerSessionId) {
-          await setProviderSessionId(sessionId, providerSessionId)
-        }
+        const idRollback = resumed?.providerSessionId && resumed.providerSessionId !== providerSessionId
+          ? await restoreProviderSessionId(sessionId, providerSessionId) : ''
         throw new Error(
-          `provider resume returned a different session (${resumed?.providerSessionId ?? 'none'}; expected ${providerSessionId})`,
+          `provider resume returned a different session (${resumed?.providerSessionId ?? 'none'}; expected ${providerSessionId})${idRollback}`,
         )
       }
       const currentRows = await db.select({ config: sessions.config })
@@ -292,7 +291,7 @@ async function reloadEmdashSessionNow(input: {
       }
       return { nativeSession: forkProviderSession ? 'route-switched' : resumed.providerSessionId === providerSessionId ? 'preserved' : 'replaced' }
     } catch (error) {
-      if (replacedProviderSession && providerSessionId) await setProviderSessionId(sessionId, providerSessionId)
+      const idRollback = replacedProviderSession && providerSessionId ? await restoreProviderSessionId(sessionId, providerSessionId) : ''
       if (configBeforePatch) {
         const message = error instanceof Error ? error.message : String(error)
         await db.update(sessions).set({
@@ -316,7 +315,7 @@ async function reloadEmdashSessionNow(input: {
       throw new Error(
         `session ${sessionId} failed to reload (${reason}); `
         + '历史未丢失，当前仍未应用新设置: '
-        + `${error instanceof Error ? error.message : String(error)}`,
+        + `${error instanceof Error ? error.message : String(error)}${idRollback}`,
       )
     }
   }
@@ -551,6 +550,15 @@ async function reloadEmdashSessionNow(input: {
  * 报出来的仍是刚离开的那个平台模型 = 原生会话把平台模型带到了用户自己的凭据上 —— 响亮失败,
  * ❌ 不把它当成「自己的模型」写进记录。
  */
+/**
+ * Puts a session's provider id back after a reload that did not take. What failed of it is said beside the reload's own
+ * failure, not in its place: two faults, both reported.
+ */
+async function restoreProviderSessionId(sessionId: string, providerSessionId: string): Promise<string> {
+  const restored = await setProviderSessionId(sessionId, providerSessionId)
+  return restored.success ? '' : `; and its session id could not be put back: ${restored.error.type}`
+}
+
 async function recordReportedDefaultModel(
   sessionId: string,
   platformBefore: SessionPlatformModel | null,
