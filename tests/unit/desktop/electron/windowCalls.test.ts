@@ -1,0 +1,100 @@
+/**
+ * Accounts in their own processes (design §16.3): the account process asks the window of this computer what only the
+ * screen answers (open an App, open a link's target, where the task list has a session) over the window's own link.
+ * Real sockets on both ends: the account process's attach server and the window's link manager.
+ */
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { serveAttachConnection } from '../../../../apps/desktop/electron/session/main/core/pty/attach/attach-server'
+import { createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
+import { callWindow } from '../../../../apps/desktop/electron/server/window-calls'
+import { registerSshLinkIpc } from '../../../../apps/desktop/electron/server/ssh-link-ipc'
+import { encodeJsonFrame, FRAME, FrameDecoder } from '../../../../apps/desktop/electron/foundation/server/attach-protocol'
+
+const DEVICE = 'account-device'
+const cleanups: (() => void)[] = []
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+  // The account process hears the window's link go on its socket's close.
+  await new Promise((resolve) => setTimeout(resolve, 20))
+})
+
+async function accountProcess() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'window-calls-'))
+  const socketPath = path.join(dir, 'a.sock')
+  const link = createDeviceLinkHost({ userId: () => 'owner', createHandlers: () => ({ handlers: {}, dispose: () => undefined }) })
+  const sockets = new Set<net.Socket>()
+  const server = net.createServer((socket) => {
+    sockets.add(socket)
+    serveAttachConnection(socket, { warn: () => undefined, link })
+  })
+  await new Promise<void>((resolve) => server.listen(socketPath, resolve))
+  cleanups.push(() => { for (const socket of sockets) socket.destroy(); server.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+  return { socketPath, dropLinks: () => { for (const socket of sockets) socket.destroy() } }
+}
+
+function windowOf(socketPath: string, answerWindowCall?: (method: string, params: unknown) => Promise<unknown>) {
+  const forwarded: unknown[] = []
+  const links = registerSshLinkIpc({
+    ipcMain: { handle: () => undefined } as never,
+    getWindow: () => ({ isDestroyed: () => false, webContents: { send: (_channel: string, payload: unknown) => forwarded.push(payload) } }) as never,
+    store: { list: () => [], onChange: () => () => undefined } as never,
+    currentUserId: async () => 'owner',
+    localAccountSocket: (deviceId) => (deviceId === DEVICE ? socketPath : null),
+    ...(answerWindowCall ? { answerWindowCall } : {}),
+  })
+  cleanups.push(() => links.closeAll())
+  return { links, forwarded }
+}
+
+describe('the account process asks the window of this computer', () => {
+  it('reaches the window over its link and gets its answer; the call never reaches the page as a message', async () => {
+    const { socketPath } = await accountProcess()
+    const asked: unknown[] = []
+    const { links, forwarded } = windowOf(socketPath, async (method, params) => {
+      asked.push([method, params])
+      return method === 'listedSession' ? 'project-1' : { kind: 'app', extensionId: 'notes' }
+    })
+    expect(await links.open(DEVICE)).toEqual({ ok: true })
+    const command = { origin: null, action: { kind: 'openApp', extensionId: 'notes' } }
+    await expect(callWindow('act', command)).resolves.toEqual({ kind: 'app', extensionId: 'notes' })
+    await expect(callWindow('listedSession', { sessionId: 's-1', hint: { deviceId: 'other' } })).resolves.toBe('project-1')
+    expect(asked).toEqual([['act', command], ['listedSession', { sessionId: 's-1', hint: { deviceId: 'other' } }]])
+    expect(forwarded).toEqual([])
+  })
+
+  it('carries the window\'s failure back with its code', async () => {
+    const { socketPath } = await accountProcess()
+    const { links } = windowOf(socketPath, async () => { throw Object.assign(new Error('Renderer not ready'), { code: 'unavailable' }) })
+    await links.open(DEVICE)
+    await expect(callWindow('act', {})).rejects.toMatchObject({ code: 'unavailable', message: 'Renderer not ready' })
+  })
+
+  it('fails at once as window_absent with no window link, and when the link goes before it answers', async () => {
+    await expect(callWindow('act', {})).rejects.toMatchObject({ code: 'window_absent' })
+    const { socketPath, dropLinks } = await accountProcess()
+    const { links } = windowOf(socketPath, () => new Promise(() => undefined))
+    await links.open(DEVICE)
+    const pending = callWindow('act', {})
+    dropLinks()
+    await expect(pending).rejects.toMatchObject({ code: 'window_absent' })
+    await expect(callWindow('act', {})).rejects.toMatchObject({ code: 'window_absent' })
+  })
+
+  it('never asks a link that is not this computer\'s window (another desktop over `gugu-server link`)', async () => {
+    const { socketPath } = await accountProcess()
+    const remote = net.connect(socketPath)
+    cleanups.push(() => remote.destroy())
+    const frames: number[] = []
+    const decoder = new FrameDecoder()
+    remote.on('data', (chunk: Buffer) => { for (const frame of decoder.push(chunk)) frames.push(frame.type) })
+    remote.write(encodeJsonFrame(FRAME.link, { v: 1 }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(frames).toEqual([FRAME.link])
+    await expect(callWindow('act', {})).rejects.toMatchObject({ code: 'window_absent' })
+    expect(frames).toEqual([FRAME.link])
+  })
+})
