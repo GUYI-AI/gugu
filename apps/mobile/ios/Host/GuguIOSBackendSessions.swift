@@ -119,6 +119,12 @@ extension GuguIOSNativeBackend {
                         } }
                     } catch { failed(error) }
                 } }
+            case "sessions.attentionEvents":
+                guard call.arguments.count == 1 else { throw Self.failure("invalid_args", "attentionEvents takes a journal cursor or null") }
+                guard let store else { throw Self.failure("host_not_ready", "Native registry is unavailable") }
+                if call.arguments[0] is NSNull { result(try store.attentionEvents(after: nil)) }
+                else if let after = call.arguments[0] as? Int { result(try store.attentionEvents(after: after)) }
+                else { throw Self.failure("invalid_args", "attentionEvents takes a journal cursor or null") }
             case "sessions.markSessionSeen":
                 let row = try agent(call.arguments.first as? String)
                 guard let store else { throw Self.failure("host_not_ready", "Native registry is unavailable") }

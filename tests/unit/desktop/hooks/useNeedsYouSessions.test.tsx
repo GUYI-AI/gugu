@@ -86,3 +86,13 @@ it("reads this machine's own sessions from the directory (no second subscription
   expect(result.rows.map(row => row.session.conversationId)).toEqual(['local-approval'])
   expect(result.error).toBe('host restarting')
 })
+
+it("lists a phone's host for the bell as any other host, marked as a phone so the bell reads it through the phone's own call", async () => {
+  const withPhone: DevicesContextValue = { ...devices, devices: [device('test-phone', [], { capabilities: { ...device('test-phone', []).capabilities, host_kind: 'phone' } }), device('test-live', [])] }
+  updateDeviceSessions('test-phone', { cached: false, loading: false, sessions: [session('phone-failure', { status: { status: 'error', detail: null }, unseen: true })] })
+  updateDeviceSessions('test-live', { cached: false, loading: false, sessions: [] })
+
+  await renderWithAppProviders(harness, <DevicesContext.Provider value={withPhone}><Probe /></DevicesContext.Provider>)
+  expect(result.hosts.map(host => [host.deviceId, host.phoneHost])).toEqual([['test-phone', true], ['test-live', false]])
+  removeDeviceSessions('test-phone')
+})

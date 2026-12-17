@@ -217,6 +217,17 @@ test('a read phone failure stays an error and the next real failed turn becomes 
     }, fx.events)
     assert.equal((await summary()).unseen, true)
     assert.equal((await summary()).status.status, 'error')
+    // The bell's feed (sessions.attentionEvents): each failure once, in order, unread as it was written; never rewritten.
+    const { title } = await summary()
+    const page = await fx.host.invoke('sessions.attentionEvents', [null])
+    assert.deepEqual(page.events.map(event => [event.seq, event.session_id, event.status, event.unseen, event.title]),
+      [[1, created.conversationId, 'error', true, title], [2, created.conversationId, 'error', true, title]])
+    assert.notEqual(page.events[0].event_id, page.events[1].event_id)
+    assert.ok(page.events[0].at <= page.events[1].at)
+    assert.deepEqual([page.cursor, page.more], [2, false])
+    assert.deepEqual((await fx.host.invoke('sessions.attentionEvents', [1])).events.map(event => event.seq), [2])
+    assert.deepEqual((await fx.host.invoke('sessions.attentionEvents', [2])).events, [])
+    await assert.rejects(fx.host.invoke('sessions.attentionEvents', [3]), /attention_cursor_ahead/)
   } finally { await fx.close() }
 })
 

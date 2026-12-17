@@ -164,6 +164,9 @@ final class GuguIOSTaskScheduler {
     private func updateActiveAgent(_ id: String, _ change: (inout [String: Any]) -> Void) throws {
         try store.update("agents", id: id) { if $0["status"] as? String != "archived" { change(&$0) } }
     }
+    private func fail(_ id: String, jobStatus: String) throws {
+        try store.enterAttention(agentId: id, status: "error") { $0["lastJobStatus"] = jobStatus }
+    }
 
     func admit(agent: [String: Any], text: String, id: String, clientMessageId: String? = nil, delivery: GuguIOSInboxDelivery? = nil,
                completion: @escaping (Result<Void, Error>) -> Void) {
@@ -507,7 +510,7 @@ final class GuguIOSTaskScheduler {
                 else { running = nil; try store.update("inputs", id: id) { $0["status"] = result["status"] ?? "interrupted" }; queue.async { self.drain() } }
             } catch {
                 running = nil; try store.update("inputs", id: id) { $0["status"] = "failed"; $0["error"] = (error as? GuguHostFailure)?.message ?? "Native task failed to start" }
-                try updateActiveAgent(agentId) { $0["status"] = "error" }; queue.async { self.drain() }
+                try fail(agentId, jobStatus: "failed"); queue.async { self.drain() }
             }
             report(agentId)
             changed()
@@ -528,7 +531,8 @@ final class GuguIOSTaskScheduler {
                 do {
                     if try pending || store.record("inputs", id: context.jobId)?["status"] as? String == "needs_user" {
                         try store.update("inputs", id: context.jobId) { $0["status"] = pending ? "needs_user" : "running" }
-                        try updateActiveAgent(context.agentUserId) { $0["status"] = pending ? "needs_user" : "working" }
+                        if pending { try store.enterAttention(agentId: context.agentUserId, status: "needs_user") }
+                        else { try updateActiveAgent(context.agentUserId) { $0["status"] = "working" } }
                         report(context.agentUserId)
                     }
                 } catch { cleanupError = error }
@@ -540,7 +544,8 @@ final class GuguIOSTaskScheduler {
         do {
             let job = try lifecycle.journal(binding: binding).job(id), status = job["status"] as? String ?? "failed"
             try store.update("inputs", id: id) { $0["status"] = status }
-            try updateActiveAgent(context.agentUserId) { $0["status"] = status == "done" || status == "cancelled" ? "idle" : "error"; $0["lastJobStatus"] = status }
+            if status == "done" || status == "cancelled" { try updateActiveAgent(context.agentUserId) { $0["status"] = "idle"; $0["lastJobStatus"] = status } }
+            else { try fail(context.agentUserId, jobStatus: status) }
             report(context.agentUserId)
             guard let model = models[context.sessionId] else { throw Self.failure("invalid_journal", "Task model custody is missing") }
             model.finishTurn(jobId: id) { result in self.queue.async {
@@ -556,7 +561,7 @@ final class GuguIOSTaskScheduler {
                         let code = reply["code"] as? String ?? "delivery_failed"
                         try self.store.update("inputs", id: id) { $0["replyStatus"] = delivered ? "settled" : ["delivery_uncertain", "cloud_transport_uncertain"].contains(code) ? "uncertain" : "failed"; if !delivered { $0["replyError"] = code } }
                         if !delivered {
-                            try self.updateActiveAgent(context.agentUserId) { $0["status"] = "error"; $0["lastJobStatus"] = "delivery_failed" }
+                            try self.fail(context.agentUserId, jobStatus: "delivery_failed")
                             self.report(context.agentUserId)
                         }
                     } catch { self.cleanupError = error }
