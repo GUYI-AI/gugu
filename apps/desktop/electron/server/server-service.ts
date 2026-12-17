@@ -21,6 +21,7 @@ import { homeLockHolder, readPendingVerify, writePendingVerify } from './server-
 import { createServerUpdateStateWriter } from './server-update-state'
 import { installationServerNames } from './server-installation'
 import { EXIT_RESTART, EXIT_CONFIG, EXIT_SIGNED_OUT } from './server-exit'
+import { launcherFact } from '../launcher-facts'
 
 /** 这一份 server 的通道名字(server-names.ts):正式版 `gugu-server.service`,Beta `gugu-server-beta.service`,其余同理。 */
 const names = (home = process.env.GUGU_SERVER_HOME ?? '') => installationServerNames(home)
@@ -464,8 +465,8 @@ const CONFIRM_POLL_MS = 500
 
 type InstallServiceDeps = {
   mode: ServiceMode
-  /** 这次要跑起来的版本(= 执行这条命令的这一份);开发构建为 null,不比版本。 */
-  targetVersion: string | null
+  /** 这次要跑起来的版本(= 执行这条命令的这一份,launcherFact)。 */
+  targetVersion: string
   running: () => RunningServer | null
   /** 受控云电脑:已登录账号的实际进程是否都在目标包上。 */
   accountsMatchPackage?: (version: string) => boolean
@@ -500,7 +501,7 @@ export async function installServiceWith(out: Out, deps: InstallServiceDeps): Pr
   const { mode, targetVersion } = deps
   const deadline = deps.now() + CONFIRM_TIMEOUT_MS
   const before = deps.running()
-  const accountsReady = (running: RunningServer): boolean => !running.managedCloud || !targetVersion || deps.accountsMatchPackage?.(targetVersion) === true
+  const accountsReady = (running: RunningServer): boolean => !running.managedCloud || deps.accountsMatchPackage?.(targetVersion) === true
   const alreadyRunning = matchesServiceTarget(before, targetVersion, mode)
   if (before && alreadyRunning && accountsReady(before)) {
     out(`${serviceVersionLabel(targetVersion)} 已在运行(进程 ${before.pid})。`)
@@ -524,9 +525,9 @@ export async function installServiceWith(out: Out, deps: InstallServiceDeps): Pr
   return confirmInstalled()
 
   function prepareReplacement(before: RunningServer): void {
-    out(`正在把 ${serviceVersionLabel(before.version)}(进程 ${before.pid})换成 ${targetVersion ?? '这一版'}。`)
+    out(`正在把 ${serviceVersionLabel(before.version)}(进程 ${before.pid})换成 ${targetVersion}。`)
     if (deps.isBusy()) out('⚠ 有 agent 正在运行,正在进行的回复会被中断。')
-    if (targetVersion && before.version && before.version !== targetVersion && mode !== 'systemdUnreachable') {
+    if (before.version && before.version !== targetVersion && mode !== 'systemdUnreachable') {
       deps.beforeReplace?.(before)
     }
   }
@@ -536,7 +537,7 @@ export async function installServiceWith(out: Out, deps: InstallServiceDeps): Pr
     for (;;) {
       now = deps.running()
       const replaced = alreadyRunning || !before || now?.pid !== before.pid
-      if (now && replaced && (!targetVersion || !now.version || now.version === targetVersion) && accountsReady(now)) {
+      if (now && replaced && (!now.version || now.version === targetVersion) && accountsReady(now)) {
         out(`${serviceVersionLabel(now.version ?? targetVersion)} 已在运行(进程 ${now.pid})。`)
         return true
       }
@@ -564,8 +565,8 @@ function serviceVersionLabel(version: string | null): string {
   return version ? `咕咕 server ${version}` : '咕咕 server'
 }
 
-function matchesServiceTarget(before: RunningServer | null, targetVersion: string | null, mode: ServiceMode): boolean {
-  return !!(before && targetVersion && before.version === targetVersion &&
+function matchesServiceTarget(before: RunningServer | null, targetVersion: string, mode: ServiceMode): boolean {
+  return !!(before && before.version === targetVersion &&
     (before.supervisedBy === 'unknown' || before.supervisedBy === expectedSupervisor(mode)))
 }
 
@@ -619,7 +620,7 @@ function registerServiceForMode(
 
 export async function installService(out: Out): Promise<boolean> {
   if (process.platform === 'win32') {
-    const target = process.env.GUGU_TASK_HOST_VERSION
+    const target = launcherFact('GUGU_TASK_HOST_VERSION')
     const before = readRunningServer()
     if (before && (before.supervisedBy !== 'windows-task' || before.version !== target)) {
       throw new Error('Stop the running server before installing the Windows task')
@@ -651,7 +652,7 @@ export async function installService(out: Out): Promise<boolean> {
   })
   return installServiceWith(out, {
     mode,
-    targetVersion: process.env.GUGU_TASK_HOST_VERSION ?? null,
+    targetVersion: launcherFact('GUGU_TASK_HOST_VERSION'),
     running: readRunningServer,
     accountsMatchPackage: (version) => { const account = readServerAccount(); return !account?.signedIn || readAccountRuntime(account.dataDir).version === version },
     isAlive: isProcessAlive,
@@ -668,7 +669,7 @@ export async function installService(out: Out): Promise<boolean> {
       try { process.kill(pid, 'SIGUSR2') }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error }
     },
-    beforeReplace: (before) => guardReplacement(home, before, process.env.GUGU_TASK_HOST_VERSION ?? null),
+    beforeReplace: (before) => guardReplacement(home, before, launcherFact('GUGU_TASK_HOST_VERSION')),
     registerSystemd: (o) => registerSystemd(o, executable, home),
     registerLaunchd: (o) => registerLaunchd(o, executable, home),
     registerCron: () => registerCron(executable, home),
@@ -684,8 +685,8 @@ export async function installService(out: Out): Promise<boolean> {
 }
 
 /** Service replacement uses the same launch-count verification as automatic updates. */
-export function guardReplacement(home: string, before: RunningServer, target: string | null): void {
-  if (!before.version || !target) return
+export function guardReplacement(home: string, before: RunningServer, target: string): void {
+  if (!before.version) return
   const pending = readPendingVerify(home)
   if (pending?.to === target) {
     assertPackageEnvironment(home, path.join(home, 'versions', pending.from))

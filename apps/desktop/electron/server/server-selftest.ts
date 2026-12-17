@@ -20,6 +20,7 @@ import { spawnOwnedChild } from '@gugu/session-core/exec'
 import { signalProcessDescendantsSync } from '@gugu/session-core/acp/node'
 import { packageCommand } from './server-account-versions'
 import { readAccountActivity } from './server-layout'
+import { launcherFact } from '../launcher-facts'
 
 /** Same cold-account smoke as ci-linux-packages.sh, through the target's actual entry. */
 export async function checkAccountBoot(binary: string): Promise<void> {
@@ -110,7 +111,7 @@ async function runChecks(checks: readonly SelftestCheck[]): Promise<SelftestResu
   return results
 }
 
-function defaultChecks(appPath: string | undefined): SelftestCheck[] {
+function defaultChecks(appPath: string): SelftestCheck[] {
   const checks: SelftestCheck[] = [
     {
       name: 'better-sqlite3',
@@ -127,15 +128,15 @@ function defaultChecks(appPath: string | undefined): SelftestCheck[] {
     { name: 'node-pty', run: async () => void (await import('node-pty')) },
     { name: '@parcel/watcher', run: async () => void (await import('@parcel/watcher')) },
   ]
-  const tmux = appPath ? process.platform === 'win32' ? path.join(appPath, 'psmux-bundle', 'tmux.exe') : path.join(appPath, 'tmux-bundle', 'tmux') : null
-  if (tmux && fs.existsSync(tmux)) {
+  const tmux = process.platform === 'win32' ? path.join(appPath, 'psmux-bundle', 'tmux.exe') : path.join(appPath, 'tmux-bundle', 'tmux')
+  if (fs.existsSync(tmux)) {
     checks.push({ name: 'tmux', run: () => void execFileSync(tmux, ['-V'], { stdio: 'ignore', timeout: 10_000 }) })
   }
   return checks
 }
 
 export async function runSelftest(write: (line: string) => void): Promise<number> {
-  const results = await runChecks(defaultChecks(process.env.GUGU_TASK_HOST_APP_PATH))
+  const results = await runChecks(defaultChecks(launcherFact('GUGU_TASK_HOST_APP_PATH')))
   for (const result of results) write(`${result.ok ? 'ok  ' : 'FAIL'} ${result.name}${result.error ? `: ${result.error}` : ''}`)
   return results.every((result) => result.ok) ? 0 : 1
 }

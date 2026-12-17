@@ -13,6 +13,7 @@ import path from 'node:path'
 import { readSharedUserDataPointer } from '../../foundation/shared-user-data'
 import { isAccountSessionDir } from '../../../shared/session-layout'
 import { deviceKind } from '../../../shared/device-kind'
+import { launcherFact } from '../../launcher-facts'
 
 let cachedUserData: string | null = null
 /** 上一次解析走的是哪条分支 —— 供启动时打一行,「为什么还是两份数据」才查得出来。 */
@@ -68,13 +69,6 @@ type AppMetric = {
   type: string
   cpu: { percentCPUUsage: number; idleWakeupsPerSecond: number }
   memory: { workingSetSize: number; peakWorkingSetSize: number }
-}
-
-/** What only the launcher knows: where the app's files are, which version it is, whether it is a packaged desktop. */
-function launcherFact(name: 'GUGU_TASK_HOST_APP_PATH' | 'GUGU_TASK_HOST_VERSION' | 'GUGU_TASK_HOST_PACKAGED'): string {
-  const value = process.env[name]
-  if (!value) throw new Error(`${name} is not set: whoever starts a headless host must say it`)
-  return value
 }
 
 class HeadlessApp extends EventEmitter {
