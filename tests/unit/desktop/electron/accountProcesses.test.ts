@@ -65,7 +65,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     process.on('exit', () => { if (fs.readFileSync(lockFile(), 'utf8') === String(process.pid)) fs.rmSync(lockFile()) })
     fs.appendFileSync(path.join(input.directory, 'starts.log'), process.pid + '\\n')
     fs.writeFileSync(path.join(input.directory, 'first-line.json'), line)
-    fs.writeFileSync(path.join(input.directory, 'launch.json'), JSON.stringify({ argv: process.argv.slice(2), runAsNode: process.env.ELECTRON_RUN_AS_NODE, home: process.env.GUGU_SERVER_HOME }))
+    fs.writeFileSync(path.join(input.directory, 'launch.json'), JSON.stringify({ argv: process.argv.slice(2), runAsNode: process.env.ELECTRON_RUN_AS_NODE, home: process.env.GUGU_SERVER_HOME, app: [process.env.GUGU_TASK_HOST_APP_PATH, process.env.GUGU_TASK_HOST_VERSION, process.env.GUGU_TASK_HOST_PACKAGED] }))
     if (fs.existsSync(session())) return serve()
     waitingGrant = true
     return fs.writeSync(3, JSON.stringify({ event: 'needs-grant' }) + '\\n')
@@ -106,6 +106,7 @@ beforeEach(() => {
     userData: path.join(root, 'userData'),
     distDir: dist,
     execPath: process.execPath,
+    app: { path: '/opt/Gugu/resources/app.asar', version: '9.8.7', packaged: true },
     seal: { available: () => true, encrypt: (plain) => Buffer.from(`sealed:${plain}`), decrypt: (sealed) => sealed.toString().replace(/^sealed:/, '') },
     log: { info: () => undefined, error: () => undefined },
     makeDirectory: (id) => { made.push([id, existsSync(path.join(root, 'userData', 'accounts', id))]) },
@@ -138,7 +139,7 @@ describe('account processes', () => {
     expect(Buffer.from(line.key, 'base64')).toHaveLength(32)
     expect(readFileSync(path.join(deps.userData, 'account-keys', `${A}.enc`), 'utf8')).toBe(`sealed:${line.key}`)
     const launch = JSON.parse(readFileSync(path.join(dir(A), 'launch.json'), 'utf8'))
-    expect(launch).toMatchObject({ argv: ['desktop-account'], runAsNode: '1', home: path.join(deps.userData, 'account-processes') })
+    expect(launch).toMatchObject({ argv: ['desktop-account'], runAsNode: '1', home: path.join(deps.userData, 'account-processes'), app: ['/opt/Gugu/resources/app.asar', '9.8.7', '1'] })
   })
 
   it('reuses a running process, and restarts a stopped one with the same key and no new grant', async () => {
@@ -418,7 +419,7 @@ describe('account processes', () => {
     `)
     const { spawnSync } = await import('node:child_process')
     const ran = spawnSync(path.resolve('node_modules/.bin/tsx'), ['--tsconfig', path.resolve('tsconfig.json'), parent], {
-      env: { ...process.env, ...deps.env, PARENT_DEPS: JSON.stringify({ userData: deps.userData, distDir: deps.distDir, execPath: deps.execPath }) },
+      env: { ...process.env, ...deps.env, PARENT_DEPS: JSON.stringify({ userData: deps.userData, distDir: deps.distDir, execPath: deps.execPath, app: deps.app }) },
       encoding: 'utf8', timeout: 30_000,
     })
     expect(ran.status, ran.stderr).toBe(0)

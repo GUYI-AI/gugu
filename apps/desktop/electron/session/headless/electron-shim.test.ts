@@ -31,6 +31,36 @@ describe('headless electron shim: app logs path', () => {
   })
 })
 
+// The shim does not guess where the app is: a cwd guess sent an account process's agent installs to a directory
+// without the bundled resources. The launcher says the app path, version and whether it is a packaged desktop.
+describe('headless electron shim: launcher facts', () => {
+  afterEach(() => { vi.unstubAllEnvs() })
+
+  it('refuses to answer what the launcher did not say', async () => {
+    vi.stubEnv('GUGU_TASK_HOST_APP_PATH', '')
+    vi.stubEnv('GUGU_TASK_HOST_VERSION', '')
+    vi.stubEnv('GUGU_TASK_HOST_PACKAGED', '')
+    const { app } = await import('./electron-shim')
+    expect(() => app.getAppPath()).toThrow('GUGU_TASK_HOST_APP_PATH is not set')
+    expect(() => app.getVersion()).toThrow('GUGU_TASK_HOST_VERSION is not set')
+    expect(() => app.isPackaged).toThrow('GUGU_TASK_HOST_PACKAGED is not set')
+    vi.stubEnv('GUGU_TASK_HOST_PACKAGED', 'yes')
+    expect(() => app.isPackaged).toThrow('must be 0 or 1')
+  })
+
+  it('answers with what the launcher said', async () => {
+    vi.stubEnv('GUGU_TASK_HOST_APP_PATH', '/opt/Gugu/resources/app.asar')
+    vi.stubEnv('GUGU_TASK_HOST_VERSION', '9.8.7')
+    vi.stubEnv('GUGU_TASK_HOST_PACKAGED', '1')
+    const { app } = await import('./electron-shim')
+    expect(app.getAppPath()).toBe('/opt/Gugu/resources/app.asar')
+    expect(app.getVersion()).toBe('9.8.7')
+    expect(app.isPackaged).toBe(true)
+    vi.stubEnv('GUGU_TASK_HOST_PACKAGED', '0')
+    expect(app.isPackaged).toBe(false)
+  })
+})
+
 // No image decoder headless: every image is empty and encodes to nothing, so no caller takes the input bytes for its own
 // encoding (an upload's preview, a shrunk image, a dropped HEIC saved as .png).
 describe('headless electron shim: nativeImage', () => {
