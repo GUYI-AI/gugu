@@ -57,7 +57,7 @@ const copyPath = () => translateSessionMessage('session.copyPath');
 
 it.each([
   ['a task on another computer', { ...workspace, local: false }, { kind: 'file' as const, path: 'notes.md' }, '/Users/me/project/notes.md'],
-  ['a file outside home and the working copy', workspace, { kind: 'file' as const, path: '/tmp/outside.md' }, '/tmp/outside.md'],
+  ['a file outside home and the working copy', workspace, { kind: 'file' as const, path: '/opt/outside.md' }, '/opt/outside.md'],
 ])('%s: the button is Copy path itself and copies on click, no menu', async (_case, place, output, copied) => {
   mocks.place = place;
   expect(menu!.commands.outputOpenMode!(output)).toEqual({ label: copyPath(), menu: false });

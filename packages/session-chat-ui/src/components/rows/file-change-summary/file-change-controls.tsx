@@ -52,7 +52,8 @@ export function OutputRowEnd(props: { output: OpenedOutput; itemId: string; name
           data-slot="file-change-mode"
           class={mode().menu ? modeButton : `${modeButton} ${actionButton}`}
           aria-haspopup={mode().menu ? 'menu' : undefined}
-          aria-label={mode().menu ? translate('transcript.outputOpenWith', { name: props.name }) : undefined}
+          // Several rows each have one: the name says which file it acts on.
+          aria-label={mode().menu ? translate('transcript.outputOpenWith', { name: props.name }) : translate('transcript.outputActionOf', { action: mode().label, name: props.name })}
           onClick={(event) => {
             // 只弹菜单(或做那唯一一项),❌ 再冒泡成「点整行」按默认方式打开。
             event.stopPropagation();

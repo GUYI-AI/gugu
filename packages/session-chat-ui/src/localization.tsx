@@ -96,6 +96,7 @@ const fallbackMessages = {
   'transcript.outputWebsite': 'Website',
   'transcript.outputOpenLabel': 'Open {name}',
   'transcript.outputOpenWith': 'Ways to open {name}',
+  'transcript.outputActionOf': '{action}: {name}',
   'transcript.read': 'Read',
   'transcript.edited': 'Edited',
   'transcript.editedFiles': 'Edited {count} files',
