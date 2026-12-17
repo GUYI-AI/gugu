@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+/**
+ * What the page subscribed on another machine belongs to that machine, not to one client of it. A machine the desktop
+ * forgot and took back (`remote-hosts-store` forget → `closeMachineClient`, then a new client) answers on the new client;
+ * the session-life mirror (`session-life-views`) must hear that machine's pushes and its reconnect there.
+ *
+ * Before: `onMachineEvent` and `onMachineReconnected` bound to the client of the moment they subscribed, and the mirror
+ * subscribes once per machine for the page's life. After the client was replaced no push and no reconnect reached the
+ * mirror again: a start's failure never arrived, the session kept its last starting view, and a retry started it on the
+ * host with nothing changing on screen.
+ *
+ * Can it judge false: bind `machineEventOn` / `subscribeMachineLink` to the client again (the old code) and both go red.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import type { LifeView } from '@shared/core/sessions/session-life';
+
+const MACHINE = 'device-client-replaced';
+
+type FakeClient = {
+  state: string;
+  closed: boolean;
+  events: Map<string, Set<(data: unknown) => void>>;
+  stateListeners: Set<(state: string) => void>;
+  setState(state: string): void;
+  emit(channelPart: string, data: unknown): void;
+};
+const fake = vi.hoisted(() => ({
+  /** The host's current views, as its `sessions.lifeView` answers. */
+  views: new Map<string, unknown>(),
+  clients: [] as FakeClient[],
+}));
+
+vi.mock('@shared/remote-hosts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@shared/remote-hosts')>()),
+  remoteHostReachable: () => true,
+  findRemoteHostsBridge: () => ({
+    openSessionHost: () => Object.assign(() => new Promise(() => {}), { watchPeerRestart: undefined }),
+    listDevices: () => [{ id: MACHINE, label: MACHINE, isOnline: true }],
+    subscribeDevices: () => () => {},
+  }),
+}));
+vi.mock('@shared/lib/ipc/session-host-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@shared/lib/ipc/session-host-client')>()),
+  createSessionHostClient: () => {
+    const client: FakeClient = {
+      state: 'connecting', closed: false, events: new Map(), stateListeners: new Set(),
+      setState(state) { client.state = state; for (const cb of [...client.stateListeners]) cb(state); },
+      emit(channelPart, data) {
+        if (client.closed) return;
+        for (const [channel, set] of client.events) if (channel.includes(channelPart)) for (const cb of [...set]) cb(data);
+      },
+    };
+    fake.clients.push(client);
+    return {
+      api: {
+        invoke: async (channel: string, ...args: unknown[]) => {
+          if (client.closed) throw new Error('client closed');
+          if (channel.endsWith('lifeView')) return fake.views.get(args[0] as string);
+          return undefined;
+        },
+        eventSend: () => {},
+        eventOn: (channel: string, cb: (data: unknown) => void) => {
+          const set = client.events.get(channel) ?? client.events.set(channel, new Set()).get(channel)!;
+          set.add(cb);
+          return () => set.delete(cb);
+        },
+        getPathForFile: () => '',
+        requestWirePort: async () => {},
+      },
+      state: () => client.state,
+      onStateChange: (cb: (state: string) => void) => { client.stateListeners.add(cb); return () => client.stateListeners.delete(cb); },
+      hello: () => null,
+      connect: async () => {},
+      reconnectNow: () => {},
+      close: () => { client.closed = true; client.setState('closed'); },
+      openWireTransport: async () => { throw new Error('no wire here'); },
+    };
+  },
+}));
+vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: () => {} }));
+
+vi.stubGlobal('electronAPI', { invoke: async () => undefined, eventSend: () => {}, eventOn: () => () => {}, getPathForFile: () => '' });
+const { machineRegistry } = await import('@renderer/lib/machine-routing');
+const { closeMachineClient, machineClient } = await import('@renderer/lib/machine-clients');
+const { sessionLifeView } = await import('./session-life-views');
+
+function view(sessionId: string, version: number, kind: LifeView['kind']): LifeView {
+  return { sessionId, version, kind, pending: { count: 0, items: [] }, hold: null, failure: null } as unknown as LifeView;
+}
+const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
+
+/** The desktop forgets the machine and takes it back: the old client closes, a new one opens. */
+function replaceClient(): FakeClient {
+  closeMachineClient(MACHINE);
+  machineClient(MACHINE);
+  const client = fake.clients.at(-1)!;
+  client.setState('open');
+  return client;
+}
+
+describe('a machine client replaced under the session-life mirror', () => {
+  it('reads the view again on the new client instead of keeping the closed one', async () => {
+    const id = '0e5a7c1d-0000-4000-8000-000000000001';
+    machineRegistry.propose(MACHINE, [id]);
+    machineClient(MACHINE);
+    fake.clients.at(-1)!.setState('open');
+    fake.views.set(id, view(id, 7, 'starting'));
+    sessionLifeView(id);
+    await flush();
+    expect(sessionLifeView(id)?.kind).toBe('starting');
+    // The host failed that start and restarted meanwhile (its versions count from 1 again).
+    fake.views.set(id, view(id, 1, 'failed'));
+    replaceClient();
+    sessionLifeView(id);
+    await flush();
+    expect(sessionLifeView(id)?.kind).toBe('failed');
+  });
+
+  it('takes the pushes of the new client', async () => {
+    const id = '0e5a7c1d-0000-4000-8000-000000000002';
+    machineRegistry.propose(MACHINE, [id]);
+    fake.views.set(id, view(id, 1, 'dormant'));
+    sessionLifeView(id);
+    await flush();
+    expect(sessionLifeView(id)?.kind).toBe('dormant');
+    const client = replaceClient();
+    sessionLifeView(id);
+    await flush();
+    fake.views.set(id, view(id, 3, 'failed'));
+    client.emit('life-view', view(id, 3, 'failed'));
+    expect(sessionLifeView(id)?.kind).toBe('failed');
+  });
+});

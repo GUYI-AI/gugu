@@ -129,6 +129,7 @@ it('shows the session host’s Codex subscription when the viewing computer has 
   } : []);
   const client = vi.spyOn(clients, 'machineClient').mockImplementation(machine => machine === host
     ? { api: { invoke, eventOn: () => () => {} } } as unknown as ReturnType<typeof clients.machineClient> : null);
+  const events = vi.spyOn(clients, 'machineEventOn').mockImplementation(machine => machine === host ? () => {} : null);
   machineRegistry.register(host, ['auth-hint-own', 'auth-hint-project']);
   try {
     await checkComposer('codex', async () => {
@@ -138,6 +139,7 @@ it('shows the session host’s Codex subscription when the viewing computer has 
     });
   } finally {
     client.mockRestore();
+    events.mockRestore();
     machineRegistry.forgetMachine(host);
   }
 });

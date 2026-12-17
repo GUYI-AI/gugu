@@ -23,7 +23,6 @@ type Entry = {
   client: SessionHostClient;
   tooOld: boolean;
   versionMatchOwner: symbol | null;
-  listeners: Set<() => void>;
 };
 
 /**
@@ -37,8 +36,17 @@ const MACHINE_LINK_HEARTBEAT_MS = 5_000;
 const entries = new Map<string, Entry>();
 const createdListeners = new Set<(deviceId: string) => void>();
 
-function notify(entry: Entry): void {
-  for (const listener of [...entry.listeners]) listener();
+/**
+ * @@@machine-subscriptions - what is subscribed on a machine belongs to the machine, not to one client of it. A machine the
+ * desktop forgot and took back (`closeMachineClient`, then a new client) answers on the new client: its link listeners and
+ * its event subscriptions move to it, and the new client opening is a reconnect to them (`onMachineReconnected`).
+ */
+const linkListeners = new Map<string, Set<() => void>>();
+type EventSubscription = { channel: string; cb: (data: unknown) => void; off: (() => void) | null };
+const eventSubscriptions = new Map<string, Set<EventSubscription>>();
+
+function notify(deviceId: string): void {
+  for (const listener of [...(linkListeners.get(deviceId) ?? [])]) listener();
 }
 
 /** 那台机器的客户端(懒建;桥还没装 = 拿不到,调用方按「连不上」处理)。 */
@@ -60,7 +68,6 @@ export function machineClient(deviceId: string): SessionHostClient | null {
   const entry: Entry = {
     tooOld: false,
     versionMatchOwner: null,
-    listeners: new Set(),
     client: createSessionHostClient(openWhenReachable, {
       isReachable: () => {
         const device = bridge.listDevices().find((d) => d.id === deviceId);
@@ -89,7 +96,7 @@ export function machineClient(deviceId: string): SessionHostClient | null {
         const tooOld = (error as { code?: unknown } | null)?.code === 'server_outdated';
         if (tooOld !== entry.tooOld) {
           entry.tooOld = tooOld;
-          notify(entry);
+          notify(deviceId);
         }
       },
     }),
@@ -99,11 +106,30 @@ export function machineClient(deviceId: string): SessionHostClient | null {
     entry.versionMatchOwner = null;
     const hello = entry.client.hello();
     if (entry.client.state() === 'open') entry.tooOld = !!hello && hello.protocol < HOST_WS_PROTOCOL_VERSION;
-    notify(entry);
+    notify(deviceId);
   });
   entries.set(deviceId, entry);
+  for (const subscription of eventSubscriptions.get(deviceId) ?? []) subscription.off = entry.client.api.eventOn(subscription.channel, subscription.cb);
   for (const listener of [...createdListeners]) listener(deviceId);
   return entry.client;
+}
+
+/**
+ * Subscribe to an event of that machine, on its client of the moment and on every later one (@@@machine-subscriptions);
+ * null while that machine has no bridge (it cannot be reached).
+ */
+export function machineEventOn(deviceId: string, channel: string, cb: (data: unknown) => void): (() => void) | null {
+  const client = machineClient(deviceId);
+  if (!client) return null;
+  const subscription: EventSubscription = { channel, cb, off: client.api.eventOn(channel, cb) };
+  const subscriptions = eventSubscriptions.get(deviceId) ?? eventSubscriptions.set(deviceId, new Set()).get(deviceId)!;
+  subscriptions.add(subscription);
+  return () => {
+    subscription.off?.();
+    subscription.off = null;
+    subscriptions.delete(subscription);
+    if (!subscriptions.size && eventSubscriptions.get(deviceId) === subscriptions) eventSubscriptions.delete(deviceId);
+  };
 }
 
 /**
@@ -150,7 +176,7 @@ export function reportMachineOutdated(deviceId: string): void {
   const owner = Symbol('version-match');
   entry.versionMatchOwner = owner;
   entry.tooOld = true;
-  notify(entry);
+  notify(deviceId);
   // 换版请求失败(没有桥 / 匹配说「不是旧版」/ 请求被拒)时必须把锁放掉:连接稳着的时候
   // `onMachineReconnected` 永远不来,锁死 = 这条路径再也不问、界面也不恢复(评审 P2)。
   // 放掉之后沿用既有的失败-重试节奏:下一次真实失败会再走一遍这里。
@@ -159,7 +185,7 @@ export function reportMachineOutdated(deviceId: string): void {
     entry.versionMatchOwner = null;
     if (entry.tooOld) {
       entry.tooOld = false;
-      notify(entry);
+      notify(deviceId);
     }
   };
   const match = findRemoteHostsBridge()?.matchServerVersion;
@@ -183,10 +209,18 @@ export function machineLinkHandingOff(deviceId: string): boolean {
 
 export function subscribeMachineLink(deviceId: string, listener: () => void): () => void {
   machineClient(deviceId);
-  const entry = entries.get(deviceId);
-  if (!entry) return () => undefined;
-  entry.listeners.add(listener);
-  return () => entry.listeners.delete(listener);
+  const listeners = linkListeners.get(deviceId) ?? linkListeners.set(deviceId, new Set()).get(deviceId)!;
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size && linkListeners.get(deviceId) === listeners) linkListeners.delete(deviceId);
+  };
+}
+
+/** That machine's link across its clients (@@@machine-subscriptions): its current client's state, closed with none. */
+export function machineLink(deviceId: string): { state(): SessionHostConnectionState; onStateChange(cb: (state: SessionHostConnectionState) => void): () => void } {
+  const state = () => entries.get(deviceId)?.client.state() ?? 'closed';
+  return { state, onStateChange: (cb) => subscribeMachineLink(deviceId, () => cb(state())) };
 }
 
 /**
@@ -215,8 +249,12 @@ export function closeMachineClient(deviceId: string): void {
   const entry = entries.get(deviceId);
   if (!entry) return;
   entries.delete(deviceId);
+  for (const subscription of eventSubscriptions.get(deviceId) ?? []) {
+    subscription.off?.();
+    subscription.off = null;
+  }
   entry.client.close();
-  notify(entry);
+  notify(deviceId);
 }
 
 /**
@@ -224,10 +262,15 @@ export function closeMachineClient(deviceId: string): void {
  * 进出的消息过一遍机器边界的换名(与 rpc 同一个,见 machine-routing.ts 末尾)。
  */
 export function machineWireTransport(deviceId: string, channel: string): WireTransport {
-  const host = machineClient(deviceId);
-  if (!host) throw new Error(`[machine] cannot reach the task page host of ${deviceId.slice(0, 8)}`);
+  const reach = () => {
+    const host = machineClient(deviceId);
+    if (!host) throw new Error(`[machine] cannot reach the task page host of ${deviceId.slice(0, 8)}`);
+    return host;
+  };
+  reach();
   const codec = machineCodec(deviceId);
-  const inner = reconnectingTransport(() => host.openWireTransport(channel));
+  // Each opening on that machine's client of the moment (@@@machine-subscriptions), not the one this transport began on.
+  const inner = reconnectingTransport(() => reach().openWireTransport(channel));
   return {
     post: (message) => inner.post(codec.outbound(message)),
     onMessage: (cb) =>

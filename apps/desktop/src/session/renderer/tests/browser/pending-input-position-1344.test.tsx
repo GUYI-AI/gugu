@@ -37,6 +37,7 @@ import '@/i18n/registerMessagingCatalog';
 const hostRpc = vi.hoisted(() => ({ invoke: vi.fn(), eventOn: vi.fn(), toast: vi.fn() }));
 vi.mock('@renderer/lib/machine-clients', () => ({
   machineClient: () => ({ api: { invoke: hostRpc.invoke, eventOn: hostRpc.eventOn, eventSend() {} } }),
+  machineEventOn: (_machine: string, channel: string, cb: (data: unknown) => void) => hostRpc.eventOn(channel, cb),
   machineLinkState: () => 'open', machineLinkHandingOff: () => false,
   reportMachineOutdated: () => {},
   onMachineReconnected: () => () => {}, subscribeMachineLink: () => () => {},
