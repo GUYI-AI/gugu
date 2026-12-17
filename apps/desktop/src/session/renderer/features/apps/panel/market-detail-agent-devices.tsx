@@ -9,7 +9,7 @@ import { LOCAL_IMPORT_DEVICE } from '@renderer/features/session-import/import-so
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { managementAgent } from '@renderer/lib/stores/agent-replicas';
 import { agentVersion } from '@renderer/features/settings/agents-page/AgentSourceList';
-import { marketAgentInstallPlan } from './market-agent-install-plan';
+import { marketAgentHasUpdate } from './market-agent-install-plan';
 
 export function agentDetailHost(deviceId: string) {
   const device = remoteHostsStore.device(deviceId);
@@ -29,10 +29,9 @@ function AgentDeviceVersion({ agentId, device }: { agentId: string; device: Mach
   if (!agent?.reading) return translate(reading.state === 'unknown' && (device.isLocal || device.isOnline)
     ? 'agentsPage.checking' : 'agentsPage.sourceVersionUnknown');
   if (agent.reading === 'not-detected') return translate('agentsPage.notInstalled');
-  const update = agent.updateAvailable || !!marketAgentInstallPlan(agent);
   return <>
     {agentVersion(agent.version) ?? translate('agentsPage.sourceVersionUnknown')}
-    {update && <span role="img" aria-label={translate('agentsPage.updateAvailable')} className="ml-2 inline-block size-1.5 rounded-full bg-foreground" />}
+    {marketAgentHasUpdate(agent) && <span role="img" aria-label={translate('agentsPage.updateAvailable')} className="ml-2 inline-block size-1.5 rounded-full bg-foreground" />}
   </>;
 }
 
