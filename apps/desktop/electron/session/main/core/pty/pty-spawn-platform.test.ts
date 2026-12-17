@@ -137,7 +137,8 @@ describe('Windows bare command lookup', () => {
   it('never runs a same-named program from the project folder or a relative PATH entry', () => {
     const planted = new Set(['C:\\repo\\codex.CMD', 'C:\\repo\\bin\\codex.EXE', 'bin\\codex.EXE']);
     expect(lookup((candidate) => planted.has(candidate) || candidate === INSTALLED)).toBe(INSTALLED);
-    expect(lookup((candidate) => planted.has(candidate))).toBe('codex');
+    // Not on PATH: cmd.exe would look in the project folder first, so the start fails instead.
+    expect(() => lookup((candidate) => planted.has(candidate))).toThrow('codex was not found on PATH');
   });
 });
 

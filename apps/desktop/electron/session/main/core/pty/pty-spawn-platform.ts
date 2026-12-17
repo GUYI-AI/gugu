@@ -341,6 +341,11 @@ function resolveWindowsSpawn(
         warnings,
       });
     }
+    // @@@bare-name-not-on-path — cmd.exe looks in the current (project) folder before PATH, so handing it a bare
+    // name PATH did not resolve would run a same-named program planted in the project. Fail loudly instead.
+    if (!hasWindowsPathSeparator(command) && !path.win32.isAbsolute(command)) {
+      throw new Error(`${command} was not found on PATH`);
+    }
     // ⚠️ 无扩展名的路径 CreateProcess 起不来,只能包 cmd.exe,所以这一支仍在自己拼命令行 ——
     // 也就仍然带着上面 `.cmd` 那一支刚摘掉的那个毛病:**带双引号的参数会被送坏**。
     // 没有一起改,是因为两种拼法各坏一种(实测:拼好的坏引号、不拼的坏带空格的路径),
