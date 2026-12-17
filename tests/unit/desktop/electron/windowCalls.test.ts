@@ -15,6 +15,8 @@ import { registerSshLinkIpc } from '../../../../apps/desktop/electron/server/ssh
 import { encodeJsonFrame, FRAME, FrameDecoder } from '../../../../apps/desktop/electron/foundation/server/attach-protocol'
 
 const DEVICE = 'account-device'
+// vitest.config.ts runs with no test timeout: a call that is never answered must fail its own case, not hang the job.
+const TIMEOUT = 5000
 const cleanups: (() => void)[] = []
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) cleanup()
@@ -36,14 +38,14 @@ async function accountProcess() {
   return { socketPath, dropLinks: () => { for (const socket of sockets) socket.destroy() } }
 }
 
-function windowOf(socketPath: string, answerWindowCall?: (method: string, params: unknown) => Promise<unknown>) {
+function windowOf(socketPath: string, answerWindowCall?: (method: string, params: unknown) => Promise<unknown>, isLocal = () => true) {
   const forwarded: unknown[] = []
   const links = registerSshLinkIpc({
     ipcMain: { handle: () => undefined } as never,
     getWindow: () => ({ isDestroyed: () => false, webContents: { send: (_channel: string, payload: unknown) => forwarded.push(payload) } }) as never,
     store: { list: () => [], onChange: () => () => undefined } as never,
     currentUserId: async () => 'owner',
-    localAccountSocket: (deviceId) => (deviceId === DEVICE ? socketPath : null),
+    localAccountSocket: (deviceId) => (deviceId === DEVICE && isLocal() ? socketPath : null),
     ...(answerWindowCall ? { answerWindowCall } : {}),
   })
   cleanups.push(() => links.closeAll())
@@ -64,14 +66,14 @@ describe('the account process asks the window of this computer', () => {
     await expect(callWindow('listedSession', { sessionId: 's-1', hint: { deviceId: 'other' } })).resolves.toBe('project-1')
     expect(asked).toEqual([['act', command], ['listedSession', { sessionId: 's-1', hint: { deviceId: 'other' } }]])
     expect(forwarded).toEqual([])
-  })
+  }, TIMEOUT)
 
   it('carries the window\'s failure back with its code', async () => {
     const { socketPath } = await accountProcess()
     const { links } = windowOf(socketPath, async () => { throw Object.assign(new Error('Renderer not ready'), { code: 'unavailable' }) })
     await links.open(DEVICE)
     await expect(callWindow('act', {})).rejects.toMatchObject({ code: 'unavailable', message: 'Renderer not ready' })
-  })
+  }, TIMEOUT)
 
   it('fails at once as window_absent with no window link, and when the link goes before it answers', async () => {
     await expect(callWindow('act', {})).rejects.toMatchObject({ code: 'window_absent' })
@@ -82,7 +84,7 @@ describe('the account process asks the window of this computer', () => {
     dropLinks()
     await expect(pending).rejects.toMatchObject({ code: 'window_absent' })
     await expect(callWindow('act', {})).rejects.toMatchObject({ code: 'window_absent' })
-  })
+  }, TIMEOUT)
 
   it('never asks a link that is not this computer\'s window (another desktop over `gugu-server link`)', async () => {
     const { socketPath } = await accountProcess()
@@ -96,5 +98,22 @@ describe('the account process asks the window of this computer', () => {
     expect(frames).toEqual([FRAME.link])
     await expect(callWindow('act', {})).rejects.toMatchObject({ code: 'window_absent' })
     expect(frames).toEqual([FRAME.link])
-  })
+  }, TIMEOUT)
+
+  it('answers a window call only on the link to this computer\'s account process; on any other link it is an ordinary message for the page', async () => {
+    const { socketPath } = await accountProcess()
+    let local = true
+    const asked: unknown[] = []
+    const { links, forwarded } = windowOf(socketPath, async (method) => { asked.push(method); return 'answered' }, () => local)
+    await links.open(DEVICE)
+    // The same link stops being this computer's account process (as a remote machine's link never is one).
+    local = false
+    const pending = callWindow('act', { origin: null, action: { kind: 'openApp', extensionId: 'notes' } })
+    const settled = pending.then(() => 'answered', (error: { code?: string }) => error.code)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(asked).toEqual([])
+    expect(forwarded).toEqual([expect.objectContaining({ deviceId: DEVICE, message: expect.objectContaining({ payload: expect.objectContaining({ type: 'window.call', method: 'act' }) }) })])
+    links.closeAll()
+    expect(await settled).toBe('window_absent')
+  }, TIMEOUT)
 })
