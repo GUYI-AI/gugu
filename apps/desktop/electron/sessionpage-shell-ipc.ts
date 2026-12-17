@@ -151,12 +151,6 @@ interface SessionpageAgentIpcDeps {
   ownedAgentsChanged: () => Promise<void>
   /** main.ts's wrapper around `ipcMain.handle` that also serves the channel to other computers' device sessions. */
   handleShellChannel: (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => void
-  /**
-   * Accounts in their own processes: the account's process holds the sessions, the device runtime and its instance
-   * lease, so it answers the channels about them (an agent's session, its files, whether it is held) over the local
-   * link. Null: this process holds them itself.
-   */
-  askAccountProcess: ((channel: string, args: unknown[]) => Promise<unknown>) | null
 }
 
 /** Session readiness, platform recovery retry, the agent status feed and opening an agent's file. */
@@ -176,7 +170,6 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     return ownedAgentsChanged()
   })
   deps.handleShellChannel(AGENT_CONTEXT_CHANNEL, async (_event, agentUserId: unknown) => {
-    if (deps.askAccountProcess) return deps.askAccountProcess(AGENT_CONTEXT_CHANNEL, [agentUserId])
     const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
     if (!target) return null
     const emdash = loadEmdashBridge()
@@ -226,7 +219,6 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
   // Local reachability uses the command queue's holding fact, including live sibling instances.
   deps.handleShellChannel(AGENT_HOLDING_CHANNEL, async (_event, agents: unknown) => {
     if (!Array.isArray(agents)) throw new Error('Agent holding request must be an array')
-    if (deps.askAccountProcess) return deps.askAccountProcess(AGENT_HOLDING_CHANNEL, [agents])
     const deviceId = await localDeviceId()
     if (!deviceId) throw new Error('This computer is not identified')
     const local = agents.filter(row => row?.deviceId === deviceId)
@@ -252,7 +244,6 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     agentUserId: unknown,
     filePath: unknown,
   ) => {
-    if (deps.askAccountProcess) return deps.askAccountProcess(OPEN_AGENT_FILE_CHANNEL, [agentUserId, filePath])
     const path = requiredSessionpageFilePath(filePath)
     const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
     if (!target) throw new Error('这个智能体在本机没有可打开的任务会话映射')

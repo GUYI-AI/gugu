@@ -494,11 +494,14 @@ describe('the window following its sign-in', () => {
       expect(host.localSocket(homeA.deviceId)).toBe('/run/acct-a.sock')
       expect(host.localSocket('device-of-someone-else')).toBeNull()
 
+      // Switching straight to B (no leave: switching does not sign A out). At once on the change, before B's process
+      // has answered: A's process keeps running but is no longer the window's home.
       signedIn = B
-      await host.leave(B)
-      await host.accountChanged()
-      // At once on the change: A's process keeps running but is no longer the window's home.
+      const switching = host.accountChanged()
+      expect(host.home()).toBeNull()
       expect(host.localSocket(homeA.deviceId)).toBeNull()
+      expect(homes).toEqual([homeA, null])
+      await switching
       await vi.waitFor(() => expect(host!.home()).toMatchObject({ accountId: B }))
       expect(host.localSocket(host.home()!.deviceId)).toBe('/run/acct-b.sock')
       expect(following.running().sort()).toEqual([A, B])

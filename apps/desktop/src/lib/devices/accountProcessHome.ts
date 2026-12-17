@@ -1,9 +1,7 @@
 // The signed-in account's process on this computer, as a machine: its device is reached over the local
 // link (the window main process connects to its attach socket), as a remote SSH machine is over its link. Read once from
 // main, then each change it pushes; none in the phone or web shell, or while the window runs its accounts itself.
-import { ACCOUNT_PROCESS_HOME_CHANNEL } from '../../../shared/account-process-mode'
-
-export type AccountProcessHome = { accountId: string; deviceId: string }
+import { ACCOUNT_PROCESS_HOME_CHANNEL, type AccountProcessHome } from '../../../shared/account-process-mode'
 
 type ElectronBridge = {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>
@@ -52,11 +50,9 @@ export const accountProcessHome = {
     watch()
     return home?.deviceId ?? null
   },
-  subscribe: (listener: () => void): (() => void) => subscribeAccountProcessHome(listener),
-}
-
-export function subscribeAccountProcessHome(listener: () => void): () => void {
-  watch()
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  subscribe(listener: () => void): () => void {
+    watch()
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  },
 }

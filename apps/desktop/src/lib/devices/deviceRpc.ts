@@ -22,7 +22,7 @@ import {
   type SshLinkHandle,
 } from '../sshLinkChannel'
 import { SshLinkError, type SshLinkFailure } from '../../../shared/ssh-link'
-import { subscribeAccountProcessHome } from './accountProcessHome'
+import { accountProcessHome } from './accountProcessHome'
 import { rendererLogger } from '../log'
 
 export type { DeviceRpcError, DeviceRpcResponse } from '@gugu/core/cloud/deviceRpcProtocol'
@@ -382,7 +382,7 @@ function watchTransports(): void {
   // 远程隧道连通 / 断了:同样换管道(断了退回咕咕云,聊天照常;通了换到设备连接)。
   subscribeTunnelState(reconcileTransports)
   // The signed-in account's process came up, or the account changed: its device goes over the local link.
-  subscribeAccountProcessHome(reconcileTransports)
+  accountProcessHome.subscribe(reconcileTransports)
   // 人刚登上了一台:有人在听它的推送就当场重开(❌ 等退避计时);没人听 = 下一次调用时自然走新连接。
   onSshMachineSignedIn((deviceId) => {
     const state = sshReopen.get(deviceId)

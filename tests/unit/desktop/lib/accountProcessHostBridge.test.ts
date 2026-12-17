@@ -11,8 +11,9 @@ import {
 } from '../../../../apps/desktop/src/lib/session/account-process-host-bridge'
 import { SESSION_HOST_CLIENT_HEARTBEAT_MS, type SessionHostPipe, type SessionHostPipeOpener } from '../../../../apps/desktop/src/session/shared/lib/ipc/session-host-client'
 import { decodeHostWsMessage, encodeHostWsMessage } from '../../../../apps/desktop/src/session/shared/lib/ipc/host-ws-protocol'
-import { SESSION_SHELL_CHANNELS, AGENT_HOLDING_CHANNEL } from '../../../../apps/desktop/src/session/shared/lib/ipc/shell-port'
-import type { SessionHostBridge } from '../../../../apps/desktop/src/session/renderer/lib/electron-api'
+import { SESSION_SHELL_CHANNELS, AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, OPEN_AGENT_FILE_CHANNEL } from '../../../../apps/desktop/src/session/shared/lib/ipc/shell-port'
+import { SESSION_HOST_BRIDGE_KEY, type SessionHostBridge } from '../../../../apps/desktop/src/session/renderer/lib/electron-api'
+import { machineShellIpc } from '../../../../apps/desktop/src/platform/desktopIpc'
 
 function windowBridge() {
   return {
@@ -109,9 +110,33 @@ describe('account process host bridge', () => {
     expect(accountProcessAnswers('resourceMonitor.snapshot')).toBe(false)
     expect(accountProcessAnswers('updates:check')).toBe(false)
     expect(accountProcessAnswers(SESSION_SHELL_CHANNELS.agentNames)).toBe(true)
-    // Opening one of my agents: which session it maps to and its files are the account process's to answer.
-    expect(accountProcessAnswers('sessionpage:agent-context')).toBe(true)
-    expect(accountProcessAnswers('sessionpage:open-agent-file')).toBe(true)
+  })
+
+  // Opening one of my agents asks the machine holding its session which session it maps to, whether it is held, and to
+  // open its file there. The shell asks through the session host bridge only: the window's own answer with the switch
+  // off, the account's process with it on — one route, no branch in the window's handlers.
+  it('sends the shell\'s agent questions to the account process when it is the session host, and to the window otherwise', async () => {
+    const window = windowBridge()
+    vi.stubGlobal('window', { electronAPI: window })
+    try {
+      await expect(machineShellIpc()!.invoke(AGENT_CONTEXT_CHANNEL, 'agent-1')).resolves.toBe(`window:${AGENT_CONTEXT_CHANNEL}`)
+      const home = homeSource('device-a')
+      const { openPipe } = devicePipes()
+      const { bridge, client } = bridgeOf(home.source, window, openPipe)
+      ;(globalThis.window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY] = bridge
+      try {
+        window.invoke.mockClear()
+        const shell = machineShellIpc()!
+        await expect(shell.invoke(AGENT_CONTEXT_CHANNEL, 'agent-1')).resolves.toBe(`device-a:${AGENT_CONTEXT_CHANNEL}`)
+        await expect(shell.invoke(AGENT_HOLDING_CHANNEL, [])).resolves.toBe(`device-a:${AGENT_HOLDING_CHANNEL}`)
+        await expect(shell.invoke(OPEN_AGENT_FILE_CHANNEL, 'agent-1', 'a.md')).resolves.toBe(`device-a:${OPEN_AGENT_FILE_CHANNEL}`)
+        expect(window.invoke).not.toHaveBeenCalled()
+      } finally {
+        client.close()
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('opens no window while no account process serves, and opens one as soon as it does', async () => {

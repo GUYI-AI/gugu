@@ -5,7 +5,7 @@ import { createLogger } from '../lib/logger'
 import { cloudMintGrant } from '../server/ssh-install/system'
 import type { MintGrant } from '../server/ssh-install/runner'
 import { AccountProcessStoppedError, createAccountProcesses, KeychainUnavailableError, type AccountProcesses } from './account-processes'
-import { accountProcessModeOn } from '../../shared/account-process-mode'
+import { accountProcessModeOn, type AccountProcessHome } from '../../shared/account-process-mode'
 import { makeAccountDirectory } from '../sessionpage/host-api/session-data'
 
 /**
@@ -13,9 +13,6 @@ import { makeAccountDirectory } from '../sessionpage/host-api/session-data'
  * window. A new account starts (or reuses) its process, the one before keeps running; when the window signs out, that
  * account signs out (`leave`); quitting stops them all. The window's device id is the one the account's process reported.
  */
-/** The signed-in account's process as a machine: its device is the machine reached over the local link. */
-export type AccountProcessHome = { accountId: string; deviceId: string }
-
 export function createAccountProcessHost(
   processes: AccountProcesses,
   accountId: () => string | null,

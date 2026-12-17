@@ -11,3 +11,6 @@ export function accountProcessModeOn(env: NodeJS.ProcessEnv = process.env): bool
  * each change. `{ accountId, deviceId } | null`; the renderer reaches that device over the local link.
  */
 export const ACCOUNT_PROCESS_HOME_CHANNEL = 'account-process:home'
+
+/** The signed-in account's process as a machine: its device is the machine reached over the local link. */
+export type AccountProcessHome = { accountId: string; deviceId: string }
