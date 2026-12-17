@@ -17,7 +17,8 @@ import { openFold, type FoldRequest, type Receipts } from './fold';
  * then is it deleted.
  * Both folds read the session's files only as far as the first read them (`ReadBounds`): what is written meanwhile is
  * the v2 file's to carry on with (`switchToBase` keeps every line), not a difference. One fold is open at a time: the
- * first leaves its turns in a file (`as-is.timeline`), which the second is compared with turn by turn.
+ * first leaves a digest of each of its turns in a file (`as-is.timeline`), which the second is compared with turn by
+ * turn; no more than one item is said at a time.
  */
 export type Conversion = {
   /** The v1 file, and how much of it the v2 file goes on from (its head's `prefix`). */
@@ -57,7 +58,7 @@ export async function convertJournal(request: FoldRequest, conversion: Conversio
     // The session as it folds now, for `verifyConversion` to compare with.
     const output = openSync(timelineFile(conversion), 'w');
     try {
-      for await (const line of timelineOf(opened.fold)) writeSync(output, `${line}\n`);
+      for await (const turn of timelineOf(opened.fold)) writeSync(output, `${lineOf(turn)}\n`);
     } finally {
       closeSync(output);
     }
@@ -103,10 +104,11 @@ export async function verifyConversion(request: FoldRequest, conversion: Convers
     for (let index = 0; ; index += 1) {
       const [one, other] = await Promise.all([asIs.next(), now.next()]);
       if (one.done && other.done) return { same: true };
-      if (one.done || other.done || one.value !== other.value || one.value.includes(UNREAD)) {
-        const said = (other.done ? one.value : other.value) as string;
-        const unread = !one.done && !other.done && one.value === other.value ? ': a picture could not be read' : '';
-        return { same: false, where: `turn ${index} (${(JSON.parse(said) as TranscriptTurn).id})${unread}` };
+      const line = other.done ? null : lineOf(other.value);
+      if (one.done || line === null || one.value !== line || other.value!.unread) {
+        const id = other.done ? one.value!.slice(SAID_ID) : other.value.id;
+        const unread = line !== null && one.value === line ? ': a picture could not be read' : '';
+        return { same: false, where: `turn ${index} (${id})${unread}` };
       }
     }
   } finally {
@@ -114,8 +116,12 @@ export async function verifyConversion(request: FoldRequest, conversion: Convers
   }
 }
 
-/** The session's turns as it folded at conversion (`timelineOf`), one line each. */
+/** The session's turns as it folded at conversion (`timelineOf`), one line each (`lineOf`). */
 const timelineFile = (conversion: Conversion) => join(conversion.work, 'as-is.timeline');
+
+/** A turn as said in the timeline file: its digest, whether a picture of it could not be read, its id. */
+const lineOf = (turn: Said) => `${turn.sha256} ${turn.unread ? 1 : 0} ${turn.id}`;
+const SAID_ID = 64 + 3;
 
 /** The session's fold in the conversion's directory: as it is, or with the converted history (`journalBase`). */
 function folded(request: FoldRequest, conversion: Conversion, which: 'as-is' | 'converted'): FoldRequest {
@@ -128,7 +134,7 @@ function folded(request: FoldRequest, conversion: Conversion, which: 'as-is' | '
 }
 
 /** A fold's turns as compared (`said`), stored then its tail, one segment held at a time. */
-async function* timelineOf(fold: TurnFold): AsyncGenerator<string> {
+async function* timelineOf(fold: TurnFold): AsyncGenerator<Said> {
   for (let index = 0; index * TIMELINE_SEGMENT_TURNS < fold.storedCount; index += 1) {
     const segment = await fold.segment(index);
     const places = new Map(segment.images);
@@ -142,16 +148,19 @@ async function* timelineOf(fold: TurnFold): AsyncGenerator<string> {
 /** A picture kept apart from its item (`imageRefs`), read whole; null when it cannot be. */
 type Picture = (itemId: string, index: number) => Promise<string | null>;
 
-/** Said of a picture that could not be read: a turn holding one is never the same (`verifyConversion`). */
-const UNREAD = '"pictureUnread":true';
+/** A turn as compared: the digest of what it draws (`said`). */
+type Said = { id: string; sha256: string; unread: boolean };
 
 /**
- * A turn as compared. A tool's pictures are said by the sha-256 of their decoded contents, whether they are in the item
- * (`images`) or kept apart (`imageRefs`, read where the fold left them): a picture the record holds where the
- * source cannot point to it stays in the item, where v1 kept it apart in its own line. One read at a time.
+ * A turn as compared: the sha-256 of its fields and of each item in turn, so that no more than an item is ever said at
+ * once. A tool's pictures are said by the sha-256 of their decoded contents, whether they are in the item (`images`) or
+ * kept apart (`imageRefs`, read where the fold left them): a picture the record holds where the source cannot point to
+ * it stays in the item, where v1 kept it apart in its own line. One read at a time; one that cannot be read is `unread`,
+ * and its turn is never the same (`verifyConversion`).
  */
-async function said(turn: TranscriptTurn, picture: Picture): Promise<string> {
+async function said(turn: TranscriptTurn, picture: Picture): Promise<Said> {
   const pictures = new Map<object, unknown[]>();
+  let unread = false;
   const visit = async (items: readonly TranscriptItem[]): Promise<void> => {
     for (const item of items) {
       const { id, images, imageRefs, children } = item as { id: string; images?: ToolImage[]; imageRefs?: ToolImageRef[]; children?: TranscriptItem[] };
@@ -160,7 +169,8 @@ async function said(turn: TranscriptTurn, picture: Picture): Promise<string> {
         const said: unknown[] = [];
         for (const [index, { mimeType }] of imageRefs.entries()) {
           const data = await picture(id, index);
-          said.push(data === null ? { mimeType, pictureUnread: true } : { mimeType, sha256: sha256(data) });
+          if (data === null) unread = true;
+          said.push(data === null ? { mimeType, unread: true } : { mimeType, sha256: sha256(data) });
         }
         pictures.set(item, said);
       }
@@ -168,12 +178,16 @@ async function said(turn: TranscriptTurn, picture: Picture): Promise<string> {
     }
   };
   await visit(turn.items);
-  return JSON.stringify(turn, (_key, inner: unknown) => {
+  const replacer = (_key: string, inner: unknown) => {
     const said = inner && typeof inner === 'object' ? pictures.get(inner) : undefined;
     if (!said) return inner;
     const { images: _images, imageRefs: _refs, ...rest } = inner as Record<string, unknown>;
     return { ...rest, pictures: said };
-  });
+  };
+  const { items, ...fields } = turn;
+  const digest = createHash('sha256').update(JSON.stringify(fields));
+  for (const item of items) digest.update(`\n${JSON.stringify(item, replacer)}`);
+  return { id: turn.id, sha256: digest.digest('hex'), unread };
 }
 
 const sha256 = (base64: string) => createHash('sha256').update(Buffer.from(base64, 'base64')).digest('hex');
