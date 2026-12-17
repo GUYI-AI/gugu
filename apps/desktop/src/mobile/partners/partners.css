@@ -115,7 +115,7 @@
   height: 36px;
   padding-inline: 0;
   justify-content: flex-end;
-  border-color: transparent;
+  border: 0;
   background: transparent;
   box-shadow: none;
   color: var(--fg);
