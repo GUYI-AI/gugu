@@ -30,9 +30,6 @@ import { installSessionShellAuthHandoff } from '@/lib/session-shell-auth-handoff
 import { createWebSessionShellAnswers } from '@/lib/session-shell-web-answers'
 import { answerSessionShellChannels, createSessionShellPort } from '@/session/shared/lib/ipc/shell-port'
 import { findSessionHostBridge, SESSION_HOST_BRIDGE_KEY } from '@/session/renderer/lib/electron-api'
-import { createAccountProcessHostBridge } from '@/lib/session/account-process-host-bridge'
-import { accountProcessHome } from '@/lib/devices/accountProcessHome'
-import { openMachineSessionHostPipe } from '@/lib/remoteSessionHost'
 import { importSessionEntry } from './importSessionEntry'
 import { sessionPageEntry, type SessionPageEntry } from '@renderer/lib/lib/session-page-entry'
 import {
@@ -249,12 +246,8 @@ const GUGU_SKIN_BRIDGE_CSS = `
 let sessionHostClient: SessionHostWsClient | null = null
 /** ④ The web shell's task-host connection (state, endpoint), published by `installSessionHostBridge`. Owner: this window. */
 const hostConnection = createSelectStore<{ state: SessionHostConnectionState; endpoint: string } | null>(null)
-let accountProcessBridgeInstalled = false
 function installSessionHostBridge(): SessionHostWsClient | null {
-  if (platform.kind === 'electron') {
-    installAccountProcessBridge()
-    return null
-  }
+  if (platform.kind === 'electron') return null
   if (!sessionHostClient) {
     sessionHostClient = createSessionHostWsClient(resolveSessionHostEndpoint(), {
       messages: () => ({
@@ -283,27 +276,6 @@ function installSessionHostBridge(): SessionHostWsClient | null {
     void sessionHostClient.connect().catch(() => undefined)
   }
   return sessionHostClient
-}
-
-// @@@account-process-bridge — 桌面版、账号在自己的进程里(GUGU_ACCOUNT_PROCESS_MODE=1):会话页的宿主是登录着的账号的
-// 进程,经本机 link 连(account-process-host-bridge.ts);窗口自己的那几条(窗口、内置浏览器、App、预览、壳口)仍走 preload。
-function installAccountProcessBridge(): void {
-  const electron = window.electronAPI
-  if (accountProcessBridgeInstalled || !electron?.accountProcessMode) return
-  accountProcessBridgeInstalled = true
-  const { bridge, client } = createAccountProcessHostBridge({
-    window: electron,
-    home: accountProcessHome,
-    openPipe: openMachineSessionHostPipe,
-    messages: () => ({
-      hostNotConnected: i18n.t('shell.taskFrame.hostNotConnected', { ns: 'main' }),
-      hostConnectionLost: i18n.t('shell.taskFrame.hostConnectionLost', { ns: 'main' }),
-      hostUnreachable: i18n.t('shell.taskFrame.hostUnreachable', { ns: 'main' }),
-    }),
-    deliverPortToPage: (channel, port) => window.postMessage({ kind: channel }, '*', [port]),
-  })
-  ;(window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY] = bridge
-  void client.connect().catch(() => undefined)
 }
 
 function resolveEmdashAsset(ref: string): string {

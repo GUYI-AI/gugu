@@ -1,7 +1,7 @@
 // @@@account-process-bridge — with accounts in their own processes (shared/account-process-mode.ts) the window holds no
 // sessions: the session page's host is the signed-in account's process, reached over the local link to its attach socket,
-// as the web shell reaches its headless host (EmdashSessionFrame.tsx). Installed under the same bridge key, before the
-// session page bundle loads. What only the computer showing the page answers (its windows, built-in browser, App views,
+// as the web shell reaches its headless host (EmdashSessionFrame.tsx). Installed under the same bridge key at renderer
+// boot (installAccountProcessHostBridge.ts). What only the computer showing the page answers (its windows, built-in browser, App views,
 // previews, share card, feedback) stays with the window's own bridge.
 import {
   createSessionHostClient,
