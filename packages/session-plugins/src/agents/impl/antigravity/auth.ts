@@ -157,7 +157,7 @@ async function agyModelsAuthStatus(ctx: AgentAuthContext): Promise<AgentAuthStat
     if (code === 1 && AGY_SIGNED_OUT.test(`${String(stderr ?? '')}\n${String(stdout ?? '')}`)) {
       return { kind: 'unauthenticated', message: 'agy 报告还没登录。' };
     }
-    // 这句会原样摆到设置里给人看:execFile 的 message 开头是整条命令(连启动器脚本),❌ 拿它当原因。
+    // 这句会原样摆到设置里给人看:execFile 的 message 开头是整条命令,❌ 拿它当原因。
     if (killed === true) {
       return { kind: 'unknown', message: `agy models ${AGY_MODELS_TIMEOUT_MS / 1000} 秒没答完(它要联网拉模型列表)。` };
     }
