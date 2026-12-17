@@ -33,6 +33,7 @@ import { UI_EVENTS } from '@/lib/uiEvents'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerProductTourCatalog'
 import { platformModels } from '../../lib/agentModelReplicas'
+import { useTeamAccount } from '@/features/team/context'
 
 interface NavItem {
   key: ActiveSection
@@ -171,7 +172,7 @@ function warmSettingsSection(key: string): void {
 
 export function SettingsNav({ activeSection, sections: availableSections, mobile = false, scrollRef, user, onSelect, onBack }: SettingsNavProps) {
   const { t } = useTranslation('main')
-  const sections = settingsSectionsForAccount(availableSections, user, mobile)
+  const sections = settingsSectionsForAccount(availableSections, useTeamAccount(), mobile)
   const navTitle = t(mobile ? 'settings.my' : 'settings.title')
   if (!mobile && import.meta.env.DEV) {
     const missing = sections.filter((section) => !DESKTOP_NAV_GROUPS.some((group) => group.sections.includes(section)))

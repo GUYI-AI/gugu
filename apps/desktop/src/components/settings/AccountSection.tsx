@@ -18,7 +18,7 @@ import { Unknown } from '../ui/Unknown'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import '../../i18n/registerMainCatalog'
 import { rendererLogger } from '../../lib/log'
-import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
+import { useCapability } from '../../lib/installationCapabilities'
 import { GuguSubscriptionRow } from '../../session/renderer/features/settings/subscriptions/GuguSubscriptionRow'
 import { AccountLoginMethods } from './AccountLoginMethods'
 import { PasswordRecoveryGroup } from '../password/PasswordRecovery'
@@ -26,8 +26,8 @@ import { AccountDeletionSettings } from './accountDeletion/AccountDeletionSettin
 
 import { ReferralAccountPreview } from '../referralPreview/ReferralPreview'
 import { TeamAccountMembership, TeamAccountMethods } from '@/features/team/TeamAccount'
-import { hasTeamAccountMarker } from '@/features/team/accountKind'
 import { AccountIdentityMigration } from '@/features/team/AccountIdentityMigration'
+import { useTeamAccount } from '@/features/team/context'
 import { isImeComposing } from '@/lib/ime'
 
 const log = rendererLogger('settings/account')
@@ -56,10 +56,12 @@ function AccountBioField({ mobile, value, placeholder, onChange, onKeyDown }: {
 }
 
 export function AccountSection({ user, updateUser, logout, mobile = false }: AccountSectionProps) {
+  const billing = useCapability('billing')
+  const teamOrg = useCapability('team_org')
   const { t } = useTranslation('settings')
   const { t: tMain } = useTranslation('main')
   const { t: tTeam } = useTranslation('team')
-  const teamAccount = hasTeamAccountMarker(user)
+  const teamAccount = useTeamAccount()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Edits not saved yet live in the view-state table (memory only): closing Settings and opening it again keeps them;
@@ -285,9 +287,9 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
       <ReferralAccountPreview />
     </>}
 
-    {mobile && !teamAccount && officialServicesEnabled() && <GuguSubscriptionRow />}
+    {mobile && !teamAccount && billing && <GuguSubscriptionRow />}
 
-    {user && officialServicesEnabled() && <AccountIdentityMigration key={`${user.id}:${user.accountKind}`} user={user} />}
+    {user && teamOrg && <AccountIdentityMigration key={`${user.id}:${user.accountKind}`} user={user} />}
 
     {/* Account-wide action stays below the editor and its save feedback. */}
     <SettingsGroup

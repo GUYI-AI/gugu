@@ -12,7 +12,6 @@ const h = vi.hoisted(() => {
     session: { user: { id: 'owner' }, access_token: tokenFor('owner') } as { user: { id: string }; access_token: string } | null,
     listeners: [] as Array<() => void>,
     platform: 'android',
-    official: true,
     rpc: vi.fn(async (_name: string, _args: unknown): Promise<{ data: unknown; error: { message: string } | null }> => ({ data: { status: 'granted', device_accounts: 1 }, error: null })),
     client: vi.fn((_options: { schema: string; accessToken: () => Promise<string> }) => ({ rpc: h.rpc })),
     deviceId: vi.fn(async () => ({ id: 'android-id-1' })),
@@ -30,7 +29,6 @@ vi.mock('@capacitor/core', () => ({
     return { freeCreditsDeviceId: h.iosDeviceId }
   },
 }))
-vi.mock('@gugu/core/cloud/optionalServices', () => ({ officialServicesEnabled: () => h.official }))
 vi.mock('@gugu/core/cloud/supabase', () => ({ createGuguSupabaseClient: h.client }))
 vi.mock('@/lib/authBoundedFetch', () => ({ authBoundedFetch: vi.fn() }))
 vi.mock('@/lib/billing', () => ({ refreshSpendingPower: h.refresh }))
@@ -78,7 +76,6 @@ beforeEach(async () => {
   localStorage.clear()
   h.listeners.length = 0
   h.platform = 'android'
-  h.official = true
   h.session = { user: { id: 'owner' }, access_token: h.tokenFor('owner') }
   const { startPhoneFreeCredits } = await import('../../../../apps/desktop/src/mobile/phone-free-credits/startPhoneFreeCredits')
   const { readPhoneFreeCreditsStatus } = await import('../../../../apps/desktop/src/mobile/phone-free-credits/phoneFreeCreditsStatus')
@@ -144,13 +141,11 @@ it('claims for the next account after a switch, keeping each account its own rec
   await expect(module.readPhoneFreeCreditsStatus('owner')).resolves.toBe('granted')
 })
 
-it('does nothing in a browser, without official services, or signed out', async () => {
+// Installations without billing never start it (App.tsx: useCapability('billing')).
+it('does nothing in a browser or signed out', async () => {
   h.platform = 'web'
   start()
   h.platform = 'android'
-  h.official = false
-  start()
-  h.official = true
   h.session = null
   start()
   await settle()

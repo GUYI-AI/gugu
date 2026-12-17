@@ -11,6 +11,7 @@ import { teamErrorCopy } from './copy'
 import type { CurrentTeamContext, TeamApi, TeamProfile } from '../../session/shared/team/types'
 import { refreshFailure, retryOf, useReplica } from '@/lib/replica'
 import { teamSession } from './replicas'
+import { useCapabilityAnswer } from '@/lib/installationCapabilities'
 import './catalog'
 import './team.css'
 
@@ -29,12 +30,18 @@ interface TeamSessionState {
 }
 const SessionContext = createContext<TeamSessionState>({ status: 'personal', retry() {} })
 export const useTeamSession = () => useContext(SessionContext)
+/** Whether this account is served as a team account: marked a team member on an installation that offers `team_org`. */
+export const useTeamAccount = () => useTeamSession().status !== 'personal'
 /** Team reads are account replicas: no team data survives an identity switch (the replica leaves with the account). */
 export function TeamProvider({ user, children }: { user: AuthUser; children: ReactNode }) {
   const { updateUser } = useAuth()
-  const teamMarked = hasTeamAccountMarker(user)
+  // Team organization is an optional service (`team_org`): the team context comes from `team-billing`, which only the
+  // official installation runs. Without it a team-marked account is served as a personal one and no team entry shows;
+  // while the installation has not answered, the gate waits rather than guessing.
+  const teamOrg = useCapabilityAnswer('team_org')
+  const teamMarked = hasTeamAccountMarker(user) && teamOrg !== false
   // Read while this account is marked a team member (an identity switch takes the reading with the account).
-  const reading = useReplica(teamSession, teamMarked ? [] : null)
+  const reading = useReplica(teamSession, teamMarked && teamOrg ? [] : null)
   const data = reading.state === 'value' ? reading.value : undefined
   const failure = refreshFailure(reading)
   // Canonical team profile owns its display email; the internal Auth principal email is never shown. Projected once per

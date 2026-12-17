@@ -71,6 +71,11 @@ vi.mock('@/lib/fileStorage', async (original) => {
     }),
   };
 });
+// A team account is one under a team session (App wraps it in TeamProvider); the team service is a double.
+vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble);
+const { mockTeamApi, teamApiDouble } = await import('../../../../../../../tests/fixtures/teamEdition');
+teamApiDouble.current = mockTeamApi('member');
+const { TeamProvider } = await import('@/features/team/context');
 const { SettingsPanel } = await import('@/components/SettingsPanel');
 const { ChatListPanel } = await import('@/components/ChatListPanel');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
@@ -174,8 +179,9 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await page.viewport(348, 694);
     harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
     const settingsUser = { ...user, nickname: 'settings-fixture', gugu_number: 104843, email: 'y@example.test' };
-    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, {
-      auth: { ...settingsUser, accountKind: 'team_member' },
+    const teamSettingsUser: AuthUser = { ...settingsUser, accountKind: 'team_member' };
+    await renderWithAppProviders(harness, <TeamProvider user={teamSettingsUser}><SettingsPanel mobile inline /></TeamProvider>, {
+      auth: teamSettingsUser,
       contacts: {},
     });
     const capture = async (id: string) => {
@@ -486,8 +492,8 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
   });
 
   it('keeps all desktop settings except Subscriptions for team accounts', async () => {
-    await renderWithAppProviders(harness, <SettingsNav user={teamUser} sections={desktopSections}
-      activeSection="usage" onSelect={vi.fn()} />);
+    await renderWithAppProviders(harness, <TeamProvider user={teamUser}><SettingsNav user={teamUser} sections={desktopSections}
+      activeSection="usage" onSelect={vi.fn()} /></TeamProvider>);
     const rows = harness.container.querySelectorAll<HTMLElement>('[data-testid^="settings-nav-"]');
     expect([...rows].map((row) => row.dataset.testid)).toEqual(
       personalDesktopRows.filter((id) => id !== 'settings-nav-subscriptions'),
@@ -502,8 +508,8 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
   it('puts Team after Account and hides Subscriptions on phones even when both are allowed', async () => {
     await page.viewport(412, 820);
     const onSelect = vi.fn();
-    await renderWithAppProviders(harness, <SettingsNav mobile user={teamUser} sections={SETTINGS_SECTIONS}
-      activeSection="team" onSelect={onSelect} />);
+    await renderWithAppProviders(harness, <TeamProvider user={teamUser}><SettingsNav mobile user={teamUser} sections={SETTINGS_SECTIONS}
+      activeSection="team" onSelect={onSelect} /></TeamProvider>);
     const rows = harness.container.querySelectorAll<HTMLElement>('[data-testid^="settings-nav-"]');
     expect([...rows].map((row) => row.dataset.testid)).toEqual(
       SETTINGS_SECTIONS.filter((section) => section !== 'subscriptions').map((section) => `settings-nav-${section}`),

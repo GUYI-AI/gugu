@@ -20,6 +20,7 @@ import { integrationErrorText } from './integration-display';
 import { prepareThenStartCliLogin } from './cli-tool-prepare';
 import type { IntegrationFormInput } from './types';
 import { supportedCliIntegrations } from '@shared/integration-cli-platform';
+import { useCapability } from '@/lib/installationCapabilities';
 
 export type IntegrationMetadata = Awaited<ReturnType<typeof rpc.integrations.list>>[number] & { metadataOnly?: true; summaryNameMissing?: boolean; catalogVersion?: string };
 export type CliLoginStartResult = Awaited<ReturnType<typeof rpc.integrations.cliLoginStart>>;
@@ -74,15 +75,17 @@ function useIntegrationReadings(host: LibraryHost) {
   // 插件的中英两份由那台机器的主进程按这台桌面的界面语言解析成字符串;换语言重取。
   const locale = useSyncExternalStore(subscribeSessionLocale, () => getSessionLocaleSnapshot().resolvedLocale);
   // Owner mode: one snapshot (the owner's connections) is the whole answer.
+  // Platform-held credentials follow the installation's answer: re-derived when it arrives.
+  const cloudComputer = useCapability('cloud_computer');
   const ownerReading = useOwnerConnectionsReading(ownerMode ? metadata : undefined);
   useConnectionReadNotice(`snapshot:${host.key}`, ownerReading.state === 'value', ownerMode && ownerReading.state === 'error' ? Infinity : 0);
-  const ownerView = useMemo(() => ownerReading.state === 'value' ? ownerConnectionMetadataView(ownerReading.value, locale) : null, [ownerReading, locale]);
+  const ownerView = useMemo(() => ownerReading.state === 'value' ? ownerConnectionMetadataView(ownerReading.value, locale, cloudComputer) : null, [ownerReading, locale, cloudComputer]);
   const hostKey = ownerMode ? null : host.key;
   const listReading = useReplica(integrationsCatalog, hostKey ? [hostKey, locale] : null, { read: enabled });
   const statusReading = useReplica(integrationStatuses, hostKey ? [hostKey] : null, { read: enabled });
   const configuredReading = useReplica(configuredConnections, hostKey ? [hostKey] : null, { read: enabled });
 
-  const listData: IntegrationMetadata[] | null = ownerMode ? ownerView?.items ?? builtinConnectionCatalog(locale)
+  const listData: IntegrationMetadata[] | null = ownerMode ? ownerView?.items ?? builtinConnectionCatalog(locale, cloudComputer)
     : listReading.state === 'value' ? listReading.value : null;
   const summaries = useConnectionSummaries(metadata, listData ?? EMPTY_INTEGRATION_SUMMARIES, locale);
   // Includes cached/generated metadata and the first render. A saved row or

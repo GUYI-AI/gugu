@@ -25,10 +25,9 @@ import { SessionExpiredNotice } from '../components/SessionExpiredNotice'
 import { UpdateBanner } from '../components/UpdateBanner'
 import { WindowControls } from '../components/WindowControls'
 import { MOBILE_TABS, SIDEBAR_TABS, type SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
-import { useTeamSession } from '@/features/team/context'
+import { useTeamAccount, useTeamSession } from '@/features/team/context'
 import { TeamPanelHost } from '@/features/team/TeamPanel'
 import { useTeamNavigation } from '@/features/team/navigation'
-import { hasTeamAccountMarker } from '@/features/team/accountKind'
 import { AgentWatchPage, AgentWatchRoot } from '@/mobile/agent-watch/AgentWatchPage'
 import { PhoneDeviceRoot } from '@/mobile/phone-device/PhoneDeviceRoot'
 import { useAppShowSession } from '@/mobile/agent-watch/useAppShowSession'
@@ -1276,7 +1275,7 @@ function backFromShellPhoneChat(phoneChatPage: RefObject<PhoneChatPageHandle | n
 }
 
 function usePersonalUsageSync(user: AuthUser, effectsActive: boolean): void {
-  useBackgroundUsageSync(hasTeamAccountMarker(user) ? null : user?.id ?? null, effectsActive)
+  useBackgroundUsageSync(useTeamAccount() ? null : user?.id ?? null, effectsActive)
 }
 
 function usePhoneChatMirroring(mobile: boolean, activeChatId: string | null): void {

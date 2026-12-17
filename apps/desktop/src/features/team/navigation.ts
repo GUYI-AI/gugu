@@ -22,3 +22,10 @@ export function useTeamNavigation(onOpen: (section: TeamSection) => void) {
 export function teamSectionLabel(section: TeamSection) {
   return section === 'organization' ? 'organizationChart' : section === 'members' ? 'memberList' : section === 'credits' ? 'creditsUsage' : section === 'information' ? 'teamInformation' : 'myUsage'
 }
+
+/** Credits and usage are billing pages: shown only where the installation runs billing; credits only to admins. */
+export function teamSectionOpen(section: TeamSection, admin: boolean, billing: boolean): boolean {
+  if (section === 'credits') return admin && billing
+  if (section === 'usage') return billing
+  return true
+}
