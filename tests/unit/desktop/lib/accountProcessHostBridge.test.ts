@@ -25,12 +25,14 @@ function windowBridge() {
   } satisfies SessionHostBridge
 }
 
-function homeSource(initial: string | null, initiallyComingUp = false) {
+function homeSource(initial: string | null, initiallyComingUp = false, initialAccount = 'acct-a') {
   let deviceId = initial
   let comingUp = initiallyComingUp
+  let account: string | null = initial !== null || initiallyComingUp ? initialAccount : null
   const listeners = new Set<() => void>()
   const source: AccountProcessHomeSource = {
     deviceId: () => deviceId,
+    accountId: () => account,
     comingUp: () => comingUp,
     subscribe: (listener) => {
       listeners.add(listener)
@@ -39,10 +41,11 @@ function homeSource(initial: string | null, initiallyComingUp = false) {
   }
   return {
     source,
-    /** A device, or none: coming up (`comingUp`), or not (signed out, its start failed). */
-    set(next: string | null, nextComingUp = false) {
+    /** A device, or none: coming up (`comingUp`), or not (signed out, its start failed); of `nextAccount`. */
+    set(next: string | null, nextComingUp = false, nextAccount = account ?? 'acct-a') {
       deviceId = next
       comingUp = next === null && nextComingUp
+      account = next !== null || comingUp ? nextAccount : null
       for (const listener of [...listeners]) listener()
     },
   }
@@ -216,12 +219,30 @@ describe('account process host bridge', () => {
     const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
     try {
       await expect(bridge.invoke('tasks.list')).resolves.toBe('device-a:tasks.list')
-      home.set(null, true)
+      home.set(null, true, 'acct-b')
       await vi.waitFor(() => expect(pipes.get('device-a')!.close).toHaveBeenCalled())
       const waiting = bridge.invoke('tasks.list')
-      home.set('device-b')
+      home.set('device-b', false, 'acct-b')
       await expect(waiting).resolves.toBe('device-b:tasks.list')
       expect(opened).toEqual(['device-a', 'device-b'])
+    } finally {
+      client.close()
+    }
+  })
+
+  // Review: a request asked while A's process comes up must not go out on B's when the window switches to B before A
+  // served; settings or a new project would land in the other account.
+  it('never sends a request asked under one account to another account\'s process', async () => {
+    const home = homeSource(null, true, 'acct-a')
+    const { openPipe, opened } = devicePipes()
+    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    try {
+      const askedUnderA = bridge.invoke('tasks.list')
+      home.set(null, true, 'acct-b')
+      home.set('device-b', false, 'acct-b')
+      await expect(askedUnderA).rejects.toMatchObject({ code: 'unreachable' })
+      await expect(bridge.invoke('tasks.list')).resolves.toBe('device-b:tasks.list')
+      expect(opened).toEqual(['device-b'])
     } finally {
       client.close()
     }
@@ -233,7 +254,7 @@ describe('account process host bridge', () => {
     const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
     try {
       await expect(bridge.invoke('tasks.list')).resolves.toBe('device-a:tasks.list')
-      home.set('device-b')
+      home.set('device-b', false, 'acct-b')
       await vi.waitFor(() => expect(opened).toEqual(['device-a', 'device-b']))
       expect(pipes.get('device-a')!.close).toHaveBeenCalled()
       await expect(bridge.invoke('tasks.list')).resolves.toBe('device-b:tasks.list')

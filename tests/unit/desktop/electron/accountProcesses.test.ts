@@ -699,6 +699,24 @@ describe('the window following its sign-in', () => {
   })
 
   // Without a keychain the account does not run, and the person is told why on the window, not only in the log.
+  // Review: ready and the device row are reported apart. One that serves and never reports its device gets the start's
+  // budget, then nothing waits for it.
+  it('stops promising a home when its process serves but reports no device in time', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    deps.env = { ...deps.env, FAKE_DEVICE_MS: '600000' }
+    const homes: unknown[] = []
+    const processes = createAccountProcesses(deps)
+    const host = createAccountProcessHost(processes, () => A, () => mint, () => undefined, (home) => homes.push(home), 50)
+    try {
+      await host.accountChanged()
+      expect(host.home()).toEqual({ accountId: A, deviceId: null })
+      await vi.waitFor(() => expect(host.home()).toBeNull())
+      expect(homes).toEqual([{ accountId: A, deviceId: null }, null])
+    } finally {
+      await host.stopAll()
+    }
+  })
+
   it('stops promising a home when its process cannot start, so nothing waits for it', async () => {
     const { createAccountProcessHost } = await hostModule()
     deps.seal = { ...deps.seal, available: () => false }
