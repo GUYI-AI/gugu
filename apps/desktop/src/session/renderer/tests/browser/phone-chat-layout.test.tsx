@@ -539,7 +539,9 @@ it('Lane B U20/U21: signed topic heading and creation target at 348px', async ()
   const create = page.getByRole('button', { name: '新建智能体', exact: true })
   const more = header.querySelector<HTMLElement>('.gg-pane-actions > .gg-icon-btn:last-child')!
   const [headY, chipRect] = [header.getBoundingClientRect().y, chip.getBoundingClientRect()]
-  expect([header.offsetHeight, chipRect.x, chipRect.y - headY, chipRect.width, chipRect.height]).toEqual([52, 115, 8, 118, 36])
+  // The capsule is as wide as its title, and a title's advance is the installed CJK font's: 60 or 60.016px for four
+  // 15px glyphs, depending on the machine. The ruler is whole pixels.
+  expect([header.offsetHeight, Math.round(chipRect.x), chipRect.y - headY, Math.round(chipRect.width), chipRect.height]).toEqual([52, 115, 8, 118, 36])
   const chipStyle = getComputedStyle(chip)
   expect([chipStyle.paddingTop, chipStyle.paddingRight, chipStyle.paddingBottom, chipStyle.paddingLeft]).toEqual(['6px', '4px', '6px', '6px'])
   expect(chip.textContent).toContain('安卓体验')
