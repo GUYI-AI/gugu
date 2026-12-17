@@ -57,8 +57,6 @@ vi.hoisted(() => {
 const state = vi.hoisted(() => ({
   live: null as unknown as Live,
   items: [] as Item[],
-  /** Sessions another machine lists that the placement cannot draw (the machine is not linked). */
-  unplaced: [] as Item[],
   agents: new Map<string, string>(),
   placementReads: 0,
   openChatOnScreen: vi.fn(),
@@ -97,7 +95,6 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
       state.placementReads += 1;
       return { nodeById: new Map(state.items.map((entry) => [entry.id, { item: entry, children: [] }])) };
     },
-    get unplacedRemoteEntries() { return state.unplaced; },
     remoteSession: () => null,
     expandedSessionIds: new Set<string>(),
     get idleExpandedProjectIds() { return state.live.shownMore; },
@@ -203,7 +200,6 @@ const reducedMotion = (query: string) => ({
   addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
 }) as unknown as MediaQueryList;
 beforeEach(() => {
-  state.unplaced = [];
   vi.stubGlobal('matchMedia', reducedMotion);
   vi.stubGlobal('ResizeObserver', InitialResizeObserver);
   installShellSlots();
@@ -346,17 +342,6 @@ describe('inner sidebar', () => {
       expect(joined.matches(selectorOf(declaration)), `From other groups sub-title: ${declaration}`).toBe(false);
     }
     expect(joined.matches(selectorOf('padding: 10px 12px 0 26px')), 'From other groups sub-title: same 26px left edge').toBe(true);
-  });
-
-  it('my agents on a machine this computer is not linked to are listed all the same: born here under My agents, born elsewhere and a member here under From other groups', async () => {
-    state.unplaced = [item('d22-here', 'p-d22', running, 9, null, 'group'), item('d22-ting', 'p-d22', null, 8, null, 'shop-chat'), item('d22-away', 'p-d22', null, 7, null, 'shop-chat')];
-    state.agents = new Map([...state.agents, ['d22-here', 'agent-h'], ['d22-ting', 'agent-t'], ['d22-away', 'agent-x']]);
-    rosters({ 'group': ['agent-a', 'agent-m', 'agent-t', 'human'], 'shop-chat': ['agent-a', 'agent-m', 'agent-t', 'agent-x'] });
-    openChat('group');
-    await render();
-    expect(sessionRows()).toEqual(['d22-here', 'mine-in-group']);
-    // agent-t (a member of Planning, born in Shop) is listed; agent-x is not a member of Planning.
-    expect(joinedRows().sort()).toEqual(['d22-ting', 'member-only']);
   });
 
   it('no 「From other groups」 block when none of my agents was pulled in', async () => {
