@@ -448,23 +448,32 @@ it('names each agent session\'s record once, and a late revision of an earlier s
   expect((await turnLines()).at(-1)!.src).toBe(1);
 });
 
-// Claude Code says where it writes its record from its first prompt's hook, which may come after the first commit, and
-// says it again when the record moves: the same record's line is written again with the path, and turns keep its seq.
-it('names a record\'s path once the harness says it, or says another, as the same source again', async () => {
+// Claude Code says where it writes its record from its first prompt's hook, which may come after the first commit: the
+// record's line is written again with the path, and turns keep its seq. After `/clear` it says another path for the same
+// agent session: another record, a new seq; the turns before it keep the old one, whose path does not change.
+it('names a record\'s path once the harness says it, and another path as another record', async () => {
   const commit = (index: number, transcriptPath?: string) => journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T',
     ...(transcriptPath ? { transcriptPath } : {}), source: 'live', turn: { ...committed(undefined), id: `S:turn:${index}`, startedAt: index * 1000 } as TranscriptTurn });
   await commit(1);
   await commit(2, '/r/T.jsonl');
   await commit(3, '/r/T.jsonl');
   await commit(4);
-  await commit(5, '/r/T-moved.jsonl');
-  expect((await sourceLines()).map((line) => line.k === 'source' ? [line.seq, line.path] : null)).toEqual([[0, undefined], [0, '/r/T.jsonl'], [0, '/r/T-moved.jsonl']]);
-  expect((await turnLines()).map((line) => line.src)).toEqual([0, 0, 0, 0, 0]);
-  // The next run knows the last path named: the same path again writes nothing.
+  await commit(5, '/r/T-cleared.jsonl');
+  // A late commit with no path goes to the agent session's latest record; one with the old path, to the old record.
+  await commit(6);
+  await commit(7, '/r/T.jsonl');
+  expect((await sourceLines()).map((line) => line.k === 'source' ? [line.seq, line.path] : null))
+    .toEqual([[0, undefined], [0, '/r/T.jsonl'], [1, '/r/T-cleared.jsonl']]);
+  expect((await turnLines()).map((line) => line.src)).toEqual([0, 0, 0, 0, 1, 1, 0]);
+  // The next run finds both records and their paths in the file: nothing is named again.
   vi.resetModules();
-  await (await import('./session-journal')).journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', transcriptPath: '/r/T-moved.jsonl',
-    source: 'live', turn: { ...committed(undefined), id: 'S:turn:6', startedAt: 6000 } as TranscriptTurn });
+  const fresh = await import('./session-journal');
+  await fresh.journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', transcriptPath: '/r/T.jsonl',
+    source: 'revision', turn: { ...committed(undefined), id: 'S:turn:1', startedAt: 1000 } as TranscriptTurn });
+  await fresh.journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T',
+    source: 'live', turn: { ...committed(undefined), id: 'S:turn:8', startedAt: 8000 } as TranscriptTurn });
   expect(await sourceLines()).toHaveLength(3);
+  expect((await turnLines()).slice(-2).map((line) => line.src)).toEqual([0, 1]);
 });
 
 // Not knowing which agent session the turn ran in, there is no record to refer to: the turn is kept whole.

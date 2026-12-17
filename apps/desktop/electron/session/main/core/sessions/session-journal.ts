@@ -199,35 +199,47 @@ function rowSource(sessionId: string): JournalSource | null {
   return recordSource(row?.provider, id, reported?.providerSessionId === id ? reported?.path : undefined);
 }
 
-/** The `source` lines of each journal file this run read or wrote: each record's seq and last path, and the next seq. */
-const sources = new Map<string, { seqs: Map<string, { seq: number; path?: string }>; next: number }>();
+/** A record the journal names: its seq, and its path once known. */
+type Named = { seq: number; path?: string };
+/** The `source` lines of each journal file this run read or wrote: the records of each agent session in order, and the next seq. */
+const sources = new Map<string, { records: Map<string, Named[]>; next: number }>();
 const sourceName = (source: JournalSource) => `${source.harness}\u0000${source.providerSessionId}`;
 
 /**
  * Inside the session's queue: the seq of `source`'s line, found by its agent session (a late commit of an earlier
  * session refers to that session's record, not the last one named), or appended when the journal names it nowhere.
- * A harness may say where it writes the record only after the first commit (Claude Code from its first prompt's hook),
- * or somewhere else later: a path learned or changed is the same seq's line again.
+ * A harness may say where it writes the record only after the first commit (Claude Code from its first prompt's hook):
+ * a path learned for a record named without one is that seq's line again. Another path for the same agent session
+ * (Claude Code after `/clear`) is another record, a new seq, so the turns before it keep referring to the file they
+ * were written into. A commit with a path finds its record by it; one without, the agent session's latest record.
  */
 async function sourceSeq(sessionId: string, source: JournalSource): Promise<number> {
   await createJournalFile(sessionId);
   const file = fileOf(sessionId);
   let known = sources.get(file);
   if (!known) {
-    const found = { seqs: new Map<string, { seq: number; path?: string }>(), next: 0 };
+    const found = { records: new Map<string, Named[]>(), next: 0 };
     await linesOf(file, (raw) => {
       if (!raw.startsWith('{"k":"source"')) return;
       const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'source' }>;
-      found.seqs.set(sourceName(line), { seq: line.seq, ...(line.path ? { path: line.path } : {}) });
+      const list = found.records.get(sourceName(line)) ?? [];
+      const again = list.find((one) => one.seq === line.seq);
+      if (again) again.path = line.path; else list.push({ seq: line.seq, ...(line.path ? { path: line.path } : {}) });
+      found.records.set(sourceName(line), list);
       found.next = Math.max(found.next, line.seq + 1);
     });
     sources.set(file, known = found);
   }
-  const named = known.seqs.get(sourceName(source));
-  if (named && (source.path === undefined || source.path === named.path)) return named.seq;
-  const seq = named?.seq ?? known.next++;
+  const list = known.records.get(sourceName(source)) ?? [];
+  const latest = list.at(-1);
+  const named = source.path === undefined ? latest : list.find((one) => one.path === source.path);
+  if (named) return named.seq;
+  // Its path learned: the record named without one. Otherwise a record the journal does not name yet.
+  const learned = latest?.path === undefined ? latest : undefined;
+  const seq = learned?.seq ?? known.next++;
   await appendLine(sessionId, { k: 'source', seq, at: Date.now(), ...source });
-  known.seqs.set(sourceName(source), { seq, ...(source.path ? { path: source.path } : {}) });
+  if (learned) learned.path = source.path; else list.push({ seq, ...(source.path ? { path: source.path } : {}) });
+  known.records.set(sourceName(source), list);
   return seq;
 }
 
