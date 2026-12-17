@@ -31,7 +31,9 @@ const tokens = (count: number, mine: (index: number) => boolean): RunningToken[]
 const shown = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
   .filter(element => getComputedStyle(element).visibility !== 'hidden' && element.getBoundingClientRect().width > 0)
 const rowTops = () => new Set(shown('.rtb-bar > .rtb-tok, .rtb-bar > .rtb-more').map(element => Math.round(element.getBoundingClientRect().top)))
-const panel = () => document.querySelector<HTMLElement>('.rtb-ov')
+// The open panel. A closed one stays in the document while its exit animations run (how long depends on the machine:
+// past 300 ms on Linux headless Chromium, not on macOS), with data-open already gone: an open panel is one with data-open.
+const panel = () => document.querySelector<HTMLElement>('.rtb-ov[data-open]')
 const composer = () => column!.querySelector<HTMLElement>('[data-composer-geometry]')!
 
 async function mount(width: number, list: RunningToken[], onTokenClick = vi.fn(), previewChatId: string | null = null) {
