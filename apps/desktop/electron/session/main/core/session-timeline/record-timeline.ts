@@ -10,6 +10,7 @@ import { log } from '@main/lib/logger';
 import { retireFlatArchive, timelineArchiveFile, timelineTurnsDir } from './archive-store';
 import { createFoldClient, type FoldClient } from './fold-client';
 import type { FoldRequest } from './fold';
+import type { Conversion, ConversionVerdict } from './journal-convert';
 import type { SessionRow } from '@main/db/schema';
 import type { IndexSources } from '../session-index/session-index';
 import type { SessionRecordLocation } from './locate';
@@ -146,6 +147,18 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
       }
     },
   };
+}
+
+/**
+ * The session's v1 journal converted and checked in the fold process (`journal-convert.ts`), folded as its index folds
+ * it; null when there is no place for a fold's files or no journal.
+ */
+export async function convertJournalInFold(row: SessionRow, location: SessionRecordLocation, conversion: Conversion): Promise<ConversionVerdict | null> {
+  const source = indexSource(row, location);
+  const request = foldRequest({ locator: source.locator, journal: source.journal, sessionId: row.id,
+    ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}), journalPrimary: row.runtime === 'acp' });
+  if (!request || !source.journal) return null;
+  return client().convert({ ...request, ...(source.hostEnds ? { hostEnds: source.hostEnds } : {}) }, conversion);
 }
 
 export let timelineFactory: SessionTimelineFactory | null = defaultTimelineFactory;

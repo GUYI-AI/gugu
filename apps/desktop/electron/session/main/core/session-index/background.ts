@@ -2,6 +2,7 @@ import { setImmediate } from 'node:timers/promises';
 import { sqlite } from '@main/db/client';
 import { setSearchBackfillProgress } from '@main/db/search-backfill-state';
 import { backfillSessionIndex } from '../session-timeline/service';
+import { convertJournalsInBackground } from '../session-timeline/convert-journals';
 import { sessionEvents } from '../sessions/session-events';
 import { prepareSessionIndex, removeSessionFromIndex, sessionIndexDue, sessionIndexed } from './session-index';
 
@@ -56,6 +57,8 @@ export async function indexSessionsInBackground(log: SessionIndexLogger): Promis
   if (own.signal.aborted) return;
   setSearchBackfillProgress({ state: failed ? 'failed' : 'complete', done, total: ids.length });
   log.info({ done, total: ids.length, failed, missing, elapsedMs: Date.now() - started }, 'Session index built');
+  // Then the v1 journals are converted, in the same background turn: one fold at a time, after the index's.
+  await convertJournalsInBackground(own.signal);
 }
 
 export function stopSessionIndexBackfill(): void {

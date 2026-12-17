@@ -6,6 +6,7 @@ import { hasRecordedAnswers, serializePayload, toolOutputText } from '../../acp/
 export type RecordContentBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
 import { RECORD_KEY_BOUNDARY_SUFFIX, type RecordBoundary, type RecordEntry, type RecordLineageNode } from '../contract';
+import type { ReadBounds } from './tail-reader';
 
 /**
  * 各家记录源共用的小件：可见性出口、轮询节拍、JSON 收敛、逐行解析与分批、边界条、工具调用。
@@ -37,6 +38,13 @@ export type SessionRecordSourceOptions = {
    */
   pollIntervalMs?: number;
   warn?: RecordSourceWarn;
+  /**
+   * A gugu journal read with this converted file (`journal-v2.ts` `base`) in place of the history its v2 file goes on
+   * from: how a conversion is checked before the journal switches to it.
+   */
+  journalBase?: string;
+  /** Each file read only as far as these bounds say (`ReadBounds`): folds compared with each other read alike. */
+  readBounds?: ReadBounds;
 };
 
 const DEFAULT_POLL_INTERVAL_MS = 500;

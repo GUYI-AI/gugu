@@ -6,6 +6,7 @@ import type { FoldRequest } from './fold';
 import { FoldFeed } from './fold-feed';
 import { FOLD_DATABASE_ENV, type FeedCall, type FoldMessage, type FoldReply } from './fold-protocol';
 import type { FoldLane } from './fold-schedule';
+import type { Conversion, ConversionVerdict } from './journal-convert';
 
 type Pending = {
   resolve(value: unknown): void;
@@ -34,6 +35,8 @@ export type FoldClient = {
    * or the process did; the feed is stale from then on, and its reader opens the session again.
    */
   open(request: FoldRequest, options: { hostEnds?: HostTurnEnds; failed(error: Error): void }): Promise<FoldFeed>;
+  /** The session's v1 journal converted and checked in the fold process (`journal-convert.ts`): the verdict. */
+  convert(request: FoldRequest, conversion: Conversion): Promise<ConversionVerdict>;
   dispose(): Promise<void>;
 };
 
@@ -156,6 +159,9 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
   return {
     async fold(request, lane) {
       await ask((id) => ({ id, fold: request, lane }), request.sessionId);
+    },
+    async convert(request, conversion) {
+      return await ask((id) => ({ id, convert: request, conversion }), request.sessionId) as ConversionVerdict;
     },
     async open(request, options) {
       const opened = await ask((id) => ({ id, open: request }), request.sessionId) as ConstructorParameters<typeof FoldFeed>[1];

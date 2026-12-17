@@ -171,15 +171,18 @@ export type RecordBoundary = { messageId?: string } & (
  * （不进时间线，只关掉当前这一轮）。❌ 不许一条同时是两者 —— 那样"这条要不要去重"没有答案。
  */
 export type RecordEntry =
-  | { key: string; at?: number; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[] }
-  | { key: string; at?: number; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never }
-  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; line?: RecordLine };
+  | { key: string; at?: number; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; revert?: never }
+  | { key: string; at?: number; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never; revert?: never }
+  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; line?: RecordLine; revert?: never }
+  | { key: string; at: number; turn?: never; committed?: never; recorded?: never; event?: never; boundary?: never; imageOrigins?: never; revert: JournalRevert };
+/** A revert the journal holds (`journal-v2.ts`): the turn of the person's message `anchor` and those after it leave. */
+export type JournalRevert = { readonly anchor: string; readonly startedAt: number | null };
 // `committed`: a whole turn the record holds already folded (gugu's journal); it goes beside the folded turns, not
 // through the reducer. `recorded`: the agent's record has that turn too; only its outcome counts (`foldJournal`).
 // `turn`: this entry is the person's message that starts a turn; the record line's tree id (`record-tree.ts`), which
 // is also the turn's id. A turn a record opens otherwise takes the key of the entry that opened it.
 // `line`: where a committed turn's line is in its file, so the turn can leave memory and be read back
-// (`SessionRecordSource.readCommitted`).
+// (`SessionRecordSource.readCommitted`). `revert`: the journal's revert line (`JournalRevert`).
 
 /** A line of a record file: its first byte and its length in bytes. */
 export type RecordLine = { readonly path: string; readonly start: number; readonly bytes: number };
@@ -592,6 +595,10 @@ export type AnsweredAsk = Pick<Settlement, 'itemId' | 'kind' | 'optionId' | 'res
 
 export type SettleResult = { ok: true; settlement: Settlement } | { ok: false; existing: Settlement };
 
+/** A journal turn's line id and the references of it the record does not hold (`FoldChange.missing`). */
+export type JournalMissing = { readonly line: string; readonly refs: readonly string[] };
+export type JournalFoldChange = { readonly missing?: readonly JournalMissing[]; readonly stored?: readonly string[] };
+
 export interface SessionTimeline {
   readonly epoch: string;
   getCursor(): RecordCursor;
@@ -622,6 +629,16 @@ export interface SessionTimeline {
   catchUp(): Promise<void>;
   /** 记录里这条提问型工具调用还没有结果 = 终端里的选择器还开着。与结算状态无关:认领了也还开着。 */
   questionOpen(itemId: string): boolean;
+  /**
+   * What the fold tells of the journal's turns that refer to the record (`journal-v2.ts`): those whose references the
+   * record turned out not to hold (`missing`, by line id, each told once), and the line ids of turns stored since
+   * (`stored`). Its host writes the former again from what it drew and lets its copies of both go (`@@@held-turn-copy`).
+   */
+  watchJournal?(listener: (change: JournalFoldChange) => void): () => void;
+  /** The journal turns held for what the record does not hold of them, as they are now (`watchJournal` `missing`). */
+  journalMissing?(): readonly JournalMissing[];
+  /** The journal holds the line `lineId` (`journalLineId`) and the fold has not stored its turn. */
+  journalHolds?(lineId: string): boolean;
   /**
    * 宿主把**活运行时**里此刻正在等人回答的请求整份同步进来（不是增量：这一批就是当前全集）。
    *

@@ -20,8 +20,10 @@ let sqlite: Database.Database;
 const turn = (id: string, startedAt: number, outcome: TranscriptTurn['outcome']): TranscriptTurn => ({
   id, seq: 0, initiator: 'user', startedAt, outcome, items: [{ kind: 'message', id: `${id}:message:u`, seq: 0, role: 'user', text: 'x' }],
 } as TranscriptTurn);
-const lines = async (sessionId: string) => (await readFile(join(mocks.userData, 'session-journal', `${sessionId}.jsonl`), 'utf8'))
-  .trim().split('\n').map((line) => JSON.parse(line) as { id: string; recorded?: true });
+/** The turn lines of a session's journal (its v2 file), each by its key as `id`. */
+const lines = async (sessionId: string) => (await readFile(join(mocks.userData, 'session-journal', `${sessionId}.v2.jsonl`), 'utf8'))
+  .trim().split('\n').map((line) => JSON.parse(line) as { k: string; key: string; recorded?: true })
+  .filter((line) => line.k === 'turn').map(({ key, recorded }) => ({ id: key, ...(recorded ? { recorded } : {}) }));
 
 beforeEach(async () => {
   mocks.userData = await mkdtemp(join(tmpdir(), 'journal-export-'));

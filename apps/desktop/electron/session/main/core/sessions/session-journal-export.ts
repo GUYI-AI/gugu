@@ -5,7 +5,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { JournalLine } from '@gugu/session-core/session-record';
 import { log } from '@main/lib/logger';
 import { sessionRecordHarnessForProvider } from '../session-timeline/locate';
-import { mergeIntoJournal } from './session-journal';
+import { appendJournalLines } from './session-journal';
 
 const DONE = 'session-journal-export.done';
 
@@ -13,9 +13,11 @@ const DONE = 'session-journal-export.done';
  * The history that only the old turn table (`session_turns`) holds goes into each session's journal: every turn of a
  * session whose agent keeps no record gugu reads, every owner notification, and a recorded session's turns that ended
  * in an error only the runtime saw (kept as `recorded`, for their outcome, as `journalCommittedTurn` keeps them now).
- * Runs before the database migrates, since a migration drops that table; once it is gone there is nothing to do. A
- * crash halfway runs it again next start, and a second run adds nothing (`mergeIntoJournal` keeps one line per id).
- * It throws when it cannot finish: the start stops before the table is dropped.
+ * Each goes in as a line of its own, kept whole: no runtime drew it in this run, so there is nothing to fill in what its
+ * record turns out not to hold. Runs before the database migrates, since a migration drops that table; once it is gone
+ * there is nothing to do. A crash halfway runs it again next start: a line written again for a turn replaces the one
+ * there (`journal-v2.ts`), so a second run changes nothing. It throws when it cannot finish: the start stops before the
+ * table is dropped.
  */
 export async function exportStoredTurnsToJournals(sqlite: Database.Database, userData = dirname(sqlite.name)): Promise<void> {
   const done = join(userData, DONE);
@@ -36,7 +38,8 @@ export async function exportStoredTurnsToJournals(sqlite: Database.Database, use
         lines.push({ id: `${row.turnId}@${turn.startedAt ?? 0}`, at: turn.startedAt ?? 0, turn, ...(recorded ? { recorded: true as const } : {}) });
       }
       if (lines.length === 0) continue;
-      written += await mergeIntoJournal(sessionId, lines);
+      await appendJournalLines(sessionId, lines);
+      written += lines.length;
       sessions += 1;
     }
     log.info('sessionJournal: stored turns exported', { sessions, written });

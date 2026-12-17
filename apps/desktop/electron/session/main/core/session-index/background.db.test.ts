@@ -6,10 +6,12 @@ const test = vi.hoisted(() => ({
   backfill: vi.fn(async (_id: string, _respectRetry: boolean) => 'indexed'),
   due: vi.fn((id: string) => id !== 'indexed' && id !== 'deferred'),
   indexed: vi.fn((id: string) => id === 'indexed'),
+  convert: vi.fn(async (_signal: AbortSignal) => {}),
 }));
 
 vi.mock('@main/db/client', () => ({ get sqlite() { return test.fixture!.sqlite; } }));
 vi.mock('../session-timeline/service', () => ({ backfillSessionIndex: test.backfill }));
+vi.mock('../session-timeline/convert-journals', () => ({ convertJournalsInBackground: test.convert }));
 vi.mock('./session-index', () => ({
   prepareSessionIndex: async () => 'ready',
   sessionIndexDue: test.due,
@@ -49,6 +51,8 @@ it('fills due local unarchived sessions in recency order and schedules a restore
 
   expect(test.backfill.mock.calls).toEqual([['newer', true], ['older', true]]);
   expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ total: 2, done: 2 }), 'Session index built');
+  // The v1 journals are converted once the index is built.
+  expect(test.convert).toHaveBeenCalledTimes(1);
 
   test.fixture!.sqlite.prepare("UPDATE sessions SET archived_at = NULL WHERE id = 'archived'").run();
   sessionEvents._emit('session:created', { id: 'archived' } as Session);

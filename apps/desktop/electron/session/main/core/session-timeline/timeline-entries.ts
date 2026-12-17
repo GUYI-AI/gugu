@@ -10,6 +10,7 @@ import {
   dropTimelineArchive,
 } from './archive-store';
 import { ensureJournal, journalHasTurns, journalLocator, onJournalWritten } from '../sessions/session-journal';
+import { startJournalFill } from '../sessions/journal-fill';
 import { creationMessageId } from '@shared/core/sessions/session-life';
 import { createStandInTimeline } from './stand-in-timeline';
 import { sessionLife } from '@main/core/sessions/session-life';
@@ -33,6 +34,9 @@ export { entries } from './timeline-entry-cache';
 export type { TimelineEntry } from './timeline-entry-cache';
 
 const IDLE_DISPOSE_MS = 60_000;
+
+// A session holding a turn for what its record may lack keeps its timeline open until the fold settles it (`@@@journal-fill`).
+startJournalFill({ acquire: (sessionId) => acquire(sessionId), release: (entry) => release(entry) });
 
 // An open timeline reads its journal on when the host wrote it, never on a clock.
 onJournalWritten((conversationId) => {

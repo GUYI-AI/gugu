@@ -65,6 +65,12 @@ export const sessionNoticeCodeSchema = z.enum([
    * session runs without them; `effectiveValue` names them, `detail` says why. One row per start, not per skill.
    */
   'skill-unmounted',
+  /**
+   * The journal refers to an item of the agent's transcript that the timeline did not find there (@@@journal-v2): no
+   * transcript file (no `effectiveValue`), the file `requestedValue` without the item `effectiveValue`, or (with `title`
+   * `had/drawn`) the item with fewer words than were drawn. Said as seen: what was looked for where, never why.
+   */
+  'transcript-entry-missing',
 ]);
 export type SessionNoticeCode = z.infer<typeof sessionNoticeCodeSchema>;
 
