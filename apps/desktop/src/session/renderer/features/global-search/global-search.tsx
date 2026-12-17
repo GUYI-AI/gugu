@@ -4,7 +4,10 @@ import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { observer } from 'mobx-react-lite'
 import { SectionLabel } from '@/components/ui/SectionLabel'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
-import { AtSign, Clock, FileText, History, Image, Link, Star, type IconComponent, Users, X } from '@/lib/icons'
+import { AtSign, Clock, FileText, History, Image, Link, Star, StarFilled, type IconComponent, Users, X } from '@/lib/icons'
+import { IconButton } from '@/components/ui/IconButton'
+import { useSetMessageStar } from '@/components/chat/useMessageStarActions'
+import { useTranslation } from 'react-i18next'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import { followLink } from '@/lib/guguLinks'
@@ -111,7 +114,25 @@ export function GlobalSearch({ sessions, onClose, onOpen, rootLinkIcon = Link, r
   const { translate } = useSessionMessages()
   const { text, chips, facet, selectedId } = useSearchSession()
   const summaries = useChatSummaries()
-  const view = useGlobalSearch(text, chips, facet, sessions)
+  const live = useGlobalSearch(text, chips, facet, sessions)
+  // @@@search-star-held — a star changed here holds this answer as it stands (rows, counts, order) until the words, filters
+  // or tab change or the panel closes: the search reads again at once, and a starred-only search would drop the row under the
+  // pointer. The row stays, its star hollow, and clicking it again puts the star back.
+  const searchKey = JSON.stringify([text, chips, facet])
+  const [held, setHeld] = useState<{ key: string; view: typeof live; starred: ReadonlyMap<string, boolean> } | null>(null)
+  const hold = held?.key === searchKey ? held : null
+  const view = hold?.view ?? live
+  const setStar = useSetMessageStar()
+  const { t: tMessaging } = useTranslation('messaging')
+  const starredOnly = chips.some((chip) => chip.kind === 'type' && chip.type === 'starred')
+  const toggleStar = (hit: Extract<SearchHit, { kind: 'message' }>, on: boolean) => {
+    const mark = (value: boolean) => setHeld((prev) => {
+      const base = prev?.key === searchKey ? prev : { key: searchKey, view, starred: new Map<string, boolean>() }
+      return { ...base, starred: new Map(base.starred).set(hit.id, value) }
+    })
+    mark(on)
+    void setStar({ chat_id: hit.chatId, seq: hit.seq, id: hit.messageId }, on).then((done) => { if (!done) mark(!on) })
+  }
   const [composition, setComposition] = useState<string | null>(null)
   const [list, setList] = useState<HTMLDivElement | null>(null)
   const facets: readonly SearchFacet[] = sessions ? ['all', 'message', 'task', 'file'] : ['all', 'message', 'file']
@@ -382,10 +403,29 @@ export function GlobalSearch({ sessions, onClose, onOpen, rootLinkIcon = Link, r
             const { hit } = line
             const isSelected = hit.id === selected
             const sender = hit.kind === 'message' ? hit.sender ?? translate('globalSearch.system') : translate(hit.role === 'assistant' || hit.activity ? 'globalSearch.agent' : 'globalSearch.you')
-            return (
+            // A starred hit shows its star; one unstarred here keeps a hollow star (and, in a starred-only search, a dimmed row).
+            const starred = hit.kind === 'message' ? hold?.starred.get(hit.id) ?? hit.starred : false
+            const star = hit.kind === 'message' && (starred || hold?.starred.has(hit.id))
+            const row = (
               <ResultRow id={hit.id} testId="global-search-hit" face={<ResultAvatar hit={hit} name={sender} />}
                 title={<Highlighted text={hit.text} query={view.query} />} meta={formatWhen(hit.at)} subtitle={sender}
+                trailing={star ? <span aria-hidden className="block w-3.5" /> : undefined}
                 selected={isSelected} onSelect={() => { if (!isSelected) updateSearchSession({ selectedId: hit.id }) }} onOpen={(beside) => open(hit, beside)} />
+            )
+            if (!star || hit.kind !== 'message') return row
+            // The star is its own button beside the row (a button holds no button): a click on it never opens the hit, and it
+            // takes no focus (not even on a press, so typing goes on in the field), and the keyboard (arrows and Enter) only moves and opens. It sits over the row's
+            // trailing slot, which keeps the sender's name clear of it.
+            const label = tMessaging(starred ? 'message.actions.unstar' : 'message.actions.star')
+            return (
+              <div className={cn('relative', starredOnly && !starred && 'opacity-45')}>
+                {row}
+                <IconButton size="sm" tabIndex={-1} data-testid="global-search-star" data-starred={starred || undefined} aria-label={label} title={label}
+                  className="gg-search-star"
+                  onMouseDown={(event) => event.preventDefault()} onClick={(event) => { event.stopPropagation(); toggleStar(hit, !starred) }}>
+                  {starred ? <StarFilled aria-hidden /> : <Star aria-hidden />}
+                </IconButton>
+              </div>
             )
           }}
         />
