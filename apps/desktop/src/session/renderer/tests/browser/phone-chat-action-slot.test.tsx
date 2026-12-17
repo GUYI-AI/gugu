@@ -1094,20 +1094,30 @@ it.each(['settled', 'interrupted'])('learns the shorter keyboard after a %s tray
   await keyboard(false)
   await resize(808)
   await until('measured tray', () => panel()?.offsetHeight === 320)
-  await page.elementLocator(u.expression()).click()
-  await keyboard(true)
-  if (kind === 'interrupted') {
-    await resize(680)
-    await keyboard(false)
-    await resize(808)
-    await until('interrupted transfer closed', () => !panel())
-    expect(document.activeElement).toBe(u.editor)
-    await page.elementLocator(u.editor).click()
+  // A released tray learns the keyboard that is still up two frames after the handoff's deadline. The deadline and
+  // those frames wait for the test, so this keyboard is dismissed only once they have passed, on any runner.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+  try {
+    await page.elementLocator(u.expression()).click()
     await keyboard(true)
+    if (kind === 'interrupted') {
+      await resize(680)
+      await keyboard(false)
+      await resize(808)
+      await until('interrupted transfer closed', () => !panel())
+      expect(document.activeElement).toBe(u.editor)
+      await page.elementLocator(u.editor).click()
+      await keyboard(true)
+    }
+    await resize(521)
+    if (kind === 'settled') {
+      await act(async () => { await vi.advanceTimersByTimeAsync(701) })
+      await act(async () => { vi.advanceTimersToNextFrame(); vi.advanceTimersToNextFrame() })
+    }
+    await until('keyboard holds the slot', () => !panel())
+  } finally {
+    vi.useRealTimers()
   }
-  await resize(521)
-  await until('keyboard holds the slot', () => !panel())
-  await settle()
   await keyboard(false)
   await resize(808)
   const key = u.expression()
