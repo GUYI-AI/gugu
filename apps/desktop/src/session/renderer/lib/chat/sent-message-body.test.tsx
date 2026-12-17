@@ -7,6 +7,7 @@ import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
 import { sentChatMessagesOf } from '@gugu/session-core/session-record/sent-message';
 import { resolveAttachment } from '@/lib/files/attachmentBytes';
 import { SentMessageBody } from './sent-message-body';
+import { openSentFile } from './sent-message-open';
 
 // @@@whisper-read-as - A file an agent whispered to someone else is not its owner's to read: the message reached only the
 // agent and its recipient. Its task timeline draws that send for the owner, so the card reads the file as the agent,
@@ -22,7 +23,8 @@ const receipt = {
   source_link: `gugu-chat://${chat}/2848b854-06fc-43fc-a61c-b15ca35a14b3`,
 };
 
-const mocks = vi.hoisted(() => ({ shown: [] as MessageItem[] }));
+const mocks = vi.hoisted(() => ({ shown: [] as MessageItem[], opened: [] as unknown[] }));
+vi.mock('@/lib/messages/followConversationLink', () => ({ openMessageFile: (file: unknown) => { mocks.opened.push(file); } }));
 vi.mock('@/components/chat/MessageBody', () => ({ MessageBody: ({ message }: { message: MessageItem }) => { mocks.shown.push(message); return null; } }));
 vi.mock('@/lib/files/fileAccess', async (original) => ({
   ...await original<typeof import('@/lib/files/fileAccess')>(),
@@ -51,5 +53,10 @@ it('reads a whispered file in its task timeline as the agent that sent it', asyn
   const source = parseAttachmentContent(shown.content, shown)!.source;
   const file = await resolveAttachment(source);
   expect(file.status).toBe('ready');
+  // Opened from the card, it is read the same way: ❌ by its link, which reads the message again as the owner.
+  const onOpenLink = vi.fn();
+  openSentFile(parseAttachmentContent(shown.content, shown)!, shown, { onOpenLink });
+  expect(onOpenLink).not.toHaveBeenCalled();
+  expect(mocks.opened).toMatchObject([{ fileName: 'green.png', source: { kind: 'message', as: agent } }]);
   act(() => root.unmount());
 });

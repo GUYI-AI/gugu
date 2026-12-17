@@ -20,7 +20,7 @@ import { MAX_STICKER_BYTES } from '../stickers/stickerLimits'
 const log = rendererLogger('attachment-bytes')
 
 /** The reader a source names (an agent's own send in its task timeline), else the signed-in person. */
-const readerOf = (source: AttachmentSource) => fileReader(source.kind === 'item' || source.kind === 'message' ? source.as : null)
+const readerOf = (source: AttachmentSource) => fileReader(source.kind === 'message' ? source.as : null)
 
 /**
  * `showFirst`: the bytes before the read acknowledgement, for a reader that can take them down. `progress`: how far they have
@@ -152,7 +152,7 @@ export type AttachmentVariant = 'full' | 'thumb'
 
 /** 一个附件来源的身份(effect 的依赖):每次渲染重新解析出来的对象不同,身份相同。 */
 export function sourceKeyOf(source: AttachmentSource): string {
-  return source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}${source.as ? `:as:${source.as}` : ''}` : source.kind === 'message' ? `msg:${source.messageId}${source.as ? `:as:${source.as}` : ''}` : source.kind === 'attachment' ? `attachment:${source.attachmentId}` : source.kind === 'session-file' ? `session-file:${JSON.stringify([source.sessionId, source.path, source.sha256])}` : 'gone'
+  return source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}` : source.kind === 'message' ? `msg:${source.messageId}${source.as ? `:as:${source.as}` : ''}` : source.kind === 'attachment' ? `attachment:${source.attachmentId}` : source.kind === 'session-file' ? `session-file:${JSON.stringify([source.sessionId, source.path, source.sha256])}` : 'gone'
 }
 
 /** `acknowledged`: only for 'shown' — the bytes came before the server acknowledged the read; rejecting means take them down. */
