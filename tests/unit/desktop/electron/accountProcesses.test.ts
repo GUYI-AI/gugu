@@ -491,7 +491,7 @@ describe('the window following its sign-in', () => {
     try {
       expect(host.home()).toBeNull()
       const starting = host.accountChanged()
-      expect(host.home()).toEqual({ accountId: A, deviceId: null })
+      expect(host.home()).toEqual({ accountId: A, deviceId: null, down: false })
       await starting
       await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-a-/))
       const homeA = host.home()!
@@ -502,13 +502,13 @@ describe('the window following its sign-in', () => {
       // has answered: A's process keeps running but is no longer the window's home.
       signedIn = B
       const switching = host.accountChanged()
-      expect(host.home()).toEqual({ accountId: B, deviceId: null })
+      expect(host.home()).toEqual({ accountId: B, deviceId: null, down: false })
       expect(host.localSocket(homeA.deviceId!)).toBeNull()
       await switching
       await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-b-/))
       expect(host.localSocket(host.home()!.deviceId!)).toBe('/run/acct-b.sock')
       expect(following.running().sort()).toEqual([A, B])
-      expect(homes).toEqual([{ accountId: A, deviceId: null }, homeA, { accountId: B, deviceId: null }, host.home()])
+      expect(homes).toEqual([{ accountId: A, deviceId: null, down: false }, homeA, { accountId: B, deviceId: null, down: false }, host.home()])
 
       // Signed out: no home, and nothing coming.
       signedIn = null
@@ -701,7 +701,7 @@ describe('the window following its sign-in', () => {
   // Without a keychain the account does not run, and the person is told why on the window, not only in the log.
   // Review: ready and the device row are reported apart. One that serves and never reports its device gets the start's
   // budget, then nothing waits for it.
-  it('stops promising a home when its process serves but reports no device in time', async () => {
+  it('says the account\'s process will not serve when it serves but reports no device in time', async () => {
     const { createAccountProcessHost } = await hostModule()
     deps.env = { ...deps.env, FAKE_DEVICE_MS: '600000' }
     const homes: unknown[] = []
@@ -709,22 +709,21 @@ describe('the window following its sign-in', () => {
     const host = createAccountProcessHost(processes, () => A, () => mint, () => undefined, (home) => homes.push(home), 50)
     try {
       await host.accountChanged()
-      expect(host.home()).toEqual({ accountId: A, deviceId: null })
-      await vi.waitFor(() => expect(host.home()).toBeNull())
-      expect(homes).toEqual([{ accountId: A, deviceId: null }, null])
+      expect(host.home()).toEqual({ accountId: A, deviceId: null, down: false })
+      await vi.waitFor(() => expect(host.home()?.down).toBe(true))
+      expect(homes).toEqual([{ accountId: A, deviceId: null, down: false }, { accountId: A, deviceId: null, down: true }])
     } finally {
       await host.stopAll()
     }
   })
 
-  it('stops promising a home when its process cannot start, so nothing waits for it', async () => {
+  it('says the account\'s process will not serve when it cannot start, so nothing waits for it', async () => {
     const { createAccountProcessHost } = await hostModule()
     deps.seal = { ...deps.seal, available: () => false }
     const homes: unknown[] = []
     const host = createAccountProcessHost(createAccountProcesses(deps), () => A, () => mint, () => undefined, (home) => homes.push(home))
     await host.accountChanged()
-    expect(homes).toEqual([{ accountId: A, deviceId: null }, null])
-    expect(host.home()).toBeNull()
+    expect(homes).toEqual([{ accountId: A, deviceId: null, down: false }, { accountId: A, deviceId: null, down: true }])
   })
 
   it('shows on the window why an account cannot run', async () => {

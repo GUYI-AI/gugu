@@ -8,12 +8,14 @@ import {
   accountProcessAnswers,
   createAccountProcessHostBridge,
   type AccountProcessHomeSource,
+  type PageAccountSource,
 } from '../../../../apps/desktop/src/lib/session/account-process-host-bridge'
 import { SESSION_HOST_CLIENT_HEARTBEAT_MS, type SessionHostPipe, type SessionHostPipeOpener } from '../../../../apps/desktop/src/session/shared/lib/ipc/session-host-client'
 import { decodeHostWsMessage, encodeHostWsMessage } from '../../../../apps/desktop/src/session/shared/lib/ipc/host-ws-protocol'
 import { SESSION_SHELL_CHANNELS, AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, OPEN_AGENT_FILE_CHANNEL } from '../../../../apps/desktop/src/session/shared/lib/ipc/shell-port'
 import { SESSION_HOST_BRIDGE_KEY, type SessionHostBridge } from '../../../../apps/desktop/src/session/renderer/lib/electron-api'
 import { machineShellIpc } from '../../../../apps/desktop/src/platform/desktopIpc'
+import type { AccountProcessHome } from '../../../../apps/desktop/shared/account-process-mode'
 
 function windowBridge() {
   return {
@@ -25,28 +27,19 @@ function windowBridge() {
   } satisfies SessionHostBridge
 }
 
+/**
+ * The page signed in as `account` and the window serving it: `device`, or still coming up (`comingUp`), or none of it
+ * (signed out). `set` moves the page first, then the window, as a sign-in reaches them.
+ */
 function homeSource(initial: string | null, initiallyComingUp = false, initialAccount = 'acct-a') {
-  let deviceId = initial
-  let comingUp = initiallyComingUp
-  let account: string | null = initial !== null || initiallyComingUp ? initialAccount : null
-  const listeners = new Set<() => void>()
-  const source: AccountProcessHomeSource = {
-    deviceId: () => deviceId,
-    accountId: () => account,
-    comingUp: () => comingUp,
-    subscribe: (listener) => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-  }
+  const signedIn = initial !== null || initiallyComingUp
+  const both = pageAndHome(signedIn ? initialAccount : null, signedIn ? { accountId: initialAccount, deviceId: initial, down: false } : null)
   return {
-    source,
-    /** A device, or none: coming up (`comingUp`), or not (signed out, its start failed); of `nextAccount`. */
-    set(next: string | null, nextComingUp = false, nextAccount = account ?? 'acct-a') {
-      deviceId = next
-      comingUp = next === null && nextComingUp
-      account = next !== null || comingUp ? nextAccount : null
-      for (const listener of [...listeners]) listener()
+    both,
+    set(next: string | null, nextComingUp = false, nextAccount = both.page.account() ?? 'acct-a') {
+      const on = next !== null || nextComingUp
+      both.setPage(on ? nextAccount : null)
+      both.setHome(on ? { accountId: nextAccount, deviceId: next, down: false } : null)
     },
   }
 }
@@ -71,8 +64,27 @@ function devicePipes() {
   return { opened, pipes, openPipe }
 }
 
-function bridgeOf(home: AccountProcessHomeSource, window: SessionHostBridge, openPipe: (deviceId: string) => SessionHostPipeOpener) {
-  return createAccountProcessHostBridge({ window, home, openPipe, messages: () => ({}), deliverPortToPage: () => undefined })
+type Home = AccountProcessHome | null
+/** The page's sign-in (undefined while it restores a saved one) and the window's home, as the bridge reads them. */
+function pageAndHome(initialPage: string | null | undefined, initialHome: Home) {
+  let page = initialPage
+  let home = initialHome
+  const listeners = new Set<() => void>()
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  }
+  const notify = () => { for (const listener of [...listeners]) listener() }
+  return {
+    page: { account: () => page, subscribe } satisfies PageAccountSource,
+    home: { home: () => home, subscribe } satisfies AccountProcessHomeSource,
+    setPage(next: string | null) { page = next; notify() },
+    setHome(next: Home) { home = next; notify() },
+  }
+}
+
+function bridgeWith(both: ReturnType<typeof pageAndHome>, openPipe: (deviceId: string) => SessionHostPipeOpener, window: SessionHostBridge = windowBridge()) {
+  return createAccountProcessHostBridge({ window, home: both.home, signedIn: both.page, openPipe, messages: () => ({}), deliverPortToPage: () => undefined })
 }
 
 describe('account process host bridge', () => {
@@ -80,7 +92,7 @@ describe('account process host bridge', () => {
     const window = windowBridge()
     const home = homeSource('device-a')
     const { openPipe, opened } = devicePipes()
-    const { bridge, client } = bridgeOf(home.source, window, openPipe)
+    const { bridge, client } = bridgeWith(home.both, openPipe, window)
     try {
       await expect(bridge.invoke('appSettings.getWithMeta')).resolves.toBe('device-a:appSettings.getWithMeta')
       await expect(bridge.invoke('tasks.list', { projectId: 'p1' })).resolves.toBe('device-a:tasks.list')
@@ -98,7 +110,7 @@ describe('account process host bridge', () => {
     const window = windowBridge()
     const home = homeSource('device-a')
     const { openPipe, opened } = devicePipes()
-    const { bridge, client } = bridgeOf(home.source, window, openPipe)
+    const { bridge, client } = bridgeWith(home.both, openPipe, window)
     try {
       await expect(bridge.invoke('browser.mountPage', 'https://example.com')).resolves.toBe('window:browser.mountPage')
       await expect(bridge.invoke('app.openSelectDirectoryDialog', { title: 't', message: 'm' })).resolves.toBe('window:app.openSelectDirectoryDialog')
@@ -146,7 +158,7 @@ describe('account process host bridge', () => {
       await expect(machineShellIpc()!.invoke(AGENT_CONTEXT_CHANNEL, 'agent-1')).resolves.toBe(`window:${AGENT_CONTEXT_CHANNEL}`)
       const home = homeSource('device-a')
       const { openPipe } = devicePipes()
-      const { bridge, client } = bridgeOf(home.source, window, openPipe)
+      const { bridge, client } = bridgeWith(home.both, openPipe, window)
       ;(globalThis.window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY] = bridge
       try {
         window.invoke.mockClear()
@@ -163,10 +175,55 @@ describe('account process host bridge', () => {
     }
   })
 
+  // The page holds the sign-in and tells the window after it shows itself signed in (renderer-is-auth-server): until
+  // the window has heard, its home says nothing of the account. ① A start with a saved sign-in: the page is still
+  // restoring it when the first reads go out. ② A sign-in on the page: the window still says signed out. Both wait for
+  // the account's process; only the page signing out, or the window saying the account's process will not serve, fails them.
+  it('holds what the page asks on a start with a saved sign-in until the window hears of it and its process serves', async () => {
+    const both = pageAndHome(undefined, null)
+    const { openPipe, opened } = devicePipes()
+    const { bridge, client } = bridgeWith(both, openPipe)
+    try {
+      const early = bridge.invoke('tasks.list')
+      const settled = vi.fn()
+      early.then(settled, settled)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      both.setPage('acct-a')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(settled).not.toHaveBeenCalled()
+      both.setHome({ accountId: 'acct-a', deviceId: null, down: false })
+      both.setHome({ accountId: 'acct-a', deviceId: 'device-a', down: false })
+      await expect(early).resolves.toBe('device-a:tasks.list')
+      expect(opened).toEqual(['device-a'])
+    } finally {
+      client.close()
+    }
+  })
+
+  it('holds what the page asks right after it signs in, while the window still says signed out', async () => {
+    const both = pageAndHome(null, null)
+    const { openPipe, opened } = devicePipes()
+    const { bridge, client } = bridgeWith(both, openPipe)
+    try {
+      await expect(bridge.invoke('tasks.list')).rejects.toMatchObject({ code: 'unreachable' })
+      both.setPage('acct-a')
+      const early = bridge.invoke('tasks.list')
+      const settled = vi.fn()
+      early.then(settled, settled)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(settled).not.toHaveBeenCalled()
+      both.setHome({ accountId: 'acct-a', deviceId: 'device-a', down: false })
+      await expect(early).resolves.toBe('device-a:tasks.list')
+      expect(opened).toEqual(['device-a'])
+    } finally {
+      client.close()
+    }
+  })
+
   it('opens no window while no account process serves, and opens one as soon as it does', async () => {
     const home = homeSource(null)
     const { openPipe, opened } = devicePipes()
-    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    const { bridge, client } = bridgeWith(home.both, openPipe)
     try {
       await expect(bridge.invoke('tasks.list')).rejects.toMatchObject({ code: 'unreachable' })
       expect(opened).toEqual([])
@@ -183,7 +240,7 @@ describe('account process host bridge', () => {
   it('holds the requests made while the account process comes up, and answers them once it serves', async () => {
     const home = homeSource(null, true)
     const { openPipe, opened } = devicePipes()
-    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    const { bridge, client } = bridgeWith(home.both, openPipe)
     try {
       const early = bridge.invoke('tasks.list')
       const settled = vi.fn()
@@ -202,10 +259,10 @@ describe('account process host bridge', () => {
   it('tells the waiting requests at once when the account process does not come up', async () => {
     const home = homeSource(null, true)
     const { openPipe, opened } = devicePipes()
-    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    const { bridge, client } = bridgeWith(home.both, openPipe)
     try {
       const early = bridge.invoke('tasks.list')
-      home.set(null)
+      home.both.setHome({ accountId: 'acct-a', deviceId: null, down: true })
       await expect(early).rejects.toMatchObject({ code: 'unreachable' })
       expect(opened).toEqual([])
     } finally {
@@ -216,7 +273,7 @@ describe('account process host bridge', () => {
   it('leaves the account before at once on a switch, and waits for the next one\'s process', async () => {
     const home = homeSource('device-a')
     const { openPipe, opened, pipes } = devicePipes()
-    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    const { bridge, client } = bridgeWith(home.both, openPipe)
     try {
       await expect(bridge.invoke('tasks.list')).resolves.toBe('device-a:tasks.list')
       home.set(null, true, 'acct-b')
@@ -235,7 +292,7 @@ describe('account process host bridge', () => {
   it('never sends a request asked under one account to another account\'s process', async () => {
     const home = homeSource(null, true, 'acct-a')
     const { openPipe, opened } = devicePipes()
-    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    const { bridge, client } = bridgeWith(home.both, openPipe)
     try {
       const askedUnderA = bridge.invoke('tasks.list')
       home.set(null, true, 'acct-b')
@@ -265,7 +322,7 @@ describe('account process host bridge', () => {
         close: vi.fn(),
       })
     }
-    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    const { bridge, client } = bridgeWith(home.both, openPipe)
     try {
       const askedUnderA = bridge.invoke('tasks.list')
       await Promise.resolve()
@@ -296,7 +353,7 @@ describe('account process host bridge', () => {
         close: vi.fn(),
       })
     }
-    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    const { bridge, client } = bridgeWith(home.both, openPipe)
     try {
       const waiting = bridge.invoke('tasks.list')
       await Promise.resolve()
@@ -308,10 +365,45 @@ describe('account process host bridge', () => {
     }
   })
 
+  it('fails what waits at once when the page signs out', async () => {
+    const home = homeSource(null, true)
+    const { openPipe, opened } = devicePipes()
+    const { bridge, client } = bridgeWith(home.both, openPipe)
+    try {
+      const early = bridge.invoke('tasks.list')
+      home.both.setPage(null)
+      await expect(early).rejects.toMatchObject({ code: 'unreachable' })
+      expect(opened).toEqual([])
+    } finally {
+      client.close()
+    }
+  })
+
+  // The page has signed in as B and the window has not heard yet: it still serves A. What the page asks now is B's.
+  it('never sends what the page asks as the next account to the process of the one before', async () => {
+    const home = homeSource('device-a')
+    const { openPipe, opened } = devicePipes()
+    const { bridge, client } = bridgeWith(home.both, openPipe)
+    try {
+      await expect(bridge.invoke('tasks.list')).resolves.toBe('device-a:tasks.list')
+      home.both.setPage('acct-b')
+      const askedAsB = bridge.invoke('tasks.list')
+      const settled = vi.fn()
+      askedAsB.then(settled, settled)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(settled).not.toHaveBeenCalled()
+      home.both.setHome({ accountId: 'acct-b', deviceId: 'device-b', down: false })
+      await expect(askedAsB).resolves.toBe('device-b:tasks.list')
+      expect(opened).toEqual(['device-a', 'device-b'])
+    } finally {
+      client.close()
+    }
+  })
+
   it('moves to the account process of the account signed in now', async () => {
     const home = homeSource('device-a')
     const { openPipe, opened, pipes } = devicePipes()
-    const { bridge, client } = bridgeOf(home.source, windowBridge(), openPipe)
+    const { bridge, client } = bridgeWith(home.both, openPipe)
     try {
       await expect(bridge.invoke('tasks.list')).resolves.toBe('device-a:tasks.list')
       home.set('device-b', false, 'acct-b')
@@ -335,7 +427,7 @@ describe('account process host bridge', () => {
       },
       close: () => undefined,
     })
-    const { bridge, client } = bridgeOf(home.source, window, openPipe)
+    const { bridge, client } = bridgeWith(home.both, openPipe, window)
     try {
       await bridge.invoke('tasks.list')
       bridge.eventSend('session:open-file-in-pane-result', { requestId: 'r1' })
@@ -353,7 +445,7 @@ describe('account process host bridge', () => {
       send: (frame) => { sent.push((decodeHostWsMessage(frame) as { t: string }).t) },
       close: vi.fn(),
     })
-    const { client } = bridgeOf(homeSource('device-a').source, windowBridge(), openPipe)
+    const { client } = bridgeWith(homeSource('device-a').both, openPipe)
     try {
       await client.connect()
       sent.length = 0
