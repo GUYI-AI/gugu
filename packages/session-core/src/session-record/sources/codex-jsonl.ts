@@ -19,6 +19,7 @@ import { openWindowByteSource } from '../window-cache/file-source';
 import { childState, withSubagentSources } from './subagent-sources';
 import {
   SessionRecordNotFoundError,
+  SessionRecordFirstLinePendingError,
   SessionRecordNotWrittenError,
   asRecord,
   boundaryEntry,
@@ -92,6 +93,8 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     // A child's record is named by a line already written in its parent's: one that is missing is a failure. A read to
     // now that stops (`tailDriver: 'external'`, the index's fold) waits for nothing: a rollout that is nowhere is missing
     // there, and its fold says so (folds without it, or fails as not found) instead of writing no checkpoint, every time.
+    // This reads the caller's `tailDriver` as "not live": `foldSources` (desktop `fold.ts`) passes it for exactly the
+    // folds that are not live, and this source passes `external` on to its own reader whatever the caller said.
     ...(nativeChild || options?.tailDriver === 'external' ? {} : { awaitsRecord: true as const }),
     prefixes: (path) => rolloutPrefixes(locator, path),
     initial: () => initialOrdinals(),
@@ -425,8 +428,8 @@ async function historyBase(path: string): Promise<{ threadId: string; endByteOff
     }
     const end = bytes.subarray(0, used).indexOf(10);
     if (end < 0) {
-      // Creation comes before the first write: a first line still being written is a record not written yet.
-      if (used < 1024 * 1024) throw new SessionRecordNotWrittenError(`Codex rollout has no complete first line yet: ${path}`, [path]);
+      // Creation comes before the first write: a first line still being written is a record there and not readable yet.
+      if (used < 1024 * 1024) throw new SessionRecordFirstLinePendingError(`Codex rollout has no complete first line yet: ${path}`, path);
       throw new Error('Oversized Codex segment session_meta');
     }
     let record: Record<string, unknown> | null;

@@ -79,6 +79,27 @@ it('fails the fold of a PTY Codex session whose rollout is nowhere as not found'
   await expect(indexFold({ locator: await codexNowhere(), journal: null })).rejects.toMatchObject({ name: 'SessionRecordNotFoundError' });
 });
 
+/** A Codex session whose rollout is there with its first line still being written (Codex creates it, then writes). */
+async function codexFirstLinePending(): Promise<SessionRecordLocator> {
+  const locator = await codexNowhere();
+  await writeFile(join(locator.roots[0]!, `rollout-2026-12-17T16-00-00-${locator.providerSessionId}.jsonl`), '{"type":"session_meta","payload":{');
+  return locator;
+}
+
+// A rollout that is there, its first line not yet whole, is not missing: the index's fold fails, writes no checkpoint and
+// is read again the next time, and is never kept as a record not found (a day before it is tried again).
+it.each([
+  ['a PTY', { journal: null }],
+  ['an ACP', { journal: 'S', journalPrimary: true }],
+] as const)('fails the fold of %s Codex session whose rollout has no whole first line yet, not as not found', async (_kind, shape) => {
+  const journal = shape.journal ? journalLocator(shape.journal) : null;
+  if (journal) await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: turn(1) });
+  const checkpoint = join(mocks.userData, 'archive', 'S.json');
+  await expect(indexFold({ locator: await codexFirstLinePending(), journal, ...('journalPrimary' in shape ? { journalPrimary: true } : {}) }))
+    .rejects.toMatchObject({ name: 'SessionRecordFirstLinePendingError' });
+  await expect(stat(checkpoint)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
 // A live fold (a session open) waits for a rollout its agent has not written yet, a new thread before its first input:
 // it has no checkpoint to write until then, and says why rather than nothing.
 it('a live fold of a Codex session whose rollout is not written yet writes no checkpoint, and says why', async () => {

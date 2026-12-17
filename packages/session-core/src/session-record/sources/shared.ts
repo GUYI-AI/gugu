@@ -173,8 +173,22 @@ export class SessionRecordNotFoundError extends Error {
   }
 }
 
-/** The record is not written yet: its file is nowhere, or there with its first line still being written. */
+/** The record is not written yet: its file is nowhere. A live read waits for it; a read to now meets it as not found. */
 export class SessionRecordNotWrittenError extends SessionRecordNotFoundError {}
+
+/**
+ * The record's file is there with its first line still being written: not missing, and not readable yet. A live read
+ * waits for the line; a read to now fails, to be read again later, and is never kept as a record not found.
+ */
+export class SessionRecordFirstLinePendingError extends Error {
+  constructor(
+    message: string,
+    readonly path: string
+  ) {
+    super(message);
+    this.name = 'SessionRecordFirstLinePendingError';
+  }
+}
 
 export class SessionRecordForkDivergedError extends Error {
   constructor() {
