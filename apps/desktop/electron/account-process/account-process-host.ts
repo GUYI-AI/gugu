@@ -121,6 +121,7 @@ export function createDesktopAccountProcessHost(options: {
     userData: app.getPath('userData'),
     distDir: __dirname,
     execPath: process.execPath,
+    app: { path: app.getAppPath(), version: app.getVersion(), packaged: app.isPackaged },
     seal: {
       // As the app's own secrets (encrypted-app-secrets-store.ts): Linux's plain-text backend is no keychain.
       available: () => safeStorage.isEncryptionAvailable()

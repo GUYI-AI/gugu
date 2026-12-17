@@ -70,8 +70,19 @@ type AppMetric = {
   memory: { workingSetSize: number; peakWorkingSetSize: number }
 }
 
+/** What only the launcher knows: where the app's files are, which version it is, whether it is a packaged desktop. */
+function launcherFact(name: 'GUGU_TASK_HOST_APP_PATH' | 'GUGU_TASK_HOST_VERSION' | 'GUGU_TASK_HOST_PACKAGED'): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} is not set: whoever starts a headless host must say it`)
+  return value
+}
+
 class HeadlessApp extends EventEmitter {
-  readonly isPackaged = false
+  get isPackaged(): boolean {
+    const packaged = launcherFact('GUGU_TASK_HOST_PACKAGED')
+    if (packaged !== '0' && packaged !== '1') throw new Error(`GUGU_TASK_HOST_PACKAGED must be 0 or 1, got ${packaged}`)
+    return packaged === '1'
+  }
   private logsPath: string | null = null
   // file-logger 只在 app.setAppLogsPath 存在时才初始化文件落点;替身缺它 → 无头宿主的结构化日志
   // 静默丢失(2026-09-04 排"反复重连"时发现:连接建立/关闭一条都没落)。默认 <userData>/logs。
@@ -90,9 +101,9 @@ class HeadlessApp extends EventEmitter {
     }
     return known[name] ?? root
   }
-  getVersion = (): string => process.env.GUGU_TASK_HOST_VERSION ?? '0.0.0-headless'
+  getVersion = (): string => launcherFact('GUGU_TASK_HOST_VERSION')
   getName = (): string => 'gugu-task-host'
-  getAppPath = (): string => process.env.GUGU_TASK_HOST_APP_PATH ?? process.cwd()
+  getAppPath = (): string => launcherFact('GUGU_TASK_HOST_APP_PATH')
   getAppMetrics(): AppMetric[] {
     const rss = Math.round(process.memoryUsage().rss / 1024)
     const cpu = { percentCPUUsage: 0, idleWakeupsPerSecond: 0 }
