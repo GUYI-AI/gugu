@@ -634,7 +634,6 @@ describe('session timeline service', () => {
       row(),
       row({ id: 'conv-2', provider: 'gemini', projectId: 'proj-1' }),
       row({ id: 'conv-3', provider: 'codex', providerSessionId: null, projectId: 'proj-2' }),
-      row({ id: 'conv-4', provider: 'opencode', runtime: 'node' }),
     ];
     const result = await service.listSessions();
     expect(result.projects.map((p) => p.id)).toEqual(['proj-1', 'proj-2']);
@@ -644,8 +643,6 @@ describe('session timeline service', () => {
     expect(byId.get('conv-2')?.unsupportedReason).toContain('gemini');
     // 没有 provider 会话 id ⇒ 没有记录可读，但要说清是这一种，不是「不认识 codex」。
     expect(byId.get('conv-3')?.unsupportedReason).toContain('尚未真正开出会话');
-    // runtime 列出现第三种值时如实报 unknown，❌ 不折成 pty。
-    expect(byId.get('conv-4')?.runtime).toBe('unknown');
     expect(byId.get('conv-1')?.harness).toBe('claude');
     // 行上带 agent 的 id(名录里的绑定;显示名由看的一端去云端取),没有身份的是 null。
     expect(byId.get('conv-1')?.agent).toEqual({ userId: 'agent-1' });

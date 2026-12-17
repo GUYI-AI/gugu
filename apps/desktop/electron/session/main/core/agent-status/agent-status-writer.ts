@@ -47,6 +47,7 @@ import {
 } from './status-event-log';
 import { translateAgentEvent, type TranslationContext } from './status-event-translator';
 import { acknowledgeErrorNotice, clearErrorNotice, quotaErrorUnseen } from './error-notice';
+import { summaryRuntime } from '../sessions/session-row-readers';
 
 /**
  * spec agent-status-writer —— 会话页 agent 状态的唯一写入者。
@@ -548,7 +549,7 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
       .where(eq(sessions.id, sessionId))
       .limit(1);
     if (!row) return 'deleted';
-    if (row.runtime === 'acp') return 'present';
+    if (summaryRuntime(row.runtime) === 'acp') return 'present';
     if (!row.provider) throw new Error(`AgentStatusWriter: session ${sessionId} has no provider`);
     return hasStatusSource({ runtime: 'pty', hooksKind: getPlugin(row.provider).capabilities.hooks.kind }) ? 'present' : 'none';
   }

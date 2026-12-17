@@ -12,7 +12,7 @@ export function transportOf(row: SessionRow): SessionRuntime {
 
 /**
  * The `runtime` column, named: null (rows from before the column, all terminal legs) is 'pty', the same convention as
- * `mapSessionRowToSession`; anything but 'acp'/'pty' (today 'node') is reported as unknown.
+ * `mapSessionRowToSession`. Nothing writes any other value; 'unknown' is only the type's answer if one ever appears.
  */
 export function summaryRuntime(runtime: string | null): SessionpageSessionSummary['runtime'] {
   if (runtime === 'acp') return 'acp';
