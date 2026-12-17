@@ -75,7 +75,7 @@ export function ContactsSelectionBar({ open, children, contacts, selectedIds, ow
       onSelectionChange(left)
       if (result.failed.length === 0) return toast(t('toast.archivedAgents', { count: result.archived.length }), 'success')
       toast(t('toast.archiveAgentsPartial', { archived: result.archived.length, count: agents.length }), 'error',
-        shortNameList(result.failed.map(({ agent, error }) => `${agent.name}: ${messageForUser(error)}`)).join('\n'))
+        shortNameList(result.failed.map(({ agent, error }) => `· ${agent.name}: ${messageForUser(error)}`)).join('\n'))
     } catch (error) {
       toast(t('toast.deleteAgentFailed'), 'error', messageForUser(error))
     }

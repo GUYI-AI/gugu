@@ -121,6 +121,7 @@ it.each([
   await page.screenshot({ path: `__screenshots__/contacts-selection-bar/bar-${theme}-${locale}.png` });
   await page.elementLocator(q('[data-testid="contacts-archive-selection"]')!).click();
   await until('the archive confirmation opens', () => !!document.querySelector('[role="dialog"]'));
+  await until('the confirmation has faded in', () => document.getAnimations().every((animation) => animation.playState !== 'running'));
   await page.screenshot({ path: `__screenshots__/contacts-selection-bar/confirm-${theme}-${locale}.png` });
 });
 
@@ -144,6 +145,7 @@ it('archives each of my selected agents as it would be archived alone, names the
   // a-3 has no task on any device: it can only be removed; a-4 is the retired assistant: it keeps its identity.
   expect(text).toContain('Not running on any device, so only removed from groups and contacts: BU/CU regression');
   expect(text).toContain('Retired assistant, keeps its identity, group memberships and contact relationships: Code quality daily');
+  await until('the confirmation has faded in', () => document.getAnimations().every((animation) => animation.playState !== 'running'));
   await page.screenshot({ path: '__screenshots__/contacts-selection-bar/confirm-mixed-light-en-US.png' });
   await dialog.getByRole('button', { name: 'Archive 4 agents' }).click();
   await until('each agent was archived once', () => removeOwnedAgent.mock.calls.length === 4);
@@ -151,7 +153,7 @@ it('archives each of my selected agents as it would be archived alone, names the
   expect(removeOwnedAgent.mock.calls.map(([id, options]) => [id, options])).toEqual([
     ['a-1', { removeSocialIdentity: true }], ['a-2', { removeSocialIdentity: true }], ['a-3', { removeSocialIdentity: true }], ['a-4', { removeSocialIdentity: false }],
   ]);
-  await until('the failure is reported by name', () => document.body.textContent!.includes('Tunnel patrol: The device is offline. Try again when it is back online.'));
+  await until('the failure is reported by name', () => document.body.textContent!.includes('· Tunnel patrol: The device is offline. Try again when it is back online.'));
   expect(document.body.textContent).toContain('Archived 3 of 4 agents. Not archived:');
   // The failed agent and the person stay selected; the archived ones leave the selection.
   await until('two are still selected', () => q('[data-contacts-selection-bar]')?.textContent?.includes('2 selected') ?? false);
@@ -169,7 +171,7 @@ it.each([
 ] as const)('a long selection lists five names and counts the rest, in the box and in the failure notice (%s, %s)', async (theme, locale, more) => {
   const ids = ['a-1', 'a-2', 'a-3', 'a-4', 'a-5', 'a-6', 'a-7'];
   for (const id of ids) taskDevice.set(id, 'dev-1');
-  await render(async () => { throw new Error('The device is offline.'); }, theme, locale);
+  await render(async () => { throw new Error('The device is offline. Try again when it is back online.'); }, theme, locale);
   await select(ids);
   await page.elementLocator(q('[data-testid="contacts-archive-selection"]')!).click();
   await until('the archive confirmation opens', () => !!document.querySelector('[role="dialog"]'));
@@ -178,12 +180,15 @@ it.each([
   for (const name of names.slice(0, 5)) expect(dialog.textContent).toContain(name);
   for (const name of names.slice(5)) expect(dialog.textContent).not.toContain(name);
   expect(dialog.textContent).toContain(more);
+  // All seven run on a device and none is the retired assistant: neither case line is shown.
+  for (const line of ['Not running on any device', 'Retired assistant', '已不在任何设备上运行', '已退役的助理']) expect(dialog.textContent).not.toContain(line);
+  await until('the confirmation has faded in', () => document.getAnimations().every((animation) => animation.playState !== 'running'));
   await page.screenshot({ path: `__screenshots__/contacts-selection-bar/confirm-seven-${theme}-${locale}.png` });
   if (locale !== 'en-US' || theme !== 'light') return;
   await page.getByRole('dialog').getByRole('button', { name: 'Archive 7 agents' }).click();
   await until('the failures are reported', () => document.body.textContent!.includes('Archived 0 of 7 agents. Not archived:'));
   const notice = document.querySelector<HTMLElement>('[data-sonner-toast]')!;
-  expect(notice.textContent).toContain('Code quality daily: The device is offline.');
+  expect(notice.textContent).toContain('· Code quality daily: The device is offline. Try again when it is back online.');
   expect(notice.textContent).not.toContain('Staging smoke runner');
   expect(notice.textContent).toContain('and 2 more');
   // One failure per line.
