@@ -3,6 +3,7 @@
 exports[`main.ts IPC registration sites > pins every channel main.ts registers, in source order and with its enclosing context 1`] = `
 [
   "helper registerFileViewerMenus @ <module>",
+  "handle ACCOUNT_PROCESS_HOME_CHANNEL @ <module>",
   "on menuCloseHandlerChannel.name @ <module>",
   "handle 'device:free-credits-status' @ <module>",
   "handle 'web-image:fetch' @ <module>",
@@ -82,7 +83,6 @@ exports[`main.ts IPC registration sites > pins every channel main.ts registers, 
   "handle 'sessionpage:agent-context' @ <module>",
   "handle 'sessionpage:ensure-session-ready' @ <module>",
   "handle 'sessionpage:retry-platform-recovery' @ <module>",
-  "handle 'agent-status-feed:holding' @ <module>",
   "handle 'agent-status-feed:snapshot' @ <module>",
   "handle 'sessionpage:open-agent-file' @ <module>",
   "helper setupRendererCommandIpcHandlers @ app.whenReady().then(…)",

@@ -126,6 +126,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   finishAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:finish', ownerId),
   // Only while accounts run in their own processes (decided at launch, as main decides it): the window then signs out
   // through main's decision, and otherwise never touches its sign-in ahead of the ordinary sign-out.
+  // Accounts in their own processes: the session page's host is the account's process (account-process-host-bridge.ts).
+  accountProcessMode: accountProcessModeOn(),
   commitAccountSignOut: accountProcessModeOn()
     ? (ownerId: string): Promise<{ cleanupFailed: string | null }> => ipcRenderer.invoke('account-sign-out:commit', ownerId)
     : undefined,

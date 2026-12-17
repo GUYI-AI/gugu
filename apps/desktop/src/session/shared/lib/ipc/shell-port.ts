@@ -11,6 +11,12 @@
 // 的应答表都引这份常量,漏一条是编译期 / lint 期的事,不是上线后的 `No handler registered`。
 import type { FeedbackContext } from '../../../../../shared/feedback-attachments'
 
+/**
+ * Whether this machine's agents are held by its device runtime (the window's presence dots ask it). Answered by the
+ * machine holding the runtime's instance lease; other computers of the same person ask it over their device link.
+ */
+export const AGENT_HOLDING_CHANNEL = 'agent-status-feed:holding';
+
 export const SESSION_SHELL_CHANNELS = {
   /** 这条会话绑定的是哪个咕咕 agent(null = 还没有身份 → 分享入口置灰)。 */
   agentCard: 'sessionpage:agent-card',

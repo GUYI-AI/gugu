@@ -13,14 +13,29 @@ import { makeAccountDirectory } from '../sessionpage/host-api/session-data'
  * window. A new account starts (or reuses) its process, the one before keeps running; when the window signs out, that
  * account signs out (`leave`); quitting stops them all. The window's device id is the one the account's process reported.
  */
+/** The signed-in account's process as a machine: its device is the machine reached over the local link. */
+export type AccountProcessHome = { accountId: string; deviceId: string }
+
 export function createAccountProcessHost(
   processes: AccountProcesses,
   accountId: () => string | null,
   /** Where a run of `account` gets its sign-in grant: the window's sign-in as it is when that run is asked for. */
   mintFor: (account: string) => MintGrant,
   failed: (accountId: string, error: unknown) => void,
+  /** The signed-in account's process as a machine: null at once on every change, then it once it serves with its device. */
+  homeChanged: (home: AccountProcessHome | null) => void = () => undefined,
 ) {
   let current: string | null = null
+  /** The account whose process serves now (its `ready` came), with its socket; null while none of the current one does. */
+  let serving: { accountId: string; socket: string } | null = null
+  let published: AccountProcessHome | null = null
+  const publish = () => {
+    const deviceId = serving && serving.accountId === current ? processes.device(serving.accountId) : null
+    const next = serving && deviceId ? { accountId: serving.accountId, deviceId } : null
+    if (next?.accountId === published?.accountId && next?.deviceId === published?.deviceId) return
+    published = next
+    homeChanged(next)
+  }
   return {
     /**
      * The window is signing out (the auth change's leave step, runtime-auth-provider.ts), and that is decided: the
@@ -39,6 +54,8 @@ export function createAccountProcessHost(
         return Promise.reject(error)
       }
       current = null
+      serving = null
+      publish()
       signingOut.catch((error: unknown) => {
         if (!(error instanceof AccountProcessStoppedError)) failed(previous, error)
       })
@@ -53,8 +70,15 @@ export function createAccountProcessHost(
       const next = accountId()
       if (next === current) return Promise.resolve()
       current = next
+      serving = null
+      publish()
       if (next === null) return Promise.resolve()
-      return processes.ensure(next, mintFor(next)).then(() => undefined, (error: unknown) => {
+      return processes.ensure(next, mintFor(next)).then((running) => {
+        // Switched on while it came up (A → B, or A → B → A with a later run): that later change publishes its own.
+        if (current !== next || processes.ready(next) === null) return
+        serving = { accountId: next, socket: running.socket }
+        publish()
+      }, (error: unknown) => {
         if (!(error instanceof AccountProcessStoppedError)) failed(next, error)
       })
     },
@@ -66,6 +90,17 @@ export function createAccountProcessHost(
     deviceId(owner?: string): Promise<string | null> {
       if (current === null || (owner !== undefined && owner !== current)) return Promise.resolve(null)
       return Promise.resolve(processes.device(current))
+    },
+    /** Its process reported its device row (`deviceReported`): the home is known once it also serves. */
+    deviceReported: publish,
+    /** The signed-in account's process as a machine: null when signed out, while it comes up, or before its device is known. */
+    home: (): AccountProcessHome | null => published,
+    /**
+     * The attach socket of the signed-in account's process when `deviceId` is its device: the window's link
+     * to it. Null for any other device, and while it is not the home.
+     */
+    localSocket(deviceId: string): string | null {
+      return published?.deviceId === deviceId && serving ? serving.socket : null
     },
     stopAll: () => processes.stopAll(),
   }
@@ -114,10 +149,11 @@ export function createDesktopAccountProcessHost(options: {
   getAuth: () => Promise<RuntimeAuth | null>
   window: () => BaseWindow | null
   copy: () => HostCatalog['accountProcess']
+  homeChanged: (home: AccountProcessHome | null) => void
 }): ReturnType<typeof createAccountProcessHost> | null {
   if (!accountProcessModeOn()) return null
   const log = createLogger('account-process')
-  return createAccountProcessHost(createAccountProcesses({
+  const host = createAccountProcessHost(createAccountProcesses({
     userData: app.getPath('userData'),
     distDir: __dirname,
     execPath: process.execPath,
@@ -130,6 +166,10 @@ export function createDesktopAccountProcessHost(options: {
     },
     log: { info: (message, detail) => log.info(detail ?? {}, message), error: (message, detail) => log.error(detail ?? {}, message) },
     makeDirectory: (accountId) => { makeAccountDirectory(app.getPath('userData'), accountId) },
-    deviceReported: () => options.deviceReported(),
-  }), options.accountId, (account) => cloudMintGrant(signInOf(account, options.getAuth)), (_accountId, error) => showAccountProcessFailure(error, { window: options.window, copy: options.copy, dialog }))
+    deviceReported: () => {
+      host.deviceReported()
+      options.deviceReported()
+    },
+  }), options.accountId, (account) => cloudMintGrant(signInOf(account, options.getAuth)), (_accountId, error) => showAccountProcessFailure(error, { window: options.window, copy: options.copy, dialog }), options.homeChanged)
+  return host
 }

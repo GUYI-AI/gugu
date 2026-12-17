@@ -69,6 +69,7 @@ import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
+import { ACCOUNT_PROCESS_HOME_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
 import './updaterCache' // load order only: used by ./update-host
@@ -155,6 +156,8 @@ import type { HostLocalSessionSource } from './sessionpage/local-session-source'
 import './sessionpage/sessionpage-agent-identity' // load order only: used by ./sessionpage/desktop-session-identities
 import { installSessionIdentityEvents } from './sessionpage/session-identity-events'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
+import { AGENT_HOLDING_CHANNEL } from '../src/session/shared/lib/ipc/shell-port'
+import { SESSION_HOST_RPC } from '../src/session/shared/lib/ipc/session-host-device-frames'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import './sessionpage/sessionpage-identity-host' // load order only: used by ./sessionpage/desktop-identity-boot
 import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./cross-machine-host
@@ -484,7 +487,12 @@ const accountProcessHost = createDesktopAccountProcessHost({
   getAuth: async () => (state.authProvider ? state.authProvider.getAuth() : null),
   window: () => state.mainWindow,
   copy: () => hostCopy().accountProcess,
+  homeChanged: (home) => {
+    const window = state.mainWindow
+    if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_PROCESS_HOME_CHANNEL, home)
+  },
 })
+ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ?? null)
 
 const cloudComputerClient = createCloudComputerClientHost(readAuth)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
@@ -926,6 +934,7 @@ installSshMachines({
   requireAuth,
   deviceActionsRuntime,
   crossMachine,
+  localAccountSocket: accountProcessHost && ((deviceId) => accountProcessHost.localSocket(deviceId)),
 })
 
 // The rest of the auto-updater (policy and feed, update state, checks, download, install): ./update-host.
@@ -1081,6 +1090,8 @@ function deviceActionCaller(): DeviceActionCaller {
 setScriptDeviceTarget((deviceId) => sshTargetOfDevice(deviceId, { requireAuth, findSshMachine, sshTargetOf, sshMachineStore: () => sshMachineStore, state }))
 
 function linkReaches(deviceId: string): Promise<boolean> {
+  // This computer's own account process: reached over the local link, as an SSH machine is over its link.
+  if (accountProcessHost?.localSocket(deviceId)) return Promise.resolve(true)
   return linkReachesDevice(deviceId, {
     requireAuth, findSshMachine, sshMachineStore: () => sshMachineStore, state,
   })
@@ -1149,6 +1160,17 @@ registerSessionpageAgentIpcHandlers({
     const auth = await readAuth()
     if (auth) refreshAgentNamingFacts(auth)
   },
+  handleShellChannel,
+  holdingInAccountProcess: accountProcessHost && (async (agents) => {
+    const home = accountProcessHost.home()
+    if (!home) throw new Error('The signed-in account\'s process is not serving')
+    crossMachine()
+    const requester = state.crossMachineRequester
+    if (!requester) throw new Error('The shared device requester is unavailable')
+    const reply = await requester.call(home.deviceId, SESSION_HOST_RPC.call, { channel: AGENT_HOLDING_CHANNEL, args: [agents] }, { timeoutMs: 10_000 })
+    if (reply.error) throw new Error(`The account's process could not say whether its agents are held: ${reply.error.message}`)
+    return (reply.result as { value: unknown }).value
+  }),
 })
 // 主进程 → 界面的事件只经这一个口发,通道名取自 MAIN_UI_EVENTS(preload 按同一份定义转发),❌ 手写通道字符串。
 function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? [] : [T]): void {

@@ -476,6 +476,38 @@ describe('the window following its sign-in', () => {
     return import('../../../../apps/desktop/electron/account-process/account-process-host')
   }
 
+  // The window's session page reaches the signed-in account's process as a machine, by the device
+  // it reported, over the attach socket it reported ready with. Nothing else is a home: not another account's process.
+  it('publishes the signed-in account\'s process as the home once it serves with its device, and moves it with the sign-in', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    let signedIn: string | null = A
+    const homes: unknown[] = []
+    let host: ReturnType<typeof createAccountProcessHost> | null = null
+    const following = createAccountProcesses({ ...deps, deviceReported: () => host?.deviceReported() })
+    host = createAccountProcessHost(following, () => signedIn, () => mint, () => undefined, (home) => homes.push(home))
+    try {
+      expect(host.home()).toBeNull()
+      await host.accountChanged()
+      await vi.waitFor(() => expect(host!.home()).toMatchObject({ accountId: A }))
+      const homeA = host.home()!
+      expect(homeA.deviceId).toMatch(/^device-of-acct-a-/)
+      expect(host.localSocket(homeA.deviceId)).toBe('/run/acct-a.sock')
+      expect(host.localSocket('device-of-someone-else')).toBeNull()
+
+      signedIn = B
+      await host.leave(B)
+      await host.accountChanged()
+      // At once on the change: A's process keeps running but is no longer the window's home.
+      expect(host.localSocket(homeA.deviceId)).toBeNull()
+      await vi.waitFor(() => expect(host!.home()).toMatchObject({ accountId: B }))
+      expect(host.localSocket(host.home()!.deviceId)).toBe('/run/acct-b.sock')
+      expect(following.running().sort()).toEqual([A, B])
+      expect(homes).toEqual([homeA, null, host.home()])
+    } finally {
+      await following.stopAll()
+    }
+  })
+
   it('starts each account it signs in to, keeps the one before running, and signs out the current one when the window does', async () => {
     const { createAccountProcessHost } = await hostModule()
     let signedIn: string | null = A

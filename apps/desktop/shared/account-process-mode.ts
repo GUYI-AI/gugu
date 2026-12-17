@@ -5,3 +5,9 @@
 export function accountProcessModeOn(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.GUGU_ACCOUNT_PROCESS_MODE === '1' && env.GUGU_SERVER_MODE !== '1'
 }
+
+/**
+ * The window's IPC for the signed-in account's process as a machine: `invoke` reads it, the event pushes
+ * each change. `{ accountId, deviceId } | null`; the renderer reaches that device over the local link.
+ */
+export const ACCOUNT_PROCESS_HOME_CHANNEL = 'account-process:home'
