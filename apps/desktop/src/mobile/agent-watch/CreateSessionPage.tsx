@@ -334,8 +334,11 @@ function CreateOnMachine({
   const modelNeedsSignIn = !phoneAttempt && createModelNeedsSignIn(selection, models)
   const modelReadFailed = !!cwd && modelsState === 'failed' && !models
   const modelNotice = modelReadFailed ? tFlow('modelCatalogFailed')
-    : modelNeedsSignIn ? (models?.harnessAuthExpired ? tFlow('errors.modelAuthExpired')
-      : phone ? tFlow('errors.modelRequired') : t('agentWatch.create.modelHarnessState.auth-required'))
+    : modelNeedsSignIn ? (phone ? tFlow(models?.harnessAuthExpired ? 'errors.modelAuthExpired' : 'errors.modelRequired')
+      // There is no sign-in from the phone yet: say where the agent signs in.
+      : tFlow(models?.harnessAuthExpired ? 'errors.computerSignInExpired' : 'errors.computerSignInRequired', {
+        agent: options?.harnesses.find((option) => option.id === harness)?.name ?? harness, device: machineLabel(device),
+      }))
     : readingModelDefault ? t('agentWatch.create.modelLoading') : null
   const creating = pendingText !== null
   // The native retry journal is device-wide. A different group must never resume that request.

@@ -79,6 +79,7 @@ import { usePendingRequestCount } from '../store/contactsContext'
 import { chatService } from '../lib/chat'
 import { createOptimisticDmChat, createOptimisticGroupChat } from '@gugu/core/shared/ui/chatModels'
 import { UI_EVENTS } from '../lib/uiEvents'
+import { showOnlyUnreadChats } from '../lib/sidebarChatsBridge'
 import { platform } from '../platform'
 import { machineShellIpc } from '../platform/desktopIpc'
 import { SessionModalHost } from '../components/SessionModalHost'
@@ -359,8 +360,10 @@ function useShellLinkRoutes({
 
 function useShellNotificationsAndGroupCreation({
   mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry,
-  readChats, t,
+  readChats, t, selectTab,
 }: {
+  /** Shows a top-level tab on its root page. */
+  selectTab: (tab: SidebarTab) => void
   mobile: boolean
   openChatBlock: OpenChatBlock
   setActiveChatId: ShellChatStore['setActiveChatId']
@@ -384,8 +387,15 @@ function useShellNotificationsAndGroupCreation({
     window.addEventListener(UI_EVENTS.notificationClicked, handler)
     return () => window.removeEventListener(UI_EVENTS.notificationClicked, handler)
   }, [openNotification])
+  // Android's message card holding several conversations opens the unread list: the chat list, only its unread rows.
+  const openUnreadList = useCallback(() => {
+    selectTab('chats')
+    showOnlyUnreadChats()
+  }, [selectTab])
+  const openUnreadListRef = useRef(openUnreadList)
+  openUnreadListRef.current = openUnreadList
   // Keep the first native listener alive: the plugin delivers the retained cold-start tap only once.
-  useEffect(() => platform.subscribeNotificationClicks?.(({ chatId }) => openNotificationRef.current(chatId)), [])
+  useEffect(() => platform.subscribeNotificationClicks?.(({ chatId, unread }) => unread ? openUnreadListRef.current() : openNotificationRef.current(chatId)), [])
 
 
   // On phones the visible group handles the creation event in its own sheet.
@@ -1449,7 +1459,7 @@ function InnerLayout({
     }
   }, [mobile, activeTab])
 
-  useShellNotificationsAndGroupCreation({ mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, readChats, t })
+  useShellNotificationsAndGroupCreation({ mobile, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, readChats, t, selectTab })
   useEffect(() => bindShellAppEvents({
     activeChatIdRef, focusComposerForUserEntry, openOwnedAgent, openChatTarget,
     readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper, t, toast, ownerId: () => user.id,

@@ -347,7 +347,7 @@ export class World {
     const entry = { key: `gugu:${turn.id}@${turn.startedAt ?? 0}`, at: turn.startedAt ?? this.clock, committed: drawn, src: 0 } as RecordEntry;
     this.journaled.push(entry);
     this.journal.push([entry] as never);
-    this.places.ended();
+    this.places.ended(turn as never);
   }
   /** The timeline's turns as its host feeds it: the inserts where they stand (live-feed.ts `syncInserts`), then the read. */
   async timelineTurns(): Promise<TranscriptTurn[]> {

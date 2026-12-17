@@ -37,6 +37,8 @@ export const activityEventSchema = z.object({
   status: z.enum([...AGENT_STATUSES, 'scheduled', 'queued',
     'creating_session', 'launching_session', 'starting_agent', 'done', 'failed', 'skipped']).optional(),
   detail: z.enum(AGENT_STATUS_DETAILS).nullable().optional(),
+  /** `agent.status`: written unread (a failure or a wait the person has not seen), as the writer said at that moment. */
+  unseen: z.boolean().optional(),
 }).strict();
 export type ActivityEvent = z.infer<typeof activityEventSchema>;
 /** The journal derives the project_id from the session or automation, so producers cannot set it. */

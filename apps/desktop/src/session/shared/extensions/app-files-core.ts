@@ -5,6 +5,7 @@ import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import type { PostgrestSingleResponse } from '@supabase/supabase-js';
 import { coreLogger } from '@gugu/core/log';
 import { listMyMounts, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts';
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices';
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels';
 import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, type FileHandle, type ResolvedFile } from '@gugu/core/shared/fileResolver';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
@@ -1052,6 +1053,12 @@ async function openLiveAppFile(
   token: string, actor: string, entry: AppFileEntry, self: AppFileOpened['self'], { access, needs }: Pick<Grant, 'access' | 'needs'>,
 ): Promise<AppFileOpened> {
   if (typeof epoch !== 'number') throw new AppFileError('failed', `${entry.name}: the server did not say which epoch of the file is open`);
+  // @@@collab-files-gate - A document opens live only on an installation that runs the document service (the official
+  // one names `collab_files`). Elsewhere it is refused here, before any grant: an editor with no service would show an
+  // empty replica as if the document were empty.
+  if (!await capabilityOffered('collab_files')) {
+    throw new AppFileError('unavailable', `${entry.name}: live documents need the document service, which this installation does not run`);
+  }
   const docName = `${entry.id}@${epoch}`;
   const page = platform.sync.pageFor(surface.pageId, surface.extensionId);
   const details = async () => (await entryDetails(token, [entry], platform.identities, actor))[0]!;

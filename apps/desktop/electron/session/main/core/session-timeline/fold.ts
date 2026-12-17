@@ -59,11 +59,13 @@ export type OpenedFold = {
 };
 
 /** A session's two sources, opened anew each time the fold reads them from the start. */
-function foldSources(request: FoldRequest, live: boolean, readBounds?: ReadBounds): () => { source: SessionRecordSource; journal: SessionRecordSource | null } {
+function foldSources(request: FoldRequest, live: boolean, readBounds?: ReadBounds, warn?: (message: string) => void): () => { source: SessionRecordSource; journal: SessionRecordSource | null } {
   const own = request.locator ?? request.journal;
   if (!own) throw new Error(`session ${request.sessionId}: neither a record nor a journal to read`);
   // A fold that is not live reads once and lets go: its readers start no poll or watch after their read.
-  const reading = { ...(live ? {} : { tailDriver: 'external' as const }), ...(readBounds ? { readBounds } : {}) };
+  const reading = { ...(live ? {} : { tailDriver: 'external' as const }), ...(readBounds ? { readBounds } : {}),
+    // What a source reports (`RecordSourceWarn`: a line it skipped, a folder watch that failed) reaches the host's log.
+    ...(warn ? { warn: (message: string, detail?: Record<string, unknown>) => warn(detail ? `${message} ${JSON.stringify(detail)}` : message) } : {}) };
   return () => ({
     source: request.locator ? createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, ...reading }) : emptyRecordSource(own),
     // The host that writes the journal says when it did (`onJournalWritten`): the fold reads it on when asked to catch up.
@@ -164,14 +166,14 @@ export async function openFold(request: FoldRequest, options: {
  * (`onRecordNamed`). A turn of a record none names is the fold's failure: never read on as the record before.
  */
 async function recordSegments(request: FoldRequest, checkpoint: FoldCheckpoint | null,
-  options: { live: boolean; receipts?: Receipts; readBounds?: ReadBounds }, failed: (error: unknown) => void) {
+  options: { live: boolean; receipts?: Receipts; readBounds?: ReadBounds; warn?: (message: string) => void }, failed: (error: unknown) => void) {
   const store = createTurnStore(request.turns);
   const known = checkpoint ? checkpoint.records ?? [] : request.place && request.journal ? await journalRecordsIn(request.journal) : [];
   const named = new Map(known.map((record) => [record.seq, record]));
   const records = () => [...named.values()].sort((a, b) => a.seq - b.seq);
   const segment = checkpoint ? checkpoint.segment : await foldEarlier(request, records(), store, options);
   const reading = segment ? segmentRequest(request, segment, null) : request;
-  let sources = foldSources(reading, options.live, options.readBounds);
+  let sources = foldSources(reading, options.live, options.readBounds, options.warn);
   let fold: TurnFold | null = null;
   let switching: Promise<void> | null = null;
   let wanted = -1;
@@ -185,7 +187,7 @@ async function recordSegments(request: FoldRequest, checkpoint: FoldCheckpoint |
         list = records(), index = list.findIndex((one) => one.seq > (fold!.segmentSrc ?? -1))) {
         if (index < 0 || list[index]!.seq > wanted) throw new Error(`journal turn of record ${wanted}: no source line names it`);
         const one = segmentOf(list, index);
-        sources = foldSources(segmentRequest(request, one, null), options.live, options.readBounds);
+        sources = foldSources(segmentRequest(request, one, null), options.live, options.readBounds, options.warn);
         await fold!.nextRecord(one, sources());
       }
     })().catch(failed).finally(() => { switching = null; });
@@ -199,12 +201,12 @@ async function recordSegments(request: FoldRequest, checkpoint: FoldCheckpoint |
 
 /** With no checkpoint: every record before the journal's last folded whole into `store`, in order; the last one, to read. */
 async function foldEarlier(request: FoldRequest, records: readonly JournalRecord[], store: TimelineTurnStore,
-  options: { receipts?: Receipts; readBounds?: ReadBounds }): Promise<FoldSegment | undefined> {
+  options: { receipts?: Receipts; readBounds?: ReadBounds; warn?: (message: string) => void }): Promise<FoldSegment | undefined> {
   let base: FoldSegment['base'] = null;
   for (const index of records.keys()) {
     if (index === records.length - 1) break;
     const one = segmentOf(records, index);
-    const past = foldSources(segmentRequest(request, one, records[index + 1]!.at), false, options.readBounds);
+    const past = foldSources(segmentRequest(request, one, records[index + 1]!.at), false, options.readBounds, options.warn);
     const { source, journal } = past();
     const fold = new TurnFold(source, { sessionId: request.sessionId, journal, turnStore: store, reopen: past, readRecordImage, ...options.receipts,
       segment: { ...one, base },

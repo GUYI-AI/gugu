@@ -37,7 +37,7 @@ async function draw({ attachAt, older = false, receipt = true }: { attachAt: Att
     const inserts = (lines[3].message.content as { text: string }[]).map((part, index) => {
       const [offset, message] = sends[index]!;
       part.text = part.text.replace(/<!\[CDATA\[[\s\S]*?\]\]>/, `<![CDATA[${message}]]>`);
-      return { id: / msg="([^"]+)"/.exec(part.text)![1]!, text: part.text, sentAt: zero + offset };
+      return { id: / msg="([^"]+)"/.exec(part.text)![1]!, text: part.text, sentAt: zero + offset, delivery: { state: 'receiving' as const } };
     });
     lines[4].message.content[0].name = 'mcp__gugu__message_send';
     lines[4].message.content[0].input = { text: 'ok' };

@@ -20,7 +20,6 @@ import { recordPtyEngineEnd } from '@main/core/sessions/pty-turn-ends';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { clearInterruptedTurn, recordInterruptedTurns } from './interrupted-turns';
-import { clearAnsweredAsk } from '../asks/answered-asks';
 import { events } from '@main/lib/events';
 import { HookCore, type Hookable } from '@main/lib/hookable';
 import { log } from '@main/lib/logger';
@@ -214,11 +213,6 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
       });
     }
     if (canonical.length === 0) return;
-    // A new turn: what the person last answered is past, as a failure is (answered-asks.ts). Answering lets a running
-    // turn go on and is no `Started`.
-    if (!before.running && canonical.some(e => e.kind === 'Started') && clearAnsweredAsk(sessionId)) {
-      events.emit(sessionChangedChannel, { sessionId, projectId: entry.projectId, changes: { lastAnswered: true } });
-    }
     const reading = readStatusLog(state);
     const previous = entry.written;
     // 比同一批事件前后的读数。#6448 前的库行没有附属态，用它比会把同一句话重发并清掉未读。
