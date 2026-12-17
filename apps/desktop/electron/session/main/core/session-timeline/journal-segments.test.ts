@@ -14,7 +14,7 @@ vi.mock('../sessions/native-prompt-receipts', () => ({ keepNativePromptReceipts:
 vi.mock('../sessions/session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 vi.mock('./locate', async (original) => ({ ...await original<typeof import('./locate')>(), sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { journalCommittedTurn, journalLocator, ensureJournal } = await import('../sessions/session-journal');
+const { journalCommittedTurn, journalLocator, journalRecords, ensureJournal } = await import('../sessions/session-journal');
 const { openFold } = await import('./fold');
 const { rename, unlink } = await import('node:fs/promises');
 
@@ -58,10 +58,10 @@ async function session() {
     return [...stored, ...fold.tail()].map((one) => one.items.map((item) => item.kind === 'message' ? item.text : `${item.kind}:${(item as { detail?: string }).detail ?? ''}`.slice(0, 40)));
   };
   const drawn = async () => {
-    const opened = await openFold(request as never, { live: false });
+    const opened = await openFold({ ...request, records: await journalRecords('S') } as never, { live: false });
     try { return await said(opened.fold); } finally { opened.fold.dispose(); }
   };
-  const live = () => openFold(request as never, { live: true });
+  const live = async () => openFold({ ...request, records: await journalRecords('S') } as never, { live: true });
   // A notification the agent sent its owner while turn `n` ran: no record, committed at once.
   const notify = (n: number) => journalCommittedTurn({ sessionId: 'S', source: 'live', turn: {
     id: `owner-notify:r${n}`, seq: 0, initiator: 'agent', trigger: { kind: 'agent' }, startedAt: at(n * 10 + 3), endedAt: at(n * 10 + 3), outcome: { kind: 'done' },

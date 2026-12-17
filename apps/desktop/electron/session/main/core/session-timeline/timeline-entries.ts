@@ -17,7 +17,7 @@ import { sessionLife } from '@main/core/sessions/session-life';
 import { attachInteractive } from './live-feed';
 import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
-import { opensOnJournal, locateRow, placeRow, readSessionRow, remoteAnswerFor, summaryRuntime } from './session-rows';
+import { opensOnJournal, locateRow, readSessionRow, remoteAnswerFor, summaryRuntime, timelineRecords } from './session-rows';
 
 /**
  * 宿主侧会话时间线服务。
@@ -133,11 +133,8 @@ export async function acquire(conversationId: string, { cachedOnly = false, once
   if (cachedOnly) return fail('timeline_unavailable', 'The session timeline is not loaded.');
 
   const location = locateRow(row);
-  const acp = summaryRuntime(row.runtime) === 'acp';
   // An ACP session's journal is its turns (the record only fills in); a pty session has one once gugu sent it a turn.
-  const journal = acp || journalHasTurns(conversationId) ? journalLocator(conversationId) : null;
-  // An ACP session's journal names the records it fills in from (`fold.ts`); a pty session reads the row's.
-  const place = acp ? placeRow(row) : null;
+  const journal = summaryRuntime(row.runtime) === 'acp' || journalHasTurns(conversationId) ? journalLocator(conversationId) : null;
   if (!location.supported && !(journal && opensOnJournal(row))) {
     // 没有记录可读也要打得开(spec session-always-openable):给一个只含第一句话的替身,
     // 为什么、怎么再试由各端按会话摘要画在转录末尾。❌ 回 record_unsupported 让它变成一行点不开的灰字。
@@ -170,7 +167,7 @@ export async function acquire(conversationId: string, { cachedOnly = false, once
   const generation = resetGeneration;
   // 审批只有 ACP 腿有可结算的请求 id；TUI 腿的审批画在终端里，没有通道
   // （`write-bridge` 对它 fail loud）。所以这条订阅只对 ACP 腿开。
-  const promise = factory({ locator: !acp && location.supported ? location.locator : null, ...(place ? { place } : {}), journal, journalPrimary: acp, conversationId, answerableQuestions: remoteAnswerFor(row),
+  const promise = factory({ ...timelineRecords(row, location), journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
     onError: error => recordFailed(conversationId, error) }).then((timeline) => registerOpenedTimeline(timeline, conversationId, generation, location, row, once));
   opening.set(conversationId, promise);
   try {

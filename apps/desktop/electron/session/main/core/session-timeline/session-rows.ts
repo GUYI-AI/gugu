@@ -8,6 +8,7 @@ import type { GuguToolSpelling } from '@gugu/session-core/acp';
 import {
   type SessionpageProjectSummary,
   type SessionpageSessionSummary,
+  type SessionRecordLocator,
 } from '@gugu/session-core/session-record';
 import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry';
 import { db } from '@main/db/client';
@@ -232,11 +233,19 @@ export function recordReadable(conversationId: string): boolean {
   return row !== null && (locateRow(row).supported || opensOnJournal(row));
 }
 
+/**
+ * What a session's timeline reads its records by: an ACP session's journal names them, in the place its harness keeps
+ * them (`placeRow`); a pty session's is the one its row names.
+ */
+export function timelineRecords(row: SessionRow, location: SessionRecordLocation): { locator: SessionRecordLocator | null; place?: RecordPlace } {
+  if (summaryRuntime(row.runtime) !== 'acp') return { locator: location.supported ? location.locator : null };
+  const place = placeRow(row);
+  return { locator: null, ...(place ? { place } : {}) };
+}
+
 export function indexSource(row: SessionRow, location: SessionRecordLocation): IndexSource {
   const acp = summaryRuntime(row.runtime) === 'acp';
-  // An ACP session's journal names its records (`placeRow`); a pty session's record is the row's.
-  const locator = !acp && location.supported ? location.locator : null;
-  const place = acp ? placeRow(row) : null;
+  const { locator, place } = timelineRecords(row, location);
   return {
     locator,
     ...(place ? { place } : {}),

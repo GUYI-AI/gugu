@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { transcriptTurnSchema, type TranscriptItem, type TranscriptTurn } from '../acp/models/turns/turn';
-import type { RecordEntry, SessionRecordSource } from './contract';
+import type { RecordEntry } from './contract';
 import { emptyRecordSource, foldJournal } from './journal-turns';
 import { memoryTurnStore } from './test-support';
 import { TurnFold } from './turn-fold';
@@ -110,9 +110,11 @@ describe('the journal source', () => {
     cleanups.push(() => source.stop());
     const entries: RecordEntry[] = [];
     await source.start({ onEntries: (batch) => entries.push(...batch), onReset: () => {} });
-    expect(entries.map((entry) => entry.key)).toEqual(['gugu:S:turn:0@1', 'gugu:S:turn:1@3', 'gugu-revert:4:u-1']);
-    expect(entries[1]!.committed && hasRefs(entries[1]!.committed)).toBe(true);
-    expect(entries[2]!.revert).toEqual({ anchor: 'u-1', startedAt: 3 });
+    expect(entries.map((entry) => entry.key)).toEqual(['gugu:S:turn:0@1', 'gugu-source:0', 'gugu:S:turn:1@3', 'gugu-revert:4:u-1']);
+    // The record its turns refer into, as the fold learns it (`TurnFoldDeps.onRecordNamed`).
+    expect(entries[1]!.record).toEqual({ seq: 0, at: 2, providerSessionId: 'P' });
+    expect(entries[2]!.committed && hasRefs(entries[2]!.committed)).toBe(true);
+    expect(entries[3]!.revert).toEqual({ anchor: 'u-1', startedAt: 3 });
   });
 });
 

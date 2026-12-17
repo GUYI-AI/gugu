@@ -16,7 +16,7 @@ import type { IndexSources } from '../session-index/session-index';
 import type { SessionRecordLocation } from './locate';
 import type { RecordPlace } from './record-place';
 import { indexSource, readSessionRow, remoteAnswerFor } from './session-rows';
-import { ensureJournal } from '../sessions/session-journal';
+import { ensureJournal, journalRecords } from '../sessions/session-journal';
 
 /** 记录源:一条会话的记录 + journal 怎么开成 timeline(`setSessionTimelineFactory` 换实现)。 */
 
@@ -58,7 +58,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, place, 
   const row = readSessionRow(sessionId, { includeArchived: true });
   const pty = row && row.runtime !== 'acp';
   const hostTurnEnds = pty && locator ? ptyTurnEnds(sessionId, locator.providerSessionId) : undefined;
-  const request = foldRequest({ locator, ...(place ? { place } : {}), journal: journal ?? null, sessionId, parentLineage, answerableQuestions, journalPrimary });
+  const request = await foldRequest({ locator, ...(place ? { place } : {}), journal: journal ?? null, sessionId, parentLineage, answerableQuestions, journalPrimary });
   let timeline: SessionTimeline;
   if (request) {
     const feed = await openFeed({ ...request, ...(hostTurnEnds ? { hostEnds: hostTurnEnds.read() } : {}) }, hostTurnEnds, onError);
@@ -99,15 +99,15 @@ let foldClient: FoldClient | null = null;
 const client = () => foldClient ??= createFoldClient((message, detail) => log.warn(message, detail), (message, detail) => log.info(message, detail));
 
 /** What the fold process folds a session from; null when there is no place for its checkpoint. */
-function foldRequest(input: { locator: SessionRecordLocator | null; place?: RecordPlace; journal: SessionRecordLocator | null; sessionId: string;
-  parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean; journalPrimary?: boolean }): FoldRequest | null {
+async function foldRequest(input: { locator: SessionRecordLocator | null; place?: RecordPlace; journal: SessionRecordLocator | null; sessionId: string;
+  parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean; journalPrimary?: boolean }): Promise<FoldRequest | null> {
   const checkpoint = timelineArchiveFile(input.sessionId);
   const turns = timelineTurnsDir(input.sessionId);
   if (!checkpoint || !turns) return null;
   void retireFlatArchive(input.sessionId);
   return {
     locator: input.locator,
-    ...(input.place ? { place: input.place } : {}),
+    ...(input.place ? { place: input.place, records: await journalRecords(input.sessionId) } : {}),
     journal: input.journal,
     sessionId: input.sessionId,
     checkpoint,
@@ -140,7 +140,7 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
     plain,
     async folded() {
       const source = plain();
-      const request = foldRequest({ locator: source.locator, ...(source.place ? { place: source.place } : {}), journal: source.journal, sessionId: row.id,
+      const request = await foldRequest({ locator: source.locator, ...(source.place ? { place: source.place } : {}), journal: source.journal, sessionId: row.id,
         ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}), journalPrimary: row.runtime === 'acp' });
       if (!request || (!source.locator && !source.journal)) return source;
       // In the format the fold reads, as the timeline opens it (`@@@journal-v3-migration`).
@@ -164,7 +164,7 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
  */
 export async function convertJournalInFold(row: SessionRow, location: SessionRecordLocation, conversion: Conversion): Promise<ConversionVerdict | null> {
   const source = indexSource(row, location);
-  const request = foldRequest({ locator: source.locator, ...(source.place ? { place: source.place } : {}), journal: source.journal, sessionId: row.id,
+  const request = await foldRequest({ locator: source.locator, ...(source.place ? { place: source.place } : {}), journal: source.journal, sessionId: row.id,
     ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}), journalPrimary: row.runtime === 'acp' });
   if (!request || !source.journal) return null;
   return client().convert({ ...request, ...(source.hostEnds ? { hostEnds: source.hostEnds } : {}) }, conversion);

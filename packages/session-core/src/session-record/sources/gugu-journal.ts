@@ -44,6 +44,7 @@ export function createGuguJournalSource(locator: SessionRecordLocator, options?:
 }
 
 function inSegment(entry: RecordEntry, segment: JournalSegment): boolean {
+  if (entry.record) return true;
   // A later record's turn is told (`TurnFoldDeps.onNextRecord`); an earlier one's is not this record's.
   if (entry.src !== undefined) return entry.src >= segment.src;
   const at = entry.committed?.startedAt ?? entry.at ?? 0;
@@ -65,8 +66,11 @@ function decodeV2(line: JournalV2Line): RecordEntry[] | null {
     case 'revert':
       if (typeof line.anchor !== 'string' || typeof line.at !== 'number') return null;
       return [{ key: `gugu-revert:${line.at}:${line.anchor}`, at: line.at, revert: { anchor: line.anchor, startedAt: line.startedAt ?? null } }];
-    case 'head':
     case 'source':
+      if (typeof line.seq !== 'number' || typeof line.at !== 'number' || typeof line.providerSessionId !== 'string') return null;
+      return [{ key: `gugu-source:${line.seq}`, at: line.at,
+        record: { seq: line.seq, at: line.at, providerSessionId: line.providerSessionId, ...(line.path ? { path: line.path } : {}) } }];
+    case 'head':
     case 'base':
       return [];
     default:

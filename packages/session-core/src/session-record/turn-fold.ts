@@ -33,7 +33,7 @@ import type {
   TimelineTurnStore,
 } from './contract';
 import { TIMELINE_SEGMENT_TURNS } from './contract';
-import type { JournalMissing } from './contract';
+import type { JournalMissing, JournalRecord } from './contract';
 
 /**
  * @@@one-fold - a session's turns are folded once, here, from its two sources: the agent's record and gugu's journal
@@ -139,6 +139,8 @@ export type TurnFoldDeps = {
   segment?: FoldSegment;
   /** A journal turn of a later record than this fold's (`FoldSegment.src`; any, reading none) was read: its owner goes on with it (`nextRecord`). */
   onNextRecord?: (src: number) => void;
+  /** A record the journal names, read (its `source` line): the one a later turn's `src` goes on to (`onNextRecord`). */
+  onRecordNamed?: (record: JournalRecord) => void;
   readRecordImage?: (ref: RecordImageRef) => Promise<string | null>;
   onError?: (error: unknown) => void;
   now?: () => number;
@@ -225,6 +227,8 @@ export class TurnFold {
   private ownSegment: FoldSegment | null;
   /** Closed (`close`): every turn settles. */
   private closed = false;
+  /** Going on to the next record (`nextRecord`): read to where it is written once this is done. */
+  private switching: Promise<void> | null = null;
   private cover: StoredCover[] = [];
   private parked: Parked[] = [];
   /**
@@ -325,6 +329,12 @@ export class TurnFold {
    * on are its (read again with its part of the journal), and the fold goes on with it. The earlier record is not read again.
    */
   async nextRecord(next: Omit<FoldSegment, 'base'>, sources: { source: SessionRecordSource; journal: SessionRecordSource | null }): Promise<void> {
+    const going = this.goOn(next, sources);
+    this.switching = going;
+    try { await going; } finally { if (this.switching === going) this.switching = null; }
+  }
+
+  private async goOn(next: Omit<FoldSegment, 'base'>, sources: { source: SessionRecordSource; journal: SessionRecordSource | null }): Promise<void> {
     this.journal = this.journal.filter(({ turn }) => (ranFrom(turn) ?? -Infinity) < (next.from ?? -Infinity));
     this.journalRevision += 1;
     const base = await this.close();
@@ -666,6 +676,7 @@ export class TurnFold {
 
   /** Reads both sources on to where they are written now. */
   async catchUp(): Promise<void> {
+    while (this.switching) await this.switching;
     while (this.restarting) await this.restarting;
     await this.lookForRecord();
     while (this.restarting) await this.restarting;
@@ -860,6 +871,7 @@ export class TurnFold {
         changed = true;
         continue;
       }
+      if (entry.record) { this.deps.onRecordNamed?.(entry.record); continue; }
       if (!entry.committed) continue;
       if (entry.src !== undefined && (this.ownSegment || this.deps.onNextRecord) && entry.src > (this.ownSegment?.src ?? -1)) { this.deps.onNextRecord?.(entry.src); continue; }
       this.keepJournal(entry.key, entry.committed, entry.line, entry.imageOrigins);
@@ -1188,7 +1200,8 @@ export class TurnFold {
     this.writeParked(store);
     const { value, tail, lines } = this.fold();
     const start = this.stored.count;
-    const cut = this.settled(value, start);
+    // A closed fold (an earlier record, `close`) holds nothing: its record has no next turn.
+    const cut = this.closed ? value.length : this.settled(value, start);
     if (cut <= 0) return;
     this.readSince = 0;
     const leaving = value.slice(0, cut);
@@ -1282,12 +1295,10 @@ export class TurnFold {
    * a segment of long turns is not held whole until its last turn is read.
    */
   private settled(value: readonly FoldedTurn[], start: number, whole = true): number {
-    if (this.closed) return value.length;
     const history = this.parser.history.length;
     // The record's newest turn waits for its line as the last turn does when a turn with no record began before it ended
     // (an owner notification, journaled as it was sent: its line comes after that one), or when it has no end yet and is
     // not running: until the record's next turn.
-    // A closed fold (an earlier record, `close`) holds nothing: its record has no next turn.
     const newest = value.findLastIndex(({ rows }) => rows.length > 0);
     const after = value[newest + 1]?.turn;
     const inside = newest >= 0 && after !== undefined && (ranFrom(after) ?? Infinity) <= (value[newest]!.turn.endedAt ?? Infinity);

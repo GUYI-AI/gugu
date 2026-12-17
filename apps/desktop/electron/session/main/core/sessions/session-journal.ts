@@ -4,7 +4,7 @@ import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile
 import { basename, join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, journalV2Name, journalV3Lines, turnLine, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
+import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, journalV2Name, journalV3Lines, turnLine, type JournalLine, type JournalRecord, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
@@ -200,7 +200,7 @@ function rowSource(sessionId: string): JournalSource | null {
 }
 
 /** A record the journal names: its seq, and its path once known. */
-type Named = { seq: number; at: number; path?: string };
+type Named = { seq: number; at: number; providerSessionId: string; path?: string };
 /** The `source` lines of each journal file this run read or wrote: the records of each agent session in order, and the next seq. */
 const sources = new Map<string, { records: Map<string, Named[]>; next: number }>();
 const sourceName = (source: JournalSource) => `${source.harness}\u0000${source.providerSessionId}`;
@@ -217,21 +217,7 @@ const sourceName = (source: JournalSource) => `${source.harness}\u0000${source.p
  */
 async function sourceSeq(sessionId: string, source: JournalSource, at: number): Promise<number> {
   await createJournalFile(sessionId);
-  const file = fileOf(sessionId);
-  let known = sources.get(file);
-  if (!known) {
-    const found = { records: new Map<string, Named[]>(), next: 0 };
-    await linesOf(file, (raw) => {
-      if (!raw.startsWith('{"k":"source"')) return;
-      const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'source' }>;
-      const list = found.records.get(sourceName(line)) ?? [];
-      const again = list.find((one) => one.seq === line.seq);
-      if (again) again.path = line.path; else list.push({ seq: line.seq, at: line.at, ...(line.path ? { path: line.path } : {}) });
-      found.records.set(sourceName(line), list);
-      found.next = Math.max(found.next, line.seq + 1);
-    });
-    sources.set(file, known = found);
-  }
+  const known = await sourcesOf(sessionId);
   const list = known.records.get(sourceName(source)) ?? [];
   const latest = list.at(-1);
   const named = source.path === undefined ? latest : list.find((one) => one.path === source.path);
@@ -241,9 +227,38 @@ async function sourceSeq(sessionId: string, source: JournalSource, at: number): 
   const seq = learned?.seq ?? known.next++;
   const began = learned?.at ?? at;
   await appendLine(sessionId, { k: 'source', seq, at: began, ...source });
-  if (learned) learned.path = source.path; else list.push({ seq, at: began, ...(source.path ? { path: source.path } : {}) });
+  if (learned) learned.path = source.path; else list.push({ seq, at: began, providerSessionId: source.providerSessionId, ...(source.path ? { path: source.path } : {}) });
   known.records.set(sourceName(source), list);
   return seq;
+}
+
+/** The `source` lines of the session's journal, read once a run (then kept as they are written). */
+async function sourcesOf(sessionId: string): Promise<{ records: Map<string, Named[]>; next: number }> {
+  const file = fileOf(sessionId);
+  const known = sources.get(file);
+  if (known) return known;
+  const found = { records: new Map<string, Named[]>(), next: 0 };
+  await linesOf(file, (raw) => {
+    if (!raw.startsWith('{"k":"source"')) return;
+    const line = JSON.parse(raw) as Extract<JournalV2Line, { k: 'source' }>;
+    const list = found.records.get(sourceName(line)) ?? [];
+    const again = list.find((one) => one.seq === line.seq);
+    if (again) again.path = line.path; else list.push({ seq: line.seq, at: line.at, providerSessionId: line.providerSessionId, ...(line.path ? { path: line.path } : {}) });
+    found.records.set(sourceName(line), list);
+    found.next = Math.max(found.next, line.seq + 1);
+  });
+  sources.set(file, found);
+  return found;
+}
+
+/**
+ * The records the session's journal names, in their order: what its fold reads them by (`FoldRequest.records`). The fold
+ * learns the ones named after from the journal itself (`TurnFoldDeps.onRecordNamed`).
+ */
+export function journalRecords(sessionId: string): Promise<JournalRecord[]> {
+  return serial(sessionId, async () => [...(await sourcesOf(sessionId)).records.values()].flat()
+    .map(({ seq, at, providerSessionId, path }) => ({ seq, at, providerSessionId, ...(path ? { path } : {}) }))
+    .sort((a, b) => a.seq - b.seq));
 }
 
 /** What this run knows of a journal file, forgotten when the file is replaced or deleted. */
