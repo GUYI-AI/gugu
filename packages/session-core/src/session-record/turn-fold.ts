@@ -332,7 +332,11 @@ export class TurnFold {
   private async startJournal(resume?: SessionRecordResume | null): Promise<void> {
     const journal = this.journalSource;
     await journal?.start({
-      onEntries: (entries) => { if (journal === this.journalSource) this.applyJournal(entries); },
+      onEntries: (entries, size = 0) => {
+        if (journal !== this.journalSource) return;
+        this.readTotal += size;
+        this.applyJournal(entries);
+      },
       onReset: () => { if (journal === this.journalSource) this.reset('journal', 'source_replaced'); },
       onError: (error) => this.deps.onError?.(error),
     }, resume ?? undefined);
