@@ -6,7 +6,7 @@ import { NodePtySpawner } from '@gugu/session-core/pty/node';
 import type { AgentAuthContext, AgentAuthStatus, SubscriptionUsageReading, SubscriptionUsageWindow } from '@gugu/session-core/agents/plugins';
 import { log } from '@gugu/session-shared/logger';
 import { clampPercent, finiteNumber, usageUnavailable } from '../../helpers/subscription';
-import { accountFingerprint, agyProbeProfileEnv, createAgyProbeRoot } from './acp-tier';
+import { accountFingerprint, createAgyProbeProfile } from './acp-tier';
 import { rememberAgyAccount } from './account-memory';
 
 /**
@@ -28,7 +28,8 @@ import { rememberAgyAccount } from './account-memory';
  * ## How
  *
  * agy runs interactively in a pseudo-terminal (node-pty, the same one Gugu's terminal sessions use; ConPTY on Windows) on
- * a probe copy of the account's root (`createAgyProbeRoot`: the same sign-in, no MCP servers). `--settings` ("for this
+ * a probe profile of the account (`createAgyProbeProfile`: the same sign-in, no MCP servers, never the person's own
+ * `~/.gemini`). `--settings` ("for this
  * session only, never saved") points `statusLine` at a command that appends each payload to a file in the probe's scratch
  * directory, which is agy's working directory. The first payload with both `email` and `quota` is the reading, and the
  * process tree is stopped.
@@ -37,8 +38,6 @@ import { rememberAgyAccount } from './account-memory';
  * Windows 11 (signed out, payloads still arrive as `authenticating`): `%USERNAME%` expands and `$env:USERNAME` does not,
  * so it is cmd, also with `SHELL=/bin/sh` in its environment; a relative file name lands in the working directory; a
  * double quote inside the command breaks it (nothing runs), so the command names the file without a path or quotes.
- * There `GEMINI_HOME` does not move the interactive agy's root (it wrote `%USERPROFILE%\.gemini`), so the probe's profile
- * is moved instead (`agyProbeProfileEnv`).
  *
  * Measured on agy 1.5.27 (a signed-in macOS keychain account): the first payloads are `authenticating` with neither field
  * (agy is still loading its sign-in), then `initializing` with `email`, then `quota` arrives while still `initializing`,
@@ -137,7 +136,7 @@ async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Prom
   let pty: PtyProcess | undefined;
   let exited: Promise<void> | undefined;
   try {
-    const root = await createAgyProbeRoot(managed, scratch);
+    const profile = await createAgyProbeProfile(managed, scratch);
     const status = join(scratch, STATUS_FILE);
     const settings = join(scratch, 'settings.json');
     await writeFile(settings, JSON.stringify({ statusLine: { type: 'command', command: STATUS_LINE_COMMAND } }), { mode: 0o600 });
@@ -150,7 +149,7 @@ async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Prom
       cols: 120,
       rows: 40,
       env: {
-        ...ctx.env, ...agyProbeProfileEnv(scratch), GEMINI_HOME: root,
+        ...ctx.env, ...profile,
         AGY_CLI_DISABLE_AUTO_UPDATE: 'true', BROWSER: 'true', TERM: 'xterm-256color', SHELL: '/bin/sh',
       },
     });

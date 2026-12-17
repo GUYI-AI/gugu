@@ -3,7 +3,7 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { execFile } from '@gugu/core/local/childProcess';
 import { promisify } from 'node:util';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnOwnedChild } from '@gugu/session-core/exec';
 import { AcpProbeRpcClient } from '@gugu/session-core/acp/node';
@@ -84,7 +84,11 @@ export async function bindAgyTierObservation(
   };
 }
 
-/** A probe owns its conversation and cache directories. On POSIX, link the file credential to preserve refresh. */
+/**
+ * A probe owns its conversation and cache directories. On POSIX, link the file credential to preserve refresh.
+ * Its MCP configuration is empty: agy starts every configured MCP server on any command, a signed-out `agy models`
+ * included (2026-11-10, measured), and a person's `npx …@latest` servers would each run on every status read.
+ */
 export async function createAgyProbeRoot(managed: string, scratch: string): Promise<string> {
   const root = join(scratch, '.gemini');
   await mkdir(join(root, 'config'), { recursive: true });
@@ -105,13 +109,25 @@ export async function createAgyProbeRoot(managed: string, scratch: string): Prom
 }
 
 /**
- * The environment that points an agy command without `--gemini-dir` at a probe root made in `scratch`. On Windows agy
- * finds its root only under the profile (`%USERPROFILE%\\.gemini`; `GEMINI_HOME` does not move it, agy 1.5.32), so the
- * probe's profile is `scratch`, whose `.gemini` the probe root is. Elsewhere nothing changes: a macOS keychain sign-in
- * is found through the real `HOME`.
+ * A probe profile in `scratch` for agy commands that take no `--gemini-dir` (`agy models`, interactive agy); returns the
+ * environment that points agy at it.
+ *
+ * Those commands find their root only under the home directory. With `GEMINI_HOME` naming a fresh root, agy 1.5.32 still
+ * created the real `$HOME/.gemini` (Linux, macOS) and `%USERPROFILE%\\.gemini` (Windows); `agy acp --gemini-dir` left
+ * the home untouched and `agy --version` writes nothing. So the probe's home is `scratch`, whose `.gemini` is the probe
+ * root (`createAgyProbeRoot`), and the person's own `~/.gemini`, its MCP servers included, is never read or written.
+ *
+ * macOS: `security`, which agy uses for its keychain sign-in, finds the login keychain through `HOME`; `Library/Keychains`
+ * links to the real one, as the terminal leg's launcher does (`ANTIGRAVITY_LAUNCH_SCRIPT`).
  */
-export function agyProbeProfileEnv(scratch: string, platform = process.platform): Record<string, string> {
-  return platform === 'win32' ? { HOME: scratch, USERPROFILE: scratch } : {};
+export async function createAgyProbeProfile(managed: string, scratch: string): Promise<Record<string, string>> {
+  const root = await createAgyProbeRoot(managed, scratch);
+  const keychains = join(homedir(), 'Library', 'Keychains');
+  if (process.platform === 'darwin' && await stat(keychains).then(info => info.isDirectory(), () => false)) {
+    await mkdir(join(scratch, 'Library'), { recursive: true });
+    await symlink(keychains, join(scratch, 'Library', 'Keychains'));
+  }
+  return { HOME: scratch, USERPROFILE: scratch, GEMINI_HOME: root };
 }
 
 /** Reuse or coalesce reads only while their credential identity is detectable. */

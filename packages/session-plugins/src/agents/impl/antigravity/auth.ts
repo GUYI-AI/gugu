@@ -2,9 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentAuthContext, AgentAuthStatus } from '@gugu/session-core/agents/plugins';
-import { agyProbeProfileEnv, createAgyProbeRoot } from './acp-tier';
+import { createAgyProbeProfile } from './acp-tier';
 import { rememberedAgyAccount } from './account-memory';
-import { ANTIGRAVITY_PROBE_LAUNCH_SCRIPT } from './session-bundle';
 import { jwtPayload, readJsonObject } from '../../helpers/subscription';
 
 /** 配置根 —— 咕咕托管的 `.gemini`,经 `GEMINI_HOME` 交给启动器与 `--gemini-dir`。 */
@@ -86,7 +85,7 @@ export async function antigravityCliAuthStatus(
   }
   // agy's SSH mode deliberately bypasses the global keyring. Never fall through to another account.
   if (ctx.env.SSH_CONNECTION?.trim() || platform === 'darwin') return { kind: 'unauthenticated' };
-  return agyModelsAuthStatus(ctx, platform);
+  return agyModelsAuthStatus(ctx);
 }
 
 /**
@@ -109,29 +108,21 @@ async function keychainSignIn(ctx: AgentAuthContext, platform: NodeJS.Platform):
 }
 
 /**
- * Status reads (`agy models`) for commands that lack --gemini-dir. They see the managed account but an empty
- * MCP configuration, so reading a status never starts the person's MCP servers: POSIX through the probe launcher's
- * shadow home, Windows through a scratch profile (HOME/USERPROFILE) holding copies of the credentials, removed after.
+ * Status reads (`agy models`): a command without `--gemini-dir`, run on a probe profile of the managed account
+ * (`createAgyProbeProfile`), so it sees that account with an empty MCP configuration and never starts the person's MCP
+ * servers or writes their own `~/.gemini`. The profile is removed after.
  */
 export async function execAntigravityCli(
-  ctx: AgentAuthContext, args: string[], timeout: number, platform = process.platform
+  ctx: AgentAuthContext, args: string[], timeout: number
 ): Promise<Awaited<ReturnType<AgentAuthContext['exec']>>> {
   const geminiHome = ctx.env[ANTIGRAVITY_HOME_ENV]?.trim();
   if (!geminiHome) throw new Error('Antigravity CLI requires the managed GEMINI_HOME');
-  if (platform === 'win32') {
-    const scratch = await mkdtemp(join(tmpdir(), 'gugu-agy-status-'));
-    try {
-      await createAgyProbeRoot(geminiHome, scratch);
-      return await ctx.exec(ctx.cli, args, { timeout, env: agyProbeProfileEnv(scratch, platform) });
-    } finally {
-      await rm(scratch, { recursive: true, force: true });
-    }
+  const scratch = await mkdtemp(join(tmpdir(), 'gugu-agy-status-'));
+  try {
+    return await ctx.exec(ctx.cli, args, { timeout, env: await createAgyProbeProfile(geminiHome, scratch) });
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
   }
-  return ctx.exec(
-    '/usr/bin/env',
-    [`${ANTIGRAVITY_HOME_ENV}=${geminiHome}`, '/bin/sh', '-c', ANTIGRAVITY_PROBE_LAUNCH_SCRIPT, ctx.cli, ...args],
-    { timeout }
-  );
 }
 
 /**
@@ -142,20 +133,19 @@ export async function execAntigravityCli(
  * 09-24 实测),钥匙串锁着时(经 SSH 登录)就写进 `.gemini/antigravity-cli/antigravity-oauth-token`
  * (10-02 mac1 实测,钥匙串那一项 44);Linux 上是 Secret Service(二进制带 zalando/go-keyring)。
  * 落点由它定、会变,判据交给写凭据的那个程序。
- * 与终端腿同一个启动器(只换 `agy` 这一个进程的 HOME,mac 上顺带接好钥匙串的软链):`agy models` 会在
- * HOME 下建 `.gemini/antigravity-cli/`,用真 HOME 跑就是往用户自己的家里写。启动器靠 `GEMINI_HOME`
- * 找影子 home,宿主的 exec 不带 `ctx.env`,所以经 `env` 交给它。
+ * `agy models` 只按家目录找配置根、会在那里建 `.gemini/`,用真 HOME 跑就是往用户自己的家里写 ⇒ 跑在探测 profile 上
+ * (`execAntigravityCli`)。宿主的 exec 不带 `ctx.env`,所以 profile 经 `env` 交给它。
  * 超时 15 秒:它要联网拉模型列表(不是只读本地),2026-10-13 本机经启动器实测 3.2–4.0 秒、偶尔过 5 秒 ——
  * 原先照 claude `auth status`(纯本地)定的 5 秒会把「登着」偶发读成「判不出」。
  */
 const AGY_MODELS_TIMEOUT_MS = 15_000;
 const AGY_SIGNED_OUT = /please sign in/i;
 
-async function agyModelsAuthStatus(ctx: AgentAuthContext, platform: NodeJS.Platform): Promise<AgentAuthStatus> {
+async function agyModelsAuthStatus(ctx: AgentAuthContext): Promise<AgentAuthStatus> {
   const geminiHome = ctx.env[ANTIGRAVITY_HOME_ENV]?.trim();
   if (!geminiHome) return { kind: 'unknown', message: `宿主没给 ${ANTIGRAVITY_HOME_ENV},找不到 agy 的托管根。` };
   try {
-    await execAntigravityCli(ctx, ['models'], AGY_MODELS_TIMEOUT_MS, platform);
+    await execAntigravityCli(ctx, ['models'], AGY_MODELS_TIMEOUT_MS);
     return { kind: 'authenticated' };
   } catch (error) {
     const { code, stderr, stdout, killed } = (error ?? {}) as {
