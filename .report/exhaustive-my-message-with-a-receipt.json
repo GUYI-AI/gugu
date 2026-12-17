@@ -1,0 +1,55 @@
+{
+  "code": "[render-verify] code be02bfe5346 · origin/dev 547d69dbc5d · 1 commits behind",
+  "family": "my message, with a receipt",
+  "letters": {
+    "T": "a tool call starts",
+    "K": "the tool call finishes",
+    "W": "the first words appear",
+    "w": "the words grow",
+    "G": "a group delivery reaches the host (waiting)",
+    "A": "the agent takes the delivery in",
+    "g": "a second group delivery reaches the host",
+    "a": "the agent takes the second delivery in",
+    "E": "the turn ends",
+    "H": "the record writes the turn (handover)",
+    "U": "I queue a message while the agent works (waiting to be sent: not sent yet)",
+    "V": "I queue a second one",
+    "S": "I send a message (on its way to the host)",
+    "R": "the host has my message (its receipt: receiving)",
+    "M": "the agent takes my message in",
+    "O": "I open the page again (refresh): it is drawn from the record alone",
+    "I": "the host takes my inserted message in at once (accepted) and the runtime injects it into the running turn; the agent has not read it yet, so the record does not have it",
+    "F": "my message fails",
+    "Y": "I resend it in place (the host has it again)",
+    "P": "the agent asks for approval",
+    "Q": "I answer the approval",
+    "X": "I stop the turn",
+    "Z": "the turn fails with an error",
+    "B": "I rewind to before my message",
+    "N": "the agent sends a message to the group (an A2A message)",
+    "D": "the send is done (the server gave its id)"
+  },
+  "strings": 80,
+  "steps": 640,
+  "msPerStep": 0.15,
+  "violations": {
+    "closed paragraph changes": {
+      "count": 12,
+      "shortest": "T W S w",
+      "detail": "rv-claude:ref:0:message:a1 grew 6→12 after rv-claude:ref:0:process closed",
+      "variant": {
+        "recordKeepsCutAnswer": true,
+        "recordNamesTurn": true
+      }
+    },
+    "R2 later output below the insert": {
+      "count": 48,
+      "shortest": "S T",
+      "detail": "rv-claude:ref:0:tool:t1 (rv-claude:ref:0:process) appeared above m1",
+      "variant": {
+        "recordKeepsCutAnswer": true,
+        "recordNamesTurn": true
+      }
+    }
+  }
+}

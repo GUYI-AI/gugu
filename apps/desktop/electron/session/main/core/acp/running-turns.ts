@@ -3,7 +3,8 @@ import { sessionSummarySchema, transcriptTurnSchema, type AcpRuntimeApiContract,
 import { ReplicaState } from '@gugu/session-wire';
 import type { ContractClient } from '@gugu/session-wire/api';
 import { z } from 'zod';
-import { journalCommittedTurn, journalLineId, keepRunningTurn } from '@main/core/sessions/session-journal';
+import { journalCommittedTurn, journalLineId, keepRunningTurn, recordSource } from '@main/core/sessions/session-journal';
+import type { JournalSource } from '@gugu/session-core/session-record';
 import { keepNativePromptReceipts } from '@main/core/sessions/native-prompt-receipts';
 import { onSessionInserts, runningTurnIs, turnAsDrawn, turnEnded, watchSessionInserts } from '@main/core/sessions/session-inserts';
 import { log } from '@main/lib/logger';
@@ -14,7 +15,8 @@ const sessionSummaryListSchema = z.record(z.string(), sessionSummarySchema);
 const COPY_EVERY_MS = 1_000;
 
 type Watched = {
-  providerId: string;
+  /** The record its turn's references are into, as its summary says now. */
+  source: JournalSource | null;
   replica: ReplicaState<TranscriptTurn | null>;
   timer: ReturnType<typeof setTimeout> | null;
   latest: TranscriptTurn | null;
@@ -48,7 +50,7 @@ export async function watchRunningTurns(client: Client): Promise<{ committed(eve
     // As drawn: a host that dies in this turn leaves the messages sent into it where they stood.
     // Compare against the newest queued write, even if an older one is still on disk.
     one.requested = drawn;
-    void keepRunningTurn(sessionId, one.providerId, drawn).catch((error: unknown) => {
+    void keepRunningTurn(sessionId, one.source, drawn).catch((error: unknown) => {
       if (one.requested === drawn) one.requested = null;
       log.warn('runningTurns: a running turn was not copied', { sessionId, error: String(error) });
     });
@@ -58,9 +60,9 @@ export async function watchRunningTurns(client: Client): Promise<{ committed(eve
     if (!one?.latest || one.timer || committed.has(key(sessionId, one.latest))) return;
     one.timer = setTimeout(() => write(sessionId), COPY_EVERY_MS);
   };
-  const watch = (sessionId: string, providerId: string) => {
+  const watch = (sessionId: string, source: JournalSource | null) => {
     const one: Watched = {
-      providerId,
+      source,
       timer: null,
       latest: null,
       requested: null,
@@ -86,8 +88,12 @@ export async function watchRunningTurns(client: Client): Promise<{ committed(eve
     void one.replica.dispose();
   };
   const follow = (list: Record<string, SessionSummary>) => {
-    const working = new Map(Object.values(list).filter(row => row.lifecycle === 'working' || row.lifecycle === 'cancelling').map(row => [row.sessionId, row.providerId]));
-    for (const [sessionId, providerId] of working) if (!watched.has(sessionId)) watch(sessionId, providerId);
+    const working = new Map(Object.values(list).filter(row => row.lifecycle === 'working' || row.lifecycle === 'cancelling')
+      .map(row => [row.sessionId, recordSource(row.providerId, row.providerSessionId, row.transcriptPath)]));
+    for (const [sessionId, source] of working) {
+      const one = watched.get(sessionId);
+      if (one) one.source = source; else watch(sessionId, source);
+    }
     for (const sessionId of [...watched.keys()]) if (!working.has(sessionId)) unwatch(sessionId);
   };
 

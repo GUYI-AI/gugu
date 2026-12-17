@@ -60,6 +60,8 @@ export interface AcpRuntimeDeps {
   onTurnCommitted?: (event: {
     sessionId: string;
     providerId?: string;
+    providerSessionId?: string;
+    transcriptPath?: string;
     hostCredentials?: boolean;
     source: 'live' | 'replay' | 'revision' | 'backfill';
     turn: TranscriptTurn;
