@@ -37,7 +37,7 @@ function hostAfter(turns: number): InsertPlaces {
     places.hold(failed, fresh(turnOf(t, 3)));
     places.hold([...failed, insert(2 * t + 1)], fresh(turnOf(t, 4)));
     places.hold(failed, fresh(turnOf(t, 5)));
-    places.ended();
+    places.ended(turnOf(t));
   }
   return places;
 }

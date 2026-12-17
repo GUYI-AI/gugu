@@ -212,12 +212,14 @@ export class InsertPlaces {
   }
 
   /**
-   * A turn ended. An insert that stood on its own and the host let go of is over: this turn took it. One that stands
-   * in a turn is kept: its turn can be committed again later (a late tail, a background command that ends), and is
-   * then written as drawn again, and its harness may open a later turn with a copy of it.
+   * `turn` ended. An insert that stood on its own and the host let go of is over once `turn` shows it: that turn took it.
+   * One `turn` does not show waits for the turn that does: the turn that ended may be an earlier one, ended again (a late
+   * tail, a background command that ends) before the one that takes it has started. One that stands in a turn is kept:
+   * its turn can be committed again later, and is then written as drawn again, and its harness may open a later turn
+   * with a copy of it.
    */
-  ended(): void {
-    for (const [id, entry] of this.known) if (!entry.held && entry.place === null) this.forget(id);
+  ended(turn: TranscriptTurn): void {
+    for (const [id, entry] of this.known) if (!entry.held && entry.place === null && echoOf(entry.insert, turn.items)) this.forget(id);
   }
 
   /** The same list while nothing changed: what is drawn from it is worked out once for it (`drawnWith`). */

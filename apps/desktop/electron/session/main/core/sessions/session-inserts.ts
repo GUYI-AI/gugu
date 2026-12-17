@@ -59,17 +59,22 @@ export function turnAsDrawn(sessionId: string, turn: TranscriptTurn): Transcript
   return drawn;
 }
 
-/** A revision of an older turn must leave the current turn and its placements alone. */
+/**
+ * A revision of an older turn must leave the current turn and its placements alone. What `turn` itself took is over
+ * whichever turn runs now (`InsertPlaces.ended` goes by identity): a turn committed while a later one runs lets go of
+ * its own messages too, or one that stood on its own would be held for good.
+ */
 export function turnEnded(sessionId: string, turn: TranscriptTurn): void {
   const same = (other: TranscriptTurn) => other.id === turn.id && other.startedAt === turn.startedAt;
   const drawing = drawings.get(sessionId);
   if (drawing && same(drawing.turn)) drawings.delete(sessionId);
-  const current = running.get(sessionId);
-  if (current && !same(current)) return;
-  running.delete(sessionId);
   const one = places.get(sessionId);
-  if (!one) return;
-  one.ended();
+  const listed = one?.list();
+  one?.ended(turn);
+  const current = running.get(sessionId);
+  const ran = !current || same(current);
+  if (ran) running.delete(sessionId);
+  if (!one || (!ran && one.list() === listed)) return;
   if (one.list().length === 0) places.delete(sessionId);
   for (const listener of listeners) listener(sessionId);
 }
