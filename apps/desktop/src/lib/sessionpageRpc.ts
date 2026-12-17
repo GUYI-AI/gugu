@@ -99,7 +99,14 @@ function hostEventOn(deviceId: string, channel: string, cb: (data: unknown) => v
     if (!off) throw unreachableOnDesktop(deviceId)
     return off
   }
-  return hostEventOn(deviceId, channel, cb)
+  return host(deviceId).api.eventOn(channel, cb)
+}
+
+/** That machine's link: on the desktop whichever client it has now (`machineLink`), on the phone this file's window. */
+function hostLink(deviceId: string): ReturnType<typeof machineLink> {
+  if (!desktopIpc()) return host(deviceId)
+  if (!machineClient(deviceId)) throw unreachableOnDesktop(deviceId)
+  return machineLink(deviceId)
 }
 
 /**
@@ -413,7 +420,7 @@ export function subscribeSessionsListEvents(
  * 调用方那时发的问已随失败的那次落空,❌ 让它等自己的退避(冷启动实撞:晚 5 s)。
  */
 export function onLinkChange(deviceId: string, cb: (open: boolean) => void): () => void {
-  return linkChangesOf(desktopIpc() ? desktopLink(deviceId) : host(deviceId), cb)
+  return linkChangesOf(hostLink(deviceId), cb)
 }
 
 /**
