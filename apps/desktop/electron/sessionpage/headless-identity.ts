@@ -55,6 +55,7 @@ import { adoptLegacySessionNames, emdashPrivateFolder, emdashStartToBind, emdash
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
 import { createLogger } from '../lib/logger'
+import { deviceAgentCommands } from '../device-agent-commands'
 
 /** 浏览器推送的登录态,最近一份即真相。 */
 function createSessionpageIdentityAuthStore() {
@@ -104,7 +105,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       getAuth: auth.get,
       deviceKind: deviceKind(),
       heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
-      capabilities: () => (capabilities ??= detectDeviceCapabilities()),
+      capabilities: () => (capabilities ??= detectDeviceCapabilities({ agents: deviceAgentCommands() })),
       warn: (message) => log.warn(`[session-host] session-page ${message}`),
     }),
     birthGroupOf: (sessionId) => emdashBirthGroup(sessionId),
