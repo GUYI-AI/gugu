@@ -24,11 +24,12 @@ const NO_TRANSCRIPT: TranscriptPlace = { path: null, read: false };
  * A record turn is covered by a journaled turn (`coveredBy`) when it holds something the agent numbered in that turn, or
  * began while that turn ran. Which of its harness's ways of writing a turn the record used is never asked: a record
  * that writes one turn as several, or a message sent into a turn as a turn of its own, reads the same. Both lists keep
- * their own order, so this is a pure function of the two lists. Each turn drawn says what it was drawn from (`rows`, the
+ * their own order, so this is a pure function of the two lists. `stored`: the turns are drawn to be stored, past
+ * which nothing more comes for them (their references are settled). Each turn drawn says what it was drawn from (`rows`, the
  * record turns by their index in `turns`; `line`, the journal turn by its index in `journal`), so the fold can let both
  * go together.
  */
-export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[], place: TranscriptPlace = NO_TRANSCRIPT): FoldedTurn[] {
+export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[], place: TranscriptPlace = NO_TRANSCRIPT, stored = false): FoldedTurn[] {
   if (journal.length === 0) return turns.map((turn, row) => ({ turn, rows: [row], line: null }));
   const byId = new Map<string, number>();
   journal.forEach((turn, index) => {
@@ -63,7 +64,7 @@ export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly 
     const turn = journal[index]!;
     const covered = parts[index]!.map(row => turns[row]!);
     if (!hasRefs(turn)) return { turn: withRecord(turn, covered), rows: parts[index]!, line: index };
-    const settled = index < journal.length - 1 || (lastOwn !== undefined && turn.endedAt !== undefined && lastOwn > turn.endedAt)
+    const settled = stored || index < journal.length - 1 || (lastOwn !== undefined && turn.endedAt !== undefined && lastOwn > turn.endedAt)
       || (turn.outcome !== undefined && covered.at(-1)?.outcome !== undefined);
     const found = resolved(turn, covered, settled, place);
     return { turn: withRecord(found.turn, covered), rows: parts[index]!, line: index, ...(settled && found.missing.length ? { missing: found.missing } : {}) };

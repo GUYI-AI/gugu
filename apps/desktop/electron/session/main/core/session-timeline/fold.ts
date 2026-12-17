@@ -31,6 +31,8 @@ export type FoldRequest = {
   checkpoint: string;
   /** The session's turn store (`turn-store.ts`): the turns the checkpoint does not hold. */
   turns: string;
+  /** The journal read with this converted history in place of the one its v2 file goes on from (`journal-convert.ts`). */
+  journalBase?: string;
 };
 
 /** The host's prompt receipts of the session (`native-prompt-receipt-keys.ts`), as the fold names turns by them. */
@@ -51,7 +53,7 @@ function foldSources(request: FoldRequest, live: boolean): () => { source: Sessi
   return () => ({
     source: request.locator ? createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, ...reading }) : emptyRecordSource(own),
     // The host that writes the journal says when it did (`onJournalWritten`): the fold reads it on when asked to catch up.
-    journal: request.journal ? createSessionRecordSource(request.journal, { tailDriver: 'external' }) : null,
+    journal: request.journal ? createSessionRecordSource(request.journal, { tailDriver: 'external', ...(request.journalBase ? { journalBase: request.journalBase } : {}) }) : null,
   });
 }
 
@@ -69,6 +71,7 @@ export async function openFold(request: FoldRequest, options: {
   started?: (fileBytes: number | null, at: number) => void;
   warn?: (message: string) => void;
   onError?: (error: unknown) => void;
+  journalResolved?: TurnFoldDeps['journalResolved'];
 }): Promise<OpenedFold> {
   const sources = foldSources(request, options.live);
   const startedAt = Date.now();
@@ -90,6 +93,7 @@ export async function openFold(request: FoldRequest, options: {
     ...options.receipts,
     ...(request.answerableQuestions ? { answerableQuestions: true } : {}),
     ...(request.journalPrimary && request.journal ? { journalPrimary: true } : {}),
+    ...(options.journalResolved ? { journalResolved: options.journalResolved } : {}),
   });
   try { await fold.begin(); } catch (error) { fold.dispose(); throw error; }
   if (options.started) {

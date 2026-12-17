@@ -5,6 +5,7 @@ import type { FoldChange, TurnFold } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import { prepareFoldReceipts } from '../sessions/native-prompt-receipt-keys';
 import { openFold, type FoldRequest, type OpenedFold } from './fold';
+import { convertJournal, verifyConversion, type Conversion } from './journal-convert';
 import type { FeedCall, FeedPush, FoldMessage, FoldReply } from './fold-protocol';
 import { startable, type FoldJob, type FoldLane } from './fold-schedule';
 import { FOLD_DATABASE_ENV } from './fold-protocol';
@@ -74,6 +75,7 @@ function startReady(): void {
 port.onMessage((received) => {
   const message = received as FoldMessage;
   if ('fold' in message) enqueue(message.fold.checkpoint, message.lane, () => foldOnce(message.id, message.fold));
+  else if ('convert' in message) enqueue(message.convert.checkpoint, 'index', () => convertOnce(message.id, message.convert, message.conversion));
   else if ('open' in message) {
     const known = sessions.get(message.open.checkpoint);
     if (known) void Promise.resolve(known).then((live) => attach(message.id, live), (error: unknown) => fail(message.id, error));
@@ -106,6 +108,17 @@ async function foldOnce(id: number, request: FoldRequest): Promise<void> {
       try { await opened.write(); } finally { opened.fold.dispose(); }
     }
     send({ id, folded: true });
+  } catch (error) {
+    fail(id, error);
+  }
+}
+
+/** The session's v1 journal converted, then checked against it: the verdict is the answer (`journal-convert.ts`). */
+async function convertOnce(id: number, request: FoldRequest, conversion: Conversion): Promise<void> {
+  try {
+    const options = { receipts: receipts(request.sessionId), warn: warnFor(request) };
+    await convertJournal(request, conversion, options);
+    send({ id, result: await verifyConversion(request, conversion, options) });
   } catch (error) {
     fail(id, error);
   }
@@ -200,6 +213,7 @@ function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): F
     awaiting: fold.awaiting(),
     lineage: fold.lineage(),
     ...(keysChanged ? { journalKeys: lines } : {}),
+    missing: fold.missingRefs(),
   };
 }
 

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { JOURNAL_V2, decodeJournalTurn, encodeJournalTurn, journalV2Name, type JournalLine, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
@@ -11,6 +11,7 @@ import { sessions } from '@main/db/schema';
 import { sessionDataDir } from '@main/db/session-data-dir';
 import { timelineArchiveFile } from '../session-timeline/archive-store';
 import { publishCheckpoint, withCheckpointWrite } from '../session-timeline/checkpoint-write';
+import type { Conversion } from '../session-timeline/journal-convert';
 import { sessionRecordHarnessForProvider } from '../session-timeline/locate';
 import { keepNativePromptReceipts } from './native-prompt-receipts';
 import { keyedSerialQueue } from './keyed-serial-queue';
@@ -26,7 +27,9 @@ import { SESSION_JOURNAL_DIR } from '../../../../../shared/session-layout';
  * revision, what the record turned out not to hold), and takes its place; a revert is a line too.
  *
  * The file (`<session>.v2.jsonl`) is only appended to: its head names the v1 file it goes on from, which is never
- * written again. Writes for one session run in order. A replacement (a restart's history) invalidates the checkpoint
+ * written again, until that history is converted to v2 lines (`journal-convert.ts`, `<session>.v2base.jsonl`) and
+ * checked; then the file goes on from the conversion (its `base` line) and the v1 file is deleted. Writes for one
+ * session run in order. A replacement (a restart's history, the switch to a conversion) invalidates the checkpoint
  * before the rename, so both live readers and readers reopening the session start over. Recommitting an unchanged
  * turn in the same run writes nothing.
  */
@@ -51,6 +54,16 @@ function v1FileOf(sessionId: string): string {
   return join(root(), `${checked(sessionId)}.jsonl`);
 }
 
+/** The v1 journal converted to v2 lines (`journal-convert.ts`), which the v2 file goes on from once it names it (`base`). */
+function baseFileOf(sessionId: string): string {
+  return join(root(), `${checked(sessionId)}.v2base.jsonl`);
+}
+
+/** A conversion's own directory (`Conversion.work`), and where a conversion that folded differently is said. */
+const CONVERT = 'convert';
+const convertWorkOf = (sessionId: string) => join(root(), CONVERT, checked(sessionId));
+const differsFileOf = (sessionId: string) => join(root(), CONVERT, `${checked(sessionId)}.differs`);
+
 /**
  * 永久删除(已归档 → 永久删除)删掉这条会话的咕咕日志和它留下的运行中副本;没有就算了。在这条会话的队列里跑:排在它前面的写
  * 先写完再删;排在它后面的写见到墓碑就不写(`@@@journal-closed`)。
@@ -60,6 +73,10 @@ export function dropJournal(sessionId: string): Promise<void> {
     written.delete(fileOf(sessionId));
     await rm(fileOf(sessionId), { force: true });
     await rm(v1FileOf(sessionId), { force: true });
+    await rm(baseFileOf(sessionId), { force: true });
+    await rm(`${baseFileOf(sessionId)}.part`, { force: true });
+    await rm(convertWorkOf(sessionId), { recursive: true, force: true });
+    await rm(differsFileOf(sessionId), { force: true });
     for (const dir of [RUNNING, HELD]) {
       for (const name of await namesIn(dir)) if (sessionOfCopy(name) === sessionId) await rm(join(root(), dir, name), { force: true });
     }
@@ -149,8 +166,22 @@ function lineOf(turn: TranscriptTurn, recorded: boolean, whole?: ReadonlySet<str
   return { k: 'turn', key: journalLineId(turn), at: turn.startedAt ?? Date.now(), ...(recorded ? { recorded: true as const } : {}), turn: encodeJournalTurn(turn, recorded, whole) };
 }
 
+/**
+ * A turn gugu adds, kept whole: no runtime is drawing it, so nothing would fill in what a record turned out not to hold
+ * (an owner notification; a turn only the old turn table held). `recorded`: its agent's record holds it too, and it is
+ * kept for how it ended.
+ */
 export function appendJournalTurn(sessionId: string, turn: TranscriptTurn, recorded = false): Promise<void> {
-  return queued(sessionId, () => appendLine(sessionId, lineOf(turn, recorded)));
+  return appendJournalLines(sessionId, [{ id: journalLineId(turn), at: turn.startedAt ?? Date.now(), turn, ...(recorded ? { recorded: true as const } : {}) }]);
+}
+
+/** Turns gugu adds, kept whole as `appendJournalTurn` keeps one, each under its line id. */
+export function appendJournalLines(sessionId: string, lines: readonly JournalLine[]): Promise<void> {
+  return queued(sessionId, async () => {
+    for (const { id, at, turn, recorded } of lines) {
+      await appendLine(sessionId, { k: 'turn', key: id, at, ...(recorded ? { recorded: true as const } : {}), turn: encodeJournalTurn(turn, false) });
+    }
+  });
 }
 
 /**
@@ -197,17 +228,15 @@ const v1Id = (raw: string): string => {
 };
 
 /**
- * Each turn line of a session's journal, oldest first, read as a stream: the v1 file its v2 file goes on from (all of
- * it, nothing writing it since), then the v2 file's turn lines. `read` parses one, its references as their shells
- * (`decodeJournalTurn`). A journal written before a turn was kept once per change can be larger than the longest
- * string a read of the whole file may make.
+ * Each turn line of a session's journal, oldest first, read as a stream: the history its v2 file goes on from (the
+ * conversion its `base` line names, else all of the v1 file its head names, nothing writing it since), then the v2
+ * file's turn lines. `read` parses one, its references as their shells (`decodeJournalTurn`). A journal written before
+ * a turn was kept once per change can be larger than the longest string a read of the whole file may make.
  */
 async function eachTurnLine(sessionId: string, take: (id: string, read: () => JournalLine) => void): Promise<void> {
   const v2 = fileOf(sessionId);
-  const head = await headOf(v2);
-  if (head === undefined || head?.prefix) await linesOf(v1FileOf(sessionId), (raw) => take(v1Id(raw), () => JSON.parse(raw) as JournalLine));
-  if (head === undefined) return;
-  await linesOf(v2, (raw) => {
+  const lead = await leadOf(v2);
+  const v2Lines = (file: string) => linesOf(file, (raw) => {
     const key = v2Key(raw);
     if (key === null) return;
     take(key, () => {
@@ -215,20 +244,26 @@ async function eachTurnLine(sessionId: string, take: (id: string, read: () => Jo
       return { id: line.key, at: line.at, turn: decodeJournalTurn(line.turn) ?? { ...line.turn, items: [] }, ...(line.recorded ? { recorded: true as const } : {}) };
     });
   });
+  if (lead?.base) await v2Lines(baseFileOf(sessionId));
+  else if (lead === undefined || lead.head?.prefix) await linesOf(v1FileOf(sessionId), (raw) => take(v1Id(raw), () => JSON.parse(raw) as JournalLine));
+  if (lead === undefined) return;
+  await v2Lines(v2);
 }
 
-/** A v2 file's head; null: its first line is none; undefined: there is no v2 file. */
-async function headOf(file: string): Promise<Extract<JournalV2Line, { k: 'head' }> | null | undefined> {
+/** A v2 file's head and `base` line (null when its first lines are not those); undefined: there is no v2 file. */
+async function leadOf(file: string): Promise<{ head: Extract<JournalV2Line, { k: 'head' }> | null; base: Extract<JournalV2Line, { k: 'base' }> | null } | undefined> {
+  const lines: JournalV2Line[] = [];
   try {
     for await (const raw of readAllLines(file)) {
-      const line = JSON.parse(raw) as JournalV2Line;
-      return line.k === 'head' ? line : null;
+      lines.push(JSON.parse(raw) as JournalV2Line);
+      if (lines.length === 2) break;
     }
-    return null;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
   }
+  const [head, second] = lines;
+  return { head: head?.k === 'head' ? head : null, base: second?.k === 'base' ? second : null };
 }
 
 /** Invalidate before rename. Even a crash between the two can then only cost a reread. */
@@ -279,6 +314,9 @@ export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: s
         await output.close();
       }
       await replaceJournal(sessionId, tmp);
+      // The new file goes on from nothing: the history it holds whole was all the v1 file or its conversion held.
+      await rm(v1FileOf(sessionId), { force: true });
+      await rm(baseFileOf(sessionId), { force: true });
     } finally {
       await rm(tmp, { force: true });
     }
@@ -340,21 +378,84 @@ export function revertJournal(sessionId: string, anchor: string, startedAt: numb
 }
 
 /**
- * Lines that only the old turn table holds, added: each goes in by its id once (the fold places a turn by when it
- * ran). Running it again adds nothing. Kept whole: no runtime drew them in this run, so there is nothing to fill in
- * what their record turns out not to hold.
+ * The conversion of a session's v1 journal (`journal-convert.ts`), when it has one to convert; its v2 file is made
+ * first, its head naming how much of the v1 file it goes on from. None: no v1 file, or a conversion of it folded
+ * differently (`keepV1`). A v1 file the v2 file no longer goes on from is deleted here: one a verified conversion
+ * replaced (a host that ended before `deleteV1`), or one a restart's history replaced (`keepHistoryAcrossRestart`).
  */
-export function mergeIntoJournal(sessionId: string, incoming: readonly JournalLine[]): Promise<number> {
+export function journalConversion(sessionId: string): Promise<Conversion | null> {
   return queued(sessionId, async () => {
-    const there = new Set<string>();
-    await eachTurnLine(sessionId, (id) => there.add(id));
-    const fresh = incoming.filter((line) => !there.has(line.id));
-    for (const line of fresh) {
-      await appendLine(sessionId, { k: 'turn', key: line.id, at: line.at, ...(line.recorded ? { recorded: true as const } : {}), turn: encodeJournalTurn(line.turn, false) });
+    const v1 = v1FileOf(sessionId);
+    if (journalClosed(sessionId) || !(await exists(v1)) || await exists(differsFileOf(sessionId))) return null;
+    await createJournalFile(sessionId);
+    const lead = await leadOf(fileOf(sessionId));
+    const prefix = lead?.head?.prefix;
+    if (lead?.base || !prefix) {
+      await rm(v1, { force: true });
+      return null;
     }
-    return fresh.length;
+    return { v1, size: prefix.size, base: baseFileOf(sessionId), work: convertWorkOf(sessionId) };
   });
 }
+
+/**
+ * The v2 file goes on from the conversion (a `base` line after its head) in place of the v1 file, once
+ * `verifyConversion` found the session folds the same both ways. Its lines are kept as they are, in a file that
+ * replaces it (`replaceJournal`): checkpoints, stores and open folds hold places in the v1 file, and read the journal
+ * again from its start. False: the v2 file no longer goes on from the v1 file as converted (a restart replaced it).
+ */
+export function switchToBase(sessionId: string, conversion: Conversion): Promise<boolean> {
+  return queued(sessionId, async () => {
+    const file = fileOf(sessionId);
+    const lead = await leadOf(file);
+    const from = lead?.head?.prefix;
+    if (journalClosed(sessionId) || !from || lead.base || from.size !== conversion.size || !(await exists(conversion.base))) return false;
+    const base: JournalV2Line = { k: 'base', file: basename(conversion.base), from };
+    const tmp = `${file}.base.tmp`;
+    try {
+      const output = await open(tmp, 'w');
+      try {
+        let lines = 0;
+        for await (const raw of readAllLines(file)) {
+          if (!raw.trim()) continue;
+          await output.write(`${raw}\n`);
+          if ((lines += 1) === 1) await output.write(`${JSON.stringify(base)}\n`);
+        }
+        await output.sync();
+      } finally {
+        await output.close();
+      }
+      await replaceJournal(sessionId, tmp);
+      return true;
+    } finally {
+      await rm(tmp, { force: true });
+    }
+  });
+}
+
+/** D3: the v1 file deleted once the v2 file goes on from its verified conversion instead (`switchToBase`), never before. */
+export function deleteV1(sessionId: string): Promise<void> {
+  return queued(sessionId, async () => {
+    if (!(await leadOf(fileOf(sessionId)))?.base) throw new Error(`session ${sessionId}: its journal does not go on from a conversion; the v1 file is kept`);
+    await rm(v1FileOf(sessionId), { force: true });
+  });
+}
+
+/** A conversion that folded differently (`where`): the v1 file stays, the conversion goes, and it is not tried again. */
+export function keepV1(sessionId: string, conversion: Conversion, where: string): Promise<void> {
+  return queued(sessionId, async () => {
+    await rm(conversion.base, { force: true });
+    await mkdir(join(root(), CONVERT), { recursive: true });
+    await writeFile(differsFileOf(sessionId), `${JSON.stringify({ at: new Date().toISOString(), where })}\n`, 'utf8');
+  });
+}
+
+/** The sessions with a v1 journal file, which `journalConversion` converts or lets go. */
+export async function journalsToConvert(): Promise<string[]> {
+  return (await namesIn('')).flatMap((name) => /^([A-Za-z0-9_-]{1,128})\.jsonl$/.exec(name)?.[1] ?? []);
+}
+
+const exists = (file: string) => stat(file).then(() => true, () => false);
 
 /**
  * A turn the runtime committed, kept here as its host drew it: the journal is where what was drawn, and in which order,

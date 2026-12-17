@@ -1,4 +1,4 @@
-import { open } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 import { withoutRetiredNotices } from '../../acp/models/turns/session-notice';
@@ -7,12 +7,15 @@ import type { RecordEntry, SessionRecordLocator, SessionRecordSource } from '../
 import { isFile } from './find-file';
 import { decodeJournalTurn, type JournalV2Line } from '../journal-v2';
 import { createJsonlTailSource } from './jsonl-tail-source';
+import type { LineSink } from './jsonl-lines';
+import { TailReader } from './tail-reader';
 import { SessionRecordNotFoundError, type SessionRecordSourceOptions } from './shared';
 
 /**
  * Gugu's own journal of a session: what no agent record holds. `<root>/<session id>.v2.jsonl` (`journal-v2.ts`): its
  * turns hold gugu's own items whole and refer to the agent's transcript for the rest; it goes on from the session's v1
- * file, `<root>/<session id>.jsonl`, which held one whole turn per line, as drawn: `{ id, at, turn }`.
+ * file, `<root>/<session id>.jsonl`, which held one whole turn per line, as drawn: `{ id, at, turn }`, or from that
+ * file converted to v2 lines (`<root>/<session id>.v2base.jsonl`, named by its `base` line).
  * `providerSessionId` is gugu's session id. `recorded`: a turn the agent's record holds too, kept for how it ended when
  * only the runtime knows that.
  *
@@ -30,8 +33,8 @@ export function createGuguJournalSource(locator: SessionRecordLocator, options?:
     continuesElsewhere: true,
     resolve: () => resolveJournal(locator),
     // @@@journal-v2 - a v2 journal goes on from the history before it: the v1 journal it was started beside, as long as
-    // it was when the v2 file was made (`head.prefix`). v1 is no longer written once a v2 file exists.
-    prefixes: (path) => journalPrefixes(path),
+    // it was when the v2 file was made (`head.prefix`), or that history converted (`base`). Neither is written again.
+    prefixes: (path) => journalPrefixes(path, options?.journalBase),
     initial: () => null,
     decode: (line) => ('k' in line ? decodeV2(line as JournalV2Line) : decodeV1(line)),
   });
@@ -72,30 +75,48 @@ function committedEntry(id: string, at: number, turn: TranscriptTurn, recorded: 
   return [{ key: `gugu:${id}`, at, committed: { ...turn, items: [...items], id: named }, ...(recorded ? { recorded: true as const } : {}) }];
 }
 
+/** The lines of a journal file's first `size` bytes, each with where it starts there, read as the source reads its prefix. */
+export async function readJournalPrefix(path: string, size: number, take: LineSink): Promise<void> {
+  const reader = new TailReader(path, 0, { onLines: () => {}, onRestart: () => {} }, () => {});
+  try { await reader.readPrefix(size, take); } finally { reader.stop(); }
+}
+
 /** The v2 journal file of a session, beside its v1 file. */
 export function journalV2Name(sessionId: string): string {
   return `${sessionId}.v2.jsonl`;
 }
 
-/** The history a v2 journal goes on from: its head names the v1 file and how long it was. */
-async function journalPrefixes(path: string): Promise<{ path: string; endByteOffset: number }[]> {
+/** The history a v2 journal goes on from: its `base` line's file, else the v1 file its head names, as long as it was. */
+async function journalPrefixes(path: string, base?: string): Promise<{ path: string; endByteOffset: number }[]> {
   if (!path.endsWith('.v2.jsonl')) return [];
-  const head = await firstLine(path);
+  if (base !== undefined) return [{ path: base, endByteOffset: (await stat(base)).size }];
+  const [head, second] = await leadingLines(path, 2);
+  if (second?.k === 'base') {
+    const file = join(dirname(path), basename(second.file));
+    return [{ path: file, endByteOffset: (await stat(file)).size }];
+  }
   const prefix = head?.k === 'head' ? head.prefix : undefined;
   if (!prefix) return [];
   const v1 = join(dirname(path), basename(prefix.v1));
   return (await isFile(v1)) ? [{ path: v1, endByteOffset: prefix.size }] : [];
 }
 
-async function firstLine(path: string): Promise<JournalV2Line | null> {
+/** The first `count` lines of a file, as far as its first 64 KiB hold them (a head and a base line are small). */
+async function leadingLines(path: string, count: number): Promise<JournalV2Line[]> {
   const file = await open(path, 'r').catch(() => null);
-  if (!file) return null;
+  if (!file) return [];
   try {
     const chunk = Buffer.alloc(64 * 1024);
     const { bytesRead } = await file.read(chunk, 0, chunk.length, 0);
-    const end = chunk.subarray(0, bytesRead).indexOf(0x0a);
-    if (end < 0) return null;
-    try { return JSON.parse(chunk.subarray(0, end).toString('utf8')) as JournalV2Line; } catch { return null; }
+    const lines: JournalV2Line[] = [];
+    let from = 0;
+    while (lines.length < count) {
+      const end = chunk.subarray(0, bytesRead).indexOf(0x0a, from);
+      if (end < 0) break;
+      try { lines.push(JSON.parse(chunk.subarray(from, end).toString('utf8')) as JournalV2Line); } catch { break; }
+      from = end + 1;
+    }
+    return lines;
   } finally {
     await file.close();
   }

@@ -35,6 +35,10 @@ export type JournalV2Line =
   | { k: 'turn'; key: string; at: number; recorded?: true; turn: JournalTurnBody }
   /** A revert to the person's message `anchor` (its `revertAnchor`); none there: the turns from `startedAt` on. */
   | { k: 'revert'; anchor: string; startedAt?: number | null; at: number }
+  /**
+   * Second line only, after the head: the history the file goes on from, converted to v2 lines (`file`, beside it), in
+   * place of the v1 file and size its head names (`from`).
+   */
   | { k: 'base'; file: string; from: { v1: string; size: number } };
 
 export const REF_META = 'guguRef';

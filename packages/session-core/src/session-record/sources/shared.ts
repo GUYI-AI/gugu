@@ -37,6 +37,11 @@ export type SessionRecordSourceOptions = {
    */
   pollIntervalMs?: number;
   warn?: RecordSourceWarn;
+  /**
+   * A gugu journal read with this converted file (`journal-v2.ts` `base`) in place of the history its v2 file goes on
+   * from: how a conversion is checked before the journal switches to it.
+   */
+  journalBase?: string;
 };
 
 const DEFAULT_POLL_INTERVAL_MS = 500;

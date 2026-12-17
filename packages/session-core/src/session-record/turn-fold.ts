@@ -4,7 +4,7 @@ import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts } from '.
 import { applyHostTurnEnd, type HostTurnEnd } from './host-turn-end';
 import { ownIds, ranFrom } from './runtime-turn';
 import { journalSkeleton } from './journal-skeleton';
-import type { TranscriptPlace } from './journal-v2';
+import { decodeJournalTurn, encodeJournalTurn, type TranscriptPlace } from './journal-v2';
 import { markHistoryReverted } from '../acp/models/turns/history-reverted';
 import { slimTurn } from './slim-turn';
 import { withoutRanInserts } from './inserts';
@@ -125,6 +125,12 @@ export type TurnFoldDeps = {
   onError?: (error: unknown) => void;
   now?: () => number;
   newGeneration?: () => string;
+  /**
+   * Told of each journal turn read from a line, as it is stored and as the tail holds it (`resolveTail`): which of the
+   * references its turn would make (written as a recorded turn's line) the record does not hold. A conversion of the
+   * journal (`journal-convert.ts` in the desktop host) keeps those whole.
+   */
+  journalResolved?: (line: RecordLine, missing: readonly string[]) => void;
 };
 
 /** What changed in a fold: its turns, the record's questions (by item id), or the whole of it (a new generation). */
@@ -1319,15 +1325,39 @@ export class TurnFold {
     // A journal turn read back brings its pictures' places in its line: left there as the record's are.
     const places = new Map(origins);
     for (const { turn, line, records } of parts) {
+      if (line?.whole) this.resolved(line, line.turn, records);
       if (!line || line.whole) { turns.push(turn); continue; }
       const read = await this.readBack(line, places);
       if (read === null) this.unread = this.stored.generation;
       const whole = read ?? line.turn;
-      if (read !== null) readBack?.(line, read);
-      const drawn = foldJournal(this.recordTurns(records), [whole]).find((one) => one.line === 0)?.turn ?? whole;
+      if (read !== null) { readBack?.(line, read); this.resolved(line, read, records); }
+      const drawn = foldJournal(this.recordTurns(records), [whole], this.place, true).find((one) => one.line === 0)?.turn ?? whole;
       turns.push({ ...drawn, seq: turn.seq });
     }
     return this.leaveImages(turns, places);
+  }
+
+  /** The tail's journal turns read from lines, told as `segmentOf` tells a stored one (`TurnFoldDeps.journalResolved`). */
+  async resolveTail(): Promise<void> {
+    if (!this.deps.journalResolved) return;
+    const { value, lines } = this.fold();
+    const committed = this.parser.history;
+    const active = this.parser.activeTurn;
+    for (const { line, rows } of value) {
+      if (line === null) continue;
+      const one = lines[line]!;
+      const whole = await this.readBack(one, new Map());
+      if (whole !== null) this.resolved(one, whole, rows.flatMap((row) => committed[row] ?? active ?? []));
+    }
+  }
+
+  /** `TurnFoldDeps.journalResolved` of a journal turn read from its line, with the record's turns it was drawn with. */
+  private resolved(line: JournalTurn, whole: TranscriptTurn, records: readonly TranscriptTurn[]): void {
+    if (!this.deps.journalResolved || !line.line) return;
+    const skeleton = decodeJournalTurn(encodeJournalTurn(whole, true));
+    if (!skeleton) return;
+    const missing = foldJournal(this.recordTurns([...records]), [skeleton], this.place, true).find((one) => one.line === 0)?.missing ?? [];
+    this.deps.journalResolved(line.line, missing);
   }
 
   // ─── the record's questions ──────────────────────────────────────────────

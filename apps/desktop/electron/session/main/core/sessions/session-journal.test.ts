@@ -342,7 +342,7 @@ it.each([
 
 // The journal is only appended to: a revert, a revision and a merge are lines read on from the checkpoint, and read the
 // same as from the start. A restart's history replaces the journal (a new head): the checkpoint is invalidated before.
-it.each(['revert', 'cut', 'merge', 'restart'])('reads the journal after a %s the same from its checkpoint as from the start', async mode => {
+it.each(['revert', 'cut', 'earlier', 'restart'])('reads the journal after a %s the same from its checkpoint as from the start', async mode => {
   vi.resetModules();
   const journal = await import('./session-journal');
   const { timelineArchiveFile, timelineTurnsDir } = await import('../session-timeline/archive-store');
@@ -371,8 +371,8 @@ it.each(['revert', 'cut', 'merge', 'restart'])('reads the journal after a %s the
     await journal.appendJournalTurn('S', { ...one, items: [{ ...one.items[0], text: 'revised'.repeat(200) }] } as TranscriptTurn);
     await journal.appendJournalTurn('S', two);
     await journal.revertJournal('S', 'external', 6000);
-  } else if (mode === 'merge') {
-    await journal.mergeIntoJournal('S', [{ id: 'earlier', at: 10, turn: { ...two, startedAt: 10 } }]);
+  } else if (mode === 'earlier') {
+    await journal.appendJournalTurn('S', { ...two, startedAt: 10 });
   } else {
     await journal.keepHistoryAcrossRestart('S', 'old', (async function* () { yield [one]; })());
   }
@@ -387,7 +387,7 @@ it.each(['revert', 'cut', 'merge', 'restart'])('reads the journal after a %s the
   if (mode === 'revert') expect(resumed.turns[0]!.items.at(-1)).toMatchObject({ code: 'history-reverted' });
   if (mode === 'cut') expect(resumed.turns.map(t => t.id)).toEqual(['S:turn:7']);
   if (mode === 'cut') expect(resumed.turns[0]!.items[0]).toMatchObject({ text: 'revised'.repeat(200) });
-  if (mode === 'merge') expect(resumed.turns.map(t => t.id)).toEqual(['S:turn:8', 'S:turn:7']);
+  if (mode === 'earlier') expect(resumed.turns.map(t => t.id)).toEqual(['S:turn:8', 'S:turn:7']);
 });
 
 // @@@held-turn-copy: a committed turn that refers to its record is held as drawn until the fold has read the record past
