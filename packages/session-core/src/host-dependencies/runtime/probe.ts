@@ -101,7 +101,8 @@ function windowsCommandPaths(stdout: string): string[] {
  */
 function windowsWhereArgument(command: string): string {
   const separator = Math.max(command.lastIndexOf('\\'), command.lastIndexOf('/'));
-  if (separator < 0) return command;
+  // A bare name searches PATH only: plain `where codex` looks in the current directory first.
+  if (separator < 0) return `$PATH:${command}`;
   const head = command.slice(0, separator);
   // A file at a drive or filesystem root keeps its separator: `C:\:claude.exe`, not `C::claude.exe`.
   const directory = head === '' || /^[A-Za-z]:$/.test(head) ? command.slice(0, separator + 1) : head;

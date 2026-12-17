@@ -124,6 +124,23 @@ describe('Windows .cmd shim spawn', () => {
   });
 });
 
+describe('Windows bare command lookup', () => {
+  const INSTALLED = 'C:\\Users\\u\\AppData\\Roaming\\npm\\codex.EXE';
+  const env = { ComSpec: 'C:\\Windows\\System32\\cmd.exe', PATH: 'bin;C:\\Users\\u\\AppData\\Roaming\\npm', PATHEXT: '.COM;.EXE;.BAT;.CMD' };
+  const lookup = (fileExists: (candidate: string) => boolean) => resolveLocalPtySpawn({
+    platform: 'win32',
+    env,
+    fileExists,
+    intent: { kind: 'run-command', cwd: 'C:\\repo', command: { kind: 'argv', command: 'codex', args: [] } },
+  }).command;
+
+  it('never runs a same-named program from the project folder or a relative PATH entry', () => {
+    const planted = new Set(['C:\\repo\\codex.CMD', 'C:\\repo\\bin\\codex.EXE', 'bin\\codex.EXE']);
+    expect(lookup((candidate) => planted.has(candidate) || candidate === INSTALLED)).toBe(INSTALLED);
+    expect(lookup((candidate) => planted.has(candidate))).toBe('codex');
+  });
+});
+
 describe('Windows .cmd shim resolves to its real executable', () => {
   const WIN_ENV = { ComSpec: 'C:\\Windows\\System32\\cmd.exe', PATH: '', PATHEXT: '.COM;.EXE;.BAT;.CMD' };
 

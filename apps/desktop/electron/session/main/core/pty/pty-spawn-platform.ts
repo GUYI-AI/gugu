@@ -129,9 +129,12 @@ function wrapCmdExeCommandLine(commandLine: string): string {
   return commandLine.startsWith('"') ? `"${commandLine}"` : commandLine;
 }
 
+// @@@no-cwd-lookup - a bare command name resolves only through absolute PATH directories. cmd.exe would try the
+// current directory (the project) first and resolve relative PATH entries against it, so a `codex.cmd` or `node.exe`
+// committed to a repository would run instead of the installed one.
 function getWindowsPathDirs(env: NodeJS.ProcessEnv): string[] {
   const rawPath = getWindowsEnvValue(env, 'PATH') ?? '';
-  return rawPath.split(path.win32.delimiter).filter(Boolean);
+  return rawPath.split(path.win32.delimiter).filter((dir) => path.win32.isAbsolute(dir));
 }
 
 function getWindowsPathExts(
@@ -188,10 +191,7 @@ function resolveWindowsCommandPath({
   const baseCandidates =
     hasWindowsPathSeparator(command) || path.win32.isAbsolute(command)
       ? [path.win32.isAbsolute(command) ? command : path.win32.join(cwd, command)]
-      : [
-          path.win32.join(cwd, command),
-          ...getWindowsPathDirs(env).map((dir) => path.win32.join(dir, command)),
-        ];
+      : getWindowsPathDirs(env).map((dir) => path.win32.join(dir, command));
 
   for (const base of baseCandidates) {
     for (const ext of getWindowsPathExts(env, { powershell })) {
@@ -408,7 +408,7 @@ function windowsBatchSpawn(
     platform: 'win32',
     reader: { readShim: diskWindowsShimReader.readShim, exists: fileExists },
   });
-  // 壳选了 PATH 上的 `node`:照 cmd.exe 的找法(当前目录、PATH、PATHEXT)解析,只接受真可执行文件。
+  // 壳选了 PATH 上的 `node`:按绝对 PATH 目录 + PATHEXT 解析(不看当前目录,见 @@@no-cwd-lookup),只接受真可执行文件。
   const node = script && (path.win32.isAbsolute(script.node)
     ? script.node
     : resolveWindowsCommandPath({ command: script.node, cwd: intent.cwd, env, fileExists }));

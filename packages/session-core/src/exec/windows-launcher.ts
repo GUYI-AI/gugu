@@ -139,7 +139,7 @@ const WINDOWS_LOOKUP_TIMEOUT_MS = 5_000;
  * 会话卡在 `--version` 的 spawn ENOENT。在这里直接按 PATH × PATHEXT 读盘,路径从头到尾是 Node 的字符串,
  * 没有解码这一步。
  *
- * 次序与 `where` 一致:先当前目录,再 PATH 各段;同一目录里先原名(带扩展名时),再按 PATHEXT 的次序。
+ * 次序:只按 PATH 里的绝对目录逐段找(❌ 当前目录、❌ 相对 PATH 段,见下方 directories);同一目录里先原名(带扩展名时),再按 PATHEXT 的次序。
  * 带路径的命令(`C:\x\codex.cmd`)只在它那个目录里找 —— `where dir:pattern` 的语义。
  * 命令里的 `%VAR%` 按 env 展开(厂商固定安装位置 `%LOCALAPPDATA%\…`);有一个展不开 = 没有,❌ 拿字面量去碰。
  * 不带扩展名的同名文件(npm 给 POSIX 留的那份壳)不算:Windows 跑不了它。
@@ -189,9 +189,11 @@ async function searchWindowsCommandPaths(
   const separator = Math.max(command.lastIndexOf('\\'), command.lastIndexOf('/'));
   const name = command.slice(separator + 1);
   if (!name) return [];
+  // A bare name resolves only through absolute PATH entries: ❌ the current directory, ❌ relative PATH entries
+  // (cmd.exe's order would run a `codex.cmd` committed to the project instead of the installed one).
   const directories = separator >= 0
     ? [command.slice(0, separator + 1)]
-    : [cwd, ...(windowsEnvValue(env, 'PATH') ?? '').split(';')];
+    : (windowsEnvValue(env, 'PATH') ?? '').split(';').filter((entry) => path.win32.isAbsolute(entry.trim().replace(/^"(.*)"$/, '$1')));
   const extensions = (windowsEnvValue(env, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC')
     .split(';')
     .map((extension) => extension.trim().toLowerCase())
@@ -203,7 +205,7 @@ async function searchWindowsCommandPaths(
   for (const raw of directories) {
     const entry = raw.trim().replace(/^"(.*)"$/, '$1');
     if (!entry) continue;
-    // 相对的 PATH 段 / `.\bin\x`:按这次查找的 cwd 解析(`where` 跑在 exec 的 cwd 里,打印绝对路径)。
+    // 显式相对路径 `.\bin\x`:按这次查找的 cwd 解析(`where` 跑在 exec 的 cwd 里,打印绝对路径)。
     const directory = path.win32.resolve(cwd, entry);
     // 每个目录先看一次在不在:不在(或是失效的盘)就整段跳过,❌ 对它逐个扩展名再 stat 十几次。
     if (!(await isDirectory(directory))) continue;
