@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { launcherFact } from '../../../../apps/desktop/electron/launcher-facts'
+import { launcherFact } from '../../../../apps/desktop/shared/launcher-facts'
 import type { createServerActivityHost } from '../../../../apps/desktop/electron/server/activity-host'
 
 afterEach(() => { vi.unstubAllEnvs() })
@@ -36,7 +36,7 @@ function installForTest() {
     '../process-exit': { stopOnLostLock },
     './server-exit': { isSingleServerRun: () => true, EXIT_CONFIG: 78 },
     // The real reader: the version is in this process's env, as the server launcher puts it there.
-    '../launcher-facts': { launcherFact },
+    '../../shared/launcher-facts': { launcherFact },
   }
   const exports = {} as { createServerActivityHost: typeof createServerActivityHost }
   runInNewContext(outputText, {

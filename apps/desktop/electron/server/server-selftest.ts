@@ -20,7 +20,7 @@ import { spawnOwnedChild } from '@gugu/session-core/exec'
 import { signalProcessDescendantsSync } from '@gugu/session-core/acp/node'
 import { packageCommand } from './server-account-versions'
 import { readAccountActivity } from './server-layout'
-import { launcherFact } from '../launcher-facts'
+import { launcherFact } from '../../shared/launcher-facts'
 
 /** Same cold-account smoke as ci-linux-packages.sh, through the target's actual entry. */
 export async function checkAccountBoot(binary: string): Promise<void> {

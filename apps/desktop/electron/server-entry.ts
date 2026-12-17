@@ -30,7 +30,7 @@ import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
 import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
 import { accountServing, onAccountDevice } from './account-ready'
-import { launcherFact } from './launcher-facts'
+import { launcherFact } from '../shared/launcher-facts'
 
 configureNodeNetwork()
 // Login/unregister CLI commands do not load main.ts. Install before dispatching any of them.

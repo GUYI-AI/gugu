@@ -21,7 +21,7 @@ import { homeLockHolder, readPendingVerify, writePendingVerify } from './server-
 import { createServerUpdateStateWriter } from './server-update-state'
 import { installationServerNames } from './server-installation'
 import { EXIT_RESTART, EXIT_CONFIG, EXIT_SIGNED_OUT } from './server-exit'
-import { launcherFact } from '../launcher-facts'
+import { launcherFact } from '../../shared/launcher-facts'
 
 /** 这一份 server 的通道名字(server-names.ts):正式版 `gugu-server.service`,Beta `gugu-server-beta.service`,其余同理。 */
 const names = (home = process.env.GUGU_SERVER_HOME ?? '') => installationServerNames(home)
@@ -34,9 +34,7 @@ type Out = (line: string) => void
 function serviceExecutable(): string {
   const current = path.join(serverHome(), 'current', 'bin', 'gugu-server')
   if (fs.existsSync(current)) return current
-  const appPath = process.env.GUGU_TASK_HOST_APP_PATH
-  if (!appPath) throw new Error('找不到 gugu-server 可执行文件:既没有 current 软链,也不是从安装包启动的')
-  return path.join(path.dirname(appPath), 'bin', 'gugu-server')
+  return path.join(path.dirname(launcherFact('GUGU_TASK_HOST_APP_PATH')), 'bin', 'gugu-server')
 }
 
 function logFile(): string {

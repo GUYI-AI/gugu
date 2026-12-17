@@ -13,7 +13,7 @@ import path from 'node:path'
 import { readSharedUserDataPointer } from '../../foundation/shared-user-data'
 import { isAccountSessionDir } from '../../../shared/session-layout'
 import { deviceKind } from '../../../shared/device-kind'
-import { launcherFact } from '../../launcher-facts'
+import { launcherFact } from '../../../shared/launcher-facts'
 
 let cachedUserData: string | null = null
 /** 上一次解析走的是哪条分支 —— 供启动时打一行,「为什么还是两份数据」才查得出来。 */

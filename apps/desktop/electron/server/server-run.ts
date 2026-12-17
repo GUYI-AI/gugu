@@ -12,7 +12,7 @@ import { removeLegacyBrowserLogins } from '../lib/remove-legacy-browser-logins'
 import { rotateByCopyTruncate, SERVICE_LOG_CHECK_MS } from './server-log-rotate'
 import { SUPERVISOR_HEALTH_MS, writeSupervisorHealth } from './server-health'
 import { killServerDescendantsSync } from './server-processes'
-import { launcherFact } from '../launcher-facts'
+import { launcherFact } from '../../shared/launcher-facts'
 
 export async function runSingleServer(prepare: () => void, runAccount: (userId: string, directory: string) => Promise<void>): Promise<void> {
   const home = serverHome()

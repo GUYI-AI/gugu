@@ -3,7 +3,7 @@ import { createLogger } from '../lib/logger'
 import { stopOnLostLock } from '../process-exit'
 import { EXIT_CONFIG, isSingleServerRun } from './server-exit'
 import type * as ServerStartup from './server-startup'
-import { launcherFact } from '../launcher-facts'
+import { launcherFact } from '../../shared/launcher-facts'
 
 export function createServerActivityHost({
   activityFile, stopping, loadEmdashBridge, reap, markServerReady, ownsHomeLock,
