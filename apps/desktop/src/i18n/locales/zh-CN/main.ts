@@ -6,7 +6,7 @@ export default {
   "firstInstallImport": {
     "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",
-    "description": "导入你的规则、技能、MCP 服务器和模型配置"
+    "description": "从这台电脑导入规则、技能、MCP 服务器和模型配置"
   },
   "usagePopover": {
     "readFailed": "无法读取用量，请重试。",

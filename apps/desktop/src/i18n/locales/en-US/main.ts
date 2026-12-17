@@ -6,7 +6,7 @@ export default {
   "firstInstallImport": {
     "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",
-    "description": "Import your rules, skills, MCP servers, and model configurations"
+    "description": "Import rules, skills, MCP servers, and model configurations from this computer"
   },
   "usagePopover": {
     "readFailed": "Could not read usage. Try again.",
