@@ -16,8 +16,9 @@ export function ManagedVersionsRow({ agentId }: { agentId: string }) {
   const deviceId = host.remote?.deviceId ?? null;
   const { translate } = useSessionMessages();
   const reading = useReplica(managedVersions, [deviceId, agentId], { read: host.remote?.online !== false });
-  const inUse = reading.state === 'value' ? reading.value.inUse : [];
-  if (!inUse.length) return null;
+  // Unknown and error both show nothing: the row only reports versions a running session keeps.
+  if (reading.state !== 'value' || reading.value.inUse.length === 0) return null;
+  const { inUse } = reading.value;
   return <SettingsRow title={translate('agentsPage.oldVersions')} data-testid="managed-old-versions"
     description={<ul className="space-y-1">{inUse.map(version => <li key={version}>
       {translate('agentsPage.oldVersionsInUse', { version: displayVersion(version) })}
