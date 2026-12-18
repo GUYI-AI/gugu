@@ -15,7 +15,7 @@ import { recognize, recordingPcm, synthesizePcm } from './doubao-protocol'
 const id = z.uuid()
 const requestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('available') }),
-  z.object({ type: z.literal('state'), sessionId: z.string().min(1).max(200), id, active: z.boolean(), prompt: z.string().trim().min(1).max(realtimeVoicePromptMaxLength).optional() }),
+  z.object({ type: z.literal('state'), sessionId: z.string().min(1).max(200), id, active: z.boolean(), busy: z.boolean().optional(), prompt: z.string().trim().min(1).max(realtimeVoicePromptMaxLength).optional() }),
   z.object({ type: z.literal('transcribe'), id, wavBase64: z.string().max(voiceCallMaxWavChars) }),
   z.object({ type: z.literal('synthesize'), id, text: z.string().trim().min(1).max(500), preferences: z.object({
     speaker: z.enum(['default', 'xiaohe', 'vivi', 'yunzhou', 'xiaotian']), rate: z.number().int().min(-25).max(50),
@@ -57,10 +57,16 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
   let registration = Promise.resolve()
   let call: { id: string; sessionId: string; owner: string; expires: number; started: number; activity: number; account: ReturnType<typeof accountId> } | undefined
 
+  function limit(owner: string, id?: string): 'idleLimit' | 'durationLimit' | undefined {
+    if (!call || call.account !== accountId() || call.owner !== owner || (id && id !== call.id)) return
+    const now = Date.now()
+    if (now - call.started >= 60 * 60_000) return 'durationLimit'
+    if (now - call.activity >= 5 * 60_000) return 'idleLimit'
+  }
   function active(owner: string, id?: string) {
     const now = Date.now()
     return !!call && call.account === accountId() && call.owner === owner && (!id || id === call.id) &&
-      now < call.expires && now - call.started < 60 * 60_000 && now - call.activity < 5 * 60_000
+      now < call.expires && !limit(owner, id)
   }
   function heard(owner: string) {
     if (call && active(owner)) call.activity = Date.now()
@@ -76,6 +82,10 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       if (!available || !authorized()) return false
       const sameCall = call?.id === request.id && call.owner === owner && call.sessionId === request.sessionId
       if (!request.active && !sameCall) return true
+      if (request.active && sameCall) {
+        const reason = limit(owner, request.id)
+        if (reason) return reason
+      }
       const account = accountId()
       if (request.active && call && (sameCall ? !active(owner, request.id) : active(call.owner))) return false
       const delivered = await announceVoiceCall(request.sessionId, request.active, request.id, request.active ? request.prompt : undefined)
@@ -85,6 +95,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
         if (!authorized() || account !== accountId()) return false
         if (sameCall && call) {
           if (!active(owner, request.id)) return false
+          if (request.busy) heard(owner)
           call.expires = Date.now() + 15_000
         } else {
           call = { id: request.id, sessionId: request.sessionId, owner, account,
@@ -122,6 +133,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
         if (text.trim()) heard(owner)
         return { text }
       }
+      heard(owner)
       const sampleRate = 24_000
       await synthesizePcm(request.text, {
         url: 'https://openspeech.bytedance.com/api/v3/tts/unidirectional/sse', headers,
@@ -198,7 +210,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     const rate = command.preferences.rate
     const connection = openRealtimeVoice({ 'X-Api-Key': key }, voice, rate,
     event => {
-      if (event.type === 'speech-start' || event.type === 'speech-end') heard(peer.owner)
+      if (event.type === 'speech-start' || event.type === 'speech-end' || event.type === 'audio') heard(peer.owner)
       if (event.type === 'closed') {
         clearInterval(timer)
         if (realtime?.connection === connection) {
@@ -207,7 +219,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
         }
         detach()
       }
-      peer.emit(event)
+      peer.emit(event.type === 'closed' ? { ...event, reason: limit(peer.owner, command.id) } : event)
     }, { instructions: command.instructions, greetOnConnect: command.greetOnConnect })
     realtime = { id: command.id, peer, connection, voice, rate, key }
     const timer = setInterval(() => {
@@ -217,8 +229,18 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     return connection.ready
   }
 
+  // The next microphone packet can arrive before the watchdog tick. Deliver
+  // the terminal reason before a generic uplink failure can mask it.
+  function closeAtLimit(owner: string, id: string, streamId?: string) {
+    if (realtime?.id !== id || realtime.peer.owner !== owner || realtime.peer.streamId !== streamId ||
+        !limit(owner, id)) return false
+    realtime.connection.close()
+    return true
+  }
+
   function handleRealtime(command: z.infer<typeof realtimeRequest>, peer: VoicePeer) {
     if (command.type === 'available') return Boolean(settings?.SPEECH_API_KEY?.trim())
+    if (closeAtLimit(peer.owner, command.id, peer.streamId)) return
     if (!active(peer.owner, command.id)) {
       if (command.type === 'close' || command.type === 'cancel-report') return
       throw new Error('Voice call inactive')
@@ -235,6 +257,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       case 'cancel-response': connection.cancelResponse(); break
       case 'result': connection.result(command.callId, command.output); break
       case 'speak-report': {
+        heard(peer.owner)
         const state = realtime
         state.report?.controller.abort()
         const { attemptId } = command
@@ -317,6 +340,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
         const command = realtimeRequest.parse(raw)
         if (command.type === 'available') return { result: Boolean(settings?.SPEECH_API_KEY?.trim()) }
         const streamId = id.parse('streamId' in payload ? payload.streamId : undefined)
+        if (closeAtLimit(owner, command.id, streamId)) return { result: true }
         if (!active(owner, command.id)) return { error: { code: 'inactive', message: 'Voice call inactive' } }
         let closeStream: (() => void) | undefined
         let sequence = 0
@@ -353,7 +377,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
         const detach = asker.onDetached(() => lifetime.abort())
         try {
           const result = await setState(data, owner, () => authorized() && !lifetime.signal.aborted)
-          if (result && data.active && lifetime.signal.aborted) {
+          if (result === true && data.active && lifetime.signal.aborted) {
             void setState({ ...data, active: false }, owner, authorized).catch(() => {})
           }
           return { result }

@@ -24,12 +24,19 @@ function setup(needsPermission = () => true) {
 }
 
 describe('realtime delegation', () => {
+  it('does not turn a delegated slash command into a native command', async () => {
+    const { task, submit, result } = setup()
+    await task.call('request', 'delegate_task', { task: '/review' })
+    expect(submit).not.toHaveBeenCalled()
+    expect(result).toHaveBeenCalledOnce()
+  })
+
   it('returns only the matching settled Agent reply under the original call ID', async () => {
     const { task, submit, result } = setup()
     await task.call('request', 'delegate_task', '{"task":"查看目录"}')
     await task.call('request', 'delegate_task', '{"task":"重复请求"}')
     expect(submit).toHaveBeenCalledTimes(1)
-    expect(submit).toHaveBeenCalledWith(expect.stringMatching(/^\[语音委托.*\]\n查看目录$/), expect.stringMatching(/^voice:test:/))
+    expect(submit).toHaveBeenCalledWith('查看目录', expect.stringMatching(/^voice:test:delegate:/))
     const id = submit.mock.calls[0]![1]
     task.observe(turn('other', 'done'), true)
     task.observe(turn(id), false)

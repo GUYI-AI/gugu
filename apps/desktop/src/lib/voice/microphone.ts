@@ -2,7 +2,7 @@ export interface MicrophoneCapture { stop(): Promise<void>; mute?(muted: boolean
 
 /** Permission is requested only on the person's microphone click. */
 export async function captureMicrophone(signal: AbortSignal, audio: (pcm: Uint8Array, level: number) => void, failed?: () => void, callContext?: AudioContext): Promise<MicrophoneCapture> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false })
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, ...(callContext && { autoGainControl: true }) }, video: false })
   if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); throw new DOMException('Cancelled', 'AbortError') }
   let context: AudioContext | undefined
   let source: MediaStreamAudioSourceNode | undefined, worklet: AudioWorkletNode | undefined

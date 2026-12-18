@@ -14,7 +14,7 @@ export interface VoiceCallPreferences {
 }
 
 export type VoiceCallRequest = { type: 'available' }
-  | { type: 'state'; sessionId: string; id: string; active: boolean; prompt?: string }
+  | { type: 'state'; sessionId: string; id: string; active: boolean; busy?: boolean; prompt?: string }
   | { type: 'transcribe'; id: string; wavBase64: string }
   | { type: 'synthesize'; id: string; text: string; preferences?: VoiceCallPreferences }
   | { type: 'cancel'; id: string }
@@ -71,7 +71,8 @@ export type RealtimeVoiceEvent =
   | { type: 'report-audio'; attemptId: string; pcm: Uint8Array }
   | { type: 'report-end' | 'report-failed'; attemptId: string }
   | { type: 'audio'; pcm: Uint8Array }
-  | { type: 'speech-start' | 'speech-end' | 'audio-end' | 'interrupt' | 'closed' }
+  | { type: 'speech-start' | 'speech-end' | 'audio-end' | 'interrupt' }
+  | { type: 'closed'; reason?: 'idleLimit' | 'durationLimit' }
   | { type: 'tool'; callId: string; name: string; args: unknown }
 
 export const streamingAsrChannel = 'agentVoiceCall.streamingAsr'

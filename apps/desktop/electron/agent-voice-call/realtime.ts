@@ -59,6 +59,11 @@ export function openRealtimeVoice(headers: Record<string, string>, voice: string
     if (pcm.length && pcm.length % 2 === 0) emit({ type: 'audio', pcm: Uint8Array.from(pcm) })
   }
 
+  function toolResult(callId: string, output: string) {
+    mayDelegate = false
+    send({ type: 'conversation.item.create', items: [{ call_id: callId, role: 'tool', content: [{ type: 'input_text', text: output }] }] })
+  }
+
   function emitTools(event: z.infer<typeof envelope>) {
     const calls = Array.isArray(event.items) ? event.items : event.items ? [event.items] : []
     for (const item of calls) {
@@ -66,7 +71,12 @@ export function openRealtimeVoice(headers: Record<string, string>, voice: string
       const callId = call.call_id ?? call.callId
       if (!callId || callId.length > 200) continue
       if (call.name === 'delegate_task') {
-        if (!mayDelegate) continue
+        if (!mayDelegate) {
+          warn('rejected')
+          toolResult(callId, JSON.stringify({ error: 'needs_user_confirmation',
+            message: 'Ask the user to repeat the task before delegating.' }))
+          continue
+        }
         mayDelegate = false
       }
       emit({ type: 'tool', callId, name: call.name, args: call.arguments })
@@ -127,10 +137,7 @@ export function openRealtimeVoice(headers: Record<string, string>, voice: string
     },
     cancelResponse,
     mute(muted: boolean) { send({ type: muted ? 'input_audio_mute.commit' : 'input_audio_unmute.commit' }) },
-    result(callId: string, output: string) {
-      mayDelegate = false
-      send({ type: 'conversation.item.create', items: [{ call_id: callId, role: 'tool', content: [{ type: 'input_text', text: output }] }] })
-    },
+    result: toolResult,
     close() {
       if (closed) return
       try { if (socket.readyState === socket.OPEN) send({ type: 'session.close' }) }

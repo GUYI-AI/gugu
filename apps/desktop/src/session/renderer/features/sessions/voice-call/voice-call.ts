@@ -26,7 +26,7 @@ interface CallOptions {
   realtimeInstructions?: string
   singleVoicePrompt?: string
   send: (text: string, id: string) => Promise<unknown>
-  error: (message: 'mic' | 'connect' | 'realtimeFailed' | 'transcribe' | 'playback' | 'send' | CallSessionFailure, detail?: string) => void
+  error: (message: 'mic' | 'connect' | 'realtimeFailed' | 'idleLimit' | 'durationLimit' | 'transcribe' | 'playback' | 'send' | CallSessionFailure, detail?: string) => void
   closed: () => void
   activity: (level: number) => void
   realtime?: { acknowledgement: (task: string) => string; cancel: (id: string, turnId?: string) => Promise<{ message: string; removed?: boolean }>; needsPermission: (turnId: string) => boolean }
@@ -115,6 +115,9 @@ export class AgentVoiceCall {
   async start(): Promise<void> {
     let listening = false
     try {
+      // Resume while still in the click gesture, before permission prompts on WebKit.
+      const resume = this.context.resume()
+      void resume.catch(() => {}) // awaited below after capture initialization
       this.mic = await captureMicrophone(this.lifetime.signal, (pcm, level) => {
         if (!listening || this.closed || this.muted || this.previewing || pcm.length !== 640) return
         if (this.task && this.realtimeStarted) {
@@ -126,6 +129,7 @@ export class AgentVoiceCall {
           this.options.activity(Math.min(1, level * 2))
         }
       }, () => this.connectionLost('microphone-ended'), this.context)
+      await resume
       if (this.closed) return
     } catch {
       if (!this.closed) { this.options.error('mic'); this.close() }
@@ -186,7 +190,12 @@ export class AgentVoiceCall {
 
   private handleRealtimeEvent(event: RealtimeVoiceEvent): void {
     switch (event.type) {
-      case 'closed': this.connectionLost('provider-closed'); break
+      case 'closed':
+        if (event.reason === 'idleLimit' || event.reason === 'durationLimit') {
+          this.options.error(event.reason)
+          this.close()
+        } else this.connectionLost('provider-closed')
+        break
       case 'speech-start':
         if (this.muted) break
         this.userTurn++
@@ -291,9 +300,17 @@ export class AgentVoiceCall {
   }
 
   private setActive(active: boolean): Promise<boolean> {
-    return this.options.transport.request({
+    const busy = this.task?.inFlight || this.inputs.size > 0 || this.currentTurn || this.synthesis || this.playing.size > 0
+    return this.options.transport.request<boolean | 'idleLimit' | 'durationLimit'>({
+      ...(active && busy ? { busy: true } : {}),
       type: 'state', id: this.id, sessionId: this.options.sessionId, active,
       ...(active && this.options.singleVoicePrompt ? { prompt: this.options.singleVoicePrompt } : {}),
+    }).then(result => {
+      if (result === 'idleLimit' || result === 'durationLimit') {
+        if (!this.closed) { this.options.error(result); this.close() }
+        return false
+      }
+      return result === true
     })
   }
 

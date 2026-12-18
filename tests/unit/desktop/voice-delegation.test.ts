@@ -34,6 +34,11 @@ it('uses the live SessionCell turn for both permission lookup and voice cancella
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(agent.prompt).toHaveBeenCalledOnce()
   const active = cell.history().active!
+  expect(active.items).toContainEqual(expect.objectContaining({
+    role: 'user', text: 'voice task', _meta: expect.objectContaining({ guguVoiceDelegation: true }),
+  }))
+  expect(vi.mocked(agent.prompt).mock.calls[0][0].prompt).toContainEqual(
+    expect.objectContaining({ text: expect.stringContaining('Voice delegation:') }))
   expect(active.id).toBe(`conv-1:${active.referenceId}`)
   task.observeTranscript([], active)
   await task.call('status', 'task_status', {})

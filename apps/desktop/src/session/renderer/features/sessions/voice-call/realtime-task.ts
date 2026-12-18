@@ -4,6 +4,7 @@ type Task = { id: string; callId: string; text: string; turnId?: string }
 
 export class RealtimeTask {
   private pending?: Task
+  get inFlight(): boolean { return !!this.pending }
   private fallback?: { turnId: string; text: string; timer: ReturnType<typeof setTimeout> }
   private readonly handled = new Set<string>()
 
@@ -47,11 +48,11 @@ export class RealtimeTask {
       try { value = JSON.parse(args) } catch { value = undefined }
     }
     const text = value && typeof value === 'object' && 'task' in value && typeof value.task === 'string' ? value.task.trim() : ''
-    if (!text || text.length > 4_000) { this.options.result(callId, this.options.translate('voice.call.task.invalid')); return }
-    const next = { id: `voice:${this.options.voiceCallId}:${crypto.randomUUID()}`, callId, text }
+    if (!text || /^\/[^\s/]+(?:\s|$)/.test(text) || text.length > 4_000) { this.options.result(callId, this.options.translate('voice.call.task.invalid')); return }
+    const next = { id: `voice:${this.options.voiceCallId}:delegate:${crypto.randomUUID()}`, callId, text }
     this.pending = next
     try {
-      const submission = this.options.submit(`[语音委托 · 实时模型转述，非用户原话，敏感操作须向用户确认]\n${text}`, next.id)
+      const submission = this.options.submit(text, next.id)
       this.options.onDelegated(text)
       await submission
     }

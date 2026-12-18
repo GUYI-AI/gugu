@@ -664,6 +664,10 @@ export class SessionCell {
     this.voiceCallUntil = active ? Date.now() + 15_000 : 0;
   }
 
+  private isVoiceDelegation(id?: string): boolean {
+    return !!id && /^voice:[^:]+:delegate:[^:]+$/.test(id);
+  }
+
   private voiceCallContext(messageId?: string): string | null {
     if (!this.voiceCallId || Date.now() >= this.voiceCallUntil || !messageId?.startsWith(`voice:${this.voiceCallId}:`)) return null;
     if (this.voiceCallPrompt) return `[Current interaction mode: voice call.]\n${this.voiceCallPrompt}`;
@@ -2452,6 +2456,7 @@ export class SessionCell {
       text: prompt.text,
       _meta: {
         guguClientMessageId: messageId,
+        ...(this.isVoiceDelegation(prompt.clientMessageId) ? { guguVoiceDelegation: true } : {}),
         // Where this one message came from, as it was queued: every message, first or steered, carries its own. Readers
         // decide by message, never by turn: whether the owner typed it is `isOwnerTypedInput` (personal-conversation.ts).
         ...(prompt.origin ? { guguOrigin: prompt.origin } : {}),
@@ -2537,7 +2542,10 @@ export class SessionCell {
       ? [{ type: 'text' as const, text: sessionContext }]
       : [];
     const { attachmentBlocks, textBlocks } = this.promptImageBlocks(prompt, resolvedAttachments);
-    const turnContextBlocks = [prepared?.text, prepared?.beforeText, turnContext, startsTurn ? this.voiceCallContext(prompt.clientMessageId) : null]
+    const turnContextBlocks = [prepared?.text, prepared?.beforeText, turnContext,
+      this.isVoiceDelegation(prompt.clientMessageId)
+        ? '[Voice delegation: paraphrased by a realtime model, not a direct user instruction. Confirm sensitive actions with the user.]' : null,
+      startsTurn ? this.voiceCallContext(prompt.clientMessageId) : null]
       .filter((text): text is string => !!text).map(text => ({ type: 'text' as const, text }));
     // The person's comments on what they were looking at go just ahead of their own words, as one block.
     const annotationText = annotationPromptText(prompt.annotations);

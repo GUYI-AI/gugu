@@ -55,7 +55,7 @@ const realtimeAvailability = replica({
   },
 })
 
-type CallError = 'mic' | 'connect' | 'realtimeFailed' | 'transcribe' | 'playback' | 'send' | CallSessionFailure
+type CallError = 'mic' | 'connect' | 'realtimeFailed' | 'idleLimit' | 'durationLimit' | 'transcribe' | 'playback' | 'send' | CallSessionFailure
 
 export function VoiceCallControl({ store, eligible, anchor }: { store: AcpChatStore; eligible: boolean; anchor: HTMLElement }) {
   return <VoiceCallEntry key={store.runtimeSessionId} eligible={eligible} sessionId={store.runtimeSessionId}
