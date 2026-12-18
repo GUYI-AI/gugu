@@ -1,7 +1,6 @@
 /** @jsxImportSource solid-js */
 export { FileMark } from './icons/FileMark';
 export { IconCheck } from './icons/IconCheck';
-export { IconComment } from './icons/IconComment';
 export { IconCopy } from './icons/IconCopy';
 export { IconEdit } from './icons/IconEdit';
 export { IconError } from './icons/IconError';
