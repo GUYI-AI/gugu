@@ -14,7 +14,7 @@ vi.mock('../sessions/native-prompt-receipts', () => ({ keepNativePromptReceipts:
 vi.mock('../sessions/session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 vi.mock('./locate', async (original) => ({ ...await original<typeof import('./locate')>(), sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { journalCommittedTurn, journalConversion, journalLineId, journalLocator, ensureJournal, fillJournalTurn } = await import('../sessions/session-journal');
+const { journalCommittedTurn, journalConversion, journalLineId, journalLocator, ensureJournal, fillJournalTurn, keepHeldTurnsWhole, heldTurnKeys } = await import('../sessions/session-journal');
 const { encodeJournalTurn } = await import('@gugu/session-core/session-record');
 const { openFold } = await import('./fold');
 const { rename, unlink } = await import('node:fs/promises');
@@ -149,11 +149,9 @@ it('a record whose last turn has no end yet when the next record is named settle
     await commit(1, turn(3));
     for (let tries = 0; tries < 10 && opened.fold.segmentSrc !== 1; tries += 1) { await opened.fold.catchUp(); await new Promise((resolve) => setTimeout(resolve, 50)); }
     expect(opened.fold.segmentSrc).toBe(1);
-    // Its reply is not in the record: said so, as for any turn whose record lacks what the journal drew.
-    const turns = await said(opened.fold);
-    expect(turns.map((one) => one[0])).toEqual(['q1', 'q2', 'q3']);
-    expect(turns[1]![1]).toMatch(/^session-notice:transcript file /);
-    expect([turns[0], turns[2]]).toEqual([['q1', 'a1'], ['q3', 'a3']]);
+    // Its reply is not in the record: the turn as its runtime drew it, written whole before the next record was named
+    // (@@@held-turn-copy), draws it.
+    expect(await said(opened.fold)).toEqual([['q1', 'a1'], ['q2', 'a2'], ['q3', 'a3']]);
   } finally { opened.fold.dispose(); }
 });
 
@@ -162,10 +160,14 @@ it('a checkpoint written between a record\'s source line and its first turn goes
   const { rollouts, commit, live, drawn } = await session();
   for (const n of [1, 2]) { await appendFile(rollouts[0]!, lines(n)); await commit(0, turn(n)); }
   const file = join(journalLocator('S').roots[0]!, 'S.v2.jsonl');
-  const before = await readFile(file, 'utf8');
+  const earlier = await readFile(file, 'utf8');
   await appendFile(rollouts[1]!, lines(3));
   await commit(1, turn(3));
-  const [sourceLine, turnLine] = (await readFile(file, 'utf8')).slice(before.length).trimEnd().split('\n');
+  // The first record's held turns, written whole before the second is named, stay before the cut.
+  const added = (await readFile(file, 'utf8')).slice(earlier.length).trimEnd().split('\n');
+  const named = added.findIndex((line) => line.startsWith('{"k":"source"'));
+  const before = earlier + added.slice(0, named).map((line) => `${line}\n`).join('');
+  const [sourceLine, turnLine] = added.slice(named);
   expect([sourceLine!.startsWith('{"k":"source"'), turnLine!.startsWith('{"k":"turn"')]).toEqual([true, true]);
   await writeFile(file, before);
   const opened = await live();
@@ -196,6 +198,55 @@ it('a journal turn of a record no source line names fails the fold, never read o
     await opened.fold.catchUp();
     expect(String(errors[0])).toContain('journal turn of record 7: no source line names it');
   } finally { opened.fold.dispose(); }
+});
+
+// @@@held-turn-copy: a record nothing more is read past lets its held turns go whole, the record they are of kept.
+const v2 = async () => (await readFile(join(journalLocator('S').roots[0]!, 'S.v2.jsonl'), 'utf8')).trimEnd().split('\n').map((line) => JSON.parse(line) as { k: string; key?: string; src?: number; seq?: number; turn?: { items: object[] } });
+const whole = (line: { turn?: { items: object[] } }) => line.turn!.items.every((element) => 'o' in element);
+
+it('writes the held turns of a record whole before the next record is named, and draws each once', async () => {
+  const { rollouts, commit, drawn, live, said } = await session();
+  const opened = await live();
+  try {
+    await appendFile(rollouts[0]!, lines(1));
+    await commit(0, turn(1));
+    await opened.fold.catchUp();
+    expect(await heldTurnKeys('S')).toEqual([journalLineId(turn(1))]);
+    await appendFile(rollouts[1]!, lines(2));
+    await commit(1, turn(2));
+    const written = await v2();
+    const filled = written.findLastIndex((line) => line.key === journalLineId(turn(1)));
+    // Whole, still the first record's, and before the line that names the second.
+    expect(written[filled]).toMatchObject({ src: 0 });
+    expect(whole(written[filled]!)).toBe(true);
+    expect(filled).toBeLessThan(written.findIndex((line) => line.k === 'source' && line.seq === 1));
+    expect(await heldTurnKeys('S')).toEqual([journalLineId(turn(2))]);
+    await opened.fold.catchUp();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await opened.fold.catchUp();
+    expect(await said(opened.fold)).toEqual([['q1', 'a1'], ['q2', 'a2']]);
+  } finally { opened.fold.dispose(); }
+  expect(await drawn()).toEqual([['q1', 'a1'], ['q2', 'a2']]);
+});
+
+it('writes a held turn whole when its runtime ends, the fold not yet past it, and draws it once, live and on reopen', async () => {
+  const { rollouts, commit, drawn, live, said } = await session();
+  const opened = await live();
+  try {
+    // The record has the question and not yet the answer: the turn is held, and the fold has not stored it.
+    await appendFile(rollouts[0]!, lines(1).split('\n').slice(0, 2).join('\n') + '\n');
+    await commit(0, turn(1));
+    await opened.fold.catchUp();
+    expect(opened.fold.storedCount).toBe(0);
+    await keepHeldTurnsWhole('S');
+    expect(await heldTurnKeys('S')).toEqual([]);
+    const line = (await v2()).findLast((one) => one.key === journalLineId(turn(1)))!;
+    expect(line).toMatchObject({ src: 0 });
+    expect(whole(line)).toBe(true);
+    await opened.fold.catchUp();
+    expect(await said(opened.fold)).toEqual([['q1', 'a1']]);
+  } finally { opened.fold.dispose(); }
+  expect(await drawn()).toEqual([['q1', 'a1']]);
 });
 
 it('many journal turns of one record in a read make one switch, not one each', async () => {
@@ -424,4 +475,54 @@ it('a second revision that drops a call the first added (its record lacks it) dr
   });
   expect(live).toEqual(cold);
   expect(calls(live[1]!)).toEqual([]);
+});
+
+// @@@journal-version: a line names the record its runtime was writing when it committed the turn, whether or not it
+// refers into it. A turn written whole (every reference filled, a held copy kept whole, a turn with nothing its agent
+// numbered) stays that record's turn: drawn once, where the record has it.
+const allRefs = async (n: number) => {
+  const line = await lastLineOf(journalLineId(turn(n)));
+  return (line.turn as { items: { r?: string; t?: string }[] }).items.flatMap((element) => element.r ? [element.t ? `${element.r}/${element.t}` : element.r] : []);
+};
+
+it('a turn filled with every reference it holds is drawn once, live as cold', async () => {
+  const { live, cold } = await liveAndCold(3, async () => {
+    await fillJournalTurn('S', journalLineId(turn(2)), await allRefs(2));
+    expect((await lastLineOf(journalLineId(turn(2))))).toMatchObject({ src: 0 });
+  });
+  expect(live).toEqual(cold);
+  expect(cold.map((one) => one.id)).toEqual([turn(1).id, turn(2).id, turn(3).id]);
+});
+
+it('a turn with nothing its agent numbered, committed while a record is written, is that record\'s turn: once, in place', async () => {
+  // Cancelled before the agent wrote anything: every item is gugu's own.
+  const own = (n: number) => ({ ...turn(n), outcome: { kind: 'cancelled', reason: 'cancelled' }, items: [turn(n).items[0]!] } as TranscriptTurn);
+  const env = await session();
+  await appendFile(env.rollouts[0]!, lines(1));
+  await env.commit(0, turn(1));
+  await env.commit(0, own(2));
+  expect(await lastLineOf(journalLineId(own(2)))).toMatchObject({ src: 0 });
+  await appendFile(env.rollouts[1]!, lines(3));
+  await env.commit(1, turn(3));
+  const opened = await env.live();
+  try {
+    await opened.fold.catchUp();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await opened.fold.catchUp();
+    expect(await env.said(opened.fold)).toEqual([['q1', 'a1'], ['q2'], ['q3', 'a3']]);
+    expect(await opened.write()).toBeNull();
+  } finally { opened.fold.dispose(); }
+  // From the checkpoint, and from the start.
+  expect(await env.drawn()).toEqual([['q1', 'a1'], ['q2'], ['q3', 'a3']]);
+  await rm(env.request.checkpoint, { force: true });
+  expect(await env.drawn()).toEqual([['q1', 'a1'], ['q2'], ['q3', 'a3']]);
+});
+
+it('a turn committed before the session named any record has no record: placed by when it ran', async () => {
+  const env = await session();
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: turn(1) });
+  expect(await lastLineOf(journalLineId(turn(1)))).not.toHaveProperty('src');
+  await appendFile(env.rollouts[0]!, lines(2));
+  await env.commit(0, turn(2));
+  expect(await env.drawn()).toEqual([['q1', 'a1'], ['q2', 'a2']]);
 });
