@@ -1211,7 +1211,7 @@ async function advanceCursor(
  * 批失败披露:按来源 chat 分别落一条 system 行,文案按批如实说(❌ 不伪装成单条失败)。
  * 这一行是写进对话、给对话里所有人(别的成员、别的设备)看的持久记录 ⇒ ❌ 内部编号(owner 10-11 定,#7103):
  * 稳定 id 只进去重键与日志。原因说「咕咕这边出错了」—— 走到这里时手上没有原因码(注入口抛的是
- * 「has no local session-page runtime」这类宿主自己的错),❌ 为它另开一条递原因的通道。
+ * 宿主自己的错),❌ 为它另开一条递原因的通道。
  */
 async function discloseBatchFailure(
   agentUserId: string,

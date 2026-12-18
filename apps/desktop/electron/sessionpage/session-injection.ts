@@ -473,7 +473,7 @@ export class SessionpageLocalDeliveryRouter {
   /**
    * 读者的注入口(agentUserId 只用于本机映射;解析出的 conversationId 才选择 provider 控制通道)。
    *
-   * 路由判决归通道:'accepted' / 'not-live'(映射在、会话不 live)。返回 queued 却没有受理凭据时直接 THROW，
+   * 路由判决归通道:'accepted' / 'not-live'(本机没有会话收它,或会话不 live)。返回 queued 却没有受理凭据时直接 THROW，
    * 防止把本机队列误报成送达。真基础设施错误照旧 THROW，next-tool-call 通道不需要投递点路由。
    */
   async injectForAgent(
@@ -502,14 +502,13 @@ export class SessionpageLocalDeliveryRouter {
     agentUserId: string,
     message: InboxUnitMessage,
   ): Promise<AgentInboxInjectionResult> {
+    // agentUserId 只用来找到 conversation;字节只经 conversation 键控的属主(❌ 拿按 agent 找到的那个顶替)。
+    // @@@no-owner-not-live 本机此刻没有会话收这个 agent(还没登记、或已摘掉)⇒ 'not-live':消息留在收件箱等下一次触发
+    // (reader 对 'not-live' 不动游标并 wake)。❌ 抛错:读者会把它当成投递失败向聊天披露,而这批行没有会话可记失败,
+    // 下一次拉取原样重拉、重披露,失败重试按 1 s…60 s 一直循环(生产上同一条通知 36 分钟撞了 328 次 messages_pkey)。
     const mappedOwner = this.deliveryTargetFor(agentUserId)
-    if (!mappedOwner) {
-      throw new Error(`Agent ${agentUserId} has no local session-page runtime`)
-    }
-    // agentUserId 只用来找到 conversation;字节只经 conversation 键控的属主(❌ 拿按 agent 找到的那个顶替)。没有 ⇒
-    // 'not-live',消息留在收件箱等下一次触发(reader 对 'not-live' 不动游标并 wake)。
-    const sessionId = mappedOwner.boundSessionIdByAgent(agentUserId)
-    if (!sessionId) return 'not-live'
+    const sessionId = mappedOwner?.boundSessionIdByAgent(agentUserId)
+    if (!mappedOwner || !sessionId) return 'not-live'
     if (mappedOwner.enqueueInbox && inboxQueued(mappedOwner, sessionId)) {
       const completion = mappedOwner.enqueueInbox(sessionId, { text: message.text, agentUserId, sources: message.sources ?? [] })
       return { verdict: 'enqueued', completion }
