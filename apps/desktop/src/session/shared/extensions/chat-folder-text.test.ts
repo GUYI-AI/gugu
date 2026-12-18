@@ -25,6 +25,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** The function answers after `ms` (Infinity: never), unless the ask is called off first. */
+function egressAnswerAfter(ms: number, respond: () => Response): void {
+  vi.mocked(egress.fetch).mockImplementation(async (input, init?: EgressFetchInit) => {
+    const request = new Request(input, init);
+    sent.push({ url: request.url, method: request.method, bearer: request.headers.get('authorization'), body: JSON.parse(await request.text()) });
+    return await new Promise<Response>((resolve, reject) => {
+      if (Number.isFinite(ms)) setTimeout(() => resolve(respond()), ms);
+      const signal = init?.signal;
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  });
+}
+
 const document = (text: string) => () => Response.json({ status: 'ready', source: 'live-document', live_document: true, item_id: ITEM, text });
 
 describe('readDocumentText', () => {
@@ -67,14 +80,36 @@ describe('readDocumentText', () => {
     expect((error as ChatFolderReadError).status).toBeUndefined();
   });
 
-  it('a document the function cannot answer (no stored text, a busy server) fails loudly within 10 seconds, never as empty text', async () => {
+  it('a slow answer (12 s, the document service is given 35 s) is waited for and read', async () => {
     vi.useFakeTimers();
-    answer = () => Response.json({ error: 'failed', message: 'attachments failed; try again' }, { status: 500 });
+    egressAnswerAfter(12_000, document('slow text'));
     const read = readDocumentText('token', ITEM, null).catch((caught: unknown) => caught);
-    await vi.advanceTimersByTimeAsync(10_500);
-    expect(await Promise.race([read, Promise.resolve('still waiting')])).toMatchObject({ name: 'ChatFolderReadError', kind: 'attachments',
-      message: 'no answer within 10 s' });
-    expect(sent.length).toBeGreaterThan(1);
+    await vi.advanceTimersByTimeAsync(12_500);
+    expect(await Promise.race([read, Promise.resolve('still waiting')])).toBe('slow text');
+  });
+
+  it('a busy server or a dropped line is said at once, asked once: never retried, never as empty text', async () => {
+    vi.useFakeTimers();
+    for (const failing of [() => Response.json({ error: 'failed', message: 'attachments failed; try again' }, { status: 500 }),
+      () => { throw new TypeError('fetch failed'); }]) {
+      sent.length = 0;
+      answer = failing;
+      const read = readDocumentText('token', ITEM, null).catch((caught: unknown) => caught);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await Promise.race([read, Promise.resolve('still waiting')])).toMatchObject({ name: 'ChatFolderReadError', kind: 'attachments' });
+      expect(sent).toHaveLength(1);
+    }
+  });
+
+  it('an ask that never answers is given up after 40 s: the longest a reader waits', async () => {
+    vi.useFakeTimers();
+    egressAnswerAfter(Infinity, document('never'));
+    const read = readDocumentText('token', ITEM, null).catch((caught: unknown) => caught);
+    await vi.advanceTimersByTimeAsync(39_900);
+    expect(await Promise.race([read, Promise.resolve('still waiting')])).toBe('still waiting');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await Promise.race([read, Promise.resolve('still waiting')])).toMatchObject({ name: 'ChatFolderReadError', kind: 'attachments' });
+    expect(sent).toHaveLength(1);
   });
 
   it('an answer that is not a text document\'s is not text', async () => {

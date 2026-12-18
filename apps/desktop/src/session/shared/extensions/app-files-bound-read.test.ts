@@ -55,10 +55,7 @@ beforeEach(() => {
   state.asked = [];
   state.resolved = null;
 });
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
+afterEach(() => vi.unstubAllGlobals());
 /** The attachments function's `file-download` answer for a text document: its text as it is now, inline. */
 const documentText = (text: string) => async (input: RequestInfo | URL) => {
   expect(String(input)).toBe('http://supabase.test.local/functions/v1/attachments/file-download');
@@ -98,15 +95,13 @@ describe('a bound conversation\'s file by its path (#1927)', () => {
     state.listError = { message: 'upstream timeout' };
     expect(await files.readAtPath(CHAT, 'today.json', MAX)).toEqual({ state: 'unavailable' });
     state.listError = null;
-    // A busy function or a dropped line is asked again, and said within the document read's 10-second budget.
-    vi.useFakeTimers();
+    // A busy function or a dropped line: said at once, asked once (a document read is never retried).
     for (const failing of [async () => new Response('busy', { status: 503 }), async () => { throw new TypeError('fetch failed'); }]) {
-      vi.stubGlobal('fetch', failing);
-      const read = files.readAtPath(CHAT, 'today.json', MAX);
-      await vi.advanceTimersByTimeAsync(10_500);
-      expect(await Promise.race([read, Promise.resolve('still waiting')])).toEqual({ state: 'unavailable' });
+      const asked = vi.fn(failing);
+      vi.stubGlobal('fetch', asked);
+      expect(await files.readAtPath(CHAT, 'today.json', MAX)).toEqual({ state: 'unavailable' });
+      expect(asked).toHaveBeenCalledOnce();
     }
-    vi.useRealTimers();
     state.found = [row({ kind: 'file' })];
     state.resolved = async () => { throw new Error('resolver down'); };
     expect(await files.readAtPath(CHAT, 'today.json', MAX)).toEqual({ state: 'unavailable' });

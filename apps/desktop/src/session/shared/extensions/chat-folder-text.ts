@@ -48,10 +48,12 @@ export async function readChatFolderTextWith(platform: ChatFolderReadPlatform, r
 }
 
 /**
- * @@@document-read-budget - how long a document's text is waited for, retries included: a reader (an App's page, the
- * 「今天」 page, a preview) is told `unavailable` after this rather than after the file reads' 90-second retry window.
+ * @@@document-read-once - a document's text is asked for once, never retried: its readers (an App's page, App download,
+ * the 「今天」 page, a preview) cannot say "retrying", so a failure is said at once and a slow answer is waited for. One
+ * ask may take this long: the function gives the document service 35 s (gugu-supabase attachments `documentNow`), and
+ * this leaves it room to answer. The longest a reader waits.
  */
-const DOCUMENT_READ_BUDGET_MS = 10_000;
+const DOCUMENT_READ_DEADLINE_MS = 40_000;
 
 /**
  * A file-download answer that is not `ready`, said as the status the readers already decide by. The function answers
@@ -68,20 +70,14 @@ const UNREADY_AS_STATUS: ReadonlyMap<string, number> = new Map([['gone', 404], [
  * row's stored text. `asAgent`: the agent this read works for, as the function's `as`. A refusal keeps its status.
  */
 export async function readDocumentText(token: string, itemId: string, asAgent: string | null): Promise<string> {
-  const budget = new AbortController();
-  const timer = setTimeout(() => budget.abort(new ChatFolderReadError('attachments', `no answer within ${DOCUMENT_READ_BUDGET_MS / 1000} s`)),
-    DOCUMENT_READ_BUDGET_MS);
   let answer: { status?: unknown; source?: unknown; text?: unknown } | null;
   try {
     answer = await attachmentRequest(configuredEndpoint(token), 'file-download', {
       ref: { item_id: itemId }, request_id: crypto.randomUUID(), ...(asAgent ? { as: asAgent } : {}),
-    }, budget.signal) as typeof answer;
+    }, undefined, undefined, { deadlineMs: DOCUMENT_READ_DEADLINE_MS }) as typeof answer;
   } catch (cause) {
-    if (cause instanceof ChatFolderReadError) throw cause;
     if (cause instanceof AttachmentsError) throw new ChatFolderReadError('attachments', `${cause.code}: ${cause.reason}`, cause.status);
     throw new ChatFolderReadError('attachments', cause instanceof Error ? cause.message : String(cause));
-  } finally {
-    clearTimeout(timer);
   }
   if (answer?.status !== 'ready') {
     const status = typeof answer?.status === 'string' ? answer.status : String(answer?.status);

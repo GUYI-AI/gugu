@@ -107,8 +107,12 @@ export class AttachmentsError extends Error {
  * An upload's own stages bound it instead (`runAttachmentStage`).
  */
 const ANSWER_DEADLINE_MS = 30_000
-/** `retrying`: a file read's request is asked again (the line or a busy server failed it): its reader says it waits. */
-async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<string, unknown>, signal?: AbortSignal, retrying?: () => void): Promise<unknown> {
+/**
+ * `retrying`: a file read's request is asked again (the line or a busy server failed it): its reader says it waits.
+ * `once`: a file read asked one time only, with its own deadline (`deadlineMs`), for a reader that cannot say it waits.
+ */
+async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<string, unknown>, signal?: AbortSignal, retrying?: () => void,
+  once?: { deadlineMs: number }): Promise<unknown> {
   signal?.throwIfAborted()
   const url = `${endpoint.supabaseUrl.replace(/\/+$/, '')}/functions/v1/attachments/${route}`
   const ask = async (signal?: AbortSignal) => {
@@ -133,8 +137,8 @@ async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<s
     return json
   }
   const request = () => route.startsWith('upload-') ? ask(signal)
-    : runAttachmentStage(route, ask, signal, { timeoutMs: ANSWER_DEADLINE_MS, timeoutError: () => new EgressError('timeout', new URL(url).host) })
-  return route === 'file-download' || route === 'file-resolve'
+    : runAttachmentStage(route, ask, signal, { timeoutMs: once?.deadlineMs ?? ANSWER_DEADLINE_MS, timeoutError: () => new EgressError('timeout', new URL(url).host) })
+  return (route === 'file-download' || route === 'file-resolve') && !once
     ? retryFileDownload(() => ({ stage: route === 'file-download' ? 'signature' : 'metadata', url }), request, signal, retrying && (async () => retrying()))
     : request()
 }
