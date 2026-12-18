@@ -59,7 +59,7 @@ describe('a page hearing one folder on another machine', () => {
     const r = rig();
     r.request({ key: 'k', workspace: 'session:s', folder: 'docs', on: true });
     await flush();
-    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/docs', 'folder', expect.any(Function));
+    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/docs', 'folder', expect.any(Function), expect.any(Function));
     r.fire(r.change('update', '/srv/a/docs2/a.md'));
     r.fire(r.change('update', '/srv/a/docs/a.md'));
     expect(r.heard).toEqual([{ key: 'k', change: { kind: 'changes', changes: [{ kind: 'update', path: 'docs/a.md' }] } }]);
@@ -98,7 +98,7 @@ describe('a page hearing one file on another machine', () => {
     const r = rig();
     r.request({ key: 'k', workspace: 'session:s', file: '/srv/a/docs/a.md', on: true });
     await flush();
-    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/docs/a.md', 'file', expect.any(Function));
+    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/docs/a.md', 'file', expect.any(Function), expect.any(Function));
     r.request({ key: 'k', workspace: 'session:s', file: '/srv/a/docs/a.md', on: false });
     expect(r.letGo).toHaveBeenCalled();
     expect(r.feeds.size).toBe(0);
@@ -109,7 +109,7 @@ describe('a page hearing one file on another machine', () => {
     const r = rig();
     r.request({ key: 'k', workspace: 'session:s', file: 'a.md', on: true });
     await flush();
-    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/a.md', 'file', expect.any(Function));
+    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/a.md', 'file', expect.any(Function), expect.any(Function));
     r.watch.mockClear();
     r.request({ key: 'o', workspace: 'session:s', file: '/tmp/outside.md', on: true });
     await flush();
@@ -156,7 +156,7 @@ describe('a project folder on another machine', () => {
     expect(r.watch).not.toHaveBeenCalled();
     r.comeBack(true);
     await flush();
-    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/src', 'folder', expect.any(Function));
+    expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/src', 'folder', expect.any(Function), expect.any(Function));
     expect(r.heard.at(-1)).toEqual({ key: 'k', change: { kind: 'resync' } });
     expect(r.back.size, 'no longer waiting for it').toBe(0);
   });
