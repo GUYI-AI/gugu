@@ -1,6 +1,6 @@
 import { metadataSeparator } from '@/i18n/format'
 import { action, computed, makeObservable, observable } from 'mobx';
-import { appViewStore } from './app-view-store';
+import { appViewStore, slotKey as key } from './app-view-store';
 
 /**
  * What an extension has said about **one open tab of its own**.
@@ -44,14 +44,6 @@ const EMPTY: AppSurfaceState = {
   dirtyIn: null,
   dirtyReports: 0,
 };
-
-/**
- * Separated by a character neither id can contain, so two different id pairs
- * can never concatenate into the same key. A slot in no task (`sessionId` null) keys as ''.
- */
-function key(sessionId: string | null, tabId: string): string {
-  return `${sessionId ?? ''}\u0000${tabId}`;
-}
 
 /** 常驻页说过的话(标题 / 角标 / 错误):它跟着页走,不跟着格(页见 extension-view-store 的 `residentPages`)。 */
 export type AppSharedPresentation = Pick<AppSurfaceState, 'title' | 'badge' | 'error'>;

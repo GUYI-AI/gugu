@@ -1,3 +1,4 @@
+import { isLiveModelObject as isObjectLike } from '../../util/live-model-object';
 import { agentConfigContract, type AgentConfigList } from '@gugu/session-core/workspace-server';
 import {
   createLiveModelHost,
@@ -68,8 +69,4 @@ function assignDraftValue(current: unknown, incoming: unknown): unknown | undefi
     return replacement === undefined ? undefined : replacement;
   }
   return incoming;
-}
-
-function isObjectLike(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }

@@ -1,3 +1,4 @@
+import { requireMessagePageLimit as requireReadLimit } from '../../session/shared/core/im-message-page-limit';
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ImMessageBatch, ImMessagePage, ImMessagePageResult, ImMessageWrite, MessageStore } from '../../session/shared/core/im-messages'
 import { chatsOfBatch, messageStoreOperations, requireId, type AgentSender, type ChatAccessRow, type MessageStoreAdapter, type SeqRange } from '../../session/shared/core/im-message-store'
@@ -239,10 +240,6 @@ function openAccountRows(handle: ReturnType<typeof createIndexedDbHandle>, accou
   accounts.set(accountId, opened)
   opened.catch(() => { if (accounts.get(accountId) === opened) accounts.delete(accountId) })
   return opened
-}
-
-function requireReadLimit(limit: number): void {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Error('Invalid persistent message page limit')
 }
 
 const READ_ROWS = 64

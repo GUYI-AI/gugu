@@ -1,3 +1,4 @@
+import { formatProviderId as formatIssueProviderId } from './format-provider-id';
 import type { LinkedIssue } from '@shared/core/linked-issue';
 import type { IssueProviderType } from '@shared/issue-providers';
 
@@ -40,14 +41,6 @@ export function extractIssueMentionTargets(text: string): IssueMentionTarget[] {
   }
 
   return targets;
-}
-
-function formatIssueProviderId(id: string): string {
-  return id
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
 }
 
 export function buildIssueContextText(issue: LinkedIssue): string {

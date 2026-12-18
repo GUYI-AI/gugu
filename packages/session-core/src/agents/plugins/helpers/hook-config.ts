@@ -1,3 +1,4 @@
+import { isAgentHomeRecord as isRecord } from './agent-home-record';
 import { isDeepStrictEqual } from 'node:util';
 import semver from 'semver';
 import {
@@ -245,10 +246,6 @@ function tomlLiteral(value: unknown): string {
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   if (Array.isArray(value)) return `[${value.map(tomlLiteral).join(', ')}]`;
   throw new Error(`Unsupported TOML overlay value: ${typeof value}`);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function escapeRegExp(value: string): string {

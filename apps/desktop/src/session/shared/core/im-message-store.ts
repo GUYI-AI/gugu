@@ -1,3 +1,4 @@
+import { requireMessagePageLimit as requireLimit } from './im-message-page-limit';
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessageState } from '@gugu/core/shared/ui/messageState'
 import type { ImChatAccess, ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessagePageResult, ImMessageRange, ImMessageWrite, MessageKey } from './im-messages'
@@ -56,10 +57,6 @@ export interface MessageStoreAdapter {
 
 export function requireId(id: string): void {
   if (typeof id !== 'string' || !id.trim()) throw new Error('Persistent messages require a scoped identity')
-}
-
-function requireLimit(limit: number): void {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Error('Invalid persistent message page limit')
 }
 
 /** What every platform stores: no renderer-only fields, and no absent (undefined) fields, as a JSON row has none. */
