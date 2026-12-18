@@ -69,3 +69,22 @@ it('zh-CN: every reason reads "原因、未送达" after the names, joined by a 
   expect(lines()).toEqual(['Planner：所在实例未运行、未送达', 'Reviewer：已归档、未送达', 'Builder：已移除、未送达', 'Archivist：未送达'])
   setLocalePreference('en-US')
 })
+
+// No name to say (an archived or removed agent is the likeliest to have none left): the line is the reason alone, in the
+// "reason, not delivered" form the signed copy chose for every reason, with no subject (a cost accepted when it was signed).
+it.each([
+  ['en-US', ['instance not running, not delivered', 'archived, not delivered', 'removed, not delivered', 'not delivered']],
+  ['zh-CN', ['所在实例未运行、未送达', '已归档、未送达', '已移除、未送达', '未送达']],
+] as const)('%s: with no name for its agents, each line is the whole reason sentence', async (locale, expected) => {
+  await page.viewport(900, 800)
+  setLocalePreference(locale)
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin'
+  await renderWithAppProviders(harness, <MessageBubble msg={message({ id: 'nameless', is_mine: true, sender_user_id: 'me', content: text,
+    delivery_blocks: [{ agent_user_id: 'a2', reason: 'agent_archived' }, { agent_user_id: 'a3', reason: 'identity_removed' }, { agent_user_id: 'a4', reason: 'refused' }] })}
+    sendState="sent" undeliveredTo="a1" isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />, { chat: { identitiesById: {} } })
+  const lines = () => [...harness.container.querySelectorAll<HTMLElement>('[data-message-delivery-notice] > span')].map(line => line.textContent)
+  await until('the notice is drawn', () => lines().length > 0)
+  expect(lines()).toEqual([...expected])
+  setLocalePreference('en-US')
+})
