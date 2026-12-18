@@ -89,6 +89,34 @@ export function CallAvatar({ agentId, agentName, connecting, level, compact = fa
 
 const voices = ['default', 'xiaohe', 'vivi', 'yunzhou', 'xiaotian'] as const
 
+type CallMode = 'single' | 'dual'
+
+export function CallModeOptions({ mode, onMode, label }: {
+  mode: CallMode | null
+  onMode: (value: CallMode) => void
+  label: string
+}) {
+  const { translate } = useSessionMessages()
+  return <div role="radiogroup" aria-label={label} className="grid gap-2">
+    {(['single', 'dual'] as const).map(value => (
+      <Button key={value} type="button" variant="option" size="option" role="radio"
+        aria-checked={mode === value} tabIndex={mode === value || (!mode && value === 'single') ? 0 : -1}
+        onClick={() => onMode(value)} onKeyDown={event => {
+          if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(event.key)) return
+          event.preventDefault()
+          const button = event.currentTarget
+          const other = value === 'single' ? button.nextElementSibling : button.previousElementSibling
+          if (other instanceof HTMLButtonElement) { other.focus(); other.click() }
+        }}>
+        <span className="flex flex-col gap-0.5">
+          <span>{translate(`voice.call.mode.${value}`)}</span>
+          <span className="whitespace-nowrap text-xs font-normal text-[var(--text-secondary)]">{translate(`voice.call.modeHint.${value}`)}</span>
+        </span>
+      </Button>
+    ))}
+  </div>
+}
+
 export function VoiceCallToolbar({ agentId, agentName, connecting, muted, level, preferences, onMute, onEnd, onPreferences, onPreview, activeDual, mode, onMode }: {
   agentId?: string | null
   agentName?: string
@@ -127,14 +155,9 @@ export function VoiceCallToolbar({ agentId, agentName, connecting, muted, level,
         <Hint label={endLabel} side="bottom"><Button type="button" size="icon" variant="danger" className={callButtonClass} aria-label={endLabel} onClick={onEnd}><EndCall size={17} /></Button></Hint>
       </div>
       {settingsOpen && <div id={settingsId} className="w-64 max-w-full space-y-1 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-[var(--fg)] shadow-[0_2px_7px_rgb(0_0_0/0.06)]">
-        {mode && <div className="flex items-center justify-between gap-2 text-xs" role="group" aria-label={translate('voice.call.nextMode')}>
+        {mode && <div className="space-y-1 text-xs">
           <span>{translate('voice.call.nextMode')}</span>
-          <div className="flex shrink-0 items-center gap-1 rounded-[var(--radius-control)] bg-[var(--muted)] p-1">
-            {(['dual', 'single'] as const).map(value => <Button key={value} type="button" size="sm"
-              variant={mode === value ? 'secondary' : 'ghost'} className="px-2" aria-pressed={mode === value} onClick={() => onMode(value)}>
-              {translate(`voice.call.mode.${value}`)}
-            </Button>)}
-          </div>
+          <CallModeOptions label={translate('voice.call.nextMode')} mode={mode} onMode={onMode} />
         </div>}
         <div className="flex min-h-9 items-center justify-between gap-2 text-xs">
           <span>{translate('voice.call.speaker')}</span>

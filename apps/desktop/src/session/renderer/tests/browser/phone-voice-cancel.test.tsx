@@ -48,7 +48,7 @@ vi.mock('@renderer/features/sessions/voice-call/voice-call', () => ({
 
 it('reports an already-ended mobile delegation without retrying Stop or removing the next prompt', async () => {
   const harness = createReactHarness()
-  saveCallDefaults('test-owner', { noticeAccepted: true })
+  saveCallDefaults('test-owner', { noticeAccepted: true, mode: 'dual' })
   mocks.cancelSessionTurn.mockResolvedValue({ cancelled: false, alreadyEnded: true })
   try {
     setLocalePreference('zh-CN')
@@ -81,13 +81,16 @@ it('only starts after confirmation, remembers consent and uses the saved mode af
     expect(readCallDefaults('test-owner').noticeAccepted).toBe(false)
     expect(mocks.connect).not.toHaveBeenCalled()
     await dial()
+    await expect.element(page.getByRole('button', { name: '开始通话' })).toBeDisabled()
+    expect(document.querySelector('[role=radio][aria-checked=true]')).toBeNull()
+    await act(async () => { await page.getByRole('radio', { name: /实时模式/ }).click() })
     await act(async () => { await page.getByRole('button', { name: '开始通话' }).click() })
     expect(mocks.connect.mock.calls[0]![0].realtime).toBeDefined()
     await render('second')
     await dial()
     expect(mocks.connect.mock.calls[1]![0].realtime).toBeDefined()
     await act(async () => { await page.getByRole('button', { name: '语音设置' }).click() })
-    await act(async () => { await page.getByRole('button', { name: '单脑' }).click() })
+    await act(async () => { await page.getByRole('radio', { name: /普通模式/ }).click() })
     expect(readCallDefaults('test-owner').mode).toBe('single')
     await act(async () => { await page.getByRole('button', { name: '音色 默认' }).click() })
     await act(async () => { await page.getByText('Vivi 2.0').click() })
@@ -109,14 +112,13 @@ it('ignores invalid persisted defaults', () => {
     mode: 'invalid', noticeAccepted: 'false', preferences: { speaker: 'unknown', rate: 200 },
   }))
   expect(readCallDefaults('test-owner')).toEqual({
-    mode: 'dual', noticeAccepted: false, preferences: { speaker: 'default', rate: 0 },
+    mode: null, noticeAccepted: false, preferences: { speaker: 'default', rate: 0 },
   })
 })
 
 it.each([true, false])('requires first-call consent for single mode (realtime available: %s)', async realtime => {
   const harness = createReactHarness()
   mocks.realtime = realtime
-  if (realtime) saveCallDefaults('test-owner', { mode: 'single' })
   const render = (owner?: string) => harness.render(<LocalizationProvider>
     <VoiceCallEntry mobileOwnerId={owner} eligible deviceId="host" sessionId="session" send={vi.fn()} />
   </LocalizationProvider>)
@@ -127,12 +129,22 @@ it.each([true, false])('requires first-call consent for single mode (realtime av
     await render('test-owner')
     await act(async () => { await page.getByTestId('phone-voice-call').click() })
     expect(mocks.connect).not.toHaveBeenCalled()
+    if (realtime) await act(async () => { await page.getByRole('radio', { name: /普通模式/ }).click() })
+    else expect(document.querySelector('[role=radio]')).toBeNull()
     await act(async () => { await page.getByRole('button', { name: '开始通话' }).click() })
     expect(mocks.connect).toHaveBeenCalledOnce()
     expect(mocks.connect.mock.calls[0]![0].realtime).toBeUndefined()
+    expect(readCallDefaults('test-owner').mode).toBe(realtime ? 'single' : null)
     await render('other')
     await act(async () => { await page.getByTestId('phone-voice-call').click() })
     await expect.element(page.getByText('开始语音通话？')).toBeVisible()
+    if (!realtime) {
+      mocks.realtime = true
+      await render('test-owner')
+      await act(async () => { await page.getByTestId('phone-voice-call').click() })
+      await expect.element(page.getByRole('button', { name: '开始通话' })).toBeDisabled()
+      await expect.element(page.getByRole('radio', { name: /实时模式/ })).toBeVisible()
+    }
     expect(mocks.connect).toHaveBeenCalledOnce()
   } finally {
     harness.cleanup()
@@ -143,7 +155,7 @@ it('checks consent again on a single-mode retry when the saved acknowledgement i
   const harness = createReactHarness()
   try {
     setLocalePreference('zh-CN')
-    saveCallDefaults('test-owner', { noticeAccepted: true })
+    saveCallDefaults('test-owner', { noticeAccepted: true, mode: 'dual' })
     await harness.render(<LocalizationProvider>
       <VoiceCallEntry mobileOwnerId="test-owner" panel={harness.container} eligible deviceId="host" sessionId="session" send={vi.fn()} />
     </LocalizationProvider>)
@@ -151,11 +163,11 @@ it('checks consent again on a single-mode retry when the saved acknowledgement i
     const first = mocks.connect.mock.calls[0]![0]
     act(() => { first.error('realtimeFailed'); first.closed() })
     localStorage.removeItem('gugu.agentVoiceCall.defaults.test-owner')
-    await act(async () => { await page.getByText('本次用单脑重试').click() })
+    await act(async () => { await page.getByText('本次用普通模式重试').click() })
     expect(mocks.connect).toHaveBeenCalledOnce()
     await act(async () => { await page.getByRole('button', { name: '开始通话' }).click() })
     expect(mocks.connect.mock.calls[1]![0].realtime).toBeUndefined()
-    expect(readCallDefaults('test-owner').mode).toBe('dual')
+    expect(readCallDefaults('test-owner').mode).toBeNull()
   } finally {
     harness.cleanup()
   }
