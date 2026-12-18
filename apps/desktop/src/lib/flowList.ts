@@ -50,6 +50,14 @@ function firstSlice(key: Slice['key'], landing: ListLanding, ids: ReadonlyArray<
   return { key, fromId: ids[Math.min(ids.length - 1, Math.max(0, landing.index - 1))], toId: landing.index + FIRST_FRAME_ROWS >= ids.length - 1 ? undefined : ids[landing.index + FIRST_FRAME_ROWS] }
 }
 
+type Head = { headKey: string | undefined; dataHead: string | undefined; header: boolean }
+const sameRows = (a: Head, b: Head) => a.headKey === b.headKey && a.dataHead === b.dataHead
+/**
+ * A reader at the very start of the list is shown the header coming in above them: it is the list's first item. Only when
+ * the header alone came in: with a page of older rows in the same commit, the rows read are held as ever.
+ */
+const showsHeader = (previous: Head, next: Head, scrollTop: number) => next.header && !previous.header && sameRows(previous, next) && scrollTop <= 0
+
 export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, header = false, landing, followTail, atBottomThreshold, onAtBottomChange, handleRef }: {
   scrollerRef: RefObject<HTMLElement | null>
   contentRef: RefObject<HTMLElement | null>
@@ -156,18 +164,17 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, header 
   // It is drawn only above the window's first row of the whole list.
   const headed = header && start === 0
   headerRef.current = headed
-  const measuredHeadRef = useRef({ headKey, dataHead, header: headed, key: resetKey })
+  const head: Head = { headKey, dataHead, header: headed }
+  const measuredHeadRef = useRef({ ...head, key: resetKey })
   const previousHead = measuredHeadRef.current
-  if (previousHead.headKey !== headKey || previousHead.dataHead !== dataHead || previousHead.header !== headed) {
-    measuredHeadRef.current = { headKey, dataHead, header: headed, key: resetKey }
+  if (!sameRows(previousHead, head) || previousHead.header !== headed) {
+    measuredHeadRef.current = { ...head, key: resetKey }
     const scroller = scrollerRef.current
     if (scroller && previousHead.key === resetKey) {
       headerRef.current = previousHead.header
       capture(scroller)
       headerRef.current = headed
-      // A reader at the very start of the list is shown the header coming in above them: it is the list's first item.
-      // Only when the header alone came in: with a page of older rows in the same commit, the rows read are held as ever.
-      if (headed && !previousHead.header && previousHead.headKey === headKey && previousHead.dataHead === dataHead && scroller.scrollTop <= 0) anchorRef.current = null
+      if (showsHeader(previousHead, head, scroller.scrollTop)) anchorRef.current = null
       // 旧首行接上历史后会丢掉日期头;近顶时让新头和它在同次提交出现,避免负向补偿先被0夹住。
       if (previousHead.dataHead !== dataHead && start > 0 && scroller.scrollTop < scroller.clientHeight) {
         setSlice(s => ({ ...s, fromId: rowIds[Math.max(0, start - GROW_ROWS)] }))
