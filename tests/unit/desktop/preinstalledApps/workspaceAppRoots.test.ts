@@ -266,6 +266,33 @@ describe('a session\'s tab: one folder, two roots', () => {
       await until('back to the chat', () => names().includes('plan.md'))
     })
 
+    test('a folder on another machine is read as it is entered, at its top and below it: no change feed is asked of it', async () => {
+      const far = { ...away, workspace: 'folder:dev-b/w3', online: true }
+      const watched = () => gugu.files.onChanged.mock.calls.map(([place]) => place as { workspace?: string; folder?: string }).filter((place) => place.workspace)
+      contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj-far', folders: [here, far] } })
+      await until('the switch drawn', () => !$('place-switch').hidden)
+      switchRoot('workspace')
+      await until('the choice', () => rows().length === 2)
+      const before = watched().length
+      press('data')
+      await until('its top', () => names().includes('src'))
+      press('src')
+      await until('a folder below its top', () => names().includes('main.md'))
+      expect(listed().at(-1)).toEqual({ workspace: far.workspace, folder: 'src' })
+      expect(watched().slice(before).filter((place) => place.workspace === far.workspace)).toEqual([])
+      ;($('crumbs').querySelector('.back') as HTMLButtonElement).click()
+      ;($('crumbs').querySelector('.back') as HTMLButtonElement).click()
+      await until('back to the choice', () => rows().length === 2)
+      press('app')
+      await until('this machine\'s top', () => names().includes('src'))
+      press('src')
+      await until('its folder', () => names().includes('main.md'))
+      expect(watched().slice(before)).toEqual([{ workspace: here.workspace }, { workspace: here.workspace, folder: 'src' }])
+      contextChanged!(context)
+      switchRoot('chat')
+      await until('back to the chat', () => names().includes('plan.md'))
+    })
+
     test('a folder no longer on its machine says so', async () => {
       gugu.files.list.mockImplementationOnce(() => Promise.reject(Object.assign(new Error('gone'), { code: 'not-found' })))
       contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj3', folders: [here] } })
