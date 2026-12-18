@@ -102,6 +102,8 @@ describe('a session\'s tab: one folder, two roots', () => {
     expect(names()).toEqual(['lib', 'main.md'])
     expect(crumbs()).toEqual(['电脑文件', 'src'])
     expect(workspaceListed()).toEqual([{ workspace: WS, folder: '' }, { workspace: WS, folder: 'src' }])
+    expect(gugu.files.onChanged.mock.calls.map(([place]) => place).filter((place) => place.workspace), 'its top and the folder entered are heard')
+      .toEqual([{ workspace: WS }, { workspace: WS, folder: 'src' }])
     crumb(0)
     expect(names()).toEqual(['src', '.git', 'README.md'])
     press('src')
@@ -288,6 +290,14 @@ describe('a session\'s tab: one folder, two roots', () => {
       press('src')
       await until('its folder', () => names().includes('main.md'))
       expect(watched().slice(before)).toEqual([{ workspace: here.workspace }, { workspace: here.workspace, folder: 'src' }])
+      // A session's working copy on another machine is heard through the window that holds the session, folder by folder.
+      const elsewhere = { ...context.workspace, id: 'session:far-1', sessionId: 'far-1', deviceId: 'dev-b', deviceLabel: 'Server' }
+      contextChanged!({ ...context, chat: { ...context.chat, id: 'far-1' }, workspace: elsewhere })
+      switchRoot('workspace')
+      await until('its top', () => listed().some((place) => place.workspace === elsewhere.id) && names().includes('src'))
+      press('src')
+      await until('its folder', () => names().includes('main.md'))
+      expect(watched().filter((place) => place.workspace === elsewhere.id)).toEqual([{ workspace: elsewhere.id }, { workspace: elsewhere.id, folder: 'src' }])
       contextChanged!(context)
       switchRoot('chat')
       await until('back to the chat', () => names().includes('plan.md'))
