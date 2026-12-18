@@ -1,6 +1,8 @@
 import { GrowingList } from '@gugu/session-ui/react/growing-list';
 import { ChevronDown, ChevronRight } from '@/lib/icons'
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useViewState } from '@/lib/viewStateTable';
+import { useSessionViewContext } from '@renderer/features/sessions/session-view-context';
 import {
   buildNestedVisibleRows,
   isChainExpanded,
@@ -24,8 +26,13 @@ export function VirtualizedChangesTree<T extends ChangeRow>({
   onPrefetch,
   activePath,
   className,
+  foldKey = 'changes',
 }: VirtualizedChangesListProps<T>) {
-  const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(() => new Set());
+  // Folded folders are view state of the session: they stay folded after a restart. Paths not in the tree now are kept
+  // (the changes load after the first frame).
+  const { sessionId } = useSessionViewContext();
+  const [folds, setFolds] = useViewState<{ collapsed: string[] }>({ conversation: sessionId, panel: `changes-folds:${foldKey}` }, { collapsed: [] });
+  const collapsedPaths = useMemo(() => new Set(folds.collapsed), [folds.collapsed]);
 
   const tree = useMemo(() => buildChangesTree(changes, rootPath), [changes, rootPath]);
 
@@ -43,15 +50,13 @@ export function VirtualizedChangesTree<T extends ChangeRow>({
   );
 
   const toggleChain = useCallback((chain: readonly { path: string }[], expanded: boolean) => {
-    setCollapsedPaths((prev) => {
-      const next = new Set(prev);
-      for (const segment of chain) {
-        if (expanded) next.add(segment.path);
-        else next.delete(segment.path);
-      }
-      return next;
-    });
-  }, []);
+    const next = new Set(collapsedPaths);
+    for (const segment of chain) {
+      if (expanded) next.add(segment.path);
+      else next.delete(segment.path);
+    }
+    setFolds({ collapsed: [...next] });
+  }, [collapsedPaths, setFolds]);
 
   return (
     <GrowingList

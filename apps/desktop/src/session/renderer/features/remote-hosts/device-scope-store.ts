@@ -3,7 +3,7 @@
 // 一个窗口、一个账号;资源库、已安排、存储这类模块里的东西都是**某一台机器的**,模块顶上一个选择器,默认本机。
 // 选的是**整个模块**看哪台机器 —— 资源库里切到 d22,提示词、智能体、集成、扩展全是 d22 的;❌ 按页各选各的。
 //
-// 记在视图状态表里、只放内存(每个模块一格,persist: false):这次打开里一直停在那台机器上,重开回到本机;❌ 不跟账号走
+// 记在视图状态表里(每个模块一格):重开还停在那台机器上;❌ 不跟账号走
 // (另一台电脑各看各的)。选着的那台不在名下了(被移除 / 换了账号)就回落本机,❌ 停在一台不存在的机器上。
 import { makeAutoObservable } from 'mobx';
 import { DEVICE, readViewState, writeViewState, type ViewPanel } from '@/lib/viewStateTable';
@@ -22,7 +22,7 @@ export type ScopedRemoteDevice = {
 /** 「本机」那一行的 id(本机不在 remoteHostsStore 里)。 */
 export const LOCAL_DEVICE_SCOPE = 'local';
 
-const scopeOf = (storageKey: string): ViewPanel => ({ conversation: '', panel: `ui:${storageKey}`, account: DEVICE, persist: false });
+const scopeOf = (storageKey: string): ViewPanel => ({ conversation: '', panel: `ui:${storageKey}`, account: DEVICE });
 
 export class DeviceScopeStore {
   /** 用户选的那一台(可能此刻不在名下 —— 桥还没装好、或已被移除;读 `effective` 才是在用的那台)。 */

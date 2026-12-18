@@ -22,18 +22,25 @@ interface ViewStateModel {
 
 // View-state table entries are `view:<account>/<conversation>/<panel>` (lib/viewStateTable). A chat strip is about 500
 // bytes a pane plus 150-300 a tab.
+// The workspace layout (what is laid out where) is not a cache: it is never evicted by size or count. Its entries go when
+// what they describe goes (a chat left, a session archived). Reference build B only — the delivered change is A.
+const LAYOUT = Number.POSITIVE_INFINITY;
+
 const VIEW_STATE_MODELS: readonly ViewStateModel[] = [
-  { name: 'navigation', match: /^navigation$/, maxEntries: 1, maxBytes: 4 * 1024 },
+  { name: 'navigation', match: /^navigation$/, maxEntries: 1, maxBytes: LAYOUT },
   // Grows with the projects and sessions shown in the sidebar (their order), hence the room.
-  { name: 'sidebar', match: /^sidebar$/, maxEntries: 1, maxBytes: 16 * 1024 },
-  { name: 'project view', match: /^project:[^:]+$/, maxEntries: 16, maxBytes: 4 * 1024 },
-  { name: 'task view', match: /^session:[^:]+$/, maxEntries: 24, maxBytes: 8 * 1024 },
-  { name: 'task tabs', match: /^session:.+:tabs$/, maxEntries: 24, maxBytes: 32 * 1024 },
-  { name: 'chat tabs', match: /^chat:.+:tabs$/, maxEntries: 48, maxBytes: 32 * 1024 },
+  { name: 'sidebar', match: /^sidebar$/, maxEntries: 1, maxBytes: LAYOUT },
+  // `projectRoot:` since migration 0063 (`project:<id>` is a project group's chat id); the old match took nothing.
+  { name: 'project view', match: /^projectRoot:[^:]+$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
+  { name: 'task view', match: /^session:[^:]+$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
+  { name: 'task tabs', match: /^session:.+:tabs$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
+  { name: 'chat tabs', match: /^chat:.+:tabs$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
   // The largest share: an unsent draft is the costliest thing to lose. One may run to about 96 000 characters.
   { name: 'draft', match: /^view:.*\/draft$/, maxEntries: 32, maxBytes: 96 * 1024 },
-  { name: 'reading position', match: /^view:.*\/reading:.*$/, maxEntries: 64, maxBytes: 8 * 1024 },
-  { name: 'members panel', match: /^view:.*\/members$/, maxEntries: 32, maxBytes: 4 * 1024 },
+  { name: 'reading position', match: /^view:.*\/reading:.*$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
+  { name: 'members panel', match: /^view:.*\/members$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
+  { name: 'details pages', match: /^view:.*\/(?:details-pages|topic-details)$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
+  { name: 'changes folds', match: /^view:.*\/changes-folds:[a-z]+$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
   // A key with its account and chat ids is about 120 characters: some 30 fit.
   { name: 'last mention', match: /^view:.*\/mention-recall$/, maxEntries: 32, maxBytes: 4 * 1024 },
   // A row hidden from the list on this device (useLocalConversationHiding): key and activity mark about 130 characters.
@@ -42,17 +49,18 @@ const VIEW_STATE_MODELS: readonly ViewStateModel[] = [
   { name: 'recent tools', match: /^view:.*\/recent-tools$/, maxEntries: 24, maxBytes: 4 * 1024 },
   { name: 'recent searches', match: /^view:.*\/search-recent$/, maxEntries: 32, maxBytes: 4 * 1024 },
   // Per account: which blocks are on screen (bounded by the screen's block count).
-  { name: 'screen layout', match: /^view:[^/]*\/\/screen$/, maxEntries: 2, maxBytes: 16 * 1024 },
-  { name: 'app placement', match: /^view:[^/]*\/\/app-placement$/, maxEntries: 2, maxBytes: 2 * 1024 },
+  { name: 'screen layout', match: /^view:[^/]*\/\/screen$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
+  { name: 'block windows', match: /^view:[^/]*\/\/aux-windows$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
+  { name: 'app placement', match: /^view:[^/]*\/\/app-placement$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
   // Each account's entry is trimmed to 2.8 KB (tab-placement-memory): two accounts fit.
-  { name: 'tab placement', match: /^view:[^/]*\/\/tab-placement$/, maxEntries: 2, maxBytes: 6 * 1024 },
-  { name: 'participant panes', match: /^view:[^/]*\/\/participant-panes$/, maxEntries: 2, maxBytes: 6 * 1024 },
+  { name: 'tab placement', match: /^view:[^/]*\/\/tab-placement$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
+  { name: 'participant panes', match: /^view:[^/]*\/\/participant-panes$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
   { name: 'recent tasks', match: /^view:[^/]*\/\/recent-tasks$/, maxEntries: 2, maxBytes: 2 * 1024 },
   // #3973 The level each session last ran at, and gugu-dev#1579 the level picked in it (last-live-effort.ts): 16 sessions
   // of about 50 characters each. Before `interface`, which their keys also match, so they never crowd out the pane widths.
   { name: 'last live effort', match: /^view:[^/]*\/\/ui:(?:last-live|picked)-effort$/, maxEntries: 2, maxBytes: 1024 },
   // Small settings of the interface itself: pane widths, folds, which side panel is open, a preview's zoom.
-  { name: 'interface', match: /^view:[^/]*\/[^/]*\/ui:[^/]+$/, maxEntries: 48, maxBytes: 6 * 1024 },
+  { name: 'interface', match: /^view:[^/]*\/[^/]*\/ui:[^/]+$/, maxEntries: LAYOUT, maxBytes: LAYOUT },
 ];
 
 export function viewStateModelOf(key: string): ViewStateModel | null {

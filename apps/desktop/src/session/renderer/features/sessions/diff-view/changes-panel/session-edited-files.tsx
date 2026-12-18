@@ -56,6 +56,7 @@ export const SessionEditedFiles = observer(function SessionEditedFiles() {
         {files?.length === 0 && <EmptyState label={translate('changes.noSessionEdits')} />}
         {!!files?.length && <div className="min-h-0 flex-1 px-1">
           <ChangesListOrTree
+            foldKey="edited"
             viewMode={mode}
             changes={files}
             rootPath={workspace.path}

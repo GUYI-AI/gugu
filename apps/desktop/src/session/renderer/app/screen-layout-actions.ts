@@ -75,6 +75,27 @@ function loadScreenLayout(): void {
 }
 
 /**
+ * The blocks standing in their own window (a session, an App, a chat) are the account's view state too: after a restart
+ * those windows open again. A window that goes is written a moment later, so the quit — which closes every window, the
+ * main one last or not — never writes the list empty: the write is still waiting when the page goes.
+ */
+const WINDOWS: ViewPanel = { conversation: '', panel: 'aux-windows' };
+const blockWindows = (): WindowableContent[] => [...auxWindows.windows.values()].flatMap(({ content }) => (isBlockWindow(content) ? [content] : []));
+function keepBlockWindows(): void {
+  for (const content of readViewState<{ windows: WindowableContent[] }>(WINDOWS).windows ?? []) {
+    if (!auxWindows.windowOf(content) && !blockOf(content)) auxWindows.add(content);
+  }
+  let shrink: ReturnType<typeof setTimeout> | null = null;
+  const write = (windows: WindowableContent[]) => writeViewState<{ windows: WindowableContent[] }>(WINDOWS, { windows: windows.length ? windows : undefined });
+  reaction(blockWindows, (windows, before) => {
+    if (shrink) clearTimeout(shrink);
+    shrink = null;
+    if (windows.length >= before.length) write(windows);
+    else shrink = setTimeout(() => { shrink = null; write(blockWindows()); }, 1000);
+  }, { equals: comparer.structural });
+}
+
+/**
  * 一个项目的任务列表载完了(冷启动挂载那一刻,和导航补跑校验同一处):这屏上属于它的会话块核一次,
  * 会话已经没了(删了、归档了)那块收掉 —— 读回来的摆法里可能有。`exists` 由调用方按那份列表判。
  */
@@ -175,6 +196,7 @@ export function ensureScreenLayoutSync(): void {
   if (syncing) return;
   syncing = true;
   loadScreenLayout();
+  keepBlockWindows();
   // Another account signed in (or the first one of a start that knew none): its own screen, or an empty one.
   onViewStateAccount(() => screenLayout.replaceWith(savedScreenToDraw()));
   // Each change is written at once: main holds it and writes the disk behind, so a quit right after keeps it.

@@ -11,6 +11,7 @@ import { chatService } from '@/lib/chat'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { useChatStore } from '@/store/chatContext'
+import { useViewState } from '@/lib/viewStateTable'
 import { useRoomCollab } from '../../hooks/useRoomCollab'
 import { DetailsGroupTitle, DetailsHero, DetailsPage, DetailsRow } from '../details/DetailsParts'
 import { Button } from '../ui/Button'
@@ -44,7 +45,9 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
   const sourceName = source && chatDisplayName(source, identitiesById[source.peer_user_id ?? '']?.display_name)
   const { snapshot, authorityRevision } = useRoomCollab(chat.id, 'topic', sourceChatId)
   const { settings } = useGroupChatSettings(chat.id, snapshot ? groupRoleRevision(snapshot, currentUserId) : undefined, authorityRevision)
-  const [page, setPage] = useState<'main' | 'members'>('main')
+  // The page it was left on is view state of the topic: it comes back after a restart.
+  const [{ page }, setView] = useViewState<{ page: 'main' | 'members' }>({ conversation: chat.id, panel: 'topic-details' }, { page: 'main' })
+  const setPage = (next: 'main' | 'members') => setView({ page: next })
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [error, setError] = useState<string | null>(null)

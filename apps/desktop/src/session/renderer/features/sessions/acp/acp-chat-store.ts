@@ -1,4 +1,5 @@
 import { projectSenderSessionInputs } from '@/lib/pendingSessionInput';
+import { readViewState, writeViewState } from '@/lib/viewStateTable';
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice';
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice';
 import type { Settlement } from '@gugu/session-core/session-record/contract';
@@ -9,7 +10,7 @@ import type {
   PendingPrompt,
   TranscriptTurn,
 } from '@gugu/session-chat-ui';
-import { connectSession, createChatState, inputShown, pinTopMode, runningBackgroundTaskIds } from '@gugu/session-chat-ui/headless';
+import { connectSession, createChatState, inputShown, pinTopMode, runningBackgroundTaskIds, type ScrollMode } from '@gugu/session-chat-ui/headless';
 import { inputSendLook } from '@session-chat/state/pending-prompt';
 import {
   permissionTitle,
@@ -341,6 +342,7 @@ export class AcpChatStore {
     if (runtimeView && sourceMachine) machineRegistry.register(sourceMachine, [runtimeView.id]);
     this.chatContext = getSharedChatContext();
     this.chatState = createChatState(this.chatContext, { uri: runtimeSessionId });
+    if (!runtimeView) this._keepReadingPosition(sessionId);
     const historyChanged = () => {
       this._seedFromTimeline();
       const settlements = this._history!.state.settlements;
@@ -2236,6 +2238,28 @@ export class AcpChatStore {
       this._draftRev = draft.rev;
       this.draftText = draft.text;
     }
+  }
+
+  /**
+   * Where the reader left the transcript is view state of the session (`reading:transcript`, the reading-position model a
+   * group chat's uses): read before the history opens, so `_openHistory` brings them back to that row after a restart,
+   * and written as it changes. The release reset (`_transcriptReleased`) is not a reader's position and is not written.
+   */
+  private _keepReadingPosition(sessionId: string): void {
+    const panel = { conversation: sessionId, panel: 'reading:transcript' };
+    const saved = readViewState<{ position: ScrollMode }>(panel).position;
+    if (saved) this.chatState.scroll.set(saved);
+    const scroll = this.chatState.scroll;
+    const set = scroll.set;
+    let pending: ReturnType<typeof setTimeout> | null = null;
+    scroll.set = (mode) => {
+      set(mode);
+      if (this._transcriptReleased || pending) return;
+      pending = setTimeout(() => {
+        pending = null;
+        if (!this._disposed) writeViewState(panel, { position: scroll.get().kind === 'tail' ? undefined : scroll.get() });
+      }, 250);
+    };
   }
 
   private _bindTerminalOutputs(session: AcpLiveSession): () => void {
