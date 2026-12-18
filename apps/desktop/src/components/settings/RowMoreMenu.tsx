@@ -4,7 +4,7 @@ import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { DropdownMenu, MenuItem, MenuSeparator } from '../ui/Menu';
 
-export interface RowMoreAction { label: string; onSelect: () => void; danger?: boolean; disabled?: boolean; testId?: string }
+interface RowMoreAction { label: string; onSelect: () => void; danger?: boolean; disabled?: boolean; testId?: string }
 
 /**
  * A settings row's less frequent actions behind •••: the row's end keeps only the one next step (sign in again, review).

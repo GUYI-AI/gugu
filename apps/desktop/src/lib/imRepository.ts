@@ -30,9 +30,9 @@ export type IdentityRow = LocalImRow & { id: string; value: Identity }
 type ProfileRow = LocalImRow & { id: string; value: Profile }
 /** A conversation's cell as it was last written (sync/conversation.ts): what the first frame's list is drawn from. */
 export type ChatRow = LocalImRow & { id: string; value: Conversation; /** My own name for it, or for its other side. */ alias: string | null }
-export type StoredCell = Pick<ChatRow, 'value' | 'alias'>
+type StoredCell = Pick<ChatRow, 'value' | 'alias'>
 type RosterRow = LocalImRow & { id: string; value: StoredRoster }
-export type OutboxRow = LocalImRow & { id: string; value: OutboxRecord }
+type OutboxRow = LocalImRow & { id: string; value: OutboxRecord }
 
 export type ForwardedCopy = { itemId: string; messageId: string }
 export type OutboxOperation =

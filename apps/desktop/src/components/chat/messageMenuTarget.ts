@@ -14,7 +14,7 @@ export type MessageMenuTarget =
   | { kind: 'message' }
 
 /** The words picked in a message: undefined when none; null when the selection runs out of it (the system keeps it). */
-export function selectedMessageText(root: HTMLElement, selection: Selection | null): string | null | undefined {
+function selectedMessageText(root: HTMLElement, selection: Selection | null): string | null | undefined {
   if (!selection || selection.isCollapsed || !selection.rangeCount || !selection.toString().trim()) return undefined
   const start = root.contains(selection.anchorNode), end = root.contains(selection.focusNode)
   if (start && end) return selection.toString()

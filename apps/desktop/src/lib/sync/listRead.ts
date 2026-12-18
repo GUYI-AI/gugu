@@ -34,7 +34,7 @@ export type Announced = { id: string; message: NewMessage; first: boolean }
 /** One event as it came, for what is drawn outside the list. `group` null: my own channel. */
 export type ListNotice = { group: string | null; event: string; payload: unknown }
 
-export type ListReadPorts = {
+type ListReadPorts = {
   viewerId: string
   table: CellTable
   connection: Pick<Channels, 'listen' | 'settled' | 'onSettled'>

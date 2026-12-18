@@ -36,7 +36,7 @@ export function isSessionPastExpiry(
 // 结果就是一开盖立刻弹一条下一秒就要自己消失的告警 —— 那正是 owner 撞到的形状。
 
 /** 可恢复期的安静窗口。实测:网络恢复后 90s 内自愈完成,退避重试最长一轮 30s。 */
-export const SESSION_RECOVERY_QUIET_MS = 60_000
+const SESSION_RECOVERY_QUIET_MS = 60_000
 /** 两次求值间隔明显超过一次轮询 = 进程被挂起过(休眠);那段没有重试机会,不计入。 */
 const SESSION_SUSPEND_GAP_MS = 30_000
 
