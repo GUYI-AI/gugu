@@ -15,7 +15,8 @@
 }
 .gg-phone-room-menu-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-body); font-weight: 500; color: var(--text-secondary); }
 .gg-phone-room-menu-list { --gg-menu-padding: 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px; padding-top: 0; }
-.gg-phone-room-menu-list > .gg-menu-search { top: 0; margin-top: 0; }
+/* The search row lines up with the rows under it: the magnifier on their icons' left edge, the text on their names'. */
+.gg-phone-room-menu-list > .gg-menu-search { top: 0; margin-top: 0; padding-inline-start: 24px; gap: 12px; }
 /* The magnifier at the size of the rows' icons, not the desktop menu's smaller one. */
 .gg-phone-room-menu-list > .gg-menu-search > svg { flex: none; box-sizing: content-box; width: 16px; height: 16px; padding: 0; }
 .gg-phone-room-shade { position: fixed; inset: 0; background: var(--bg-overlay-soft); }

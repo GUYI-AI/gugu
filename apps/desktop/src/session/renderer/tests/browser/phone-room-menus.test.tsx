@@ -151,6 +151,12 @@ it.each(['topics', 'agents'] as const)('the %s drawer stands on the keyboard and
     await step(`deleted to ${left}`)
   }
   expect(drawer()!.querySelectorAll('[data-testid="phone-room-agent"]')).toHaveLength(14)
+  // The search row lines up with the rows: the magnifier on their icons' left edge, the text on their names'.
+  const row = drawer()!.querySelector<HTMLElement>('[data-testid="phone-room-agent"]')!
+  const glyph = field!.closest('.gg-menu-search')!.querySelector('svg')!.getBoundingClientRect()
+  const column = row.querySelector('.gg-menu-item-icon')!
+  expect(glyph.left).toBe(column.getBoundingClientRect().left)
+  expect(field!.getBoundingClientRect().left).toBe(column.nextElementSibling!.getBoundingClientRect().left)
   await userEvent.keyboard('没有这个人')
   await expect.element(page.getByText('无结果', { exact: true })).toBeVisible()
   await step('no results')
