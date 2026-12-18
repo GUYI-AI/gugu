@@ -992,9 +992,11 @@ export default {
     "searchChats": "搜索对话",
     "title": "发送到"
   },
+  "quoteLine": {
+    "sender": "{{name}}："
+  },
   "topic": {
-    "origin": "原消息",
-    "originBy": "原消息 · {{name}}",
+    "origin": "跳到原消息",
     "memberSelf": "我",
     "inviteTitle": "邀请加入话题",
     "noInviteCandidates": "暂无可邀请的成员。",

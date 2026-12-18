@@ -995,9 +995,11 @@ export default {
     "searchChats": "Search chats",
     "title": "Send to"
   },
+  "quoteLine": {
+    "sender": "{{name}}: "
+  },
   "topic": {
-    "origin": "Original message",
-    "originBy": "Original message · {{name}}",
+    "origin": "Go to the original message",
     "memberSelf": "Me",
     "inviteTitle": "Invite to topic",
     "noInviteCandidates": "No more members are available to invite.",
