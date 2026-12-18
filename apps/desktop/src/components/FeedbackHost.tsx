@@ -15,12 +15,16 @@ const painted = () => new Promise<void>((resolve) => afterPaint(resolve).schedul
 /**
  * Every entry closes what it was clicked in (the avatar menu, a title bar menu, the settings dialog) in the same click
  * that opens the form. Resolves once that close is on screen, exit animations included, so the window screenshot shows
- * the window rather than the menu that was just dismissed. Only animations that end with time are waited for: not
- * endless ones (spinners), and not scroll-driven ones (the chat's top fade), which end only when their scroller does.
+ * the window rather than the menu that was just dismissed. Only animations that end with time are waited for: running
+ * at a non-zero rate on the document clock with a finite end. Not endless ones (spinners), not scroll-driven ones (the
+ * chat's top fade, which end only when their scroller does), and not held ones: holdAnimations
+ * (packages/session-shared/src/animation-visibility.ts) stops every running animation of a parked session page or a
+ * hidden window at playback rate 0 until it shows again, so waiting on those never ended and the form never opened.
  */
 async function entryDismissed(): Promise<void> {
   await painted()
   const ending = document.getAnimations().filter((animation) => animation.timeline === document.timeline
+    && animation.playState === 'running' && animation.playbackRate !== 0
     && animation.effect?.getComputedTiming().endTime !== Infinity)
   await Promise.all(ending.map((animation) => animation.finished.catch(() => undefined)))
   await painted()
