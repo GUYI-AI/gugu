@@ -798,7 +798,9 @@ async function applyContext(ctx) {
   const inGroup = roots.length > 0
   // A page the host opened for one file (F3: its own page, bound to that file for life) shows that file only.
   document.body.classList.toggle('no-list', !inGroup || !canRead() || !!ctx.file)
-  if (previous?.chat?.id !== ctx.chat?.id || copyOf(previous)?.id !== copyOf(ctx)?.id || chatFolders(previous).length !== chatFolders(ctx).length || !!previous?.file !== !!ctx.file) {
+  // Its machine updated to tell this one its changes (or no longer does): heard anew, the folders listed read again.
+  const liveTurned = copyOf(previous)?.liveChanges !== copyOf(ctx)?.liveChanges
+  if (previous?.chat?.id !== ctx.chat?.id || copyOf(previous)?.id !== copyOf(ctx)?.id || chatFolders(previous).length !== chatFolders(ctx).length || !!previous?.file !== !!ctx.file || liveTurned) {
     // Adds, deletes and renames in this chat's workspace (§2.4: fed from workspace_changed), and in the working copy's
     // folders listed here (the file panel's own pushes) — every call names its place.
     watchHere(ctx, roots)
@@ -817,6 +819,7 @@ async function applyContext(ctx) {
       forgetListed()
     }
     if (stays) renderList()
+    if (stays && liveTurned && inWorkspace()) for (const folder of new Set([...state.listed, state.folder ?? ''])) void listFolder(folder, true)
     if (!stays && inGroup && canRead() && !ctx.file) {
       state.showAppData = false
       await refreshList(!restored)

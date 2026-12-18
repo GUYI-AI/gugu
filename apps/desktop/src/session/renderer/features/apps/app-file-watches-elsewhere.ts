@@ -20,12 +20,10 @@ type AppFileWatchDeps = {
    */
   locate: (workspace: string) => Promise<WatchedWorkspace | null>;
   /**
-   * Whether the machine a place is on watches it for another machine, as its device row says (`folder_watch`; a session's
-   * working copy: yes). One that does not is never asked: it would not answer.
+   * The link to the machine a place is on, now: open; away (offline, or handing over); or too old — the version check's
+   * conclusion that its gugu lacks what was asked (`invokeOn`). A session's working copy, as this window holds it: open.
    */
-  watchable: (workspace: string) => boolean;
-  /** Whether the machine a place is on can be reached now (a session's: as this window holds it, yes). */
-  reachable: (workspace: string) => boolean;
+  link: (workspace: string) => 'open' | 'away' | 'tooOld';
   /** Once the machine a place is on is reachable again; returns the stop. */
   whenBack: (workspace: string, again: () => void) => () => void;
   /** Each time the link to the machine a found working copy is on goes down; returns the stop. */
@@ -73,8 +71,6 @@ export function answerAppFileWatches(deps: AppFileWatchDeps): () => void {
   const start = (request: AppFileWatchRequest, back = false) => {
     const { key, workspace: place } = request;
     stop(key);
-    // The page says so already (its folder's `liveChanges`); its context is drawn anew once that machine is updated.
-    if (!deps.watchable(place)) return deps.warn('A file watch names a folder on a machine too old to watch it for this one', { workspace: place });
     let current = true;
     watches.set(key, () => { current = false; });
     deps.locate(place).then((workspace) => {
@@ -101,13 +97,15 @@ export function answerAppFileWatches(deps: AppFileWatchDeps): () => void {
       if (back) deps.reply({ key, change: { kind: 'resync' } });
     }, (error: unknown) => {
       if (!current) return;
-      // The page reads again: its machine out of reach, that read says so, and the folder is heard again once that
-      // machine is back (reading anew then, for what changed meanwhile). Refused by a machine that is there, the read meets
-      // the same refusal (a folder's reads and its watch are resolved by one step there) and says why; no reconnect is coming.
-      const away = !deps.reachable(place);
-      deps.warn(away ? 'A file watch could not reach its machine' : 'A file watch was refused by its machine', { workspace: place, error: String(error) });
-      deps.reply({ key, change: { kind: 'resync' } });
-      if (away) watches.set(key, deps.whenBack(place, () => start(request, true)));
+      // Too old to answer: the page says so already (its folder's `liveChanges`, from the same machine's device row) and
+      // asks again once that machine is updated; nothing here waits for it. Out of reach: the page reads again, which says
+      // so, and the folder is heard again once that machine is back (reading anew then, for what changed meanwhile).
+      // Refused by a machine that is there: the read meets the same refusal (a folder's reads and its watch are resolved
+      // by one step there) and says why; no reconnect is coming.
+      const link = deps.link(place);
+      deps.warn(link === 'tooOld' ? 'A file watch names a folder on a machine too old to watch it' : link === 'away' ? 'A file watch could not reach its machine' : 'A file watch was refused by its machine', { workspace: place, error: String(error) });
+      if (link !== 'tooOld') deps.reply({ key, change: { kind: 'resync' } });
+      if (link === 'away') watches.set(key, deps.whenBack(place, () => start(request, true)));
       else watches.delete(key);
     });
   };
