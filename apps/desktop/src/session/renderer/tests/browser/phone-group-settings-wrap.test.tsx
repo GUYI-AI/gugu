@@ -14,6 +14,9 @@ import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@/mobile/phone-shell.css'
 
+/** Each test opens the group info anew, as a fresh info tab would (its `at`). */
+let openings = 0
+
 vi.mock('@gugu/core/cloud/config', async original => ({ ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }))
 vi.mock('@/platform', async original => {
   const { platform, ...rest } = await original<typeof import('@/platform')>()
@@ -82,7 +85,7 @@ it.each([
     error: null, update: async () => true, setError: noOp, setAvatarUrl: noOp, reload: noOp,
   }
   await renderWithAppProviders(harness, <GroupMembersSection
-    chat={chat({ id: 'q705-group', kind: 'group', name })}
+    chat={chat({ id: 'q705-group', kind: 'group', name })} opening={++openings}
     settingsState={settingsState} snapshot={null} currentUserId="q705-user"
     onReload={noOpAsync} onClose={noOp} onSetNotificationLevel={noOpAsync} onTogglePinned={noOpAsync}
   />)

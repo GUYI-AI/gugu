@@ -153,3 +153,37 @@ it('an old entry that cannot move is said again at the next start, with its key 
   expect(storedKeys()).toEqual(['view:acc/c1/ui:odd'])
   said.mockRestore()
 })
+
+it('a chat\'s details pages: a new open of the tab starts on the details, the same open after a restart keeps the page walked into', async () => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  type Stack = { page: string; push: (page: 'main' | 'members') => void; pop: () => void }
+  let act!: typeof import('react').act
+  /** The topic details as TopicDetailsMain holds them: opened on 'main', 'members' walked into. Modules as loaded now. */
+  async function show(opening: number) {
+    const React = await import('react')
+    act = React.act
+    const { createRoot } = await import('react-dom/client')
+    const { useDetailsPages } = await import('../../../apps/desktop/src/components/chat/useSettingsPages')
+    let stack!: Stack
+    const Probe = () => { stack = useDetailsPages<'main' | 'members'>('t1', opening, ['main']); return null }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => { root.render(React.createElement(Probe)) })
+    return { stack: () => stack, unmount: () => act(() => root.unmount()) }
+  }
+  await start({})
+  const first = await show(1)
+  expect(first.stack().page).toBe('main')
+  await act(async () => { first.stack().push('members') })
+  expect(first.stack().page).toBe('members')
+  first.unmount()
+  const reopened = await show(2)
+  expect(reopened.stack().page, 'closed and opened again: the details').toBe('main')
+  await act(async () => { reopened.stack().push('members') })
+  reopened.unmount()
+  vi.resetModules()
+  const restarted = await show(2)
+  expect(restarted.stack().page, 'the same open after a restart: the page it was left on').toBe('members')
+  await act(async () => { restarted.stack().pop() })
+  expect(restarted.stack().page).toBe('main')
+  restarted.unmount()
+})

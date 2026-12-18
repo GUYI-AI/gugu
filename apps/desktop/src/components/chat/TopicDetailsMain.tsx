@@ -11,7 +11,6 @@ import { chatService } from '@/lib/chat'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { useChatStore } from '@/store/chatContext'
-import { useWorkspace } from '@/lib/workspace/workspace'
 import { useRoomCollab } from '../../hooks/useRoomCollab'
 import { DetailsGroupTitle, DetailsHero, DetailsPage, DetailsRow } from '../details/DetailsParts'
 import { Button } from '../ui/Button'
@@ -23,14 +22,19 @@ import { groupRoleRevision, useGroupChatSettings } from './useGroupChatSettings'
 import { TopicMark } from './TopicMark'
 import { useUnifiedMembers } from './useUnifiedMembers'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
+import { useDetailsPages } from './useSettingsPages'
+
+const OPENS_ON_MAIN = ['main'] as const
 
 /**
  * 话题(第 16 版:点话题 = 换主会话)的「详情」:圆底消息图标 + 话题名(能改的人点了改)+来源对话;话题成员块(进话题成员页);
  * 搜索聊天记录 / 文件 / 应用 / 回到来源对话;「聊天」一组;红色「退出话题」—— 和话题成员页里把自己移出是同一个动作(只是不再收通知,
  * 来源群里照样看得见,所以 ❌ 从本地列表抹掉),没有群公告那一组。
  */
-export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, onSetNotificationLevel, onTogglePinned }: {
+export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, onClose, onSetNotificationLevel, onTogglePinned }: {
   chat: ChatItem
+  /** Which open of the info tab this is (its `at`): the page walked into is kept for it, the next open starts on the details. */
+  opening: number | undefined
   onClose?: () => void
   /** The mobile list supplies its own back button. Only the desktop adds a 「‹ 详情」 row. */
   membersPage: (back: () => void) => ReactNode
@@ -45,8 +49,8 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
   const sourceName = source && chatDisplayName(source, identitiesById[source.peer_user_id ?? '']?.display_name)
   const { snapshot, authorityRevision } = useRoomCollab(chat.id, 'topic', sourceChatId)
   const { settings } = useGroupChatSettings(chat.id, snapshot ? groupRoleRevision(snapshot, currentUserId) : undefined, authorityRevision)
-  // The page it was left on is in the topic's workspace node: it comes back after a restart.
-  const [page, setPage] = useWorkspace<'main' | 'members'>(['chats', chat.id], 'details', 'main')
+  // Same stack as the group info (useDetailsPages): the same open comes back on the page it was left on, a new open on the details.
+  const { page, push, pop } = useDetailsPages<'main' | 'members'>(chat.id, opening, OPENS_ON_MAIN)
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -55,13 +59,13 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
   const memberIds = roster.map((member) => member.id)
   const total = snapshot ? snapshot.humans.length + snapshot.agents.length : null
 
-  if (page === 'members') return onClose ? membersPage(() => setPage('main')) : (
+  if (page === 'members') return onClose ? membersPage(() => pop()) : (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ButtonPrimitive data-testid="topic-details-back" onClick={() => setPage('main')}
+      <ButtonPrimitive data-testid="topic-details-back" onClick={() => pop()}
         className="flex h-10 shrink-0 items-center gap-1 px-4 text-[length:var(--font-body)] text-[var(--muted-fg)] hover:text-[var(--fg)]">
         <ChevronLeft className="size-4" />{t('conversationCard.details')}
       </ButtonPrimitive>
-      {membersPage(() => setPage('main'))}
+      {membersPage(() => pop())}
     </div>
   )
 
@@ -87,7 +91,7 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
       sub={sourceName ? t(source?.kind === 'dm' ? 'groupDetails.directTopicSource' : 'groupDetails.topicSource', { name: sourceName }) : null}
     />
   )
-  const members = { topic: chat, chatId: chat.id, settings, memberIds, total, onOpen: () => setPage('members') }
+  const members = { topic: chat, chatId: chat.id, settings, memberIds, total, onOpen: () => push('members') }
   const exit = <TopicExitAction confirming={confirmLeave} leaving={leaving} error={error}
     canLeave={Boolean(currentUserId)} phone={Boolean(onClose)} onConfirm={setConfirmLeave} onLeave={leave} />
   const actions = { activeChat: chat, onSetNotificationLevel, onTogglePinned }

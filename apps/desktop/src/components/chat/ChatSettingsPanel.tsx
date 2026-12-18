@@ -53,7 +53,7 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
     const sourceChatId = activeChat.source_chat_id
     const members = (back: () => void) => <TopicMembers key={activeChat.id} topic={activeChat} sourceChatId={sourceChatId} onClose={back} mobile={mobile} onWhisper={body.onWhisper} onOpenUserChat={body.onOpenUserChat} />
     if (mobile && body.initialPage === 'members') return members(onClose)
-    const details = <TopicDetailsMain key={activeChat.id} chat={activeChat} currentUserId={currentUserId} onClose={mobile ? onClose : undefined}
+    const details = <TopicDetailsMain key={activeChat.id} chat={activeChat} opening={body.opening} currentUserId={currentUserId} onClose={mobile ? onClose : undefined}
       onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} membersPage={members} />
     return mobile ? <SettingsPanelFrame>{details}</SettingsPanelFrame> : details
   }
