@@ -21,6 +21,7 @@ import { createUnsupportedPlatform } from './unsupported'
 import { checkForUpdates, downloadUpdate, installUpdate, updateState } from './capacitorAppUpdate'
 import { openInApps, saveToDevice, shareToApps, subscribeIncomingShares } from './capacitorShare'
 import { PlatformError } from './errors'
+import { runQrScan } from './capacitorQrScan'
 import { nativeMediaPermissions } from './capacitorMediaPermissions'
 import { nativeOpenedLinksReady, subscribeNativeOpenedLinks, watchNativeOpenedLinks } from './capacitorOpenedLinks'
 import { openBrowser, subscribeBrowserFinished } from './capacitorOAuthBrowser'
@@ -31,25 +32,6 @@ const base = createUnsupportedPlatform('capacitor', 'Capacitor')
 declare const __GUGU_TIER__: string
 // The phone's native labels (scan overlay, background watch, notification channels) speak the app's language.
 const resolvedLocale = (): SupportedLocale => getLocaleSnapshot().resolvedLocale
-
-// @@@scan (#537-A) - native QR scan via ML Kit's startScan, which uses the *bundled* barcode model
-function buildCancelOverlay(onCancel: () => void): HTMLElement {
-  const labels = hostCatalog(resolvedLocale()).barcodeScan
-  const overlay = document.createElement('div')
-  overlay.className = 'gugu-scan-overlay'
-  const frame = document.createElement('div')
-  frame.className = 'gugu-scan-frame'
-  const hint = document.createElement('div')
-  hint.className = 'gugu-scan-hint'
-  hint.textContent = labels.hint
-  const cancel = document.createElement('button')
-  cancel.type = 'button'
-  cancel.className = 'gugu-scan-cancel'
-  cancel.textContent = labels.cancel
-  cancel.addEventListener('click', onCancel)
-  overlay.append(frame, hint, cancel)
-  return overlay
-}
 
 /**
  * product spec:插件给的四档 → 「点这一行该做什么」的三档。
@@ -345,52 +327,10 @@ export const capacitorPlatform: AppPlatform = {
     // cancel — throw so the caller surfaces it, instead of returning null (= cancel).
     const { camera } = await nativeMediaPermissions.requestPermissions({ permissions: ['camera'] })
     if (camera !== 'granted') throw new PlatformError('BARCODE_SCAN_CAMERA_PERMISSION_DENIED')
-    // The WebView films and decodes the QR code itself: no native scanner, no barcode models in the app.
     // fail-loud (#1122): a camera that cannot open or a decoder that cannot load is a real error, not a cancel.
     const failed = (err: unknown) => { throw new PlatformError('BARCODE_SCAN_FAILED', { cause: err }) }
     const { default: jsQR } = await import('jsqr').catch(failed)
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).catch(failed)
-
-    return new Promise<string | null>((resolve, reject) => {
-      let settled = false
-      let frame = 0
-      const video = document.createElement('video')
-      const canvas = document.createElement('canvas')
-      const context = canvas.getContext('2d', { willReadFrequently: true })!
-      const settle = (done: () => void) => {
-        if (settled) return
-        settled = true
-        cancelAnimationFrame(frame)
-        for (const track of stream.getTracks()) track.stop()
-        document.body.classList.remove('barcode-scanner-active')
-        overlay.remove()
-        done()
-      }
-      const finish = (value: string | null) => settle(() => resolve(value))
-      const fail = (err: unknown) => settle(() => reject(new PlatformError('BARCODE_SCAN_FAILED', { cause: err })))
-      const overlay = buildCancelOverlay(() => finish(null))
-      // One frame at a time, scaled to 640 px on the long side: enough for a QR code across the frame.
-      const scan = () => {
-        if (settled) return
-        let code: ReturnType<typeof jsQR> = null
-        if (video.videoWidth) {
-          const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
-          canvas.width = Math.round(video.videoWidth * scale)
-          canvas.height = Math.round(video.videoHeight * scale)
-          context.drawImage(video, 0, 0, canvas.width, canvas.height)
-          code = jsQR(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' })
-        }
-        if (code?.data) finish(code.data)
-        else frame = requestAnimationFrame(scan)
-      }
-      video.className = 'gugu-scan-video'
-      video.muted = true
-      video.playsInline = true
-      video.srcObject = stream
-      overlay.prepend(video)
-      document.body.classList.add('barcode-scanner-active')
-      document.body.appendChild(overlay)
-      video.play().then(scan, fail)
-    })
+    return runQrScan(jsQR, stream, hostCatalog(resolvedLocale()).barcodeScan)
   },
 }

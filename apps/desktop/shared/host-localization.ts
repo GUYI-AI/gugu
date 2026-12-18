@@ -93,6 +93,8 @@ const HOST_CATALOG = {
     },
     barcodeScan: {
       hint: '将二维码放入框内',
+      album: '相册',
+      noCodeInPicture: '这张图片里没有找到二维码',
       cancel: '取消',
     },
     /** 安卓通知渠道名 —— 用户在系统「设置 → 应用 → 咕咕 → 通知」的类别列表里看到的名字(product spec)。 */
@@ -291,6 +293,8 @@ const HOST_CATALOG = {
     },
     barcodeScan: {
       hint: 'Place the QR code inside the frame',
+      album: 'Photos',
+      noCodeInPicture: 'No QR code found in this picture',
       cancel: 'Cancel',
     },
     notificationChannels: {
