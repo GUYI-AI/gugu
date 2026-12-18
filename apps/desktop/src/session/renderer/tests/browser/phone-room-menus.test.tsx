@@ -156,6 +156,8 @@ it.each(['topics', 'agents'] as const)('the %s drawer stands on the keyboard and
   await step('no results')
   expect(Object.keys(steps)).toHaveLength(2 + word.length + 1)
   for (const [name, box] of Object.entries(steps)) expect(box, name).toEqual(open)
+  const glass = field!.closest('.gg-menu-search')!.querySelector('svg')!.getBoundingClientRect()
+  expect([glass.width, glass.height]).toEqual([16, 16])
   // Only the rows scroll: the field stays at the top of the list.
   const list = drawer()!.querySelector<HTMLElement>('.gg-phone-room-menu-list')!
   expect(list.firstElementChild).toBe(field!.closest('.gg-menu-search'))
