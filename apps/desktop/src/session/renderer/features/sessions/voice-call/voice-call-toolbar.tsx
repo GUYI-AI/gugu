@@ -155,7 +155,7 @@ export function VoiceCallToolbar({ agentId, agentName, connecting, muted, level,
         <Hint label={muteLabel} side="bottom"><Button type="button" size="icon" variant="ghost" className={`relative ${quietButtonClass}`} aria-label={muteLabel} disabled={connecting} aria-pressed={muted} onClick={onMute}><ComposerMic size={17} />{muted && <span aria-hidden="true" className="pointer-events-none absolute h-px w-5 -rotate-45 bg-current" />}</Button></Hint>
         <Hint label={endLabel} side="bottom"><Button type="button" size="icon" variant="danger" className={callButtonClass} aria-label={endLabel} onClick={onEnd}><EndCall size={17} /></Button></Hint>
       </div>
-      {settingsOpen && <div id={settingsId} className="w-64 max-w-full space-y-1 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-[var(--fg)] shadow-[0_2px_7px_rgb(0_0_0/0.06)]">
+      {settingsOpen && <div id={settingsId} className="w-max min-w-[min(16rem,100%)] max-w-full space-y-1 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-[var(--fg)] shadow-[0_2px_7px_rgb(0_0_0/0.06)]">
         {mode && <div className="space-y-1 text-xs">
           <span>{translate('voice.call.nextMode')}</span>
           <CallModeOptions label={translate('voice.call.nextMode')} mode={mode} onMode={onMode} />

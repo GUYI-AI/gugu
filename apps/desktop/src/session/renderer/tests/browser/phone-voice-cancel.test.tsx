@@ -1,3 +1,6 @@
+import '@/styles/tokens.css'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -170,5 +173,52 @@ it('checks consent again on a single-mode retry when the saved acknowledgement i
     expect(readCallDefaults('test-owner').mode).toBeNull()
   } finally {
     harness.cleanup()
+  }
+})
+
+it.each(['zh-CN', 'en-US'] as const)('keeps the live rate and checkmark visible on a 360px phone at 1.25 scale in %s', async locale => {
+  const harness = createReactHarness()
+  const root = document.documentElement
+  const previous = root.style.getPropertyValue('--text-scale')
+  const phone = root.hasAttribute('data-phone-shell')
+  const size = { width: window.innerWidth, height: window.innerHeight }
+  const zh = locale === 'zh-CN'
+  const check = async () => {
+    await document.fonts.ready
+    const selected = document.querySelector<HTMLElement>('[role=radio][aria-checked=true]')!
+    const hint = selected.querySelector<HTMLElement>('span > span:last-child')!
+    const range = document.createRange()
+    range.selectNodeContents(hint)
+    const text = range.getBoundingClientRect()
+    const mark = selected.querySelector('svg')!.getBoundingClientRect()
+    expect(hint.textContent).toBe(zh ? '随时插话，约 2–5 倍计费' : 'Interrupt anytime, about 2–5× rate')
+    expect(getComputedStyle(hint).fontSize).toBe('15px')
+    expect(range.getClientRects()).toHaveLength(1)
+    const panel = selected.closest('[role=dialog]') ?? selected.closest('[role=radiogroup]')!.parentElement!.parentElement!
+    expect(selected.getBoundingClientRect().right).toBeLessThanOrEqual(panel.getBoundingClientRect().right + 1)
+    expect(text.left).toBeGreaterThanOrEqual(0)
+    expect(text.right).toBeLessThanOrEqual(mark.left)
+    expect(mark.right).toBeLessThanOrEqual(Math.min(360, selected.getBoundingClientRect().right))
+  }
+  try {
+    await page.viewport(360, 720)
+    root.setAttribute('data-phone-shell', '')
+    root.style.setProperty('--text-scale', '1.25')
+    setLocalePreference(locale)
+    await harness.render(<LocalizationProvider>
+      <VoiceCallEntry mobileOwnerId="test-owner" panel={harness.container} eligible deviceId="phone-host" sessionId="test-rate" send={vi.fn()} />
+    </LocalizationProvider>)
+    await act(async () => { await page.getByTestId('phone-voice-call').click() })
+    await act(async () => { await page.getByRole('radio', { name: zh ? /实时模式/ : /Live/ }).click() })
+    await check()
+    await act(async () => { await page.getByRole('button', { name: zh ? '开始通话' : 'Start call' }).click() })
+    await act(async () => { await page.getByRole('button', { name: zh ? '语音设置' : 'Voice settings' }).click() })
+    await check()
+  } finally {
+    harness.cleanup()
+    root.style.setProperty('--text-scale', previous)
+    if (!phone) root.removeAttribute('data-phone-shell')
+    await page.viewport(size.width, size.height)
+    setLocalePreference('zh-CN')
   }
 })

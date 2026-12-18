@@ -133,3 +133,37 @@ it('reads report frames and rejects malformed lengths', () => {
   expect(readReportFrame(frame).event).toBe(352)
   expect(() => readReportFrame(frame.slice(0, -1))).toThrow('Invalid Doubao report payload')
 })
+
+it('replays a live delegation interrupted during playback and followed by a report lookup', async () => {
+  const { ws } = setup()
+  const emit = vi.fn()
+  const live = openRealtimeVoice({}, 'test', 0, emit)
+  ws.connect()
+  await live.ready
+  // 2026-12-19, 1.2.6.1. Retain event ordering only. Audio, text, arguments and IDs omitted.
+  // The second clip began while output was streaming. No output_audio.done preceded the new speech.
+  const sequence = [
+    'conversation.item.input_audio_transcription.started',
+    'conversation.item.input_audio_transcription.completed',
+    'delegate_task',
+    'response.output_audio.started',
+    'response.done',
+    'conversation.item.input_audio_transcription.started',
+    'conversation.item.input_audio_transcription.completed',
+    'report_task',
+    'response.output_audio.started',
+    'response.output_text.done',
+    'response.output_audio.done',
+    'response.done',
+  ]
+  for (const type of sequence) {
+    if (type === 'delegate_task' || type === 'report_task') {
+      ws.message({ type: 'response.function_call_arguments.done', items: [{ call_id: type, name: type, arguments: {} }] })
+      expect(emit).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'tool', name: type }))
+      live.result(type, '{}')
+    } else ws.message({ type })
+  }
+  expect(emit.mock.calls.filter(([event]) => event.type === 'tool').map(([event]) => event.name))
+    .toEqual(['delegate_task', 'report_task'])
+  live.close()
+})

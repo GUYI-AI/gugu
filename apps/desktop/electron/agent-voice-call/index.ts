@@ -76,6 +76,25 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     settings?.SPEECH_STREAMING_ASR_RESOURCE_ID || settings?.SPEECH_ASR_RESOURCE_ID || 'volc.seedasr.sauc.duration',
     sender => active(`window:${sender.id}`), sender => heard(`window:${sender.id}`))
 
+  function applyRegistration(request: Extract<z.infer<typeof requestSchema>, { type: 'state' }>, owner: string,
+    account: ReturnType<typeof accountId>, sameCall: boolean, delivered: boolean, authorized: () => boolean) {
+    // A missed renewal must not revoke the previous lease before its deadline.
+    if (!request.active) call = undefined
+    else if (delivered) {
+      if (!authorized() || account !== accountId()) return false
+      if (sameCall && call) {
+        if (!active(owner, request.id)) return false
+        if (request.busy) heard(owner)
+        call.expires = Date.now() + 15_000
+      } else {
+        call = { id: request.id, sessionId: request.sessionId, owner, account,
+          expires: Date.now() + 15_000, started: Date.now(), activity: Date.now() }
+      }
+    }
+    if (realtime && !active(realtime.peer.owner, realtime.id)) realtime.connection.close()
+    return delivered
+  }
+
   function setState(request: Extract<z.infer<typeof requestSchema>, { type: 'state' }>, owner: string, authorized: () => boolean) {
     const warn = voiceFailure('registration', request.id)
     const result = registration.then(async () => {
@@ -89,21 +108,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       const account = accountId()
       if (request.active && call && (sameCall ? !active(owner, request.id) : active(call.owner))) return false
       const delivered = await announceVoiceCall(request.sessionId, request.active, request.id, request.active ? request.prompt : undefined)
-      // A missed renewal must not revoke the previous lease before its deadline.
-      if (!request.active) call = undefined
-      else if (delivered) {
-        if (!authorized() || account !== accountId()) return false
-        if (sameCall && call) {
-          if (!active(owner, request.id)) return false
-          if (request.busy) heard(owner)
-          call.expires = Date.now() + 15_000
-        } else {
-          call = { id: request.id, sessionId: request.sessionId, owner, account,
-            expires: Date.now() + 15_000, started: Date.now(), activity: Date.now() }
-        }
-      }
-      if (realtime && !active(realtime.peer.owner, realtime.id)) realtime.connection.close()
-      return delivered
+      return applyRegistration(request, owner, account, sameCall, delivered, authorized)
     })
     registration = result.then(() => {}, error => warn('rejected', error))
     return result
@@ -240,14 +245,15 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
 
   function handleRealtime(command: z.infer<typeof realtimeRequest>, peer: VoicePeer) {
     if (command.type === 'available') return Boolean(settings?.SPEECH_API_KEY?.trim())
+    const cleanup = command.type === 'close' || command.type === 'cancel-report'
     if (closeAtLimit(peer.owner, command.id, peer.streamId)) return
     if (!active(peer.owner, command.id)) {
-      if (command.type === 'close' || command.type === 'cancel-report') return
+      if (cleanup) return
       throw new Error('Voice call inactive')
     }
     if (command.type === 'start') return startRealtime(command, peer)
     if (realtime?.id !== command.id || realtime.peer.owner !== peer.owner || realtime.peer.streamId !== peer.streamId) {
-      if (command.type === 'close' || command.type === 'cancel-report') return
+      if (cleanup) return
       throw new Error('Realtime voice session is closed')
     }
     const connection = realtime.connection

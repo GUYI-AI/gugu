@@ -188,14 +188,15 @@ export class AgentVoiceCall {
     return { kind: 'session-unavailable' }
   }
 
+  private realtimeClosed(reason?: 'idleLimit' | 'durationLimit'): void {
+    if (reason !== 'idleLimit' && reason !== 'durationLimit') return this.connectionLost('provider-closed')
+    this.options.error(reason)
+    this.close()
+  }
+
   private handleRealtimeEvent(event: RealtimeVoiceEvent): void {
     switch (event.type) {
-      case 'closed':
-        if (event.reason === 'idleLimit' || event.reason === 'durationLimit') {
-          this.options.error(event.reason)
-          this.close()
-        } else this.connectionLost('provider-closed')
-        break
+      case 'closed': this.realtimeClosed(event.reason); break
       case 'speech-start':
         if (this.muted) break
         this.userTurn++
