@@ -41,6 +41,6 @@
 .gg-me-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-body); font-weight: var(--font-weight-semibold); }
 .gg-me-credits { color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
 .gg-me-row-badge { position: static; flex: none; }
-/* Under their row's words: the row's 12 + the 20 icon slot + its 8 gap. */
-/* No title line above the App icons (shuxue 12-18): they start on the rows' icon column (the row's 12px inset). */
-.gg-me-apps { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 6px 12px; }
+/* No title line above the App icons (shuxue 12-18), and the first icon's tile starts on the rows' icon column: the rows'
+   12px inset, less the 9px a 40px item (.gg-sidebar-item) leaves on each side of its 22px icon. */
+.gg-me-apps { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 6px 3px; }
