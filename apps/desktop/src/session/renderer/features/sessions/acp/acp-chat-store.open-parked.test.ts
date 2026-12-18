@@ -25,7 +25,7 @@ import type { Session } from '@shared/core/sessions/sessions';
 import { state as inputState, changed as inputsChanged, EMPTY as NO_INPUTS } from '@/lib/outbox/kinds/sessionInput';
 import { host as timeline, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
 import { LOAD_RETRY_DELAYS_MS } from '@/components/session-watch/read-retry';
-import { activeTurnWithInputs, withHeldDeliveries } from '@session-chat/state/pending-prompt';
+import { activeTurnWithInputs, withHeldDeliveries, withPageRows } from '@session-chat/state/pending-prompt';
 import { sessionLifeView } from '../stores/session-life-views';
 import { startPhase } from '@shared/core/sessions/session-life';
 
@@ -490,12 +490,12 @@ describe('a session this page created, before the host has prepared it', () => {
     await new Promise(resolve => setTimeout(resolve, 60));
     // Counted as the conversation draws it, ❌ as the store holds it: the host's row stays in state while the host holds
     // it, so its receipt can be drawn on the message, and the view is what must show one bubble. So this composes the
-    // turns exactly as ChatRoot does (`withHeldDeliveries`, then the rows still waiting on top) and counts the user
+    // turns exactly as ChatRoot does (`withHeldDeliveries`, `withPageRows`, then the rows still waiting on top) and counts the user
     // messages the reader would see.
     const session = store.chatState.session.state;
     const transcript = store.chatState.transcript.state;
-    const projected = withHeldDeliveries(transcript.committedTurns, transcript.activeTurnSnapshot);
-    const drawnTurn = activeTurnWithInputs(projected.active, session.pendingPrompt, session.pendingMessages, transcript.committedTurns);
+    const projected = withPageRows(withHeldDeliveries(transcript.committedTurns, transcript.activeTurnSnapshot), session.pendingMessages);
+    const drawnTurn = activeTurnWithInputs(projected.active, session.pendingPrompt, projected.waiting, transcript.committedTurns);
     const says = (turn: TranscriptTurn | null) => (turn?.items ?? [])
       .filter(item => item.kind === 'message' && item.role === 'user' && item.text === text).length;
     const inTurns = projected.committed.reduce((count, turn) => count + says(turn), 0);

@@ -5,7 +5,7 @@ import { hostRowPrompts, settledHostRow } from '@/lib/pendingSessionDeliveries'
 import { projectSessionPendingInput } from '@/lib/pendingSessionInput'
 import { setLocalePreference } from '@/i18n'
 import type { SessionInput } from '@/lib/sessionInput'
-import { activeTurnWithInputs, withHeldDeliveries, type HeldDeliveryCache } from '@session-chat/state/pending-prompt'
+import { activeTurnWithInputs, withHeldDeliveries, withPageRows, type HeldDeliveryCache } from '@session-chat/state/pending-prompt'
 import type { LifeView } from '@/session/shared/core/sessions/session-life'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 
@@ -69,7 +69,7 @@ describe('a host row the page draws itself (a host that does not draw it in its 
     expect(unknown[0]?.delivery).toMatchObject({ state: 'unknown', retryable: false })
     expect(activeTurnWithInputs(null, null, unknown)?.items.map(item => item.id)).toEqual(['a'])
     const own: TranscriptTurn = { id: 'echo', seq: 1, initiator: 'agent', items: [{ kind: 'message', id: 'a', seq: 0, role: 'user', text: envelope('a') }] }
-    expect(activeTurnWithInputs(null, null, unknown, [own])).toBeNull()
+    expect(activeTurnWithInputs(null, null, withPageRows({ committed: [own], active: null }, unknown).waiting, [own])).toBeNull()
     const failed = hostRowPrompts({ ...view([row('b', 2)]), hold: 'start-failed', kind: 'failed' }, [])
     expect(failed[0]?.delivery).toMatchObject({ state: 'failed', retryable: true })
     const stillUnknown = hostRowPrompts({ ...view([row('a', 1, 'unknown')]), hold: 'start-failed', kind: 'failed' }, [])

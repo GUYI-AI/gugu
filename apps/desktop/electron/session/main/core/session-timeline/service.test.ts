@@ -54,6 +54,8 @@ const state = vi.hoisted(() => ({
   deliverText: vi.fn(),
   forkEnqueue: vi.fn<typeof forkStore.enqueue>(),
   createModels: vi.fn<typeof import('./create-session').createModels>(),
+  /** The session's v1 journal converted before its timeline folds it (`convert-journals.ts`); most sessions have none. */
+  convert: vi.fn(async (_sessionId: string): Promise<string> => 'skipped'),
   nativeUnread: [] as string[],
   deliverPermission: vi.fn(),
   prepareQuestion: vi.fn(),
@@ -104,6 +106,7 @@ vi.mock('../sessions/session-journal', () => ({
   onJournalWritten: () => () => undefined,
   onTurnHeld: () => () => undefined,
 }));
+vi.mock('./convert-journals', () => ({ convertJournalOnce: (sessionId: string) => state.convert(sessionId) }));
 vi.mock('../apps/app-bridge-relay', () => ({ requestAppInstallConsent: vi.fn(), closeAppInstallConsent: vi.fn() }));
 vi.mock('@renderer/features/apps/install-consent', () => ({ askInShell: vi.fn(), installConsentPrompt: vi.fn() }));
 vi.mock('../sessions/agent-question-store', () => ({
@@ -509,6 +512,7 @@ describe('session timeline service', () => {
     state.deliverText = vi.fn(async () => ({ accepted: 'started' as const }));
     state.forkEnqueue.mockReset().mockImplementation(forkStore.enqueue);
     state.createModels.mockReset();
+    state.convert.mockReset().mockResolvedValue('skipped');
     state.deliverPermission = vi.fn(async () => undefined);
     state.prepareQuestion = vi.fn();
     state.deliverQuestion = vi.fn();
@@ -585,6 +589,23 @@ describe('session timeline service', () => {
       timeline.dispose();
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  // @@@convert-before-fold: a session a build before v2 wrote (its v1 journal) is folded only once it is converted; a fold
+  // opened before would be switched away from under the page, which then showed nothing until the refold.
+  it('opens a session\'s timeline only once its v1 journal is converted', async () => {
+    state.rows = [row({ runtime: 'acp' })];
+    let converted!: () => void;
+    state.convert.mockImplementationOnce(() => new Promise((resolve) => { converted = () => resolve('converted'); }));
+    const factory = vi.fn(async () => makeTimeline().timeline);
+    service.setSessionTimelineFactory(factory);
+    const opened = service.snapshot({ conversationId: 'conv-1' });
+    await vi.waitFor(() => expect(state.convert).toHaveBeenCalledWith('conv-1'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(factory).not.toHaveBeenCalled();
+    converted();
+    await expect(opened).resolves.toMatchObject({ ok: true });
+    expect(factory).toHaveBeenCalledTimes(1);
   });
 
   it('#2007 keeps cold native preview subscriptions independent of full timeline watchers', async () => {

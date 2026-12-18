@@ -6,8 +6,10 @@
  *
  * That is a browser-wide switch, so it is as narrow as it can be made: only page targets are attached (service workers, shared
  * workers and cross-process iframes never are), and a page that no tab of Gugu's opened a window for (Gugu's own tabs, a page
- * nobody listens to) is let go the moment it is held, with no judgment. A window held for a tab gets Gugu's decision, and
- * whatever goes wrong, or when no decision comes in time, it is let go as Chrome made it and the reason is logged.
+ * nobody listens to) is let go the moment it is held, with no judgment. A window held for a tab is handed to that tab
+ * (`windowPaused`); if handing it over throws, it is let go as Chrome made it and the reason is logged. Nothing here lets a
+ * held window go when no decision comes: the page's code must call `WindowPauser.resume`, and no timer does it for it.
+ * No production code imports this module yet; only its test does.
  */
 
 type CdpEvent = { method?: string; params?: Record<string, unknown>; sessionId?: string };
@@ -29,7 +31,7 @@ export interface WindowOwner {
   windowPaused(popup: string, session: string): void;
 }
 
-/** How long a held window waits for Gugu's decision before it is let go as Chrome made it. */
+/** Meant as how long a held window waits for Gugu's decision before it is let go; nothing reads it yet (no timer exists). */
 export const WINDOW_DECISION_MS = 2_000;
 
 /** The target or session is already gone: not worth a log line, the window closed itself. */
