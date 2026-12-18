@@ -88,13 +88,19 @@ final class GuguIOSCloudBroker {
         guard let action = body["action"] as? String, ["catalog", "issue", "renew", "checkpoint", "revoke"].contains(action) else {
             completion(.failure(Self.failure("invalid_args", "Unknown model access operation"))); return
         }
-        offered("platform_models") { answer in
+        platformModels { answer in
             switch answer {
             case .failure(let error): completion(.failure(error))
-            case .success(false): completion(.failure(Self.failure("platform_models_unavailable", "This installation offers no official models")))
-            case .success(true):
+            case .success:
                 self.request(binding: binding, path: "functions/v1/model-access", method: "POST", schema: nil, query: [], body: body, prefer: nil, completion: completion)
             }
+        }
+    }
+
+    /// Succeeds only where capabilities() offers platform_models; the lease model asks this before it records an issue.
+    func platformModels(completion: @escaping (Result<Void, Error>) -> Void) {
+        offered("platform_models") { answer in
+            completion(answer.flatMap { $0 ? .success(()) : .failure(Self.failure("platform_models_unavailable", "This installation offers no official models")) })
         }
     }
 
