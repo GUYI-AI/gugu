@@ -25,9 +25,9 @@ const fullRunTests = ['session-db', 'supabase-contract']
 const dueTests = ['unit', 'unit-mac', ...fullRunTests, ...browserJobs]
 // `db` and `contract` follow `full` unless given: the classifier turns both on whenever full is.
 function gate(tests: string, overrides: Record<string, string> = {}, full = tests, mac = 'false', hosted = mac === 'true' ? 'false' : tests, browser = 'false',
-  switches: { db?: string, contract?: string } = {}) {
+  switches: { db?: string, contract?: string, iosNative?: string } = {}) {
   const outputs: Record<string, string> = { tests, full, browser, 'unit-mac': mac, 'unit-hosted': hosted,
-    db: switches.db ?? full, contract: switches.contract ?? full }
+    db: switches.db ?? full, contract: switches.contract ?? full, 'ios-native': switches.iosNative ?? 'false' }
   const step = ci.jobs.gate.steps[0].run.replace(/\$\{\{\s*needs\.([\w-]+)\.(result|outputs\.[\w-]+)\s*\}\}/g,
     (_: string, id: string, property: string) => property === 'result' ? (overrides[id] ?? 'success')
       : outputs[property.slice('outputs.'.length)])
@@ -48,6 +48,15 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@7b23963e61fc58ce7b7ce19b6308a1fc632e962b')
     expect(ci.jobs['unit-mac'].with).toEqual({ 'tests-required': '${{ needs.changes.outputs.unit-mac }}' })
     expect(ci.jobs['desktop-build-mac'].with['native-required']).toBe('${{ needs.changes.outputs.native }}')
+    expect(ci.jobs['ios-native'].if).toBeUndefined()
+    expect(ci.jobs['ios-native'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-ios.yml@a37bc2901e886e625fc0352bf6c3732eb2084c91')
+    expect(ci.jobs['ios-native'].with).toEqual({ 'ios-required': '${{ needs.changes.outputs.ios-native }}' })
+  })
+  it('requires the iOS native tests exactly when they are due', () => {
+    expect(gate('true', {}, 'true', 'false', 'true', 'false', { iosNative: 'true' })).toBe(0)
+    expect(gate('true', { 'ios-native': 'failure' }, 'true', 'false', 'true', 'false', { iosNative: 'true' })).not.toBe(0)
+    expect(gate('true', { 'ios-native': 'skipped' }, 'true', 'false', 'true', 'false', { iosNative: 'true' })).not.toBe(0)
+    expect(gate('true', { 'ios-native': 'skipped' })).toBe(0)
   })
   it('routes hosted unit work after classification and leaves full-run jobs job-gated', () => {
     const unit = ci.jobs.unit
