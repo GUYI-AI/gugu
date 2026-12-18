@@ -275,11 +275,11 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   // @@@6418 搜索:名字、主人、引擎、模型、设备,与行上看得见的字一致(看不见的字段不参与匹配)。
   // Each chat keeps its own search words and fold (its workspace node): switching chats, closing the panel, a remount or a
   // restart keeps them. A field back at its default is not kept.
-  const [kept, keep] = useWorkspace<MembersView | null>(['chats', chatId], 'members', null)
+  const [kept, keep] = useWorkspace<Partial<MembersView> | null>(['chats', chatId], 'members', null)
   const { query, myAgentsExpanded } = { ...MEMBERS_DEFAULT, ...kept }
   const setView = (patch: Partial<MembersView>) => {
     const next = Object.fromEntries(Object.entries({ ...kept, ...patch }).filter(([field, value]) => value !== MEMBERS_DEFAULT[field as keyof MembersView]))
-    keep(Object.keys(next).length ? next : null)
+    keep(Object.keys(next).length ? next as Partial<MembersView> : null)
   }
   const setQuery = (next: string) => setView({ query: next })
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)

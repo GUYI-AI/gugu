@@ -8,7 +8,7 @@ import { DocumentPreviewContent } from '../../../../apps/desktop/src/components/
 import { runWindowMenuCommand, type WindowMenuCommandTarget } from '../../../../apps/desktop/electron/window-menu-commands'
 import { bindAppPageZoom, createFileZoomView } from '../../../../apps/desktop/src/components/preview/file-content-zoom'
 import { ZoomMenuRow } from '../../../../apps/desktop/src/components/preview/ZoomMenuRow'
-import { readInterface } from '../../../../apps/desktop/src/lib/viewStateTable'
+import { readInterface } from '../../../../apps/desktop/src/lib/workspace/workspace'
 import { viewStateCache } from '../../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
 import { PREVIEW_RESTORED_MESSAGE_TYPE, PREVIEW_RESTORE_MESSAGE_TYPE, PREVIEW_SCROLL_MESSAGE_TYPE } from '../../../../apps/desktop/src/session/shared/preview/preview-link-script'
 

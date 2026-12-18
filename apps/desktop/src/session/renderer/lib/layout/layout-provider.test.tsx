@@ -24,7 +24,7 @@ const {
   SIDEBAR_MIN_WIDTH_PX,
 } = await import('./layout-provider');
 const { sidebarFolds } = await import('@renderer/features/sidebar/sidebar-folds');
-const { readInterface, writeInterface } = await import('@/lib/viewStateTable');
+const { readInterface, writeInterface } = await import('@/lib/workspace/workspace');
 const { viewStateCache } = await import('@renderer/lib/stores/view-state-cache');
 
 let layout: ReturnType<typeof useWorkspaceLayoutService>;

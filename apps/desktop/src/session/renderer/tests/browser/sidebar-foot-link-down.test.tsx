@@ -10,7 +10,7 @@ import { i18n } from '@/i18n';
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices';
 import { MeHost } from '@/components/me/MeMenu';
 import { link } from '@/lib/connection/link';
-import { writeInterface } from '@/lib/session/viewStateTable';
+import { writeInterface } from '@/lib/workspace/workspace';
 import { installShellSlots } from '@/lib/shellSlots';
 import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
 import { SIDEBAR_DEFAULT_WIDTH_PX, SIDEBAR_MIN_WIDTH_PX, WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
