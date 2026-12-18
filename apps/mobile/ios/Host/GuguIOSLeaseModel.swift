@@ -88,7 +88,8 @@ final class GuguIOSLeaseModel: GuguModelCompleting {
             switch result {
             case .failure(let error):
                 // Certainly no effect (not sent, not connected, or refused): no lease exists, so no row holds the next start.
-                if (error as? GuguHostFailure)?.noEffect == true { try? self.store.remove("leases", id: key) }
+                // During retirement the row stays: the retirement plan may already have captured it as a scope key.
+                if (error as? GuguHostFailure)?.noEffect == true, !self.externalRetirement { try? self.store.remove("leases", id: key) }
                 else { try? self.store.update("leases", id: key) { if $0["status"] as? String != "settled" { $0["status"] = $0["leaseId"] == nil ? "issue_uncertain" : "cleanup_required" } } }
                 self.failRequests(jobId: jobId, error: error)
             case .success(let grant):

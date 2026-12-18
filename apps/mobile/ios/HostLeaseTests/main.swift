@@ -56,7 +56,10 @@ private final class Fixture {
         if action == "issue" && self.loseIssue { done(nil, nil, URLError(.networkConnectionLost)); return }
         if action == "issue", let code = self.issueError { done(nil, nil, URLError(code)); return }
         if action == "issue", let status = self.issueStatus {
-            done(Data(#"{"code":"NOT_FOUND","message":"Requested function was not found"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil), nil); return
+            let refusal = status == 404 ? #"{"code":"NOT_FOUND","message":"Requested function was not found"}"# : #"{"message":"Internal server error"}"#
+            let finish = { done(Data(refusal.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil), nil) }
+            if self.holdAction == action { self.held = finish; self.entered.signal() } else { finish() }
+            return
         }
         let reply: [String: Any] = action == "issue" ? ["session_id": UUID().uuidString.lowercased(), "protocol": "openai-chat-completions", "relay_url": "https://model.invalid/prefix", "token": "synthetic-model-native-only", "model": "wire-model", "expires_at": ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))] : ["ok": true]
         let finish = { done(try! JSONSerialization.data(withJSONObject: reply), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil), nil) }
@@ -218,6 +221,20 @@ private final class Fixture {
                 cases.append("\(name)_issue_stays_issue_uncertain_and_holds_the_next_start")
             }
         }
+        // A refusal that arrives after retirement began keeps the row, which the retirement plan may already hold.
+        let retiring = try Fixture(root.appendingPathComponent("refused-during-retirement")); retiring.issueStatus = 404; retiring.holdAction = "issue"
+        let retiringModel = retiring.model(), retiringContext = retiring.context(), retiringDone = DispatchSemaphore(value: 0)
+        retiringModel.complete(id: "retiring-issue", context: retiringContext, body: body) { _ in retiringDone.signal() }
+        try require(retiring.entered.wait(timeout: .now() + 10) == .success, "Issue during retirement was not held")
+        let retiringQuiet: Result<Void, Error> = try awaitResult { retiringModel.quiesce(completion: $0) }
+        guard case .failure = retiringQuiet else { throw GuguHostFailure(code: "lease_test_failed", message: "In-flight issue was reported locally resolved") }
+        try require(retiringDone.wait(timeout: .now() + 10) == .success, "Quiescence did not cancel the pending model reply")
+        retiring.held?(); retiring.held = nil
+        // The refusal is handled on the model queue; a second quiescence after it succeeds once no issue is in flight.
+        let barrier: Result<Void, Error> = try awaitResult { retiringModel.quiesce(completion: $0) }; _ = try barrier.get()
+        try require((try retiring.store.record("leases", id: "issue:\(retiringContext.jobId)"))?["status"] as? String == "issue_uncertain",
+                    "A refusal during retirement removed or changed the row the retirement plan holds")
+        cases.append("refusal_during_retirement_keeps_the_issue_row_as_issue_uncertain")
         print(String(decoding: try JSONSerialization.data(withJSONObject: ["kind": "native_model_lease_lifecycle_APFS_with_synthetic_broker_and_model", "result": "pass", "cases": cases, "realModelCalls": 0, "realCloudHTTPCalls": 0, "iosAppRuns": 0], options: [.prettyPrinted, .sortedKeys]), as: UTF8.self))
     }
 }
