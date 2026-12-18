@@ -69,7 +69,7 @@ export class AccountProcessStoppedError extends Error {
   override readonly name = 'AccountProcessStoppedError'
 }
 
-export type RunningAccount = { accountId: string; pid: number; socket: string; startedMs: number }
+type RunningAccount = { accountId: string; pid: number; socket: string; startedMs: number }
 
 /** How a child ended: it exited, or it could not be started at all (no `exit` follows a spawn failure). */
 type Ended = { code: number | null; signal: NodeJS.Signals | null } | { spawnError: Error }

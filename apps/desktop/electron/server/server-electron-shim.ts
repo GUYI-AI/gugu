@@ -148,7 +148,7 @@ export const screen = Object.assign(new EventEmitter(), {
   getDisplayNearestPoint: () => ({ id: 0, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 }),
 })
 
-export const systemPreferences = Object.assign(new EventEmitter(), {
+const systemPreferences = Object.assign(new EventEmitter(), {
   getMediaAccessStatus: (_type: string): string => 'not-determined',
   askForMediaAccess: async (_type: string): Promise<boolean> => false,
   isTrustedAccessibilityClient: (_prompt: boolean): boolean => false,
