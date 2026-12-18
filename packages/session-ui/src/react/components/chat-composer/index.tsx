@@ -1128,7 +1128,7 @@ function renderComposerSendActions(props: ChatComposerProps, state: ComposerInte
   if (!showSubmitButton) return null;
   if (props.voice?.pending && !props.voice.recording) return (
     <Button variant="primary" size="base" icon className={cx(styles.sendButtonRound, styles.sendButtonInk)}
-      data-phone-send={state.phoneCapsule || undefined} aria-busy="true" disabled aria-label={translate('composer.sendMessage')}>
+      data-composer-action="send" data-phone-send={state.phoneCapsule || undefined} aria-busy="true" disabled aria-label={translate('composer.sendMessage')}>
       <LoadingIndicator size="inline" />
     </Button>
   );
