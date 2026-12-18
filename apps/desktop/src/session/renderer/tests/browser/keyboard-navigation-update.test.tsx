@@ -1,13 +1,14 @@
 import { afterEach, expect, it } from 'vitest';
 import { takeKeyboardUpdateNotice } from '@renderer/lib/components/keyboard-update-notice';
-import { readInterface, writeInterface } from '@/lib/viewStateTable';
+import { readViewState, writeViewState } from '@/lib/viewStateTable';
+const told = (who: string) => ({ conversation: '', panel: 'ui:keyboard-regions-update', account: who });
 
 const account = 'keyboard-update-test';
-afterEach(() => writeInterface('keyboard-regions-update', undefined, account));
+afterEach(() => writeViewState(told(account), { value: undefined }));
 
 it('waits for saved settings and informs a returning user only once', () => {
   expect(takeKeyboardUpdateNotice(account, account, false)).toBe(false);
-  expect(readInterface('keyboard-regions-update', account)).toBeUndefined();
+  expect(readViewState<{ value?: boolean }>(told(account)).value).toBeUndefined();
   expect(takeKeyboardUpdateNotice(account, account, true)).toBe(true);
   expect(takeKeyboardUpdateNotice(account, account, true)).toBe(false);
 });

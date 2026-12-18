@@ -1,8 +1,9 @@
-import { readInterface, takeLegacyInterface, writeInterface } from '../viewStateTable'
+import { takeLegacyInterface } from '../viewStateTable'
+import { readInterface, writeInterface } from '../workspace/workspace'
 
 /**
- * @@@pane-width - a resizable column's width is the person's, and it is that column's own: one setting of the device (lib/
- * viewStateTable), named by the column, in px (a share would change with the window). The column declares its width
+ * @@@pane-width - a resizable column's width is the person's, and it is that column's own: an interface setting of the workspace (lib/
+ * workspace), named by the column, in px (a share would change with the window). The column declares its width
  * before anyone drags (`initial`) and its bounds; a stored width is read back inside them. Columns never share a name, so
  * dragging one never moves another. Pages beside each other in a pane (tabs) keep theirs with the page instead
  * (`@@@side-width`, pane-layout-store).

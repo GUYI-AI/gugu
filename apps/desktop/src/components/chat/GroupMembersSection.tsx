@@ -40,6 +40,8 @@ interface GroupMembersSectionProps {
   chat: ChatItem
   /** Opened at the members' list or the announcement (the info tab's members button): no way back into the first page. */
   initialPage?: OpenablePage
+  /** Which open of the info tab this is: its walked pages are kept for it (useSettingsPages). */
+  opening?: number
   snapshot: GroupCollabSnapshot | null
   settingsState?: GroupChatSettingsState
   snapshotError?: MemberListPanelProps['error']
@@ -59,6 +61,7 @@ interface GroupMembersSectionProps {
 export function GroupMembersSection({
   chat,
   initialPage,
+  opening,
   snapshot,
   snapshotError,
   settingsState,
@@ -75,7 +78,7 @@ export function GroupMembersSection({
   const chatId = chat.id
   const { t } = useTranslation('messaging')
   const mobileShell = useMobileShell()
-  const { page, push, pop, canPop, attachScroll } = useSettingsPages(chatId, initialPage)
+  const { page, push, pop, canPop, attachScroll } = useSettingsPages(chatId, initialPage, opening)
 
   const ownSettings = useGroupChatSettings(settingsState ? null : chatId, groupRoleRevision(snapshot, currentUserId))
   const { settings, error: settingsError, retryRead, setError: setSettingsError, update, setAvatarUrl } = settingsState ?? ownSettings

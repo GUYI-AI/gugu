@@ -12,7 +12,7 @@
 |---|---|---|
 | 账号、服务端、别的机器 | ① 服务端状态 | **键值** → `replica`。**有序区间 / 流** → 各自的流引擎：消息 = IM 消息存储；会话流、终端输出 = 会话宿主流；消息预览 = 云端预览广播流。**协同文档** → CRDT（hocuspocus）。 |
 | 这台设备的主进程，没有推送竞争 | ② 本机偏好 | `appSettings` 键；渲染层通过 replica 的 device 作用域只读 |
-| 这个界面 | ③ 视图状态 | 视图状态表按账号、会话和面板保存草稿、滚动位置、标签和展开状态。目标是同一项视图状态只用这一张表。编辑器中的文档是草稿的实时内容。 |
+| 这个界面 | ③ 视图状态 | 两样，各一条路：**布局**（什么摆在哪：导航、侧栏、分屏、窗口、页签、侧栏子页、阅读位置、折叠、窗格宽度、模块看哪台机器）只进工作区文档（[workspace.ts](../../apps/desktop/src/lib/workspace/workspace.ts)，每个账号在这台设备上一份，不按大小淘汰，东西没了才删）；**未完成的输入和最近记录**（草稿、最近工具、最近搜索、隐藏的行）进视图状态表，按账号、会话和面板记，有上限。编辑器中的文档是草稿的实时内容。 |
 | 这次交互 | ④ 瞬时状态 | 只一个组件用：`useState`。跨组件用（弹窗栈、提示、上传进度、导航、命令注册、各个 Bridge）：模块级 `createSelectStore` |
 
 **当前实现与目标的差异**
@@ -124,7 +124,7 @@
 | 助理面板缓存、助理工作记录、`myAssistant`、`cloudComputerStore`、App 市场的 kept-shelf 和 `installedExtensionsStore` | 信号 / 宿主 | 并进 replica，kept-shelf 改成持久化条目（PR 3） |
 | `forwardedSourceCache`、`sharedPackages`、`remote-forward-cache`、`running-sessions` | 按所属域 | 随所属的域并进。前三个在 PR 3 并进；`running-sessions` 是会话宿主流（会话域），留到 PR 5 |
 | 附件字节、二维码、缩略图 | — | 保留：内容不可变，是内容缓存，不是副本 |
-| 草稿存储、`chatWindowCache.view`、localStorage 里的视图偏好 | — | 属于 ③：视图状态表已建（[viewStateTable.ts](../../apps/desktop/src/lib/session/viewStateTable.ts)，存储层 [view-state-cache.ts](../../apps/desktop/src/session/renderer/lib/stores/view-state-cache.ts)：桌面经 `rpc.viewState.save` 写进主进程的库，网页和手机用 localStorage）。草稿（`store/chatDraftStorage.ts`）、窗格宽度（`lib/platform/paneWidth.ts`）已迁入 |
+| 草稿存储、`chatWindowCache.view`、localStorage 里的视图偏好 | — | 属于 ③：视图状态表已建（[viewStateTable.ts](../../apps/desktop/src/lib/session/viewStateTable.ts)，存储层 [view-state-cache.ts](../../apps/desktop/src/session/renderer/lib/stores/view-state-cache.ts)：桌面经 `rpc.viewState.save` 写进主进程的库，网页和手机用 localStorage）。草稿（`store/chatDraftStorage.ts`）已迁入；窗格宽度（`lib/platform/paneWidth.ts`）等布局在工作区文档里（`lib/workspace`） |
 | 现存的 localStorage 设备偏好（例如语言、主题） | — | 属于 ②。桌面：迁进 `appSettings` 的键，迁完删掉 localStorage 那份，首帧值由 preload 同步交出（PR 3）。web 和手机没有主进程，localStorage 就是它们的设备存储（§5），照旧放在那里；两种后端在 `lib/devicePreferences.ts` 后面，每个壳只用一种 |
 
 ## 4. 名字

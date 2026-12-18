@@ -205,6 +205,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
         )}
         <div className="min-h-0 flex-1 px-1">
           <ChangesListOrTree
+            foldKey="unstaged"
             viewMode={viewMode}
             changes={changes}
             rootPath={workspace.path}

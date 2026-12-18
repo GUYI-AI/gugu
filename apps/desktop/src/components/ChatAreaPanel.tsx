@@ -407,6 +407,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       visible={surfaceVisible && tabs.infoShown}
       key={infoTabOf(activeChatId)?.info.at}
       initialPage={infoTabOf(activeChatId)?.info.page}
+      opening={infoTabOf(activeChatId)?.info.at}
       activeChat={activeChat}
       messages={messages}
       onClose={() => closeInfoTab(activeChatId)}

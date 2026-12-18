@@ -14,7 +14,7 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import '@/styles/tokens.css';
 import '@/components/sessionpage/EmdashSessionFrame.css';
 import '@renderer/index.css';
-import { writeInterface } from '@/lib/viewStateTable';
+import { writeInterface } from '@/lib/workspace/workspace';
 // Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
 // only through remote-hosts-store, so load it here as before.
 import '@renderer/lib/stores/app-state';
