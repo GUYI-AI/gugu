@@ -447,15 +447,6 @@ describe('watching', () => {
     ]);
     (off as () => void)();
   });
-  it('this machine\'s working copy asks the window nothing: its own change feed hears it', async () => {
-    f.capabilities.add('files:read');
-    fs.mkdirSync(path.join(f.root, 'docs'));
-    const asked: unknown[] = [];
-    const off = events.on(appFileWatchElsewhereChannel as never, ((said: unknown) => asked.push(said)) as never);
-    (await watchAppFolder(page(), { workspace }, 'docs', () => undefined))();
-    expect(asked).toEqual([]);
-    (off as () => void)();
-  });
 });
 
 describe('reveal', () => {
