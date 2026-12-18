@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
+import { useCapability } from '../../lib/installationCapabilities'
 import { clearPersonalReferral, pendingPersonalReferral, REFERRAL_LINK_EVENT } from '@/lib/referralPending'
 import { useAuth } from '../../store/auth'
 import { Sheet } from '../ui/Sheet'
@@ -11,16 +11,17 @@ export function ReferralLinkPrompt() {
   const userId = user?.id
   const { t } = useTranslation('main')
   const [owner, setOwner] = useState<string | null>(null)
+  const billing = useCapability('billing')
   useEffect(() => {
     const check = () => {
-      if (!userId || !officialServicesEnabled()) return
+      if (!userId || !billing) return
       try { if (pendingPersonalReferral(userId)) setOwner(userId) }
       catch { setOwner(userId) }
     }
     check()
     window.addEventListener(REFERRAL_LINK_EVENT, check)
     return () => window.removeEventListener(REFERRAL_LINK_EVENT, check)
-  }, [userId])
+  }, [userId, billing])
   if (!user || owner !== user.id) return null
   const close = () => {
     try { clearPersonalReferral(user.id) } catch { /* User can still close the prompt. */ }

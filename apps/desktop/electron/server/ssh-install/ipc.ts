@@ -2,7 +2,7 @@
  * #6264「从桌面用 SSH 一步装好」:主进程这一侧的接线(设置 → 设备 → 添加一台机器)。
  *
  * 真正的 ssh 用本机系统自带的 `ssh` 程序(见 logic.ts 开头);密码 / 口令 / 新主机指纹经 askpass 回到界面问人。
- * 登录凭证以桌面此刻登着的身份向云端 server-login/grant 要(见 nmhjklnm/gugu-supabase 的 supabase/functions/server-login),
+ * 登录凭证以桌面此刻登着的身份向云端 server-login/grant 要(见 GUYI-AI/gugu-supabase 的 supabase/functions/server-login),
  * 只在内存里过一手就经 SSH 标准输入递走,❌ 写日志、❌ 发给渲染层。
  */
 import { spawn } from '@gugu/core/local/childProcess'

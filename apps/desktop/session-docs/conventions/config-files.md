@@ -1,27 +1,19 @@
-# Config Files And Repo Rules
+# Configuration files
 
-## Key Files
+All paths start at the repository root.
 
-Repo root:
+| Setting | File |
+| --- | --- |
+| Runtime version and package manager | `.node-version` and the `packageManager` field of `package.json` |
+| Scripts and workspace layout | `package.json` and `pnpm-workspace.yaml` |
+| Desktop package dependencies | `apps/desktop/package.json` |
+| Build entries and bundling | `scripts/build/product-build-entries.mts` and `vite.config.mts` |
+| Test projects, TypeScript and lint | `vitest.config.ts`, `tsconfig.json` and `.eslintrc.cjs` |
+| Database migrations | `apps/desktop/electron/session/drizzle.config.ts` |
+| CI jobs | `.github/workflows/` |
 
-- `package.json` (aggregate workspace scripts)
-- `pnpm-workspace.yaml`
-- `.nvmrc`
-- lint 走仓库根:`.eslintrc.cjs`(#2802 起,原来的 oxlint/oxfmt 已删;仓库不配格式化工具)
-- `.github/workflows/`
+For settings shared in a user's repository, see [worktrees](../workflows/worktrees.md).
 
-In `apps/desktop/`:
-
-- `package.json` (app scripts and version)
-- `vite.config.mts`(仓库根,唯一一份;主进程/preload/渲染层都在这一次构建里)
-- `vitest.config.ts`
-- `tsconfig.json`
-- `drizzle.config.ts`
-- `flake.nix`
-
-Per-project (user repos): `.gugu.json`
-
-## Repo Rules
-
-- avoid editing `dist/`, `release/`, and `build/` unless the task is explicitly about packaging or signing
-- update the narrowest relevant page in `agents/` instead of growing `AGENTS.md`
+Keep edits out of generated `dist/`, `release/` and `build/` directories unless
+working on packaging or signing. Document session changes on the relevant
+page in [this guide](../README.md).

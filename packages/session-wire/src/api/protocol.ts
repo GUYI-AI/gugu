@@ -1,3 +1,4 @@
+import { isObjectLike as isRecord } from '../util/is-object-like';
 import { toSerializedError, type Serializable, type SerializedError, type Unsubscribe } from '@gugu/session-shared';
 import type { LiveUpdate } from '../live/protocol';
 
@@ -216,10 +217,6 @@ function errorType(value: unknown): string {
   if (value instanceof Error && value.name) return value.name;
   if (isRecord(value) && typeof value.name === 'string' && value.name) return value.name;
   return typeof value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
 
 function toSerializable(value: unknown, seen: Set<unknown>): Serializable | undefined {

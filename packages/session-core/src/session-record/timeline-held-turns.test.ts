@@ -1,7 +1,8 @@
 import { afterEach, expect, it } from 'vitest';
 
 import type { TranscriptTurn } from '../acp/models/turns/turn';
-import type { RecordEntry, SessionRecordSource, SessionTimeline, TimelineSegment, TimelineTurnStore } from './index';
+import type { RecordEntry, SessionRecordSource, SessionTimeline } from './index';
+import { memoryTurnStore } from './test-support';
 import { createSessionTimeline, emptyRecordSource } from './index';
 import { SessionRecordNotFoundError } from './sources/shared';
 
@@ -13,17 +14,7 @@ import { SessionRecordNotFoundError } from './sources/shared';
 const disposers: Array<() => void> = [];
 afterEach(() => { while (disposers.length > 0) disposers.pop()?.(); });
 
-function memoryStore(): TimelineTurnStore {
-  const segments = new Map<string, string>();
-  return {
-    async write(generation, segment, data) { segments.set(`${generation}/${segment}`, JSON.stringify(data)); },
-    async read(generation, segment) {
-      const data = segments.get(`${generation}/${segment}`);
-      if (data === undefined) throw new Error(`no segment ${generation}/${segment}`);
-      return JSON.parse(data) as TimelineSegment;
-    },
-  };
-}
+const memoryStore = memoryTurnStore;
 
 /** Gugu's journal, fed by the test as the host appends to it. */
 function fedJournal(): SessionRecordSource & { append(turn: TranscriptTurn): void } {

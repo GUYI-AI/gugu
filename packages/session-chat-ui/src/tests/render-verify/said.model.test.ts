@@ -5,9 +5,10 @@
  * Truth is what the page is given: the record read so far, read by the product timeline (createSessionTimeline), and
  * the host's queue (`LifeView`). The host lists a row while it is queued or dispatching and drops it once the agent took
  * it (session-pending.ts `unaccepted`); fast-check picks how the host's steps interleave with the record's reads. Each
- * update goes through the host's projection (`projectSessionPendingDeliveries`, fed its own last result) and the page's
+ * update goes through the host's projection (its inserts, `InsertPlaces` from `lifeInserts`, drawn by the timeline as the
+ * host's does, #5882: the page keeps no copy of a host row) and the page's
  * (the runtime's running turn split off as the host does, `splitActiveTurn(turns, activeTurnId)`, then
- * `projectPendingMessages` with one cache across updates, `withContinuedActiveTurn`, `activeTurnWithInputs`), as
+ * `withHeldDeliveries` with one cache across updates, `withContinuedActiveTurn`, `activeTurnWithInputs`), as
  * ChatRoot does; a page opened on the same truth is drawn beside it for layer 3. The runtime moves to its next turn on
  * its own clock, so the record can open a turn the runtime has not reached.
  *
@@ -25,13 +26,13 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { TranscriptTurn } from '@session-chat/model';
-import { activeTurnWithInputs, projectPendingMessages, type PendingMessageProjectionCache, type PendingPrompt } from '@session-chat/state/pending-prompt';
+import { activeTurnWithInputs, withHeldDeliveries, type HeldDeliveryCache, type PendingPrompt } from '@session-chat/state/pending-prompt';
 import { withContinuedActiveTurn } from '@session-chat/state/conversation-segments';
 import { createSessionTimeline } from '../../../../session-core/src/session-record/timeline';
 import { splitActiveTurn } from '../../../../session-core/src/session-record/runtime-turn';
 import { decodeRecord, FIXTURES, handFedSource, isReset, RECORDS, runSettings, timelineOptions, type DecodedRecord } from '../../../../session-core/tooling/render-verify/record-ops';
-import { projectSessionPendingDeliveries } from '../../../../../apps/desktop/src/lib/agents/pendingSessionDeliveries';
-import type { LifeView } from '../../../../../apps/desktop/src/session/shared/core/sessions/session-life';
+import { InsertPlaces } from '../../../../session-core/src/session-record/inserts';
+import { lifeInserts, type LifeView } from '../../../../../apps/desktop/src/session/shared/core/sessions/session-life';
 import { alphaFromTurns, type Element } from './model/alpha';
 import { claudeEvidence, type SaidFact } from './model/evidence';
 import { EDGES, REWIND, arrivalOrder, equivalence, judge, moves, placeKept, queueOrder, recordOrder, shows, type HostRow, type Move, type Truth, type Violation } from './model/said-model';
@@ -43,9 +44,9 @@ import { EDGES, REWIND, arrivalOrder, equivalence, judge, moves, placeKept, queu
  *   final answer open a turn the runtime has not reached, and it is drawn above the turn still running. A fix is in
  *   progress; this goes back to the gate when it lands.
  * - arrival-order: holds F5 too (its turn is drawn above one that arrived first); gated with record-order once the fix lands.
- * - taken-only-live, edge-place, queue-order: candidates not reproduced yet.
+ * - edge-place, queue-order: candidates not reproduced yet.
  */
-const REPORT = (process.env.RV_REPORT ?? 'record-order,arrival-order,queue-order,taken-only-live,edge-place').split(',').filter(Boolean);
+const REPORT = (process.env.RV_REPORT ?? 'record-order,arrival-order,queue-order,edge-place').split(',').filter(Boolean);
 const reported = (rule: string) => REPORT.some((r) => rule === r || rule.startsWith(`${r} `));
 
 type Row = 'none' | 'queued' | 'dispatching' | 'gone';
@@ -91,9 +92,9 @@ const hostView = (sent: readonly Sent[], rows: readonly Row[]): LifeView => {
 };
 
 /** `activeTurnId`: the turn the runtime says is running, as the session page's host passes it (null: none). */
-function draw(turns: readonly TranscriptTurn[], incoming: readonly PendingPrompt[], cache: PendingMessageProjectionCache, activeTurnId: string | null): Element[] {
+function draw(turns: readonly TranscriptTurn[], incoming: readonly PendingPrompt[], cache: HeldDeliveryCache, activeTurnId: string | null): Element[] {
   const { settled, active } = splitActiveTurn(turns as TranscriptTurn[], activeTurnId);
-  const projected = withContinuedActiveTurn(projectPendingMessages(settled, active, incoming, cache));
+  const projected = withContinuedActiveTurn({ ...withHeldDeliveries(settled, active, undefined, cache), waiting: incoming });
   const tail = activeTurnWithInputs(projected.active, null, projected.waiting, settled);
   return alphaFromTurns([...projected.committed, ...(tail ? [tail] : [])]);
 }
@@ -113,7 +114,8 @@ type Real = {
   name: string; record: DecodedRecord; facts: Placed[]; sent: Sent[];
   push: (ops: DecodedRecord['ops']) => void;
   timeline: Awaited<ReturnType<typeof createSessionTimeline>>;
-  previous: PendingPrompt[]; cache: PendingMessageProjectionCache; shown: Element[];
+  /** Where the host placed each message it held (`session-inserts.ts`), and the turns it was told ended. */
+  places: InsertPlaces; ended: Set<string>; cache: HeldDeliveryCache; shown: Element[];
   /** The record's turns in order, read whole: the runtime names its running turn by the record's id for it. */
   turnIds: string[];
   /** Per turn: opened by input the agent took in by itself (deliveries after its final answer), not by a prompt sent. */
@@ -125,19 +127,26 @@ type Real = {
 const kept = (ops: DecodedRecord['ops'], from: number, skip: ReadonlySet<number>) => ops.filter((_, k) => !skip.has(from + k));
 
 async function update(m: Model, r: Real): Promise<void> {
-  const turns = (await r.timeline.getSnapshot({ limit: 500 })).turns as unknown as TranscriptTurn[];
   const view = hostView(r.sent, m.rows);
-  r.previous = projectSessionPendingDeliveries(r.previous, view, turns);
+  const read = (await r.timeline.getSnapshot({ limit: 500 })).turns as unknown as TranscriptTurn[];
   // The runtime started every turn a prompt it sent opened: it is at most one behind, and only when the newest turn was
   // opened by input the agent took in by itself.
-  const newest = turns.length - 1;
+  const newest = read.length - 1;
   m.runtime = Math.max(m.runtime, newest - (r.takenIn[newest] ? 1 : 0));
   const activeTurnId = r.turnIds[m.runtime] ?? null;
-  const live = draw(turns, r.previous, r.cache, activeTurnId);
+  // The host: told each turn that ended, then every message it holds against the turn running now.
+  for (const one of read) if (one.id !== activeTurnId && one.outcome && !r.ended.has(one.id)) { r.ended.add(one.id); r.places.ended(one); }
+  // This timeline is fed no runtime turn (it reads the record alone): a message is placed in none, it stands on its own
+  // until the turn that took it ends with it.
+  r.places.hold(lifeInserts(view), null);
+  r.timeline.syncInserts(r.places.list());
+  const turns = (await r.timeline.getSnapshot({ limit: 500 })).turns as unknown as TranscriptTurn[];
+  const live = draw(turns, [], r.cache, activeTurnId);
   const opened = await createSessionTimeline(handFedSource(r.record.locator, kept(r.record.ops.slice(0, m.read), 0, r.skip)).source, timelineOptions('claude'));
+  opened.syncInserts(r.places.list());
   const openedTurns = (await opened.getSnapshot({ limit: 500 })).turns as unknown as TranscriptTurn[];
   opened.dispose();
-  const cold = draw(openedTurns, projectSessionPendingDeliveries([], view, openedTurns), new WeakMap(), activeTurnId);
+  const cold = draw(openedTurns, [], new WeakMap(), activeTurnId);
   const host = new Map<string, HostRow>(r.sent.flatMap((s, i) => m.rows[i] === 'none' ? [] : [[s.fact.id, m.rows[i] as HostRow]]));
   const truth: Truth = { record: r.facts.filter((f) => f.from < m.read).map((f) => ({ ...f, rewound: m.read > f.droppedAt, partial: f.at >= m.read })), host };
   const where = `${r.name}: host ${m.rows.join('/') || '-'}, record ${m.read}/${r.record.ops.length}, runtime turn ${m.runtime}`;
@@ -148,9 +157,8 @@ async function update(m: Model, r: Real): Promise<void> {
     return r.sent.find((s) => e.id.split(',').includes(s.fact.id))?.sentAt;
   };
   const found: Violation[] = [...judge(live, truth), ...recordOrder(live, truth), ...queueOrder(live, truth), ...arrivalOrder(live, arrival),
-    // A taken element's only evidence is the host's past row, which a page opened now never had: reported apart.
-    ...equivalence(live.filter((e) => e.state !== 'taken'), cold)];
-  for (const e of live) if (e.state === 'taken') found.push({ layer: 3, rule: 'taken-only-live', detail: `${e.id} shown live as taken, absent from a page opened now` });
+    // A taken element's only evidence is the host's insert, which a page opened now is given too (#5882).
+    ...equivalence(live, cold)];
   for (const { id, move, was } of moves(r.shown, live)) {
     const rewound = !!was && truth.record.some((f) => f.rewound && shows(was, f));
     const seen = walked.get(move) ?? { count: 0, example: where };
@@ -267,7 +275,7 @@ async function openScenario(name: string, record: DecodedRecord, facts: Placed[]
   const timeline = await createSessionTimeline(fed.source, timelineOptions('claude'));
   // The lost delivery's fact is not in this run's record: the truth never holds it.
   const said = lost < 0 ? facts : facts.filter((f) => f !== sent[lost]!.fact);
-  const real: Real = { name, record, facts: said, sent, push: fed.push, timeline, previous: [], cache: new WeakMap(), shown: [], ...shape };
+  const real: Real = { name, record, facts: said, sent, push: fed.push, timeline, places: new InsertPlaces(), ended: new Set(), cache: new WeakMap(), shown: [], ...shape };
   const model: Model = { read: 0, rows: sent.map(() => 'none'), runtime: 0, lost };
   return { model, real };
 }

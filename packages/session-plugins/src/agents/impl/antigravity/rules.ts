@@ -1,3 +1,4 @@
+import { joinRemotePath as join } from './join-remote-path';
 import type { AcpCommandDiscoveryContext } from '@gugu/session-core/agents/plugins';
 
 /**
@@ -84,8 +85,4 @@ async function mdFiles(ctx: AcpCommandDiscoveryContext, dir: string): Promise<st
     .filter((name) => name.toLowerCase().endsWith('.md'))
     .sort()
     .map((name) => join(dir, name));
-}
-
-function join(...parts: string[]): string {
-  return parts.join('/').replace(/\/{2,}/g, '/');
 }

@@ -3,19 +3,16 @@ import { useBackLayer } from '../ui/sheetStack'
 import type { PhoneTrayMotion } from './use-phone-tray'
 import './phoneComposerPanel.css'
 
-/** The attachment tray's one action row and the rule over it (phoneAttach.css). */
-const ATTACH_BAR_HEIGHT = 'calc(41px + env(safe-area-inset-bottom, 0px))'
-
-/** The tray fills the measured keyboard slot, or only the action row when there are no photos. */
+/** Expressions fill the measured keyboard slot below the controls. */
 export function PhoneComposerPanel({ id, onClose, height, occupied, motion, onFallen, children }: {
-  id: string; onClose: () => void; height: number | 'attach-bar'; occupied: number; motion?: PhoneTrayMotion; onFallen?: () => void; children: ReactNode
+  id: string; onClose: () => void; height: number; occupied: number; motion?: PhoneTrayMotion; onFallen?: () => void; children: ReactNode
 }) {
   const falls = motion === 'falls'
   useBackLayer(onClose, !falls, 'back')
   const panel = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const style = panel.current?.style
-    style?.setProperty('--gg-phone-picker-height', height === 'attach-bar' ? ATTACH_BAR_HEIGHT : `${height}px`)
+    style?.setProperty('--gg-phone-picker-height', `${height}px`)
     style?.setProperty('--gg-phone-picker-occupied', `${occupied}px`)
   }, [height, occupied])
   useLayoutEffect(() => {

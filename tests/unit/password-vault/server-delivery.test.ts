@@ -11,7 +11,9 @@ import type { PasswordItem } from '../../../packages/core/src/shared/passwordBet
 
 // The request opens as an Ask of the Agent's session on this server (beta-messages.ts).
 let opened: string[] = []
-vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: async (view: unknown) => { opened.push(JSON.stringify(view)) } }))
+const refusals: (() => unknown)[] = []
+vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: async (view: unknown, reject: () => unknown) => {
+  opened.push(JSON.stringify(view)); refusals.push(reject) } }))
 const agentId = '11111111-1111-4111-8111-111111111111', owner = '99999999-9999-4999-8999-999999999999'
 const caller: RemoteCaller = { deviceId: '77777777-7777-4777-8777-777777777777', sessionId: '66666666-6666-4666-8666-666666666661', agentId, agentName: '研究助理', sessionTitle: '登录' }
 const item: PasswordItem = { reference: { id: '22222222-2222-4222-8222-222222222222', version: 1, epoch: 'e' }, origin: 'https://site.example', name: '',
@@ -97,6 +99,17 @@ const selection = { form: '#login', account: '#user', password: '#pass', submitt
     answer = 'approved'
     await vi.advanceTimersByTimeAsync(3_100)
     expect(delivered).toEqual(['33333333-3333-4333-8333-333333333333:approved'])
+  })
+
+  it('「拒绝」 where the server asked turns down that request on the desktop, as its caller', async () => {
+    home = await mkdtemp(path.join(tmpdir(), 'server-home-'))
+    const ops: RemoteOp[] = []
+    const { agent, context } = server(op => { ops.push(op); return op.op === 'request'
+      ? { requestId: '33333333-3333-4333-8333-333333333334', status: 'pending', view: { kind: 'login', requestId: '33333333-3333-4333-8333-333333333334' } }
+      : op.op === 'reject' ? {} : { status: 'pending' } })
+    await agent.request(context, new AbortController().signal, { credentialId: item.reference.id, url: 'https://site.example/login', ...fill })
+    await refusals.at(-1)!()
+    expect(ops.at(-1)).toMatchObject({ op: 'reject', requestId: '33333333-3333-4333-8333-333333333334', caller: { sessionId: caller.sessionId, agentId } })
   })
 
   it('start opens what the desktop sealed to this server, logs in privately, and returns only the status', async () => {

@@ -5,6 +5,7 @@ import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import type { PostgrestSingleResponse } from '@supabase/supabase-js';
 import { coreLogger } from '@gugu/core/log';
 import { listMyMounts, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts';
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices';
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels';
 import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, type FileHandle, type ResolvedFile } from '@gugu/core/shared/fileResolver';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
@@ -135,8 +136,6 @@ export interface FilesPlatform {
   identities(token: string, ids: readonly string[]): Promise<readonly AppIdentity[]>;
   /** A chat's members' faces by id, as `getContext().chat.members[].avatar` carries them (`lib/memberFaces.ts`). */
   faces(people: readonly { id: string; avatar: string | null }[]): Promise<Record<string, string>>;
-  /** The file service over HTTP (`<supabase>/files`, or the local stack's): a document's text is read from it, as it is now. */
-  filesUrl(): string;
   /** The host's log, for what went wrong without failing the call (bytes a refused replacement left in the bucket). */
   warn(message: string, data?: Record<string, unknown>): void;
 }
@@ -964,9 +963,10 @@ async function appFileEntry(runtime: AppFileRuntime, token: string, row: ItemRow
   return (await entriesOf(token, [row], platform, actor))[0]!;
 }
 
-function prepareAppFileOpening(runtime: AppFileRuntime, row: ItemRow, actor: string, asAgent: string | null = null): { opening?: PreparedChatFile } {
+async function prepareAppFileOpening(runtime: AppFileRuntime, row: ItemRow, actor: string, asAgent: string | null = null): Promise<{ opening?: PreparedChatFile }> {
   const { platform } = runtime;
-  if (row.kind !== 'document') return {};
+  // Where no document service runs, no document opens live (@@@collab-files-gate): nothing to prepare, nothing to connect.
+  if (row.kind !== 'document' || !await capabilityOffered('collab_files')) return {};
   // The file is authorized. Its existing shared connection can open while its page starts.
   platform.sync.ensureFor(asAgent);
   return { opening: { entry: entryOf(row), epoch: row.epoch, actor, expiresAt: Date.now() + 5_000 } };
@@ -1052,6 +1052,13 @@ async function openLiveAppFile(
   token: string, actor: string, entry: AppFileEntry, self: AppFileOpened['self'], { access, needs }: Pick<Grant, 'access' | 'needs'>,
 ): Promise<AppFileOpened> {
   if (typeof epoch !== 'number') throw new AppFileError('failed', `${entry.name}: the server did not say which epoch of the file is open`);
+  // @@@collab-files-gate - A document opens live only on an installation that runs the document service (the official
+  // one names `collab_files`). Elsewhere it is refused here, before any grant: an editor with no service would show an
+  // empty replica as if the document were empty. `unavailable` with `detail.reason` `no-live-documents`: this
+  // installation answers the same every time, so it is not to be retried.
+  if (!await capabilityOffered('collab_files')) {
+    throw new AppFileError('unavailable', `${entry.name}: live documents need the document service, which this installation does not run`, { reason: 'no-live-documents' });
+  }
   const docName = `${entry.id}@${epoch}`;
   const page = platform.sync.pageFor(surface.pageId, surface.extensionId);
   const details = async () => (await entryDetails(token, [entry], platform.identities, actor))[0]!;
@@ -1261,7 +1268,7 @@ async function readAppGroupFile(runtime: AppFileRuntime, chatId: string | undefi
   const row = await resolveAppGroupFile(platform, token, userId, chatId, itemId);
   return { chatId: row.chat_id, itemId: row.id, name: row.filename, typedName: typedFileName({ name: row.filename, contentType: row.content_type }),
     file: { document: row.kind === 'document', contentType: row.content_type, size: row.size_bytes ?? 0, readOnly: row.read_only },
-    ...prepareAppFileOpening(runtime, row, userId) };
+    ...await prepareAppFileOpening(runtime, row, userId) };
 }
 
 async function resolveAppGroupFile(platform: FilesPlatform, token: string, userId: string, chatId: string | undefined, itemId: string): Promise<ItemRow> {
@@ -1643,9 +1650,9 @@ function validateAppFileUploads(files: readonly AppFileUpload[]): void {
 
 /**
  * What saving a file of the workspace takes, gated like opening it read-only: a signed URL
- * for stored bytes, or a document's text as it is now, from the file service (JSON indented) —
- * the read an agent's download makes too (MCP `workspaceDocumentCopy`); `inline_text` is only its
- * last save (B7). Where it goes is the platform's to ask.
+ * for stored bytes, or a document's text as it is now, through the attachments function (`readDocumentText`) —
+ * the read an agent's `download_file` makes too (`file-download`); the row's `inline_text` is its text only where
+ * the installation runs no document service, which the function decides (B7). Where it goes is the platform's to ask.
  */
 /**
  * Where a chat document is (its chat, its path from the top of the folder), read as the signed-in person: the host's
@@ -1694,7 +1701,7 @@ async function readBesideAppDocument(runtime: AppFileRuntime, chatId: string, pa
   if (rows.length > 1) throw new AppFileError('ambiguous', `More than one file is at ${path}`);
   const row = rows[0]!;
   if (row.kind !== 'file') {
-    const text = await readDocumentText({ filesUrl: platform.filesUrl, fetch }, token, row.id, null);
+    const text = await readDocumentText(token, row.id, null);
     return { kind: 'text', text, contentType: row.content_type };
   }
   const file = await platform.resolveFile?.({ id: row.id }, null, {});
@@ -1755,13 +1762,13 @@ function appPathReadRefused(): AppFileError {
 async function readLiveAppPath(
   platform: FilesPlatform, token: string, row: ItemRow, render: ReturnType<typeof appPathTextResult>,
 ): Promise<PathText> {
-  // A live document: its text as the file service has it now, as a download's and an agent's read are.
+  // A live document: its text as it is now, through the attachments function, as a download's and an agent's read are.
   try {
-    const text = await readDocumentText({ filesUrl: platform.filesUrl, fetch }, token, row.id, null);
+    const text = await readDocumentText(token, row.id, null);
     return render.ready({ text }, new TextEncoder().encode(text).byteLength);
   } catch (error) {
     if (error instanceof ChatFolderReadError && error.status === 404) return { state: 'missing' };
-    // The file service refusing this account is a refusal, never a read to try again.
+    // The function refusing this account is a refusal, never a read to try again.
     if (error instanceof ChatFolderReadError && (error.status === 401 || error.status === 403)) throw appPathReadRefused();
     return { state: 'unavailable' };
   }
@@ -1818,9 +1825,9 @@ async function appFileDownloadSource(runtime: AppFileRuntime, surface: FileSurfa
   const name = savedFileName({ name: row.filename, contentType: row.content_type });
   if (row.kind === 'file') return { name, kind: 'file', file: await resolveAppFileHandle(runtime, surface, { id: row.id }) };
   try {
-    return { name, kind: 'text', text: await readDocumentText({ filesUrl: platform.filesUrl, fetch }, token, row.id, surface.asAgent) };
+    return { name, kind: 'text', text: await readDocumentText(token, row.id, surface.asAgent ?? null) };
   } catch (error) {
-    throw new AppFileError(error instanceof ChatFolderReadError && error.status === 404 ? 'not-found' : 'failed', `${row.filename} could not be read from the file service: ${error instanceof Error ? error.message : String(error)}`);
+    throw new AppFileError(error instanceof ChatFolderReadError && error.status === 404 ? 'not-found' : 'failed', `${row.filename} could not be read: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -1874,11 +1881,11 @@ async function appFileOpenTarget(runtime: AppFileRuntime, surface: FileSurface, 
   // The later open needs this same sync identity. Read it with the authorization, before the guest starts.
   const [target] = await Promise.all([
     // Stamp the authorization when it arrives; a slow identity lookup must not extend its lifetime.
-    readableAppFile(runtime, surface, { token, userId }, args.ref, 'opening').then((row) => ({
+    readableAppFile(runtime, surface, { token, userId }, args.ref, 'opening').then(async (row) => ({
       chatId: row.chat_id, itemId: row.id, name: row.filename,
       typedName: typedFileName({ name: row.filename, contentType: row.content_type }),
       file: { document: row.kind === 'document', contentType: row.content_type, size: row.size_bytes ?? 0, readOnly: row.read_only },
-      ...prepareAppFileOpening(runtime, row, surface.asAgent ?? userId, surface.asAgent ?? null),
+      ...await prepareAppFileOpening(runtime, row, surface.asAgent ?? userId, surface.asAgent ?? null),
     })),
     appFileReaderName(runtime, token, surface.asAgent ?? userId),
   ]);

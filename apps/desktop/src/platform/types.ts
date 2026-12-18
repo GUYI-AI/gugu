@@ -91,6 +91,11 @@ export type DeviceFreeCreditsStatus = 'granted' | 'already_claimed' | 'device_fu
  * state, never another identity's face). Names and faces are resolved on this device from the identity directory and
  * are never part of what a push provider is sent.
  */
+/** A tap on a system notification: the conversation it opens, or (Android's message card holding several) the unread list. */
+export type NotificationTap = { chatId: string | null; unread?: true }
+/** A conversation a cold start found new on Android's message card: no count, only that it is new (@@@cold-start-card). */
+export type CardListed = { id: string; kind: 'dm' | 'group'; name: string; body: string; sentAt: number; author: string }
+
 export type ChatNotificationPresentation = {
   accountId: string
   messageId: string
@@ -221,17 +226,22 @@ export interface AppPlatform {
   /** 系统交给 App 打开的 https 链接(安卓 App Links);拉起 App 的那一条在第一次订阅时补发。只有安卓壳有这个口。 */
   subscribeOpenedLinks?: (listener: (url: string) => void, onError: (error: unknown) => void) => () => void
   /** 用户点了咕咕发的系统通知;拉起 App 的那一次在首次订阅时补发。只有安卓壳有此口,桌面走 notificationClicked。 */
-  subscribeNotificationClicks?: (listener: (click: { chatId: string | null }) => void) => () => void
+  subscribeNotificationClicks?: (listener: (click: NotificationTap) => void) => () => void
+  /** Android's message card: these conversations were read to their end, so they leave its count; with nothing of mine
+   * unread, the card goes (the push service's too). */
+  readChatNotifications?: (accountId: string, chatIds: string[], nothingUnread: boolean) => Promise<void>
+  /** Android's message card at a cold start: the conversations new since the app last ran take over the push service's card. */
+  listChatNotifications?: (accountId: string, conversations: CardListed[]) => Promise<void>
   prepareAccountIdentityMigration?: (ownerId: string) => Promise<void>
   finishAccountIdentityMigration?: (ownerId: string) => Promise<void>
+  /**
+   * 主进程先定下这个账号登出(只在账号各跑自己的进程时有此口):记下登出、账号进程退场;定下之后窗口的登录镜像还没删掉的,
+   * 以 cleanupFailed 答回(要接着清),❌ 不当成没登出。定不下就抛错,账号照旧。
+   */
+  commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>
-  /**
-   * 本机刚把一条设备命令放回了 pending(失败条的「重试」)—— 告诉本机的设备 runtime 当场去取。
-   * 可选:只有带本机设备 runtime 的宿主(Electron)有这个口;网页与移动端没有可通知的对象。
-   */
-  notifyDeviceCommandsChanged?: () => void
   /** 渲染层建 / 改 / 删了定时任务:本机设备 runtime 当场重排(表上没有事件)。只有 Electron 有。 */
   notifyScheduledTasksChanged?: () => void
   /**

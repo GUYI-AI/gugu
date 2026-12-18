@@ -56,23 +56,6 @@
   border-radius: var(--radius-control, 8px);
 }
 
-/* ── panels and groups: space does the grouping, not rules ───────────────── */
-.xp-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-/* A group title is a sentence in the muted colour with its count — the same
-   weight as body, told apart by colour and the space above it. */
-.xp-group-title {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 0 0 4px;
-  color: var(--foreground-muted);
-  font-size: var(--font-size-sm);
-}
-
 /* ── the glyph: an icon tile like 智能体's, or the App's icon. The detail dialog is portaled outside .xp: no --xp-* here. */
 .xp-glyph {
   display: inline-flex;
@@ -117,61 +100,6 @@
   height: 44px;
 }
 
-/* ── market: two-column bordered cards, like 集成 ────────────────────────── */
-.xp-card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 12px;
-}
-.xp-card {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 12px 16px;
-  border: 1px solid var(--xp-hairline);
-  border-radius: var(--xp-radius);
-  background: var(--card);
-  transition: background var(--xp-fast);
-}
-.xp-card:hover {
-  background-image: linear-gradient(var(--xp-hover), var(--xp-hover));
-}
-.xp-card:has(.xp-card-hit:active) {
-  background-image: linear-gradient(var(--xp-press), var(--xp-press));
-}
-/* The hit area is the icon and the words; the action beside it is its own button. */
-.xp-card-hit {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 1;
-  min-width: 0;
-  margin: -12px -12px -12px -16px;
-  padding: 12px 12px 12px 16px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  border-radius: inherit;
-}
-.xp-card-hit:focus-visible:not([data-pointer-focus]) {
-  outline: 1px solid var(--border-primary);
-  outline-offset: -1px;
-}
-.xp-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-.xp-desc.is-empty {
-  color: var(--foreground-passive);
-}
 /* One line the cloud has to say about this row — muted, with one link word;
    only a withdrawn version gets the warning colour. */
 .xp-note {
@@ -366,13 +294,6 @@
 }
 .xp-skel-line.is-w4 {
   width: 72%;
-}
-.xp-card.is-skeleton {
-  pointer-events: none;
-}
-.xp-card.is-skeleton:hover {
-  background: transparent;
-  background-image: none;
 }
 @keyframes xp-skel-breathe {
   50% {

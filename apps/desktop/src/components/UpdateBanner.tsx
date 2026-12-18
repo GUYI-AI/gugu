@@ -75,6 +75,16 @@ function useUpdateBannerState(placement: UpdatePlacement) {
     const applyStatus = (detail: UpdateStatusDetail | null | undefined) => {
       if (!receiveStatus.current(detail)) return
       switch (detail?.status) {
+        case 'not-available':
+        case 'error': {
+          const failure = updateFailure(detail, phaseRef.current, installInFlight.current)
+          phaseRef.current = failure ? 'failed' : 'idle'
+          setPhase(phaseRef.current)
+          setFailReason(failure)
+          installInFlight.current = false
+          setInstalling(false)
+          break
+        }
         case 'downloaded':
         case 'installing': {
           const restarting = detail.status === 'installing'
@@ -97,16 +107,7 @@ function useUpdateBannerState(placement: UpdatePlacement) {
           break
         case 'available':
           setVersion(typeof detail.updateInfo?.version === 'string' ? detail.updateInfo.version : null)
-          setPhase(updateAvailablePhase)
-          break
-        case 'error':
-          if (phaseRef.current !== 'downloading' && !installInFlight.current) break
-          setFailReason(classifyUpdateError(typeof detail.message === 'string' ? detail.message : ''))
-          phaseRef.current = 'failed'
-          setPhase('failed')
-          // A replacement download can fail after the user already pressed Install.
-          setInstalling(false)
-          installInFlight.current = false
+          setPhase(previous => updateAvailablePhase(previous, placement))
           break
       }
     }
@@ -139,6 +140,14 @@ function useUpdateBannerState(placement: UpdatePlacement) {
   return { phase, version, installing, percent, failReason, install, startDownload }
 }
 
+// The host filters transient check failures while staged. Only a failed
+// user-visible operation needs a retry action when the host clears readiness.
+function updateFailure(detail: UpdateStatusDetail, phase: UpdatePhase, installing: boolean) {
+  if (detail.status !== 'error') return null
+  if (!installing && phase !== 'downloading' && phase !== 'failed') return null
+  return classifyUpdateError(typeof detail.message === 'string' ? detail.message : '')
+}
+
 // @@@5576 The About rail can show background progress. The floating banner stays quiet
 // until the download is ready unless the person started an update or retry.
 function shouldShowUpdateDownload(placement: UpdatePlacement, prev: UpdatePhase): boolean {
@@ -146,8 +155,11 @@ function shouldShowUpdateDownload(placement: UpdatePlacement, prev: UpdatePhase)
 }
 
 // #2126 A background check must not reset failed to available; the error remains until retry or dismissal.
-function updateAvailablePhase(prev: UpdatePhase): UpdatePhase {
-  return prev === 'downloading' || prev === 'ready' || prev === 'manual-install' || prev === 'failed' ? prev : 'available'
+function updateAvailablePhase(prev: UpdatePhase, placement: UpdatePlacement): UpdatePhase {
+  // A phone may repeat its offer while transferring. On the desktop the
+  // host only publishes available after an automatic download has ended.
+  if (placement === 'floating' && prev === 'downloading') return prev
+  return prev === 'ready' || prev === 'manual-install' || prev === 'failed' ? prev : 'available'
 }
 
 type UpdateBannerState = ReturnType<typeof useUpdateBannerState>

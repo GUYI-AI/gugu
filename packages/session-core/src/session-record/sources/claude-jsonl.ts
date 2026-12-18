@@ -72,6 +72,9 @@ const FORK_MAX_HOPS = 8;
 /** 首条消息之前只有几行元数据；读到这么多行还没见到消息就当它不是续写。 */
 const HEAD_SCAN_MAX_LINES = 50;
 
+/** A continuation is handed on in batches of about this many characters: the tail reader's segment (1 MiB). */
+const CONTINUATION_BATCH_CHARS = 1 << 20;
+
 export function createClaudeJsonlSource(
   locator: SessionRecordLocator,
   options?: SessionRecordSourceOptions,
@@ -151,7 +154,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       if (this.stopped) return;
       if (!resumed || this.tree.fresh) {
         // Invalidate a saved timeline before rereading so its dedupe cannot drop the replacement history.
-        if (resume) events.onReset('source_replaced');
+        if (resume) await events.onReset('source_replaced');
         await this.readWhole(path, events);
       }
     } finally {
@@ -171,7 +174,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     for (let pass = 0; ; pass += 1) {
       if (this.tree.fresh) {
         this.knownForks = this.tree.forks;
-        if (pass > 0) events.onReset('source_replaced');
+        if (pass > 0) await events.onReset('source_replaced');
       }
       this.openReader(path, events);
       this.resetTree();
@@ -191,7 +194,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private async readAgain(events: SessionRecordSourceEvents): Promise<void> {
     this.knownForks = this.tree.forks;
     this.reader?.stop();
-    events.onReset('source_replaced');
+    await events.onReset('source_replaced');
     await this.start(events);
   }
 
@@ -219,7 +222,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
           events.onReset(reason);
         }
       },
-      this.warn
+      this.warn,
+      this.options?.readBounds
     );
   }
 
@@ -347,14 +351,14 @@ class ClaudeJsonlSource implements SessionRecordSource {
     if (tailPath !== path) this.reader!.retarget(tailPath);
   }
 
-  /** `offsets` 只有尾读器读的行才有(分叉文件整份读进来的没有):有它才给工具图记原文位置。 */
+  /** `offsets` 只有尾读器读的行才有(串进来的续接文件的行没有):有它才给工具图记原文位置。 */
   private emitLines(lines: string[], offsets?: number[]): void {
     if (this.stopped || !this.events) return;
     if (offsets && this.reader) this.rememberConsumed(this.reader.currentPath,
       Math.max(this.consumedFiles.get(this.reader.currentPath) ?? 0, this.reader.consumedBytes));
     const events = this.events;
     const path = this.reader?.currentPath;
-    emitJsonLines(lines, 'claude', this.warn, (entries) => events.onEntries(entries), (record) => this.decodeLine(record),
+    emitJsonLines(lines, 'claude', this.warn, (entries, size) => events.onEntries(entries, size), (record) => this.decodeLine(record),
       offsets && path ? (entries, index) => locateImages(entries, lines[index], offsets[index], path) : undefined);
     if (!this.reading && this.tree.fresh && !this.again) {
       this.again = this.readAgain(events).catch((error: unknown) => this.warn('重读失败', { path, error: (error as Error).message }))
@@ -542,8 +546,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       const next = await this.findContinuation(currentPath, leaf, visited);
       if (!next) return currentPath;
       visited.add(next.path);
-      this.rememberConsumed(next.path, next.bytes);
-      this.emitLines(next.lines);
+      this.rememberConsumed(next.path, await this.emitContinuation(next.path, next.size));
       const newLeaf = this.lastUuid;
       if (newLeaf === leaf) return currentPath; // 没带来新记录，别在原地打转
       leaf = newLeaf;
@@ -557,37 +560,55 @@ class ClaudeJsonlSource implements SessionRecordSource {
     fromPath: string,
     leaf: string,
     visited: Set<string>
-  ): Promise<{ path: string; lines: string[]; bytes: number } | null> {
+  ): Promise<{ path: string; size: number } | null> {
     const candidates = await this.continuationCandidates(fromPath, visited);
     for (const candidate of candidates) {
       // Read only the first message before opening a candidate's whole file.
       // Without this head check, opening one small session read 17 unrelated files (~125 MB) in a real transcript directory.
       const head = await readFirstMessageUuid(candidate.path);
       if (!head || !this.anchors.has(head)) continue;
-      const continuation = await readContinuation(candidate.path, leaf);
-      if (continuation) return continuation;
+      if (await holdsLeaf(candidate.path, leaf, candidate.size)) return candidate;
     }
     return null;
   }
 
-  private async continuationCandidates(fromPath: string, visited: Set<string>): Promise<Array<{ path: string; mtimeMs: number }>> {
-    const dir = dirname(fromPath);
-    const fromInfo = await stat(fromPath).catch(() => null);
-    if (!fromInfo) return [];
-
-    // A continuation is newer. After compaction it may be smaller than its source.
-    const names = await readdir(dir).catch(() => []);
-    // ❌ Do not filter this candidate list by size. A continuation after compaction often starts from the compaction point and is smaller than the old file.
-    const candidates: Array<{ path: string; mtimeMs: number }> = [];
-    for (const name of names) {
-      if (!name.endsWith('.jsonl')) continue;
-      const path = join(dir, name);
-      if (visited.has(path)) continue;
-      const info = await stat(path).catch(() => null);
-      if (!info?.isFile() || info.mtimeMs < fromInfo.mtimeMs) continue;
-      candidates.push({ path, mtimeMs: info.mtimeMs });
+  /**
+   * @@@continuation-stream - a continuation's lines go to `emitLines` a segment at a time, as the tail reader's do, and
+   * are not kept: a continuation file can be as large as the record it continues, and the fold's heap must not grow with it.
+   * Returns how far the file was read.
+   */
+  private async emitContinuation(path: string, end: number): Promise<number> {
+    const read = { bytes: 0 };
+    let lines: string[] = [];
+    let chars = 0;
+    for await (const line of readAllLines(path, undefined, read, end)) {
+      if (line.trim().length === 0) continue;
+      lines.push(line);
+      chars += line.length;
+      if (chars < CONTINUATION_BATCH_CHARS) continue;
+      this.emitLines(lines);
+      lines = [];
+      chars = 0;
     }
-    candidates.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    if (lines.length > 0) this.emitLines(lines);
+    return read.bytes;
+  }
+
+  /**
+   * Files that may continue `fromPath`, oldest first, each with how far it is read. With read bounds, the files and
+   * their lengths are those the first fold to look found (`ReadBounds`): a fork made or grown meanwhile is not read.
+   */
+  private async continuationCandidates(fromPath: string, visited: Set<string>): Promise<Array<{ path: string; size: number }>> {
+    const bounds = this.options?.readBounds;
+    const found = bounds ? await bounds.found(`continues:${fromPath}`, async () => (await continuationFiles(fromPath)).map(({ path, size }) => {
+      bounds.size(path, size);
+      return path;
+    })) : null;
+    const listed = bounds && found ? (await Promise.all(found.map(async (path) => {
+      const info = await stat(path).catch(() => null);
+      return info ? [{ path, size: bounds.size(path, info.size) }] : [];
+    }))).flat() : await continuationFiles(fromPath);
+    const candidates = listed.filter(({ path }) => !visited.has(path));
     if (candidates.length > FORK_CANDIDATE_LIMIT) {
       this.warn('claude 分叉候选过多，只查了最早的一批', {
         total: candidates.length,
@@ -630,18 +651,35 @@ function taskNotificationTag(text: string, name: string) {
   return new RegExp(`<${name}>([^<]*)</${name}>`).exec(text)?.[1]?.trim();
 }
 
-async function readContinuation(path: string, leaf: string): Promise<{ path: string; lines: string[]; bytes: number } | null> {
-  // 逐行读：续写文件可以超过 V8 单个字符串的上限（约 512 MiB）。读失败照常抛出，不当成「不是续写」跳过。
-  const read = { bytes: 0 };
-  const lines: string[] = [];
-  let continues = false;
-  for await (const line of readAllLines(path, undefined, read)) {
-    if (line.trim().length === 0) continue;
-    lines.push(line);
-    // 先做一次子串预判：leaf 不在这一行里，就不用解析它。
-    if (!continues && line.includes(leaf) && parseJson(line)?.uuid === leaf) continues = true;
+/** The `.jsonl` files beside `fromPath` written since it was, oldest first, with their lengths. */
+async function continuationFiles(fromPath: string): Promise<Array<{ path: string; size: number }>> {
+  const dir = dirname(fromPath);
+  const fromInfo = await stat(fromPath).catch(() => null);
+  if (!fromInfo) return [];
+  // A continuation is newer. After compaction it may be smaller than its source.
+  const names = await readdir(dir).catch(() => []);
+  // ❌ Do not filter this candidate list by size. A continuation after compaction often starts from the compaction point and is smaller than the old file.
+  const files: Array<{ path: string; size: number; mtimeMs: number }> = [];
+  for (const name of names) {
+    if (!name.endsWith('.jsonl')) continue;
+    const path = join(dir, name);
+    if (path === fromPath) continue;
+    const info = await stat(path).catch(() => null);
+    if (!info?.isFile() || info.mtimeMs < fromInfo.mtimeMs) continue;
+    files.push({ path, size: info.size, mtimeMs: info.mtimeMs });
   }
-  return continues ? { path, lines, bytes: read.bytes } : null;
+  files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+  return files.map(({ path, size }) => ({ path, size }));
+}
+
+/** Whether the file's first `end` bytes hold the line `leaf`, read a line at a time and kept nowhere. */
+async function holdsLeaf(path: string, leaf: string, end: number): Promise<boolean> {
+  // 逐行读：续写文件可以超过 V8 单个字符串的上限（约 512 MiB）。读失败照常抛出，不当成「不是续写」跳过。
+  for await (const line of readAllLines(path, undefined, undefined, end)) {
+    // 先做一次子串预判：leaf 不在这一行里，就不用解析它。
+    if (line.includes(leaf) && parseJson(line)?.uuid === leaf) return true;
+  }
+  return false;
 }
 
 async function readFirstMessageUuid(path: string): Promise<string | null> {

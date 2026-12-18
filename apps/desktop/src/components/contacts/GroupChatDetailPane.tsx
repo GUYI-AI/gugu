@@ -65,6 +65,7 @@ function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: Contac
       <PaneHeader
         divider
         mobile={mobile}
+        data-phone-header-row={mobile ? '' : undefined}
         title={ct('groupDetail.title')}
         leading={mobile && onBack ? <PaneBackButton label={ct('panel.backToGroupList')} onBack={onBack} /> : undefined}
       />

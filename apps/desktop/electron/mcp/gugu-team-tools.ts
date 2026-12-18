@@ -2,6 +2,8 @@ import { z } from 'zod'
 import type { RuntimeAuth } from '@gugu/core'
 import { egress } from '@gugu/core/shared/egress'
 import { anySignal } from '@gugu/core/shared/anySignal'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
+import { TEAM_RPC_SCHEMA } from '../../shared/team-rpc'
 import { createTeamApi } from '../../src/session/shared/team/api'
 import * as read from '../../src/session/shared/team/readers'
 import type { CurrentTeamContext } from '../../src/session/shared/team/types'
@@ -32,6 +34,7 @@ interface TeamReadOptions {
 }
 
 async function openTeam({ supabaseUrl, anonKey, fetcher = egress.fetch, getAuth }: TeamReadOptions, signal: AbortSignal) {
+  if (!await capabilityOffered('team_org')) return null
   const auth = await getAuth(signal)
   if (!auth) return null
   const base = supabaseUrl.replace(/\/$/, '')
@@ -47,7 +50,7 @@ async function openTeam({ supabaseUrl, anonKey, fetcher = egress.fetch, getAuth 
   const team = await billing().context(signal)
   if (team.kind !== 'team' || team.member_state !== 'active') return null
   if (team.member_identity_id !== auth.userId) throw new Error('The team identity does not match the signed-in owner.')
-  const rpcHeaders = { ...headers, 'Content-Type': 'application/json' }
+  const rpcHeaders = { ...headers, 'Content-Type': 'application/json', 'Content-Profile': TEAM_RPC_SCHEMA }
   async function readResponse(request: Promise<Response>, field: string) {
     const response = await request
     if (!response.ok) throw new Error(`Team read was refused (HTTP ${response.status}).`)

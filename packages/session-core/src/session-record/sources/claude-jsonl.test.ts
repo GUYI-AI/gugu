@@ -12,6 +12,14 @@ import { createClaudeJsonlSource, resolveSessionFile } from './claude-jsonl';
 import { isDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { readQuestion } from './question-tools';
 import { SessionRecordForkDivergedError, SessionRecordNotFoundError } from './shared';
+import { ReadBounds } from './tail-reader';
+import { getHeapStatistics, setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+
+// A real collection before each reading: what is still held after it is what the source keeps.
+setFlagsFromString('--expose-gc');
+const gc = runInNewContext('gc') as () => void;
+const heldMb = () => { gc(); gc(); return getHeapStatistics().used_heap_size / 2 ** 20; };
 
 // 记下每份记录被「整份读」了几次：打开时间线串分叉链时，无关的记录不许被整份读进来。
 const wholeReads = vi.hoisted(() => new Map<string, number>());
@@ -414,6 +422,46 @@ describe('claude jsonl 记录源', () => {
     expect(texts.join('')).not.toContain('\uFFFD');
   });
 
+  it('read bounds scan once for readers that ask while the scan runs', async () => {
+    const bounds = new ReadBounds();
+    let scans = 0;
+    const scan = async () => { scans += 1; await new Promise((resolve) => setTimeout(resolve, 5)); return [`file-${scans}`]; };
+    const [one, other] = await Promise.all([bounds.found('k', scan), bounds.found('k', scan)]);
+    expect(scans).toBe(1);
+    expect(other).toBe(one);
+  });
+
+  // Two folds compared with each other (journal conversion and its check) share read bounds: a fork chain is read as the
+  // first found it, however it is continued or grown before the second.
+  it('reads a fork chain only as the first reader with the same bounds found it', async () => {
+    const lines = await fixtureLines();
+    const { root, file } = await stage(lines);
+    const said = (forkId: string, uuid: string, parentUuid: string, text: string) => JSON.stringify({ parentUuid, isSidechain: false,
+      type: 'assistant', uuid, timestamp: '2026-09-04T12:00:00.000Z', sessionId: forkId, message: { id: `msg_${uuid}`, role: 'assistant', content: [{ type: 'text', text }] } });
+    const copy = (forkId: string) => lines.map((line) => JSON.stringify({ ...JSON.parse(line), sessionId: forkId }));
+    const leaf = JSON.parse(lines.at(-1)!).uuid as string;
+    const forkPath = join(dirname(file), 'aaaaaaaa-0000-4000-8000-0000000000f1.jsonl');
+    await writeFile(forkPath, [...copy('f1'), said('f1', 'f1-a', leaf, 'first fork')].join('\n') + '\n');
+    const later = new Date(Date.now() + 60_000);
+    await utimes(forkPath, later, later);
+    const bounds = new ReadBounds();
+    const read = async (readBounds?: ReadBounds) => (await start(createClaudeJsonlSource(
+      { harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }, readBounds ? { readBounds } : undefined)))
+      .flatMap((entry) => entry.event.kind === 'message' && entry.event.role === 'assistant' ? [entry.event.text] : []);
+    const first = await read(bounds);
+    expect(first.at(-1)).toBe('first fork');
+    // Meanwhile the fork grows, and a fork of it is made.
+    await appendFile(forkPath, said('f1', 'f1-b', 'f1-a', 'fork grew') + '\n');
+    const nextPath = join(dirname(file), 'aaaaaaaa-0000-4000-8000-0000000000f2.jsonl');
+    await writeFile(nextPath, [...copy('f2'), said('f2', 'f1-a', leaf, 'first fork'), said('f2', 'f2-a', 'f1-a', 'second fork')].join('\n') + '\n');
+    const latest = new Date(Date.now() + 120_000);
+    await utimes(forkPath, later, later);
+    await utimes(nextPath, latest, latest);
+    expect(await read(bounds)).toEqual(first);
+    // Without the bounds the growth is read.
+    expect(await read()).toContain('fork grew');
+  });
+
   it('--fork-session 的续写按 leaf 串上来，抄录的祖先记录只算一次', async () => {
     const lines = await fixtureLines();
     const { root, file } = await stage(lines);
@@ -449,7 +497,8 @@ describe('claude jsonl 记录源', () => {
     wholeReads.clear();
     const entries = await start(forkSource);
     await forkSource.catchUp!();
-    expect(wholeReads.get(forkPath)).toBe(1);
+    // Once to find the leaf, once to hand its lines on (`holdsLeaf`, `emitContinuation`).
+    expect(wholeReads.get(forkPath)).toBe(2);
     expect(await forkSource.resumePoint!()).not.toBeNull();
     const texts = entries
       .filter((entry) => (entry.event.kind === 'message' && entry.event.role === 'assistant'))
@@ -467,6 +516,42 @@ describe('claude jsonl 记录源', () => {
     );
     expect(entries).toHaveLength(baseline.length + 1);
   });
+
+  it('hands a large continuation on as it reads it: the source holds a batch of its lines, not the file', async () => {
+    const lines = await fixtureLines();
+    const { root, file } = await stage(lines);
+    const leaf = JSON.parse(lines[lines.length - 1]).uuid as string;
+    const forkId = 'aaaaaaaa-0000-4000-8000-0000000000fe';
+    const copied = lines.map((line) => JSON.stringify({ ...JSON.parse(line), sessionId: forkId }));
+    // 1,536 answers of 32 KB each after the leaf: a 48 MB continuation.
+    const said: string[] = [];
+    let parent = leaf;
+    for (let index = 0; index < 1536; index += 1) {
+      const uuid = `cccccccc-0000-4000-8000-${String(index).padStart(12, '0')}`;
+      said.push(JSON.stringify({ parentUuid: parent, isSidechain: false, type: 'assistant', uuid, sessionId: forkId,
+        timestamp: '2026-09-04T12:00:00.000Z',
+        message: { id: `msg_${index}`, role: 'assistant', content: [{ type: 'text', text: `${index} `.padEnd(32 * 1024, 'x') }] } }));
+      parent = uuid;
+    }
+    const forkPath = join(dirname(file), `${forkId}.jsonl`);
+    await writeFile(forkPath, [...copied, ...said].join('\n') + '\n');
+    const later = new Date(Date.now() + 60_000);
+    await utimes(forkPath, later, later);
+    said.length = 0;
+
+    const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] });
+    disposers.push(() => source.stop());
+    const before = heldMb();
+    let peak = 0;
+    let last = '';
+    await source.start({ onReset: () => {}, onEntries: (entries) => {
+      for (const entry of entries) if (entry.event?.kind === 'message' && entry.event.role === 'assistant') last = entry.event.text.slice(0, 8);
+      // What is still held while the entries are handed on: a source that kept the file would hold all of it here.
+      peak = Math.max(peak, heldMb() - before);
+    } });
+    expect(last).toBe('1535 xxx');
+    expect(peak).toBeLessThan(16);
+  }, 120_000);
 
   it('串分叉链时，首条消息对不上的「更新、更大」的记录只看开头，不整份读', async () => {
     const lines = await fixtureLines();

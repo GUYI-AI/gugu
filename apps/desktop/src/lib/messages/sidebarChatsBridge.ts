@@ -4,6 +4,8 @@
 //   · 会话页 → 壳:侧栏此刻在看什么 —— 搜索框里的字(一个框搜两边)、正看着的那块对话(那一行高亮)、拼在一屏的几组
 //     (同一组的几行并在一处,同「项目」那边,lib/sidebarJoinedGroups)。
 // 两边都只 import 这一个文件,❌ 各写一份键名。
+import { readWindowPublication as read, writeWindowPublication as write } from '../windowPublication';
+import { subscribeWindowSignal } from '../windowSignal';
 import { useSyncExternalStore } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { chatActivityAt } from '@gugu/core/shared/ui/chatModels'
@@ -95,20 +97,7 @@ function latestGroupOf(chats: readonly ChatItem[]): string | null {
 
 const NO_VIEW: SidebarChatView = { focusedChatId: null, groups: [] }
 
-function read<T>(key: string): T | null {
-  return ((window as unknown as Record<string, unknown>)[key] as T | undefined) ?? null
-}
-
-function write(key: string, event: string, value: unknown): void {
-  const target = window as unknown as Record<string, unknown>
-  target[key] = value
-  window.dispatchEvent(new Event(event))
-}
-
-const subscribeTo = (event: string) => (listener: () => void) => {
-  window.addEventListener(event, listener)
-  return () => window.removeEventListener(event, listener)
-}
+const subscribeTo = (event: string) => (listener: () => void) => subscribeWindowSignal(event, listener)
 export const SIDEBAR_CONVERSATION_TYPES = ['group', 'agent', 'human'] as const
 export const SIDEBAR_MESSAGE_FILTERS = ['mentions', 'unread'] as const
 export type SidebarFilter = (typeof SIDEBAR_CONVERSATION_TYPES)[number] | (typeof SIDEBAR_MESSAGE_FILTERS)[number]
@@ -118,6 +107,11 @@ const FILTERS_EVENT = 'gugu:sidebar-filters'
 const readFilters = () => read<readonly SidebarFilter[]>(FILTERS_KEY) ?? NO_FILTERS
 const subscribeFilters = subscribeTo(FILTERS_EVENT)
 export const useSidebarFilters = () => useSyncExternalStore(subscribeFilters, readFilters, () => NO_FILTERS)
+
+/** The unread list: the chat list with only its unread filter on (Android's message card opens it). */
+export function showOnlyUnreadChats(): void {
+  write(FILTERS_KEY, FILTERS_EVENT, ['unread'] satisfies SidebarFilter[])
+}
 
 export function toggleSidebarFilter(filter: SidebarFilter) {
   const current = readFilters()

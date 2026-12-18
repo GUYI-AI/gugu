@@ -5,7 +5,6 @@ import { turnAnnotationSchema, promptAttachmentSchema } from '@gugu/session-core
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
 import { priorInputAdmission, sameInput, type InputAdmissionPayload } from './input-admission';
 import { resetAsks, respond as respondAsk, respondQuestion as respondAskQuestion, withdrawAll } from '../asks/ask';
-import { answeredAskOf, readAnsweredAsks, recordAnsweredAsk } from '../asks/answered-asks';
 import { askSourceSpec } from '../asks/sources';
 import { nativeConversationAliases, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
 import { ownerNotificationFile } from '../sessions/owner-notifications';
@@ -25,7 +24,6 @@ import {
   type SessionpageSessionUpdateRequest,
   type SessionpageSessionUpdateResult,
   type SessionpageSessionSummary,
-  type AnsweredAsk,
   type SessionpageSessionsListResult,
   type SessionpageSessionOptions,
   type SessionpageSessionOptionsRequest,
@@ -48,7 +46,7 @@ import { agentIdsBySession, sessionAgents } from '@main/core/sessionpage/session
 import { db } from '@main/db/client';
 import { sessions, type SessionRow } from '@main/db/schema';
 import { persistedWorkspacePath } from '@main/core/projects/utils';
-import { events, tapMainEvents } from '@main/lib/events';
+import { tapMainEvents } from '@main/lib/events';
 import { listSessionSchedules } from '@main/core/automations/repo';
 import {
   automationChangedChannel,
@@ -94,7 +92,8 @@ import {
   type SessionWriteTarget,
 } from './write-bridge';
 import { foldedIndexSources } from './record-timeline';
-import { locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
+import { locateRow, readLocalProjects, readSessionRow, readSessionRows } from './session-rows';
+import { summaryRuntime } from '../sessions/session-row-readers';
 import { unsubscribeAll } from './subscriptions';
 import { stopAllRecordWaits } from './record-arrival';
 import { acquire, beginEntriesReset, disposeAllEntries, entries, fail, release, withTimeline, type SessionTimelineResult } from './timeline-entries';
@@ -183,14 +182,13 @@ function sessionList(agents: ReadonlyMap<string, { agentId: string; chatId: stri
   const rows = readSessionRows(false, inArray(sessions.projectId, visibleProjects.map(project => project.id)), limit);
   const projectById = new Map<string, SessionpageProjectSummary>();
   const summaries: SessionpageSessionSummary[] = [];
-  // Only the listed rows' schedules and answers: ❌ every automation / answer on the machine (archived sessions' too) per list.
+  // Only the listed rows' schedules: ❌ every automation on the machine (archived sessions' too) per list.
   const ids = rows.map(({ session }) => session.id);
   const schedules = withSchedules ? schedulesBySession(listSessionSchedules(ids)) : new Map<string, SessionSchedule[]>();
-  const answered = readAnsweredAsks(ids);
 
   for (const { session, project } of rows) {
     projectById.set(project.id, project);
-    summaries.push(summaryOf(session, agents, schedules, answered));
+    summaries.push(summaryOf(session, agents, schedules));
   }
   // 还没开过会话的项目也要列:手机新建会话只能挑这里列出的项目,刚在电脑上打开的项目 ❌ 因为没会话就看不见
   // (#6985:在手机上给一台刚加的机器开第一条会话)。只列本机项目,与侧栏同一个口径:隐式的任务工作区不算
@@ -206,7 +204,7 @@ function sessionList(agents: ReadonlyMap<string, { agentId: string; chatId: stri
 /** 一条会话的摘要,与 `listSessions` 同一个投影;建会话时交回发起方,它就不用自己拼一份「不知道」的。 */
 export async function sessionSummary(conversationId: string): Promise<SessionpageSessionSummary | null> {
   const [row] = db.select().from(sessions).where(eq(sessions.id, conversationId)).limit(1).all();
-  return row ? summaryOf(row, await sessionAgents(process.env), schedulesBySession(listSessionSchedules([row.id])), readAnsweredAsks([row.id])) : null;
+  return row ? summaryOf(row, await sessionAgents(process.env), schedulesBySession(listSessionSchedules([row.id]))) : null;
 }
 
 /**
@@ -217,7 +215,6 @@ function summaryOf(
   session: SessionRow,
   agents: ReadonlyMap<string, { agentId: string; chatId: string | null }> | null,
   schedules: ReadonlyMap<string, SessionSchedule[]>,
-  answered: ReadonlyMap<string, AnsweredAsk>
 ): SessionpageSessionSummary {
   const agent = agents?.get(session.id);
   const location = locateRow(session);
@@ -256,17 +253,18 @@ function summaryOf(
     spawnedByExtensionId: session.spawnedByExtensionId ?? null,
     bornInChatId: sessionBornInChatId(session.config),
     schedule: sessionScheduleDigest(schedules.get(session.id) ?? []),
-    lastAnswered: answered.get(session.id) ?? null,
   };
 }
 
 export function snapshot(input: {
   conversationId: string;
   limit?: number;
+  /** One read, kept by nobody (`TimelineEntry.once`). */
+  once?: boolean;
 }): Promise<SessionTimelineResult<TimelineSnapshot>> {
   return withTimeline(input.conversationId, async (timeline) =>
     ({ ...await timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) }),
-    { reader: true },
+    { reader: true, ...(input.once ? { once: true } : {}) },
   );
 }
 
@@ -493,7 +491,7 @@ export async function revertPointStartedAt(conversationId: string, anchor: strin
  * Every turn of the session's timeline as written by now, oldest first, a page at a time (@@@no-resident-turns): only the
  * page being read is held. `visit` returns false to stop. With `record`: 'no-record' when there is no record to read
  * (a stand-in, a harness without a reader); without it a stand-in's turns are read too. With `slim`: the stored turns
- * as `slimTurn` leaves them (messages whole, other items by their ids), slimmed on the fold thread.
+ * as `slimTurn` leaves them (messages whole, other items by their ids), slimmed in the fold process.
  */
 export async function readTurnPages(conversationId: string, visit: (turns: readonly TranscriptTurn[]) => boolean | void,
   options: { record?: boolean; slim?: boolean } = {}): Promise<'no-record' | undefined> {
@@ -522,11 +520,12 @@ async function findTurn(timeline: SessionTimeline, test: (turn: TranscriptTurn) 
   return undefined;
 }
 
-export async function backfillSessionIndex(conversationId: string, respectRetry = true) {
+/** `refold`: fold it even when the index is current (its checkpoint is outdated: `checkpointOutdated`). */
+export async function backfillSessionIndex(conversationId: string, respectRetry = true, refold = false) {
   const row = readSessionRow(conversationId);
   if (!row || entries.has(conversationId)) return 'unchanged';
   const location = locateRow(row, true);
-  const result = await indexFoldedRecord(conversationId, foldedIndexSources(row, location), { backfill: true, respectRetry });
+  const result = await indexFoldedRecord(conversationId, foldedIndexSources(row, location), { backfill: true, respectRetry, ...(refold ? { force: true } : {}) });
   if (result === 'missing' && location.supported) {
     log.warn('sessionIndex: record not found', { sessionId: conversationId, harness: location.locator.harness, roots: location.locator.roots });
   }
@@ -623,7 +622,7 @@ export function setSessionStatusFeed(feed: SessionStatusFeed | null): void {
 const SESSIONS_PUSH_DEBOUNCE_MS = 200;
 
 /** 列表上看得见、又不经状态写入者的变化:会话增删、这几格元信息,以及会话给自己排的定时。 */
-const LISTED_FIELDS = ['title', 'isPinned', 'isPinnedToSidebar', 'archivedAt', 'parentSessionId', 'nativeUnreadKeys', 'nativeLastMessage', 'lastAnswered'];
+const LISTED_FIELDS = ['title', 'isPinned', 'isPinnedToSidebar', 'archivedAt', 'parentSessionId', 'nativeUnreadKeys', 'nativeLastMessage'];
 function changesSessionList(channel: string, data: unknown): boolean {
   if (channel === sessionCreatedChannel.name) {
     return true;
@@ -972,8 +971,6 @@ export async function respond(
   const result = await respondOn(row, input);
   // Every surface answers through here, so the list learns of an answer once, whichever device gave it.
   if (result.ok && result.value.accepted) {
-    recordAnsweredAsk(row.id, answeredAskOf(result.value.settlement));
-    events.emit(sessionChangedChannel, { sessionId: row.id, projectId: row.projectId, changes: { lastAnswered: true } });
     // 「拒绝并发送」, all here on the host whichever page answered (it may close at once): the refusal has landed, then
     // the note gets priority at admission, but never steers. Only the winner reaches this path.
     const note = result.value.settlement.note;

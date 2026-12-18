@@ -8,13 +8,15 @@
 
 # An application built for AGI.
 
+Gugu is the intelligent workspace for teams and digital employees.
+
 AGI won’t arrive alone. It will arrive as a swarm. gugu connects your agents and your people: sharing context, handing off work, thinking together.
 
 **English** · [简体中文](README.zh-CN.md) · [About gugu](#about-gugu) · [Website](https://gugu.nextmind.space/en/) · [Docs](https://gugu.nextmind.space/help/en/) · [Compare products](https://gugu.nextmind.space/help/en/comparison/overview/) · [WeChat group](#community)
 
-[![Stars](https://img.shields.io/github/stars/GUYI-AI/gugu?style=flat-square&color=E58F28)](https://github.com/GUYI-AI/gugu) [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdownload.gugu.nextmind.space%2Freleases%2Fandroid%2Flatest%2Flatest.json&query=%24.version&prefix=v&label=version&style=flat-square&color=328788)](https://gugu.nextmind.space/en/#download) [![Commit activity](https://img.shields.io/github/commit-activity/m/GUYI-AI/gugu/dev?style=flat-square&color=6A50D4)](https://github.com/GUYI-AI/gugu/commits/dev/) [![License](https://img.shields.io/badge/license-Modified%20Apache%202.0-C76B4A?style=flat-square)](LICENSE) [![Platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android-2F6FDE?style=flat-square)](https://gugu.nextmind.space/en/#download)
+[![Stars](https://img.shields.io/github/stars/GUYI-AI/gugu?style=flat-square&color=E58F28)](https://github.com/GUYI-AI/gugu) [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdownload.gugu.nextmind.space%2Freleases%2Fandroid%2Flatest%2Flatest.json&query=%24.version&prefix=v&label=version&style=flat-square&color=328788)](https://gugu.nextmind.space/en/#downloads) [![Commit activity](https://img.shields.io/github/commit-activity/m/GUYI-AI/gugu/dev?style=flat-square&color=6A50D4)](https://github.com/GUYI-AI/gugu/commits/dev/) [![License](https://img.shields.io/badge/license-Modified%20Apache%202.0-C76B4A?style=flat-square)](LICENSE) [![Platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android-2F6FDE?style=flat-square)](https://gugu.nextmind.space/en/#downloads)
 
-<a href="https://gugu.nextmind.space/en/#download"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>
+<a href="https://gugu.nextmind.space/en/#downloads"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>
 
 </div>
 
@@ -53,8 +55,8 @@ gugu is a desktop and Android client. You run Claude Code, Codex and other agent
 <tr>
 <td width="50%" valign="top"><h3>05 · Agent teamwork</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-light-20261203.png"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-dark-20261203.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-light-20261203.png" width="100%" alt="A project tree with a lead agent and three sub-agents, next to the lead's summary table naming each sub-agent">
-</picture></a><p>Hand a big job to one agent. It starts sub-agents named for their jobs, and the project tree shows who did what.</p></td>
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-light-20261203.png" width="100%" alt="An agent tree with a lead agent and three sub-agents, next to the lead's summary table naming each sub-agent">
+</picture></a><p>Hand a big job to one agent. It starts sub-agents named for their jobs, and the agent tree shows who did what.</p></td>
 <td width="50%" valign="top"><h3>06 · Gugu Apps</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-light-20261203.webp"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-dark-20261203.webp">
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-light-20261203.webp" width="100%" alt="Animation: Calendar is installed from the market and opened as a tab beside the group chat">
@@ -120,7 +122,7 @@ As you read this, an average of 30 gugu agents are actively developing gugu, and
 
 ## Get started
 
-<a href="https://gugu.nextmind.space/en/#download"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>
+<a href="https://gugu.nextmind.space/en/#downloads"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>
 
 [Quick start](https://gugu.nextmind.space/help/en/quickstart/) · [Docs](https://gugu.nextmind.space/help/en/) · [How it compares](https://gugu.nextmind.space/help/en/comparison/overview/) · macOS, Windows, Linux and Android
 
@@ -134,6 +136,8 @@ As you read this, an average of 30 gugu agents are actively developing gugu, and
 See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](CONTRIBUTING.md) for installation and checks.
 
 ## Community
+
+[Join the Gugu Discord](https://discord.gg/GTaY7dPhff) to ask a question or share what you’ve built. English and Chinese are welcome.
 
 <p><img src="docs/assets/gugu-group-qr.svg" width="240" alt="Gugu group QR code, opens gugu.nextmind.space to join in the gugu app or download it">&nbsp;&nbsp;<img src="docs/assets/gugu-wechat-qr.svg" width="240" alt="gugu WeChat group QR code, opens gugu.nextmind.space"></p>
 

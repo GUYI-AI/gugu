@@ -696,8 +696,6 @@ export const sendButtonRound = style({ borderRadius: tokenVars.radiusFull, flexS
  * 不能发时**不用 opacity 压暗**:半透明的深色圆看着像"能点但坏了"。换成"比卡片高一阶的浅底 +
  * 惰性前景",一眼是"还不能按",不是"按了没反应"。两个都取 token 而不是百分比硬编码:
  * 暗色下卡片自己就是深的,固定百分比会糊成一片。
- *
- * ❌ 不给停止键用这套:停止是 destructive,红色是它在说"这会中断正在跑的东西"。
  */
 export const sendButtonInk = style({
   selectors: {

@@ -83,7 +83,7 @@ import { Virtualizer } from './core/virtualizer';
 import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
-import { activeTurnWithInputs, endedDelivery, latestVisibleTurnId, pendingPromptLanded, projectPendingMessages, type PendingMessageProjectionCache } from './state/pending-prompt';
+import { activeTurnWithInputs, endedDelivery, inputShown, latestVisibleTurnId, withHeldDeliveries, type HeldDeliveryCache } from './state/pending-prompt';
 import { isEmptyAgentTurn } from './state/turn-fold';
 import { withContinuedActiveTurn } from './state/conversation-segments';
 import {
@@ -359,10 +359,11 @@ export function ChatRoot(props: ChatRootProps) {
   // are wrapped in a stable closure that never changes its value.
   const state: () => ChatState =
     typeof props.state === 'function' ? props.state : () => props.state as ChatState;
-  const pendingMessageCache: PendingMessageProjectionCache = new WeakMap();
+  const heldDeliveryCache: HeldDeliveryCache = new WeakMap();
   const projectedInputs = createMemo(() => {
     const s = state();
-    const projected = projectPendingMessages(s.transcript.state.committedTurns, s.transcript.state.activeTurnSnapshot, s.session.state.pendingMessages, pendingMessageCache);
+    const projected = { ...withHeldDeliveries(s.transcript.state.committedTurns, s.transcript.state.activeTurnSnapshot, props.context.deliveryFailure, heldDeliveryCache),
+      waiting: s.session.state.pendingMessages };
     // A running turn that continues the last one renders together with it (#2587).
     return props.context.theme.layout.agentConversation ? withContinuedActiveTurn(projected) : projected;
   });
@@ -823,8 +824,8 @@ export function ChatRoot(props: ChatRootProps) {
     const committedTurns = s.transcript.state.committedTurns;
     const hasActiveTurn = s.transcript.state.activeTurnSnapshot !== null;
     if (pendingPrompt && (pendingPrompt.delivery
-      ? pendingPromptLanded(pendingPrompt, [...committedTurns, ...(s.transcript.state.activeTurnSnapshot ? [s.transcript.state.activeTurnSnapshot] : [])])
-      : hasActiveTurn || (!pendingPrompt.held && pendingPromptLanded(pendingPrompt, committedTurns)))) {
+      ? inputShown(pendingPrompt.id, [...committedTurns, ...(s.transcript.state.activeTurnSnapshot ? [s.transcript.state.activeTurnSnapshot] : [])])
+      : hasActiveTurn || (!pendingPrompt.held && inputShown(pendingPrompt.id, committedTurns)))) {
       s.session.setPendingPrompt(null);
     }
   });

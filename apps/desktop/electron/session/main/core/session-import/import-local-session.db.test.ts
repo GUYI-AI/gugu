@@ -39,7 +39,28 @@ vi.mock('./host-source', () => ({
   getLocalSessionSource: () => ({ preview: mocks.preview }),
 }));
 
-import { bindLocalSession, importLocalSession } from './import-local-session';
+// Keep the real per-id binding and concurrency path. Native history I/O belongs to the worker tests.
+vi.mock('./codex-task-process', () => ({
+  readCodexTasks: async (_root: string, _signal: AbortSignal, selection: { id: string; title: string; cwd: string; ids?: string[] }) => ({
+    status: 'ready', blocked: [], rows: [{ ...selection, id: selection.ids?.[0] ?? selection.id, relativePath: 'sessions/test.jsonl', revision: 'v1', files: [{ relativePath: 'sessions/test.jsonl' }] }],
+  }),
+  verifyCodexTaskFiles: async (_root: string, rows: { id: string; relativePath: string }[]) => ({
+    conflicts: [], selected: Object.fromEntries(rows.map(row => [row.id, [{ relativePath: row.relativePath }]])),
+  }),
+}));
+vi.mock('@main/core/agents/managed-codex-history', () => ({ prepareManagedCodexHistory: async () => {} }));
+vi.mock('@main/core/agents/agent-home', () => ({ resolveAgentHomeRoot: async () => '/managed' }));
+vi.mock('@gugu/session-plugins/agents', () => ({ pluginRegistry: { get: () => ({ capabilities: { sessionBundle: { configRoot: {} } } }) } }));
+vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
+  resolveAgentHome: () => ({ configRoot: '/managed' }), ensureAgentHome: async () => {},
+  planAgentHomeHistory: async () => ({ paths: ['sessions/test.jsonl'], issues: [] }), appendAgentHomeHistory: async (_home: unknown, _paths: unknown, options: { validate: (root: string) => Promise<void> }) => options.validate('/staged'),
+}));
+vi.mock('@main/db/kv', () => ({ KV: class { async getAll() { return {}; } async setOrThrow() {} } }));
+vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
+vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({}) }));
+
+import { bindLocalSession } from './bind-local-session';
+import { importLocalSession } from './import-local-session';
 import { humanizeRpcError } from '@renderer/features/session-import/humanize-error';
 import { localizeImportError } from '@renderer/features/session-import/import-error-copy';
 import { enUSSessionWorkflowMessages, zhCNSessionWorkflowMessages } from '@renderer/localization/messages-session-workflows';
@@ -568,7 +589,11 @@ it('binds only host-validated managed metadata without reading an entire origina
     mocks.createLocalProject.mockResolvedValue({ success: true, data: { id: 'project', path: '/work/webapp', repositoryWorkspaceId: 'ws' } });
     const result = await bindLocalSession({ engine: 'codex', providerSessionId: CODEX_SESSION, filePath: '/managed/session.jsonl',
       title: 'Task', cwd: '/work/webapp', sessionView: 'general' },
-    { providerSessionId: CODEX_SESSION, title: 'Task', cwd: '/work/webapp' });
+    { providerSessionId: CODEX_SESSION, title: 'Task', cwd: '/work/webapp' },
+    { files: [{ relativePath: 'sessions/test.jsonl' }], signal: new AbortController().signal, automatic: false, row: {
+      id: CODEX_SESSION, title: 'Task', cwd: '/work/webapp', relativePath: 'sessions/test.jsonl',
+      revision: 'v1', files: [], sizeBytes: 1, updatedAt: 0,
+    } });
     expect(mocks.preview).not.toHaveBeenCalled();
     expect(result.workingDirectory).toBe('/work/webapp');
     expect(importedProviderSessionId(lastCreateSessionParams())).toBe(CODEX_SESSION);

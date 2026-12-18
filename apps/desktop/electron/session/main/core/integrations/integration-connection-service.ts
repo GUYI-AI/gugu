@@ -92,7 +92,7 @@ function formFields(integrationId: string) {
   return form?.kind === 'form' ? form.fields : [];
 }
 
-function mcpOAuthServerUrl(integrationId: string): string | null {
+export function mcpOAuthServerUrl(integrationId: string): string | null {
   const methods = integrationPluginRegistry.get(integrationId)?.capabilities.auth.methods ?? [];
   const method = methods.find((candidate) => candidate.kind === 'mcp-oauth');
   return method?.kind === 'mcp-oauth' ? method.serverUrl : null;

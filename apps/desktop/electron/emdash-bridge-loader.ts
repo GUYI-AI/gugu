@@ -13,6 +13,7 @@ import {
   onHostWindowFocusChange,
   onHostWindowFullScreenChange,
 } from './ipc-bridge'
+import { callWindow } from './server/window-calls'
 import {
   APP_HOST_ACTION_METHOD,
   APP_INSTALL_CONSENT_CLOSE_METHOD,
@@ -137,11 +138,15 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         if (!mainWindow() || mainWindow()!.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
         return invokeRendererApps(APP_MEMBER_FACES_METHOD, { people }, mainWindow()!.webContents.id) as Promise<Record<string, string>>
       },
+      // A process with no window of its own (an account process, design §16.3) asks the window of this computer over its
+      // link; with none connected that fails as window_absent (server/window-calls.ts).
       listedSession: (sessionId, hint) => {
+        if (process.env.GUGU_SERVER_MODE === '1') return callWindow('listedSession', { sessionId, hint }) as Promise<string | null>
         if (!mainWindow() || mainWindow()!.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
         return invokeRendererApps(APP_LISTED_SESSION_METHOD, { sessionId, ...hint }, mainWindow()!.webContents.id) as Promise<string | null>
       },
       act: async (command) => {
+        if (process.env.GUGU_SERVER_MODE === '1') return await callWindow('act', command) as import('../src/session/shared/extensions/host-actions').AppHostActionResult
         if (!mainWindow() || mainWindow()!.isDestroyed()) throw new Error('Renderer not ready')
         const result = await invokeRendererApps(APP_HOST_ACTION_METHOD, command, mainWindow()!.webContents.id) as { opened?: import('../src/session/shared/extensions/host-actions').AppHostActionResult }
         return result.opened

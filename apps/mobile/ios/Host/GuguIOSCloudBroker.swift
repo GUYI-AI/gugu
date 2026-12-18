@@ -44,6 +44,10 @@ private final class GuguIOSBrokerRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 final class GuguIOSCloudBroker {
+    // Only the owner-bound presence projection consumes PostgREST errors.
+    // Other operations, including model access, keep their opaque HTTP failure.
+    struct RuntimeStateRejection: Error { let body: [String: Any] }
+    private static let runtimeStatePath = "rest/v1/rpc/set_agent_runtime_state"
     typealias Credentials = (GuguIOSHostBinding) throws -> GuguIOSOwnerCredentials
     typealias Send = (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> Void
     private let root: URL
@@ -52,6 +56,8 @@ final class GuguIOSCloudBroker {
     private let send: Send
     private let redirects: GuguIOSBrokerRedirects?
     private let session: URLSession?
+    private let capabilityLock = NSLock()
+    private var capabilities: [String]?
 
     init(configuration: GuguIOSBackendConfiguration, credentials: @escaping Credentials, send: Send? = nil) throws {
         root = try configuration.baseURL(); anonKey = configuration.anonKey; self.credentials = credentials
@@ -82,7 +88,41 @@ final class GuguIOSCloudBroker {
         guard let action = body["action"] as? String, ["catalog", "issue", "renew", "checkpoint", "revoke"].contains(action) else {
             completion(.failure(Self.failure("invalid_args", "Unknown model access operation"))); return
         }
-        request(binding: binding, path: "functions/v1/model-access", method: "POST", schema: nil, query: [], body: body, prefer: nil, completion: completion)
+        platformModels { answer in
+            switch answer {
+            case .failure(let error): completion(.failure(error))
+            case .success:
+                self.request(binding: binding, path: "functions/v1/model-access", method: "POST", schema: nil, query: [], body: body, prefer: nil, completion: completion)
+            }
+        }
+    }
+
+    /// Succeeds only where capabilities() offers platform_models; the lease model asks this before it records an issue.
+    func platformModels(completion: @escaping (Result<Void, Error>) -> Void) {
+        offered("platform_models") { answer in
+            completion(answer.flatMap { $0 ? .success(()) : .failure(Self.failure("platform_models_unavailable", "This installation offers no official models")) })
+        }
+    }
+
+    /// Official services run only where the installation names them in capabilities() (the answer the app reads too).
+    /// One answer per broker; a failed read lets the next call ask again.
+    private func offered(_ name: String, completion: @escaping (Result<Bool, Error>) -> Void) {
+        capabilityLock.lock(); let known = capabilities; capabilityLock.unlock()
+        if let known { completion(.success(known.contains(name))); return }
+        struct Answer: Decodable { let release: String; let capabilities: [String] }
+        var request = URLRequest(url: root.appendingPathComponent("rest/v1/rpc/capabilities"))
+        request.httpMethod = "POST"; request.httpBody = Data("{}".utf8); request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer " + anonKey, forHTTPHeaderField: "Authorization")
+        send(request) { bytes, response, error in
+            guard error == nil, let response = response as? HTTPURLResponse, response.statusCode == 200, let bytes,
+                  let answer = try? JSONDecoder().decode(Answer.self, from: bytes) else {
+                completion(.failure(Self.failure("capabilities_unavailable", "Installation capabilities are unavailable"))); return
+            }
+            self.capabilityLock.lock(); self.capabilities = answer.capabilities; self.capabilityLock.unlock()
+            completion(.success(answer.capabilities.contains(name)))
+        }
     }
 
     private func request(binding: GuguIOSHostBinding, path: String, method: String, schema: String?,
@@ -116,6 +156,10 @@ final class GuguIOSCloudBroker {
                     }
                     guard error == nil else { throw Self.failure("cloud_transport_uncertain", "Cloud request did not return a known result") }
                     guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
+                        if path == Self.runtimeStatePath, response is HTTPURLResponse, let bytes,
+                           let body = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any], body["message"] is String {
+                            throw RuntimeStateRejection(body: body)
+                        }
                         throw Self.failure("cloud_http_error", "Cloud HTTP status \((response as? HTTPURLResponse)?.statusCode ?? 0)")
                     }
                     guard let bytes, !bytes.isEmpty else { completion(.success(NSNull())); return }
@@ -190,7 +234,7 @@ final class GuguIOSCloudBroker {
         case .inbox(let agent, let chat, let seq, let scan, let fence):
             return rpc("pull_agent_inbox_v2", ["p_agent_user_id": try id(agent), "p_chat_id": try chat.map(id) as Any? ?? NSNull(), "p_after_seq": seq as Any? ?? NSNull(), "p_limit": 80, "p_scan_after": scan as Any? ?? NSNull(), "p_scan_max_ingest_seq": fence as Any? ?? NSNull()])
         case .markRead(let agent, let chat, let message): return rpc("mark_read_on_deliver", ["p_user_id": try id(agent), "p_chat_id": try id(chat), "p_message_id": try id(message)])
-        case .runtimeState(let body): return rpc("set_agent_runtime_state", body)
+        case .runtimeState(let body): return Spec(path: Self.runtimeStatePath, body: body)
         case .modelSelection(let agent, let model): return rpc("report_agent_model_selection", ["p_agent_user_id": try id(agent), "p_applied": ["source": "platform", "modelId": model], "p_error": NSNull()])
         case .sendMessage(let body): return rpc("send_message_idempotent", body, schema: "chat")
         case .birthGroup(let target):

@@ -23,10 +23,15 @@ vi.mock('@gugu/core/cloud/config', () => ({
 
 import { listPlatformModels, resolveAgentModelLaunch, issuePlatformModelAccess, renewPlatformModelAccess, revokePlatformModelAccess, checkpointPlatformModelAccess, modelAccessFailureReason } from '../../../../apps/desktop/electron/model-access'
 import { createLogger } from '../../../../apps/desktop/electron/lib/logger'
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { parsePlatformReasoningEfforts } from '../../../../apps/desktop/src/session/shared/core/agents/platform-model'
+
+/** The installation answers capabilities() with these names; the official one by default. */
+const offer = (...names: string[]) => resetInstallationCapabilitiesForTest({ release: '20261215190000', capabilities: new Set(names) })
 
 // Issuance writes task funding and unsettled access records to the process home, not the launch env.
 beforeEach(() => {
+  offer('platform_models', 'billing')
   const home = mkdtempSync(join(tmpdir(), 'gugu-model-access-'))
   vi.stubEnv('GUGU_HOME', home)
   coreMocks.findLocalAgentByUserId.mockResolvedValue({ user_id: 'agent-1' })
@@ -34,13 +39,14 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  resetInstallationCapabilitiesForTest(null)
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
 })
 
 describe('optional official model provider', () => {
-  it('does not request credentials or contact an undeployed model service', async () => {
-    vi.stubEnv('GUGU_PLATFORM_MODELS_ENABLED', 'false')
+  it('does not request credentials or contact a model service the installation does not offer', async () => {
+    offer()
     coreMocks.requireRuntimeAuth.mockClear()
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('must not contact the model service'))
     await expect(listPlatformModels({} as never)).resolves.toEqual([])
@@ -49,7 +55,6 @@ describe('optional official model provider', () => {
   })
 
   it('continues to surface a configured provider network failure', async () => {
-    vi.stubEnv('GUGU_PLATFORM_MODELS_ENABLED', 'true')
     coreMocks.requireRuntimeAuth.mockResolvedValue({ accessToken: 'test-jwt', userId: 'owner-1' })
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('test network outage'))
     await expect(listPlatformModels({} as never)).rejects.toThrow('test network outage')
@@ -189,7 +194,6 @@ describe('resolveAgentModelLaunch', () => {
 
 describe('issued reviewer model filtering', () => {
   beforeEach(() => {
-    vi.stubEnv('GUGU_PLATFORM_MODELS_ENABLED', 'true')
     coreMocks.requireRuntimeAuth.mockResolvedValue({ accessToken: 'fixture-jwt', userId: 'fixture-owner' })
   })
 
@@ -452,12 +456,13 @@ describe('reasoning efforts from the directory (#6447)', () => {
 })
 
 describe('fixed team model funding', () => {
+  // Team funding exists only where the installation offers team organization.
+  beforeEach(() => { offer('platform_models', 'billing', 'team_org') })
   const taskId = 'runtime-task-a'
   const funding = { kind: 'team', team_id: 'team-a', member_id: 'member-a', task_id: taskId, unit_version: 2, locked_at: '2026-11-15T00:00:00Z' }
   const teamAuth = { userId: 'principal-a', accessToken: `head.${Buffer.from(JSON.stringify({ sub: 'principal-a', session_id: 'auth-session-a', app_metadata: { gugu_account_kind: 'team_member' } })).toString('base64url')}.signature` }
   const request = { authProvider: {} as never, agentUserId: 'agent-team-a', engineId: 'codex', modelId: 'model-a', protocol: 'openai-responses' as const, sessionId: taskId }
   beforeEach(() => {
-    vi.stubEnv('GUGU_PLATFORM_MODELS_ENABLED', 'true')
     coreMocks.requireRuntimeAuth.mockResolvedValue(teamAuth)
   })
   const context = { kind: 'team', team_id: 'team-a', member_id: 'member-a', member_identity_id: teamAuth.userId, member_state: 'active', membership_revision: 9, stop_reason: null }

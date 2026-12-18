@@ -1,0 +1,55 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
+import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { MachinesPage } from '@/components/session-watch/MachinesPage'
+import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome'
+import '@/i18n/registerMainCatalog'
+import '@/styles/tokens.css'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
+import '@/components/session-watch/agent-watch.css'
+
+vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [], phones: [], loading: false, error: null }) }))
+
+let harness: ReturnType<typeof createReactHarness>
+afterEach(() => {
+  harness?.cleanup()
+  document.documentElement.removeAttribute('data-phone-root')
+})
+
+async function phone() {
+  await page.viewport(390, 844)
+  document.documentElement.setAttribute('data-phone-root', '')
+  harness = createReactHarness()
+  harness.container.setAttribute('data-phone-shell', '')
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column'
+}
+
+function expectSharedPhoneBack(screen: Element) {
+  const back = screen.querySelector<HTMLElement>('[data-phone-page-back]')!
+  expect(back.closest('.gg-pane-header')!.hasAttribute('data-phone-header-row')).toBe(true)
+  expect([back.getBoundingClientRect().width, back.getBoundingClientRect().height]).toEqual([44, 44])
+  expect(back.querySelector('svg')!.getBoundingClientRect().width).toBe(20)
+  expect(getComputedStyle(back, '::before').insetBlockStart).toBe('4px')
+  expect(getComputedStyle(back, '::before').boxShadow).not.toBe('none')
+}
+
+it('gives the machine picker Back the shared phone header glass', async () => {
+  await phone()
+  await renderWithAppProviders(harness, <MachinesPage onBack={() => {}} onOpenDevice={() => {}} />)
+  const screen = page.getByTestId('agent-watch-pick-machine')
+  await expect.element(screen).toBeVisible()
+  expectSharedPhoneBack(screen.element())
+})
+
+// SessionTimelinePage passes phoneHeaderRow on both its screens (timeline and session App); its full render needs a
+// live session, so the screen is drawn here with the same props it hands AgentWatchScreen.
+it('gives the session timeline Back the shared phone header glass', async () => {
+  await phone()
+  await harness.render(<AgentWatchScreen title="Codex" testId="agent-watch-timeline-page" onBack={() => {}} phoneHeaderRow bodyFill>
+    <div />
+  </AgentWatchScreen>)
+  const screen = page.getByTestId('agent-watch-timeline-page')
+  await expect.element(screen).toBeVisible()
+  expectSharedPhoneBack(screen.element())
+})

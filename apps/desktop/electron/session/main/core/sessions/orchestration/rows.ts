@@ -20,9 +20,12 @@ import type { SessionCallerContext, SessionPreview, SessionRow, SessionSnapshot 
 
 export { allSessionRows, projectSessionRows, transportOf } from '../session-row-readers';
 
-/** Share the UI preview, dropping its row keys and returning failures per session. */
+/**
+ * Share the UI preview, dropping its row keys and returning failures per session. Read once: a timeline it opens goes
+ * when read, as a batch of rows opens one per child (`TimelineEntry.once`).
+ */
 export async function sessionPreview(sessionId: string): Promise<SessionPreview> {
-  const read = await readSessionPreview(sessionId);
+  const read = await readSessionPreview(sessionId, undefined, { once: true });
   if (!read.ok) return { error: read.error };
   const { entries, ...rest } = read.value;
   return { ...rest, entries: entries.map(({ id: _id, ...entry }) => entry) };

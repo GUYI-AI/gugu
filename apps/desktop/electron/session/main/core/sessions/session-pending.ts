@@ -144,12 +144,6 @@ export function lifePending(sessionId?: string): Map<string, { queued: Seq[]; di
   return pending;
 }
 
-export function sessionRuntimeOf(sessionId: string): string | null {
-  const row = db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get();
-  if (!row) throw new Error(`Session ${sessionId} not found`);
-  return row.runtime;
-}
-
 /** Whether this id is a persisted session (Life runs every one), not a side chat or a plain terminal. */
 export function isLifeSession(sessionId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get() !== undefined;

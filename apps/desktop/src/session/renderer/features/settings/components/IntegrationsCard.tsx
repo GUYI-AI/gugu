@@ -258,7 +258,7 @@ function renderConnectorCatalog(
       saved: item.isConfigured,
       state: connectorState(configuredConnections !== null ? item.isConfigured : undefined, connectionStatus?.[item.id]),
     }))}
-    query={query} isConnectionKnown={() => configuredConnections !== null}
+    query={query}
     icon={(app, size) => <IntegrationIcon provider={app.id} icon={app.icon} size={size} />}
     open={open}
   />;

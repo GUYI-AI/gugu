@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import type { FlowListHandle } from '@/lib/flowList'
 import { PhoneChatChevronLeft } from '@/lib/icons'
 import { useImPageTab } from '../lib/shellTab'
-import { useActiveChatIdentity, useChatStore, useChatsWhile } from '../store/chatContext'
+import { useActiveChatIdentity, useChatStore } from '../store/chatContext'
 import { ChatLineScope } from '../store/chatLineScope'
 import { usePresentedUnreadEntry } from '../lib/chatUnreadStreamNavigation'
 import { useAuth } from '../store/auth'
@@ -29,7 +29,6 @@ import { groupRunningTokens, latestSpokeAt } from '../lib/groupRunningTokenModel
 import { useReadReceiptPanel } from '@/hooks/useReadReceiptPanel'
 import { useMessageDelivery } from '@/hooks/useMessageDelivery'
 import { ProductTourGroup } from './productTour/ProductTourGroup'
-import { AgentConversationNoticeSlot } from './AgentTurnFailureBar'
 import { RunningBarSlot, RunningTokenBar } from './RunningTokenBar'
 import { useAgentDisplayStatuses, useAgentRecentActivity } from '../hooks/useAgentDisplayStatus'
 import { useMessageFilePreview } from './chat/useMessageFilePreview'
@@ -45,14 +44,14 @@ import { RightPanel } from './chat/RightPanel'
 import { useMessageMemberProfiles } from '../hooks/useMessageMemberProfiles'
 import { ChatMessageComposer, type ChatMessageComposerProps } from './chat/ChatMessageComposer'
 import { ChatMessageList, type MessageListRowProps } from './chat/ChatMessageList'
+import { ChatAreaEmptyMessages, PhoneTopicOrigin } from './chat/ChatAreaOpeningMessages'
+import { useChatAreaTopicOrigin } from './chat/useTopicOrigin'
 import { PinnedWidgetWindow } from './chat/PinnedWidgetWindow'
 import { useChatRows } from './chat/chatRows'
 import { usePendingAgentCards } from '../lib/messages/pendingAgentCardBridge'
 import { MessageLoadFailure } from './chat/MessageLoadFailure'
 import { ChatBottomDock } from './chat/ChatBottomDock'
 import { PhoneRoomComposerControls } from '../mobile/chat/PhoneRoomComposerControls'
-import { PhoneGroupEmpty } from '../mobile/chat/PhoneGroupEmpty'
-import { PhoneMessagesEmpty } from '../mobile/chat/PhoneMessagesEmpty'
 import { ChatHeaderActions } from './chat/ChatHeaderActions'
 import { useChatAreaMessageViewport } from './chat/useChatAreaMessageViewport'
 import { GroupTabContent } from './appSlot/GroupTabContent'
@@ -276,7 +275,10 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   }, [toggleReaction, toast, t])
 
   const groupAgentIds = useMemo(() => groupCollabSnapshot?.agents.map((agent) => agent.id) ?? [], [groupCollabSnapshot?.agents])
-  const sourceChat = useChatsWhile(activeChat?.kind === 'topic').find((chat) => chat.id === activeChat?.source_chat_id)
+  const { sourceChat, topicOrigin } = useChatAreaTopicOrigin(activeChat, topicSurface.topics,
+    mobile && surfaceVisible && tabs.chatUp,
+    authStatus === 'authenticated' ? user?.id ?? null : null)
+
   const tourChatId = !mobile && blockHost && surfaceVisible && isGroupChat ? activeChatId : null
   const { composerGroupMembers, tourMembers } = useChatAreaRosters({ activeChat, snapshot: groupCollabSnapshot, identitiesById, tourChatId })
   // One presence subscription per agent drives headers, roster and profile cards.
@@ -371,6 +373,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // 块的页签条最后那枚之后的「+」(gugu-dev#181 第 ⑥ 步);页签本身由会话页的页签引擎画(chat-tabs)。
   const blockTabs = blockHost?.tabs && activeChatId ? createPortal(<TabBarAddMenu chatId={activeChatId} />, blockHost.tabs) : null
   const isTopic = activeChat.kind === 'topic'
+  const creationGroup = isGroupChat ? activeChat : isTopic && activeChat.status === 'active' && sourceChat?.kind === 'group' && sourceChat.status === 'active' ? sourceChat : undefined
   const sourceName = isTopic && sourceChat ? chatDisplayName(sourceChat, identitiesById[sourceChat.peer_user_id ?? '']?.display_name) : null
   const headerActions = (
     <>
@@ -388,7 +391,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         } : undefined}
         moreButtonRef={moreButtonRef}
         onSearch={() => { if (activeChatId) searchInChat(activeChatId) }}
-        onCreateAgent={mobile && isGroupChat ? () => requestGroupAgentCreation(activeChat.id) : undefined}
+        onCreateAgent={mobile && creationGroup ? () => requestGroupAgentCreation(creationGroup.id) : undefined}
         onOpenFolder={handleOpenFolder}
         onOpenInfo={(page) => { if (activeChatId) openInfoTab(activeChatId, page) }}
         onCloseInfo={() => { if (activeChatId) closeInfoTab(activeChatId) }}
@@ -432,7 +435,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     <AgentCardMentionScope chatId={activeChat.id} candidates={composerGroupMembers}
       enabled={isRoomChatSurface && authStatus === 'authenticated' && surfaceVisible && tabs.chatUp && !selectMode && !groupCollabError && !whisperTarget && (!quoteText || (!!quoteText.source && !quoteText.source.is_whisper))}
       revealComposer={mobile && tabs.infoShown ? closeInfoTab : undefined} insert={setMentionToInsert}>
-    <div ref={surfaceElement} data-chat-surface={activeChatId} data-phone-chat-surface={mobile || undefined} data-phone-picker-open={mobile && phonePickerOpen || undefined}
+    <div ref={surfaceElement} data-chat-surface={activeChatId} data-phone-chat-surface={mobile || undefined} data-phone-group-chat={mobile && isGroupChat || undefined} data-phone-picker-open={mobile && phonePickerOpen || undefined}
       style={{
         flex: 1,
         minWidth: 0,
@@ -449,7 +452,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       {blockHost && <ChatBlockHead key={activeChat.id} host={blockHost} chat={activeChat} name={shownActiveChatName} avatar={activeChatAvatar} isAgent={peerIdentity?.type === 'agent'} />}
       {blockTabs}
       {!blockHost && <PaneHeader
-        divider data-chat-area-header="" data-chat-context-id={activeChat.id} mobile={mobile} centered={mobile}
+        divider data-chat-area-header="" data-phone-header-row={mobile ? '' : undefined} data-phone-topic-header={mobile && isTopic || undefined} data-phone-topic-create={mobile && isTopic && Boolean(creationGroup) || undefined} data-chat-context-id={activeChat.id} mobile={mobile} centered={mobile}
         style={{
           background: mobile ? 'transparent' : 'var(--bg)',
           // agent 单聊:小鸟比头栏高几像素,允许它探出头栏(见 tokens.css .gg-agent-header)。
@@ -467,12 +470,12 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         ) : null}
         title={<PhoneConversationHeading
           name={shownActiveChatName}
-          topic={mobile && isTopic}
-          centered={mobile}
+          identity={mobile ? { chat: activeChat, avatar: sourceChat?.peer_user_id ? identitiesById[sourceChat.peer_user_id]?.avatar ?? null : sourceChat?.avatar ?? activeChatAvatar, source: sourceChat,
+            sourceName, isAgent: (sourceChat ? identitiesById[sourceChat.peer_user_id ?? ''] : peerIdentity)?.type === 'agent' } : undefined}
           label={t('chatArea.conversationProfile')}
           onOpen={handleOpenSettingsDrawer}
         />}
-        subtitle={sourceName ? <span data-phone-header-source="">{sourceName}</span> : undefined}
+        subtitle={!mobile && sourceName ? <span data-phone-header-source="">{sourceName}</span> : undefined}
         actions={headerActions}
       />}
 
@@ -519,7 +522,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
       {/* Message list —— 有行就画列表,与 loading 无关:加载中已有的行(盘缓存/乐观发送)照样可见,
           列表不会因为 loading 翻转被卸载重挂。骨架只在「在加载且一行都没有」时占位。 */}
-      {mobile && surfaceVisible && isGroupChat && <PhoneGroupAgentCreation key={activeChat.id} chatId={activeChat.id} name={shownActiveChatName} />}
+      {mobile && surfaceVisible && creationGroup && <PhoneGroupAgentCreation key={activeChat.id} chatId={creationGroup.id} name={isTopic ? sourceName ?? '' : shownActiveChatName} />}
 
       {/* #7199 没读出来 ≠ 没聊过:读失败时说读不到 + 重试,❌ 往下落进首次对话欢迎页 / 「暂无消息」。 */}
       {/* readBackError: nothing drawn and the read back to drawn history failed (@@@underfilled-edge); its retry reads back. */}
@@ -535,9 +538,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         loadingMessages || readingBack || activeAgentActivity ? (
           <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages || readingBack ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages || readingBack ? <AwaitingNetwork>{t('chatArea.loadingMessages')}</AwaitingNetwork> : null}</div>
         ) : (
-          <div ref={emptyMessageViewport} style={mobile ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
-            {mobile ? isGroupChat ? <PhoneGroupEmpty chatId={activeChat.id} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages')}
-          </div>
+          <ChatAreaEmptyMessages viewportRef={emptyMessageViewport} mobile={mobile}
+            groupChatId={isGroupChat ? activeChat.id : null} origin={topicOrigin} />
         )
       )}
 
@@ -550,6 +552,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           scrollerRef={setScrollerRef}
           rows={chatListRows}
           rowProps={rowProps}
+          header={topicOrigin && <PhoneTopicOrigin origin={topicOrigin} />}
           initialTopMostItemIndex={openLocation()}
           followTail={followTail} mentions={mentions} unreadAbove={unreadEntry ? { messageId: unreadEntry.locator.message_id, messageSeq: unreadEntry.locator.message_seq, calls: unreadEntry.calls, onSeen: unreadEntry.consume, onDismiss: dismissUnread, onJump: () => void jumpToUnreadEntry(scrollerRef.current).catch(onHistoryError) } : null}
           onAtBottomChange={onAtBottomChange}
@@ -559,12 +562,12 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
       <ChatTailNotice window={messageWindow} onClick={pinToBottom} />
 
-      {/* @@@1506 - Agent 运行状态：输入框上方的轻量浮动文字（owner #1506：无重白板，打字时也能瞥见）。群聊列出在跑的 agent（桌面点 → @mention；手机点开卡、长按 @，#2715）；
+      {/* @@@1506 - Agent 运行状态：输入框上方的轻量浮动文字（owner #1506：无重白板，打字时也能瞥见）。群聊列出在跑的 agent（可点 → @mention）；
           单聊是运行中/思考中（流式正文仍留消息流）。运行条那一行是固定高的一行(群、agent 私聊才有),没有底,消息从它后面滚过;运行条出现、消失不改变布局。 */}
       <ChatBottomDock reserve={chatListRows.length === 0} inFlow={mobile && phonePickerOpen} running={isRoomChatSurface && groupRunTokens.length > 0} above={isRoomChatSurface && <RunningBarSlot>
         {/* @@@1696 群聊运行态：横排单行「运行 token」(流光动词) + cap +N。数据 = 在跑(transient)的 agent，
             stateKey 由 presence recentActions 的最新 kind 派生，展示文案由 RunningTokenBar 翻译；
-            toolCount 近似用近 5 分钟 actions.length。onTokenClick = @mention（桌面单击、手机长按）。 */}
+            toolCount 近似用近 5 分钟 actions.length。onTokenClick 仍 @mention。 */}
         <RunningTokenBar
           testId="group-agent-running-status"
           // @@@6357 悬浮 token = MessagePreview(它最近在做的事,不按 chat 过滤,#6573)。
@@ -577,8 +580,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           }}
         />
       </RunningBarSlot>}>
-      {/* #2115 — 普通 ACP 回合终态失败条（运行条同槽位;重试=CAS error→pending 重排原命令,详见 Slot）。 */}
-      <AgentConversationNoticeSlot sessionpageNotices={null} failureExplained={false} chatId={activeChatId} profiles={messageMemberProfiles} />
       {/* Input area — white card with rounded border floating in gray.
           @@@multi-select (#988) — 多选态用底部批量操作条替换输入框（同槽位 + 同 --bg 外壳）。 */}
       {selectMode && (

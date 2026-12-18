@@ -49,9 +49,10 @@ describe('createWatchService', () => {
     }
   });
 
-  it.runIf(process.platform === 'linux')('retires a shared key on a parent create even when the directory identity has not changed', async () => {
+  it.runIf(process.platform === 'linux').each(['docs', 'docs/sub'])('rebinds the shared %s tree when docs is replaced, even at the same inode', async relative => {
     const root = await mkdtemp(path.join(tmpdir(), 'gugu-same-inode-'));
-    const child = path.join(realpathOrResolve(root), 'docs');
+    const replaced = path.join(realpathOrResolve(root), 'docs');
+    const child = path.join(realpathOrResolve(root), relative);
     const opened: WatchKey[] = [], closed: WatchKey[] = [];
     const sinks: WatchSink[] = [];
     const service = createWatchService({ backend: {
@@ -62,7 +63,7 @@ describe('createWatchService', () => {
       },
     } });
     try {
-      await mkdir(child);
+      await mkdir(child, { recursive: true });
       const changed = vi.fn();
       const parent = service.watch(root, changed, { recursive: false });
       const first = service.watch(child, vi.fn());
@@ -72,7 +73,7 @@ describe('createWatchService', () => {
       await peer.ready();
       expect(opened).toHaveLength(2);
       // Two create records can describe one removal and recreation. Keep the old leases alive across the new acquire.
-      sinks[0]!.events([{ kind: 'create', path: child }, { kind: 'create', path: child }]);
+      sinks[0]!.events([{ kind: 'create', path: replaced }, { kind: 'create', path: replaced }]);
       await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
       expect(closed).toEqual([opened[1]]);
       const a = service.watch(child, vi.fn()), b = service.watch(child, vi.fn());

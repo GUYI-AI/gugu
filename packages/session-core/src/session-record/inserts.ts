@@ -1,7 +1,7 @@
 import { deliveryIdentityIndex, deliveryInputIndex, matchesDeliveryIdentity, type DeliveryIdentityIndex } from '@gugu/core/local/agent/deliveryIdentity';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
-import type { TimelineInsert } from './contract';
+import { DELIVERY_META, undelivered, type TimelineInsert } from './contract';
 
 /**
  * An insert: a message from another source than the agent (the person's, a delivery), from the moment its host has it.
@@ -52,8 +52,8 @@ export function clientMessageIdOf(item: Message): string | null {
   return typeof item._meta?.guguClientMessageId === 'string' ? item._meta.guguClientMessageId : null;
 }
 
-export function insertItem({ id, text, sentAt, annotations }: TimelineInsert): Message {
-  return { kind: 'message', id, seq: 0, role: 'user', text, _meta: { guguClientMessageId: id },
+export function insertItem({ id, text, sentAt, annotations, delivery }: TimelineInsert): Message {
+  return { kind: 'message', id, seq: 0, role: 'user', text, _meta: { guguClientMessageId: id, [DELIVERY_META]: delivery },
     ...(sentAt !== undefined ? { at: sentAt } : {}), ...(annotations?.length ? { annotations: [...annotations] } : {}) };
 }
 
@@ -139,7 +139,8 @@ export function echoesIn(items: readonly TranscriptItem[], drawn: readonly Timel
 
 const inputIndexes = new WeakMap<readonly TimelineInsert[], ReturnType<typeof deliveryInputIndex>>();
 
-const insertTurnId = (id: string) => `pending:${id}:turn`;
+/** The turn an insert that stands on its own is drawn as. */
+export const insertTurnId = (id: string) => `pending:${id}:turn`;
 
 /** The ids of the person's messages in `turn`. */
 export function saidIn(turn: TranscriptTurn): string[] {
@@ -159,6 +160,23 @@ export function withoutRanInserts(turns: readonly TranscriptTurn[], ranElsewhere
   return turns.filter((turn) => { const id = own(turn); return id === null || !ran.has(id); });
 }
 
+/**
+ * `turn` as the journal keeps it: without its messages' deliveries (`DELIVERY_META`). A delivery is where a message stood
+ * when it was drawn; read back later it would say that again, long after. A message in a journaled turn was taken.
+ */
+export function withoutDeliveries(turn: TranscriptTurn): TranscriptTurn {
+  if (!turn.items.some(hasDelivery)) return turn;
+  return { ...turn, items: turn.items.map((item) => {
+    if (!hasDelivery(item)) return item;
+    const { [DELIVERY_META]: _drawn, ...meta } = item._meta!;
+    return { ...item, _meta: meta };
+  }) };
+}
+
+function hasDelivery(item: TranscriptItem): item is Message {
+  return item.kind === 'message' && item.role === 'user' && item._meta?.[DELIVERY_META] !== undefined;
+}
+
 /** An insert that arrived while no turn ran, as a turn of its own (the page's own copy of a message on its way has this id too). */
 export function insertTurn(insert: TimelineInsert): TranscriptTurn {
   return { id: insertTurnId(insert.id), seq: 0, initiator: readDeliveryEnvelope(insert.text) ? 'agent' : 'user',
@@ -167,6 +185,15 @@ export function insertTurn(insert: TimelineInsert): TranscriptTurn {
 
 /** An insert its host knows of, and where it stands: in a turn (`place`), or, with none, as a turn of its own. */
 export type HeldInsert = { insert: TimelineInsert; place: PlacedInsert | null };
+
+function sameInsert(a: TimelineInsert, b: TimelineInsert): boolean {
+  return a.text === b.text && a.sending === b.sending && JSON.stringify(a.delivery) === JSON.stringify(b.delivery);
+}
+
+/** One the agent took: drawn as taken, and no longer on its way. */
+function taken({ sending: _gone, ...insert }: TimelineInsert): TimelineInsert {
+  return { ...insert, delivery: { state: 'accepted' } };
+}
 
 /**
  * Where each insert of one session stands, decided once: when its host first holds it (`hold`), against the turn that
@@ -192,19 +219,20 @@ export class InsertPlaces {
         changed = true;
         continue;
       }
-      if (entry.held === !!now && (!now || (now.undelivered === entry.insert.undelivered && now.text === entry.insert.text))) continue;
+      if (entry.held === !!now && (!now || sameInsert(now, entry.insert))) continue;
       changed = true;
-      // Let go of undelivered: it was discarded. Let go of otherwise: the agent took it, and it stays where it stands.
-      if (!now && entry.insert.undelivered) this.forget(id);
+      // Let go of on its way (`sending`): the agent took it, and it stays where it stands. Let go of otherwise: it was
+      // discarded (a queued row's one way out), or settled by hand.
+      if (!now && !entry.insert.sending) this.forget(id);
       else {
-        const insert = now ?? entry.insert;
+        const insert = now ?? taken(entry.insert);
         this.keep(id, { insert, held: !!now, place: entry.place && { ...entry.place, insert } });
       }
     }
     for (const insert of inserts) {
       if (this.known.has(insert.id)) continue;
       // One first seen already undelivered was not sent into the turn that runs now: it stands on its own.
-      this.keep(insert.id, { insert, place: running && !insert.undelivered
+      this.keep(insert.id, { insert, place: running && !undelivered(insert)
         ? placeInsert(insert, running, [...this.known.values()].flatMap((one) => (one.place ? [one.insert] : []))) : null, held: true });
       changed = true;
     }
@@ -212,12 +240,25 @@ export class InsertPlaces {
   }
 
   /**
-   * A turn ended. An insert that stood on its own and the host let go of is over: this turn took it. One that stands
-   * in a turn is kept: its turn can be committed again later (a late tail, a background command that ends), and is
-   * then written as drawn again, and its harness may open a later turn with a copy of it.
+   * `turn` ended. An insert that stood on its own and the host let go of is over once `turn` shows it: that turn took it.
+   * One `turn` does not show waits for the turn that does: the turn that ended may be an earlier one, ended again (a late
+   * tail, a background command that ends) before the one that takes it has started. One that stands in a turn is kept:
+   * its turn can be committed again later, and is then written as drawn again, and its harness may open a later turn
+   * with a copy of it.
    */
-  ended(): void {
-    for (const [id, entry] of this.known) if (!entry.held && entry.place === null) this.forget(id);
+  ended(turn: TranscriptTurn): void {
+    for (const [id, entry] of this.known) if (!entry.held && entry.place === null && echoOf(entry.insert, turn.items)) this.forget(id);
+  }
+
+  /**
+   * Those `ended` kept though `turn` started after they were sent: let go of as taken, standing on their own, and `turn`
+   * does not show them. A turn that started later may still be another than the one that took it (it is said, never let
+   * go of: an identity the turn should carry and does not is a fault to see, not to hide).
+   */
+  unshownBy(turn: TranscriptTurn): string[] {
+    if (turn.startedAt === undefined) return [];
+    return [...this.known].flatMap(([id, entry]) => !entry.held && entry.place === null && entry.insert.sentAt !== undefined
+      && entry.insert.sentAt < turn.startedAt! && !echoOf(entry.insert, turn.items) ? [id] : []);
   }
 
   /** The same list while nothing changed: what is drawn from it is worked out once for it (`drawnWith`). */

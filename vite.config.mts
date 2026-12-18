@@ -112,8 +112,6 @@ const bakedSupabaseAnonKey = process.env.GUGU_SUPABASE_ANON_KEY || process.env.V
 // @@@shipped-supabase-config - config.ts only falls back to these build-time defines in shipped
 // bundles. Source/dev builds with no env still fail loudly, but packaged desktop/CLI can cold-start.
 const bakedSupabaseDefine = {
-  __GUGU_CLOUD_COMPUTER_ENABLED__: JSON.stringify(process.env.GUGU_CLOUD_COMPUTER_ENABLED ?? ''),
-  __GUGU_PLATFORM_MODELS_ENABLED__: JSON.stringify(process.env.GUGU_PLATFORM_MODELS_ENABLED ?? ''),
   ...(bakedSupabaseUrl ? { __GUGU_DEFAULT_SUPABASE_URL__: JSON.stringify(bakedSupabaseUrl) } : {}),
   ...(bakedSupabaseAnonKey ? { __GUGU_DEFAULT_SUPABASE_ANON_KEY__: JSON.stringify(bakedSupabaseAnonKey) } : {}),
   // 远程隧道的中转(一库一中转,packages/core/src/cloud/remoteTunnel.ts):与库地址一起按目标烘进去。
@@ -338,6 +336,9 @@ export const sessionHostBuildEntries: ElectronOptions[] = [
             GUGU_TASK_HOST_PORT: String(sessionHostDevPort),
             GUGU_TASK_HOST_BIND: sessionHostDevBind,
             GUGU_TASK_HOST_USER_DATA: sessionHostDevUserData,
+            GUGU_TASK_HOST_APP_PATH: dirname(fileURLToPath(import.meta.url)),
+            GUGU_TASK_HOST_VERSION: appVersion,
+            GUGU_TASK_HOST_PACKAGED: '0',
           },
         },
       )

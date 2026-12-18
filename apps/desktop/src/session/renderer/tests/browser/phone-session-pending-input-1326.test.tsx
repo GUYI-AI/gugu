@@ -20,16 +20,19 @@ const { retry, resend, discard, start } = vi.hoisted(() => ({ retry: vi.fn(async
   discard: vi.fn(async () => {}) }));
 const hostLife = vi.hoisted(() => ({ view: null as LifeView | null }));
 const hostHistory = vi.hoisted(() => ({ read: vi.fn() }));
+// The version the session's host says when its link opens (`machineAppVersion`): null = not known yet, as an old host.
+const hostVersion = vi.hoisted(() => ({ current: null as string | null }));
 vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLifeView: () => ({ view: hostLife.view, error: null, current: () => hostLife.view }) }));
 vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), retrySessionInputs: retry }));
 vi.mock('@gugu/core/cloud/config', async original => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({ chatView: 'double' }) } });
-vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...(await original<object>()), fetchSessionOptions: vi.fn(() => new Promise(() => {})), fetchOlder: hostHistory.read, machineRpc: () => ({ sessions: { lifeRetryUnknown: resend, lifeDiscard: discard, lifeStart: start } }) }));
+vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...(await original<object>()), fetchSessionOptions: vi.fn(() => new Promise(() => {})), fetchOlder: hostHistory.read, machineAppVersion: () => hostVersion.current, machineRpc: () => ({ sessions: { lifeRetryUnknown: resend, lifeDiscard: discard, lifeStart: start } }) }));
 
 // A timeline that has had its first snapshot: until then an unknown receipt is not placed.
 const loaded = () => ({ ...emptyAgentWatchTimeline(), cursor: { epoch: 'e', seq: 0 } });
 let harness: ReturnType<typeof createReactHarness>;
 afterEach(async () => {
+  hostVersion.current = null;
   modalStore.closeModal();
   harness?.cleanup();
   Object.assign(state(), { accountId: null, rows: EMPTY, valid: () => false });
@@ -98,6 +101,9 @@ it.each([false, true])('only resends an unmatched phone input on an explicit cli
 
 it('uses the ordinary pending projection on the phone, keeping acceptance and automatic recovery in the same bubble', async () => {
   await page.viewport(390, 844);
+  // A host that draws the messages it holds (#5917): the sender's copy holds its place, receiving, until the host names it.
+  // An older host's answer is the last word: no copy waits after it (#5917 Known limits).
+  hostVersion.current = '0.3.27';
   const input = { id: 'phone-send', sessionId: 'phone-task', accountId: 'owner', deviceId: 'device', text: 'hello from phone', createdAt: Date.now(), queued: false };
   Object.assign(state(), { accountId: 'owner', rows: [input], valid: () => true });
   harness = createReactHarness();
@@ -134,34 +140,32 @@ it('uses the ordinary pending projection on the phone, keeping acceptance and au
 });
 
 
-it('loads older phone history before placing an unknown receipt and never draws it at the tail first', async () => {
+// On a host that does not draw its held messages (version not known: `hostVersion` null), an unknown receipt whose
+// message is on an older page: once that page is on the timeline, the message is drawn there, once, with no unresolved
+// marker and no second row at the tail.
+it('draws an unknown receipt once, where its older page puts it, when that page arrives', async () => {
   await page.viewport(390, 844);
   const text = renderDeliveryEnvelope({ route: 'session-direct', from: 'Remote sender', fromType: 'agent', fromId: 'session:sender', messageId: 'msg:older-incoming', at: 'now', content: 'Older incoming instruction' });
   hostLife.view = { sessionId: 'phone-task', version: 1, kind: 'ready', stage: null, hold: null, failure: null, lastExit: null, nativeSession: null,
     pending: { count: 1, items: [{ seq: 1, messageId: 'older-incoming', kind: 'session-direct', text, preview: text, state: 'unknown', failure: null }] } };
-  const timeline = loaded();
-  timeline.hasOlder = true;
-  timeline.turns = [{ id: 'latest', seq: 2, initiator: 'user', items: [{ kind: 'message', id: 'latest-user', seq: 0, role: 'user', text: 'Latest human input' }], outcome: { kind: 'done' } }];
-  let release: (value: { epoch: string; turns: typeof timeline.turns; hasOlder: boolean }) => void = () => {};
-  hostHistory.read.mockImplementation(() => new Promise(resolve => { release = resolve }));
-  const loadOlder = vi.fn(async () => {});
-  const props = { deviceId: 'device', sessionId: 'phone-task', agentName: 'Agent', nativeRecord: true, sessionRuntime: 'acp' as const,
-    respondingItemId: null, onRespond: vi.fn(), onSend: vi.fn(), pendingSends: [], sending: false, agentWorking: false, onStop: vi.fn(), stopping: false, onLoadOlder: loadOlder };
+  const latest = { id: 'latest', seq: 2, initiator: 'user' as const, items: [{ kind: 'message' as const, id: 'latest-user', seq: 0, role: 'user' as const, text: 'Latest human input' }], outcome: { kind: 'done' as const } };
+  const timeline: ReturnType<typeof loaded> = { ...loaded(), hasOlder: true, turns: [latest] };
+  const view = (shown: ReturnType<typeof loaded>) => <SessionConversation deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord sessionRuntime="acp"
+    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()} stopping={false}
+    onLoadOlder={vi.fn()} timeline={shown} />;
   harness = createReactHarness();
   harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
-  await renderWithAppProviders(harness, <SessionConversation {...props} timeline={timeline} />, { contacts: {} });
-  await until('missing unknown receipt requests its older page', () => hostHistory.read.mock.calls.length === 1);
-  expect(harness.container.textContent).not.toContain('Older incoming instruction');
-  const older = { ...timeline, hasOlder: false, turns: [{ id: 'older', seq: 1, initiator: 'agent' as const,
-    items: [{ kind: 'message' as const, id: 'older-native', seq: 0, role: 'user' as const, text }], outcome: { kind: 'done' as const } }, ...timeline.turns] };
-  await act(async () => { release({ epoch: 'e', turns: [older.turns[0]!], hasOlder: false }); });
-  await until('older confirmed agent delivery is folded without an unresolved marker', () => !!harness.container.querySelector('[data-agent-activity][data-expanded="false"]') && !harness.container.querySelector('[data-send-state="unknown"]'));
+  await renderWithAppProviders(harness, view(timeline), { contacts: {} });
+  await until('the latest input is drawn', () => !!harness.container.querySelector('[data-user-card="latest-user"]'));
+  const older = { id: 'older', seq: 1, initiator: 'agent' as const, items: [{ kind: 'message' as const, id: 'older-native', seq: 0, role: 'user' as const, text }], outcome: { kind: 'done' as const } };
+  await renderWithAppProviders(harness, view({ ...timeline, hasOlder: false, turns: [older, latest] }), { contacts: {} });
+  await until('the older confirmed agent delivery is folded without an unresolved marker', () => !!harness.container.querySelector('[data-agent-activity][data-expanded="false"]') && !harness.container.querySelector('[data-send-state="unknown"]'));
   await userEvent.click(harness.container.querySelector('[data-agent-activity] button[data-collapse-id]')!);
-  await until('the older native bubble clears its unresolved marker', () => !!harness.container.querySelector('[data-user-card="older-native"]') && !harness.container.querySelector('[data-send-state="unknown"]'));
+  await until('the older native bubble is drawn', () => !!harness.container.querySelector('[data-user-card="older-native"]'));
   expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(2);
   expect(harness.container.querySelector('[data-user-card="older-incoming"]')).toBeNull();
+  expect(harness.container.querySelector('[data-send-state="unknown"]')).toBeNull();
 });
-
 
 it('retains the phone recovery label on the same ordinary sending input', async () => {
   await page.viewport(390, 844);

@@ -37,20 +37,19 @@ it('switching from a text draft to an empty chat reveals only the available cont
   expect(row().querySelectorAll('button')).toHaveLength(1)
   await page.getByTestId('chat-composer').fill('保留文字草稿')
   keyboard(false)
-  await until('text alone hides the entire row', () => !row().hasAttribute('data-editing') && row().hasAttribute('hidden'))
-  expect(row().getBoundingClientRect().height).toBe(0)
+  expect(row().getBoundingClientRect().height).toBe(40)
   await render('empty')
   await until('empty chat menus are visible', () => !row().hasAttribute('hidden') && row().getBoundingClientRect().height > 0)
   expect(row().querySelectorAll('button')).toHaveLength(1)
 })
 
-it('human direct messages retain only the in-input paperclip with no menu or collapse arrow', async () => {
+it('human direct messages show expressions and plus below the editor without a collapse arrow', async () => {
   await page.viewport(390, 844)
   document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
   await renderWithAppProviders(harness, <LocalizationProvider><ChatMessageComposer chatId="human-direct-collapse" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} /></LocalizationProvider>)
   await until('human direct editor', () => !!harness!.container.querySelector('[contenteditable]'))
-  expect(harness.container.querySelector('[data-phone-composer-controls]')).toBeNull()
+  expect(harness.container.querySelectorAll('[data-phone-composer-controls] button')).toHaveLength(2)
   expect(harness.container.querySelector('[data-testid="phone-composer-menu-toggle"]')).toBeNull()
   expect(harness.container.querySelector('[data-testid="chat-composer-attach-menu"]')).not.toBeNull()
 })
@@ -67,7 +66,7 @@ it('an empty capability row exposes neither controls nor the row arrow', async (
   expect(getComputedStyle(row).display).toBe('none')
 })
 
-it('without a native keyboard observation the row retains the existing focus fallback', async () => {
+it('the session row stays put across focus without a native keyboard observation', async () => {
   await page.viewport(390, 844)
   document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
@@ -81,11 +80,10 @@ it('without a native keyboard observation the row retains the existing focus fal
   const blur = vi.fn(), ended = vi.fn()
   editor.addEventListener('blur', blur); editor.addEventListener('compositionend', ended)
   editor.focus()
-  await until('focused fallback hides the complete row', () => row.hasAttribute('data-editing'))
-  expect(row.getBoundingClientRect().height).toBe(0)
+  expect(row.getBoundingClientRect().height).toBe(40)
   expect(blur).not.toHaveBeenCalled(); expect(ended).not.toHaveBeenCalled()
   editor.blur()
-  await until('user blur restores the empty row', () => !row.hasAttribute('data-editing'))
+  expect(row.getBoundingClientRect().height).toBe(40)
   expect(row.hasAttribute('hidden')).toBe(false)
   expect(row.querySelectorAll('button')).toHaveLength(1)
 })

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, powerMonitor, protocol } from 'electron'
+import { app, BrowserWindow, ipcMain, powerMonitor, protocol } from 'electron'
 import { installHostEgress } from './egress/install'
 import { startPersistedMcpHosts } from './mcp-startup-host'
 import { installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
@@ -25,6 +25,8 @@ type PersistedMcpHosts = Parameters<typeof startPersistedMcpHosts>[0]
 type DesktopServer = Parameters<typeof startDesktopServerRuntime>[0]
 
 interface DesktopReadyDeps {
+  /** The window's accounts run their sessions in their own processes (shared/account-process-mode.ts): none boot here. */
+  sessionsInAccountProcesses: boolean
   hasSingleInstanceLock: boolean
   SERVER_MODE: boolean
   IS_TEST_MODE: boolean
@@ -70,12 +72,16 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     // Install egress before any service can open a connection.
     installHostEgress()
     if (!hasSingleInstanceLock) return false
-    startPersistedMcpHosts({
-      state,
-      stableMcpPersistence: mcpHosts.stableMcpPersistence,
-      ensureIntegrationMcpHost: mcpHosts.ensureIntegrationMcpHost,
-      getAppGatewayHost: mcpHosts.getAppGatewayHost,
-    })
+    // The MCP endpoints handed to agents belong to the sessions: with accounts in their own processes, the window runs
+    // none, so it binds none back (each account's process does, as any session host).
+    if (!deps.sessionsInAccountProcesses) {
+      startPersistedMcpHosts({
+        state,
+        stableMcpPersistence: mcpHosts.stableMcpPersistence,
+        ensureIntegrationMcpHost: mcpHosts.ensureIntegrationMcpHost,
+        getAppGatewayHost: mcpHosts.getAppGatewayHost,
+      })
+    }
     installNativeSleepActivity(powerMonitor, recordDeviceSleep)
     installNativeResumeSource(powerMonitor, notifyRendererForeground, resumeAccountMessaging)
     onElectronCloudResponse(notifyRendererCloudAnswered)
@@ -198,7 +204,9 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     state.emdashBridgeModule = sessionModule
     const emdash = configureSessionEnvironment(sessionModule)
     let sessionHostBoot: Promise<void> | undefined
-    if (emdash) {
+    // The account's process is this computer's session host: the window answers only what is its own.
+    if (emdash && deps.sessionsInAccountProcesses) emdash.bootWindowHost(ipcMain)
+    if (emdash && !deps.sessionsInAccountProcesses) {
       const identity = sessionpageReady.installDeliveryAndIdentity(emdash)
       await sessionpageReady.publishSessionOwner(emdash)
       const actions = sessionpageReady.installSessionActions(emdash, identity)

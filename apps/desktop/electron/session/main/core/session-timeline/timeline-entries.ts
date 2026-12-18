@@ -1,3 +1,4 @@
+import { timelineFailure } from './timeline-failure';
 import { type SessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
 import { followSessionIndex } from '../session-index/session-index';
 import {
@@ -10,13 +11,16 @@ import {
   dropTimelineArchive,
 } from './archive-store';
 import { ensureJournal, journalHasTurns, journalLocator, onJournalWritten } from '../sessions/session-journal';
+import { startJournalFill } from '../sessions/journal-fill';
 import { creationMessageId } from '@shared/core/sessions/session-life';
 import { createStandInTimeline } from './stand-in-timeline';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { attachInteractive } from './live-feed';
+import { convertJournalOnce } from './convert-journals';
 import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
-import { opensOnJournal, locateRow, readSessionRow, remoteAnswerFor, summaryRuntime } from './session-rows';
+import { opensOnJournal, locateRow, readSessionRow, remoteAnswerFor, timelineRecords } from './session-rows';
+import { summaryRuntime } from '../sessions/session-row-readers';
 
 /**
  * 宿主侧会话时间线服务。
@@ -34,6 +38,9 @@ export type { TimelineEntry } from './timeline-entry-cache';
 
 const IDLE_DISPOSE_MS = 60_000;
 
+// A session holding a turn for what its record may lack keeps its timeline open until the fold settles it (`@@@journal-fill`).
+startJournalFill({ acquire: (sessionId) => acquire(sessionId), release: (entry) => release(entry) });
+
 // An open timeline reads its journal on when the host wrote it, never on a clock.
 onJournalWritten((conversationId) => {
   const entry = entries.get(conversationId);
@@ -47,7 +54,7 @@ export type SessionTimelineResult<T> =
   | { ok: false; error: SessionTimelineFailure };
 
 export function fail<T>(code: string, message: string): SessionTimelineResult<T> {
-  return { ok: false, error: { code, message } };
+  return timelineFailure(code, message);
 }
 
 const opening = new Map<string, Promise<TimelineEntry>>();
@@ -95,22 +102,23 @@ function scheduleIdleDispose(entry: TimelineEntry): void {
   entry.idleTimer.unref?.();
 }
 
-/** The record file the session row names (`config.nativeRecord`), for the agent session it is on now. */
+/** The record file a pty session's row names (`config.nativeRecord`), for the agent session it is on now. */
 function knownRecordPath(row: SessionRow): string | undefined {
   const providerSessionId = row.providerSessionId?.trim();
   return row.config?.nativeRecord?.providerSessionId === providerSessionId ? row.config?.nativeRecord?.path : undefined;
 }
 
 // Compared with what the row named when the entry opened, not with where the locator looked: a Codex locator names no
-// file when the row's file is not one it reads.
+// file when the row's file is not one it reads. An ACP timeline follows no row: its journal names its records.
 function recordMoved(cached: TimelineEntry, row: SessionRow): boolean {
-  if (cached.recordPath !== knownRecordPath(row)) return true;
-  if (cached.standIn || cached.providerSessionId === (row.providerSessionId?.trim() || null)) return false;
+  if (!cached.row) return false;
+  if (cached.row.recordPath !== knownRecordPath(row)) return true;
+  if (cached.row.providerSessionId === (row.providerSessionId?.trim() || null)) return false;
   const location = locateRow(row);
-  return cached.providerSessionId !== (location.supported ? location.locator.providerSessionId : null);
+  return cached.row.providerSessionId !== (location.supported ? location.locator.providerSessionId : null);
 }
 
-export async function acquire(conversationId: string, { cachedOnly = false } = {}): Promise<SessionTimelineResult<TimelineEntry>> {
+export async function acquire(conversationId: string, { cachedOnly = false, once = false } = {}): Promise<SessionTimelineResult<TimelineEntry>> {
   const row = readSessionRow(conversationId);
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
   let cached = entries.get(conversationId);
@@ -121,7 +129,7 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
     cached = undefined;
   }
   if (cached) {
-    retainCachedEntry(cached);
+    retainCachedEntry(cached, once);
     return { ok: true, value: cached };
   }
 
@@ -135,7 +143,6 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
     // 为什么、怎么再试由各端按会话摘要画在转录末尾。❌ 回 record_unsupported 让它变成一行点不开的灰字。
     return { ok: true, value: standInEntry(row) };
   }
-  if (journal) await ensureJournal(conversationId);
   if (!timelineFactory) {
     return fail(
       'timeline_unavailable',
@@ -150,7 +157,7 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
   if (inFlight) {
     try {
       const entry = await inFlight;
-      entry.refs += 1;
+      retainCachedEntry(entry, once);
       return { ok: true, value: entry };
     } catch (error) {
       return openFailure(error);
@@ -162,8 +169,10 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
   const generation = resetGeneration;
   // 审批只有 ACP 腿有可结算的请求 id；TUI 腿的审批画在终端里，没有通道
   // （`write-bridge` 对它 fail loud）。所以这条订阅只对 ACP 腿开。
-  const promise = factory({ locator: location.supported ? location.locator : null, journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
-    onError: error => recordFailed(conversationId, error) }).then((timeline) => registerOpenedTimeline(timeline, conversationId, generation, location, row));
+  // The journal made first, in the format the fold reads, and its v1 file converted (@@@convert-before-fold); one out of
+  // reach fails the open as a read would.
+  const promise = (journal ? ensureJournal(conversationId).then(() => convertJournalOnce(conversationId)) : Promise.resolve()).then(() => factory({ ...timelineRecords(row, location), journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
+    onError: error => recordFailed(conversationId, error) })).then((timeline) => registerOpenedTimeline(timeline, conversationId, generation, location, row, once));
   opening.set(conversationId, promise);
   try {
     return { ok: true, value: await promise };
@@ -174,8 +183,9 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
   }
 }
 
-function retainCachedEntry(entry: TimelineEntry): void {
+function retainCachedEntry(entry: TimelineEntry, once: boolean): void {
   entry.refs += 1;
+  if (!once) entry.once = false;
   if (entry.idleTimer) {
     clearTimeout(entry.idleTimer);
     entry.idleTimer = null;
@@ -188,6 +198,7 @@ function registerOpenedTimeline(
   generation: number,
   location: ReturnType<typeof locateRow>,
   row: SessionRow,
+  once: boolean,
 ): TimelineEntry {
   if (generation !== resetGeneration) {
     timeline.dispose();
@@ -201,8 +212,10 @@ function registerOpenedTimeline(
     pendingWatch: null,
     runtimeRequests: [],
     disposed: false,
-    providerSessionId: location.supported ? location.locator.providerSessionId : null,
-    ...(knownRecordPath(row) ? { recordPath: knownRecordPath(row) } : {}),
+    ...(summaryRuntime(row.runtime) === 'acp' ? {} : {
+      row: { providerSessionId: location.supported ? location.locator.providerSessionId : null, ...(knownRecordPath(row) ? { recordPath: knownRecordPath(row) } : {}) },
+    }),
+    ...(once ? { once: true } : {}),
   };
   entries.set(conversationId, entry);
   try {
@@ -264,7 +277,6 @@ function standInEntry(row: SessionRow): TimelineEntry {
     runtimeRequests: [],
     disposed: false,
     standIn: { firstMessage },
-    providerSessionId: null,
   };
 }
 
@@ -305,7 +317,7 @@ function openFailure<T>(error: unknown): SessionTimelineResult<T> {
  * written. A harness that reported none gives none: the subscription follows its session row's changes as before.
  * Writers keep `acquire`: they act on the record itself.
  */
-export async function acquireForReader(conversationId: string, options: { cachedOnly?: boolean } = {}): Promise<SessionTimelineResult<TimelineEntry> & { notWritten?: true; waiting?: string }> {
+export async function acquireForReader(conversationId: string, options: { cachedOnly?: boolean; once?: boolean } = {}): Promise<SessionTimelineResult<TimelineEntry> & { notWritten?: true; waiting?: string }> {
   const acquired = await acquire(conversationId, options);
   if (acquired.ok || acquired.error.code !== 'record_not_found') return acquired;
   const standIn = standInFor(conversationId);
@@ -322,7 +334,8 @@ function standInFor(conversationId: string): SessionTimelineResult<TimelineEntry
 }
 
 export function evict(entry: TimelineEntry): void {
-  entries.delete(entry.conversationId);
+  // Only this entry: one opened after it (after a reset) holds the id now and stays.
+  if (entries.get(entry.conversationId) === entry) entries.delete(entry.conversationId);
   entry.evicted = true;
   if (entry.idleTimer) clearTimeout(entry.idleTimer);
   entry.idleTimer = null;
@@ -330,6 +343,8 @@ export function evict(entry: TimelineEntry): void {
 }
 
 export function release(entry: TimelineEntry): void {
+  // Disposed already (a reset disposed every entry while it was held): nothing is left to let go of.
+  if (entry.disposed) return;
   entry.refs -= 1;
   if (entry.evicted) {
     if (entry.refs <= 0 && !entry.disposed) disposeEntry(entry);
@@ -344,13 +359,14 @@ export function release(entry: TimelineEntry): void {
   }
   if (entry.refs > 0) return;
   entry.refs = 0;
+  if (entry.once) { evict(entry); return; }
   scheduleIdleDispose(entry);
 }
 
 export async function withTimeline<T>(
   conversationId: string,
   use: (timeline: SessionTimeline) => T | Promise<T>,
-  options?: { cachedOnly?: boolean; reader?: boolean },
+  options?: { cachedOnly?: boolean; reader?: boolean; once?: boolean },
 ): Promise<SessionTimelineResult<T>> {
   const acquired = await (options?.reader ? acquireForReader : acquire)(conversationId, options);
   if (!acquired.ok) return acquired;

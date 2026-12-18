@@ -15,6 +15,7 @@ import { chatDisplayName } from './chat-name';
 import { chatActor } from './actor-identity';
 import { billingLinksAvailable } from '@/lib/appLinks';
 import { scaledTextPx } from '@/mobile/textScale';
+import { messageForUser } from '@/lib/userFacingError';
 
 // 手机消息正文 15/20,与气泡的 --font-prose-phone(tokens.css)同一档。
 const PHONE_CHAT_BODY_PX = 15;
@@ -74,6 +75,8 @@ export function createSessionChatContext(phone = window.__guguFontScale !== unde
       key === 'transcript.creditsExhausted' && !billingLinksAvailable()
         ? 'transcript.creditsExhaustedReadonly' : key, values),
     subscribeTranslator: subscribeSessionLocale,
+    // A held message's failure is the host's own words (`InsertDelivery.failure`): said as every send failure is.
+    deliveryFailure: (failure) => messageForUser(failure),
     // #5048 「我是谁」经 window.__GUGU_SELF_IDENTITY__ 从咕咕壳送进来;桥缺席(独立打开的会话页)= 没人,
     // 投递卡退回信封事实。懒读:桥由 gugu 的 App 在登录态变化时装/更新。
     selfIdentity: () => readSelfIdentityBridge()?.getSnapshot() ?? null,

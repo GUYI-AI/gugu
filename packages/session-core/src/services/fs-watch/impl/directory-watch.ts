@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { existsSync, statSync, watch as fsWatch, type FSWatcher, type Stats } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -34,9 +35,7 @@ export class DirectoryWatch implements IDisposable {
     root: string,
     deliver: (events: WatchEvent[]) => void,
     resync: () => void,
-    onError: (context: string, error: unknown) => void,
-    /** Record streams fail at a real watch failure; they must never fall back to a retry clock. */
-    private readonly recover = true
+    onError: (context: string, error: unknown) => void
   ) {
     this.root = root;
     this.deliver = deliver;
@@ -68,7 +67,24 @@ export class DirectoryWatch implements IDisposable {
   private async start(): Promise<void> {
     // 目录不在就 fail loud —— 静默变成一个永不触发的监听,比报错难查得多。
     const identity = await fs.stat(this.root);
-    if (!this.disposed) this.attach(identity);
+    if (this.disposed) return;
+    this.attach(identity);
+    if (process.platform === 'darwin') {
+      // @@@fsevents-start-barrier - libuv returns from fs.watch before its CF thread
+      // restarts the loop's one FSEventStream (SinceNow), so a write right after
+      // could be lost. Closing a handle blocks until that restart, including this
+      // handle, has started (uv__fsevents_close waits on fsevent_sem), so ready
+      // means delivering.
+      try {
+        const barrier = fsWatch(this.root, { recursive: false, persistent: false });
+        const closed = once(barrier, 'close');
+        barrier.close();
+        await closed;
+      } catch (error) {
+        this.closeWatcher();
+        throw error;
+      }
+    }
   }
 
   private attach(identity: Stats): void {
@@ -79,7 +95,7 @@ export class DirectoryWatch implements IDisposable {
       if (this.disposed || this.watcher !== watcher) return;
       this.closeWatcher();
       this.onError('watch ' + this.root, error);
-      if (this.recover) this.scheduleReattach();
+      this.scheduleReattach();
     };
     watcher.on('error', lost);
     watcher.on('close', () => lost(new Error('Directory watch closed: ' + this.root)));

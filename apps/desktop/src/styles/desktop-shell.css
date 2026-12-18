@@ -228,7 +228,7 @@
   [data-contacts-modal] .gg-pane[data-role='nav'] .gg-list-row:hover .gg-list-row-title { color: var(--fg); }
 }
 
-/* @@@page-modal App 市场和 App 页用灰底(--sidebar)、白色卡片。
+/* @@@page-modal App 市场和 App 页用灰底(--sidebar)。
    App 页的内容是 App 自己的网页:它所在的那一格(data-extension-slot)当作一张白卡片,四周留出灰底;
    网页按这一格的圆角裁(extension-view-layer pageCorners)。 */
 /* 页的底读 --screen-ground(workspace-layout.tsx WorkspaceContentLayout),在弹窗这一层给它灰底。 */
@@ -238,12 +238,12 @@
 [data-page-modal] .mk-market-header {
   background: var(--sidebar);
 }
-[data-page-modal] .mk-market-card {
-  background: var(--card);
-}
 [data-page-modal='app'] [data-extension-slot] {
   margin: 0 var(--spacing-2xl) var(--spacing-2xl);
   border-radius: var(--radius-surface);
   background: var(--card);
   box-shadow: var(--shadow-lift);
 }
+
+/* 「新的请求」的三种行同一副骨架(设计 12-17):第二行一律 28 高,有没有按钮行高都一样。 */
+[data-contacts-modal] .nfp-reqrow .gg-list-row-line + .gg-list-row-line { height: 28px; }

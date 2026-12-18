@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
-import type { SessionRecordSource, TimelineSegment, TimelineTurnStore } from './index';
+import type { SessionRecordSource, TimelineTurnStore } from './index';
+import { memoryTurnStore } from './test-support';
 import { createSessionTimeline } from './index';
 import { createClaudeJsonlSource } from './sources/claude-jsonl';
 
@@ -44,10 +45,10 @@ it('folds a rewound Claude record again once after a reset, not forever', async 
   await mkdir(join(root, '-work-repo'), { recursive: true });
   await writeFile(join(root, '-work-repo', `${SESSION_ID}.jsonl`), rewoundRecord(150));
   const generations = new Set<string>();
-  const segments = new Map<string, string>();
+  const memory = memoryTurnStore();
   const store: TimelineTurnStore = {
-    async write(generation, segment, data) { generations.add(generation); segments.set(`${generation}/${segment}`, JSON.stringify(data)); },
-    async read(generation, segment) { return JSON.parse(segments.get(`${generation}/${segment}`)!) as TimelineSegment; },
+    async append(generation, segment, data) { generations.add(generation); await memory.append(generation, segment, data); },
+    read: memory.read,
   };
   let opened = 0;
   let sink!: Parameters<SessionRecordSource['start']>[0];

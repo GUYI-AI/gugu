@@ -1,8 +1,9 @@
+import { constants, open } from 'node:fs/promises';
 import path from 'node:path';
 import type { Scope } from '@gugu/session-wire/util';
 import { daemonMonitor, type ObserveExit, type Stream } from './fsevents-daemon';
 import type { WatchEvent } from '../api';
-import type { WatchBackend, WatchOnError, WatchSink } from './backend';
+import type { WatchBackend, WatchKey, WatchOnError, WatchSink } from './backend';
 import { DirectoryWatch } from './directory-watch';
 import { NativeWatch, type ParcelSubscribeFn } from './native-watch';
 import { buildIgnoreFilter } from './paths';
@@ -20,6 +21,15 @@ type NativeWatchBackendOptions = {
     resync: () => void,
     onError: WatchOnError
   ) => { ready(): Promise<void>; dispose(): Promise<void> };
+};
+
+/** A named Linux tree: its own Parcel subscription, or a part of its host's. */
+type ParcelTree = {
+  key: WatchKey;
+  sink: WatchSink;
+  ignored: (target: string) => boolean;
+  host?: ParcelTree;
+  closed: Promise<void>;
 };
 
 /** 一个按目录兑现的整棵树订阅(Linux):它下面哪些目录被单层盯着,它就收哪些目录的事件。 */
@@ -46,6 +56,100 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
       if (mine.length > 0) tree.sink.events(mine);
     }
   };
+
+  // @@@one-parcel-tree - Parcel keeps one inotify instance per process, and its delete handling
+  // erases every subscription with the deleted path, whichever watcher or descriptor owns it.
+  // A nested Parcel subscription loses its directories whenever the outer one sees them deleted,
+  // so a tree inside another tree is served from the outer subscription instead.
+  // Identical ignore lists filter a nested path the same way from either root for the
+  // `**/`-anchored globs callers pass. Changes run one at a time: a covered subscription
+  // is closed before the outer one opens, and every moved tree is restarted, so its
+  // readers catch up through the normal ready and resync.
+  const parcelTrees = new Set<ParcelTree>();
+  let topology: Promise<unknown> = Promise.resolve();
+  const serialized = <T>(step: () => Promise<T>): Promise<T> => {
+    const run = topology.then(step);
+    topology = run.catch(() => {});
+    return run;
+  };
+  const sameIgnore = (a: WatchKey, b: WatchKey) => a.ignore.join('\0') === b.ignore.join('\0');
+  /** Whether outer's native subscription reaches into inner's tree. */
+  const reaches = (outer: ParcelTree, inner: WatchKey) => within(inner.root, outer.key.root) && !outer.ignored(inner.root);
+  const hostFor = (key: WatchKey) => {
+    for (const tree of parcelTrees) {
+      if (tree.host || !reaches(tree, key)) continue;
+      if (!sameIgnore(tree.key, key)) {
+        throw new Error(`nested trees need the same ignore globs (${tree.key.root} and ${key.root})`);
+      }
+      return tree;
+    }
+    return undefined;
+  };
+
+  const subscribeTree = (key: WatchKey, sink: WatchSink, scope: Scope) => serialized(async () => {
+    if (scope.disposed) return;
+    const host = hostFor(key);
+    const tree: ParcelTree = { key, sink, ignored: buildIgnoreFilter(key.root, key.ignore), host, closed: Promise.resolve() };
+    if (host) {
+      parcelTrees.add(tree);
+      scope.add(() => { parcelTrees.delete(tree); });
+      return;
+    }
+    parcelTrees.add(tree);
+    const covered = [...parcelTrees].filter((other) => other !== tree && !other.host && reaches(tree, other.key));
+    for (const other of covered) {
+      if (!sameIgnore(key, other.key)) {
+        parcelTrees.delete(tree);
+        throw new Error(`nested trees need the same ignore globs (${key.root} and ${other.key.root})`);
+      }
+    }
+    for (const other of covered) other.sink.restart();
+    await Promise.all(covered.map((other) => other.closed));
+    if (scope.disposed) {
+      parcelTrees.delete(tree);
+      return;
+    }
+    let closed!: () => void;
+    tree.closed = new Promise<void>((resolve) => { closed = resolve; });
+    // Scope cleanups run in reverse: leave the registry first, then unsubscribe, release the
+    // inode, and only then let the trees this one served reopen and find their next host.
+    scope.add(() => {
+      closed();
+      for (const other of parcelTrees) if (other.host === tree) other.sink.restart();
+    });
+    const guests = () => [...parcelTrees].filter((other) => other.host === tree);
+    try {
+      // https://github.com/parcel-bundler/watcher/issues/293
+      // @parcel/watcher 2.5.6 and 2.6.0 leave a stale mapping on EINVAL, then a
+      // late IN_DELETE_SELF can erase the new watch by path. Keep this inode alive
+      // through unsubscribe. Remove once Parcel handles already-removed watches and
+      // retires self events by descriptor.
+      const root = await open(key.root, constants.O_DIRECTORY | constants.O_RDONLY | constants.O_NOFOLLOW);
+      scope.add(() => root.close());
+      await activate(scope, () => new NativeWatch(
+        key.root, key.ignore,
+        (events) => {
+          sink.events(events);
+          for (const guest of guests()) {
+            const mine = events.filter((event) => within(event.path, guest.key.root) && !guest.ignored(event.path));
+            if (mine.length > 0) guest.sink.events(mine);
+            // Parcel watches a recreated directory before it reports the name, which can trail
+            // the rename that restarted this reader. Catch up again once the host covers it.
+            if (mine.some((event) => event.path === guest.key.root)) guest.sink.resync();
+          }
+        },
+        () => {
+          sink.resync();
+          for (const guest of guests()) guest.sink.resync();
+        },
+        onError, options.subscribe
+      ), sink);
+    } catch (error) {
+      parcelTrees.delete(tree);
+      throw error;
+    }
+    scope.add(() => { parcelTrees.delete(tree); });
+  });
 
   return {
     async subscribe(key, sink, scope) {
@@ -81,6 +185,7 @@ export function nativeWatchBackend(options: NativeWatchBackendOptions = {}): Wat
         });
         return;
       }
+      if (byDirectories) return subscribeTree(key, sink, scope);
       return activate(scope, () => new NativeWatch(
         key.root, key.ignore, sink.events, sink.resync, onError, options.subscribe
       ), sink);

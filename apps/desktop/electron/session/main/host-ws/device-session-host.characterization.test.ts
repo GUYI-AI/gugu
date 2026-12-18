@@ -3,7 +3,9 @@ import type { DeviceRpcHandlerContext } from '@gugu/core/cloud/deviceRpcResponde
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth';
 import { SESSION_HOST_RPC, toPieces } from '@shared/lib/ipc/session-host-device-frames';
 import { encodeHostWsMessage } from '@shared/lib/ipc/host-ws-protocol';
-import { createSessionHostDeviceRpcHandlers } from './device-session-host';
+import { AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, OPEN_AGENT_FILE_CHANNEL, SESSION_SHELL_CHANNELS } from '@shared/lib/ipc/shell-port';
+import { NAMESPACE_ROUTES, windowChannels } from '@shared/lib/ipc/account-process-routes';
+import { createSessionHostDeviceRpcHandlers, installDeviceSessionHost, REMOTE_MACHINE_FACTS, setDeviceSessionHostShellHandlers } from './device-session-host';
 import { FrameSessionHost } from './frame-host';
 
 const client = 'fixture-client';
@@ -82,6 +84,61 @@ describe('session host windows over device RPC', () => {
       expect(await call({ channel: echoChannel, args: [true] }, context))
         .toEqual({ error: { code: 'fixture_read_failed', message: 'Fixture read failed' } });
     } finally {
+      dispose();
+    }
+  });
+
+  // What the window answers (account-process-routes.ts) belongs to the computer showing the page: another computer is
+  // refused every such row, now and when a row is added, but the facts of this machine its pages read. A link opened
+  // with no App page asking lands on this machine's screen, so it is refused too. The account's own requests stay open.
+  it('refuses another computer every request the window answers, and still answers the facts of this machine and the account\'s requests', async () => {
+    const host = new FrameSessionHost();
+    const reached: string[] = [];
+    const window = windowChannels(NAMESPACE_ROUTES);
+    const open = [...REMOTE_MACHINE_FACTS, 'app.getSessionHomeDir', 'extensions.list', 'resourceMonitor.getSnapshot'];
+    for (const channel of new Set([...window, 'extensions.openLink', ...open])) {
+      host.ipcMain.handle(channel, () => { reached.push(channel); return 'answered'; });
+    }
+    const { handlers, dispose } = createSessionHostDeviceRpcHandlers({ host: () => host });
+    try {
+      const call = handlers[SESSION_HOST_RPC.call]!;
+      const refused = window.filter((channel) => !REMOTE_MACHINE_FACTS.has(channel)).concat('extensions.openLink');
+      expect(refused).toEqual(expect.arrayContaining(['extensions.captureWidget', 'resourceMonitor.capture', 'workspace.files.readStreamed', 'browser.captureScreenshot']));
+      for (const channel of refused) {
+        expect(await call({ channel, args: [] }, requestContext()), channel).toMatchObject({ error: { code: 'forbidden' } });
+      }
+      expect(reached).toEqual([]);
+      for (const channel of open) {
+        expect(await call({ channel, args: [] }, requestContext()), channel).toMatchObject({ result: { value: 'answered' } });
+      }
+      expect(reached).toEqual(open);
+    } finally {
+      dispose();
+    }
+  });
+
+  // The machine holding an agent's session answers which session it maps to, whether it is held, and opens its file in
+  // that session's pane: asked by this computer's window of its account process, and by another of the owner's
+  // computers showing a session page of this machine. What only the computer showing the page answers stays closed.
+  it('serves the agent questions of the machine holding the sessions to an asking device, and no window-only shell port', async () => {
+    const host = installDeviceSessionHost({ appVersion: () => '0.0.0-test' });
+    const shell = new Map<string, (event: unknown, ...args: unknown[]) => unknown>([
+      [AGENT_CONTEXT_CHANNEL, (_event, agent) => ({ context: agent })],
+      [AGENT_HOLDING_CHANNEL, () => ({ 'agent-1': 'held' })],
+      [OPEN_AGENT_FILE_CHANNEL, (_event, agent, file) => ({ opened: `${agent}/${file}` })],
+      [SESSION_SHELL_CHANNELS.fatalBoot, () => 'window-only'],
+    ]);
+    setDeviceSessionHostShellHandlers((channel) => shell.get(channel));
+    const { handlers, dispose } = createSessionHostDeviceRpcHandlers({ host: () => host });
+    try {
+      const call = handlers[SESSION_HOST_RPC.call]!;
+      const value = async (channel: string, args: unknown[]) => ((await call({ channel, args }, requestContext())) as { result: { value: unknown } }).result.value;
+      expect(await value(AGENT_CONTEXT_CHANNEL, ['agent-1'])).toEqual({ context: 'agent-1' });
+      expect(await value(AGENT_HOLDING_CHANNEL, [[]])).toEqual({ 'agent-1': 'held' });
+      expect(await value(OPEN_AGENT_FILE_CHANNEL, ['agent-1', 'notes.md'])).toEqual({ opened: 'agent-1/notes.md' });
+      expect(await call({ channel: SESSION_SHELL_CHANNELS.fatalBoot, args: [] }, requestContext())).toMatchObject({ error: expect.anything() });
+    } finally {
+      setDeviceSessionHostShellHandlers(null);
       dispose();
     }
   });

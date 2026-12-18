@@ -6,6 +6,8 @@ import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { vars } from '@session-chat/styles/theme.css';
 import { inputSendLook } from '@session-chat/state/pending-prompt';
 import { SAID_LOOK, saidMarker } from '@session-chat/state/rv-marker';
+import { DELIVERY_META } from '@gugu/session-core/session-record/contract';
+import { insertTurnId } from '@gugu/session-core/session-record/inserts';
 
 export const INPUT_SEND_FAILURE_HEIGHT = 22;
 /** A person's message is drawn by its render-verify marker (@@@rv-marker), so the page and the check read one field. */
@@ -73,6 +75,13 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
         <Show when={!manual() && canRetry()}>
           <button type="button" onClick={() => commands().onRetrySend?.(props.item.id)}
             style={{ color: 'inherit', cursor: 'pointer', 'flex-shrink': 0 }}>{t('transcript.retrySend')}</button>
+        </Show>
+        {/* A message its host could not deliver (its insert, #5882) is reported as a failed turn is: the host's own words. */}
+        <Show when={!props.item.publicationFailed && props.item._meta?.[DELIVERY_META] !== undefined && commands().onReportTurn}>
+          {(report) => <button type="button" data-slot="input-send-report" onClick={() => report()({ turnId: insertTurnId(props.item.id),
+            ...(props.item.at !== undefined ? { startedAt: props.item.at } : {}),
+            summary: [t('transcript.sendFailed'), status()?.error].filter(Boolean).join(' · ') })}
+            style={{ color: vars.fgMuted, cursor: 'pointer', 'flex-shrink': 0 }}>{t('transcript.reportTurn')}</button>}
         </Show>
       </div>
     </Show>

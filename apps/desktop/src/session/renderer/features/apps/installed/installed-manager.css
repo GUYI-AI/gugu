@@ -8,67 +8,20 @@
 }
 .gg-installed-bar,
 .gg-installed-tools,
-.gg-installed-toggle,
 .gg-installed-actions {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
 }
 .gg-installed-tools { margin-inline-start: auto; }
-.gg-installed-toggle {
-  /* As tall as the bar's other controls and the Market/Installed switch: 32 overall, 2 inside the border, so each
-     button is the 26 that is left, kept square. */
-  height: var(--control-h-md);
-  gap: 0;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-}
-.gg-installed-toggle .gg-icon-btn { width: auto; height: 100%; aspect-ratio: 1; }
-.gg-installed-toggle [aria-pressed="true"] { background: var(--hover); }
-.gg-installed-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, 106px);
-  justify-content: start;
-  gap: var(--spacing-sm);
-}
-.gg-installed-entry {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  height: auto;
-  gap: var(--spacing-md);
-  padding: var(--spacing-sm);
-  overflow: visible;
-  text-align: start;
-  justify-content: start;
-}
-.gg-installed-item[data-grid] .gg-installed-entry {
-  justify-content: center;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-}
-.gg-installed-item:not([data-grid]) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-sm);
-  min-height: 60px;
-  border-bottom: 1px solid var(--border);
-}
-.gg-installed-item[data-grid] .gg-installed-actions { justify-content: center; }
+.gg-installed-actions { flex: none; }
 .gg-installed-error { color: var(--danger); font-size: var(--font-caption); }
 .gg-installed-icon {
-  position: relative;
   display: inline-flex;
   flex: none;
 }
 .gg-installed-icon > img { object-fit: contain; border-radius: var(--radius-xl); }
-.gg-installed-item-text { min-width: 0; display: grid; gap: var(--spacing-xs); }
-.gg-installed-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gg-installed-version { color: var(--text-secondary); font-size: var(--font-caption); }
-.gg-installed-selection,
-.gg-installed-update-indicator {
+.gg-installed-selection {
   display: grid;
   flex: none;
   place-items: center;
@@ -79,14 +32,7 @@
   border-radius: var(--radius-circle);
   background: var(--bg);
 }
-.gg-installed-icon .gg-installed-selection,
-.gg-installed-update-indicator {
-  position: absolute;
-  inset-block-start: calc(-1 * var(--spacing-xs));
-  inset-inline-end: calc(-1 * var(--spacing-xs));
-}
-.gg-installed-selection[data-selected],
-.gg-installed-update-indicator {
+.gg-installed-selection[data-selected] {
   color: var(--primary-fg);
   background: var(--primary);
 }
@@ -124,7 +70,6 @@
   border-radius: var(--radius-xl);
 }
 .gg-installed-danger { color: var(--danger); }
-.gg-installed-version { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-installed-group {
   margin: var(--spacing-md) 0 var(--spacing-xs);
   overflow: hidden;

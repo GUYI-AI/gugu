@@ -12,9 +12,11 @@
   --pswp-placeholder-bg: color-mix(in oklab, var(--color-white) 8%, transparent);
   --pswp-root-z-index: var(--z-overlay);
   --pswp-error-text-color: color-mix(in oklab, var(--color-white) 72%, transparent);
-  /* 手机全出血时钮与计数压在照片上,要垫压暗的底才看得见 */
-  --gg-viewer-control-bg: var(--bg-overlay-modal);
-  --gg-viewer-control-bg-hover: color-mix(in oklab, var(--bg-overlay-modal), var(--color-white) 16%);
+  /* 手机全出血时钮与计数压在照片上,要垫压暗的底才看得见;桌面压在图上的左右翻页钮也用这一套 */
+  --gg-viewer-photo-control-bg: var(--bg-overlay-modal);
+  --gg-viewer-photo-control-bg-hover: color-mix(in oklab, var(--bg-overlay-modal), var(--color-white) 16%);
+  --gg-viewer-control-bg: var(--gg-viewer-photo-control-bg);
+  --gg-viewer-control-bg-hover: var(--gg-viewer-photo-control-bg-hover);
   --gg-viewer-control-fg: var(--color-white);
 }
 
@@ -59,8 +61,16 @@
   padding: 16px;
 }
 
+.pswp.gg-image-viewer[data-phone-image-viewer] {
+  --gg-viewer-scrim: var(--image-bg);
+}
+
 .gg-image-viewer__chrome[data-mobile] .gg-image-viewer__bar {
-  padding: calc(env(safe-area-inset-top) + 8px) 12px 8px;
+  padding: calc(env(safe-area-inset-top) + 4px) 4px 4px;
+  gap: 0;
+  justify-content: space-evenly;
+  background: var(--bg-overlay-modal);
+  color: var(--color-white);
 }
 
 .gg-image-viewer__spacer {
@@ -197,7 +207,18 @@
   color: var(--fg);
   background: transparent;
 }
-.gg-image-viewer__chrome[data-mobile] .gg-image-viewer__bar { gap: 0; justify-content: space-between; }
+.pswp.gg-image-viewer .gg-image-viewer__chrome[data-mobile] .gg-image-viewer__bar .gg-image-viewer__btn {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  color: inherit;
+  background: transparent;
+  box-shadow: none;
+}
+.pswp.gg-image-viewer .gg-image-viewer__chrome[data-mobile] .gg-image-viewer__bar .gg-image-viewer__btn > svg {
+  width: 20px;
+  height: 24px;
+}
 .gg-image-viewer__chrome[data-mobile] .gg-image-viewer__divider { display: none; }
 .gg-image-viewer__gallery {
   position: absolute;
@@ -220,21 +241,40 @@
 }
 .gg-image-viewer__gallery button[aria-current] { border-color: var(--primary); }
 .gg-image-viewer__gallery img { width: 100%; height: 100%; object-fit: cover; }
-
-
-@media (hover: hover) {
-  .gg-image-viewer__edge {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    opacity: 0;
-  }
-  .gg-image-viewer__edge:hover, .gg-image-viewer__edge:focus-visible:not([data-pointer-focus]) { opacity: 1; }
-  .gg-image-viewer__edge[data-side='prev'] { left: 12px; }
-  .gg-image-viewer__edge[data-side='next'] { right: 12px; }
-  .pswp[data-gallery] .gg-image-viewer__edge[data-side='next'] { right: calc(var(--gg-image-viewer-gallery-width) + 12px); }
+.gg-image-viewer__chrome[data-mobile] .gg-image-viewer__gallery {
+  justify-content: safe center;
+  gap: 12px;
+  padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  background: var(--bg-overlay-modal);
 }
-@media (hover: none) { .gg-image-viewer__edge { display: none; } }
+.gg-image-viewer__chrome[data-mobile] .gg-image-viewer__gallery button {
+  flex-basis: 44px;
+  height: 44px;
+  border: 0;
+  padding: 0;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.gg-image-viewer__chrome[data-mobile] .gg-image-viewer__gallery button[aria-current] { outline: 2px solid var(--color-white); }
+
+
+/* The paging arrows are always shown when there is more than one image (owner 12-18: hidden until hovered, they read as
+   missing). They sit on the picture, so in either theme they carry the on-photo backdrop; at either end the arrow is
+   disabled and dimmed. */
+.gg-image-viewer__edge {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.pswp.gg-image-viewer .gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__edge,
+.pswp.gg-image-viewer .gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__edge:hover {
+  background: var(--gg-viewer-photo-control-bg);
+  color: var(--color-white);
+}
+.pswp.gg-image-viewer .gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__edge:not(:disabled):hover { background: var(--gg-viewer-photo-control-bg-hover); }
+.gg-image-viewer__edge[data-side='prev'] { left: 12px; }
+.gg-image-viewer__edge[data-side='next'] { right: 12px; }
+.pswp[data-gallery] .gg-image-viewer__edge[data-side='next'] { right: calc(var(--gg-image-viewer-gallery-width) + 12px); }
 .gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__gallery {
   inset: var(--gg-image-viewer-bar-height) 0 0 auto;
   width: var(--gg-image-viewer-gallery-width);

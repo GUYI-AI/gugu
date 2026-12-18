@@ -2,6 +2,7 @@ import { hostname, platform } from 'os'
 import { app } from 'electron'
 import { detectDeviceCapabilities, type DeviceCapabilities } from '@gugu/core'
 import { machineDisplayName } from '@gugu/core/device/machineDisplayName'
+import { deviceAgentCommands } from './device-agent-commands'
 
 export function createDeviceSelfHost(options: {
   runtimeReady: () => boolean
@@ -11,7 +12,7 @@ export function createDeviceSelfHost(options: {
   // every later heartbeat from writing capabilities until the process restarted.
   let cachedLocalCapabilities: Promise<DeviceCapabilities> | null = null
   function localCapabilitiesOnce(): Promise<DeviceCapabilities> {
-    return (cachedLocalCapabilities ??= detectDeviceCapabilities().catch((error: unknown) => {
+    return (cachedLocalCapabilities ??= detectDeviceCapabilities({ agents: deviceAgentCommands() }).catch((error: unknown) => {
       cachedLocalCapabilities = null
       throw error
     }))

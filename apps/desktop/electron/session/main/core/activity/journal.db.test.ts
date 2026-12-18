@@ -162,3 +162,28 @@ describe('activity journal: the project comes from the subject', () => {
     expect(ids('p2')).toEqual([]);
   });
 });
+
+describe('activity journal: the bell\'s failures and waits', () => {
+  const week = 7 * 24 * 60 * 60 * 1000;
+  it('reads each failure and wait once, in journal order, after the cursor it gave', () => {
+    journal.append(event('working', { status: 'working' }));
+    journal.append(event('failed-1', { status: 'error', unseen: true }));
+    journal.append(event('wait', { status: 'needs_user', detail: 'approval', unseen: true }));
+    journal.append(event('done', { status: 'idle', detail: 'done', unseen: true }));
+    const first = journal.attention(0, now - week);
+    expect(first.events.map(e => [e.event_id, e.status, e.unseen])).toEqual([['failed-1', 'error', true], ['wait', 'needs_user', true]]);
+    expect(first.more).toBe(false);
+    journal.append(event('failed-2', { status: 'error', unseen: false }));
+    expect(journal.attention(first.cursor, now - week).events.map(e => [e.event_id, e.unseen])).toEqual([['failed-2', false]]);
+    expect(journal.attention(journal.attention(first.cursor, now - week).cursor, now - week).events).toEqual([]);
+  });
+  it('without a cursor reads only the keep window; an event from before hosts recorded unseen says null', () => {
+    journal.append(event('old', { status: 'error', occurred_at: now - week - 1 }));
+    journal.append(event('recent', { status: 'error' }));
+    expect(journal.attention(null, now - week).events.map(e => [e.event_id, e.unseen])).toEqual([['recent', null]]);
+  });
+  it('a cursor beyond the journal is an error, never an empty answer', () => {
+    journal.append(event('failed', { status: 'error' }));
+    expect(() => journal.attention(50, now - week)).toThrow('attention_cursor_ahead');
+  });
+});

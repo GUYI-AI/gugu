@@ -1,5 +1,6 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import { machineKeyOf } from '@gugu/core/shared/deviceMachines'
+import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
 import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
 
 // #5019 通讯录按设备分段(product spec「通讯录按设备分段」):会话页会话的 agent 和群是「这台电脑上的
@@ -26,6 +27,7 @@ export interface ContactsDeviceSection {
    * 不重名就是原名,❌ 给每个设备都挂一串 id。
    */
   displayLabel: string | null
+  /** The device takes work now: connected, or a cloud computer asleep that wakes on use (deviceAcceptsWork). */
   online: boolean
   agents: ContactUser[]
   groups: ContactGroupChat[]
@@ -72,7 +74,7 @@ export function partitionContactsByDevice(
     const { key, scope, device } = sectionKeyFor(deviceId, devices)
     let section = byKey.get(key)
     if (!section) {
-      section = { key, scope, deviceLabel: device?.label ?? null, displayLabel: device?.label ?? null, online: device?.is_online ?? false, agents: [], groups: [] }
+      section = { key, scope, deviceLabel: device?.label ?? null, displayLabel: device?.label ?? null, online: device ? deviceAcceptsWork(device) : false, agents: [], groups: [] }
       byKey.set(key, section)
     }
     return section

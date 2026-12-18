@@ -33,7 +33,7 @@ import type { TerminalState } from '@gugu/session-core/acp/client';
  * conversationId in AcpChatPanel) — this assumption is intentional.
  */
 
-import { batch, createMemo, createRoot, createSignal } from 'solid-js';
+import { batch, createComputed, createMemo, createRoot, createSignal } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import type { BackgroundCommandEntry } from '@session-chat/lib/background-command-roster';
 import type { SubagentRosterEntry } from '@session-chat/lib/subagent-roster';
@@ -47,7 +47,7 @@ import type {
   TranscriptTurn,
 } from '../model';
 import { createTranscript } from './transcript';
-import { pendingPromptLanded } from './pending-prompt';
+import { inputShown } from './pending-prompt';
 import type { DeliveryMessagePresentation } from './delivery-presentation';
 import type { TranscriptApi } from './transcript';
 import { createViewState } from './view-state';
@@ -269,6 +269,11 @@ export function createChatState(ctx: ChatContext, opts?: ChatStateOptions): Chat
     transcript = createTranscript(ctx.folderFileSize);
     parseCaches = createParseCaches(ctx.mentionProvider, opts?.uri,
       () => ({ readings: session.state.fileReadings, unreadable: ctx.translate('transcript.fileUnavailable') }));
+    // Track membership only. Text updates within a row keep its streaming prefix.
+    createComputed(() => {
+      const active = transcript.state.activeTurnSnapshot;
+      parseCaches.retainStreams(new Set(active?.items.map(item => item.id)));
+    });
     viewState = createViewState();
     [getExpandedUserId, setExpandedUserId] = createSignal<string | null>(null);
     session = createSessionState(transcript);
@@ -440,7 +445,7 @@ function syncConnectedTurn(
   options: ConnectSessionOptions,
 ): void {
   const pending = state.session.state.pendingPrompt;
-  if (turn && pending && (!pending.delivery || pendingPromptLanded(pending, [turn]))) state.session.setPendingPrompt(null);
+  if (turn && pending && (!pending.delivery || inputShown(pending.id, [turn]))) state.session.setPendingPrompt(null);
   if (previousTurnId !== null && previousTurnId !== (turn?.id ?? null)) {
     // ❌ 别在这里就把刚讲完的那一轮抹掉。调用方收到这个回调后要去后端对账（实测一次往返 ~100ms），
     // 而已提交列表只由对账结果 seed 填充 —— 先抹掉就等于让画面整段空掉一百毫秒：transcript 消失、

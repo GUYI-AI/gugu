@@ -88,6 +88,9 @@ export class NativeWatch implements IDisposable {
     const generation = ++this.generation;
     this.activeGeneration = generation;
     const options: parcelWatcher.Options = { ignore: this.ignore };
+    // https://github.com/parcel-bundler/watcher/issues/283
+    // Parcel's automatic Watchman probe leaks a pipe when Watchman is absent.
+    if (process.platform === 'linux') options.backend = 'inotify';
     return this.subscribeFn(
       this.root,
       (err, events) => {

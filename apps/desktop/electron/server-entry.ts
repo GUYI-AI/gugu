@@ -1,7 +1,6 @@
 // Server and desktop share main. Dynamically load it after the Electron shim and account paths
 // are installed; a static import runs before the CommonJS loader hook.
 import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
-import type { DeviceKind } from '@gugu/core/cloud/deviceHostInfo'
 import fs from 'node:fs'
 import Module from 'node:module'
 import readline from 'node:readline'
@@ -14,12 +13,13 @@ import {
   applyAccountEnv,
   readServerAccount,
   readSignedOutMark,
+  removeStoredSession,
   supervisorDataDir,
   writeSignedOutMark,
 } from './server/server-layout'
 import * as serverShim from './server/server-electron-shim'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
-import { ensurePrivateDir, summarizeChanges, tightenServerTree } from './server/server-permissions'
+import { ensurePrivateDir, requirePrivateDir, summarizeChanges, tightenServerTree } from './server/server-permissions'
 import { assertRuntimeBackend, ownPackageIdentity, packageBackend, packageIdentity, prepareInstallation } from './server/server-package-environment.mts'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { resolveServerHome } from './server/server-installation'
@@ -28,7 +28,9 @@ import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { followDesktopControl } from './server/desktop-account-control'
+import { grantIfSignedOut, followDesktopControl, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
+import { accountServing, onAccountDevice } from './account-ready'
+import { launcherFact } from '../shared/launcher-facts'
 
 configureNodeNetwork()
 // Login/unregister CLI commands do not load main.ts. Install before dispatching any of them.
@@ -206,11 +208,9 @@ function prepareRuntimeInstallation(): void {
 }
 
 /** Both run and the deployed supervisor's boot probe enter this exact account body. */
-async function runAccount(userId: string, directory: string, kind: DeviceKind, dataDir = path.join(directory, 'data')): Promise<void> {
+async function runAccount(userId: string, directory: string, dataDir = path.join(directory, 'data')): Promise<void> {
   if (!fs.statSync(directory).isDirectory()) throw new Error(`Account directory is unavailable: ${directory}`)
   applyAccountEnv(userId, process.env, directory, dataDir)
-  // @@@device-kind (device-kind.ts): this entry declares what device the account's process is, before main loads.
-  process.env.GUGU_DEVICE_KIND = kind
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_RECEIPT), { force: true })
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_PENDING), { force: true })
   ensureCaBundleForChildren(dataDir)
@@ -260,7 +260,7 @@ async function runServerSupervisor(): Promise<void> {
   await runSingleServer(() => {
     tightenOwnTree()
     prepareRuntimeInstallation()
-  }, (userId, directory) => runAccount(userId, directory, 'server'))
+  }, runAccount)
 }
 
 async function runDeployedAccount(args: string[]): Promise<void> {
@@ -270,45 +270,56 @@ async function runDeployedAccount(args: string[]): Promise<void> {
     stderr(`没有这个账号:${userId ?? '(未指定)'}`)
     process.exit(2)
   }
-  await runAccount(userId, path.join(serverHome, 'accounts', userId), 'server')
+  await runAccount(userId, path.join(serverHome, 'accounts', userId))
 }
 
 /**
  * @@@desktop-account - The desktop window runs each signed-in account's sessions in a process of the server's shape:
  * this command, started by the window. Its stdin is the window's control channel and stays open:
- * - the first line is `{ account, directory, key, grant? }` (never argv or the environment). `directory` is the
+ * - the first line is `{ account, directory, key }` (never argv or the environment). `directory` is the
  *   account's own directory, `<desktop userData>/accounts/<id>`: this process's data directory, the one only it writes.
- *   `key` is the account's 32-byte secret key, which the window keeps sealed by the system keychain; `grant` is an
- *   approved sign-in request, redeemed once when this account has no session of its own yet.
- * - each later line is a command: `{ op: 'sign-out' }` signs this account out here (as `gugu-server logout`) and stops.
+ *   `key` is the account's 32-byte secret key, which the window keeps sealed by the system keychain.
+ * - when this account has no session of its own yet (none stored in its directory), it reports `needs-grant` and the
+ *   window's next line is `{ op: 'grant', grant }`, an approved sign-in request, redeemed once.
+ * - no command follows yet: a later line is an error.
+ * - a sign-out is not a command: once this account's process has stopped, the window starts one with the first line
+ *   `{ account, directory, signOut: true, generation }` (no key), which, holding the account's lock, removes the sign-in
+ *   (as `gugu-server logout`) if the window's record of that sign-out is still there with that generation, loads
+ *   nothing and exits 0 (signOutAlone). The account process takes that lock before it writes a grant.
  * - its end is the window gone: the process stops, so a crashed window leaves no account process behind.
- * The process is the desktop's own device (`runAccount` declares it `desktop`, device-kind.ts).
+ * The process is the desktop's own device (`runCommand` declares it `desktop`, shared/device-kind.ts).
  */
+/** The desktop account process's report channel to the window (desktop-account-control.ts). */
+const WINDOW_REPORT_FD = 3
+
 async function runDesktopAccount(): Promise<void> {
   const { redeemDesktopGrant } = await import('./server/server-login')
   const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })[Symbol.asyncIterator]()
   const first = await lines.next()
   if (first.done) throw new Error('desktop-account: the window sent nothing')
   const input = parseDesktopAccountInput(first.value)
-  serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
-  ensurePrivateDir(input.directory)
-  void followDesktopControl(lines, input.directory, stopAccountProcess)
-  if (input.grant) {
-    applyAccountEnv(input.account, process.env, input.directory, input.directory)
-    await redeemDesktopGrant(input.grant, input.account, input.directory)
+  if (input.key === null) {
+    const { AccountInstanceLock } = await import('./server/server-account-instance-lock')
+    signOutAlone(input.directory, input.generation, new AccountInstanceLock())
+    return process.exit(0)
   }
-  await runAccount(input.account, input.directory, 'desktop', input.directory)
-}
-
-function parseDesktopAccountInput(line: string): { account: string; directory: string; key: string; grant?: string } {
-  const input = JSON.parse(line) as Record<string, unknown>
-  if (typeof input.account !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(input.account)) throw new Error('desktop-account: no account id')
-  const directory = input.directory
-  if (typeof directory !== 'string' || !path.isAbsolute(directory) || path.basename(directory) !== input.account
-    || path.basename(path.dirname(directory)) !== 'accounts') throw new Error('desktop-account: the directory is not <userData>/accounts/<account>')
-  if (typeof input.key !== 'string') throw new Error('desktop-account: no secret key')
-  if (input.grant !== undefined && typeof input.grant !== 'string') throw new Error('desktop-account: malformed grant')
-  return { account: input.account, directory, key: input.key, ...(input.grant ? { grant: input.grant } : {}) }
+  const report = (line: string) => fs.writeSync(WINDOW_REPORT_FD, line)
+  serverShim.useHostSecretKey(Buffer.from(input.key, 'base64'))
+  // The window made the account's directory before it started this process (session-data-dir.ts makeAccountDirectory).
+  requirePrivateDir(input.directory)
+  // Held from before a grant is written here to the process's end (the server's start finds it held).
+  if (!serverShim.holdAccountLock(input.directory)) throw new Error('desktop-account: the account is already running')
+  const grant = await grantIfSignedOut(lines, input.directory, report)
+  // No grant came (the window went away): nothing is open yet (main has not loaded).
+  if (grant === null) return process.exit(0)
+  void followDesktopControl(lines, stopAccountProcess)
+  void reportServingToWindow(accountServing(), report)
+  onAccountDevice((deviceId) => reportDeviceToWindow(deviceId, report))
+  if (grant) {
+    applyAccountEnv(input.account, process.env, input.directory, input.directory)
+    await redeemDesktopGrant(grant, input.account, input.directory)
+  }
+  await runAccount(input.account, input.directory, input.directory)
 }
 
 async function startServerService(): Promise<void> {
@@ -324,15 +335,27 @@ async function logoutServerAccount(args: string[]): Promise<void> {
     out(target?.signedIn ? `This server is signed in as ${target.email ?? target.userId}.` : '这台机器上没有登录的账号。')
     return process.exit(1)
   }
+  // 退的是此刻存着的这一次登录(它的 server 会话;续期不换,重新登录就是另一次)。
+  applyAccountEnv(target.userId)
+  const { storedLogin } = await import('./server/server-revoke-login')
+  const decided = storedLogin(target.userId)
+  // 先停 server,再删登录态:还在跑的 server 不会把续期后的登录态写回来(launchd 包装器把 143 也当正常退出,不会拉起)。
   // 只删登录态,这个账号的会话记录、任务库留着:同一个人再登录,东西都还在。
-  fs.rmSync(path.join(target.dataDir, 'server-session.enc'), { force: true })
-  writeSignedOutMark(target.dataDir, 'logout')
   const pid = lockHolder(target.dataDir)
   if (pid && process.platform === 'win32') await stopServerProcess(pid, 45_000)
   else if (pid) {
     try { process.kill(pid, 'SIGTERM') }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error }
     if (!(await waitForPidExit(pid, 45_000))) throw new Error(`server 进程 ${pid} 尚未退出，退出登录未完成。`)
+  }
+  // 拿着 server 的登录锁(登录换目录、发布也拿它)和账号锁再看一眼:期间又登录过(另一次会话、另一个账号)就不删。
+  const { AccountInstanceLock } = await import('./server/server-account-instance-lock')
+  const removed = await withServerSignInLock(serverHome, new AccountInstanceLock(), () => changeSignInUnderLock(target.dataDir, new AccountInstanceLock(),
+    () => readServerAccount()?.userId === target.userId && storedLogin(target.userId) === decided,
+    () => { removeStoredSession(target.dataDir); writeSignedOutMark(target.dataDir, 'logout') }))
+  if (!removed) {
+    out('退出期间这台机器又登录过,新的登录留着,没有删除。')
+    return process.exit(1)
   }
   return printAndExit(`已退出 ${target.email ?? target.userId}。server 已停止;账号数据保留。`)
 }
@@ -355,7 +378,7 @@ function accountStatusOverview(
 async function reportServerStatus(args: string[]): Promise<void> {
   const { describeService, readRunningServer } = await import('./server/server-service')
   const running = readRunningServer()
-  out(`版本:${process.env.GUGU_TASK_HOST_VERSION ?? '(开发构建)'}`)
+  out(`版本:${launcherFact('GUGU_TASK_HOST_VERSION')}`)
   out(`数据目录:${serverHome}`)
   // 在跑的那个可能还是旧版本(等空闲才切):版本以它自己的为准,❌ 拿这条命令自己的版本冒充。
   out(`运行状态:${running ? `在运行(进程 ${running.pid}${running.version ? `,版本 ${running.version}` : ''})` : '没在运行'}`)
@@ -370,7 +393,7 @@ async function reportServerStatus(args: string[]): Promise<void> {
   for (const line of formatAccountLines(accounts, pidOf)) out(line)
   // 咕咕桌面经 SSH 读的那一份(机器显示离线时,问清是没开机还是登录没了)。
   if (args.includes('--json')) {
-    process.stdout.write(formatStatusJson({ version: process.env.GUGU_TASK_HOST_VERSION ?? null, installedVersion: installedPackageVersion(serverHome), supervisorVersion: running?.version ?? null, accounts, ...(migrationRequired ? { migrationRequired: true } : {}) }))
+    process.stdout.write(formatStatusJson({ version: launcherFact('GUGU_TASK_HOST_VERSION'), installedVersion: installedPackageVersion(serverHome), supervisorVersion: running?.version ?? null, accounts, ...(migrationRequired ? { migrationRequired: true } : {}) }))
   }
   return process.exit(0)
 }
@@ -477,7 +500,7 @@ async function matchServerVersion(args: string[]): Promise<void> {
 
 const printUsage = () => printAndExit(USAGE)
 // This prints the invoked binary's version. Status reports the live one, which may wait for idle before changing.
-const printServerVersion = () => printAndExit(process.env.GUGU_TASK_HOST_VERSION ?? '(开发构建)')
+const printServerVersion = () => printAndExit(launcherFact('GUGU_TASK_HOST_VERSION'))
 
 const commands = new Map<string, (args: string[]) => void | Promise<void>>([
   ['prepare-install', prepareServerInstall],
@@ -510,6 +533,10 @@ const commands = new Map<string, (args: string[]) => void | Promise<void>>([
 ])
 
 async function runCommand(command: string | undefined, args: string[]): Promise<void> {
+  // @@@device-kind (shared/device-kind.ts): declared before any command runs, main or not (login, logout, unregister and
+  // revoke-login reach the account's data directory without main). `desktop-account` is the desktop's account process;
+  // every other command is this server's own.
+  process.env.GUGU_DEVICE_KIND = command === 'desktop-account' ? 'desktop' : 'server'
   if (['start', 'run-account', 'login', 'logout', 'unregister', 'revoke-login', 'resume', 'match-version'].includes(command ?? '')
     || (command === 'service' && args[0] === 'install')) {
     prepareRuntimeInstallation()

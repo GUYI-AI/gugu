@@ -83,7 +83,7 @@ function clearPrior(dataDir: string, file: string, gate: string, generation: fs.
       if (accountLockHolder(dataDir) !== null) return false
     } catch (error) {
       // Only this guarded publisher could have created the pinned pair.
-      // BEGIN EXCLUSIVE proves it exited. Never infer that from EPERM alone.
+      // Holding the lock (BEGIN IMMEDIATE) proves it exited. Never infer that from EPERM alone.
       if (!proof || !pidDenied(error)) throw error
     }
     if (!matches(gate, generation) || !matches(file, saved)) return false
@@ -97,8 +97,9 @@ export class AccountInstanceLock {
   private held: { fd: number; file: string; pending: string; guard: DatabaseSync } | null = null
   get acquired(): boolean { return this.held !== null }
 
+  /** Held already: true for its own directory (the desktop account process takes it before its server starts), false for another. */
   acquire(dataDir: string): boolean {
-    if (this.held) return false
+    if (this.held) return this.held.file === path.join(dataDir, 'server.lock')
     // Status/link commands never acquire this lock. Load the built-in only for
     // account startup, without introducing a native addon or CLI startup warning.
     const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite')
@@ -114,7 +115,10 @@ export class AccountInstanceLock {
       // Do not open/close this file outside SQLite: closing another descriptor
       // can release all POSIX record locks held by this process on its inode.
       fs.chmodSync(gate, 0o600)
-      try { guard.exec('PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE') } catch (error) {
+      // @@@one-winner - BEGIN IMMEDIATE holds SQLite's RESERVED lock, which one connection at a time can hold and whose
+      // taking never waits on another's SHARED: busy (5) here means another process holds it. BEGIN EXCLUSIVE also had to
+      // wait for every SHARED to go, so two processes at the same instant could each block the other and both be refused.
+      try { guard.exec('PRAGMA journal_mode=DELETE; BEGIN IMMEDIATE') } catch (error) {
         if ((error as { errcode?: number }).errcode === 5) return false
         throw error
       }
@@ -156,4 +160,35 @@ export class AccountInstanceLock {
       removeOwn(held.pending, stat)
     } finally { try { fs.closeSync(held.fd) } finally { held.guard.close() } }
   }
+}
+
+// @@@process-locks - The account locks this process holds, one per directory, kept in this process only. Every opener of
+// a directory in this process (the server's single-instance lock, the desktop account process, session data) asks here:
+// a directory this process already holds answers true, any other is taken with its own lock. Nothing outside the process
+// (an inherited environment variable, a file) ever counts as holding one.
+const processLocks = new Map<string, AccountInstanceLock>()
+
+/** Takes a directory's account lock for this process until it exits, or finds it already held here. */
+export function holdDirectory(dataDir: string): boolean {
+  const key = path.resolve(dataDir)
+  const lock = processLocks.get(key) ?? new AccountInstanceLock()
+  if (!lock.acquire(key)) return false
+  processLocks.set(key, lock)
+  return true
+}
+
+/** Lets go of a directory this process took only for a while (the session upgrade's targets): another process may open it. */
+export function releaseDirectory(dataDir: string): void {
+  const key = path.resolve(dataDir)
+  processLocks.get(key)?.release()
+  processLocks.delete(key)
+}
+
+export function holdsAnyDirectory(): boolean {
+  return [...processLocks.values()].some(lock => lock.acquired)
+}
+
+export function releaseHeldDirectories(): void {
+  for (const lock of processLocks.values()) lock.release()
+  processLocks.clear()
 }

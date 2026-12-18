@@ -9,7 +9,7 @@ describe('a session input waiting behind another in its lane', () => {
   it('is drawn after the one drawn as the next turn until its host holds it', () => {
     // The first one's files are still going up: the lane holds the others on this device.
     const sender = [input('big', { heldFiles: [{ id: 'f', name: 'big.txt' }] }), input('a7'), input('b7')]
-    const drawn = projectSessionPendingInput(null, sender, [], [])
+    const drawn = projectSessionPendingInput(null, sender, [], [], false)
     expect(drawn?.id).toBe('big')
     expect(projectSenderSessionInputs(sender, [], [], drawn!.id).map(prompt => [prompt.id, prompt.delivery?.state]))
       .toEqual([['a7', 'sending'], ['b7', 'sending']])

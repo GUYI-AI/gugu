@@ -1,9 +1,9 @@
 /** Preview invalidation carries identity only; it never attaches the full live session model. */
+import { subscribeSet } from '@gugu/core/shared/subscribeSet';
 const listeners = new Set<(sessionId?: string) => void>();
 
 export function onNativeMessagePreviewChanged(listener: (sessionId?: string) => void): () => void {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  return subscribeSet(listeners, listener);
 }
 
 export function publishNativeMessagePreviewChanged(sessionId?: string): void {

@@ -133,6 +133,7 @@ const STRINGS = {
     saveHeld: '{name} 在连不上的时候被别处改过，这次没有自动保存。两边的改动都合在这里，看过后再保存。',
     machineUnreachable: '此刻连不上「{machine}」。',
     notNow: '咕咕暂时没能完成这一步，请稍后再试。',
+    noLiveDocuments: '这套咕咕没有运行文档服务，文档在这里打不开。',
     machineOutdated: '「{machine}」上的咕咕版本太旧，升级后才能用。',
     tooLarge: '这个文件有 {size}，打开可能很慢。',
     grewTooLarge: '这个文件在外面变大了（{size}），这里没有读进来；现在保存会盖掉外面的内容。',
@@ -208,6 +209,8 @@ const STRINGS = {
     kind_other: '其他',
     kinds: '按类型',
     sort: '排序',
+    createMenu: '新建',
+    searchMenu: '搜索',
     sort_recent: '最近',
     sort_name: '名称',
     sort_size: '大小',
@@ -398,6 +401,7 @@ const STRINGS = {
     saveHeld: '{name} changed elsewhere while it could not be reached, so it was not saved automatically. Both changes are merged here: look them over, then save.',
     machineUnreachable: "{machine} can't be reached right now.",
     notNow: "Gugu couldn't take this step just now. Try again in a moment.",
+    noLiveDocuments: "This Gugu installation doesn't run the document service, so documents can't be opened here.",
     machineOutdated: 'Gugu on {machine} is too old. Update it to use this file.',
     tooLarge: 'This file is {size}: opening it may be slow.',
     grewTooLarge: 'This file grew to {size} outside and was not read in. Saving now writes over what is there.',
@@ -473,6 +477,8 @@ const STRINGS = {
     kind_other: 'Other',
     kinds: 'By kind',
     sort: 'Sort',
+    createMenu: 'New',
+    searchMenu: 'Search',
     sort_recent: 'Recent',
     sort_name: 'Name',
     sort_size: 'Size',
@@ -600,6 +606,7 @@ const state = {
   current: null, // { entry, file, view, unbind, offs: [] }
   openingImage: null,
   opening: null,
+  notNow: null, // the handed file's id when it did not open for a moment (`notNowFailure`): opened again as the page comes on screen
   cm: null,
   md: null,
   picks: [], // the selection: { text, lines: [first, last] | null } per range (several, with Ctrl / Cmd in the source)
@@ -753,9 +760,15 @@ function watchHere(ctx, roots) {
   state.unwatch = watching.length ? () => watching.forEach((stop) => stop()) : null
 }
 
+const phoneChatFilePreview = (ctx = state.ctx) => Boolean(ctx?.file?.chat && ctx.viewState?.phoneChatFilePreview === true)
+
+const phoneGroupFolderMenu = (ctx = state.ctx) => ctx?.chat?.kind === 'group' && !ctx.file && ctx.viewState?.phoneGroupFolderMenu === true
+
 async function applyContext(ctx) {
   const previous = state.ctx
   state.ctx = ctx
+  document.body.classList.toggle('phone-chat-text-preview', phoneChatFilePreview(ctx))
+  document.body.classList.toggle('phone-group-folder-menu', phoneGroupFolderMenu(ctx))
   hearOpenInApps()
   hearTerminalOffers()
   const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
@@ -822,7 +835,12 @@ async function applyContext(ctx) {
     moveToTab(state.current, ctx.tabId)
     if (state.current.source) showSourceState(state.current)
   }
-  if (ctx.file && state.current?.entry.id !== ctx.file.id && state.opening?.id !== ctx.file.id) await openHanded()
+  // It opens when it is handed, not at every context change (layout and visibility reports are ones too): a file that
+  // did not open stays so until its Retry, its machine coming back (`offerRetry`), or it is handed again — reopening it at
+  // each report was a storm of opens. One gugu could not take just now opens again once each time the page comes on screen.
+  const cameOnScreen = !!ctx.layout?.visible && !previous?.layout?.visible
+  const openNow = ctx.file && (previous?.file?.id !== ctx.file.id || (cameOnScreen && state.notNow === ctx.file.id))
+  if (openNow && state.current?.entry.id !== ctx.file.id && state.opening?.id !== ctx.file.id) await openHanded()
   else if (!ctx.file && previous?.file) {
     leaveCurrent()
     document.body.classList.remove('show-doc')
@@ -854,7 +872,8 @@ function renderChrome() {
   $('page-back').title = back
   $('page-back').setAttribute('aria-label', back)
   // Nothing to go back to on screen (the conversation is beside it): no button that does nothing.
-  $('page-back').hidden = !state.ctx?.navigation?.canBack
+  $('page-back').hidden = !phoneChatFilePreview() && !state.ctx?.navigation?.canBack
+  renderPhoneTextActions()
   $('select-files').textContent = state.selecting || state.picked.size ? t.pickDone : t.pick
   renderTools()
   $('new-label').textContent = t.new
@@ -1480,10 +1499,12 @@ function machineOf(storedOn) {
 
 // The kinds (全部 / 文档 / 图片和视频 / 其他), the order and the view, above the list (kept on this device); under them the
 // filters this list has something to pick by (上传者; 存放 where a file stays on a machine; 保留方式 where one has a cloud copy).
+const canAddHere = () => canWriteHere() && !(inWorkspace() && state.listError)
+
 function renderTools() {
   const t = state.t
   // A folder that cannot be read now has nowhere to put anything.
-  const canAdd = canWriteHere() && !(inWorkspace() && state.listError)
+  const canAdd = canAddHere()
   $('new-doc').hidden = !canAdd
   $('place-switch').setAttribute('aria-label', t.title)
   // Only one place here (a chat with no computer): nothing to switch between, so no switch.
@@ -1581,14 +1602,18 @@ function setSort(sort) {
   renderList()
 }
 
-function sortMenu() {
+function folderSortItems() {
   const t = state.t
   const filters = filterItems(state.ofKind ?? [], new Date(Date.now()))
-  toggleMenu($('sort'), [...SORTS.map((sort) => ({
+  return [...SORTS.map((sort) => ({
     text: t[`sort_${sort}`],
     checked: state.sort === sort,
     run: () => setSort(sort),
-  })), ...(filters.length ? [{ separator: true }, ...filters] : [])])
+  })), ...(filters.length ? [{ separator: true }, ...filters] : [])]
+}
+
+function sortMenu() {
+  toggleMenu($('sort'), folderSortItems())
 }
 
 // Where the list is: the way up and each folder from the top; a press goes there, a dropped file moves there. A computer's
@@ -1699,7 +1724,8 @@ function showSearch(open, focus = open) {
 function closeSearch(pressed = false) {
   if (state.filter) setFilterText('')
   showSearch(false)
-  $('search-toggle').focus({ focusVisible: !pressed })
+  const target = phoneGroupFolderMenu() ? $('file-list').closest('aside') : $('search-toggle')
+  target?.focus({ focusVisible: !pressed })
 }
 
 function setFilterText(text) {
@@ -2921,7 +2947,7 @@ function startCreate(kind) {
     hideBanner()
     try {
       let entry
-      if (doc) entry = await gugu.files.create({ ...place, name: documentName(name) }, '')
+      if (doc) entry = await gugu.files.create({ ...place, name: documentName(name) }, /\.json$/i.test(name) ? {} : '')
       else if (kind === 'folder') await gugu.files.mkdir({ workspace: place.workspace, path: place.folder ? `${place.folder}/${name}` : name })
       else [entry] = await gugu.files.upload(place, new File([], name))
       if (doc && !input.isConnected) return
@@ -3189,6 +3215,7 @@ const PARKED_CLEAN_FILES = 16
 /** The file the host handed this page (ctx.file): every file opens through the host (真源 §2.6). */
 async function openHanded(maxBytes) {
   stopRetry()
+  state.notNow = null
   const handed = state.ctx.file
   const token = { id: handed.id }
   state.opening = token
@@ -3246,7 +3273,8 @@ async function openHanded(maxBytes) {
   } catch (error) {
     if (state.opening !== token) return
     showDocMessage(error.code === 'denied' ? state.t.denied : failureText(error))
-    if (error.code !== 'denied') offerRetry(handed, maxBytes)
+    if (error.code !== 'denied' && !noLiveDocuments(error)) offerRetry(handed, maxBytes)
+    if (notNowFailure(error)) state.notNow = handed.id
   } finally {
     if (state.opening === token) state.opening = null
   }
@@ -3531,6 +3559,23 @@ function showSourceState(current) {
   if (note) showBanner(note, 'info', true)
   else if (current.noteShown) hideBanner()
   current.noteShown = !!note
+}
+
+function folderAddItems() {
+  return inWorkspace() ? makeHereItems()
+    : [[state.t.newDoc, () => startCreate('document')], [state.t.newFolder, createFolder], { text: state.t.upload, disabled: state.uploading, run: () => uploadFiles() },
+      { separator: true }, { text: state.t.folderRules, run: () => showRulesDialog() }]
+}
+
+function showPhoneGroupFolderMenu() {
+  if (!phoneGroupFolderMenu() || !canRead() || state.picked.size || state.selecting) return
+  const toolbar = $('place-switch').parentElement
+  const { right, top } = toolbar.getBoundingClientRect()
+  toggleMenu(toolbar, [
+    { text: state.t.searchMenu, run: () => showSearch(true) },
+    { text: state.t.sort, children: folderSortItems() },
+    ...(canAddHere() ? [{ text: state.t.createMenu, children: folderAddItems() }] : []),
+  ], { point: { x: right - 8, y: top + 4 } })
 }
 
 /** The host's question about a tab, answered by saying again whether it holds anything unsaved (extension-tab-provider). */
@@ -4565,6 +4610,24 @@ function showDocMessage(message) {
   showEntry(null)
 }
 
+function renderPhoneTextActions() {
+  const entry = phoneChatFilePreview() ? state.shown : null
+  const meta = $('phone-text-meta')
+  const extension = entry && /\.([A-Za-z0-9]{1,8})$/.exec(entry.name)?.[1]?.toUpperCase()
+  document.body.classList.toggle('phone-chat-plain-text', extension === 'TXT')
+  meta.textContent = entry ? [extension, sizeOf(entry.size)].filter(Boolean).join(' · ') : ''
+  meta.hidden = !meta.textContent
+  for (const [id, label, visible] of [
+    ['phone-text-share', state.t.forward, !!entry && canForward()],
+    ['phone-text-download', state.t.download, !!entry],
+  ]) {
+    const button = $(id)
+    button.hidden = !visible
+    button.title = label
+    button.setAttribute('aria-label', label)
+  }
+}
+
 function showEntry(entry) {
   state.shown = entry
   renderChrome()
@@ -4612,10 +4675,15 @@ function machineSays(error) {
 }
 
 // `unavailable` with no machine named: gugu could not take it just now (its window was not ready) — said in words, not the host's English.
+// Only that one, with nothing more said (no machine, no reason such as `transfer-full`), is tried again by itself.
+const notNowFailure = (error) => error.code === 'unavailable' && !error.detail
+// `no-live-documents`: this installation runs no document service, the same answer every time — said so, with no Retry.
+const noLiveDocuments = (error) => error.code === 'unavailable' && error.detail?.reason === 'no-live-documents'
 // A folder rule refused the write (`detail.reason: 'folder-rule'`): what its author wrote for people, or the statement itself.
 const ruleSays = (error) => error.detail?.reason === 'folder-rule'
   ? fmt(state.t.ruleDenied, { said: error.detail.message ?? error.detail.rule, line: error.detail.line }) : null
-const failureText = (error) => machineSays(error) ?? ruleSays(error) ?? (error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
+const failureText = (error) => machineSays(error) ?? ruleSays(error)
+  ?? (noLiveDocuments(error) ? state.t.noLiveDocuments : error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
 
 // What the App says. Something that just happened (saved, copied, refused, failed) is a card floating over the bottom
 // of the page, with the host's mark for its kind: a person closes it, and one that is not a failure leaves by itself
@@ -5114,9 +5182,7 @@ function start() {
   $('search-toggle').onclick = (event) => ($('search').hidden ? showSearch(true) : closeSearch(event.detail > 0))
   $('page-back').onclick = () => navigate(-1)
   // Upload is one of what 「+」 adds here (owner 11-10: no button of its own beside it).
-  $('new-doc').onclick = () => toggleMenu($('new-doc'), inWorkspace() ? makeHereItems()
-    : [[state.t.newDoc, () => startCreate('document')], [state.t.newFolder, createFolder], { text: state.t.upload, disabled: state.uploading, run: () => uploadFiles() },
-      { separator: true }, { text: state.t.folderRules, run: () => showRulesDialog() }])
+  $('new-doc').onclick = () => toggleMenu($('new-doc'), folderAddItems())
   $('empty-upload').onclick = () => (inWorkspace() ? pickUpload() : uploadFiles())
   // The computer's files dropped on the list: into the folder on screen (a folder's row takes them itself, dropOnto).
   const listPane = $('file-list').parentElement
@@ -5141,6 +5207,8 @@ function start() {
   $('rules-dialog').addEventListener('keydown', (event) => {
     if (event.key === 'Escape') closeRulesDialog()
   })
+  $('phone-text-share').onclick = () => { if (state.shown && canForward()) void forwardEntries([state.shown]) }
+  $('phone-text-download').onclick = () => { if (state.shown) void downloadEntry(state.shown) }
   $('doc-title').ondblclick = () => {
     if (state.shown && canRename(state.shown)) startRename($('doc-title'), state.shown)
   }
@@ -5201,7 +5269,10 @@ function start() {
       applyMarks()
     })
   }
-  gugu.onCommand?.((id) => void answerAboutTab(id))
+  gugu.onCommand?.((id) => {
+    if (id === 'gugu.workspace.phone-folder-menu') showPhoneGroupFolderMenu()
+    else void answerAboutTab(id)
+  })
   window.addEventListener('pagehide', () => { for (const one of [state.current, ...state.parked.values()]) one?.source?.flush() })
   gugu.onLink(goTo)
   setMode(state.mode)

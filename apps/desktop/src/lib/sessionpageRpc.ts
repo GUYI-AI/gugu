@@ -13,7 +13,7 @@ import { appCallWaitMs, type AppCallAction, type AppMessageAction, type AppMessa
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import { callDeviceRpc } from '@/lib/deviceRpc'
 import { openPhoneSessionHostPipe } from '@/lib/remoteSessionHost'
-import { machineClient } from '@renderer/lib/machine-clients'
+import { machineClient, machineEventOn, machineLink } from '@renderer/lib/machine-clients'
 import { desktopIpc } from '@/platform/desktopIpc'
 import { SESSION_HOST_RPC } from '@/session/shared/lib/ipc/session-host-device-frames'
 import { SESSION_SHELL_CHANNELS } from '@/session/shared/lib/ipc/shell-port'
@@ -84,6 +84,31 @@ function reachable(deviceId: string): boolean {
   })
 }
 
+function unreachableOnDesktop(deviceId: string): SessionpageRpcError {
+  return new SessionpageRpcError('unreachable', translateSessionMessage('deviceScope.unreachable', { device: deviceId.slice(0, 8) }))
+}
+
+/**
+ * A subscription on that machine's window. On the desktop the machine's client can be replaced (forgotten and taken
+ * back): the subscription belongs to the machine and moves to its next client (`machineEventOn`, @@@machine-subscriptions).
+ * The phone's window is this file's own and is never replaced.
+ */
+function hostEventOn(deviceId: string, channel: string, cb: (data: unknown) => void): () => void {
+  if (desktopIpc()) {
+    const off = machineEventOn(deviceId, channel, cb)
+    if (!off) throw unreachableOnDesktop(deviceId)
+    return off
+  }
+  return host(deviceId).api.eventOn(channel, cb)
+}
+
+/** That machine's link: on the desktop whichever client it has now (`machineLink`), on the phone this file's window. */
+function hostLink(deviceId: string): ReturnType<typeof machineLink> {
+  if (!desktopIpc()) return host(deviceId)
+  if (!machineClient(deviceId)) throw unreachableOnDesktop(deviceId)
+  return machineLink(deviceId)
+}
+
 /**
  * The window to that machine. On the desktop it is the machine's one session-host client (`machine-clients`), the one the
  * session page uses: one window per machine, ❌ a second one of these pages' own (both opened at start and both were
@@ -92,7 +117,7 @@ function reachable(deviceId: string): boolean {
 function host(deviceId: string): SessionHostClient {
   if (desktopIpc()) {
     const shared = machineClient(deviceId)
-    if (!shared) throw new SessionpageRpcError('unreachable', translateSessionMessage('deviceScope.unreachable', { device: deviceId.slice(0, 8) }))
+    if (!shared) throw unreachableOnDesktop(deviceId)
     return shared
   }
   let client = hosts.get(deviceId)
@@ -125,6 +150,11 @@ function host(deviceId: string): SessionHostClient {
     hosts.set(deviceId, client)
   }
   return client
+}
+
+/** The version that machine's host said when its link opened (its hello, the first frame on it), or null while none is known. */
+export function machineAppVersion(deviceId: string): string | null {
+  return (desktopIpc() ? machineClient(deviceId) : hosts.get(deviceId))?.hello()?.appVersion ?? null
 }
 
 /*
@@ -192,7 +222,7 @@ export async function appCallOn<A extends PhoneAppAction>(deviceId: string, call
 
 /** A push of that machine's on a channel of its own (e.g. `extensions.program.notified`), heard through its window. */
 export function onMachineChannel(deviceId: string, channel: string, cb: (data: unknown) => void): () => void {
-  return host(deviceId).api.eventOn(channel, cb)
+  return hostEventOn(deviceId, channel, cb)
 }
 
 export class SessionpageRpcError extends Error {
@@ -291,7 +321,7 @@ registerRemoteQuestionResponder(respondToSettlement)
 
 /** 这条会话订阅的推送(只有这个订阅号的:事件 topic 就是它)。 */
 export function subscribeSessionEvents(deviceId: string, subscriptionId: string, onResult: (result: TimelineAfterResult) => void): () => void {
-  return host(deviceId).api.eventOn(`${sessionpageSessionTimelineChannel.name}.${subscriptionId}`, (event) =>
+  return hostEventOn(deviceId, `${sessionpageSessionTimelineChannel.name}.${subscriptionId}`, (event) =>
     onResult((event as SessionpageSessionEvent).result))
 }
 
@@ -384,7 +414,7 @@ export function subscribeSessionsListEvents(
   subscriptionId: string,
   onEvent: (event: SessionpageSessionsEvent) => void,
 ): () => void {
-  return host(deviceId).api.eventOn(`${sessionpageSessionListChannel.name}.${subscriptionId}`, (event) =>
+  return hostEventOn(deviceId, `${sessionpageSessionListChannel.name}.${subscriptionId}`, (event) =>
     onEvent(event as SessionpageSessionsEvent))
 }
 
@@ -395,7 +425,7 @@ export function subscribeSessionsListEvents(
  * 调用方那时发的问已随失败的那次落空,❌ 让它等自己的退避(冷启动实撞:晚 5 s)。
  */
 export function onLinkChange(deviceId: string, cb: (open: boolean) => void): () => void {
-  return linkChangesOf(host(deviceId), cb)
+  return linkChangesOf(hostLink(deviceId), cb)
 }
 
 /**
@@ -403,7 +433,7 @@ export function onLinkChange(deviceId: string, cb: (open: boolean) => void): () 
  * 先订、再发起会推它的那一问:❌ 反过来 —— 推送比订阅先到就丢了。
  */
 export function onMachineEvent<T>(deviceId: string, event: { name: string; _data?: T }, cb: (data: T) => void): () => void {
-  return host(deviceId).api.eventOn(event.name, (data) => cb(data as T))
+  return hostEventOn(deviceId, event.name, (data) => cb(data as T))
 }
 
 export function changeSessionQueue(deviceId: string, conversationId: string, action: import('@gugu/session-core/session-record/contract').SessionpageQueueAction, phoneHost = false): Promise<null> {

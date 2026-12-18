@@ -6,6 +6,7 @@ import { authService } from '../lib/auth'
 import { sessionCoordinator } from '../lib/sessionCoordinator'
 import { googleLogin } from '../lib/googleLogin'
 import { Button } from '@/components/ui/Button'
+import loginIllustration from '@/assets/illustrations/new-task.png'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { AuthBrandMotion } from './login/AuthBrandMotion'
@@ -22,10 +23,17 @@ import { validSignupConsent, type SignupConsent } from '@/lib/signupConsent'
 import './login/login.css'
 import { TeamAuthPane } from '@/features/team/TeamAuthPane'
 import { teamInvitation } from '@/features/team/invitation'
+import { useCapabilityAnswer } from '@/lib/installationCapabilities'
 import { useMobileShell } from '@/hooks/useMobileShell'
+import { useAuth } from '@/store/auth'
 import { usePhoneViewport } from '@/mobile/usePhoneViewport'
 
 const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
+function LoginBrandMark({ mobile, label }: { mobile: boolean; label: string }) {
+  if (mobile) return <img src={loginIllustration} alt="" className="gugu-auth-phone-illustration" draggable={false} />
+  return <img className="gugu-auth-logo" src={APP_LOGO_URL} alt={label} draggable={false} />
+}
+
 function stepMotion(reduceMotion: boolean, enterFrom: number) {
   return { initial: reduceMotion ? false as const : { opacity: 0, x: enterFrom }, animate: { opacity: 1, x: 0 },
     transition: reduceMotion ? { duration: 0 } : { duration: 0.15, ease: 'easeOut' as const } }
@@ -35,8 +43,20 @@ function PrimaryButton({ disabled, loading, label }: { disabled: boolean; loadin
     {loading ? <LoadingIndicator size="inline" ariaLabel={label} /> : label}
   </Button>
 }
+function loginFormError({ askingEmail, showExpiry, error, sendError, expiryMessage }: {
+  askingEmail: boolean; showExpiry: boolean; error: string; sendError: string | null | undefined; expiryMessage: string
+}) {
+  if (!askingEmail) return sendError || error
+  return error || (showExpiry ? expiryMessage : '')
+}
+
+function showPhoneLoginExpiry(mobile: boolean, status: string, registering: boolean) {
+  return mobile && status === 'expired' && !registering
+}
+
 export function LoginPage() {
   const mobile = useMobileShell()
+  const { status: authStatus } = useAuth()
   // The login page is outside the product's shell: it reads the keyboard itself (@@@phone-keyboard-inset).
   usePhoneViewport(mobile)
   const { t, i18n } = useTranslation('main')
@@ -66,7 +86,9 @@ export function LoginPage() {
   const google = useSyncExternalStore(googleLogin.subscribe, googleLogin.getSnapshot)
   const otpBlocked = google.busy || loading
   const loginInProgress = otpBlocked || otpRequestPending
-  const showTeam = teamMode || (invitation.pending && !loginInProgress)
+  // Team sign-in exists only where the installation offers team organization; an invitation elsewhere says so.
+  const teamOffered = useCapabilityAnswer('team_org')
+  const showTeam = teamOffered === true && (teamMode || (invitation.pending && !loginInProgress))
   const showConsent = !showTeam && needsConsent && registering && !confirmedConsent
 
   const clearErrors = () => { setError(''); setSubmitFailed(false) }
@@ -139,10 +161,13 @@ export function LoginPage() {
   // AnimatePresence needs the keyed step forms as direct children so it can animate the outgoing form.
   const form = () => {
     const askingEmail = step === 'email'
-    const formError = askingEmail ? error : otpSend.error || error
+    const formError = loginFormError({
+      askingEmail, showExpiry: showPhoneLoginExpiry(mobile, authStatus, registering),
+      error, sendError: otpSend.error, expiryMessage: t('auth.sessionExpired'),
+    })
     const disabled = otpBlocked || (askingEmail ? !email : otpSend.phase !== 'sent' || otpCode.length !== 6)
     // Our validation uses the app language. Native bubbles can use the OS language and cover the submit button.
-    return <motion.form key={step} {...stepMotion(reduceMotion, askingEmail ? -10 : 10)} onSubmit={askingEmail ? handleRequestOtp : handleVerifyOtp} noValidate={askingEmail} className="gugu-auth-form">
+    return <motion.form key={step} {...stepMotion(reduceMotion, askingEmail ? -10 : 10)} onSubmit={askingEmail ? handleRequestOtp : handleVerifyOtp} noValidate={askingEmail} data-step={step} className="gugu-auth-form">
       {askingEmail ? emailFields() : <>
         <p role="status" aria-live="polite" className="gugu-auth-instructions">
           {t(otpSend.phase === 'sending' ? 'auth.otpSending' : otpSend.phase === 'sent' ? 'auth.otpSent' : 'auth.otpNotSent', { email: otpSend.email })}
@@ -164,7 +189,7 @@ export function LoginPage() {
   }
   const loginCard = () => <div className="gugu-auth-login">
     <header className="gugu-auth-heading">
-      <img className="gugu-auth-logo" src={APP_LOGO_URL} alt={t('brand.name')} draggable={false} />
+      <LoginBrandMark mobile={mobile} label={t('brand.name')} />
       <h1 id="gugu-auth-title">{t('auth.welcome')}</h1>
       <p>{t('auth.subtitle')}</p>
     </header>
@@ -179,18 +204,19 @@ export function LoginPage() {
       privacy: <a href="https://gugu.nextmind.space/zh/privacy.html" target="_blank" rel="noreferrer" />,
     }} /></p>
     {invitation.invalid && <p role="alert" className="gugu-auth-error">{tTeam('invitationInvalid')}</p>}
-    {invitation.pending && loginInProgress && <p role="status" className="gugu-auth-status">{tTeam('finishCurrentLogin')}</p>}
-    <AuthAccountLink label={tTeam('loginEntry')} disabled={loginInProgress} onClick={() => setTeamMode(true)} />
+    {invitation.pending && teamOffered === false && <p role="alert" className="gugu-auth-error">{tTeam('teamUnavailable')}</p>}
+    {invitation.pending && teamOffered && loginInProgress && <p role="status" className="gugu-auth-status">{tTeam('finishCurrentLogin')}</p>}
+    {teamOffered && <AuthAccountLink label={tTeam('loginEntry')} disabled={loginInProgress} onClick={() => setTeamMode(true)} />}
   </div>
   const loginPane = () => {
     const language = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'zh'
     return <div className={`gugu-auth-pane${showConsent ? ' gugu-signup-consent-pane' : ''}`}>{showTeam ? <TeamAuthPane key={invitation.version} googleEnabled={googleLogin.available}
-        invitationLink={teamInvitation.readLink()} onPersonal={() => { teamInvitation.clear(); setTeamMode(false) }} />
+        phoneSignInBrand={mobile ? <LoginBrandMark mobile label={t('brand.name')} /> : undefined} invitationLink={teamInvitation.readLink()} onPersonal={() => { teamInvitation.clear(); setTeamMode(false) }} />
         : showConsent ? <SignupConsentStep key={language} language={language} adapter={signupConsentAdapter}
         onAccepted={confirmed => { setConsent(confirmed); setEmail(''); resetCode() }}
         onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : loginCard()}</div>
   }
-  return <main className="gugu-auth-page" data-mobile={mobile || undefined}>
+  return <main className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>
       <aside className="gugu-auth-brand" aria-label={t('brand.name')}>
         <AuthBrandMotion />

@@ -35,6 +35,9 @@ private final class ModelFixture: GuguModelCompleting {
 private final class Fixture {
     let binding: GuguIOSHostBinding, store: GuguIOSBackendStore, lifecycle: GuguIOSHostLifecycle, runtime: GuguPackagedRuntime
     let agentId = UUID().uuidString.lowercased(), sessionId = UUID().uuidString.lowercased(), calendar = CalendarFixture(), model = ModelFixture(), changed = DispatchSemaphore(value: 0)
+    let working = DispatchSemaphore(value: 0), idleAfterWork = DispatchSemaphore(value: 0)
+    let waiting = DispatchSemaphore(value: 0)
+    private var sawWorking = false
     var actions: [String] = [], allowed = true, inboxSender: String?, inboxRules = ""
     init(_ root: URL, asset: Data) throws {
         let owner = UUID().uuidString.lowercased(), install = UUID().uuidString.lowercased()
@@ -55,6 +58,16 @@ private final class Fixture {
         let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         var reply: Any
         switch request.url!.lastPathComponent {
+        case "set_agent_runtime_state":
+            guard body["p_agent_user_id"] as? String == self.agentId else {
+                done(nil, nil, GuguHostFailure(code: "fixture", message: "Unexpected agent in runtime state")); return
+            }
+            let activity = body["p_activity_status"] as? String, status = body["p_agent_status"] as? String
+            if activity == "running", status == "working" { self.sawWorking = true; self.working.signal() }
+            if status == "needs_user",
+               (body["p_recent_actions"] as? [String])?.first == "calendar_create" { self.waiting.signal() }
+            if activity == "idle", status == "idle", self.sawWorking { self.idleAfterWork.signal() }
+            reply = [:]
         case "active_users": reply = [["id": self.agentId, "type": "agent", "owner_user_id": self.binding.ownerId, "device_id": self.binding.deviceId]]
         case "list_member_ids": reply = ([self.agentId] + (self.inboxSender.map { [$0] } ?? [])).map { ["user_id": $0] }
         case "chat_facts": reply = [["kind": "group", "group_prompt": self.inboxRules]]
@@ -88,8 +101,16 @@ private final class Fixture {
         try require(f.model.calls == 0 && f.actions.isEmpty, "Constructing a session started inference")
         var cases = ["real_Pi_JSC_session_construction_performs_zero_inference"]
         let id = UUID().uuidString.lowercased(), client = UUID().uuidString.lowercased()
+        f.model.held = true
         let admitted: Result<Void, Error> = try awaitResult { scheduler.admit(agent: try! f.agent, text: "fixture input", id: id, clientMessageId: client, completion: $0) }; _ = try admitted.get()
+        try require(f.model.started.wait(timeout: .now() + 10) == .success, "Pi did not start")
+        try require(f.working.wait(timeout: .now() + 5) == .success, "Running Pi turn never reported working to the cloud")
+        try require(f.idleAfterWork.wait(timeout: .now()) == .timedOut, "Cloud returned to idle while Pi was still running")
+        f.model.held = false
+        f.model.heldReply?(["ok": true, "data": ["choices": [["finish_reason": "stop", "message": ["role": "assistant", "content": "Fixture Pi completed"]]]]])
         try f.waitStatus(id, "done")
+        try require(f.idleAfterWork.wait(timeout: .now() + 5) == .success, "Completed Pi turn never reported idle to the cloud")
+        cases.append("running_turn_publishes_working_then_idle_to_cloud")
         let journal = try f.lifecycle.journal(binding: f.binding), job = try journal.job(id)
         try require(job["clientMessageId"] as? String == client && (job["events"] as? [[String: Any]])?.isEmpty == false, "Original client ID or actual Pi events missing")
         let timeline: [String: Any] = try awaitResult { scheduler.timeline(agent: try! f.agent, method: "snapshot", input: ["trim": false], completion: $0) }
@@ -158,8 +179,10 @@ private final class Fixture {
              "prompt": "Check the existing result before retry", "clientMessageId": originalClient, "status": "starting", "sequence": 1,
              "route": originalRoute, "usedChatIds": [originalRoute["chatId"]!]]
         }
+        try interrupted.store.update("agents", id: interrupted.agentId) { $0["status"] = "working" }
         interrupted.model.held = true
         let recoveredScheduler = try interrupted.scheduler()
+        try require(try interrupted.agent["status"] as? String == "idle", "Cold launch retained the interrupted agent's busy state")
         let recovered: [String: Any] = try awaitResult { recoveredScheduler.timeline(agent: try! interrupted.agent, method: "snapshot", input: ["trim": false], completion: $0) }
         let recoveredJSON = String(decoding: try JSONSerialization.data(withJSONObject: recovered), as: UTF8.self)
         try require(recovered["ok"] as? Bool == true && recoveredJSON.contains("phoneInterruption") && recoveredJSON.contains(originalClient) && interrupted.model.calls == 0,
@@ -233,12 +256,31 @@ private final class Fixture {
         let approved = try Fixture(root.appendingPathComponent("approved"), asset: asset); approved.model.write = true
         let approvedScheduler = try approved.scheduler(), approvedId = UUID().uuidString.lowercased()
         let approvedInput: Result<Void, Error> = try awaitResult { approvedScheduler.admit(agent: try! approved.agent, text: "approve one exact fixture", id: approvedId, completion: $0) }; _ = try approvedInput.get(); try approved.waitStatus(approvedId, "needs_user")
+        try require(approved.working.wait(timeout: .now() + 5) == .success, "Missing working edge before tool")
+        try require(approved.waiting.wait(timeout: .now() + 5) == .success, "Approval did not report the pending tool")
         let approvedRequest = try approved.lifecycle.journal(binding: approved.binding).calls(jobId: approvedId).first!["requestId"] as! String
         let approvedResponse: Result<[String: Any], Error> = try awaitResult { approvedScheduler.respond(agent: try! approved.agent, requestId: approvedRequest, option: "approve", completion: $0) }; _ = try approvedResponse.get(); try approved.waitStatus(approvedId, "done")
+        try require(approved.working.wait(timeout: .now() + 5) == .success, "Approval did not restore working")
+        try require(approved.idleAfterWork.wait(timeout: .now() + 5) == .success, "Approved turn stayed busy")
+        cases.append("approval_reports_tool_needs_user_resumed_working_then_idle")
         let duplicateApproval: Result<[String: Any], Error> = try awaitResult { approvedScheduler.respond(agent: try! approved.agent, requestId: approvedRequest, option: "approve", completion: $0) }
         try require(try duplicateApproval.get()["accepted"] as? Bool == false && approved.calendar.writes == 1, "Exact approval did not write once")
         let approvedStop: Result<Void, Error> = try awaitResult { approvedScheduler.stop(completion: $0) }; _ = try approvedStop.get()
         cases.append("exact_native_approval_runs_one_calendar_fixture_write_and_cannot_replay")
+
+        let stopping = try Fixture(root.appendingPathComponent("stopping"), asset: asset)
+        stopping.model.held = true
+        let hostToStop = try stopping.scheduler(), stopJob = UUID().uuidString.lowercased()
+        let stopInput: Result<Void, Error> = try awaitResult { hostToStop.admit(agent: try! stopping.agent, text: "stop host", id: stopJob, completion: $0) }
+        try stopInput.get()
+        try require(stopping.model.started.wait(timeout: .now() + 5) == .success, "Stop fixture did not enter inference")
+        try require(stopping.working.wait(timeout: .now() + 5) == .success, "Stop fixture never reported working")
+        let stopRunning: Result<Void, Error> = try awaitResult { hostToStop.stop(completion: $0) }
+        try stopRunning.get()
+        try require(stopping.idleAfterWork.wait(timeout: .now()) == .success, "Host stop returned before publishing idle")
+        try require(try stopping.agent["status"] as? String == "idle", "Host stop left the durable agent busy")
+        try require(try stopping.store.record("inputs", id: stopJob)?["status"] as? String == "cancelled", "Host stop left the input active")
+        cases.append("stop_host_cancels_then_publishes_idle_before_returning")
 
         let held = try Fixture(root.appendingPathComponent("held"), asset: asset); held.model.held = true
         let heldScheduler = try held.scheduler(), heldId = UUID().uuidString.lowercased()
@@ -256,6 +298,7 @@ private final class Fixture {
         let inbound: Result<Void, Error> = try awaitResult { heldScheduler.admit(agent: try! held.agent, text: delivery.prompt, id: routed, delivery: delivery, completion: $0) }; try inbound.get()
         let cancelId = UUID().uuidString.lowercased()
         let cancel: Result<Bool, Error> = try awaitResult { heldScheduler.cancel(sessionId: held.sessionId, requestId: cancelId, completion: $0) }; _ = try cancel.get(); try held.waitStatus(heldId, "cancelled")
+        try require(held.idleAfterWork.wait(timeout: .now() + 5) == .success, "Stopped turn stayed busy")
         let stoppedRow = try held.store.record("inputs", id: waiting)
         try require(stoppedRow?["held"] as? Bool == true && stoppedRow?["status"] as? String == "queued", "Stop did not retain the owner's waiting input")
         try require(try held.store.record("inputs", id: routed)?["status"] as? String == "cancelled", "Stop offered a routed delivery as the owner's held input")

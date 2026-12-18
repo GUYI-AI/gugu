@@ -5,8 +5,10 @@
  * SSH keepalive detects closure. The renderer decides whether listeners still need a new connection.
  */
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import net from 'node:net'
 import { spawn } from '@gugu/core/local/childProcess'
 import {
+  ATTACH_PROTOCOL_VERSION,
   encodeFrame,
   encodeJsonFrame,
   FRAME,
@@ -18,13 +20,14 @@ import {
   parseDataFrame,
   parseJson,
 } from '../foundation/server/attach-protocol'
-import { SERVER_UPDATE_CONTROL_RPCS, serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
+import { REMOTE_PROTOCOL_VERSION, SERVER_UPDATE_CONTROL_RPCS, serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { createDeviceRpcReplyEnvelope, parseDeviceRpcRequest } from '@gugu/core/cloud/deviceRpcProtocol'
 import type { SshLinkFailure } from '../../shared/ssh-link'
 import { classifySshFailure, unknownCommandLine, type SshTarget } from './ssh-install/logic'
 import { sshBatchArgs } from './ssh-batch'
 import { remoteServerPaths } from './server-names'
 import { desktopServerChannel } from '../foundation/server-channel'
+import { linkRefusal, readLinkAck } from './link-cli'
 
 const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,128}$/
 
@@ -93,14 +96,38 @@ export function linkProtocolFromPreamble(preamble: Buffer): number | null {
 /** via = tunnel:经远程隧道的中转连过去的(tunnel-machines.ts),不是这台电脑用远程 SSH 添加的。 */
 type SshLinkMachine = { target: SshTarget; accountUserId: string; via?: 'ssh' | 'tunnel'; deviceLinkPaused?: true }
 
+/**
+ * One of this computer's own account processes (design §16.2): the window connects to its attach socket directly, with
+ * the same frames the `link` command relays over SSH.
+ */
+type LocalLinkMachine = { via: 'local'; socket: string }
+
 type SpawnLinkSsh = (args: string[]) => ChildProcessWithoutNullStreams
 
 const systemSpawn: SpawnLinkSsh = (args) => spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'] })
 
 type LinkReady = { ok: true } | { ok: false; reason: SshLinkFailure; detail: string; controlOnly?: true }
 
+type LinkFailure = { reason: SshLinkFailure; detail: string }
+
+/** What a link runs over: an `ssh … link` process, or a local account process's socket. */
+type LinkPipe = {
+  write(bytes: Buffer): void
+  /** Ends it from this side. */
+  close(): void
+  onBytes(listener: (chunk: Buffer) => void): void
+  /** It ended, and why. */
+  onEnd(listener: (failure: LinkFailure) => void): void
+}
+
+/**
+ * The bytes before the link carries frames: the `link` command's ready mark over SSH, the account process's link ack on a
+ * local socket. Null: not enough yet; otherwise how it opened and the frames after.
+ */
+type LinkOpening = (buffer: Buffer) => { ready: LinkReady; protocol: number | null; rest: Buffer } | null
+
 type Link = {
-  child: ChildProcessWithoutNullStreams
+  pipe: LinkPipe
   ready: Promise<LinkReady>
   open: boolean
   protocol: number | null
@@ -122,7 +149,7 @@ export type SshLinkManager = {
 
 type SshLinkManagerOptions = {
   /** 这台设备怎么连(桌面此刻登着的账号装上的那条映射);没有 = unmapped。 */
-  machineFor(deviceId: string): Promise<SshLinkMachine | null>
+  machineFor(deviceId: string): Promise<SshLinkMachine | LocalLinkMachine | null>
   controlPath(): string | null
   onMessage(deviceId: string, message: unknown): void
   /** A stream's raw piece (`D` frame, `file.stream`): main's own readers take these; the window never sees them. */
@@ -131,6 +158,8 @@ type SshLinkManagerOptions = {
   onClosed(deviceId: string, failure: { reason: SshLinkFailure; detail: string }): void
   log?: (message: string, fields?: Record<string, unknown>) => void
   spawnSsh?: SpawnLinkSsh
+  /** Test seam: how a local account process's socket is connected (default `net.connect`). */
+  connectLocal?: (socketPath: string) => net.Socket
   openTimeoutMs?: number
 }
 
@@ -139,14 +168,9 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
   /** 主动收掉的:断开时 ❌ 报「断了」。 */
   const closing = new WeakSet<Link>()
   const log = options.log ?? (() => undefined)
-  function start(deviceId: string, args: string[]): Link {
-    const child = (options.spawnSsh ?? systemSpawn)(args)
-    // @@@win32-ssh-wake Windows System32 OpenSSH doesn't relay the ready mark on idle stdin, so the link times out.
-    // Send an empty link frame first. Existing servers only process message frames, so they ignore it.
-    child.stdin.write(encodeFrame(FRAME.link))
-    let stderr = ''
+  function start(deviceId: string, pipe: LinkPipe, opening: LinkOpening): Link {
     const { promise: ready, resolve: settleReady } = Promise.withResolvers<LinkReady>()
-    const link: Link = { child, ready, open: false, protocol: null }
+    const link: Link = { pipe, ready, open: false, protocol: null }
     let readySettled = false
     const finishReady = (value: LinkReady) => {
       if (readySettled) return
@@ -157,33 +181,87 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
     }
     const timer = setTimeout(() => {
       finishReady({ ok: false, reason: 'unreachable', detail: 'timeout' })
-      child.kill('SIGTERM')
+      pipe.close()
     }, options.openTimeoutMs ?? LINK_OPEN_TIMEOUT_MS)
 
-    child.stdout.on('data', readSshLinkOutput(deviceId, link, options, log, finishReady))
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
-      if (stderr.length < 16_384) stderr += chunk
-    })
-    child.stdin.on('error', () => undefined)
-    child.on('error', (error) => finishReady({ ok: false, reason: 'unreachable', detail: error.message }))
-    child.on('close', (code) => {
+    pipe.onBytes(readLinkOutput(deviceId, link, options, log, finishReady, opening))
+    pipe.onEnd((failure) => {
       const wasOpen = link.open
       link.open = false
       if (links.get(deviceId) === link) links.delete(deviceId)
-      const failure = classifyLinkExit({ code, stderr })
       if (!readySettled) return finishReady({ ok: false, ...failure })
       if (wasOpen && !closing.has(link)) {
-        log('ssh link: closed', { deviceId, code, detail: failure.detail })
+        log('device link: closed', { deviceId, detail: failure.detail })
         options.onClosed(deviceId, failure)
       }
     })
     return link
   }
 
+  /** The link over `ssh … link`: an empty link frame first (@@@win32-ssh-wake), then the command's ready mark. */
+  function sshPipe(args: string[]): LinkPipe {
+    const child = (options.spawnSsh ?? systemSpawn)(args)
+    // @@@win32-ssh-wake Windows System32 OpenSSH doesn't relay the ready mark on idle stdin, so the link times out.
+    // Send an empty link frame first. Existing servers only process message frames, so they ignore it.
+    child.stdin.write(encodeFrame(FRAME.link))
+    let stderr = ''
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      if (stderr.length < 16_384) stderr += chunk
+    })
+    child.stdin.on('error', () => undefined)
+    return {
+      write: (bytes) => { child.stdin.write(bytes) },
+      close: () => { child.stdin.end(); child.kill('SIGTERM') },
+      onBytes: (listener) => { child.stdout.on('data', listener) },
+      onEnd: (listener) => {
+        let ended = false
+        const end = (failure: LinkFailure) => { if (!ended) { ended = true; listener(failure) } }
+        child.on('error', (error) => end({ reason: 'unreachable', detail: error.message }))
+        child.on('close', (code) => end(classifyLinkExit({ code, stderr })))
+      },
+    }
+  }
+
+  /** The link to a local account process: its attach socket, greeted with a link frame as the `link` command does, as the window. */
+  function localPipe(socketPath: string): LinkPipe {
+    const socket = (options.connectLocal ?? ((at: string) => net.connect(at)))(socketPath)
+    // It is this window's own account process: the hello says so, and the account process asks it back (window-calls.ts).
+    socket.write(encodeJsonFrame(FRAME.link, { v: ATTACH_PROTOCOL_VERSION, window: true }))
+    return {
+      write: (bytes) => { socket.write(bytes) },
+      close: () => { socket.destroy() },
+      onBytes: (listener) => { socket.on('data', listener) },
+      onEnd: (listener) => {
+        let failure: LinkFailure = { reason: 'disconnected', detail: 'the account process closed the link' }
+        socket.on('error', (error: NodeJS.ErrnoException) => {
+          failure = error.code === 'ENOENT' || error.code === 'ECONNREFUSED'
+            ? { reason: 'notRunning', detail: `the account process is not listening (${error.code})` }
+            : { reason: 'unreachable', detail: error.message }
+        })
+        socket.on('close', () => listener(failure))
+      },
+    }
+  }
+
+  async function settleOpen(deviceId: string, link: Link): Promise<LinkReady> {
+    links.set(deviceId, link)
+    const result = await link.ready
+    if (!result.ok) {
+      if (!link.open && links.get(deviceId) === link) links.delete(deviceId)
+      log('device link: could not open', { deviceId, reason: result.reason, detail: result.detail })
+    }
+    return result
+  }
+
   return {
     async open(deviceId) {
       const machine = await options.machineFor(deviceId)
       if (!machine) return { ok: false, reason: 'unmapped', detail: 'no ssh mapping for this device' }
+      if (machine.via === 'local') {
+        const raced = links.get(deviceId)
+        if (raced) return raced.ready
+        return settleOpen(deviceId, start(deviceId, localPipe(machine.socket), localOpening))
+      }
       if (machine.deviceLinkPaused) return { ok: false, reason: 'disconnected', detail: 'device link paused on this computer' }
       // 等 machineFor 的时候别处可能已经开了一条。
       const raced = links.get(deviceId)
@@ -198,14 +276,7 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
       } catch (error) {
         return { ok: false, reason: 'unreachable', detail: (error as Error).message }
       }
-      const link = start(deviceId, args)
-      links.set(deviceId, link)
-      const result = await link.ready
-      if (!result.ok) {
-        if (!link.open && links.get(deviceId) === link) links.delete(deviceId)
-        log('ssh link: could not open', { deviceId, reason: result.reason, detail: result.detail })
-      }
-      return result
+      return settleOpen(deviceId, start(deviceId, sshPipe(args), sshOpening))
     },
     send(deviceId, message) {
       const link = links.get(deviceId)
@@ -220,7 +291,7 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
           return true
         }
       }
-      link.child.stdin.write(encodeJsonFrame(FRAME.message, message))
+      link.pipe.write(encodeJsonFrame(FRAME.message, message))
       return true
     },
     close(deviceId) {
@@ -229,8 +300,7 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
       links.delete(deviceId)
       closing.add(link)
       link.open = false
-      link.child.stdin.end()
-      link.child.kill('SIGTERM')
+      link.pipe.close()
     },
     closeAll() {
       for (const deviceId of [...links.keys()]) this.close(deviceId)
@@ -241,23 +311,53 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
   }
 }
 
-function readSshLinkOutput(
+/** Over SSH: the `link` command's ready mark, after whatever the login shell's rc printed, and the protocol it said. */
+const sshOpening: LinkOpening = (buffer) => {
+  const rest = afterReadyMark(buffer)
+  if (!rest) {
+    if (buffer.length > MAX_PREAMBLE_BYTES) return { ready: { ok: false, reason: 'unreachable', detail: 'no ready mark' }, protocol: null, rest: Buffer.alloc(0) }
+    return null
+  }
+  // Keep the authenticated link available for the controls that repair a version mismatch.
+  const protocol = linkProtocolFromPreamble(buffer.subarray(0, buffer.length - rest.length))
+  return {
+    protocol,
+    rest,
+    ready: serverProtocolTooOld(protocol, { unknownIsTooOld: false })
+      ? { ok: false, reason: 'outdated', detail: `server protocol ${String(protocol)}`, controlOnly: true }
+      : { ok: true },
+  }
+}
+
+/**
+ * On a local account process's socket: its link ack (the same build as this window, so the same protocol); a refusal
+ * reads as the `link` command would report it.
+ */
+const localOpening: LinkOpening = (buffer) => {
+  const ack = readLinkAck(buffer)
+  if (!ack) return null
+  if (ack.ok) return { ready: { ok: true }, protocol: REMOTE_PROTOCOL_VERSION, rest: ack.rest }
+  const refusal = linkRefusal(ack.error)
+  return { ready: { ok: false, ...classifyLinkExit({ code: refusal.code, stderr: refusal.stderr }) }, protocol: null, rest: Buffer.alloc(0) }
+}
+
+function readLinkOutput(
   deviceId: string,
   link: Link,
   options: Pick<SshLinkManagerOptions, 'onMessage' | 'onData'>,
   log: NonNullable<SshLinkManagerOptions['log']>,
   finishReady: (value: LinkReady) => void,
+  opening: LinkOpening,
 ): (chunk: Buffer) => void {
-  const { child } = link
-  let preamble: Buffer | null = Buffer.alloc(0)
+  let before: Buffer | null = Buffer.alloc(0)
   const decoder = new FrameDecoder()
   const takeFrames = (chunk: Buffer) => {
     let frames
     try {
       frames = decoder.push(chunk)
     } catch (error) {
-      log('ssh link: bad frame, closing', { deviceId, error: String(error) })
-      child.kill('SIGTERM')
+      log('device link: bad frame, closing', { deviceId, error: String(error) })
+      link.pipe.close()
       return
     }
     for (const frame of frames) {
@@ -272,22 +372,14 @@ function readSshLinkOutput(
     }
   }
   return (chunk: Buffer) => {
-    if (preamble === null) return takeFrames(chunk)
-    preamble = Buffer.concat([preamble, chunk])
-    const rest = afterReadyMark(preamble)
-    if (!rest) {
-      if (preamble.length > MAX_PREAMBLE_BYTES) {
-        finishReady({ ok: false, reason: 'unreachable', detail: 'no ready mark' })
-        child.kill('SIGTERM')
-      }
-      return
-    }
-    // Keep the authenticated link available for the controls that repair a version mismatch.
-    link.protocol = linkProtocolFromPreamble(preamble.subarray(0, preamble.length - rest.length))
-    preamble = null
-    finishReady(serverProtocolTooOld(link.protocol, { unknownIsTooOld: false })
-      ? { ok: false, reason: 'outdated', detail: `server protocol ${String(link.protocol)}`, controlOnly: true }
-      : { ok: true })
-    if (rest.length) takeFrames(rest)
+    if (before === null) return takeFrames(chunk)
+    before = Buffer.concat([before, chunk])
+    const opened = opening(before)
+    if (!opened) return
+    before = null
+    link.protocol = opened.protocol
+    finishReady(opened.ready)
+    if (!opened.ready.ok && !opened.ready.controlOnly) return link.pipe.close()
+    if (opened.rest.length) takeFrames(opened.rest)
   }
 }

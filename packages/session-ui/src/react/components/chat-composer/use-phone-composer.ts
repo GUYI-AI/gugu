@@ -13,7 +13,10 @@ function exceedsInlineChatWidth(root: HTMLElement, editor: HTMLElement): boolean
 }
 
 /** Layout changes keep the mounted ProseMirror view, DOM selection and IME session intact. */
-export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement | null>, chatDraft = false) {
+export function usePhoneComposer(
+  mobile: boolean, root: RefObject<HTMLDivElement | null>, chatDraft: boolean,
+  editor: RefObject<{ getText(): string; clear(): void; isEmpty(): boolean } | null>, hasAttachments: boolean,
+) {
   const [expanded, setExpanded] = useState(false);
   // The key says what it does next as soon as it is pressed, while the editor is still folding.
   const [folding, setFolding] = useState(false);
@@ -52,6 +55,7 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
       // The expanded editor itself fills the panel. Its paragraph boxes describe the actual text lines.
       const boxes = Array.from(editor.children).map((child) => child.getBoundingClientRect()).filter((box) => box.height > 0);
       const height = boxes.length ? Math.max(...boxes.map((box) => box.bottom)) - Math.min(...boxes.map((box) => box.top)) : editor.getBoundingClientRect().height;
+      scrollport?.toggleAttribute('data-phone-draft-overflow', text && height > line * 4 + 1);
       setHasText(text);
       setMultiline(text && (height > line + 1 || (chatDraft && exceedsInlineChatWidth(node, editor))));
       setAttachmentRow(text && height > line * 2 + 1);
@@ -67,6 +71,7 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
       observer.disconnect(); content.disconnect();
       scrollport?.removeEventListener('scroll', markScrolled);
       scrollport?.removeAttribute('data-phone-editor-scrolled');
+      scrollport?.removeAttribute('data-phone-draft-overflow');
       editor.removeEventListener('input', measure);
     };
   // The expanded editor changes its text insets when it first gets content.
@@ -123,7 +128,7 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     return () => { stopMotion(); restore(); };
   }, [mobile, expanded, root, chatDraft, stopMotion]);
 
-  const collapse = () => {
+  const collapse = useCallback(() => {
     const node = root.current;
     const wasExpanded = expandedRef.current;
     expandedRef.current = false;
@@ -136,7 +141,39 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
       motion.current = growPhoneEditor(node, compactPhoneEditor(node), 'reverse');
       motion.current[0].onfinish = settle;
     });
-  };
+  }, [root, chatDraft, settle, stopMotion]);
+
+  // Android can leave an empty paragraph or a newline after Select all → Delete.
+  // Wait for the editor transaction; never rewrite a composing or dictated draft.
+  useLayoutEffect(() => {
+    const host = root.current;
+    if (!mobile || !chatDraft || !host) return;
+    let frame = 0;
+    const cancel = () => cancelAnimationFrame(frame);
+    const deleted = (event: InputEvent) => {
+      if (event.isComposing || !(event.target instanceof HTMLElement) || !event.target.isContentEditable) return;
+      if (!event.inputType?.startsWith('delete')) return;
+      cancel();
+      const draft = editor.current;
+      frame = requestAnimationFrame(() => {
+        if (!draft || draft !== editor.current || host.hasAttribute('data-voice-recording')) return;
+        if (/[^\s\u200b\ufeff]/u.test(draft.getText())) return;
+        if (!draft.isEmpty()) draft.clear();
+        host.querySelector('[data-slot="composer-input"]')?.scrollTo(0, 0);
+        if (expandedRef.current && !hasAttachments) collapse();
+      });
+    };
+    host.addEventListener('compositionstart', cancel);
+    host.addEventListener('beforeinput', deleted, true);
+    host.addEventListener('input', deleted, true);
+    return () => {
+      cancel();
+      host.removeEventListener('compositionstart', cancel);
+      host.removeEventListener('beforeinput', deleted, true);
+      host.removeEventListener('input', deleted, true);
+    };
+  }, [mobile, chatDraft, root, editor, hasAttachments, collapse]);
+
   const toggle = () => {
     // Only a retap can reuse both endpoints. Sending or editing may change the compact card.
     const [bar] = motion.current;

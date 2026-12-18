@@ -130,7 +130,7 @@ export interface DeviceRuntimeHostOptions {
   ownerWorkAllowed?: (ownerId: string) => Promise<boolean>
   makeIdentityClient: (accessToken: string) => DeviceRuntimeIdentityClient
   nowIso?: () => string
-  capabilities?: DeviceCapabilitiesSource
+  capabilities: DeviceCapabilitiesSource
   /** 会话状态摘要（离线时手机读它）。缺省 = 这台机器不报摘要。 */
   sessionDigest?: DeviceSessionDigestSource
   /** #7199 这台设备能被调用的动作清单(随心跳登记)。缺省 = 不登记。 */
@@ -212,7 +212,7 @@ export interface DeviceRuntimeHost {
    */
   notifyAuthChanged: () => void
   /**
-   * 本机把一条命令放回了 pending(失败条的「重试」)。那是 UPDATE,而广播只挂在 INSERT 上 ⇒ 库那侧没有事件,由发起方说这一声。
+   * 有行变成 pending 而库那侧没有事件(UPDATE 不发广播,广播只挂在 INSERT 上)⇒ 由知道的一方说这一声(账号恢复时)。
    */
   notifyCommandsChanged: () => void
   /** Recheck the local roster now that the owner's account log has announced a removal. */

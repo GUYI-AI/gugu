@@ -1,3 +1,4 @@
+import { preserveComposerFocus } from '@/mobile/composer/composer-focus'
 import { VoiceChatComposer as ChatComposer } from './VoiceChatComposer'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { observer } from 'mobx-react-lite'
@@ -219,7 +220,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     return true
   }
   const stickersSendable = !!props.onSendAttachments
-  const expressionPicker = (expressionsOpen || tray.trayKind === 'expressions') &&
+  const expressionPicker = (expressionsOpen || tray.expressionsShown) &&
     <ExpressionPicker key={`${scope}:${tray.trayTurn}`} mobile={mobile} shelfUserId={shelfOwner} accountId={currentUserId}
       onClose={closePicker}
       onEmoji={emoji => editorApiRef.current?.insertText(emoji, 'selection')}
@@ -242,6 +243,11 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon} queryCommands={queryPrompts} onCommand={runPromptCommand} dataDropTypes={dataDropTypes} onDataDropped={onDataDropped}
           onFilesDropped={enqueueFiles} onImageFilesDropped={enqueueImages} inlineImages onDirectoriesDropped={onDirectoriesDropped}
           attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
+          photoOption={mobile && attachments.some(item => item.photo) && <Button variant="ghost" className="gg-phone-photo-quality"
+            role="checkbox" aria-checked={originalPick} disabled={!expressionsEnabled} data-testid="chat-composer-original"
+            onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={toggleOriginal}>
+            <span aria-hidden>{originalPick && <PhoneChatCheck />}</span>{t('composer.originalPhotos')}
+          </Button>}
           attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={canSubmit && !disabled && !sending && !hidden && !takenOver} /> : null}
           onAttachmentReadOnlyChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id ? { ...item, readOnly: !item.readOnly } : item))}
           beforeSubmit={<DraftNotification key={chatId} live={draft.live} planFor={planFor}
@@ -249,7 +255,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
             phone={mobile} mentionMenuOpen={mentionMenuOpen} userId={currentUserId} onMention={member => editorApiRef.current?.insertMention({
             id: member.id, label: member.name, name: member.name, role: member.type, kind: 'custom',
           })} />}
-          phoneChatActions={mobile ? { roomControls: props.roomControls, ...tray.actions } : undefined}
+          phoneChatActions={mobile ? () => tray.actions(props.roomControls) : undefined}
           toolbarExtra={!mobile && <><ComposerAttachButton disabled={disabled} onPickFile={() => fileInputRef.current?.click()} />
               <Popover.Root open={expressionsOpen} onOpenChange={open => { if (open && expressionsEnabled) tray.openExpressions(); else closePicker() }}>
                 <Popover.Trigger disabled={!expressionsEnabled} render={<IconButton shape="pill" size="md" title={t('composerExpressions.title')}
@@ -259,10 +265,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           className={inChatSlot ? sessionComposerDockedWidthClassName : undefined} />
         {draftPreview.panel}
         {tray.panel({ expressions: expressionPicker,
-          original: <Button variant="ghost" className="gg-phone-attach-original" aria-pressed={originalPick} data-testid="chat-composer-attach-original" onClick={toggleOriginal}>
-            <span className="gg-phone-attach-original-mark" aria-hidden>{originalPick && <PhoneChatCheck />}</span>
-            {t('composer.originalPhotos')}
-          </Button>,
           recent: !hidden && !disabled ? { key: chatId ?? '', selected: new Set(attachments.flatMap(item => item.recentPhotoId ? [item.recentPhotoId] : [])),
             onRemove: (photo) => {
               const removed = currentAttachments.current.filter(item => item.recentPhotoId === photo.id)

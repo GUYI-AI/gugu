@@ -30,7 +30,9 @@ export function SentMessageBody({ message, commands, onSize }: {
     return () => observer.disconnect();
   }, []);
   const sessionId = commands?.conversationAgentSession?.() ?? null;
-  const shown: MessageItem = { ...message, sender_user_id: message.sender_user_id ?? commands?.conversationAgentUserId?.() ?? null,
+  const agentId = commands?.conversationAgentUserId?.() ?? null;
+  // The agent's own message: it reads its file, as anyone the message reached does (a whisper does not reach its owner).
+  const shown: MessageItem = { ...message, sender_user_id: message.sender_user_id ?? agentId, read_as: agentId,
     ...(message.session_file ? { session_file: { ...message.session_file, session_id: sessionId } } : {}) };
   return <div ref={box} data-sent-message-body-content={message.id} style={{ width: 'fit-content', maxWidth: '100%', minWidth: 0 }}>
     <SentMessageSurface.Provider value><MessageBody message={shown} compact={false} isGroup={false} senderName={commands?.conversationAgentName?.() ?? ''}

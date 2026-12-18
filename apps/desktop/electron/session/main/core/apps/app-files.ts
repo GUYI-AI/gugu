@@ -49,7 +49,7 @@ import {
 import { appsService } from '@main/core/apps/apps-root';
 import { dialogWindowFor } from '@main/app/window';
 import { defaultDownloadPath } from '@main/core/download-path';
-import { fileServiceUrl, fileSync, localFileService } from '@main/core/apps/file-sync';
+import { fileSync, localFileService } from '@main/core/apps/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/apps/local-files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
 import { workspaceFileText } from '@gugu/core/shared/workspaceUpload.mjs';
@@ -188,7 +188,6 @@ const files = createAppFiles({
       return {};
     });
   },
-  filesUrl: fileServiceUrl,
   warn: (message, data) => log.warn(`[app-files] ${message}`, data ?? {}),
 });
 

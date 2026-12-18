@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { PhoneSessionDraftRecovery } from '../../mobile/local-agent/PhoneSessionDraftRecovery'
 import { usePhoneInterruptedRetry } from './usePhoneInterruptedRetry'
-import { machineRpc } from './sessionpage-rpc'
+import { machineAppVersion, machineRpc } from './sessionpage-rpc'
 import { sessionTimelineClient, readConversationFile } from '@/components/session-watch/sessionTimelineClient'
 import type { ChatCommands, ChatView } from '@gugu/session-chat-ui'
 import type { ComposerAttachment, PromptEditorRef } from '@gugu/session-ui/react/components'
@@ -71,13 +71,12 @@ import type { SessionInput } from '@/lib/sessionInput'
 import { projectRejectedSessionInputs } from '@/lib/pendingSessionInput'
 import { projectPhonePendingInputs } from './phone-pending-inputs'
 import { waitingInQueue } from '@/lib/agents/pendingSessionDeliveries'
-import { projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSessionDeliveries'
+import { hostRowPrompts, settledHostRow } from '@/lib/pendingSessionDeliveries'
+import { hostEmitsInserts } from '@/lib/agents/hostEmitsInserts'
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { useSessionLifeView } from './useSessionLifeView'
-import { usePendingDeliveryHistory } from './usePendingDeliveryHistory'
-import { creationMessageId, type LifeView } from '@/session/shared/core/sessions/session-life'
+import type { LifeView } from '@/session/shared/core/sessions/session-life'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
-import { pendingPromptLanded } from '@session-chat/state/pending-prompt'
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown'
 import { markNeedsYouSessionSeen } from '@/components/needsYou/useNeedsYouSessions'
 import { rendererLogger } from '@/lib/log'
@@ -188,10 +187,13 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const outputs = useSessionConversationOutputs(deviceId, sessionId, local, setDraftText)
   const { openFile, handlers: outputHandlers } = outputs
   const background = usePhoneBackgroundTasks(deviceId, sessionId, timeline.turns, dismissals, !phoneHost, timeline.subagents, local, timeline.runtime)
+  // A phone-host job keeps no timeline of the messages its host holds.
+  const emitsInserts = hostEmitsInserts(phoneHost ? null : sessionRuntime, local ? { local: true } : { appVersion: machineAppVersion(deviceId) })
   const { placeableLife, waiting, projectedInputs, pendingPrompt } = useSessionPendingPrompts(
-    timeline, sessionId, senderInputs, life.view, startupPrompt, (startupPrompt ?? pendingSends[0])?.id)
-  const { received, lifeView, receiptHistory, turns, pendingMessages } = useSessionReceivedInputs(
-    timeline, { deviceId, sessionId, local, phoneHost, nativeRecord }, { life, placeableLife, waiting, pendingSends, projectedInputs, senderInputs })
+    timeline, sessionId, senderInputs, life.view, startupPrompt, emitsInserts)
+  const turns = timeline.turns
+  const { received, lifeView, pendingMessages } = useSessionReceivedInputs(
+    timeline, { sessionId, phoneHost }, { life, placeableLife, waiting, pendingSends, projectedInputs, senderInputs, emitsInserts })
   const commands = useSessionTranscriptCommands(
     { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
     { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError },
@@ -200,7 +202,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const composer = renderSessionComposer(
     { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
       phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop, agentName },
-    { approval, mobile, life, receiptHistory, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
+    { approval, mobile, life, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
       workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
       receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, phoneTray },
   )
@@ -482,19 +484,19 @@ function useSessionConversationOutputs(deviceId: string, sessionId: string, loca
 }
 
 function useSessionPendingPrompts(timeline: AgentWatchTimeline, sessionId: string, senderInputs: readonly SessionInput[],
-  lifeView: LifeView | null, startupPrompt: SessionConversationProps['startupPrompt'], firstSendId: string | undefined,
+  lifeView: LifeView | null, startupPrompt: SessionConversationProps['startupPrompt'], emitsInserts: boolean,
 ) {
   const nativeTurns = timeline.turns
   const pendingInput = useRef<{ sessionId: string; prompts: readonly PendingPrompt[] }>({ sessionId, prompts: [] })
   // A message waiting in the queue above the composer is drawn there, not in the conversation, until it goes.
   const tail = nativeTurns.at(-1)
-  const placeableLife = useMemo(() => withoutWaiting(asFirstSend(lifeView, sessionId, firstSendId), tail), [lifeView, sessionId, firstSendId, tail])
+  const placeableLife = useMemo(() => withoutWaiting(lifeView, tail), [lifeView, tail])
   // Drawn in the queue from here, whatever drew it in the conversation before (a stop held it after it went).
-  const waiting = useMemo(() => waitingIds(asFirstSend(lifeView, sessionId, firstSendId), tail), [lifeView, sessionId, firstSendId, tail])
+  const waiting = useMemo(() => waitingIds(lifeView, tail), [lifeView, tail])
   const hostInputs = useMemo(() => sessionHostInputs(placeableLife?.pending.items, timeline.queuedPrompts),
     [placeableLife?.pending.items, timeline.queuedPrompts])
   const projectedInputs = useMemo(() => projectPhonePendingInputs(pendingInput.current.sessionId === sessionId ? pendingInput.current.prompts : [],
-    senderInputs, hostInputs, nativeTurns).filter(input => !waiting.has(input.id)), [sessionId, senderInputs, hostInputs, nativeTurns, waiting])
+    senderInputs, hostInputs, nativeTurns, emitsInserts).filter(input => !waiting.has(input.id)), [sessionId, senderInputs, hostInputs, nativeTurns, waiting, emitsInserts])
   const projectedInput = projectedInputs[0]
   const pendingPrompt = projectedInput && startupPrompt?.id === projectedInput.id
     ? { ...projectedInput, starting: startupPrompt.starting } : projectedInput
@@ -509,36 +511,33 @@ function sessionHostInputs(pending: LifeView['pending']['items'] | undefined, qu
 }
 
 function useSessionReceivedInputs(timeline: AgentWatchTimeline,
-  { deviceId, sessionId, local, phoneHost, nativeRecord }: SessionLocation & { nativeRecord: boolean },
-  { life, placeableLife, waiting, pendingSends, projectedInputs, senderInputs }: {
+  { sessionId, phoneHost }: Pick<SessionLocation, 'sessionId' | 'phoneHost'>,
+  { life, placeableLife, waiting, pendingSends, projectedInputs, senderInputs, emitsInserts }: {
     life: ReturnType<typeof useSessionLifeView>
     placeableLife: LifeView | null
     waiting: ReadonlySet<string>
     pendingSends: readonly PendingSend[]
     projectedInputs: ReturnType<typeof useSessionPendingPrompts>['projectedInputs']
     senderInputs: readonly SessionInput[]
+    /** The host draws the messages it holds in the timeline (`hostEmitsInserts`): the page draws none of its rows. */
+    emitsInserts: boolean
   },
 ) {
   const nativeTurns = timeline.turns
-  const received = useRef<{ key: string; inputs: readonly PendingPrompt[] }>({ key: '', inputs: [] })
   // Commands read the host view at click time; a new view must not republish them (see `commands`).
   const lifeView = useRef(life.view)
   lifeView.current = life.view
-  const receivedKey = `${deviceId}/${sessionId}`
   // Phone-host jobs expose their waiting envelope through the existing native queue snapshot.
   const phonePending = useMemo(() => phoneHost ? phonePendingView(sessionId, timeline.queuedPrompts) : null,
     [phoneHost, sessionId, timeline.queuedPrompts])
-  const receivedInputs = useMemo(() => projectSessionPendingDeliveries(received.current.key === receivedKey ? received.current.inputs : [], phonePending ?? placeableLife, nativeTurns, undefined, timeline.hasOlder)
-    .filter(input => !waiting.has(input.id)), [receivedKey, phonePending, placeableLife, nativeTurns, timeline.hasOlder, waiting])
-  const receiptHistory = usePendingDeliveryHistory({ deviceId, sessionId, local, enabled: nativeRecord && !phoneHost,
-    ready: timeline.cursor !== null, hasOlder: timeline.hasOlder, turns: nativeTurns, inputs: receivedInputs })
-  const turns = receiptHistory.turns
-  const settledInputs = useMemo(() => receivedInputs.filter(input => input.delivery?.state !== 'accepted' || !pendingPromptLanded(input, turns)), [receivedInputs, turns])
-  received.current = { key: receivedKey, inputs: settledInputs }
-  const pendingMessages = useMemo(() => [...settledInputs.filter(receiptHistory.visible), ...projectedInputs.slice(1), ...projectRejectedSessionInputs(senderInputs, nativeTurns), ...pendingSends.slice(1).map(send => ({
-    ...send, held: true, baselineMessageIds: [...send.baseline], delivery: { state: 'sending' as const },
-  }))], [settledInputs, projectedInputs, receiptHistory.visible, pendingSends, senderInputs, nativeTurns])
-  return { received, lifeView, receiptHistory, turns, pendingMessages }
+  const receivedInputs = useMemo(() => emitsInserts ? [] : hostRowPrompts(phonePending ?? placeableLife, nativeTurns, undefined, timeline.hasOlder)
+    .filter(input => !waiting.has(input.id)), [emitsInserts, phonePending, placeableLife, nativeTurns, timeline.hasOlder, waiting])
+  const received = useRef<{ inputs: readonly PendingPrompt[] }>({ inputs: [] })
+  received.current = { inputs: receivedInputs }
+  const pendingMessages = useMemo(() => [...receivedInputs, ...projectedInputs.slice(1), ...projectRejectedSessionInputs(senderInputs, nativeTurns), ...pendingSends.slice(1).map(send => ({
+    ...send, held: true, delivery: { state: 'sending' as const },
+  }))], [receivedInputs, projectedInputs, pendingSends, senderInputs, nativeTurns])
+  return { received, lifeView, pendingMessages }
 }
 
 function phonePendingView(sessionId: string, queued: AgentWatchTimeline['queuedPrompts']): LifeView {
@@ -675,13 +674,12 @@ function renderSessionComposer(
     phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop, agentName }: Pick<SessionConversationProps,
     'sessionId' | 'deviceId' | 'timeline' | 'sessionRuntime' | 'machineLabel' | 'respondingItemId' | 'onRespond' | 'footerNotice'
     | 'sending' | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop' | 'agentName'> & { phoneHost: boolean },
-  { approval, mobile, life, receiptHistory, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
+  { approval, mobile, life, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
     workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
     receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, phoneTray }: {
     approval: ReturnType<typeof useSettlementApproval>
     mobile: boolean
     life: ReturnType<typeof useSessionLifeView>
-    receiptHistory: ReturnType<typeof usePendingDeliveryHistory>
     backgroundError: string | null
     recoveryComposer: ReturnType<typeof useSessionDraftRecovery>
     queue: ComposerQueue
@@ -710,7 +708,7 @@ function renderSessionComposer(
     <ConversationSettlements sessionId={sessionId} settlements={timeline.settlements} runtime={sessionRuntime} mobile machine={machineLabel} busyItemId={respondingItemId} respond={onRespond} />
     {footerNotice}
     {backgroundError ? <div role="alert">{backgroundError}</div> : null}
-    {life.error || receiptHistory.error ? <div role="alert">{life.error ?? receiptHistory.error}</div> : null}
+    {life.error ? <div role="alert">{life.error}</div> : null}
     {phoneHost ? <PhoneSessionDraftRecovery deviceId={deviceId} sessionId={sessionId} composer={recoveryComposer} sending={sending} /> : null}
     {queue.error ? <div role="alert">{queue.error}</div> : null}
     <input ref={input} type="file" hidden multiple onChange={event => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
@@ -721,7 +719,7 @@ function renderSessionComposer(
       className={workOwnsPermissions ? 'gg-work-permissions' : undefined}
       renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions, workView) : undefined}
       queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, life.view, timeline.turns.at(-1))} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(sending, stopping, composerDraft.text, attachments.length, annotationItems.length)}
-      onStop={agentWorking ? onStop : undefined} editorApiRef={receiveEditor} queryCommands={slash.query} onCommand={slash.onCommand}
+      onStop={agentWorking && approval?.stoppable !== false ? onStop : undefined} editorApiRef={receiveEditor} queryCommands={slash.query} onCommand={slash.onCommand}
       permissionRequest={approval?.request} permissionQueueCount={approval?.queueCount} onResolvePermission={approval?.resolve} agentName={agentName}
       editorOptions={{ clearOnSubmit: false, enterBehavior: 'newline', onCommandMenuOpenChange: slash.onOpenChange, inputRef: phoneTray.inputRef }}
       queuedPromptEdit={quotes.composer.queuedPromptEdit} onChangeQueuedPromptEdit={quotes.composer.changeQueuedPromptEdit} onFinishQueuedPromptEdit={quotes.composer.finishQueuedPromptEdit} renderQueuedPromptText={quotes.composer.renderQueuedPromptText}
@@ -739,14 +737,6 @@ function renderSessionComposer(
 
 function hasNativeOfflineDraft(mobile: boolean, nativeRecord: boolean, local: boolean, phoneHost: boolean) {
   return !mobile && nativeRecord && !local && !phoneHost
-}
-
-/** A host from before #2296 admits this page's own first message as its creation row 0, not under the id the page drew it
- * by: the same message, so it keeps the drawn id until the record has it. */
-function asFirstSend(view: LifeView | null, sessionId: string, firstSendId: string | undefined): LifeView | null {
-  const creation = creationMessageId({ id: sessionId, initialMessageId: undefined }, 0)
-  if (!view || !firstSendId || firstSendId === creation || !view.pending.items.some(row => row.messageId === creation)) return view
-  return { ...view, pending: { ...view.pending, items: view.pending.items.map(row => row.messageId === creation ? { ...row, messageId: firstSendId } : row) } }
 }
 
 /** The host's rows waiting in the queue above the composer (drawn there). */

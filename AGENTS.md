@@ -23,4 +23,9 @@ Maintain existing UI typography, colors and layout when fixing behavior. Rendere
 
 Permission to edit or test does not authorize merging, releases or production deployment.
 
-Agent approvals and questions: read `apps/desktop/electron/session/main/core/asks/index.ts` before changing any flow that waits for a person.
+## Reading and changing the code
+
+1. The group is the project. Start with [Groups, sessions and files](docs/design/concepts.md) to learn what each concept means and where its data lives.
+2. Read the [client state model](docs/design/client-state-model.md). Give each fact one source of truth and one path to the screen.
+3. Do not maintain backward compatibility with older clients or servers. When fixing a bug, find and remove its cause. Do not add a fallback branch.
+4. Before changing how an agent pauses for a human answer, read [the Ask contract and its exceptions](apps/desktop/electron/session/main/core/asks/index.ts). Check which sources use the session timeline and which confirmations have their own flow.

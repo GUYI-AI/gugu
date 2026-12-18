@@ -69,7 +69,7 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
         settle: (event) => preparationSettled.emit(undefined, event),
         warn: (message, detail) => logger.warn(message, detail),
       });
-      const attachmentStore = new LocalAttachmentStore(attachmentsDir);
+      const attachmentStore = new LocalAttachmentStore(attachmentsDir, (message, detail) => logger.warn(message, detail));
       const promptQueueStore = new LocalPromptQueueStore(join(attachmentsDir, 'prompt-queues'));
       const homeDir = os.homedir();
       const agentHost = new AgentPluginHost({

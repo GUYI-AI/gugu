@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
 
 import type { TranscriptTurn } from '../acp/models/turns/turn';
-import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineSegment, TimelineTurnStore } from './index';
+import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineTurnStore } from './index';
+import { memoryTurnStore } from './test-support';
 import { createSessionTimeline } from './index';
 import { createCodexJsonlSource } from './sources/codex-jsonl';
 import { createGuguJournalSource } from './sources/gugu-journal';
@@ -94,17 +95,7 @@ function ran(turn: number, failed = false): Line {
     ] } as unknown as TranscriptTurn };
 }
 
-function memoryStore(): TimelineTurnStore {
-  const segments = new Map<string, string>();
-  return {
-    async write(generation, segment, data) { segments.set(`${generation}/${segment}`, JSON.stringify(data)); },
-    async read(generation, segment) {
-      const data = segments.get(`${generation}/${segment}`);
-      if (data === undefined) throw new Error(`no segment ${generation}/${segment}`);
-      return JSON.parse(data) as TimelineSegment;
-    },
-  };
-}
+const memoryStore = memoryTurnStore;
 
 type Open = { store?: TimelineTurnStore; checkpoint?: FoldCheckpoint | null; journalPrimary?: true; notWritten?: () => boolean };
 

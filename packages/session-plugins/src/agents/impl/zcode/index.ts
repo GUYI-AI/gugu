@@ -124,7 +124,7 @@ export const provider = registerPluginBehavior(plugin, {
   mcp: zcodeMcpAdapter(),
   sessionBundle: { materialize: materializeZcodeSessionBundle, platformModel },
   acp: {
-    // 咕咕维护的构建 @gugu-acp/zcode-acp(上游 william0wang/zcode-acp + 补丁,shuxueshuxue/gugu-acp
+    // 咕咕维护的构建 @gugu-acp/zcode-acp(上游 william0wang/zcode-acp + 补丁,GUYI-AI/gugu-acp
     // `bridges/zcode-acp/`),按别名装在 zcode-acp-server 下;入口由宿主解析(#6394),暂不按 CLI 版本配对。
     bridge: { kind: 'package', alias: 'zcode-acp-server', entry: 'dist/cli.js' },
     buildSpawn: (ctx) => {

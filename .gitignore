@@ -153,3 +153,6 @@ apps/desktop/session-tooling/fixtures/*.db-shm
 
 # Generated packaged iOS JavaScriptCore runtime and license inventory.
 /apps/mobile/ios/App/App/HostRuntime/
+
+# render-verify writes its report where vitest runs
+/.report/
