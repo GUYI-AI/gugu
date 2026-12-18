@@ -1,6 +1,7 @@
 import { loadOnce } from './loadOnce'
 import { recordPresenceBatch } from './perfCounters'
-import { desktopIpc } from '../platform/desktopIpc'
+import { machineShellIpc } from '../platform/desktopIpc'
+import { AGENT_HOLDING_CHANNEL } from '@/session/shared/lib/ipc/shell-port'
 import { rendererLogger } from './log'
 import type { DeviceCommandHolding } from '@gugu/core/cloud/deviceCommands'
 import { eventsChannel } from './chatChannelNames'
@@ -489,10 +490,10 @@ async function readPresence(due: readonly Entry[]): Promise<void> {
 
 async function readAgentHoldings(payloads: readonly AgentPresencePayload[]): Promise<Record<string, DeviceCommandHolding>> {
   if (payloads.length === 0) return {}
-  const api = desktopIpc()
+  const api = machineShellIpc()
   if (!api) return {}
   try {
-    const observed = await api.invoke('agent-status-feed:holding', payloads.map(payload => ({ agentUserId: payload.agentUserId, deviceId: payload.deviceId }))) as Record<string, DeviceCommandHolding>
+    const observed = await api.invoke(AGENT_HOLDING_CHANNEL, payloads.map(payload => ({ agentUserId: payload.agentUserId, deviceId: payload.deviceId }))) as Record<string, DeviceCommandHolding>
     if (!observed || typeof observed !== 'object' || Array.isArray(observed) || Object.values(observed).some(value => value !== 'held' && value !== 'held-elsewhere' && value !== 'unheld')) throw new Error('Invalid local agent holding response')
     return observed
   } catch (err) {

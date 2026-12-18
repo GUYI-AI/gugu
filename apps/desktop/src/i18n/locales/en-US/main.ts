@@ -6,7 +6,7 @@ export default {
   "firstInstallImport": {
     "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",
-    "description": "Import your rules, skills, MCP servers, and model configurations"
+    "description": "Import rules, skills, MCP servers, and model configurations from this computer"
   },
   "usagePopover": {
     "readFailed": "Could not read usage. Try again.",
@@ -78,11 +78,8 @@ export default {
   "installedManager": {
     "confirmRemove": "Confirm uninstall",
     "thisComputer": "This computer",
-    "grid": "Grid",
-    "list": "List",
     "manage": "Manage",
     "update": "Update",
-    "updateAvailable": "Update available",
     "remove": "Uninstall",
     "done": "Done",
     "selectAll": "Select all",
@@ -468,15 +465,6 @@ export default {
       "questionSet": "{{n}} questions",
       "answeredBy": "Already answered on {{by}}",
       "answeredByUnknown": "Already answered elsewhere",
-      "handled": "Handled",
-      "recovered": "Recovered",
-      "handledBy": "Handled on {{by}}",
-      "handledAllowed": "Allowed",
-      "handledAllowedBy": "Allowed on {{by}}",
-      "handledDeclined": "Declined",
-      "handledDeclinedBy": "Declined on {{by}}",
-      "handledAnswered": "Answered",
-      "handledAnsweredBy": "Answered on {{by}}",
       "writeOwn": "Custom answer",
       "submit": "Submit",
       "decline": "Decline",

@@ -343,3 +343,22 @@ it('ends a card excerpt between graphemes: a joined emoji or a flag is whole or 
   expect(excerpt('a'.repeat(359) + '🇨🇳' + 'tail')).toBe('a'.repeat(359) + '…');
   expect(excerpt('a'.repeat(357) + '🇨🇳' + 'tail')).toBe('a'.repeat(357) + '🇨🇳' + 't…');
 });
+
+it('lets go of a sender and a remover once unbound, so no unmounted composer stays bound', () => {
+  const draft = new SessionAnnotations();
+  draft.add({ kind: 'browser', url: 'https://example.test/', title: 'Example', rect: null, quote: 'q', annotation: 'a' } as unknown as BrowserAnnotationSelection);
+  const first = vi.fn(), second = vi.fn(), removed = vi.fn();
+  const unbindFirst = draft.bindSend(first);
+  const unbindSecond = draft.bindSend(second);
+  const unbindRemove = draft.bindRemove(removed);
+  draft.send();
+  expect(second).toHaveBeenCalledTimes(1);
+  unbindSecond();
+  draft.send();
+  expect(first).toHaveBeenCalledTimes(1);
+  unbindFirst();
+  unbindRemove();
+  expect(draft.canSend).toBe(false);
+  draft.clear();
+  expect(removed).not.toHaveBeenCalled();
+});

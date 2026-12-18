@@ -6,8 +6,11 @@
  * it (version, resume point; anything off means a fold from the start) and writes the next one atomically. A
  * checkpoint is derived data: deleting one only costs the next open a whole fold, on that thread.
  */
-import { lstat, rm } from 'node:fs/promises';
+import { lstat, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { app } from 'electron';
+
+import { FOLD_CHECKPOINT_VERSION } from '@gugu/session-core/session-record';
 
 import { sessionDataDir } from '@main/db/session-data-dir';
 import { log } from '@main/lib/logger';
@@ -16,22 +19,13 @@ import { SESSION_ARCHIVE_DIR } from '../../../../../shared/session-layout';
 /** 存档目录名。放在这个账号的会话数据目录下（session-data-dir.ts），与用户的项目目录无关。 */
 const DIRECTORY_NAME = SESSION_ARCHIVE_DIR;
 
-let rootDir: string | null = null;
-let resolved = false;
-
 /**
- * 存档目录。取不到就返回 null —— **不存档只是慢，不是错**，所以这里不 throw：
- * 一个拿不到 userData 的环境（单测、无头工具）照样应该能打开会话。
+ * 存档目录。只有一种情况取不到：这个进程里没有 Electron 的 app（node 单测、无头工具），这时返回 null——不存档只是慢，不是错。
+ * 其余任何失败（目录锁、userData 被拒）都照抛：吞掉它就是把存档静默关掉。
  */
 function root(): string | null {
-  if (resolved) return rootDir;
-  resolved = true;
-  try {
-    rootDir = join(sessionDataDir(), DIRECTORY_NAME);
-  } catch {
-    rootDir = null;
-  }
-  return rootDir;
+  if (!app?.getPath) return null;
+  return join(sessionDataDir(), DIRECTORY_NAME);
 }
 
 function folderFor(sessionId: string): string | null {
@@ -46,6 +40,27 @@ function folderFor(sessionId: string): string | null {
 export function timelineArchiveFile(sessionId: string): string | null {
   const folder = folderFor(sessionId);
   return folder && join(folder, 'checkpoint.json');
+}
+
+/**
+ * The session's checkpoint was written by an older fold, which this build folds again from the start: due a fold in the
+ * background, before someone opens the session and waits for it. Only its first bytes are read (`version` is its first key).
+ */
+export async function checkpointOutdated(sessionId: string): Promise<boolean> {
+  const file = timelineArchiveFile(sessionId);
+  if (!file) return false;
+  const handle = await open(file, 'r').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!handle) return false;
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(32), 0, 32, 0);
+    const version = /^\{"version":(\d+),/.exec(buffer.toString('utf8', 0, bytesRead))?.[1];
+    return version !== undefined && Number(version) < FOLD_CHECKPOINT_VERSION;
+  } finally {
+    await handle.close();
+  }
 }
 
 /** Where a session's stored turns live (`turn-store.ts`), beside its checkpoint. */

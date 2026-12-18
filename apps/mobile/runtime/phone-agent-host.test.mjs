@@ -217,6 +217,17 @@ test('a read phone failure stays an error and the next real failed turn becomes 
     }, fx.events)
     assert.equal((await summary()).unseen, true)
     assert.equal((await summary()).status.status, 'error')
+    // The bell's feed (sessions.attentionEvents): each failure once, in order, unread as it was written; never rewritten.
+    const { title } = await summary()
+    const page = await fx.host.invoke('sessions.attentionEvents', [null])
+    assert.deepEqual(page.events.map(event => [event.seq, event.session_id, event.status, event.unseen, event.title]),
+      [[1, created.conversationId, 'error', true, title], [2, created.conversationId, 'error', true, title]])
+    assert.notEqual(page.events[0].event_id, page.events[1].event_id)
+    assert.ok(page.events[0].at <= page.events[1].at)
+    assert.deepEqual([page.cursor, page.more], [2, false])
+    assert.deepEqual((await fx.host.invoke('sessions.attentionEvents', [1])).events.map(event => event.seq), [2])
+    assert.deepEqual((await fx.host.invoke('sessions.attentionEvents', [2])).events, [])
+    await assert.rejects(fx.host.invoke('sessions.attentionEvents', [3]), /attention_cursor_ahead/)
   } finally { await fx.close() }
 })
 
@@ -831,7 +842,7 @@ test('two separately admitted owner notices retain distinct IDs even when their 
   } finally { await fx.close() }
 })
 
-test('a failed chat turn is said in the chat as the desktop says it: one system notice, its fixed text, addressing no one', async () => {
+test('a failed chat turn is said in the chat as the desktop says it: one system notice, its raw error, addressing no one', async () => {
   const fx = await fixture(async (command) => {
     if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
     return { status: 'failed', text: '', error: 'simulated model failure with private detail' }
@@ -861,12 +872,31 @@ test('a failed chat turn is said in the chat as the desktop says it: one system 
     assert.equal(notice.chat_id, chatId)
     assert.equal(notice.sender_user_id, agentId)
     assert.equal(notice.content_type, 'system')
-    assert.equal(notice.content, 'This reply could not be completed. Please try again later.')
+    assert.equal(notice.content, 'simulated model failure with private detail')
     assert.equal(fx.messages.some((message) => message.p_sender_user_id === agentId), false)
-    // The raw error stays in the task: failed job, its error.
+    // The task keeps the failure too: failed job, its error.
     const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
     assert.equal(inboxJob(journal, messageId).status, 'failed')
     assert.match(inboxJob(journal, messageId).error, /simulated model failure/)
+  } finally { await fx.close() }
+})
+
+test('a quota failure on a phone is said in the chat too: the fixed text with its reset time, as the desktop says it', async () => {
+  const resetsAt = '2026-12-17T12:00:00Z'
+  const fx = await fixture(async (command) => {
+    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
+    return { status: 'failed', text: '', error: `{"type":"error","error":{"rateLimitType":"five_hour","resetsAt":"${resetsAt}"}}` }
+  })
+  const messageId = randomUUID()
+  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '你好', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
+  try {
+    await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: '你好' }], 'quota-chat-turn')
+    await until(() => fx.notices.length > 0, fx.events)
+    assert.equal(fx.notices.length, 1)
+    const [notice] = fx.notices
+    assert.equal(notice.content_type, 'system')
+    assert.match(notice.client_message_id, /:fiveHourQuota$/)
+    assert.equal(notice.content, `5-hour usage limit reached for this model account. Switch models or wait for the limit to reset.\nQuota resets at 2026-12-17T12:00:00.000Z`)
   } finally { await fx.close() }
 })
 
@@ -2081,7 +2111,7 @@ test('a delivery from an App is recorded as failed with its reason, and reads no
     await flushInbox()
     const command = fx.commands.at(-1)
     assert.equal(command.status, 'error')
-    assert.deepEqual(command.result, { reply_notice: 'context', reason: 'appUnavailable' })
+    assert.deepEqual(command.result, { reason: 'appUnavailable' })
     assert.equal(inboxCalls(fx).length, before)
   } finally { await fx.close() }
 })

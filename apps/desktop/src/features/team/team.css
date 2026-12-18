@@ -162,7 +162,9 @@ div.gg-settings-body[data-team-settings] > .gg-team-mobile { flex: 1; max-width:
 .gg-team-usage-scroll .na-stat:first-child { padding-left: 0; }
 .gg-team-usage-scroll .na-icon-badge { display: none; }
 /* The approved panel alone uses translucent overlays; shared global surfaces and mobile are unchanged. */
-.gg-team-glass, .gg-team-drawer { --team-overlay-surface: color-mix(in oklab, var(--card) 88%, transparent); background: var(--team-overlay-surface) !important; backdrop-filter: blur(24px); box-shadow: var(--shadow-lift); }
+.gg-team-glass { background: color-mix(in oklab, var(--card) 88%, transparent) !important; backdrop-filter: blur(24px); box-shadow: var(--shadow-lift); }
+/* The drawer holds text over the star graph: an opaque surface, so graph labels never show through it. */
+.gg-team-drawer { background: var(--card); box-shadow: var(--shadow-lift); }
 .gg-team-drawer { position: absolute; z-index: 2; right: 0; top: -72px; bottom: 0; width: min(400px, 100%); padding: 24px; border-left: 1px solid var(--border-color); overflow: auto; }
 .gg-team-drawer > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
 .gg-team-drawer h3 { margin: 0; font-size: var(--font-title); overflow: hidden; text-overflow: ellipsis; }
@@ -297,11 +299,11 @@ div.gg-settings-body[data-team-settings] > .gg-team-mobile { flex: 1; max-width:
 .gg-team-roster .gg-team-error, .gg-team-roster .gg-team-status { padding-inline: 18px; }
 .gg-team-roster-drawer { width: min(436px, 100%); top: -78px; padding: 20px 24px; }
 .gg-team-roster-drawer > header { justify-content: flex-start; }
-.gg-team-roster-drawer > header > div { flex: 1; min-width: 0; }
-.gg-team-roster-drawer > header span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-caption); color: var(--team-secondary); }
+.gg-team-roster-drawer-title { flex: 1; min-width: 0; }
+.gg-team-roster-drawer-title > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-caption); color: var(--team-secondary); }
 .gg-team-roster-drawer [data-testid=page-modal-close] { background: transparent; }
 .gg-team-roster-drawer > header h3 { white-space: nowrap; }
-.gg-team-drawer-credit { padding: 4px 12px 20px; }
+.gg-team-drawer-credit { padding: 4px 0 20px; }
 .gg-team-drawer-credit > span { font-size: var(--font-caption); color: var(--team-secondary); }
 .gg-team-drawer-credit .gg-team-drawer-cap-stop { color: var(--danger-fg); }
 .gg-team-drawer-cap-line { display: flex; align-items: baseline; gap: 7px; font-variant-numeric: tabular-nums; }

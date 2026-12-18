@@ -192,7 +192,7 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const target = (busy: boolean, configuration?: CreationConfiguration) => (
     <CreateTarget machine={machine ?? kept} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${agentCardGroup?.chatId ?? ''}`}
-      busy={busy} configuration={configuration} place={{ ...place.control, label: place.label }} scopeChatId={agentCardGroup?.chatId ?? null} />
+      busy={busy} configuration={configuration} place={{ ...place.control, label: place.where && [place.where.device, place.where.folder].filter(Boolean).join(' · ') }} scopeChatId={agentCardGroup?.chatId ?? null} />
   )
 
   if (!editingMachine) {
@@ -241,7 +241,7 @@ function CreateOnMachine({
   onCreated,
 }: {
   device: Device
-  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'label' | 'collisionParent' | 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
+  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'where' | 'control' | 'collisionParent' | 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
   target: (busy: boolean, configuration?: CreationConfiguration) => ReactNode
   /** The folder this task starts in (one of my folders mounted on the group); none = the machine's task workspace. */
@@ -334,8 +334,11 @@ function CreateOnMachine({
   const modelNeedsSignIn = !phoneAttempt && createModelNeedsSignIn(selection, models)
   const modelReadFailed = !!cwd && modelsState === 'failed' && !models
   const modelNotice = modelReadFailed ? tFlow('modelCatalogFailed')
-    : modelNeedsSignIn ? (models?.harnessAuthExpired ? tFlow('errors.modelAuthExpired')
-      : phone ? tFlow('errors.modelRequired') : t('agentWatch.create.modelHarnessState.auth-required'))
+    : modelNeedsSignIn ? (phone ? tFlow(models?.harnessAuthExpired ? 'errors.modelAuthExpired' : 'errors.modelRequired')
+      // There is no sign-in from the phone yet: say where the agent signs in.
+      : tFlow(models?.harnessAuthExpired ? 'errors.computerSignInExpired' : 'errors.computerSignInRequired', {
+        agent: options?.harnesses.find((option) => option.id === harness)?.name ?? harness, device: machineLabel(device),
+      }))
     : readingModelDefault ? t('agentWatch.create.modelLoading') : null
   const creating = pendingText !== null
   // The native retry journal is device-wide. A different group must never resume that request.
@@ -464,6 +467,7 @@ function CreateOnMachine({
   })
 
   const editorApi = useRef<PromptEditorRef | null>(null)
+  const workView: NonNullable<CreationConfiguration['workView']> = useRef(null)
   // The same one composer and tray as every chat (owner 12-06: one input in and outside groups).
   const phoneTray = { scope: JSON.stringify([device.device_id, draftKey]), enabled: !creating }
   const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
@@ -603,6 +607,8 @@ function CreateOnMachine({
   ) : null
 
   const actions = <CloudWakeAction credit={wakeCredit} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
+  const where = folder.where ?? { device: machineLabel(device), folder: null }
+  const targetBusy = creating || (submittedAttempt !== null && !otherGroupAttempt)
   const modelCaption = selectedModelName(models, selection) ?? (readingModelDefault
     ? t('agentWatch.create.modelLoading') : t('agentWatch.create.modelDefault'))
   const controls = <>
@@ -614,13 +620,18 @@ function CreateOnMachine({
     {pendingCreationNotice}
     {lastUsedNotice}
     {groupRecoveryNotice}
+    {/* The new Agent's place and model, each a chip of its own that opens its choice: the computer and folder are one
+        picker, the model the Agent sheet's model list. */}
     <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
-      {agentCardGroup?.name && <><span data-testid="phone-group-agent-destination">{translateSessionMessage('groupAgent.postTo')} {agentCardGroup.name}</span> · </>}
-      <span data-collision-path={folder.collisionParent ? '' : undefined}>{folder.label ?? machineLabel(device)}</span> · <span>{modelCaption}</span>
+      {agentCardGroup?.name && <span data-testid="phone-group-agent-destination">{translateSessionMessage('groupAgent.postTo')} {agentCardGroup.name}</span>}
+      <TargetChip testId="phone-task-target-device" disabled={targetBusy || folder.control.disabled} onClick={folder.control.onFolder}>{where.device}</TargetChip>
+      {where.folder && <TargetChip testId="phone-task-target-folder" collision={!!folder.collisionParent} disabled={targetBusy || folder.control.disabled}
+        onClick={folder.control.onFolder}>{where.folder}</TargetChip>}
+      <TargetChip testId="phone-task-target-model" disabled={targetBusy || !options} onClick={() => workView.current?.('model')}>{modelCaption}</TargetChip>
     </div>
   </>
-  const creationControls = target(creating || (submittedAttempt !== null && !otherGroupAttempt), {
-      options, selection, models, modelsState,
+  const creationControls = target(targetBusy, {
+      options, workView, selection, models, modelsState,
       onOpenModels: refreshModelList,
       onChange: (next, modelPicked) => {
         modelTouched.current = next.harness === selection.harness && (modelTouched.current || modelPicked === true)
@@ -644,4 +655,12 @@ function CreateOnMachine({
       </AssistantRuntimeProvider>
     </AgentWatchScreen>
   )
+}
+
+/** One part of the new Agent's target above the input: a chip like the starters', its words cut short on their own. */
+function TargetChip({ testId, collision, disabled, onClick, children }: { testId: string; collision?: boolean; disabled?: boolean; onClick: () => void; children: string }) {
+  return <Button variant="secondary" size="sm" className="gg-phone-target-chip" data-testid={testId}
+    data-collision-path={collision ? '' : undefined} disabled={disabled} onClick={onClick}>
+    <span>{children}</span>
+  </Button>
 }

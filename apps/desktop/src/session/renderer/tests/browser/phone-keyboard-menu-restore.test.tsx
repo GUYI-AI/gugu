@@ -53,11 +53,13 @@ it.each([false, true])('native keyboard dismissal keeps controls available (draf
   }
   keyboard(true)
   await page.viewport(390, 500)
+  await until('the shell is 500px tall', () => harness!.container.querySelector<HTMLElement>('.gg-phone-viewport-shell')!.offsetHeight === 500)
   expect(row.hidden).toBe(false)
   expect(row.getBoundingClientRect().height).toBe(40)
   editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: 'zhong' }))
   keyboard(false)
   await page.viewport(390, 844)
+  await until('the shell is 844px tall', () => harness!.container.querySelector<HTMLElement>('.gg-phone-viewport-shell')!.offsetHeight === 844)
   expect(row.hidden).toBe(false)
   expect(row.getBoundingClientRect().height).toBe(40)
   expect(row.querySelectorAll('button')).toHaveLength(1)

@@ -171,6 +171,7 @@ export class RemoteHostsStore {
       session: (deviceId, conversationId) => this.session(deviceId, conversationId),
       isCloudComputer: (deviceId) => this.device(deviceId)?.cloudComputerHost === true,
       connected: (deviceId) => this.connectionState(deviceId) === 'connected',
+      listed: () => this.allListedSessions(),
     };
     // 哪个 agent 是哪条会话(这台电脑与连着的每台机器上的):资料卡「发消息」据此打开它的会话。
     reaction(
@@ -524,7 +525,7 @@ export class RemoteHostsStore {
     this.rosterRead = false;
     if (!bridge) {
       setCloudHostProjects([]);
-      for (const deviceId of [...this.hosts.keys()]) this.forget(deviceId);
+      for (const deviceId of [...this.hosts.keys()]) this.forget(deviceId, 'bridge removed');
       return;
     }
     const offDevices = bridge.subscribeDevices(() => this.reconcile());
@@ -552,7 +553,7 @@ export class RemoteHostsStore {
     let changed = !this.rosterRead && bridge.devicesRead?.() !== false;
     this.reconciling = true;
     for (const device of devices) if (this.reconcileDevice(device)) changed = true;
-    for (const deviceId of [...this.hosts.keys()]) if (!seen.has(deviceId)) this.forget(deviceId);
+    for (const deviceId of [...this.hosts.keys()]) if (!seen.has(deviceId)) this.forget(deviceId, 'not in the device list');
     this.reconciling = false;
     if (changed) {
       if (bridge.devicesRead?.() !== false) this.rosterRead = true;
@@ -572,6 +573,8 @@ export class RemoteHostsStore {
       if (device.cloudComputer === 'awake' && this.wakes.get(device.id)?.status === 'failed') this.wakes.delete(device.id);
     });
     if (!current) this.watch(device.id);
+    // The projects its listing names are on it, linked or not: a session there resolves to it before its project table is read.
+    machineRegistry.propose(device.id, this.sessionsOf(device.id).sessions.map((session) => session.projectId));
     // 心跳说它在(远程 SSH:设备连接没报问题)就连;刚从离线回来的不等退避。
     if (remoteHostReachable(device)) {
       const client = machineClient(device.id);
@@ -657,7 +660,9 @@ export class RemoteHostsStore {
   }
 
   /** 名下没有这台机器了(被移除 / 换了账号):它的项目、线、缓存一起收掉。 */
-  private forget(deviceId: string): void {
+  private forget(deviceId: string, reason: string): void {
+    // Which of the two took a machine away is otherwise invisible: its client closes and a later one replaces it.
+    log.info('[machines] forgetting machine', { deviceId, reason });
     this.listSyncs.get(deviceId)?.();
     this.listSyncs.delete(deviceId);
     this.waits?.forget(deviceId);

@@ -96,7 +96,15 @@ export interface DeviceHeartbeatTableClient extends DeviceRegistrationClient {
   rpc(...args: Parameters<DeviceRegistrationClient['rpc']>): ReturnType<DeviceRegistrationClient['rpc']>
 }
 
+/** One agent the device can run: its plugin id (the name the device publishes) and the executables that mean it is installed. */
+export interface DeviceAgentCommand {
+  id: string
+  commands: readonly string[]
+}
+
 export interface DeviceCapabilityProbe {
+  // @@@agents-from-plugins - the plugin table owns which agents exist; the device publishes each one found under its plugin id.
+  agents: readonly DeviceAgentCommand[]
   // Test-only runners must honor the provided signal and terminal-settle the run after abort.
   runner?: CommandRunner
   platform?: () => string
@@ -185,7 +193,7 @@ export interface DeviceHeartbeatOptions {
   deviceKind: DeviceKind
   deviceId?: string
   nowIso?: () => string
-  capabilities?: DeviceCapabilitiesSource
+  capabilities: DeviceCapabilitiesSource
   capabilityTimeoutMs?: number
   sessionDigest?: DeviceSessionDigestSource
   deviceActions?: DeviceActionsSource
@@ -211,7 +219,7 @@ export interface DeviceRuntimeTickInput extends AgentRuntimeBridgeOptions {
   heartbeatClient: DeviceHeartbeatTableClient
   deviceId?: string
   nowIso?: () => string
-  capabilities?: DeviceCapabilitiesSource
+  capabilities: DeviceCapabilitiesSource
   capabilityTimeoutMs?: number
   sessionDigest?: DeviceSessionDigestSource
   deviceActions?: DeviceActionsSource
@@ -260,7 +268,7 @@ export const DEVICE_COMMAND_DRAIN_RETRY_INTERVAL_MS = 2_000
 /**
  * 对账节拍:事件之外**唯一**周期性的一轮 tick。它做天然周期的事(孤儿恢复闸、activity 对账闸、订阅自检与重订),
  * 并且取一次命令 —— 事件是提示,pending 队列才是真值:`realtime.send` 把自己的失败吞成 WARNING(INSERT 成功、
- * 广播静默丢失),而把行放回 pending 的几条 UPDATE(失败条的重试、别处的孤儿恢复)根本不发广播。
+ * 广播静默丢失),而把行放回 pending 的 UPDATE(孤儿恢复)根本不发广播。
  * 对账取到「没有任何事件通知过」的行时宿主响亮告警,所以它同时是丢失率的仪器,❌ 不是一个安静的兜底。
  */
 export const DEVICE_SUPERVISE_INTERVAL_MS = 30_000
@@ -298,9 +306,7 @@ const TERMINAL_PROBES: readonly CapabilityProbe[] = [
   { name: 'terminal', target: '/System/Applications/Utilities/Terminal.app', kind: 'exists' }
 ] as const
 
-const RUNTIME_PROBES: readonly CapabilityProbe[] = [
-  { name: 'claude-code', target: 'claude', kind: 'which' },
-  { name: 'codex', target: 'codex', kind: 'which' },
+const SHELL_RUNTIME_PROBES: readonly CapabilityProbe[] = [
   { name: 'powershell', target: 'pwsh', kind: 'which' },
   { name: 'powershell', target: 'powershell', kind: 'which' }
 ] as const
@@ -656,7 +662,7 @@ async function readLocalDeviceId(path: string): Promise<string | null> {
 }
 
 export async function detectDeviceCapabilities(
-  probe: DeviceCapabilityProbe = {}
+  probe: DeviceCapabilityProbe
 ): Promise<DeviceCapabilities> {
   const timeoutMs = normalizeCapabilityTimeoutMs(probe.timeoutMs)
   const runner = probe.runner ?? createNodeCommandRunner()
@@ -701,9 +707,13 @@ async function detectDeviceCapabilitiesWithin(
     ...(currentPlatform() === 'win32' ? [{ name: 'terminal', target: 'powershell', kind: 'which' } satisfies CapabilityProbe] : []),
     ...TERMINAL_PROBES,
   ]
+  const runtimeProbes: readonly CapabilityProbe[] = [
+    ...probe.agents.flatMap(({ id, commands }) => commands.map((target) => ({ name: id, target, kind: 'which' }) satisfies CapabilityProbe)),
+    ...SHELL_RUNTIME_PROBES,
+  ]
   return {
     terminals: await collectCapabilities(terminalProbes, commandExists, commandSucceeds, pathExists, signal),
-    runtimes: await collectCapabilities(RUNTIME_PROBES, commandExists, commandSucceeds, pathExists, signal),
+    runtimes: await collectCapabilities(runtimeProbes, commandExists, commandSucceeds, pathExists, signal),
     host_runtime_capability: HOST_RUNTIME_CAPABILITY
   }
 }
@@ -740,11 +750,10 @@ async function withCapabilityTimeout<T>(
 }
 
 async function resolveDeviceCapabilities(
-  source: DeviceCapabilitiesSource | undefined,
+  source: DeviceCapabilitiesSource,
   timeoutMs: number | undefined,
 ): Promise<DeviceCapabilities> {
   const normalizedTimeoutMs = normalizeCapabilityTimeoutMs(timeoutMs)
-  if (!source) return await detectDeviceCapabilities({ timeoutMs: normalizedTimeoutMs })
   if (typeof source !== 'function') return source
   return await withCapabilityTimeout(normalizedTimeoutMs, (signal) => source({ signal }))
 }
@@ -1081,7 +1090,7 @@ export async function runDeviceRuntimeTick(
           )
           return
         }
-        // The failure's surfaces read the command row (reply_notice + reason + error, `deviceCommands`).
+        // The command row keeps the failure (reason + error, `deviceCommands`).
         log.error(
           { commandId: command.id, agentUserId, chatId, saidInChat: isSaidInChat(failure), err: error, ...(cause ? { cause } : {}) },
           'agent.deliver failed terminally',

@@ -9,7 +9,7 @@ import type {
 } from '../contract';
 import { locateImages } from './record-images';
 import { initialTree, keepNode, markTurn, type RecordNode, type TreeState } from './record-tree';
-import { emitJsonLines, pollInterval, SessionRecordNotWrittenError, warnOf, type SessionRecordSourceOptions } from './shared';
+import { emitJsonLines, pollInterval, SessionRecordFirstLinePendingError, SessionRecordNotWrittenError, warnOf, type SessionRecordSourceOptions } from './shared';
 import { TailReader, type TailResume } from './tail-reader';
 import { open, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
@@ -36,8 +36,9 @@ type JsonlTailFormat<S> = {
    */
   continuesElsewhere?: true;
   /**
-   * A live read of a record its agent has not written yet (`resolve` or a prefix read throws
-   * `SessionRecordNotWrittenError`) starts with no entries and reads the record once catching up finds it.
+   * A live read of a record its agent has not written yet (`resolve` throws `SessionRecordNotWrittenError`: nowhere; or
+   * a prefix read throws `SessionRecordFirstLinePendingError`: there, first line unfinished) starts with no entries and
+   * reads the record once catching up finds it.
    */
   awaitsRecord?: true;
   /** Immutable ancestors, each cut at its child's file-local byte boundary; only the resolved file is tail-followed. */
@@ -120,7 +121,8 @@ function createJsonlReadState<S>(
             events.onReset(reason);
           }
         },
-        warn
+        warn,
+        options?.readBounds
       );
       if (options?.readMode === 'snapshot') {
         if (resume) events.onReset('source_replaced');
@@ -343,7 +345,8 @@ class JsonlTailSource<S> {
 
   private waitForRecordAfterError(error: unknown, resume: SessionRecordResume | undefined) {
     // A resume says the record was read before: one that is gone now is a failure, as it always was.
-    if (!this.adapter.awaitsRecord || !this.recordEvents || resume || !(error instanceof SessionRecordNotWrittenError)) throw error;
+    const notYet = error instanceof SessionRecordNotWrittenError || error instanceof SessionRecordFirstLinePendingError;
+    if (!this.adapter.awaitsRecord || !this.recordEvents || resume || !notYet) throw error;
     // Found with its first line still being written: nothing was read from it, so it is looked for again whole.
     this.record.reader?.stop();
     this.record.reader = null;

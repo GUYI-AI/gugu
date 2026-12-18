@@ -43,6 +43,8 @@ export type AccountProcessesDeps = {
   /** The built main bundle's directory, holding server.js and server-boot.cjs. */
   distDir: string
   execPath: string
+  /** The window's own app: the account process has no Electron app to ask, so it is told where its files are. */
+  app: { path: string; version: string; packaged: boolean }
   seal: Seal
   log: AccountProcessLog
   /** Before an account's process starts: its directory made, under the root's lock, after the desktop's shared session
@@ -130,6 +132,9 @@ function signedOutRecord(userData: string, accountId: string): string {
 
 const noop = (): void => undefined
 
+/** A start gets this long to report that it serves (`readyTimeoutMs`), and then its device row (account-process-host.ts). */
+export const ACCOUNT_READY_TIMEOUT_MS = 60_000
+
 /** A stop (or sign-out) gets this long before the process is killed: quitting, inside the app's quit phase. */
 export const ACCOUNT_STOP_TIMEOUT_MS = DEFAULT_RUNTIME_STOP_TIMEOUT_MS - 1_000
 
@@ -163,7 +168,10 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       child = spawn(deps.execPath, [
         '--require', path.join(deps.distDir, 'server-boot.cjs'), path.join(deps.distDir, 'server.js'), 'desktop-account',
       ], {
-        env: { ...(deps.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', GUGU_SERVER_HOME: path.join(deps.userData, 'account-processes') },
+        env: {
+          ...(deps.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', GUGU_SERVER_HOME: path.join(deps.userData, 'account-processes'),
+          GUGU_TASK_HOST_APP_PATH: deps.app.path, GUGU_TASK_HOST_VERSION: deps.app.version, GUGU_TASK_HOST_PACKAGED: deps.app.packaged ? '1' : '0',
+        },
         stdio: ['pipe', logFd, logFd, 'pipe'],
       })
     } finally {
@@ -209,7 +217,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         : new Error(`The account process did not come up: ${error.message} (log: ${logFile})`))
       if (!entry.stopping) over()
     }
-    const timer = setTimeout(() => fail(new Error(`no report within ${deps.readyTimeoutMs ?? 60_000} ms`)), deps.readyTimeoutMs ?? 60_000)
+    const timer = setTimeout(() => fail(new Error(`no report within ${deps.readyTimeoutMs ?? ACCOUNT_READY_TIMEOUT_MS} ms`)), deps.readyTimeoutMs ?? ACCOUNT_READY_TIMEOUT_MS)
     timer.unref()
     let granted = false
     const grant = async (): Promise<void> => {

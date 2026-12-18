@@ -15,18 +15,17 @@
 .gg-phone-composer-controls-items .gg-phone-composer-control {
   flex: 0 0 44px; width: 44px; min-width: 44px; height: 40px; min-height: 40px; position: relative;
   padding: 0; margin: 0; border: 0; border-radius: 0; display: grid; place-items: center; isolation: isolate;
+  background: transparent; font: inherit; cursor: pointer; user-select: none;
   color: var(--muted-fg); touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
-.gg-phone-composer-controls-items .gg-phone-composer-control:is(:hover, :focus, :active, [aria-expanded], [aria-pressed]) {
-  background: transparent; box-shadow: none; transform: none; transition: none; animation: none;
-}
-.gg-phone-composer-controls-items .gg-phone-composer-control::before { display: none; }
 .gg-phone-composer-control:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--live); outline-offset: -2px; }
 .gg-phone-composer-controls-items .gg-phone-composer-control:is([aria-expanded="true"], [aria-pressed="true"], [data-active]) { color: var(--live); }
-.gg-phone-composer-control:is([aria-expanded="true"], [aria-pressed="true"])::after {
+/* The key's one highlight, rounded: an open panel tints it, a press shows it neutral. */
+.gg-phone-composer-control:is([aria-expanded="true"], [aria-pressed="true"], :active:not([data-disabled]))::after {
   content: ""; position: absolute; z-index: -1; inset: 4px 2px; border-radius: 12px; pointer-events: none;
-  background: color-mix(in oklab, var(--live) 13%, var(--bg));
+  background: var(--press);
 }
+.gg-phone-composer-control:is([aria-expanded="true"], [aria-pressed="true"])::after { background: color-mix(in oklab, var(--live) 13%, var(--bg)); }
 .gg-phone-composer-controls-items .gg-phone-composer-control svg { display: block; width: 24px; height: 24px; }
 .gg-phone-composer-control > * { pointer-events: none; }
 .gg-phone-composer-control-dot { position: absolute; top: 6px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--faint-fg); }
@@ -46,13 +45,16 @@
   [data-live-window-toggle][data-running]:not([data-disconnected]) .gg-phone-cast::after { animation: none; transform: translateY(5px); }
 }
 
-.gg-phone-target-caption {
-  display: flex; gap: 4px; align-items: center; white-space: nowrap; overflow: hidden;
-  font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--muted-fg);
+.gg-phone-target-caption { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.gg-phone-target-caption > span {
+  flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--font-caption); color: var(--muted-fg);
 }
-.gg-phone-target-caption > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.gg-phone-target-caption > [data-collision-path] { white-space: normal; overflow-wrap: anywhere; }
-.gg-phone-target-caption > span:last-child { flex: none; max-width: 42%; }
+/* Each part cuts its own words short; a folder whose name collides wraps, so its telling parent stays readable. */
+.gg-phone-target-chip { flex: 0 1 auto; min-width: 0; border-radius: var(--radius-capsule); }
+.gg-phone-target-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gg-phone-target-chip[data-collision-path] { white-space: normal; }
+.gg-phone-target-chip[data-collision-path] > span { overflow-wrap: anywhere; }
 
 .gg-phone-composer-shade { position: fixed; z-index: var(--z-modal); background: var(--bg-overlay-soft); left: var(--phone-control-left, 0px); top: var(--phone-control-top, 0px); width: var(--phone-control-width, 100dvw); height: var(--phone-control-height, 100dvh); }
 .gg-phone-composer-sheet { position: fixed; z-index: var(--z-modal); display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; border: 0; border-radius: 20px; background: var(--muted); color: var(--fg); box-shadow: var(--shadow-menu); outline: none; animation: gg-phone-composer-sheet-in 180ms ease-out; left: var(--phone-control-left, 12px); top: var(--phone-control-top, calc(100dvh - 8px)); width: var(--phone-control-width, calc(100dvw - 24px)); max-height: var(--phone-control-max-height, 500px); transform: translateY(-100%); }

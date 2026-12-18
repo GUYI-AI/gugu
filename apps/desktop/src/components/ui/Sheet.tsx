@@ -185,6 +185,9 @@ export function Sheet({
       maxHeight: viewportHeight === null ? (fullScreenMobile ? undefined : mobileHeight)
         : fullScreenMobile ? viewportHeight : `min(${mobileHeight}, ${viewportHeight}px)`,
       borderRadius: fullScreenMobile ? '0' : 'calc(var(--radius-control) + var(--spacing-lg)) calc(var(--radius-control) + var(--spacing-lg)) 0 0',
+      // A full-screen page is laid over the shell, outside its status-bar padding (@@@mobile-safe-area-top): it keeps
+      // the status bar clear itself, as the shell does, so no page inside has to.
+      paddingBlockStart: fullScreenMobile ? 'env(safe-area-inset-top)' : undefined,
       paddingBlockEnd: 'env(safe-area-inset-bottom)',
     }
   }

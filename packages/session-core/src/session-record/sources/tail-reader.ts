@@ -39,6 +39,32 @@ export type TailResume = {
   readonly lineOffset: number;
 };
 
+/**
+ * How far each file is read, by path, and which files a directory scan finds: the first reader of a file fixes it at
+ * the file's length then, and the first scan fixes what it found; every reader given the same bounds reads that far and
+ * finds those files, no more. Two folds of one session read alike however it grows meanwhile. Keyed by path, not by
+ * file: a file replaced in between is read to the bound of the one it replaced.
+ */
+export class ReadBounds {
+  private readonly sizes = new Map<string, number>();
+  private readonly scans = new Map<string, Promise<readonly string[]>>();
+
+  /** How far `path` is read, its length now being `size`. */
+  size(path: string, size: number): number {
+    const fixed = this.sizes.get(path);
+    if (fixed === undefined) { this.sizes.set(path, size); return size; }
+    return Math.min(fixed, size);
+  }
+
+  /** What the scan named `key` finds: `scan()` the first time, then the same paths (each one's length fixed by it). */
+  found(key: string, scan: () => Promise<readonly string[]>): Promise<readonly string[]> {
+    // The scan itself is kept, not its result: readers that ask while it runs wait for the same one.
+    let fixed = this.scans.get(key);
+    if (!fixed) this.scans.set(key, fixed = scan());
+    return fixed;
+  }
+}
+
 export class TailReader {
   private offset = 0;
   /**
@@ -62,7 +88,8 @@ export class TailReader {
     private path: string,
     private readonly pollIntervalMs: number,
     private readonly events: TailReaderEvents,
-    private readonly warn: RecordSourceWarn
+    private readonly warn: RecordSourceWarn,
+    private readonly bounds?: ReadBounds
   ) {}
 
   /** 此刻盯着的那份文件。分叉串联会把它换掉，所以续读点要连它一起记。 */
@@ -102,6 +129,11 @@ export class TailReader {
   }
 
   /** 换一份文件（claude 的分叉串联会把尾读交接到链条最后一份上）。 */
+  /** The length read to: the file's, or the one its bounds fixed (`ReadBounds`). */
+  private bounded(size: number): number {
+    return this.bounds ? this.bounds.size(this.path, size) : size;
+  }
+
   retarget(path: string): void {
     if (path === this.path) return;
     this.path = path;
@@ -357,7 +389,7 @@ export class TailReader {
       }
       this.missing = false;
       this.ino = info.ino;
-      return { handle, size: info.size, restart };
+      return { handle, size: this.bounded(info.size), restart };
     } catch (error) {
       await handle.close();
       throw error;

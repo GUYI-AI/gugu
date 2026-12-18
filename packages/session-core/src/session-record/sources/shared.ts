@@ -6,6 +6,7 @@ import { hasRecordedAnswers, serializePayload, toolOutputText } from '../../acp/
 export type RecordContentBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
 import { RECORD_KEY_BOUNDARY_SUFFIX, type RecordBoundary, type RecordEntry, type RecordLineageNode } from '../contract';
+import type { ReadBounds } from './tail-reader';
 
 /**
  * 各家记录源共用的小件：可见性出口、轮询节拍、JSON 收敛、逐行解析与分批、边界条、工具调用。
@@ -37,7 +38,24 @@ export type SessionRecordSourceOptions = {
    */
   pollIntervalMs?: number;
   warn?: RecordSourceWarn;
+  /**
+   * A gugu journal read with this converted file (`journal-v2.ts` `base`) in place of the history its v2 file goes on
+   * from: how a conversion is checked before the journal switches to it.
+   */
+  journalBase?: string;
+  /** Each file read only as far as these bounds say (`ReadBounds`): folds compared with each other read alike. */
+  readBounds?: ReadBounds;
+  /** A gugu journal read for one of the session's records only (`JournalSegment`). */
+  journalSegment?: JournalSegment;
 };
+
+/**
+ * One record's part of a gugu journal: the turns whose references are into it (`src`), wherever their lines are, the
+ * turns of later records (each ends this one: `TurnFoldDeps.onNextRecord`), and
+ * the turns with none (no `src`: an owner notification, a turn before any record) that began from its registration
+ * (`from`, null: the first) until the next one's (`until`, null: the last), as the timeline places them by when they ran.
+ */
+export type JournalSegment = { src: number; from: number | null; until: number | null };
 
 const DEFAULT_POLL_INTERVAL_MS = 500;
 
@@ -165,8 +183,22 @@ export class SessionRecordNotFoundError extends Error {
   }
 }
 
-/** The record is not written yet: its file is nowhere, or there with its first line still being written. */
+/** The record is not written yet: its file is nowhere. A live read waits for it; a read to now meets it as not found. */
 export class SessionRecordNotWrittenError extends SessionRecordNotFoundError {}
+
+/**
+ * The record's file is there with its first line still being written: not missing, and not readable yet. A live read
+ * waits for the line; a read to now fails, to be read again later, and is never kept as a record not found.
+ */
+export class SessionRecordFirstLinePendingError extends Error {
+  constructor(
+    message: string,
+    readonly path: string
+  ) {
+    super(message);
+    this.name = 'SessionRecordFirstLinePendingError';
+  }
+}
 
 export class SessionRecordForkDivergedError extends Error {
   constructor() {

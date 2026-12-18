@@ -4,7 +4,7 @@ This runbook proves the remaining A-gate for #1064 with authoritative database
 timestamps, not UI text growth:
 
 1. create agent from the real Electron UI
-2. wait for the agent to come online and send its greeting via `gugu_message`
+2. wait for the agent to come online and send its greeting via `message_send`
 3. send a human message in the created DM
 4. wait for the agent reply
 5. verify `identity.gugu_device_commands` and `chat.messages` timing
@@ -15,23 +15,15 @@ unless `P0_MAX_MS` is overridden.
 ## Prerequisites
 
 - Linux desktop session with Xvfb available, for example `DISPLAY=:99`.
-- Supabase URL + anon key in environment. For local dev, make sure the Electron
-  main process and the renderer use the same backend:
-
-  ```bash
-  set -a
-  . /path/to/gugu-desktop/.env.local
-  set +a
-  export GUGU_SUPABASE_URL="$VITE_SUPABASE_URL"
-  export GUGU_SUPABASE_ANON_KEY="$VITE_SUPABASE_ANON_KEY"
-  ```
-
-- A smoke account that can log in:
-
-  ```bash
-  export P0_EMAIL='...'
-  export P0_PW='...'
-  ```
+- Follow the [community setup guide](ONBOARDING.md) and use a dedicated
+  test account on your own Supabase project. Configure the app with
+  `GUGU_DB_TARGET=local` and `.envs/local.env`. A repository-root `.env.local`
+  will fail the app's [build preflight](../../scripts/build/build-env-preflight.mts).
+- The [smoke runner](../../scripts/smoke/p0-agent-acp-smoke.mjs) is a separate
+  process. Give it the same backend URL and public connection key using
+  `GUGU_SUPABASE_URL` and `GUGU_SUPABASE_ANON_KEY` or their `VITE_` equivalents.
+  Set `P0_EMAIL` and `P0_PW` in its environment for the test account.
+  Its optional `GUGU_SMOKE_ENV_FILE` setting applies only to that process.
 
 - Local engine credentials already configured:
   - `claude` CLI for `claude-code`
@@ -39,22 +31,19 @@ unless `P0_MAX_MS` is overridden.
 
 ## Start Electron
 
-Stop other Electron instances for the same account before running this gate. The
-device id is deterministic for `(machine, user, tier)`, so two local Electron
-processes can advertise the same device and race to claim the same device
-commands. The smoke prints `current_device=...`; make sure no older Electron
-process is still running for that device.
+Choose an unused test account and device combination. Two instances sharing
+a device identity can race for the same commands. Preserve existing sessions
+and check the runner's `current_device` against your test instance.
 
-Use an isolated user-data dir and CDP port:
+From the repository root, use an isolated profile and unused ports. The smoke
+examples below use CDP port 9334. If you choose another, update `CDP_URL` too.
 
 ```bash
-export GUGU_USER_DATA_DIR=/tmp/gugu-p0-a-gate-userdata
-export GUGU_HOME=/tmp/gugu-p0-a-gate-home
-export GUGU_NO_SANDBOX=1
-export GUGU_DEBUG_PORT=9334
-export DISPLAY=:99
-
-pnpm dev -- --host 127.0.0.1 --port 5174 --strictPort
+profile="$(mktemp -d)"
+GUGU_DEV_HOME="$profile/home" GUGU_DEV_USER_DATA_DIR="$profile/user-data" \
+GUGU_DEV_LOG="$profile/main.log" GUGU_DB_TARGET=local \
+GUGU_DEBUG_PORT=9334 GUGU_DEV_PORT=5174 DISPLAY=:99 \
+  bash scripts/dev/dev-app.sh
 ```
 
 Wait until Vite is ready and Electron prints `DevTools listening`.
@@ -97,7 +86,7 @@ message timestamps are the proof.
 - `agent.create command failed`: startup failed. Check Electron logs first; this
   should fail loud instead of letting a model run without `gugu`.
 - `Timed out waiting for agent greeting message`: create completed but the agent
-  did not write a `chat.messages` row through `gugu_message`.
+  did not write a `chat.messages` row through `message_send`.
 - `create -> greeting exceeded 15000ms`: the A-gate latency bar is not met.
 - `send -> reply exceeded 15000ms`: delivery/reply latency is not met.
 

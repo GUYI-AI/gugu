@@ -6,7 +6,7 @@ export default {
   "firstInstallImport": {
     "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",
-    "description": "导入你的规则、技能、MCP 服务器和模型配置"
+    "description": "从这台电脑导入规则、技能、MCP 服务器和模型配置"
   },
   "usagePopover": {
     "readFailed": "无法读取用量，请重试。",
@@ -77,11 +77,8 @@ export default {
   "installedManager": {
     "confirmRemove": "确认卸载",
     "thisComputer": "这台电脑",
-    "grid": "网格",
-    "list": "列表",
     "manage": "管理",
     "update": "更新",
-    "updateAvailable": "有可用更新",
     "remove": "卸载",
     "done": "完成",
     "selectAll": "全选",
@@ -451,15 +448,6 @@ export default {
       "questionSet": "{{n}} 个问题",
       "answeredBy": "已在{{by}}回答",
       "answeredByUnknown": "已在其他端回答",
-      "handled": "已处理",
-      "recovered": "已恢复",
-      "handledBy": "已在{{by}}处理",
-      "handledAllowed": "已同意",
-      "handledAllowedBy": "已在{{by}}同意",
-      "handledDeclined": "已拒绝",
-      "handledDeclinedBy": "已在{{by}}拒绝",
-      "handledAnswered": "已回答",
-      "handledAnsweredBy": "已在{{by}}回答",
       "writeOwn": "自定义回答",
       "submit": "提交",
       "decline": "不回答",

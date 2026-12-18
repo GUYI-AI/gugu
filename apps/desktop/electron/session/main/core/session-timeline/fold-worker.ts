@@ -1,10 +1,11 @@
 import Database from 'better-sqlite3';
 import { resolveParentPort } from '@gugu/session-wire/util/process-runtime';
 import type { TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
-import type { FoldChange, TurnFold } from '@gugu/session-core/session-record';
+import { ReadBounds, type FoldChange, type TurnFold } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import { prepareFoldReceipts } from '../sessions/native-prompt-receipt-keys';
 import { openFold, type FoldRequest, type OpenedFold } from './fold';
+import { convertJournal, verifyConversion, type Conversion } from './journal-convert';
 import type { FeedCall, FeedPush, FoldMessage, FoldReply } from './fold-protocol';
 import { startable, type FoldJob, type FoldLane } from './fold-schedule';
 import { FOLD_DATABASE_ENV } from './fold-protocol';
@@ -33,6 +34,8 @@ const CHECKPOINT_DELAY_MS = 30_000;
  */
 type Live = {
   key: string;
+  /** What the fold reads: its sources are opened from it anew each time it folds again (`followRecord`). */
+  request: FoldRequest;
   opened: OpenedFold;
   hostEnds: readonly HostTurnEnd[];
   feeds: Map<number, { sent: Map<string, TranscriptTurn>; keys: string }>;
@@ -74,9 +77,10 @@ function startReady(): void {
 port.onMessage((received) => {
   const message = received as FoldMessage;
   if ('fold' in message) enqueue(message.fold.checkpoint, message.lane, () => foldOnce(message.id, message.fold));
+  else if ('convert' in message) enqueue(message.convert.checkpoint, 'index', () => convertOnce(message.id, message.convert, message.conversion));
   else if ('open' in message) {
     const known = sessions.get(message.open.checkpoint);
-    if (known) void Promise.resolve(known).then((live) => attach(message.id, live), (error: unknown) => fail(message.id, error));
+    if (known) void Promise.resolve(known).then((live) => { followRecord(live, message.open); attach(message.id, live); }, (error: unknown) => fail(message.id, error));
     else enqueue(message.open.checkpoint, 'open', () => openLive(message.id, message.open));
   } else if ('close' in message) close(message.feed);
   else if ('hostEnds' in message) {
@@ -98,14 +102,29 @@ const warnFor = (request: FoldRequest) => (warning: string) => send({ warning: `
 async function foldOnce(id: number, request: FoldRequest): Promise<void> {
   try {
     const known = sessions.get(request.checkpoint);
+    let withheld: string | null;
     if (known) {
-      await (await known).opened.write();
+      withheld = await (await known).opened.write();
     } else {
       const opened = await openFold(request, { live: false, receipts: receipts(request.sessionId), warn: warnFor(request),
         started: (fileBytes, at) => send({ id, started: { fileBytes, at } }) });
-      try { await opened.write(); } finally { opened.fold.dispose(); }
+      try { withheld = await opened.write(); } finally { opened.fold.dispose(); }
     }
+    // The index reads the checkpoint this fold was asked for: none written is said with its reason, where it happened.
+    if (withheld) warnFor(request)(`the fold wrote no checkpoint: ${withheld}`);
     send({ id, folded: true });
+  } catch (error) {
+    fail(id, error);
+  }
+}
+
+/** The session's v1 journal converted, then checked against it: the verdict is the answer (`journal-convert.ts`). */
+async function convertOnce(id: number, request: FoldRequest, conversion: Conversion): Promise<void> {
+  try {
+    // One set of bounds for both: the check folds the session's files exactly as far as the conversion did.
+    const options = { receipts: receipts(request.sessionId), warn: warnFor(request), readBounds: new ReadBounds() };
+    await convertJournal(request, conversion, options);
+    send({ id, result: await verifyConversion(request, conversion, options) });
   } catch (error) {
     fail(id, error);
   }
@@ -113,8 +132,8 @@ async function foldOnce(id: number, request: FoldRequest): Promise<void> {
 
 async function openLive(id: number, request: FoldRequest): Promise<void> {
   const opening = (async (): Promise<Live> => {
-    const live: Live = { key: request.checkpoint, opened: undefined!, hostEnds: request.hostEnds ?? [], feeds: new Map(), queued: null, timer: null, stop: () => {} };
-    live.opened = await openFold(request, { live: true, receipts: receipts(request.sessionId), warn: warnFor(request),
+    const live: Live = { key: request.checkpoint, request: { ...request }, opened: undefined!, hostEnds: request.hostEnds ?? [], feeds: new Map(), queued: null, timer: null, stop: () => {} };
+    live.opened = await openFold(live.request, { live: true, receipts: receipts(request.sessionId), warn: warnFor(request),
       hostEnds: () => live.hostEnds, started: (fileBytes, at) => send({ id, started: { fileBytes, at } }),
       onError: (error) => { for (const feed of live.feeds.keys()) send({ feed, failed: errorOf(error) }); } });
     live.stop = live.opened.fold.subscribe((change) => changed(live, change));
@@ -131,6 +150,26 @@ async function openLive(id: number, request: FoldRequest): Promise<void> {
     sessions.delete(request.checkpoint);
     fail(id, error);
   }
+}
+
+/** The record a request names: where its roots are looked in is not the record (an index read looks in fewer). */
+const recordOf = ({ locator }: FoldRequest) => locator
+  ? JSON.stringify([locator.harness, locator.providerSessionId, locator.recordPath ?? null]) : null;
+
+/**
+ * @@@follow-record - an open of a pty session folded live names its record as the session's row does now: once that is
+ * another (the agent forked onto a new one, a model switch), the live fold folds again from it. An ACP session's open
+ * names none (`locator` null): its journal names its records, and the fold goes on to the next itself (`fold.ts`).
+ * Deleted once every session's journal names its records. ❌ Attached as it is: a
+ * reader following the move (`subscriptions.ts`) opens while the old reader still holds the fold, and both would go on
+ * reading the record it was opened on for as long as it lives. ❌ Followed from an index fold: an entry held past its
+ * eviction (`journal-fill.ts`) still folds with the locator it was opened on, and would move the fold back.
+ */
+function followRecord(live: Live, request: FoldRequest): void {
+  if (recordOf(request) === recordOf(live.request)) return;
+  live.request.locator = request.locator;
+  if (request.parentLineage) live.request.parentLineage = request.parentLineage; else delete live.request.parentLineage;
+  live.opened.fold.recordRenamed();
 }
 
 function attach(id: number, live: Live): void {
@@ -200,6 +239,7 @@ function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): F
     awaiting: fold.awaiting(),
     lineage: fold.lineage(),
     ...(keysChanged ? { journalKeys: lines } : {}),
+    missing: fold.missingRefs(),
   };
 }
 

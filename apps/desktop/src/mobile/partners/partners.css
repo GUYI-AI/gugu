@@ -101,38 +101,53 @@
   font-weight: 600;
   letter-spacing: -0.025em;
 }
-[data-phone-shell] .gg-partner-page .nfp-reqtabs { margin: 22px 20px 8.5px; }
-[data-phone-shell] .gg-partner-page .nfp-reqtabs [role='tab'] {
-  min-height: 36px;
-  border-radius: 100px;
-  font-size: var(--phone-label);
-  line-height: var(--phone-label-line);
-}
-[data-phone-shell] .gg-partner-page .nfp-reqtabs [aria-selected='true'] {
-  background: var(--primary);
-  color: var(--primary-fg);
-}
+/* 手机:三种请求行同一副骨架(设计 12-17):行至少 64(大字号时撑开),两行字的位置与有没有按钮无关;第二行的说明、
+   按钮字、状态字同一条基线。 */
 [data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow {
   padding-inline-start: 12px;
   gap: 12px;
+  min-height: 64px;
+  overflow-y: clip; /* 按钮的点击范围到行的下边为止,不伸进下一行 */
 }
-[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow > div:last-child > button {
-  min-height: 36px;
-  padding-inline: 6px;
-  border-color: transparent;
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow .gg-list-row-line + .gg-list-row-line {
+  height: var(--lh-body); /* 说明那一行的行高:按钮字、状态字字号不同也不把这一行撑高 */
+  align-items: baseline;
+}
+/* 状态字与说明、按钮字同字号同行高:行高不同,基线就不同,对齐基线时会把说明往下推,有按钮和没按钮的行第二行位置就不一样 */
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow .gg-list-row-trailing > span {
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+/* 手机:按钮是字,宽度跟着字走,字与字之间 16,右边的字与上面的时间右对齐。按钮不占比字更多的地方(不把行撑高、
+   不把 16 撑大);点击范围另由 ::after 给:宽至少 44,往外侧伸:左边的往左;右边的往右,但右边只有到列表边上的
+   16(行的右内边距),不够 44 的部分往回补,且补不到左边那个的范围里(两个之间还隔着 16)。高:从时间行框的下沿
+   到行的下边(行裁掉多出的部分),随字号缩放,1 倍时 35;不盖住时间,点时间还是打开这一行,不会误点同意(设计 12-17)。 */
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions {
+  display: flex;
+  gap: 16px;
+}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions > button {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
   background: transparent;
   box-shadow: none;
   color: var(--fg);
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
 }
-[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow[data-request-direction='received'] > div:last-child {
-  gap: var(--spacing-xs);
-  padding-inline-end: 3px;
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions > button::after {
+  content: '';
+  position: absolute;
+  top: calc(-1 * (var(--spacing-xs) + (var(--lh-body) - var(--lh-caption)) / 2)); /* 时间那一行行框的下沿:两行间距 + 名字行比时间行高出的一半 */
+  bottom: -44px;
+  width: max(100%, 44px);
 }
-[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqrow[data-request-direction='received'] > div:last-child > button {
-  padding-inline: var(--spacing-xs);
-}
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions > button:first-child::after { right: 0; }
+[data-phone-shell] .gg-partner-page .nfp-reqbody .nfp-reqactions > button:last-child::after { right: calc(-1 * clamp(0px, 44px - 100%, 16px)); }
 [data-phone-shell] .gg-partner-page :is(.nfp-reqbody, [data-slot='search-field-input']) {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
@@ -144,7 +159,8 @@
   background: var(--muted);
   padding-inline: 12px;
 }
-[data-phone-shell] .gg-partner-page .gg-list-row .gg-list-row-title {
+/* A device page's agent names are phone row names too (白石 12-17). */
+[data-phone-shell] .gg-partner-page :is(.gg-list-row .gg-list-row-title, .gg-partners-families [data-agent-name]) {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
   font-weight: 500;
@@ -282,3 +298,8 @@
   line-height: var(--phone-name-line);
   letter-spacing: -0.025em;
 }
+
+/* A device page's agents (the desktop's AgentFamilies, @@@outline-rails) are phone rows (白石 12-17): no inset of their
+   own, so avatars start on the list's 16 px line with its groups; 12 px avatar to name and 48 px lines, as the group
+   rows below them. */
+.gg-partners .gg-partners-families { --node-pad: 0px; --node-gap: 12px; --line-h: 48px; }

@@ -39,13 +39,20 @@ vi.mock('@renderer/lib/layout/layout-provider', () => ({ SIDEBAR_RAIL_PX: 68, si
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => ({ navigate: () => {} }), useWorkspaceSlots: () => ({ currentView: 'home' }), isCurrentView: (current: string, view: string) => current === view }))
 vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSearchTrigger: () => null }))
 // The unit integration covers the real directory. These layout cases keep all 100 pending tasks stable.
+const tasks = vi.hoisted(() => Array.from({ length: 100 }, (_, index) => ({ conversationId: `task-${index}`, title: `Task ${index}`,
+  status: { status: 'needs_user', detail: 'approval' }, agentStatus: 'needs_user', unseen: true, lastInteractedAt: new Date(Date.now() - index * 1000).toISOString() })))
 vi.mock('@/components/needsYou/useNeedsYouSessions', () => ({
   markNeedsYouSessionSeen: markSeen,
-  useNeedsYouSessions: () => ({ error: null, fresh: new Set(['host']), rows: Array.from({ length: 100 }, (_, index) => ({
-    deviceId: 'host', machine: 'Host', local: false, phoneHost: false,
-    session: { conversationId: `task-${index}`, title: `Task ${index}`, status: { status: 'needs_user', detail: 'approval' }, agentStatus: 'needs_user', unseen: true },
-  })) }),
+  useNeedsYouSessions: () => ({ error: null, hosts: [{ deviceId: 'host', machine: 'Host', local: false, phoneHost: false, sessions: tasks }],
+    rows: tasks.map(session => ({ deviceId: 'host', machine: 'Host', local: false, phoneHost: false, session })) }),
 }))
+// The host's journal: each task's wait, once, after the cursor this bell already holds for it (seeded below).
+vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...await original<typeof import('@/components/session-watch/sessionpage-rpc')>(), machineRpc: () => ({ sessions: {
+  attentionEvents: async (after: number | null) => after !== 0 ? { events: [], cursor: 100, more: false } : { cursor: 100, more: false,
+    events: tasks.map((task, index) => ({ event_id: task.conversationId, seq: index + 1, at: Date.parse(task.lastInteractedAt), session_id: task.conversationId,
+      status: 'needs_user', detail: 'approval', unseen: true, title: task.title, agentUserId: null })) },
+} }) }))
+localStorage.setItem('gugu.notifications.v2:user-1', JSON.stringify({ entries: [], cursors: { host: 0 } }))
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(async () => {
@@ -169,7 +176,7 @@ it('opens the existing requests destination from a group join row and reads only
   const key = 'group-join-request:join-1'
   await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost onOpenContactRequests={openRequests} /></>)
   await act(async () => {
-    setRequestNotifications('user-1', [{ key: 'group-join-request:join-1', tab: 'g', at: Date.now(), title: 'Join requester', detail: 'Test group', outcome: null }])
+    setRequestNotifications('user-1', [{ key: 'group-join-request:join-1', at: Date.now(), title: 'Join requester', detail: 'Test group', outcome: null }])
   })
   const bell = page.getByTestId('notification-toggle')
   await userEvent.click(bell)
@@ -177,9 +184,10 @@ it('opens the existing requests destination from a group join row and reads only
   expect(entryOf(key)?.read).toBe(false)
   await userEvent.click(page.getByRole('option', { name: /Join requester/ }))
   expect(openRequests).toHaveBeenCalledTimes(1)
-  expect(openRequests).toHaveBeenCalledWith('g')
+  expect(openRequests).toHaveBeenCalledWith()
   expect(entryOf(key)?.read).toBe(true)
-  expect(entryOf('agent:host/task-1')?.read).toBe(false)
+  // Only that row: another entry nobody opened stays unread (task-1 was opened above, and once read stays read).
+  expect(entryOf('agent:host/task-2')?.read).toBe(false)
 })
 
 
@@ -190,7 +198,7 @@ function DesktopContactsRouteHarness() {
   const { scanSeed, openScanRoute } = useQrScan(tab, setTab, toast, t)
   return <>
     <div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div>
-    <NeedsYouHost onOpenContactRequests={tab => openScanRoute({ nav: 'new_requests', tab })} />
+    <NeedsYouHost onOpenContactRequests={() => openScanRoute({ nav: 'new_requests' })} />
     {tab === 'contacts'
       ? <div data-contacts-modal="">
         <button onClick={() => setTab('chats')}>Close contacts fixture</button>
@@ -206,7 +214,7 @@ it('does not replay a notification request route when desktop Contacts is closed
   harness.container.style.cssText = 'position:relative;width:1100px;height:700px;display:flex;align-items:flex-end'
   await renderWithAppProviders(harness, <DesktopContactsRouteHarness />, { contacts: {} })
   await act(async () => {
-    setRequestNotifications('user-1', [{ key: 'group-join-request:join-reopen', tab: 'g', at: Date.now(), title: 'Fresh join requester', detail: 'Test group', outcome: null }])
+    setRequestNotifications('user-1', [{ key: 'group-join-request:join-reopen', at: Date.now(), title: 'Fresh join requester', detail: 'Test group', outcome: null }])
   })
   await userEvent.click(page.getByTestId('notification-toggle'))
   await userEvent.click(page.getByRole('option', { name: /Fresh join requester/ }))

@@ -36,30 +36,16 @@ public class ChatConversationNotificationTest {
     }
 
     @Test public void accountIdsAreKeyedWithoutRegardToCase() {
-        ChatConversationNotification upper = ChatConversationNotification.parse("66A943DD-7452-412C-BFCA-1B4F74346C46", "chat-1", "m", 1L, "dm",
-            "Peer", "hello", null, "", null, null, false, false);
-        assertTrue(ChatConversationNotification.ownsTag(upper.tag(), "66a943dd-7452-412c-bfca-1b4f74346c46"));
-        assertEquals(upper.shortcutId(), ChatConversationNotification.parse("66a943dd-7452-412c-bfca-1b4f74346c46", "chat-1", "m", 1L, "dm",
-            "Peer", "hello", null, "", null, null, false, false).shortcutId());
+        String upper = "66A943DD-7452-412C-BFCA-1B4F74346C46", lower = "66a943dd-7452-412c-bfca-1b4f74346c46";
+        assertEquals(ChatConversationNotification.ownerKey(lower), ChatConversationNotification.ownerKey(upper));
+        assertEquals(ChatConversationNotification.parse(upper, "chat-1", "m", 1L, "dm", "Peer", "hello", null, "", null, null, false, false).shortcutId(),
+            ChatConversationNotification.parse(lower, "chat-1", "m", 1L, "dm", "Peer", "hello", null, "", null, null, false, false).shortcutId());
     }
 
-    @Test public void oneNotificationPerMessageSoALatePictureRefreshesTheSameOne() {
-        ChatConversationNotification shown = dm();
-        ChatConversationNotification refreshed = ChatConversationNotification.parse("account-1", "chat-1", "message-1", 1_767_225_600_000L, "dm",
-            "Peer", "hello", "peer-1", "Peer", PNG, PNG, true, false);
-        ChatConversationNotification next = ChatConversationNotification.parse("account-1", "chat-1", "message-2", 1L, "dm",
-            "Peer", "again", "peer-1", "Peer", null, null, false, false);
-        assertEquals(shown.tag(), refreshed.tag());
-        assertTrue(refreshed.update);
-        assertNotEquals(shown.tag(), next.tag());
-    }
-
-    @Test public void signOutOwnsOnlyThatAccountsNotifications() {
-        ChatConversationNotification mine = dm();
-        assertTrue(ChatConversationNotification.ownsTag(mine.tag(), "account-1"));
-        assertFalse(ChatConversationNotification.ownsTag(mine.tag(), "account-2"));
-        assertFalse(ChatConversationNotification.ownsTag(null, "account-1"));
-        assertFalse(ChatConversationNotification.ownsTag("13226587-813a-4e58-a023-dc419aeab890", "account-1"));
+    @Test public void theCardTagIsTheAccountIdAsThePushServiceWritesIt() {
+        // The push service tags its own card with the owner id (lower case); this card replaces it and sign-out removes both.
+        assertEquals("66a943dd-7452-412c-bfca-1b4f74346c46", ChatConversationNotification.cardTag("66A943DD-7452-412C-BFCA-1B4F74346C46"));
+        assertNotEquals(ChatConversationNotification.cardTag("account-1"), ChatConversationNotification.cardTag("account-2"));
     }
 
     @Test public void eachAuthorIsAPersonOfTheirOwnAndADeletedOneIsNeverTheConversation() {

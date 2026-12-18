@@ -69,6 +69,7 @@ A composes begin/connect/finish inside the `GuguCalendarPermissions` native plug
 | sessionQueue / sessionCancel | Native durable queue/current-turn cancellation. A timed-out host call is not proof that an admitted operation did not run. |
 | sessionSetOption / sessionReloadModel | Native persisted selection after actual catalog validation; retain the same request identity. Reject a busy task as existing Android does. |
 | sessions.markSessionSeen | Native persisted seen state after identity verification. |
+| sessions.attentionEvents | The backend record's append-only attention log: one row per error, `seq` given when it happens; a cursor beyond it is `attention_cursor_ahead`. |
 
 Unsupported methods return explicit unknown_method/unsupported. Startup reads may retry host_not_ready with the original request ID; that transient response must not be cached as a permanent result. Mutation retries reconcile durable native/cloud custody and cannot blindly execute twice.
 

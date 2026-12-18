@@ -118,12 +118,10 @@ export async function handleSessionEvent(
   }
 
   const result = await setProviderSessionId(ctx.sessionId, providerSessionId);
+  // Unwritten, the session runs on while it is read without its agent's record. The terminal is not this hook's to
+  // stop: the failure goes to the hook entry, which reports it.
   if (!result.success) {
-    log.warn('AgentHookService: failed to persist session id', {
-      sessionId: ctx.sessionId,
-      error: result.error.type,
-    });
-    return undefined;
+    throw new Error(`session ${ctx.sessionId}: its agent's session id ${providerSessionId.trim()} could not be written: ${result.error.type}`);
   }
 
   // Only for an id the session took: the record of the conversation it is on (the chat panel's is `recordLocation`).
@@ -225,7 +223,7 @@ export class AgentHookService implements IInitializable, IDisposable, Hookable<A
             });
           })
           .catch((error: unknown) => {
-            log.warn('AgentHookService: failed to persist session id', {
+            log.error('AgentHookService: failed to persist session id', {
               ptyId: raw.ptyId,
               error: String(error),
             });

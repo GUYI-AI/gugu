@@ -5,7 +5,7 @@ import { projectSettingsChangedChannel } from '@shared/core/projects/projectEven
 import type { EventDefinition } from '@shared/lib/ipc/events';
 import { onMachineEvent } from '@renderer/lib/ipc';
 import { findSessionHostBridge } from '@renderer/lib/electron-api';
-import { machineClient } from '@renderer/lib/machine-clients';
+import { machineClient, machineLink } from '@renderer/lib/machine-clients';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { log } from '@renderer/utils/logger';
 import { workspaceEvents, workspaceRpc } from './workspace-backend';
@@ -15,7 +15,8 @@ type Stop = () => void;
 // One topic per active resource. The transport restores the topic on reconnect. Only its host lease needs reopening.
 function listen<T extends object>(projectId: string, request: WorkspaceWatch, event: EventDefinition<T>, changed: (data: T) => void, restored: Stop) {
   const machine = machineRegistry.machineOf(projectId);
-  const client = machine ? machineClient(machine) : findSessionHostBridge()?.connection;
+  // A machine's link across its clients: a new client after the desktop forgot it and took it back reconnects this watch.
+  const client = machine ? (machineClient(machine) ? machineLink(machine) : null) : findSessionHostBridge()?.connection;
   const files = workspaceRpc(projectId).files;
   const id = crypto.randomUUID();
   let stopped = false;

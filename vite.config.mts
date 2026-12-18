@@ -336,6 +336,9 @@ export const sessionHostBuildEntries: ElectronOptions[] = [
             GUGU_TASK_HOST_PORT: String(sessionHostDevPort),
             GUGU_TASK_HOST_BIND: sessionHostDevBind,
             GUGU_TASK_HOST_USER_DATA: sessionHostDevUserData,
+            GUGU_TASK_HOST_APP_PATH: dirname(fileURLToPath(import.meta.url)),
+            GUGU_TASK_HOST_VERSION: appVersion,
+            GUGU_TASK_HOST_PACKAGED: '0',
           },
         },
       )

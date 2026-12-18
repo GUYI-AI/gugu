@@ -56,8 +56,7 @@ ExtensionsSettingsCard       会话级网络白名单 + CSP + attach 闸
 ## 判据落在哪
 
 - 沙箱边界:原 `e2e/electron/extension-sandbox-2374.spec.ts`(14 条恶意样张,真 Electron)已随 #6270 删除
-- 白名单正反两面:`app-session.test.ts` —— **这里才是白名单的真判据**;e2e 里那三条打的是
-  `.test` 域名(RFC 2606 永不解析),DNS 失败与被拦截同形,删掉拦截也照样绿
+- 白名单正反两面:`app-session.test.ts`(声明过的主机放行、没声明的拦下,明文与回环即使声明了也拦)
 - 桥:动词、各要哪个能力、要不要手势只在 `bridge-protocol.ts` 的 `BRIDGE_VERBS`;给作者的说明是产品内 guide([`docs/guides/apps/`](../guides/apps/)),
   接口表从代码生成,`tests/unit/desktop/mcp/appGuide*.test.ts` 核对并跑每页的例子
 - 管理面:`apps-folder-install.test.ts`(原 `extension-permissions-2374.spec.ts` 已随 #6270 删除)

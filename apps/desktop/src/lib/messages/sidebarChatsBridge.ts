@@ -119,6 +119,11 @@ const readFilters = () => read<readonly SidebarFilter[]>(FILTERS_KEY) ?? NO_FILT
 const subscribeFilters = subscribeTo(FILTERS_EVENT)
 export const useSidebarFilters = () => useSyncExternalStore(subscribeFilters, readFilters, () => NO_FILTERS)
 
+/** The unread list: the chat list with only its unread filter on (Android's message card opens it). */
+export function showOnlyUnreadChats(): void {
+  write(FILTERS_KEY, FILTERS_EVENT, ['unread'] satisfies SidebarFilter[])
+}
+
 export function toggleSidebarFilter(filter: SidebarFilter) {
   const current = readFilters()
   const selected = current.includes(filter) ? current.filter(value => value !== filter) : [...current, filter]

@@ -5,7 +5,8 @@ import { dirname, join } from 'node:path';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { log } from '@main/lib/logger';
 import { setAccountDirectoryLock } from '@main/db/session-data-dir';
-import { dropTimelineArchive, retireFlatArchive, timelineArchiveFile } from './archive-store';
+import { FOLD_CHECKPOINT_VERSION } from '@gugu/session-core/session-record';
+import { checkpointOutdated, dropTimelineArchive, retireFlatArchive, timelineArchiveFile } from './archive-store';
 
 // Session data opens under its directory's lock (session-data-dir.ts); this file is the only process that opens it.
 setAccountDirectoryLock(() => true, () => {});
@@ -61,4 +62,22 @@ it('a checkpoint folder that cannot be removed is reported, never passed over', 
   await dropTimelineArchive('stuck-session');
   expect(vi.mocked(log.warn)).toHaveBeenCalledWith(expect.stringContaining('checkpoint folder could not be removed'), expect.objectContaining({ sessionId: 'stuck-session', folder }));
   expect(vi.mocked(log.warn)).toHaveBeenCalledWith(expect.stringContaining('could not be removed'), expect.objectContaining({ sessionId: 'stuck-session', error: expect.stringContaining('ENOTDIR') }));
+});
+
+it('a checkpoint an older build wrote is due a fold in the background, read from its first bytes only', async ({ onTestFinished }) => {
+  userData = await mkdtemp(join(tmpdir(), 'archive-store-'));
+  onTestFinished(() => rm(userData, { recursive: true, force: true }));
+  // The archive directory is where the first test of this file put it (it is resolved once): left a file by the test before.
+  await rm(dirname(dirname(timelineArchiveFile('older')!)), { recursive: true, force: true });
+  const write = async (id: string, text: string) => {
+    await mkdir(dirname(timelineArchiveFile(id)!), { recursive: true });
+    await writeFile(timelineArchiveFile(id)!, text);
+  };
+  await write('older', `{"version":${FOLD_CHECKPOINT_VERSION - 1},"stored":{"count":3}}`);
+  await write('current', `{"version":${FOLD_CHECKPOINT_VERSION},"stored":{"count":3}}`);
+  await write('rewritten', 'null');
+  expect(await checkpointOutdated('older')).toBe(true);
+  expect(await checkpointOutdated('current')).toBe(false);
+  expect(await checkpointOutdated('rewritten')).toBe(false);
+  expect(await checkpointOutdated('never-folded')).toBe(false);
 });

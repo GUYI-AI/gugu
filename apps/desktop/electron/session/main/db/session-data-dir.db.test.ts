@@ -70,6 +70,12 @@ function legacy(ids: string[], bindings: string[][]) {
   }
 }
 
+/** The words of the turn the export wrote to a session's journal (its v2 file: a head, then the turn's line). */
+function exported(dir: string, id: string): string {
+  const [, line] = readFileSync(join(dir, 'session-journal', id + '.v2.jsonl'), 'utf8').trim().split('\n').map((one) => JSON.parse(one));
+  return line.turn.items[0].o.text;
+}
+
 async function boot(dir: string) {
   const db = new Database(join(dir, 'gugu4.db'));
   try {
@@ -96,9 +102,8 @@ it('exports each legacy history before 0055 even after a signed-out boot and an 
     expect(await boot(dir)).toEqual([id]);
     expect(readdirSync(join(dir, 'session-timeline-archive'))).toEqual([id]);
     expect(readdirSync(join(dir, 'session-journal', 'running'))).toEqual([id + '.json']);
-    expect(readdirSync(join(dir, 'session-journal')).sort()).toEqual([id + '.jsonl', 'running']);
-    const line = JSON.parse(readFileSync(join(dir, 'session-journal', id + '.jsonl'), 'utf8'));
-    expect(line.turn.items[0].text).toBe('history-' + id);
+    expect(readdirSync(join(dir, 'session-journal')).sort()).toEqual([id + '.jsonl', id + '.v2.jsonl', 'running']);
+    expect(exported(dir, id)).toBe('history-' + id);
     const index = new Database(join(dir, 'gugu4.db.session-search.sqlite'));
     expect(index.prepare('SELECT session_id FROM session_index_state').pluck().all()).toEqual([id]);
     index.close();
@@ -357,8 +362,7 @@ it.each(rosterCases)('partitions the $spelling roster before the naming migratio
   for (const account of ['B', 'A', 'B']) {
     const dir = await open(account), id = account.toLowerCase();
     expect(await boot(dir)).toEqual([id]);
-    const line = JSON.parse(readFileSync(join(dir, 'session-journal', id + '.jsonl'), 'utf8'));
-    expect(line.turn.items[0].text).toBe('history-' + id);
+    expect(exported(dir, id)).toBe('history-' + id);
   }
 });
 
@@ -569,7 +573,7 @@ for (const [moved, next] of [[1, 'gugu4.db.session-search.sqlite'], [2, 'session
     expect(existsSync(join(state.root, '.session-upgrade'))).toBe(true);
     expect(await boot(await open('A'))).toEqual(['a']);
     expect(existsSync(join(state.root, '.session-upgrade'))).toBe(false);
-    expect(readdirSync(join(dir, 'session-journal')).sort()).toEqual(['a.jsonl', 'running']);
+    expect(readdirSync(join(dir, 'session-journal')).sort()).toEqual(['a.jsonl', 'a.v2.jsonl', 'running']);
   });
 }
 

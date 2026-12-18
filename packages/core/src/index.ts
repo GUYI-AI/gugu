@@ -227,6 +227,7 @@ export {
   cleanupLegacyDeviceRows,
   writeDeviceIdCache,
   type DeviceCapabilities,
+  type DeviceAgentCommand,
   type DeviceCapabilityProbe,
   type DeviceIdCacheWriter,
   type DeviceHeartbeatOptions,

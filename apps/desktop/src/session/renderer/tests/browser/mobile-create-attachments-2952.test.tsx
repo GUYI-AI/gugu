@@ -89,7 +89,6 @@ vi.mock('@/lib/voice/voice-models', async original => ({
     dispose: vi.fn(),
   }),
 }))
-vi.mock('@/lib/voice/voice-journal', () => ({ openVoiceJournal: async () => ({ save: async () => {}, remove: async () => {}, clear: async () => {} }) }))
 
 const voicePrompt = '请整理今天的会议纪要'
 const group = { chatId: 'fixture-group', name: '项目群' }
@@ -199,7 +198,21 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
   expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
   expect(hero.querySelector('h1')).toBeNull()
-  expect(surface.querySelector('[data-testid="phone-task-target-caption"]')?.textContent).toContain('Test device · fixture')
+  // The target above the input is three chips, each its own choice and each cut short on its own.
+  const chip = (part: string) => surface.querySelector<HTMLElement>(`[data-testid="phone-task-target-${part}"]`)!
+  expect([chip('device').textContent, chip('folder').textContent]).toEqual(['Test device', 'fixture'])
+  for (const part of ['device', 'folder', 'model']) {
+    expect(chip(part).tagName).toBe('BUTTON')
+    expect(getComputedStyle(chip(part).firstElementChild!).textOverflow).toBe('ellipsis')
+  }
+  await until('the model chip is ready', () => !chip('model').hasAttribute('disabled'))
+  await page.elementLocator(chip('model')).click()
+  await expect.element(page.getByRole('heading', { name: '模型', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.elementLocator(chip('device')).click()
+  await expect.element(page.getByTestId('phone-task-folder-card')).toBeVisible()
+  pressBack()
+  await until('the place picker closed', () => !document.querySelector('[data-testid="phone-task-folder-card"]'))
   const work = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
   await until('the work control names the agent', () => work.getAttribute('aria-label')?.includes('Codex') === true)
   await page.elementLocator(work).click()
@@ -211,9 +224,9 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
 })
 
 it.each([
-  [true, '该智能体的登录已失效，请重新登录。'],
-  [false, '此设备上的引擎尚未登录，请在电脑上登录后重试'],
-] as const)('says why the selected native model needs sign-in (expired=%s)', async (expired, message) => {
+  [true, 'Codex 在「Test device」上的登录已失效。请在那台电脑上打开咕咕并重新登录，再回来新建。'],
+  [false, 'Codex 在「Test device」上还没登录。请在那台电脑上打开咕咕并登录，再回来新建。'],
+] as const)('says which computer the selected native model signs in on (expired=%s)', async (expired, message) => {
   fixture.models.mockResolvedValue({
     ...originalModels, harnessState: 'auth-required', harnessAuth: 'signed-out',
     harnessAuthExpired: expired, selectedCredential: 'uncredentialed',

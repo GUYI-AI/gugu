@@ -285,10 +285,6 @@ export const harnessModelCredentialStatusSchema = z.enum([
   'uncredentialed',
   'unknown',
 ]);
-export const resizeLoginCommandSchema = providerCommandSchema.extend({
-  cols: z.number().int().positive(),
-  rows: z.number().int().positive(),
-});
 export const markUrlHandledCommandSchema = providerCommandSchema.extend({ urlId: z.string() });
 
 export const mcpServerListSchema = z.array(mcpServerSchema);

@@ -202,6 +202,22 @@ export function actInWindow(action: AppHostAction): Promise<AppHostActionResult>
   return Promise.resolve().then(() => requireHostWindow().act({ origin: null, action }));
 }
 
+/**
+ * What this window answers its own account process (server/window-calls.ts, design §16.3): the same channel's verbs the
+ * account process would call here if the sessions ran in this window.
+ */
+export function answerWindowCall(method: string, params: unknown): Promise<unknown> {
+  return Promise.resolve().then((): Promise<unknown> => {
+    const window = requireHostWindow();
+    if (method === 'act') return window.act(params as AppHostActionCommand);
+    if (method === 'listedSession') {
+      const { sessionId, hint } = params as { sessionId: string; hint?: { deviceId?: string; projectId?: string } };
+      return window.listedSession(sessionId, hint);
+    }
+    throw Object.assign(new Error(`This window answers no ${method}`), { code: 'unknown_method' });
+  });
+}
+
 /** Members' faces, asked of the window (`lib/memberFaces.ts`). */
 export function drawMemberFaces(people: readonly { id: string; avatar: string | null }[]): Promise<Record<string, string>> {
   return Promise.resolve().then(() => requireHostWindow().drawMemberFaces(people));

@@ -7,14 +7,15 @@ import { lockLocalFile } from '../../lib/proper-lockfile';
  * The fold worker checks the live reader's file identity while taking its checkpoint. Keep that check and
  * publication together so a pending save cannot put an old offset back after the journal writer invalidated it.
  */
-export async function withCheckpointWrite(file: string | null, write: () => Promise<void>): Promise<void> {
+export async function withCheckpointWrite<T>(file: string | null, write: () => Promise<T>): Promise<T> {
   if (!file) return write();
   await mkdir(dirname(file), { recursive: true });
   let lost: Error | undefined;
   const release = await lockLocalFile(file, 'checkpoint', error => { lost = error; });
   try {
-    await write();
+    const result = await write();
     if (lost) throw lost;
+    return result;
   } finally { await release(); }
 }
 

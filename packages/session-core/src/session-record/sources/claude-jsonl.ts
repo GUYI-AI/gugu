@@ -219,7 +219,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
           events.onReset(reason);
         }
       },
-      this.warn
+      this.warn,
+      this.options?.readBounds
     );
   }
 
@@ -564,30 +565,27 @@ class ClaudeJsonlSource implements SessionRecordSource {
       // Without this head check, opening one small session read 17 unrelated files (~125 MB) in a real transcript directory.
       const head = await readFirstMessageUuid(candidate.path);
       if (!head || !this.anchors.has(head)) continue;
-      const continuation = await readContinuation(candidate.path, leaf);
+      const continuation = await readContinuation(candidate.path, leaf, candidate.size);
       if (continuation) return continuation;
     }
     return null;
   }
 
-  private async continuationCandidates(fromPath: string, visited: Set<string>): Promise<Array<{ path: string; mtimeMs: number }>> {
-    const dir = dirname(fromPath);
-    const fromInfo = await stat(fromPath).catch(() => null);
-    if (!fromInfo) return [];
-
-    // A continuation is newer. After compaction it may be smaller than its source.
-    const names = await readdir(dir).catch(() => []);
-    // ❌ Do not filter this candidate list by size. A continuation after compaction often starts from the compaction point and is smaller than the old file.
-    const candidates: Array<{ path: string; mtimeMs: number }> = [];
-    for (const name of names) {
-      if (!name.endsWith('.jsonl')) continue;
-      const path = join(dir, name);
-      if (visited.has(path)) continue;
+  /**
+   * Files that may continue `fromPath`, oldest first, each with how far it is read. With read bounds, the files and
+   * their lengths are those the first fold to look found (`ReadBounds`): a fork made or grown meanwhile is not read.
+   */
+  private async continuationCandidates(fromPath: string, visited: Set<string>): Promise<Array<{ path: string; size: number }>> {
+    const bounds = this.options?.readBounds;
+    const found = bounds ? await bounds.found(`continues:${fromPath}`, async () => (await continuationFiles(fromPath)).map(({ path, size }) => {
+      bounds.size(path, size);
+      return path;
+    })) : null;
+    const listed = bounds && found ? (await Promise.all(found.map(async (path) => {
       const info = await stat(path).catch(() => null);
-      if (!info?.isFile() || info.mtimeMs < fromInfo.mtimeMs) continue;
-      candidates.push({ path, mtimeMs: info.mtimeMs });
-    }
-    candidates.sort((a, b) => a.mtimeMs - b.mtimeMs);
+      return info ? [{ path, size: bounds.size(path, info.size) }] : [];
+    }))).flat() : await continuationFiles(fromPath);
+    const candidates = listed.filter(({ path }) => !visited.has(path));
     if (candidates.length > FORK_CANDIDATE_LIMIT) {
       this.warn('claude 分叉候选过多，只查了最早的一批', {
         total: candidates.length,
@@ -630,12 +628,33 @@ function taskNotificationTag(text: string, name: string) {
   return new RegExp(`<${name}>([^<]*)</${name}>`).exec(text)?.[1]?.trim();
 }
 
-async function readContinuation(path: string, leaf: string): Promise<{ path: string; lines: string[]; bytes: number } | null> {
+/** The `.jsonl` files beside `fromPath` written since it was, oldest first, with their lengths. */
+async function continuationFiles(fromPath: string): Promise<Array<{ path: string; size: number }>> {
+  const dir = dirname(fromPath);
+  const fromInfo = await stat(fromPath).catch(() => null);
+  if (!fromInfo) return [];
+  // A continuation is newer. After compaction it may be smaller than its source.
+  const names = await readdir(dir).catch(() => []);
+  // ❌ Do not filter this candidate list by size. A continuation after compaction often starts from the compaction point and is smaller than the old file.
+  const files: Array<{ path: string; size: number; mtimeMs: number }> = [];
+  for (const name of names) {
+    if (!name.endsWith('.jsonl')) continue;
+    const path = join(dir, name);
+    if (path === fromPath) continue;
+    const info = await stat(path).catch(() => null);
+    if (!info?.isFile() || info.mtimeMs < fromInfo.mtimeMs) continue;
+    files.push({ path, size: info.size, mtimeMs: info.mtimeMs });
+  }
+  files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+  return files.map(({ path, size }) => ({ path, size }));
+}
+
+async function readContinuation(path: string, leaf: string, end: number): Promise<{ path: string; lines: string[]; bytes: number } | null> {
   // 逐行读：续写文件可以超过 V8 单个字符串的上限（约 512 MiB）。读失败照常抛出，不当成「不是续写」跳过。
   const read = { bytes: 0 };
   const lines: string[] = [];
   let continues = false;
-  for await (const line of readAllLines(path, undefined, read)) {
+  for await (const line of readAllLines(path, undefined, read, end)) {
     if (line.trim().length === 0) continue;
     lines.push(line);
     // 先做一次子串预判：leaf 不在这一行里，就不用解析它。

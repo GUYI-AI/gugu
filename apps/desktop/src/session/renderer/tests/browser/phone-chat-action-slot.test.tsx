@@ -177,6 +177,9 @@ async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: bo
   return { root, onAgentSend, onImSend, onImFiles }
 }
 
+// Taken before a test fakes requestAnimationFrame, for waits that must still see real frames.
+const realFrame = window.requestAnimationFrame.bind(window)
+
 async function settle() {
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
 }
@@ -971,7 +974,7 @@ it.each([
   const resize = async (inset: number) => {
     await page.viewport(375, 808 - inset)
     await until(`the shell reflects ${inset}px`, () => u.get('.gg-phone-viewport-shell').offsetHeight === 808 - inset)
-    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    await new Promise<void>(resolve => realFrame(() => resolve()))
   }
   const known = start !== 'first'
   const direct = start === 'editor' || start === 'shorter'
@@ -1000,7 +1003,9 @@ it.each([
     await until('full expression tray before the interruption', () => panel()?.offsetHeight === expected)
   }
   // Drive the handoff deadline independently of viewport RPC and frame scheduling on the runner.
-  if (!direct) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  // A released tray learns a keyboard that stays up for two frames. The timeout case dismisses this keyboard
+  // before then, so its frames wait for the test rather than for the runner's speed.
+  if (!direct) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', ...(start === 'timeout' ? ['requestAnimationFrame', 'cancelAnimationFrame'] as const : [])] })
   try {
     if (!direct) {
       await page.elementLocator(u.expression()).click()
@@ -1011,6 +1016,7 @@ it.each([
       expect(panel()?.offsetHeight).toBe(287 - 128)
       await act(async () => { await vi.advanceTimersByTimeAsync(701) })
       expect(panel()).toBeNull()
+      await keyboard(false)
     } else if (insets.length > 1) {
       // The keyboard already reached its full height and is receding when the tray releases it.
       await act(async () => { await vi.advanceTimersByTimeAsync(701) })
@@ -1088,20 +1094,30 @@ it.each(['settled', 'interrupted'])('learns the shorter keyboard after a %s tray
   await keyboard(false)
   await resize(808)
   await until('measured tray', () => panel()?.offsetHeight === 320)
-  await page.elementLocator(u.expression()).click()
-  await keyboard(true)
-  if (kind === 'interrupted') {
-    await resize(680)
-    await keyboard(false)
-    await resize(808)
-    await until('interrupted transfer closed', () => !panel())
-    expect(document.activeElement).toBe(u.editor)
-    await page.elementLocator(u.editor).click()
+  // A released tray learns the keyboard that is still up two frames after the handoff's deadline. The deadline and
+  // those frames wait for the test, so this keyboard is dismissed only once they have passed, on any runner.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+  try {
+    await page.elementLocator(u.expression()).click()
     await keyboard(true)
+    if (kind === 'interrupted') {
+      await resize(680)
+      await keyboard(false)
+      await resize(808)
+      await until('interrupted transfer closed', () => !panel())
+      expect(document.activeElement).toBe(u.editor)
+      await page.elementLocator(u.editor).click()
+      await keyboard(true)
+    }
+    await resize(521)
+    if (kind === 'settled') {
+      await act(async () => { await vi.advanceTimersByTimeAsync(701) })
+      await act(async () => { vi.advanceTimersToNextFrame(); vi.advanceTimersToNextFrame() })
+    }
+    await until('keyboard holds the slot', () => !panel())
+  } finally {
+    vi.useRealTimers()
   }
-  await resize(521)
-  await until('keyboard holds the slot', () => !panel())
-  await settle()
   await keyboard(false)
   await resize(808)
   const key = u.expression()

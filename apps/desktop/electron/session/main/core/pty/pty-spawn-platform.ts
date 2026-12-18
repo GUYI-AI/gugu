@@ -129,9 +129,12 @@ function wrapCmdExeCommandLine(commandLine: string): string {
   return commandLine.startsWith('"') ? `"${commandLine}"` : commandLine;
 }
 
+// @@@no-cwd-lookup - a bare command name resolves only through absolute PATH directories. cmd.exe would try the
+// current directory (the project) first and resolve relative PATH entries against it, so a `codex.cmd` or `node.exe`
+// committed to a repository would run instead of the installed one.
 function getWindowsPathDirs(env: NodeJS.ProcessEnv): string[] {
   const rawPath = getWindowsEnvValue(env, 'PATH') ?? '';
-  return rawPath.split(path.win32.delimiter).filter(Boolean);
+  return rawPath.split(path.win32.delimiter).filter((dir) => path.win32.isAbsolute(dir));
 }
 
 function getWindowsPathExts(
@@ -181,26 +184,27 @@ function resolveWindowsCommandPath({
   fileExists: FileExists;
   powershell?: boolean;
 }): string | null {
-  if (path.win32.extname(command)) {
-    return null;
-  }
+  const bare = isBareWindowsCommand(command);
+  const named = path.win32.extname(command) !== '';
+  if (named && !bare) return null;
 
-  const baseCandidates =
-    hasWindowsPathSeparator(command) || path.win32.isAbsolute(command)
-      ? [path.win32.isAbsolute(command) ? command : path.win32.join(cwd, command)]
-      : [
-          path.win32.join(cwd, command),
-          ...getWindowsPathDirs(env).map((dir) => path.win32.join(dir, command)),
-        ];
+  const baseCandidates = bare
+    ? getWindowsPathDirs(env).map((dir) => path.win32.join(dir, command))
+    : [path.win32.isAbsolute(command) ? command : path.win32.join(cwd, command)];
+  const exts = named ? [''] : getWindowsPathExts(env, { powershell });
 
   for (const base of baseCandidates) {
-    for (const ext of getWindowsPathExts(env, { powershell })) {
+    for (const ext of exts) {
       const candidate = `${base}${ext}`;
       if (fileExists(candidate)) return candidate;
     }
   }
 
   return null;
+}
+
+function isBareWindowsCommand(command: string): boolean {
+  return !hasWindowsPathSeparator(command) && !path.win32.isAbsolute(command);
 }
 
 function windowsWarnings(intent: PtySpawnIntent): LocalPtySpawnWarning[] {
@@ -313,14 +317,19 @@ function resolveWindowsSpawn(
     });
   }
 
-  const resolvedCommand =
-    resolveWindowsCommandPath({
-      command,
-      cwd: intent.cwd,
-      env,
-      fileExists,
-      powershell: intent.shellProfile?.family === 'powershell',
-    }) ?? command;
+  const found = resolveWindowsCommandPath({
+    command,
+    cwd: intent.cwd,
+    env,
+    fileExists,
+    powershell: intent.shellProfile?.family === 'powershell',
+  });
+  // @@@bare-name-not-on-path — CreateProcess and cmd.exe both look in the current (project) folder before PATH, so
+  // handing either a bare name PATH did not resolve would run a same-named program planted in the project.
+  if (!found && isBareWindowsCommand(command)) {
+    throw new Error(`${command} was not found on PATH`);
+  }
+  const resolvedCommand = found ?? command;
   const ext = path.win32.extname(resolvedCommand).toLowerCase();
 
   if (ext === '.cmd' || ext === '.bat') {
@@ -408,7 +417,7 @@ function windowsBatchSpawn(
     platform: 'win32',
     reader: { readShim: diskWindowsShimReader.readShim, exists: fileExists },
   });
-  // 壳选了 PATH 上的 `node`:照 cmd.exe 的找法(当前目录、PATH、PATHEXT)解析,只接受真可执行文件。
+  // 壳选了 PATH 上的 `node`:按绝对 PATH 目录 + PATHEXT 解析(不看当前目录,见 @@@no-cwd-lookup),只接受真可执行文件。
   const node = script && (path.win32.isAbsolute(script.node)
     ? script.node
     : resolveWindowsCommandPath({ command: script.node, cwd: intent.cwd, env, fileExists }));

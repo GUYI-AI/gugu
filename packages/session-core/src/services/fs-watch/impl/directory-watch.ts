@@ -35,9 +35,7 @@ export class DirectoryWatch implements IDisposable {
     root: string,
     deliver: (events: WatchEvent[]) => void,
     resync: () => void,
-    onError: (context: string, error: unknown) => void,
-    /** Record streams fail at a real watch failure; they must never fall back to a retry clock. */
-    private readonly recover = true
+    onError: (context: string, error: unknown) => void
   ) {
     this.root = root;
     this.deliver = deliver;
@@ -97,7 +95,7 @@ export class DirectoryWatch implements IDisposable {
       if (this.disposed || this.watcher !== watcher) return;
       this.closeWatcher();
       this.onError('watch ' + this.root, error);
-      if (this.recover) this.scheduleReattach();
+      this.scheduleReattach();
     };
     watcher.on('error', lost);
     watcher.on('close', () => lost(new Error('Directory watch closed: ' + this.root)));
