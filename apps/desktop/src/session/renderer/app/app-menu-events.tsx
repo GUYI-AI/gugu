@@ -5,7 +5,7 @@ import { commandRegistry } from '@renderer/lib/commands/registry';
 import { followMovedFiles } from '@renderer/features/sessions/file-view/follow-moved-files';
 import { receivedCanonicalPath } from '@gugu/session-shared/canonical-path';
 import { findSessionAnywhere } from '@renderer/features/sessions/stores/session-selectors';
-import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
+import { workspaceFolder, workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { useEffect } from 'react';
 import { openRequestedGroupParticipant } from '@renderer/features/chats/open-group-participant-session';
 import { computerSessionTabs, readSessionPaneTabs, wakeBrowserPage } from '@renderer/features/sessions/stores/session-pane-tabs';
@@ -31,7 +31,10 @@ import {
 import { stageAppTab, unstageAppTab } from '@renderer/features/apps/app-agent-stage';
 import { openHostRequestedAppInSessionWhenReady } from '@renderer/features/apps/open-session-tab';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { events, rpc } from '@renderer/lib/ipc';
+import { events, rpc, rpcOn } from '@renderer/lib/ipc';
+import { machineRegistry } from '@renderer/lib/machine-routing';
+import { onMachineReconnected } from '@renderer/lib/machine-clients';
+import { openFolderProjectOnHost } from '@renderer/features/sessions/open-folder-project';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
@@ -158,19 +161,32 @@ export function AppMenuEvents() {
     []
   );
 
-  // A page hearing one file on another machine: that machine's changes reach this window, not main.
+  // A page hearing a file or folder on another machine: that machine's changes reach this window, not main.
   useEffect(
     () =>
       answerAppFileWatches({
         onRequest: (handler) => events.on(appFileWatchElsewhereChannel, handler),
         reply: (heard) => events.emit(appFileHeardElsewhereChannel, heard),
-        locate: (sessionId) => {
+        locate: async (place) => {
+          // A project folder: its workspace there, found as a phone finds it — nothing is opened in this window.
+          const folder = workspaceFolder({ workspace: place });
+          if (folder) {
+            const { projectId, folder: found } = await openFolderProjectOnHost(rpcOn(folder.deviceId).projects, folder.path);
+            machineRegistry.propose(folder.deviceId, [projectId, found.workspaceId]);
+            return { projectId, workspaceId: found.workspaceId, root: receivedCanonicalPath(folder.path) };
+          }
+          const sessionId = workspaceSession({ workspace: place });
+          if (!sessionId) return null;
           for (const projectId of getProjectManagerStore().projects.keys()) {
             const workspaceId = getSessionPageStore(projectId, sessionId)?.workspaceId;
             const workspace = getWorkspaceForSession(projectId, sessionId);
             if (workspaceId && workspace) return { projectId, workspaceId, root: receivedCanonicalPath(workspace.path) };
           }
           return null;
+        },
+        whenBack: (place, again) => {
+          const folder = workspaceFolder({ workspace: place });
+          return folder ? onMachineReconnected(folder.deviceId, again) : () => undefined;
         },
         watch: ({ projectId, workspaceId }, path, kind, changed) => watchWorkspacePath(projectId, workspaceId, path, changed, kind),
         warn: (message, data) => log.warn(message, data),

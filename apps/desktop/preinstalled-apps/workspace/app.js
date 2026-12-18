@@ -750,12 +750,12 @@ function markdownSupport(cm) {
 // ─── context ────────────────────────────────────────────────────────────────
 
 // Adds, deletes and renames in this chat's workspace (§2.4: fed from workspace_changed), and in the working copy's folders
-// listed here (the file panel's own pushes) — every call names its place. A folder on another machine is read when entered.
+// listed here (the file panel's own pushes) — every call names its place, on whichever machine it is.
 function watchHere(ctx, roots) {
   state.unwatch?.()
   const copy = copyOf(ctx)
   const watching = canRead() && !ctx.file
-    ? [ctx.chat && gugu.files.onChanged({ chat: ctx.chat.id }, heardIn('chat')), copy && copy.thisMachine !== false && roots.includes('workspace') && gugu.files.onChanged({ workspace: copy.id }, heardIn('workspace'))].filter(Boolean)
+    ? [ctx.chat && gugu.files.onChanged({ chat: ctx.chat.id }, heardIn('chat')), copy && roots.includes('workspace') && gugu.files.onChanged({ workspace: copy.id }, heardIn('workspace'))].filter(Boolean)
     : []
   state.unwatch = watching.length ? () => watching.forEach((stop) => stop()) : null
 }

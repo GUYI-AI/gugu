@@ -3,19 +3,24 @@ import { placeUnder, receivedCanonicalPath, type CanonicalPath } from '@gugu/ses
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 
 /**
- * A page's `files.onChanged` on one file or one folder of a session on another machine. That machine's file changes reach
- * this window on their own subscription: main asks here,
+ * A page's `files.onChanged` on one file or one folder of a working copy on another machine — a session's or a project
+ * folder's, named by its place. That machine's file changes reach this window on their own subscription: main asks here,
  * and hears back. The shared workspace watch owns reconnect and release.
  */
-export type AppFileWatchRequest = { key: string; sessionId: string; on: boolean } & ({ file: string } | { folder: string });
+export type AppFileWatchRequest = { key: string; workspace: string; on: boolean } & ({ file: string } | { folder: string });
 export type AppFileHeard = { key: string; change: ExtensionFileChangeBatch };
 type WatchedWorkspace = { projectId: string; workspaceId: string; root: CanonicalPath };
 
 type AppFileWatchDeps = {
   onRequest: (handler: (request: AppFileWatchRequest) => void) => () => void;
   reply: (heard: AppFileHeard) => void;
-  /** The session's working copy as this window has it; null: this window does not hold it. */
-  locate: (sessionId: string) => WatchedWorkspace | null;
+  /**
+   * The working copy a place names, on its machine: a session's as this window has it (null: this window does not hold
+   * it), a project folder's as its machine has it. Fails when that machine is out of reach.
+   */
+  locate: (workspace: string) => Promise<WatchedWorkspace | null>;
+  /** Once the machine a place is on is reachable again; returns the stop. */
+  whenBack: (workspace: string, again: () => void) => () => void;
   watch: (workspace: WatchedWorkspace, path: string, kind: 'file' | 'folder', changed: (event: FileChangesEvent) => void) => () => void;
   warn: (message: string, data: Record<string, unknown>) => void;
 };
@@ -50,37 +55,52 @@ function ofFolder(root: CanonicalPath, folder: string) {
 }
 
 export function answerAppFileWatches(deps: AppFileWatchDeps): () => void {
+  // Each key's stop: of its watch, of finding its working copy, or of waiting for its machine.
   const watches = new Map<string, () => void>();
-  const start = (request: AppFileWatchRequest) => {
-    const { key, sessionId } = request;
-    const workspace = deps.locate(sessionId);
-    if (!workspace) {
-      deps.warn('A file watch names a session this window does not hold', { sessionId });
-      return;
-    }
-    const { nameOf, target } = 'file' in request ? ofFile(workspace.root, request.file) : ofFolder(workspace.root, request.folder);
+  const stop = (key: string) => {
     watches.get(key)?.();
     watches.delete(key);
-    if (!target) return;
-    const release = deps.watch(workspace, target, 'file' in request ? 'file' : 'folder', ({ workspaceId, update }) => {
-      if (workspaceId !== workspace.workspaceId) return;
-      if (update.kind === 'resync') return deps.reply({ key, change: { kind: 'resync' } });
-      const changes = update.changes.flatMap(({ kind, path }) => {
-        const name = nameOf(path);
-        return name === null ? [] : [{ kind, path: name }];
-      });
-      if (changes.length > 0) deps.reply({ key, change: { kind: 'changes', changes } });
+  };
+  const start = (request: AppFileWatchRequest, back = false) => {
+    const { key, workspace: place } = request;
+    stop(key);
+    let current = true;
+    watches.set(key, () => { current = false; });
+    deps.locate(place).then((workspace) => {
+      if (!current) return;
+      if (!workspace) {
+        watches.delete(key);
+        deps.warn('A file watch names a working copy this window does not hold', { workspace: place });
+        return;
+      }
+      const { nameOf, target } = 'file' in request ? ofFile(workspace.root, request.file) : ofFolder(workspace.root, request.folder);
+      if (!target) return void watches.delete(key);
+      watches.set(key, deps.watch(workspace, target, 'file' in request ? 'file' : 'folder', ({ workspaceId, update }) => {
+        if (workspaceId !== workspace.workspaceId) return;
+        if (update.kind === 'resync') return deps.reply({ key, change: { kind: 'resync' } });
+        const changes = update.changes.flatMap(({ kind, path }) => {
+          const name = nameOf(path);
+          return name === null ? [] : [{ kind, path: name }];
+        });
+        if (changes.length > 0) deps.reply({ key, change: { kind: 'changes', changes } });
+      }));
+      if (back) deps.reply({ key, change: { kind: 'resync' } });
+    }, (error: unknown) => {
+      if (!current) return;
+      // Its machine is out of reach: the page reads again, which says so, and is heard again once that machine is back —
+      // reading anew once it is heard, for what changed meanwhile.
+      deps.warn('A file watch could not reach its machine', { workspace: place, error: String(error) });
+      deps.reply({ key, change: { kind: 'resync' } });
+      watches.set(key, deps.whenBack(place, () => start(request, true)));
     });
-    watches.set(key, release);
   };
   const stopRequests = deps.onRequest((request) => {
     if (request.on) return start(request);
-    watches.get(request.key)?.();
-    watches.delete(request.key);
+    stop(request.key);
   });
   return () => {
     stopRequests();
-    for (const stop of watches.values()) stop();
+    for (const stopOne of watches.values()) stopOne();
     watches.clear();
   };
 }
