@@ -698,10 +698,13 @@ it('Lane B F26: an empty phone topic shows its attributed source without adding 
   topicOriginFixture.enabled = true
   const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
   const origin = page.getByTestId('phone-topic-origin')
-  await expect.element(origin).toHaveTextContent('原消息 · 来源作者')
-  await expect.element(origin).toHaveTextContent('来源原文')
+  // One grey line, "sender：text", 28 high; the whole line is the button back to the original message.
+  await expect.element(origin).toHaveTextContent('来源作者：来源原文')
+  expect(origin.element().getBoundingClientRect().height).toBe(28)
+  const open = origin.element().querySelector('button')!
+  expect(open.title).toBe('跳到原消息')
+  expect(getComputedStyle(open.querySelector('.gg-one-line-quote-text')!).whiteSpace).toBe('nowrap')
   expect(host.querySelectorAll('[data-msg-id]')).toHaveLength(0)
-  expect(origin.element().querySelector('button')).toBeNull()
   await captureLaneB('F26-source')
 })
 

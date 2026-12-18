@@ -1,0 +1,31 @@
+/* OneLineQuote: one grey 28px line, reply arrow + "sender: text", ellipsized. */
+.gg-one-line-quote {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  padding-inline: 10px 4px;
+  border-radius: 14px;
+  background: var(--muted);
+  color: var(--muted-fg);
+  font-size: var(--font-caption);
+}
+.gg-one-line-quote-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+button.gg-one-line-quote-open { cursor: pointer; }
+.gg-one-line-quote-open > svg { flex: none; width: 14px; height: 14px; }
+.gg-one-line-quote-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gg-one-line-quote-sender { color: var(--text-on-bubble-muted); }

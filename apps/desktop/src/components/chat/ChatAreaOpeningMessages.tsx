@@ -2,21 +2,27 @@ import type { Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PhoneGroupEmpty } from '../../mobile/chat/PhoneGroupEmpty'
 import { PhoneMessagesEmpty } from '../../mobile/chat/PhoneMessagesEmpty'
+import { rendererLogger } from '@/lib/log'
+import { notify } from '@/lib/notices'
+import { openLinkTarget } from '@/lib/session/guguLinks'
+import { OneLineQuote } from './OneLineQuote'
 import { topicOriginText } from './topicOriginText'
 import type { useTopicOrigin } from './useTopicOrigin'
 
-/** A topic's original message: the first item of the topic's history, scrolling away with the messages under it. */
+const topicOriginLog = rendererLogger('chat/topic-origin')
+
+/** A topic's original message: the first item of the topic's history, one line that goes back to that message in its chat. */
 export function PhoneTopicOrigin({ origin }: { origin: NonNullable<ReturnType<typeof useTopicOrigin>> }) {
   const { t } = useTranslation('messaging')
-  return <article data-testid="phone-topic-origin" aria-label={t('topic.origin')}
-    className="mx-4 my-2 rounded-xl bg-[var(--muted)] px-3 py-2">
-    <p className="text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)]">
-      {origin.author ? t('topic.originBy', { name: origin.author }) : t('topic.origin')}
-    </p>
-    <div className="whitespace-pre-wrap break-words text-[length:var(--font-prose-phone)] leading-[var(--lh-prose-phone)]">
-      {topicOriginText(origin.message, t('message.attachment'), t('message.widget'))}
-    </div>
-  </article>
+  const { message } = origin
+  return <OneLineQuote testId="phone-topic-origin" className="mx-3 my-1" sender={origin.author}
+    text={topicOriginText(message, t('message.attachment'), t('message.widget'))} label={t('topic.origin')}
+    onOpen={() => {
+      openLinkTarget({ kind: 'chat', chatId: message.chat_id, messageId: message.id }).catch((error: unknown) => {
+        topicOriginLog.error({ error, chatId: message.chat_id }, 'open the topic\'s original message failed')
+        if (error instanceof Error) notify({ tier: 'error', title: error.message })
+      })
+    }} />
 }
 
 export function ChatAreaEmptyMessages({ viewportRef, mobile, groupChatId, origin }: {
