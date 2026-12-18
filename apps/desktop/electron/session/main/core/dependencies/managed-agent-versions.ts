@@ -90,28 +90,35 @@ export async function cleanupManagedAgentVersions(target: MiseTarget): Promise<M
   const ctx = await context(target);
   let compromised: Error | undefined;
   const release = await lockLocalFile(ctx.work, 'immediate', error => { compromised = error; });
+  const owned = () => { if (compromised) throw compromised; };
   try {
-    return await withManagedLauncherPublication(async assertOwned => {
-      // Decide inside both locks: an installation cannot move the launcher between this reading and the removals.
-      const before = await ctx.snapshot();
-      const selected = before.versions.filter(version => version !== before.currentVersion && !before.inUse.includes(version));
-      const failed: ManagedAgentVersionCleanup['failed'] = [];
-      for (const version of selected) {
-        if (compromised) throw compromised;
-        assertOwned();
+    // @@@per-version-publication — the publication lock is shared by every agent's install: hold it for one removal
+    // at a time, and decide each removal inside it, so another agent's install waits for one uninstall, not all.
+    const step = <T>(work: () => Promise<T>) => withManagedLauncherPublication(async assertOwned => {
+      owned(); assertOwned();
+      const value = await work();
+      owned(); assertOwned();
+      return value;
+    });
+    const attempted = new Set<string>();
+    const failed: ManagedAgentVersionCleanup['failed'] = [];
+    for (;;) {
+      const done = await step(async () => {
+        const reading = await ctx.snapshot();
+        const version = reading.versions.find(item => item !== reading.currentVersion && !reading.inUse.includes(item) && !attempted.has(item));
+        if (version === undefined) return true;
+        attempted.add(version);
         try { await ctx.run(['uninstall', ctx.tool + '@' + version]); }
         catch (error) { failed.push({ version, error: error instanceof Error ? error.message : String(error) }); }
-      }
-      if (compromised) throw compromised;
-      assertOwned();
-      const snapshot = await ctx.snapshot();
-      if (compromised) throw compromised;
-      assertOwned();
-      for (const version of selected) if (snapshot.versions.includes(version) && !failed.some(item => item.version === version)) {
-        failed.push({ version, error: 'The version is still installed after cleanup' });
-      }
-      return { snapshot, removed: selected.filter(version => !snapshot.versions.includes(version)), failed };
-    });
+        return false;
+      });
+      if (done) break;
+    }
+    const snapshot = await step(() => ctx.snapshot());
+    for (const version of attempted) if (snapshot.versions.includes(version) && !failed.some(item => item.version === version)) {
+      failed.push({ version, error: 'The version is still installed after cleanup' });
+    }
+    return { snapshot, removed: [...attempted].filter(version => !snapshot.versions.includes(version)), failed };
   } finally { await release(); }
 }
 

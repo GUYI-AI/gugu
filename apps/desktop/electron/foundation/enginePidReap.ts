@@ -375,6 +375,10 @@ export interface LiveProcess {
   command: string
 }
 
+// Callers hold installation locks while they read: a hung `ps` or PowerShell must fail the read, not block every install.
+// windowsHide: no console window flashes on each launch or settings read.
+const PROCESS_TABLE_OPTIONS = { maxBuffer: 64 * 1024 * 1024, timeout: 10_000, windowsHide: true }
+
 /**
  * Every live process with its full command line, from the same per-platform sources as `readCmdlineReal`: Linux /proc,
  * macOS `ps -ww`, Windows Win32_Process. Unlike the single-pid reader it throws when the table itself cannot be read:
@@ -389,15 +393,17 @@ export async function listLiveProcesses(platform: NodeJS.Platform = process.plat
         const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])
         return [{ pid: Number(name), ppid, command: raw.replace(/\0/g, ' ').trim() }]
       } catch (error) {
-        // Exited between listing and reading.
-        if (['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '')) return []
+        const code = (error as NodeJS.ErrnoException).code ?? ''
+        // ENOENT/ESRCH: exited between listing and reading. EACCES: /proc mounted with hidepid hides other users'
+        // processes; a process this user cannot read is not this user's, so it cannot run from this user's directories.
+        if (['ENOENT', 'ESRCH', 'EACCES'].includes(code)) return []
         throw error
       }
     }))
     return rows.flat()
   }
   if (platform === 'darwin') {
-    const { stdout } = await execFileAsync('ps', ['-ww', '-axo', 'pid=,ppid=,command='], { maxBuffer: 64 * 1024 * 1024 })
+    const { stdout } = await execFileAsync('ps', ['-ww', '-axo', 'pid=,ppid=,command='], PROCESS_TABLE_OPTIONS)
     return stdout.split('\n').flatMap((line) => {
       const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/)
       return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), command: match[3]! }] : []
@@ -405,8 +411,9 @@ export async function listLiveProcesses(platform: NodeJS.Platform = process.plat
   }
   if (platform === 'win32') {
     const powershell = windowsSystemProgram('WindowsPowerShell\\v1.0\\powershell.exe')
-    const script = '[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress'
-    const { stdout } = await execFileAsync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], { maxBuffer: 64 * 1024 * 1024 })
+    // -InputObject keeps a one-process answer an array: piped into ConvertTo-Json, a single object loses its brackets.
+    const script = '[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine)'
+    const { stdout } = await execFileAsync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], PROCESS_TABLE_OPTIONS)
     const rows: unknown = JSON.parse(stdout)
     if (!Array.isArray(rows)) throw new Error('Win32_Process returned no process list')
     return rows.map((row: { ProcessId: number; ParentProcessId: number; ExecutablePath: string | null; CommandLine: string | null }) => ({

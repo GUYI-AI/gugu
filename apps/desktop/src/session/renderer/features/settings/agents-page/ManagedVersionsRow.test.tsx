@@ -28,12 +28,16 @@ describe('old versions row', () => {
     await mount();
     expect(host.innerHTML).toBe('');
   });
-  it('is not shown while reading or when the reading failed', async () => {
+  it('is not shown while reading', async () => {
     await mount();
     expect(host.innerHTML).toBe('');
-    state.reading = { state: 'error', error: new Error('read failed') } as Reading<ManagedAgentVersions>;
-    await act(async () => root.render(<ManagedVersionsRow agentId="codex" />));
-    expect(host.innerHTML).toBe('');
+  });
+  it('says the cleanup could not check, with the reason, when the reading failed', async () => {
+    state.reading = { state: 'error', error: new Error('ps timed out') } as Reading<ManagedAgentVersions>;
+    await mount();
+    expect(host.querySelector('[data-testid="managed-old-versions"]')).not.toBeNull();
+    expect(host.textContent).toContain('agentsPage.oldVersionsUnchecked');
+    expect(host.textContent).toContain('ps timed out');
   });
   it('lists only the versions a running session keeps, without the distribution suffix, and offers no action', async () => {
     const kept = '0.175.1-official-' + '0123456789abcdef'.repeat(2);

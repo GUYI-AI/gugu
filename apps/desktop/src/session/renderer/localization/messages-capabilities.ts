@@ -6,6 +6,7 @@
 export const enUSCapabilityMessages = {
   'agentsPage.oldVersions': 'Old versions',
   'agentsPage.oldVersionsInUse': '{version}: in use, removed at next launch',
+  'agentsPage.oldVersionsUnchecked': 'Could not check which versions are in use; old versions are not cleaned up yet',
   // ── settings · reset control ────────────────────────────────────────────────
   'reset.toDefault': 'Reset to default',
   'reset.toDefaultWith': 'Reset to default: {label}',
@@ -978,6 +979,7 @@ type CapabilityMessageKey = keyof typeof enUSCapabilityMessages;
 export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'agentsPage.oldVersions': '旧版本',
   'agentsPage.oldVersionsInUse': '{version}：正在使用，下次启动时删除',
+  'agentsPage.oldVersionsUnchecked': '无法检查正在使用的版本，旧版本暂未清理',
   // ── 设置 · 恢复默认控件 ─────────────────────────────────────────────────────
   'reset.toDefault': '恢复默认',
   'reset.toDefaultWith': '恢复默认：{label}',

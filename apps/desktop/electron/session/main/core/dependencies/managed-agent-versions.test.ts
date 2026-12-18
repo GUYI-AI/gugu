@@ -6,11 +6,21 @@ import { cleanupManagedAgentVersions, cleanupOldManagedAgentVersions, readManage
 import { bundledMisePath, managedLauncher } from './mise-installer';
 import { managedAgentPrefix, managedMiseBinDir } from './managed-agent-home';
 
-const mocks = vi.hoisted(() => ({ run: vi.fn(), processes: vi.fn(), info: vi.fn(), warn: vi.fn() }));
+const mocks = vi.hoisted(() => ({ run: vi.fn(), processes: vi.fn(), info: vi.fn(), warn: vi.fn(), publication: { held: false, entered: 0 } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: mocks.info, warn: mocks.warn } }));
 vi.mock('@main/core/pty/pty-env', () => ({ buildAgentEnv: () => ({ ...process.env }) }));
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => process.env.GUGU_HOME } }));
 vi.mock('../../../../foundation/mise-process', async (original) => ({ ...(await original<typeof import('../../../../foundation/mise-process')>()), runMiseProcess: mocks.run }));
+vi.mock('./managed-launcher-publication', async (original) => {
+  const actual = await original<typeof import('./managed-launcher-publication')>();
+  return {
+    ...actual,
+    withManagedLauncherPublication: <T>(work: (assertOwned: () => void) => Promise<T>) => actual.withManagedLauncherPublication(async assertOwned => {
+      mocks.publication.held = true; mocks.publication.entered++;
+      try { return await work(assertOwned); } finally { mocks.publication.held = false; }
+    }),
+  };
+});
 vi.mock('../../../../foundation/enginePidReap', async (original) => ({ ...(await original<typeof import('../../../../foundation/enginePidReap')>()), listLiveProcesses: mocks.processes }));
 
 const target = { kind: 'mise' as const, package: '@vendor/agent', binary: 'agent', backend: { kind: 'platform-archive' as const, executables: {} } };
@@ -42,10 +52,12 @@ beforeEach(async () => {
   entries = [];
   uninstallFails = [];
   mocks.info.mockClear(); mocks.warn.mockClear();
+  mocks.publication.held = false; mocks.publication.entered = 0;
   mocks.processes.mockReset().mockResolvedValue([{ pid: 1, ppid: 0, command: '/sbin/init' }]);
   mocks.run.mockReset().mockImplementation(async (_command: string, args: string[]) => {
     if (args[0] === 'ls') return JSON.stringify(entries);
     if (args[0] === 'uninstall') {
+      if (!mocks.publication.held) throw new Error('uninstall outside the publication lock');
       const version = args[1]!.slice('http:gugu-agent@'.length);
       if (uninstallFails.includes(version)) throw new Error('Access is denied');
       await rm(dir(version), { recursive: true, force: true });
@@ -118,5 +130,47 @@ describe('automatic cleanup of old managed versions', () => {
     mocks.processes.mockResolvedValue([{ pid: 40, ppid: 1, command: path.join(dir('1.0.0'), 'bin', 'agent') }]);
     expect(await readManagedAgentVersions(target)).toEqual({ currentVersion: '1.1.0', versions: ['1.0.0', '1.1.0'], inUse: ['1.0.0'] });
     expect(uninstalled()).toEqual([]);
+  });
+
+  it('takes the shared publication lock once per removal, not across all of them', async () => {
+    await installed('1.0.0', '1.1.0', '1.2.0', '2.0.0');
+    await current('2.0.0');
+    await cleanupManagedAgentVersions(target);
+    expect(uninstalled()).toHaveLength(3);
+    // One lock per removal, one for the "nothing left" decision, one for the final reading.
+    expect(mocks.publication.entered).toBe(5);
+  });
+
+  it('decides each removal on a fresh reading: a version a session starts using meanwhile is kept', async () => {
+    await installed('1.0.0', '1.1.0', '2.0.0');
+    await current('2.0.0');
+    const run = mocks.run.getMockImplementation()!;
+    mocks.run.mockImplementation(async (command: string, args: string[]) => {
+      const value = await run(command, args);
+      if (args[0] === 'uninstall') mocks.processes.mockResolvedValue([{ pid: 41, ppid: 1, command: path.join(dir('1.1.0'), 'bin', 'agent') }]);
+      return value;
+    });
+    const result = await cleanupManagedAgentVersions(target);
+    expect(result.removed).toEqual(['1.0.0']);
+    expect(result.snapshot.inUse).toEqual(['1.1.0']);
+  });
+});
+
+describe('versionsInUse on Windows paths', () => {
+  const install = 'C:\\Users\\Ann\\.gugu\\agents\\mise\\data\\installs\\http-gugu-agent\\';
+  const entry = (version: string, installPath = install + version) => ({ version, install_path: installPath, installed: true });
+  const proc = (command: string) => [{ pid: 7, ppid: 1, command }];
+
+  it('matches regardless of letter case', async () => {
+    expect(await versionsInUse([entry('1.0.0')], proc('c:\\users\\ann\\.GUGU\\agents\\mise\\data\\installs\\http-gugu-agent\\1.0.0\\bin\\agent.exe app-server'), 'win32')).toEqual(['1.0.0']);
+  });
+
+  it('compares backslash directories with their boundary: 1.0.0-patch does not keep 1.0.0', async () => {
+    expect(await versionsInUse([entry('1.0.0'), entry('1.0.0-patch')], proc(install + '1.0.0-patch\\bin\\agent.exe'), 'win32')).toEqual(['1.0.0-patch']);
+    expect(await versionsInUse([entry('1.0.0')], proc('C:\\other\\1.0.0\\agent.exe'), 'win32')).toEqual([]);
+  });
+
+  it('normalizes .. in the recorded install path', async () => {
+    expect(await versionsInUse([entry('1.0.0', install + 'x\\..\\1.0.0')], proc(install + '1.0.0\\agent.exe'), 'win32')).toEqual(['1.0.0']);
   });
 });
