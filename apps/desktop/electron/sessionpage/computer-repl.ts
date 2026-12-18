@@ -111,7 +111,7 @@ function worker(load: (id: string) => unknown) {
   })
 }
 
-export type ComputerOutput = ({ text: string } | { image: string })[]
+type ComputerOutput = ({ text: string } | { image: string })[]
 /** What a js call gives: what it wrote, and the script's own error when it threw. */
 export interface ComputerRun { output: ComputerOutput; error?: string }
 type Dispatch = (command: unknown, signal: AbortSignal) => Promise<unknown>
