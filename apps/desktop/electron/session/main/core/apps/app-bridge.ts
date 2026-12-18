@@ -1350,7 +1350,7 @@ function deliverToEveryPage(appId: string, event: ExtensionHostEvent, keep: (bin
 }
 
 /**
- * One call, answered the same for whoever made it: its row first — who has the verb (`only`), what it needs, what an
+ * One call, answered the same for whoever made it: its row first — who has the verb (`hosts`), what it needs, what an
  * agent working the page gets instead of the person's screen — then the verb. A page, the background page and a program differ only in what their context
  * holds and in the few verbs about a page itself.
  */
@@ -1392,7 +1392,7 @@ function chatPeerOf(value: unknown): string | null {
   return id.toLowerCase();
 }
 
-/** The page a page's own verb is about (`VerbFacts.only: 'page'`): `answerCall` let no other caller through. */
+/** The page a page's own verb is about (`VerbFacts.hosts`): `answerCall` let no other caller through. */
 function thePage(caller: BridgeCaller): SurfaceBinding {
   if (!caller.binding) throw new Error('Only a page has this');
   return caller.binding;

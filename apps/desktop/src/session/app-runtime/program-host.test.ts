@@ -99,6 +99,14 @@ describe('gugu in a program', () => {
     expect(gugu.program).toBeUndefined(); // a host flag, not part of the API
     expect(gugu.onProjection).toBeUndefined();
     expect(gugu.onProjectionSource).toBeUndefined();
+    // Its data and its program on the machine a call names (`{ device }`), as a page has them: the table's rows, no list of its own.
+    for (const member of ['readData', 'writeData', 'listData', 'callProgram', 'getAppState', 'readAgentHistory', 'stopAgent', 'notify']) {
+      expect(typeof gugu[member], member).toBe('function');
+    }
+    // What main never tells a program is not there to listen to.
+    for (const member of ['onAppStateChanged', 'onAgentsChanged', 'onProgramNotification', 'onNotificationClicked', 'onLink']) {
+      expect(gugu[member], member).toBeUndefined();
+    }
   });
 
   it('lists agents over its channel, as a page asks', async () => {

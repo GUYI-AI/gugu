@@ -52,7 +52,7 @@ export function filesApi(
     };
   }
 
-  // The gesture halves, where the host has them: a page's (`VerbFacts.only`), never a background page's or a program's.
+  // The gesture halves, where the host has them: a page's (`VerbFacts.hosts`), never a background page's or a program's.
   const { upload, download, openWith, forward } = host.appFiles;
   /**
    * `files.replace(file, blob, { expectedUpdatedAt })` (G1): a stored file's new content; nothing to pick, so no gesture.

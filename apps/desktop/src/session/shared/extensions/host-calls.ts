@@ -1,10 +1,10 @@
-import { verbFacts, type ExtensionHostEvent } from './bridge-protocol';
+import { verbFacts, type AppHost, type ExtensionHostEvent } from './bridge-protocol';
 
 /**
  * The host half of `window.gugu` (the runtime builds the public half on top of it, `create-gugu.ts`), one row per member:
  * the verb it asks for and how its arguments travel. Every host builds its members from these rows — the desktop preload
  * over IPC, the phone's frame and an App's program over messages (`framed-host.ts`) — so a verb is packed one way only,
- * and who has it is its `BRIDGE_VERBS` row (`only`) and what that host answers (`offers`), never a second hand-written copy.
+ * and who has it is its `BRIDGE_VERBS` row (`hosts`), never a second hand-written copy.
  * Everything here is a request: main and the phone's host decide every answer.
  */
 type Pack = (...args: never[]) => unknown;
@@ -175,46 +175,47 @@ export const HOST_CALLS = {
 type Event<T extends ExtensionHostEvent['type']> = Extract<ExtensionHostEvent, { type: T }>;
 interface HostEvent {
   event: ExtensionHostEvent['type'];
-  /** Who hears it, when not every caller does — as a verb's `only`. */
-  only?: 'page' | 'background' | 'program';
+  /** The hosts that hear it, when not every one does — as a verb's `hosts` (`VerbFacts.hosts`). */
+  hosts?: readonly AppHost[];
   /** What the handler is called with. */
   pick: (event: never) => unknown[];
 }
 
 /** The events a host hands on, one row per `on…` member: which event, and what the handler gets of it. */
 export const HOST_EVENTS = {
-  onSurface: { event: 'appSurface', only: 'program', pick: (event: Event<'appSurface'>) => [event.event] },
-  onTaskPage: { event: 'taskPage', only: 'program', pick: (event: Event<'taskPage'>) => [event.event] },
-  onProjection: { event: 'projection', only: 'page', pick: (event: Event<'projection'>) => [event.watchId, event.packet] },
-  onProjectionSource: { event: 'projectionSource', only: 'program', pick: (event: Event<'projectionSource'>) => [event.event] },
-  onModalFocus: { event: 'modalFocus', only: 'page', pick: (event: Event<'modalFocus'>) => [event.edge] },
+  onSurface: { event: 'appSurface', hosts: ['program'], pick: (event: Event<'appSurface'>) => [event.event] },
+  onTaskPage: { event: 'taskPage', hosts: ['program'], pick: (event: Event<'taskPage'>) => [event.event] },
+  onProjection: { event: 'projection', hosts: ['page'], pick: (event: Event<'projection'>) => [event.watchId, event.packet] },
+  onProjectionSource: { event: 'projectionSource', hosts: ['program'], pick: (event: Event<'projectionSource'>) => [event.event] },
+  onModalFocus: { event: 'modalFocus', hosts: ['page', 'phone'], pick: (event: Event<'modalFocus'>) => [event.edge] },
   onContextChanged: { event: 'context', pick: (event: Event<'context'>) => [event.context] },
   /** `gugu.files.onChanged(place, fn)` rides on it; it says files moved, never who moved them. */
   onFilesChanged: { event: 'filesChanged', pick: (event: Event<'filesChanged'>) => [event.watchId, event.change] },
   /** `gugu.files.download(file, { onProgress })` rides on it. */
-  onDownloadProgress: { event: 'downloadProgress', only: 'page', pick: (event: Event<'downloadProgress'>) => [event.transferId, event.done, event.total] },
-  onAppStateChanged: { event: 'appState', pick: (event: Event<'appState'>) => [event.state] },
-  onAgentsChanged: { event: 'agentsChanged', pick: (event: Event<'agentsChanged'>) => [event.agentIds] },
-  onCloudHeard: { event: 'cloudHeard', only: 'page', pick: (event: Event<'cloudHeard'>) => [event.topic, event.event, event.heard] },
+  onDownloadProgress: { event: 'downloadProgress', hosts: ['page'], pick: (event: Event<'downloadProgress'>) => [event.transferId, event.done, event.total] },
+  onAppStateChanged: { event: 'appState', hosts: ['page', 'phone', 'background'], pick: (event: Event<'appState'>) => [event.state] },
+  onAgentsChanged: { event: 'agentsChanged', hosts: ['page', 'phone', 'background'], pick: (event: Event<'agentsChanged'>) => [event.agentIds] },
+  onCloudHeard: { event: 'cloudHeard', hosts: ['page', 'phone'], pick: (event: Event<'cloudHeard'>) => [event.topic, event.event, event.heard] },
   /** `gugu.bindings.onSchedulesChanged(name, fn)` rides on it (#1928): which binding's agent's schedules changed. */
-  onSchedulesChanged: { event: 'schedulesChanged', only: 'page', pick: (event: Event<'schedulesChanged'>) => [event.binding] },
+  onSchedulesChanged: { event: 'schedulesChanged', hosts: ['page'], pick: (event: Event<'schedulesChanged'>) => [event.binding] },
   onProgramNotification: {
     event: 'programNotification',
+    hosts: ['page', 'phone', 'background'],
     pick: (event: Event<'programNotification'>) => [{ server: event.server, method: event.method, ...(event.params === undefined ? {} : { params: event.params }) }],
   },
   onNotificationClicked: {
     event: 'notificationClicked',
+    hosts: ['page', 'background'],
     pick: (event: Event<'notificationClicked'>) => [{ ...(event.tag === undefined ? {} : { tag: event.tag }), ...(event.data === undefined ? {} : { data: event.data }) }],
   },
-  onLink: { event: 'link', pick: (event: Event<'link'>) => [{ tab: event.tab, path: event.path, query: event.query, file: event.file }] },
-  onCommand: { event: 'command', only: 'page', pick: (event: Event<'command'>) => [event.commandId] },
-  onBack: { event: 'back', only: 'page', pick: () => [] },
-  onBackgroundMessage: { event: 'from-background', only: 'page', pick: (event: Event<'from-background'>) => [event.message] },
-  onViewMessage: { event: 'from-view', only: 'background', pick: (event: Event<'from-view'>) => [event.message, event.from] },
+  onLink: { event: 'link', hosts: ['page', 'phone', 'background'], pick: (event: Event<'link'>) => [{ tab: event.tab, path: event.path, query: event.query, file: event.file }] },
+  onCommand: { event: 'command', hosts: ['page', 'phone'], pick: (event: Event<'command'>) => [event.commandId] },
+  onBack: { event: 'back', hosts: ['page', 'phone'], pick: () => [] },
+  onBackgroundMessage: { event: 'from-background', hosts: ['page'], pick: (event: Event<'from-background'>) => [event.message] },
+  onViewMessage: { event: 'from-view', hosts: ['background'], pick: (event: Event<'from-view'>) => [event.message, event.from] },
 } satisfies Record<string, HostEvent>;
 
 export type HostMember = keyof typeof HOST_CALLS | keyof typeof HOST_EVENTS;
-type HostCaller = 'page' | 'background' | 'program';
 
 /**
  * #6387 Events a page may not be listening for yet when they arrive — a link, command or banner click that opened this page
@@ -249,12 +250,11 @@ export function hostEventHub() {
 }
 
 /**
- * The members a host has, built from the rows: a call or an event this caller has (`only`) and this host answers
- * (`offers`). A host leaves out what it has not (`typeof gugu.x`), so none of them stands there refusing.
+ * The members a host has, built from the rows alone: a call or an event whose `hosts` has this host. A host leaves out
+ * what it has not (`typeof gugu.x`), so none of them stands there refusing.
  */
 export function hostMembers(
-  caller: HostCaller,
-  offers: (member: HostMember) => boolean,
+  host: AppHost,
   call: (verb: string, args: unknown) => Promise<unknown>,
   on: (type: ExtensionHostEvent['type'], handler: (event: ExtensionHostEvent) => void) => () => void,
 ): Record<string, unknown> {
@@ -264,14 +264,14 @@ export function hostMembers(
     if (tail === undefined) members[head] = value;
     else members[head] = { ...(members[head] as Record<string, unknown> | undefined), [tail]: value };
   };
-  const has = (only: HostCaller | undefined) => only === undefined || only === caller;
+  const has = (hosts: readonly AppHost[] | undefined) => hosts === undefined || hosts.includes(host);
   for (const [member, row] of Object.entries(HOST_CALLS) as [HostMember, HostCall][]) {
-    if (!offers(member) || !has(verbFacts(row.verb)?.only)) continue;
+    if (!has(verbFacts(row.verb)?.hosts)) continue;
     const pack = (row.pack ?? same) as (...args: unknown[]) => unknown;
     put(member, (...args: unknown[]) => call(row.verb, pack(...args)));
   }
   for (const [member, row] of Object.entries(HOST_EVENTS) as [HostMember, HostEvent][]) {
-    if (!offers(member) || !has(row.only)) continue;
+    if (!has(row.hosts)) continue;
     const pick = row.pick as (event: ExtensionHostEvent) => unknown[];
     put(member, (handler: (...values: unknown[]) => void) => on(row.event, (event) => handler(...pick(event))));
   }

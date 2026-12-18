@@ -21,8 +21,6 @@ export function startGate(win: Window, at: Pick<Location, 'origin' | 'search'> =
 
   const document = win.document;
   const frame = document.createElement('iframe');
-  // What the gugu page named this frame is the App's (APP_SESSION_FRAME_NAME: the page is in a session).
-  frame.name = win.name;
   // The gugu page's sandbox is on the gate already and goes down to this frame with it; said again so it never depends on that.
   frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
   frame.src = page.href;

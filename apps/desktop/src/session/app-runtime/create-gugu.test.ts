@@ -93,7 +93,7 @@ type Api = Readonly<Record<string, unknown>> & Readers & Record<keyof typeof DIS
   cloud: { read: Request; write: Request; on(topic: unknown, event: unknown, handler: unknown): Dispose };
 };
 
-/** A page's own halves of `appFiles` (`VerbFacts.only`): a program and a background page have none. */
+/** A page's own halves of `appFiles` (`VerbFacts.hosts`): a program and a background page have none. */
 const pageFiles = () => ({
   selectionAction: vi.fn<NonNullable<FileVerbs['selectionAction']>>(async () => undefined),
   download: vi.fn(async (_args: Transfer<'download'>): Promise<unknown> => true),
