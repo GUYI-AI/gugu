@@ -1126,7 +1126,7 @@ async function publishPhoneHeartbeat(host) {
   // still have to be true before the device advertises a task runtime.
   const available = host.startupComplete && host.authenticated && host.rpcConnected
   // This host's version is known even while startup/auth/RPC readiness is pending.
-  await registerGuguDevice(host.cloud.identity, { ...row, capabilities: { ...row.capabilities, runtimes: available ? ['pi'] : [], host_runtime_capability: 1, host_kind: 'phone', task_annotations: 1, remote_protocol: REMOTE_PROTOCOL_VERSION, min_client_protocol: MIN_CLIENT_PROTOCOL } }, { expectedDeviceId: deviceId, signal: abort.signal })
+  await registerGuguDevice(host.cloud.identity, { ...row, capabilities: { ...row.capabilities, runtimes: available ? ['pi'] : [], host_runtime_capability: 1, host_kind: 'phone', task_annotations: 1, attention_events: 1, remote_protocol: REMOTE_PROTOCOL_VERSION, min_client_protocol: MIN_CLIENT_PROTOCOL } }, { expectedDeviceId: deviceId, signal: abort.signal })
   if (host.stopped || host.signingOut) return
   host.lastHeartbeatAt = Date.now(); host.heartbeatHealthy = true; healthErrors.heartbeat = null; host.updateReadiness()
   void host.flushFailureNotices().catch(()=>host.warn('failure notice recovery unavailable'))
