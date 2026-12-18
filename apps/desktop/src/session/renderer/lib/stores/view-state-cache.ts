@@ -58,13 +58,16 @@ function localStorageStorage(): ViewStateStorage {
         localStorage.setItem(LOCAL_PREFIX + key, JSON.stringify({ at: (clock = Math.max(clock + 1, Date.now())), value }));
       } catch (error) {
         // The page's whole storage is full (about 5 MB): nothing is evicted to make room, it is said with what fills it.
-        if (error instanceof DOMException && error.name === 'QuotaExceededError') log.error('local storage is full: view state not stored', { key, largest: largestLocalEntries(10) });
+        if (isQuotaExceeded(error)) log.error('local storage is full: view state not stored', { key, largest: largestLocalEntries(10) });
         else notStored(key)(error);
       }
     },
     del: (key) => localStorage.removeItem(LOCAL_PREFIX + key),
   };
 }
+
+/** The browser's own word for a full storage (Firefox's older name too). */
+const isQuotaExceeded = (error: unknown) => ['QuotaExceededError', 'NS_ERROR_DOM_QUOTA_REACHED'].includes((error as { name?: unknown } | null)?.name as string);
 
 /** The largest localStorage entries, by serialized length (what fills the page's storage when it is full). */
 function largestLocalEntries(count: number): Array<{ key: string; length: number }> {

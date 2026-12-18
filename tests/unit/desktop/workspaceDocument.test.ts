@@ -104,7 +104,7 @@ it('a full page storage is said with what fills it, and nothing is evicted to ma
   writeWorkspace(['chats', 'kept'], 'tabs', { groups: [] })
   const { log } = await import('../../../apps/desktop/src/session/renderer/utils/logger')
   const said = vi.spyOn(log, 'error')
-  const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+  const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }) })
   writeWorkspace(['chats', 'c2'], 'tabs', { groups: [] })
   setItem.mockRestore()
   expect(said).toHaveBeenCalledWith('local storage is full: view state not stored', expect.objectContaining({ key: 'workspace:acc/chats/c2', largest: expect.any(Array) }))
