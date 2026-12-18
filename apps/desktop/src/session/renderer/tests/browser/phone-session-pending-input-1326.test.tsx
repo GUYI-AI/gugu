@@ -140,15 +140,16 @@ it('uses the ordinary pending projection on the phone, keeping acceptance and au
 });
 
 
-// On a host that does not draw its held messages (version not known: `hostVersion` null), an unknown receipt whose
-// message is on an older page: once that page is on the timeline, the message is drawn there, once, with no unresolved
+// On a host that does not draw its held messages (version not known: `hostVersion` null), an unknown receipt sent before
+// the first turn held, while older pages are unread, is not drawn at the tail (`hostRowPrompts`, `hasOlder`): it would jump
+// up when its page arrives. Once that page is on the timeline, the message is drawn there, once, with no unresolved
 // marker and no second row at the tail.
-it('draws an unknown receipt once, where its older page puts it, when that page arrives', async () => {
+it('never draws an unknown receipt at the tail while its older page is unread, and draws it once where that page puts it', async () => {
   await page.viewport(390, 844);
   const text = renderDeliveryEnvelope({ route: 'session-direct', from: 'Remote sender', fromType: 'agent', fromId: 'session:sender', messageId: 'msg:older-incoming', at: 'now', content: 'Older incoming instruction' });
   hostLife.view = { sessionId: 'phone-task', version: 1, kind: 'ready', stage: null, hold: null, failure: null, lastExit: null, nativeSession: null,
-    pending: { count: 1, items: [{ seq: 1, messageId: 'older-incoming', kind: 'session-direct', text, preview: text, state: 'unknown', failure: null }] } };
-  const latest = { id: 'latest', seq: 2, initiator: 'user' as const, items: [{ kind: 'message' as const, id: 'latest-user', seq: 0, role: 'user' as const, text: 'Latest human input' }], outcome: { kind: 'done' as const } };
+    pending: { count: 1, items: [{ seq: 1, messageId: 'older-incoming', kind: 'session-direct', text, preview: text, sentAt: 1000, state: 'unknown', failure: null }] } };
+  const latest = { id: 'latest', seq: 2, initiator: 'user' as const, startedAt: 2000, items: [{ kind: 'message' as const, id: 'latest-user', seq: 0, role: 'user' as const, text: 'Latest human input' }], outcome: { kind: 'done' as const } };
   const timeline: ReturnType<typeof loaded> = { ...loaded(), hasOlder: true, turns: [latest] };
   const view = (shown: ReturnType<typeof loaded>) => <SessionConversation deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord sessionRuntime="acp"
     respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()} stopping={false}
@@ -157,6 +158,8 @@ it('draws an unknown receipt once, where its older page puts it, when that page 
   harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
   await renderWithAppProviders(harness, view(timeline), { contacts: {} });
   await until('the latest input is drawn', () => !!harness.container.querySelector('[data-user-card="latest-user"]'));
+  expect(harness.container.textContent).not.toContain('Older incoming instruction');
+  expect(harness.container.querySelector('[data-send-state="unknown"]')).toBeNull();
   const older = { id: 'older', seq: 1, initiator: 'agent' as const, items: [{ kind: 'message' as const, id: 'older-native', seq: 0, role: 'user' as const, text }], outcome: { kind: 'done' as const } };
   await renderWithAppProviders(harness, view({ ...timeline, hasOlder: false, turns: [older, latest] }), { contacts: {} });
   await until('the older confirmed agent delivery is folded without an unresolved marker', () => !!harness.container.querySelector('[data-agent-activity][data-expanded="false"]') && !harness.container.querySelector('[data-send-state="unknown"]'));

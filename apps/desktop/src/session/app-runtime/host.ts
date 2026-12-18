@@ -95,17 +95,18 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
     replace(args: { ref: AppFileRef; file: AppFileUpload; expectedUpdatedAt?: string | null }): Promise<AppFileEntry>;
     /** A writable copy of a chat file: beside it, or in `folder`, named `name`. */
     copy(args: { ref: AppFileRef; name?: string; folder?: string }): Promise<AppFileEntry>;
-    readText(args: { ref: AppFileRef; maxBytes?: number; transferId?: string }): Promise<AppFileText>;
+    /** A working copy's text, whether it is there, and a save over it: on a computer's hosts, never a phone's (no working copy). */
+    readText?(args: { ref: AppFileRef; maxBytes?: number; transferId?: string }): Promise<AppFileText>;
     /** API 60, a page's (file-selection.ts): the person pressed Cite or Send on the menu the runtime drew; in their gesture. */
     selectionAction?(args: Record<string, unknown>): Promise<void>;
-    exists(args: { ref: AppFileRef }): Promise<boolean>;
+    exists?(args: { ref: AppFileRef }): Promise<boolean>;
     draft(args: { ref: AppFileRef; text?: string | null }): Promise<string | null>;
-    writeText(args: { ref: AppFileRef; text: string }): Promise<{ entry: AppFileEntry }>;
+    writeText?(args: { ref: AppFileRef; text: string }): Promise<{ entry: AppFileEntry }>;
     /** Whether whoever reads may delete each file, in order: asked as a file's menu opens, never carried by a list. */
     canDelete(args: { refs: AppFileRef[] }): Promise<boolean[]>;
     /** Bytes the caller has, or (no `files`) the person's picker — which only a page has, inside a gesture. */
     upload(args: { place: AppPlace; files?: AppFileUpload[]; sourceMessageIds?: string[]; folder?: string; keep?: string; readOnly?: boolean }): Promise<AppFileEntry[]>;
-    /** The gesture halves: a page's only (`VerbFacts.only`) — a background page and a program have none. */
+    /** The gesture halves: a page's only (`VerbFacts.hosts`) — a background page and a program have none. */
     openWith?(args: { ref: AppFileRef; fileName?: string; ask?: boolean; at?: Record<string, string>; peek?: boolean; tab?: string; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: { id: string; chat?: string; workspace?: string }[]; origin?: { x: number; y: number; width: number; height: number } }): Promise<void>;
     /** One file (`true` saved), or several (API 20: how many were saved; `0` when the person cancelled). */
     download?(args: { ref: AppFileRef; folder?: boolean; transferId?: string } | { refs: AppFileRef[] }): Promise<boolean | number>;

@@ -127,6 +127,12 @@ if (jsdom) {
   afterAll(() => { onlineManager.setOnline(true) })
 }
 
+// sonner keeps its toasts for the worker, and a Toaster mounted later is handed every toast not yet dismissed: the toasts one
+// file raised showed in the next file's notice host (aboutUpdateDownloading drew another file's queued-edit failure).
+// Dismissed by the file that raised them.
+const { toast } = await import('sonner')
+afterAll(() => { toast.dismiss() })
+
 // The file's own module instances and mocks.
 vi.resetModules()
 ;(globalThis as { __vitest_mocker__?: { reset(): void } }).__vitest_mocker__?.reset()

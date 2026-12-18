@@ -447,21 +447,21 @@ export interface GuguApi {
   listAgents(options?: { report?: boolean }): Promise<ExtensionAgentView[] | Json>;
   /** These agents on this computer changed: list again. */
   onAgentsChanged(handler: (agentIds: readonly string[]) => void): Off;
-  /** Stops one on this computer. What it did stays. */
+  /** Stops one on this computer. What it did stays. A program has it from API 84. */
   stopAgent(agentId: string): Promise<unknown>;
-  /** One page of what an agent and its person said, oldest first. */
+  /** One page of what an agent and its person said, oldest first. A program has it from API 84. */
   readAgentHistory(agentId: string, before?: number): Promise<ExtensionAgentHistoryPage>;
-  /** What gugu's window shows now. */
+  /** What gugu's window shows now. A program has it from API 84. */
   getAppState(): Promise<ExtensionAppState>;
   /** That moved. The same state is not sent twice. */
   onAppStateChanged(handler: (state: ExtensionAppState) => void): Off;
 
-  /** A banner under your App's name; 10 a minute. The same `tag` updates one. `open`: what a click opens, else your own page. */
+  /** A banner under your App's name; 10 a minute. The same `tag` updates one. `open`: what a click opens, else your own page. A program has it from API 84. */
   notify(banner: { title: string; body?: string; tag?: string; data?: unknown; open?: { session: string; tab?: string } | { chat: string } | { file: FileRef } }): Promise<unknown>;
   /** Yours was clicked: the background page and the page it opened hear it. */
   onNotificationClicked(handler: (click: { tag?: string; data?: unknown }) => void): Off;
 
-  /** A tool of your own program. `device`: on that computer; `server`: one of several programs. */
+  /** A tool of your own program. `device`: on that computer; `server`: one of several programs. A program has it from API 84; its call without `device` is its own program on this computer. */
   callProgram(tool: string, args?: Json, options?: { server?: string; device?: string }): Promise<{ content: unknown[]; structuredContent?: Json; isError?: boolean }>;
   /** Asks the person to let you run these scripts, in gugu's sheet with each one's text. @since 82 */
   approveScripts(scripts: { name: string; script: string }[]): Promise<{ approved: boolean }>;
@@ -469,11 +469,11 @@ export interface GuguApi {
   runScript(script: string, options?: { on?: string }): Promise<{ code: number | null; stdout: string; stderr: string; ended: 'exit' | 'timeout' | 'too-much-output' }>;
   /** Your program said something. After a `tools.js` call: `tools/called`, `{ tool }`. */
   onProgramNotification(handler: (note: { server: string; method: string; params?: unknown }) => void): Off;
-  /** A file of your data folder; `null`: none. */
+  /** A file of your data folder; `null`: none. A program has it from API 84. */
   readData(path: string): Promise<string | null>;
-  /** Writes one whole. */
+  /** Writes one whole. A program has it from API 84. */
   writeData(path: string, content: string): Promise<unknown>;
-  /** What is in a folder of it. */
+  /** What is in a folder of it. A program has it from API 84. */
   listData(dir?: string): Promise<{ path: string; kind: 'file' | 'directory' }[]>;
 
   /** Text several people type in, as a value in a JSON file. */

@@ -62,7 +62,7 @@ none of them. A topic's `chat` is its group.
 
 <!-- table: calls getContext onContextChanged -->
 - `gugu.getContext(): Context`: Where the page is, who works it, and what it may do.
-- `gugu.onContextChanged(handler: (context: Context) => void): Off`: Theme, language, size, visibility or place changed.
+- `gugu.onContextChanged(handler: (context: Context) => void): Off` (not in a program): Theme, language, size, visibility or place changed.
 <!-- /table -->
 <!-- table: fields ExtensionHostContext -->
 - `apiVersion: number`: The API this gugu speaks.
