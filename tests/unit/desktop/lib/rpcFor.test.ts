@@ -41,6 +41,9 @@ it('answering a card in a session of this computer, by its device id, is answere
   expect(calls).toEqual([{ via: 'ipc', channel: 'sessionTimeline.sessionRespond' }])
 })
 
-it('both timeline clients answer through the one device-addressed call', () => {
-  expect(sessionTimelineClient(true).respondToSettlement).toBe(sessionTimelineClient(false).respondToSettlement)
+it('both timeline clients answer through the one device-addressed call: this computer over IPC, another over its link', async () => {
+  await sessionTimelineClient(true).respondToSettlement('this-computer', input)
+  await sessionTimelineClient(false).respondToSettlement('this-computer', input)
+  await sessionTimelineClient(true).respondToSettlement('other-machine', input)
+  expect(calls.map(call => call.via)).toEqual(['ipc', 'ipc', 'link:other-machine'])
 })
