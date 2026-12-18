@@ -1,6 +1,6 @@
 import { Input as InputPrimitive } from '@base-ui/react/input'
 import { Search, X } from '@/lib/icons'
-import { useRef, type Ref } from 'react'
+import { useCallback, useRef, type Ref } from 'react'
 import { cn } from '@/lib/cn'
 import { Button } from './Button'
 import { controlTransition } from './variants'
@@ -35,11 +35,11 @@ export function SearchField({
 }: SearchFieldProps) {
   const hasClearAction = onClear && typeof value === 'string' && value.length > 0
   const input = useRef<HTMLInputElement | null>(null)
-  const setInput = (node: HTMLInputElement | null) => {
+  const setInput = useCallback((node: HTMLInputElement | null) => {
     input.current = node
     if (typeof ref === 'function') ref(node)
     else if (ref) ref.current = node
-  }
+  }, [ref])
   // Clearing keeps typing in the box: the press never takes focus (a phone keeps its keyboard up), and a box that was
   // not focused is focused once it is empty.
   const clear = () => {
