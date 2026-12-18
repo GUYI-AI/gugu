@@ -256,19 +256,18 @@
 .gg-image-viewer__chrome[data-mobile] .gg-image-viewer__gallery button[aria-current] { outline: 2px solid var(--color-white); }
 
 
-@media (hover: hover) {
-  .gg-image-viewer__edge {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    opacity: 0;
-  }
-  .gg-image-viewer__edge:hover, .gg-image-viewer__edge:focus-visible:not([data-pointer-focus]) { opacity: 1; }
-  .gg-image-viewer__edge[data-side='prev'] { left: 12px; }
-  .gg-image-viewer__edge[data-side='next'] { right: 12px; }
-  .pswp[data-gallery] .gg-image-viewer__edge[data-side='next'] { right: calc(var(--gg-image-viewer-gallery-width) + 12px); }
+/* The paging arrows are always shown when there is more than one image (owner 12-18: hidden until hovered, they read as
+   missing). They sit over the picture, so they keep the control backdrop at rest; at either end the arrow is disabled. */
+.gg-image-viewer__edge {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
 }
-@media (hover: none) { .gg-image-viewer__edge { display: none; } }
+.pswp.gg-image-viewer .gg-image-viewer__chrome .gg-image-viewer__edge:not(:disabled) { background: var(--gg-viewer-control-bg); }
+.pswp.gg-image-viewer .gg-image-viewer__chrome .gg-image-viewer__edge:not(:disabled):hover { background: var(--gg-viewer-control-bg-hover); }
+.gg-image-viewer__edge[data-side='prev'] { left: 12px; }
+.gg-image-viewer__edge[data-side='next'] { right: 12px; }
+.pswp[data-gallery] .gg-image-viewer__edge[data-side='next'] { right: calc(var(--gg-image-viewer-gallery-width) + 12px); }
 .gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__gallery {
   inset: var(--gg-image-viewer-bar-height) 0 0 auto;
   width: var(--gg-image-viewer-gallery-width);
