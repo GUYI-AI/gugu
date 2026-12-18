@@ -98,6 +98,7 @@ none of them. A topic's `chat` is its group.
 - `machine: string`: Its name.
 - `online: boolean`: Whether that machine is.
 - `thisMachine?: boolean`: Elsewhere, files are only read.
+- `liveChanges?: boolean`: False: its changes are not heard until that machine's gugu is updated.
 <!-- /table -->
 
 `workspace`:
