@@ -1,7 +1,7 @@
 import { useRef, useState, type ComponentProps } from 'react';
 import { menuShowsSearch } from '@gugu/session-ui/react/primitives';
 import { observer } from 'mobx-react-lite';
-import { ChevronDown, Folder, Monitor, Plus } from '@/lib/icons';
+import { Folder, Monitor, Plus } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, MenuSubmenu, pinnedMenuFooterClassName, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { rpc } from '@renderer/lib/ipc';
@@ -12,7 +12,7 @@ import { hostAcceptsWork } from '@shared/remote-hosts';
 import { machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sameFolder } from './agent-folder-default';
-import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
+import { AgentPlaceTriggerContent, agentPlaceTriggerClassName } from './agent-place';
 import { basenameFromAnyPath } from '@shared/path-name';
 
 /**
@@ -27,8 +27,6 @@ export type ComposerFolder = ComposerFolderPlace & { projectId: string; workspac
 
 const folderName = (path: string) => basenameFromAnyPath(path) || path;
 
-const pickerTrigger = cn(sessionComposerTrayTriggerClassName,
-  'hover:bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)] active:bg-transparent data-popup-open:bg-transparent');
 
 /** The computers this account can create an agent on: this one first, then the pickable machines. */
 export function composerDeviceIds(localDeviceId: string | null, locale: string): (string | null)[] {
@@ -94,7 +92,7 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, unavail
   );
 });
 
-export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastUsedLabel, available, onPick, onBrowse, onAddMachine, canBrowse, disabled, open, onOpenChange, needsFolder, finalFocus }: {
+export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastUsedLabel, available, onPick, onBrowse, onAddMachine, canBrowse, disabled, open, onOpenChange, needsFolder, unread, finalFocus }: {
   /** The folders offered, on any of my computers. */
   folders: readonly ComposerFolderPlace[];
   choice: ComposerFolderPlace | null | undefined;
@@ -114,6 +112,8 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
   disabled?: boolean;
   /** Content is ready but still needs a folder; the caller excludes pending and open states. */
   needsFolder?: boolean;
+  /** The place is not read yet (or its default folder is still opening): the trigger holds the unknown slot. */
+  unread?: boolean;
   finalFocus?: ComponentProps<typeof DropdownMenu.Content>['finalFocus'];
   /** Opened by the caller too (a send with no folder asks here); omitted, the menu keeps its own open state. */
   open?: boolean;
@@ -129,16 +129,14 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
   return (
     <DropdownMenu.Root open={open} onOpenChange={(next) => { if (!next) setSearch(''); onOpenChange?.(next); }}>
       <DropdownMenu.Trigger
-        className={cn(pickerTrigger, choice && 'text-(--em-foreground)', needsFolder && 'bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)]')}
+        className={cn(agentPlaceTriggerClassName, choice && 'text-(--em-foreground)', needsFolder && 'bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)]')}
         data-testid="group-agent-folder-trigger"
         aria-label={translate('groupAgent.chooseFolder')}
         title={choice?.path}
         disabled={disabled}
       >
-        <Folder className="size-3 shrink-0" aria-hidden />
-        <span className="truncate">{choice ? `${labelOf(choice.deviceId)} · ${folderName(choice.path)}`
-          : machine ? `${labelOf(machine)} · ${translate('groupAgent.chooseFolder')}` : translate('groupAgent.chooseFolder')}</span>
-        <ChevronDown className="size-3 shrink-0" aria-hidden />
+        <AgentPlaceTriggerContent label={unread ? null : choice ? `${labelOf(choice.deviceId)} · ${folderName(choice.path)}`
+          : machine ? `${labelOf(machine)} · ${translate('groupAgent.chooseFolder')}` : translate('groupAgent.chooseFolder')} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Content side="top" align="start" className={cn(searchableMenuClassName, 'flex flex-col overflow-clip')} finalFocus={finalFocus}>
         {menuShowsSearch(folders.length) && <MenuSearch

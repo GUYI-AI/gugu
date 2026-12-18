@@ -35,8 +35,8 @@ vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', ()
   useMachineLabel: () => ({ label: () => 'This phone', isHome: () => false }),
 }))
 // 新建页从设备目录里挑机器(DESIGN 4a):每一格把要测的那台放进目录。
-const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[], error: null as string | null, refresh: vi.fn(async () => undefined) }))
-vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [], error: store.error, refresh: store.refresh }) }))
+const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[], loading: false, error: null as string | null, refresh: vi.fn(async () => undefined) }))
+vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [], loading: store.loading, error: store.error, refresh: store.refresh }) }))
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
 }))
@@ -81,6 +81,7 @@ let removeOwnedAgentEntry: () => void
 const scrollTo = Element.prototype.scrollTo
 beforeEach(async () => {
   store.error = null
+  store.loading = false
   store.refresh.mockClear()
   await freshReplicaAccount('create-gate-owner')
   removeOwnedAgentEntry = installOwnedAgentEntry({ owns: peer => peer === 'my-agent', open: () => false })
@@ -168,13 +169,32 @@ describe('phone first-send host readiness', () => {
     expect(rpc.create).not.toHaveBeenCalled()
   })
 
+  // A place still being read is not guessed (the desktop's rule): the trigger holds the unknown slot and no computer's
+  // options are read; once read it names the default folder's computer and folder, and only that computer is asked.
+  it('while the place is unread, the trigger holds the unknown slot and no computer stands in for it', async () => {
+    prepareCodex(true)
+    store.loading = true
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    const trigger = () => form().querySelector<HTMLElement>('[data-testid="phone-task-target-place"]')!
+    await until('the trigger', () => !!trigger())
+    expect(trigger().querySelector('[data-unknown]')).not.toBeNull()
+    expect(input()).not.toBeNull()
+    expect(rpc.options).not.toHaveBeenCalled()
+    store.loading = false
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await until('the place', () => trigger().textContent === 'This phone · build')
+    expect(trigger().querySelector('[data-unknown]')).toBeNull()
+    await until('options read', () => rpc.options.mock.calls.length > 0)
+    expect(rpc.options.mock.calls.map(([id]) => id)).toEqual(rpc.options.mock.calls.map(() => remote.device_id))
+  })
+
   // owner 12-06: an offline computer is never the default. Its folder is listed but cannot be picked; with no computer that
-  // can take work, the composer's place says so.
+  // can take work, the page says so above the input, which stays (no other computer stands in for the place).
   it('a folder only on an offline computer: not chosen, dimmed in the menu, and the page says no computer is available', async () => {
     prepareCodex(true)
     await harness.render(pageOn({ ...remote, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
     await until('the notice', () => document.querySelector('[data-testid="phone-task-folder-missing"]')?.textContent?.includes('没有在线电脑') === true)
-    expect(document.querySelector('[data-testid="prompt-editor"]')).toBeNull()
+    expect(document.querySelector('[data-testid="prompt-editor"]')).not.toBeNull()
     await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
     await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder"]'))
     expect(document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder"]')!.disabled).toBe(true)
