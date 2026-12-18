@@ -17,9 +17,10 @@ import { migrateLegacyLayout } from './workspace-migration'
  * - Stored as one view-state entry per node (`workspace:<account>/<node>`): changing one chat rewrites that chat's node,
  *   not the document. Every node is handed over before the first frame, with the rest of the view state.
  * - Never evicted by size or count: layout is not a cache. A node goes when what it describes goes (`forgetWorkspace`: a
- *   chat left or deleted, a session archived or deleted, a project removed). A node over NODE_WARN_BYTES is said once and
- *   kept.
- * - Carried with the account: moving or splitting account data copies the `workspace:` rows whole (copy-account-database).
+ *   chat left or deleted, a session deleted for good, a project removed). An archived session keeps its node: it can be
+ *   restored. A node over NODE_WARN_BYTES is said once and kept.
+ * - Carried with the account: splitting or merging account data takes the account's own `workspace:<account>/` rows,
+ *   a session's node with the session (copy-account-database).
  * - Drafts, recent lists, hidden rows and the like are history, not layout: they stay capped in the view-state table.
  */
 export type WorkspaceNode = 'shell' | 'placement' | 'ui' | 'modules' | ['chats' | 'sessions' | 'projects', string]
@@ -43,8 +44,8 @@ export function readWorkspace<T>(node: WorkspaceNode, field: string, account: st
 
 /** Set one field of a node (undefined takes it out; a node left with no field goes). */
 export function writeWorkspace<T>(node: WorkspaceNode, field: string, value: T | undefined, account: string | null = accountNow()): void {
-  if (gone.has(nodeName(node))) return
   const key = keyOf(node, account)
+  if (gone.has(key)) return
   const persist = account !== null
   const before = (viewStateCache.read(key, persist) as Fields | undefined) ?? {}
   if (Object.is(before[field], value)) return
@@ -87,28 +88,22 @@ export function keepInWorkspace(node: WorkspaceNode, field: string, get: () => u
   return reaction(get, (value) => writeWorkspace(node, field, value), { equals: comparer.structural, fireImmediately: false })
 }
 
-// Nodes whose chat, session or project is gone: they take no writes (a view unmounting after the forget would otherwise
-// save once more on its way out) until it is shown again (`workspaceNodeBack`).
+// Nodes whose chat, session or project is gone, by account (their keys): they take no writes (a view unmounting after the
+// forget would otherwise save once more on its way out) until it is shown again (`workspaceNodeBack`). Emptied when
+// another account signs in.
 const gone = new Set<string>()
 
 /** What a node describes is gone (a chat left or deleted, a session deleted, a project removed): its layout goes. */
 export function forgetWorkspace(node: Exclude<WorkspaceNode, string>): void {
   const account = accountNow()
-  gone.add(nodeName(node))
-  viewStateCache.write(keyOf(node, account), undefined, account !== null)
+  const key = keyOf(node, account)
+  gone.add(key)
+  viewStateCache.write(key, undefined, account !== null)
 }
 
 /** A forgotten chat, session or project is shown again (joined again, say): its node takes writes again. */
 export function workspaceNodeBack(node: Exclude<WorkspaceNode, string>): void {
-  gone.delete(nodeName(node))
-}
-
-/** Every chat, session or project that has a node in this account's document. */
-export function workspaceIds(kind: 'chats' | 'sessions' | 'projects'): string[] {
-  const account = accountNow()
-  if (account === null) return []
-  const prefix = `${workspacePrefix(account)}${kind}/`
-  return viewStateCache.keys(prefix).map((key) => key.slice(prefix.length))
+  gone.delete(keyOf(node, accountNow()))
 }
 
 // The layout stored before the workspace (the snapshot keys, the view-state table's layout panels, the interface
@@ -130,6 +125,7 @@ observeRendererSession(() => {
   const next = accountNow()
   if (next === documentAccount) return
   documentAccount = next
+  gone.clear()
   takeLegacy(next)
   viewStateCache.changes.set(viewStateCache.changes.get() + 1)
 })

@@ -19,6 +19,9 @@ import { resolveAssistantSessionWorkspace } from './session-directory-workspace'
 import { sessionHere } from '../../apps/app-show-session';
 import { viewStateService } from '../../view-state/view-state-service';
 
+// Where the workspace keeps navigation: the account's shell node.
+const SHELL = 'workspace:acc/shell';
+
 const TASKS = '00000000-0000-4000-8000-000000000001';
 describe('assistant project registration removal', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
@@ -58,23 +61,23 @@ describe('assistant project registration removal', () => {
   // reads as a change (the project is kept for a later try) and is never written over the rewritten rows afterwards.
   it('a view-state save during the cleanup counts as a concurrent change and is kept as saved', async () => {
     origin('automatic');
-    const saved = { currentViewId: 'session', viewParams: { session: { projectId: 'old', sessionId: 'assistant' } } };
-    state.task.mockImplementationOnce(async () => { await viewStateService.save('navigation', saved); return { id: TASKS, type: 'local', path: join(state.home, 'task-home') }; });
+    const saved = { navigation: { currentViewId: 'session', viewParams: { session: { projectId: 'old', sessionId: 'assistant' } } } };
+    state.task.mockImplementationOnce(async () => { await viewStateService.save(SHELL, saved); return { id: TASKS, type: 'local', path: join(state.home, 'task-home') }; });
     const result = await migrateAssistantProject(candidate());
     expect(result).toMatchObject({ status: 'retained', reason: 'concurrent-change' });
     expect(readProjects().map(row => row.id).sort()).toEqual(['old', TASKS].sort());
-    expect(JSON.parse((fixture.sqlite.prepare("SELECT value FROM kv WHERE key = 'view-state:navigation'").get() as { value: string }).value)).toEqual(saved);
+    expect(JSON.parse((fixture.sqlite.prepare('SELECT value FROM kv WHERE key = ?').get(`view-state:${SHELL}`) as { value: string }).value)).toEqual(saved);
   });
 
   it('removes a proven automatic registration only after backing it up; keeps history, parents, files, buffers and workspace IDs', async () => {
-    await viewStateService.save('navigation', { currentViewId: 'session', viewParams: { session: { projectId: 'old', sessionId: 'assistant' } } });
+    await viewStateService.save(SHELL, { navigation: { currentViewId: 'session', viewParams: { session: { projectId: 'old', sessionId: 'assistant' } } } });
     origin('automatic');
     const result = await migrateAssistantProject(candidate());
     expect(result.status).toBe('removed'); expect(result.taskProjectId).toBe(TASKS);
     expect(readProjects().map(row => row.id)).toEqual([TASKS]);
     // Notifications and OS session links resolve this canonical row, not a stale project hint.
     expect(await sessionHere('assistant')).toBe(TASKS);
-    expect(await viewStateService.get('navigation')).toEqual({ currentViewId: 'session', viewParams: { session: { projectId: TASKS, sessionId: 'assistant' } } });
+    expect(await viewStateService.get(SHELL)).toEqual({ navigation: { currentViewId: 'session', viewParams: { session: { projectId: TASKS, sessionId: 'assistant' } } } });
     expect(fixture.sqlite.prepare('SELECT id,project_id,workspace_id,provider_session_id,parent_session_id,archived_at FROM sessions ORDER BY id').all()).toEqual([
       { id: 'assistant', project_id: TASKS, workspace_id: 'cwd', provider_session_id: 'native-history', parent_session_id: null, archived_at: null },
       { id: 'child', project_id: TASKS, workspace_id: 'cwd', provider_session_id: null, parent_session_id: 'assistant', archived_at: null },

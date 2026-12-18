@@ -32,7 +32,7 @@ vi.mock('@/components/settings/ModelSection', () => ({ ModelSection: () => null 
 const state = vi.hoisted(() => ({ imports: [] as (string | null)[], diffs: [] as (string | null)[], imported: new Set<string>() }))
 vi.mock('@gugu/core/cloud/config', async original => ({ ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'fixture' }))
 vi.mock('@/platform', async original => { const actual = await original<typeof import('@/platform')>(); return { ...actual, platform: { ...actual.platform, kind: 'electron', capabilities: { ...actual.platform.capabilities, sessionHost: true } } } })
-vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => { const hosts = observable.map<string, { device: RemoteHostDevice }>(); return { remoteHostsStore: {
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => { const hosts = observable.map<string, { device: RemoteHostDevice }>(); return { remoteHostsStore: { hasReadDevices: true,
   hosts, start: vi.fn(), canAddMachine: false, device: (id: string) => hosts.get(id)?.device,
   connectionState: (id: string) => hosts.get(id)?.device.isOnline ? 'connected' : 'offline', cloudScope: () => null, wakeCloudComputer: vi.fn(),
 } } })

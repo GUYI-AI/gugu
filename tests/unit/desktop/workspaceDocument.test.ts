@@ -111,3 +111,43 @@ it('a full page storage is said with what fills it, and nothing is evicted to ma
   expect(readWorkspace(['chats', 'kept'], 'tabs')).toEqual({ groups: [] })
   expect(storedKeys()).toContain('workspace:acc/chats/kept')
 })
+
+it('the windows standing apart follow the account: another account signing in closes the last one\'s, unwritten, and opens its own', async () => {
+  const mine = { kind: 'session', projectId: 'p1', sessionId: 's1' }
+  const theirs = { kind: 'chat', chatId: 'c9' }
+  await start({ 'workspace:acc/shell': { windows: [mine] }, 'workspace:other/shell': { windows: [theirs] } })
+  const { ensureScreenLayoutSync } = await import('../../../apps/desktop/src/session/renderer/app/screen-layout-actions')
+  const { auxWindows } = await import('../../../apps/desktop/src/session/renderer/app/aux-windows')
+  const { readWorkspace } = await import('../../../apps/desktop/src/lib/workspace/workspace')
+  const open = () => [...auxWindows.windows.values()].map(({ content }) => content)
+  ensureScreenLayoutSync()
+  expect(open()).toEqual([mine])
+  const { publishRendererSession } = await import('../../../apps/desktop/src/lib/sessionPublication')
+  publishRendererSession('SIGNED_IN', { user: { id: 'other' } } as never)
+  expect(open()).toEqual([theirs])
+  await new Promise((resolve) => setTimeout(resolve, 1100))
+  expect(readWorkspace('shell', 'windows', 'other'), 'the new account keeps its own windows').toEqual([theirs])
+  expect(readWorkspace('shell', 'windows', 'acc'), 'the last account\'s windows are not written away').toEqual([mine])
+})
+
+it('moving the old layout a second time changes nothing: what moved stays, nothing is moved twice', async () => {
+  await start({ 'chat:c1:tabs': { groups: [] }, 'view:acc//screen': { snapshot: { blocks: {} } }, 'view:acc/c1/ui:odd': { value: 1 } })
+  const once = storedKeys().map((key) => [key, localStorage.getItem(`gugu.view-state:${key}`)])
+  vi.resetModules()
+  const { readWorkspace } = await import('../../../apps/desktop/src/lib/workspace/workspace')
+  expect(storedKeys().map((key) => [key, localStorage.getItem(`gugu.view-state:${key}`)])).toEqual(once)
+  expect(readWorkspace(['chats', 'c1'], 'tabs')).toEqual({ groups: [] })
+})
+
+it('an old entry that cannot move is said again at the next start, with its key and reason', async () => {
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const stuck = () => said.mock.calls.filter(([message, fields]) => String(message).includes('could not move into the workspace')
+    && (fields as { key?: string } | undefined)?.key === 'view:acc/c1/ui:odd')
+  await start({ 'view:acc/c1/ui:odd': { value: 1 } })
+  expect(stuck()).toHaveLength(1)
+  vi.resetModules()
+  await import('../../../apps/desktop/src/lib/workspace/workspace')
+  expect(stuck()).toHaveLength(2)
+  expect(storedKeys()).toEqual(['view:acc/c1/ui:odd'])
+  said.mockRestore()
+})

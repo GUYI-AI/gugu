@@ -5,7 +5,8 @@
 //
 // 记在工作区里(`modules`,每个模块一格,lib/workspace):重开还停在那台机器上 —— 人选的那台,下次多半还要看它(owner 12-05
 // 「新建配置没有上次使用的记忆,经常选错」)。工作区是这台电脑上这个账号的,另一台电脑各看各的。选着的那台离线:照旧列着、
-// 页上是它的只读缓存;不在名下了(被移除 / 换了账号)就回落本机,❌ 停在一台不存在的机器上。
+// 页上是它的只读缓存;不在名下了(被移除 / 换了账号)就回落本机,❌ 停在一台不存在的机器上。机器列表还没读到时不知道它在不在:
+// 那段时间这一格是「未知」,❌ 先回落本机(重启后第一眼、第一下就落在本机上),模块也不做事。
 import { makeAutoObservable } from 'mobx';
 import { readWorkspace, writeWorkspace } from '@/lib/workspace/workspace';
 import { localMachineChoice, machineChoiceFromHost, type MachineChoice } from './machine-choice';
@@ -22,6 +23,9 @@ export type ScopedRemoteDevice = {
 
 /** 「本机」那一行的 id(本机不在 remoteHostsStore 里)。 */
 export const LOCAL_DEVICE_SCOPE = 'local';
+
+/** The machine list as a scope reads it: whether it has been read yet, and which machines are on it. */
+export type MachineRoster = { read: boolean; has: (deviceId: string) => boolean };
 
 export class DeviceScopeStore {
   /** 用户选的那一台(可能此刻不在名下 —— 桥还没装好、或已被移除;读 `effective` 才是在用的那台)。 */
@@ -54,10 +58,13 @@ export class DeviceScopeStore {
     this.cachedViews = Math.max(0, this.cachedViews - 1);
   }
 
-  /** 在用的那台:选的是本机,或选的那台还在名下;否则本机。❌ 不改写 `selected`(桥晚装好时它会回来)。 */
-  effective(isKnown: (deviceId: string) => boolean): string {
-    if (this.selected === LOCAL_DEVICE_SCOPE) return LOCAL_DEVICE_SCOPE;
-    return isKnown(this.selected) ? this.selected : LOCAL_DEVICE_SCOPE;
+  /**
+   * 在用的那台:选的是本机,或选的那台在名下;列表读过了它不在,本机;列表还没读到,null(还不知道,❌ 当成本机)。
+   * ❌ 不改写 `selected`(桥晚装好时它会回来)。
+   */
+  effective(roster: MachineRoster): string | null {
+    if (this.selected === LOCAL_DEVICE_SCOPE || roster.has(this.selected)) return this.selected;
+    return roster.read ? LOCAL_DEVICE_SCOPE : null;
   }
 }
 /** 已安排:进来只列本机的,别的机器在页上的选择器里切过去;没选中的机器不去读、也不报它离线。 */

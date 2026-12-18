@@ -26,12 +26,19 @@ function keepKey(key: string, value: string, account: string | undefined, keep: 
   }
   // Machine-wide keys go with a fresh copy; a merge keeps the ones the account already has.
   if (key === 'native-personal-publication-order' || key.startsWith('fork-capture-tombstone:')) return !merging;
-  // A session's layout goes with the session, to its own account: a workspace node `workspace:<account>/sessions/<id>`, and
-  // the rows stored before the workspace (`session:<id>`, `session:<id>:tabs`, moved in by the renderer at its next start).
-  const [, sessionNode] = /^view-state:workspace:[^/]+\/sessions\/([^/]+)$/.exec(key) ?? [];
-  if (sessionNode) return keep.has(sessionNode);
-  // The rest of the workspace and of the view state was the one this device showed: each account takes a copy; a merge
-  // keeps what the account already has.
+  // The workspace is keyed by its account (`workspace:<account>/<node>`): the account takes its own rows only — another
+  // account's would sit under a key it never reads. A session's node goes with the session; a merge keeps the account's
+  // own other nodes.
+  const workspace = /^view-state:workspace:([^/]+)\/(.*)$/.exec(key);
+  if (workspace) {
+    const [, owner, node] = workspace;
+    if (owner !== account) return false;
+    const [, sessionNode] = /^sessions\/([^/]+)$/.exec(node) ?? [];
+    return sessionNode ? keep.has(sessionNode) : !merging;
+  }
+  // The rest of the view state, stored before the workspace, was the one this device showed: each account takes a copy (a
+  // session's rows, `session:<id>`, `session:<id>:tabs`, go with the session); the renderer moves it into the account's
+  // workspace at its next start. A merge keeps what the account already has.
   if (key.startsWith('view-state:') && !key.startsWith('view-state:session:')) return !merging;
   const [, id] = /^(?:session[^:]*|native-prompt[^:]*|native-conversation-(?:inbox|activity|read)|view-state:session):([^:]+)/.exec(key) ?? [];
   return keep.has(id);

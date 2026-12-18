@@ -78,20 +78,39 @@ function loadScreenLayout(): void {
  * The blocks standing in their own window (a session, an App, a chat) are in the workspace too (`shell.windows`): after a
  * restart those windows open again. A window that goes is written a moment later, so the quit — which closes every window, the
  * main one last or not — never writes the list empty: the write is still waiting when the page goes.
+ * Another account signing in swaps them like the screen: the last account's windows close unwritten and the new account's open.
  */
 const blockWindows = (): WindowableContent[] => [...auxWindows.windows.values()].flatMap(({ content }) => (isBlockWindow(content) ? [content] : []));
 function keepBlockWindows(): void {
-  for (const content of readWorkspace<WindowableContent[]>('shell', 'windows') ?? []) {
-    if (!auxWindows.windowOf(content) && !blockOf(content)) auxWindows.add(content);
-  }
+  const open = () => {
+    for (const content of readWorkspace<WindowableContent[]>('shell', 'windows') ?? []) {
+      if (!auxWindows.windowOf(content) && !blockOf(content)) auxWindows.add(content);
+    }
+  };
+  open();
   let shrink: ReturnType<typeof setTimeout> | null = null;
+  let swapping = false;
   const write = (windows: WindowableContent[]) => writeWorkspace('shell', 'windows', windows.length ? windows : undefined);
   reaction(blockWindows, (windows, before) => {
+    if (swapping) return;
     if (shrink) clearTimeout(shrink);
     shrink = null;
     if (windows.length >= before.length) write(windows);
     else shrink = setTimeout(() => { shrink = null; write(blockWindows()); }, 1000);
   }, { equals: comparer.structural });
+  onViewStateAccount(() => {
+    if (shrink) clearTimeout(shrink);
+    shrink = null;
+    swapping = true;
+    try {
+      runInAction(() => {
+        for (const window of [...auxWindows.windows.values()]) if (isBlockWindow(window.content)) auxWindows.remove(window.id);
+        open();
+      });
+    } finally {
+      swapping = false;
+    }
+  });
 }
 
 /**
@@ -195,9 +214,10 @@ export function ensureScreenLayoutSync(): void {
   if (syncing) return;
   syncing = true;
   loadScreenLayout();
-  keepBlockWindows();
   // Another account signed in (or the first one of a start that knew none): its own screen, or an empty one.
   onViewStateAccount(() => screenLayout.replaceWith(savedScreenToDraw()));
+  // After the screen: a window whose block the new screen already shows is not opened again.
+  keepBlockWindows();
   // Each change is written at once: main holds it and writes the disk behind, so a quit right after keeps it.
   reaction(() => screenLayout.snapshot, writeSavedScreen, { equals: comparer.structural });
   pruneGoneApps();

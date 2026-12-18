@@ -118,21 +118,24 @@ it('exports each legacy history before 0055 even after a signed-out boot and an 
   old.close();
 });
 
-it('gives each split account a copy of the workspace layout, and a session\'s layout only to its own account', async () => {
+it('gives each split account its own workspace rows and a copy of the older view state, a session\'s layout only to its own account', async () => {
   legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
   const db = new Database(join(state.root, 'gugu4.db'));
   const insert = db.prepare("INSERT INTO kv (key, value) VALUES (?, '{}')");
   for (const key of ['sidebar', 'navigation', 'chat:c1:tabs', 'view:A//screen', 'session:a:tabs', 'session:b:tabs',
-    'workspace:A/shell', 'workspace:A/chats/c1', 'workspace:A/sessions/a', 'workspace:A/sessions/b']) insert.run('view-state:' + key);
+    'workspace:A/shell', 'workspace:A/chats/c1', 'workspace:A/sessions/a', 'workspace:A/sessions/b', 'workspace:B/shell']) insert.run('view-state:' + key);
   db.close();
   await open('A');
   const layout = (account: string) => {
     const copy = new Database(join(state.root, 'accounts', account, 'gugu4.db'), { readonly: true });
     try { return copy.prepare("SELECT key FROM kv WHERE key LIKE 'view-state:%' ORDER BY key").pluck().all(); } finally { copy.close(); }
   };
-  const shared = ['chat:c1:tabs', 'navigation', 'sidebar', 'view:A//screen', 'workspace:A/shell', 'workspace:A/chats/c1'];
-  expect(layout('A')).toEqual([...shared, 'session:a:tabs', 'workspace:A/sessions/a'].map(key => 'view-state:' + key).sort());
-  expect(layout('B')).toEqual([...shared, 'session:b:tabs', 'workspace:A/sessions/b'].map(key => 'view-state:' + key).sort());
+  // Stored before the workspace: each account takes a copy, moved into its own workspace by the renderer.
+  const older = ['chat:c1:tabs', 'navigation', 'sidebar', 'view:A//screen'];
+  expect(layout('A')).toEqual([...older, 'session:a:tabs', 'workspace:A/shell', 'workspace:A/chats/c1', 'workspace:A/sessions/a']
+    .map(key => 'view-state:' + key).sort());
+  // B never reads A's keys: none of them come along, not even the node of B's own session written under A.
+  expect(layout('B')).toEqual([...older, 'session:b:tabs', 'workspace:B/shell'].map(key => 'view-state:' + key).sort());
 });
 
 it('keeps unbound sessions on a single-account machine', async () => {

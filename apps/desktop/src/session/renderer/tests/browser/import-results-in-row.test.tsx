@@ -18,7 +18,7 @@ import '@renderer/index.css'
 const state = vi.hoisted(() => ({ jobs: [] as unknown[], signIn: 'unauthenticated', stored: [] as unknown[], historyFails: false, historyCount: 1, openHistory: vi.fn(async () => {}), cancel: vi.fn() }))
 vi.mock('@gugu/core/cloud/config', async load => ({ ...await load<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'fixture' }))
 vi.mock('@/platform', async load => { const actual = await load<typeof import('@/platform')>(); return { ...actual, platform: { ...actual.platform, kind: 'electron', capabilities: { ...actual.platform.capabilities, sessionHost: true } } } })
-vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { hosts: new Map(), start: vi.fn(), canAddMachine: false, device: () => undefined, connectionState: () => 'offline', cloudScope: () => null } }))
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { hasReadDevices: true, hosts: new Map(), start: vi.fn(), canAddMachine: false, device: () => undefined, connectionState: () => 'offline', cloudScope: () => null } }))
 vi.mock('@renderer/lib/stores/live/agent-config-list', async () => {
   const { replica } = await import('@/lib/replica')
   return { agentConfigList: replica({ name: 'agentConfigList', scope: 'account', read: async () => ({ claude: { auth: { status: { kind: state.signIn }, login: null } } }) as never }) }
