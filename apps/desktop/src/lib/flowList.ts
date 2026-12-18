@@ -166,7 +166,8 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, header 
       capture(scroller)
       headerRef.current = headed
       // A reader at the very start of the list is shown the header coming in above them: it is the list's first item.
-      if (headed && !previousHead.header && scroller.scrollTop <= 0) anchorRef.current = null
+      // Only when the header alone came in: with a page of older rows in the same commit, the rows read are held as ever.
+      if (headed && !previousHead.header && previousHead.headKey === headKey && previousHead.dataHead === dataHead && scroller.scrollTop <= 0) anchorRef.current = null
       // 旧首行接上历史后会丢掉日期头;近顶时让新头和它在同次提交出现,避免负向补偿先被0夹住。
       if (previousHead.dataHead !== dataHead && start > 0 && scroller.scrollTop < scroller.clientHeight) {
         setSlice(s => ({ ...s, fromId: rowIds[Math.max(0, start - GROW_ROWS)] }))
