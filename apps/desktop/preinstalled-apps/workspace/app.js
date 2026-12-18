@@ -689,6 +689,9 @@ function copyOf(ctx = state.ctx) {
   const picked = folders.length === 1 ? folders[0] : folders.find((folder) => folder.workspace === state.pickedFolder)
   return picked ? { id: picked.workspace, root: picked.path, machine: picked.machine, thisMachine: picked.thisMachine === true, ...(picked.thisMachine ? {} : { deviceLabel: picked.machine }) } : null
 }
+// A working copy is heard, its top and each folder entered alike: a session's wherever it is (its window hears it), a
+// project folder only on this computer — one on another machine has no change feed here and is read when entered.
+const hasChangeFeed = (copy) => !!copy && copy.thisMachine !== false
 const choosesFolder = (ctx = state.ctx) => !ctx?.workspace && chatFolders(ctx).length > 1
 const rootsOf = (ctx) => [ctx?.chat ? 'chat' : null, (ctx?.workspace || chatFolders(ctx).length) && (ctx.capabilities ?? []).some((c) => c.startsWith('files:')) ? 'workspace' : null].filter(Boolean)
 const rootChoiceKey = (ctx) => `root.${ctx?.chat?.id ?? ctx?.workspace?.id ?? ''}`
@@ -750,12 +753,12 @@ function markdownSupport(cm) {
 // ─── context ────────────────────────────────────────────────────────────────
 
 // Adds, deletes and renames in this chat's workspace (§2.4: fed from workspace_changed), and in the working copy's folders
-// listed here (the file panel's own pushes) — every call names its place. A folder on another machine is read when entered.
+// listed here (the file panel's own pushes) — every call names its place.
 function watchHere(ctx, roots) {
   state.unwatch?.()
   const copy = copyOf(ctx)
   const watching = canRead() && !ctx.file
-    ? [ctx.chat && gugu.files.onChanged({ chat: ctx.chat.id }, heardIn('chat')), copy && copy.thisMachine !== false && roots.includes('workspace') && gugu.files.onChanged({ workspace: copy.id }, heardIn('workspace'))].filter(Boolean)
+    ? [ctx.chat && gugu.files.onChanged({ chat: ctx.chat.id }, heardIn('chat')), hasChangeFeed(copy) && roots.includes('workspace') && gugu.files.onChanged({ workspace: copy.id }, heardIn('workspace'))].filter(Boolean)
     : []
   state.unwatch = watching.length ? () => watching.forEach((stop) => stop()) : null
 }
@@ -1091,7 +1094,7 @@ async function listFolder(folder, again = false) {
   const parent = folder || null
   state.listed.add(folder)
   // Where a tree is watched one folder at a time, a folder is heard once it is named.
-  if (folder && !outsideFolder(folder) && !state.folderWatches.has(folder)) state.folderWatches.set(folder, gugu.files.onChanged({ workspace, folder }, heardIn('workspace')))
+  if (folder && !outsideFolder(folder) && hasChangeFeed(copy) && !state.folderWatches.has(folder)) state.folderWatches.set(folder, gugu.files.onChanged({ workspace, folder }, heardIn('workspace')))
   // Another folder's answer says nothing of an error about the one on screen.
   if (folder === (state.folder ?? '')) state.listError = null
   state.entries = [...state.entries.filter((entry) => (entry.parentId ?? null) !== parent), ...listed]

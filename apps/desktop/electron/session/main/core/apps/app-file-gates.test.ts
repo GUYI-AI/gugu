@@ -404,6 +404,10 @@ describe('a group folder on another machine', () => {
     const stop = await watchAppFile(page(), { workspace: place.workspace, id: 'x.txt' }, () => undefined);
     expect(stop()).toBeUndefined();
   });
+  it('its folders have no change feed here: a page that asks is told the folder is on another computer', async () => {
+    f.capabilities.add('files:read').add('files:read:all-machines');
+    await expect(watchAppFolder(page(), place, 'src', () => undefined)).rejects.toThrow('This folder is on another computer');
+  });
 });
 
 describe('watching', () => {
