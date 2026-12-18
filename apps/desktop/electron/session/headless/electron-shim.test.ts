@@ -74,6 +74,36 @@ describe('headless electron shim: nativeImage', () => {
   })
 })
 
+// The server boots on this shim and main's file reads ask `net.isOnline()` after a failed request: missing, every such
+// read failed with "electron.net.isOnline is not a function" in place of its own error.
+describe('headless electron shim: net', () => {
+  it('has every net member main uses', async () => {
+    const { net } = await import('./electron-shim')
+    const root = path.join(import.meta.dirname, '..', '..')
+    const used = new Set<string>()
+    for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+      if (!file.endsWith('.ts') || file.endsWith('.test.ts')) continue
+      const source = readFileSync(path.join(root, file), 'utf8')
+      if (!/import\s*\{[^}]*\bnet\b[^}]*\}\s*from\s*'electron'/.test(source)) continue
+      for (const match of source.matchAll(/\bnet\.([A-Za-z]+)/g)) used.add(match[1])
+    }
+    expect(used).toContain('isOnline')
+    expect([...used].filter((member) => typeof (net as Record<string, unknown>)[member] !== 'function')).toEqual([])
+  })
+
+  it('is online while an interface other than loopback or link-local has an address', async () => {
+    const os = await import('node:os')
+    const { net } = await import('./electron-shim')
+    const nic = (address: string, internal = false) => ({ address, internal, family: address.includes(':') ? 'IPv6' : 'IPv4' })
+    const interfaces = vi.spyOn(os.default, 'networkInterfaces')
+    interfaces.mockReturnValue({ lo: [nic('127.0.0.1', true), nic('::1', true)], eth0: [nic('169.254.3.4'), nic('fe80::1')] } as never)
+    expect(net.isOnline()).toBe(false)
+    interfaces.mockReturnValue({ lo: [nic('127.0.0.1', true)], eth0: [nic('192.168.1.20')] } as never)
+    expect(net.isOnline()).toBe(true)
+    interfaces.mockRestore()
+  })
+})
+
 // The server boots on this shim: every session hook main installs must exist on it (regressed in 7dec44fdf4, where the
 // preview protocol's claim on the default session's onBeforeRequest threw and the server exited at boot).
 describe('headless electron shim: session hooks main installs', () => {
