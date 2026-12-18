@@ -12,9 +12,11 @@
   --pswp-placeholder-bg: color-mix(in oklab, var(--color-white) 8%, transparent);
   --pswp-root-z-index: var(--z-overlay);
   --pswp-error-text-color: color-mix(in oklab, var(--color-white) 72%, transparent);
-  /* 手机全出血时钮与计数压在照片上,要垫压暗的底才看得见 */
-  --gg-viewer-control-bg: var(--bg-overlay-modal);
-  --gg-viewer-control-bg-hover: color-mix(in oklab, var(--bg-overlay-modal), var(--color-white) 16%);
+  /* 手机全出血时钮与计数压在照片上,要垫压暗的底才看得见;桌面压在图上的左右翻页钮也用这一套 */
+  --gg-viewer-photo-control-bg: var(--bg-overlay-modal);
+  --gg-viewer-photo-control-bg-hover: color-mix(in oklab, var(--bg-overlay-modal), var(--color-white) 16%);
+  --gg-viewer-control-bg: var(--gg-viewer-photo-control-bg);
+  --gg-viewer-control-bg-hover: var(--gg-viewer-photo-control-bg-hover);
   --gg-viewer-control-fg: var(--color-white);
 }
 
@@ -257,14 +259,19 @@
 
 
 /* The paging arrows are always shown when there is more than one image (owner 12-18: hidden until hovered, they read as
-   missing). They sit over the picture, so they keep the control backdrop at rest; at either end the arrow is disabled. */
+   missing). They sit on the picture, so in either theme they carry the on-photo backdrop; at either end the arrow is
+   disabled and dimmed. */
 .gg-image-viewer__edge {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
 }
-.pswp.gg-image-viewer .gg-image-viewer__chrome .gg-image-viewer__edge:not(:disabled) { background: var(--gg-viewer-control-bg); }
-.pswp.gg-image-viewer .gg-image-viewer__chrome .gg-image-viewer__edge:not(:disabled):hover { background: var(--gg-viewer-control-bg-hover); }
+.pswp.gg-image-viewer .gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__edge,
+.pswp.gg-image-viewer .gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__edge:hover {
+  background: var(--gg-viewer-photo-control-bg);
+  color: var(--color-white);
+}
+.pswp.gg-image-viewer .gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__edge:not(:disabled):hover { background: var(--gg-viewer-photo-control-bg-hover); }
 .gg-image-viewer__edge[data-side='prev'] { left: 12px; }
 .gg-image-viewer__edge[data-side='next'] { right: 12px; }
 .pswp[data-gallery] .gg-image-viewer__edge[data-side='next'] { right: calc(var(--gg-image-viewer-gallery-width) + 12px); }
