@@ -49,12 +49,32 @@ describe('readDocumentText', () => {
     }
   });
 
-  it('a document the function cannot answer (no stored text) fails loudly, never as empty text', async () => {
+  // What the function answers when the document is not there for this reader: HTTP 200 and a status that is not `ready`
+  // (gugu-supabase file_transfer_download_as returns the resolver's answer as it is).
+  it('a deleted document, one outside the reader\'s chats and a refused message are said as 404 / 403, never as text', async () => {
+    for (const [status, http] of [['gone', 404], ['denied', 403], ['missing', 404], ['expired', 404]] as const) {
+      answer = () => Response.json({ status });
+      const error = await readDocumentText('token', ITEM, null).catch((caught: unknown) => caught);
+      expect(error, status).toBeInstanceOf(ChatFolderReadError);
+      expect(error, status).toMatchObject({ kind: 'attachments', status: http, message: `file-download answered ${status}` });
+    }
+  });
+
+  it('an answer no document should get (a device-kept file\'s pending) is a failure without a status', async () => {
+    answer = () => Response.json({ status: 'pending', source: 'local', item_id: ITEM });
+    const error = await readDocumentText('token', ITEM, null).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ name: 'ChatFolderReadError', kind: 'attachments', message: 'file-download answered pending' });
+    expect((error as ChatFolderReadError).status).toBeUndefined();
+  });
+
+  it('a document the function cannot answer (no stored text, a busy server) fails loudly within 10 seconds, never as empty text', async () => {
     vi.useFakeTimers();
     answer = () => Response.json({ error: 'failed', message: 'attachments failed; try again' }, { status: 500 });
     const read = readDocumentText('token', ITEM, null).catch((caught: unknown) => caught);
-    await vi.advanceTimersByTimeAsync(120_000);
-    expect(await read).toMatchObject({ name: 'ChatFolderReadError', kind: 'attachments', status: 500 });
+    await vi.advanceTimersByTimeAsync(10_500);
+    expect(await Promise.race([read, Promise.resolve('still waiting')])).toMatchObject({ name: 'ChatFolderReadError', kind: 'attachments',
+      message: 'no answer within 10 s' });
+    expect(sent.length).toBeGreaterThan(1);
   });
 
   it('an answer that is not a text document\'s is not text', async () => {

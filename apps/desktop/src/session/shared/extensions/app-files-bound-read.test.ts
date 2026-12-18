@@ -78,7 +78,8 @@ describe('a bound conversation\'s file by its path (#1927)', () => {
     state.found = [];
     expect(await files.readAtPath(CHAT, 'today.json', MAX)).toEqual({ state: 'missing' });
     state.found = [row()];
-    vi.stubGlobal('fetch', async () => new Response('gone', { status: 404 }));
+    // Deleted since it was listed: the function answers 200 with `gone` (as for a reader outside the chat).
+    vi.stubGlobal('fetch', async () => Response.json({ status: 'gone' }));
     expect(await files.readAtPath(CHAT, 'today.json', MAX)).toEqual({ state: 'missing' });
     state.found = [row({ kind: 'file' })];
     for (const status of ['gone', 'expired'] as const) {
@@ -97,13 +98,13 @@ describe('a bound conversation\'s file by its path (#1927)', () => {
     state.listError = { message: 'upstream timeout' };
     expect(await files.readAtPath(CHAT, 'today.json', MAX)).toEqual({ state: 'unavailable' });
     state.listError = null;
-    // A busy function or a dropped line is asked again for the file reads' retry window, then said.
+    // A busy function or a dropped line is asked again, and said within the document read's 10-second budget.
     vi.useFakeTimers();
     for (const failing of [async () => new Response('busy', { status: 503 }), async () => { throw new TypeError('fetch failed'); }]) {
       vi.stubGlobal('fetch', failing);
       const read = files.readAtPath(CHAT, 'today.json', MAX);
-      await vi.advanceTimersByTimeAsync(120_000);
-      expect(await read).toEqual({ state: 'unavailable' });
+      await vi.advanceTimersByTimeAsync(10_500);
+      expect(await Promise.race([read, Promise.resolve('still waiting')])).toEqual({ state: 'unavailable' });
     }
     vi.useRealTimers();
     state.found = [row({ kind: 'file' })];
@@ -150,6 +151,9 @@ describe('a bound conversation\'s file by its path (#1927)', () => {
       vi.stubGlobal('fetch', async () => new Response('no', { status }));
       await expect(files.readAtPath(CHAT, 'today.json', MAX)).rejects.toMatchObject({ code: 'denied' });
     }
+    // A member refused (#710): 200 with `denied`.
+    vi.stubGlobal('fetch', async () => Response.json({ status: 'denied' }));
+    await expect(files.readAtPath(CHAT, 'today.json', MAX)).rejects.toMatchObject({ code: 'denied' });
     state.found = [row({ kind: 'file' })];
     state.resolved = async () => { throw new FileReadRevokedError('access'); };
     await expect(files.readAtPath(CHAT, 'today.json', MAX)).rejects.toMatchObject({ code: 'denied' });

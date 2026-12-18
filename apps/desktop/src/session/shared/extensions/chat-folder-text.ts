@@ -48,18 +48,46 @@ export async function readChatFolderTextWith(platform: ChatFolderReadPlatform, r
 }
 
 /**
+ * @@@document-read-budget - how long a document's text is waited for, retries included: a reader (an App's page, the
+ * 「今天」 page, a preview) is told `unavailable` after this rather than after the file reads' 90-second retry window.
+ */
+const DOCUMENT_READ_BUDGET_MS = 10_000;
+
+/**
+ * A file-download answer that is not `ready`, said as the status the readers already decide by. The function answers
+ * these with HTTP 200 (gugu-supabase file_transfer_download_as). `gone`: deleted, or not this reader's to see (an item
+ * reference never says which); `denied`: a member refused the message (#710). `missing` and `expired` cannot happen to a
+ * text document (it holds no object); if they do, there is no text to read: not there, as `gone`. Any other (`pending`
+ * is a device-kept file's) is no status: a failure, said as such.
+ */
+const UNREADY_AS_STATUS: ReadonlyMap<string, number> = new Map([['gone', 404], ['missing', 404], ['expired', 404], ['denied', 403]]);
+
+/**
  * A text document's text as it is now, read through the attachments function (`file-download`, the same route as App
  * download, previews and folder reads): it asks the document service where the installation runs one, else answers the
  * row's stored text. `asAgent`: the agent this read works for, as the function's `as`. A refusal keeps its status.
  */
 export async function readDocumentText(token: string, itemId: string, asAgent: string | null): Promise<string> {
-  const answer = await attachmentRequest(configuredEndpoint(token), 'file-download', {
-    ref: { item_id: itemId }, request_id: crypto.randomUUID(), ...(asAgent ? { as: asAgent } : {}),
-  }).catch((cause: unknown) => {
+  const budget = new AbortController();
+  const timer = setTimeout(() => budget.abort(new ChatFolderReadError('attachments', `no answer within ${DOCUMENT_READ_BUDGET_MS / 1000} s`)),
+    DOCUMENT_READ_BUDGET_MS);
+  let answer: { status?: unknown; source?: unknown; text?: unknown } | null;
+  try {
+    answer = await attachmentRequest(configuredEndpoint(token), 'file-download', {
+      ref: { item_id: itemId }, request_id: crypto.randomUUID(), ...(asAgent ? { as: asAgent } : {}),
+    }, budget.signal) as typeof answer;
+  } catch (cause) {
+    if (cause instanceof ChatFolderReadError) throw cause;
     if (cause instanceof AttachmentsError) throw new ChatFolderReadError('attachments', `${cause.code}: ${cause.reason}`, cause.status);
     throw new ChatFolderReadError('attachments', cause instanceof Error ? cause.message : String(cause));
-  }) as { source?: unknown; text?: unknown } | null;
-  if (answer?.source !== 'live-document' || typeof answer.text !== 'string') throw new ChatFolderReadError('not-text', `${itemId} was not answered as a text document`);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (answer?.status !== 'ready') {
+    const status = typeof answer?.status === 'string' ? answer.status : String(answer?.status);
+    throw new ChatFolderReadError('attachments', `file-download answered ${status}`, UNREADY_AS_STATUS.get(status));
+  }
+  if (answer.source !== 'live-document' || typeof answer.text !== 'string') throw new ChatFolderReadError('not-text', `${itemId} was not answered as a text document`);
   return answer.text;
 }
 

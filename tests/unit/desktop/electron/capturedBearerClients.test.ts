@@ -133,6 +133,12 @@ it('says the attachments function refusing a document read as that refusal, neve
   expect(sent.map(({ path }) => path)).toEqual(['/rest/v1/workspace_items', '/functions/v1/attachments/file-download'])
 })
 
+it('says a document deleted since it was listed as not there: the function answers 200 with gone', async () => {
+  answers.push(Response.json([DOCUMENT_ROW]), Response.json({ status: 'gone' }))
+  await expect(readChatFolderText({ id: FILE })).rejects.toMatchObject({ name: 'ChatFolderReadError', kind: 'attachments', status: 404,
+    message: 'file-download answered gone' })
+})
+
 it('reads a file handed to an app program using the captured token and chat schema', async () => {
   answers.push(Response.json([{ chat_id: CHAT }]))
   await expect(handedFilesAs(AGENT, [FILE])).resolves.toEqual([{ itemId: FILE, chatId: CHAT, agentUserId: AGENT }])
