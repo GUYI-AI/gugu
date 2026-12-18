@@ -54,6 +54,7 @@ describe('team publish adapter', () => {
     expect(made[0]!.send).not.toHaveBeenCalled()
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('http://127.0.0.1:1/rest/v1/rpc/team_publish_realtime')
+    expect(new Headers(init.headers).get('content-profile')).toBe('cloud_team_api')
     expect(JSON.parse(String(init.body))).toEqual({ p_topic: 'device-rpc:d-1', p_payload: { a: 1 }, p_event: 'broadcast' })
     expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TEAM}`)
   })

@@ -128,7 +128,7 @@ const DOCUMENT_SERVICE_SITES: Entry[] = [
 // and feedback (`identity.feedback`, `feedback-screenshots`). A community backend has none of them, so every client site
 // that reaches one sits behind its capability, like the Edge Functions above.
 // The RPC callback's own check, joined to the call it guards: the transport's check above it must not satisfy it.
-const TEAM_RPC_CHECK = "if (!await capabilityOffered('team_org')) throw new TeamApiError('team_unavailable')\n  const { data, error } = await dataClient.rpc(name, args)"
+const TEAM_RPC_CHECK = "if (!await capabilityOffered('team_org')) throw new TeamApiError('team_unavailable')\n  const { data, error } = await dataClient.schema(TEAM_RPC_SCHEMA).rpc(name, args)"
 const DATA_RULES = [/\brpc\(\s*['"`]team_/, /rest\/v1\/rpc\/team_/, /mobile_push_(register|revoke|close_installation)/,
   /\.from\(\s*['"`]feedback['"`]\s*\)/, /feedback-screenshots/]
 const IOS_PUSH = { capability: 'mobile_push', check: 'contains("mobile_push")', in: 'apps/mobile/ios/OwnerSession/GuguIOSPushTransport.swift',

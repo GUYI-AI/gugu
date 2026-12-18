@@ -1,4 +1,5 @@
 import { dataClient } from '@/lib/supabase'
+import { TEAM_RPC_SCHEMA } from '../../../shared/team-rpc'
 import { createTeamApi, type TeamTransport } from '../../session/shared/team/api'
 import { TeamApiError } from '../../session/shared/team/errors'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
@@ -50,7 +51,7 @@ const teamHttpTransport: TeamTransport = async (request) => {
 
 export const teamApi = createTeamApi(teamHttpTransport, async (name, args, signal) => {
   if (!await capabilityOffered('team_org')) throw new TeamApiError('team_unavailable')
-  const { data, error } = await dataClient.rpc(name, args)
+  const { data, error } = await dataClient.schema(TEAM_RPC_SCHEMA).rpc(name, args)
     .abortSignal(anySignal([...(signal ? [signal] : []), AbortSignal.timeout(30_000)]))
   if (!error) return data
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')

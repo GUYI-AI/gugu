@@ -363,7 +363,11 @@ export const net = {
     globalThis.fetch(...args),
   request: (_options: unknown): never => {
     throw new Error('net.request is unavailable in the headless session host — use net.fetch()')
-  }
+  },
+  // The reading Chromium takes on Linux, from the runtime: online while some interface that is not loopback or link-local
+  // has an address. Like Electron's, a judgement only (file reads ask it after a request failed, @@@offline-now).
+  isOnline: (): boolean => Object.values(os.networkInterfaces()).some(addresses => addresses?.some(address =>
+    !address.internal && !/^(fe80:|169\.254\.)/i.test(address.address)))
 }
 
 function ipcMainUnavailable(): never {

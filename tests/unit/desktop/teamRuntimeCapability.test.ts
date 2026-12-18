@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const offered = vi.hoisted(() => ({ teamOrg: false }))
 const client = vi.hoisted(() => ({ invoke: vi.fn(), rpc: vi.fn() }))
 vi.mock('@gugu/core/cloud/optionalServices', () => ({ capabilityOffered: async (name: string) => name === 'team_org' && offered.teamOrg }))
-vi.mock('@/lib/supabase', () => ({ dataClient: { functions: { invoke: client.invoke }, rpc: client.rpc } }))
+vi.mock('@/lib/supabase', () => ({ dataClient: { functions: { invoke: client.invoke }, schema: () => ({ rpc: client.rpc }) } }))
 
 const { teamApi } = await import('../../../apps/desktop/src/features/team/runtime')
 
