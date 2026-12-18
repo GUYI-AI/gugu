@@ -286,21 +286,22 @@ function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines,
   doneUnread: boolean;
   translate: SessionRowTranslate;
 }): RowMark {
-  const attention = presentationAttention(presentation);
+  // Needs you, failed, offline: the row draws the agent's own mark where its time sits (AgentContactStatusMark: every row).
+  const marked = presentationAttention(presentation) || presentation?.tone === 'offline' ? presentation : null;
   const selfRuns = !statusUnavailable && (presentation?.tone === 'running' || presentation?.tone === 'parked');
   const running = treeSummary?.active.reduce((sum, state) => sum + state.count, 0) ?? 0;
   const folded = foldedRunning(treeSummary, expanded);
   const runningPresentation = selfRuns ? presentation : folded?.presentation ?? null;
   const lines: string[] = [];
-  if (attention && presentation) lines.push(translate(`agentStatus.${presentation.label}`));
+  if (marked) lines.push(translate(`agentStatus.${marked.label}`));
   const total = treeSummary?.total ?? 0;
   if (total > 0) lines.push(running > 0
     ? translate('sidebar.sessionBranchSummary', { count: total, running })
     : translate('sidebar.sessionBranchCount', { count: total }));
   lines.push(...scheduleLines);
   let glyph: React.ReactNode | null = null;
-  if (attention && presentation) {
-    glyph = <span className="flex size-5 items-center justify-center"><AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} /></span>;
+  if (marked) {
+    glyph = <span className="flex size-5 items-center justify-center"><AgentStatusGlyph presentation={marked} label={translate(`agentStatus.${marked.label}`)} /></span>;
   } else if (runningPresentation) {
     // The running glyph as it is everywhere (#6448), at its count's size, in the clock's ink (design review 12-06).
     glyph = <span className="flex h-5 items-center justify-center gap-1 text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={folded?.count}>

@@ -15,34 +15,12 @@
 }
 .gg-installed-tools { margin-inline-start: auto; }
 .gg-installed-actions { flex: none; }
-.gg-installed-entry {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  height: auto;
-  gap: var(--spacing-md);
-  padding: var(--spacing-sm);
-  overflow: visible;
-  text-align: start;
-  justify-content: start;
-}
-/* A row of the shared market list (@@@market-list): the entry opens it, its update and switch stay at the end. */
-.gg-installed-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-sm);
-  min-width: 0;
-}
 .gg-installed-error { color: var(--danger); font-size: var(--font-caption); }
 .gg-installed-icon {
   display: inline-flex;
   flex: none;
 }
 .gg-installed-icon > img { object-fit: contain; border-radius: var(--radius-xl); }
-.gg-installed-item-text { min-width: 0; display: grid; gap: var(--spacing-xs); }
-.gg-installed-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gg-installed-version { color: var(--text-secondary); font-size: var(--font-caption); }
 .gg-installed-selection {
   display: grid;
   flex: none;
@@ -92,7 +70,6 @@
   border-radius: var(--radius-xl);
 }
 .gg-installed-danger { color: var(--danger); }
-.gg-installed-version { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-installed-group {
   margin: var(--spacing-md) 0 var(--spacing-xs);
   overflow: hidden;

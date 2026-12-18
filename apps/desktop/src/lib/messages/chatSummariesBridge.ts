@@ -16,6 +16,7 @@ import { replaceEqualDeep } from '@tanstack/react-query'
 import { memoizeByReference } from '../memoizeByReference'
 import { chatActivityAt } from '@gugu/core/shared/ui/chatModels'
 import { isConversationOf } from '../agents/ownedAgentConversation'
+import type { LineRow } from './chatLineUnread'
 
 export type ChatSummary = {
   readonly peerUserId?: string | null
@@ -73,6 +74,11 @@ export const chatSummaryOf = memoizeByReference((chat: SummarySource, name: stri
     notificationLevel: chat.notification_level ?? 'all',
     activityAt: chat.created_at ? chatActivityAt({ last_message_at: chat.last_message_at ?? null, created_at: chat.created_at }) : chat.last_message_at ?? null,
   }))
+
+/** A summary as the chat-list row it was made from, for the list's unread rule (chatLineUnread): the session page draws a line's mark with it. */
+export function summaryLineRow(id: string, summary: ChatSummary): LineRow {
+  return { id, kind: summary.kind as LineRow['kind'], source_chat_id: summary.sourceChatId, first_unread: summary.firstUnread, calls: summary.calls, hidden: summary.hidden }
+}
 
 /** 壳:聊天列表那一份(整份替换;没变不通知)。 */
 export function publishChatSummaries<T extends SummarySource>(chats: readonly T[], nameOf?: (chat: T) => string | null | undefined): void {

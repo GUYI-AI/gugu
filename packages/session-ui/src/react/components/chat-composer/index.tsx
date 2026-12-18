@@ -1128,7 +1128,7 @@ function renderComposerSendActions(props: ChatComposerProps, state: ComposerInte
   if (!showSubmitButton) return null;
   if (props.voice?.pending && !props.voice.recording) return (
     <Button variant="primary" size="base" icon className={cx(styles.sendButtonRound, styles.sendButtonInk)}
-      data-phone-send={state.phoneCapsule || undefined} aria-busy="true" disabled aria-label={translate('composer.sendMessage')}>
+      data-composer-action="send" data-phone-send={state.phoneCapsule || undefined} aria-busy="true" disabled aria-label={translate('composer.sendMessage')}>
       <LoadingIndicator size="inline" />
     </Button>
   );
@@ -1157,8 +1157,6 @@ function renderComposerStopAction(props: ChatComposerProps, state: ComposerInter
       tone="destructive"
       size="base"
       icon
-      // ❌ 停止键不套 sendButtonInk:停止是 destructive,红色是它在说
-      //    "这会中断正在跑的东西",不该被换成与正文同色的墨点。
       className={styles.sendButtonRound}
       data-composer-action="stop"
       data-phone-send={phoneCapsule || undefined}
@@ -1190,6 +1188,7 @@ function renderComposerSendAction(state: ComposerInteraction, translate: Transla
       size="base"
       icon
       className={cx(styles.sendButtonRound, styles.sendButtonInk)}
+      data-composer-action="send"
       data-phone-send={phoneCapsule || undefined}
       onPointerDown={mobile ? (event) => event.preventDefault() : undefined}
       onClick={() => handleSubmit(editorRef.current?.getText() ?? '')}
