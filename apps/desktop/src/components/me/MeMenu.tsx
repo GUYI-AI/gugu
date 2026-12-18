@@ -213,6 +213,8 @@ function MeRow({ icon, label, keyHint, badge, onClick, testId }: { icon: ReactNo
  */
 const MeButton = observer(function MeButton({ rail, onTabChange, pendingContactsCount }: MeMenuProps & { rail: boolean }) {
   const feedback = useCapability('feedback')
+  // Credits exist only where the installation offers billing.
+  const billing = useCapability('billing')
   const { t } = useTranslation('main')
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
@@ -240,7 +242,7 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
       <Popover.Portal><Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={8}>
         <Popover.Popup className="gg-me-pop" data-testid="me-menu">
           <div className="gg-me-blk gg-me-who">{face(52)}<b>{name}</b></div>
-          <div className="gg-me-blk">
+          {billing && <div className="gg-me-blk">
             <div className="gg-me-credits-label">{team?.label ?? t('usagePopover.credits')}</div>
             <div className="gg-me-credits">
               {!user ? t('usagePopover.signedOut')
@@ -252,7 +254,7 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
               onClick={() => { close(); if (team) openTeamPage('usage'); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }}>
               {team ? t('team:viewUsage') : t('usagePopover.fullUsage')}
             </Button>
-          </div>
+          </div>}
           <div className="gg-me-blk">
             {team && <MeRow icon={<Users size={19} />} label={t('team:title')} onClick={() => { close(); openTeamPage() }} />}
             <MeRow icon={<UserRound size={19} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}

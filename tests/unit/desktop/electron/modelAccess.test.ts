@@ -456,6 +456,8 @@ describe('reasoning efforts from the directory (#6447)', () => {
 })
 
 describe('fixed team model funding', () => {
+  // Team funding exists only where the installation offers team organization.
+  beforeEach(() => { offer('platform_models', 'billing', 'team_org') })
   const taskId = 'runtime-task-a'
   const funding = { kind: 'team', team_id: 'team-a', member_id: 'member-a', task_id: taskId, unit_version: 2, locked_at: '2026-11-15T00:00:00Z' }
   const teamAuth = { userId: 'principal-a', accessToken: `head.${Buffer.from(JSON.stringify({ sub: 'principal-a', session_id: 'auth-session-a', app_metadata: { gugu_account_kind: 'team_member' } })).toString('base64url')}.signature` }

@@ -65,7 +65,7 @@ export function assertTeamTaskSession(auth: RuntimeAuth, expected?: TeamTaskIden
 
 type TeamFetch = (url: string, init: RequestInit) => Promise<Response>
 export async function readTeamModelContext(auth: RuntimeAuth, fetchImpl: TeamFetch) {
-  if (!await capabilityOffered('billing')) throw new TeamFundingError('billing_unavailable')
+  if (!await capabilityOffered('billing') || !await capabilityOffered('team_org')) throw new TeamFundingError('billing_unavailable')
   const response = await fetchImpl(`${getSupabaseUrl().replace(/\/$/, '')}/functions/v1/team-billing?action=context`, {
     method: 'GET', headers: { apikey: getSupabaseAnonKey(), Authorization: `Bearer ${auth.accessToken}` }, signal: AbortSignal.timeout(15_000),
   })

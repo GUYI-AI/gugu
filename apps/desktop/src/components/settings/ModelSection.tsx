@@ -45,6 +45,8 @@ const paneLog = rendererLogger('settings/model-pane')
 
 export function ModelSection({ addRequested, onAddClose }: { addRequested?: boolean; onAddClose?: () => void } = {}) {
   const { theme } = useTheme()
+  // Models provided by Gugu exist only where the installation offers platform models.
+  const platformModels = useCapability('platform_models')
   return (
     <SettingsPage className="gg-model-page" data-testid={AUTOMATION_TEST_IDS.settingsModelPane}>
       {platform.capabilities.modelSettings && <SessionUiTheme theme={theme} skin>
@@ -53,7 +55,7 @@ export function ModelSection({ addRequested, onAddClose }: { addRequested?: bool
         <DeviceScopeStatus store={settingsDeviceStore} />
       </div>
       </SessionUiTheme>}
-      <CustomModelsGroup addRequested={addRequested} onAddClose={onAddClose} providedModels={<ProvidedModels />} />
+      <CustomModelsGroup addRequested={addRequested} onAddClose={onAddClose} providedModels={platformModels ? <ProvidedModels /> : undefined} />
       <SessionSettingsSection section="auxiliary-models" />
     </SettingsPage>
   )
