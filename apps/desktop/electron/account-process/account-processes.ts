@@ -26,13 +26,13 @@ import { sessionDataDirFor } from '../../shared/session-layout'
  * (`ready`, with its socket) or that it cannot (`failed`), and `device` once its device row is known.
  */
 
-export type Seal = {
+type Seal = {
   available(): boolean
   encrypt(plain: string): Buffer
   decrypt(sealed: Buffer): string
 }
 
-export type AccountProcessLog = {
+type AccountProcessLog = {
   info(message: string, detail?: Record<string, unknown>): void
   error(message: string, detail?: Record<string, unknown>): void
 }
