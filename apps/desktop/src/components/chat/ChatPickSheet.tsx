@@ -57,8 +57,8 @@ interface ChatPickSheetProps {
   open?: boolean
   /** Phone pickers focus the sheet frame unless this caller explicitly opts out. */
   mobileFocusFrame?: boolean
-  /** A visible clear control next to the search pill, on phone Share Intake only. */
-  mobileSearchClear?: boolean
+  /** Phone Share Intake: its compact rows and search pill. */
+  mobileShareIntake?: boolean
   onClosed?: () => void
 }
 
@@ -68,7 +68,7 @@ const focusPickerFrame = (mobile: boolean, enabled?: boolean) => mobile && enabl
 
 function pickerMode(props: ChatPickSheetProps, mobile: boolean) {
   const forward = Boolean(mobile && props.mobileForward)
-  const share = Boolean(mobile && props.mobileSearchClear)
+  const share = Boolean(mobile && props.mobileShareIntake)
   return {
     forward,
     avatarSize: mobile ? (share ? 36 : 'md') : 'sm',
@@ -164,23 +164,9 @@ function PickerSearch({ props, mobile, clearLabel, onKeyDown }: {
   clearLabel: string
   onKeyDown: KeyboardEventHandler<HTMLInputElement>
 }) {
-  const clear = () => props.onQuery('')
-  const fieldProps = {
-    value: props.query,
-    onChange: (event: ChangeEvent<HTMLInputElement>) => props.onQuery(event.target.value),
-    placeholder: props.placeholder,
-    autoFocus: !mobile,
-    onKeyDown,
-  }
-  if (mobile && props.mobileForward) return <div className="gg-phone-forward-search">
-    <SearchField {...fieldProps} variant="nav" />
-    <IconButton aria-label={clearLabel} onClick={clear}><X size={16} /></IconButton>
-  </div>
-  if (!mobile || !props.mobileSearchClear) return <SearchField {...fieldProps} clearLabel={clearLabel} onClear={clear} />
-  return <div data-share-intake-search="">
-    <SearchField {...fieldProps} />
-    <IconButton aria-label={clearLabel} onClick={clear} disabled={!props.query} className="gg-share-search-clear" data-testid="share-intake-search-clear"><X size={18} /></IconButton>
-  </div>
+  return <SearchField value={props.query} onChange={(event: ChangeEvent<HTMLInputElement>) => props.onQuery(event.target.value)}
+    placeholder={props.placeholder} autoFocus={!mobile} onKeyDown={onKeyDown} variant={mobile && props.mobileForward ? 'nav' : undefined}
+    clearLabel={clearLabel} onClear={() => props.onQuery('')} />
 }
 
 function pickerHeader(props: ChatPickSheetProps, mobile: boolean, closeLabel: string) {

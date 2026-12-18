@@ -1,6 +1,6 @@
 import { Input as InputPrimitive } from '@base-ui/react/input'
 import { Search, X } from '@/lib/icons'
-import type { Ref } from 'react'
+import { useRef, type Ref } from 'react'
 import { cn } from '@/lib/cn'
 import { Button } from './Button'
 import { controlTransition } from './variants'
@@ -34,6 +34,18 @@ export function SearchField({
   ...props
 }: SearchFieldProps) {
   const hasClearAction = onClear && typeof value === 'string' && value.length > 0
+  const input = useRef<HTMLInputElement | null>(null)
+  const setInput = (node: HTMLInputElement | null) => {
+    input.current = node
+    if (typeof ref === 'function') ref(node)
+    else if (ref) ref.current = node
+  }
+  // Clearing keeps typing in the box: the press never takes focus (a phone keeps its keyboard up), and a box that was
+  // not focused is focused once it is empty.
+  const clear = () => {
+    onClear?.()
+    input.current?.focus()
+  }
 
   return (
     <div
@@ -54,7 +66,7 @@ export function SearchField({
       <Search aria-hidden="true" className="size-[15px] shrink-0" strokeWidth={1.5} />
       <InputPrimitive
         {...props}
-        ref={ref}
+        ref={setInput}
         type={type}
         value={value}
         disabled={disabled}
@@ -77,7 +89,8 @@ export function SearchField({
           variant="ghost"
           size="icon"
           className="-my-px -mr-2 shrink-0"
-          onClick={onClear}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={clear}
         >
           <X aria-hidden="true" className="size-3.5" />
         </Button>

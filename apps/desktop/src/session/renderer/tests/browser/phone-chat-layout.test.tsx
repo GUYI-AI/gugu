@@ -834,7 +834,11 @@ it('Lane B F32: selects several recipients and opens the real forwarding confirm
   const picker = sheet.element().querySelector('.gg-phone-forward-picker')!
   expect(picker).not.toBeNull()
   expect(picker.querySelector('[data-slot="search-field"] > svg')!.getBoundingClientRect().width).toBe(0)
-  expect(picker.querySelector('.gg-phone-forward-search > .gg-icon-btn')).not.toBeNull()
+  const field = picker.querySelector<HTMLElement>('[data-slot="search-field"]')!
+  const fieldBox = field.getBoundingClientRect()
+  const pickerBox = picker.getBoundingClientRect()
+  expect(pickerBox.right - fieldBox.right).toBeCloseTo(fieldBox.left - pickerBox.left, 0)
+  expect(field.querySelector('button')).toBeNull()
   await expect.element(sheet.getByRole('option', { name: /转发的样例话题/ })).toBeVisible()
   const topicRow = sheet.element().querySelector('[data-pick-row="target-topic"]')!
   expect(topicRow.querySelector('.gg-list-row-subtitle')?.textContent).toBe('设计组')
