@@ -34,9 +34,10 @@ export function waitingInQueue(view: LifeView | null | undefined, row: LifeView[
     && !tail.items.some(item => item.kind === 'message' && item.role === 'user' && item._meta?.guguClientMessageId === row.messageId)
 }
 
-/** A failure sent before the first turn held, while older pages are unread, waits for its page: drawn now it would top the history. */
+/** A held row sent before the first turn held, while older pages are unread, waits for its page, whatever its state:
+ * drawn now at the tail, it would jump up into the history when that page arrives. */
 function beforeHeldHistory(input: PendingPrompt, first: number | undefined): boolean {
-  return input.delivery?.state === 'failed' && input.sentAt !== undefined && first !== undefined && input.sentAt < first
+  return input.sentAt !== undefined && first !== undefined && input.sentAt < first
 }
 
 /**
