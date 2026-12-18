@@ -276,6 +276,11 @@ export interface ExtensionChatFolder {
   online: boolean;
   /** Whether this computer is that machine: files elsewhere are only read. Absent on a phone. @app Elsewhere, files are only read. */
   thisMachine?: boolean;
+  /**
+   * Whether that machine tells another one what changes in it (its device row's `folder_watch`): false, its gugu is too
+   * old to, and `files.onChanged` hears nothing there until it is updated. @app False: its changes are not heard until that machine's gugu is updated.
+   */
+  liveChanges?: boolean;
 }
 
 /**

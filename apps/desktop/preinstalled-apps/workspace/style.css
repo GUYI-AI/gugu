@@ -215,6 +215,8 @@ img.details-picture { object-fit: contain; }
 .file[data-offline] .file-open { opacity: .6; }
 .crumbs-note { margin-inline-start: auto; padding-inline-start: var(--em-spacing-md); }
 @container (max-width: 600px) { .crumbs-note:not(.crumbs-read-only) { display: none; } }
+.list-note { flex: none; margin: 0; padding: 4px var(--em-spacing-sm); border-bottom: 1px solid var(--em-border); color: var(--em-foreground-muted); font-size: var(--em-font-caption); }
+.list-note[hidden] { display: none; }
 .folder-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
 /* A 24×24 icon, 8px before the path's first folder (design review 12-06). */
 .back { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-inline-end: 6px; padding: 0; border: 0; background: none; color: var(--em-foreground-muted); font-size: inherit; }

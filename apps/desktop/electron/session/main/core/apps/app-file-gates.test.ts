@@ -64,7 +64,7 @@ vi.mock('@main/core/workspaces/workspace-runtime', () => ({
 const { removeAppFile, forwardTargets, downloadAppFile, saveBytesAs, entryPath, revealAppFile, listAppFiles, writeAppFileChunk, readAppFileText, openAppFileIn, openWithTarget, watchAppFile, watchAppFolder, FORWARD_MAX_BYTES } = await import('./app-files');
 const { draftHere } = await import('./app-files');
 const { events } = await import('@main/lib/events');
-const { appFileWatchElsewhereChannel, workingCopyMovedChannel } = await import('@shared/events/appEvents');
+const { appFileHeardElsewhereChannel, appFileWatchElsewhereChannel, workingCopyMovedChannel } = await import('@shared/events/appEvents');
 const { releaseWorkingCopies } = await import('./working-copy-files');
 const { privatePasswordVaultDirectory } = await import('@gugu/core/local/state/protectedPrivateStorage');
 
@@ -399,10 +399,27 @@ describe('a group folder on another machine', () => {
       target: { kind: 'mounted', place, deviceId: 'dev-b', folder: '/home/b/repo', path: 'docs/x.pdf', absolutePath: '/home/b/repo/docs/x.pdf', name: 'x.pdf', ask: false },
     });
   });
-  it('watching one of its files hears nothing, and fails nothing', async () => {
+  it('is heard as a session elsewhere is, through the window, by its place: its top, a folder in it and one of its files', async () => {
     f.capabilities.add('files:read').add('files:read:all-machines');
-    const stop = await watchAppFile(page(), { workspace: place.workspace, id: 'x.txt' }, () => undefined);
-    expect(stop()).toBeUndefined();
+    const asked: { key: string; on: boolean }[] = [];
+    const off = events.on(appFileWatchElsewhereChannel as never, ((said: { key: string; on: boolean }) => asked.push(said)) as never);
+    const heard: unknown[] = [];
+    const stops = [
+      await watchAppFolder(page(), place, undefined, (change) => heard.push(['top', change])),
+      await watchAppFolder(page(), place, 'src', (change) => heard.push(['src', change])),
+      await watchAppFile(page(), { workspace: place.workspace, id: 'src/x.md' }, (change) => heard.push(['file', change])),
+    ];
+    expect(asked.map(({ key: _key, ...rest }) => rest)).toEqual([
+      { workspace: place.workspace, folder: '', on: true },
+      { workspace: place.workspace, folder: 'src', on: true },
+      { workspace: place.workspace, file: 'src/x.md', on: true },
+    ]);
+    const change = { kind: 'changes', changes: [{ kind: 'update', path: 'src/x.md' }] };
+    for (const { key } of asked) events.emit(appFileHeardElsewhereChannel as never, { key, change } as never);
+    expect(heard).toEqual([['top', change], ['src', change], ['file', change]]);
+    for (const stop of stops) stop();
+    expect(asked.slice(3).map(({ on }) => on)).toEqual([false, false, false]);
+    (off as () => void)();
   });
 });
 
@@ -415,6 +432,19 @@ describe('watching', () => {
     await expect(watchAppFile(page(), { workspace, id: 'x.txt' }, () => undefined)).rejects.toThrow(/files:read:all-machines/);
     await expect(watchAppFolder(page(), { workspace }, undefined, () => undefined)).rejects.toThrow(/files:read:all-machines/);
     expect(asked).toEqual([]);
+    (off as () => void)();
+  });
+  it('a session elsewhere is heard through the window by its place, a folder and a file alike', async () => {
+    f.capabilities.add('files:read').add('files:read:all-machines');
+    f.machine.mockResolvedValue({ deviceId: 'dev-b', projectId: 'p' });
+    const asked: { key: string }[] = [];
+    const off = events.on(appFileWatchElsewhereChannel as never, ((said: { key: string }) => asked.push(said)) as never);
+    (await watchAppFolder(page(), { workspace }, 'docs', () => undefined))();
+    (await watchAppFile(page(), { workspace, id: 'x.txt' }, () => undefined))();
+    expect(asked.map(({ key: _key, ...rest }) => rest)).toEqual([
+      { workspace, folder: 'docs', on: true }, { workspace, folder: 'docs', on: false },
+      { workspace, file: 'x.txt', on: true }, { workspace, file: 'x.txt', on: false },
+    ]);
     (off as () => void)();
   });
 });

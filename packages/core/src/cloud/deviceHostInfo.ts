@@ -184,6 +184,7 @@ export function resolveDeviceHostInfo(kind: DeviceKind, env: NodeJS.ProcessEnv =
     min_client_protocol: MIN_CLIENT_PROTOCOL,
     task_annotations: 1,
     attention_events: 1,
+    folder_watch: 1,
   }
   const osName = osNameOnce(platform, (deps.release ?? osRelease)(), readText)
   if (osName) info.os_name = osName

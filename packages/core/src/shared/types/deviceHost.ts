@@ -100,4 +100,9 @@ export interface DeviceHostInfo {
   task_annotations?: 1
   /** This host keeps the bell's journal (`sessions.attentionEvents`): each failure and wait of its sessions, once. */
   attention_events?: 1
+  /**
+   * This host tells another of the account's machines what changes in a group folder it holds
+   * (`sessionTimeline.resolveFolderWorkspace`, then its workspace watch). A host from before watches none for others.
+   */
+  folder_watch?: 1
 }
