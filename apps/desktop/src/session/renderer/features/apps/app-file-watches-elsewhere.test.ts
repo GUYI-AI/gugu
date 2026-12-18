@@ -26,6 +26,7 @@ function rig(located: boolean | 'offline' | 'refused' = true) {
     onRequest: (handler) => { request = handler; return () => {}; },
     reply: (one) => heard.push(one),
     locate,
+    watchable: (asked) => asked !== 'folder:old-b//srv/a',
     reachable: () => located !== 'offline',
     whenBack: (_workspace, again) => { back.add(again); return () => back.delete(again); },
     whenLost: (_workspace, gone) => { lost.add(gone); return () => lost.delete(gone); },
@@ -176,6 +177,17 @@ describe('a project folder on another machine', () => {
     expect(r.back.size).toBe(0);
     expect(r.watch).not.toHaveBeenCalled();
     expect(r.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ workspace, error: expect.stringContaining('another project') }));
+  });
+
+  it('on a machine whose gugu does not watch folders for another machine (its device row says so): never asked there, nothing waits', async () => {
+    const r = rig();
+    r.request({ key: 'k', workspace: 'folder:old-b//srv/a', folder: '', on: true });
+    await flush();
+    expect(r.locate).not.toHaveBeenCalled();
+    expect(r.watch).not.toHaveBeenCalled();
+    expect(r.back.size).toBe(0);
+    expect(r.heard).toEqual([]);
+    expect(r.warn).toHaveBeenCalled();
   });
 
   it('stopped while its machine is out of reach: it waits for that machine no more', async () => {

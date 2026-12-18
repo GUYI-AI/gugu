@@ -298,6 +298,21 @@ describe('a session\'s tab: one folder, two roots', () => {
       await until('back to the chat', () => names().includes('plan.md'))
     })
 
+    test('a folder on a machine too old to tell its changes: listed as ever, with a quiet word that its changes show once that machine is updated', async () => {
+      const old = { ...away, workspace: 'folder:dev-c/w4', path: '/srv/old', machine: 'Old', online: true, liveChanges: false }
+      contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj-old', folders: [old] } })
+      await until('the switch drawn', () => !$('place-switch').hidden)
+      switchRoot('workspace')
+      await until('its top', () => names().includes('src'))
+      expect($('crumbs').textContent).toContain('「Old」上的咕咕版本太旧，升级后才能实时看到这里的变化。')
+      expect($('files-empty').hidden, 'the list stays in view').toBe(true)
+      contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj-old', folders: [{ ...old, liveChanges: true }] } })
+      await until('the word goes once it is updated', () => !($('crumbs').textContent ?? '').includes('版本太旧'))
+      contextChanged!(context)
+      switchRoot('chat')
+      await until('back to the chat', () => names().includes('plan.md'))
+    })
+
     test('a folder no longer on its machine says so', async () => {
       gugu.files.list.mockImplementationOnce(() => Promise.reject(Object.assign(new Error('gone'), { code: 'not-found' })))
       contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj3', folders: [here] } })
