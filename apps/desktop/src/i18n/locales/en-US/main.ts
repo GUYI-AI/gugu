@@ -897,6 +897,7 @@ export default {
   "shell": {
     "contactsMenu": "Contacts",
     "pinnedApps": "Apps",
+    "usageMenu": "Usage",
     "titlebar": {
       "menubar": "Application menu",
       "goBack": "Back",

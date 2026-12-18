@@ -15,11 +15,10 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../../lib/automationDom'
-import { ChevronDown, ChevronRight, MessageSquare, Settings, UserRound, Users } from '@/lib/icons'
+import { ChevronDown, ChevronRight, Gauge, MessageSquare, Settings, UserRound, Users } from '@/lib/icons'
 import { cn } from '@/lib/cn'
-import { Menu, MenuItem as DropdownMenuItem, MenuSeparator } from '../ui/Menu'
+import { Menu, MenuItem as DropdownMenuItem, MenuSeparator, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName } from '../ui/Menu'
 import { Popover } from '../ui/Popover'
-import { Button } from '../ui/Button'
 import { Unknown } from '../ui/Unknown'
 import { Avatar } from '../Avatar'
 import { NameOrNotConnected, NotConnectedDot } from '@/components/connection/LinkDown'
@@ -174,9 +173,10 @@ const MeApps = observer(function MeApps({ showSessions, close }: { showSessions:
   const dockFailed = (error: unknown) => { rendererLogger('actions/MeMenu').error({ error }, 'action failed'); toast(t('shell.appDockFailed'), 'error', messageForUser(error)) }
   return (
     <div data-testid={AUTOMATION_TEST_IDS.sidebarDock}>
-      <ButtonPrimitive type="button" className="gg-me-row" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
-        <span className="gg-me-row-label">{t('shell.pinnedApps')}</span>
-        <span className="gg-me-row-key">{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</span>
+      <ButtonPrimitive type="button" className={cn('gg-me-row', menuButtonRowClassName)} aria-expanded={!folded} onClick={() => setFolded(!folded)}>
+        <span className={menuRowIconClassName} />
+        <span className={menuRowLabelClassName}>{t('shell.pinnedApps')}</span>
+        <span className={menuRowTrailingClassName}>{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</span>
       </ButtonPrimitive>
       {!folded && (
         <div className="gg-me-apps gg-focus-ring-ink">
@@ -195,13 +195,13 @@ const MeApps = observer(function MeApps({ showSessions, close }: { showSessions:
   )
 })
 
-function MeRow({ icon, label, keyHint, badge, onClick, testId }: { icon: ReactNode; label: string; keyHint?: ReactNode; badge?: number | null; onClick: () => void; testId?: AutomationTestId }) {
+function MeRow({ icon, label, keyHint, badge, onClick, testId }: { icon: ReactNode; label: string; keyHint?: ReactNode; badge?: number | null; onClick: () => void; testId?: AutomationTestId | 'sidebar-usage' }) {
   return (
-    <ButtonPrimitive type="button" className="gg-me-row" onClick={onClick} data-testid={testId}>
-      <span className="gg-me-row-icon">{icon}</span>
-      <span className="gg-me-row-label">{label}</span>
+    <ButtonPrimitive type="button" className={cn('gg-me-row', menuButtonRowClassName)} onClick={onClick} data-testid={testId}>
+      <span className={menuRowIconClassName}>{icon}</span>
+      <span className={menuRowLabelClassName}>{label}</span>
       {badge != null && badge > 0 && <span className="gg-sidebar-badge gg-me-row-badge" aria-hidden="true" />}
-      {keyHint && <span className="gg-me-row-key">{keyHint}</span>}
+      {keyHint && <span className={menuRowTrailingClassName}>{keyHint}</span>}
     </ButtonPrimitive>
   )
 }
@@ -240,34 +240,36 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
         </Popover.Trigger>
       </Hint>
       <Popover.Portal><Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={8}>
-        <Popover.Popup className="gg-me-pop" data-testid="me-menu">
-          <div className="gg-me-blk gg-me-who">{face(52)}<b>{name}</b></div>
-          {billing && <div className="gg-me-blk">
-            <div className="gg-me-credits-label">{team?.label ?? t('usagePopover.credits')}</div>
-            <div className="gg-me-credits">
-              {!user ? t('usagePopover.signedOut')
-                : balance === undefined ? <Unknown className="h-6 w-24" />
-                  : balance === null ? <span role="status">{t('usagePopover.readFailed')}</span> : balance}
+        {/* @@@me-menu-flat - my menu is a menu (shuxue 12-18, plan A): the menu surface and rows, three groups split by
+            the menu's line — who I am and my credits / where to go / feedback and settings. ❌ cards on a grey frame. */}
+        <Popover.Popup className={cn(menuSurfaceClassName, 'w-[280px] max-w-[calc(100vw-16px)]')} data-testid="me-menu">
+          <div className="gg-me-who">
+            {face(36)}
+            <div className="min-w-0">
+              <div className="gg-me-name">{name}</div>
+              {billing && <div className="gg-me-credits">
+                {!user ? t('usagePopover.signedOut')
+                  : balance === undefined ? <Unknown className="h-4 w-24" />
+                    : balance === null ? <span role="status">{t('usagePopover.readFailed')}</span>
+                      : `${team?.label ?? t('usagePopover.credits')} ${balance}`}
+              </div>}
+              {billing && team?.note && <div className="gg-me-credits">{team.note}</div>}
             </div>
-            {team?.note && <div className="gg-me-credits-label">{team.note}</div>}
-            <Button variant="secondary" className="mt-2 w-full" data-testid="sidebar-usage"
-              onClick={() => { close(); if (team) openTeamPage('usage'); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }}>
-              {team ? t('team:viewUsage') : t('usagePopover.fullUsage')}
-            </Button>
-          </div>}
-          <div className="gg-me-blk">
-            {team && <MeRow icon={<Users size={19} />} label={t('team:title')} onClick={() => { close(); openTeamPage() }} />}
-            <MeRow icon={<UserRound size={19} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
-              testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
-            <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
-              testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
-            <MeApps showSessions={showSessions} close={close} />
-            <div className="gg-me-sep" />
-            {feedback && <MeRow icon={<MessageSquare size={19} />} label={t('shell.feedback')}
-              onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />}
-            <MeRow icon={<Settings size={19} />} label={t('shell.settings')} keyHint={hotkeyText('app.settings')}
-              testId={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
           </div>
+          {billing && <MeRow icon={<Gauge size={20} />} label={t('shell.usageMenu')} keyHint={<ChevronRight size={14} />} testId="sidebar-usage"
+            onClick={() => { close(); if (team) openTeamPage('usage'); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }} />}
+          <div className={menuSeparatorClassName} role="separator" />
+          {team && <MeRow icon={<Users size={20} />} label={t('team:title')} onClick={() => { close(); openTeamPage() }} />}
+          <MeRow icon={<UserRound size={20} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
+            testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
+          <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
+            testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
+          <MeApps showSessions={showSessions} close={close} />
+          <div className={menuSeparatorClassName} role="separator" />
+          {feedback && <MeRow icon={<MessageSquare size={20} />} label={t('shell.feedback')}
+            onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />}
+          <MeRow icon={<Settings size={20} />} label={t('shell.settings')} keyHint={hotkeyText('app.settings')}
+            testId={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>
