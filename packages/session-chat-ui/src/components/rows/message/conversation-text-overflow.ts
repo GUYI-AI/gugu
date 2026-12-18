@@ -10,7 +10,7 @@ export function conversationTextTheme(ctx: MeasureCtx, size = 14, lineHeight = s
   return buildChatTheme({ ...config, roles: codeSize ? { ...roles, 'inline-code': { ...roles['inline-code'], size: codeSize } } : roles }, ctx.theme.layout);
 }
 
-export type NarrationPreview = { lines: { text: string; code: boolean }[][]; clipped: boolean };
+type NarrationPreview = { lines: { text: string; code: boolean }[][]; clipped: boolean };
 
 /**
  * The folded progress line as painted: broken off screen at the narration type, at most `narrationLines` lines;

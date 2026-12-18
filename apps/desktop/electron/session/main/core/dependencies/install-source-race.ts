@@ -43,7 +43,7 @@ export function sameRelease(a: string, b: string): boolean {
   return left && right ? semver.eq(left, right) : a === b;
 }
 
-export function rankInstallSources(probes: readonly InstallSourceProbe[], fallback?: string): string[] {
+function rankInstallSources(probes: readonly InstallSourceProbe[], fallback?: string): string[] {
   const usable = probes.filter((probe) => probe.status !== 'missing' && probe.status !== 'other-version');
   const measured = usable.filter((probe) => probe.status === 'measured');
   const silent = usable.filter((probe) => probe.status !== 'measured');
@@ -54,12 +54,12 @@ export function rankInstallSources(probes: readonly InstallSourceProbe[], fallba
 }
 
 /** Concurrent as before; the callback now supplies actual archive bytes/time, not metadata latency. */
-export async function probeInstallSources<T extends SourceFact>(registries: readonly string[], probe: (registry: string) => Promise<T>): Promise<Array<T & { order: number }>> {
+async function probeInstallSources<T extends SourceFact>(registries: readonly string[], probe: (registry: string) => Promise<T>): Promise<Array<T & { order: number }>> {
   return Promise.all(registries.map(async (registry, order) => ({ ...await probe(registry), order })));
 }
 
 /** One bounded sample of the exact artifact in the selected release recipe, not its metadata. */
-export async function sampleInstallArchive(url: string, fetcher: InstallFetch, signal: AbortSignal, now = () => performance.now()) {
+async function sampleInstallArchive(url: string, fetcher: InstallFetch, signal: AbortSignal, now = () => performance.now()) {
   const started = now();
   const stop = new AbortController();
   let timedOut = false;

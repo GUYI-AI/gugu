@@ -16,7 +16,7 @@ const openOnKey = (open: () => void) => (event: KeyboardEvent<HTMLDivElement>) =
 // 第一行:名字 · 申请时间(与小铃铛的行同一种写法,formatCalendarDay),时间和名字在同一条线上;
 // 第二行:说明 · 行尾。行尾:等我处理的是两个等宽按钮(次要在左、主要在右,同确认框),其余是灰字状态;右边与时间对齐。
 // 头像:手机 36、桌面 32(设计 12-17)。
-export type RequestPerson = { name: string; avatarUrl?: string | null; seed: string; isAgent: boolean }
+type RequestPerson = { name: string; avatarUrl?: string | null; seed: string; isAgent: boolean }
 
 export function RequestRow({
   person,

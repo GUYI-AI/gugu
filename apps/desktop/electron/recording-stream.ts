@@ -5,9 +5,9 @@ import { join } from 'node:path'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 
 export const RECORDING_CHUNK = 'recording-stream.chunk'
-export const RECORDING_STATUS = 'recording-stream.status'
-export const RECORDING_PUBLISH = 'recording-stream.publish'
-export const RECORDING_INTERRUPT = 'recording-stream.interrupt'
+const RECORDING_STATUS = 'recording-stream.status'
+const RECORDING_PUBLISH = 'recording-stream.publish'
+const RECORDING_INTERRUPT = 'recording-stream.interrupt'
 const CHUNK_BYTES = 96 * 1024
 const BOUNDARY_BYTES = 8
 const RECEIPT = /^[0-9a-f]{64}$/

@@ -30,7 +30,7 @@ export type Department = { id: string; parent_id: string | null; name: string; h
   leader: { member_id: string; name: string } | null }
 export type DepartmentSettings = { admins_create_root_units: boolean; allow_multiple_units: boolean }
 export type DepartmentCounts = Pick<Department, 'member_count' | 'agents'>
-export type DepartmentCommand =
+type DepartmentCommand =
   | { action: 'department.create'; payload: { name: string; parent_id: string | null } }
   | { action: 'department.rename'; payload: { unit_id: string; name: string } }
   | { action: 'department.move'; payload: { unit_id: string; parent_id: string | null } }
@@ -46,12 +46,12 @@ export type RosterPage = Envelope & Pagination & { tab: RosterTab; tab_counts: {
 export type DepartmentTree = Envelope & { nodes: Department[]; total: DepartmentCounts; unassigned: DepartmentCounts; settings: DepartmentSettings }
 export type BirthGroup = { kind: 'group'; id: string; name: string; counts: AgentCounts } | { kind: 'restricted'; group_count: number; counts: AgentCounts } | { kind: 'private'; counts: AgentCounts }
 /** `rows` pages over named groups; private chats and (own view only) hidden groups come whole beside every page. */
-export type BirthGroupsPage = Envelope & Pagination & { rows: BirthGroup[]; others: BirthGroup[]; agent_count: number }
+type BirthGroupsPage = Envelope & Pagination & { rows: BirthGroup[]; others: BirthGroup[]; agent_count: number }
 export type AgentPreview = { id: string; name: string; avatar: string | null; bucket: 'working' | 'waiting' | 'idle' }
 type AgentMatch = AgentPreview & { owner: { member_id: string; name: string } }
-export type AgentMatches = Envelope & { rows: AgentMatch[]; total_count: number; total_is_estimate: boolean }
-export type AssignmentReceipt = Envelope & { changed_count: number; selected_count: number }
-export type TeamAgentsPage = Envelope & Pagination & { rows: AgentPreview[]; total_is_estimate?: boolean; counts?: AgentCounts }
+type AgentMatches = Envelope & { rows: AgentMatch[]; total_count: number; total_is_estimate: boolean }
+type AssignmentReceipt = Envelope & { changed_count: number; selected_count: number }
+type TeamAgentsPage = Envelope & Pagination & { rows: AgentPreview[]; total_is_estimate?: boolean; counts?: AgentCounts }
 export type TeamOrgRpc = (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>
 
 function jsonDate(value: unknown, field: string): string | null {

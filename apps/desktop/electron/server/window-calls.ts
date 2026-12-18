@@ -9,7 +9,7 @@
  */
 import { WINDOW_CALL } from '../foundation/server/attach-protocol';
 
-export type WindowCallMethod = 'act' | 'listedSession';
+type WindowCallMethod = 'act' | 'listedSession';
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void };
 type WindowLink = { send(payload: unknown): void; pending: Map<string, Pending> };

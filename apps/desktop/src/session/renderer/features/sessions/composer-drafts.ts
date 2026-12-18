@@ -26,7 +26,7 @@ export type DraftContextSelection = { provider: AgentProviderId | null; choice: 
  * its new group existed). It carries context the agent gets and the person does not see, and what was picked in that box.
  * Kept until the task exists, so a retry carries it too.
  */
-export type ComposerHandoff = {
+type ComposerHandoff = {
   hiddenContext: string;
   /** What that box had picked, so this one opens with the same (its provider is remembered the usual way). */
   picked: {

@@ -67,7 +67,7 @@ function normalizeOpenInTabUrl(rawUrl: string): string {
  * Every `open_in_tab` target needs this same answer — even the two that never touch the
  * file system, because the target is "this caller's pane" and a closed session has none.
  */
-export async function requireCallerWorkspace(context: SessionCallerContext, signal?: AbortSignal) {
+async function requireCallerWorkspace(context: SessionCallerContext, signal?: AbortSignal) {
   const caller = await callerRow(context);
   signal?.throwIfAborted();
   if (caller.archivedAt) throw new Error('current session is closed');
@@ -84,7 +84,7 @@ export async function requireCallerWorkspace(context: SessionCallerContext, sign
  * 正看着这条会话的桌面(remote-pane.ts)。只在 server 上装(embedded-boot);桌面上始终是 null,走本机面板。
  */
 type RemotePaneOpener = Pick<RemotePaneRoute, 'open' | 'watching'>;
-export let remotePaneOpener: RemotePaneOpener | null = null;
+let remotePaneOpener: RemotePaneOpener | null = null;
 
 export function setRemotePaneOpener(opener: RemotePaneOpener | null): void {
   remotePaneOpener = opener;

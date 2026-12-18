@@ -33,7 +33,7 @@ export type PageAccountSource = {
   subscribe(listener: () => void): () => void
 }
 
-export type AccountProcessHostBridge = { bridge: SessionHostBridge; client: SessionHostClient }
+type AccountProcessHostBridge = { bridge: SessionHostBridge; client: SessionHostClient }
 
 export function createAccountProcessHostBridge(options: {
   /** The window's own bridge (preload). */

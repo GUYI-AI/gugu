@@ -2,7 +2,7 @@ import { composerFluentEmoji } from './composerFluentEmojiCatalog'
 export const RECENT_LIMIT = 24
 const emojiKeys = new Set(composerFluentEmoji.map(({ emoji }) => `emoji:${emoji}`))
 
-export interface ExpressionPreferences {
+interface ExpressionPreferences {
   readonly recent: readonly string[]
 }
 

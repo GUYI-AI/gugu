@@ -216,7 +216,7 @@ export async function confirmOwnedAgentArchive(agentUserId: string, name: string
   return archivedToast(plan)
 }
 
-export type AgentsArchiveResult = { archived: ArchiveAgent[]; failed: { agent: ArchiveAgent; error: unknown }[] }
+type AgentsArchiveResult = { archived: ArchiveAgent[]; failed: { agent: ArchiveAgent; error: unknown }[] }
 
 /** Several of my agents, one confirmation: each is archived as it would be alone, and each failure is kept with its agent. */
 export async function confirmOwnedAgentsArchive(agents: ArchiveAgent[], archive: (id: string, options: AgentArchiveOptions) => Promise<void>): Promise<AgentsArchiveResult | null> {

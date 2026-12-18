@@ -18,7 +18,7 @@ const SIDEBAR_TIPS = ['collapse', 'history'] as const;
 export type SidebarTip = (typeof SIDEBAR_TIPS)[number];
 
 /** As read from `interface`. */
-export type SidebarTipsStored = { sidebarIntro: 'collapse' | 'history' | 'ended'; sidebarHistoryTipSeen: boolean };
+type SidebarTipsStored = { sidebarIntro: 'collapse' | 'history' | 'ended'; sidebarHistoryTipSeen: boolean };
 
 /**
  * `sidebarIntro` is the old two-step intro's place: `collapse` = its first step not reached, `history` = past it, `ended` =

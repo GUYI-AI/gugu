@@ -26,7 +26,7 @@ export const APP_RUNTIME_PREFIX = '/_gugu/';
  * Kept in a JSON file because the build (vite.config.mts) reads it too.
  */
 export const APP_RUNTIME_VERSION: string = runtimeVersion.version;
-export const APP_RUNTIME_BASE = `${APP_RUNTIME_PREFIX}${APP_RUNTIME_VERSION}/`;
+const APP_RUNTIME_BASE = `${APP_RUNTIME_PREFIX}${APP_RUNTIME_VERSION}/`;
 /** The classic script that builds `window.gugu`. */
 export const APP_RUNTIME_ENTRY = `${APP_RUNTIME_BASE}gugu.js`;
 /** Lazily imported by the entry: open files (Yjs + provider) and the editor. */

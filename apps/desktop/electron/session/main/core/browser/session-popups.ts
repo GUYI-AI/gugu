@@ -1,7 +1,7 @@
 /** How long a window Chrome already opened waits for the Gugu tab that will show it. */
-export const POPUP_CLAIM_MS = 5_000;
+const POPUP_CLAIM_MS = 5_000;
 /** How long Gugu remembers a window that closed itself before its tab opened. */
-export const POPUP_CLOSED_MS = 10_000;
+const POPUP_CLOSED_MS = 10_000;
 
 /** The tab was opened for a window the page had already closed: there is nothing to show and the address must not load again. */
 export class SessionPopupClosed extends Error {

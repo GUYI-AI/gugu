@@ -6,7 +6,7 @@
  * failed is refunded in full (gugu-cloud#248 settles a task at its pre-charge minus refunds); anything that may already
  * have been served says "may".
  */
-export type PlatformToolCharge = 'not-charged' | 'may-be-charged'
+type PlatformToolCharge = 'not-charged' | 'may-be-charged'
 
 const CHARGE_TEXT: Record<PlatformToolCharge, string> = {
   'not-charged': 'This was not charged.',

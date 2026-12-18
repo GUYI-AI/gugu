@@ -31,7 +31,7 @@ export const DISPATCH_GONE = {
 } as const;
 
 /** The target the call names, checked; absent: the person picks. */
-export function dispatchTargetOf(to: unknown): DispatchTarget | null {
+function dispatchTargetOf(to: unknown): DispatchTarget | null {
   if (!named(to)) return null;
   const shape = 'to is { chat }, { chat, member }, { agent }, { new: true } or { binding }';
   if (typeof to !== 'object' || Array.isArray(to)) return invalid(shape);

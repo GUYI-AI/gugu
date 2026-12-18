@@ -49,7 +49,7 @@ function collapsedLayout(block: Block): BlockLeafLayout {
 
 // ── layoutBlockStack ─────────────────────────────────────────────────────────
 
-export type BlockStackOpts = {
+type BlockStackOpts = {
   padY?: number;
   isCollapsed?: (id: string) => boolean;
 };
