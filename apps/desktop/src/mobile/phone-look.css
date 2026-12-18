@@ -60,15 +60,14 @@
 [data-phone-shell] .gg-phone-nav-destinations::before {
   content: '';
   position: absolute;
-  inset-block: calc(4px + var(--pill-inset, 0px));
-  inset-inline-start: var(--pill-left, 4px);
-  width: var(--pill-width, calc((100% - 16px) / 3));
+  inset-block: 4px;
+  inset-inline-start: 4px;
+  width: calc((100% - 16px) / 3);
   border-radius: var(--radius-capsule);
   background: var(--phone-select);
   transform: translateX(calc(var(--gg-tab-position, var(--phone-nav-selected-index, 0)) * (100% + 4px)));
   pointer-events: none;
 }
-[data-phone-shell] .gg-phone-nav-destinations[data-liquid]::before { transform: none; }
 [data-phone-shell] .gg-phone-nav-item {
   position: relative;
   min-width: 0;
@@ -84,7 +83,6 @@
   font-weight: 500;
   line-height: var(--phone-meta-line);
 }
-[data-phone-shell] [data-liquid] .gg-phone-nav-item { color: var(--pill-color) !important; }
 /* Owner 12-05 (#3310): Android can stick in hover after a tap. Only the moving capsule marks selection; mouse hover stays. */
 @media (hover: none) {
   [data-phone-shell] .gg-phone-nav-item { --hover: transparent; --press: transparent; }
