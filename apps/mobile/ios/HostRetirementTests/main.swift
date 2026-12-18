@@ -44,7 +44,9 @@ private final class Fixture {
     lazy var send: GuguIOSCloudBroker.Send = { request, done in
         let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         var raw: Any = ["ok": true], status = 200
-        if request.url!.lastPathComponent == "model-access" {
+        // The broker asks capabilities() before model access.
+        if request.url!.lastPathComponent == "capabilities" { raw = ["release": "fixture", "capabilities": ["platform_models"]] }
+        else if request.url!.lastPathComponent == "model-access" {
             let action = body["action"] as! String, lease = body["session_id"] as! String
             guard ["checkpoint", "revoke"].contains(action), self.knownIDs.contains(lease) else { fatalError("Unexpected inference or unregistered cleanup operation") }
             self.sent.append(action)

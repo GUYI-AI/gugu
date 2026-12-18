@@ -1,6 +1,7 @@
 #!/bin/bash
 # Compiles and runs the iOS native test entries (apps/mobile/ios/*Tests) and the Swift package tests on macOS.
-# Every entry directory must appear in the table below, either with how to build and run it or with `skip` and the
+# Every entry directory must appear in the table below (`Dir:Name` is the one program Dir/Name.swift; plain `Dir` is
+# its other files), either with how to build and run it or with `skip` and the
 # reason, so a new entry cannot go unrun silently. Usage: scripts/test/ios-native.sh [entry ...] (default: all).
 # Entries that read the packaged runtime need apps/mobile/ios/App/App/HostRuntime/agent.js
 # (node scripts/build/build-ios-agent.mjs).
@@ -8,8 +9,9 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 ios=apps/mobile/ios
 asset=$ios/App/App/HostRuntime/agent.js
-# A short real path: macOS's /var/folders is a link, and Unix sockets must fit in 104 bytes.
-work=$(mktemp -d /private/tmp/gugu-ios-native-XXXXXX)
+# Not under /tmp, /var or /private: Foundation resolves those aliases differently before and after a directory exists,
+# and the installation identity check compares resolved paths. The runner's temporary folder, or the home folder.
+work=$(mktemp -d "${RUNNER_TEMP:-$HOME}/gugu-ios-native-XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
 # Source sets. `host`: the native host sources without the App target's UI frameworks.
@@ -23,7 +25,8 @@ sources() {
   esac
 }
 
-# entry | source set (or skip) | arguments: @root is a fresh directory, @asset the packaged runtime | skip reason
+# entry | source set (or skip) | arguments: @root a fresh directory, @out a file to write, @asset the packaged runtime
+# | skip reason
 table=$(cat <<'TABLE'
 AccountClosureTests|host|@root
 CalendarConnectionTests|skip||imports GuguPhoneCalendar (Swift package) and EventKit; covered by the PhoneCalendar package tests
@@ -56,7 +59,8 @@ HostSourceAccessTests|host|@root
 HostSourceGuardTests|host|@root @asset
 HostStateTests|host|@asset @root
 HostTests|host|@asset
-HostTimelineTests|host|@asset @root @root
+HostTests:PackagedRuntimeChecks|host|@root
+HostTimelineTests|host|@asset @root @out
 OwnerColdRetirementTests|host|
 OwnerLocalExitRemoteTests|host|
 OwnerLocalExitTests|host|
@@ -71,7 +75,7 @@ PushTransportTests|host|
 TABLE
 )
 
-listed=$(cut -d'|' -f1 <<< "$table" | sort)
+listed=$(cut -d'|' -f1 <<< "$table" | cut -d: -f1 | sort -u)
 present=$(cd $ios && ls -d *Tests | sort)
 if [ "$listed" != "$present" ]; then
   echo "The entry table and $ios/*Tests differ:" >&2
@@ -84,8 +88,14 @@ failed=()
 while IFS='|' read -r entry set args reason; do
   [ $# -eq 0 ] || [[ "$wanted" == *" $entry "* ]] || continue
   if [ "$set" = skip ]; then echo "SKIP $entry: $reason"; continue; fi
-  dir="$work/$entry"; mkdir -p "$dir"
-  files=("$ios/$entry"/*.swift)
+  dir="$work/${entry/:/-}"; mkdir -p "$dir"
+  if [[ "$entry" == *:* ]]; then files=("$ios/${entry%%:*}/${entry#*:}.swift")
+  else
+    files=()
+    for file in "$ios/$entry"/*.swift; do
+      grep -q "^$entry:$(basename "$file" .swift)|" <<< "$table" || files+=("$file")
+    done
+  fi
   # An entry with @main is compiled as a library; one with top-level code is not.
   mode=()
   if grep -q '^@main' "${files[@]}"; then mode=(-parse-as-library); fi
@@ -93,16 +103,17 @@ while IFS='|' read -r entry set args reason; do
   for arg in $args; do
     case "$arg" in
       @root) n=$((n + 1)); mkdir -p "$dir/root$n"; argv+=("$dir/root$n") ;;
+      @out) argv+=("$dir/out.json") ;;
       @asset) test -s "$asset" || { echo "$entry needs $asset (node scripts/build/build-ios-agent.mjs)" >&2; exit 1; }; argv+=("$PWD/$asset") ;;
       *) echo "unknown argument $arg for $entry" >&2; exit 1 ;;
     esac
   done
   start=$(date +%s)
   # shellcheck disable=SC2046
-  if ! xcrun swiftc "${mode[@]}" $(sources "$set") "${files[@]}" -o "$dir/test" > "$dir/compile.log" 2>&1; then
+  if ! xcrun swiftc ${mode[@]+"${mode[@]}"} $(sources "$set") "${files[@]}" -o "$dir/test" > "$dir/compile.log" 2>&1; then
     echo "FAIL $entry: does not compile"; grep -m 5 'error:' "$dir/compile.log" || tail -5 "$dir/compile.log"; failed+=("$entry"); continue
   fi
-  if (cd "$dir" && GUGU_OWNER_TEST_ROOT="$dir/owner" perl -e 'alarm 300; exec @ARGV' "$dir/test" "${argv[@]}") > "$dir/run.log" 2>&1; then
+  if (cd "$dir" && GUGU_OWNER_TEST_ROOT="$dir/owner" perl -e 'alarm 300; exec @ARGV' "$dir/test" ${argv[@]+"${argv[@]}"}) > "$dir/run.log" 2>&1; then
     echo "PASS $entry ($(( $(date +%s) - start ))s)"
   else
     echo "FAIL $entry: exit $?"; tail -20 "$dir/run.log"; failed+=("$entry")
