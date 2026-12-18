@@ -1627,6 +1627,11 @@ function sortMenu() {
 // folder always says which folder it is (its path when this machine can tell, else the machine); a chat's folder has nothing
 // to say at its top. Up goes on past a working copy's top, through its machine's folders, only read (`@@@above-the-copy`).
 function renderCrumbs() {
+  // Its machine's gugu is too old to tell this one what changes there: listed as ever, read again when entered — said on
+  // its own line, which stays in view where the path's own notes give way.
+  const live = inWorkspace() ? copyOf() : null
+  $('list-note').hidden = live?.liveChanges !== false
+  $('list-note').textContent = live?.liveChanges === false ? fmt(state.t.folderNotLive, { machine: live.machine }) : ''
   const nav = $('crumbs')
   const t = state.t
   holdBack(backStepWanted())
@@ -1702,8 +1707,6 @@ function renderCrumbs() {
     parts.push(crumb(shownName(folder), folder.id, i === trail.length - 1))
   })
   if (copy?.thisMachine === false) parts.push(Object.assign(document.createElement('span'), { className: 'crumbs-note crumbs-read-only', textContent: t.readOnly }))
-  // Its machine's gugu is too old to tell this one what changes there: listed as ever, read again when entered.
-  if (copy?.liveChanges === false) parts.push(Object.assign(document.createElement('span'), { className: 'crumbs-note', textContent: fmt(t.folderNotLive, { machine: copy.machine }) }))
   if (inTaskHome() && !state.folder && state.entries.length) parts.push(Object.assign(document.createElement('span'), { className: 'crumbs-note', textContent: t.taskHomeNote }))
   nav.replaceChildren(...parts)
   nav.hidden = false
