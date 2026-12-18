@@ -56,8 +56,8 @@ billing is absent. While the answer cannot be read, billing reads fail too, also
 guessed. Screens show this as `credits.v2.not-offered`. The same gate test lists `billingSchema` as the only place that
 selects the billing profile: `.schema('billing')`, a `schema: 'billing'` client option, an Accept-Profile or
 Content-Profile header naming `billing` (in TypeScript, JavaScript, Swift, Kotlin or Java), and the profile argument of
-the agent tools' REST helpers all fail it anywhere else. A profile name assembled at run time or passed through a variable
-first is outside what it can see.
+the agent tools' REST helpers all fail it anywhere else. Sites are matched line by line, so a selection split across
+lines is outside what it can see, as is a profile name assembled at run time or passed through a variable first.
 
 For the other services, feature names decide what the client shows and which calls it makes; they protect nothing. The
 server still checks every operation and remains authoritative for paid access.

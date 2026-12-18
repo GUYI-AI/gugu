@@ -123,7 +123,8 @@ const DOCUMENT_SERVICE_SITES: Entry[] = [
 // `schema: 'billing'` client option, an Accept-Profile/Content-Profile header naming it (a header object, setHeader,
 // Swift setValue) and the profile argument of the agent tools' REST helpers. The one listed site is billingSchema,
 // which refuses before selecting; every billing request goes through it (@@@billing-transport-gate).
-// Beyond these rules: a profile name assembled at run time ('bil' + 'ling') or held in a variable first. Review catches those.
+// Beyond these rules: a profile name assembled at run time ('bil' + 'ling') or held in a variable first, and a selection
+// split across lines (`.schema(` on one line, `'billing'` on the next): sites are matched line by line. Review catches those.
 // The RPC callback's own check, joined to the call it guards: the transport's check above it must not satisfy it.
 const TEAM_RPC_CHECK = "if (!await capabilityOffered('team_org')) throw new TeamApiError('team_unavailable')\n  const { data, error } = await dataClient.schema(TEAM_RPC_SCHEMA).rpc(name, args)"
 const BILLING = `['"\`]billing['"\`]`
