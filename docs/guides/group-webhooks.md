@@ -8,7 +8,7 @@ A webhook is a URL that accepts messages for your group. Send a test message fro
 
 1. Open a test group where you’re an owner or administrator.
 2. Click the group name, go to **Details → Group management → External notifications → Webhooks** and choose **Add webhook**.
-3. Name it **Build notices**, select yourself as the recipient, click **Create**, then **Copy address**.
+3. Name it **Build notices**, select yourself under **Recipients (optional)**, click **Create**, then **Copy address**.
 
 Anyone with the address can post to the group. Store it in a secret manager and keep it out of code, screenshots and logs.
 
