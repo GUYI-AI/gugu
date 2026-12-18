@@ -20,7 +20,7 @@ A community installation answers no capabilities, so every entry below is absent
 | `team_org` | Team accounts: team context, team panel and settings, team menu credits; account migration into a team; team read tools for agents (also need `billing`). Without it a team-marked account is served as a personal one |
 | `mobile_push` | iOS and Android remote registration and original-session push cleanup. Local notification cleanup and Auth sign-out remain available without push. |
 | `feedback` | Feedback actions, diagnostic collection, private uploads and report submission |
-| `collab_files` | Live documents in chat folders (the collaborative document service at `/files/`). Without it, opening a document live is refused (`unavailable`) rather than shown empty; reading a document's text still asks the service until it moves to the core read |
+| `collab_files` | Live documents in chat folders (the collaborative document service at `/files/`). Without it, opening a document live is refused (`unavailable`) rather than shown empty; a document's text is read through the attachments function, which answers it from the service where there is one and from the folder row where there is not |
 
 Code reads capabilities through `packages/core/src/cloud/optionalServices.ts`: `useCapability(name)` (or
 `useCapabilityAnswer(name)` where "not answered yet" must wait) in React (`apps/desktop/src/lib/installationCapabilities.ts`),

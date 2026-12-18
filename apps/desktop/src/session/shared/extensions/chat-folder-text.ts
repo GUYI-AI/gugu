@@ -1,14 +1,15 @@
+import { AttachmentsError, attachmentRequest, configuredEndpoint } from '@gugu/core/cloud/attachmentsApi';
 import type { ChatFileRef } from './app-files-core';
 // #7199 一条聊天文件夹(群文件夹 / 私聊文件夹,`chat.workspace_items`)里某个文件此刻的文本。「助理」App 的「今天」页
 // 读和助理那条私聊里的 today.json 用。两处读:桌面在主进程(electron/.../extensions/chat-folder-text.ts),
-// 手机 / 网页在窗口里(lib/chatFolder.ts)—— 各自交进令牌、库、文件服务地址,读法只有这一份。
-// 此刻的内容只问文件服务(它在自己那边把活文档序列化好,JSON 缩进好),与 App 的 downloadSource、agent 的 download_file
-// 同一条路;`inline_text` 只是最后一次保存,❌ 当此刻。
+// 手机 / 网页在窗口里(lib/chatFolder.ts)—— 各自交进令牌和库,读法只有这一份。
+// 此刻的内容只问 attachments 函数的 file-download(有文件服务的安装由它问文件服务,没有的读那一行的文本),与 App 的
+// downloadSource、agent 的 download_file 同一条路;客户端 ❌ 直接问文件服务。
 
 export type ChatFolderText = { itemId: string; updatedAt: string; text: string };
 
-/** 读不到是哪一步:没登录 / 列不出 / 文件服务不答 / 那是存的文件不是文本。 */
-type ChatFolderReadKind = 'signed-out' | 'list' | 'file-service' | 'not-text';
+/** 读不到是哪一步:没登录 / 列不出 / attachments 函数不答或拒绝 / 那是存的文件不是文本。 */
+type ChatFolderReadKind = 'signed-out' | 'list' | 'attachments' | 'not-text';
 
 export class ChatFolderReadError extends Error {
   constructor(
@@ -28,9 +29,6 @@ interface ChatFolderReadPlatform {
   token(): Promise<string | null>;
   /** 这条聊天文件夹里叫 filename 的、最近改的那一行(以这个令牌的身份问库)。 */
   find(token: string, ref: ChatFileRef): Promise<{ data: ItemRow[] | null; error: { message: string } | null }>;
-  /** 文件服务在哪(不带末尾斜杠)。 */
-  filesUrl(): string;
-  fetch: typeof fetch;
 }
 
 /**
@@ -45,23 +43,24 @@ export async function readChatFolderTextWith(platform: ChatFolderReadPlatform, r
   const row = (data ?? [])[0];
   if (!row) return null;
   if (row.kind !== 'document') throw new ChatFolderReadError('not-text', `${row.id} is a stored file, not a text document`);
-  const text = await readDocumentText(platform, token, row.id);
+  const text = await readDocumentText(token, row.id, null);
   return { itemId: row.id, updatedAt: row.updated_at, text };
 }
 
-/** The file service's current text: the same read used by App download, previews and folder reads. */
-export async function readDocumentText(platform: Pick<ChatFolderReadPlatform, 'filesUrl' | 'fetch'>, token: string, itemId: string, asAgent?: string | null): Promise<string> {
-  // Called on its own: a browser's fetch called as a method of another object throws "Illegal invocation" (the phone).
-  const send = platform.fetch
-  const res = await send(`${platform.filesUrl()}/${encodeURIComponent(itemId)}`, {
-    headers: { Authorization: `Bearer ${token}`, ...(asAgent ? { 'X-Gugu-As-Agent': asAgent } : {}) },
+/**
+ * A text document's text as it is now, read through the attachments function (`file-download`, the same route as App
+ * download, previews and folder reads): it asks the document service where the installation runs one, else answers the
+ * row's stored text. `asAgent`: the agent this read works for, as the function's `as`. A refusal keeps its status.
+ */
+export async function readDocumentText(token: string, itemId: string, asAgent: string | null): Promise<string> {
+  const answer = await attachmentRequest(configuredEndpoint(token), 'file-download', {
+    ref: { item_id: itemId }, request_id: crypto.randomUUID(), ...(asAgent ? { as: asAgent } : {}),
   }).catch((cause: unknown) => {
-    throw new ChatFolderReadError('file-service', cause instanceof Error ? cause.message : String(cause));
-  });
-  if (!res.ok) throw new ChatFolderReadError('file-service', `HTTP ${res.status}`, res.status);
-  const body = (await res.json()) as { text?: unknown };
-  if (typeof body.text !== 'string') throw new ChatFolderReadError('file-service', 'no text in the answer');
-  return body.text;
+    if (cause instanceof AttachmentsError) throw new ChatFolderReadError('attachments', `${cause.code}: ${cause.reason}`, cause.status);
+    throw new ChatFolderReadError('attachments', cause instanceof Error ? cause.message : String(cause));
+  }) as { source?: unknown; text?: unknown } | null;
+  if (answer?.source !== 'live-document' || typeof answer.text !== 'string') throw new ChatFolderReadError('not-text', `${itemId} was not answered as a text document`);
+  return answer.text;
 }
 
 /** 问库那一句(两处都用 chat schema 的 workspace_items)。 */

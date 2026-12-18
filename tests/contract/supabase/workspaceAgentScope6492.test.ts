@@ -198,7 +198,6 @@ function agentFiles(w: World) {
     sync: { ensureFor: () => undefined, pageFor: () => ({}), grant: () => undefined, revoke: () => undefined, ungrant: () => undefined } as never,
     identities: async () => [],
     faces: async () => ({}),
-    filesUrl: () => 'http://files.invalid',
     warn: (...args: unknown[]) => { warned.push(args) },
   })
   const surface = { pageId: -1, extensionId: 'workspace', itemId: null, asAgent: w.agent }

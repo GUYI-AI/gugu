@@ -92,11 +92,10 @@ const SITES: Entry[] = [
 
 // @@@document-service-gates - The collaborative document service (`/files/`) runs only where the installation names
 // `collab_files`. A live document is granted to a page only after that check, and every connection to the service
-// carries such a grant. Reading a document's text still asks the service: that moves to the core read (S1b) once its
-// shape is decided.
+// carries such a grant. A document's text is read through the attachments function (`file-download`), which asks the
+// service only where the installation runs it: no client site reads text from the service itself.
 const DOCUMENT_SERVICE_RULES = [/gugu-files\.v1|\bfilesUrl\b|GUGU_FILES_URL|[fF]ileServiceUrl|\bserviceUrl\(/]
 const LIVE_GATE = { capability: 'collab_files', check: "await capabilityOffered('collab_files')", in: 'apps/desktop/src/session/shared/extensions/app-files-core.ts' }
-const TEXT_READ = 'Reading document text moves to the core read with the document-service ruling (S1b)'
 const DOCUMENT_SERVICE_SITES: Entry[] = [
   { file: 'apps/desktop/src/session/shared/extensions/file-sync-core.ts', text: 'serviceUrl(): string', gate: { notCall: 'the platform type' } },
   { file: 'apps/desktop/src/session/shared/extensions/file-sync-core.ts', text: "SUBPROTOCOL = 'gugu-files.v1'", gate: { notCall: 'the protocol name' } },
@@ -111,17 +110,6 @@ const DOCUMENT_SERVICE_SITES: Entry[] = [
   { file: 'apps/desktop/src/components/appSlot/phoneHostState.ts', text: "import { rendererFileServiceUrl }", gate: { notCall: 'import' } },
   { file: 'apps/desktop/src/components/appSlot/phoneHostState.ts', text: 'serviceUrl: () => webSocketUrl(rendererFileServiceUrl())',
     gate: { ...LIVE_GATE, why: 'the phone relay platform: connects only through file-sync-core' } },
-  { file: 'apps/desktop/electron/session/main/core/apps/app-files.ts', text: 'import { fileServiceUrl', gate: { notCall: 'import' } },
-  { file: 'apps/desktop/electron/session/main/core/apps/chat-folder-text.ts', text: 'import { fileServiceUrl', gate: { notCall: 'import' } },
-  { file: 'apps/desktop/src/session/shared/extensions/app-files-core.ts', text: 'filesUrl(): string', gate: { notCall: 'the platform type' } },
-  { file: 'apps/desktop/src/session/shared/extensions/chat-folder-text.ts', text: 'filesUrl(): string', gate: { notCall: 'the platform type' } },
-  { file: 'apps/desktop/src/session/shared/extensions/chat-folder-text.ts', text: "Pick<ChatFolderReadPlatform, 'filesUrl' | 'fetch'>", gate: { notCall: 'the signature' } },
-  { file: 'apps/desktop/src/session/shared/extensions/chat-folder-text.ts', text: '${platform.filesUrl()}/', gate: { pending: TEXT_READ } },
-  { file: 'apps/desktop/src/session/shared/extensions/app-files-core.ts', text: 'readDocumentText({ filesUrl: platform.filesUrl', count: 3, gate: { pending: TEXT_READ } },
-  { file: 'apps/desktop/electron/session/main/core/apps/app-files.ts', text: 'filesUrl: fileServiceUrl', gate: { pending: TEXT_READ } },
-  { file: 'apps/desktop/electron/session/main/core/apps/chat-folder-text.ts', text: 'filesUrl: fileServiceUrl', gate: { pending: TEXT_READ } },
-  { file: 'apps/desktop/src/lib/messages/chatFolder.ts', text: 'filesUrl: rendererFileServiceUrl', gate: { pending: TEXT_READ } },
-  { file: 'apps/desktop/src/components/appSlot/phoneHostState.ts', text: 'filesUrl: rendererFileServiceUrl', gate: { pending: TEXT_READ } },
 ]
 
 // @@@official-data-gates - Official-only RPCs and tables: team organization (`team_*`), mobile push (`mobile_push_*`)
@@ -288,10 +276,12 @@ describe('collaborative document service', () => {
     expect(gateFindings(callSites(clientFiles(), DOCUMENT_SERVICE_RULES), read, DOCUMENT_SERVICE_SITES)).toEqual([])
   })
 
-  it('finds a new connection and a removed check', () => {
+  it('finds a new connection, a direct text read and a removed check', () => {
     const core = 'apps/desktop/src/session/shared/extensions/app-files-core.ts'
+    const text = 'apps/desktop/src/session/shared/extensions/chat-folder-text.ts'
     const probes = [
       { file: 'apps/desktop/src/probe.ts', text: "new WebSocket(url, ['gugu-files.v1'])" },
+      { file: text, text: `${read(text)}\nawait fetch(\`\${rendererFileServiceUrl()}/\${itemId}\`)\n` },
       { file: core, text: read(core).replace("if (!await capabilityOffered('collab_files'))", 'if (false)') },
     ]
     for (const probe of probes) {

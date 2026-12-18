@@ -41,7 +41,6 @@ const platform: FilesPlatform = {
   sync: { ensureFor: () => undefined, pageFor: () => ({}), grant: () => undefined, revoke: () => undefined, ungrant: () => undefined } as never,
   identities: async () => [],
   faces: async () => ({}),
-  filesUrl: () => 'http://files.test',
   warn: () => undefined,
   resolveFile: async () => state.resolved?.() ?? null,
 };
@@ -56,18 +55,26 @@ beforeEach(() => {
   state.asked = [];
   state.resolved = null;
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+/** The attachments function's `file-download` answer for a text document: its text as it is now, inline. */
+const documentText = (text: string) => async (input: RequestInfo | URL) => {
+  expect(String(input)).toBe('http://supabase.test.local/functions/v1/attachments/file-download');
+  return Response.json({ status: 'ready', source: 'live-document', live_document: true, item_id: ITEM, text });
+};
 
 describe('a bound conversation\'s file by its path (#1927)', () => {
   it('asks the given chat alone, as the person, for the exact path', async () => {
-    vi.stubGlobal('fetch', async () => Response.json({ text: '{"days":[]}' }));
+    vi.stubGlobal('fetch', documentText('{"days":[]}'));
     state.found = [row({ path: 'notes/today.json', parent_id: '66666666-6666-4666-8666-666666666666' })];
     const read = await files.readAtPath(CHAT, 'notes/today.json', MAX);
     expect(state.asked[0]).toEqual({ name: 'workspace_list_as', args: { p_chat_id: CHAT, p_as_user_id: PERSON, p_name: 'today.json', p_folder: 'notes', p_exact: true } });
     expect(read).toMatchObject({ state: 'ready', content: '{"days":[]}', truncated: false, totalSize: 11, entry: { name: 'today.json', path: 'notes/today.json', readOnly: false } });
   });
 
-  it('missing: nothing at that path, a document the file service no longer has, a stored file deleted or cleared', async () => {
+  it('missing: nothing at that path, a document the attachments function no longer has, a stored file deleted or cleared', async () => {
     state.found = [];
     expect(await files.readAtPath(CHAT, 'today.json', MAX)).toEqual({ state: 'missing' });
     state.found = [row()];
@@ -86,14 +93,19 @@ describe('a bound conversation\'s file by its path (#1927)', () => {
     expect(await files.readAtPath(CHAT, 'today.json', MAX)).toEqual({ state: 'unprepared' });
   });
 
-  it('unavailable: the folder, the file service or the resolver did not answer, or the machine keeping it is off', async () => {
+  it('unavailable: the folder, the attachments function or the resolver did not answer, or the machine keeping it is off', async () => {
     state.listError = { message: 'upstream timeout' };
     expect(await files.readAtPath(CHAT, 'today.json', MAX)).toEqual({ state: 'unavailable' });
     state.listError = null;
-    vi.stubGlobal('fetch', async () => new Response('busy', { status: 503 }));
-    expect(await files.readAtPath(CHAT, 'today.json', MAX)).toEqual({ state: 'unavailable' });
-    vi.stubGlobal('fetch', async () => { throw new TypeError('fetch failed'); });
-    expect(await files.readAtPath(CHAT, 'today.json', MAX)).toEqual({ state: 'unavailable' });
+    // A busy function or a dropped line is asked again for the file reads' retry window, then said.
+    vi.useFakeTimers();
+    for (const failing of [async () => new Response('busy', { status: 503 }), async () => { throw new TypeError('fetch failed'); }]) {
+      vi.stubGlobal('fetch', failing);
+      const read = files.readAtPath(CHAT, 'today.json', MAX);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(await read).toEqual({ state: 'unavailable' });
+    }
+    vi.useRealTimers();
     state.found = [row({ kind: 'file' })];
     state.resolved = async () => { throw new Error('resolver down'); };
     expect(await files.readAtPath(CHAT, 'today.json', MAX)).toEqual({ state: 'unavailable' });
@@ -133,7 +145,7 @@ describe('a bound conversation\'s file by its path (#1927)', () => {
     expect(await files.readAtPath(CHAT, 'today.json', MAX)).toEqual({ state: 'missing' });
   });
 
-  it('the file service or resolver refusing the account is a refusal, not a read to try again', async () => {
+  it('the attachments function or resolver refusing the account is a refusal, not a read to try again', async () => {
     for (const status of [401, 403]) {
       vi.stubGlobal('fetch', async () => new Response('no', { status }));
       await expect(files.readAtPath(CHAT, 'today.json', MAX)).rejects.toMatchObject({ code: 'denied' });

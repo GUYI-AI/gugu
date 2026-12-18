@@ -17,7 +17,8 @@ const FILE = '44000000-0000-4000-8000-000000000004'
 const TOKEN = 'fixture.' + Buffer.from(JSON.stringify({ sub: OWNER })).toString('base64url') + '.signature'
 const FRESH_TOKEN = 'refreshed-fixture'
 const binding = { name: 'main', chatId: CHAT, handle: 'binding-one', ownerId: OWNER }
-const { clearSession, readAccountToken } = vi.hoisted(() => ({ clearSession: vi.fn(), readAccountToken: vi.fn() }))
+const { clearSession, readAccountToken, fileServiceUrl } = vi.hoisted(() => ({ clearSession: vi.fn(), readAccountToken: vi.fn(),
+  fileServiceUrl: vi.fn(() => 'https://files.example.invalid/files') }))
 
 vi.mock('electron', () => ({
   app: { getLocale: () => 'en-US', getPath: () => '/tmp' },
@@ -28,7 +29,7 @@ vi.mock('@main/core/apps/account-token', () => ({
   resolveAccountFile: vi.fn(), uploadAccountKeptFile: vi.fn(), publishAccountFile: vi.fn(), forgetAccountFile: vi.fn(),
 }))
 vi.mock('@main/core/apps/file-sync', () => ({
-  fileSync: {}, localFileService: {}, fileServiceUrl: () => 'https://files.example.invalid/files',
+  fileSync: {}, localFileService: {}, fileServiceUrl,
 }))
 vi.mock('@main/core/apps/apps-root', () => ({
   appsService: () => ({
@@ -58,6 +59,7 @@ beforeEach(() => {
   answers.length = 0
   readAccountToken.mockReset().mockResolvedValue(TOKEN)
   clearSession.mockClear()
+  fileServiceUrl.mockClear()
   vi.spyOn(egress, 'webSocket').mockImplementation(() => { throw new Error('Unexpected realtime connection') })
   vi.spyOn(egress, 'fetch').mockImplementation(async (input, init?: EgressFetchInit) => {
     const req = new Request(input, init)
@@ -111,6 +113,24 @@ it('looks up a folder item in the chat schema and preserves the missing-file res
   answers.push(Response.json([]))
   await expect(readChatFolderText({ id: FILE })).resolves.toBeNull()
   expectRequest('workspace_items', 'chat', 'GET')
+})
+
+// An installation without the document service (no `collab_files`): the function answers the row's text; the client asks
+// only the function, so the same read works on both installations.
+const DOCUMENT_ROW = { id: FILE, kind: 'document', updated_at: '2026-12-17T08:00:00Z' }
+it('reads a document\'s text through the attachments function with the captured token, never the document service', async () => {
+  answers.push(Response.json([DOCUMENT_ROW]), Response.json({ status: 'ready', source: 'live-document', live_document: true, item_id: FILE, text: '{"days":[]}' }))
+  await expect(readChatFolderText({ id: FILE })).resolves.toEqual({ itemId: FILE, updatedAt: DOCUMENT_ROW.updated_at, text: '{"days":[]}' })
+  expect(sent.map(({ path }) => path)).toEqual(['/rest/v1/workspace_items', '/functions/v1/attachments/file-download'])
+  expect(sent[1]).toMatchObject({ method: 'POST', bearer: 'Bearer ' + TOKEN })
+  expect(fileServiceUrl).not.toHaveBeenCalled()
+})
+
+it('says the attachments function refusing a document read as that refusal, never as empty text', async () => {
+  answers.push(Response.json([DOCUMENT_ROW]), Response.json({ error: 'denied', message: 'Not a member of this chat' }, { status: 403 }))
+  await expect(readChatFolderText({ id: FILE })).rejects.toMatchObject({ name: 'ChatFolderReadError', kind: 'attachments', status: 403,
+    message: 'denied: Not a member of this chat' })
+  expect(sent.map(({ path }) => path)).toEqual(['/rest/v1/workspace_items', '/functions/v1/attachments/file-download'])
 })
 
 it('reads a file handed to an app program using the captured token and chat schema', async () => {
