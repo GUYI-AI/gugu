@@ -152,6 +152,11 @@ function host(deviceId: string): SessionHostClient {
   return client
 }
 
+/** The version that machine's host said when its link opened (its hello, the first frame on it), or null while none is known. */
+export function machineAppVersion(deviceId: string): string | null {
+  return (desktopIpc() ? machineClient(deviceId) : hosts.get(deviceId))?.hello()?.appVersion ?? null
+}
+
 /*
  * 链路回来 / 人回到 App:没通着的窗口当场重开,❌ 等退避(断网期间一次次重连失败,退避已经攒到几十秒)。
  * 通着的不动:线死没死由 lib/connection 判,频道重新站住时死了的窗口自己会关。

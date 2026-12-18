@@ -5,7 +5,7 @@ import { batch } from 'solid-js';
 import { createChatContext } from '../chat-context';
 import { createChatState } from '../state/chat-state';
 import { createChatView } from '../chat-view';
-import { projectSessionPendingDeliveries } from '../../../../apps/desktop/src/lib/pendingSessionDeliveries';
+import { hostRowPrompts } from '../../../../apps/desktop/src/lib/pendingSessionDeliveries';
 import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life';
 import type { TranscriptTurn } from '../model';
 import { until, untilStable } from '../../../../tests/support/awaitCondition';
@@ -43,7 +43,7 @@ describe('incoming Agent activity first paint', () => {
           (JSON.parse(row.dataset.activityReadIds ?? '[]') as string[]).includes(messageId)) });
     };
     // The same host-receipt projector is used by desktop and the mobile conversation.
-    state.session.setPendingMessages(projectSessionPendingDeliveries([], life, []));
+    state.session.setPendingMessages(hostRowPrompts(life, []));
     for (let i = 0; i < 5; i++) await new Promise<void>(resolve => requestAnimationFrame(() => { sample(`receiving-${i}`); resolve(); }));
     await page.screenshot({ element: host, path: `__screenshots__/arrival-receiving-${theme}.png` });
     const native: TranscriptTurn = { id: 'native-arrival', seq: 1, initiator: 'agent', outcome: { kind: 'done' },
