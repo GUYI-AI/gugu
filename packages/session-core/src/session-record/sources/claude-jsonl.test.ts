@@ -13,6 +13,13 @@ import { isDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent
 import { readQuestion } from './question-tools';
 import { SessionRecordForkDivergedError, SessionRecordNotFoundError } from './shared';
 import { ReadBounds } from './tail-reader';
+import { getHeapStatistics, setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+
+// A real collection before each reading: what is still held after it is what the source keeps.
+setFlagsFromString('--expose-gc');
+const gc = runInNewContext('gc') as () => void;
+const heldMb = () => { gc(); gc(); return getHeapStatistics().used_heap_size / 2 ** 20; };
 
 // 记下每份记录被「整份读」了几次：打开时间线串分叉链时，无关的记录不许被整份读进来。
 const wholeReads = vi.hoisted(() => new Map<string, number>());
@@ -490,7 +497,8 @@ describe('claude jsonl 记录源', () => {
     wholeReads.clear();
     const entries = await start(forkSource);
     await forkSource.catchUp!();
-    expect(wholeReads.get(forkPath)).toBe(1);
+    // Once to find the leaf, once to hand its lines on (`holdsLeaf`, `emitContinuation`).
+    expect(wholeReads.get(forkPath)).toBe(2);
     expect(await forkSource.resumePoint!()).not.toBeNull();
     const texts = entries
       .filter((entry) => (entry.event.kind === 'message' && entry.event.role === 'assistant'))
@@ -508,6 +516,42 @@ describe('claude jsonl 记录源', () => {
     );
     expect(entries).toHaveLength(baseline.length + 1);
   });
+
+  it('hands a large continuation on as it reads it: the source holds a batch of its lines, not the file', async () => {
+    const lines = await fixtureLines();
+    const { root, file } = await stage(lines);
+    const leaf = JSON.parse(lines[lines.length - 1]).uuid as string;
+    const forkId = 'aaaaaaaa-0000-4000-8000-0000000000fe';
+    const copied = lines.map((line) => JSON.stringify({ ...JSON.parse(line), sessionId: forkId }));
+    // 1,536 answers of 32 KB each after the leaf: a 48 MB continuation.
+    const said: string[] = [];
+    let parent = leaf;
+    for (let index = 0; index < 1536; index += 1) {
+      const uuid = `cccccccc-0000-4000-8000-${String(index).padStart(12, '0')}`;
+      said.push(JSON.stringify({ parentUuid: parent, isSidechain: false, type: 'assistant', uuid, sessionId: forkId,
+        timestamp: '2026-09-04T12:00:00.000Z',
+        message: { id: `msg_${index}`, role: 'assistant', content: [{ type: 'text', text: `${index} `.padEnd(32 * 1024, 'x') }] } }));
+      parent = uuid;
+    }
+    const forkPath = join(dirname(file), `${forkId}.jsonl`);
+    await writeFile(forkPath, [...copied, ...said].join('\n') + '\n');
+    const later = new Date(Date.now() + 60_000);
+    await utimes(forkPath, later, later);
+    said.length = 0;
+
+    const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] });
+    disposers.push(() => source.stop());
+    const before = heldMb();
+    let peak = 0;
+    let last = '';
+    await source.start({ onReset: () => {}, onEntries: (entries) => {
+      for (const entry of entries) if (entry.event?.kind === 'message' && entry.event.role === 'assistant') last = entry.event.text.slice(0, 8);
+      // What is still held while the entries are handed on: a source that kept the file would hold all of it here.
+      peak = Math.max(peak, heldMb() - before);
+    } });
+    expect(last).toBe('1535 xxx');
+    expect(peak).toBeLessThan(16);
+  }, 120_000);
 
   it('串分叉链时，首条消息对不上的「更新、更大」的记录只看开头，不整份读', async () => {
     const lines = await fixtureLines();
