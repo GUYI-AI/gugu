@@ -39,7 +39,7 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
 
-const topicOriginFixture = vi.hoisted(() => ({ enabled: false }))
+const topicOriginFixture = vi.hoisted(() => ({ enabled: false, arrives: null as Promise<void> | null }))
 vi.mock('@/lib/messageIngest', async original => {
   const existing = await original<typeof import('@/lib/messageIngest')>()
   return { ...existing, visibleMessageRows: (viewer: string, rows: Parameters<typeof existing.visibleMessageRows>[1]) =>
@@ -55,7 +55,7 @@ vi.mock('@/lib/identityReadAdapter', async original => {
 vi.mock('@/lib/chat', async original => ({
   ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
   readAuthorizedMessageById: async (id: string) => topicOriginFixture.enabled && id === 'topic-source-fixture'
-    ? message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' }) : null,
+    ? (await topicOriginFixture.arrives, message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' })) : null,
 }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@gugu/core/cloud/config', async original => ({
@@ -111,6 +111,7 @@ afterEach(() => {
   settings.settings = null
   settings.write.mockReset()
   topicOriginFixture.enabled = false
+  topicOriginFixture.arrives = null
   f18.enabled = false
   f18.title = ''
   f18.options.mockReset()
@@ -702,6 +703,58 @@ it('Lane B F26: an empty phone topic shows its attributed source without adding 
   expect(host.querySelectorAll('[data-msg-id]')).toHaveLength(0)
   expect(origin.element().querySelector('button')).toBeNull()
   await captureLaneB('F26-source')
+})
+
+it('a phone topic with replies draws its original message as the first item of the list, scrolling with it', async () => {
+  topicOriginFixture.enabled = true
+  const { host } = await mount('topic', 'messages', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
+  await until('the original message is drawn', () => host.querySelector('[data-testid="phone-topic-origin"]') !== null)
+  const origin = host.querySelector<HTMLElement>('[data-testid="phone-topic-origin"]')!
+  const flow = host.querySelector('[data-message-list-flow]')!
+  // It is a row of the list, not a card pinned over it: before the first message, inside the same scroller.
+  expect(origin.parentElement).toBe(flow)
+  expect(origin.compareDocumentPosition(flow.querySelector('[data-msg-id="text-0"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  // In the message flow, in normal flow: the list's own scrolling carries it away; nothing holds it on screen.
+  expect(flow.parentElement!.getAttribute('data-testid')).toBe(ids.chatMessageList)
+  expect(getComputedStyle(origin).position).toBe('static')
+  await captureLaneB('topic-origin-in-list')
+})
+
+// The original message is read over the network and drawn again after a reconnect, so it often comes in after the list has
+// settled. It is the topic's first item: a reader at the very start of the topic is shown it coming in above them.
+async function lateTopicOrigin(top: number) {
+  topicOriginFixture.enabled = true
+  let arrive!: () => void
+  topicOriginFixture.arrives = new Promise(resolve => { arrive = resolve })
+  const { host } = await mount('topic', 'messages', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 150 })
+  const scroller = host.querySelector<HTMLElement>(`[data-testid="${ids.chatMessageList}"]`)!
+  // Short enough a page that the topic scrolls, and the reader is further from its end than the list's 80 px of "at the
+  // end", where it follows new content down.
+  expect(scroller.scrollHeight - scroller.clientHeight - top).toBeGreaterThan(80)
+  // The list settles its landing over a few frames: place the reader once it holds.
+  await until(`the reader is ${top} px into the topic`, () => {
+    if (scroller.scrollTop !== top) scroller.scrollTop = top
+    return scroller.scrollTop === top
+  })
+  await new Promise(requestAnimationFrame)
+  await new Promise(requestAnimationFrame)
+  expect(scroller.scrollTop).toBe(top)
+  const reading = host.querySelector<HTMLElement>('[data-msg-id="text-5"]')!
+  const before = reading.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+  arrive()
+  await until('the original message is drawn', () => host.querySelector('[data-testid="phone-topic-origin"]') !== null)
+  await new Promise(requestAnimationFrame)
+  const origin = host.querySelector<HTMLElement>('[data-testid="phone-topic-origin"]')!
+  expect(origin.getBoundingClientRect().height).toBeGreaterThan(0)
+  return { scroller, origin, moved: reading.getBoundingClientRect().top - scroller.getBoundingClientRect().top - before }
+}
+
+it('a phone topic\'s original message arriving late shows above a reader at the start of the topic', async () => {
+  const { scroller, origin } = await lateTopicOrigin(0)
+  expect(scroller.scrollTop).toBe(0)
+  const view = scroller.getBoundingClientRect(), card = origin.getBoundingClientRect()
+  expect(card.top).toBeGreaterThanOrEqual(view.top)
+  expect(card.top).toBeLessThan(view.bottom)
 })
 
 it('Lane B F26/F33: shows topic action and switches the real menu to More and back', async () => {

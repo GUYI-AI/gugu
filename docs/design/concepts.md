@@ -1,8 +1,9 @@
 # Groups, sessions and files
 
 **The group is the project.** A group has one identity across the account's devices.
-Use the same group ID in the UI and the backend. The backend needs no
-separate project record.
+Use the same group ID in the UI and the backend. Do not add a separate
+project record: the backend's `identity.device_projects` table is frozen,
+kept only for released clients that still read it, and is to be dropped.
 
 ## Where each decision lives
 

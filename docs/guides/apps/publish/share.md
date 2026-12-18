@@ -34,7 +34,7 @@ Exactly one of `source_dir`, `file`, `market` and `app`.
 - `variant`: With market: switch this installed App to a named variant (upstream is the original).
 - `source_dir`: The App's folder, as app_create returned it.
 - `file`: Instead: a chat's .guguext, by its file link (gugu-file://<item_id>, or a whisper's gugu-chat://<chat_id>/<message_id>).
-- `market`: Instead: an App from the market — its id, or the name its card shows; @<version> (radar@0.1.2) for that version.
+- `market`: Instead: an App from the market — its id, or the name its card shows; @<version> (khan@0.4.1) for that version.
 - `app`: Instead, with chat_id: an App installed on this computer, by its id — it goes into that chat; nothing is installed again.
 - `chat_id`: A chat you are in; the App goes there as a card.
 - `approval_chat_id`: With market only, ask your owner privately in this group or topic to install on this host. Sends no installer.

@@ -75,7 +75,8 @@ export async function* journalV3Lines(lines: AsyncIterable<string> | Iterable<st
       continue;
     }
     if (line.k === 'turn' && line.recorded) {
-      yield JSON.stringify(turnLine(line.key, line.at, line.turn, source ? 0 : null));
+      // Written before a line kept its record whole or not: one that refers into it names it, as it was read then.
+      yield JSON.stringify(turnLine(line.key, line.at, line.turn, source && line.turn.items.some((element) => 'r' in element) ? 0 : null));
       continue;
     }
     yield raw;
@@ -146,9 +147,12 @@ export function hasRefs(turn: TranscriptTurn): boolean {
 /** A turn line's turn: the turn's own fields, its items as elements. */
 export type JournalTurnBody = Omit<TranscriptTurn, 'items'> & { items: JournalElement[] };
 
-/** A turn's line: it names the record `src` when it refers into it, and only then (@@@journal-version). */
+/**
+ * A turn's line: it names the record `src` its runtime was writing when it committed the turn, whether or not it refers
+ * into it (@@@journal-version). A turn written whole stays that record's turn, not one beside it.
+ */
 export function turnLine(key: string, at: number, turn: JournalTurnBody, src: number | null): Extract<JournalV2Line, { k: 'turn' }> {
-  return { k: 'turn', key, at, ...(src !== null && turn.items.some((element) => 'r' in element) ? { src } : {}), turn };
+  return { k: 'turn', key, at, ...(src !== null ? { src } : {}), turn };
 }
 
 /**

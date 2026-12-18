@@ -485,6 +485,7 @@ export function MessageList({
   style,
   unreadAbove,
   mentions,
+  header,
   footer,
   readOnly = false,
 }: {
@@ -502,6 +503,8 @@ export function MessageList({
   unreadAbove?: UnreadAbove | null
   /** The calls left to step through, from the same pill (useMentionJump). */
   mentions?: MentionPill | null
+  /** Sits before the first row and scrolls with the messages; drawn only while the window reaches the first row. */
+  header?: ReactNode
   /** 接在最后一条后面、随消息流一起滚的那一格(助理聊天里它在处理时的打字气泡);窗口没到最新处时不画。 */
   footer?: ReactNode
   /** A list only looked at (a preview): its rows take no input and report no reads; rowProps from readOnlyRowProps. */
@@ -615,6 +618,7 @@ export function MessageList({
       {/* 每换一条线(resetKey)换一个滚动容器:落点、贴底电平、锚定都从这条线自己的第一帧开始。 */}
       <div key={scope} ref={handleScrollerRef} tabIndex={0} data-testid={AUTOMATION_TEST_IDS.chatMessageList} data-unread-stream-surface="main" data-phone-chat-list={rowProps.mobile || undefined} data-chat-dock-reads="" data-message-avatars="true" data-image-gallery="" className="gg-scroll-top-fade" style={LIST_SCROLLER_STYLE}>
         <div ref={contentRef} data-message-list-flow="" inert={readOnly || undefined}>
+          {start === 0 ? header : null}
           {slots.map(({ id, parked }) => <MessageListSlot key={id} id={id} parked={parked} flash={id === rowProps.flashMessageId} seenRows={seenRows} />)}
           {end >= rows.length ? footer : null}
           {/* 会话底部那一摞浮在消息流上(ChatBottomDock 写的 --chat-dock-h),滚到底的最后一条落在它上面;没有它就是 0。 */}

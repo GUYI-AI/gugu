@@ -14,7 +14,12 @@ import { clickElement, createNode, createReactHarness, renderWithAppProviders } 
 const teamMenu = vi.hoisted(() => ({ current: null as null | { label: string; balance: string; note: null } }))
 vi.mock('../../../../apps/desktop/src/features/team/menuCredits', () => ({ useTeamMenuCredits: () => teamMenu.current }))
 import '../../../../apps/desktop/src/features/team/catalog'
-beforeEach(() => { teamMenu.current = null })
+const dock = vi.hoisted(() => ({ apps: [] as { extensionId: string; name: string; kind: string; iconDataUrl: null }[] }))
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps', async original => ({
+  ...await original<object>(),
+  useInstalledApps: () => ({ state: 'value', value: { dockedApps: dock.apps, manifestFor: () => null, isEnabled: () => false, quit: [], allTabContributions: [] } }),
+}))
+beforeEach(() => { teamMenu.current = null; dock.apps = [] })
 
 installShellSlots()
 const auth = { id: 'u1', email: 'u@e.com', nickname: 'Yang' }
@@ -62,6 +67,21 @@ describe('my menu at the foot of the sidebar', () => {
       await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
       await clickElement(byTestId(AUTOMATION_TEST_IDS.sidebarSettingsNav)!)
       expect(onTabChange).toHaveBeenCalledWith('settings')
+    } finally {
+      harness.cleanup()
+    }
+  })
+
+  // shuxue 12-18: the dock's App icons stand alone, with no 应用 title or fold line above them.
+  it('draws the dock\'s Apps as icons alone, with no title line above them', async () => {
+    dock.apps = [{ extensionId: 'app.one', name: 'One', kind: 'one', iconDataUrl: null }, { extensionId: 'app.two', name: 'Two', kind: 'two', iconDataUrl: null }]
+    const { harness } = await renderMe()
+    try {
+      await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
+      const docked = byTestId(AUTOMATION_TEST_IDS.sidebarDock)!
+      expect([...docked.querySelectorAll<HTMLElement>('[data-dock-app]')].map(item => item.dataset.dockApp)).toEqual(['app.one', 'app.two'])
+      expect(docked.querySelector('[aria-expanded]'), 'no fold line').toBeNull()
+      expect(docked.textContent, 'no title').not.toContain('应用')
     } finally {
       harness.cleanup()
     }

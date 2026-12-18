@@ -90,8 +90,8 @@ type Definition<A extends unknown[], V> = {
    * Keep the last value across restarts (localStorage). Display values only: never tokens or credentials. A persisting
    * model declares its limits (@@@client-state-model, persistence): an entry larger than `maxBytes` is not kept (it is
    * unknown on the next start), and only the newest `maxEntries` keys of this model are kept. A refused write is said
-   * (console error and a diagnostics counter), ❌ swallowed. The two snapshot blocks (account, device) stay within
-   * the sum of their models' limits.
+   * (console error and a diagnostics counter), ❌ swallowed. Nothing checks the size of a whole snapshot block (account,
+   * device): an entry of a model this build does not define is kept as it is until it is `SNAPSHOT_MAX_AGE_MS` old.
    * `kept`: the part of a value the snapshot holds, when the first frame needs less than a read brings (a value whose size
    * grows with what the account has would otherwise outgrow `maxBytes` and leave the first frame empty). What it leaves
    * out must read as "not read yet" to every reader; the restored entry is read again at once, as any restored one.

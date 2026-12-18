@@ -876,7 +876,7 @@ export default {
   },
   "shell": {
     "contactsMenu": "联系人",
-    "pinnedApps": "应用",
+    "usageMenu": "用量",
     "titlebar": {
       "menubar": "应用菜单",
       "goBack": "后退",

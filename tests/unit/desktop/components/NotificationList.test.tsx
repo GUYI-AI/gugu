@@ -137,7 +137,7 @@ const list = () => document.querySelector<HTMLElement>('[data-testid="notificati
 // The phone's bell is a toggle (aria-pressed); the desktop's opens a popover (aria-expanded).
 const opened = () => toggle()?.getAttribute(state.mobile ? 'aria-pressed' : 'aria-expanded')
 const rows = () => [...(list()?.querySelectorAll<HTMLElement>('[data-session-line]') ?? [])]
-// Unread lines come first: a line is clicked by its session, not its place.
+// A line is clicked by its session, not its place.
 const row = (id: string) => rows().find(line => line.dataset.sessionLine === id)!
 async function open() { expect(toggle(), 'the real list header owns a bell').not.toBeNull(); await act(async () => toggle()!.click()) }
 async function see(id: string, ratio = 1) {
@@ -199,7 +199,7 @@ it.each([false, true])('opening the bell reads nothing; a read failure stays lis
   // The host read bit lands (the task was opened); the person closes the bell and opens it again.
   state.sessions = [{ ...failure, unseen: false }, wait]
   await mount(mobile); await act(async () => toggle()!.click()); await open()
-  expect(rows().map(line => line.dataset.sessionLine), 'a read failure is still a failure: it stays listed, below what is unread').toEqual(['approval', 'error-a'])
+  expect(rows().map(line => line.dataset.sessionLine), 'a read failure is still a failure: it stays listed where it was, the newest first').toEqual(['error-a', 'approval'])
   expect(mark('error-a'), 'a read row is muted, with no badge and no status mark: its state stays in words').toEqual({ badge: null, muted: true, status: false })
   expect(mark('approval')).toEqual({ badge: null, muted: false, status: true })
   expect(row('error-a')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('出错了')
@@ -207,7 +207,7 @@ it.each([false, true])('opening the bell reads nothing; a read failure stays lis
   // Over (a new turn): the notification is what happened then; it is not rewritten (shuxue 12-17: append-only).
   state.sessions = [{ ...failure, unseen: false, agentStatus: 'idle', status: { status: 'idle', detail: null }, lastInteractedAt: hoursAgo(0) }, wait]
   await mount(mobile)
-  expect(rows().map(line => line.dataset.sessionLine)).toEqual(['approval', 'error-a'])
+  expect(rows().map(line => line.dataset.sessionLine)).toEqual(['error-a', 'approval'])
   expect(row('error-a')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('出错了')
 })
 // shuxue 12-17: "I mark them read and they keep coming back." Each failure is its own notification; a read one stays read.
@@ -234,7 +234,7 @@ it('the host seeing a session reads only the failure it is still in, not the one
   state.sessions = [{ ...failing, lastInteractedAt: second, unseen: false }]
   await mount(); await open()
   const lines = [...(list()?.querySelectorAll<HTMLElement>('[data-session-line="lead"]') ?? [])]
-  expect(lines.map(line => line.dataset.read ?? 'unread')).toEqual(['unread', 'true'])
+  expect(lines.map(line => line.dataset.read ?? 'unread'), 'the newest first: the second failure, read; the first, still unread').toEqual(['true', 'unread'])
 })
 it('mark all reads global unexpanded errors across groups and leaves pending actions', async () => {
   state.sessions = [sessionRow('agent-a', 'error'), sessionRow('agent-b', 'error'), sessionRow('approval', 'needs_user', false)]
@@ -355,6 +355,21 @@ it('opening and closing the phone bell does not re-render the conversation list'
   await act(async () => toggle()!.click())
   expect(original()?.getAttribute('style') ?? '', 'and shown again').not.toContain('content-visibility')
   expect(listRenders.count - before, 'no render of the list itself').toBe(0)
+})
+
+// The bell is ordered by time alone, read and unread mixed: marking everything read moves no row (owner 12-17).
+it.each([false, true])('mark all read keeps every row where it was, 60 rows of read and unread mixed (phone=%s)', async mobile => {
+  const base = Date.UTC(2026, 11, 17, 3)
+  // A failure already seen on its host is born read (the journal's unseen bit): every third one here.
+  state.sessions = Array.from({ length: 60 }, (_, i) => ({ ...sessionRow(`agent-${i}`, 'error', i % 3 !== 0), lastInteractedAt: new Date(base - i * 60_000).toISOString() }))
+  await mount(mobile); await open(); await idle()
+  const newestFirst = state.sessions.map(session => session.conversationId)
+  expect(rows().map(row => row.dataset.sessionLine), 'the newest first, read rows among the unread').toEqual(newestFirst)
+  expect(rows().map(row => row.hasAttribute('data-read')).slice(0, 4), 'read and unread mixed').toEqual([true, false, false, true])
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="notification-mark-all-read"]')!.click())
+  await idle()
+  expect(document.querySelector('[data-testid="notification-count"]')).toBeNull()
+  expect(rows().map(row => row.dataset.sessionLine), 'no row moved').toEqual(newestFirst)
 })
 
 // A long list mounts the rows around its visible part (@@@growing-list), not every task at once.

@@ -151,18 +151,14 @@
   bottom: calc(4px + var(--gg-phone-dock-gutter, 8px) + max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))) + 40px);
 }
 
-/* Paint a true circle independently of the action target. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] {
-  --phone-send-face: var(--live-light);
-  background-color: transparent;
-}
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send][data-composer-action='stop'] { --phone-send-face: var(--danger-solid); }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send]::before {
+/* Animate the Send face independently of the touch target. Stop uses the shared session button. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-composer-action='send'] { background-color: transparent; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-composer-action='send']::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: var(--phone-send-face);
+  background: var(--live-light);
   pointer-events: none;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] > svg { position: relative; }

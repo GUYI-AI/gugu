@@ -400,8 +400,6 @@ describe('inner sidebar', () => {
     const head = () => host.querySelector<HTMLElement>('[data-inner-head="group"] [data-slot="button"]')!;
     expect(head().getAttribute('aria-current')).toBe('page');
     expect(head().dataset.active).toBeUndefined();
-    // No unread number on the head row: the group's row in the list carries it (proposal v1 state0).
-    expect(host.querySelector('[data-inner-head="group"] [aria-label^="sidebar.unreadCount"]')).toBeNull();
     openSession('mine-in-group', true);
     await render();
     expect(head().getAttribute('aria-current')).toBeNull();
@@ -435,6 +433,28 @@ describe('inner sidebar', () => {
     await act(async () => host.querySelector<HTMLElement>('[data-inner-head="shop-chat"] [data-inner-head-create]')!.click());
     expect(readComposerVerb('shop-chat')).toBe('task');
     expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('shop-chat', false, undefined);
+  });
+
+  it('the head row carries the group\'s chat-list mark: calls in the main chat and its topics as a red count, else a grey dot for main-chat news (shuxue 12-18)', async () => {
+    const mark = () => host.querySelector<HTMLElement>('[data-inner-head="group"] .gg-avatar-unread-mark');
+    // Opened on a topic: the main chat is not on screen, so its 3 calls are only reachable from the head row.
+    publishChatSummaries([
+      { id: 'group', kind: 'group', name: 'Planning', ...unread(3) },
+      { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', ...unread(2) },
+      { id: 'quiet-topic', kind: 'topic', source_chat_id: 'group', name: 'Muted', ...unread(4), hidden: true },
+      { id: 'other-topic', kind: 'topic', source_chat_id: 'shop-chat', name: 'Elsewhere', ...unread(7) },
+    ]);
+    openChat('topic');
+    openChat('group');
+    await render();
+    // The same number as the group's line in the chat list (chatLineCalls): 3 here + 2 in its topic; a hidden topic and another group's do not count.
+    expect(mark()?.textContent).toBe('5');
+    // News that does not call me in the main chat: the list row's grey dot.
+    act(() => publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(2, 0) }]));
+    expect(mark()?.dataset.shape).toBe('dot');
+    // News only in a topic, not calling me: the list row shows nothing, nor does the head (the topic row has its own dot).
+    act(() => publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0) }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', ...unread(1, 0) }]));
+    expect(mark()).toBeNull();
   });
 
   it('keeps group navigation and Agent creation inside the standalone window', async () => {

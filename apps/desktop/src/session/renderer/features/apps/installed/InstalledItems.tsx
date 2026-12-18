@@ -30,21 +30,22 @@ function ItemTile({ item, selected, managing, onSelect }: {
     if (!item.update && !item.busy) updateHadFocus.current = false
   }, [item.update, item.busy])
   return (
-    <li className="gg-installed-item" data-managing={managing || undefined}>
-      <Button ref={entry} data-installed-id={item.id} className="gg-installed-entry" variant="ghost" disabled={(!item.updateVersion && item.busy) || (!managing && !item.open)}
+    // The Market's row (desktop-market-list.tsx MarketRow): the same geometry, type and hover, the switch inside it.
+    <li className="gg-row mk-market-row">
+      <button type="button" ref={entry} data-installed-id={item.id} className="mk-market-open" disabled={(!item.updateVersion && item.busy) || (!managing && !item.open)}
         aria-pressed={managing ? selected : undefined} onClick={managing ? onSelect : item.open}>
         <span className="gg-installed-icon">
           {item.icon(36)}
         </span>
-        <span className="gg-installed-item-text">
-          <span className="gg-installed-item-name" title={item.name}>{item.name}</span>
-          {!!item.version && <span className="gg-installed-version">
+        <span className="mk-market-copy">
+          <span className="truncate font-semibold" title={item.name}>{item.name}</span>
+          {!!item.version && <span className="mk-market-sub truncate">
             {item.updateVersion ? `v${item.version} → v${item.updateVersion}` : item.version}
           </span>}
           {item.updateError && <span className="gg-installed-error">{item.updateError}</span>}
         </span>
         {managing && <span className="gg-installed-selection" data-selected={selected || undefined} aria-hidden>{selected && <Check size={12} />}</span>}
-      </Button>
+      </button>
       {!managing && (
         <div className="gg-installed-actions">
           {item.busy && !item.busyLabel && <LoadingIndicator size="inline" />}
