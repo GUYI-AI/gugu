@@ -49,7 +49,7 @@ The permission says it, never an argument: `agents:read` the ones your App start
 <!-- table: calls listAgents onAgentsChanged stopAgent showSession -->
 - `gugu.listAgents(options?: { report?: boolean }): ExtensionAgentView[] | Json` (needs `agents:read`): The agents you may see. `report: true`: `{ agents, devices, unreached, checkedAt }`. A program has it from API 75.
 - `gugu.onAgentsChanged(handler: (agentIds: readonly string[]) => void): Off` (needs `agents:read`; not in a program): These agents on this computer changed: list again.
-- `gugu.stopAgent(agentId: string)` (needs `agents:control`; not on a phone, not in a program): Stops one on this computer. What it did stays.
+- `gugu.stopAgent(agentId: string)` (needs `agents:control`; not on a phone): Stops one on this computer. What it did stays. A program has it from API 84.
 - `gugu.showSession(id: string, options?: { peek?: boolean; orChatWith?: string })` (in a click or key; a page only): Brings a session up, as a click in the task list; `not-found`: not in it. `peek`: beside your page. `orChatWith` (API 66), an agent's id: then its private chat instead.
 <!-- /table -->
 
@@ -100,7 +100,7 @@ Starting an agent and writing to one spend the person's quota, and nothing asks 
 ## What the person is looking at
 
 <!-- table: calls getAppState onAppStateChanged -->
-- `gugu.getAppState(): ExtensionAppState` (not in a program): What gugu's window shows now.
+- `gugu.getAppState(): ExtensionAppState`: What gugu's window shows now. A program has it from API 84.
 - `gugu.onAppStateChanged(handler: (state: ExtensionAppState) => void): Off` (not in a program): That moved. The same state is not sent twice.
 <!-- /table -->
 <!-- table: fields ExtensionAppState -->

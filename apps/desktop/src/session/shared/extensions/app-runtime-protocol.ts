@@ -1103,8 +1103,3 @@ export function personId(id: string): string {
   return id.startsWith('user:') ? id : `user:${id}`;
 }
 
-/**
- * The name the phone gives the frame of an App drawn in a session's tab (`<iframe name>`; the page reads it as `window.name`
- * before its own code runs). Only that frame offers `callProgram` / `onProgramNotification`: a chat's panel has no computer.
- */
-export const APP_SESSION_FRAME_NAME = 'gugu:session';
