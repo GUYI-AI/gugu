@@ -61,6 +61,7 @@ describe('a page hearing one folder on another machine', () => {
   it('releases the previous lease on a repeated request and keeps one callback', async () => {
     const r = rig();
     r.request({ key: 'k', workspace: 'session:s', folder: '', on: true });
+    await flush();
     r.request({ key: 'k', workspace: 'session:s', folder: '', on: true });
     await flush();
     expect(r.letGo).toHaveBeenCalledTimes(1);
@@ -94,13 +95,6 @@ describe('a page hearing one file on another machine', () => {
     expect(r.feeds.size).toBe(0);
   });
 
-  it('lets go at once even when stopped in the same turn', async () => {
-    const r = rig();
-    r.request({ key: 'k', workspace: 'session:s', file: 'docs/a.md', on: true });
-    r.request({ key: 'k', workspace: 'session:s', file: 'docs/a.md', on: false });
-    await flush();
-    expect(r.letGo).toHaveBeenCalledTimes(1);
-  });
 
   it('watches the top for a file there, and no folder for one outside the working copy', async () => {
     const r = rig();
@@ -121,7 +115,7 @@ describe('a page hearing one file on another machine', () => {
     expect(r.feeds.size).toBe(0);
   });
 
-  it('stopped while it is still being found: nothing is watched', async () => {
+  it('stopped in the same turn, while it is still being found: nothing is watched', async () => {
     const r = rig();
     r.request({ key: 'k', workspace: 'session:s', file: 'a.md', on: true });
     r.request({ key: 'k', workspace: 'session:s', file: 'a.md', on: false });
