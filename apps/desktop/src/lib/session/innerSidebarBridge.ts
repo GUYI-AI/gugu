@@ -6,8 +6,8 @@
 //   · 我的智能体读数:会话页 → 壳。每个群里住着的我的智能体有几个、几个在跑 —— 群行头像角上那个数(#2599)。
 //   · 这一列在不在:会话页 → 壳。在的话群页头上与它重复的话题钮收起来 —— 按到哪一块,这一列就挂到哪一块,不聚焦那块的钮按下去只会换焦点。
 // 两边都只 import 这一个文件,❌ 各写一份键名。
-import { writeWindowPublication as write } from '../windowPublication';
-import { readWindowPublication as read } from '../windowPublication';
+import { readWindowPublication as read, writeWindowPublication as write } from '../windowPublication';
+import { subscribeWindowSignal } from '../windowSignal';
 import { useSyncExternalStore } from 'react'
 
 /** 内层侧栏「话题」那一格在 lib/shellSlots 里的键前缀:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
@@ -40,10 +40,7 @@ const TOPICS_VIEW_EVENT = 'gugu:inner-sidebar-topics-view'
 const COLUMN_KEY = '__GUGU_INNER_SIDEBAR_PRESENT__'
 const COLUMN_EVENT = 'gugu:inner-sidebar-present'
 
-const subscribeTo = (event: string) => (listener: () => void) => {
-  window.addEventListener(event, listener)
-  return () => window.removeEventListener(event, listener)
-}
+const subscribeTo = (event: string) => (listener: () => void) => subscribeWindowSignal(event, listener)
 const subscribeTopicsAll = subscribeTo(TOPICS_ALL_EVENT)
 const subscribeTopicsView = subscribeTo(TOPICS_VIEW_EVENT)
 const subscribeColumn = subscribeTo(COLUMN_EVENT)

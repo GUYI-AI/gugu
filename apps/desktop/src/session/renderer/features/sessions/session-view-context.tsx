@@ -1,4 +1,3 @@
-import { getWorkspaceViewModel as getWorkspaceSurface } from './stores/session-selectors';
 import { observer } from 'mobx-react-lite';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { PageSessionsStore } from '@renderer/features/sessions/page-sessions-store';
@@ -6,6 +5,7 @@ import {
   getPageSessions,
   getSessionPageStore,
   getWorkspaceForSession,
+  getWorkspaceViewModel as getWorkspaceSurface,
 } from '@renderer/features/sessions/stores/session-selectors';
 import type { WorkspaceViewModel } from '@renderer/features/sessions/stores/workspace-view-model';
 import type { WorkspaceSurface, WorkspaceSurfaceWorkspace } from './workspace-backend/workspace-surface';
@@ -45,7 +45,6 @@ export const SessionViewWrapper = observer(function SessionViewWrapper({
   );
 });
 
-/** 这条会话的工作区状态(本机与别的机器上的会话是同一种)。 */
 /**
  * 会话右侧工作区的共用组件用这个(文件、树、审阅、diff、浏览器、终端)—— 不管会话在哪台机器上。
  * 聊天栏那些只有本机任务才有的东西仍用 useWorkspaceViewModel。
