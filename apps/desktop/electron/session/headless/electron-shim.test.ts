@@ -75,8 +75,9 @@ describe('headless electron shim: nativeImage', () => {
 })
 
 // What main reads off `electron`, by export and member, in every file outside tests. Imports by name (aliases too),
-// `import * as`, and `await import('electron')`, in either quote. A local of the same name (a parameter `app`, a
-// `const session = …`) shadows the import in that file, so a shadowed name is not read there.
+// `import * as`, and `await import('electron')`, in either quote. A local declared with the same name (a parameter `app`,
+// a `const session = …`) shadows the import in that file, so a shadowed name is not read there. Not read: `require`, a
+// default import, and members read after an export is passed into a function.
 function electronMembersUsed(root: string): Map<string, string[]> {
   const used = new Map<string, string[]>()
   const add = (key: string, file: string) => used.set(key, [...(used.get(key) ?? []), file])
@@ -101,7 +102,14 @@ function electronMembersUsed(root: string): Map<string, string[]> {
       ...source.matchAll(/(?:const|let)\s+(\w+)\s*=\s*await\s+import\(\s*['"]electron['"]\s*\)/g),
     ].map(match => match[1])
     const body = source.replace(/^\s*import\b[^;]*?['"][^'"]+['"];?\s*$/gms, '')
-    const shadowed = (name: string) => new RegExp(String.raw`\b(?:const|let|var|function|class)\s+${name}\b|[(,]\s*${name}\s*[,):=]`).test(body)
+    // Shadowed by a declaration of its own name: `const app = …`, `const { app } = …`, a function or class of that name, or a
+    // parameter (`(app) =>`, `app =>`, `function f(app)`). Passing it on (`fn(app)`) is a read, not a shadow.
+    const parameters = [
+      ...body.matchAll(/\(([^()]*)\)\s*(?::[^=;{}]*)?=>/g),
+      ...body.matchAll(/\bfunction\b[^(]*\(([^)]*)\)/g),
+    ].map(match => match[1])
+    const shadowed = (name: string) => new RegExp(String.raw`\b(?:const|let|var|function|class)\s+${name}\b|\b(?:const|let|var)\s*\{[^}]*\b${name}\b[^}]*\}\s*=|(?<![\w.])${name}\s*=>`).test(body)
+      || parameters.some(list => new RegExp(String.raw`(?:^|[,{]\s*)${name}\s*(?:[:,=?)}]|$)`).test(list.trim()))
     for (const [local, exported] of locals) {
       if (shadowed(local)) continue
       for (const match of body.matchAll(new RegExp(String.raw`(?<![\w.])${local}\.(\w+)`, 'g'))) add(`${exported}.${match[1]}`, file)
@@ -154,6 +162,8 @@ describe('electron shims: every member main reads', () => {
   it('finds what main reads, through every way main imports electron', () => {
     expect(used.has('net.isOnline')).toBe(true)
     expect(used.has('app.getPath')).toBe(true)
+    // main.ts passes app on (`watchDesktopChildProcesses(app, …)`): an argument is no shadow, its own reads still count.
+    expect(used.get('app.setAboutPanelOptions')).toContain('main.ts')
   })
 
   it('the server shim has every member main reads', async () => {
