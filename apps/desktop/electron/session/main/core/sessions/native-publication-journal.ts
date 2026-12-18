@@ -1,3 +1,4 @@
+import { subscribeSet } from '@gugu/core/shared/subscribeSet';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { kvKeyPrefix } from '@main/db/kv-key-prefix';
@@ -109,6 +110,5 @@ export function bindNativePublicationMessage(id: string, aliases: readonly strin
 }
 
 export function onNativePublicationQueued(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  return subscribeSet(listeners, listener);
 }

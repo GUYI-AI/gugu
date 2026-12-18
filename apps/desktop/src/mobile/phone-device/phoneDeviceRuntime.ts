@@ -7,6 +7,7 @@
  * 只在咕咕开着(含「后台守着」)时活着 —— 第一版不接推送(owner 2026-10-15)。被划掉之后心跳停,2 分钟后判离线。
  * 先登记再订频道:频道的放行看「这台设备在不在这个账号名下」,行还没有就会被拒。
  */
+import { subscribeSetWithRemoval } from '@gugu/core/shared/subscribeSet';
 import { redactAll } from '@gugu/session-shared/logger'
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useSyncExternalStore } from 'react'
@@ -93,8 +94,7 @@ function publish(next: Partial<PhoneDeviceSnapshot>): void {
 }
 
 function subscribePhoneDevice(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  return subscribeSetWithRemoval(listeners, listener)
 }
 
 export function usePhoneDevice(): PhoneDeviceSnapshot {

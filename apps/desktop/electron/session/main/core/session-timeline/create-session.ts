@@ -1,3 +1,4 @@
+import { timelineFailure as fail } from './timeline-failure';
 import { platformModelIdFromOption } from '@shared/platform-model-id';
 import { buildSessionPermissionOptions } from '@shared/session-permission-options';
 import { customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
@@ -78,10 +79,6 @@ import { clearStartFailure, recordStartFailure } from './start-failures';
 
 type CreateSessionFailure = { code: string; message: string };
 export type CreateSessionResult<T> = { ok: true; value: T } | { ok: false; error: CreateSessionFailure };
-
-function fail(code: string, message: string): CreateSessionResult<never> {
-  return { ok: false, error: { code, message } };
-}
 
 /**
  * 起这家 agent 的路上失败。原文是「模块解析不到」时(这台机器上的咕咕缺适配器,#6264),

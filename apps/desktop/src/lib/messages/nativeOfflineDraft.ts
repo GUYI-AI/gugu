@@ -1,3 +1,4 @@
+import { subscribeSet } from '@gugu/core/shared/subscribeSet';
 import { nativePromptDigest } from '@gugu/session-core/acp/native-prompt'
 import { state } from '../outbox/kinds/sessionInput'
 import { clearViewState, readViewState, writeViewState, type ViewPanel } from '../viewStateTable'
@@ -7,8 +8,7 @@ import { i18n } from '@/i18n/runtime'
 // a chat's), from the first frame.
 const listeners = new Set<() => void>()
 export function subscribeNativeOfflineDraft(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => { listeners.delete(listener) }
+  return subscribeSet(listeners, listener);
 }
 const draftOf = (accountId: string, deviceId: string, sessionId: string): ViewPanel =>
   ({ conversation: `task:${deviceId}/${sessionId}`, panel: 'draft', account: accountId })

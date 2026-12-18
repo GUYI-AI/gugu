@@ -1,3 +1,4 @@
+import { githubErrorDetail as errorMessage } from '../github-error-detail';
 import type { GitHubAccount } from './github-accounts';
 
 type CliAccountImporter = {
@@ -11,10 +12,6 @@ type WarningLogger = {
 type GitHubAccountReconciliationResult = {
   importedCliAccountIds: string[];
 };
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export class GitHubAccountReconciliationService {
   constructor(

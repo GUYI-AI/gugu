@@ -25,6 +25,7 @@
  *
  * 不碰 node / electron。
  */
+import { trimmedLabel as text } from './trimmed-label';
 import { egress } from '../shared/egress'
 import { CloudComputerError, cloudComputerErrorFromResponse } from './cloudComputer'
 import { anySignal } from '../shared/anySignal'
@@ -173,10 +174,6 @@ export type PlatformIntegrationsClient = {
     provider: string,
     hooks?: { onNotConnected?: () => void; onCredentialRejected?: () => void },
   ): Promise<PlatformMcpEndpoint>
-}
-
-function text(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
 /** 时间照平台给的原样留着(ISO)。 */

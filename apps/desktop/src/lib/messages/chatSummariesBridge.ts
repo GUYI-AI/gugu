@@ -9,6 +9,7 @@
 //
 // 壳那棵树知道每个对话(聊天列表那一份),会话页不知道:壳写、会话页读,同一个 window 对象 +
 // 一个 window 事件(谁先起来都接得上)。两边都只 import 这一个文件,❌ 各写一份键名。
+import { subscribeWindowSignal } from '../windowSignal';
 import type { ChatMessagePosition, ChatStatus } from '@gugu/core/shared/types/chat'
 import { useSyncExternalStore } from 'react'
 import { replaceEqualDeep } from '@tanstack/react-query'
@@ -171,8 +172,7 @@ export function agentChatOf(agentUserId: string): { chatId: string; summary: Cha
 
 /** 会话页:壳那边的对话变了(有了消息、改了名)。 */
 function subscribeChatSummaries(listener: () => void): () => void {
-  window.addEventListener(EVENT, listener)
-  return () => window.removeEventListener(EVENT, listener)
+  return subscribeWindowSignal(EVENT, listener)
 }
 
 /** Transcript names depend on names and address resolution, not unread counts or previews. */
