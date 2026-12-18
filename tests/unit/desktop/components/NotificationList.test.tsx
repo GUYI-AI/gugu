@@ -374,7 +374,8 @@ it('opening and closing the phone bell does not re-render the conversation list'
 it.each([false, true])('mark all read keeps every row where it was, 60 rows of read and unread mixed (phone=%s)', async mobile => {
   const base = Date.UTC(2026, 11, 17, 3)
   // A failure already seen on its host is born read (the journal's unseen bit): every third one here.
-  state.sessions = Array.from({ length: 60 }, (_, i) => ({ ...sessionRow(`agent-${i}`, 'error', i % 3 !== 0), lastInteractedAt: new Date(base - i * 60_000).toISOString() }))
+  // Five minutes apart, so no two fall in one same-moment error group (bellGroups).
+  state.sessions = Array.from({ length: 60 }, (_, i) => ({ ...sessionRow(`agent-${i}`, 'error', i % 3 !== 0), lastInteractedAt: new Date(base - i * 5 * 60_000).toISOString() }))
   await mount(mobile); await open(); await idle()
   const newestFirst = state.sessions.map(session => session.conversationId)
   expect(rows().map(row => row.dataset.sessionLine), 'the newest first, read rows among the unread').toEqual(newestFirst)
@@ -383,6 +384,27 @@ it.each([false, true])('mark all read keeps every row where it was, 60 rows of r
   await idle()
   expect(document.querySelector('[data-testid="notification-count"]')).toBeNull()
   expect(rows().map(row => row.dataset.sessionLine), 'no row moved').toEqual(newestFirst)
+})
+
+// shuxue 12-18 (plan A): agents failing at about the same time are one line; opening it lists them and reads them all.
+it.each([false, true])('errors at the same moment are one line that opens in place and reads the group (phone=%s)', async mobile => {
+  state.sessions = [
+    ...['lead', 'writer', 'tester', 'builder'].map((id, i) => ({ ...sessionRow(id, 'error'), lastInteractedAt: new Date(Date.UTC(2026, 11, 18, 4, 27) - i * 10_000).toISOString() })),
+    { ...sessionRow('approval'), lastInteractedAt: new Date(Date.UTC(2026, 11, 18, 3)).toISOString() },
+  ]
+  await mount(mobile); await open()
+  const group = () => document.querySelector<HTMLElement>('[data-notification-group]')
+  expect(group(), 'one line for the four failures').not.toBeNull()
+  expect(rows().map(line => line.dataset.sessionLine), 'their own lines are folded away; the wait is not').toEqual(['approval'])
+  expect(group()!.querySelector('.gg-list-row-subtitle')?.textContent).toContain('lead')
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('5')
+  await act(async () => group()!.click())
+  expect(rows().map(line => line.dataset.sessionLine), 'open: the four under the group, newest first').toEqual(['lead', 'writer', 'tester', 'builder', 'approval'])
+  expect(rows().slice(0, 4).every(line => line.dataset.groupMember === 'true')).toBe(true)
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent, 'opening the group read it; the wait still counts').toBe('1')
+  expect(markSeen.mock.calls.map(([id]) => id).sort(), 'and read them on their host').toEqual(['builder', 'lead', 'tester', 'writer'])
+  await act(async () => group()!.click())
+  expect(rows().map(line => line.dataset.sessionLine), 'closed again').toEqual(['approval'])
 })
 
 // A long list mounts the rows around its visible part (@@@growing-list), not every task at once.
