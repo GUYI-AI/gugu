@@ -73,7 +73,7 @@ describe('team publish adapter', () => {
     offered.teamOrg = false
     const fetcher = vi.fn(async () => new Response(null, { status: 204 }))
     const team = wrap(rawClient().client, async () => TEAM, fetcher)
-    await expect(team.channel('t').send({ type: 'broadcast', event: 'e', payload: null })).rejects.toThrow('refused')
+    await expect(team.channel('t').send({ type: 'broadcast', event: 'e', payload: null })).rejects.toMatchObject({ code: 'team_unavailable' })
     expect(fetcher).not.toHaveBeenCalled()
   })
 })

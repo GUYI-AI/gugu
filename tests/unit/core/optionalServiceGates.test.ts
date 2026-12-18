@@ -127,6 +127,8 @@ const DOCUMENT_SERVICE_SITES: Entry[] = [
 // @@@official-data-gates - Official-only RPCs and tables: team organization (`team_*`), mobile push (`mobile_push_*`)
 // and feedback (`identity.feedback`, `feedback-screenshots`). A community backend has none of them, so every client site
 // that reaches one sits behind its capability, like the Edge Functions above.
+// The RPC callback's own check, joined to the call it guards: the transport's check above it must not satisfy it.
+const TEAM_RPC_CHECK = "if (!await capabilityOffered('team_org')) throw new TeamApiError('team_unavailable')\n  const { data, error } = await dataClient.rpc(name, args)"
 const DATA_RULES = [/\brpc\(\s*['"`]team_/, /rest\/v1\/rpc\/team_/, /mobile_push_(register|revoke|close_installation)/,
   /\.from\(\s*['"`]feedback['"`]\s*\)/, /feedback-screenshots/]
 const IOS_PUSH = { capability: 'mobile_push', check: 'contains("mobile_push")', in: 'apps/mobile/ios/OwnerSession/GuguIOSPushTransport.swift',
@@ -134,12 +136,12 @@ const IOS_PUSH = { capability: 'mobile_push', check: 'contains("mobile_push")', 
 const FEEDBACK = { capability: 'feedback', check: "if (!await capabilityOffered('feedback'))", in: 'apps/desktop/src/lib/diagnostics/feedback.ts' }
 const DATA_SITES: Entry[] = [
   { file: 'apps/desktop/src/session/shared/team/organization.ts', text: "await rpc('team_", count: 9,
-    gate: { capability: 'team_org', check: TEAM_CHECK, in: 'apps/desktop/src/features/team/runtime.ts', why: 'the organization API calls the app RPC, which checks first' } },
+    gate: { capability: 'team_org', check: TEAM_RPC_CHECK, in: 'apps/desktop/src/features/team/runtime.ts', why: 'the organization API calls the app RPC, which checks first' } },
   { file: 'apps/desktop/electron/mcp/gugu-team-tools.ts', text: '/rest/v1/rpc/team_', count: 3,
     gate: { capability: 'team_org', check: "if (!await capabilityOffered('team_org')) return null", in: 'apps/desktop/electron/mcp/gugu-team-tools.ts',
       why: 'the agent read tools are built only after that check' } },
   { file: 'apps/desktop/shared/team-realtime.ts', text: '/rest/v1/rpc/team_publish_realtime`',
-    gate: { capability: 'team_org', check: "if (!await capabilityOffered('team_org')) throw refused()", within: 2 } },
+    gate: { capability: 'team_org', check: "if (!await capabilityOffered('team_org')) throw refused('team_unavailable')", within: 2 } },
   { file: 'apps/desktop/src/mobile/android-push/startAndroidPush.ts', text: ".rpc('mobile_push_register'",
     gate: { capability: 'mobile_push', check: "useCapability('mobile_push')", in: 'apps/desktop/src/App.tsx', why: 'Android push starts only when App sees mobile_push' } },
   { file: 'apps/desktop/src/mobile/android-push/startAndroidPush.ts', text: ".rpc('mobile_push_revoke'",
@@ -304,11 +306,13 @@ describe('official-only RPCs and tables', () => {
     expect(gateFindings(callSites(clientFiles(), DATA_RULES), read, DATA_SITES)).toEqual([])
   })
 
-  it('finds a new team RPC, push RPC and feedback write', () => {
+  it('finds a new team RPC, push RPC and feedback write, and a removed team RPC check', () => {
     const probes = [
       { file: 'apps/desktop/src/probe.ts', text: "await rpc('team_org_tree', {})" },
       { file: 'apps/desktop/src/probe.ts', text: "await client.schema('identity').rpc('mobile_push_register', {})" },
       { file: 'apps/desktop/src/probe.ts', text: "await identityDb.from('feedback').insert({})" },
+      { file: 'apps/desktop/src/features/team/runtime.ts', text: read('apps/desktop/src/features/team/runtime.ts')
+        .replace("  if (!await capabilityOffered('team_org')) throw new TeamApiError('team_unavailable')\n", '') },
     ]
     for (const probe of probes) {
       const files = [...clientFiles().filter(file => file.file !== probe.file), probe]
