@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "1f216b5418aa39a708795741c4a89b2d55be031f",
-  "status": "gugu-supabase#665 (a member of a topic's source group reads and opens the topic; it also contains #664 and #659) is merged into dev at 1f216b54 and deployed to devdb."
+  "ref": "36e0ffca54b6805880e04f9688c75cd87aeb48da",
+  "status": "gugu-supabase#675 (a read position stays at or before the last committed message; it also contains #666, which gives seats from before join points were kept a join point of 0) is merged into dev at 36e0ffca."
 }
