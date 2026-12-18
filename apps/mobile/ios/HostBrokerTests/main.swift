@@ -58,13 +58,17 @@ private final class HTTPFixture {
         try http.reply(["ok": true], before: { token = "synthetic-rotated" })
         try failure("stale_context") { _ = try result!.get() }; cases.append("same_owner_rotation_rejects_late_token_reply")
         // Official models are asked for only where the installation offers them; a failed capability read is not kept.
+        // A broker of its own: the one above keeps its capability answer for the model cases below.
+        let probe = try GuguIOSCloudBroker(configuration: GuguIOSBackendConfiguration(version: 1, supabaseUrl: "https://fixture.invalid/gateway", anonKey: "public-fixture"), credentials: { _ in
+            GuguIOSOwnerCredentials(binding: original, accessToken: token, expiresAt: Date().addingTimeInterval(3600))
+        }, send: http.send)
         result = nil
-        broker.modelAccess(binding: original, body: ["action": "catalog"]) { result = $0 }
+        probe.modelAccess(binding: original, body: ["action": "catalog"]) { result = $0 }
         try require(http.pending[0].0.url!.path == "/gateway/rest/v1/rpc/capabilities", "Model access did not ask capabilities first")
         try http.reply(["message": "unavailable"], status: 503)
         try failure("capabilities_unavailable") { _ = try result!.get() }
         try require(http.pending.isEmpty, "Model access went out without capabilities")
-        broker.modelAccess(binding: original, body: ["action": "catalog"]) { result = $0 }
+        probe.modelAccess(binding: original, body: ["action": "catalog"]) { result = $0 }
         try http.reply(["release": "community", "capabilities": ["feedback"]])
         try failure("platform_models_unavailable") { _ = try result!.get() }
         try require(http.pending.isEmpty, "Model access went out on an installation without official models")
@@ -94,6 +98,7 @@ private final class HTTPFixture {
 
         var catalog: Result<[[String: Any]], Error>?
         broker.catalog(binding: original) { catalog = $0 }
+        try http.reply(["release": "official", "capabilities": ["platform_models"]])
         try http.reply(["models": [["id": "ok", "enabled": true, "protocols": ["openai-chat-completions"]], ["id": "hidden", "enabled": true, "hidden": true, "protocols": ["openai-chat-completions"]], ["id": "other", "enabled": true, "protocols": ["anthropic-messages"]]]])
         try require(try catalog!.get().count == 1, "Catalog advertised unsupported model protocol")
         cases.append("catalog_filters_existing_protocol_and_hidden_policy")
