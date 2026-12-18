@@ -63,7 +63,7 @@ export const NAMESPACE_ROUTES = {
     history: A, point: A, clearHistory: A, exportHistory: A, getSnapshot: A, setOpen: A, deepSample: A, capture: W,
   },
   // The layout memory is the account's (owner msg 6bbebd72).
-  viewState: { save: A, get: A, getAll: A, getForRestore: A, del: A, reset: A },
+  viewState: { save: A, restoreNavigation: A, getAll: A, getForRestore: A, del: A, reset: A },
 } as const satisfies NamespaceRoutes;
 
 /**

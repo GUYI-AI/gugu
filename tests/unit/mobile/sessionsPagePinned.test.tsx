@@ -13,7 +13,7 @@ import {
 } from '../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { createReactHarness } from '../../support/testHarness'
 import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
-import { readInterface, writeInterface } from '../../../apps/desktop/src/lib/viewStateTable'
+import { readInterface, writeInterface } from '../../../apps/desktop/src/lib/workspace/workspace'
 
 const rpc = vi.hoisted(() => ({
   list: { projects: [], sessions: [] } as SessionpageSessionsListResult,
@@ -77,7 +77,7 @@ const flush = () => act(async () => { await new Promise((resolve) => setTimeout(
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
-  localStorage.clear(); viewStateCache.forget('view:')
+  localStorage.clear(); viewStateCache.forget('view:'); viewStateCache.forget('workspace:'); viewStateCache.forgetMemory('workspace:')
   rpc.updateSession.mockReset()
   rpc.cancelPhoneSessionTurn.mockReset().mockResolvedValue({ cancelled: true })
   store.devices = []

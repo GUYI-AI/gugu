@@ -10,7 +10,7 @@ import { WorkspaceLayout } from '@renderer/lib/layout/workspace-layout';
 import { SIDEBAR_MIN_WIDTH_PX, SIDEBAR_RAIL_PX, WorkspaceLayoutContextProvider, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
-import { writeInterface } from '@/lib/viewStateTable';
+import { writeInterface } from '@/lib/workspace/workspace';
 import '@/styles/tokens.css';
 import '@/components/sessionpage/EmdashSessionFrame.css';
 import '@/components/Sidebar.css';

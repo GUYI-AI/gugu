@@ -63,7 +63,7 @@ import { rpc, rpcOn } from '@renderer/lib/ipc';
 import { wireModelRegistryInvalidation } from '@renderer/lib/text-model/invalidation-bridges';
 import { modelRegistry } from '@renderer/lib/text-model/model-registry';
 import { wireAgentReadings } from '@renderer/lib/stores/agent-replicas';
-import { viewStateCache } from '@renderer/lib/stores/view-state-cache';
+import { readWorkspace } from '@/lib/workspace/workspace';
 import { log } from '@renderer/utils/logger';
 import type { NavigationSnapshot, SidebarSnapshot } from '@shared/view-state';
 import { App } from './App';
@@ -283,9 +283,9 @@ async function mountSessionPage(): Promise<void> {
   });
 
   const results = await Promise.allSettled([
-    // Main checks the saved view against its sessions (an archived one is not reopened); the rest of the view state is
-    // in memory since preload (view-state-cache).
-    settleOptional(rpc.viewState.get('navigation') as Promise<NavigationSnapshot> | null),
+    // Main checks the workspace's saved view against its sessions (an archived one is not reopened); the rest of the
+    // workspace is in memory since preload (view-state-cache, lib/workspace).
+    settleOptional(rpc.viewState.restoreNavigation(readWorkspace('shell', 'navigation') ?? null) as Promise<NavigationSnapshot> | null),
     settleOptional(rpcOn(null).viewState.getForRestore(savedScreenSessionIds())),
     settleOptional(prefetchAllAppSettings()),
     // The account's stored conversations (local rows, never the network): the list, the inner head and the open
@@ -297,7 +297,7 @@ async function mountSessionPage(): Promise<void> {
     if (result.status === 'rejected') log.warn('Renderer bootstrap optional state failed:', result.reason);
   }
   const savedNav = navState.status === 'fulfilled' ? (navState.value as NavigationSnapshot) : null;
-  const sidebarResult = viewStateCache.read('sidebar');
+  const sidebarResult = readWorkspace('shell', 'sidebar');
   const restoreState = restoreResult.status === 'fulfilled' ? restoreResult.value : null;
   restoreSavedScreenSessionLocations(restoreState?.locations ?? []);
 

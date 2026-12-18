@@ -1,5 +1,6 @@
 import { comparer, observable, reaction, runInAction, when } from 'mobx';
-import { onViewStateAccount, readViewState, takeLegacyLocalStorageForAccount, writeViewState, type ViewPanel } from '@/lib/viewStateTable';
+import { onViewStateAccount, takeLegacyLocalStorageForAccount } from '@/lib/viewStateTable';
+import { readWorkspace, writeWorkspace } from '@/lib/workspace/workspace';
 import { appPlacementStore } from '@renderer/features/apps/app-placement-store';
 import type { PaneEdge } from '@renderer/features/tabs/pane-layout-tree';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -35,21 +36,20 @@ export { isScreenView };
 let syncing = false;
 
 /**
- * 这屏怎么摆是这个账号的视图状态(lib/viewStateTable,首帧就在):重启之后几块并排照旧。以前存在 localStorage 里、不分账号,
- * 搬一次进这时的账号(上次登录的那个)。
+ * 这屏怎么摆在这个账号的工作区里(lib/workspace 的 `shell.screen`,首帧就在):重启之后几块并排照旧。以前存在 localStorage
+ * 里、不分账号,搬一次进这时的账号(上次登录的那个)。
  */
 const LEGACY_KEY = 'gugu.screen-layout.v1';
-const SCREEN: ViewPanel = { conversation: '', panel: 'screen' };
 takeLegacyLocalStorageForAccount((key) => key === LEGACY_KEY, (_, raw, account) =>
-  writeViewState<{ snapshot: ScreenLayoutSnapshot }>({ ...SCREEN, account }, { snapshot: JSON.parse(raw) as ScreenLayoutSnapshot }));
+  writeWorkspace('shell', 'screen', JSON.parse(raw) as ScreenLayoutSnapshot, account));
 
 /** The saved screen of the account (the session page restores it; the host's location repair rewrites its references). */
 export function readSavedScreen(): ScreenLayoutSnapshot | null {
-  return readViewState<{ snapshot: ScreenLayoutSnapshot }>(SCREEN).snapshot ?? null;
+  return readWorkspace<ScreenLayoutSnapshot>('shell', 'screen') ?? null;
 }
 
 export function writeSavedScreen(snapshot: ScreenLayoutSnapshot | null): void {
-  writeViewState<{ snapshot: ScreenLayoutSnapshot }>(SCREEN, { snapshot: snapshot ?? undefined });
+  writeWorkspace('shell', 'screen', snapshot ?? undefined);
 }
 
 /** The account's saved screen as it is drawn now. */
@@ -72,6 +72,45 @@ function savedScreenToDraw(): ScreenLayoutSnapshot | null {
 function loadScreenLayout(): void {
   const snapshot = savedScreenToDraw();
   if (snapshot) screenLayout.restore(snapshot);
+}
+
+/**
+ * The blocks standing in their own window (a session, an App, a chat) are in the workspace too (`shell.windows`): after a
+ * restart those windows open again. A window that goes is written a moment later, so the quit — which closes every window, the
+ * main one last or not — never writes the list empty: the write is still waiting when the page goes.
+ * Another account signing in swaps them like the screen: the last account's windows close unwritten and the new account's open.
+ */
+const blockWindows = (): WindowableContent[] => [...auxWindows.windows.values()].flatMap(({ content }) => (isBlockWindow(content) ? [content] : []));
+function keepBlockWindows(): void {
+  const open = () => {
+    for (const content of readWorkspace<WindowableContent[]>('shell', 'windows') ?? []) {
+      if (!auxWindows.windowOf(content) && !blockOf(content)) auxWindows.add(content);
+    }
+  };
+  open();
+  let shrink: ReturnType<typeof setTimeout> | null = null;
+  let swapping = false;
+  const write = (windows: WindowableContent[]) => writeWorkspace('shell', 'windows', windows.length ? windows : undefined);
+  reaction(blockWindows, (windows, before) => {
+    if (swapping) return;
+    if (shrink) clearTimeout(shrink);
+    shrink = null;
+    if (windows.length >= before.length) write(windows);
+    else shrink = setTimeout(() => { shrink = null; write(blockWindows()); }, 1000);
+  }, { equals: comparer.structural });
+  onViewStateAccount(() => {
+    if (shrink) clearTimeout(shrink);
+    shrink = null;
+    swapping = true;
+    try {
+      runInAction(() => {
+        for (const window of [...auxWindows.windows.values()]) if (isBlockWindow(window.content)) auxWindows.remove(window.id);
+        open();
+      });
+    } finally {
+      swapping = false;
+    }
+  });
 }
 
 /**
@@ -177,6 +216,8 @@ export function ensureScreenLayoutSync(): void {
   loadScreenLayout();
   // Another account signed in (or the first one of a start that knew none): its own screen, or an empty one.
   onViewStateAccount(() => screenLayout.replaceWith(savedScreenToDraw()));
+  // After the screen: a window whose block the new screen already shows is not opened again.
+  keepBlockWindows();
   // Each change is written at once: main holds it and writes the disk behind, so a quit right after keeps it.
   reaction(() => screenLayout.snapshot, writeSavedScreen, { equals: comparer.structural });
   pruneGoneApps();

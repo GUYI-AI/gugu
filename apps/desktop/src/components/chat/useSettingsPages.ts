@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useRef } from 'react'
+import { useWorkspace } from '@/lib/workspace/workspace'
 import { usePanelScroll } from '../../hooks/usePanelScroll'
 
 // @@@6418 群聊设置抽屉 = 一个页面栈。成员相关的一切(看、找、邀请、改角色、移出、收听模式)归群成员面板(与 👥 同一个
@@ -20,16 +21,25 @@ export const isManagePage = (page: SettingsPage): page is ManagePage => page ===
 const openedAt = (page: OpenablePage): SettingsPage[] => (webhookIdOf(page) ? ['main', 'manage', 'webhooks', page] : [page])
 
 /**
- * The group info's page stack: where it was opened, then what was walked into. Opened at `initialPage` (the members'
- * button: their list), that page is the bottom, with nothing to go back to; another chat, or another open of the tab
- * (the caller keys it), starts over.
+ * @@@details-pages - a chat's details as a page stack (the group info, the topic details): where it was opened, then what
+ * was walked into. `bottom` is where it opens, with nothing to go back past; another open of the tab (`opening`, the
+ * tab's `at`) starts over there. The stack is in the chat's workspace node (`details`): the same open of the tab after a
+ * restart shows the page it was left on. One rule for every chat kind.
  */
-export function useSettingsPages(chatId: string, initialPage: OpenablePage = 'main') {
-  const [pages, setPages] = useState<SettingsPage[]>(() => openedAt(initialPage))
-  const push = useCallback((next: SettingsPage) => setPages((stack) => [...stack, next]), [])
-  const pop = useCallback(() => setPages((stack) => (stack.length > 1 ? stack.slice(0, -1) : stack)), [])
-  useEffect(() => { setPages(openedAt(initialPage)) }, [chatId, initialPage])
-  const page = pages[pages.length - 1]
-  const attachScroll = usePanelScroll(`${chatId}:${page}`)
-  return { page, push, pop, canPop: pages.length > 1, attachScroll }
+export function useDetailsPages<P extends string>(chatId: string, opening: number | undefined, bottom: readonly P[]) {
+  const [kept, keep] = useWorkspace<{ opening?: number; pages: P[] } | null>(['chats', chatId], 'details', null)
+  const pages = kept && kept.opening === opening && kept.pages.length ? kept.pages : bottom
+  const pagesRef = useRef(pages)
+  pagesRef.current = pages
+  const walk = useCallback((next: P[]) => keep({ opening, pages: next }), [keep, opening])
+  const push = useCallback((next: P) => walk([...pagesRef.current, next]), [walk])
+  const pop = useCallback(() => { if (pagesRef.current.length > 1) walk(pagesRef.current.slice(0, -1)) }, [walk])
+  return { page: pages[pages.length - 1], push, pop, canPop: pages.length > 1 }
+}
+
+/** The group info's pages: opened at `initialPage` (the members' button: their list), that page is the bottom. */
+export function useSettingsPages(chatId: string, initialPage: OpenablePage, opening: number | undefined) {
+  const stack = useDetailsPages<SettingsPage>(chatId, opening, openedAt(initialPage))
+  const attachScroll = usePanelScroll(`${chatId}:${stack.page}`)
+  return { ...stack, attachScroll }
 }

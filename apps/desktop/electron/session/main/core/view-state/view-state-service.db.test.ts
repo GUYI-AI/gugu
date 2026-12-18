@@ -41,21 +41,18 @@ describe('navigation restore: "not in this table" is not "deleted"', () => {
   });
 
   it('a session of another machine is restored', async () => {
-    await viewStateService.save('navigation', lastViewed('server-project', 'server-session'));
-    expect(await viewStateService.get('navigation')).toEqual(lastViewed('server-project', 'server-session'));
+    expect(await viewStateService.restoreNavigation(lastViewed('server-project', 'server-session'))).toEqual(lastViewed('server-project', 'server-session'));
   });
 
   it('a session deleted from a project of this machine falls back to that project', async () => {
-    await viewStateService.save('navigation', lastViewed('local-project', 'deleted-session'));
-    expect(await viewStateService.get('navigation')).toEqual({
+    expect(await viewStateService.restoreNavigation(lastViewed('local-project', 'deleted-session'))).toEqual({
       currentViewId: 'project',
       viewParams: { project: { projectId: 'local-project' } },
     });
   });
 
   it('an archived session still falls back', async () => {
-    await viewStateService.save('navigation', lastViewed('local-project', 'archived'));
-    expect(await viewStateService.get('navigation')).toMatchObject({ currentViewId: 'project' });
+    expect(await viewStateService.restoreNavigation(lastViewed('local-project', 'archived'))).toMatchObject({ currentViewId: 'project' });
   });
 
   it('the restore read returns only the referenced session locations (the view state came with the first frame)', () => {
@@ -65,6 +62,31 @@ describe('navigation restore: "not in this table" is not "deleted"', () => {
 
 // Written behind: reads see a save at once, the database gets it within a second in one go, and a quit or a signal
 // (flushViewState) writes whatever is still held, so nothing typed just before is lost.
+// A session or project gone here takes its workspace node in every account's document, and nothing else.
+describe('a deleted session or project leaves the workspace', () => {
+  let fixture: Awaited<ReturnType<typeof openFixture>>;
+  beforeEach(async () => {
+    fixture = await openFixture('empty');
+    mocks.db = fixture.db;
+  });
+  afterEach(() => {
+    flushViewState();
+    fixture.close();
+    mocks.db = undefined;
+  });
+
+  it('forgets the node under each account, stored or still pending, and keeps the rest', async () => {
+    await viewStateService.save('workspace:a/sessions/s1', { tabs: {} });
+    await viewStateService.save('workspace:b/sessions/s1', { view: {} });
+    await viewStateService.save('workspace:a/sessions/s10', { tabs: {} });
+    await viewStateService.save('workspace:a/chats/s1', { tabs: {} });
+    flushViewState();
+    await viewStateService.save('workspace:c/sessions/s1', { view: {} });
+    await viewStateService.forgetWorkspaceNode('sessions', 's1');
+    expect(Object.keys(viewStateSnapshot()).sort()).toEqual(['workspace:a/chats/s1', 'workspace:a/sessions/s10']);
+  });
+});
+
 describe('view state is written behind and flushed on the way out', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
   const rows = () => fixture.sqlite.prepare("SELECT key, value FROM kv WHERE key LIKE 'view-state:%' ORDER BY updated_at").all();

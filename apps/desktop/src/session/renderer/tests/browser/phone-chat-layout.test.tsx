@@ -38,6 +38,7 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
+import '../../../../../../../tests/support/forget-workspace'
 
 const topicOriginFixture = vi.hoisted(() => ({ enabled: false, arrives: null as Promise<void> | null }))
 vi.mock('@/lib/messageIngest', async original => {
@@ -151,7 +152,7 @@ function fixturePanel({ view, kind, active, group, mobile, width, members, shown
   onCloseApps: () => void
 }) {
   const receiptHandle = Popover.createHandle<string>()
-  return view === 'details' ? <ChatSettingsPanel activeChat={active} initialPage={members ? 'members' : undefined} messages={[]} mobile={mobile} currentUserId="user-1"
+  return view === 'details' ? <ChatSettingsPanel activeChat={active} initialPage={members ? 'members' : undefined} opening={1} messages={[]} mobile={mobile} currentUserId="user-1"
     memberProfiles={shownRoster.humans.map(person => ({ ...person, displayName: person.id === 'reader' ? 'Alex' : 'Kai', avatar: null, email: null }))}
     groupCollabSnapshot={kind === 'dm' ? null : shownRoster} onClose={noop} groupAgentStatuses={{}} onSetNotificationLevel={onSetNotificationLevel}
     onTogglePinned={onTogglePinned} onReloadGroupCollab={done} onLeaveGroup={done} onDissolveGroup={done} />

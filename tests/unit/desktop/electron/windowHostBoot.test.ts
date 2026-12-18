@@ -48,7 +48,7 @@ describe('window host (accounts in their own processes)', () => {
     expect(pickFolder).toHaveBeenCalledWith(options)
     expect(handled.has('extensions.list')).toBe(false)
     expect(handled.has('app.getSessionHomeDir')).toBe(false)
-    expect(handled.has('viewState.get')).toBe(false)
+    expect(handled.has('viewState.restoreNavigation')).toBe(false)
   })
 
   it('refuses a window row that names no procedure of the session host', () => {

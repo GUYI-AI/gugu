@@ -24,7 +24,8 @@ import { DeviceDirectoryRetry } from '../../components/session-watch/DeviceDirec
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
 import { platform } from '@/platform'
 import '../../components/session-watch/session-flow-catalog'
-import { takeLegacyInterface, useInterface } from '@/lib/viewStateTable'
+import { takeLegacyInterface } from '@/lib/viewStateTable'
+import { useInterface } from '@/lib/workspace/workspace'
 import { folderName } from '@/lib/groups/groupFolderView'
 import { sameFolder } from '@renderer/features/sessions/agent-folder-default'
 
@@ -32,7 +33,7 @@ import { sameFolder } from '@renderer/features/sessions/agent-folder-default'
 const COLLAPSED_KEY = 'gugu.agent-watch.collapsed.projects'
 const MORE_KEY = 'gugu.agent-watch.more.projects'
 
-// 存在视图状态表里(本机,lib/viewStateTable);以前存在 localStorage 里的搬一次。
+// 存在工作区的界面设置里(lib/workspace);以前存在 localStorage 里的搬一次。
 for (const key of [COLLAPSED_KEY, MORE_KEY]) {
   takeLegacyInterface(key, key, (raw) => {
     const parsed: unknown = JSON.parse(raw)

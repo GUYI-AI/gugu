@@ -19,7 +19,7 @@ import { PreviewServerStore } from '@renderer/features/sessions/stores/preview-s
 import { type SidebarTab } from '@renderer/features/sessions/types';
 import { sessionPageOnScreen } from '@renderer/app/sessions-on-screen';
 import { appState } from '@renderer/lib/stores/app-state-ref';
-import { snapshotRegistry } from '@renderer/lib/stores/snapshot-registry';
+import { keepInWorkspace } from '@/lib/workspace/workspace';
 import { log } from '@renderer/utils/logger';
 import { drawnWithoutWorkspace } from '@renderer/features/sessions/machine-unavailable-label';
 import { isSessionConversationTab, sessionConversationTabId } from '../view/session-pane-policy';
@@ -331,7 +331,7 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     });
 
     // Register snapshot with the persistence layer.
-    this._snapshotDisposer = snapshotRegistry.register(`session:${this.sessionId}`, () => this.snapshot);
+    this._snapshotDisposer = keepInWorkspace(['sessions', this.sessionId], 'view', () => this.snapshot);
     this.paneLayout.startPersistence();
 
     // Open the default conversation tab once provision has mounted the task in the main

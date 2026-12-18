@@ -45,7 +45,7 @@ vi.mock('@/platform', async original => {
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', async () => {
   const { observable } = await import('mobx');
   const hosts = observable.map<string, { device: RemoteHostDevice }>();
-  return { remoteHostsStore: { hosts, start: vi.fn(), canAddMachine: false,
+  return { remoteHostsStore: { hasReadDevices: true, hosts, start: vi.fn(), canAddMachine: false,
     device: (id: string) => hosts.get(id)?.device,
     connectionState: (id: string) => hosts.get(id)?.device.isOnline ? 'connected' : 'offline',
     cloudScope: () => null, wakeCloudComputer: vi.fn(),
