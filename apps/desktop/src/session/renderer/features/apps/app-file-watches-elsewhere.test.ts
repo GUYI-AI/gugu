@@ -5,7 +5,7 @@ import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 
 const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
-function rig(located: boolean | 'offline' | 'refused' = true) {
+function rig(located: boolean | 'offline' | 'refused' | 'outdated' = true) {
   let request: (r: AppFileWatchRequest) => void = () => {};
   const feeds = new Set<(event: FileChangesEvent) => void>();
   const heard: AppFileHeard[] = [];
@@ -20,14 +20,14 @@ function rig(located: boolean | 'offline' | 'refused' = true) {
   const locate = vi.fn(async (_workspace: string) => {
     if (located === 'offline') throw Object.assign(new Error('offline'), { code: 'unavailable' });
     if (located === 'refused') throw new Error('/srv/a is already a folder of another project');
+    if (located === 'outdated') throw new Error("Gugu on old-b has no 'sessionTimeline.resolveFolderWorkspace'");
     return located ? { projectId: 'remote:d', workspaceId: 'w', root: '/srv/a' as CanonicalPath } : null;
   });
   answerAppFileWatches({
     onRequest: (handler) => { request = handler; return () => {}; },
     reply: (one) => heard.push(one),
     locate,
-    watchable: (asked) => asked !== 'folder:old-b//srv/a',
-    reachable: () => located !== 'offline',
+    link: () => (located === 'offline' ? 'away' : located === 'outdated' ? 'tooOld' : 'open'),
     whenBack: (_workspace, again) => { back.add(again); return () => back.delete(again); },
     whenLost: (_workspace, gone) => { lost.add(gone); return () => lost.delete(gone); },
     watch,
@@ -179,15 +179,14 @@ describe('a project folder on another machine', () => {
     expect(r.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ workspace, error: expect.stringContaining('another project') }));
   });
 
-  it('on a machine whose gugu does not watch folders for another machine (its device row says so): never asked there, nothing waits', async () => {
-    const r = rig();
-    r.request({ key: 'k', workspace: 'folder:old-b//srv/a', folder: '', on: true });
+  it('on a machine too old to answer (its link says so, as the version check concluded): said once, nothing waits, nothing is read again', async () => {
+    const r = rig('outdated');
+    r.request({ key: 'k', workspace, folder: '', on: true });
     await flush();
-    expect(r.locate).not.toHaveBeenCalled();
     expect(r.watch).not.toHaveBeenCalled();
     expect(r.back.size).toBe(0);
     expect(r.heard).toEqual([]);
-    expect(r.warn).toHaveBeenCalled();
+    expect(r.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ workspace }));
   });
 
   it('stopped while its machine is out of reach: it waits for that machine no more', async () => {
