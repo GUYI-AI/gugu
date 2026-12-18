@@ -2,7 +2,7 @@ import { readSidebarChatSignals, subscribeSidebarChatSignals } from '@/lib/sideb
 import { groupHasRow } from '@/lib/sidebarOneList';
 
 
-export function groupRowShown(chatId: string, listedGroups: ReadonlySet<string> | null): boolean {
+function groupRowShown(chatId: string, listedGroups: ReadonlySet<string> | null): boolean {
   return groupHasRow(chatId, listedGroups);
 }
 

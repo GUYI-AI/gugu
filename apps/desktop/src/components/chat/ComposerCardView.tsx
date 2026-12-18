@@ -198,7 +198,7 @@ function agentCardRecipient(
  * Agent 卡 / 已安排卡的那一面:卡头(记号、是什么、时刻)、原话,底下一行由调用方给。只管长相,❌ 读任何数据 ——
  * 群里的卡(ComposerCardView)和示例项目(#709)里那张预先写好的卡画的是同一面。
  */
-export function ComposerCardFrame({ cardType, mark, title, time, star, text, onOpen, tour, links = false, arrivalId, children }: {
+function ComposerCardFrame({ cardType, mark, title, time, star, text, onOpen, tour, links = false, arrivalId, children }: {
   cardType: ComposerCard['type']
   mark: ReactNode
   title: string
@@ -249,7 +249,7 @@ export function ComposerCardFrame({ cardType, mark, title, time, star, text, onO
 }
 
 /** Agent 卡 最后一行「交给 谁 · 在哪 …… 状态」。 */
-export function AgentCardHandedTo({ agentName, agentUserId, note, mark }: {
+function AgentCardHandedTo({ agentName, agentUserId, note, mark }: {
   agentName: string
   /** The agent, or null on a card drawn from its send before the host has made the agent (its face is a placeholder). */
   agentUserId: string | null
@@ -274,7 +274,7 @@ export function AgentCardHandedTo({ agentName, agentUserId, note, mark }: {
  * 行尾那一格,和侧栏会话行同一枚字形(AgentStatusGlyph,同一个 presentAgentStatus):在跑 = 字形在转、后台在跑 = 同一个字形停住、
  * 需要你 = 感叹号字形、出错 = 红点;做完(空闲)= 勾;归档 / 离线不画。
  */
-export function SessionStatusMark({ status }: { status: AgentDisplayStatus | undefined }) {
+function SessionStatusMark({ status }: { status: AgentDisplayStatus | undefined }) {
   const { t } = useTranslation('common')
   if (!status || status === 'pending' || status === 'starting' || status === 'resuming' || status === 'removed' || status === 'archived' || status === 'offline') return null
   if (status === 'idle') return <Check role="img" aria-label={t('agentStatus.idle')} size={14} className="text-[var(--muted-fg)]" />
