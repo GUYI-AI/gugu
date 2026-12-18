@@ -2,9 +2,10 @@
 
 Start at the repository root. [Community setup](../../../docs/guides/ONBOARDING.md)
 covers the backend, the Node version in `.node-version` and the package manager in
-`package.json`. Most dependencies are listed in the root `package.json`;
-`apps/desktop/package.json` adds a few renderer-only ones. Run the scripts below
-from the root.
+`package.json`. The root `package.json` holds the scripts, nearly all devDependencies and
+part of the runtime dependencies; each workspace (`apps/desktop`, `apps/mobile`,
+`packages/*`) lists its own runtime dependencies in its own `package.json`. Run the
+scripts below from the root.
 
 ## Development
 
