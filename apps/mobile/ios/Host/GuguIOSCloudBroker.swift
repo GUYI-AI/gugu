@@ -56,6 +56,8 @@ final class GuguIOSCloudBroker {
     private let send: Send
     private let redirects: GuguIOSBrokerRedirects?
     private let session: URLSession?
+    private let capabilityLock = NSLock()
+    private var capabilities: [String]?
 
     init(configuration: GuguIOSBackendConfiguration, credentials: @escaping Credentials, send: Send? = nil) throws {
         root = try configuration.baseURL(); anonKey = configuration.anonKey; self.credentials = credentials
@@ -86,7 +88,41 @@ final class GuguIOSCloudBroker {
         guard let action = body["action"] as? String, ["catalog", "issue", "renew", "checkpoint", "revoke"].contains(action) else {
             completion(.failure(Self.failure("invalid_args", "Unknown model access operation"))); return
         }
-        request(binding: binding, path: "functions/v1/model-access", method: "POST", schema: nil, query: [], body: body, prefer: nil, completion: completion)
+        platformModels { answer in
+            switch answer {
+            case .failure(let error): completion(.failure(error))
+            case .success:
+                self.request(binding: binding, path: "functions/v1/model-access", method: "POST", schema: nil, query: [], body: body, prefer: nil, completion: completion)
+            }
+        }
+    }
+
+    /// Succeeds only where capabilities() offers platform_models; the lease model asks this before it records an issue.
+    func platformModels(completion: @escaping (Result<Void, Error>) -> Void) {
+        offered("platform_models") { answer in
+            completion(answer.flatMap { $0 ? .success(()) : .failure(Self.failure("platform_models_unavailable", "This installation offers no official models")) })
+        }
+    }
+
+    /// Official services run only where the installation names them in capabilities() (the answer the app reads too).
+    /// One answer per broker; a failed read lets the next call ask again.
+    private func offered(_ name: String, completion: @escaping (Result<Bool, Error>) -> Void) {
+        capabilityLock.lock(); let known = capabilities; capabilityLock.unlock()
+        if let known { completion(.success(known.contains(name))); return }
+        struct Answer: Decodable { let release: String; let capabilities: [String] }
+        var request = URLRequest(url: root.appendingPathComponent("rest/v1/rpc/capabilities"))
+        request.httpMethod = "POST"; request.httpBody = Data("{}".utf8); request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer " + anonKey, forHTTPHeaderField: "Authorization")
+        send(request) { bytes, response, error in
+            guard error == nil, let response = response as? HTTPURLResponse, response.statusCode == 200, let bytes,
+                  let answer = try? JSONDecoder().decode(Answer.self, from: bytes) else {
+                completion(.failure(Self.failure("capabilities_unavailable", "Installation capabilities are unavailable"))); return
+            }
+            self.capabilityLock.lock(); self.capabilities = answer.capabilities; self.capabilityLock.unlock()
+            completion(.success(answer.capabilities.contains(name)))
+        }
     }
 
     private func request(binding: GuguIOSHostBinding, path: String, method: String, schema: String?,
