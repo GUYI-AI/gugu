@@ -48,6 +48,13 @@ describe('a host row the page draws itself (a host that does not draw it in its 
     expect(hostRowPrompts(view([{ ...failed, sentAt: 9000 }]), held, undefined, true).map(input => input.id)).toEqual(['old'])
   })
 
+  it('draws a row still on its way at the tail even when older pages are unread: only a settled receipt waits for its page', () => {
+    const onItsWay = { ...row('sending', 1, 'dispatching'), sentAt: 1000 }
+    const held = [turn('held', 'question')]
+    expect(hostRowPrompts(view([onItsWay]), held, undefined, true).map(input => input.id)).toEqual(['sending'])
+    expect(hostRowPrompts(view([{ ...onItsWay, state: 'unknown' }]), held, undefined, true)).toEqual([])
+  })
+
   it('orders host messages by queue sequence, preserves the envelope, and leaves messages waiting in the queue alone', () => {
     const a = row('a', 1), b = row('b', 2)
     const result = hostRowPrompts(view([b, { ...row('manual', 0), kind: 'ordinary', waits: true }, a]), [])
