@@ -1,6 +1,6 @@
 import Foundation
 
-// scripts/test/ios-session-host.sh
+// scripts/test/ios-native.sh HostSessionHostTests
 func require(_ condition: @autoclosure () -> Bool, _ text: String) {
     if !condition() { FileHandle.standardError.write(Data("session host test failed: \(text)\n".utf8)); exit(1) }
 }

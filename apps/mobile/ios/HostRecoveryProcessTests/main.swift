@@ -57,7 +57,8 @@ private final class RecoveryProcessCalendar: GuguNativeToolExecutor {
         }
         let send: GuguIOSCloudBroker.Send = { request, done in
             let body = try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
-            let value: [String: Any] = body["action"] as? String == "issue"
+            // The broker asks capabilities() before model access.
+            let value: [String: Any] = request.url!.lastPathComponent == "capabilities" ? ["release": "fixture", "capabilities": ["platform_models"]] : body["action"] as? String == "issue"
                 ? ["session_id": UUID().uuidString.lowercased(), "protocol": "openai-chat-completions", "relay_url": "https://synthetic-model.invalid", "token": "synthetic-never-persisted-model", "model": "synthetic-wire", "expires_at": ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))]
                 : ["ok": true]
             done(try! JSONSerialization.data(withJSONObject: value), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil), nil)

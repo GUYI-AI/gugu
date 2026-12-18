@@ -72,6 +72,8 @@ private final class Fixture {
         case "list_member_ids": reply = ([self.agentId] + (self.inboxSender.map { [$0] } ?? [])).map { ["user_id": $0] }
         case "chat_facts": reply = [["kind": "group", "group_prompt": self.inboxRules]]
         case "send_message_idempotent": reply = [["id": body["p_message_id"]!]]
+        // The broker asks capabilities() before model access.
+        case "capabilities": reply = ["release": "fixture", "capabilities": ["platform_models"]]
         case "model-access":
             let action = body["action"] as! String; self.actions.append(action)
             reply = action == "issue" ? ["session_id": UUID().uuidString.lowercased(), "protocol": "openai-chat-completions", "relay_url": "https://model.invalid", "token": "synthetic-short-token", "model": "wire-model", "expires_at": ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))] : ["ok": true]

@@ -84,6 +84,8 @@ private final class StopTransport {
         case "recover_orphaned_device_commands": respond(0)
         case "pull_agent_inbox_v2": respond([Any]())
         case "active_users": respond([["id": agent, "type": "agent", "owner_user_id": binding.ownerId, "device_id": binding.deviceId]])
+        // The broker asks capabilities() before model access.
+        case "capabilities": respond(["release": "fixture", "capabilities": ["platform_models"]])
         case "model-access":
             if body["action"] as? String == "issue" {
                 respond(["session_id": UUID().uuidString.lowercased(), "protocol": "openai-chat-completions",
