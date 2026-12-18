@@ -963,9 +963,10 @@ async function appFileEntry(runtime: AppFileRuntime, token: string, row: ItemRow
   return (await entriesOf(token, [row], platform, actor))[0]!;
 }
 
-function prepareAppFileOpening(runtime: AppFileRuntime, row: ItemRow, actor: string, asAgent: string | null = null): { opening?: PreparedChatFile } {
+async function prepareAppFileOpening(runtime: AppFileRuntime, row: ItemRow, actor: string, asAgent: string | null = null): Promise<{ opening?: PreparedChatFile }> {
   const { platform } = runtime;
-  if (row.kind !== 'document') return {};
+  // Where no document service runs, no document opens live (@@@collab-files-gate): nothing to prepare, nothing to connect.
+  if (row.kind !== 'document' || !await capabilityOffered('collab_files')) return {};
   // The file is authorized. Its existing shared connection can open while its page starts.
   platform.sync.ensureFor(asAgent);
   return { opening: { entry: entryOf(row), epoch: row.epoch, actor, expiresAt: Date.now() + 5_000 } };
@@ -1053,9 +1054,10 @@ async function openLiveAppFile(
   if (typeof epoch !== 'number') throw new AppFileError('failed', `${entry.name}: the server did not say which epoch of the file is open`);
   // @@@collab-files-gate - A document opens live only on an installation that runs the document service (the official
   // one names `collab_files`). Elsewhere it is refused here, before any grant: an editor with no service would show an
-  // empty replica as if the document were empty.
+  // empty replica as if the document were empty. `unavailable` with `detail.reason` `no-live-documents`: this
+  // installation answers the same every time, so it is not to be retried.
   if (!await capabilityOffered('collab_files')) {
-    throw new AppFileError('unavailable', `${entry.name}: live documents need the document service, which this installation does not run`);
+    throw new AppFileError('unavailable', `${entry.name}: live documents need the document service, which this installation does not run`, { reason: 'no-live-documents' });
   }
   const docName = `${entry.id}@${epoch}`;
   const page = platform.sync.pageFor(surface.pageId, surface.extensionId);
@@ -1266,7 +1268,7 @@ async function readAppGroupFile(runtime: AppFileRuntime, chatId: string | undefi
   const row = await resolveAppGroupFile(platform, token, userId, chatId, itemId);
   return { chatId: row.chat_id, itemId: row.id, name: row.filename, typedName: typedFileName({ name: row.filename, contentType: row.content_type }),
     file: { document: row.kind === 'document', contentType: row.content_type, size: row.size_bytes ?? 0, readOnly: row.read_only },
-    ...prepareAppFileOpening(runtime, row, userId) };
+    ...await prepareAppFileOpening(runtime, row, userId) };
 }
 
 async function resolveAppGroupFile(platform: FilesPlatform, token: string, userId: string, chatId: string | undefined, itemId: string): Promise<ItemRow> {
@@ -1879,11 +1881,11 @@ async function appFileOpenTarget(runtime: AppFileRuntime, surface: FileSurface, 
   // The later open needs this same sync identity. Read it with the authorization, before the guest starts.
   const [target] = await Promise.all([
     // Stamp the authorization when it arrives; a slow identity lookup must not extend its lifetime.
-    readableAppFile(runtime, surface, { token, userId }, args.ref, 'opening').then((row) => ({
+    readableAppFile(runtime, surface, { token, userId }, args.ref, 'opening').then(async (row) => ({
       chatId: row.chat_id, itemId: row.id, name: row.filename,
       typedName: typedFileName({ name: row.filename, contentType: row.content_type }),
       file: { document: row.kind === 'document', contentType: row.content_type, size: row.size_bytes ?? 0, readOnly: row.read_only },
-      ...prepareAppFileOpening(runtime, row, surface.asAgent ?? userId, surface.asAgent ?? null),
+      ...await prepareAppFileOpening(runtime, row, surface.asAgent ?? userId, surface.asAgent ?? null),
     })),
     appFileReaderName(runtime, token, surface.asAgent ?? userId),
   ]);

@@ -312,8 +312,18 @@ describe('App workspace file operations', () => {
   it('refuses a live document where the installation runs no document service, before any grant', async () => {
     offering();
     const { files, sync } = fixture();
-    await expect(files.open(surface, { ref: ref(DOC) })).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(files.open(surface, { ref: ref(DOC) })).rejects.toMatchObject({ code: 'unavailable', detail: { reason: 'no-live-documents' } });
     expect(sync.grant).not.toHaveBeenCalled();
+  });
+
+  it('prepares no opening and connects nothing for a document where no document service runs', async () => {
+    offering();
+    const { files, sync } = fixture();
+    const target = await files.openTarget(surface, { ref: ref(DOC) });
+    expect(target).toMatchObject({ itemId: DOC, file: { document: true } });
+    expect(target.opening).toBeUndefined();
+    expect((await files.groupFile(CHAT, DOC)).opening).toBeUndefined();
+    expect(sync.ensureFor).not.toHaveBeenCalled();
   });
 
   it('reports the file location, metadata and active text, and copies it', async () => {
