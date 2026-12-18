@@ -168,7 +168,7 @@ export function Menu({
 }
 
 /** Measure the actual label on hover instead of guessing from its length or the menu tier. */
-export function MenuTextLabel({ children, hint, truncate = true }: { children: ReactNode; hint?: ReactNode; truncate?: boolean }) {
+function MenuTextLabel({ children, hint, truncate = true }: { children: ReactNode; hint?: ReactNode; truncate?: boolean }) {
   const label = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   const [text, setText] = useState<ReactNode>()

@@ -22,7 +22,7 @@ export type ActiveSeat = Seat & { state: 'active'; identity_id: string; avatar: 
   department_agents?: AgentCounts }
 export type PendingSeat = Seat & { state: 'invited' | 'provisioning'; email: string; invited_at: string | null
   invitation_state: string | null; invitation_expires_at: string | null }
-export type DisabledSeat = Seat & { state: 'disabled'; identity_id: string | null; avatar: string | null; gugu_number: number | null; email: string
+type DisabledSeat = Seat & { state: 'disabled'; identity_id: string | null; avatar: string | null; gugu_number: number | null; email: string
   handoff: { availability: 'unavailable' } | { availability: 'recorded'; recipient_member_id: string | null; recipient_name: string | null; state: 'pending' | 'complete' } }
 export type RosterSeat = ActiveSeat | PendingSeat | DisabledSeat
 export type Department = { id: string; parent_id: string | null; name: string; has_children: boolean; member_count: number; agents: AgentCounts
@@ -48,7 +48,7 @@ export type BirthGroup = { kind: 'group'; id: string; name: string; counts: Agen
 /** `rows` pages over named groups; private chats and (own view only) hidden groups come whole beside every page. */
 export type BirthGroupsPage = Envelope & Pagination & { rows: BirthGroup[]; others: BirthGroup[]; agent_count: number }
 export type AgentPreview = { id: string; name: string; avatar: string | null; bucket: 'working' | 'waiting' | 'idle' }
-export type AgentMatch = AgentPreview & { owner: { member_id: string; name: string } }
+type AgentMatch = AgentPreview & { owner: { member_id: string; name: string } }
 export type AgentMatches = Envelope & { rows: AgentMatch[]; total_count: number; total_is_estimate: boolean }
 export type AssignmentReceipt = Envelope & { changed_count: number; selected_count: number }
 export type TeamAgentsPage = Envelope & Pagination & { rows: AgentPreview[]; total_is_estimate?: boolean; counts?: AgentCounts }

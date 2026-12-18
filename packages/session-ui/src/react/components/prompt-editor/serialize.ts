@@ -129,7 +129,7 @@ export function inlineImageParts(text: string): Array<{ text: string } | { image
  * @param kind  - Mention kind ('file' | 'issue' | 'symbol' | 'custom' | null).
  * @param name  - Short display name (basename); used as the bracket label.
  */
-export function serializeMentionLabel(
+function serializeMentionLabel(
   label: string,
   kind: string | null,
   name?: string | null

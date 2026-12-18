@@ -116,9 +116,9 @@ function overviewWords(angles: number[], { x, y, r }: { x: number; y: number; r:
   return words
 }
 
-export type SkyChild = { key: string; y: number; height: number; star: SkyStar; word: SkyWord; preview: SkyPreview[]; groups?: boolean; /** Where the line for what is left over goes. */ rest: { x: number; y: number; width: number; count: number; departments: number; compactSize?: number } | null }
+type SkyChild = { key: string; y: number; height: number; star: SkyStar; word: SkyWord; preview: SkyPreview[]; groups?: boolean; /** Where the line for what is left over goes. */ rest: { x: number; y: number; width: number; count: number; departments: number; compactSize?: number } | null }
   & ({ kind: 'department'; branch: SkyBranch } | { kind: 'person'; seat: ActiveSeat })
-export type SkyPreview = { star: SkyStar; word: SkyWord } & ({ kind: 'department'; branch: SkyBranch } | { kind: 'person'; seat: ActiveSeat } | { kind: 'agent'; agent: AgentPreview } | { kind: 'group'; group: BirthGroup; owner: ActiveSeat })
+type SkyPreview = { star: SkyStar; word: SkyWord } & ({ kind: 'department'; branch: SkyBranch } | { kind: 'person'; seat: ActiveSeat } | { kind: 'agent'; agent: AgentPreview } | { kind: 'group'; group: BirthGroup; owner: ActiveSeat })
 export type SkyEdge = { key: string; end: string; path: string; length: number; small: boolean; dashed: boolean }
 export type SkyDepartment = { focus: SkyStar; children: SkyChild[]; more: { star: SkyStar; word: SkyWord; count: number; departments: number; agents: number | null } | null; edges: SkyEdge[]; stars: SkyStar[] }
 const ROWS = 7
