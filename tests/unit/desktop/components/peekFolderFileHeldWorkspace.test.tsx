@@ -17,7 +17,7 @@ vi.mock('../../../../apps/desktop/src/session/renderer/utils/logger', () => ({ l
 vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/open-with', () => ({ pickSessionOpener: async () => ({ preview: true }) }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/sessions/workspace-backend/workspace-surface', () => ({ workspaceReachLabel: () => null }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/sessions/file-view/workspace-file-view', () => ({ WorkspaceFileView: () => <div data-testid="preview" /> }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/app-tab-pane', () => ({ AppTabPane: () => null }))
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/app-shared-slot', () => ({ AppSharedSlot: () => null }))
 const viewer = vi.hoisted(() => ({ open: vi.fn(async () => {}), readRelease: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/attachmentBytes', () => ({
   openAttachmentImage: vi.fn(),

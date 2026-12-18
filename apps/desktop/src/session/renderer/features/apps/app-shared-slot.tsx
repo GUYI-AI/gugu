@@ -6,9 +6,9 @@ import { AppTabToolbar } from './app-tab-toolbar';
 import { appViewStore, type AppViewClaim } from './app-view-store';
 import { useSessionConversation, useAgentFolderChat } from '@/lib/sessionConversation';
 
-type AppSlotLocation = Pick<AppViewClaim, 'sessionId' | 'chatId' | 'conversation' | 'resourceChat' | 'itemId' | 'perSession'>;
+type AppSlotLocation = Pick<AppViewClaim, 'sessionId' | 'chatId' | 'conversation' | 'resourceChat' | 'itemId' | 'filePath' | 'byHost' | 'workspace' | 'perSession'>;
 
-function appSlotLocation({ sessionId, chatId, conversation, resourceChat, itemId, perSession }: AppSlotLocation): AppSlotLocation {
+function appSlotLocation({ sessionId, chatId, conversation, resourceChat, itemId, filePath, byHost, workspace, perSession }: AppSlotLocation): AppSlotLocation {
   const slotConversation = conversation ?? resourceChat;
   return {
     ...(sessionId ? { sessionId } : {}),
@@ -16,6 +16,7 @@ function appSlotLocation({ sessionId, chatId, conversation, resourceChat, itemId
     ...(slotConversation ? { conversation: slotConversation } : {}),
     ...(resourceChat ? { resourceChat } : {}),
     ...(itemId ? { itemId } : {}),
+    ...(filePath ? { filePath, ...(byHost ? { byHost } : {}), ...(workspace ? { workspace } : {}) } : {}),
     ...(perSession ? { perSession } : {}),
   };
 }
@@ -32,6 +33,9 @@ export function AppSharedSlot({
   sessionId,
   chatId,
   itemId,
+  filePath,
+  byHost = false,
+  workspace,
   tabId,
   perSession = false,
   viewState,
@@ -44,6 +48,12 @@ export function AppSharedSlot({
   chatId?: string;
   /** The chat file it was opened for: a page made for that file (a chat's file in a block of its own). */
   itemId?: string;
+  /** The working copy's file it was opened for (a task's file tab, a peek): a page made for that file. */
+  filePath?: string;
+  /** `filePath` was opened by the host for an App (`files.openWith`). */
+  byHost?: boolean;
+  /** With `filePath` and no session: the working copy the file is in. */
+  workspace?: string;
   tabId: string;
   /** The tab is one per task (manifest `perSession`): this slot holds that task's own page, not the App's one page. */
   perSession?: boolean;
@@ -67,7 +77,7 @@ export function AppSharedSlot({
     const element = slotRef.current;
     if (!element || !shown) return;
     const token = appViewStore.claim(tabKind, {
-      ...appSlotLocation({ sessionId, chatId, conversation, resourceChat, itemId, perSession }),
+      ...appSlotLocation({ sessionId, chatId, conversation, resourceChat, itemId, filePath, byHost, workspace, perSession }),
       tabId,
       viewState,
       navigation,
@@ -75,7 +85,7 @@ export function AppSharedSlot({
       focusContent: pane ? () => pane.focusActiveContent() : undefined,
     });
     return () => appViewStore.release(tabKind, token);
-  }, [tabKind, sessionId, chatId, conversation, resourceChat, itemId, tabId, shown, perSession, viewState, pane, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
+  }, [tabKind, sessionId, chatId, conversation, resourceChat, itemId, filePath, byHost, workspace, tabId, shown, perSession, viewState, pane, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
 
   return (
     <div className="flex h-full w-full flex-col">

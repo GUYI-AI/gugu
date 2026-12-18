@@ -29,6 +29,12 @@ export interface AppViewClaim {
    * 这一格用这个 App 打开的群文件。页从第一个调用起 context.file 就是它,一生不换文件。
    */
   itemId?: string;
+  /** A working copy's file this slot opened with the App (a task's tab, a peek): its page, like a chat file's, never changes file. */
+  filePath?: string;
+  /** `filePath` was opened by the host for an App (`files.openWith`), not by the person or an agent of theirs. */
+  byHost?: boolean;
+  /** With `filePath` and no session: the working copy the file is in (a peek beside another page, G1). */
+  workspace?: string;
   viewState?: Record<string, unknown>;
   navigation?: { canBack: boolean; canForward: boolean; backToConversation?: boolean };
   /** 那一格的内容区。根层量它的框来摆页、报尺寸。 */
@@ -52,9 +58,9 @@ interface AppResidentPage {
 const RESIDENT_PAGES_KEPT = 3;
 
 /** Stable page identity within its host-owned resource container and navigation context. */
-export function residentPlace(target: { chatId?: string; sessionId?: string; tabId?: string; perSession?: boolean; itemId?: string }): string {
+export function residentPlace(target: { chatId?: string; sessionId?: string; tabId?: string; perSession?: boolean; itemId?: string; filePath?: string }): string {
   const place = target.chatId ? `chat:${target.chatId}` : target.sessionId ? `session:${target.sessionId}` : 'app';
-  const page = target.itemId ? `${place}:file:${target.itemId}` : place;
+  const page = target.itemId ? `${place}:file:${target.itemId}` : target.filePath ? `${place}:path:${target.filePath}` : place;
   return target.tabId ? `${page}:tab:${target.tabId}` : page;
 }
 
