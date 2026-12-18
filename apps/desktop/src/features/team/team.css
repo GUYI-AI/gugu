@@ -303,7 +303,7 @@ div.gg-settings-body[data-team-settings] > .gg-team-mobile { flex: 1; max-width:
 .gg-team-roster-drawer-title > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-caption); color: var(--team-secondary); }
 .gg-team-roster-drawer [data-testid=page-modal-close] { background: transparent; }
 .gg-team-roster-drawer > header h3 { white-space: nowrap; }
-.gg-team-drawer-credit { padding: 4px 12px 20px; }
+.gg-team-drawer-credit { padding: 4px 0 20px; }
 .gg-team-drawer-credit > span { font-size: var(--font-caption); color: var(--team-secondary); }
 .gg-team-drawer-credit .gg-team-drawer-cap-stop { color: var(--danger-fg); }
 .gg-team-drawer-cap-line { display: flex; align-items: baseline; gap: 7px; font-variant-numeric: tabular-nums; }
