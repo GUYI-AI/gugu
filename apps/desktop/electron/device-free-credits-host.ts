@@ -1,6 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { join } from 'path'
 import { resolveMachineHardwareId, type RuntimeAuthProvider } from '@gugu/core'
+import { billingSchema } from '@gugu/core/cloud/billingSchema'
 import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { claimDeviceFreeCredits, readDeviceClaimStatus } from '../shared/device-free-credits'
 import { fileDeviceClaimStore } from './device-free-credits'
@@ -19,7 +20,7 @@ export function registerDeviceFreeCreditsHost(currentAuthProvider: () => Runtime
     const status = await claimDeviceFreeCredits({
       machineId: resolveMachineHardwareId,
       claim: async (accessToken, deviceHash) => {
-        const { data, error } = await makeIdentityClient(accessToken).schema('billing')
+        const { data, error } = await (await billingSchema(makeIdentityClient(accessToken)))
           .rpc('claim_device_free_credits', { p_device_hash: deviceHash })
         if (error) throw new Error(error.message)
         return data
