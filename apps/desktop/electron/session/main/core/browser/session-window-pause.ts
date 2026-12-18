@@ -8,7 +8,7 @@
  * workers and cross-process iframes never are), and a page that no tab of Gugu's opened a window for (Gugu's own tabs, a page
  * nobody listens to) is let go the moment it is held, with no judgment. A window held for a tab is handed to that tab
  * (`windowPaused`); if handing it over throws, it is let go as Chrome made it and the reason is logged. Nothing here lets a
- * held window go when no decision comes: the owner must call `resume`, and no timer does it for it.
+ * held window go when no decision comes: the page's code must call `WindowPauser.resume`, and no timer does it for it.
  * No production code imports this module yet; only its test does.
  */
 
