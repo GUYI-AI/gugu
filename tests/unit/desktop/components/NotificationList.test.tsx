@@ -320,7 +320,8 @@ it.each([false, true])('clicking the assistant\'s own row opens its chat and rea
 it('phone and desktop show the same notifications for the same tasks: old read failures listed but uncounted, no ⚡, nothing above Messages', async () => {
   const at = (day: number) => hoursAgo(40 - day)
   state.sessions = [
-    ...Array.from({ length: 40 }, (_, i) => ({ ...sessionRow(`old-${i}`, 'error', false), lastInteractedAt: at(1 + (i % 28)) })),
+    // Never two failures at one moment (nor at the three below): failures at about the same time fold into one group line (bellGroups).
+    ...Array.from({ length: 40 }, (_, i) => ({ ...sessionRow(`old-${i}`, 'error', false), lastInteractedAt: hoursAgo(40 - (1 + (i % 28)) + 0.25 + (i >= 28 ? 0.5 : 0)) })),
     { ...sessionRow('older-failure', 'error'), lastInteractedAt: at(3) },
     { ...sessionRow('wait', 'needs_user'), lastInteractedAt: at(30) },
     { ...sessionRow('newer-failure', 'error'), lastInteractedAt: at(20) },
