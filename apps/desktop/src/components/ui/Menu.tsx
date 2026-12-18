@@ -51,6 +51,11 @@ export const menuRowLabelClassName = menuItemLabel
 export const menuButtonRowClassName = cn(menuItem, menu.menuButtonRow)
 /** The chosen row's trailing check, for a list of plain button rows (a Base UI row draws it from `checked`). */
 export const menuRowCheckClassName = menu.menuRowCheck
+/** A plain button row's 20px icon slot, its trailing hint (a key, a ›) and the line between groups, for a popup that is not
+ * a Base UI menu (my menu at the sidebar's foot): the same pieces a menu row draws (@@@one-menu-look). */
+export const menuRowIconClassName = menuItemIcon
+export const menuRowTrailingClassName = menu.menuRowTrailing
+export const menuSeparatorClassName = cn('gg-menu-separator', menu.menuSeparator)
 const menuInset = 'data-[inset=true]:[padding-inline-start:2rem]'
 
 export function useMenuLayerStyle(override?: number | string) {

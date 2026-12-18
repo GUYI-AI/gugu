@@ -4,6 +4,7 @@ import { createChatContext } from '@session-chat/chat-context';
 import { createChatView } from '@session-chat/chat-view';
 import { createChatState } from '@session-chat/state/chat-state';
 import type { TranscriptTurn } from '@session-chat/model';
+import { DELIVERY_META, type InsertDelivery } from '@gugu/session-core/session-record/contract';
 import { until } from '../../../../tests/support/awaitCondition';
 
 const cleanups: (() => void)[] = [];
@@ -49,11 +50,13 @@ describe('historical empty turns across transcript tiers', () => {
     expect(head('old')).toBeNull();
   });
 
+  // The host holds the message and draws it in its timeline, its delivery on the item (`DELIVERY_META`, #5917): the timeline
+  // is its one writer, the page keeps no copy.
   it.each(['failed', 'unknown'] as const)('draws no reply line under a last message that never reached the agent (%s)', async state => {
     const view = mount();
+    const delivery: InsertDelivery = { state, resendable: true, failure: state === 'failed' ? 'connection refused' : null } as InsertDelivery;
     const lost: TranscriptTurn = { id: 'pending:lost:turn', seq: 1, initiator: 'user', startedAt: 5000,
-      items: [{ kind: 'message', id: 'lost', seq: 0, role: 'user', text: 'Are you there?' }] };
-    view.state.session.setPendingMessages([{ id: 'lost', text: 'Are you there?', sentAt: 5000, held: true, delivery: { state } }]);
+      items: [{ kind: 'message', id: 'lost', seq: 0, role: 'user', text: 'Are you there?', _meta: { [DELIVERY_META]: delivery } }] };
     view.state.transcript.history.seed([empty('old'), lost]);
     await until('the message says it was not sent', () => !!view.host.textContent?.includes('Failed to send'));
     expect(view.head(lost.id)).toBeNull();

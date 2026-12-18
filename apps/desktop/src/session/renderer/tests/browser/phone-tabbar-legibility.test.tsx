@@ -136,24 +136,28 @@ it('centers the icon and label inside each tab, where the selection pill sits', 
   await page.screenshot({ path: 'phone-tabbar-chats.png' })
 })
 
-it('commits the destination immediately and settles the glass at the tapped button, including a second tap', async () => {
+// owner 11-22: a tap switches at once, ❌ a capsule that flows like water (the liquid motion of #3310 was deleted then and
+// came back in #5775, owner 12-18: the capsule stretched into one long bar across two tabs). In the frame the tap lands,
+// the capsule already sits on the target at one tab's size and both colours are in place; nothing on the bar animates.
+it('tapping a tab moves the capsule at its own size and switches colours at once, with nothing animating', async () => {
   const { items } = await mountBar('dark')
   const nav = document.querySelector<HTMLElement>('.gg-phone-nav-destinations')!
   expect(nav.getBoundingClientRect().width).toBe(307)
   expect(nav.getBoundingClientRect().height).toBe(52)
+  const pill = () => {
+    const style = getComputedStyle(nav, '::before')
+    return { left: new DOMMatrixReadOnly(style.transform).m41 + Number.parseFloat(style.insetInlineStart), width: Number.parseFloat(style.width) }
+  }
   const settledColor = getComputedStyle(items[0]!).color
-  items[1]!.click()
-  await until('the middle tab is selected', () => items[1]!.getAttribute('aria-current') === 'page')
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) expect(nav.hasAttribute('data-liquid')).toBe(true)
-  for (const to of [2, 0]) {
+  for (const [to, from] of [[1, 0], [2, 1], [0, 2]] as const) {
     items[to]!.click()
     await until('the tapped tab is current', () => items[to]!.getAttribute('aria-current') === 'page')
-    await until('the glass has settled', () => !nav.hasAttribute('data-liquid'))
-    const pill = getComputedStyle(nav, '::before')
-    const x = new DOMMatrixReadOnly(pill.transform).m41 + Number.parseFloat(pill.insetInlineStart)
-    expect(x).toBeCloseTo(items[to]!.getBoundingClientRect().left - nav.getBoundingClientRect().left, 0)
+    expect(document.getAnimations().filter((a) => nav.closest('nav')!.contains((a.effect as KeyframeEffect | null)?.target ?? null)).map((a) => `${(a as CSSTransition).transitionProperty} on ${((a.effect as KeyframeEffect).target as Element).className}`), 'nothing animates on the bar').toEqual([])
+    const cell = items[to]!.getBoundingClientRect()
+    expect(pill().left).toBeCloseTo(cell.left - nav.getBoundingClientRect().left, 0)
+    expect(pill().width).toBeCloseTo(cell.width, 0)
     expect(getComputedStyle(items[to]!).color).toBe(settledColor)
-    expect(getComputedStyle(items[1]!).color).not.toBe(settledColor)
+    expect(getComputedStyle(items[from]!).color).not.toBe(settledColor)
   }
 })
 
