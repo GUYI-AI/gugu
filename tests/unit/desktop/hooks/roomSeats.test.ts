@@ -11,7 +11,7 @@ import { GroupCollabEmptyError, rosterSnapshot } from '../../../../apps/desktop/
 import type { Roster, RosterSeat } from '../../../../apps/desktop/src/lib/sync/listAnswers'
 import { bindTestRosters } from '../../../support/rosterCells'
 
-const person = (user_id: string): RosterSeat => ({ user_id, role: 'member', type: 'human', listen_mode: null })
+const person = (user_id: string): RosterSeat => ({ user_id, role: 'member', type: 'human', listen_mode: null, joined_seq: 0, last_read_seq: 0 })
 const roster = (...seats: RosterSeat[]): Roster => ({ chat_id: 'g-1', v: 1, seats })
 
 let cell: Roster | null
@@ -48,7 +48,7 @@ describe('a room as drawn', () => {
   })
 
   it('an agent whose stored seat says adaptive, a mode since retired, listens actively', () => {
-    const agent = (user_id: string, listen_mode: string): RosterSeat => ({ user_id, role: 'member', type: 'agent', listen_mode })
+    const agent = (user_id: string, listen_mode: string): RosterSeat => ({ user_id, role: 'member', type: 'agent', listen_mode, joined_seq: 0, last_read_seq: 0 })
     const { agents } = rosterSnapshot([agent('a', 'adaptive'), agent('b', 'passive'), agent('c', 'active')])
     expect(agents.map(({ id, listen_mode }) => [id, listen_mode])).toEqual([['a', 'active'], ['b', 'passive'], ['c', 'active']])
   })

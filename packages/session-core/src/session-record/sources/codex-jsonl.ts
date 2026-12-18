@@ -29,6 +29,7 @@ import {
   toolCallStart,
   toolKindTable,
   failedBoundary,
+  warnOf,
 } from './shared';
 
 
@@ -88,7 +89,7 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     // 16: commands and viewed pictures are rows of their own, code mode's `exec` call none (`@@@codex-exec-wrapper`).
     resumeVersion: 16,
     resolve: () => options?.readMode === 'snapshot' || nativeChild ? resolveRolloutFile(locator, options?.readMode === 'snapshot') : resolveLiveRollout(locator),
-    watch: (failed) => new CodexRecordEvents({ ...locator, roots: threadRoots(locator) }, failed),
+    watch: (failed) => new CodexRecordEvents({ ...locator, roots: threadRoots(locator) }, failed, warnOf(options)),
     continuesElsewhere: true,
     // A child's record is named by a line already written in its parent's: one that is missing is a failure. A read to
     // now that stops (`tailDriver: 'external'`, the index's fold) waits for nothing: a rollout that is nowhere is missing

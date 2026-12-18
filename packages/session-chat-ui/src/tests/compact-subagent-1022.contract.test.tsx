@@ -105,7 +105,7 @@ describe('subagent compact progress (#1022)', () => {
     const { panel, steps } = await mount();
     const action = steps()[1].querySelector<HTMLElement>('[data-slot="subagent-step-action"]');
     expect(action).not.toBeNull();
-    expect(action!.textContent).toBe('Ran 1 shell command');
+    expect(action!.textContent).toBe('1 command');
     expect(action!.scrollWidth).toBeLessThanOrEqual(action!.clientWidth + 1);
     const short = steps()[0].querySelector<HTMLButtonElement>('button')!;
     expect(short.disabled).toBe(true);

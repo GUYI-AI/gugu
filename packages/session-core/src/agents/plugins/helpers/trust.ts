@@ -1,3 +1,4 @@
+import { isAgentHomeRecord as isPlainObject } from './agent-home-record';
 import type { PluginFs } from '../../runtime/fs';
 import type { ConfigFileTrustBehavior, TrustContext } from '../capabilities/trust';
 
@@ -75,8 +76,4 @@ function parseConfig(
     throw new Error(`refusing to overwrite non-object config root in ${configName}`);
   }
   return parsed;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

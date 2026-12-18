@@ -19,6 +19,7 @@ import {
   parseLinkHello,
   ptyAttachSocketPath,
   type AttachError,
+  type LinkHello,
 } from './attach-protocol';
 
 export type AttachDeps = {
@@ -37,7 +38,7 @@ export type AttachDeps = {
    * `sendData`: a stream's bytes as a `D` frame, resolved once the socket takes more (its `drain`): a stream goes at the
    * line's pace, never ahead of it into memory. Rejects once the connection is gone.
    */
-  link?(send: (message: unknown) => void, sendData: (frame: Buffer) => Promise<void>): { handle(message: unknown): void; dispose(): void };
+  link?(send: (message: unknown) => void, sendData: (frame: Buffer) => Promise<void>, hello: LinkHello): { handle(message: unknown): void; dispose(): void };
 };
 
 /** 连上之后多久还没说明是哪种连接,就断开。 */
@@ -128,7 +129,7 @@ export function serveAttachConnection(socket: Duplex, deps: AttachDeps, helloTim
         if ('code' in hello) return fail(hello);
         if (!deps.link) return fail({ code: 'bad_request', message: 'this process does not accept device links' });
         try {
-          linked = deps.link((message) => send(encodeJsonFrame(FRAME.message, message)), sendData);
+          linked = deps.link((message) => send(encodeJsonFrame(FRAME.message, message)), sendData, hello);
         } catch (error) {
           return fail({ code: 'unavailable', message: error instanceof Error ? error.message : String(error) });
         }

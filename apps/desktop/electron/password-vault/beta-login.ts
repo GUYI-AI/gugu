@@ -190,7 +190,7 @@ export class BetaPasswordLogin {
           ...(plain[index] ? { plain: true } : {}) })), ...(remember ? { remember } : {}) } }
       this.attempts.set(view.requestId, attempt)
       registered = attempt
-      if (!granted) await openPasswordRequest(attempt.view)
+      if (!granted) await openPasswordRequest(attempt.view, () => this.decide(view.requestId, 'reject'))
       assertCurrent()
       const expired = setTimeout(() => {
         if (attempt?.execution.status().status === 'expired') {

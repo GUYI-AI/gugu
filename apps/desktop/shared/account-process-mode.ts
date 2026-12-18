@@ -5,3 +5,17 @@
 export function accountProcessModeOn(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.GUGU_ACCOUNT_PROCESS_MODE === '1' && env.GUGU_SERVER_MODE !== '1'
 }
+
+/**
+ * The window's IPC for the signed-in account's process as a machine: `invoke` reads it, the event pushes
+ * each change. `AccountProcessHome | null`; the renderer reaches that device over the local link.
+ */
+export const ACCOUNT_PROCESS_HOME_CHANNEL = 'account-process:home'
+
+/**
+ * The window's account's process as a machine: its device is the machine reached over the local link. `deviceId` is null
+ * while that process comes up, and `down` once it will not serve (its start failed, or no device in time). Null while the
+ * window knows of no account: signed out, or the page has not told it yet. Whether anyone is signed in is the page's to
+ * say (renderer-is-auth-server); the window says only whether that account's process serves.
+ */
+export type AccountProcessHome = { accountId: string; deviceId: string | null; down: boolean }

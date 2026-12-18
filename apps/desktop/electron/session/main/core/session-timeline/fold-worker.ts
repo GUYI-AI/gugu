@@ -157,8 +157,10 @@ const recordOf = ({ locator }: FoldRequest) => locator
   ? JSON.stringify([locator.harness, locator.providerSessionId, locator.recordPath ?? null]) : null;
 
 /**
- * @@@follow-record - an open of a session folded live names its record as the session's row does now: once that is
- * another (the agent forked onto a new one, a model switch), the live fold folds again from it. ❌ Attached as it is: a
+ * @@@follow-record - an open of a pty session folded live names its record as the session's row does now: once that is
+ * another (the agent forked onto a new one, a model switch), the live fold folds again from it. An ACP session's open
+ * names none (`locator` null): its journal names its records, and the fold goes on to the next itself (`fold.ts`).
+ * Deleted once every session's journal names its records. ❌ Attached as it is: a
  * reader following the move (`subscriptions.ts`) opens while the old reader still holds the fold, and both would go on
  * reading the record it was opened on for as long as it lives. ❌ Followed from an index fold: an entry held past its
  * eviction (`journal-fill.ts`) still folds with the locator it was opened on, and would move the fold back.

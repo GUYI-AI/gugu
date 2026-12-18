@@ -10,6 +10,7 @@ import { forkSession } from './fork-session';
 import { getOutline } from './session-outline';
 import { hydrateSession } from './hydrateSession';
 import { markSessionSeen } from './markSessionSeen';
+import { attentionEvents } from './attention-events';
 import { renameSession } from './renameSession';
 import { restartSession } from './restart-session';
 import { setSessionPinned, setSessionPinnedToSidebar } from './session-pin-write';
@@ -63,6 +64,8 @@ export const sessionController = createRPCController({
   getUnarchivedSession,
   getSessionsForProject,
   markSessionSeen,
+  // The bell: each failure and wait from this machine's journal, once (attention-events.ts).
+  attentionEvents,
   sendMessage,
   ensurePlatformSessionReady,
   recordLiveSessionSetting,

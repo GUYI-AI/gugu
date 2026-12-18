@@ -87,6 +87,13 @@ it.each(['superadmin', 'admin', 'member'] as TeamRole[])('shows only permitted d
     const drawer = document.querySelector('.gg-team-drawer')!
     expect(drawer.textContent).toContain('林晓')
     expect(drawer.textContent).not.toMatch(/本月已用|上限积分|126|200/)
+    // The avatar keeps its own size; only the title block takes the header's free width.
+    const avatar = drawer.querySelector('header > :first-child')!.getBoundingClientRect()
+    const title = drawer.querySelector('header h3')!.parentElement!.getBoundingClientRect()
+    expect(avatar.width).toBe(64)
+    expect(title.width).toBeGreaterThan(avatar.width)
+    // The drawer is drawn over the star graph: its surface is opaque, so nothing behind it shows through.
+    expect(getComputedStyle(drawer).backgroundColor).not.toMatch(/\/\s*0?\.\d|,\s*0?\.\d+\)$|transparent/)
     expect(document.querySelector('.gg-team-inline-cap')).toBeNull()
     expect(page.getByRole('button', { name: '充值', exact: true }).query()).toBeNull()
     expect(topupOrders).not.toHaveBeenCalled()
@@ -97,6 +104,13 @@ it.each(['superadmin', 'admin', 'member'] as TeamRole[])('shows only permitted d
     expect(document.querySelector('.gg-team-page')?.textContent).toContain('lin@example.test')
     expect(document.querySelector('.gg-team-usage-column')?.textContent).toContain('本月积分')
     expect(document.querySelector('.gg-team-member-usage')?.textContent).toContain('126 / 200')
+    await userEvent.click(rows()[0])
+    await until('the member drawer shows its credits', () => !!document.querySelector('.gg-team-drawer-credit'))
+    // The credits block starts on the drawer's content edge, the edge its rows start on.
+    const creditLabel = document.querySelector('.gg-team-drawer-credit > span')!.getBoundingClientRect()
+    const rowLabel = document.querySelector('.gg-team-drawer .gg-team-value-row > span')!.getBoundingClientRect()
+    expect(creditLabel.left).toBe(rowLabel.left)
+    await userEvent.keyboard('{Escape}')
     await userEvent.click(page.getByRole('tab', { name: /^待加入/ }))
     await expect.element(page.getByRole('textbox', { name: '成员邮箱' })).toBeVisible()
     await userEvent.click(page.getByRole('tab', { name: /^在职/ }))

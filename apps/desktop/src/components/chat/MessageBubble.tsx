@@ -25,7 +25,7 @@ import { MemberProfileAvatarButton } from '../MemberProfileAvatarButton'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MemberProfileOpener } from '../memberProfileModels'
 import { readReceiptLabel } from './chatPresentation'
-import { MessageSendStatus } from './MessageSendStatus'
+import { MessageDeliveryNotice, MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
 import { chatMenuFile, messageFileActions, useMessageFileHandlers } from './messageFileActions'
 import { dropPressSelection, menuAbout, messageMenuTarget, pressedSelection, type MessageMenuTarget, type PressedSelection } from './messageMenuTarget'
@@ -339,7 +339,7 @@ export const MessageBubble = memo(function MessageBubble({
           onReply: () => { onQuote(msg) },
         }}>
           {msg.is_mine && !msg.retracted_at && sendState && (
-            <MessageSendStatus state={sendState} messageId={msg.id} reason={msg.local_send_error} retryable={msg.local_send_retryable} phone={phoneFailed} blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} slot={messageStatusSlot(compactMobile)} />
+            <MessageSendStatus state={sendState} messageId={msg.id} reason={msg.local_send_error} retryable={msg.local_send_retryable} phone={phoneFailed} slot={messageStatusSlot(compactMobile)} />
           )}
 
           {/* @@@1345 逐成员读回执做成进度圆环(替文字)：本人已发消息显示 ○ 环(填充比例=已读%)，
@@ -385,6 +385,7 @@ export const MessageBubble = memo(function MessageBubble({
             {!card && <BubbleTime phoneTail={compactMobile && !bubbleless && !msg.is_whisper && !groupedWithNext} iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={replyInFooter ? replyQuote : undefined} hideTime={hideTime} star={timestamp.star} />}
           </div>
         </MessageActionRow>
+        {msg.is_mine && !msg.retracted_at && sendState && <MessageDeliveryNotice blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} />}
 
         {/* 表情回应与气泡同侧(#6428):这一层是整列宽,我方气泡行靠 marginLeft:auto 贴右,回应条不跟着贴右就留在整列最左。 */}
         {msg.reactions?.length ? (

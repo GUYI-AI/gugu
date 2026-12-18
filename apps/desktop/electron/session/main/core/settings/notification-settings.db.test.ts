@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
 vi.mock('@main/db/client', () => ({ get db() { if (!h.db) throw new Error('fixture not open'); return h.db; } }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataDir: () => '/data/accounts/A', sessionDataAccountId: () => 'A' }));
 vi.mock('@main/core/agents/plugin-registry', () => ({ isValidProviderId: () => true }));
 // Device preferences are read from this computer's record (device-preferences-record.ts).
 vi.mock('electron', async () => {

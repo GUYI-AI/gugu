@@ -15,7 +15,8 @@ vi.mock('./integration-credential-store-instance', () => ({
 }));
 /** The device whose service the controller's RPCs reach (what `platform-credentials-instance` is in the app). */
 const instance = vi.hoisted(() => ({ service: null as null | InstanceType<typeof import('./platform-credentials').PlatformCredentialService> }));
-vi.mock('./integration-connection-service', () => ({
+vi.mock('./integration-connection-service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./integration-connection-service')>()),
   integrationConnectionService: {
     getFreshAccount: async (id: string) => (local.accounts.has(id) ? { accountId: 'default', credentials: local.accounts.get(id) } : null),
     checkAccounts: async (id: string) => instance.service!.checkAccounts(id),

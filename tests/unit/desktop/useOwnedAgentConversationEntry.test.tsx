@@ -42,7 +42,7 @@ vi.mock('@/lib/ownedAgentResources', () => ({
 }))
 vi.mock('@/lib/composerEntryFocus', () => ({ requestComposerEntryFocus: mocks.focus }))
 vi.mock('@/lib/notices', () => ({ notify: mocks.notice }))
-vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
+vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => undefined, machineShellIpc: () => null }))
 vi.mock('@/session/renderer/lib/remote-sessions/session-directory', () => ({
   directoryDevices: () => [], liveDeviceSessions: () => [], directoryRows: () => [],
 }))

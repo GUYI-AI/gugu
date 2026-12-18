@@ -17,6 +17,7 @@ vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), debug:
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: () => null }));
 
 const journal = await import('./session-journal');
+const CODEX = { harness: 'codex', providerSessionId: 'T' };
 const { tombstoneDeletedSession } = await import('./session-tombstones');
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
@@ -49,8 +50,8 @@ afterEach(async () => {
 });
 
 it('a copy left by a deleted session is dropped; the other session\'s interrupted turn is still settled, sweep after sweep', async () => {
-  await journal.keepRunningTurn('gone', 'codex', turn('t-gone'));
-  await journal.keepRunningTurn('kept', 'codex', turn('t-kept'));
+  await journal.keepRunningTurn('gone', CODEX, turn('t-gone'));
+  await journal.keepRunningTurn('kept', CODEX, turn('t-kept'));
   // The delete went through, but this copy stayed behind (written by a worker that died mid-delete).
   deleteRow('gone');
 
@@ -69,14 +70,14 @@ it('a copy left by a deleted session is dropped; the other session\'s interrupte
 
 it('the delete takes the journal and every running copy; a late copy, commit or history for it writes nothing', async () => {
   await journal.ensureJournal('gone');
-  await journal.keepRunningTurn('gone', 'codex', turn('t1'));
+  await journal.keepRunningTurn('gone', CODEX, turn('t1'));
   deleteRow('gone');
   await journal.dropJournal('gone');
   expect(existsSync(journalFile('gone'))).toBe(false);
   expect(await readdir(running())).toEqual([]);
 
-  await journal.keepRunningTurn('gone', 'codex', turn('t2'));
-  await journal.journalCommittedTurn({ sessionId: 'gone', providerId: 'codex', source: 'live', turn: { ...turn('t2'), endedAt: 2_000, outcome: { kind: 'done' } } as TranscriptTurn });
+  await journal.keepRunningTurn('gone', CODEX, turn('t2'));
+  await journal.journalCommittedTurn({ sessionId: 'gone', providerId: 'codex', providerSessionId: 'T', source: 'live', turn: { ...turn('t2'), endedAt: 2_000, outcome: { kind: 'done' } } as TranscriptTurn });
   await journal.ensureJournal('gone');
   expect(existsSync(journalFile('gone'))).toBe(false);
   expect(await readdir(running())).toEqual([]);
@@ -84,7 +85,7 @@ it('the delete takes the journal and every running copy; a late copy, commit or 
 });
 
 it('one copy that cannot be read is reported and kept for the next sweep; the others are settled', async () => {
-  await journal.keepRunningTurn('kept', 'codex', turn('t-kept'));
+  await journal.keepRunningTurn('kept', CODEX, turn('t-kept'));
   const bad = join(running(), `broken.${'a'.repeat(40)}.running`);
   await writeFile(bad, 'not json', 'utf8');
 
@@ -96,7 +97,7 @@ it('one copy that cannot be read is reported and kept for the next sweep; the ot
 
 it('a tombstone beside a live row (an older build\'s delete that failed) does not close that session', async () => {
   fixture.sqlite.prepare("INSERT INTO kv (key, value, updated_at) VALUES ('fork-capture-tombstone:kept', '1', 0)").run();
-  await journal.keepRunningTurn('kept', 'codex', turn('t-kept'));
+  await journal.keepRunningTurn('kept', CODEX, turn('t-kept'));
   expect(await journal.commitLeftRunningTurns()).toEqual(['kept']);
   expect((await journal.journalTurns('kept')).map(one => one.id)).toEqual(['t-kept']);
   expect(receipts('kept')).toBe(1);

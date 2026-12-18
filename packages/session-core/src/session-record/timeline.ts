@@ -35,7 +35,7 @@ import type {
   TimelineTurnStore,
   TurnPatch
 } from './contract';
-import { TIMELINE_SEGMENT_TURNS, TIMELINE_SUBAGENT_STEPS, TIMELINE_SUBAGENT_TEXT, type JournalFoldChange, type JournalMissing } from './contract';
+import { TIMELINE_SEGMENT_TURNS, TIMELINE_SUBAGENT_STEPS, TIMELINE_SUBAGENT_TEXT, undelivered, type JournalFoldChange, type JournalMissing } from './contract';
 
 type PublishedSubagent = {
   source: readonly ToolNode[];
@@ -700,8 +700,8 @@ class RecordTimeline implements SessionTimeline {
     const own = inserts.flatMap(({ insert, place }) => place ? [] : [insert]);
     const ids = new Set(own.map(input => input.id));
     for (const id of this.ownInsertTurns.keys()) if (!ids.has(id)) this.ownInsertTurns.delete(id);
-    this.standalone = own.filter(input => !input.undelivered);
-    const failed = own.filter(input => input.undelivered).sort((a, b) => (a.sentAt ?? Infinity) - (b.sentAt ?? Infinity));
+    this.standalone = own.filter(input => !undelivered(input));
+    const failed = own.filter(input => undelivered(input)).sort((a, b) => (a.sentAt ?? Infinity) - (b.sentAt ?? Infinity));
     const echoed = this.echoes.sync(own);
     if (failed.length !== this.undelivered.length || failed.some((input, index) => this.undelivered[index] !== input)) {
       this.undelivered = failed;

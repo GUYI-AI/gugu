@@ -17,7 +17,7 @@ describe('open_chat\'s answer as the store writes it', () => {
     const { batch, opened, people } = openedBatch(CHAT, B, samples.open_chat, sent)
     // Everyone the rows draw, as identity cells (absent fields are null).
     expect(people.map(person => [person.id, person.display_name, person.avatar])).toEqual([[A, 'A', null], [B, 'B', null]])
-    expect(opened).toEqual({ ev: 5, latestSeq: 3, viewV: 0, room: { roster: 3, settings: 1, tasks: 1, announcements: 0 }, reads: { [A]: 0, [B]: 2 }, joins: {} })
+    expect(opened).toEqual({ ev: 5, latestSeq: 3, viewV: 0, room: { roster: 3, settings: 1, tasks: 1, announcements: 0 }, reads: { [A]: 0, [B]: 2 }, joins: { [A]: 0, [B]: 0 } })
     // changed: seq 2 was deleted after ev 2; latest: the whisper to b (seq 3).
     expect(batch.writes).toEqual([
       { type: 'chatAccess', access: { chatId: CHAT, viewV: 0 } },
@@ -38,6 +38,10 @@ describe('open_chat\'s answer as the store writes it', () => {
     expect(() => openedBatch(CHAT, B, { ...samples.open_chat, room: { roster: { v: 1 } } }, [])).toThrow('room settings')
     expect(() => openedBatch('another-chat', B, samples.open_chat, [])).toThrow('another conversation')
     expect(() => openedBatch(CHAT, B, { ...samples.open_chat, people: undefined }, [])).toThrow('people is not a list')
+    // Every read has its join point (the backend fills a seat taken before they were kept with 0): one without it fails the
+    // whole answer, said with the conversation and the member.
+    const unjoined = { ...samples.open_chat, reads: [{ user_id: A, last_read_seq: 0 }, { user_id: B, last_read_seq: 2, joined_seq: 0 }] }
+    expect(() => openedBatch(CHAT, B, unjoined, [])).toThrow(`open_chat answer of ${CHAT} read of ${A} requires a numeric joined_seq`)
   })
 })
 

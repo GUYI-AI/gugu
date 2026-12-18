@@ -20,6 +20,7 @@ A community installation answers no capabilities, so every entry below is absent
 | `team_org` | Team accounts: team context, team panel and settings, team menu credits; account migration into a team; team read tools for agents (also need `billing`). Without it a team-marked account is served as a personal one |
 | `mobile_push` | iOS and Android remote registration and original-session push cleanup. Local notification cleanup and Auth sign-out remain available without push. |
 | `feedback` | Feedback actions, diagnostic collection, private uploads and report submission |
+| `collab_files` | Live documents in chat folders (the collaborative document service at `/files/`). Without it, opening a document live is refused (`unavailable`) rather than shown empty; a document's text is read through the attachments function, which answers it from the service where there is one and from the folder row where there is not |
 
 Code reads capabilities through `packages/core/src/cloud/optionalServices.ts`: `useCapability(name)` (or
 `useCapabilityAnswer(name)` where "not answered yet" must wait) in React (`apps/desktop/src/lib/installationCapabilities.ts`),
@@ -37,7 +38,8 @@ just above the call (comments, trailing or block, do not count) or named in the 
 it can see: a path assembled from pieces that are each not a function path, a check whose result is thrown away, and a
 functions client reached by bracket access (`client['functions']`) or reflection (`Reflect.get`), and lines where comment
 stripping misreads the code: the continuation lines of a multi-line template literal, and a regex literal that contains
-a quote or a comment marker.
+a quote or a comment marker. The same test lists every place that reaches the document service (its address, its protocol name): a live
+connection exists only for a document granted after the `collab_files` check.
 
 "Not answered yet" is never "not offered": nothing that removes data, keeps a credential on this computer or otherwise
 changes durable state decides from a sync check that may still be false for that reason. Such paths await

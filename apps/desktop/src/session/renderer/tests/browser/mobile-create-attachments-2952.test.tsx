@@ -89,7 +89,6 @@ vi.mock('@/lib/voice/voice-models', async original => ({
     dispose: vi.fn(),
   }),
 }))
-vi.mock('@/lib/voice/voice-journal', () => ({ openVoiceJournal: async () => ({ save: async () => {}, remove: async () => {}, clear: async () => {} }) }))
 
 const voicePrompt = '请整理今天的会议纪要'
 const group = { chatId: 'fixture-group', name: '项目群' }
@@ -225,9 +224,9 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
 })
 
 it.each([
-  [true, '该智能体的登录已失效，请重新登录。'],
-  [false, '此设备上的引擎尚未登录，请在电脑上登录后重试'],
-] as const)('says why the selected native model needs sign-in (expired=%s)', async (expired, message) => {
+  [true, 'Codex 在「Test device」上的登录已失效。请在那台电脑上打开咕咕并重新登录，再回来新建。'],
+  [false, 'Codex 在「Test device」上还没登录。请在那台电脑上打开咕咕并登录，再回来新建。'],
+] as const)('says which computer the selected native model signs in on (expired=%s)', async (expired, message) => {
   fixture.models.mockResolvedValue({
     ...originalModels, harnessState: 'auth-required', harnessAuth: 'signed-out',
     harnessAuthExpired: expired, selectedCredential: 'uncredentialed',

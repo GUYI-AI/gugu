@@ -65,7 +65,7 @@ describe('readable process rows at real split-column widths (#1036)', () => {
     it(`shows the complete process summary at ${width}px`, async () => {
       const result = await renderAndMeasureUnit(toolRunUnitDef, {
         kind: 'tool-run', id: 'summary', turnId: 't', stepCount: 8,
-        label: 'Thought 1 time, read 3 files, ran 3 shell commands, called 1 MCP tool',
+        label: '1 thought · 3 files read · 3 commands · 1 MCP tool',
       }, makeContractCtx({ width }), textBounds);
       expect(result.inspected.hidden).toBeLessThanOrEqual(1);
       expect(result.dom).toBe(result.computed);

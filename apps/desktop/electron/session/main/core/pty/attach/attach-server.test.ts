@@ -143,6 +143,23 @@ describe('设备连接(L 帧,远程 SSH 的机器上桌面与它之间的一切)
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 
+  it('the window of this computer says so in its hello; any other link (and a stray flag value) does not', async () => {
+    const hellos: unknown[] = [];
+    for (const greeting of [{ v: 1, window: true }, { v: 1 }, { v: 1, window: 'yes' }]) {
+      const fake = fakeDeps();
+      fake.deps.link = (_send, _sendData, hello) => {
+        hellos.push(hello);
+        return { handle: () => undefined, dispose: () => undefined };
+      };
+      const { client, server } = pipePair();
+      serveAttachConnection(server, fake.deps, 10);
+      client.write(encodeJsonFrame(FRAME.link, greeting));
+      await flush();
+      server.destroy();
+    }
+    expect(hellos).toEqual([{ v: 1, window: true }, { v: 1 }, { v: 1 }]);
+  });
+
   it('老进程(不接设备连接)回 bad_request:桌面据此说「版本太旧」', async () => {
     const fake = fakeDeps();
     const { client, server } = pipePair();

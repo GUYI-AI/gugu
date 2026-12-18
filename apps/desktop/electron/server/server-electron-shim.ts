@@ -43,6 +43,12 @@ class ServerIpcMain {
   removeListener(channel: string, listener: Handler): this {
     return this.off(channel, listener)
   }
+  /** Main's own notice to its listeners (error-summary-consent-host.ts), as Electron's ipcMain is an EventEmitter. */
+  emit(channel: string, ...args: unknown[]): boolean {
+    const listeners = [...(this.listeners.get(channel) ?? [])]
+    for (const listener of listeners) listener(...args)
+    return listeners.length > 0
+  }
   removeAllListeners(channel?: string): this {
     if (channel) this.listeners.delete(channel)
     else this.listeners.clear()

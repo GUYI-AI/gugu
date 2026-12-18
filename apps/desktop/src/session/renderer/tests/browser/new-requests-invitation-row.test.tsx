@@ -367,7 +367,7 @@ it('marks an offline device row on Partners and leaves an online one unmarked', 
 // Design 12-17: a friend request, a join request and a group invitation are one row skeleton, measured. The time is on the
 // name's line; the actions or the status are on the second line, whose place does not depend on having buttons; the
 // right action lines up with the time. Phone: avatar 36, rows at least 64, actions are words 16 apart whose tap area
-// (taking no layout) is at least 44 wide and runs from the time's lower edge to the row's bottom (37 in a 64 row), so
+// (taking no layout) is at least 44 wide and runs from the bottom of the time's line to the row's bottom (35 at text size 1), so
 // tapping the time opens the row instead of accepting; second line on one baseline. Desktop: avatar 32, second line 28,
 // equal-width buttons ≥76 × 28, gap 8.
 const shapeUser = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
@@ -426,14 +426,13 @@ function measureRows() {
         for (let y = mid - 40; y <= mid + 40; y++) if (hit(button, centre, y)) tall++;
         return [wide >= 44, tall];
       }),
-      // What a tap opens elsewhere on the row: the time (left, middle, right, and just above its text's lower edge), the middle
+      // What a tap opens elsewhere on the row: the time (left, middle, right, and 1 px above the bottom of its line), the middle
       // of the gap between the words and the description open the row; just past the row's right edge is not a button.
       elsewhere: buttons.length ? (() => {
         const at = (x: number, y: number) => { const element = document.elementFromPoint(x, y); return element?.closest('button') ? 'button' : element?.closest('.nfp-reqrow') === row ? 'row' : 'other'; };
-        const timeText = (() => { const range = document.createRange(); range.selectNodeContents(first.querySelector<HTMLElement>('.gg-list-row-meta')!); return range.getBoundingClientRect(); })();
         const timeMid = (time.top + time.bottom) / 2, rowBox = row.getBoundingClientRect(), wordMid = (words[1].top + words[1].bottom) / 2;
         const description = second.querySelector<HTMLElement>('.gg-list-row-subtitle')!.getBoundingClientRect();
-        return [at(time.left + 1, timeMid), at((time.left + time.right) / 2, timeMid), at(time.right - 1, timeMid), at((time.left + time.right) / 2, timeText.bottom - 1),
+        return [at(time.left + 1, timeMid), at((time.left + time.right) / 2, timeMid), at(time.right - 1, timeMid), at((time.left + time.right) / 2, time.bottom - 1),
           at((words[0].right + words[1].left) / 2, wordMid), at((description.left + description.right) / 2, wordMid), at(rowBox.right + 1, wordMid) === 'button' ? 'button' : 'not a button'];
       })() : null,
       // The two areas do not meet: the left one's last hit column is left of the right one's first.
@@ -466,11 +465,21 @@ it('gives the three kinds of request one row shape on the phone', async () => {
     expect(Math.abs(shape.baselineDelta)).toBeLessThanOrEqual(0.5);
   }
   for (const shape of shapes.filter((shape) => shape.buttons)) {
-    expect([shape.wordGap, shape.wordEdgeVsTime, shape.tap, shape.apart]).toEqual([16, 0, [[true, 37], [true, 37]], true]);
+    expect([shape.wordGap, shape.wordEdgeVsTime, shape.tap, shape.apart]).toEqual([16, 0, [[true, 35], [true, 35]], true]);
     expect(shape.elsewhere).toEqual(['row', 'row', 'row', 'row', 'row', 'row', 'not a button']);
     expect(shape.height).toBeLessThan(44);
   }
   expect([...document.querySelectorAll('.nfp-reqactions')].map((actions) => actions.textContent)).toEqual(['IgnoreAccept', 'DeclineAccept', 'DeclineAccept']);
+  // The area's top follows the text size (it is the bottom of the time's line), so at a smaller size tapping the time
+  // still opens the row: left, middle, right and 1 px above the bottom of its line.
+  document.documentElement.style.setProperty('--text-scale', '0.85');
+  try {
+    const small = measureRows().filter((shape) => shape.buttons);
+    expect(small.length).toBe(3);
+    for (const shape of small) expect(shape.elsewhere!.slice(0, 4)).toEqual(['row', 'row', 'row', 'row']);
+  } finally {
+    document.documentElement.style.removeProperty('--text-scale');
+  }
 });
 
 it('gives the three kinds of request one row shape on desktop', async () => {

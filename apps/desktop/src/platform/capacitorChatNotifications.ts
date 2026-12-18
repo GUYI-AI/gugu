@@ -1,9 +1,11 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import type { ChatNotificationPresentation } from './types'
+import type { HostCatalog } from '../../shared/host-localization'
+import type { CardListed, ChatNotificationPresentation, NotificationTap } from './types'
 
-// #3416 Android draws a chat message as a conversation (the other person's or the group's face, the real author per
-// message) through our native presenter; see GuguChatNotificationsPlugin.java. The renderer has already resolved names
-// and faces from the identity directory — nothing here, or in a push payload, looks anyone up.
+// #3416 Android shows an account's new messages as one card through our native presenter (GuguChatNotificationsPlugin.java):
+// one conversation is drawn as that conversation (the other person's or the group's face, the real author per message),
+// several as a list with the total. The renderer has already resolved names and faces from the identity directory —
+// nothing here, or in a push payload, looks anyone up.
 const native = registerPlugin<{
   show(options: {
     channelId: string
@@ -15,7 +17,10 @@ const native = registerPlugin<{
     update: boolean
     conversation: ChatNotificationPresentation['conversation']
     author: ChatNotificationPresentation['author']
+    labels: HostCatalog['chatCard']
   }): Promise<{ displayed: boolean }>
+  read(options: { accountId: string; chatIds: string[]; nothingUnread: boolean }): Promise<void>
+  listed(options: { accountId: string; channelId: string; conversations: CardListed[]; labels: HostCatalog['chatCard'] }): Promise<void>
   addListener(event: 'opened', listener: (data: Record<string, unknown>) => void): Promise<{ remove: () => Promise<void> }>
 }>('GuguChatNotifications')
 
@@ -26,6 +31,7 @@ export async function showConversationNotification(
   payload: { body?: string; silent?: boolean },
   presentation: ChatNotificationPresentation,
   channelId: string,
+  labels: HostCatalog['chatCard'],
 ): Promise<{ success: true; displayed: boolean }> {
   const { displayed } = await native.show({
     channelId,
@@ -37,17 +43,32 @@ export async function showConversationNotification(
     update: presentation.update === true,
     conversation: presentation.conversation,
     author: presentation.author,
+    labels,
   })
   return { success: true, displayed }
 }
 
-/** A tap on a conversation notification (a cold-start tap is kept by the plugin until the first listener). */
-export function subscribeConversationNotificationTaps(listener: (tap: { chatId: string }) => void): () => void {
+/** Conversations read to their end: they leave the message card's count (the card goes when nothing is left, or when
+ * nothing of mine is unread). */
+export function readConversationNotifications(accountId: string, chatIds: string[], nothingUnread: boolean): Promise<void> {
+  return native.read({ accountId, chatIds, nothingUnread })
+}
+
+/** A cold start's conversations new since the app last ran, oldest first: they take over the push service's card. */
+export function listConversationNotifications(accountId: string, conversations: CardListed[], channelId: string, labels: HostCatalog['chatCard']): Promise<void> {
+  return native.listed({ accountId, channelId, conversations, labels })
+}
+
+/** A tap on the message card: its one conversation, or the unread list for several (a cold-start tap is kept by the plugin
+ * until the first listener). */
+export function subscribeConversationNotificationTaps(listener: (tap: NotificationTap) => void): () => void {
   if (!conversationNotificationsAvailable()) return () => undefined
   let active = true
   let handle: { remove: () => Promise<void> } | null = null
   void native.addListener('opened', (data) => {
-    if (active && typeof data.chatId === 'string' && data.chatId.length > 0) listener({ chatId: data.chatId })
+    if (!active) return
+    if (data.unread === true) listener({ chatId: null, unread: true })
+    else if (typeof data.chatId === 'string' && data.chatId.length > 0) listener({ chatId: data.chatId })
   }).then(
     (registered) => {
       handle = registered

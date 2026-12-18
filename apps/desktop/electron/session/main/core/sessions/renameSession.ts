@@ -1,3 +1,4 @@
+import { collapseSessionTitle as collapse } from '@shared/core/sessions/collapse-session-title';
 import { eq } from 'drizzle-orm';
 import { isAgentDefaultName } from '@gugu/core/shared/agentDefaultName';
 import { db } from '@main/db/client';
@@ -107,10 +108,6 @@ function readRow(sessionId: string) {
 
 function firstUtteranceOf(sessionId: string): string | undefined {
   return readRow(sessionId)?.config?.firstUtterance;
-}
-
-function collapse(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
 }
 
 /**

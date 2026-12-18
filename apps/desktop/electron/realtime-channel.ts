@@ -1,3 +1,4 @@
+import { subscribeStatusName as statusName } from '@gugu/core/cloud/deviceRpcProtocol';
 import { createLogger } from './lib/logger'
 
 export type ElectronManagedRealtimeChannel = {
@@ -350,11 +351,6 @@ async function replacePhysicalChannel(id: string): Promise<void> {
 function withdrawContinuity(entry: InternalElectronRealtimeChannelRegistryEntry): void {
   entry.attempt++
   entry.onUnavailable?.()
-}
-
-function statusName(status: unknown): string {
-  const value = (status as { value?: unknown } | null)?.value
-  return String(value ?? status)
 }
 
 function safeRemoveChannel(

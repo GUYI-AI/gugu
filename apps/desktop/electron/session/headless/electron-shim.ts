@@ -97,6 +97,8 @@ class HeadlessApp extends EventEmitter {
   }
   getVersion = (): string => launcherFact('GUGU_TASK_HOST_VERSION')
   getName = (): string => 'gugu-task-host'
+  // No desktop here, so no default browser: the empty name is what the cookie import reads as "none recognised".
+  getApplicationNameForProtocol = (_url: string): string => ''
   getAppPath = (): string => launcherFact('GUGU_TASK_HOST_APP_PATH')
   getAppMetrics(): AppMetric[] {
     const rss = Math.round(process.memoryUsage().rss / 1024)
@@ -236,6 +238,9 @@ export const clipboard = {
   readText: (): string => clipboardText,
   read: async (): Promise<never[]> => [],
   readImage: (): HeadlessNativeImage => nativeImage.createEmpty(),
+  write: async (_items: unknown[]): Promise<never> => {
+    throw new Error('This host has no system clipboard to put a picture on')
+  },
   availableFormats: (): string[] => []
 }
 
@@ -363,7 +368,11 @@ export const net = {
     globalThis.fetch(...args),
   request: (_options: unknown): never => {
     throw new Error('net.request is unavailable in the headless session host — use net.fetch()')
-  }
+  },
+  // The reading Chromium takes on Linux, from the runtime: online while some interface that is not loopback or link-local
+  // has an address. Like Electron's, a judgement only (file reads ask it after a request failed, @@@offline-now).
+  isOnline: (): boolean => Object.values(os.networkInterfaces()).some(addresses => addresses?.some(address =>
+    !address.internal && !/^(fe80:|169\.254\.)/i.test(address.address)))
 }
 
 function ipcMainUnavailable(): never {

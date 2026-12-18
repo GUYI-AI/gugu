@@ -182,11 +182,11 @@ it('mounts a pending input pushed one slot down onto a hidden A2A child index (#
   state.transcript.history.seed(prior)
   const activityText = `<gugu_delivery route="session-direct" from="Fixture peer" from_id="${sender}" from_type="agent" msg="msg:fixture-2296"><![CDATA[Prior pending activity]]></gugu_delivery>`
   state.session.setPendingMessages([{ id: 'receiving-activity-2296', text: activityText, held: true, received: true,
-    delivery: { state: 'receiving' }, afterTurnId: prior.at(-1)!.id }])
+    delivery: { state: 'receiving' } }])
   await until('the receiving A2A header is drawn', () => !!host.querySelector('[data-agent-activity]'))
   view.setScrollMode({ kind: 'tail' })
   state.session.setPendingPrompt({ id: 'own-2296', text: 'My input after the pending Agent activity', held: true,
-    delivery: { state: 'receiving' }, afterTurnId: prior.at(-1)!.id })
+    delivery: { state: 'receiving' } })
   const bubble = () => host.querySelector<HTMLElement>('[data-agent-conversation-message="own-2296"]')
   await until('the pending input is drawn', () => !!bubble())
   // The activity lands as a committed turn (header + hidden child) in front of the still pending input.

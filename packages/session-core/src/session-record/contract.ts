@@ -171,18 +171,21 @@ export type RecordBoundary = { messageId?: string } & (
  * （不进时间线，只关掉当前这一轮）。❌ 不许一条同时是两者 —— 那样"这条要不要去重"没有答案。
  */
 export type RecordEntry =
-  | { key: string; at?: number; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; revert?: never }
-  | { key: string; at?: number; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never; revert?: never }
-  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; line?: RecordLine; revert?: never }
-  | { key: string; at: number; turn?: never; committed?: never; recorded?: never; event?: never; boundary?: never; imageOrigins?: never; revert: JournalRevert };
+  | { key: string; at?: number; turn?: string; committed?: never; src?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; record?: never; revert?: never }
+  | { key: string; at?: number; turn?: never; committed?: never; src?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never; record?: never; revert?: never }
+  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; src?: number; event?: never; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[]; line?: RecordLine; record?: never; revert?: never }
+  | { key: string; at: number; turn?: never; committed?: never; src?: never; event?: never; boundary?: never; imageOrigins?: never; record?: never; revert: JournalRevert }
+  | { key: string; at: number; turn?: never; committed?: never; src?: never; event?: never; boundary?: never; imageOrigins?: never; revert?: never; record: JournalRecord };
+/** A record the journal names (`journal-v2.ts`'s `source` line), the `seq` its turns' `src` says. */
+export type JournalRecord = { readonly seq: number; readonly at: number; readonly providerSessionId: string; readonly path?: string };
 /** A revert the journal holds (`journal-v2.ts`): the turn of the person's message `anchor` and those after it leave. */
 export type JournalRevert = { readonly anchor: string; readonly startedAt: number | null };
 // `committed`: a whole turn the record holds already folded (gugu's journal); it goes beside the folded turns, not
-// through the reducer. `recorded`: the agent's record has that turn too; only its outcome counts (`foldJournal`).
+// through the reducer. `src`: the journal's `source` line of the record its references are into (`journal-v2.ts`).
 // `turn`: this entry is the person's message that starts a turn; the record line's tree id (`record-tree.ts`), which
 // is also the turn's id. A turn a record opens otherwise takes the key of the entry that opened it.
 // `line`: where a committed turn's line is in its file, so the turn can leave memory and be read back
-// (`SessionRecordSource.readCommitted`). `revert`: the journal's revert line (`JournalRevert`).
+// (`SessionRecordSource.readCommitted`). `revert`: the journal's revert line (`JournalRevert`). `record`: its `source` line.
 
 /** A line of a record file: its first byte and its length in bytes. */
 export type RecordLine = { readonly path: string; readonly start: number; readonly bytes: number };
@@ -426,9 +429,36 @@ export type TimelineInsert = {
   text: string;
   sentAt?: number;
   annotations?: readonly import('../acp/models/turn-annotations').TurnAnnotation[];
-  /** The host did not get it to the agent, or cannot tell: when the host lets go of it then, it was discarded. */
-  undelivered?: true;
+  /** Where its delivery stands, as the page draws it: carried on its item (`DELIVERY_META`), never into the journal. */
+  delivery: InsertDelivery;
+  /**
+   * Its row is on its way to the agent (`dispatching`): the host's own fact for `InsertPlaces.hold`, never on an item. The
+   * one way a row leaves the host taken is its accepted receipt, written only from `dispatching`, and published as
+   * `dispatching` first (session-life `apply`); every other way out is a discard. Not read from `delivery`: a row on its
+   * way when its session failed to start is drawn as failed.
+   */
+  sending?: true;
 };
+
+/**
+ * A held message's delivery, for the page: on its way (`receiving`), taken (`accepted`), held by a failed start until the
+ * person chooses (`awaiting-choice`), or not got to the agent (`failed`), or not known to have been (`unknown`). `failure`
+ * is the host's own words; the page says them to the person. An item without it is a message delivered.
+ */
+export type InsertDelivery =
+  | { state: 'receiving' }
+  | { state: 'accepted' }
+  | { state: 'awaiting-choice' }
+  | { state: 'failed'; resendable: boolean; discardable?: true; failure: string }
+  | { state: 'unknown'; resendable: boolean; discardable?: true; failure: string | null };
+
+/** The `_meta` key a held message's item carries its `InsertDelivery` under. */
+export const DELIVERY_META = 'guguDelivery';
+
+/** Not got to the agent, or not known to have been: when the host lets go of it, nobody took it. */
+export function undelivered(insert: Pick<TimelineInsert, 'delivery'>): boolean {
+  return insert.delivery.state !== 'receiving' && insert.delivery.state !== 'accepted';
+}
 
 export type TimelineRuntime = {
   lifecycle: SessionLifecycle;
@@ -583,14 +613,6 @@ export type PendingRequest = {
   askedAt?: number;
   /** D-31 宿主替 agent 问的(不是它的 harness 问的):端上按 `host.kind` 画它自己的卡。 */
   origin?: AskOrigin;
-};
-
-/** An answered `Settlement`, as the session list carries it: which kind of ask, the option taken, who answered and when. */
-export type AnsweredAsk = Pick<Settlement, 'itemId' | 'kind' | 'optionId' | 'resolvedBy' | 'resolvedAt'> & {
-  /** Absent for a harness's own approval, which carries no origin. */
-  source?: AskSource;
-  /** The chosen option as it was offered; null when the answer is not one of them (a question's answers). */
-  option: SettlementOption | null;
 };
 
 export type SettleResult = { ok: true; settlement: Settlement } | { ok: false; existing: Settlement };
@@ -941,11 +963,6 @@ export type SessionpageSessionSummary = {
   spawnedByConversationId?: string | null;
   /** Original request links persisted by session_spawn / session_message. Absent on older hosts. */
   activitySourceLinks?: readonly string[];
-  /**
-   * The last approval or question a person answered here, kept until the session starts its next turn — the same span an
-   * error stays listed. The notification list shows it as handled below what still waits. Absent on older hosts.
-   */
-  lastAnswered?: AnsweredAsk | null;
   /** 这条会话的 agent(本机名录的绑定,没有身份 = null)。只带 id:显示名只在云端 `identity.users`,看的一端按 id 取。老宿主不带。 */
   agent?: { userId: string } | null;
   /** 宿主提供的真实咕咕私聊；手机 Agent 可通过它继续任务，独立于 workspace 转录支持。 */

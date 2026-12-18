@@ -53,6 +53,7 @@ interface Window {
     getLocalDeviceSelfSnapshot: () => Promise<unknown>
     prepareAccountIdentityMigration: (ownerId: string) => Promise<void>
     finishAccountIdentityMigration: (ownerId: string) => Promise<void>
+    accountProcessMode?: boolean
     commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
     writeHumanAuthSession: (session: unknown) => Promise<void>
     clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

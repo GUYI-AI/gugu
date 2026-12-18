@@ -1,5 +1,6 @@
 // Reader side of the agent → session map the task page publishes
 // (session/renderer/features/sessions/stores/agent-sessions-bridge.ts). Key and event are type-checked against the writer.
+import { subscribeWindowSignal } from '../windowSignal';
 import { useSyncExternalStore } from 'react'
 import type {
   AGENT_SESSIONS_BRIDGE_KEY as WriterKey,
@@ -12,8 +13,7 @@ const EVENT = 'gugu:agent-sessions' satisfies typeof WriterEvent
 const NO_SESSIONS: ReadonlyMap<string, AgentSession> = new Map()
 
 function subscribe(listener: () => void): () => void {
-  window.addEventListener(EVENT, listener)
-  return () => window.removeEventListener(EVENT, listener)
+  return subscribeWindowSignal(EVENT, listener)
 }
 
 /** Bridge absent = the task bundle is not up (or not the desktop): no session known yet. A wrong shape throws. */

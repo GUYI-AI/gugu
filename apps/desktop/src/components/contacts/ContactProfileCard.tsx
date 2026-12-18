@@ -1,3 +1,4 @@
+import { displayName } from '@/lib/contactDisplayName'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { OwnedAgentNameEditor } from './OwnedAgentNameEditor'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
@@ -30,10 +31,6 @@ const avatarClass = () => cn(styles.avatarBase, styles.avatarRound)
 // @@@2175 与 ContactsPanel 行同款。降暗(.standby)= 静默态(pending/offline);其余不降暗(要显眼)。
 const statusClass = (tone: AgentContactTone) =>
   cn(styles.statusBase, (tone === 'pending' || tone === 'offline') && styles.statusStandby)
-
-function displayName(contact: ContactUser): string {
-  return contact.alias?.trim() || contact.display_name
-}
 
 // @@@2166① 文案与其它每一面同一张表(common:agentStatus.*):offline「待命」→「离线」(owner 拍板,11-24 定为「离线」)。
 export function RemovedAgentContactBadge() {

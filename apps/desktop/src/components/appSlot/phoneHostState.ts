@@ -152,7 +152,6 @@ export const files = createAppFiles({
     (await readDisplayIdentities(ids)).map((identity) => ({ id: identity.id, name: identity.display_name, avatar: identity.avatar, kind: identity.type })),
   // Drawn here, as this page draws every face.
   faces: memberFaces,
-  filesUrl: rendererFileServiceUrl,
   warn: (message, data) => log.warn(data ?? {}, message),
   sync: {
     onPageRelease: (listener) => relay.onPageRelease(listener),

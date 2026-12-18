@@ -23,6 +23,7 @@ import { validSignupConsent, type SignupConsent } from '@/lib/signupConsent'
 import './login/login.css'
 import { TeamAuthPane } from '@/features/team/TeamAuthPane'
 import { teamInvitation } from '@/features/team/invitation'
+import { useCapabilityAnswer } from '@/lib/installationCapabilities'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAuth } from '@/store/auth'
 import { usePhoneViewport } from '@/mobile/usePhoneViewport'
@@ -85,7 +86,9 @@ export function LoginPage() {
   const google = useSyncExternalStore(googleLogin.subscribe, googleLogin.getSnapshot)
   const otpBlocked = google.busy || loading
   const loginInProgress = otpBlocked || otpRequestPending
-  const showTeam = teamMode || (invitation.pending && !loginInProgress)
+  // Team sign-in exists only where the installation offers team organization; an invitation elsewhere says so.
+  const teamOffered = useCapabilityAnswer('team_org')
+  const showTeam = teamOffered === true && (teamMode || (invitation.pending && !loginInProgress))
   const showConsent = !showTeam && needsConsent && registering && !confirmedConsent
 
   const clearErrors = () => { setError(''); setSubmitFailed(false) }
@@ -201,8 +204,9 @@ export function LoginPage() {
       privacy: <a href="https://gugu.nextmind.space/zh/privacy.html" target="_blank" rel="noreferrer" />,
     }} /></p>
     {invitation.invalid && <p role="alert" className="gugu-auth-error">{tTeam('invitationInvalid')}</p>}
-    {invitation.pending && loginInProgress && <p role="status" className="gugu-auth-status">{tTeam('finishCurrentLogin')}</p>}
-    <AuthAccountLink label={tTeam('loginEntry')} disabled={loginInProgress} onClick={() => setTeamMode(true)} />
+    {invitation.pending && teamOffered === false && <p role="alert" className="gugu-auth-error">{tTeam('teamUnavailable')}</p>}
+    {invitation.pending && teamOffered && loginInProgress && <p role="status" className="gugu-auth-status">{tTeam('finishCurrentLogin')}</p>}
+    {teamOffered && <AuthAccountLink label={tTeam('loginEntry')} disabled={loginInProgress} onClick={() => setTeamMode(true)} />}
   </div>
   const loginPane = () => {
     const language = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'zh'

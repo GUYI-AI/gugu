@@ -1,3 +1,4 @@
+import { subscribeSet } from '@gugu/core/shared/subscribeSet';
 import { listenAccount } from '../connection'
 import { chatDb } from '../supabase'
 import { replica, useReplica } from '../replica'
@@ -41,8 +42,7 @@ const listeners = new Set<() => void>()
 
 /** Hear that a star changed: a search that filters by stars reads again. */
 export function subscribeStarChange(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => { listeners.delete(listener) }
+  return subscribeSet(listeners, listener);
 }
 
 export async function setMessageStar(message: StarMessage, starred: boolean): Promise<void> {

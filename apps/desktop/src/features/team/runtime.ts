@@ -1,4 +1,5 @@
 import { dataClient } from '@/lib/supabase'
+import { TEAM_RPC_SCHEMA } from '../../../shared/team-rpc'
 import { createTeamApi, type TeamTransport } from '../../session/shared/team/api'
 import { TeamApiError } from '../../session/shared/team/errors'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
@@ -32,8 +33,8 @@ async function refusedAnswer(error: Error, signal: AbortSignal | undefined): Pro
 /** Existing regional data client publishes the actor token; no second auth refresh loop. */
 const teamHttpTransport: TeamTransport = async (request) => {
   const { endpoint, action, method, body, signal, authorization } = request
-  // `team-billing` (team context, credits, top-up) runs only where the installation offers team organization.
-  if (endpoint === 'team-billing' && !await capabilityOffered('team_org')) throw new TeamApiError('billing_unavailable')
+  // Team accounts and team billing run only where the installation offers team organization.
+  if (!await capabilityOffered('team_org')) throw new TeamApiError(endpoint === 'team-billing' ? 'billing_unavailable' : 'team_unavailable')
   if (endpoint === 'team-accounts' && PUBLIC_ACTIONS.has(action)) return await publicTeamAccounts(request)
   const query = new URLSearchParams({ action })
   if (method === 'GET') for (const [key, value] of Object.entries(body ?? {})) {
@@ -49,7 +50,8 @@ const teamHttpTransport: TeamTransport = async (request) => {
 }
 
 export const teamApi = createTeamApi(teamHttpTransport, async (name, args, signal) => {
-  const { data, error } = await dataClient.rpc(name, args)
+  if (!await capabilityOffered('team_org')) throw new TeamApiError('team_unavailable')
+  const { data, error } = await dataClient.schema(TEAM_RPC_SCHEMA).rpc(name, args)
     .abortSignal(anySignal([...(signal ? [signal] : []), AbortSignal.timeout(30_000)]))
   if (!error) return data
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')

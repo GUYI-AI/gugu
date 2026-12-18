@@ -2,6 +2,7 @@
 //
 // 写给不懂技术的人:哪台机器、出了什么事、接下来会怎样。原因码 ❌ 进句子(老 server 报的 `unknown_method`、
 // 超时的错误名都只用来归类)。纯函数(翻译函数注入),每条判据都有单测。
+import { remoteErrorCode as errorCode } from '@renderer/features/remote-hosts/remote-failure-copy';
 import { TOO_OLD_CODES, cloudWakeFailureText, type Translate } from '@renderer/features/remote-hosts/connection-status';
 import type { CloudComputerWakeFailure } from '@/session/shared/remote-hosts';
 
@@ -23,11 +24,6 @@ export type DeviceScopeNotice = {
   cached: boolean;
   device?: { id: string; name: string };
 };
-
-function errorCode(error: unknown): string | null {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === 'string' && code ? code : null;
-}
 
 export function deviceScopeNotice(
   input: {

@@ -331,7 +331,9 @@ export default defineConfig({
         test: {
           name: 'supabase-contract',
           environment: 'jsdom',
-          setupFiles: ['tests/support/setup.ts'],
+          // Contract tests exercise the client against the community schema; which services the installation offers is
+          // the official default here too, so code that asks capabilities() first does not reach for the network.
+          setupFiles: ['tests/support/setup.ts', 'tests/support/official-installation.ts'],
           include: ['tests/contract/**/*.test.ts'],
           env: guguTestEnv,
         },
