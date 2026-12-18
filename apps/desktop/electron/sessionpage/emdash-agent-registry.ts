@@ -28,7 +28,7 @@ interface EmdashDeliveryBridge {
     enqueue(input: { sessionId: string; text: string; kind: 'inbox-batch'; sources: readonly (AgentInboxSource & { agentUserId: string })[] }): { seq: number; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown' }
   }
   /** @@@4526B 宿主 ACP 通道的取消口。 */
-  cancelEmdashTurn?(sessionId: string): Promise<boolean>
+  cancelSessionTurn?(sessionId: string): Promise<{ cancelled: boolean }>
   emdashSessionSummaries(): Promise<Array<{
     sessionId: string
     /** 这条 ACP 会话跑的 harness —— per-harness 注入时机声明按它查(spec session-injection)。 */
@@ -330,12 +330,12 @@ class EmdashAgentRegistry {
     // ⚠️ ❌ 拿 emdashSessionSummaries 当闸:那份清单只列得出 ACP 会话,原生 TUI 腿在里面查不到 —— 那**不是**
     // 「没有在飞的轮」。直接交给 bridge,由会话页那侧按会话自己的类型选腿。(实测教训:早先用 summary.isGenerating
     // 当闸,原生 TUI 腿一律静默返回 false,产品明明显示 Working,删除却报告"没什么可取消的"。)
-    if (!bridge.cancelEmdashTurn) {
+    if (!bridge.cancelSessionTurn) {
       throw new Error(
         `session-page bridge cannot cancel the in-flight turn of ${sessionId} — refusing to report the agent as stopped`,
       )
     }
-    return bridge.cancelEmdashTurn(sessionId)
+    return (await bridge.cancelSessionTurn(sessionId)).cancelled
   }
 }
 

@@ -20,6 +20,7 @@ it('uses the live SessionCell turn for both permission lookup and voice cancella
   const result = vi.fn()
   let running: ReturnType<typeof cell.prompt> | undefined
   const task = new RealtimeTask({
+    voiceCallId: 'test',
     translate: key => key, result, onDelegated: vi.fn(),
     submit: async (text, clientMessageId) => { running = cell.prompt({ text, clientMessageId }) },
     needsPermission: id => id === cell.sessionState.activeTurnId,

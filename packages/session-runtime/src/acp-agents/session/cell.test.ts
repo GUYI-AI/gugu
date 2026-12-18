@@ -63,17 +63,17 @@ async function flushDrains(): Promise<void> {
 }
 
 describe('SessionCell prompts', () => {
-  it('samples the voice call mode per new turn and clears prior guidance after hangup', async () => {
+  it('limits voice guidance to messages from the active call', async () => {
     const { cell, agent } = makeCell();
     const requestText = () => vi.mocked(agent.prompt).mock.lastCall?.[0].prompt.map((block: { type: string; text?: string }) => block.type === 'text' ? block.text : '').join(' ');
     try {
-      cell.setVoiceCallActive(true, '先用一句话说结论。');
-      expect((await cell.prompt({ text: 'status' })).success).toBe(true);
+      cell.setVoiceCallActive(true, 'call', '先用一句话说结论。');
+      expect((await cell.prompt({ text: 'status', clientMessageId: 'voice:call:1' })).success).toBe(true);
       expect(requestText()).toContain('Current interaction mode: voice call');
       expect(requestText()).toContain('先用一句话说结论。');
-      cell.setVoiceCallActive(false);
       expect((await cell.prompt({ text: 'follow-up' })).success).toBe(true);
-      expect(requestText()).toContain('Current interaction mode: text chat');
+      expect(requestText()).not.toContain('Current interaction mode');
+      cell.setVoiceCallActive(false);
       expect(requestText()).not.toContain('先用一句话说结论。');
       expect((await cell.prompt({ text: 'later' })).success).toBe(true);
       expect(requestText()).not.toContain('Current interaction mode');

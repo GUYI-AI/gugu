@@ -656,20 +656,18 @@ export class SessionCell {
 
   private voiceCallUntil = 0;
   private voiceCallPrompt?: string;
-  private lastPromptWasInVoiceCall = false;
+  private voiceCallId?: string;
 
-  setVoiceCallActive(active: boolean, prompt?: string): void {
+  setVoiceCallActive(active: boolean, callId?: string, prompt?: string): void {
+    this.voiceCallId = active ? callId : undefined;
     this.voiceCallPrompt = active ? prompt : undefined;
     this.voiceCallUntil = active ? Date.now() + 15_000 : 0;
   }
 
-  private voiceCallContext(): string | null {
-    const active = Date.now() < this.voiceCallUntil;
-    const wasActive = this.lastPromptWasInVoiceCall;
-    this.lastPromptWasInVoiceCall = active;
-    if (active && this.voiceCallPrompt) return `[Current interaction mode: voice call.]\n${this.voiceCallPrompt}`;
-    if (active) return '[Current interaction mode: voice call. Use natural spoken language. Lead with one or two short sentences with the result or current progress. Put detailed code, logs and instructions in separately formatted text. Continue tool work and follow existing approval rules.]';
-    return wasActive ? '[Current interaction mode: text chat. Voice call guidance no longer applies.]' : null;
+  private voiceCallContext(messageId?: string): string | null {
+    if (!this.voiceCallId || Date.now() >= this.voiceCallUntil || !messageId?.startsWith(`voice:${this.voiceCallId}:`)) return null;
+    if (this.voiceCallPrompt) return `[Current interaction mode: voice call.]\n${this.voiceCallPrompt}`;
+    return '[Current interaction mode: voice call. Use natural spoken language. Lead with one or two short sentences with the result or current progress. Put detailed code, logs and instructions in separately formatted text. Continue tool work and follow existing approval rules.]';
   }
 
   /** #6387 挂一段「附带」到下一轮;同键替换。见 `pendingTurnContext`。 */
@@ -2539,7 +2537,7 @@ export class SessionCell {
       ? [{ type: 'text' as const, text: sessionContext }]
       : [];
     const { attachmentBlocks, textBlocks } = this.promptImageBlocks(prompt, resolvedAttachments);
-    const turnContextBlocks = [prepared?.text, prepared?.beforeText, turnContext, startsTurn ? this.voiceCallContext() : null]
+    const turnContextBlocks = [prepared?.text, prepared?.beforeText, turnContext, startsTurn ? this.voiceCallContext(prompt.clientMessageId) : null]
       .filter((text): text is string => !!text).map(text => ({ type: 'text' as const, text }));
     // The person's comments on what they were looking at go just ahead of their own words, as one block.
     const annotationText = annotationPromptText(prompt.annotations);

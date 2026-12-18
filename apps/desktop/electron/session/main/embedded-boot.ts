@@ -460,10 +460,10 @@ export async function openEmdashLink(url: string): Promise<LinkOpenOutcome> {
   return await openLink(url)
 }
 
-const { cancelSessionTurn, cancelEmdashTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
+const { cancelSessionTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
   getSessions, getAcpRuntimeClient, peekAcpRuntimeClient, interruptTuiTurn, createStageLedger, sessionService, hydrateSession,
 })
-export { cancelEmdashTurn, ensureEmdashSession, announceEmdashSession }
+export { cancelSessionTurn, ensureEmdashSession, announceEmdashSession }
 
 // `reloadEmdashSession` and its helpers live in core/sessions/session-reload.ts (imported above).
 export { reloadEmdashSession, type ReloadNativeSession }

@@ -4,12 +4,12 @@ import { anySignal } from '@gugu/core/shared/anySignal'
 import type { CallSessionFailure } from './prepare-call-session'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { type RealtimeVoiceCommand, type RealtimeVoiceEvent, type VoiceCallPreferences, type VoiceCallAudio } from '../../../../../../shared/agent-voice-call'
-import { RealtimeMicrophoneGate, UtteranceDetector, pcm16, wavBase64 } from './audio'
+import { RealtimeMicrophoneGate, UtteranceDetector, joinPcm, wavBase64 } from './audio'
 import { readableSentences, type SpokenText } from './readable-sentences'
 import type { VoiceCallTransport } from './voice-call-transport'
 import { RealtimeTask } from './realtime-task'
-import { RealtimeReports, type TaskReport } from './realtime-reports'
-import workletUrl from './capture-worklet.mjs?url'
+import { RealtimeReports } from './realtime-reports'
+import { captureMicrophone, type MicrophoneCapture } from '@/lib/voice/microphone'
 
 const log = rendererLogger('voice-call')
 const replyBatchLimit = 200
@@ -58,7 +58,6 @@ export class AgentVoiceCall {
   private delegatedAtTurn = 0
   private binaryAttempt?: string
   private reportSynthesis?: string
-  private contextReportId?: string
   private reportTimer?: ReturnType<typeof setTimeout>
   private reportDeadline?: ReturnType<typeof setTimeout>
   private reportPlaybackTimer?: ReturnType<typeof setTimeout>
@@ -66,17 +65,11 @@ export class AgentVoiceCall {
   private onRealtime?: () => void
   private realtimeStarted = false
   private sendingAudio = false
-  private samplePhase = 0
-  private sampleSum = 0
-  private sampleCount = 0
-  private pcmOffset = 0
-  private pcmPacket = new Uint8Array(640)
   private readonly micGate = new RealtimeMicrophoneGate()
   private readonly pcmQueue: Uint8Array[] = []
   private readonly onAudio: () => void
   private synthesisLifetime?: AbortController
-  private mic?: MediaStream
-  private worklet?: AudioWorkletNode
+  private mic?: MicrophoneCapture
   private timer?: ReturnType<typeof setTimeout>
   private greetingTimer?: ReturnType<typeof setTimeout>
   private recording = false
@@ -85,6 +78,7 @@ export class AgentVoiceCall {
   private currentTurn?: string
   private nextAudio = 0
   private closed = false
+  private droppedPackets = 0
   private muted = false
   private registered = false
   private preferences: VoiceCallPreferences = { speaker: 'default', rate: 0 }
@@ -92,14 +86,14 @@ export class AgentVoiceCall {
   private previewing = false
 
   constructor(private readonly options: CallOptions) {
-    this.detector = new UtteranceDetector(this.context.sampleRate, () => this.interrupt(),
+    this.detector = new UtteranceDetector(16_000, () => this.interrupt(),
       (frames, final) => this.capture(frames, final), options.transport.startRecognition ? 180 : undefined)
     this.onAudio = options.transport.subscribeAudio(data => {
       this.play(data)
     })
     const realtime = options.realtime
     if (realtime) this.task = new RealtimeTask({
-      ...realtime, translate: translateSessionMessage, submit: options.send,
+      ...realtime, voiceCallId: this.id, translate: translateSessionMessage, submit: options.send,
       onDelegated: task => {
         this.delegatedAtTurn = this.userTurn
         if (this.realtimeStarted && !this.closed && !this.synthesis && !this.playing.size) {
@@ -119,17 +113,19 @@ export class AgentVoiceCall {
   }
 
   async start(): Promise<void> {
+    let listening = false
     try {
-      const resume = this.context.resume()
-      void resume.catch(() => {})
-      const mic = await navigator.mediaDevices.getUserMedia({ audio: {
-        channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
-      } })
-      if (this.closed) { mic.getTracks().forEach(track => track.stop()); return }
-      this.mic = mic
-      await resume
-      if (this.closed) return
-      await this.context.audioWorklet.addModule(workletUrl)
+      this.mic = await captureMicrophone(this.lifetime.signal, (pcm, level) => {
+        if (!listening || this.closed || this.muted || this.previewing || pcm.length !== 640) return
+        if (this.task && this.realtimeStarted) {
+          this.queueRealtimeMicrophone(pcm)
+          this.flushMic()
+        } else if (!this.task) this.detector.push(pcm)
+        if (performance.now() - this.lastMeterAt >= 80 && !this.playing.size) {
+          this.lastMeterAt = performance.now()
+          this.options.activity(Math.min(1, level * 2))
+        }
+      }, () => this.connectionLost('microphone-ended'), this.context)
       if (this.closed) return
     } catch {
       if (!this.closed) { this.options.error('mic'); this.close() }
@@ -162,21 +158,7 @@ export class AgentVoiceCall {
         }
         if (this.closed) return
       }
-      this.worklet = new AudioWorkletNode(this.context, 'gugu-voice-call-capture')
-      this.worklet.onprocessorerror = () => this.connectionLost('capture-processor')
-      this.worklet.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
-        if (this.closed || this.muted || this.previewing) return
-        if (this.task && this.realtimeStarted) this.streamMic(data)
-        else if (!this.task) this.detector.push(data)
-        if (performance.now() - this.lastMeterAt >= 80 && !this.playing.size) {
-          this.lastMeterAt = performance.now()
-          this.options.activity(Math.min(1, Math.sqrt(data.reduce((sum, sample) => sum + sample * sample, 0) / data.length) * 10))
-        }
-      }
-      this.context.createMediaStreamSource(this.mic).connect(this.worklet)
-      // The capture processor leaves its output silent. Connecting it keeps mobile WebViews scheduling it.
-      this.worklet.connect(this.context.destination)
-      for (const track of this.mic.getTracks()) track.onended = () => this.connectionLost('microphone-ended')
+      listening = true
       // Start listening first so speech at pickup can suppress the greeting.
       if (this.options.greetOnConnect !== false) {
         this.greetingTimer = setTimeout(() => {
@@ -285,25 +267,6 @@ export class AgentVoiceCall {
     void this.options.transport.realtime!(command).catch(() => this.connectionLost('mic-uplink'))
   }
 
-  private streamMic(data: Float32Array): void {
-    for (const sample of data) {
-      this.sampleSum += sample
-      this.sampleCount++
-      this.samplePhase += 16_000
-      if (this.samplePhase < this.context.sampleRate) continue
-      this.samplePhase -= this.context.sampleRate
-      const pcm = Math.max(-32768, Math.min(32767, this.sampleSum / this.sampleCount * 32768))
-      this.pcmPacket[this.pcmOffset++] = pcm & 255
-      this.pcmPacket[this.pcmOffset++] = (pcm >> 8) & 255
-      this.sampleSum = this.sampleCount = 0
-      if (this.pcmOffset !== this.pcmPacket.length) continue
-      this.queueRealtimeMicrophone(this.pcmPacket)
-      this.pcmPacket = new Uint8Array(640)
-      this.pcmOffset = 0
-    }
-    this.flushMic()
-  }
-
   private flushMic(): void {
     if (this.closed || this.muted || this.sendingAudio || !this.pcmQueue.length) return
     const packets = this.pcmQueue.splice(0, 6)
@@ -357,12 +320,6 @@ export class AgentVoiceCall {
     this.command({ type: 'result', id: this.id, callId, output: JSON.stringify(value) })
   }
 
-  private sendReportContext({ id, task, output }: TaskReport): void {
-    if (this.contextReportId === id) return
-    this.contextReportId = id
-    this.command({ type: 'context', id: this.id, task, output })
-  }
-
   private deferReport(delay: number): void {
     this.quietUntil = Math.max(this.quietUntil, performance.now() + delay)
     this.scheduleReport()
@@ -381,7 +338,6 @@ export class AgentVoiceCall {
         this.sendRealtimeResult(delivery.callId, { event: 'background_task_completed', task, result: output })
       } else {
         const { task, output } = delivery.report
-        this.sendReportContext(delivery.report)
         if (delivery.type === 'synthesize') {
           const sentences = readableSentences(output, { offset: 0, inCode: false }, true)
           const text = sentences.join(' ').slice(0, replyBatchLimit) || translateSessionMessage('voice.call.task.empty')
@@ -440,7 +396,9 @@ export class AgentVoiceCall {
     if (speaking) this.quietUntil = Math.max(this.quietUntil, performance.now() + 250)
     // Allow the 35-packet pre-roll burst plus the existing 30 live packets.
     this.pcmQueue.push(...packets)
-    if (this.pcmQueue.length > 65) this.pcmQueue.splice(0, this.pcmQueue.length - 65)
+    if (this.pcmQueue.length > 65) {
+      this.droppedPackets += this.pcmQueue.splice(0, this.pcmQueue.length - 65).length
+    }
   }
 
   private interruptRealtimePlayback(): void {
@@ -462,10 +420,9 @@ export class AgentVoiceCall {
     if (this.realtimeStarted) {
       this.micGate.reset()
       this.pcmQueue.length = 0
-      this.sampleSum = this.sampleCount = this.samplePhase = this.pcmOffset = 0
       this.command({ type: 'mute', id: this.id, muted })
     }
-    for (const track of this.mic?.getTracks() ?? []) track.enabled = !muted
+    this.mic?.mute?.(muted)
     this.detector.reset()
     this.recording = false
     if (muted && this.pausedAudio) {
@@ -539,7 +496,7 @@ export class AgentVoiceCall {
     this.streamingIds.clear()
   }
 
-  private streamInput(frames: Float32Array[], final: boolean): void {
+  private streamInput(frames: Uint8Array[], final: boolean): void {
     const input = this.streamingInput ??= { id: crypto.randomUUID(), failed: false }
     if (final) this.streamingInput = undefined
     if (this.queuedUtterances >= 30) this.failStreamingInput(input)
@@ -557,7 +514,7 @@ export class AgentVoiceCall {
           await this.options.transport.startRecognition!(input.id)
         }
         if (this.closed || generation !== this.generation || input.failed) return
-        const reply = await this.sendRecognitionPackets(input, generation, pcm16(frames, this.context.sampleRate), final)
+        const reply = await this.sendRecognitionPackets(input, generation, joinPcm(frames), final)
         if (final && generation === this.generation && !input.failed && reply?.text.trim()) this.transcriptParts.push(reply.text.trim())
       } catch {
         if (!this.closed && generation === this.generation) this.failStreamingInput(input)
@@ -587,7 +544,7 @@ export class AgentVoiceCall {
     this.options.error('transcribe')
   }
 
-  private capture(frames: Float32Array[], final: boolean): void {
+  private capture(frames: Uint8Array[], final: boolean): void {
     this.recording = !final
     if (this.options.transport.startRecognition) {
       this.streamInput(frames, final)
@@ -604,7 +561,7 @@ export class AgentVoiceCall {
         this.recognition = recognition
         const signal = anySignal([this.lifetime.signal, recognition.signal])
         const reply = await this.options.transport.request<{ text: string }>(
-          { type: 'transcribe', id, wavBase64: wavBase64(frames, this.context.sampleRate) }, signal,
+          { type: 'transcribe', id, wavBase64: wavBase64(frames) }, signal,
         )
         if (!signal.aborted && generation === this.generation && reply.text.trim()) this.transcriptParts.push(reply.text.trim())
       } catch {
@@ -627,7 +584,7 @@ export class AgentVoiceCall {
     }
     if (this.currentTurn) this.suppressed.add(this.currentTurn)
     this.stopAudio()
-    const id = crypto.randomUUID()
+    const id = `voice:${this.id}:${crypto.randomUUID()}`
     this.inputs.add(id)
     try { await this.options.send(text, id) }
     catch {
@@ -794,6 +751,7 @@ export class AgentVoiceCall {
     if (this.closed) return
     this.closed = true
     this.task?.close()
+    if (this.droppedPackets) log.warn({ packets: this.droppedPackets }, 'Microphone packets dropped')
     this.lifetime.abort()
     this.recognition?.abort()
     this.cancelStreamingInputs()
@@ -808,9 +766,6 @@ export class AgentVoiceCall {
     if (this.onRealtime) this.command({ type: 'close', id: this.id })
     this.stopAudio()
     if (this.registered) void this.setActive(false).catch(() => {})
-    this.worklet?.disconnect()
-    this.worklet?.port.close()
-    this.mic?.getTracks().forEach(track => track.stop())
     void this.context.close().catch(() => {})
     this.options.closed()
   }

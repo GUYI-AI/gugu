@@ -755,7 +755,7 @@ const {
 
 const voiceCallRpc = SERVER_MODE ? {} : registerAgentVoiceCall(
   () => state.mainWindow?.webContents, accountId,
-  async (sessionId, active, prompt) => await state.emdashBridge?.announceAgentVoiceCall(sessionId, active, prompt) ?? false,
+  async (...args) => await state.emdashBridge?.announceAgentVoiceCall(...args) ?? false,
 )
 const recordingLog = createLogger('recording-stream')
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({

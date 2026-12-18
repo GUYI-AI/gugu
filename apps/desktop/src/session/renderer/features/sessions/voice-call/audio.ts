@@ -1,5 +1,5 @@
-export function wavBase64(frames: Float32Array[], sampleRate: number): string {
-  const pcm = pcm16(frames, sampleRate)
+export function wavBase64(frames: Uint8Array[]): string {
+  const pcm = joinPcm(frames)
   const bytes = new Uint8Array(44 + pcm.length)
   bytes.set(pcm, 44)
   const length = pcm.length / 2
@@ -14,23 +14,12 @@ export function wavBase64(frames: Float32Array[], sampleRate: number): string {
   return btoa(binary)
 }
 
-export function pcm16(frames: Float32Array[], sampleRate: number): Uint8Array {
-  const source = new Float32Array(frames.reduce((n, frame) => n + frame.length, 0))
+export function joinPcm(frames: Uint8Array[]): Uint8Array {
+  const bytes = new Uint8Array(frames.reduce((sum, frame) => sum + frame.length, 0))
   let offset = 0
   for (const frame of frames) {
-    source.set(frame, offset)
+    bytes.set(frame, offset)
     offset += frame.length
-  }
-  const ratio = sampleRate / 16_000
-  const length = Math.min(240_000, Math.floor(source.length / ratio))
-  const bytes = new Uint8Array(length * 2)
-  const view = new DataView(bytes.buffer)
-  for (let i = 0; i < length; i++) {
-    const start = Math.floor(i * ratio)
-    const end = Math.min(source.length, Math.max(start + 1, Math.floor((i + 1) * ratio)))
-    let sum = 0
-    for (let j = start; j < end; j++) sum += source[j]!
-    view.setInt16(2 * i, Math.max(-32768, Math.min(32767, sum / (end - start) * 32768)), true)
   }
   return bytes
 }
@@ -145,14 +134,14 @@ export class RealtimeMicrophoneGate {
 }
 
 export class UtteranceDetector {
-  private frames: Float32Array[] | null = null
-  private lead: Float32Array[] = []
+  private frames: Uint8Array[] | null = null
+  private lead: Uint8Array[] = []
   private readonly onset = new SpeechOnset()
   private silent = 0
   private duration = 0
 
   constructor(private readonly sampleRate: number, private readonly onSpeech: () => void,
-    private readonly onSegment: (frames: Float32Array[], final: boolean) => void, private readonly segmentMs = 14_950) {}
+    private readonly onSegment: (frames: Uint8Array[], final: boolean) => void, private readonly segmentMs = 14_950) {}
 
   reset(): void {
     this.frames = null
@@ -161,11 +150,13 @@ export class UtteranceDetector {
     this.silent = this.duration = 0
   }
 
-  push(frame: Float32Array): void {
+  push(packet: Uint8Array): void {
+    const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength)
+    const frame = Float32Array.from({ length: packet.length / 2 }, (_, i) => view.getInt16(i * 2, true) / 32768)
     const ms = frame.length / this.sampleRate * 1000
     const loud = frameRms(frame) >= interruptionThreshold
     if (!this.frames) {
-      this.lead.push(frame)
+      this.lead.push(packet)
       while (this.lead.length > Math.ceil(preRollMs / ms)) this.lead.shift()
       if (!this.onset.push(frame, this.sampleRate, loud)) return
       this.frames = this.lead
@@ -174,7 +165,7 @@ export class UtteranceDetector {
       this.onSpeech()
       return
     }
-    this.frames.push(frame)
+    this.frames.push(packet)
     this.duration += ms
     this.silent = loud ? 0 : this.silent + ms
     const final = this.silent >= endOfSpeechPauseMs

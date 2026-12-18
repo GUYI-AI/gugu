@@ -1,11 +1,19 @@
 import type { LifeView } from '@/session/shared/core/sessions/session-life'
 import { prepareCallSession } from './prepare-call-session'
 import { describe, expect, it, vi } from 'vitest'
-import { RealtimeMicrophoneGate, UtteranceDetector, pcm16, wavBase64 } from './audio'
+import { RealtimeMicrophoneGate, UtteranceDetector, wavBase64 } from './audio'
 import { readableSentences } from './readable-sentences'
 import { AgentVoiceCall } from './voice-call'
 import type { VoiceCallRequest } from '../../../../../../shared/agent-voice-call'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
+
+function pcm16([frame]: [Float32Array], _rate: 16000) {
+  return new Uint8Array(Int16Array.from(frame, value => value * 32768).buffer)
+}
+
+function feed(detector: UtteranceDetector, frame: Float32Array) {
+  detector.push(pcm16([frame], 16_000))
+}
 
 it.each(['', '第一段和最后一段。'])('streams after the speech gate and only submits a nonempty final transcript %j', async text => {
   vi.stubGlobal('AudioContext', class {
@@ -28,13 +36,13 @@ it.each(['', '第一段和最后一段。'])('streams after the speech gate and 
     const quiet = new Float32Array(320)
     const voiced = Float32Array.from({ length: 320 }, (_, i) => 0.05 * Math.sin(i * Math.PI / 40))
     const softStart = new Float32Array(320).fill(0.008)
-    for (let i = 0; i < 10; i++) detector.push(quiet)
-    detector.push(softStart)
-    for (let i = 0; i < 25; i++) detector.push(quiet)
-    for (let i = 0; i < 4; i++) detector.push(voiced)
+    for (let i = 0; i < 10; i++) feed(detector, quiet)
+    feed(detector, softStart)
+    for (let i = 0; i < 25; i++) feed(detector, quiet)
+    for (let i = 0; i < 4; i++) feed(detector, voiced)
     expect(startRecognition).not.toHaveBeenCalled()
     for (let i = 0; i < 1_550; i++) {
-      detector.push(voiced)
+      feed(detector, voiced)
       if (i % 100 === 0) await call['recognitionTail']
     }
     await call['recognitionTail']
@@ -44,15 +52,15 @@ it.each(['', '第一段和最后一段。'])('streams after the speech gate and 
     const initialPcm = Buffer.concat(sendRecognition.mock.calls.slice(0, 4).map(([, pcm]) => pcm))
     expect(initialPcm.readInt16LE(4 * 640)).toBe(262)
     expect(send).not.toHaveBeenCalled()
-    for (let i = 0; i < 55; i++) detector.push(quiet)
+    for (let i = 0; i < 55; i++) feed(detector, quiet)
     await call['recognitionTail']
     expect(sendRecognition.mock.calls.some(([, , final]) => final)).toBe(false)
     expect(send).not.toHaveBeenCalled()
     // Resuming speech restarts the end-of-turn timer.
-    detector.push(voiced)
-    for (let i = 0; i < 59; i++) detector.push(quiet)
+    feed(detector, voiced)
+    for (let i = 0; i < 59; i++) feed(detector, quiet)
     expect(call['recording']).toBe(true)
-    detector.push(quiet)
+    feed(detector, quiet)
     await call['recognitionTail']
     expect(new Set(sendRecognition.mock.calls.map(([id]) => id)).size).toBe(1)
     expect(sendRecognition.mock.calls.filter(([, , final]) => final)).toHaveLength(1)
@@ -94,12 +102,12 @@ it('keeps all ASR segments from a long turn and submits once after the final pau
   try {
     const detector = call['detector']
     const voiced = Float32Array.from({ length: 320 }, (_, i) => 0.05 * Math.sin(i * Math.PI / 40))
-    for (let i = 0; i < 1_550; i++) detector.push(voiced)
+    for (let i = 0; i < 1_550; i++) feed(detector, voiced)
     await Promise.resolve()
     expect(transcribe).toHaveBeenCalledOnce()
     expect(send).not.toHaveBeenCalled()
     const silence = new Float32Array(320)
-    for (let i = 0; i < 60; i++) detector.push(silence)
+    for (let i = 0; i < 60; i++) feed(detector, silence)
     first.resolve({ text: '第一段。' })
     await call['recognitionTail']
     expect(transcribe.mock.calls.map(([length]) => length)).toEqual([239_360, 239_360, 36_480])
@@ -138,7 +146,7 @@ it.each(['  … ', '等一下'])('resolves a tentative interruption after transc
     call['playing'].set(source, { buffer: { duration: 4 } as AudioBuffer, start: 1, offset: 0 })
     call['currentTurn'] = 'reply-turn'
     call['interrupt']()
-    call['capture']([new Float32Array(320)], true)
+    call['capture']([new Uint8Array(640)], true)
     expect(stop).toHaveBeenCalledOnce()
     expect(start).not.toHaveBeenCalled()
     expect(send).not.toHaveBeenCalled()
@@ -366,15 +374,15 @@ describe('voice call audio', () => {
     const detector = new UtteranceDetector(16_000, start, vi.fn())
     let seed = 1
     for (let i = 0; i < 20; i++) {
-      detector.push(Float32Array.from({ length: 320 }, () => {
+      feed(detector, Float32Array.from({ length: 320 }, () => {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
         return (seed / 2 ** 32 - 0.5) * 0.4
       }))
     }
     expect(start).not.toHaveBeenCalled()
     detector.reset()
-    for (let i = 0; i < 3; i++) detector.push(Float32Array.from({ length: 320 }, (_, j) => 0.05 * Math.sin(j * Math.PI / 40)))
-    detector.push(new Float32Array(320))
+    for (let i = 0; i < 3; i++) feed(detector, Float32Array.from({ length: 320 }, (_, j) => 0.05 * Math.sin(j * Math.PI / 40)))
+    feed(detector, new Float32Array(320))
     expect(start).not.toHaveBeenCalled()
   })
 
@@ -383,19 +391,19 @@ describe('voice call audio', () => {
     const detector = new UtteranceDetector(16_000, () => events.push('barge-in'), frames => {
       events.push('utterance')
       expect(frames[0]?.[0]).toBe(0)
-      const wav = Buffer.from(wavBase64(frames, 16_000), 'base64')
+      const wav = Buffer.from(wavBase64(frames), 'base64')
       expect(wav.toString('ascii', 0, 4)).toBe('RIFF')
       expect(wav.readUInt32LE(24)).toBe(16_000)
       expect(wav.readUInt32LE(40)).toBe(wav.length - 44)
     })
     const quiet = new Float32Array(320)
     const loud = Float32Array.from({ length: 320 }, (_, i) => 0.1 * Math.sin(i * Math.PI / 40))
-    detector.push(quiet)
-    for (let i = 0; i < 4; i++) detector.push(loud)
+    feed(detector, quiet)
+    for (let i = 0; i < 4; i++) feed(detector, loud)
     expect(events).toEqual([])
-    detector.push(loud)
+    feed(detector, loud)
     expect(events).toEqual(['barge-in'])
-    for (let i = 0; i < 60; i++) detector.push(quiet)
+    for (let i = 0; i < 60; i++) feed(detector, quiet)
     expect(events).toEqual(['barge-in', 'utterance'])
   })
 

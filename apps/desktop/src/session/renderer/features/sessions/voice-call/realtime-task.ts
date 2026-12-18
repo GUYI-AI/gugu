@@ -10,6 +10,7 @@ export class RealtimeTask {
   constructor(private readonly options: {
     translate: import('@renderer/localization/use-session-messages').SessionTranslate
     onDelegated: (task: string) => void
+    voiceCallId: string
     submit: (text: string, id: string) => Promise<unknown>
     cancel: (id: string, turnId?: string) => Promise<{ message: string; removed?: boolean }>
     needsPermission: (turnId: string) => boolean
@@ -47,10 +48,10 @@ export class RealtimeTask {
     }
     const text = value && typeof value === 'object' && 'task' in value && typeof value.task === 'string' ? value.task.trim() : ''
     if (!text || text.length > 4_000) { this.options.result(callId, this.options.translate('voice.call.task.invalid')); return }
-    const next = { id: crypto.randomUUID(), callId, text }
+    const next = { id: `voice:${this.options.voiceCallId}:${crypto.randomUUID()}`, callId, text }
     this.pending = next
     try {
-      const submission = this.options.submit(text, next.id)
+      const submission = this.options.submit(`[语音委托 · 实时模型转述，非用户原话，敏感操作须向用户确认]\n${text}`, next.id)
       this.options.onDelegated(text)
       await submission
     }

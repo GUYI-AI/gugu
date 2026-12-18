@@ -19,7 +19,7 @@ function setup(needsPermission = () => true) {
   const cancel = vi.fn(async (_id: string, _turn?: string) => ({ message: '已请求停止。', removed: false }))
   const result = vi.fn()
   const onDelegated = vi.fn()
-  const task = new RealtimeTask({ translate: key => zhCNVoiceMessages[key as keyof typeof zhCNVoiceMessages] ?? key, submit, cancel, result, onDelegated, needsPermission })
+  const task = new RealtimeTask({ voiceCallId: 'test', translate: key => zhCNVoiceMessages[key as keyof typeof zhCNVoiceMessages] ?? key, submit, cancel, result, onDelegated, needsPermission })
   return { task, submit, cancel, result, onDelegated }
 }
 
@@ -29,6 +29,7 @@ describe('realtime delegation', () => {
     await task.call('request', 'delegate_task', '{"task":"查看目录"}')
     await task.call('request', 'delegate_task', '{"task":"重复请求"}')
     expect(submit).toHaveBeenCalledTimes(1)
+    expect(submit).toHaveBeenCalledWith(expect.stringMatching(/^\[语音委托.*\]\n查看目录$/), expect.stringMatching(/^voice:test:/))
     const id = submit.mock.calls[0]![1]
     task.observe(turn('other', 'done'), true)
     task.observe(turn(id), false)

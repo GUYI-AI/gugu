@@ -24,8 +24,7 @@ function loadSessionControls() {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const host = runInNewContext(`${outputText}\nexports.createHostSessionControls(options)`, { options: globals, exports: {} }) as {
-    cancelSessionTurn: (id: string, personStop: true, turnId: string) => Promise<{ cancelled: boolean; alreadyEnded?: true }>
-    cancelEmdashTurn: (id: string) => Promise<boolean>
+    cancelSessionTurn: (id: string, personStop?: true, turnId?: string) => Promise<{ cancelled: boolean; alreadyEnded?: true }>
     ensureEmdashSession: (id: string) => Promise<void>
     announceEmdashSession: (input: { sessionId: string; caption: string }) => Promise<{ delivered: boolean }>
   }
@@ -39,15 +38,15 @@ describe('embedded host session controls', () => {
   it('cancels only a stored session through its owning runtime and surfaces ACP refusal', async () => {
     const f = loadSessionControls()
     f.getSessions.mockResolvedValue([tui, acp])
-    await expect(f.host.cancelEmdashTurn('absent')).resolves.toBe(false)
+    await expect(f.host.cancelSessionTurn('absent')).resolves.toEqual({ cancelled: false })
     expect(f.getAcpRuntimeClient).not.toHaveBeenCalled()
     expect(f.interruptTuiTurn).not.toHaveBeenCalled()
-    await expect(f.host.cancelEmdashTurn('tui')).resolves.toBe(true)
+    await expect(f.host.cancelSessionTurn('tui')).resolves.toEqual({ cancelled: true })
     expect(f.interruptTuiTurn).toHaveBeenCalledExactlyOnceWith(tui)
-    await expect(f.host.cancelEmdashTurn('acp')).resolves.toBe(true)
+    await expect(f.host.cancelSessionTurn('acp')).resolves.toEqual({ cancelled: true })
     expect(f.cancelTurn).toHaveBeenCalledExactlyOnceWith({ sessionId: 'acp' })
     f.cancelTurn.mockResolvedValueOnce({ success: false, error: { type: 'stopped' } })
-    await expect(f.host.cancelEmdashTurn('acp')).rejects.toThrow('cancel turn failed for acp: stopped')
+    await expect(f.host.cancelSessionTurn('acp')).rejects.toThrow('cancel turn failed for acp: stopped')
   })
 
   it('preserves an ended ACP turn and never interrupts a TUI for a targeted stop', async () => {

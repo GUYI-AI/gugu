@@ -55,7 +55,7 @@ export {
   // @@@sessionpage TASKPAGE-FUSION — control-channel entries: the host injects a new ACP turn into a
   // live session-page conversation (inter-agent messaging in the 任务 tab) + reads live-session summaries for
   // a liveness pre-check. Both fail-loud; never a pty write.
-  cancelEmdashTurn,
+  cancelSessionTurn,
   ensureEmdashSession,
   reloadEmdashSession,
   applyEmdashSessionModelSelection,

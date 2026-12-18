@@ -1,7 +1,7 @@
-export interface MicrophoneCapture { stop(): Promise<void> }
+export interface MicrophoneCapture { stop(): Promise<void>; mute?(muted: boolean): void }
 
 /** Permission is requested only on the person's microphone click. */
-export async function captureMicrophone(signal: AbortSignal, audio: (pcm: Uint8Array, level: number) => void, failed?: () => void): Promise<MicrophoneCapture> {
+export async function captureMicrophone(signal: AbortSignal, audio: (pcm: Uint8Array, level: number) => void, failed?: () => void, callContext?: AudioContext): Promise<MicrophoneCapture> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false })
   if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); throw new DOMException('Cancelled', 'AbortError') }
   let context: AudioContext | undefined
@@ -12,13 +12,13 @@ export async function captureMicrophone(signal: AbortSignal, audio: (pcm: Uint8A
     stream.getTracks().forEach(track => { if (ended) track.removeEventListener('ended', ended); track.stop() })
     source?.disconnect(); worklet?.disconnect()
     if (worklet) worklet.onprocessorerror = null
-    if (context && context.state !== 'closed') await context.close()
+    if (!callContext && context && context.state !== 'closed') await context.close()
   }
   try {
-    context = new AudioContext()
+    context = callContext ?? new AudioContext()
     await context.audioWorklet.addModule(new URL('./pcm-worklet.mjs', import.meta.url).href)
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError')
-    worklet = new AudioWorkletNode(context, 'gugu-dictation-pcm')
+    worklet = new AudioWorkletNode(context, 'gugu-dictation-pcm', { processorOptions: { call: !!callContext } })
     source = context.createMediaStreamSource(stream)
     const node = worklet
     let acknowledge: (() => void) | undefined
@@ -49,6 +49,6 @@ export async function captureMicrophone(signal: AbortSignal, audio: (pcm: Uint8A
     node.onprocessorerror = unexpected
     signal.addEventListener('abort', abort, { once: true })
     if (signal.aborted) await stop()
-    return { stop }
+    return { stop, mute(muted) { for (const track of stream.getTracks()) track.enabled = !muted } }
   } catch (error) { await cleanup(); throw error }
 }

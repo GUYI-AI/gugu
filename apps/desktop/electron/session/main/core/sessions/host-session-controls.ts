@@ -17,10 +17,6 @@ export function createHostSessionControls({
 }) {
   // @@@4526B 删除忙碌的 agent 时直接取消当前回合。取消失败须报给删除方。
   // ❌ Do not wait for normal release: that flow assumes the session survives. Reporting deletion after a failed cancel leaves a live orphan.
-  async function cancelEmdashTurn(sessionId: string): Promise<boolean> {
-    return (await cancelSessionTurn(sessionId)).cancelled
-  }
-
   async function cancelSessionTurn(sessionId: string, personStop?: true, turnId?: string): Promise<SessionpageSessionCancelResult> {
     const session = (await getSessions()).find((candidate) => candidate.id === sessionId)
     if (!session) return { cancelled: false }
@@ -78,5 +74,5 @@ export function createHostSessionControls({
     return client ? client.announceSession(input) : { delivered: false }
   }
 
-  return { cancelSessionTurn, cancelEmdashTurn, ensureEmdashSession, announceEmdashSession }
+  return { cancelSessionTurn, ensureEmdashSession, announceEmdashSession }
 }
