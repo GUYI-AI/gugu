@@ -26,7 +26,7 @@ import React from 'react';
 import * as styles from './mention-pill.css';
 
 /** Plain text as the editor's paragraphs: one per line. */
-export function plainTextInsertContent(text: string) {
+function plainTextInsertContent(text: string) {
   return text.split(/\r?\n/).map((line) => ({
     type: 'paragraph',
     ...(line.length > 0 ? { content: [{ type: 'text', text: line }] } : {}),
