@@ -6,6 +6,7 @@ import { app } from 'electron';
 import { log } from '@main/lib/logger';
 import { lockLocalFile } from '../../lib/proper-lockfile';
 import { replaceManagedLauncher, withManagedLauncherPublication } from './managed-launcher-publication';
+import { prepareSessionRegistry, SESSION_REGISTRY } from './managed-session-registry';
 import { INSTALL_PHASES, type InstallProgressReport } from '@gugu/session-core/deps';
 import { DOWNLOAD_STAGE, isDownloadStageFailure } from '@gugu/session-core/deps/runtime';
 import type { InstallCommandContext, InstallCommandError, InstallCommandOutcome } from '@gugu/session-core/deps/runtime';
@@ -134,13 +135,13 @@ export function managedLauncher(executable: string, pathPrefix?: string, release
   // 程序按自己的位置找到它们 —— 启动器只指路,❌ 不搬文件。
   const marker = release ? '# ' + RELEASE_MARKER + release + '\n' : '';
   const prefix = pathPrefix ? 'PATH=' + shellQuote(pathPrefix) + ':"$PATH"\nexport PATH\n' : '';
-  // @@@in-use-marker — a session inherits this, and the old-version cleanup reads process environments for version
-  // directories (managed-agent-versions.ts): an agent that rewrites its process title (pi, command-code) still shows
-  // where it runs from. Windows needs none: setting the title leaves a process's CommandLine as it was.
-  // With its trailing `/`: the cleanup matches a directory only with its boundary (1.0.0 is not 1.0.0-patch).
-  const install = installDirectory ? 'GUGU_MANAGED_INSTALL=' + shellQuote(path.join(installDirectory, '/')) + '\nexport GUGU_MANAGED_INSTALL\n' : '';
+  // @@@session-registry (managed-session-registry.ts): the pid written here is the agent's after exec. A failed write
+  // (a directory published before registries existed) never blocks the agent from starting. `true`, not `:`: a failed
+  // redirection on a special builtin exits a POSIX shell.
+  const register = installDirectory
+    ? '{ true > ' + shellQuote(path.join(installDirectory, SESSION_REGISTRY) + '/') + '"$$"; } 2>/dev/null\n' : '';
   const fixed = args.map((arg) => ' ' + shellQuote(arg)).join('');
-  return '#!/bin/sh\n' + marker + prefix + install + 'exec ' + shellQuote(executable) + fixed + ' "$@"\n';
+  return '#!/bin/sh\n' + marker + prefix + register + 'exec ' + shellQuote(executable) + fixed + ' "$@"\n';
 }
 
 /**
@@ -416,6 +417,8 @@ class MiseInstallOperation {
 
   private launcherPublisher(executable: string, nodeBin: string | undefined, distribution: MiseDistribution, directory: string) {
     return async (assertOwned: () => void) => {
+      // Before the launcher can start a session there: it registers into this directory.
+      if (process.platform !== 'win32') await prepareSessionRegistry(directory);
       const temporaryLauncher = path.join(this.work, 'launcher.tmp');
       await writeFile(temporaryLauncher, managedLauncher(executable, nodeBin, distribution.version, distribution.kind === 'npm' ? [] : distribution.args, directory));
       await chmod(temporaryLauncher, 0o755);

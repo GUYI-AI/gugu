@@ -19,7 +19,7 @@ import { agentUpdateService } from './agent-update-service';
 import { hostDependencyLedgerFor, localManagedInstallDirs } from './host-dependency-ledger';
 import { createLocalInstallCommandRunner } from './install-runner';
 import { readManagedLauncherRelease } from './mise-installer';
-import { cleanupOldManagedAgentVersions } from './managed-agent-versions';
+import { cleanupOldManagedAgentVersions, launchMayRemoveUnregistered } from './managed-agent-versions';
 import type { MiseTarget } from './mise-distribution';
 import { ensureUserBinDirsInPath, refreshUserPath } from '@main/utils/userEnv';
 import { AGENT_DEPENDENCIES, getDependencyDescriptor } from './registry';
@@ -112,7 +112,10 @@ export async function cleanupOldManagedAgentVersionsAtLaunch(): Promise<void> {
       if (option.target?.kind === 'mise') targets.set(option.target.binary, option.target);
     }
   }
-  for (const target of targets.values()) await cleanupOldManagedAgentVersions(target, 'launch');
+  if (!targets.size) return;
+  // One tmux reading for the whole launch (@@@unregistered-transition).
+  const removeUnregistered = await launchMayRemoveUnregistered();
+  for (const target of targets.values()) await cleanupOldManagedAgentVersions(target, 'launch', removeUnregistered);
 }
 
 const agentProbePromises = new WeakMap<DesktopDependencyManager, Promise<void>>();

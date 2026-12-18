@@ -5,4 +5,6 @@ export type ManagedAgentVersionCleanup = {
   snapshot: ManagedAgentVersions;
   removed: string[];
   failed: Array<{ version: string; error: string }>;
+  /** Old versions published before the session registry, kept until a launch may remove them (@@@unregistered-transition). */
+  unregisteredKept: string[];
 };

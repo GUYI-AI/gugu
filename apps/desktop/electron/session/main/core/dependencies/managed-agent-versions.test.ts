@@ -2,11 +2,14 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanupManagedAgentVersions, cleanupOldManagedAgentVersions, readManagedAgentVersions, versionsInUse } from './managed-agent-versions';
+import { spawnSync } from 'node:child_process';
+import { cleanupManagedAgentVersions, cleanupOldManagedAgentVersions, launchMayRemoveUnregistered, readManagedAgentVersions, versionsInUse } from './managed-agent-versions';
 import { bundledMisePath, managedLauncher } from './mise-installer';
 import { managedAgentPrefix, managedMiseBinDir } from './managed-agent-home';
 
-const mocks = vi.hoisted(() => ({ run: vi.fn(), processes: vi.fn(), info: vi.fn(), warn: vi.fn(), publication: { held: false, entered: 0 } }));
+const mocks = vi.hoisted(() => ({ run: vi.fn(), processes: vi.fn(), info: vi.fn(), warn: vi.fn(), publication: { held: false, entered: 0 }, tmux: vi.fn() }));
+vi.mock('@main/core/pty/tmux-session-name', () => ({ listTmuxSessionNames: mocks.tmux }));
+vi.mock('@main/core/execution-context/local-execution-context', () => ({ LocalExecutionContext: class {} }));
 vi.mock('@main/lib/logger', () => ({ log: { info: mocks.info, warn: mocks.warn } }));
 vi.mock('@main/core/pty/pty-env', () => ({ buildAgentEnv: () => ({ ...process.env }) }));
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => process.env.GUGU_HOME } }));
@@ -31,15 +34,26 @@ let home: string;
 let entries: Array<{ version: string; install_path: string; installed: boolean }>;
 let uninstallFails: string[];
 
+// Published by this release: every version directory has its session registry.
 async function installed(...versions: string[]) {
   for (const version of versions) {
     await mkdir(path.join(dir(version), 'bin'), { recursive: true });
+    await mkdir(path.join(dir(version), '.gugu-sessions'), { recursive: true });
     entries.push({ version, install_path: dir(version), installed: true });
   }
 }
 async function current(version: string) {
   await writeFile(launcher(), managedLauncher(path.join(dir(version), 'bin', 'agent')));
 }
+// Published by an earlier release: no registry.
+async function installedBefore(...versions: string[]) {
+  for (const version of versions) {
+    await mkdir(path.join(dir(version), 'bin'), { recursive: true });
+    entries.push({ version, install_path: dir(version), installed: true });
+  }
+}
+const register = (version: string, pid: number) => writeFile(path.join(dir(version), '.gugu-sessions', String(pid)), '');
+const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid!;
 const uninstalled = () => mocks.run.mock.calls.filter(call => call[1][0] === 'uninstall').map(call => call[1][1]);
 
 beforeEach(async () => {
@@ -52,7 +66,7 @@ beforeEach(async () => {
   entries = [];
   uninstallFails = [];
   mocks.info.mockClear(); mocks.warn.mockClear();
-  mocks.publication.held = false; mocks.publication.entered = 0;
+  mocks.publication.held = false; mocks.publication.entered = 0; mocks.tmux.mockReset();
   mocks.processes.mockReset().mockResolvedValue([{ pid: 1, ppid: 0, command: '/sbin/init' }]);
   mocks.run.mockReset().mockImplementation(async (_command: string, args: string[]) => {
     if (args[0] === 'ls') return JSON.stringify(entries);
@@ -156,29 +170,65 @@ describe('automatic cleanup of old managed versions', () => {
   });
 });
 
-describe('a session whose process title hides where it runs from', () => {
+describe.runIf(process.platform !== 'win32')('the session registry', () => {
   beforeEach(async () => { await installed('1.0.0', '1.1.0', '2.0.0'); await current('2.0.0'); });
 
-  it('keeps a version only its environment names (pi: the title is `pi`, the package shim set NODE_PATH)', async () => {
-    mocks.processes.mockResolvedValue([{ pid: 50, ppid: 1, command: 'pi', environment: 'HOME=/h\nNODE_PATH=' + path.join(dir('1.0.0'), 'node_modules', '.bin', '..') + '\nTERM=xterm' }]);
+  it('keeps a version a live registered session runs from even when its command line shows only a name (pi)', async () => {
+    mocks.processes.mockResolvedValue([{ pid: process.pid, ppid: 1, command: 'pi' }]);
+    await register('1.0.0', process.pid);
     const result = await cleanupManagedAgentVersions(target);
     expect(result.snapshot.inUse).toEqual(['1.0.0']);
     expect(result.removed).toEqual(['1.1.0']);
-    expect(mocks.processes).toHaveBeenCalledWith(process.platform, { environment: true });
   });
 
-  it("keeps the version the launcher's marker names", async () => {
-    mocks.processes.mockResolvedValue([{ pid: 51, ppid: 1, command: 'command-code', environment: 'GUGU_MANAGED_INSTALL=' + dir('1.1.0') + path.sep }]);
+  it("counts another user's live pid (EPERM) as alive", async () => {
+    await register('1.1.0', 1);
     const result = await cleanupManagedAgentVersions(target);
     expect(result.snapshot.inUse).toEqual(['1.1.0']);
-    expect(result.removed).toEqual(['1.0.0']);
   });
 
-  it('removes a version neither the command line nor any environment names', async () => {
-    mocks.processes.mockResolvedValue([{ pid: 52, ppid: 1, command: 'pi', environment: 'NODE_PATH=' + path.join(dir('2.0.0'), 'node_modules') + '\nGUGU_MANAGED_INSTALL=' + dir('2.0.0') + path.sep }]);
+  it('removes a version whose registered sessions have all ended', async () => {
+    await register('1.0.0', deadPid());
     const result = await cleanupManagedAgentVersions(target);
     expect(result.removed).toEqual(['1.0.0', '1.1.0']);
-    expect(result.snapshot.inUse).toEqual([]);
+  });
+
+  it('an unreadable registry removes nothing and is logged, not thrown', async () => {
+    await rm(path.join(dir('1.0.0'), '.gugu-sessions'), { recursive: true });
+    await writeFile(path.join(dir('1.0.0'), '.gugu-sessions'), 'not a directory');
+    await cleanupOldManagedAgentVersions(target, 'launch', true);
+    expect(uninstalled()).toEqual([]);
+    expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining('cleanup failed'), expect.objectContaining({ error: expect.stringContaining('ENOTDIR') }));
+    await expect(readManagedAgentVersions(target)).rejects.toThrow('ENOTDIR');
+  });
+});
+
+describe.runIf(process.platform !== 'win32')('versions published before the registry (@@@unregistered-transition)', () => {
+  beforeEach(async () => { await installedBefore('1.0.0'); await installed('1.1.0', '2.0.0'); await current('2.0.0'); });
+
+  it('are kept after an upgrade and named in the log', async () => {
+    await cleanupOldManagedAgentVersions(target, 'install');
+    expect(uninstalled()).toEqual(['http:gugu-agent@1.1.0']);
+    expect(mocks.info).toHaveBeenCalledWith(expect.stringContaining('cleaned up'), expect.objectContaining({ trigger: 'install', unregisteredKept: ['1.0.0'] }));
+  });
+
+  it('are removed at launch when no Gugu tmux session runs', async () => {
+    mocks.tmux.mockResolvedValue(new Set());
+    await cleanupOldManagedAgentVersions(target, 'launch', await launchMayRemoveUnregistered());
+    expect(entries.map(entry => entry.version)).toEqual(['2.0.0']);
+  });
+
+  it('are kept at launch while a Gugu tmux session runs, with the reason logged', async () => {
+    mocks.tmux.mockResolvedValue(new Set(['gugu-pty-abc']));
+    await cleanupOldManagedAgentVersions(target, 'launch', await launchMayRemoveUnregistered());
+    expect(entries.map(entry => entry.version)).toEqual(['1.0.0', '2.0.0']);
+    expect(mocks.info).toHaveBeenCalledWith(expect.stringContaining('tmux sessions are running'), { tmuxSessions: 1 });
+  });
+
+  it('are kept at launch when the tmux sessions cannot be read', async () => {
+    mocks.tmux.mockRejectedValue(new Error('cannot list tmux sessions'));
+    expect(await launchMayRemoveUnregistered()).toBe(false);
+    expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining('could not be read'), expect.objectContaining({ error: expect.stringContaining('cannot list') }));
   });
 });
 

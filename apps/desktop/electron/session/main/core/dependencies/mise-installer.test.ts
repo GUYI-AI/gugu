@@ -620,9 +620,10 @@ describe('application-owned mise lifecycle', () => {
       const script = managedLauncher(path.join(managedMiseBinDir(), '..', 'x', 'agent'));
       expect(script).not.toContain('PATH');
     });
-    it.runIf(process.platform !== 'win32')('exports the version directory, with its boundary, for the old-version cleanup', () => {
+    it.runIf(process.platform !== 'win32')('registers the session pid in the version directory, then execs', () => {
       const script = managedLauncher('/m/installs/npm-pi/1.10.0/node_modules/.bin/pi', '/m/installs/node/24/bin', '1.10.0', [], '/m/installs/npm-pi/1.10.0');
-      expect(script).toContain("GUGU_MANAGED_INSTALL='/m/installs/npm-pi/1.10.0/'\nexport GUGU_MANAGED_INSTALL\nexec '/m/installs/npm-pi/1.10.0/node_modules/.bin/pi' \"$@\"\n");
+      expect(script).toContain("{ true > '/m/installs/npm-pi/1.10.0/.gugu-sessions/'\"$$\"; } 2>/dev/null\nexec '/m/installs/npm-pi/1.10.0/node_modules/.bin/pi' \"$@\"\n");
+      expect(script).not.toContain('GUGU_MANAGED_INSTALL');
     });
     it('注册表给的启动参数排在调用方参数前面', () => {
       const script = managedLauncher('/x/agy_acp_server.par', undefined, '1.2.1', ['--uid=']);

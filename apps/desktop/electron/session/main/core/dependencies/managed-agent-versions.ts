@@ -10,8 +10,13 @@ import type { MiseTarget } from './mise-distribution';
 import { withManagedLauncherPublication } from './managed-launcher-publication';
 import { listLiveProcesses, type LiveProcess } from '../../../../foundation/enginePidReap';
 import { log } from '@main/lib/logger';
+import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
+import { listTmuxSessionNames } from '@main/core/pty/tmux-session-name';
+import { liveRegisteredSessions } from './managed-session-registry';
 
 type Entry = { version: string; install_path: string; installed: boolean };
+/** `unregistered`: old versions without a session registry, published before it existed. */
+type Reading = { snapshot: ManagedAgentVersions; unregistered: string[] };
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 
 /** Recognize the exact launcher format we publish, with a directory boundary, never a version guess. */
@@ -31,19 +36,15 @@ function currentManagedEntry(entries: Entry[], script: string, launcherDirectory
 }
 
 /**
- * Old versions a live process still runs from: its command line or its environment names a path inside the version's
- * directory. One rule, a substring over the whole environment, not one variable:
- * - Gugu's launchers exec the version's executable (or its node entry) by that path, so the command line shows it,
- *   unless the program rewrites its process title (pi, command-code: only `pi` is left, measured on Linux).
- * - The launcher exports `GUGU_MANAGED_INSTALL=<version directory>` (`@@@in-use-marker`), which the session inherits.
- * - Sessions started by launchers published before that marker are covered by the same rule: the package manager's
- *   `.bin` shim already puts the version directory into `NODE_PATH`. No package-name fallback, no reliance on that name.
- * A stray match (a PATH naming a version directory) only keeps a version longer; it never removes one in use.
+ * Old versions a live process's command line names: a path inside the version's directory. Gugu's launchers exec the
+ * version's executable (or its node entry) by that path. An agent that rewrites its process title (pi, command-code)
+ * hides it; the session registry (`@@@session-registry`) covers those. The command line stays the whole signal on
+ * Windows and covers sessions started by launchers published before the registry.
  */
 export async function versionsInUse(entries: Entry[], processes: LiveProcess[], platform = process.platform): Promise<string[]> {
   const paths = platform === 'win32' ? path.win32 : path.posix;
   const fold = (value: string) => platform === 'win32' ? value.toLowerCase() : value;
-  const commands = processes.map(item => fold(item.command + '\n' + (item.environment ?? '')));
+  const commands = processes.map(item => fold(item.command));
   const used = new Set<string>();
   for (const entry of entries) {
     const directories = new Set([paths.resolve(entry.install_path)]);
@@ -72,16 +73,29 @@ async function context(target: MiseTarget) {
     }
     return value;
   };
-  const snapshot = async (): Promise<ManagedAgentVersions> => {
+  const reading = async (): Promise<Reading> => {
     const entries = await inventory();
     const launcher = path.join(managedMiseBinDir(), target.binary + (process.platform === 'win32' ? '.cmd' : ''));
     const current = currentManagedEntry(entries, await readFile(launcher, 'utf8'), managedMiseBinDir());
     const installed = entries.filter(entry => entry.installed);
-    // An unreadable process table throws here: no version is called unused on a guess.
-    const inUse = await versionsInUse(installed.filter(entry => entry.version !== current.version), await listLiveProcesses(process.platform, { environment: true }));
-    return { currentVersion: current.version, versions: [...new Set(installed.map(entry => entry.version))], inUse };
+    const old = installed.filter(entry => entry.version !== current.version);
+    // An unreadable process table or registry throws here: no version is called unused on a guess.
+    const used = new Set(await versionsInUse(old, await listLiveProcesses()));
+    const unregistered: string[] = [];
+    if (process.platform !== 'win32') {
+      for (const entry of old) {
+        const live = await liveRegisteredSessions(entry.install_path);
+        if (live === null) unregistered.push(entry.version);
+        else if (live.length) used.add(entry.version);
+      }
+    }
+    return {
+      snapshot: { currentVersion: current.version, versions: [...new Set(installed.map(entry => entry.version))], inUse: old.map(entry => entry.version).filter(version => used.has(version)) },
+      unregistered,
+    };
   };
-  return { work, tool, run, snapshot };
+  const snapshot = async () => (await reading()).snapshot;
+  return { work, tool, run, reading, snapshot };
 }
 
 export async function readManagedAgentVersions(target: MiseTarget): Promise<ManagedAgentVersions> {
@@ -92,7 +106,7 @@ export async function readManagedAgentVersions(target: MiseTarget): Promise<Mana
  * Remove every installed version except the current one and those a live process still runs from, under the same
  * per-tool and publication locks as installation. Deferred versions are retried at the next launch or upgrade.
  */
-export async function cleanupManagedAgentVersions(target: MiseTarget): Promise<ManagedAgentVersionCleanup> {
+export async function cleanupManagedAgentVersions(target: MiseTarget, { removeUnregistered = false }: { removeUnregistered?: boolean } = {}): Promise<ManagedAgentVersionCleanup> {
   const ctx = await context(target);
   let compromised: Error | undefined;
   const release = await lockLocalFile(ctx.work, 'immediate', error => { compromised = error; });
@@ -110,8 +124,9 @@ export async function cleanupManagedAgentVersions(target: MiseTarget): Promise<M
     const failed: ManagedAgentVersionCleanup['failed'] = [];
     for (;;) {
       const done = await step(async () => {
-        const reading = await ctx.snapshot();
-        const version = reading.versions.find(item => item !== reading.currentVersion && !reading.inUse.includes(item) && !attempted.has(item));
+        const { snapshot: now, unregistered } = await ctx.reading();
+        const version = now.versions.find(item => item !== now.currentVersion && !now.inUse.includes(item) && !attempted.has(item)
+          && (removeUnregistered || !unregistered.includes(item)));
         if (version === undefined) return true;
         attempted.add(version);
         try { await ctx.run(['uninstall', ctx.tool + '@' + version]); }
@@ -120,12 +135,33 @@ export async function cleanupManagedAgentVersions(target: MiseTarget): Promise<M
       });
       if (done) break;
     }
-    const snapshot = await step(() => ctx.snapshot());
+    const { snapshot, unregistered } = await step(() => ctx.reading());
     for (const version of attempted) if (snapshot.versions.includes(version) && !failed.some(item => item.version === version)) {
       failed.push({ version, error: 'The version is still installed after cleanup' });
     }
-    return { snapshot, removed: [...attempted].filter(version => !snapshot.versions.includes(version)), failed };
+    return { snapshot, removed: [...attempted].filter(version => !snapshot.versions.includes(version)), failed,
+      unregisteredKept: removeUnregistered ? [] : unregistered.filter(version => !snapshot.inUse.includes(version)) };
   } finally { await release(); }
+}
+
+/**
+ * @@@unregistered-transition — a version published before the session registry cannot tell whether a session whose
+ * process title hides its directory (pi, command-code) still runs from it. Gugu's own sessions end when Gugu quits,
+ * except terminal sessions in Gugu's tmux, which outlive it (always on in POSIX server mode). So such versions are only
+ * removed at launch, and only while Gugu's tmux has no session; a failed tmux reading also defers.
+ * Delete this rule, with `unregistered` and `removeUnregistered`, once every still-supported release was published by
+ * a launcher that registers its sessions.
+ */
+export async function launchMayRemoveUnregistered(): Promise<boolean> {
+  try {
+    const sessions = await listTmuxSessionNames(new LocalExecutionContext());
+    // Gugu's tmux server is its own (`-L` label): every session on it is Gugu's.
+    if (sessions.size === 0) return true;
+    log.info('[managed-versions] versions published before the session registry are kept: Gugu tmux sessions are running', { tmuxSessions: sessions.size });
+  } catch (error) {
+    log.warn('[managed-versions] versions published before the session registry are kept: tmux sessions could not be read', { error: String(error) });
+  }
+  return false;
 }
 
 async function exists(file: string): Promise<boolean> {
@@ -135,16 +171,16 @@ async function exists(file: string): Promise<boolean> {
 
 /**
  * The automatic cleanup after a successful installation or update and once at launch. Never throws: a failure is
- * logged and the next launch or upgrade tries again.
+ * logged and the next launch or upgrade tries again. `removeUnregistered`: see `@@@unregistered-transition`.
  */
-export async function cleanupOldManagedAgentVersions(target: MiseTarget, trigger: 'install' | 'launch'): Promise<void> {
+export async function cleanupOldManagedAgentVersions(target: MiseTarget, trigger: 'install' | 'launch', removeUnregistered = false): Promise<void> {
   try {
     // Nothing managed for this agent (never installed here, or uninstalled): nothing to clean.
     if (!await exists(path.join(managedAgentPrefix(), 'mise', 'operations', target.binary))
       || !await exists(path.join(managedMiseBinDir(), target.binary + (process.platform === 'win32' ? '.cmd' : '')))) return;
-    const { removed, failed, snapshot } = await cleanupManagedAgentVersions(target);
-    if (removed.length || snapshot.inUse.length) {
-      log.info('[managed-versions] old versions cleaned up', { binary: target.binary, trigger, current: snapshot.currentVersion, removed, inUse: snapshot.inUse });
+    const { removed, failed, snapshot, unregisteredKept } = await cleanupManagedAgentVersions(target, { removeUnregistered });
+    if (removed.length || snapshot.inUse.length || unregisteredKept.length) {
+      log.info('[managed-versions] old versions cleaned up', { binary: target.binary, trigger, current: snapshot.currentVersion, removed, inUse: snapshot.inUse, unregisteredKept });
     }
     if (failed.length) log.warn('[managed-versions] old version cleanup failed; retried at the next launch or upgrade', { binary: target.binary, trigger, failed });
   } catch (error) {
