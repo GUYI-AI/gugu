@@ -37,9 +37,13 @@ export type PendingPrompt = {
 /** Whether `turns` show the input: a person's message carrying its id (its own, its client id, or a command turn's), or,
  * for a delivery the host received (`received`), the ids of the messages its envelope carries. By ids alone, never words. */
 export function inputShown(input: string | Pick<PendingPrompt, 'id' | 'text' | 'received'>, turns: readonly TranscriptTurn[]): boolean {
+  return turns.some(turn => turn.items.some(item => showsInput(item, input)));
+}
+
+function showsInput(item: TranscriptTurn['items'][number], input: string | Pick<PendingPrompt, 'id' | 'text' | 'received'>): boolean {
   const { id, text } = typeof input === 'string' ? { id: input, text: '' } : { id: input.id, text: input.received ? input.text : '' };
-  return turns.some(turn => turn.items.some(item => item.kind === 'message' && item.role === 'user'
-    && matchesDeliveryIdentity({ id, text }, { id: item.id, text: item.text, clientMessageId: typeof item._meta?.guguClientMessageId === 'string' ? item._meta.guguClientMessageId : null })));
+  return item.kind === 'message' && item.role === 'user'
+    && matchesDeliveryIdentity({ id, text }, { id: item.id, text: item.text, clientMessageId: typeof item._meta?.guguClientMessageId === 'string' ? item._meta.guguClientMessageId : null });
 }
 
 /**
@@ -106,6 +110,44 @@ export function activeTurnWithInputs(turn: TranscriptTurn | null, prompt: Pendin
   if (!waiting.length) return active;
   const rows = waiting.flatMap(input => pendingPromptTurn(input).items);
   return active ? { ...active, items: [...active.items, ...rows] } : { ...pendingPromptTurn(waiting[0]), items: rows };
+}
+
+/**
+ * What `withPageRows` keeps across reads: the ids of the page's rows whose message the timeline showed, for as long as
+ * the page still has the row, and each committed turn as drawn with the rows of one read, the same object while they did not change.
+ */
+export type PageRowsMemory = { shown: Set<string>; turns: WeakMap<TranscriptTurn, { incoming: readonly PendingPrompt[]; turn: TranscriptTurn }> };
+
+/**
+ * The page's own rows (`incoming`: on a host that does not draw its held messages, `hostEmitsInserts`) against the
+ * timeline. A row whose message the timeline shows (`inputShown`) is that message from then on: the message carries the
+ * row's delivery, as an insert's echo carries the insert's (session-record `withInserts`), so an agent's delivery stays
+ * a card in its place while the host still holds it. A later history window without the message does not bring the
+ * row back (`memory.shown`). What is left is `waiting`: the rows the page still draws itself (`activeTurnWithInputs`).
+ */
+export function withPageRows(committed: readonly TranscriptTurn[], active: TranscriptTurn | null, incoming: readonly PendingPrompt[],
+  memory: PageRowsMemory): { committed: readonly TranscriptTurn[]; active: TranscriptTurn | null; waiting: readonly PendingPrompt[] } {
+  const { shown } = memory;
+  for (const id of shown) if (!incoming.some(input => input.id === id)) shown.delete(id);
+  if (!incoming.length) return { committed, active, waiting: incoming };
+  const carry = (turn: TranscriptTurn): TranscriptTurn => {
+    const kept = turn === active ? undefined : memory.turns.get(turn);
+    if (kept?.incoming === incoming) return kept.turn;
+    const items = turn.items.map(item => {
+      const input = incoming.find(one => showsInput(item, one));
+      if (!input || item.kind !== 'message') return item;
+      shown.add(input.id);
+      // In an agent's turn the message is positive delivery evidence: unknown is said only of one standing on its own.
+      return input.delivery && (input.delivery.state !== 'unknown' || turn.id === `pending:${input.id}:turn`)
+        ? { ...item, sendStatus: input.delivery } : item;
+    });
+    const result = items.some((item, index) => item !== turn.items[index]) ? { ...turn, items } : turn;
+    if (turn !== active) memory.turns.set(turn, { incoming, turn: result });
+    return result;
+  };
+  const next = committed.map(carry);
+  return { committed: next.every((turn, index) => turn === committed[index]) ? committed : next, active: active && carry(active),
+    waiting: incoming.filter(input => !shown.has(input.id)) };
 }
 
 /** Each turn with its held messages' delivery (`heldSendStatus`), the same turn object while it has none or they did not change. */

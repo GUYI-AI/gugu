@@ -83,7 +83,7 @@ import { Virtualizer } from './core/virtualizer';
 import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
-import { activeTurnWithInputs, endedDelivery, inputShown, latestVisibleTurnId, withHeldDeliveries, type HeldDeliveryCache } from './state/pending-prompt';
+import { activeTurnWithInputs, endedDelivery, inputShown, latestVisibleTurnId, withHeldDeliveries, withPageRows, type HeldDeliveryCache, type PageRowsMemory } from './state/pending-prompt';
 import { isEmptyAgentTurn } from './state/turn-fold';
 import { withContinuedActiveTurn } from './state/conversation-segments';
 import {
@@ -360,10 +360,11 @@ export function ChatRoot(props: ChatRootProps) {
   const state: () => ChatState =
     typeof props.state === 'function' ? props.state : () => props.state as ChatState;
   const heldDeliveryCache: HeldDeliveryCache = new WeakMap();
+  const pageRows: PageRowsMemory = { shown: new Set(), turns: new WeakMap() };
   const projectedInputs = createMemo(() => {
     const s = state();
-    const projected = { ...withHeldDeliveries(s.transcript.state.committedTurns, s.transcript.state.activeTurnSnapshot, props.context.deliveryFailure, heldDeliveryCache),
-      waiting: s.session.state.pendingMessages };
+    const held = withHeldDeliveries(s.transcript.state.committedTurns, s.transcript.state.activeTurnSnapshot, props.context.deliveryFailure, heldDeliveryCache);
+    const projected = withPageRows(held.committed, held.active, s.session.state.pendingMessages, pageRows);
     // A running turn that continues the last one renders together with it (#2587).
     return props.context.theme.layout.agentConversation ? withContinuedActiveTurn(projected) : projected;
   });
