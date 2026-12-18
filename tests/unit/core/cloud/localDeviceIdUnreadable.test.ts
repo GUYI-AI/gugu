@@ -12,6 +12,7 @@ describe('local device ID resolution', () => {
     const registration = vi.fn()
     const warn = vi.fn()
     const resolve = createLocalDeviceIdResolver({
+      deviceKind: 'desktop',
       getAuth: async () => ({ accessToken: 'test', userId: 'owner' }),
       heartbeatClient: () => ({ rpc: registration }) as never,
       capabilities: async () => ({ terminals: [], runtimes: [] }),
@@ -36,6 +37,7 @@ describe('local device ID resolution', () => {
   it('leaves a connection failure unresolved even when a hardware reason was requested', async () => {
     const connection = new Error('connection interrupted')
     const resolve = createLocalDeviceIdResolver({
+      deviceKind: 'desktop',
       getAuth: async () => { throw connection },
       heartbeatClient: vi.fn(),
       capabilities: vi.fn(),

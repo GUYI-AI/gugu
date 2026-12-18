@@ -172,7 +172,6 @@ vi.mock('@renderer/lib/acp/auth-login-binding', async (importOriginal) => ({
       control.login = args
       return {
       sendInput: () => {},
-      resize: () => {},
       markUrlHandled: () => {},
       dispose: () => {},
       status: {

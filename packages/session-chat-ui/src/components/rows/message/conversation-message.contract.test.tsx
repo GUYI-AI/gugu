@@ -527,14 +527,14 @@ describe('agent-centered conversation bubbles', () => {
       expect(Math.abs(view.host.firstElementChild!.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     } finally { view.dispose(); }
   });
-  it('truncates narration to 160 characters with the same measured 32px row', async () => {
+  it('truncates narration to 160 characters, folded onto at most two measured 23px desktop lines', async () => {
     const view = await mount({ kind: 'message', id: 'narration', role: 'assistant', text: 'word '.repeat(80), conversationNarration: true });
     try {
       const row = view.host.querySelector<HTMLElement>('[data-conversation-narration]')!;
       expect(row.textContent).toHaveLength(160);
-      expect(row.offsetHeight).toBe(32);
-      expect(getComputedStyle(row).fontSize).toBe('14px');
-      expect(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!)).toBe(32);
+      expect(row.offsetHeight).toBe(46);
+      expect(getComputedStyle(row).fontSize).toBe('15px');
+      expect(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!)).toBe(46);
     } finally { view.dispose(); }
   });
   it('keeps whole graphemes in the narration preview and the original text for expansion', async () => {
@@ -803,6 +803,24 @@ function assertVisiblePrefix(element: HTMLElement, container: HTMLElement) {
   expect(glyph.bottom, 'first glyph is not clipped at the bottom').toBeLessThanOrEqual(bottom + 1);
   return { prefix: node!.textContent!.slice(0, 6), glyph: { left: glyph.left, right: glyph.right }, visible: { left, right } };
 }
+it.each(['Codex 1', 'Astra-3 · 交互设计', 'D20 · Computer Use'])('shows the full sender %s when there is space beside the process', async sender => {
+  const view = await mount({ kind: 'message', id: 'sender', role: 'assistant', text: '', conversationPart: 'head',
+    conversationProcess: { id: 'sender:work', startedAt: 0, endedAt: 6000, steps: 1 } }, 348 - 32,
+    { conversationAgentName: () => sender, conversationAgentSession: () => 'session', onOpenSender: vi.fn() });
+  try {
+    const name = view.host.querySelector<HTMLElement>('[data-slot="sender-name-link"]')!;
+    // Reproduce the small difference between text measured on canvas and text painted in a WebView.
+    name.style.letterSpacing = '0.5px';
+    const process = view.host.querySelector<HTMLElement>('[data-conversation-process]')!.getBoundingClientRect();
+    const box = name.getBoundingClientRect();
+    expect(name.textContent).toBe(sender);
+    expect(name.scrollWidth).toBe(name.clientWidth);
+    expect(box.right).toBeLessThanOrEqual(process.left);
+    expect(box.bottom).toBeGreaterThan(process.top);
+    expect(process.right).toBeLessThanOrEqual(view.host.getBoundingClientRect().right);
+  } finally { view.dispose(); }
+});
+
 it.each([188, 220, 320, 390, 600])('shared name and process prefixes stay visible at width %s', async width => {
   for (const role of ['assistant', 'user'] as const) {
     const raw: ChatMessage = { kind: 'message', id: `prefix-${role}`, role, text: role === 'user'

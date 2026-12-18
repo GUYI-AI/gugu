@@ -318,6 +318,10 @@ export function passwordBetaRemoteHandlers() {
               { agentName: caller.agentName, sessionTitle: caller.sessionTitle, remote: caller.deviceId }) }
           }
           case 'saveStatus': return { result: value.saves.status(op.requestId, caller.sessionId) }
+          case 'reject':
+            if (value.remote.has(op.requestId)) { value.remote.status(op.requestId, caller); value.remote.decide(op.requestId, 'reject') }
+            else { value.saves.status(op.requestId, caller.sessionId); value.saves.reject(op.requestId) }
+            return { result: {} }
         }
       } catch { return fail() }
     },

@@ -33,6 +33,7 @@ import {
   terminalSelectedOptionId,
   type TerminalEffortChange,
 } from './terminal-model-switch';
+import { platformMembershipChangedEvent } from '@shared/core/agents/platform-model';
 
 type PendingSwitch = {
   model?: { id: string; source: 'platform' | 'own'; optionId: string };
@@ -80,7 +81,7 @@ export function TerminalModelMenu({
   useEffect(() => {
     const api = findSessionHostBridge();
     if (!api) return;
-    return api.eventOn('session:platform-membership-changed', (value) => {
+    return api.eventOn(platformMembershipChangedEvent.name, (value) => {
       if ((value as { sessionId?: unknown } | null)?.sessionId === sessionId) refreshPlatformCatalogRef.current();
     });
   }, [sessionId]);

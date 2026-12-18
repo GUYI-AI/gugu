@@ -1,4 +1,4 @@
-import { settingsSectionsForAccount } from './sectionsForAccount'
+import { useSettingsSectionsForAccount } from './sectionsForAccount'
 import type { JSX, Ref } from 'react'
 import { SETTINGS_GROUPS, type ActiveSection, type SettingsGroupId } from '@gugu/core/shared/enums/settingsSectionModels'
 import type { AuthUser } from '../../store/auth'
@@ -33,6 +33,7 @@ import { UI_EVENTS } from '@/lib/uiEvents'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerProductTourCatalog'
 import { platformModels } from '../../lib/agentModelReplicas'
+import { useTeamAccount } from '@/features/team/context'
 
 interface NavItem {
   key: ActiveSection
@@ -171,7 +172,7 @@ function warmSettingsSection(key: string): void {
 
 export function SettingsNav({ activeSection, sections: availableSections, mobile = false, scrollRef, user, onSelect, onBack }: SettingsNavProps) {
   const { t } = useTranslation('main')
-  const sections = settingsSectionsForAccount(availableSections, user, mobile)
+  const sections = useSettingsSectionsForAccount(availableSections, useTeamAccount(), mobile)
   const navTitle = t(mobile ? 'settings.my' : 'settings.title')
   if (!mobile && import.meta.env.DEV) {
     const missing = sections.filter((section) => !DESKTOP_NAV_GROUPS.some((group) => group.sections.includes(section)))
@@ -190,14 +191,16 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
   return (
     // @@@ui-ruler 设置导航比会话列表窄是合理的(216 vs 240 --nav-col-w,#7333 视觉规范),但仍是同一把尺子的产物 —— 用
     // calc() 从 token 派生而不是裸写,窄多少一目了然,--nav-col-w 变了这里跟着变。
-    <Pane paneRole="nav" mobile={mobile} className="gg-settings-nav-pane">
+    <Pane paneRole="nav" mobile={mobile} className="gg-settings-nav-pane" data-testid={mobile ? "phone-settings-me" : undefined}>
       <PaneHeader
         title={navTitle}
+        titleLevel={mobile ? 'page' : undefined}
         mobile={mobile}
         className="gg-settings-nav-header"
+        data-phone-header-row={mobile ? "" : undefined}
         leading={mobile && onBack ? (
           // @@@1787 手机导航规范(owner):出口=左上返回箭头(✗ 只留桌面)
-          <IconButton size="lg" aria-label={t('settings.back')} onClick={onBack}>
+          <IconButton size="lg" data-phone-header-round="" aria-label={t('settings.back')} onClick={onBack}>
             <ChevronLeft />
           </IconButton>
         ) : undefined}
@@ -224,7 +227,7 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
           </div>
         )}
 
-        <div ref={scrollRef} className="gg-settings-nav-scroll" role="navigation" aria-label={navTitle}>
+        <div ref={scrollRef} className="gg-settings-nav-scroll" role="navigation" aria-label={navTitle} data-phone-nav-clearance={mobile ? "" : undefined}>
           {navGroups.map((group) => {
             const caption = captionFor(group.id)
             return (

@@ -16,8 +16,10 @@ describe('#1342 host update revisions', () => {
 
   it('does not allocate a revision to a state the host does not publish', () => {
     const host = createUpdateState({ status: 'downloaded' })
+    expect(host.publish({ status: 'error' })).toBeNull()
     expect(host.publish({ status: 'not-available' })).toBeNull()
     expect(host.current).toEqual({ status: 'downloaded', revision: 0 })
+    expect(host.publish({ status: 'not-available' }, true)).toEqual({ status: 'not-available', revision: 1 })
   })
 
   it('accepts strictly higher revisions, including a live event before an older snapshot', () => {

@@ -155,9 +155,8 @@ export function useOpenedOutputOpener({ deviceId, sessionId, onQuote, readFileCh
             const content =
               kind === 'text' || kind === 'markdown' || kind === 'html'
                 ? new TextDecoder().decode(bytes)
-                : kind === 'video' || kind === 'unsupported'
-                  ? null
-                  : await blob.arrayBuffer()
+                : kind === 'audio' ? url
+                : kind === 'video' || kind === 'unsupported' ? null : await blob.arrayBuffer()
             setPreview({ path: plan.path, file: { ...file, url, sizeBytes: bytes.length }, kind, blob, content, loading: false })
           })
           .catch((error: unknown) => {
@@ -195,7 +194,7 @@ export function useOpenedOutputOpener({ deviceId, sessionId, onQuote, readFileCh
       // 点整行在手机上是什么:文件 = 整页预览,网页 = 交给浏览器。写在下拉钮上。
       outputOpenMode: (output) => {
         const kind = phoneOpenPlan(output).kind
-        return kind === 'file' ? t('agentWatch.output.modePreview') : kind === 'browser' ? t('agentWatch.output.modeBrowser') : null
+        return kind === 'file' ? { label: t('agentWatch.output.modePreview'), menu: true } : kind === 'browser' ? { label: t('agentWatch.output.modeBrowser'), menu: true } : null
       },
       onOutputMenu: ({ output, anchor }) => press(anchor, output),
     }),

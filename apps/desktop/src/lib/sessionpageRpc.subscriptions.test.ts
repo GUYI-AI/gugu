@@ -1,0 +1,73 @@
+// @vitest-environment jsdom
+/**
+ * The session page's subscriptions on a machine (`onMachineChannel`, `onMachineEvent`, `onLinkChange`) go to that machine's
+ * window. On the desktop the window is the machine's shared client, which can be replaced (forgotten and taken back): the
+ * subscriptions belong to the machine (`machineEventOn`, `machineLink`) and move to its next client. On the phone the window
+ * is this file's own client and is never replaced.
+ *
+ * Can it judge false: subscribe the desktop on `machineClient(id).api.eventOn` again and the desktop case goes red; make the
+ * phone branch anything but its own client (e.g. call itself) and the phone case goes red.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const state = vi.hoisted(() => ({
+  desktop: false,
+  machineEvents: [] as Array<{ deviceId: string; channel: string }>,
+  machineLinks: [] as string[],
+  phoneEvents: [] as string[],
+  phoneLinkListeners: 0,
+}))
+
+vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => (state.desktop ? {} : null) }))
+vi.mock('@renderer/lib/machine-clients', () => ({
+  machineClient: () => ({ api: { eventOn: () => { throw new Error('a desktop subscription held on one client') } } }),
+  machineEventOn: (deviceId: string, channel: string) => { state.machineEvents.push({ deviceId, channel }); return () => {} },
+  machineLink: (deviceId: string) => {
+    state.machineLinks.push(deviceId)
+    return { state: () => 'open', onStateChange: () => () => {} }
+  },
+}))
+vi.mock('@/lib/remoteSessionHost', () => ({ openPhoneSessionHostPipe: () => () => new Promise(() => {}) }))
+vi.mock('@/session/shared/lib/ipc/session-host-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/session/shared/lib/ipc/session-host-client')>()),
+  createSessionHostClient: () => ({
+    api: { eventOn: (channel: string) => { state.phoneEvents.push(channel); return () => {} } },
+    state: () => 'open',
+    onStateChange: () => { state.phoneLinkListeners += 1; return () => {} },
+  }),
+}))
+
+const { onLinkChange, onMachineChannel, onMachineEvent } = await import('./sessionpageRpc')
+
+beforeEach(() => {
+  state.machineEvents = []
+  state.machineLinks = []
+  state.phoneEvents = []
+  state.phoneLinkListeners = 0
+})
+
+describe('session page subscriptions on a machine', () => {
+  it('on the desktop, belong to the machine (they move to its next client)', () => {
+    state.desktop = true
+    onMachineChannel('device-a', 'extensions.program.notified', () => {})
+    onMachineEvent('device-a', { name: 'sessions.lifeView' }, () => {})
+    onLinkChange('device-a', () => {})
+    expect(state.machineEvents).toEqual([
+      { deviceId: 'device-a', channel: 'extensions.program.notified' },
+      { deviceId: 'device-a', channel: 'sessions.lifeView' },
+    ])
+    expect(state.machineLinks).toEqual(['device-a'])
+    expect(state.phoneEvents).toEqual([])
+  })
+
+  it('on the phone, go to its own window of that machine', () => {
+    state.desktop = false
+    onMachineChannel('device-b', 'extensions.program.notified', () => {})
+    onMachineEvent('device-b', { name: 'sessions.lifeView' }, () => {})
+    onLinkChange('device-b', () => {})
+    expect(state.phoneEvents).toEqual(['extensions.program.notified', 'sessions.lifeView'])
+    expect(state.phoneLinkListeners).toBe(1)
+    expect(state.machineEvents).toEqual([])
+    expect(state.machineLinks).toEqual([])
+  })
+})

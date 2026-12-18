@@ -46,9 +46,7 @@ describe('observable conversation process', () => {
     const runs = v.host.querySelectorAll('[data-slot="tool-run"]');
     expect(runs).toHaveLength(1);
     expect(runs[0].getAttribute('data-step-count')).toBe('3');
-    expect(runs[0].textContent).toMatch(/called 1 MCP tool/i);
-    expect(runs[0].textContent).toMatch(/launched 1 subagent/i);
-    expect(runs[0].textContent).toContain('used 1 tool');
+    expect(runs[0].textContent).toContain('1 MCP tool · 1 subagent · 1 tool');
     expect(v.host.querySelector('[data-slot="tool-call-trigger"]')).toBeNull();
     runs[0].querySelector<HTMLButtonElement>('[data-collapse-id]')!.click();
     await v.settle();
@@ -63,7 +61,7 @@ describe('observable conversation process', () => {
     await until('process appears', () => !!v.host.querySelector('[data-conversation-process]'));
     await v.settle();
     const run = v.host.querySelector<HTMLButtonElement>('[data-slot="tool-run"] [data-collapse-id]')!;
-    expect(run.textContent).toContain('Called 1 MCP tool');
+    expect(run.textContent).toContain('1 MCP tool');
     const tool = () => v.host.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]')!;
     expect(tool()).toBeNull();
     run.click();

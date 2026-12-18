@@ -9,7 +9,7 @@ const h = vi.hoisted(() => {
   const listeners = new Set<(event: unknown) => void>();
   return {
     listeners,
-    watchDirectory: vi.fn(async () => ({ success: true, data: { leaseId: 'lease-1' } })),
+    watchDirectory: vi.fn(),
     releaseDirectoryWatch: vi.fn(async () => {}),
     downloadSessionFile: vi.fn(),
     source: null as HostedPreviewFile['source'] | null,
@@ -18,8 +18,14 @@ const h = vi.hoisted(() => {
 
 vi.mock('../workspace-backend/workspace-backend', () => ({
   workspaceBackend: () => ({ elsewhere: true }),
-  workspaceEvents: { on: (_channel: unknown, listener: (event: unknown) => void) => { h.listeners.add(listener); return () => h.listeners.delete(listener); } },
-  workspaceRpc: () => ({ files: { watchDirectory: h.watchDirectory, releaseDirectoryWatch: h.releaseDirectoryWatch } }),
+  workspaceRpc: vi.fn(),
+}));
+vi.mock('../workspace-backend/watch-directory', () => ({
+  watchWorkspacePath: (p: string, w: string, path: string, listener: (event: unknown) => void) => {
+    h.watchDirectory(p, w, path);
+    h.listeners.add(listener);
+    return () => { h.listeners.delete(listener); void h.releaseDirectoryWatch(); };
+  },
 }));
 vi.mock('@/components/chat/MessageFilePreview', () => ({
   MessageFilePreview: ({ file }: { file: HostedPreviewFile }) => { h.source = file.source; return <div data-key={file.source.key} />; },
@@ -53,9 +59,9 @@ const draw = (inWorkspace: boolean, absolutePath = '/home/task/hw1.pdf') => act(
   <WorkspaceFileView projectId="p" workspaceId="w" path={absolutePath} absolutePath={absolutePath} inWorkspace={inWorkspace} onClose={() => {}} />
 ));
 
-it('watches the directory of the file it shows, reads it again when it changes there, and lets the watch go when closed', async () => {
+it('watches the file it shows, reads it again when it changes there, and lets the watch go when closed', async () => {
   await draw(true);
-  expect(h.watchDirectory.mock.calls).toEqual([['p', 'w', '/home/task']]);
+  expect(h.watchDirectory.mock.calls).toEqual([['p', 'w', '/home/task/hw1.pdf']]);
   const before = container.querySelector('[data-key]')!.getAttribute('data-key');
 
   await act(async () => { for (const listener of h.listeners) listener({ workspaceId: 'w', update: { kind: 'changes', changes: [{ kind: 'update', path: '/home/task/hw1.pdf' }] } }); });
@@ -63,7 +69,7 @@ it('watches the directory of the file it shows, reads it again when it changes t
 
   await act(async () => root.unmount());
   root = createRoot(container);
-  await vi.waitFor(() => expect(h.releaseDirectoryWatch.mock.calls).toEqual([['p', 'w', 'lease-1']]));
+  await vi.waitFor(() => expect(h.releaseDirectoryWatch).toHaveBeenCalledOnce());
 });
 
 it('watches nothing for a file outside the workspace: no change feed carries it', async () => {
@@ -71,9 +77,9 @@ it('watches nothing for a file outside the workspace: no change feed carries it'
   expect(h.watchDirectory).not.toHaveBeenCalled();
 });
 
-it('watches the folder of a Windows path, not the path cut by one character', async () => {
+it('watches the Windows file using its host path', async () => {
   await draw(true, 'C:\\Users\\me\\task\\hw1.pdf');
-  expect(h.watchDirectory.mock.calls).toEqual([['p', 'w', 'C:\\Users\\me\\task']]);
+  expect(h.watchDirectory.mock.calls).toEqual([['p', 'w', 'C:\\Users\\me\\task\\hw1.pdf']]);
 });
 
 it('names a selection\'s file by its path on its machine, in the session\'s conversation; a project folder has none', async () => {
@@ -85,17 +91,10 @@ it('names a selection\'s file by its path on its machine, in the session\'s conv
   expect(h.source?.selectable?.conversation).toBeNull();
 });
 
-it('invalidates the preview on a workspace resync and ignores unrelated file changes', async () => {
+it('invalidates the preview on a workspace resync', async () => {
   await draw(true);
   const before = h.source?.key;
   expect(before).toBe('w:/home/task/hw1.pdf@0');
-  await act(async () => {
-    for (const listener of h.listeners) {
-      listener({ workspaceId: 'other', update: { kind: 'resync' } });
-      listener({ workspaceId: 'w', update: { kind: 'changes', changes: [{ kind: 'update', path: '/home/task/other.pdf' }] } });
-    }
-  });
-  expect(h.source?.key).toBe(before);
   await act(async () => {
     for (const listener of h.listeners) listener({ workspaceId: 'w', update: { kind: 'resync' } });
   });

@@ -1,3 +1,4 @@
+import { useCapability } from '@/lib/installationCapabilities'
 import { openTeamPage } from '@/features/team/navigation'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { rendererLogger } from '@/lib/log'
@@ -211,6 +212,7 @@ function MeRow({ icon, label, keyHint, badge, onClick, testId }: { icon: ReactNo
  * the far-left rail had; a dot on my avatar says a contact request waits.
  */
 const MeButton = observer(function MeButton({ rail, onTabChange, pendingContactsCount }: MeMenuProps & { rail: boolean }) {
+  const feedback = useCapability('feedback')
   const { t } = useTranslation('main')
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
@@ -259,8 +261,8 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
               testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
             <MeApps showSessions={showSessions} close={close} />
             <div className="gg-me-sep" />
-            <MeRow icon={<MessageSquare size={19} />} label={t('shell.feedback')}
-              onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />
+            {feedback && <MeRow icon={<MessageSquare size={19} />} label={t('shell.feedback')}
+              onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />}
             <MeRow icon={<Settings size={19} />} label={t('shell.settings')} keyHint={hotkeyText('app.settings')}
               testId={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
           </div>

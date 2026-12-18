@@ -20,9 +20,9 @@ function hostFor(env: NodeJS.ProcessEnv, client: MemoryRuntimeIdentityClient, wa
   const onAgentRosterRemoved = vi.fn()
   const host = createDeviceRuntimeHostLoop({
     env,
+    deviceKind: 'desktop',
     intervalMs: 15,
     superviseIntervalMs: 40,
-    safetyIntervalMs: 40,
     activityReconcileIntervalMs,
     orphanRecoveryIntervalMs: 0,
     machineIdentifier: () => MACHINE_ID,
@@ -30,6 +30,7 @@ function hostFor(env: NodeJS.ProcessEnv, client: MemoryRuntimeIdentityClient, wa
     authProvider: { getAuth: async () => ({ accessToken: 'token', userId: USER_ID }) },
     makeIdentityClient: () => client as unknown as DeviceRuntimeIdentityClient,
     resolveDeviceId: createLocalDeviceIdResolver({
+      deviceKind: 'desktop',
       getAuth: async () => ({ accessToken: 'token', userId: USER_ID }),
       heartbeatClient: () => client as unknown as DeviceHeartbeatTableClient,
       capabilities: async () => ({ terminals: [], runtimes: [] }),

@@ -45,6 +45,8 @@ vi.mock('@gugu/core/cloud/userSettings', () => ({
 }));
 
 const { createAppFiles } = await import('./app-files-core');
+const { resetInstallationCapabilitiesForTest } = await import('@gugu/core/cloud/optionalServices');
+const offering = (...names: string[]) => resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(names) });
 const PERSON = '11111111-1111-4111-8111-111111111111';
 const ACTOR = '22222222-2222-4222-8222-222222222222';
 const CHAT = '33333333-3333-4333-8333-333333333333';
@@ -143,6 +145,7 @@ beforeEach(() => {
   backend.place.mockResolvedValue({ ...image, updated_at: LATER });
   backend.document.mockResolvedValue('note');
   backend.settings = { workspace: { show_app_data: false } };
+  offering('collab_files');
 });
 
 describe('App workspace file operations', () => {
@@ -304,6 +307,13 @@ describe('App workspace file operations', () => {
     expect(sync.ungrant).toHaveBeenCalledWith(surface.pageId, opened.docName);
     expect(await files.self()).toMatchObject({ name: 'Librarian' });
     expect(identities.mock.calls.some(([, ids]) => ids.includes(PERSON))).toBe(true);
+  });
+
+  it('refuses a live document where the installation runs no document service, before any grant', async () => {
+    offering();
+    const { files, sync } = fixture();
+    await expect(files.open(surface, { ref: ref(DOC) })).rejects.toMatchObject({ code: 'unavailable' });
+    expect(sync.grant).not.toHaveBeenCalled();
   });
 
   it('reports the file location, metadata and active text, and copies it', async () => {

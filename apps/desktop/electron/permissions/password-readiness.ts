@@ -37,7 +37,7 @@ export class PasswordFeatureReadiness {
     const window = new PasswordFactWindow(signal)
     try {
       const r = this.readers
-      if ((operation !== 'save' && operation !== 'use') || !r.readInstallation || !r.readMode || !r.readProtections) throw passwordUnavailable()
+      if (!r.readInstallation || !r.readMode || !r.readProtections) throw passwordUnavailable()
       const host = window.capture(await window.read(s => r.readInstallation!(s)))
       if (!host || [host.accountId, host.installationId, host.deviceId].some(value => typeof value !== 'string' || !value.trim())) throw passwordUnavailable()
       const mode = window.capture(await window.read(s => r.readMode!(host, s)))

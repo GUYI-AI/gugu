@@ -7,6 +7,8 @@ import { browserSessionStore } from '../../browser/browser-session-store';
 import type { BrowserState } from '../../browser/browser-tab-provider';
 import { recentToolPanel, trackRecentTools } from '../../browser/workspace-recent-tools';
 import { readViewState } from '@/lib/viewStateTable';
+import { modalStore } from '@renderer/lib/modal/modal-store';
+import { appSurfaceStore } from '../../apps/app-surface-store';
 import { tabFullscreen } from '../../tabs/tab-fullscreen';
 
 const file = (id: string): PanelItem => ({ kind: 'workspace.main', itemId: id, title: `${id}.md`, fileName: `${id}.md` });
@@ -101,6 +103,16 @@ describe('chat navigation uses the same page history and real panes as tasks', (
     closeChatTab(id, first);
     expect(restored).toBe(1);
   });
+  it('lets go of a restore once its page is gone without closing: the same item opened later hands nothing back', () => {
+    const id = 'restore-released'; const restored = vi.fn();
+    const tab = openPanelItem(id, board, { restore: restored })!;
+    expect(openPanelItem(id, file('README'), { from: tab })).toBe(tab);
+    const again = openPanelItem(id, board, { intent: 'newTab' })!;
+    expect(again).not.toBe(tab);
+    closeChatTab(id, again);
+    closeChatTab(id, tab);
+    expect(restored).not.toHaveBeenCalled();
+  });
   it.each(['button', 'strip'])('restores only after the last tab leaves its animated pane via %s', async (path) => {
     const id = `animated-close-${path}`;
     const layout = chatLayoutOf(id);
@@ -123,6 +135,26 @@ describe('chat navigation uses the same page history and real panes as tasks', (
       detach();
       vi.useRealTimers();
     }
+  });
+  it('keeps the chat file and its return target when the user cancels closing an edited tab', async () => {
+    const id = 'edited-tab';
+    const restored = vi.fn();
+    const tab = openPanelItem(id, file('notes'), { restore: restored })!;
+    const slot = groupPageSlot(id, tab);
+    appSurfaceStore.setWebContentsId(null, slot, 123);
+    appSurfaceStore.reportDirty(null, slot, true, 123);
+    appSurfaceStore.setWebContentsId(null, slot, null);
+    const pane = chatPaneOf(id, tab)!;
+    const closing = pane.requestCloseTabs([tab]);
+    expect(modalStore.activeModalId).toBe('unsavedChangesModal');
+    expect(modalStore.activeModalArgs?.fileName).toBe('notes.md');
+    modalStore.activeModalArgs!.onClose();
+    await closing;
+    expect(pane.entries.has(tab)).toBe(true);
+    expect(restored).not.toHaveBeenCalled();
+    appSurfaceStore.reportDirty(null, slot, false, 123);
+    closeChatTab(id, tab);
+    expect(restored).toHaveBeenCalledOnce();
   });
   it('closing another page of the tab does not restore a page in its history', () => {
     const id = 'restore-visible-page';

@@ -108,6 +108,7 @@ import { usePhoneComposer } from './use-phone-composer';
 import { usePhoneCardMotion } from './use-phone-card-motion';
 import './phone-composer.css';
 
+import { LoadingIndicator } from '../loading-indicator/LoadingIndicator';
 import { ComposerMicrophone, ComposerRecordingRow, type ComposerVoice } from './composer-voice';
 import './phone-chat-draft.css';
 import { PhoneEditorKey } from './phone-editor-key';
@@ -193,8 +194,8 @@ export interface ChatComposerProps {
   onPermissionModeChange?: (modeId: string) => void;
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
-  /** Compact phone chat row: expressions, then attachment in the same position as Send. */
-  phoneChatActions?: { expressions: React.ReactNode; attachment?: React.ReactNode; roomControls?: React.ReactNode };
+  /** The host combines conversation and draft actions in a single row below the phone editor. */
+  phoneChatActions?: (header: React.ReactNode) => React.ReactNode;
   /** Host-owned recipient information immediately before the send action. */
   beforeSubmit?: React.ReactNode;
   /** Render the existing model control in a host-owned phone navigation row. */
@@ -217,6 +218,8 @@ export interface ChatComposerProps {
   attachments?: ComposerAttachment[];
   /** Host-owned context attachments, displayed beside the regular attachment strip. */
   attachmentExtra?: React.ReactNode;
+  /** Quality choice for the selected photos. */
+  photoOption?: React.ReactNode;
   /** Automatic-send waiting hint, displayed beside the attachment chips. */
   attachmentStatus?: string;
   onAttachmentsChange?: (next: ComposerAttachment[]) => void;
@@ -313,10 +316,10 @@ function useComposerInteraction(props: ChatComposerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const phoneCapsule = mobile && phoneActions;
   const signedPhoneDraft = !!props.phoneChatActions;
-  const phoneEditor = usePhoneComposer(phoneCapsule, rootRef, signedPhoneDraft);
+  const editorRef = useRef<PromptEditorRef | null>(null);
+  const phoneEditor = usePhoneComposer(phoneCapsule, rootRef, signedPhoneDraft, editorRef, attachments.length > 0 || !!props.attachmentExtra);
   usePhoneCardMotion(phoneCapsule && signedPhoneDraft, rootRef);
   const inlineImages = inlineImagesWanted && !phoneCapsule;
-  const editorRef = useRef<PromptEditorRef | null>(null);
   const inputRef = useRef<HTMLElement | null>(null);
   const [hasText, setHasText] = useState(false);
   const [phoneSubmitting, setPhoneSubmitting] = useState(false);
@@ -328,6 +331,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const queue = useComposerQueueEditing(props, editorRef, queuedPrompts);
   const retainedNotice = useRetainedComposerNotice(notice);
   const files = useComposerAttachments(props, editorRef, attachments, inlineImages, queue.queueEdit);
+  const waitingForVoice = props.voice?.pending && !props.voice.recording;
   const { canSubmit, showStop, showPhoneAttach } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit, hasAttachmentExtra: !!props.attachmentExtra,
     phoneActions, phoneSubmitting, phoneCommittedText: phoneEditor.hasText, submitsWhileWorking: !!onSubmitWhileWorking, isWorking, stoppable: !!onStop });
   const handleSubmit = (text: string, chord: SubmitChord = 'enter') => submitComposerText(text, chord, props, {
@@ -366,7 +370,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   return {
     mobile, phoneActions, phoneCapsule, signedPhoneDraft, phoneEditor, rootRef, editorRef, inputRef, receiveInput, disabled, isWorking, inlineImages,
     stopPointer, toolbarDisclosure, dragActive, queuedPrompts, queue, retainedNotice, files,
-    canSubmit, showStop, showPhoneAttach, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
+    canSubmit, showStop, showPhoneAttach: !waitingForVoice && showPhoneAttach, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
     handleDrop, receiveEditor, setHasText,
   };
 }
@@ -453,6 +457,15 @@ function useComposerAttachments(
   const dropPointRef = useRef<{ left: number; top: number } | null>(null);
   const inlineImageItems = () => attachmentsRef.current.filter((att) => att.kind === 'image').map((att) => ({ id: att.id, src: att.previewUrl ?? null, name: att.name }));
   useSyncComposerInlineImages(editorRef, attachments, inlineImages, queueEdit, inlineImageItems, dropPointRef);
+  // A draft written back with picture markers is matched against the list rendered in the same commit. A returned
+  // send hands its pictures to the host and writes their markers in one turn, before the host's new list renders here.
+  // Only the request is a dependency: inlineImageItems reads attachmentsRef, which this render has already brought up
+  // to date, and a new list alone is the sync effect's job.
+  const [writtenBack, setWrittenBack] = useState(0);
+  useLayoutEffect(() => {
+    if (writtenBack) editorRef.current?.updateInlineImages(inlineImageItems());
+  }, [writtenBack]);
+  const matchWrittenBack = () => setWrittenBack((count) => count + 1);
   const removeInlineImages = (ids: string[]) => {
     const kept = attachments.filter((attachment) => !ids.includes(attachment.id));
     if (kept.length !== attachments.length) onAttachmentsChange?.(kept);
@@ -465,7 +478,7 @@ function useComposerAttachments(
   const stripAttachments = inlineImages ? attachments.filter((att) => att.kind !== 'image' || att.state === 'error') : attachments;
   const removeAttachment = (id: string) => removeInlineImages([id]);
 
-  return { dropPointRef, inlineImageItems, removeInlineImages, viewInlineImage, stripAttachments, removeAttachment };
+  return { dropPointRef, inlineImageItems, matchWrittenBack, removeInlineImages, viewInlineImage, stripAttachments, removeAttachment };
 }
 
 function useSyncComposerInlineImages(
@@ -476,7 +489,9 @@ function useSyncComposerInlineImages(
   inlineImageItems: () => import('../prompt-editor/types').InlineImageItem[],
   dropPointRef: React.RefObject<{ left: number; top: number } | null>,
 ) {
-  useEffect(() => {
+  // The editor is an outside object that event handlers change synchronously: matching it against a rendered list has
+  // to finish in the same task as the commit, with no gap a handler could land in.
+  useLayoutEffect(() => {
     const editor = editorRef.current;
     // A queued prompt being edited borrows this editor; the draft's pictures stay out of it.
     if (!inlineImages || !editor || queueEdit) return;
@@ -735,14 +750,14 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
 function applyComposerInputChange(
   text: string, state: ComposerInteraction, onInputChange: ChatComposerProps['onInputChange'],
 ): void {
-  const { editorRef, inlineImages, setHasText } = state;
+  const { inlineImages, setHasText } = state;
   const { queueEdit, changeQueueEdit } = state.queue;
-  const { inlineImageItems } = state.files;
+  const { matchWrittenBack } = state.files;
   setHasText(!!text.trim());
   (queueEdit ? changeQueueEdit : onInputChange)?.(text);
   // A draft written back into the editor (its markers) gets its thumbnails, or loses pictures no longer held.
   if (inlineImages && !queueEdit && text.includes('(gugu-attachment:')) {
-    queueMicrotask(() => editorRef.current?.updateInlineImages(inlineImageItems()));
+    matchWrittenBack();
   }
 }
 
@@ -827,8 +842,8 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
       <div data-slot="composer-inputs" style={{ display: approval ? 'none' : 'contents' }}>
         {renderComposerQueueBand(props, state)}
         {renderComposerTopBand(props, state.retainedNotice)}
-        {renderHeader?.(modelControl)}
         {renderComposerBar(props, state, translate, promptEditor, () => renderComposerToolbar(props, state, menus, translate, renderHeader, modelControl))}
+        {phoneCapsule && props.phoneChatActions ? props.phoneChatActions(renderHeader?.(modelControl)) : renderHeader?.(modelControl)}
       </div>
     </div>
   );
@@ -861,7 +876,7 @@ function renderComposerBar(
       onDrop={queueEdit ? undefined : handleDrop}
     >
       {/* Attachment chips — anatomy vendored from assistant-ui (#5269), see composer-attachment-chip.tsx */}
-      {!queueEdit && <ComposerAttachmentStrip attachments={stripAttachments} status={attachmentStatus} extra={attachmentExtra}
+      {!queueEdit && <ComposerAttachmentStrip attachments={stripAttachments} status={attachmentStatus} extra={attachmentExtra} photoOption={props.photoOption}
         onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment}
         onReadOnlyChange={onAttachmentReadOnlyChange} readOnlyLocked={disabled} removeIcon={signedPhoneDraft ? PhoneChatClose : undefined} />}
 
@@ -957,7 +972,7 @@ function renderComposerToolbar(
         {!renderHeader && modelControl}
 
         {beforeSubmit}
-        {phoneChat ? renderSignedPhoneDraftActions(props, state, translate, phoneChat) : <>
+        {phoneChat ? renderSignedPhoneDraftActions(props, state, translate) : <>
           {props.voice && <ComposerMicrophone voice={props.voice} disabled={disabled} />}
           {renderComposerSendActions(props, state, translate)}
         </>}
@@ -968,13 +983,9 @@ function renderComposerToolbar(
 
 function renderSignedPhoneDraftActions(
   props: ChatComposerProps, state: ComposerInteraction, translate: Translate,
-  chat: NonNullable<ChatComposerProps['phoneChatActions']>,
 ) {
   return <PhoneDraftTools send={state.showPhoneAttach ? null : renderComposerSendActions(props, state, translate)}>
-    {chat.roomControls}
     {props.voice && <ComposerMicrophone voice={props.voice} disabled={state.disabled} icon={PhoneChatMic} pulse />}
-    {chat.expressions}
-    {chat.attachment}
   </PhoneDraftTools>;
 }
 
@@ -1115,6 +1126,12 @@ function renderComposerSendActions(props: ChatComposerProps, state: ComposerInte
   const { showStop } = state;
   if (state.queue.queueEdit) return renderComposerSaveActions(state, state.queue.queueEdit, translate);
   if (!showSubmitButton) return null;
+  if (props.voice?.pending && !props.voice.recording) return (
+    <Button variant="primary" size="base" icon className={cx(styles.sendButtonRound, styles.sendButtonInk)}
+      data-phone-send={state.phoneCapsule || undefined} aria-busy="true" disabled aria-label={translate('composer.sendMessage')}>
+      <LoadingIndicator size="inline" />
+    </Button>
+  );
   return showStop ? renderComposerStopAction(props, state, translate) : renderComposerSendAction(state, translate, state.phoneCapsule && props.phoneChatActions ? PhoneChatArrowUp : ArrowUp);
 }
 

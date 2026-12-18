@@ -81,6 +81,15 @@ it('keeps a failed item reason through the provider result for settings history 
   expect(importFailureDescription(result.details![0]!.reason)).toBe('The session file one.jsonl could not be imported. Try again.')
 })
 
+it.each([['en-US', 'the entire history of one.jsonl'], ['zh-CN', '会话记录冲突']])('shows a managed history conflict for the failed row (%s)', async (locale, expected) => {
+  await i18n.changeLanguage(locale)
+  api.importCodexTasks.mockResolvedValue({ items: [{ id: 'one', status: 'failed', message: 'codex-import-history-conflict:one.jsonl' }] })
+  const provider = withCodexTaskImport(base)
+  await provider.scan(null)
+  const result = await provider.importAll(null, () => {}, new AbortController().signal)
+  expect(importFailureDescription(result.details![0]!.reason)).toContain(expected)
+})
+
 it('localizes unavailable index errors and refuses to turn unknown diagnostics into UI copy', async () => {
   await i18n.changeLanguage('en-US')
   api.scanCodexTasks.mockResolvedValue({ status: 'unavailable', reason: 'unsupported-index', rows: [], blocked: [] })

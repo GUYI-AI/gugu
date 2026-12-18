@@ -132,6 +132,10 @@ async function pickOwnDefault() {
   await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="pick-own-default"]')!.click() })
 }
 describe('phone first-send host readiness', () => {
+  // The real composer forwards the phone tray only in the phone shell.
+  beforeEach(() => vi.stubGlobal('innerWidth', 348))
+  afterEach(() => vi.unstubAllGlobals())
+
   const remote: Device = { ...device, platform: 'linux', capabilities: { terminals: [], runtimes: ['codex', 'claude'] } }
   const prepareCodex = (signedIn = false, platformModel = 'platform:available-model') => {
     rpc.options.mockResolvedValue({

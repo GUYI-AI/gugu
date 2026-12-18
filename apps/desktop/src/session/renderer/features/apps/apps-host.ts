@@ -1,5 +1,3 @@
-// #6264 资源库 → 扩展看的是**哪一台咕咕**;另一台的 tab 由它自己的窗口跟进。
-// 咕咕 server 没有窗口,扩展在它上面跑不起来 —— 那种机器不走这里(资源库那一格如实说一句)。
 import { onMachineEvent, rpc, type rpcOn } from '@renderer/lib/ipc';
 import { appsApiOf, LOCAL_HOST, remoteHostKey } from './apps-api';
 

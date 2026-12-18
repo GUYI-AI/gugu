@@ -91,7 +91,12 @@ async function publish(source: string, target: string, extend: boolean, primary:
 export async function appendAgentHomeHistory(
   home: ResolvedAgentHome,
   paths: readonly string[],
-  options: { signal: AbortSignal; validate: (root: string) => Promise<void>; extend?: boolean },
+  options: {
+    signal: AbortSignal;
+    /** A batch validator can restrict publication to the files of accepted sessions. */
+    validate: (root: string) => Promise<void | ReadonlySet<string>>;
+    extend?: boolean;
+  },
 ): Promise<{ added: string[]; preserved: string[]; extended: string[] }> {
   options.signal.throwIfAborted();
   const selected = [...new Set(paths)];
@@ -106,13 +111,14 @@ export async function appendAgentHomeHistory(
   const extended: string[] = [];
   try {
     await stageUnchanged(home, stagingHome, selected, options.signal);
-    await options.validate(stagingHome.configRoot);
+    const accepted = await options.validate(stagingHome.configRoot);
+    const publishing = accepted ? selected.filter(path => accepted.has(path)) : selected;
     const decision = new Map<string, Decision>();
-    for (const path of selected) {
+    for (const path of publishing) {
       const session = home.historySession!(path)!;
       if (session.primary) decision.set(session.id, await decide(join(stagingHome.configRoot, path), join(home.configRoot, path), !!(options.extend && session.appendOnly)));
     }
-    for (const path of selected) {
+    for (const path of publishing) {
       options.signal.throwIfAborted();
       const session = home.historySession!(path)!;
       const source = join(stagingHome.configRoot, path), target = join(home.configRoot, path);

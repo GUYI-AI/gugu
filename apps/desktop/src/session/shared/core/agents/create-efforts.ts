@@ -137,6 +137,8 @@ export function harnessCatalogToModelsCapability(
   // unsupported 也回 null —— 调用方于是继续用插件静态能力表，与改动前逐字节一致。
   if (state.kind !== 'ready' || state.models.length === 0) return null;
   const known = new Set(effortOptionIds);
+  // Persistent is a live Codex level, not part of the shared platform allowlist.
+  if (state.efforts.some(({ id }) => id === 'persistent')) known.add('persistent');
   const effortIds = state.efforts.map((e) => e.id).filter((id) => known.has(id));
   const readOn = (modelId: string) => catalogLevelsDescribe(state, modelId);
   return {

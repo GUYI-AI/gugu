@@ -2,9 +2,11 @@
 
 Issue: https://github.com/GUYI-AI/gugu/issues/2821
 
-The public contract remains `platform/accountClosure.ts`. `PhoneAccountClosureActions`
-and the shared flow/cleanup controller signatures are unchanged. No Settings entry,
-real account-closure request or HTTP contract is introduced here.
+The [Android adapter](androidAccountClosureAdapter.ts) composes the
+[platform bridge](../../platform/androidAccountClosure.ts) with the
+[shared closure types](../../../shared/account-closure.ts) and the
+[local flow](androidAccountClosureComposition.ts). This adapter alone
+does not add a Settings entry or a network endpoint.
 
 ## Failed and expired preparation finalizer
 

@@ -30,7 +30,7 @@ import {
 } from '../shared/update-policy'
 import { createUpdateState, type VersionedUpdateState } from '../shared/update-state'
 import { createSquirrelHandoff, createUpdateQuit } from './update-quit'
-import { createUpdateFlow } from './update-flow'
+import { createUpdateFlow, offersPackage } from './update-flow'
 import { createUpdateChecks } from './update-check'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
@@ -218,8 +218,8 @@ export function createUpdateHost(deps: UpdateHostDeps) {
   const updaterState = createUpdateState<UpdateCheckResult>({ success: true, status: 'idle', updateInfo: null })
 
   /** 状态源的**唯一写入口**:先落到值上,再顺便推一条给界面。退不回去的东西也不推。 */
-  function emitUpdateStatus(payload: UpdateCheckResult): VersionedUpdateState<UpdateCheckResult> {
-    const published = updaterState.publish(payload)
+  function emitUpdateStatus(payload: UpdateCheckResult, withdrawStaged = false): VersionedUpdateState<UpdateCheckResult> {
+    const published = updaterState.publish(payload, withdrawStaged)
     if (published === null) {
       updaterLogger.info(
         { kept: updaterState.current.status, dropped: payload.status },
@@ -243,6 +243,7 @@ export function createUpdateHost(deps: UpdateHostDeps) {
     return true
   }
 
+  const query = () => autoUpdater.checkForUpdates()
   const updateChecks = createUpdateChecks({
     policy: () => updaterPolicy,
     blocked: (policy) => {
@@ -257,7 +258,7 @@ export function createUpdateHost(deps: UpdateHostDeps) {
         messageKey: policy.messageKey,
       })
     },
-    query: () => autoUpdater.checkForUpdates(),
+    query,
     current: () => updaterState.current,
     warn: (message, detail) => console.warn(message, detail),
     automatic: !isTestMode,
@@ -280,7 +281,7 @@ export function createUpdateHost(deps: UpdateHostDeps) {
       .finally(() => { dmgDownloadInFlight = false })
   }
 
-  function downloadUpdate(): void {
+  async function downloadUpdate(): Promise<void> {
     if (!updaterPolicy.enabled) {
       emitUpdateStatus({
         success: false,
@@ -290,17 +291,18 @@ export function createUpdateHost(deps: UpdateHostDeps) {
       })
       return
     }
-    updateFlow.download()
+    await updateFlow.download()
   }
 
   async function downloadMacDmgUpdate(): Promise<void> {
     // 快照:30min 周期 check 可能在下载中途覆写 lastUpdateInfo,完成事件必须报实际下的那个版本
     const info = updateFlow.lastUpdateInfo
-    const files = info?.files
-    if (!files?.length) throw new Error(hostCopy().hostErrors.updateFilesMissing)
-    const file = pickMacDmgFile(files, process.arch)
+    if (!info?.files?.length) throw new Error(hostCopy().hostErrors.updateFilesMissing)
+    const file = pickMacDmgFile(info.files, process.arch)
     // @@@2177 base 必须与 setFeedURL 覆盖后的源同一个:feed yml 里的 url 是相对文件名,拿打包内
     // app-update.yml 的 base(beta 包=beta 目录)去拼稳定包名只会 404。改读同一常量,两者不可能错位。
+    if (!info.version || !file.sha512?.trim()) throw new Error('Cannot verify the selected DMG and SHA-512 digest')
+    const candidate = { version: info.version, file }
     const dmgPath = await downloadDmg({
       // dmg 的 base 必须与 setFeedURL 用的同一个 —— feed yml 里的 url 是相对文件名。
       fileUrl: new URL(file.url, updateFeed ?? '').toString(),
@@ -309,6 +311,8 @@ export function createUpdateHost(deps: UpdateHostDeps) {
       // @@@1961 dmg 手动下载也报进度(原生路径靠 autoUpdater download-progress)。
       onProgress: (received, total) => updateFlow.markDownloading(total > 0 ? (received / total) * 100 : 0)
     })
+    const offer = await query()
+    if (!offer?.isUpdateAvailable || !offersPackage(offer.updateInfo, candidate) || !offersPackage(updateFlow.lastUpdateInfo, candidate)) return
     const openError = await shell.openPath(dmgPath)
     if (openError) throw new Error(hostText(hostCopy().hostErrors.updateOpenFailed, { detail: openError }))
     emitUpdateStatus({
@@ -363,7 +367,7 @@ export function createUpdateHost(deps: UpdateHostDeps) {
           listener(error)
         })
       },
-      checkForUpdates: () => autoUpdater.checkForUpdates(),
+      checkForUpdates: query,
       downloadUpdate: () => autoUpdater.downloadUpdate(),
     },
     enabled: updaterPolicy.enabled,
@@ -401,12 +405,6 @@ export function createUpdateHost(deps: UpdateHostDeps) {
   function installUpdate(): Promise<void> {
     return updateFlow.install()
   }
-
-  // @@@2177 tier 不参与门控是有意的:beta 包也 check,但查的是稳定 feed(见上 setFeedURL),所以它只会在
-  // 出了新稳定版时提示——正是 product spec 要的「本地装 beta 也照常提示更新到新稳定版」。
-  // @@@1560/#1578 自动检测（仅检测，不自动下载）：仅打包版(packaged 且非 test)自动 check —— 启动后延迟 10s
-  // (避开冷启高峰) + 每 30min 定时。autoDownload=false → 命中只发 update-available(经 preload 推渲染层
-  // banner「更新/稍后」)，用户点「更新」才 downloadUpdate()。dev / IS_TEST 不 check。check 失败仅告警、不阻断。
 
   return { updaterState, updateChecks, squirrelHandoff, updateQuit, downloadUpdate, installUpdate }
 }

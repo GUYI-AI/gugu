@@ -28,15 +28,13 @@ import '../../i18n/registerQuestionsCatalog'
  * 主人的完整题目沿用同一宿主结算口,统一核对后提交；旧宿主没有完整题目时保留原有引用回答路径。
  * 群里的同事不读取主人的私有会话,仍只展示消息中公开的题目和选项。
  */
-export function QuestionCardView({ card, chatId, messageId, agentUserId, time, mobile = false, readOnly = false }: {
+export function QuestionCardView({ card, chatId, messageId, agentUserId, time, mobile = false }: {
   card: QuestionCard
   chatId: string
   messageId: string
   agentUserId: string
   time: ReactNode
   mobile?: boolean
-  /** History (an old private chat): the question as it was asked, ❌ answer controls, ❌ a read of the owner's session. */
-  readOnly?: boolean
 }) {
   const { t } = useTranslation('questions')
   const { user } = useAuth()
@@ -45,7 +43,7 @@ export function QuestionCardView({ card, chatId, messageId, agentUserId, time, m
   const { devices } = useDevicesStore()
   const device = devices.find((row) => row.device_id === card.deviceId)
   const addressedToMe = user?.id === card.ownerUserId
-  const mine = !readOnly && addressedToMe && Boolean(device)
+  const mine = addressedToMe && Boolean(device)
   const head = addressedToMe ? t(composerCardCopy.question.head, { ns: 'messaging' }) : t('needsOwner', { name: ownerName })
   const read = useTimelineSession(sessionTimelineClient(device?.is_current_device === true), mobile ? 'mobile' : 'desktop', card.deviceId, card.sessionId, mine && !card.settled)
   const settlement = read.timeline.settlements[card.questionId] ?? null
@@ -56,7 +54,7 @@ export function QuestionCardView({ card, chatId, messageId, agentUserId, time, m
   if (canShowHostQuestion(mine, settlement, read)) {
     return renderHostQuestion({ ...label, card, mobile, settlement, questions: settlement.questions, read })
   }
-  if (card.questions?.length) return renderPublicQuestion({ ...label, head, questions: card.questions, mobile, readOnly, ownerName })
+  if (card.questions?.length) return renderPublicQuestion({ ...label, head, questions: card.questions, mobile, ownerName })
   const openable = mine && device?.is_current_device === true && card.options.length === 0
   return renderLegacyQuestion({ ...label, card, chatId, messageId, settlement, mine, openable })
 }
@@ -116,17 +114,16 @@ function renderHostQuestion({ agentUserId, time, t, card, mobile, settlement, qu
   </div>
 }
 
-function renderPublicQuestion({ agentUserId, head, time, t, questions, mobile, readOnly, ownerName }: QuestionCardLabel & {
+function renderPublicQuestion({ agentUserId, head, time, t, questions, mobile, ownerName }: QuestionCardLabel & {
   head: string
   questions: readonly SettlementQuestion[]
   mobile: boolean
-  readOnly: boolean
   ownerName: string
 }) {
   return <div className="question-message-card" data-testid="composer-card" data-card-type="question">
     <div className="question-message-card__head"><AgentHarnessIcon agentId={agentUserId} size={16} /><span>{head}</span><span>{time}</span></div>
     <ReadonlyAgentQuestions questions={questions} mobile={mobile} />
-    {!readOnly && <p className="question-message-card__waiting"><AgentMarkGlyph kind="warn" />{t('waitingForOwner', { name: ownerName })}</p>}
+    <p className="question-message-card__waiting"><AgentMarkGlyph kind="warn" />{t('waitingForOwner', { name: ownerName })}</p>
   </div>
 }
 

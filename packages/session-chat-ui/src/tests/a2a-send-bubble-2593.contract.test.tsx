@@ -78,6 +78,6 @@ describe('a process line left outside the A2A fold keeps a bubble (#2593)', () =
     const shownSteps = () => [...host.querySelectorAll<HTMLElement>('[data-process-step]')].filter(el => el.getBoundingClientRect().height > 0);
     expect(shownSteps()).toHaveLength(0);
     rows()[0]!.querySelector<HTMLButtonElement>('[data-collapse-id]')!.click();
-    await until('the steps open with their exchange', () => shownSteps().some(el => el.textContent?.includes('Ran 1 shell command')));
+    await until('the steps open with their exchange', () => shownSteps().some(el => el.textContent?.includes('1 command')));
   });
 });

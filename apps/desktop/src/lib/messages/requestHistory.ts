@@ -2,19 +2,14 @@ import type { FriendRequest } from '@gugu/core/shared/types/contacts'
 
 export type FriendRequestEntry = { request: FriendRequest; direction: 'received' | 'sent' }
 
-/** The tabs of 「新的请求」 on the phone: 好友 (friends), 智能体 (a request with an Agent on either side), 群聊 (groups). */
-export type RequestsTab = 'f' | 'a' | 'g'
-
-/** 等我处理 = 收到的、还待处理的;页签角标只数它。 */
+/** 等我处理 = 收到的、还待处理的;页头的待处理数只数它。 */
 export const awaitsMe = ({ request, direction }: FriendRequestEntry) => direction === 'received' && request.status === 'pending'
 
-/** 「新的请求」各列表的顺序:等我处理的在前,其余按申请时间倒序。 */
-function byActionThenTime<T>(actionable: (row: T) => boolean, createdAt: (row: T) => string | null) {
-  return (a: T, b: T) => Number(actionable(b)) - Number(actionable(a)) || (createdAt(b) ?? '').localeCompare(createdAt(a) ?? '')
-}
-
-/** 入群申请与群邀请都由我来定:待处理即等我处理。 */
-export const pendingFirst = byActionThenTime<{ status: string; created_at: string | null }>((row) => row.status === 'pending', (row) => row.created_at)
+/**
+ * 「新的请求」只有一个顺序:按申请时间,新的在前;等我处理的不提前(owner msg:c0fe0890:不同类别按时间混排,像小铃铛、像微信)。
+ * 好友申请、群邀请、入群申请合成一张表后只在页面排这一次;各自的读取不排序。
+ */
+export const newestFirst = (a: { created_at: string | null }, b: { created_at: string | null }) => (b.created_at ?? '').localeCompare(a.created_at ?? '')
 
 /**
  * 好友 / Agent 列表:收到的与我发出的混排成一张。
@@ -29,7 +24,7 @@ export function friendRequestEntries(received: readonly FriendRequest[], sent: r
       if (!kept || kept.request.created_at < request.created_at) latest.set(key, { request, direction })
     }
   }
-  return [...latest.values()].sort(byActionThenTime(awaitsMe, (entry) => entry.request.created_at))
+  return [...latest.values()]
 }
 
 /** 行尾的灰字状态;收到·待处理没有状态(那一行是同意 / 忽略按钮)。 */

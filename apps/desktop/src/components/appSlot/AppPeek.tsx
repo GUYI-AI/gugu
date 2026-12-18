@@ -35,6 +35,7 @@ export function AppPeek({ target, slotKey, chatId, beside, onClose }: AppPeekPro
         title={title}
         divider
         {...(mobile ? { mobile: true } : {})}
+        data-phone-header-row={mobile ? '' : undefined}
         leading={beside ? undefined : (
           <IconButton size={mobile ? 'lg' : 'sm'} data-testid="app-peek-back" onClick={onClose} aria-label={t('chatArea.openWith.back')}>
             <ChevronLeft />

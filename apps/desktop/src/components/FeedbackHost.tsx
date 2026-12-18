@@ -1,3 +1,4 @@
+import { useCapability } from '@/lib/installationCapabilities'
 import { useEffect, useState } from 'react'
 import { afterPaint } from '../lib/afterPaint'
 import { rendererLogger } from '../lib/log'
@@ -31,8 +32,10 @@ async function entryDismissed(): Promise<void> {
  * window screenshot shows what the person saw rather than the form or the menu.
  */
 export function FeedbackHost() {
+  const feedback = useCapability('feedback')
   const [opened, setOpened] = useState<Opened | null>(null)
   useEffect(() => {
+    if (!feedback) return
     const show = (event: Event) => {
       const context = ((event as CustomEvent<FeedbackContext | null>).detail ?? {}) as FeedbackContext
       const collect = platform.collectFeedback
@@ -47,6 +50,6 @@ export function FeedbackHost() {
     }
     window.addEventListener(UI_EVENTS.sessionpageOpenFeedback, show)
     return () => window.removeEventListener(UI_EVENTS.sessionpageOpenFeedback, show)
-  }, [])
-  return opened ? <FeedbackModal context={opened.context} attachments={opened.attachments} onClose={() => setOpened(null)} /> : null
+  }, [feedback])
+  return feedback && opened ? <FeedbackModal context={opened.context} attachments={opened.attachments} onClose={() => setOpened(null)} /> : null
 }

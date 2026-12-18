@@ -2152,6 +2152,25 @@ describe('session orchestration', () => {
     expect(admittedTurns(result.session_id)).toHaveLength(1);
   });
 
+  it('passes the advertised Persistent value through the child validator and into its config', async () => {
+    const { resolveCreateEffort } = await vi.importActual<typeof import('../session-timeline/create-session')>('../session-timeline/create-session');
+    const discovery = await import('../agents/session-discovery');
+    const probe = vi.spyOn(discovery, 'probeHarnessCatalogState').mockResolvedValue({
+      kind: 'ready', selected: 'future-native-model', models: [], selectedEffort: null,
+      efforts: [{ id: 'persistent', name: 'Persistent' }],
+    });
+    mocks.resolveCreateEffort.mockImplementationOnce(resolveCreateEffort);
+    try {
+      const result = await runSessionAction(context, {
+        action: 'spawn', prompt: 'inspect', model: 'future-native-model', thinking: 'persistent',
+      }) as { session_id: string };
+      const row = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(result.session_id) as { config: string };
+      expect(JSON.parse(row.config)).toMatchObject({ model: 'future-native-model', effort: 'persistent' });
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
   it('rejects unsupported thinking without leaving a child row', async () => {
     mocks.resolveCreateEffort.mockResolvedValueOnce({ ok: false, error: { code: 'effort_rejected', message: 'native-model offers only native-level' } });
     await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', thinking: 'unoffered' })).rejects.toThrow(/effort_rejected: native-model/);
@@ -2837,7 +2856,7 @@ describe('session orchestration', () => {
 
   it('reads the calling session and its preview when local get omits the target', async () => {
     await expect(runSessionAction(context, { action: 'get' })).resolves.toMatchObject({ session_id: 'caller' });
-    expect(mocks.readSessionPreview).toHaveBeenCalledWith('caller');
+    expect(mocks.readSessionPreview).toHaveBeenCalledWith('caller', undefined, { once: true });
   });
 
   it('returns the same cache-only execution from both tools, and none for another target or legacy profile', async () => {
@@ -3094,7 +3113,7 @@ describe('session orchestration', () => {
       ]);
       expect(batch).toHaveBeenCalledExactlyOnceWith(['selected', 'missing']);
       expect(single).not.toHaveBeenCalled();
-      expect(mocks.readSessionPreview).toHaveBeenCalledExactlyOnceWith('selected');
+      expect(mocks.readSessionPreview).toHaveBeenCalledExactlyOnceWith('selected', undefined, { once: true });
       await expect(runSessionAction(context, { action: 'get_many', session_ids: Array.from({ length: 33 }, (_, i) => `id-${i}`) })).rejects.toThrow('at most 32');
     } finally { single.mockRestore(); batch.mockRestore(); }
   });

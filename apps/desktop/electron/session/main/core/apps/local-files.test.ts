@@ -1,3 +1,4 @@
+import { watchPath } from '../files/watch-path';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -34,7 +35,7 @@ let warnings: string[];
 const pages: Page[] = [];
 /**
  * What the service hears of the disk: the working copy's change stream — the real watch service (its batching),
- * FileChanges and `heard`, over a backend that stands in for the OS. Each change a test makes is reported the way the
+ * FileChanges and watchPath, over a backend that stands in for the OS. Each change a test makes is reported the way the
  * darwin transport (`fsevents-transport.ts`) reports what fseventsd sends for it, read off mac1 (2026-10-17):
  * a new or removed entry comes with its folder (flags 131328: a created folder → `create`), the entry as `create`
  * (69888 new, 70912 written over) or `delete` (70400); a folder taken with what is in it comes as each of them,
@@ -66,7 +67,6 @@ function reported(events: WatchEvent[]) {
     }
   }, 0);
 }
-let feed: { unsubscribe(): void } | null = null;
 /** Every update the change stream handed the service, in order. */
 let heard: FileChangeUpdate[] = [];
 /** The folders the service watches now, for the files open in it. */
@@ -250,35 +250,25 @@ beforeEach(async () => {
   await localService();
 });
 
-/**
- * This test's local file service, `gugu.files` over it, and the working copy's change stream feeding it — as main feeds
- * it from workspace-factory's `watchChanges`.
- */
 async function localService(feedRoot = root) {
-  feed?.unsubscribe();
   service = createLocalFileService({
     warn: (message) => warnings.push(message),
     // What is proven is that a write lands after the debounce, merged and atomically, not how long the debounce is.
     writeDebounceMs: 50,
-    watchFolder: async (folder) => {
+    watchFile: async (_root, file, notify) => {
+      const folder = path.dirname(file);
+      const stop = await watchPath(runtime, canonicalPath(feedRoot), file, 'document', update => {
+        heard.push(update);
+        notify();
+      });
       watchedFolders.push(folder);
-      const watched = runtime.watchDirectory(folder);
-      if (!watched.success) throw new Error(watched.error.message);
       return () => {
         watchedFolders.splice(watchedFolders.indexOf(folder), 1);
-        watched.data();
+        stop();
       };
     },
   });
   heard = [];
-  const started = runtime.watchChanges(canonicalPath(feedRoot), (update) => {
-    heard.push(update);
-    service.heard(update);
-  });
-  if (!started.success) throw new Error(`no change stream: ${JSON.stringify(started.error)}`);
-  feed = started.data;
-  const ready = await started.data.ready();
-  if (!ready.success) throw new Error(`change stream not ready: ${JSON.stringify(ready.error)}`);
   files = createLocalAppFiles({
     service,
     sync: {
@@ -297,8 +287,6 @@ afterEach(async () => {
   vi.useRealTimers();
   for (const page of pages.splice(0)) page.gone();
   await service.closeAll();
-  feed?.unsubscribe();
-  feed = null;
   fs.rmSync(root, { recursive: true, force: true });
 });
 

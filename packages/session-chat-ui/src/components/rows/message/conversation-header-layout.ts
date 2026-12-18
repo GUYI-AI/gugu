@@ -43,14 +43,16 @@ export function conversationHeaderLayout(item: ChatMessage, ctx: MeasureCtx, sen
   const gaps = Math.max(0, trailing + Number(Boolean(name)) - Number(wrap) - 1);
   const namePrefix = name && !wrap ? senderLabel(`${Array.from(senderName).at(0) ?? ''}…`, ctx).width : 0;
   const gap = gaps > 0 ? Math.min(8, Math.max(0, (remaining - namePrefix) / gaps)) : 8;
-  const nameWidth = name ? Math.min(name.width, wrap ? ctx.width : Math.max(0, remaining - gaps * gap)) : 0;
+  // Canvas and the WebView can disagree on glyph widths. Reserve space for metadata and let the browser size the name.
+  const nameLimit = wrap ? ctx.width : Math.max(0, remaining - gaps * gap);
+  const nameWidth = name ? Math.min(name.width, nameLimit) : 0;
   const shown = wrap || nameWidth > 0 ? name : null;
   const processCtx = { ...ctx, width: Math.max(40, ctx.width - (wrap ? 0 : nameWidth) - metadataWidth - gaps * gap) };
   const processWidth = processWithBackgroundWidth(item.id, process, processCtx, processCtx.width);
   const lineHeight = Math.max(process ? processRowHeight(item.id, process, processCtx) : 0, quote * 18);
   const nameHeight = shown?.height ?? 0;
   const gapBelow = conversationGaps(ctx.theme.layout?.phone).header;
-  return { name: shown, nameWidth, gap, gapBelow, wrap, processCtx, processWidth,
+  return { name: shown, nameWidth, nameLimit, gap, gapBelow, wrap, processCtx, processWidth,
     referenceInBubble: conversationReferenceInBubble(item, Boolean(shown)),
     height: shown || process ? (wrap ? nameHeight + lineHeight : Math.max(nameHeight, lineHeight)) + gapBelow : 0 };
 }

@@ -344,10 +344,10 @@ export class World {
   private journalEnded() {
     const turn = this.parser.history.at(-1)!;
     const { terminals: _terminals, ...drawn } = drawnWith(turn as never, this.places.list());
-    const entry = { key: `gugu:${turn.id}@${turn.startedAt ?? 0}`, at: turn.startedAt ?? this.clock, committed: drawn, recorded: true } as RecordEntry;
+    const entry = { key: `gugu:${turn.id}@${turn.startedAt ?? 0}`, at: turn.startedAt ?? this.clock, committed: drawn, src: 0 } as RecordEntry;
     this.journaled.push(entry);
     this.journal.push([entry] as never);
-    this.places.ended();
+    this.places.ended(turn as never);
   }
   /** The timeline's turns as its host feeds it: the inserts where they stand (live-feed.ts `syncInserts`), then the read. */
   async timelineTurns(): Promise<TranscriptTurn[]> {

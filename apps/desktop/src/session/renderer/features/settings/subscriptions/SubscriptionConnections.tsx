@@ -125,23 +125,19 @@ function switchFeedback(action: { error: unknown; isPending: boolean; variables?
   agent: AgentPayload, translate: ReturnType<typeof useSessionMessages>['translate']) {
   // 跟最近一次动作走:新动作一开始 `action.error` 就清空,重叠的两次里先失败的那次不会把原因留下。
   const busy = sessionsBusyOf(action.error)
-  // 带着「关掉」还被拒 = 那台机器上的咕咕不认这一格(旧版本):说清楚去更新，❌ 再摆一个按了没反应的按钮。
-  const closeUnsupported = !!busy && action.variables?.stopBusySessions === true
   // 点了「关掉并切换」到切完之间(等进程退出，最多几十秒):原地说正在做什么,❌ 那一行先空掉、像没反应。
   const closing = action.isPending && action.variables?.stopBusySessions === true
   const failure = closing
     ? translate('subscriptions.connections.closing', { provider: agent.name })
-    : closeUnsupported
-      ? translate('subscriptions.connections.closeUnsupported')
-      : busy
-        ? action.variables?.kind === 'reauthenticate'
-          ? translate('subscriptions.connections.reauthenticationBusy', { count: busy.count })
-          : translate('subscriptions.connections.busy', { count: busy.count, provider: agent.name })
-        : action.error
-          ? errorText(action.error)
-          : null
-  const tone = closing || (busy && !closeUnsupported) ? 'gentle' : 'error'
-  return { busy, closeUnsupported, closing, failure, tone } as const
+    : busy
+      ? action.variables?.kind === 'reauthenticate'
+        ? translate('subscriptions.connections.reauthenticationBusy', { count: busy.count })
+        : translate('subscriptions.connections.busy', { count: busy.count, provider: agent.name })
+      : action.error
+        ? errorText(action.error)
+        : null
+  const tone = closing || busy ? 'gentle' : 'error'
+  return { busy, closing, failure, tone } as const
 }
 
 /**
@@ -284,7 +280,7 @@ export function SubscriptionConnections({
       onSuccess: () => action.mutate({ kind: 'remove', id }),
     })
   }
-  const { busy, closeUnsupported, closing, failure, tone } = switchFeedback(action, agent, translate)
+  const { busy, closing, failure, tone } = switchFeedback(action, agent, translate)
   const [progress, setProgress] = useState<{ closed: number; total: number } | null>(null)
   useEffect(() => {
     if (!closing) return
@@ -295,7 +291,7 @@ export function SubscriptionConnections({
   // 被拒的那次是切到哪个连接、还是删掉当前那个:「关掉并切换」原样再做一次。
   const { id: refusedId, kind: refusedKind } = (() => {
     const variables = action.variables
-    return busy && !closeUnsupported && (variables?.kind === 'select' || variables?.kind === 'remove') ? variables : { id: null, kind: null }
+    return busy && (variables?.kind === 'select' || variables?.kind === 'remove') ? variables : { id: null, kind: null }
   })()
   const { mutate } = action
   const closeAndSwitch = useCallback(() => {
@@ -372,6 +368,7 @@ export function SubscriptionConnections({
     }
     setOpen(false)
     const codexDraft = agent.id === 'codex' && fresh
+    const remote = signInRemote(machine, host)
     const finished = () => {
       if (adoptWhenSignedIn && !codexDraft) adopt(connectionId)
       else action.mutate({ kind: 'refresh', id: connectionId }, {
@@ -386,16 +383,7 @@ export function SubscriptionConnections({
       providerName: agent.name,
       connectionId,
       step: { methodId: method.id },
-      ...(machine
-        ? {
-            remote: {
-              deviceId: machine,
-              deviceLabel: host.remote?.deviceLabel ?? '',
-              headless: true,
-              command: agent.id
-            }
-          }
-        : {}),
+      ...(remote ? { remote: { ...remote, headless: true, command: agent.id } } : {}),
       onSuccess: finished,
       onClose: codexDraft ? () => {
         void getAgentConfigRuntimeClient(machine).then(async client => {

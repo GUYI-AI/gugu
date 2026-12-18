@@ -152,7 +152,7 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
     data-conversation-part={props.data.conversationPart} {...rvAttributes(saidMarker(props.data))}>
     <Show when={props.data.conversationPart !== 'body' && head().height > 0}>
     <div class={conversationHeader} style={{ height: `${head().height}px`, 'column-gap': `${head().gap}px`, 'padding-bottom': `${head().gapBelow}px` }}>
-      <Show when={head().name}>{label => <SenderName class={conversationName} name={label().text} target={senderTarget()} style={{ width: `${head().nameWidth}px` }} />}</Show>
+      <Show when={head().name}>{label => <SenderName class={conversationName} name={label().text} target={senderTarget()} style={{ 'max-width': `${head().nameLimit}px` }} />}</Show>
       <Show when={head().wrap}><span class={conversationHeadBreak} aria-hidden="true" /></Show>
       {reference()}
       <Show when={messageReplyReference(props.data) && subject() && props.data.conversationProcess}>

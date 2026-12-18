@@ -46,22 +46,20 @@ type DiffLinesProps = {
   running?: boolean;
   layout: Pick<PatchLayout, 'previewRows' | 'lang' | 'truncated'>;
   codeLineHeight: () => number;
-  caches?: Pick<SharedCaches, 'highlightWhenReady'>;
+  caches: Pick<SharedCaches, 'highlightWhenReady'>;
   showMarkers?: boolean;
   /** Full recorded diffs use natural height; transcript previews retain measured rows. */
   wrapLines?: boolean;
   annotationSlots?: (row: DiffRow, index: number, control: HTMLElement, editor: HTMLElement) => void;
 };
 export function DiffLines(props: DiffLinesProps) {
-  const contextCaches = useCaches();
   const elements = new Map<number, HTMLElement>();
   createEffect(() => {
     if (props.running || !props.layout.lang) return;
-    const caches = props.caches ?? contextCaches;
     let cancelled = false;
     for (const [index, row] of props.layout.previewRows.entries()) {
       if (row.type === 'meta' || row.type === 'hunk') continue;
-      void caches.highlightWhenReady(row.text, props.layout.lang).then(result => {
+      void props.caches.highlightWhenReady(row.text, props.layout.lang).then(result => {
         const el = elements.get(index);
         if (!cancelled && el && result?.lines[0]) applyTokensToElement(el, result.lines[0]);
       });
@@ -88,10 +86,11 @@ export function DiffLines(props: DiffLinesProps) {
 type DiffProps = { item: ChatDiff; layout: DiffLayout; codeLineHeight: () => number; headerH: number };
 /** The same patch presentation serves live, settled and direct contract mounts. */
 export function Diff(props: DiffProps) {
+  const caches = useCaches();
   return <Show when={props.layout.sections.length} fallback={<DiffHeader item={props.item} headerH={props.headerH} hasBody={false} />}>
     <For each={props.layout.sections}>{section => <>
       <DiffHeader item={props.item} section={section} headerH={props.headerH} hasBody={diffBodyVisible(props.item) && section.previewRows.length > 0} />
-      <Show when={diffBodyVisible(props.item)}><DiffLines running={props.item.status === 'running'} layout={section} codeLineHeight={props.codeLineHeight} /></Show>
+      <Show when={diffBodyVisible(props.item)}><DiffLines running={props.item.status === 'running'} layout={section} caches={caches} codeLineHeight={props.codeLineHeight} /></Show>
     </>}</For>
   </Show>;
 }

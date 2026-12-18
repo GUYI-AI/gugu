@@ -53,7 +53,13 @@ import Foundation
             return try await GuguIOSPushRetirement.close(configuration: .init(version: 1,
                 supabaseUrl: "https://push.invalid", anonKey: "sb_publishable_synthetic"), ownerSession: session,
                 capability: capability, scope: scope, send: { request in
-                    guard request.url?.path == "/rest/v1/rpc/mobile_push_close_installation",
+                    if request.url?.path == "/rest/v1/rpc/capabilities" {
+                        let answer: [String: Any] = mode == "malformed" ? [:] :
+                            ["release": "test", "capabilities": mode == "community" ? [] : ["mobile_push"]]
+                        return (try JSONSerialization.data(withJSONObject: answer),
+                                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                    }
+                    guard mode != "community", request.url?.path == "/rest/v1/rpc/mobile_push_close_installation",
                           request.value(forHTTPHeaderField: "Authorization") == "Bearer " + token,
                           let body = request.httpBody,
                           let args = try JSONSerialization.jsonObject(with: body) as? [String: Any],
@@ -99,6 +105,14 @@ import Foundation
         let absent = await prepare()
         check(succeeds(absent) && closeCalls == before + 1, "strict original Auth-session absence evidence admits cleanup")
         try session.commitMainWrite(try absent.get()) { stored = nil }
+        stored = .init(ownerId: owner, accessToken: token, expiresAt: Date().addingTimeInterval(3600))
+        session.publish(ownerId: owner, accessToken: token) { publication = $0 }
+        mode = "malformed"
+        check(!succeeds(await prepare()), "a malformed capability response cannot authorize retirement")
+        mode = "community"
+        let community = await prepare()
+        check(succeeds(community), "a community installation retires locally without a push request")
+        try session.commitMainWrite(try community.get()) { stored = nil }
         print("SUMMARY \(count) composed retirement checks; injected storage/OS/server, no actual Keychain/HTTP/APNs/App")
     }
 }

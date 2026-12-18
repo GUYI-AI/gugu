@@ -27,7 +27,7 @@ import { PLATFORM_MODELS_CHANGED_EVENT, parsePlatformCreditMultipliers, parsePla
 import { chatService } from '../chat'
 import type { SessionpageSessionCreateModels, SessionpageSessionView } from '@gugu/session-core/session-record/contract'
 import { rpcOn } from '@/session/renderer/lib/ipc'
-import { platformModelsEnabled } from '@gugu/core/cloud/optionalServices'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { fetchCreateModels, fetchPhoneCreateModels } from '@/components/session-watch/sessionpage-rpc'
 
 export interface PlatformCatalogModel {
@@ -68,14 +68,14 @@ export function platformProtocolForAgentType(agentType: AgentType | null | undef
 
 /** 调一次 `model-access`;失败时把服务端那句原话(`{ error }`)抛出来,拿不到原话才用传输层的。 */
 async function invokeModelAccess(body: Record<string, unknown>): Promise<unknown> {
-  if (!platformModelsEnabled()) throw new Error('Official model service is not configured')
+  if (!await capabilityOffered('platform_models')) throw new Error('Official model service is not offered by this installation')
   const { data, error }: { data: unknown; error: Error | null } = await dataClient.functions.invoke('model-access', { body })
   if (error) throw new Error(await edgeFunctionError(error))
   return data
 }
 
 export async function fetchPlatformModelCatalog(): Promise<PlatformCatalogModel[]> {
-  if (!platformModelsEnabled()) return []
+  if (!await capabilityOffered('platform_models')) return []
   const data = await invokeModelAccess({ action: 'catalog' })
   const models = (data as { models?: unknown } | null)?.models
   if (!Array.isArray(models)) throw new Error('model catalog response is malformed')

@@ -42,15 +42,17 @@ export const ChangesPanel = observer(function ChangesPanel({ isVisible }: { isVi
 
   // 改动面板切到眼前:让这个工作区的 git status 重算一次(一个目录一个 watch 的平台上,没人盯着的目录里的改动靠这一下)。
   useEffect(() => {
-    if (shown) void nudgeWorkspace(projectId, workspaceId);
-  }, [shown, projectId, workspaceId]);
+    if (!shown || !diffView) return;
+    void nudgeWorkspace(projectId, workspaceId);
+    return diffView.showChanges();
+  }, [shown, projectId, workspaceId, diffView]);
 
   const expanded = changesView?.expandedSections ?? ALL_EXPANDED;
   // Where the person dragged the dividers to, until a section opens or folds (then the open ones share the room again).
   const [dragged, setDragged] = useState<{ for: ExpandedSections; shares: number[] } | null>(null);
   const shares = dragged?.for === expanded ? dragged.shares : (span: number) => sectionShares(expanded, span);
 
-  if (!diffView || !changesView) return null;
+  if (!shown || !diffView || !changesView) return null;
   // 不是 git 仓库:同一张审阅页,来源换成本会话「已编辑」卡,git 才有的部分不画。
   if (!sessionView.unreachableLabel && workspace.gitWorktree.problem?.kind === 'not-repository') return <SessionEditedFiles />;
   if (sessionView.unreachableLabel || !workspace.gitWorktree.hasData || workspace.gitWorktree.problem) {

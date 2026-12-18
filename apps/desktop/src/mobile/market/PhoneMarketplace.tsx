@@ -97,7 +97,7 @@ function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
   const back = detail ? detail.back : onClose
   return <Sheet fullScreenMobile onClose={back} ariaLabel={t('phoneMarket.installed')} testId="phone-market-installed">
     <Pane paneRole="detail" mobile className="gg-settings-detail">
-      <PaneHeader mobile titleLevel="panel" title={detail?.title ?? t('phoneMarket.installed')}
+      <PaneHeader mobile data-phone-header-row="" titleLevel="panel" title={detail?.title ?? t('phoneMarket.installed')}
         leading={<ModalBack label={t('settings.back')} onBack={back} />} />
       <div ref={attachScroll} className="gg-settings-body phone-market">
         {!detail && (devices.length > 0 || area === 'connectors' && thisPhone) && <div className="phone-market-device">

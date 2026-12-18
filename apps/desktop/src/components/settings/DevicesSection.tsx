@@ -20,6 +20,7 @@ import {
   type DeviceRowModel,
 } from '../../lib/deviceRowModel'
 import { rendererLogger } from '../../lib/log'
+import { useMobileShell } from '../../hooks/useMobileShell'
 import { useSshSignInStates } from '../../hooks/useSshSignInStates'
 import { useSshLinkProblems, useSshUpgrades } from '../../hooks/useSshLinkProblems'
 import { sshMachineAddresses, sshMachineIdsOf, watchSshMachineAddresses } from '../../lib/sshMachineAddresses'
@@ -66,6 +67,12 @@ import { AwaitingNetwork } from '@/components/connection/LinkDown'
 const log = rendererLogger('devices')
 
 const DEVICE_LIST_CLASS = 'gg-settings-device-list'
+const DEVICE_LIST_PRESENTATION = {
+  phone: { search: 'min-w-0 flex-1', filter: 'pill', page: 'gg-phone-device-list' },
+  desktop: { search: 'min-w-0 flex-1', filter: 'underline', page: undefined },
+} as const
+
+const deviceListPresentation = (mobile: boolean) => DEVICE_LIST_PRESENTATION[mobile ? 'phone' : 'desktop']
 
 export function DevicesSection({
   onUpgrade,
@@ -74,6 +81,8 @@ export function DevicesSection({
   onUpgrade?: () => void
 } = {}) {
   const { t } = useTranslation('settings')
+  const mobile = useMobileShell()
+  const presentation = deviceListPresentation(mobile)
   const { toast } = useToast()
   const { devices: deviceRows, phones, loading, error, refresh, rename } = useDevicesStore()
   const cloudComputer = useCloudComputer()
@@ -225,7 +234,7 @@ export function DevicesSection({
     {(showTools || (canAddServer && !addingServer)) && (
       <div className="gg-device-tools" data-testid="settings-devices-tools">
         {showTools && <SearchField
-          className="min-w-0 flex-1"
+          className={presentation.search}
           value={query}
           placeholder={t('devices.search')}
           onChange={(e) => setQuery(e.currentTarget.value)}
@@ -236,11 +245,11 @@ export function DevicesSection({
         {canAddServer && !addingServer && <AddServerButton defaultOpen={addMenuFromIntent} onPick={setAddingServer} />}
       </div>
     )}
-    {showTools && <SegmentedTabs items={filterItems} value={filter} onChange={setFilter} variant="underline" ariaLabel={t('devices.filter.label')} />}
+    {showTools && <SegmentedTabs items={filterItems} value={filter} onChange={setFilter} variant={presentation.filter} ariaLabel={t('devices.filter.label')} />}
   </>
 
   return (
-    <SettingsPage data-testid={AUTOMATION_TEST_IDS.settingsDevicesPane}>
+    <SettingsPage data-testid={AUTOMATION_TEST_IDS.settingsDevicesPane} className={presentation.page}>
       {addingServer && (
         <AddServerPanel
           key={relogin?.deviceId ?? 'add'}
@@ -276,22 +285,33 @@ export function DevicesSection({
         </div>
         <DeviceMachineArchive expanded={archiveOpen} onExpand={setArchiveOpen} count={visibleArchived.length} listClassName={DEVICE_LIST_CLASS}>{visibleArchived.map(renderRow)}</DeviceMachineArchive>
       </SettingsGroup>}
-      {!showTools && !addingServer && <NoOtherDevice />}
-
-      {showTools && visible.length === 0 && (
-        <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]" data-testid="settings-devices-no-match">{t('devices.noMatch')}</div>
-      )}
+      <DeviceListMessages addingServer={Boolean(addingServer)} mobile={mobile} showTools={showTools} visibleCount={visible.length} />
 
       {dialogs}
     </SettingsPage>
   )
 }
 
+function DeviceListMessages({ addingServer, mobile, showTools, visibleCount }: {
+  addingServer: boolean
+  mobile: boolean
+  showTools: boolean
+  visibleCount: number
+}) {
+  const { t } = useTranslation('settings')
+  return <>
+    {!addingServer && (!showTools || mobile) && <NoOtherDevice footer={showTools} />}
+    {showTools && visibleCount === 0 && (
+      <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]" data-testid="settings-devices-no-match">{t('devices.noMatch')}</div>
+    )}
+  </>
+}
+
 /** Said only of a list that was read. */
-function NoOtherDevice() {
+function NoOtherDevice({ footer }: { footer: boolean }) {
   const { t } = useTranslation('settings')
   const { loading, error } = useDevicesStore()
-  return loading || error ? null : <SettingsNote data-testid="settings-devices-empty">{t('devices.empty.hint')}</SettingsNote>
+  return loading || error ? null : <SettingsNote data-testid={footer ? 'settings-devices-footer' : 'settings-devices-empty'}>{t('devices.empty.hint')}</SettingsNote>
 }
 
 function AddServerButton({ onPick, defaultOpen }: {

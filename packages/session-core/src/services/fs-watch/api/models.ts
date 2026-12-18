@@ -21,10 +21,8 @@ export type WatchOptions = {
    */
   recursive?: boolean;
   /**
-   * 整棵树,但粗粒度也行:事件可能只有一次 resync(git status、App 的 files:read 这类本来就会整体重算的)。
-   * 一个目录一个 watch 的平台(Linux inotify)上,整棵树的订阅只收「被单层盯着的目录」的事件;
-   * coarse 的另外在 nudge 时收一次 resync,补上没人盯着的那些目录。非 coarse 的(打开着的文件那条变化流)
-   * 不收 nudge —— 对它来说 resync 意味着重载预览、重读所有页签,只该在事件真丢了的时候发生。
+   * Linux can satisfy coarse Git watches from single-directory subscriptions plus resync on nudge.
+   * Explicit recursive watches always cover their named subtree.
    */
   coarse?: boolean;
   debounceMs?: number;
@@ -34,6 +32,7 @@ export type WatchOptions = {
    * derived state as stale and resync.
    */
   onResync?: () => void;
+  onError?: (error: unknown) => void;
 };
 
 export type WatchHandle = {

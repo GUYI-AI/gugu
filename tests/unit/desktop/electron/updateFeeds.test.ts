@@ -155,7 +155,7 @@ describe('更新源 — 打包期与运行期读同一真源', () => {
     // @@@5813 site = 官网帮助中心的根,更新说明从那儿取(下面单独一组测它的推导)。
     // @@@android-app-update androidStable / androidBeta = 安卓壳的更新清单,由 build.gradle 按 tier 烘进包里
     // (tests/unit/mobile/androidAppUpdate.test.ts 钉那一侧)。
-    // market = App 市场在下载站上的根(market-catalog-root.ts 读它;索引仓 shuxueshuxue/gugu-apps 的 CI 往那儿同步)。
+    // market = App 市场在下载站上的根(market-catalog-root.ts 读它;索引仓 GUYI-AI/gugu-apps 的 CI 往那儿同步)。
     expect(Object.keys(feeds).sort()).toEqual(['androidBeta', 'androidStable', 'beta', 'market', 'site', 'stable'])
     const builderConfig = require_('../../../../electron-builder.cjs') as { publish: { url: string; channel: string } }
     expect(builderConfig.publish.url).toBe(feeds.stable)
@@ -201,8 +201,7 @@ describe('更新说明 — 按端取,地址与页面同源推导', () => {
   })
 })
 
-// 状态不往回退(@@@5837),但「又在下更新的一版」要改写「下好了」:electron-updater 开始下新包时
-// 就清掉了 pending 里那一份,旧的已经装不了;按下「重启更新」后宿主先去下 feed 上更新的一版也走这条。
+// A new download replaces the staged package. A channel withdrawal clears the action.
 describe('updateStateAdvances', () => {
   it.each([
     ['downloaded', 'downloading', true],

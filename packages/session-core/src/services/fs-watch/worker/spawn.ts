@@ -23,7 +23,6 @@ export function spawnFsWatchWorker(options: SpawnFsWatchWorkerOptions): IWatchSe
       onError: options.onError,
     }),
     scope: options.scope,
-    graceMs: 2_500,
     onError: options.onError,
   });
 }

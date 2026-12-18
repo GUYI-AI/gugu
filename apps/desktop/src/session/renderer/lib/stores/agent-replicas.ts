@@ -10,6 +10,7 @@ import type {
   AgentSettings,
   InstallSourceVersions,
 } from '@shared/core/agents/agent-payload';
+import { codexClaimsChanged } from '@shared/core/session-import/codex-tasks';
 import { agentCapabilitiesChangedChannel } from '@shared/core/agents/agentEvents';
 import { agentInstallationStatusUpdatedChannel } from '@shared/events/appEvents';
 import type { SessionpageLeg } from '@shared/core/sessions/sessions';
@@ -147,6 +148,7 @@ export function refreshAgentReadings(machine: Machine): Promise<void> {
 /** Wired once per document. */
 export function wireAgentReadings(): () => void {
   const offs = [
+    events.on(codexClaimsChanged, () => { void refreshTag(codexClaimsChanged.name, 'codex', null); }),
     events.on(agentCapabilitiesChangedChannel, () => {
       void agentsMetadata.refresh(null);
       void agentMetadata.refresh(null);

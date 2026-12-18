@@ -3,7 +3,7 @@ import { link } from '@/lib/connection/link'
 import { replica, useReplica } from '@/lib/replica'
 import { useTranslation } from 'react-i18next'
 import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives'
-import { SettingsSelect } from '@/components/settings/SettingsSelect'
+import { SettingsChoice } from '@/components/settings/SettingsChoice'
 import { Button } from '@/components/ui/Button'
 import { useDevicesStore } from '@/store/devicesContext'
 import { nativeAgent, phoneAgentAvailable, type RecordingFolder, type RecordingSyncStatus } from '../local-agent/nativeAgent'
@@ -35,6 +35,11 @@ function selectedRecordingFolder(choice: RecordingFolder | undefined, status: Re
   return choice ?? status?.folder ?? 'Recordings'
 }
 
+function recordingSyncPrerequisite(ready: boolean, notifications: boolean) {
+  if (!ready) return 'needHost'
+  return notifications ? null : 'needNotifications'
+}
+
 export function RecordingSyncControl({ ownerId }: { ownerId: string }) {
   const { t } = useTranslation('settings', { keyPrefix: 'devices.phoneActions.recordingSync' })
   const { devices } = useDevicesStore()
@@ -52,6 +57,7 @@ export function RecordingSyncControl({ ownerId }: { ownerId: string }) {
   if (!available || !status?.supported) return null
   const desktops = devices.filter(device => device.capabilities.host_kind === 'desktop')
   const ready = host?.ownerId === ownerId && host.ready
+  const prerequisite = recordingSyncPrerequisite(ready, status.notifications)
   const authorized = status?.permission && status.folder === folder
   const action = async (action: 'permission' | 'start' | 'stop') => {
     setBusy(true); setFailed(false)
@@ -60,7 +66,7 @@ export function RecordingSyncControl({ ownerId }: { ownerId: string }) {
     finally { setBusy(false) }
   }
 
-  return <SettingsGroup title={t('title')} note={t('description')}>
+  return <SettingsGroup className="gg-phone-recording-sync" title={t('title')} note={t('description')}>
     {(failed || reading.state === 'error') && <SettingsNote tone="danger" role="alert">{t('failed')}</SettingsNote>}
     {status && <>
       <RecordingSyncFailure code={status.failure} />
@@ -68,19 +74,15 @@ export function RecordingSyncControl({ ownerId }: { ownerId: string }) {
         description={desktops.find(device => device.device_id === status.target)?.label}
         control={<Button size="sm" disabled={busy} onClick={() => void action('stop')}>{t('stop')}</Button>} />
         : <>
-          <SettingsRow title={t('chooseDesktop')} control={
-            <SettingsSelect aria-label={t('chooseDesktop')} value={target} onChange={event => setTarget(event.target.value)}>
-              <option value="">{t('chooseDesktop')}</option>
-              {desktops.map(device => <option key={device.device_id} value={device.device_id}>{device.label}</option>)}
-            </SettingsSelect>} />
-          <SettingsRow title={t('folder')} control={
-            <SettingsSelect aria-label={t('folder')} value={folder} onChange={event => setFolder(event.target.value as RecordingFolder)}>
-              <option value="Recordings">Recordings</option><option value="Call Recordings">Call Recordings</option>
-            </SettingsSelect>} />
-          {!status.notifications && <SettingsNote>{t('needNotifications')}</SettingsNote>}
-          {!ready && <SettingsNote>{t('needHost')}</SettingsNote>}
+          {prerequisite && <SettingsNote className="gg-phone-recording-prerequisite">{t(prerequisite)}</SettingsNote>}
+          <SettingsRow className="gg-phone-recording-choice" data-current-target={Boolean(target)} title={t('chooseDesktop')} control={
+            <SettingsChoice id="phone-recording-desktop" label={t('chooseDesktop')} mobile value={target} onChange={setTarget}
+              options={[{ value: '', label: t('chooseDesktop') }, ...desktops.map(device => ({ value: device.device_id, label: device.label }))]} />} />
+          <SettingsRow className="gg-phone-recording-choice" title={t('folder')} control={
+            <SettingsChoice<RecordingFolder> id="phone-recording-folder" label={t('folder')} mobile value={folder} onChange={setFolder}
+              options={[{ value: 'Recordings', label: 'Recordings' }, { value: 'Call Recordings', label: 'Call Recordings' }]} />} />
           {!authorized
-            ? <Button size="sm" disabled={busy} onClick={() => void action('permission')}>{t('permission')}</Button>
+            ? <Button className="gg-phone-device-action" variant="ghost" size="sm" disabled={busy} onClick={() => void action('permission')}>{t('permission')}</Button>
             : <Button size="sm" disabled={busy || !status.notifications || !ready || !desktops.some(device => device.device_id === target)}
                 onClick={() => void action('start')}>{t('start')}</Button>}
         </>}

@@ -1,7 +1,6 @@
 // 手机这一端(安卓、iOS)的免费额度认领:账号在这台手机上登录(或启动时已登录、换号)时认领一次,与桌面主进程同一份规矩
 // (shared/device-free-credits.ts)。只用手机的新号原来从没认领过,注册礼包和免费档每期额度都是 0。
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { claimDeviceFreeCredits } from '../../../shared/device-free-credits'
 import { authBoundedFetch } from '@/lib/authBoundedFetch'
@@ -26,7 +25,7 @@ function nativeDeviceId(): (() => Promise<{ id: string }>) | null {
 
 export function startPhoneFreeCredits(): () => void {
   const deviceId = nativeDeviceId()
-  if (!deviceId || !officialServicesEnabled()) return () => {}
+  if (!deviceId) return () => {}
   // 每个账号每次启动问一次(与桌面「owner 确立时认领一次」同口径);失败、device_full、not_confirmed 下次启动再问。
   const asked = new Set<string>()
   const claimForCurrentOwner = () => {

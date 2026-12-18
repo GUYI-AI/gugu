@@ -11,6 +11,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { readSharedUserDataPointer } from '../../foundation/shared-user-data'
+import { isAccountSessionDir } from '../../../shared/session-layout'
+import { deviceKind } from '../../../shared/device-kind'
+import { launcherFact } from '../../../shared/launcher-facts'
 
 let cachedUserData: string | null = null
 /** 上一次解析走的是哪条分支 —— 供启动时打一行,「为什么还是两份数据」才查得出来。 */
@@ -28,21 +31,30 @@ let userDataOrigin = 'unresolved'
  */
 function userDataDir(): string {
   if (cachedUserData === null) {
+    let dir: string
     const configured = process.env.GUGU_TASK_HOST_USER_DATA?.trim()
     if (configured) {
-      cachedUserData = configured
+      dir = configured
       userDataOrigin = 'GUGU_TASK_HOST_USER_DATA'
     } else {
       const shared = readSharedUserDataPointer()
       if (shared) {
-        cachedUserData = shared
+        dir = shared
         userDataOrigin = 'desktop-pointer'
       } else {
-        cachedUserData = path.join(os.homedir(), '.gugu-task-host')
+        dir = path.join(os.homedir(), '.gugu-task-host')
         userDataOrigin = 'standalone-default'
       }
     }
-    fs.mkdirSync(cachedUserData, { recursive: true })
+    // A process serving a desktop account writes only in that account's directory, and only once the window made it
+    // (session-data-dir.ts makeAccountDirectory); it never makes it, nor writes in another account's. Kept only once
+    // judged, so no later caller gets a directory that was refused.
+    const served = process.env.GUGU_SERVER_ACCOUNT
+    if (served && deviceKind() === 'desktop') {
+      if (!isAccountSessionDir(path.resolve(dir), served)) throw new Error(`A process serving ${served} runs in that account's directory, not ${dir}`)
+      if (!fs.existsSync(dir)) throw new Error(`The account's directory ${dir} was not made by the window; a process serving it never makes it`)
+    } else fs.mkdirSync(dir, { recursive: true })
+    cachedUserData = dir
   }
   return cachedUserData
 }
@@ -60,7 +72,11 @@ type AppMetric = {
 }
 
 class HeadlessApp extends EventEmitter {
-  readonly isPackaged = false
+  get isPackaged(): boolean {
+    const packaged = launcherFact('GUGU_TASK_HOST_PACKAGED')
+    if (packaged !== '0' && packaged !== '1') throw new Error(`GUGU_TASK_HOST_PACKAGED must be 0 or 1, got ${packaged}`)
+    return packaged === '1'
+  }
   private logsPath: string | null = null
   // file-logger 只在 app.setAppLogsPath 存在时才初始化文件落点;替身缺它 → 无头宿主的结构化日志
   // 静默丢失(2026-09-04 排"反复重连"时发现:连接建立/关闭一条都没落)。默认 <userData>/logs。
@@ -79,9 +95,9 @@ class HeadlessApp extends EventEmitter {
     }
     return known[name] ?? root
   }
-  getVersion = (): string => process.env.GUGU_TASK_HOST_VERSION ?? '0.0.0-headless'
+  getVersion = (): string => launcherFact('GUGU_TASK_HOST_VERSION')
   getName = (): string => 'gugu-task-host'
-  getAppPath = (): string => process.env.GUGU_TASK_HOST_APP_PATH ?? process.cwd()
+  getAppPath = (): string => launcherFact('GUGU_TASK_HOST_APP_PATH')
   getAppMetrics(): AppMetric[] {
     const rss = Math.round(process.memoryUsage().rss / 1024)
     const cpu = { percentCPUUsage: 0, idleWakeupsPerSecond: 0 }
@@ -101,6 +117,17 @@ export const app = new HeadlessApp()
 
 let cachedKey: Buffer | null = null
 let warnedAboutKeyFile = false
+
+/**
+ * @@@host-secret-key - The desktop's account process gets its key from the desktop window, which keeps it sealed by the
+ * system keychain: it lives only in this process's memory, so nothing on disk opens the account's credentials. Set
+ * before anything encrypts; the key file below is the server's own way and is then never read or written.
+ */
+export function useHostSecretKey(key: Buffer): void {
+  if (key.length !== 32) throw new Error('The host secret key must be 32 bytes')
+  if (cachedKey !== null) throw new Error('A secret key is already in use')
+  cachedKey = key
+}
 
 function secretKey(): Buffer {
   if (cachedKey !== null) return cachedKey

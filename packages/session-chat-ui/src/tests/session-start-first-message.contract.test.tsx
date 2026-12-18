@@ -181,7 +181,8 @@ describe('ordinary sending stays in the transcript', () => {
     state.transcript.activeTurn.set({ id: 'native', seq: 1, initiator: 'user', startedAt: sentAt, items: [] })
     await until('an early native turn does not hide the input', () => !!host.querySelector('[data-user-card="send"]'))
     state.transcript.activeTurn.set({ id: 'native', seq: 1, initiator: 'user', startedAt: sentAt,
-      items: [{ kind: 'message', id: 'echo', seq: 0, role: 'user', text: FIRST }] })
+      // The runtime stamps the input's own id on its echo (`createSubmittedPromptMessage`); its words never name it.
+      items: [{ kind: 'message', id: 'echo', seq: 0, role: 'user', text: FIRST, _meta: { guguClientMessageId: 'send' } }] })
     await until('its native echo replaces the pending projection once', () => !!host.querySelector('[data-user-card="echo"]') && host.querySelectorAll('[data-user-card]').length === 1)
     expect(Math.abs(host.querySelector('[data-user-card]')!.getBoundingClientRect().top - top)).toBeLessThanOrEqual(1)
   })
@@ -330,7 +331,7 @@ describe('session start with a first message', () => {
 
   it('a first message the host has taken stays through a seed that does not hold it, and leaves with the one that does', async () => {
     const { state, host } = mount('double', { agentConversation: true })
-    state.session.setPendingPrompt({ id: 'row', text: FIRST, sentAt: Date.now() - 3000, baselineMessageIds: [], held: false })
+    state.session.setPendingPrompt({ id: 'row', text: FIRST, sentAt: Date.now() - 3000, held: false })
     await until('the message on screen', () => host.textContent?.includes(FIRST) === true)
 
     // The record is not written yet: the timeline is read again and still holds nothing.
@@ -340,7 +341,7 @@ describe('session start with a first message', () => {
     expect(host.textContent).toContain(FIRST)
 
     const turn = { id: 'recorded', seq: 0, initiator: 'user' as const, startedAt: Date.now(), endedAt: Date.now(),
-      items: [{ kind: 'message' as const, id: 'recorded-m', seq: 0, role: 'user' as const, text: FIRST }] }
+      items: [{ kind: 'message' as const, id: 'recorded-m', seq: 0, role: 'user' as const, text: FIRST, _meta: { guguClientMessageId: 'row' } }] }
     state.transcript.history.seed([turn] as unknown as TranscriptTurn[])
     await until('the recorded turn takes the row over', () => state.session.state.pendingPrompt === null)
     expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)

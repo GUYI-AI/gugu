@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
+import type { AttentionEvent } from '@/session/shared/core/sessions/attentionEvents'
 import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation'
 import { ICON_BODIES } from '@gugu/session-ui/icon-bodies'
 import { GROW_CAP } from '@gugu/session-ui/react/growing-list'
@@ -30,7 +31,25 @@ vi.mock('@/lib/chat', () => import('../../../support/contactsChatServiceTestDoub
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [{ device_id: 'server', label: 'Server', capabilities: {}, is_online: true }] }) }))
 vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async original => ({ ...await original<typeof import('@/session/renderer/lib/remote-sessions/session-directory')>(), useLiveDeviceSessions: () => ({ server: { cached: false, error: null, sessions: state.sessions } }) }))
-vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...await original<typeof import('@/components/session-watch/sessionpage-rpc')>(), machineRpc: () => ({ sessions: { markSessionSeen: markSeen } }) }))
+// The host's journal (activity/journal.ts `attention`): each failure or wait the listed sessions went into, once, in order.
+const journal = vi.hoisted(() => ({ events: [] as AttentionEvent[], recorded: new Set<string>() }))
+function record() {
+  for (const session of state.sessions) {
+    const status = session.status?.status
+    if (status !== 'error' && status !== 'needs_user') continue
+    const at = Date.parse(session.lastInteractedAt ?? '') || 0
+    const occurrence = `${session.conversationId}/${status}/${at}`
+    if (journal.recorded.has(occurrence)) continue
+    journal.recorded.add(occurrence)
+    journal.events.push({ event_id: occurrence, seq: journal.events.length + 1, at, session_id: session.conversationId, status,
+      detail: session.status?.detail ?? null, unseen: status === 'needs_user' || session.unseen === true, title: session.title, agentUserId: session.agent?.userId ?? null })
+  }
+}
+const attentionEvents = async (after: number | null) => {
+  record()
+  return { events: journal.events.filter(event => event.seq > (after ?? 0)), cursor: journal.events.length, more: false }
+}
+vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...await original<typeof import('@/components/session-watch/sessionpage-rpc')>(), machineRpc: () => ({ sessions: { markSessionSeen: markSeen, attentionEvents } }) }))
 vi.mock('@/lib/agentPresenceMobx', () => ({ observedAgentPresence: (id: string) => ({ presentation: presentAgentStatus({ reading: state.sessions.find(session => session.agent?.userId === id)?.status as never ?? null }) }) }))
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { start: () => {} } }))
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { start: () => {} } }))
@@ -70,6 +89,9 @@ beforeEach(() => {
   vi.clearAllMocks(); state.mobile = false; state.readError = null
   // The notification centre lives on globalThis (one per window): each test is a new window.
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notification.centre')]; localStorage.clear()
+  // This bell already reads the host (from its first entry): what the host records from now on is new.
+  journal.events = []; journal.recorded.clear()
+  localStorage.setItem('gugu.notifications.v2:user-1', JSON.stringify({ entries: [], cursors: { server: 0 } }))
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')]
   state.sessions = [sessionRow('agent-a'), sessionRow('agent-b')]
   delete (window as unknown as Record<string, unknown>).__GUGU_SIDEBAR_NOTIFICATIONS_OPEN__
@@ -159,9 +181,10 @@ it('the old composer has no floating Needs you entrance', async () => {
   await renderWithAppProviders(shell, <><ChatBottomDock reserve={false}><textarea /></ChatBottomDock><NeedsYouHost /></>)
   expect(document.querySelector('[data-testid="needs-you-trigger"]')).toBeNull()
 })
-it.each([false, true])('opening the bell reads nothing; a read failure stays listed, unemphasized and uncounted; a wait counts until it is over; what is over stays as history (phone=%s)', async mobile => {
-  const failure = { ...sessionRow('error-a', 'error'), lastInteractedAt: '2026-11-05T01:00:00.000Z' }
-  const wait = { ...sessionRow('approval', 'needs_user', false), lastInteractedAt: '2026-11-05T00:00:00.000Z' }
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60_000).toISOString()
+it.each([false, true])('opening the bell reads nothing; a read failure stays listed, unemphasized and uncounted; a wait counts until it is over; what is over stays as it was (phone=%s)', async mobile => {
+  const failure = { ...sessionRow('error-a', 'error'), lastInteractedAt: hoursAgo(1) }
+  const wait = { ...sessionRow('approval', 'needs_user', false), lastInteractedAt: hoursAgo(2) }
   state.sessions = [failure, wait]
   const mark = (id: string) => { const line = row(id)!; return { badge: line.querySelector('.gg-list-row-trailing [data-shape="count"]')?.textContent ?? null, muted: !!line.querySelector('.gg-list-row-title .text-\\[var\\(--muted-fg\\)\\]'), status: !!line.querySelector('.av-status') } }
   await mount(mobile); await open()
@@ -181,11 +204,37 @@ it.each([false, true])('opening the bell reads nothing; a read failure stays lis
   expect(mark('approval')).toEqual({ badge: null, muted: false, status: true })
   expect(row('error-a')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('出错了')
   expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
-  // Over (a new turn): it does not vanish; it stays as history with its outcome (owner 12-06).
-  state.sessions = [{ ...failure, unseen: false, agentStatus: 'idle', status: { status: 'idle', detail: null } }, wait]
+  // Over (a new turn): the notification is what happened then; it is not rewritten (shuxue 12-17: append-only).
+  state.sessions = [{ ...failure, unseen: false, agentStatus: 'idle', status: { status: 'idle', detail: null }, lastInteractedAt: hoursAgo(0) }, wait]
   await mount(mobile)
   expect(rows().map(line => line.dataset.sessionLine)).toEqual(['approval', 'error-a'])
-  expect(row('error-a')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('已恢复')
+  expect(row('error-a')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('出错了')
+})
+// shuxue 12-17: "I mark them read and they keep coming back." Each failure is its own notification; a read one stays read.
+it('a failure marked read stays read when the same agent fails again; the new failure is its own notification at its own time', async () => {
+  const first = { ...sessionRow('lead', 'error'), lastInteractedAt: hoursAgo(2) }
+  state.sessions = [first]
+  await mount(); await open()
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="notification-mark-all-read"]')!.click())
+  // The next message starts a turn that fails again.
+  state.sessions = [{ ...first, lastInteractedAt: hoursAgo(1) }]
+  await mount()
+  const lines = [...(list()?.querySelectorAll<HTMLElement>('[data-session-line="lead"]') ?? [])]
+  expect(lines.map(line => line.dataset.read ?? 'unread')).toEqual(['unread', 'true'])
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
+})
+it('the host seeing a session reads only the failure it is still in, not the ones before', async () => {
+  const failing = { ...sessionRow('lead', 'error'), lastInteractedAt: hoursAgo(2) }
+  state.sessions = [failing]
+  await mount()
+  const second = hoursAgo(1)
+  state.sessions = [{ ...failing, lastInteractedAt: second }]
+  await mount()
+  // Opened on the host: seen, still in the second failure.
+  state.sessions = [{ ...failing, lastInteractedAt: second, unseen: false }]
+  await mount(); await open()
+  const lines = [...(list()?.querySelectorAll<HTMLElement>('[data-session-line="lead"]') ?? [])]
+  expect(lines.map(line => line.dataset.read ?? 'unread')).toEqual(['unread', 'true'])
 })
 it('mark all reads global unexpanded errors across groups and leaves pending actions', async () => {
   state.sessions = [sessionRow('agent-a', 'error'), sessionRow('agent-b', 'error'), sessionRow('approval', 'needs_user', false)]
@@ -256,7 +305,7 @@ it.each([false, true])('clicking the assistant\'s own row opens its chat and rea
   }
 })
 it('phone and desktop show the same notifications for the same tasks: old read failures listed but uncounted, no ⚡, nothing above Messages', async () => {
-  const at = (day: number) => new Date(Date.UTC(2026, 9, day)).toISOString()
+  const at = (day: number) => hoursAgo(40 - day)
   state.sessions = [
     ...Array.from({ length: 40 }, (_, i) => ({ ...sessionRow(`old-${i}`, 'error', false), lastInteractedAt: at(1 + (i % 28)) })),
     { ...sessionRow('older-failure', 'error'), lastInteractedAt: at(3) },
@@ -280,35 +329,16 @@ it('phone and desktop show the same notifications for the same tasks: old read f
   expect(shown[1]).toEqual(shown[0])
 })
 
-// History keeps 7 days (lib/notification-center.ts): the answers are recent.
-it.each([false, true])('an answered App install stays below the waits, muted, uncounted, saying its outcome and where (phone=%s)', async mobile => {
-  const installed = { ...sessionRow('installer'), agentStatus: 'working', status: { status: 'working', detail: 'running' }, unseen: false,
-    lastAnswered: { itemId: 'ask-1', kind: 'permission' as const, source: 'app-install' as const, optionId: 'allow',
-      option: { optionId: 'allow', name: 'Install', kind: 'allow_once' }, resolvedBy: 'mobile', resolvedAt: Date.now() - 60 * 60_000 } }
-  const declined = { ...installed, conversationId: 'decliner', agent: { userId: 'decliner' }, title: 'decliner',
-    lastAnswered: { ...installed.lastAnswered, optionId: 'decline', option: { optionId: 'decline', name: 'Decline', kind: 'reject_once' }, resolvedBy: 'desktop', resolvedAt: Date.now() - 2 * 60 * 60_000 } }
-  state.sessions = [installed, declined, sessionRow('approval')]
-  await mount(mobile); await open()
-  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
-  expect(rows().map(row => row.dataset.sessionLine)).toEqual(['approval', 'installer', 'decliner'])
-  expect(rows().map(row => row.querySelector('.gg-list-row-subtitle')?.textContent)).toEqual(['待批准', '已在手机端同意', '已在桌面端拒绝'])
-  expect(rows().slice(1).every(row => !!row.querySelector('.gg-list-row-title .text-\\[var\\(--muted-fg\\)\\]') && !row.querySelector('.gg-list-row-trailing [data-shape="count"]'))).toBe(true)
-})
-
-it('a wait whose answer is known only after its task moved on ends with the answer, not a bare handled', async () => {
-  const waiting = sessionRow('approval')
+it('a wait is read once its task has moved on, and still says what it was', async () => {
+  const waiting = { ...sessionRow('approval'), lastInteractedAt: hoursAgo(1) }
   state.sessions = [waiting]
   await mount(); await open()
   expect(row('approval')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('待批准')
-  // The task runs on; its answer is not in the summary yet.
-  const running = { ...waiting, agentStatus: 'working', status: { status: 'working', detail: 'running' }, unseen: false }
-  state.sessions = [running]
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
+  // Answered (anywhere): the task runs on.
+  state.sessions = [{ ...waiting, agentStatus: 'working', status: { status: 'working', detail: 'running' }, unseen: false, lastInteractedAt: hoursAgo(0) }]
   await mount()
-  expect(row('approval')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('已处理')
-  state.sessions = [{ ...running, lastAnswered: { itemId: 'ask-1', kind: 'permission' as const, optionId: 'allow',
-    option: { optionId: 'allow', name: 'Allow', kind: 'allow_once' }, resolvedBy: 'desktop', resolvedAt: Date.now() } }]
-  await mount()
-  expect(row('approval')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('已在桌面端同意')
+  expect(row('approval')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('待批准')
   expect(document.querySelector('[data-testid="notification-count"]')).toBeNull()
 })
 
@@ -352,7 +382,7 @@ it('opening a card row: a card with an action runs it; a card whose body is the 
   persistentNotices.close('action-card')
   try {
     await mount(); await open()
-    const card = (key: string) => list()?.querySelector<HTMLElement>(`[data-notification="card:${key}"]`)
+    const card = (key: string) => list()?.querySelector<HTMLElement>(`[data-notification^="card:${key}@"]`)
     await act(async () => card('action-card')!.click())
     expect(acted).toHaveBeenCalledOnce()
     expect(persistentNotices.read().find(notice => notice.key === 'action-card')).toMatchObject({ deferred: true })
@@ -376,7 +406,7 @@ it('a deck card closed with ✕ is in the bell as read and not counted; one put 
     await mount()
     expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
     await open()
-    const card = (key: string) => list()?.querySelector<HTMLElement>(`[data-notification="card:${key}"]`)
+    const card = (key: string) => list()?.querySelector<HTMLElement>(`[data-notification^="card:${key}@"]`)
     expect(card('closed-card')?.hasAttribute('data-read')).toBe(true)
     expect(card('later-card')?.hasAttribute('data-read')).toBe(false)
   } finally {

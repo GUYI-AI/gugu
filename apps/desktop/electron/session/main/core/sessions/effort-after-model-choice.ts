@@ -14,10 +14,9 @@ export async function recordedModelOf(sessionId: string, config: { model?: strin
  * The reasoning level a session record keeps after a model choice is written.
  *
  * A recorded level belongs to the model it was set on. A choice that names a level records that level (null drops it).
- * A choice that moves to another model without naming one drops the old level: the renderer names a level whenever the
- * new model offers one the person picked (gugu-dev#1579), so an unnamed level means the new model has none to take.
- * Keeping the old one would send it at the next start to a model without it, and an engine that refuses it fails the
- * start. A choice that keeps the model (a context choice restart) keeps the level.
+ * A switch without a confirmed level drops the old setting. On a live switch the model is acknowledged first,
+ * and the chosen level is recorded separately once the provider accepts it. Carrying the old setting into the next
+ * start can make it fail. Restarting the same model for a context change keeps its level.
  */
 export function effortAfterModelChoice(input: {
   current: string | null | undefined
@@ -29,4 +28,24 @@ export function effortAfterModelChoice(input: {
   const moved = input.after !== null
     && (input.after.source !== input.before.source || input.after.modelId !== input.before.modelId)
   return moved ? undefined : input.current?.trim() || undefined
+}
+
+/** Apply the choice to a copy of the session config before writing it. Platform ids live in the platform record. */
+export async function applyModelChoiceToConfig(
+  sessionId: string,
+  config: { model?: string; effort?: string },
+  choice: { model?: string | null; modelSource?: RecordedModel['source']; effort?: string | null; resetModel?: boolean },
+): Promise<void> {
+  const modelId = choice.model?.trim()
+  const after = modelId && choice.modelSource ? { source: choice.modelSource, modelId } : null
+  const effort = effortAfterModelChoice({
+    current: config.effort,
+    effort: choice.resetModel ? null : choice.effort,
+    before: await recordedModelOf(sessionId, config),
+    after,
+  })
+  if (choice.resetModel || after?.source === 'platform') delete config.model
+  else if (after) config.model = after.modelId
+  if (effort) config.effort = effort
+  else delete config.effort
 }

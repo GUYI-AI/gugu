@@ -24,12 +24,14 @@ import { subscribeStarChange, watchMessageStars } from '@/lib/messages/messageSt
 /** One page per source: the counts beside the filters are these rows, shown as "100+" when a source returns a full page. */
 export const SEARCH_LIMIT = 100
 
-type MessageRow = { id: string; chat_id: string; sender_user_id: string | null; sender_name: string; content_type: string; content: string | null; created_at: string; file_item_id: string | null; starred?: boolean
+type MessageRow = { id: string; chat_id: string; sender_user_id: string | null; sender_name: string; content_type: string; content: string | null; created_at: string; file_item_id: string | null; seq: number; starred: boolean
   /** The message calls the reader (an @, @all or a reply to them): the database's rule, the one the @me filter uses. */
   mentions_reader: boolean }
 
 export type SearchHit =
-  | { kind: 'message'; id: string; group: string; chatId: string; messageId: string; senderId: string | null; sender: string | null; text: string; at: string; file: boolean; fileName: string | null }
+  | { kind: 'message'; id: string; group: string; chatId: string; messageId: string; senderId: string | null; sender: string | null; text: string; at: string; file: boolean; fileName: string | null
+      /** Where the message sits in its chat (what a star is set by), and whether the reader has starred it. */
+      seq: number; starred: boolean }
   | { kind: 'task'; id: string; group: string; taskId: string; projectId: string; title: string; itemId: string; role: 'user' | 'assistant'; text: string; at: string; activity?: boolean }
 
 export interface SearchView {
@@ -174,7 +176,8 @@ function toMessageHit(row: MessageRow, query: string): Extract<SearchHit, { kind
   const fileName = parseAttachmentContent(row.content)?.fileName ?? null
   return { kind: 'message', id: `m:${row.id}`, group: row.chat_id, chatId: row.chat_id, messageId: row.id, senderId: row.sender_user_id,
     sender: row.sender_user_id === null ? null : row.sender_name,
-    text: excerpt(messageText(row, fileName), query), at: row.created_at, file: row.file_item_id !== null, fileName }
+    text: excerpt(messageText(row, fileName), query), at: row.created_at, file: row.file_item_id !== null, fileName,
+    seq: row.seq, starred: row.starred }
 }
 
 function toSessionHit(hit: SessionTurnHit, me: string | null): SearchHit {

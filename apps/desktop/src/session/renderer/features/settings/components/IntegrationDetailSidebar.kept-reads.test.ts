@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // one-account integration, whether another machine has it. Each stays drawn and the failure is said beside it.
 const h = vi.hoisted(() => {
   const failed = (value: unknown) => ({ state: 'value' as const, value, stale: false, error: new Error('machine unreachable') });
-  return { failed, accounts: failed({ supported: true, accounts: [{ accountId: 'a1', displayName: 'ann@example.com', connectedAt: 0, fields: {} }] }), configured: failed({ notion: true }) };
+  return { failed, accounts: failed([{ accountId: 'a1', displayName: 'ann@example.com', connectedAt: 0, fields: {} }]), configured: failed({ notion: true }) };
 });
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 vi.mock('react-i18next', async (original) => ({ ...(await original<object>()), useTranslation: () => ({ t: (key: string) => key }) }));

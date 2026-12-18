@@ -140,7 +140,9 @@ it.each([
   expect.soft(longBubbleNode.querySelector('.phone-bubble-tail path')?.getAttribute('d')).toBe('M6 0C6 5 4.2 8.5 0 10h6Z')
   expect.soft(getComputedStyle(longBubbleNode.querySelector('.gg-md p')!).textAlign).toBe('start')
   const time = longBubbleNode.querySelector('.msg-time')!
-  expect.soft(getComputedStyle(time).lineHeight).toBe('16px')
+  // D1.5.2 group transcript: --t-time / --l-time are 10px / 14px. The independent 16px receipt checks below still apply.
+  expect.soft(getComputedStyle(time).fontSize).toBe('10px')
+  expect.soft(getComputedStyle(time).lineHeight).toBe('14px')
   const referenceColor = document.createElement('span')
   referenceColor.style.color = 'var(--muted-fg)'
   longBubbleNode.append(referenceColor)

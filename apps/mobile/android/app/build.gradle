@@ -77,7 +77,7 @@ if (!guguMarketRoot?.startsWith("https://") || !guguMarketRoot.endsWith("/")) {
     throw new GradleException("updateFeeds.json 里的 market 要是 https:// 开头、/ 结尾的地址")
 }
 // @@@server-login-app-link — `gugu-server login` 打出的 `https://<库>/functions/v1/server-login?code=…` 直接进 App
-// (AndroidManifest 的 autoVerify 那一条;库那一侧的 assetlinks.json 在 nmhjklnm/gugu-supabase deploy/app-links)。
+// (AndroidManifest 的 autoVerify 那一条;库那一侧的 assetlinks.json 随后端部署)。
 // 主机 = 这个包连的那个库,由网页构建同一个选库函数给出(GUGU_DB_TARGET / .envs / shell),❌ 在这里另写一份或写死。
 def guguRepoRoot = rootProject.file("../../..")
 def guguClosureBackendAssets = layout.buildDirectory.dir("generated/account-closure-backend/assets")

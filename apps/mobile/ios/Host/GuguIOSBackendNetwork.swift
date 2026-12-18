@@ -8,7 +8,7 @@ extension GuguIOSNativeBackend {
             heartbeatRunning = false
             if generation == epoch, !stopped {
                 heartbeatError = error; heartbeatHealthy = error == nil
-                if error == nil { heartbeatAt = Date(); commandTick(); inboxTick() }
+                if error == nil { heartbeatAt = Date(); scheduler?.reportAgents(); commandTick(); inboxTick() }
                 publish()
             }
             let waiters = heartbeatWaiters; heartbeatWaiters.removeAll(); for waiter in waiters { waiter() }
@@ -91,6 +91,7 @@ extension GuguIOSNativeBackend {
                     try self.check(expected); guard self.generation == epoch, !self.stopped else { finish(nil); return }
                     guard let rows = try result.get() as? [[String: Any]] else { throw Self.failure("cloud_protocol_error", "Pending native commands are not an array") }
                     func next(_ index: Int) {
+                        guard self.generation == epoch, !self.stopped else { return }
                         guard index < rows.count else { finish(nil); return }
                         guard let id = rows[index]["id"] as? String else {
                             finish(Self.failure("cloud_protocol_error", "Native command has no original ID")); return
@@ -125,7 +126,7 @@ extension GuguIOSNativeBackend {
         guard !stopped, !inboxRunning, let expected = binding, let inbox else { return }
         inboxRunning = true; let epoch = generation
         do {
-            let agents = try records().filter { $0["status"] as? String != "archived" }.compactMap { $0["agentUserId"] as? String }.sorted()
+            let agents = try activeRecords().compactMap { $0["agentUserId"] as? String }.sorted()
             var first: Error?
             func next(_ index: Int) {
                 guard generation == epoch, !stopped else { return }

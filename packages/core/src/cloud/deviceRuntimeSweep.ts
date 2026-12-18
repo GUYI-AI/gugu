@@ -26,6 +26,12 @@ export function recentActionsPublication(
 
 type PublishedRuntimeState = PublishedAgentStatus & Pick<AgentRuntimeStateWrite, 'runtimeKind' | 'runtimeLabel'>
 
+// A closing host needs ordering, not the outcome of the preceding write.
+// Its last write must reach the server even if the cached value matches.
+const afterPending = (pending: Promise<boolean>, final: boolean) => final ? Promise.allSettled([pending]) : pending
+const runtimeChanged = (previous: PublishedRuntimeState | undefined, next: PublishedRuntimeState) => !samePublishedStatus(previous, next)
+  || previous?.runtimeKind !== next.runtimeKind || previous?.runtimeLabel !== next.runtimeLabel
+
 /** One publication state machine for desktop and phone: edges, trailing actions and failed writes. */
 export function createAgentRuntimeStatePublisher(options: {
   published?: Map<string, PublishedRuntimeState>
@@ -36,13 +42,20 @@ export function createAgentRuntimeStatePublisher(options: {
   const recent = options.recent ?? new Map<string, PublishedAgentActions>()
   const writing = new Map<string, Promise<boolean>>()
   const withdrawing = new Map<string, { holders: number; removed: boolean }>()
-  const publish = async (read: () => AgentRuntimeStateWrite | null | Promise<AgentRuntimeStateWrite | null>, report: (state: AgentRuntimeStateWrite) => Promise<void>): Promise<boolean> => {
+  const publish = async (
+    read: () => AgentRuntimeStateWrite | null | Promise<AgentRuntimeStateWrite | null>,
+    report: (state: AgentRuntimeStateWrite) => Promise<void>,
+    final = false,
+  ): Promise<boolean> => {
     const state = await read()
     if (!state) return false
     const id = state.agentUserId
     if (withdrawing.has(id)) return false
     const pending = writing.get(id)
-    if (pending) { await pending; return publish(read, report) }
+    if (pending) {
+      await afterPending(pending, final)
+      return publish(read, report, final)
+    }
     const previous = published.get(id)
     const next = { activityStatus: state.activityStatus,
       reading: state.agentStatus ? { status: state.agentStatus, detail: state.agentStatusDetail ?? null } : null,
@@ -50,8 +63,7 @@ export function createAgentRuntimeStatePublisher(options: {
       // null says nothing and the cloud keeps its value, so what was published stays what the cloud holds.
       modelName: state.modelName ?? previous?.modelName ?? null,
       runtimeKind: state.runtimeKind ?? null, runtimeLabel: state.runtimeLabel ?? null }
-    const edge = !samePublishedStatus(previous, next)
-      || previous?.runtimeKind !== next.runtimeKind || previous.runtimeLabel !== next.runtimeLabel
+    const edge = final || runtimeChanged(previous, next)
     const snapshot = state.recentActions == null ? null : { actions: [...state.recentActions], lastActionAt: state.lastActionAt ?? null }
     const before = recent.get(id)
     const publication = recentActionsPublication(before, snapshot, (options.nowMs ?? Date.now)(), edge)

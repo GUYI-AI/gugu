@@ -19,7 +19,7 @@ afterEach(() => h.cleanup())
 
 it('wraps the real phone process summary, live detail, and background command without changing copy', async () => {
   await page.viewport(390, 844)
-  const summary = 'Thought 1 time, read 3 files, ran 3 shell commands, called 1 MCP tool'
+  const summary = '1 thought · 3 files read · 3 commands · 1 MCP tool'
   const command = 'sleep 150; printf T1036-BACKGROUND-WITH-A-LONG-OBSERVABLE-COMMAND-END'
   const stop = vi.fn(), dismiss = vi.fn()
   await h.render(<div className="gg-aw" style={{ width: 222, display: 'block' }}>

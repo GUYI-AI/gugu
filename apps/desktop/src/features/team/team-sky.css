@@ -7,8 +7,9 @@
 .gg-team-sky-dust [data-cloud="1"] stop:first-child { stop-opacity: var(--team-sky-alpha); }
 .gg-team-sky-dust [data-cloud="2"] stop:first-child { stop-opacity: var(--team-sky-beta); }
 .gg-team-sky-projection { position: absolute; inset: 0; width: var(--sky-width); height: var(--sky-height); transform-origin: 0 0; transform: scale(var(--sky-scale)); }
-.gg-team-sky svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.gg-team-sky-dust svg, .gg-team-sky-flow svg, .gg-team-sky-stars { pointer-events: none; }
+/* The viewport observer watches the layers. Their absolute SVGs alone give them no height. */
+.gg-team-sky-dust, .gg-team-sky-flow, .gg-team-sky svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.gg-team-sky-dust, .gg-team-sky-flow, .gg-team-sky-stars { pointer-events: none; }
 .gg-team-sky-dust circle:not([fill]) { fill: var(--team-sky-dust); }
 .gg-team-sky-dust circle[data-twinkle] { animation: gg-team-sky-twinkle 3.6s ease-in-out var(--late) infinite; }
 .gg-team-sky-near, .gg-team-sky-person, .gg-team-sky-star:not([transform]) { transform: translate(var(--x), var(--y)); }

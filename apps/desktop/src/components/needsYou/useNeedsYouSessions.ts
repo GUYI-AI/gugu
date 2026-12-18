@@ -1,4 +1,4 @@
-import type { AnsweredAsk, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
+import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { platform } from '@/platform'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
@@ -11,14 +11,15 @@ import { presentationAttention } from '@gugu/core/shared/agentStatusPresentation
 import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
 import { invokePhoneHost } from '@/mobile/local-agent/phoneHostRpc'
 
+/** A host whose session list was read live this time: the bell reads its journal when that list changes. */
+export type NeedsYouHostList = { deviceId: string; machine: string; local: boolean; phoneHost: boolean; sessions: readonly SessionpageSessionSummary[] }
+
 export type NeedsYouSession = {
   deviceId: string
   machine: string
   local: boolean
   phoneHost: boolean
   session: SessionpageSessionSummary
-  /** The approval the person already answered here, listed as handled while the session asks for nothing else. */
-  handled: AnsweredAsk | null
 }
 
 /** Acknowledge through the task host's existing read bit; never clear its error or settle an ask. */
@@ -40,18 +41,15 @@ function localReading(live: DeviceSessions | undefined): { sessions: readonly Se
 
 function collectSession(device: Pick<Device, 'device_id' | 'label' | 'capabilities'>, here: boolean, session: SessionpageSessionSummary, rows: NeedsYouSession[]) {
   // 列出的只有连得上的宿主;有身份的 agent 读共享 presence,与侧栏同一个判据。
-  const presentation = sessionPresentation(session, true)
-  const attention = presentationAttention(presentation)
-  const handled = attention === null ? session.lastAnswered ?? null : null
-  if (attention === null && !handled) return
-  rows.push({ deviceId: device.device_id, machine: device.label, local: here, phoneHost: isPhoneDevice(device), session, handled })
+  if (presentationAttention(sessionPresentation(session, true)) === null) return
+  rows.push({ deviceId: device.device_id, machine: device.label, local: here, phoneHost: isPhoneDevice(device), session })
 }
 
 /**
- * The sessions that wait on you, failed, or had an ask answered, read from the sidebar's session sources (no per-task
- * polling). `fresh`: the devices whose session list was read live this time — only their sessions can be known to be over.
+ * The sessions that wait on you or failed, read from the sidebar's session sources (no per-task polling). `hosts`: the
+ * hosts whose session list was read live this time.
  */
-export function useNeedsYouSessions(): { rows: NeedsYouSession[]; error: string | null; fresh: ReadonlySet<string> } {
+export function useNeedsYouSessions(): { rows: NeedsYouSession[]; error: string | null; hosts: NeedsYouHostList[] } {
   const { user } = useAuth()
   const { devices, phones = [] } = useDevicesStore()
   usePhoneAgentDirectory([...devices, ...phones])
@@ -59,13 +57,13 @@ export function useNeedsYouSessions(): { rows: NeedsYouSession[]; error: string 
   const localId = platform.capabilities.sessionHost ? devices.find(device => device.is_current_device)?.device_id : undefined
   const ownerId = user?.id
   const rows: NeedsYouSession[] = []
-  const fresh = new Set<string>()
-  if (!ownerId) return { rows, error: null, fresh }
+  const hosts: NeedsYouHostList[] = []
+  if (!ownerId) return { rows, error: null, hosts }
   for (const device of devices) {
     const here = device.device_id === localId
     const reading = here ? localReading(directory[device.device_id]) : remoteReading(device.is_online, directory[device.device_id])
-    if (reading.fresh) fresh.add(device.device_id)
+    if (reading.fresh) hosts.push({ deviceId: device.device_id, machine: device.label, local: here, phoneHost: isPhoneDevice(device), sessions: reading.sessions })
     for (const session of reading.sessions) collectSession(device, here, session, rows)
   }
-  return { rows, error: localId ? directory[localId]?.error ?? null : null, fresh }
+  return { rows, error: localId ? directory[localId]?.error ?? null : null, hosts }
 }

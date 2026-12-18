@@ -1,38 +1,28 @@
-# Quickstart
+# Desktop session quickstart
 
-## Toolchain
+Start at the repository root. [Community setup](../../../docs/guides/ONBOARDING.md)
+covers the backend, the Node version in `.node-version` and the package manager in
+`package.json`. Most dependencies are listed in the root `package.json`;
+`apps/desktop/package.json` adds a few renderer-only ones. Run the scripts below
+from the root.
 
-- Node: `24.14.0` from `.nvmrc`
-- Package manager: `pnpm@10.28.2`
-- Workspace layout: pnpm monorepo; the Electron app lives in `apps/desktop/`
+## Development
 
-## Core Commands
+After configuring your own backend, install dependencies and start an isolated instance.
 
-Run from `apps/desktop/` (the root `package.json` also provides `dev` and `build`
-aggregates that delegate via `pnpm --filter`):
-
-```bash
-pnpm run d
-pnpm run dev
-pnpm run dev:main
-pnpm run dev:renderer
-pnpm run build
-pnpm run rebuild
-pnpm run reset
+```sh
+pnpm install --frozen-lockfile
+pnpm rebuild:native
+GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 ```
 
-## Validation Commands
+The launcher sets the instance directories before running the development
+script. After native dependency changes, run `pnpm rebuild:native` again.
+For a local desktop build, run `GUGU_DB_TARGET=local pnpm build:app`.
 
-Run from the repo root (they fan out to the workspace) or from `apps/desktop/`:
+## Validation
 
-```bash
-pnpm run format
-pnpm run lint
-pnpm run typecheck
-pnpm run test
-```
-
-## Important Notes
-
-- After native dependency changes (`better-sqlite3`, `node-pty`), run `pnpm run rebuild`.
-- There are no pre-commit hooks; run the validation commands before opening or merging a PR.
+Follow the [contribution checks](../../../CONTRIBUTING.md). Use
+[Testing and validation](workflows/testing.md) to choose the session database,
+migration or browser projects. The root `pnpm test` runs the integration
+project. Use `pnpm test:unit` for unit tests.

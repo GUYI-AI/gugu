@@ -12,14 +12,14 @@ const store = { path: storePath }
 function loadCreditsWiring() {
   const getAuth = vi.fn<() => Promise<typeof auth | null>>().mockResolvedValue(auth)
   const provider = { getAuth }
-  const officialServicesEnabled = vi.fn(() => true)
+  const capabilityOffered = vi.fn(async (name: string) => name === 'billing')
   const claimDeviceFreeCredits = vi.fn(async (_deps: DeviceClaimDeps, _auth: typeof auth) => 'granted')
   const rpc = vi.fn(async () => ({ data: 'granted', error: null }))
   const schema = vi.fn(() => ({ rpc }))
   const globals = {
     app: { getPath: () => '/fixture/userdata' },
     join,
-    officialServicesEnabled,
+    capabilityOffered,
     claimDeviceFreeCredits,
     resolveMachineHardwareId: vi.fn(),
     makeIdentityClient: vi.fn(() => ({ schema })),
@@ -46,7 +46,7 @@ function loadCreditsWiring() {
 describe('device free credits host wiring', () => {
   it('skips disabled services and uses credentials only for the current owner', async () => {
     const f = loadCreditsWiring()
-    f.officialServicesEnabled.mockReturnValueOnce(false)
+    f.capabilityOffered.mockResolvedValueOnce(false)
     await f.claim(f.provider, 'owner')
     expect(f.getAuth).not.toHaveBeenCalled()
     await f.claim(f.provider, 'other')
@@ -71,7 +71,7 @@ describe('device free credits host wiring', () => {
     expect(f.readDeviceClaimStatus).toHaveBeenCalledExactlyOnceWith(store, 'owner')
     f.getAuth.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('expired'))
     await expect(f.status()).resolves.toBeNull()
-    await expect(f.status()).resolves.toBeNull()
+    await expect(f.status()).rejects.toThrow('expired')
     expect(f.readDeviceClaimStatus).toHaveBeenCalledOnce()
   })
 

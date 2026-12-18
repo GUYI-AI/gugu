@@ -195,6 +195,9 @@ export interface TabProvider<
    */
   initialize(entry: TabEntry<S>, handle: TabHandle, ctx: TabViewContext): T;
 
+  /** A permanent tab cannot be closed or navigated away by the user. */
+  fixed?: true;
+
   /**
    * Veto a user-initiated close (e.g. show unsaved-changes dialog).
    * Return false (or Promise<false>) to cancel; true or Promise<true> to confirm.

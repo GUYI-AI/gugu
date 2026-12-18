@@ -45,9 +45,8 @@ class SessionPtyManager {
         if (!this._refCounts.has(sessionId)) return;
         const message = error instanceof Error ? error.message : String(error);
         this._surfacedFailures.add(sessionId);
-        // 失败事实进账本(#4602),读者两个:任务页内容区那一格(SessionStartFailedView)与私聊横幅
-        // (gugu 那棵树经 window 桥读)。#7103 同一次失败只说一次:❌ 再在角落弹一条 toast —— 任务页上
-        // 它与内容区那一格说的是同一件事,对话页上它落在没人看的树里。
+        // 失败事实进账本(#4602),读者是任务页内容区那一格(SessionStartFailedView)。#7103 同一次失败只说一次:
+        // ❌ 再在角落弹一条 toast —— 它与内容区那一格说的是同一件事。
         sessionStartupFailures.report({
           sessionId,
           message,
@@ -97,7 +96,7 @@ class SessionPtyManager {
   }
 
   /**
-   * 重试一条起失败的会话 —— 失败提示上那个按钮、对话页失败条上那个按钮,走的都是这里。
+   * 重试一条起失败的会话 —— 任务页失败提示上那个按钮走这里。
    * 账本条目留着并标成「重试中」(读者据此禁用重试出口),结果由 onHydrated / onHydrateError 决定。
    */
   retryHydrate(sessionId: string): void {

@@ -3,7 +3,7 @@ import { PhoneSessionSidebarControls } from '../../mobile/chat/PhoneSessionSideb
 import { usePhoneSessionSidebar } from '../../mobile/chat/usePhoneSessionSidebar'
 import { PhoneSessionBrowser, PHONE_SESSION_BROWSER } from './PhoneSessionBrowser'
 import { PhoneLiveWindowConversation, PhoneLiveWindowSurface } from './PhoneLiveWindowConversation'
-import { PhoneLiveWindowTitle } from './PhoneLiveWindowTitle'
+import { PhoneLiveWindowControl, PhoneLiveWindowTitle } from './PhoneLiveWindowTitle'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import type { FirstPrompt } from './use-timeline-session'
 import { observer } from 'mobx-react-lite'
@@ -19,13 +19,11 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { remoteFailureKind, type SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
-import { AgentFailureSlot } from '@/components/AgentFailureSlot'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { AgentWatchScreen } from './AgentWatchChrome'
 import { SessionConversation } from './SessionConversation'
 import { enqueueSessionInput, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
-import { sessionInputBaseline } from '@/lib/pendingSessionInput'
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue'
 import { SessionAvatar } from './StatusGlyph'
 import { DeviceOfflineHelp } from '@/components/connection/DeviceOfflineHelp'
@@ -95,7 +93,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const { t: tc } = useTranslation('common')
   const chatSummaries = useChatSummaries()
   const mobile = useMobileShell()
-  const sidebar = usePhoneSessionSidebar({ sessionId: session.conversationId, entry: innerSidebarEntry ?? null })
+  const sidebar = usePhoneSessionSidebar({ sessionId: session.conversationId, directChatId: mobile ? session.chatId : null, entry: innerSidebarEntry ?? null })
   const { label: machineLabel } = useMachineLabel()
   const phoneHost = isPhoneDevice(device)
   const networkOnline = useNetworkOnline()
@@ -167,7 +165,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     // decides by the agent's timing).
     await enqueueSessionInput({ deviceId: device.device_id, sessionId: session.conversationId, text, queued: false,
       ...(foregroundWorking ? { steerIfBusy: true as const } : {}),
-      ...sessionInputBaseline(conversation.turns), ...(annotations?.length ? { annotations } : {}) })
+      ...(annotations?.length ? { annotations } : {}) })
   }
   // Identified agents share the group/avatar reading; transport only governs timeline access.
   const shownStatus = useShownAgentStatus()
@@ -259,7 +257,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 
   if (appKind && appKind !== PHONE_SESSION_BROWSER) {
     return (
-      <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} bodyFill>
+      <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} phoneHeaderRow bodyFill>
         <SessionAppFrame kind={appKind} device={device} session={{ id: session.conversationId, ...(session.projectId ? { projectId: session.projectId } : {}), ...(session.bornInChatId ? { chatId: session.bornInChatId } : {}) }} />
       </AgentWatchScreen>
     )
@@ -274,11 +272,12 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       {...sessionHeader}
       centeredHeader={centeredHeader}
       titleLeading={centeredHeader ? undefined : sessionHeader.titleLeading}
-      title={<PhoneLiveWindowTitle name={shownName} live={live} />}
+      title={<PhoneLiveWindowTitle name={shownName} />}
       subtitle={headerSubtitle}
       onBack={appKind === PHONE_SESSION_BROWSER ? () => setAppKind(null) : onBack}
       testId="agent-watch-timeline-page"
       actions={headerActions}
+      phoneHeaderRow
       bodyFill
     >
       {connection === 'device_offline' && <DeviceOfflineHelp name={machineLabel(device)} />}
@@ -293,7 +292,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       {(
         <SessionConversation
           permissionsInWork={mobile}
-          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || sending || pendingSends.length > 0 || cancelling} /> : undefined} /> : undefined}
+          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || sending || pendingSends.length > 0 || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}
           harness={session.harness}
@@ -318,7 +317,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           timelineUnavailable={timelineUnavailable}
           onStop={cancel}
           stopping={cancelling}
-          footerNotice={<>{agentUserId ? <AgentFailureSlot agentUserId={agentUserId} /> : null}<SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}</>}
+          footerNotice={<><SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}</>}
           onLoadOlder={loadOlder}
           onHeldShown={fillHeld}
           emptyNote={answering && waitingForRecord && (phase === 'loading' || timeline.turns.length > 0) ? (

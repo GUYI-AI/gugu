@@ -120,7 +120,7 @@ export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }
         }>
           <div class={conversationHeader} style={{ height: `${header().height}px`, 'column-gap': `${header().gap}px`, 'padding-bottom': `${header().gapBelow}px` }}>
             <Show when={header().name}>{name => <SenderName class={conversationName} name={name().text}
-              style={{ width: `${header().nameWidth}px` }} target={conversationAgentTarget({ sessionId: commands().conversationAgentSession?.(), userId: commands().conversationAgentUserId?.() })} />}</Show>
+              style={{ 'max-width': `${header().nameLimit}px` }} target={conversationAgentTarget({ sessionId: commands().conversationAgentSession?.(), userId: commands().conversationAgentUserId?.() })} />}</Show>
             <Show when={header().wrap}><span class={conversationHeadBreak} aria-hidden="true" /></Show>
             <div class={conversationTime} data-slot="tool-timeline-line" style={{ width: `${header().processWidth}px`, height: `${processRowHeight(props.data.id, props.data, header().processCtx)}px` }}>
               <ConversationProcess measureCtx={() => header().processCtx} process={props.data} anchorId={props.data.id} expanded={expanded()} />

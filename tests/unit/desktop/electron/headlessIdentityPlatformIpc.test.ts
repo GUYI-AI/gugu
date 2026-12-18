@@ -67,12 +67,15 @@ describe('headless platform model IPC', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.catalog.mockResolvedValue(catalog)
+    // The web host's entry declares it the desktop (session-host-entry.ts).
+    vi.stubEnv('GUGU_DEVICE_KIND', 'desktop')
     wiring = wireHeadlessSessionpageIdentity(host)
   })
 
   afterEach(() => {
     wiring.dispose()
     handlers.clear()
+    vi.unstubAllEnvs()
   })
 
   it('only sweeps the terminal settings scope at startup', () => {

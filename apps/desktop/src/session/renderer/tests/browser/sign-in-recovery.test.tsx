@@ -11,7 +11,7 @@ import '@renderer/index.css';
 const fixture = vi.hoisted(() => ({ follow: vi.fn(), open: vi.fn(), stopped: vi.fn() }));
 vi.mock('@renderer/lib/acp/auth-login-binding', () => ({
   AcpAuthLoginBinding: { create: async () => ({
-    status: { follow: fixture.follow }, resize: vi.fn(), markUrlHandled: vi.fn(), dispose: fixture.stopped,
+    status: { follow: fixture.follow }, markUrlHandled: vi.fn(), dispose: fixture.stopped,
   }) },
 }));
 vi.mock('@renderer/lib/open-web-link', () => ({

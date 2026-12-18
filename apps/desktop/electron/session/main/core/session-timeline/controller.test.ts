@@ -52,7 +52,9 @@ function turnWith(outputText: string) {
   };
 }
 
-const { sessionTimelineController, releaseSubscriptionsOf } = await import('./controller');
+vi.mock('../files/file-system/workspace-watches', () => ({ takeWorkspaceWatches: () => [] }));
+const { sessionTimelineController } = await import('./controller');
+const { releaseSubscriptionsOf } = await import('../sender-subscriptions');
 const { registerRPCRouter } = await import('@shared/lib/ipc/rpc');
 
 /** 经注册器调(与宿主同一条路):sender 由注册器从事件里取。 */

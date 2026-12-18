@@ -33,7 +33,7 @@ import type { TerminalState } from '@gugu/session-core/acp/client';
  * conversationId in AcpChatPanel) — this assumption is intentional.
  */
 
-import { batch, createMemo, createRoot, createSignal } from 'solid-js';
+import { batch, createComputed, createMemo, createRoot, createSignal } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import type { BackgroundCommandEntry } from '@session-chat/lib/background-command-roster';
 import type { SubagentRosterEntry } from '@session-chat/lib/subagent-roster';
@@ -269,6 +269,11 @@ export function createChatState(ctx: ChatContext, opts?: ChatStateOptions): Chat
     transcript = createTranscript(ctx.folderFileSize);
     parseCaches = createParseCaches(ctx.mentionProvider, opts?.uri,
       () => ({ readings: session.state.fileReadings, unreadable: ctx.translate('transcript.fileUnavailable') }));
+    // Track membership only. Text updates within a row keep its streaming prefix.
+    createComputed(() => {
+      const active = transcript.state.activeTurnSnapshot;
+      parseCaches.retainStreams(new Set(active?.items.map(item => item.id)));
+    });
     viewState = createViewState();
     [getExpandedUserId, setExpandedUserId] = createSignal<string | null>(null);
     session = createSessionState(transcript);

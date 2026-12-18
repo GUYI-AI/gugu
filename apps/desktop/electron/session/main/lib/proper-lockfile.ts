@@ -12,7 +12,7 @@ export default lockfile;
 
 // Installation and cleanup must fail fast on the same work lock. Team intents
 // and launcher publication tolerate different waits on their shared files.
-const retryIntervalMs = { immediate: 0, teamIntent: 50, launcherPublication: 500 } as const;
+const retryIntervalMs = { immediate: 0, checkpoint: 50, teamIntent: 50, launcherPublication: 500 } as const;
 export function lockLocalFile(file: string, policy: keyof typeof retryIntervalMs, onCompromised: (error: Error) => void) {
   const delay = retryIntervalMs[policy];
   return lockfile.lock(file, {

@@ -1,10 +1,7 @@
 import { mountComposerBandFrame } from '../../../../../../../tests/fixtures/composer-band-scroll/mount'
-import { useLayoutEffect, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { AgentFailureSlot } from '@/components/AgentFailureSlot'
-import { AgentTurnFailureBar } from '@/components/AgentTurnFailureBar'
 import { ConversationCreditNotice } from '@/components/chat/ConversationCreditNotice'
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue'
 import { SessionHostQuestion } from '@renderer/features/apps/session-host-question'
@@ -33,14 +30,6 @@ afterEach(() => {
   Object.assign(state(), { accountId: null, rows: EMPTY, valid: () => false }); changed()
 })
 
-function FailureBand() {
-  const [slot, setSlot] = useState<Element | null>(null)
-  useLayoutEffect(() => { setSlot(host!.querySelector('[data-agent-failure-slot]')) }, [])
-  return <><AgentFailureSlot agentUserId="controlled-layout-agent" />{slot ? createPortal(<AgentTurnFailureBar
-    failure={{ agentUserId: 'controlled-layout-agent', commandId: 'controlled-command', at: 1, reason: 'generic' }}
-    displayName="Controlled layout agent" avatar={null} onDismiss={() => {}} />, slot) : null}</>
-}
-
 async function mount(options: FrameOptions, selector: string) {
   await page.viewport(900, 800)
   host = document.body.appendChild(document.createElement('div'))
@@ -60,13 +49,12 @@ async function expectClear(selector: string) {
   await page.getByRole('button', { name: 'Return to bottom', exact: true }).click()
 }
 
-it.each(['failure', 'credit', 'pending', 'question'] as const)('clears the real %s sibling band', async kind => {
+it.each(['credit', 'pending', 'question'] as const)('clears the real %s sibling band', async kind => {
   publishSelfIdentity({ userId: 'controlled-layout-owner', displayName: null, guguNumber: null })
   Object.assign(state(), { accountId: 'controlled-layout-owner', valid: () => true, rows: [{
     id: 'controlled-pending', accountId: 'controlled-layout-owner', deviceId: 'controlled-host', sessionId: 'controlled-layout', text: 'Controlled pending input', createdAt: 1,
   }] })
   const bands: Record<typeof kind, [ReactNode, string]> = {
-    failure: [<FailureBand />, '[data-agent-failure-slot]'],
     credit: [<ConversationCreditNotice modelOptionId="platform:test" />, '[data-testid="conversation-credit-notice"]'],
     pending: [<SessionInputQueue sessionId="controlled-layout" waitingForConnection />, '[data-native-input-queue]'],
     question: [<SessionHostQuestion sessionId="controlled-layout" session={{ status: 'needs_user', detail: 'question' }} />, '[data-testid="session-host-question"]'],
@@ -83,13 +71,6 @@ it.each(['permission', 'notice'] as const)('clears the real composer %s band', a
   const selector = `[data-slot="composer-${kind === 'permission' ? 'permission-request' : 'notice'}"]`
   await mount({ composerProps }, selector)
   await expectClear(selector)
-})
-
-it('keeps an empty failure portal at the original no-band position', async () => {
-  await mount({ band: <AgentFailureSlot agentUserId="controlled-empty-slot" /> }, '[data-slot="composer"]')
-  const button = host!.querySelector('button.aui-thread-scroll-to-bottom')!.getBoundingClientRect()
-  const composer = host!.querySelector('[data-slot="composer"]')!.getBoundingClientRect()
-  expect(button.bottom - composer.top).toBeCloseTo(button.height / 2, 0)
 })
 
 it('does not treat a retained but hidden notice as a visible band', async () => {

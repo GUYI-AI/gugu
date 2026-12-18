@@ -5,7 +5,6 @@
  * 两处各拼一份,交接给真的那一轮时总有一处对不上(位置跳、刻度晚到)。
  */
 import type { ChatAttachment, InputSendStatus, TranscriptMessage, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
-import { nativeMessageKey } from '@gugu/session-core/session-record/native-read';
 import { deliverySourceIds as sourceMessageIds, matchesDeliveryIdentity } from '@gugu/core/local/agent/deliveryIdentity';
 
 export type PendingPrompt = {
@@ -25,9 +24,6 @@ export type PendingPrompt = {
   starting?: TurnProcessItem['starting'];
   /** Ordinary sender custody, kept here until this exact input is visible in the transcript. */
   delivery?: InputSendStatus;
-  /** Existing user identities cannot acknowledge this input when older history is loaded. */
-  baselineMessageIds?: readonly string[];
-  afterTurnId?: string;
   /** Host-owned incoming delivery, with its original envelope and sender. */
   received?: boolean;
   hostSequence?: number;
@@ -59,26 +55,11 @@ function isInput(item: TranscriptMessage, input: Pick<PendingPrompt, 'id' | 'tex
     { id: item.id, text: item.text, clientMessageId: typeof item._meta?.guguClientMessageId === 'string' ? item._meta.guguClientMessageId : null });
 }
 
-const normalizedPromptText = (text: string) => text.replace(/\s+/g, ' ').trim();
-
-/** A new history seed or an unrelated active turn is not a receipt for this input. */
+/** The input's own message in the transcript, by its ids alone (`isInput`): its words never name it. */
 function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): { turnId: string; itemId: string } | undefined {
-  const promptText = normalizedPromptText(prompt.text);
-  const baseline = new Set(prompt.baselineMessageIds?.map(nativeMessageKey));
-  const before = turns.findIndex(turn => turn.id === prompt.afterTurnId);
-  // Persisting a runtime turn renumbers its display prefix. Its native user identity remains the same anchor.
-  const anchor = before >= 0 || prompt.afterTurnId === undefined ? before : turns.findLastIndex(turn =>
-    turn.items.some(item => item.kind === 'message' && item.role === 'user' && baseline.has(nativeMessageKey(item.id))));
-  const matches = (item: TranscriptTurn['items'][number], index: number) => {
-    if (item.kind !== 'message' || item.role !== 'user') return false;
-    if (isInput(item, prompt)) return true;
-    if (baseline.has(nativeMessageKey(item.id)) || normalizedPromptText(item.text) !== promptText) return false;
-    // Sender and host clocks are independent. An empty baseline anchors a first input before the first turn.
-    return prompt.afterTurnId === undefined ? baseline.size === 0 : anchor >= 0 && index > anchor;
-  };
   for (let index = turns.length - 1; index >= 0; index--) {
     const turn = turns[index];
-    const item = turn.items.findLast(item => matches(item, index));
+    const item = turn.items.findLast(item => item.kind === 'message' && item.role === 'user' && isInput(item, prompt));
     if (item) return { turnId: turn.id, itemId: item.id };
   }
 }

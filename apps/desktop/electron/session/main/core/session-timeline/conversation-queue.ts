@@ -52,15 +52,16 @@ export async function changeConversationQueue(sessionId: string, action: Session
 /** The action names the host's waiting rows: changed there (true); none of them: the runtime's own queue (false). */
 async function changedHostRows(sessionId: string, action: SessionpageQueueAction): Promise<boolean> {
   const view = sessionLife().read(sessionId);
-  const hosted = new Set(view.pending.items.filter(item => waitingMessage(item)).map(item => item.messageId));
+  const hosted = new Set(view.pending.items.filter(item => waitingMessage(item, view.hold)).map(item => item.messageId));
   const ids = action.kind === 'reorder' ? action.ids : [action.id];
   if (!ids.some(id => hosted.has(id))) return false;
   if (!ids.every(id => hosted.has(id))) throw new Error('The queue changed; reload it before reordering');
   // The turn running before the row moves: the only one send now may stop (the row may open the next one itself).
   const turnId = action.kind === 'send-now' ? await runningTurn(sessionId) : null;
   // A second window can still hold the old queue snapshot after the first insert was accepted.
-  if (action.kind === 'send-now' && sessionLife().read(sessionId).pending.items.some(item =>
-    item.messageId === action.id && waitingMessage(item) && item.inserted)) {
+  const now = sessionLife().read(sessionId);
+  if (action.kind === 'send-now' && now.pending.items.some(item =>
+    item.messageId === action.id && waitingMessage(item, now.hold) && item.inserted)) {
     if (view.pending.items.some(item => item.messageId === action.id && item.insertCancellationRetry)) {
       await cancelForQueuedInsert(sessionId, action.id, turnId, true);
     }

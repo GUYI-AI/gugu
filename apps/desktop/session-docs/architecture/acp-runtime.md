@@ -80,12 +80,14 @@ designed.
 
 ## Process Hosting
 
-Desktop-local ACP and workspace-server ACP both start their worker via
-`spawnWorker()`. Desktop passes `harnessWorkerHost`, an Electron utility process
-(`utilityProcess.fork`), so the worker and every harness it starts inherit none of
-the browser process's descriptors; workspace-server and the headless host use plain
-Node child processes. The child process entry calls
-`bootAcpRuntimeProcess()` from `@gugu/session-runtime/acp-agents/node`, which constructs
+[The ACP host](../../electron/session/main/core/acp/runtime-process/host.ts)
+uses `lazyWorker` with `desktopWorkerPath('acp')`. The
+[worker manifest](../../electron/session/main/desktop-workers.mts) supplies
+the entry, and [harnessWorkerHost](../../electron/session/main/harness-worker-host.ts)
+uses Electron's utility process on desktop.
+
+The worker calls `bootAcpRuntimeProcess()` from
+`@gugu/session-runtime/acp-agents/node`, which constructs
 `AcpRuntime`, a machine-scoped `AgentPluginHost`, `ChildAcpProcessHost`,
 `LocalAttachmentStore`, and `NodePtySpawner`. The `AgentPluginHost` owns the
 runtime process's plugin registry, execution context, plugin filesystem, env, home
@@ -95,28 +97,26 @@ storage, and session cells stay inside the ACP runtime. Each host owns a worker
 manifest that maps the ACP worker id to the emitted child-process entry path for
 that host's build.
 
-The concrete plugin registry is injected by each host entry (the desktop app and
-`workspace-server`) rather than imported by `@gugu/session-runtime`; this keeps runtime
-from depending back on `@gugu/session-plugins` while still letting plugin resolution be
-owned by the runtime composition root.
+The host injects the concrete plugin registry so `@gugu/session-runtime` can
+resolve plugins without importing `@gugu/session-plugins`.
 
 Worker output backpressure counts the parent's acknowledgements (one per turn of
 the parent's event loop), so the same mechanism works over a Node IPC channel and a
 utility `parentPort`.
 
-The headless server and the import-scan workers still run the Electron binary with
-`ELECTRON_RUN_AS_NODE`, so the packaged app keeps the `RunAsNode` fuse enabled.
+The standalone [server launcher](../../../../scripts/gugu-server/launcher.mjs)
+starts `dist-electron/server.js` using the Node executable shipped with the server.
+The [build entry list](../../../../scripts/build/product-build-entries.mts)
+distinguishes this entry from the desktop window and worker entries.
+The headless session host and worker processes still run the Electron binary with
+`ELECTRON_RUN_AS_NODE`, so the packaged app keeps the `runAsNode` fuse enabled
+(see [electron-fuses.cjs](../../../../scripts/build/electron-fuses.cjs)).
 
-## Models and Protocol Versioning
+## Models and protocol changes
 
-The ACP API contract should reference the schemas in `packages/session-core/src/acp/models/`
-instead of maintaining duplicate workspace-server schemas. This means wire-facing
-model changes are protocol changes. Follow the workspace-server compatibility
-rules:
-
-- Add optional fields for backward-compatible minor changes.
-- Treat required field changes, removals, renames, and incompatible union changes
-  as major protocol changes.
-- Keep wire envelopes such as history pages, terminal output stream events, and
-  runtime errors in the ACP API layer because they are transport framing, not
-  domain models.
+Use the schemas in [the ACP model package](../../../../packages/session-core/src/acp/models/)
+for domain data. Wire-facing model changes are protocol changes. Update the
+contract, its producers, its consumers and affected tests together.
+Keep transport envelopes such as history pages, terminal output stream events
+and runtime errors in the ACP API layer. See the [repository rules](../../../../AGENTS.md)
+for version compatibility.

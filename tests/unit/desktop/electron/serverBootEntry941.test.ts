@@ -398,7 +398,7 @@ describe('real session host boot entry', () => {
     const result = await boot(operation)
     expect(result.registered).toHaveBeenCalledOnce()
     expect(result.failures).toEqual([expect.objectContaining({ message: `refused ${operation}` })])
-    const info = resolveDeviceHostInfo({ GUGU_SERVER_MODE: '1', GUGU_SERVER_HOME: '/fixture', GUGU_TASK_HOST_USER_DATA: '/fixture/account' }, {
+    const info = resolveDeviceHostInfo('server', { GUGU_SERVER_MODE: '1', GUGU_SERVER_HOME: '/fixture', GUGU_TASK_HOST_USER_DATA: '/fixture/account' }, {
       readText: file => file.endsWith('/activity.json') ? JSON.stringify({ bootFailures: result.failures }) : null,
       uid: () => 1000,
     })

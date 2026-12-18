@@ -51,13 +51,15 @@ function ownedBy(sender: number) {
   return entry;
 }
 
-/** 一条线断了:它开的订阅全拆。 */
-export function releaseSubscriptionsOf(sender: number): void {
+/** Transfer ownership before any release callback runs. */
+export function takeTimelineSubscriptions(sender: number): Array<() => void> {
   const entry = owned.get(sender);
-  if (!entry) return;
+  if (!entry) return [];
   owned.delete(sender);
-  for (const id of entry.timeline) service.unsubscribe(id);
-  for (const id of entry.sessions) service.unsubscribeSessions(id);
+  return [
+    ...Array.from(entry.timeline, id => () => service.unsubscribe(id)),
+    ...Array.from(entry.sessions, id => () => service.unsubscribeSessions(id)),
+  ];
 }
 
 /**

@@ -91,6 +91,27 @@ describe('machine picker projection', () => {
   });
 });
 
+describe('a machine this computer is not linked to', () => {
+  it('the projects its heartbeat digest lists resolve to it, though it never answered this computer', async () => {
+    const { machineRegistry } = await import('@renderer/lib/machine-routing');
+    const project = '5688b67b-9c70-4e8d-b2b3-79008729d541';
+    const digest = [{ conversationId: '9d5b2497-31e7-437a-9daa-03f6c2ab8712', projectId: project, projectName: 'shop', title: 'Count 1 to 400 with sleep', harness: 'codex', agentStatus: 'idle', lastInteractedAt: null, supported: true }];
+    const store = new RemoteHostsStore();
+    store.start();
+    const off = installRemoteHostsBridge({
+      listDevices: () => [device({ id: 'dev-unlinked', isOnline: false, directTerminal: false, sessionDigest: digest as never })],
+      subscribeDevices: () => () => {},
+      pickFolder: async () => null,
+    } as never);
+    try {
+      expect(store.sessionsOf('dev-unlinked').sessions.map((session) => session.projectId)).toEqual([project]);
+      expect(machineRegistry.machineOf(project)).toBe('dev-unlinked');
+    } finally {
+      off();
+    }
+  });
+});
+
 describe('侧栏那颗点:设备状况 + 到它任务页宿主的线(#6264 一套工作台)', () => {
   it('连上了 = 已连接;第一次连着还没拿到清单 = 正在连接', () => {
     expect(machineConnectionState({ device: device(), link: 'open', synced: true })).toBe('connected');
@@ -262,47 +283,6 @@ describe('新建框用到的那几件(#6264)', () => {
     store.openAddMachine();
     expect(openAddMachine).toHaveBeenCalledTimes(1);
     withAdd();
-  });
-});
-
-// #6264 behavior gugu-server(owner 2026-09-25 选 A):新建时选了别的机器、没选项目 ⇒ 落在那台机器的主目录项目里,
-// 那台机器上已有同路径项目就复用,否则建一个。
-describe('没选项目 = 那台机器的主目录项目', () => {
-  it('没有同路径项目:在那台机器上把主目录加成项目', async () => {
-    const { appState } = await import('@renderer/lib/stores/app-state');
-    const store = new RemoteHostsStore();
-    store.homeDirs = { 'dev-home-1': '/home/alice' };
-    const create = vi.spyOn(appState.projects, 'createProject').mockResolvedValue('dev-home-1-project-home');
-    const mount = vi.spyOn(appState.projects, 'ensureMounted').mockResolvedValue(undefined as never);
-
-    await expect(store.ensureHomeProject('dev-home-1')).resolves.toBe('dev-home-1-project-home');
-    expect(create).toHaveBeenCalledWith(
-      { type: 'local', machine: 'dev-home-1' },
-      expect.objectContaining({ mode: 'pick', path: '/home/alice', allowNonGit: true, automatic: true })
-    );
-    create.mockRestore();
-    mount.mockRestore();
-  });
-
-  it('那台机器上已有同路径项目:复用,❌ 另建一个', async () => {
-    const { appState } = await import('@renderer/lib/stores/app-state');
-    const { machineRegistry } = await import('@renderer/lib/machine-routing');
-    const store = new RemoteHostsStore();
-    store.homeDirs = { 'dev-home-2': '/home/bob' };
-    machineRegistry.register('dev-home-2', ['existing-home-project']);
-    appState.projects.projects.set('existing-home-project', {
-      id: 'existing-home-project',
-      data: { path: '/home/bob/' },
-    } as never);
-    const create = vi.spyOn(appState.projects, 'createProject');
-    const mount = vi.spyOn(appState.projects, 'ensureMounted').mockResolvedValue(undefined as never);
-
-    await expect(store.ensureHomeProject('dev-home-2')).resolves.toBe('existing-home-project');
-    expect(create).not.toHaveBeenCalled();
-    appState.projects.projects.delete('existing-home-project');
-    machineRegistry.forgetMachine('dev-home-2');
-    create.mockRestore();
-    mount.mockRestore();
   });
 });
 

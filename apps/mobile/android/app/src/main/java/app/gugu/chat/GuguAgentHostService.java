@@ -37,6 +37,10 @@ import java.util.concurrent.TimeoutException;
 
 /** Native lifetime for the owner-scoped headless host; no WebView timers or network are required. */
 public class GuguAgentHostService extends Service {
+    static android.content.SharedPreferences permissions(Context context) {
+        GuguPhoneInstallation.identity(context);
+        return context.getSharedPreferences("phone-agent-grants", MODE_PRIVATE);
+    }
     private static final Object LOCK = new Object();
     private static final Map<String, JSObject> STATES = new HashMap<>();
     private static volatile GuguAgentHostService active;
@@ -202,14 +206,6 @@ public class GuguAgentHostService extends Service {
         run.toolResult(request, result);
     }
 
-    static void cancelSession(String owner, String sessionId) {
-        GuguAgentHostService service = active;
-        HostRun run = service == null ? null : service.current;
-        if (run == null || run.stopping || !run.owner.equals(owner)) throw new IllegalStateException("手机宿主尚未连接");
-        if (!run.send(new JSObject().put("type", "cancel").put("ownerId", owner).put("sessionId", sessionId)))
-            throw new IllegalStateException("手机运行时尚未连接");
-    }
-
     static CompletableFuture<JSObject> hostCall(String owner, String id, String channel, JSONArray args) {
         GuguAgentHostService service = active;
         HostRun run = service == null ? null : service.current;
@@ -239,7 +235,7 @@ public class GuguAgentHostService extends Service {
 
     static CompletableFuture<Void> stopOwnerAndWait(Context context, String owner, boolean clearCredentials) throws Exception {
         GuguAgentHostPolicy.owner(owner);
-        var grants = GuguAgentService.permissions(context);
+        var grants = permissions(context);
         if (owner.equals(grants.getString("owner", ""))) { grants.edit().clear().commit(); GuguNotificationListener.setCollecting(false); }
         releaseReservation(owner);
         return OWNED_RUNS.stopAndAwait(owner).thenRun(() -> {
@@ -260,7 +256,7 @@ public class GuguAgentHostService extends Service {
     static void stopOwner(Context context, String owner, boolean clearCredentials) throws Exception {
         GuguAgentHostPolicy.owner(owner);
         // Revoke before stopping the loop, so an in-flight native read cannot deliver after logout.
-        var grants = GuguAgentService.permissions(context);
+        var grants = permissions(context);
         if (owner.equals(grants.getString("owner", ""))) { grants.edit().clear().commit(); GuguNotificationListener.setCollecting(false); }
         GuguAgentHostService service = active;
         HostRun run = service == null ? null : service.current;
@@ -318,7 +314,7 @@ public class GuguAgentHostService extends Service {
                 synchronized (LOCK) {
                     if (!isCurrent()) return;
                     // Keep the ownership check and child creation atomic with stop/reconfigure.
-                    process = GuguAgentRuntime.start(GuguAgentHostService.this, owner, true);
+                    process = GuguAgentRuntime.start(GuguAgentHostService.this, owner);
                 }
                 if (stopping) return;
                 stdin = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8));
@@ -580,7 +576,7 @@ public class GuguAgentHostService extends Service {
         }
 
         void requireGrant(String group) {
-            var grants = GuguAgentService.permissions(GuguAgentHostService.this);
+            var grants = permissions(GuguAgentHostService.this);
             if (!isCurrent() || !owner.equals(grants.getString("owner", "")) || !grants.getBoolean(group, false)) throw new ToolNotGranted(group);
         }
 

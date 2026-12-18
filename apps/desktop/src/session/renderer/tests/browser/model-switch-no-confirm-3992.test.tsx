@@ -32,6 +32,7 @@ vi.mock('@renderer/lib/machine-clients', async importOriginal => ({
     hello: () => ({ appVersion: '0.0.1' }),
     api: { invoke: active.remote, eventOn: () => () => {}, eventSend: () => {} },
   }),
+  machineEventOn: () => () => {},
   reportMachineOutdated: active.outdated,
 }));
 vi.mock('@renderer/features/sessions/request-session-reload', () => ({ requestSessionReload: active.reload }));

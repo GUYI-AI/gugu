@@ -13,12 +13,13 @@ function child() {
   fake.fork.mockReturnValue(value)
   return value
 }
-it('returns only after the owned child has closed', async () => {
+it('returns the verified scan before the owned child closes', async () => {
   const process = child()
   const pending = runCursorProcess('/worker.js', { action: 'scan' }, new AbortController().signal)
   process.emit('message', { action: 'scan', result: { rows: [{ sourceId: 'one', title: 'Title' }], failed: 0 } })
+  const early = await Promise.race([pending, new Promise(resolve => setImmediate(() => resolve('still waiting')))])
   process.emit('close', 0, null)
-  expect(await pending).toEqual({ action: 'scan', result: { rows: [{ sourceId: 'one', title: 'Title' }], failed: 0 } })
+  expect(early).toEqual({ action: 'scan', result: { rows: [{ sourceId: 'one', title: 'Title' }], failed: 0 } })
   expect(fake.fork.mock.calls[0][2].env.ELECTRON_RUN_AS_NODE).toBe('1')
 })
 it('rejects native child crashes and spawn failures', async () => {

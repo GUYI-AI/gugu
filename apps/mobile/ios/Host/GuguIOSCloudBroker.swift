@@ -44,6 +44,10 @@ private final class GuguIOSBrokerRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 final class GuguIOSCloudBroker {
+    // Only the owner-bound presence projection consumes PostgREST errors.
+    // Other operations, including model access, keep their opaque HTTP failure.
+    struct RuntimeStateRejection: Error { let body: [String: Any] }
+    private static let runtimeStatePath = "rest/v1/rpc/set_agent_runtime_state"
     typealias Credentials = (GuguIOSHostBinding) throws -> GuguIOSOwnerCredentials
     typealias Send = (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> Void
     private let root: URL
@@ -116,6 +120,10 @@ final class GuguIOSCloudBroker {
                     }
                     guard error == nil else { throw Self.failure("cloud_transport_uncertain", "Cloud request did not return a known result") }
                     guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
+                        if path == Self.runtimeStatePath, response is HTTPURLResponse, let bytes,
+                           let body = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any], body["message"] is String {
+                            throw RuntimeStateRejection(body: body)
+                        }
                         throw Self.failure("cloud_http_error", "Cloud HTTP status \((response as? HTTPURLResponse)?.statusCode ?? 0)")
                     }
                     guard let bytes, !bytes.isEmpty else { completion(.success(NSNull())); return }
@@ -190,7 +198,7 @@ final class GuguIOSCloudBroker {
         case .inbox(let agent, let chat, let seq, let scan, let fence):
             return rpc("pull_agent_inbox_v2", ["p_agent_user_id": try id(agent), "p_chat_id": try chat.map(id) as Any? ?? NSNull(), "p_after_seq": seq as Any? ?? NSNull(), "p_limit": 80, "p_scan_after": scan as Any? ?? NSNull(), "p_scan_max_ingest_seq": fence as Any? ?? NSNull()])
         case .markRead(let agent, let chat, let message): return rpc("mark_read_on_deliver", ["p_user_id": try id(agent), "p_chat_id": try id(chat), "p_message_id": try id(message)])
-        case .runtimeState(let body): return rpc("set_agent_runtime_state", body)
+        case .runtimeState(let body): return Spec(path: Self.runtimeStatePath, body: body)
         case .modelSelection(let agent, let model): return rpc("report_agent_model_selection", ["p_agent_user_id": try id(agent), "p_applied": ["source": "platform", "modelId": model], "p_error": NSNull()])
         case .sendMessage(let body): return rpc("send_message_idempotent", body, schema: "chat")
         case .birthGroup(let target):

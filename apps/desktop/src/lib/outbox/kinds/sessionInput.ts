@@ -202,7 +202,7 @@ export function setSessionInputEnqueueCheck(check: typeof beforeEnqueue): () => 
  * `id`: the message's id when it already has one (a new session's first message: `creationMessageId`). `folderChatId`:
  * where its held files go, when they were held before that was known.
  */
-export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations' | 'baseline' | 'afterTurnId' | 'steerIfBusy'>
+export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations' | 'steerIfBusy'>
   & { queued: boolean; id?: string; folderChatId?: string }, onAccepted?: () => void): Promise<SessionInput> {
   const { id, folderChatId: given, ...send } = target
   return write(async () => {

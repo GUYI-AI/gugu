@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { SessionInputAdmissionError } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 import { retryInterruptedPhoneJob } from './phone-agent-retry.mjs'
+import { attentionEvents } from './phone-attention.mjs'
 import { CONTEXT_COMMAND } from '../../../packages/session-core/src/acp/commands.ts'
 import { turnAnnotationSchema } from '../../../packages/session-core/src/acp/models/turn-annotations.ts'
 
@@ -106,6 +107,10 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
     return options(agent)
   }
   return async (channel, args, requestId, source = { kind: 'device-rpc' }) => {
+    if (channel === 'sessions.attentionEvents') {
+      if (args[0] !== null && !Number.isInteger(args[0])) throw failure('invalid_args', 'attentionEvents takes a journal cursor or null')
+      return { value: attentionEvents(store, args[0]) }
+    }
     if (channel === 'sessions.markSessionSeen') {
       const agent = findSession(args[0])
       await verifyAgent(agent.agentUserId)

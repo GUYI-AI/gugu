@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { FileSelectionAction, SelectionMenuItem } from '@/session/shared/extensions/file-selection'
-import { drawSelectionMenu, placeSelectionMenu, selectionKey } from '@/session/shared/extensions/selection-menu-dom'
-import { registerKeyLayer } from '@renderer/lib/commands/keyboard-dispatcher'
+import { drawSelectionMenu, placeSelectionMenu } from '@/session/shared/extensions/selection-menu-dom'
+import { bindSelectionToolbar } from './selection-toolbar-focus'
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
 
 export type AgentSelection = { label: string; press: (words: string) => void }
@@ -52,9 +52,12 @@ export function FileSelectionMenu({ items, text, anchor, container, onCite, onSe
     placed.current = place
     const outside = (event: PointerEvent) => { if (!event.composedPath().includes(menu)) latest.current.onClose() }
     const keydown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') latest.current.onClose()
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
+      event.preventDefault()
+      event.stopPropagation()
+      latest.current.onClose()
     }
-    const removeKeys = registerKeyLayer(event => selectionKey(menu, event), doc)
+    const removeKeys = bindSelectionToolbar(menu)
     doc.addEventListener('scroll', place, true)
     view.addEventListener('resize', place)
     doc.addEventListener('pointerdown', outside, true)

@@ -63,19 +63,12 @@ export function resolveUpdaterPolicy(input: {
 /** 一个包跟哪条更新通道。none = 不自动更新(手递手的验收包)。 */
 export type UpdateChannel = 'stable' | 'beta' | 'none'
 
-/**
- * @@@5837 更新状态**不往回退**:包已经下好(或已打开待拖装)之后,再来一条「发现新版本」
- * 「已是最新」「检查失败」都不该把它抹掉 —— 抹掉就等于把用户唯一的安装入口拿走,而那个包
- * 明明还躺在本地等着装。只有真的又下好了别的东西才改写它。
- *
- * 这条规则以前长在渲染层(UpdateBanner 里那串 `prev === 'ready' ? prev : ...`),于是界面
- * 一重载,规则和状态一起没了 —— 而主进程明明还知道包在等人按。规则跟着状态一起归宿主
- * (桌面是主进程,安卓是 capacitorAppUpdate 那个模块 —— 它比任何一个界面组件活得久)。
- */
-export function updateStateAdvances(current: string, next: string): boolean {
+// Only the desktop host explicitly withdraws its staged installer. A normal
+// check (including Android's cached APK check) preserves download readiness.
+export function updateStateAdvances(current: string, next: string, withdrawStaged = false): boolean {
   if (current === 'installing') return next === 'installing' || next === 'downloaded' || next === 'error'
   const staged = current === 'downloaded' || current === 'downloaded-manual'
-  if (!staged) return true
+  if (!staged || withdrawStaged) return true
   // 又在下更新的一版,也改写它:electron-updater 开始下新包时就把 pending 里那一份清掉了
   // (DownloadedUpdateHelper.cleanCacheDirForPendingUpdate),旧的那份已经装不了,「可以装了」是假话。
   return next === 'downloaded' || next === 'downloaded-manual' || next === 'downloading' || next === 'installing'

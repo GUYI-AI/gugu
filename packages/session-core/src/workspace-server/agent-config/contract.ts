@@ -34,7 +34,6 @@ import {
   mcpServerSchema,
   modelCredentialCommandSchema,
   providerCommandSchema,
-  resizeLoginCommandSchema,
   sendLoginInputCommandSchema,
   startLoginCommandSchema,
   subscriptionUsageCommandSchema,
@@ -93,11 +92,6 @@ const commonAgentConfigContract = defineContract({
   }),
   sendLoginInput: fallible({
     input: sendLoginInputCommandSchema,
-    data: z.void(),
-    error: agentConfigAuthErrorSchema,
-  }),
-  resizeLogin: fallible({
-    input: resizeLoginCommandSchema,
     data: z.void(),
     error: agentConfigAuthErrorSchema,
   }),

@@ -52,7 +52,7 @@ answers.of = (name, value) => async () => {
 /** Requests since the last time, without the conversations' own. */
 const contactReads = () => { const { my_list: _list, sync_since: _log, ...rest } = counts(); return rest }
 /** What the account's two standing readers (ContactsProvider, DevicesProvider) read, each time they read. */
-const STANDING = { 'pending requests': 1, invitations: 1, devices: 1, 'cloud computer': 1 }
+const STANDING = { 'pending requests': 1, 'decided requests': 1, invitations: 1, devices: 1, 'cloud computer': 1 }
 const MANAGED = { ...STANDING, 'join requests': 1 }
 
 let account: Awaited<ReturnType<typeof startAccount>>
@@ -120,7 +120,7 @@ it('a return: the log says what changed meanwhile, so a request said then reads 
   backend.logged.push({ event: 'friend_requests_changed', payload: {} }); backend.log += 1
   goOnline()
   await settled(60_000)
-  expect(contactReads()).toEqual({ 'pending requests': 1, invitations: 1 }) // the inbox of new requests: both its lists
+  expect(contactReads()).toEqual({ 'pending requests': 1, 'decided requests': 1, invitations: 1 }) // the inbox of new requests: all its lists
 })
 
 it('a list of contacts: said to be loading until it is read, held for the run, and on a return with nothing said read by nobody', async () => {

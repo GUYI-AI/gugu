@@ -4,11 +4,12 @@ import { ConnectionError } from '@gugu/core/cloud/connections'
 import { rendererChatChannelsClient } from '@/lib/messages/chatChannels'
 import { connectionBridge, connectionRoute } from '@/lib/connectionBridge'
 import { refreshTag, refreshTagOn, replica, useReplica, type Reading } from '@/lib/replica'
-import { isTooOld, libraryHostOf, type LibraryIntegrationsRpc } from '@/session/renderer/features/library/library-host'
+import { libraryHostOf } from '@/session/renderer/features/library/library-host'
 import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { connectionNeedsConfirmation } from './connection-application-status'
 import { connectionReadDelay } from '@/lib/connection-read-policy'
 import { CONNECTIONS_CHANGED } from './owner-connection-metadata'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 
 /**
  * @@@connection-replicas — the connections library's data (@@@client-state-model). Signal tier: `CONNECTIONS_CHANGED` and
@@ -38,7 +39,8 @@ export const chatChannels = replica({
   tags: [CONNECTIONS],
   scope: 'account',
   read: async (_owner: string): Promise<ChatChannelsValue> => {
-    const client = rendererChatChannelsClient()
+    // Waits for the installation's answer: a read before it must not settle on "absent".
+    const client = await capabilityOffered('cloud_computer') ? rendererChatChannelsClient() : null
     if (!client) return { absent: true }
     try {
       return await client.list()
@@ -98,11 +100,6 @@ export function useOwnerConnectionsReading(store: ConnectionMetadataStore | unde
   return useReplica(ownerConnections, store?.authorityEpoch ? [store.authorityEpoch, store.deviceId ?? null] : null)
 }
 
-type IntegrationAccounts =
-  | { supported: true; accounts: Awaited<ReturnType<LibraryIntegrationsRpc['accounts']>> }
-  /** The host is older than accounts per provider (#7240): the detail draws one account. */
-  | { supported: false }
-
 export const integrationsCatalog = replica({
   name: 'integrationsCatalog',
   tags: [CONNECTIONS],
@@ -131,14 +128,7 @@ export const integrationAccounts = replica({
   name: 'integrationAccounts',
   tags: [CONNECTIONS, CONNECTIONS_ON_HOST],
   scope: 'device',
-  read: async (_owner: string, hostKey: string, integrationId: string): Promise<IntegrationAccounts> => {
-    try {
-      return { supported: true, accounts: await libraryHostOf(hostKey).integrations.accounts(integrationId) }
-    } catch (error) {
-      if (isTooOld(error)) return { supported: false }
-      throw error
-    }
-  },
+  read: (_owner: string, hostKey: string, integrationId: string) => libraryHostOf(hostKey).integrations.accounts(integrationId),
   fresh: 30_000,
 })
 

@@ -101,7 +101,7 @@ describe('bundled owner connection catalog', () => {
     const expected = buildIntegrationListPayload(locale).map(item => ({ ...item,
       ...integrationListCopy(item.id, item.name, item.description, locale),
     }));
-    const actual = builtinConnectionCatalog(locale).map(({ catalogVersion, ...item }) => {
+    const actual = builtinConnectionCatalog(locale, true).map(({ catalogVersion, ...item }) => {
       expect(catalogVersion).toMatch(/^[0-9a-f]{64}$/);
       return item;
     });

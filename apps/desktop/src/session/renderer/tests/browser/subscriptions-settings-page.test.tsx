@@ -176,7 +176,6 @@ vi.mock('@renderer/lib/acp/auth-login-binding', async (importOriginal) => ({
           } });
           return () => control.authListeners.delete(input.connectionId);
         } },
-        resize: () => {},
         markUrlHandled: () => {},
         dispose: () => control.authListeners.delete(input.connectionId),
         sendInput: (text: string) => control.inputs.push(text),

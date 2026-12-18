@@ -129,6 +129,14 @@ export const modeButton = style({
   },
 });
 
+/** 没有 ▾ 的那颗(菜单只有一项时钮就是那一项):字左右对称;6px 的右边只在后面跟着 ▾ 时成立。窄版不变。 */
+export const actionButton = style({
+  padding: '0 10px',
+  '@container': {
+    '(max-width: 260px)': { padding: '0 6px' },
+  },
+});
+
 /** 「侧边栏」那两个字:卡窄于 260px 时收起,只留 ▾(读屏仍有按钮自己的 aria-label)。 */
 export const modeLabel = style({
   '@container': {

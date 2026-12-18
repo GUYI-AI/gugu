@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -13,6 +14,18 @@ import {
   type Frame,
 } from './attach-protocol';
 import { serveAttachConnection, startPtyAttachServer, type AttachDeps } from './attach-server';
+
+/** A Unix socket a process listened on and never removed: the process is killed, the file stays, nobody answers. */
+async function leaveDeadSocket(socketPath: string): Promise<void> {
+  const child = spawn(process.execPath, ['-e',
+    `require('node:net').createServer().listen(${JSON.stringify(socketPath)}, () => process.stdout.write('up'))`,
+  ], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise((resolve) => child.stdout.once('data', resolve));
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  child.kill('SIGKILL');
+  await exited;
+  expect(fs.lstatSync(socketPath).isSocket()).toBe(true);
+}
 
 function fakeDeps() {
   const deps: AttachDeps = { warn: vi.fn() };
@@ -130,6 +143,23 @@ describe('设备连接(L 帧,远程 SSH 的机器上桌面与它之间的一切)
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 
+  it('the window of this computer says so in its hello; any other link (and a stray flag value) does not', async () => {
+    const hellos: unknown[] = [];
+    for (const greeting of [{ v: 1, window: true }, { v: 1 }, { v: 1, window: 'yes' }]) {
+      const fake = fakeDeps();
+      fake.deps.link = (_send, _sendData, hello) => {
+        hellos.push(hello);
+        return { handle: () => undefined, dispose: () => undefined };
+      };
+      const { client, server } = pipePair();
+      serveAttachConnection(server, fake.deps, 10);
+      client.write(encodeJsonFrame(FRAME.link, greeting));
+      await flush();
+      server.destroy();
+    }
+    expect(hellos).toEqual([{ v: 1, window: true }, { v: 1 }, { v: 1 }]);
+  });
+
   it('老进程(不接设备连接)回 bad_request:桌面据此说「版本太旧」', async () => {
     const fake = fakeDeps();
     const { client, server } = pipePair();
@@ -154,9 +184,9 @@ describe('startPtyAttachServer(真的 unix 套接字)', () => {
     const dataDir = path.join(dir, 'data');
     const fake = fakeDeps();
     fake.deps.call = async (type, payload) => ({ type, payload });
-    // 上一个进程留下的死套接字文件
+    // 上一个进程留下的死套接字文件:一个真的 Unix 套接字,进程被杀、没来得及删(普通文件不是残留的套接字)。
     fs.mkdirSync(path.join(dataDir, 'run'), { recursive: true });
-    fs.writeFileSync(path.join(dataDir, 'run', 'pty-attach.sock'), '');
+    await leaveDeadSocket(path.join(dataDir, 'run', 'pty-attach.sock'));
     const server = await startPtyAttachServer(dataDir, fake.deps);
     let socket: net.Socket | undefined;
     try {
@@ -170,10 +200,43 @@ describe('startPtyAttachServer(真的 unix 套接字)', () => {
       expect(frames[0]!.type).toBe(FRAME.reply);
       expect(JSON.parse(frames[0]!.payload.toString())).toEqual({ type: 'machine.openExternal', payload: { url: 'https://x' } });
     } finally {
-      // 断言失败时也先断开客户端:server.close() 要等连接都断了才返回,否则红变成挂。
+      // 断言失败时也先断开客户端:关 server 要等连接都断了才返回,否则红变成挂。
       socket?.destroy();
-      await server.close();
+      await new Promise<void>((resolve) => server.server.close(() => resolve()));
     }
     expect(fs.existsSync(server.socketPath)).toBe(false);
   });
+
+  it('does not start beside a process that is serving on the socket', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attach-'));
+    const dataDir = path.join(dir, 'data');
+    const first = await startPtyAttachServer(dataDir, fakeDeps().deps);
+    try {
+      await expect(startPtyAttachServer(dataDir, fakeDeps().deps)).rejects.toThrow('another process is serving');
+      expect(fs.existsSync(first.socketPath)).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => first.server.close(() => resolve()));
+    }
+  });
+
+  // The bug a Mac run found: an ordinary exit (SIGTERM → process.exit) never closed the server, and the socket file stayed.
+  it('removes its socket file when the process exits', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attach-'));
+    const dataDir = path.join(dir, 'data');
+    const script = path.join(dir, 'serve.mts');
+    fs.writeFileSync(script, [
+      `import { startPtyAttachServer } from ${JSON.stringify(path.join(import.meta.dirname, 'attach-server.ts'))};`,
+      `const server = await startPtyAttachServer(${JSON.stringify(dataDir)}, { warn: () => undefined });`,
+      `process.stdout.write(server.socketPath + '\\n');`,
+      `process.stdin.once('data', () => process.exit(0));`,
+    ].join('\n'));
+    const tsx = path.join(import.meta.dirname, '../../../../../../../../node_modules/.bin/tsx');
+    const child = spawn(tsx, [script], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const socketPath = await new Promise<string>((resolve) => child.stdout.once('data', (chunk) => resolve(String(chunk).trim())));
+    expect(fs.existsSync(socketPath)).toBe(true);
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    child.stdin.write('x');
+    expect(await exited).toBe(0);
+    expect(fs.existsSync(socketPath)).toBe(false);
+  }, 30_000);
 });

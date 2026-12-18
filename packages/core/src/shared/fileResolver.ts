@@ -20,9 +20,10 @@ export function fileRefKey(ref: FileRef): string {
 /**
  * `pending`: the message declared this file and its bytes are still on their way from the sender (`failed`: they did not
  * come, or were not the declared file). Its state is the file's alone; the message was delivered with its index.
- * `expired`: its cloud copy is gone; an image's preview outlives it.
+ * `expired`: its cloud copy is gone; an image's preview outlives it. `denied`: the file stands, in a chat the reader is in,
+ * but its message did not reach this reader (a whisper to others); `gone` is a file that is not there for the reader.
  */
-export type FileMetadata = { status: 'ready'; revision: FileRevision } | { status: 'gone' | 'missing' | 'failed'; sha256: string | null }
+export type FileMetadata = { status: 'ready'; revision: FileRevision } | { status: 'gone' | 'denied' | 'missing' | 'failed'; sha256: string | null }
   | { status: 'expired'; sha256: string | null; preview?: FilePreview }
   | { status: 'pending'; sha256: null; width?: number; height?: number }
 
@@ -161,6 +162,7 @@ export function parseFileMetadata(value: unknown, ref?: FileRef): FileMetadata {
     return { status: 'missing', sha256: row.sha256 ?? null }
   }
   if (row.status === 'gone') return { status: row.status, sha256: row.sha256 ?? null }
+  if (row.status === 'denied') return { status: row.status, sha256: null }
   if (row.status === 'expired') return { status: row.status, sha256: row.sha256 ?? null, ...(row.preview ? { preview: row.preview } : {}) }
   if (row.status === 'ready') return { status: row.status, revision: readyRevision(row, ref) }
   throw new Error('Invalid file metadata')
@@ -183,6 +185,7 @@ const sameRevision = (a: FileRevision, b: FileRevision) => a.item_id === b.item_
 function unreadableNow(now: Exclude<FileMetadata, { status: 'ready' }>): Error {
   if (now.status === 'missing') return new MissingFileObjectError()
   if (now.status === 'gone' || now.status === 'expired') return new FileReadRevokedError(now.status)
+  if (now.status === 'denied') return new FileReadRevokedError('access')
   return new Error('File is no longer available')
 }
 

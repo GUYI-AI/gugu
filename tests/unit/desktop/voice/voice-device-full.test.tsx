@@ -23,9 +23,6 @@ vi.mock('@/platform', async original => {
 vi.mock('@/lib/notices', () => ({ notify: fakes.notify, dismissNotice: vi.fn() }))
 vi.mock('@/lib/devicePreferences', () => ({ readDevicePreferences: () => ({ voiceInputLanguage: 'auto' }) }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: async () => ({ stop: async () => {} }) }))
-vi.mock('@/lib/voice/voice-journal', () => ({ openVoiceJournal: async () => ({
-  save: async () => {}, remove: async () => {}, clear: async () => {},
-}) }))
 
 const USER = 'fixture-first-account'
 const otherUser = 'fixture-second-account'

@@ -265,8 +265,8 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
     }
     if (figure) open = null;
   }
-  // Definitions paint nothing where they stand; their text belongs with the last run (the footnote list).
-  const unclaimed = tree.children.filter((child) => !claimed.has(child) && !artifactBlock(child));
+  // Footnotes contribute text to the final run. A link definition contributes neither text nor a paragraph break.
+  const unclaimed = tree.children.filter((child) => child.type !== 'definition' && !claimed.has(child) && !artifactBlock(child));
   groups.findLast((group) => !group.figure)?.md.push(...unclaimed);
 
   return blocks.map((entry) => {
