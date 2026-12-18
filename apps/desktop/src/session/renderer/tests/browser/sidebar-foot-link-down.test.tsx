@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { i18n } from '@/i18n';
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices';
 import { MeHost } from '@/components/me/MeMenu';
 import { link } from '@/lib/connection/link';
 import { writeInterface } from '@/lib/session/viewStateTable';
@@ -68,4 +69,15 @@ it.each([
   const dot = trigger.querySelector<HTMLElement>('.relative > [aria-hidden="true"]')!.getBoundingClientRect();
   expect(dot.width).toBe(12);
   expect(trigger.getBoundingClientRect().height).toBe(height);
+});
+
+it('the account menu shows credits only where the installation offers billing', async () => {
+  await i18n.changeLanguage('en-US');
+  resetInstallationCapabilitiesForTest({ release: 'community', capabilities: new Set() });
+  await renderWithAppProviders(harness, <MeHost onTabChange={() => {}} pendingContactsCount={0} />, { auth: { id: 'me', nickname: 'community' } });
+  await act(async () => { harness.container.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!.click(); });
+  await expect.element(page.getByTestId('me-menu')).toBeVisible();
+  expect(document.querySelector('[data-testid="sidebar-usage"]')).toBeNull();
+  await act(async () => { resetInstallationCapabilitiesForTest({ release: 'official', capabilities: new Set(['billing']) }); });
+  await expect.element(page.getByTestId('sidebar-usage')).toBeVisible();
 });
