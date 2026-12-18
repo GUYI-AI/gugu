@@ -25,6 +25,7 @@ import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { ThemeProvider } from '@/store/theme'
 import { DevicesContext, useDevicesStore } from '@/store/devicesContext'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
+import { viewStateCache } from '@renderer/lib/stores/view-state-cache'
 import { chat, contact, createReactHarness, device, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
 import type { ConversationSnapshot } from '@/store/chatWindowCache'
@@ -108,6 +109,9 @@ const originalTheme = readThemePreference()
 let harness: ReturnType<typeof createReactHarness>
 afterEach(() => {
   harness?.cleanup()
+  // The workspace remembers each chat's details page; every test starts from the default layout.
+  viewStateCache.forget('workspace:')
+  viewStateCache.forgetMemory('workspace:')
   settings.settings = null
   settings.write.mockReset()
   topicOriginFixture.enabled = false
