@@ -1009,7 +1009,10 @@ export function createServerSessionBrowser(options: {
     preparePage?(id: string, page: PageTarget, signal: AbortSignal): Promise<void>;
     onBrowserEvent?: (event: CdpMessage) => void;
     onBrowserClosed?: (error: Error) => void;
-    /** Chrome went away without being asked to (it crashed or was killed): the ids of the pages that went with it. */
+    /**
+     * Pages went away without being asked to: Chrome itself crashed or was killed (all its pages), or one page's renderer
+     * crashed (that page). The ids of those pages.
+     */
     onBrowserCrashed?: (pageIds: string[]) => void;
   };
   /** Stands in for starting Chrome, for tests that play the browser themselves. */
@@ -1099,6 +1102,20 @@ export function createServerSessionBrowser(options: {
       }
       desktop?.onBrowserClosed?.(error);
       if (crashed) desktop?.onBrowserCrashed?.(gone);
+    });
+    // @@@renderer-crash - one tab's renderer died (out of memory, killed by the system) while Chrome lives on: Chrome
+    // keeps the target, frozen on its last frame. It is closed and forgotten here, and reported like a Chrome that went
+    // away, so the tab says so and its next open starts a fresh page at its address.
+    if (standalone) connection.on('event', (message: CdpMessage) => {
+      if (message.method !== 'Target.targetCrashed' || message.sessionId) return;
+      for (const [id, page] of pages) {
+        const target = page.source.published;
+        if (page.source.connection !== connection || !target || target.targetId !== message.params?.targetId) continue;
+        // Forgotten first: an open that comes before the close finishes makes a new page (closing this one before it).
+        pages.delete(id);
+        void closeStandalonePage(id).catch(error => options.log.warn('Could not close a crashed page', { error: String(error) }));
+        desktop?.onBrowserCrashed?.([id]);
+      }
     });
     try {
       await connection.send('Target.setDiscoverTargets', { discover: true });

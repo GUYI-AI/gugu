@@ -106,3 +106,44 @@ it.skipIf(!executable || process.platform === 'win32')('reports Chrome going awa
     await rm(directory, { recursive: true, force: true });
   }
 }, 60_000);
+
+it.skipIf(!executable)('reports one tab whose page crashed while Chrome lives on, and the tab opens again at its page', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'gugu-page-crash-'));
+  const server = createServer((_req, res) => { res.end('<title>here</title>'); });
+  const crashed = vi.fn();
+  const pool = new StandaloneBrowserPool({
+    profilesRoot: directory,
+    installation: async () => ({ executable: executable!, version: execFileSync(executable!, ['--version'], { encoding: 'utf8' }).trim() }),
+    create: ({ profile, version, executable }) => createServerSessionBrowser({
+      binary: () => null, profile, log: { info: vi.fn(), warn: vi.fn() },
+      standalone: { executable: { path: executable, version }, onBrowserCrashed: crashed },
+    }),
+  });
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Missing local test port');
+    const url = 'http://127.0.0.1:' + address.port + '/';
+    const partition = 'persist:gugu-browser-profile';
+    const open = (browserId: string) => pool.pageFor({ browserId, partition, url, signal: AbortSignal.timeout(15_000) });
+    const first = await open('tab');
+    const other = await open('other');
+    await vi.waitFor(() => expect(first.getTitle()).toBe('here'), { timeout: 5000 });
+    // Only this tab's renderer dies.
+    void first.hostCommand!('Page.crash', {}).catch(() => {});
+    await vi.waitFor(() => expect(crashed).toHaveBeenCalledWith(['tab']), { timeout: 10_000 });
+    expect(crashed).toHaveBeenCalledOnce();
+    expect(other.isDestroyed()).toBe(false);
+
+    const again = await open('tab');
+    expect(again).not.toBe(first);
+    await vi.waitFor(() => expect(again.getTitle()).toBe('here'), { timeout: 5000 });
+    await pool.closeTab('tab');
+    await pool.closeTab('other');
+    expect(pool.livePartitions).toEqual([]);
+  } finally {
+    server.close();
+    await pool.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 60_000);
