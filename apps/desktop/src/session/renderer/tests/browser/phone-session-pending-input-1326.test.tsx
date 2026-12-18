@@ -149,8 +149,8 @@ it('draws an unknown receipt once, where its older page puts it, when that page 
   hostLife.view = { sessionId: 'phone-task', version: 1, kind: 'ready', stage: null, hold: null, failure: null, lastExit: null, nativeSession: null,
     pending: { count: 1, items: [{ seq: 1, messageId: 'older-incoming', kind: 'session-direct', text, preview: text, state: 'unknown', failure: null }] } };
   const latest = { id: 'latest', seq: 2, initiator: 'user' as const, items: [{ kind: 'message' as const, id: 'latest-user', seq: 0, role: 'user' as const, text: 'Latest human input' }], outcome: { kind: 'done' as const } };
-  const timeline = { ...loaded(), hasOlder: true, turns: [latest] };
-  const view = (shown: typeof timeline) => <SessionConversation deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord sessionRuntime="acp"
+  const timeline: ReturnType<typeof loaded> = { ...loaded(), hasOlder: true, turns: [latest] };
+  const view = (shown: ReturnType<typeof loaded>) => <SessionConversation deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord sessionRuntime="acp"
     respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()} stopping={false}
     onLoadOlder={vi.fn()} timeline={shown} />;
   harness = createReactHarness();
