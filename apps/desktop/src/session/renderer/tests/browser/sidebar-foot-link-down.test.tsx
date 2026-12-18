@@ -74,7 +74,16 @@ it.each([
 it('the account menu shows credits only where the installation offers billing', async () => {
   await i18n.changeLanguage('en-US');
   resetInstallationCapabilitiesForTest({ release: 'community', capabilities: new Set() });
-  await renderWithAppProviders(harness, <MeHost onTabChange={() => {}} pendingContactsCount={0} />, { auth: { id: 'me', nickname: 'community' } });
+  // The trigger is drawn into the sidebar foot, as in the app.
+  await renderWithAppProviders(harness,
+    <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
+      <SessionLocalizationProvider><WorkspaceLayoutContextProvider>
+        <WorkspaceLayout leftSidebar={<div data-region="left-sidebar" className="relative flex h-full flex-col justify-end"><SidebarOneListFoot /></div>}
+          mainContent={<WorkspaceContentLayout titlebarSlot={null} mainPanel={null} />} />
+      </WorkspaceLayoutContextProvider></SessionLocalizationProvider>
+      <MeHost onTabChange={() => {}} pendingContactsCount={0} />
+    </div>, { auth: { id: 'me', nickname: 'community' } });
+  await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="me-menu-trigger"]')).not.toBeNull());
   await act(async () => { harness.container.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!.click(); });
   await expect.element(page.getByTestId('me-menu')).toBeVisible();
   expect(document.querySelector('[data-testid="sidebar-usage"]')).toBeNull();
