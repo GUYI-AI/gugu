@@ -40,7 +40,7 @@ async function mount(members: MemberProfileCardModel[] = agents) {
 }
 afterEach(() => { harness?.cleanup(); harness = null; picked.mockClear(); opened.mockClear(); document.documentElement.removeAttribute('data-phone-shell') })
 
-const menu = () => document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
+const menu = () => document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"] .gg-phone-room-menu-list')!
 const search = () => menu().querySelector<HTMLInputElement>('.gg-menu-search input')
 
 it('keeps topic search first and in place while the rows scroll, preserving duplicate-name selection IDs', async () => {

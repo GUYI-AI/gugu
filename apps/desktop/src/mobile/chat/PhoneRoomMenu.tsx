@@ -1,17 +1,28 @@
-import { useMemo, useRef, type MouseEvent, type ReactElement, type ReactNode } from 'react'
+import { useContext, useMemo, useRef, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/Avatar'
-import { DropdownMenu, MenuItem, MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu'
+import { IconButton } from '@/components/ui/IconButton'
+import { DropdownMenu, MenuItem, MenuSearch, useMenuSearch } from '@/components/ui/Menu'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { agentDisplayStatusText } from '@/lib/agentStatusText'
+import { X } from '@/lib/icons'
 import { useLongPress } from '@/hooks/useLongPress'
+import { PhoneViewportContext } from '../usePhoneViewport'
+import './room-composer-catalog'
 import './phone-room-composer.css'
 
+/** How far a finger drags the drawer's head down before it lets go of the drawer. */
+const SWIPE_CLOSE = 64
+
 /**
- * The menu a composer-row button opens on the phone (Topics, Agents): the shared menu, growing from its button, which
- * is its Trigger. No shade, title or close button: a press outside, Escape or Android back closes it.
+ * The menu a composer-row button opens on the phone (Topics, Agents): the shared menu, drawn as the composer's bottom
+ * drawer (PhoneComposerSheet's: 12px from the sides, 8px over the bottom of the page, under a soft shade). Its bottom is
+ * the bottom of what the page shows, so with the keyboard up it stands on the keyboard (@@@phone-keyboard-inset). Its
+ * height is its own, not its rows': a search that leaves fewer rows, or none, keeps the drawer where it is. Its title
+ * row holds Close and is where a finger swipes it down; a press outside, Escape or Android back close it as well.
+ * Opening it does not raise the keyboard: its search field takes the focus only when tapped (MenuSearch).
  */
-export function PhoneRoomMenu({ belowDraft, open, onOpenChange, control, label, children }: {
-  belowDraft?: boolean
+export function PhoneRoomMenu({ open, onOpenChange, control, label, children }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** The `PhoneComposerControl` that opens it. */
@@ -19,28 +30,55 @@ export function PhoneRoomMenu({ belowDraft, open, onOpenChange, control, label, 
   label: string
   children: ReactNode
 }) {
-  const button = useRef<HTMLButtonElement>(null)
-  // @@@phone-room-menu-anchor - while the keyboard is up (the menu's own search) the button row is hidden, so the button
-  // has no box. The menu then stands where the row was: on the top edge of what the row sits in, at the button's last x.
-  const last = useRef({ left: 0, width: 0 })
+  const { t } = useTranslation('mobileRoomControls')
+  const shell = useContext(PhoneViewportContext)
+  const shellHeight = shell?.viewportHeight ?? null, shellTop = shell?.viewportOffsetTop ?? 0
+  // @@@phone-room-drawer - the page's bottom edge, the keyboard's top while it is up: the App's keyboard does not
+  // shrink the WebView, so the shell's reading of it is used, as the composer sheet does.
   const anchor = useMemo(() => ({
-    get contextElement() { return button.current?.closest('[data-phone-composer-controls]')?.parentElement ?? undefined },
     getBoundingClientRect() {
-      const box = button.current?.getBoundingClientRect()
-      if (box?.width) {
-        last.current = { left: box.left, width: box.width }
-        const draft = belowDraft && button.current?.closest('[data-slot="composer"]')?.querySelector('[data-slot="composer-bar"]')
-        return draft ? new DOMRect(box.left, draft.getBoundingClientRect().top, box.width, 0) : box
-      }
-      const top = this.contextElement?.getBoundingClientRect().top ?? 0
-      return new DOMRect(last.current.left, top, last.current.width, 0)
+      const viewport = window.visualViewport
+      const left = viewport?.offsetLeft ?? 0, width = viewport?.width ?? innerWidth
+      const bottom = shellHeight === null ? (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight) : shellTop + shellHeight
+      return new DOMRect(left + 12, bottom - 8, Math.max(0, width - 24), 0)
     },
-  }), [belowDraft])
+  }), [shellHeight, shellTop])
+  const popup = useRef<HTMLDivElement>(null)
+  // The drawer follows a finger that went down on its head until it lifts, wherever it moves; far enough down, it closes
+  // from where the finger left it, else it settles back.
+  const swipe = (event: PointerEvent<HTMLDivElement>) => {
+    const target = popup.current
+    if (!target || (event.target as Element).closest('button')) return
+    const id = event.pointerId, from = event.clientY
+    let dy = 0
+    target.setAttribute('data-dragging', '')
+    const move = (next: globalThis.PointerEvent) => {
+      if (next.pointerId !== id) return
+      dy = Math.max(0, next.clientY - from)
+      target.style.translate = `0 ${dy}px`
+    }
+    const end = (next: globalThis.PointerEvent) => {
+      if (next.pointerId !== id) return
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      target.removeAttribute('data-dragging')
+      if (next.type === 'pointerup' && dy >= SWIPE_CLOSE) onOpenChange(false)
+      else target.style.removeProperty('translate')
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+  }
   return <DropdownMenu.Root open={open} onOpenChange={onOpenChange} modal={false}>
-    <DropdownMenu.Trigger ref={button} render={control} />
-    <DropdownMenu.Content side="top" sideOffset={belowDraft ? 8 : undefined} anchor={anchor} aria-label={label} data-testid="phone-room-controls-sheet"
-      className={`${searchableMenuClassName} gg-phone-room-menu`}>
-      {children}
+    <DropdownMenu.Trigger render={control} />
+    <DropdownMenu.Content ref={popup} side="top" align="start" sideOffset={0} anchor={anchor} aria-label={label} data-testid="phone-room-controls-sheet"
+      backdropClassName="gg-phone-room-shade" className="gg-phone-room-menu">
+      <div className="gg-phone-room-menu-head" data-testid="phone-room-controls-sheet-head" onPointerDown={swipe}>
+        <span className="gg-phone-room-menu-title">{label}</span>
+        <IconButton size="lg" tabIndex={-1} aria-label={t('close')} className="gg-phone-composer-sheet-close" data-testid="phone-room-controls-sheet-close" onClick={() => onOpenChange(false)}><X /></IconButton>
+      </div>
+      <div className="gg-phone-room-menu-list">{children}</div>
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 }

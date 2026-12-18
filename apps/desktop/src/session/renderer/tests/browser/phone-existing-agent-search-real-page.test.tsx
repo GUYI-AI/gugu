@@ -115,8 +115,8 @@ it('searches the real existing task sidebar and routes duplicate display names b
     && !!harness?.container.querySelector('[data-testid="phone-session-sidebar-controls"][data-anchor-chat="I-existing-room"]'))
   await openActualAgentPicker()
   const panel = () => document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
-  // The shared menu scrolls itself, its search field kept at the top.
-  const list = panel
+  // The drawer's list scrolls under its title, its search field kept at the top.
+  const list = () => panel().querySelector<HTMLElement>('.gg-phone-room-menu-list')!
   const search = () => panel().querySelector<HTMLElement>('.gg-menu-search')!
   const field = () => search().querySelector<HTMLInputElement>('input')!
   await until('real catalog rows in the actual sidebar', () => panel()?.querySelectorAll('[data-testid="phone-sidebar-agent"]').length === 35)

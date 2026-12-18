@@ -1266,7 +1266,8 @@ it.each(phones)('$surface: keeps session controls below a full-width card and ab
     const menu = page.getByTestId('phone-room-controls-sheet').element()
     await waitForEntranceSettled(menu)
     expect(topics.getAttribute('aria-expanded')).toBe('true')
-    expect(menu.getBoundingClientRect().bottom).toBeCloseTo(u.get('[data-slot="composer-bar"]').getBoundingClientRect().top - 8, 0)
+    // The room's bottom drawer stands 8px over the page's bottom, the keyboard's top.
+    expect(menu.getBoundingClientRect().bottom).toBeCloseTo(u.get('[data-phone-shell]').getBoundingClientRect().bottom - 8, 0)
   } finally {
     await act(async () => { keyboard(false); u.editor.blur() })
   }
