@@ -45,10 +45,6 @@ const EMPTY: AppSurfaceState = {
   dirtyReports: 0,
 };
 
-/**
- * Separated by a character neither id can contain, so two different id pairs
- * can never concatenate into the same key. A slot in no task (`sessionId` null) keys as ''.
- */
 /** 常驻页说过的话(标题 / 角标 / 错误):它跟着页走,不跟着格(页见 extension-view-store 的 `residentPages`)。 */
 export type AppSharedPresentation = Pick<AppSurfaceState, 'title' | 'badge' | 'error'>;
 

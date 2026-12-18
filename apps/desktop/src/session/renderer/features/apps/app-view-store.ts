@@ -65,6 +65,10 @@ export function residentPageKey(kind: string, place: string): string {
 let nextToken = 1;
 let nextUse = 1;
 
+/**
+ * Separated by a character neither id can contain, so two different id pairs
+ * can never concatenate into the same key. A slot in no task (`sessionId` null) keys as ''.
+ */
 export function slotKey(sessionId: string | null | undefined, tabId: string): string {
   return `${sessionId ?? ''}\u0000${tabId}`;
 }

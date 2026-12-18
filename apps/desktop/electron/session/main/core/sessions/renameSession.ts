@@ -1,4 +1,4 @@
-import { collapseSessionTitle as collapse } from '../../../../../src/session/shared/core/sessions/collapse-session-title';
+import { collapseSessionTitle as collapse } from '@shared/core/sessions/collapse-session-title';
 import { eq } from 'drizzle-orm';
 import { isAgentDefaultName } from '@gugu/core/shared/agentDefaultName';
 import { db } from '@main/db/client';
