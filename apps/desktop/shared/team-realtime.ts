@@ -1,15 +1,17 @@
 import type { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { TEAM_RPC_SCHEMA } from './team-rpc'
 import { teamAccountTokenHint } from './team-account-claims'
 
 type Client = ReturnType<typeof createGuguSupabaseClient>
 type Broadcast = { type: 'broadcast'; event: string; payload: unknown }
 const patched = Symbol('team-publish')
-const refused = () => new Error('Team realtime publication was refused')
+const refused = (code = 'refused') => Object.assign(new Error('Team realtime publication was refused'), { code })
 
 /** The protected team RPC returns SQL void (HTTP success with null), not a WebSocket acknowledgement. */
 async function publishTeam(fetcher: typeof fetch, accessToken: string, args: { p_topic: string; p_payload: unknown; p_event: string }): Promise<'ok'> {
+  if (!await capabilityOffered('team_org')) throw refused('team_unavailable')
   const response = await fetcher(`${getSupabaseUrl().replace(/\/$/, '')}/rest/v1/rpc/team_publish_realtime`, {
     method: 'POST', headers: { apikey: getSupabaseAnonKey(), Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', 'Content-Profile': TEAM_RPC_SCHEMA },
     body: JSON.stringify(args), signal: AbortSignal.timeout(15_000),

@@ -12,6 +12,7 @@ import { i18n } from '@/i18n';
 import { setLocalePreference } from '@/i18n';
 import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { messageForUser } from '@/lib/userFacingError';
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices';
 import '@/i18n/registerSettingsCatalog';
 import '@/components/settings/settings.css';
 import '@/styles/tokens.css';
@@ -156,4 +157,14 @@ it('returns focus to the model manager button after a keyboard dismissal', async
   await act(async () => { await userEvent.keyboard('{Escape}'); });
   await expect.element(dialog).not.toBeInTheDocument();
   await expect.element(manage).toHaveFocus();
+});
+
+it('a community installation without platform models shows no models provided by Gugu', async () => {
+  state.os = 'desktop';
+  resetInstallationCapabilitiesForTest({ release: 'community', capabilities: new Set() });
+  await renderWithAppProviders(harness, <ModelSection />, { auth: { id: 'community-models', nickname: '测试账号', avatarUrl: '' }, contacts: {} });
+  await expect.element(page.getByTestId('settings-model-pane')).toBeInTheDocument();
+  expect(document.querySelector('[data-testid="settings-model-provided-manage"]')).toBeNull();
+  await act(async () => { resetInstallationCapabilitiesForTest({ release: 'official', capabilities: new Set(['platform_models']) }); });
+  await expect.element(page.getByTestId('settings-model-provided-manage')).toBeVisible();
 });

@@ -7,6 +7,7 @@ import { i18n } from '@/i18n'
 import '@/i18n/registerMainCatalog'
 import { AuthContext } from '@/store/auth'
 import '@/styles/tokens.css'
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 
 const hostState = vi.hoisted(() => ({ kind: 'capacitor' as 'capacitor' | 'electron' }))
 vi.mock('@/platform', async (importOriginal) => {
@@ -27,6 +28,8 @@ vi.mock('@/lib/googleLogin', () => ({ googleLogin: { available: false, subscribe
 const { LoginPage } = await import('@/pages/LoginPage')
 let root: Root, host: HTMLDivElement
 beforeEach(async () => {
+  // The team sign-in entry exists only where the installation offers team organization.
+  resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(['team_org']) })
   await i18n.changeLanguage('en-US')
   expect(i18n.t('auth.continue', { ns: 'main' })).not.toBe('auth.continue')
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)

@@ -37,7 +37,7 @@ export function teamErrorCopy(error: unknown, t: TFunction<'team'>): string {
     region_mismatch: 'regionMismatch', forbidden: 'forbidden', not_authorized: 'forbidden', invalid_code: 'invalidCode',
     verification_expired: 'expiredVerification', verification_required: 'expiredVerification', rate_limited: 'rateLimited',
     version_conflict: 'conflict', idempotency_conflict: 'duplicate', not_found: 'notFound', invalid_response: 'invalidResponse',
-    dependency_unavailable: 'unavailable', billing_unavailable: 'unavailable', gateway_unavailable: 'unavailable',
+    dependency_unavailable: 'unavailable', billing_unavailable: 'unavailable', team_unavailable: 'teamUnavailable', gateway_unavailable: 'unavailable',
     coupon_invalid: 'couponInvalid', coupon_unavailable: 'couponUnavailable', coupon_not_applicable: 'couponNotApplicable',
     invalid_amount: 'topupInvalid', quote_expired: 'quoteExpired', payment_open_failed: 'paymentOpenFailed', payment_unavailable: 'paymentOpenFailed',
     checkout_pending: 'checkoutPending', recovery_invalid: 'checkoutRecoveryInvalid', storage_unavailable: 'checkoutStorageUnavailable', context_changed: 'signInRequired',
