@@ -304,14 +304,16 @@ describe('a session\'s tab: one folder, two roots', () => {
       await until('the switch drawn', () => !$('place-switch').hidden)
       switchRoot('workspace')
       await until('its top', () => names().includes('src'))
-      expect($('crumbs').textContent).toContain('「Old」上的咕咕版本太旧，升级后才能实时看到这里的变化。')
+      // Its own line under the path, in view at any width (the path's notes give way in a narrow pane).
+      expect($('list-note').hidden).toBe(false)
+      expect($('list-note').textContent).toBe('「Old」上的咕咕版本太旧，升级后才能实时看到这里的变化。')
       expect($('files-empty').hidden, 'the list stays in view').toBe(true)
       press('src')
       await until('a folder below its top', () => names().includes('main.md'))
       const asked = () => gugu.files.onChanged.mock.calls.map(([place]) => place as { workspace?: string; folder?: string }).filter((place) => place.workspace === old.workspace)
       const before = asked().length
       contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj-old', folders: [{ ...old, liveChanges: true }] } })
-      await until('the word goes once it is updated', () => !($('crumbs').textContent ?? '').includes('版本太旧'))
+      await until('the word goes once it is updated', () => $('list-note').hidden)
       await until('and it is heard again, its top and the folders listed', () => asked().length > before)
       expect(asked().slice(before)).toEqual(expect.arrayContaining([{ workspace: old.workspace }, { workspace: old.workspace, folder: 'src' }]))
       contextChanged!(context)
