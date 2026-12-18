@@ -78,7 +78,7 @@ it('marks a topic that calls you in red and other unread with the grey dot, then
  expect(button.getBoundingClientRect().width).toBeGreaterThan(0)
  expectRoomDrawer(panel)
  // The drawer's title row (the composer sheet's): its name and Close; no search over two topics.
- expect(panel.querySelector('.gg-phone-room-menu-title')!.textContent).toBe('话题')
+ expect(panel.querySelector('.gg-phone-bottom-sheet-title-row > h2')!.textContent).toBe('话题')
  expect(panel.querySelector('[aria-label="关闭"]')).not.toBeNull()
  expect(panel.querySelector('input')).toBeNull()
  expect(panel.textContent).not.toContain('›')

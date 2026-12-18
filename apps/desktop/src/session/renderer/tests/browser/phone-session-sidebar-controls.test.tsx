@@ -149,12 +149,13 @@ it('an existing room task opens the Topics drawer and dispatches the actual topi
  },{timeout:10000})
  await expectRoomDrawer('phone-room-topics')
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
- // One topic: the desktop menu's row, one line, cut inside the menu; no search over a short list, no pin button.
+ // One topic: the desktop menu's row, one line, cut inside the menu; no search over a short list, no pin button: the only
+ // buttons are the shared sheet header's grip and Close.
  const row=panel.querySelector<HTMLElement>(`[data-topic-id="${topic.chat_id}"]`)!
  expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(panel.getBoundingClientRect().right)
  expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(48)
  expect(panel.querySelector('input')).toBeNull()
- expect([...panel.querySelectorAll('button')].map(button=>button.getAttribute('aria-label'))).toEqual(['关闭'])
+ expect([...panel.querySelectorAll('button')].map(button=>button.getAttribute('aria-label'))).toEqual(['关闭面板', '关闭'])
  const opened: LinkNavigation['target'][]=[]
  const capture=(event:Event)=>{
   event.preventDefault()

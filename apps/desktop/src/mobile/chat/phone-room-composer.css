@@ -9,11 +9,8 @@
   padding: 0; overflow: hidden; border-radius: 20px; background: var(--muted); transition: translate var(--transition-fast);
 }
 .gg-menu.gg-phone-room-menu[data-dragging] { transition: none; }
-.gg-phone-room-menu-head {
-  display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px;
-  padding: 0 12px 0 16px; touch-action: none; user-select: none;
-}
-.gg-phone-room-menu-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-body); font-weight: 500; color: var(--text-secondary); }
+/* The shared sheet header (PhoneBottomSheetHeader) is the swipe area. */
+.gg-phone-room-menu-head { flex: none; touch-action: none; user-select: none; }
 .gg-phone-room-menu-list { --gg-menu-padding: 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px; padding-top: 0; }
 /* The search row lines up with the rows under it: the magnifier on their icons' left edge, the text on their names'. */
 .gg-phone-room-menu-list > .gg-menu-search { top: 0; margin-top: 0; padding-inline-start: 24px; gap: 12px; }
