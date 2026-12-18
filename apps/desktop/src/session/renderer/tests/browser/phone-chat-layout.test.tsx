@@ -38,6 +38,7 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
+import '../../../../../../../tests/support/forget-workspace'
 
 const topicOriginFixture = vi.hoisted(() => ({ enabled: false, arrives: null as Promise<void> | null }))
 vi.mock('@/lib/messageIngest', async original => {

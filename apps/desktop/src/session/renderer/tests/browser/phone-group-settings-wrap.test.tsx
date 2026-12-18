@@ -13,6 +13,7 @@ import '@/i18n/registerContactsCatalog'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@/mobile/phone-shell.css'
+import '../../../../../../../tests/support/forget-workspace'
 
 /** Each test opens the group info anew, as a fresh info tab would (its `at`). */
 let openings = 0
