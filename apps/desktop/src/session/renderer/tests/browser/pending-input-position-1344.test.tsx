@@ -320,8 +320,8 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
     eventLabel = `life-${state}-inject`;
     life = { ...life, version: life.version + 1, pending: { count: 1, items: [{ seq: 1, messageId: q!.id,
       kind: 'session-direct', state, failure: null, preview: q!.text, text: q!.text }] } };
-    // Actual production Life event handler is registered through onMachineEvent.
-    for (const [channel, listeners] of events) if (channel.includes('life')) for (const listener of listeners) listener(life);
+    // Actual production Life event handler is registered through onMachineEvent; the host draws the row in its timeline too.
+    publish();
     await until('Life event version consumed', () => sessionLifeView(sessionId)?.version === life.version);
     await paint(`life-${state}`);
   }
@@ -369,7 +369,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
     await until('first real input is committed history', () => store.chatState.transcript.state.committedTurns.some(turn => turn.id === firstSame.id));
     await paint('first-turn-committed');
     life = { ...life, version: life.version + 1, pending: { count: 0, items: [] } };
-    for (const [channel, listeners] of events) if (channel.includes('life')) for (const listener of listeners) listener(life);
+    publish();
     await paint('first-input-released');
     await kick();
     trace.length = 0; received.length = 0; q = undefined; qStarted = false;
