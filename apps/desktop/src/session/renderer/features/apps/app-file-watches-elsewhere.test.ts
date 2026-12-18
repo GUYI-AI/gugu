@@ -16,6 +16,7 @@ function rig(located: boolean | 'offline' = true) {
   });
   const warn = vi.fn();
   const back = new Set<() => void>();
+  const lost = new Set<() => void>();
   const locate = vi.fn(async (_workspace: string) => {
     if (located === 'offline') throw Object.assign(new Error('offline'), { code: 'unavailable' });
     return located ? { projectId: 'remote:d', workspaceId: 'w', root: '/srv/a' as CanonicalPath } : null;
@@ -25,13 +26,15 @@ function rig(located: boolean | 'offline' = true) {
     reply: (one) => heard.push(one),
     locate,
     whenBack: (_workspace, again) => { back.add(again); return () => back.delete(again); },
+    whenLost: (_workspace, gone) => { lost.add(gone); return () => lost.delete(gone); },
     watch,
     warn,
   });
   const fire = (update: FileChangesEvent['update'], workspaceId = 'w') => feeds.forEach((feed) => feed({ projectId: 'remote:d', workspaceId, update }));
   const change = (kind: 'create' | 'update' | 'delete', path: string) => ({ kind: 'changes' as const, changes: [{ kind, path: path as CanonicalPath, entryType: 'file' as const }] });
+  const loseLink = () => { for (const gone of [...lost]) gone(); };
   const comeBack = (now: boolean | 'offline') => { located = now; for (const again of [...back]) again(); };
-  return { request: (r: AppFileWatchRequest) => request(r), heard, fire, change, letGo, watch, feeds, warn, locate, back, comeBack };
+  return { request: (r: AppFileWatchRequest) => request(r), heard, fire, change, letGo, watch, feeds, warn, locate, back, comeBack, lost, loseLink };
 }
 
 describe('a page hearing one folder on another machine', () => {
@@ -150,6 +153,17 @@ describe('a project folder on another machine', () => {
     expect(r.watch).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w' }), '/srv/a/src', 'folder', expect.any(Function));
     expect(r.heard.at(-1)).toEqual({ key: 'k', change: { kind: 'resync' } });
     expect(r.back.size, 'no longer waiting for it').toBe(0);
+  });
+
+  it('its machine going out of reach while heard: the page is told to read again (where it says so), and stops being told once let go', async () => {
+    const r = rig();
+    r.request({ key: 'k', workspace, folder: 'src', on: true });
+    await flush();
+    r.loseLink();
+    expect(r.heard).toEqual([{ key: 'k', change: { kind: 'resync' } }]);
+    r.request({ key: 'k', workspace, folder: 'src', on: false });
+    expect(r.lost.size).toBe(0);
+    expect(r.letGo).toHaveBeenCalledTimes(1);
   });
 
   it('stopped while its machine is out of reach: it waits for that machine no more', async () => {
