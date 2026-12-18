@@ -77,7 +77,7 @@ const flush = () => act(async () => { await new Promise((resolve) => setTimeout(
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
-  localStorage.clear(); viewStateCache.forget('view:')
+  localStorage.clear(); viewStateCache.forget('view:'); viewStateCache.forget('workspace:'); viewStateCache.forgetMemory('workspace:')
   rpc.updateSession.mockReset()
   rpc.cancelPhoneSessionTurn.mockReset().mockResolvedValue({ cancelled: true })
   store.devices = []

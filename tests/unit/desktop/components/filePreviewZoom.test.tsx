@@ -14,8 +14,8 @@ import { PREVIEW_RESTORED_MESSAGE_TYPE, PREVIEW_RESTORE_MESSAGE_TYPE, PREVIEW_SC
 
 let harness: ReturnType<typeof createReactHarness>
 const originalVisibility = HTMLElement.prototype.checkVisibility
-beforeEach(() => { harness = createReactHarness(); localStorage.clear(); viewStateCache.forget('view:'); HTMLElement.prototype.checkVisibility = () => true })
-afterEach(() => { harness.cleanup(); localStorage.clear(); viewStateCache.forget('view:'); HTMLElement.prototype.checkVisibility = originalVisibility })
+beforeEach(() => { harness = createReactHarness(); localStorage.clear(); viewStateCache.forget('view:'); viewStateCache.forget('workspace:'); viewStateCache.forgetMemory('workspace:'); HTMLElement.prototype.checkVisibility = () => true })
+afterEach(() => { harness.cleanup(); localStorage.clear(); viewStateCache.forget('view:'); viewStateCache.forget('workspace:'); viewStateCache.forgetMemory('workspace:'); HTMLElement.prototype.checkVisibility = originalVisibility })
 const preview = (kind: 'markdown' | 'text') => createElement(MessageFilePreviewPanel, {
   kind, content: 'A readable file', file: { fileName: kind === 'text' ? 'notes.txt' : 'README.md', sizeBytes: 15, mimeType: 'text/plain' }, loading: false, onClose() {},
 })

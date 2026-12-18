@@ -37,6 +37,8 @@ let root: Root;
 beforeEach(async () => {
   localStorage.clear();
   viewStateCache.forget('view:@device/');
+  viewStateCache.forget('workspace:');
+  viewStateCache.forgetMemory('workspace:');
   sidebarFolds.clear();
   host = document.createElement('div');
   document.body.append(host);

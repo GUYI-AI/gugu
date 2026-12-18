@@ -18,6 +18,7 @@ vi.mock('../../../apps/desktop/src/lib/confirmDanger', async (original) => ({ ..
 // The panel runs here without the task page's app state (no sessions on this machine): an agent's own group is not known.
 vi.mock('../../../apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-scope', async (original) => ({ ...(await original<object>()), agentHomeGroup: () => null }))
 import type { GroupChatSettings, GroupCollabSnapshot, GroupMemberItem } from '../../../packages/core/src/shared/types/chat'
+import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
 import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders, waitForCondition } from '../../support/testHarness'
 
 vi.mock('../../../apps/desktop/src/lib/chat', () => ({
@@ -102,6 +103,8 @@ const SNAPSHOT: GroupCollabSnapshot = {
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
+  // The page stack is kept in the chat's workspace node: each test opens the panel afresh.
+  viewStateCache.forget('workspace:'); viewStateCache.forgetMemory('workspace:')
   getSettings.mockResolvedValue(settingsRow())
   vi.mocked(chatService.getAnnouncements).mockResolvedValue([])
 })
