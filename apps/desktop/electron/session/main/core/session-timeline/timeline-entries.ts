@@ -303,6 +303,12 @@ export function disposeAllEntries(): void {
 function openFailure<T>(error: unknown): SessionTimelineResult<T> {
   // 「记录不在这台机器上」与「记录在但读不动」是两件事：前者用户能自己判断（会话是在别处跑的），
   // 后者是本机故障。合成一个 code 就把这条判断从用户手里拿走了。
+  // A journal behind a link whose disk is not connected: the reader says where it is (its message is that link), and
+  // that a retry, not a wait, brings it back (it is not read again by itself).
+  if ((error as Error)?.name === 'JournalUnreachableError') {
+    log.warn('sessionTimeline: a journal cannot be reached', { error: (error as Error).message });
+    return fail('journal_unreachable', (error as { link?: string }).link ?? (error as Error).message);
+  }
   const code =
     (error as Error)?.name === 'SessionRecordNotFoundError' ? 'record_not_found' : 'record_unreadable';
   return fail(code, (error as Error)?.message ?? String(error));
