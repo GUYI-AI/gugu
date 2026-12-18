@@ -199,10 +199,3 @@ export function continuedActivityHeader(prefix: readonly RenderUnit[], tail: rea
   const index = header?.id === data.id ? header.index : -1;
   return index < 0 ? null : { index, unit: { ...prefix[index], data } };
 }
-
-export function appendActivityUnits(prefix: readonly RenderUnit[], tail: readonly RenderUnit[]): RenderUnit[] {
-  const result = [...prefix, ...tail];
-  const patch = continuedActivityHeader(prefix, tail);
-  if (patch) result[patch.index] = patch.unit;
-  return result;
-}
