@@ -237,7 +237,7 @@ describe('the gugu object', () => {
     ]);
     expect(Object.keys(gugu.files)).toEqual([
       'showSelection', 'showSelectionBar', 'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged',
-      'viewPreferences', 'replace', 'copy', 'readText', 'exists', 'draft', 'writeText', 'canDelete', 'upload',
+      'viewPreferences', 'replace', 'copy', 'draft', 'readText', 'exists', 'writeText', 'canDelete', 'upload',
       'download', 'openWith', 'forward', 'reveal', 'openInApps', 'openIn',
     ]);
     expect(Object.isFrozen(gugu)).toBe(true);
@@ -249,7 +249,7 @@ describe('the gugu object', () => {
     expect(Object.keys(gugu)).toEqual(['apiVersion', 'reportError', 'files', 'compose', 'send', 'messageAgent', 'spawnAgent', 'text']);
     expect(Object.keys(gugu.files)).toEqual([
       'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged', 'viewPreferences',
-      'replace', 'copy', 'readText', 'exists', 'draft', 'writeText', 'canDelete', 'upload',
+      'replace', 'copy', 'draft', 'readText', 'exists', 'writeText', 'canDelete', 'upload',
     ]);
   });
 
@@ -278,7 +278,7 @@ describe('the gugu object', () => {
     raw.reportError.mockImplementationOnce(bridgeRefusal('invalid', 'too long'));
     expect(await refused(host.reportError('m'))).toEqual({ code: 'invalid', message: 'too long' });
     raw.appFiles.exists.mockImplementationOnce(bridgeRefusal('not-found', 'gone'));
-    expect(await refused(host.appFiles.exists({ ref: REF }))).toEqual({ code: 'not-found', message: 'gone' });
+    expect(await refused(host.appFiles.exists!({ ref: REF }))).toEqual({ code: 'not-found', message: 'gone' });
     await gugu.files.list({ chat: CHAT });
     expect(module.listEntries.mock.calls[0]![0]).toBe(host);
   });
