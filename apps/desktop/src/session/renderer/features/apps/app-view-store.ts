@@ -58,9 +58,11 @@ interface AppResidentPage {
 const RESIDENT_PAGES_KEPT = 3;
 
 /** Stable page identity within its host-owned resource container and navigation context. */
-export function residentPlace(target: { chatId?: string; sessionId?: string; tabId?: string; perSession?: boolean; itemId?: string; filePath?: string }): string {
+export function residentPlace(target: { chatId?: string; sessionId?: string; tabId?: string; perSession?: boolean; itemId?: string; filePath?: string; workspace?: string }): string {
   const place = target.chatId ? `chat:${target.chatId}` : target.sessionId ? `session:${target.sessionId}` : 'app';
-  const page = target.itemId ? `${place}:file:${target.itemId}` : target.filePath ? `${place}:path:${target.filePath}` : place;
+  // A path names a file only within its working copy: the session's, else the one the claim names (a peek's folder).
+  const file = target.filePath ? `${target.sessionId || !target.workspace ? '' : `${target.workspace}:`}${target.filePath}` : undefined;
+  const page = target.itemId ? `${place}:file:${target.itemId}` : file ? `${place}:path:${file}` : place;
   return target.tabId ? `${page}:tab:${target.tabId}` : page;
 }
 

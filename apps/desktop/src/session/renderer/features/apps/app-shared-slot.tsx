@@ -38,6 +38,7 @@ export function AppSharedSlot({
   workspace,
   tabId,
   perSession = false,
+  inPeek = false,
   viewState,
   navigation,
 }: {
@@ -57,6 +58,8 @@ export function AppSharedSlot({
   tabId: string;
   /** The tab is one per task (manifest `perSession`): this slot holds that task's own page, not the App's one page. */
   perSession?: boolean;
+  /** Drawn in a peek (G1): the bare page, as a chat file's peek draws its page (AppPeek's ClaimedPage): no toolbar, ❌ a peek in the peek. */
+  inPeek?: boolean;
   viewState?: Record<string, unknown>;
   navigation?: { canBack: boolean; canForward: boolean; backToConversation?: boolean };
 }) {
@@ -87,14 +90,14 @@ export function AppSharedSlot({
     return () => appViewStore.release(tabKind, token);
   }, [tabKind, sessionId, chatId, conversation, resourceChat, itemId, filePath, byHost, workspace, tabId, shown, perSession, viewState, pane, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
 
+  // The page takes this box's corners too (page-corners.ts): a place that rounds it rounds the page.
+  const box = <div ref={slotRef} className="min-h-0 flex-1 bg-background" data-extension-slot="" />;
+  if (inPeek) return box;
   return (
     <div className="flex h-full w-full flex-col">
       <AppTabToolbar tabKind={tabKind} sessionId={sessionId ?? null} tabId={tabId} />
       {/* What the page opens beside it (G1) goes in this slot too: side by side, or over it when narrow. */}
-      <AppPeekSlot sessionId={sessionId ?? null} tabId={tabId}>
-        {/* The page takes this box's corners too (page-corners.ts): a place that rounds it rounds the page. */}
-        <div ref={slotRef} className="min-h-0 flex-1 bg-background" data-extension-slot="" />
-      </AppPeekSlot>
+      <AppPeekSlot sessionId={sessionId ?? null} tabId={tabId}>{box}</AppPeekSlot>
     </div>
   );
 }

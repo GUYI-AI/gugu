@@ -3,7 +3,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { TabHost } from '@renderer/features/tabs/core/tab-host';
-import type { TabViewContext } from '@renderer/features/tabs/core/tab-provider';
+import type { ResolvedTab, TabViewContext } from '@renderer/features/tabs/core/tab-provider';
 import { placeIn } from '@renderer/lib/layout/place-in';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -14,7 +14,7 @@ vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: {
   retargetSurface: vi.fn(async () => ({ success: true })),
   reportLayout: vi.fn(async () => undefined),
 } } }));
-vi.mock('./installed-apps', () => ({ peekInstalledAppsTracked: () => ({ allTabContributions: [{ kind: 'workspace.file' }], sideWidth: () => undefined }) }));
+vi.mock('./installed-apps', () => ({ peekInstalledAppsTracked: () => ({ allTabContributions: [{ kind: 'workspace.file' }], sideWidth: () => undefined, tabTitle: () => 'Files' }) }));
 vi.mock('@/lib/sessionConversation', () => ({ useSessionConversation: () => 'private-chat', useAgentFolderChat: () => null }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 vi.mock('./app-tab-toolbar', () => ({ AppTabToolbar: () => null }));
@@ -22,13 +22,15 @@ vi.mock('@/components/appSlot/AppPeekSlot', () => ({ AppPeekSlot: ({ children }:
 vi.mock('./app-mark', () => ({ TabKindMark: () => null }));
 vi.mock('./app-file-mark', () => ({ AppFileMark: () => null }));
 vi.mock('./app-tab-badge', () => ({ AppTabBadge: () => null }));
-vi.mock('@renderer/features/tabs/tab-bar/generic-tab-item', () => ({ GenericTabDragPreview: () => null, GenericTabItem: () => null }));
+const tabItem = vi.hoisted(() => vi.fn((_props: { tooltip?: string }) => null));
+vi.mock('@renderer/features/tabs/tab-bar/generic-tab-item', () => ({ GenericTabDragPreview: () => null, GenericTabItem: tabItem }));
 vi.mock('./app-commands', () => ({ declaredMenuCommands: () => [], runAppCommand: vi.fn() }));
 vi.mock('./app-page-unsaved', () => ({ confirmCloseOfUnsaved: vi.fn(), reloadAppPage: vi.fn() }));
 vi.mock('@/lib/guguLinks', () => ({ followLink: vi.fn() }));
 
 const { createAppTabProvider, AppTabResource } = await import('./app-tab-provider');
 const { appViewStore, residentPageKey, residentPlace } = await import('./app-view-store');
+const { appSurfaceStore } = await import('./app-surface-store');
 
 const provider = createAppTabProvider('workspace', 'file');
 const ctx: TabViewContext = { viewId: 'task', place: { kind: 'session', sessionId: 'task', projectId: 'project' } };
@@ -90,4 +92,29 @@ it('lets the page go when its tab is closed', async () => {
   expect(appViewStore.residentPages.has(page)).toBe(true);
   provider.closed?.('notes', ctx, [{ filePath: 'notes.md' }]);
   expect(appViewStore.residentPages.has(page)).toBe(false);
+});
+
+it("titles a file tab from what its resident page says", () => {
+  appSurfaceStore.sayOfPage(page, { error: 'The file could not be read' });
+  const Item = provider.TabBarItem;
+  const { resolvedTabs: [tab] } = tabHost();
+  act(() => root.render(<Item tab={tab as ResolvedTab<InstanceType<typeof AppTabResource>>} host={tabHost()} ctx={ctx} />));
+  expect(tabItem.mock.lastCall?.[0].tooltip).toBe('The file could not be read');
+  appSurfaceStore.forgetShared(page);
+});
+
+it("keeps one page per working copy for a peek's file outside a session, and lets an idle one go past the limit", () => {
+  const peek = (workspace: string, tabId = 'peek:x') => residentPageKey(provider.kind, residentPlace({ tabId, workspace, filePath: 'README.md' }));
+  expect(peek('folder:dev-a/w1')).not.toBe(peek('folder:dev-b/w1'));
+  // A peek closed: its page is idle, and the oldest idle pages of an App beyond three go.
+  const open = (workspace: string, tabId: string) => {
+    const token = appViewStore.claim(provider.kind, { tabId, workspace, filePath: 'README.md', element: document.createElement('div') });
+    appViewStore.setSurface(token, 7);
+    appViewStore.release(provider.kind, token);
+  };
+  open('folder:dev-a/w1', 'peek:1');
+  expect(appViewStore.residentPages.has(peek('folder:dev-a/w1', 'peek:1'))).toBe(true);
+  for (const tabId of ['peek:2', 'peek:3', 'peek:4']) open('folder:dev-b/w1', tabId);
+  expect(appViewStore.residentPages.has(peek('folder:dev-a/w1', 'peek:1'))).toBe(false);
+  expect(appViewStore.residentPages.has(peek('folder:dev-b/w1', 'peek:4'))).toBe(true);
 });
