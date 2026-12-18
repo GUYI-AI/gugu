@@ -1,6 +1,6 @@
 import type { ActiveSeat, Department } from './organization'
 
-export type DepartmentEntry = { node: Department; depth: number; ancestors: string[] }
+type DepartmentEntry = { node: Department; depth: number; ancestors: string[] }
 
 export function orderedDepartments(nodes: Department[]) {
   const children = new Map<string | null, Department[]>()
