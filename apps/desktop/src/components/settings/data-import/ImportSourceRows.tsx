@@ -50,7 +50,7 @@ function useSources(providers: readonly ImportProvider[], deviceId: string | nul
   })
 }
 
-export function ImportSourceIcon({ provider }: { provider: ImportProvider }) {
+function ImportSourceIcon({ provider }: { provider: ImportProvider }) {
   return (
     <span aria-hidden="true" className="gg-import-icon">
       <AppIcon id={provider.iconId} size={18} />
@@ -199,7 +199,7 @@ function SourceAction({ provider, reading, job, onImport }: {
  * A settings row whose detail rows fold out beneath it (a source's categories, a past import's items). The detail rows
  * are plain settings rows, indented to the row's title column.
  */
-export function FoldingRow({ label, open, onToggle, children, control, className, ...row }: Omit<SettingsRowProps, 'control'> & {
+function FoldingRow({ label, open, onToggle, children, control, className, ...row }: Omit<SettingsRowProps, 'control'> & {
   label: string; open: boolean; onToggle: () => void; control?: ReactNode; children: ReactNode
 }) {
   const id = useId()
