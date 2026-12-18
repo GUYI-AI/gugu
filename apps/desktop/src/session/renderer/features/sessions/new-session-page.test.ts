@@ -1129,7 +1129,8 @@ describe('NewSessionPage', () => {
       await renderPage();
       expect(openFolderProject).toHaveBeenCalledExactlyOnceWith(null, '/work/project-1');
       expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
-      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('选择文件夹');
+      // While the remembered folder opens the trigger holds the unknown slot, ❌ 「选择文件夹」 replaced a moment later.
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"] [data-unknown]')).not.toBeNull();
       await act(async () => finish({ projectId: 'project-1', folder: { projectId: 'project-1', workspaceId: 'ws-project-1', path: '/work/project-1' } } as Awaited<ReturnType<typeof openFolderProject>>));
       await vi.waitFor(async () => {
         await act(async () => {});

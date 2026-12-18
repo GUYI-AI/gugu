@@ -96,6 +96,11 @@ beforeEach(async () => {
 afterEach(() => { harness.cleanup() })
 
 async function sendFirst() {
+  // The place is read first (the memory, the mounts): until then nothing is chosen and a send has no machine to go to.
+  await vi.waitFor(async () => {
+    await act(async () => {})
+    expect(harness.container.querySelector('[data-testid="phone-task-target-place"] [data-unknown]')).toBeNull()
+  })
   await act(async () => { state.composer!.setText('原来的任务'); state.composer!.send() })
   expect(rpc.create).toHaveBeenCalledTimes(1)
 }
@@ -137,7 +142,8 @@ describe('creation keeps its navigation and draft ownership', () => {
     expect(harness.container.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
     expect(harness.container.querySelector('[data-testid="agent-watch-create-folder"]')?.getAttribute('aria-label')).toBe('工作位置 选择文件夹')
-    expect(harness.container.querySelector('[data-testid="prompt-editor"]')).toBeNull()
+    // The input stays (as on the desktop): no other computer stands in, a send asks for the folder.
+    expect(harness.container.querySelector('[data-testid="prompt-editor"]')).not.toBeNull()
     expect(rpc.machine).not.toHaveBeenCalled()
     expect(rpc.options).not.toHaveBeenCalled()
   })
