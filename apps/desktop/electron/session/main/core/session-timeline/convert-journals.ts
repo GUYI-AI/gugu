@@ -33,19 +33,32 @@ export async function convertSessionJournal(sessionId: string): Promise<JournalC
   }
 }
 
+const converting = new Map<string, Promise<JournalConversionResult | 'failed'>>();
+
+/**
+ * @@@convert-before-fold - The session's v1 journal converted (`convertSessionJournal`) before its timeline folds it
+ * (`timeline-entries.ts` `acquire`), or by the background pass: whichever asks first runs it, the other waits for it.
+ * A timeline never opens on a v1 journal its conversion then switches away from under it. A failed conversion is
+ * said in the log and keeps the v1 file, which is read as it is.
+ */
+export function convertJournalOnce(sessionId: string): Promise<JournalConversionResult | 'failed'> {
+  const running = converting.get(sessionId);
+  if (running) return running;
+  const conversion = convertSessionJournal(sessionId).catch((error: unknown) => {
+    log.error('sessionJournal: conversion failed; its v1 file is kept', { sessionId, error: String(error) });
+    return 'failed' as const;
+  }).finally(() => converting.delete(sessionId));
+  converting.set(sessionId, conversion);
+  return conversion;
+}
+
 /** Every session's v1 journal converted, one at a time, until `signal` aborts (`session-index/background.ts`). */
 export async function convertJournalsInBackground(signal: AbortSignal): Promise<void> {
   const started = Date.now();
   const counts: Record<JournalConversionResult | 'failed', number> = { converted: 0, differs: 0, skipped: 0, failed: 0 };
   for (const sessionId of await journalsToConvert()) {
     if (signal.aborted) return;
-    try {
-      counts[await convertSessionJournal(sessionId)] += 1;
-    } catch (error) {
-      if (signal.aborted) return;
-      counts.failed += 1;
-      log.error('sessionJournal: conversion failed; its v1 file is kept', { sessionId, error: String(error) });
-    }
+    counts[await convertJournalOnce(sessionId)] += 1;
     await setImmediate();
   }
   if (counts.converted + counts.differs + counts.failed > 0) log.info('sessionJournal: journals converted', { ...counts, elapsedMs: Date.now() - started });
