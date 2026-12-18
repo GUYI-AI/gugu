@@ -314,24 +314,22 @@ export function updateSession(
 }
 
 /**
- * @@@one-door - A machine by its device id, this computer included: the caller names the machine, never the pipe.
- * On the desktop this computer's own id is answered over IPC (no host link reaches oneself); any other machine over its
- * host link. On the phone the host link already routes this phone to its own host (`localPhoneHostRoute`).
+ * @@@one-door - Answer a settlement (a card's question, an App install) in a session of `deviceId`, wherever that is.
+ * The caller names the machine, never the pipe: this computer is told apart here and answered over IPC (no host link
+ * reaches oneself), any other machine over its host link (`machineRpc`). On the phone the host link already routes this
+ * phone to its own host (`localPhoneHostRoute`).
  */
-export function rpcFor(deviceId: string) {
-  return createRPCClient<RpcRouter>(async (channel, ...args) =>
-    desktopIpc() && deviceId === await thisDeviceId.fetch() ? overIpc(channel, args) : host(deviceId).api.invoke(channel, ...args))
+export async function respondToSettlement(deviceId: string, input: SessionpageSessionRespondRequest): Promise<SessionpageSessionRespondResult> {
+  return value(machineRpc(deviceId, await isThisComputer(deviceId)).sessionTimeline.sessionRespond(input))
 }
 
-/** `channel` (`<namespace>.<method>`) on this computer's own host, through the same IPC client as `rpcOn(null)`. */
-function overIpc(channel: string, args: unknown[]): Promise<unknown> {
-  const call = channel.split('.').reduce<unknown>((node, key) => (node as Record<string, unknown>)[key], rpcOn(null))
-  return (call as (...input: unknown[]) => Promise<unknown>)(...args)
-}
-
-/** Answer a settlement (a card's question, an App install) in a session of `deviceId`, wherever that is. */
-export function respondToSettlement(deviceId: string, input: SessionpageSessionRespondRequest): Promise<SessionpageSessionRespondResult> {
-  return value(rpcFor(deviceId).sessionTimeline.sessionRespond(input))
+/** Whether `deviceId` is this desktop. Before this computer knows its own id, saying "not this one" would send the answer
+ *  to an unreachable host link and blame the machine, so that is refused in its own words. */
+async function isThisComputer(deviceId: string): Promise<boolean> {
+  if (!desktopIpc()) return false
+  const here = await thisDeviceId.fetch()
+  if (!here) throw new Error('This computer has not finished identifying itself yet, so the answer was not sent. Try again in a moment.')
+  return deviceId === here
 }
 
 /** 这条会话订阅的推送(只有这个订阅号的:事件 topic 就是它)。 */
