@@ -116,10 +116,13 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
   // `syncInserts`): the running turn with the rows placed in it, then the rows of their own nothing echoes yet.
   const places = new InsertPlaces();
   let shownActive: TranscriptTurn | null = null;
+  // A running turn another replaces has ended: the host keeps it, drawn with what stands in it, as its record would.
+  const endedTurns: TranscriptTurn[] = [];
   const drawTimeline = () => {
     places.hold(lifeInserts(life), shownActive);
     const held = places.list();
-    const turns = [...historyTurns, ...(shownActive ? [drawnWith(shownActive, held)] : [])];
+    const ended = endedTurns.filter(one => !historyTurns.some(turn => turn.id === one.id));
+    const turns = [...historyTurns, ...ended, ...(shownActive ? [shownActive] : [])].map(one => drawnWith(one, held));
     const items = turns.flatMap(one => one.items);
     const own = held.filter(({ insert, place }) => !place && !echoOf(insert, items)).map(({ insert }) => insertTurn(insert));
     timeline.show([...turns, ...own], { lifecycle: shownActive ? 'working' : 'ready', activeTurnId: shownActive?.id ?? null,
@@ -170,6 +173,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
   // (`TimelineRuntime`), as it does on its own replica: the page draws only the timeline.
   const running = (active: TranscriptTurn | null) => {
     session.activeTurn.set(active);
+    if (shownActive && shownActive.id !== active?.id) { endedTurns.push(shownActive); places.ended(shownActive); }
     shownActive = active;
     drawTimeline();
   };
