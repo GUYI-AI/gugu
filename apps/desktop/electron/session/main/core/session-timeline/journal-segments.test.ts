@@ -14,7 +14,8 @@ vi.mock('../sessions/native-prompt-receipts', () => ({ keepNativePromptReceipts:
 vi.mock('../sessions/session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 vi.mock('./locate', async (original) => ({ ...await original<typeof import('./locate')>(), sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { journalCommittedTurn, journalConversion, journalLineId, journalLocator, ensureJournal } = await import('../sessions/session-journal');
+const { journalCommittedTurn, journalConversion, journalLineId, journalLocator, ensureJournal, fillJournalTurn } = await import('../sessions/session-journal');
+const { encodeJournalTurn } = await import('@gugu/session-core/session-record');
 const { openFold } = await import('./fold');
 const { rename, unlink } = await import('node:fs/promises');
 
@@ -253,4 +254,107 @@ it('turns a rolled-back build committed into a v1 file, which the record holds t
   expect(await drawn()).toEqual(all);
   await rm(request.checkpoint, { force: true });
   expect(await drawn()).toEqual(all);
+});
+
+// @@@stored-line-replace: a line read for a turn the live fold already holds (stored, or still in its tail) replaces it in
+// place: the live fold ends where a cold fold of the same journal ends, the turn keeping its id and place, told once.
+const shown = (turns: TranscriptTurn[]) => turns.map((one) => ({ id: one.id, seq: one.seq, outcome: one.outcome?.kind,
+  items: one.items.map((item) => item.kind === 'message' ? `${item.role}:${item.text}` : item.kind) }));
+async function allTurns(fold: Awaited<ReturnType<typeof openFold>>['fold']): Promise<TranscriptTurn[]> {
+  const stored: TranscriptTurn[] = [];
+  for (let index = 0; index * 64 < fold.storedCount; index += 1) stored.push(...(await fold.segment(index)).turns);
+  return [...stored, ...fold.tail()];
+}
+const journalFile = () => join(journalLocator('S').roots[0]!, 'S.v2.jsonl');
+const lastLineOf = async (key: string) => (await readFile(journalFile(), 'utf8')).trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>).findLast((line) => line.key === key)!;
+
+type Env = Awaited<ReturnType<typeof session>>;
+/**
+ * Turns 1..count committed (`lacking`: its record has no reply; `open`: its record has no end yet), a live fold reading
+ * them (`resume`: from the checkpoint a first one wrote), then `revise`; the live fold against a cold one.
+ */
+async function liveAndCold(count: number, revise: (env: Env) => Promise<void>, { open = 0, lacking = 0, resume = false } = {}) {
+  const env = await session();
+  for (let n = 1; n <= count; n += 1) {
+    const record = lines(n).split('\n').filter((line, index) => !(n === open && index === 3) && !(n === lacking && index === 2)).join('\n');
+    await appendFile(env.rollouts[0]!, record);
+    await env.commit(0, turn(n));
+  }
+  if (resume) {
+    const first = await env.live();
+    try { await first.fold.catchUp(); await first.write(); } finally { first.fold.dispose(); }
+  }
+  const opened = await env.live();
+  const told: string[] = [];
+  try {
+    await opened.fold.catchUp();
+    // What the first read stored is on disk, and told, before the revision.
+    await opened.write();
+    const stored = opened.fold.storedCount;
+    const stop = opened.fold.subscribe((change) => { for (const one of change.left ?? []) told.push(one.id); });
+    await revise(env);
+    await opened.fold.catchUp();
+    stop();
+    const live = shown(await allTurns(opened.fold));
+    const cold = await openFold({ ...env.request, checkpoint: join(mocks.userData, 'cold.json'), turns: join(mocks.userData, 'cold-turns') } as never, { live: false });
+    try { return { live, cold: shown(await allTurns(cold.fold)), stored, told }; } finally { cold.fold.dispose(); }
+  } finally { opened.fold.dispose(); }
+}
+
+// A whole line with the person's words revised, under the line's key and `src`.
+const wholeLine = async (n: number) => {
+  const line = await lastLineOf(journalLineId(turn(n)));
+  await appendFile(journalFile(), JSON.stringify({ ...line, turn: encodeJournalTurn(turn(n, true), false) }) + '\n');
+};
+// What the record lacks of it (its reply) written in its line from the turn's held copy, as the host fills it.
+const fill = async (n: number) => {
+  const line = await lastLineOf(journalLineId(turn(n)));
+  const reply = (line.turn as { items: { r?: string; t?: string }[] }).items.find((element) => element.r?.endsWith(`msg_${n}`))!;
+  await fillJournalTurn('S', journalLineId(turn(n)), [reply.t ? `${reply.r}/${reply.t}` : reply.r!]);
+  expect(await lastLineOf(journalLineId(turn(n)))).not.toEqual(line);
+};
+const cancel = async (env: Env, n: number) => { await env.commit(0, { ...turn(n), outcome: { kind: 'cancelled', reason: 'cancelled' } } as TranscriptTurn); };
+const REVISIONS = [
+  ['a whole line', (_env: Env, n: number) => wholeLine(n), `user:q{n} (revised)`, 'done'],
+  ['a fill of what its record lacks', (_env: Env, n: number) => fill(n), 'assistant:a{n}', 'done'],
+  ['a revision of how it ended', cancel, 'user:q{n}', 'cancelled'],
+] as const;
+const drawnAs = (turns: ReturnType<typeof shown>, n: number, item: string, outcome: string) => {
+  const mine = turns.filter((one) => one.id === turn(n).id);
+  expect(mine).toHaveLength(1);
+  expect(mine[0]!.items).toContain(item.replace('{n}', String(n)));
+  expect(mine[0]!.outcome).toBe(outcome);
+};
+
+it.each(REVISIONS)('%s of a stored turn replaces it in place, live as cold, told once', async (name, revise, item, outcome) => {
+  // A turn whose record lacks its reply is held for a fill while it is among the newest; past them, it is stored.
+  const count = name.startsWith('a fill') ? 20 : 3;
+  const { live, cold, stored, told } = await liveAndCold(count, (env) => revise(env, 2), { lacking: name.startsWith('a fill') ? 2 : 0 });
+  expect(stored).toBeGreaterThanOrEqual(2);
+  expect(live).toEqual(cold);
+  drawnAs(live, 2, item, outcome);
+  expect(live.findIndex((one) => one.id === turn(2).id)).toBe(1);
+  expect(told.filter((id) => id === turn(2).id)).toHaveLength(1);
+});
+
+it.each(REVISIONS)('%s of a turn still in the tail replaces it there, live as cold', async (name, revise, item, outcome) => {
+  const { live, cold, stored } = await liveAndCold(3, (env) => revise(env, 3), name.startsWith('a fill') ? { lacking: 3 } : { open: 3 });
+  expect(stored).toBeLessThan(3);
+  expect(live).toEqual(cold);
+  drawnAs(live, 3, item, outcome);
+});
+
+it.each(REVISIONS)('%s of a stored turn, read on from a checkpoint, replaces it in place, live as cold', async (name, revise, item, outcome) => {
+  const count = name.startsWith('a fill') ? 20 : 3;
+  const { live, cold, told } = await liveAndCold(count, (env) => revise(env, 2), { lacking: name.startsWith('a fill') ? 2 : 0, resume: true });
+  expect(live).toEqual(cold);
+  drawnAs(live, 2, item, outcome);
+  expect(told.filter((id) => id === turn(2).id)).toHaveLength(1);
+});
+
+it('a revision of a turn 300 stored turns back replaces it in place, live as cold', { timeout: 120_000 }, async () => {
+  const { live, cold, told } = await liveAndCold(302, () => wholeLine(2));
+  expect(live).toEqual(cold);
+  drawnAs(live, 2, 'user:q{n} (revised)', 'done');
+  expect(told.filter((id) => id === turn(2).id)).toHaveLength(1);
 });

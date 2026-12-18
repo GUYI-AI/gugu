@@ -52,8 +52,10 @@ import type { JournalMissing, JournalRecord } from './contract';
 // 14: a stored count need not end a segment (the last one is written again as turns settle); `parked` turns.
 // 16: a held journal turn keeps its pictures' places only (`journalImages`); before, they were inline in `journal`.
 // 17: a journal's records are folded one after another (`FoldSegment`), each turn by its `src`; turns an out-of-order
-// journal line stored twice before are folded once. Keep `version` the first key: `checkpointOutdated` reads only it.
-export const FOLD_CHECKPOINT_VERSION = 17;
+// journal line stored twice before are folded once.
+// 18: every stored journal turn's line key and seq (`storedLines`): a later line of it replaces it in place.
+// Keep `version` the first key: `checkpointOutdated` reads only it.
+export const FOLD_CHECKPOINT_VERSION = 18;
 
 /** Why a fold has no checkpoint to write now (`TurnFold.checkpoint`). */
 type CheckpointWithheld = { readonly withheld: string };
@@ -72,6 +74,8 @@ export type FoldCheckpoint = {
   readonly stored: StoredTurns;
   /** What the journal turns that left last cover (`StoredCover`): a late record copy of one is not drawn again. */
   readonly cover: readonly StoredCover[];
+  /** Every stored journal turn's line key and its place in the store: a line of it read later replaces it there. */
+  readonly storedLines: readonly (readonly [string, number])[];
   /** Stored turns whose call still runs (`Parked`), written again as their record goes on. */
   readonly parked: readonly Parked[];
   readonly seenKeys: readonly string[];
@@ -240,6 +244,10 @@ export class TurnFold {
    * written again); none are gathered while the fold first reads.
    */
   private left = new Map<string, TranscriptTurn>();
+  /** @@@stored-line-replace - each stored journal turn's line key → its seq (`FoldCheckpoint.storedLines`). */
+  private storedLines = new Map<string, number>();
+  /** Stored turns being replaced by a later line of theirs (`replaceStored`), in the order their lines were read. */
+  private replacing: Promise<void> = Promise.resolve();
   private questionMap = new Map<string, Settlement>();
   private questionsAwaitingInput = new Map<string, string>();
   private changedQuestions = new Set<string>();
@@ -692,6 +700,7 @@ export class TurnFold {
     await this.journalSource?.catchUp?.();
     // A later record this read named a turn of: caught up once gone on to it.
     while (this.switching) await this.switching;
+    await this.replacing;
   }
 
   /** Where the record was looked for when this fold went on without it (`recordAbsent`); null: it has its record. */
@@ -719,7 +728,8 @@ export class TurnFold {
     if (this.restarting) return { withheld: 'a source started over and is being read again' };
     const reading = this.record.resumePoint?.();
     const journalReading = this.journalSource?.resumePoint?.();
-    // The checkpoint names the stored segments: each must be on disk first.
+    // The checkpoint names the stored segments: each must be on disk first, with the turns replaced since in them.
+    await this.replacing;
     await this.writes;
     const [resume, journalResume] = await Promise.all([reading, journalReading]);
     if (this.restarting) return { withheld: 'a source started over and is being read again' };
@@ -744,6 +754,7 @@ export class TurnFold {
       journal: this.journal.map(({ key, turn }) => [key, turn] as const),
       stored: this.stored,
       cover: this.cover,
+      storedLines: [...this.storedLines],
       parked: this.parked.map(({ seq, rows, journal }) => ({ seq, rows, journal })),
       seenKeys: [...this.seenKeys],
       questions: [...this.questionMap.values()],
@@ -826,6 +837,7 @@ export class TurnFold {
     this.lastBoundaryMessageId = checkpoint.lastBoundaryMessageId;
     for (const [key, turn] of checkpoint.journal) this.keepJournal(key, turn, undefined);
     this.cover = [...checkpoint.cover];
+    this.storedLines = new Map(checkpoint.storedLines);
     this.parked = checkpoint.parked.map((one) => ({ ...one }));
     this.seenKeys = new Set(checkpoint.seenKeys);
     this.questionMap = new Map(checkpoint.questions.map((one) => [one.itemId, one]));
@@ -885,6 +897,8 @@ export class TurnFold {
       if (entry.record) { this.deps.onRecordNamed?.(entry.record); continue; }
       if (!entry.committed) continue;
       if (entry.src !== undefined && (this.ownSegment || this.deps.onNextRecord) && entry.src > (this.ownSegment?.src ?? -1)) { this.goingOn(entry.src); continue; }
+      const stored = this.journalKeys.has(entry.key) ? undefined : this.storedLines.get(entry.key);
+      if (stored !== undefined) { this.replaceStored(stored, entry.committed); continue; }
       this.keepJournal(entry.key, entry.committed, entry.line, entry.imageOrigins);
       changed = true;
     }
@@ -1058,6 +1072,7 @@ export class TurnFold {
     this.journalKeys = new Map();
     this.journalRevision += 1;
     this.cover = [];
+    this.storedLines = new Map();
   }
 
   private clearRecord(): void {
@@ -1230,6 +1245,7 @@ export class TurnFold {
       const parts = leaving.slice(first, until).map(({ rows, line }, offset) =>
         ({ turn: tail[first + offset]!, line: line === null ? null : lines[line]!, records: rows.map((row) => committed[row]!) }));
       const readingBack = new Map<JournalTurn, Parked>();
+      for (const { turn, line } of parts) if (line) this.storedLines.set(line.key, turn.seq);
       for (const { turn, line, records } of parts) {
         if (records.length === 0 || !hasRunningItem(turn.items)) continue;
         const one: Parked = { seq: turn.seq, rows: records.map((row) => row.id), journal: line?.turn ?? null, written: records, ...(line && !line.whole ? { reading: true as const } : {}) };
@@ -1410,6 +1426,33 @@ export class TurnFold {
       }
     }
     this.merged = null;
+  }
+
+  /**
+   * @@@stored-line-replace - A line read for a turn already stored (a revision of it, or its references filled in):
+   * the turn drawn again from it and the stored turn, which holds what the record gave it, then written again at its
+   * place and told to readers as a turn that left, as a cold fold that read both lines before storing it would have it.
+   */
+  private replaceStored(seq: number, line: TranscriptTurn): void {
+    const store = this.deps.turnStore;
+    if (!store) return;
+    // A parked turn is written again from its line as its call goes on (`writeParked`): from this one from now on.
+    for (const one of this.parked) if (one.seq === seq && !one.reading) one.journal = line;
+    const generation = this.stored.generation;
+    this.replacing = this.replacing.then(async () => {
+      if (this.storeFailed || this.stored.generation !== generation) return;
+      const index = Math.floor(seq / TIMELINE_SEGMENT_TURNS);
+      const stored = (await this.segment(index)).turns.find((turn) => turn.seq === seq);
+      if (this.disposed || this.stored.generation !== generation) return;
+      if (!stored) throw new Error(`turn fold: stored turn ${seq} of a journal line read again is not in its segment`);
+      const drawn = foldJournal([stored], [line], this.place, true).find((one) => one.line === 0)?.turn ?? line;
+      const turn = this.withSeq(drawn, seq);
+      this.writeAgain(store, turn);
+      if (!this.suspended) {
+        this.left.set(turn.id, turn);
+        this.changed({});
+      }
+    }).catch((error: unknown) => this.deps.onError?.(error));
   }
 
   /** A stored turn written again at its place, in the segment it is in. */
