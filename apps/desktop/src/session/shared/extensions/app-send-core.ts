@@ -53,10 +53,10 @@ async function canReadChat(token: string, chatId: string): Promise<boolean> {
 const named = (value: unknown) => value !== undefined && value !== null;
 
 /** `about` was the one file a call was about; `refs` say that and where in it (owner 10-14: no second way kept). */
-export const ABOUT_GONE = 'about is gone: name the file in refs — { refs: [{ file }] }, each { file, at?, label? }';
+const ABOUT_GONE = 'about is gone: name the file in refs — { refs: [{ file }] }, each { file, at?, label? }';
 
 /** At most this many pills in one call: each is a file read as the person. */
-export const APP_REFS_MAX = 20;
+const APP_REFS_MAX = 20;
 /** A pill's words, the file's name and the App's label together, in characters as a person sees them: longer ones end in an ellipsis. */
 const PILL_LABEL_MAX = 60;
 
@@ -172,7 +172,7 @@ export async function composeInChat(
 }
 
 /** G3 The images a compose carries: checked here, once, for the desktop and the phone alike. */
-export function composeImagesOf(images: unknown): AppComposeImage[] {
+function composeImagesOf(images: unknown): AppComposeImage[] {
   if (!named(images)) return [];
   if (!Array.isArray(images)) throw new AppSendError('invalid', 'images is a list of images (Blobs)');
   if (images.length > APP_COMPOSE_MAX_IMAGES) throw new AppSendError('invalid', `At most ${APP_COMPOSE_MAX_IMAGES} images in one compose`);

@@ -10,7 +10,7 @@ type Translate = (key: SessionMessageLookupKey, values?: Record<string, string |
  * A pending request as either end holds it: the runtime's own (`toolCall` present) or the host timeline's settlement
  * (`tool`, and `detail` already written out).
  */
-export type ApprovalSource = Pick<QueueItem, 'requestId' | 'toolCallId' | 'waitKind' | 'title' | 'description' | 'options' | 'toolCall' | 'subject'>
+type ApprovalSource = Pick<QueueItem, 'requestId' | 'toolCallId' | 'waitKind' | 'title' | 'description' | 'options' | 'toolCall' | 'subject'>
   & { tool?: string; detail?: string };
 
 /** The button for each answer kind. A refusal is per request (the card offers no standing "always deny"). */

@@ -4,7 +4,7 @@ import type { IssueProviderType } from '@shared/issue-providers';
 
 const ISSUE_TARGET_RE = /\((issue:[^\s)]+)\)/g;
 
-export type IssueMentionTarget = {
+type IssueMentionTarget = {
   token: string;
   provider: IssueProviderType;
   identifier: string;
