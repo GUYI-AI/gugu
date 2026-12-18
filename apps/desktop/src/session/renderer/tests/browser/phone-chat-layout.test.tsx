@@ -446,7 +446,8 @@ it.each([
   expect(sheet.element().getAttribute('data-sheet-fullscreen')).toBe('true')
   await expect.element(sheet.getByTestId('phone-group-agent-destination')).toHaveTextContent(title)
   await expect.element(sheet.getByTestId('agent-watch-create-folder')).toBeEnabled()
-  expect(sheet.getByTestId('agent-watch-create-folder').element().getAttribute('aria-label')).toContain('gugu')
+  // The place is read (the memory, the mounts) before the folder key names it.
+  await until('the folder key names the group folder', () => sheet.getByTestId('agent-watch-create-folder').element().getAttribute('aria-label')?.includes('gugu') === true)
   await until('the online group computer is read through the real create page', () => f18.options.mock.calls.length > 0)
   expect(f18.options).toHaveBeenCalledWith(f18.hostId)
   await until('the selected online harness lists its models', () => f18.models.mock.calls.length > 0)

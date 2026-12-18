@@ -59,6 +59,8 @@ import { Sheet } from '@/components/ui/Sheet'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
 import { AgentCreationBody } from '@renderer/features/sessions/agent-creation-body'
 import { AgentPlaceTriggerContent, agentPlaceTriggerClassName } from '@renderer/features/sessions/agent-place'
+import { Unknown } from '@/components/ui/Unknown'
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
 import '../../components/session-watch/phone-conversation.css'
@@ -68,6 +70,7 @@ import {
   initialSelection,
   lastUsedDropped,
   reconcileModel,
+  selectedModelName,
   submittedCreationSelection,
   toSessionSummary,
   type CreateSelection,
@@ -342,7 +345,7 @@ function CreateOnMachine({
       : tFlow(models?.harnessAuthExpired ? 'errors.computerSignInExpired' : 'errors.computerSignInRequired', {
         agent: options?.harnesses.find((option) => option.id === harness)?.name ?? harness, device: device ? machineLabel(device) : null,
       }))
-    : readingModelDefault ? t('agentWatch.create.modelLoading') : null
+    : null
   const creating = pendingText !== null
   // The native retry journal is device-wide. A different group must never resume that request.
   const otherGroupAttempt = agentCardGroup !== null && phoneAttempt !== null && phoneAttempt.chatId !== agentCardGroup.chatId
@@ -472,7 +475,6 @@ function CreateOnMachine({
   })
 
   const editorApi = useRef<PromptEditorRef | null>(null)
-  const workView: NonNullable<CreationConfiguration['workView']> = useRef(null)
   // The same one composer and tray as every chat (owner 12-06: one input in and outside groups).
   const phoneTray = { scope: JSON.stringify([deviceId, draftKey]), enabled: !creating }
   const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
@@ -539,7 +541,7 @@ function CreateOnMachine({
   // 「为什么还不能发」钉在输入框上方,与失败横幅同一位置 —— 人看输入框时它就在眼前。
   // ⚠️ 这是**说明**,不是错误:机器上没项目是常态,❌ 不用报错的红。
   const blockerNotice = folder.placeReady && options && (blocker || modelNotice) ? (
-    <div className="gg-aw-create-blocker" data-testid="agent-watch-create-blocker" data-blocker={blocker ?? (modelNeedsSignIn ? 'model_auth_required' : 'loading_model')}>
+    <div className="gg-aw-create-blocker" data-testid="agent-watch-create-blocker" data-blocker={blocker ?? (modelNeedsSignIn ? 'model_auth_required' : 'model_read_failed')}>
       {blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice}
     </div>
   ) : null
@@ -623,19 +625,26 @@ function CreateOnMachine({
     {lastUsedNotice}
     {groupRecoveryNotice}
     {placeNotice}
-    {/* The new Agent's place: the desktop's one trigger (「computer · folder」) over the same folder choice; the model is
-        the composer's Agent key, as the desktop's is its composer model key. */}
+    {/* The new Agent's place: the desktop's one trigger (「computer · folder」) over the same folder choice. The model is
+        chosen with the composer's Agent key, as the desktop's with its composer model key, and named here in words. */}
     <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
       {agentCardGroup?.name && <span data-testid="phone-group-agent-destination">{translateSessionMessage('groupAgent.postTo')} {agentCardGroup.name}</span>}
-      <button type="button" className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
+      <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
+        aria-label={translateSessionMessage('groupAgent.chooseFolder')}
         data-collision-path={folder.collisionParent ? '' : undefined} aria-expanded={folder.control.open}
         disabled={targetBusy || folder.control.disabled} onClick={folder.control.onFolder}>
         <AgentPlaceTriggerContent label={folder.waiting ? null : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')} />
-      </button>
+      </ButtonPrimitive>
+      {/* owner 12-18: the model stays in sight as words beside the place; while its catalogue is read it holds the unknown
+          slot (❌ a loading sentence above, a raw id, then the name). */}
+      {deviceId && <span className="gg-phone-target-model" data-testid="phone-task-target-model">
+        {readingModelDefault ? <Unknown className="w-16" />
+          : [options?.harnesses.find((option) => option.id === harness)?.name, selectedModelName(models, selection) ?? t('agentWatch.create.modelDefault')].filter(Boolean).join(' · ')}
+      </span>}
     </div>
   </>
   const creationControls = target(targetBusy, {
-      options, workView, selection, models, modelsState,
+      options, selection, models, modelsState,
       onOpenModels: refreshModelList,
       onChange: (next, modelPicked) => {
         modelTouched.current = next.harness === selection.harness && (modelTouched.current || modelPicked === true)

@@ -201,12 +201,13 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
   expect(hero.querySelector('h1')).toBeNull()
   // The target above the input is the desktop's one place trigger, 「computer · folder」, cut short as a whole; the model is
-  // the composer's Agent key (below), as the desktop's is its composer model key.
+  // chosen with the composer's Agent key (below), as the desktop's with its composer model key, and named in words beside it.
   const place = surface.querySelector<HTMLElement>('[data-testid="phone-task-target-place"]')!
   expect(place.tagName).toBe('BUTTON')
   await until('the place is read', () => place.textContent === 'Test device · fixture')
   expect(getComputedStyle(place.querySelector('.truncate')!).textOverflow).toBe('ellipsis')
-  expect(surface.querySelector('[data-testid="phone-task-target-model"]')).toBeNull()
+  const model = surface.querySelector<HTMLElement>('[data-testid="phone-task-target-model"]')!
+  await until('the model is named', () => model.textContent === 'Codex · 默认' && !model.querySelector('[data-unknown]'))
   await page.elementLocator(place).click()
   await expect.element(page.getByTestId('phone-task-folder-card')).toBeVisible()
   pressBack()
@@ -579,6 +580,9 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
 
 it.each([false, true])('uses one title and keeps the creation and draft icons centered in one row (group=%s)', async inGroup => {
   const surface = await mount('light', inGroup, true, 320)
+  // In a group the page is a sheet: measure once it has slid in (mid-slide its offset is fractional).
+  const sheet = surface.closest('.gg-sheet-content')
+  if (sheet) await waitForEntranceSettled(sheet)
   expect(surface.querySelector('.gg-pane-title,[role="heading"],h2')?.textContent).toBe('新建智能体')
   const folder = surface.querySelector('[data-testid="agent-watch-create-folder"]')!.getBoundingClientRect()
   const agent = surface.querySelector('[data-testid="agent-watch-create-model-device"]')!.getBoundingClientRect()

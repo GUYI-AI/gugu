@@ -3,7 +3,7 @@ import { useAgentCreationMounts } from '@/lib/groups/groupMounts';
 import { ChevronDown, Folder } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { Unknown } from '@/components/ui/Unknown';
-import { agentFolderPlaces, defaultFolder } from './agent-folder-default';
+import { agentFolderPlaces, defaultFolder, sameFolder } from './agent-folder-default';
 import { useGroupFolderMemory } from './group-agent-folder';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 import type { ComposerFolderPlace } from './composer-device-folder-pickers';
@@ -52,7 +52,7 @@ export function useAgentPlaces({ chatId, memoryKey, required, devices, initialDe
     (!devices.read && places.some((place) => place.deviceId !== devices.local));
   const candidates = initialDeviceId ? places.filter((place) => place.deviceId === initialDeviceId) : places;
   const defaultPlace = waiting ? undefined
-    : defaultFolder(candidates, remembered, (place) => available(place) && !excluded.some((failed) => failed.deviceId === place.deviceId && failed.path === place.path));
+    : defaultFolder(candidates, remembered, (place) => available(place) && !excluded.some((failed) => sameFolder(failed, place)));
   return {
     userId,
     remembered,

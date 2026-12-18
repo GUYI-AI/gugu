@@ -61,7 +61,8 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const chosen = chosenPlace(offered, chosenKey, usable, defaultPlace, waiting)
   const { machine, cwd, placeReady } = startLocation(chosen, rowOf)
   const collisionParent = chosen && !isPhone(chosen) ? folderCollisionParent(chosen.folder, offered) : undefined
-  const anyComputer = rows.some(row => row.device.is_online && row.available && !isPhoneDevice(row.device))
+  // `available` is `deviceAcceptsWork` (create-target.ts): a cloud computer asleep wakes on use, so it counts.
+  const anyComputer = rows.some(row => row.available && !isPhoneDevice(row.device))
   const pick = (key: string) => {
     pending.current = picker?.submit ? key : null
     setChosenKey(key)

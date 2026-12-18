@@ -19,6 +19,9 @@ import { setLocalePreference } from '../../../apps/desktop/src/i18n'
 import { translateSessionMessage } from '../../../apps/desktop/src/session/renderer/localization/locale-store'
 
 const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn(), place: vi.fn() }))
+// The page reads the remembered folder from the account's own settings: none here (❌ a read to the network, refused and
+// retried, that keeps the place unread for seconds).
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('../../../apps/desktop/src/lib/attachmentsEndpoint', async (original) => ({
   ...(await original<object>()),
   placeFolderFile: (file: File, to: { chatId: string }) => rpc.place(file, to),
@@ -37,6 +40,13 @@ vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', ()
 // 新建页从设备目录里挑机器(DESIGN 4a):每一格把要测的那台放进目录。
 const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[], loading: false, error: null as string | null, refresh: vi.fn(async () => undefined) }))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [], loading: store.loading, error: store.error, refresh: store.refresh }) }))
+// The folder browser lists a computer's folders over device RPC; here it offers one folder to pick.
+vi.mock('../../../apps/desktop/src/components/RemoteFolderPicker', async () => {
+  const { createElement } = await import('react')
+  return { RemoteFolderPicker: ({ onSelect }: { onSelect: (path: string) => void }) => createElement('button', {
+    'data-testid': 'browse-pick-folder', onClick: () => onSelect('/work/build'),
+  }, 'build') }
+})
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
 }))
@@ -169,6 +179,22 @@ describe('phone first-send host readiness', () => {
     expect(rpc.create).not.toHaveBeenCalled()
   })
 
+  // The whole path the owner accepted (12-18): no folder yet, type first, send asks for the folder, and the folder picked
+  // sends the draft there without a second tap.
+  it('outside a group, a computer with no folder: send asks for one, and the folder picked sends the draft there', async () => {
+    prepareCodex(true)
+    const onCreated = vi.fn()
+    await harness.render(pageOn({ ...remote, device_id: 'bare-computer' }, { onCreated }))
+    await write('Find the next failing test')
+    await act(async () => { send().click() })
+    await until('the folder browser', () => !!document.querySelector('[data-testid="browse-pick-folder"]'))
+    expect(rpc.create).not.toHaveBeenCalled()
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="browse-pick-folder"]')!.click() })
+    await until('created', () => rpc.create.mock.calls.length > 0)
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith('bare-computer', expect.objectContaining({ cwd: '/work/build', prompt: 'Find the next failing test' }))
+    expect(document.querySelector('[data-testid="phone-task-folder-card"]')).toBeNull()
+  })
+
   // A place still being read is not guessed (the desktop's rule): the trigger holds the unknown slot and no computer's
   // options are read; once read it names the default folder's computer and folder, and only that computer is asked.
   it('while the place is unread, the trigger holds the unknown slot and no computer stands in for it', async () => {
@@ -186,6 +212,11 @@ describe('phone first-send host readiness', () => {
     expect(trigger().querySelector('[data-unknown]')).toBeNull()
     await until('options read', () => rpc.options.mock.calls.length > 0)
     expect(rpc.options.mock.calls.map(([id]) => id)).toEqual(rpc.options.mock.calls.map(() => remote.device_id))
+    // The model is named in words beside the place once its catalogue is read; no loading sentence above it.
+    const model = () => form().querySelector<HTMLElement>('[data-testid="phone-task-target-model"]')
+    await until('the model', () => !!model() && !model()!.querySelector('[data-unknown]'))
+    expect(model()!.textContent).toMatch(/^Claude Code · /)
+    expect(form().textContent).not.toContain('正在读取该设备的模型列表')
   })
 
   // owner 12-06: an offline computer is never the default. Its folder is listed but cannot be picked; with no computer that
@@ -226,7 +257,9 @@ describe('phone first-send host readiness', () => {
     await write('Do not silently start an unsigned-in default')
     expect(send().disabled).toBe(true)
     expect(input().getAttribute('contenteditable')).toBe('true')
-    expect(harness.container.querySelector('[data-blocker="loading_model"]')).toBeTruthy()
+    // The catalogue still being read: the model's words hold the unknown slot, and no sentence says it is loading.
+    expect(harness.container.querySelector('[data-testid="phone-task-target-model"] [data-unknown]')).not.toBeNull()
+    expect(harness.container.querySelector('[data-testid="agent-watch-create-blocker"]')).toBeNull()
     await act(async () => { send().click() })
     expect(rpc.create).not.toHaveBeenCalled()
     await act(async () => {
