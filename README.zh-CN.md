@@ -129,7 +129,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 | 仓库 | 内容 |
 | --- | --- |
 | [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | 桌面客户端、Android、无界面服务器与共享 Agent 运行代码 |
-| 社区后端 | 账号、消息、同步、设备通信与权限 |
+| [GUYI-AI/gugu-supabase](https://github.com/GUYI-AI/gugu-supabase) | 账号、消息、同步、设备通信与权限 |
 
 配置与启动见[社区部署指南](docs/guides/self-hosting.zh-CN.md)，安装与检查见[贡献指南](CONTRIBUTING.zh-CN.md)。
 
