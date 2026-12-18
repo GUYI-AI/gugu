@@ -17,7 +17,15 @@ describe('bell error groups (@@@bell-error-groups)', () => {
   })
   it('an open group draws its members under it', () => {
     const shown = [error('a', T), error('b', T - 1000), wait('w', T - 5 * GROUP_WINDOW_MS)]
-    expect(shape(bellItems(shown, new Set(['group:a'])))).toEqual(['group[a,b]', '  a', '  b', 'w'])
+    expect(shape(bellItems(shown, new Set(['group:b'])))).toEqual(['group[a,b]', '  a', '  b', 'w'])
+  })
+  it('an open group stays open when a newer error joins it', () => {
+    const before = bellItems([error('a', T), error('b', T - 1000)], new Set())
+    const group = before[0]!
+    expect(group.kind).toBe('group')
+    const open = new Set([group.kind === 'group' ? group.key : ''])
+    const after = bellItems([error('n', T + 30_000), error('a', T), error('b', T - 1000)], open)
+    expect(shape(after)).toEqual(['group[n,a,b]', '  n', '  a', '  b'])
   })
   it('an error with no time is never folded', () => {
     expect(shape(bellItems([error('a', 0), error('b', 0)], new Set()))).toEqual(['a', 'b'])
