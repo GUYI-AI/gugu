@@ -33,7 +33,7 @@ import { openHostRequestedAppInSessionWhenReady } from '@renderer/features/apps/
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
-import { onMachineReconnected } from '@renderer/lib/machine-clients';
+import { machineLink, onMachineReconnected } from '@renderer/lib/machine-clients';
 import { openFolderProjectOnHost } from '@renderer/features/sessions/open-folder-project';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
@@ -187,6 +187,16 @@ export function AppMenuEvents() {
         whenBack: (place, again) => {
           const folder = workspaceFolder({ workspace: place });
           return folder ? onMachineReconnected(folder.deviceId, again) : () => undefined;
+        },
+        whenLost: ({ projectId }, lost) => {
+          const machine = machineRegistry.machineOf(projectId);
+          if (!machine) return () => undefined;
+          const link = machineLink(machine);
+          let open = link.state() === 'open';
+          return link.onStateChange((state) => {
+            if (open && state !== 'open') lost();
+            open = state === 'open';
+          });
         },
         watch: ({ projectId, workspaceId }, path, kind, changed) => watchWorkspacePath(projectId, workspaceId, path, changed, kind),
         warn: (message, data) => log.warn(message, data),

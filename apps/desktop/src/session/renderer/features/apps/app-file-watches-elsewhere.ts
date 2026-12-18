@@ -21,6 +21,8 @@ type AppFileWatchDeps = {
   locate: (workspace: string) => Promise<WatchedWorkspace | null>;
   /** Once the machine a place is on is reachable again; returns the stop. */
   whenBack: (workspace: string, again: () => void) => () => void;
+  /** Each time the link to the machine a found working copy is on goes down; returns the stop. */
+  whenLost: (workspace: WatchedWorkspace, lost: () => void) => () => void;
   watch: (workspace: WatchedWorkspace, path: string, kind: 'file' | 'folder', changed: (event: FileChangesEvent) => void) => () => void;
   warn: (message: string, data: Record<string, unknown>) => void;
 };
@@ -75,7 +77,9 @@ export function answerAppFileWatches(deps: AppFileWatchDeps): () => void {
       }
       const { nameOf, target } = 'file' in request ? ofFile(workspace.root, request.file) : ofFolder(workspace.root, request.folder);
       if (!target) return void watches.delete(key);
-      watches.set(key, deps.watch(workspace, target, 'file' in request ? 'file' : 'folder', ({ workspaceId, update }) => {
+      // Its machine going out of reach is said as a read again, which says so; the watch's own reconnect says it again once back.
+      const offLost = deps.whenLost(workspace, () => deps.reply({ key, change: { kind: 'resync' } }));
+      const release = deps.watch(workspace, target, 'file' in request ? 'file' : 'folder', ({ workspaceId, update }) => {
         if (workspaceId !== workspace.workspaceId) return;
         if (update.kind === 'resync') return deps.reply({ key, change: { kind: 'resync' } });
         const changes = update.changes.flatMap(({ kind, path }) => {
@@ -83,7 +87,8 @@ export function answerAppFileWatches(deps: AppFileWatchDeps): () => void {
           return name === null ? [] : [{ kind, path: name }];
         });
         if (changes.length > 0) deps.reply({ key, change: { kind: 'changes', changes } });
-      }));
+      });
+      watches.set(key, () => { offLost(); release(); });
       if (back) deps.reply({ key, change: { kind: 'resync' } });
     }, (error: unknown) => {
       if (!current) return;

@@ -1085,6 +1085,8 @@ async function listFolder(folder, again = false) {
       : copy.machine && error.code === 'unavailable' ? fmt(state.t.folderMachineOffline, { machine: copy.machine })
         : copy.machine && error.code === 'not-found' && !folder ? fmt(state.t.folderGone, { machine: copy.machine })
           : failureText(error)
+    // The folder on screen says why it cannot be read now (its machine out of reach, say), not what it held before.
+    if (folder === (state.folder ?? '')) state.entries = state.entries.filter((entry) => (entry.parentId ?? null) !== (folder || null))
     return showList()
   }
   if (!inWorkspace() || copyOf()?.id !== workspace) return
