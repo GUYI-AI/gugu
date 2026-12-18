@@ -140,6 +140,33 @@ it('uses the ordinary pending projection on the phone, keeping acceptance and au
 });
 
 
+// On a host that does not draw its held messages (version not known: `hostVersion` null), an unknown receipt whose
+// message is on an older page: once that page is on the timeline, the message is drawn there, once, with no unresolved
+// marker and no second row at the tail.
+it('draws an unknown receipt once, where its older page puts it, when that page arrives', async () => {
+  await page.viewport(390, 844);
+  const text = renderDeliveryEnvelope({ route: 'session-direct', from: 'Remote sender', fromType: 'agent', fromId: 'session:sender', messageId: 'msg:older-incoming', at: 'now', content: 'Older incoming instruction' });
+  hostLife.view = { sessionId: 'phone-task', version: 1, kind: 'ready', stage: null, hold: null, failure: null, lastExit: null, nativeSession: null,
+    pending: { count: 1, items: [{ seq: 1, messageId: 'older-incoming', kind: 'session-direct', text, preview: text, state: 'unknown', failure: null }] } };
+  const latest = { id: 'latest', seq: 2, initiator: 'user' as const, items: [{ kind: 'message' as const, id: 'latest-user', seq: 0, role: 'user' as const, text: 'Latest human input' }], outcome: { kind: 'done' as const } };
+  const timeline = { ...loaded(), hasOlder: true, turns: [latest] };
+  const view = (shown: typeof timeline) => <SessionConversation deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord sessionRuntime="acp"
+    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()} stopping={false}
+    onLoadOlder={vi.fn()} timeline={shown} />;
+  harness = createReactHarness();
+  harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
+  await renderWithAppProviders(harness, view(timeline), { contacts: {} });
+  await until('the latest input is drawn', () => !!harness.container.querySelector('[data-user-card="latest-user"]'));
+  const older = { id: 'older', seq: 1, initiator: 'agent' as const, items: [{ kind: 'message' as const, id: 'older-native', seq: 0, role: 'user' as const, text }], outcome: { kind: 'done' as const } };
+  await renderWithAppProviders(harness, view({ ...timeline, hasOlder: false, turns: [older, latest] }), { contacts: {} });
+  await until('the older confirmed agent delivery is folded without an unresolved marker', () => !!harness.container.querySelector('[data-agent-activity][data-expanded="false"]') && !harness.container.querySelector('[data-send-state="unknown"]'));
+  await userEvent.click(harness.container.querySelector('[data-agent-activity] button[data-collapse-id]')!);
+  await until('the older native bubble is drawn', () => !!harness.container.querySelector('[data-user-card="older-native"]'));
+  expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(2);
+  expect(harness.container.querySelector('[data-user-card="older-incoming"]')).toBeNull();
+  expect(harness.container.querySelector('[data-send-state="unknown"]')).toBeNull();
+});
+
 it('retains the phone recovery label on the same ordinary sending input', async () => {
   await page.viewport(390, 844);
   const input = { id: 'recovering-send', sessionId: 'phone-task', accountId: 'owner', deviceId: 'device', text: 'Recover and send', createdAt: Date.now(), queued: false };
