@@ -1,5 +1,6 @@
 import type { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
+import { TEAM_RPC_SCHEMA } from './team-rpc'
 import { teamAccountTokenHint } from './team-account-claims'
 
 type Client = ReturnType<typeof createGuguSupabaseClient>
@@ -7,10 +8,10 @@ type Broadcast = { type: 'broadcast'; event: string; payload: unknown }
 const patched = Symbol('team-publish')
 const refused = () => new Error('Team realtime publication was refused')
 
-/** The protected public RPC returns SQL void (HTTP success with null), not a WebSocket acknowledgement. */
+/** The protected team RPC returns SQL void (HTTP success with null), not a WebSocket acknowledgement. */
 async function publishTeam(fetcher: typeof fetch, accessToken: string, args: { p_topic: string; p_payload: unknown; p_event: string }): Promise<'ok'> {
   const response = await fetcher(`${getSupabaseUrl().replace(/\/$/, '')}/rest/v1/rpc/team_publish_realtime`, {
-    method: 'POST', headers: { apikey: getSupabaseAnonKey(), Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { apikey: getSupabaseAnonKey(), Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', 'Content-Profile': TEAM_RPC_SCHEMA },
     body: JSON.stringify(args), signal: AbortSignal.timeout(15_000),
   }).catch(() => { throw refused() })
   if (!response.ok || (response.status !== 204 && await response.json() !== null)) throw refused()
@@ -19,7 +20,7 @@ async function publishTeam(fetcher: typeof fetch, accessToken: string, args: { p
 
 /**
  * @@@team-publish — a team session is read-only on the Realtime socket (the backend's fence); what it broadcasts goes
- * out through public.team_publish_realtime on the same topic, which checks the live session and write scope at each
+ * out through cloud_team_api.team_publish_realtime on the same topic, which checks the live session and write scope at each
  * call. Topics, joins and everything a personal account does are untouched: callers never learn which kind of account
  * they run under. Patched on each channel the client makes, so `on(...).subscribe()` chains and removeChannel keep the
  * channel object itself.
