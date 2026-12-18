@@ -133,6 +133,7 @@ const STRINGS = {
     saveHeld: '{name} 在连不上的时候被别处改过，这次没有自动保存。两边的改动都合在这里，看过后再保存。',
     machineUnreachable: '此刻连不上「{machine}」。',
     notNow: '咕咕暂时没能完成这一步，请稍后再试。',
+    noLiveDocuments: '这套咕咕没有运行文档服务，文档在这里打不开。',
     machineOutdated: '「{machine}」上的咕咕版本太旧，升级后才能用。',
     tooLarge: '这个文件有 {size}，打开可能很慢。',
     grewTooLarge: '这个文件在外面变大了（{size}），这里没有读进来；现在保存会盖掉外面的内容。',
@@ -400,6 +401,7 @@ const STRINGS = {
     saveHeld: '{name} changed elsewhere while it could not be reached, so it was not saved automatically. Both changes are merged here: look them over, then save.',
     machineUnreachable: "{machine} can't be reached right now.",
     notNow: "Gugu couldn't take this step just now. Try again in a moment.",
+    noLiveDocuments: "This Gugu installation doesn't run the document service, so documents can't be opened here.",
     machineOutdated: 'Gugu on {machine} is too old. Update it to use this file.',
     tooLarge: 'This file is {size}: opening it may be slow.',
     grewTooLarge: 'This file grew to {size} outside and was not read in. Saving now writes over what is there.',
@@ -832,7 +834,10 @@ async function applyContext(ctx) {
     moveToTab(state.current, ctx.tabId)
     if (state.current.source) showSourceState(state.current)
   }
-  if (ctx.file && state.current?.entry.id !== ctx.file.id && state.opening?.id !== ctx.file.id) await openHanded()
+  // It opens when it is handed, not at every context change (layout and visibility reports are ones too): a file that
+  // did not open stays so until its Retry, or until it is handed again — reopening it at each report was a storm of opens.
+  const handedNow = ctx.file && previous?.file?.id !== ctx.file.id
+  if (handedNow && state.current?.entry.id !== ctx.file.id && state.opening?.id !== ctx.file.id) await openHanded()
   else if (!ctx.file && previous?.file) {
     leaveCurrent()
     document.body.classList.remove('show-doc')
@@ -3264,7 +3269,7 @@ async function openHanded(maxBytes) {
   } catch (error) {
     if (state.opening !== token) return
     showDocMessage(error.code === 'denied' ? state.t.denied : failureText(error))
-    if (error.code !== 'denied') offerRetry(handed, maxBytes)
+    if (error.code !== 'denied' && !noLiveDocuments(error)) offerRetry(handed, maxBytes)
   } finally {
     if (state.opening === token) state.opening = null
   }
@@ -4665,10 +4670,13 @@ function machineSays(error) {
 }
 
 // `unavailable` with no machine named: gugu could not take it just now (its window was not ready) — said in words, not the host's English.
+// `no-live-documents`: this installation runs no document service, the same answer every time — said so, with no Retry.
+const noLiveDocuments = (error) => error.code === 'unavailable' && error.detail?.reason === 'no-live-documents'
 // A folder rule refused the write (`detail.reason: 'folder-rule'`): what its author wrote for people, or the statement itself.
 const ruleSays = (error) => error.detail?.reason === 'folder-rule'
   ? fmt(state.t.ruleDenied, { said: error.detail.message ?? error.detail.rule, line: error.detail.line }) : null
-const failureText = (error) => machineSays(error) ?? ruleSays(error) ?? (error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
+const failureText = (error) => machineSays(error) ?? ruleSays(error)
+  ?? (noLiveDocuments(error) ? state.t.noLiveDocuments : error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
 
 // What the App says. Something that just happened (saved, copied, refused, failed) is a card floating over the bottom
 // of the page, with the host's mark for its kind: a person closes it, and one that is not a failure leaves by itself
