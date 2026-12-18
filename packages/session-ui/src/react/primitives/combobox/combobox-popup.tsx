@@ -129,6 +129,28 @@ interface ComboboxPopupProps {
   className?: string;
 }
 
+// Position above or below the anchor depending on the space the page shows: the window, less what the native keyboard
+// covers (@@@phone-keyboard-inset: in the app it never resizes the WebView) and what a browser keyboard takes off the
+// visual viewport. Measured against the window alone, a phone opened the list under its keyboard.
+function popupPlacement(anchorRect: DOMRect, docked: boolean, doc: Document): React.CSSProperties {
+  const view = doc.defaultView;
+  const viewportHeight = view?.innerHeight ?? 0;
+  const keyboardInset = view ? parseFloat(view.getComputedStyle(doc.documentElement).getPropertyValue('--phone-keyboard-inset')) || 0 : 0;
+  const visual = view?.visualViewport;
+  const pageBottom = Math.min(viewportHeight - keyboardInset, visual ? visual.offsetTop + visual.height : viewportHeight);
+  const spaceBelow = pageBottom - anchorRect.bottom;
+  const spaceAbove = anchorRect.top;
+  const openAbove = spaceBelow < 200 && spaceAbove > spaceBelow;
+  return {
+    position: 'fixed',
+    ...(docked
+      ? { left: anchorRect.left, width: anchorRect.width }
+      // At the caret, or as far left of it as the widest list (340px) needs to end 8px inside the window.
+      : { left: `clamp(8px, ${anchorRect.left}px, max(8px, 100vw - 348px))` }),
+    ...(openAbove ? { bottom: viewportHeight - anchorRect.top + 4 } : { top: anchorRect.bottom + 4 }),
+  };
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopupProps>(
@@ -261,26 +283,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
     if (!anchorRect) return null;
     if (items.length === 0 && !emptyLabel) return null;
 
-    // Position above or below the anchor depending on the space the page shows: the window, less what the native keyboard
-    // covers (@@@phone-keyboard-inset: in the app it never resizes the WebView) and what a browser keyboard takes off the
-    // visual viewport. Measured against the window alone, a phone opened the list under its keyboard.
-    const view = portalContainer.ownerDocument.defaultView;
-    const viewportHeight = view?.innerHeight ?? 0;
-    const keyboardInset = view ? parseFloat(view.getComputedStyle(portalContainer.ownerDocument.documentElement).getPropertyValue('--phone-keyboard-inset')) || 0 : 0;
-    const visual = view?.visualViewport;
-    const pageBottom = Math.min(viewportHeight - keyboardInset, visual ? visual.offsetTop + visual.height : viewportHeight);
-    const spaceBelow = pageBottom - anchorRect.bottom;
-    const spaceAbove = anchorRect.top;
-    const openAbove = spaceBelow < 200 && spaceAbove > spaceBelow;
-
-    const style: React.CSSProperties = {
-      position: 'fixed',
-      ...(docked
-        ? { left: anchorRect.left, width: anchorRect.width }
-        // At the caret, or as far left of it as the widest list (340px) needs to end 8px inside the window.
-        : { left: `clamp(8px, ${anchorRect.left}px, max(8px, 100vw - 348px))` }),
-      ...(openAbove ? { bottom: viewportHeight - anchorRect.top + 4 } : { top: anchorRect.bottom + 4 }),
-    };
+    const style = popupPlacement(anchorRect, docked, portalContainer.ownerDocument);
 
     const popup = (
       <div
