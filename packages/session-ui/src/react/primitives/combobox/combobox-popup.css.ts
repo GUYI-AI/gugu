@@ -1,4 +1,5 @@
-import { style } from '@vanilla-extract/css';
+import { globalStyle, style } from '@vanilla-extract/css';
+import { menuRow } from '@session-ui/styles/recipes/menu.css';
 import { tokenVars } from '@session-ui/theme/tokens.css';
 
 // @提及 / 斜杠命令的弹层。表面、行、组标题、行尾提示都是菜单那一份(@@@one-menu-look,styles/recipes/menu.css.ts);
@@ -13,6 +14,9 @@ export const popupRoot = style({
   overflow: 'hidden',
   padding: 0,
 });
+
+/** Docked to a box (a phone's composer, `docked`): as wide as the box, whatever its width. */
+export const popupDocked = style({ minWidth: 0, maxWidth: 'none' });
 
 export const popupHeader = style({
   borderBottom: '1px solid var(--border)',
@@ -118,3 +122,9 @@ export const popupDismiss = style({
     '&:hover': { opacity: 1 },
   },
 });
+
+/** A docked list's single-line rows are a dense touch list: 32 high, not a menu's touch-height rows (unlayered: over the recipe). */
+globalStyle(`${popupDocked} ${menuRow}:not(${popupItemStacked})`, { minHeight: 32, paddingBlock: 0, paddingInline: 8 });
+
+/** Its list shows four 32px rows at most, the rest scrolls (the list's 4px padding above and below). */
+globalStyle(`${popupDocked} ${popupList}`, { maxHeight: 'calc(4 * 32px + 8px)' });
