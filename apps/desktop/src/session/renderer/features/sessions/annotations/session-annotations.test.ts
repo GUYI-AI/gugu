@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { annotatedSend, SessionAnnotations, sessionAnnotations, type BrowserAnnotationSelection } from './session-annotations';
+import { annotatedSend, annotationFileItemIds, SessionAnnotations, sessionAnnotations, type BrowserAnnotationSelection } from './session-annotations';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
 import { MESSAGE_ANNOTATIONS_MAX_BYTES, annotationFitsMessage, annotationsStoredBytes, messageAnnotationBatches } from '@gugu/core/shared/turnAnnotations';
 import { sendComposerInput } from '../acp/send-composer-input';
@@ -144,6 +144,19 @@ describe('submitted annotation language', () => {
     expect(annotatedSend('  普通消息\n第二行  ', [], locale)).toEqual({ text: '普通消息\n第二行' });
     expect(annotatedSend('   ', [], locale)).toEqual({ text: '' });
     expect(agentText(mixedDraft().items, locale)).not.toMatch(/My request|我的要求/);
+  });
+});
+
+describe('the file a comment is on', () => {
+  it('goes with the send as fileItemId, the same ids the composer previews; a computer path has none', () => {
+    const draft = new SessionAnnotations();
+    const item = '0b6f6a3e-5a8f-4d8e-9a43-2a7d0c1e9f10';
+    draft.add({ kind: 'file', file: { name: 'plan.md', target: `gugu-file://${item}` }, places: [{ at: { line: '3' } }], annotation: 'Why?' });
+    draft.add({ kind: 'file', file: { name: 'plan.md', target: `gugu-file://${item.toUpperCase()}#line=9` }, places: [], annotation: 'And here' });
+    draft.add({ kind: 'file', file: { name: 'local.md', target: '/home/me/local.md' }, places: [], annotation: 'Local' });
+    const sent = annotatedSend('', draft.items).annotations!;
+    expect(sent.map(a => a.fileItemId)).toEqual([item, item, undefined]);
+    expect(annotationFileItemIds(draft.items)).toEqual([item]);
   });
 });
 

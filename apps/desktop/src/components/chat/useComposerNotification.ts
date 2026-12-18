@@ -11,8 +11,13 @@ export function useComposerNotification(input: {
 }) {
   const { plan } = input
   const shown = input.enabled && !!input.chatId && !!input.agents
-  const audience = useReplica(notificationAudience, shown && input.chatId
-    ? [input.chatId, plan.named.length ? plan.named : null, plan.replyId] : null)
+  // The plan's files are the ones its comments carry to the send: the server's default reads them alike.
+  const files = plan.fileItemIds
+  const named = plan.named.length ? plan.named : null
+  // Without files the reading is the one a plain draft shares.
+  const key: [string, string[] | null, string | null, (readonly string[])?] | null = !shown || !input.chatId ? null
+    : files.length ? [input.chatId, named, plan.replyId, files] : [input.chatId, named, plan.replyId]
+  const audience = useReplica(notificationAudience, key)
   const preview = shown && audience.state === 'value' && input.agents
     ? composerNotification(audience.value, input.members, input.agents, plan.explicit) : null
   const failure = audience.state !== 'unknown' && audience.error

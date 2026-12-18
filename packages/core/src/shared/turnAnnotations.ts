@@ -27,6 +27,8 @@ export const turnAnnotationSchema = z.object({
   promptText: z.string().min(1),
   // An unreadable optional enhancement must never make the author's comment or message unreadable.
   source: annotationSourceSchema.optional().catch(undefined),
+  /** The chat folder file a file comment is on: whom a send that names no one goes to (the file's last agent editor). */
+  fileItemId: z.string().uuid().optional().catch(undefined),
 });
 export type TurnAnnotation = z.infer<typeof turnAnnotationSchema>;
 

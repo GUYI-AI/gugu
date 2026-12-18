@@ -8,6 +8,7 @@ import type { MessageQuoteSource } from '@gugu/core/shared/ui/messageQuote';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { placeTarget, type FileReference, type SelectionPlace } from '@shared/extensions/file-selection';
 import { placeLabel } from '@/components/preview/quote-preview-file';
+import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 
 export type AnnotationRect = { x: number; y: number; width: number; height: number };
 export type BrowserAnnotationSelection = {
@@ -149,6 +150,19 @@ export function annotationPlace(item: AnnotationSelection): string {
   return item.kind === 'browser' ? item.filePath ?? item.url : item.kind === 'message' ? item.authorName : item.path;
 }
 
+/** The chat folder file a comment is on (a computer's path is none). */
+function annotationFileItemId(item: AnnotationSelection): string | undefined {
+  return item.kind === 'file' ? parseGroupFileLink(item.file.target)?.itemId : undefined;
+}
+
+/**
+ * The chat folder files a draft's comments are on: what the send carries as `fileItemId` and what the composer's preview
+ * asks about, so both get the server's one default for a message that names no one.
+ */
+export function annotationFileItemIds(items: readonly SessionAnnotation[]): string[] {
+  return [...new Set(items.flatMap(item => annotationFileItemId(item) ?? []))].sort();
+}
+
 type PromptKey = Extract<keyof typeof enUSAnnotationMessages, `annotations.prompt.${string}`>;
 const PROMPT_KIND = { diff: 'annotations.prompt.diff', file: 'annotations.prompt.file', message: 'annotations.prompt.message' } as const;
 function promptCopy(locale: SupportedLocale) {
@@ -261,7 +275,9 @@ function promptAnnotation(item: SessionAnnotation, text: string | undefined, hid
     ...target, ...evidence, copy('annotations.prompt.comment'), item.annotation,
   ].join('\n');
   const promptText = heading ? `${copy(heading)}\n\n${entry}` : entry;
-  return { number: item.number, target: annotationPlace(item), comment: item.annotation, promptText, ...(source ? { source } : {}) };
+  const fileItemId = annotationFileItemId(item);
+  return { number: item.number, target: annotationPlace(item), comment: item.annotation, promptText, ...(source ? { source } : {}),
+    ...(fileItemId ? { fileItemId } : {}) };
 }
 
 /** One send's words and comments: the words are what the person typed, the comments travel beside them. */

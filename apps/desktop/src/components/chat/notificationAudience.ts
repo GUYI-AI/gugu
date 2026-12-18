@@ -9,9 +9,11 @@ export interface NotificationAudience {
 
 export const notificationAudience = replica({
   name: 'notificationAudience', scope: 'account', keep: 0,
-  read: async (_owner: string, chatId: string, recipientIds: string[] | null, replyId: string | null): Promise<NotificationAudience> => {
+  read: async (_owner: string, chatId: string, recipientIds: string[] | null, replyId: string | null, fileItemIds: readonly string[] = []): Promise<NotificationAudience> => {
     const { data, error } = await chatDb.rpc('preview_message_notifications', {
       p_chat_id: chatId, p_to_user_ids: recipientIds, p_reply_to_message_id: replyId,
+      // Only with comments on chat folder files: a database before 20261219040000 has no p_file_item_ids.
+      ...(fileItemIds.length ? { p_file_item_ids: fileItemIds } : {}),
     })
     if (error) throw error
     if (!data) throw new Error('Notification recipients are unavailable')

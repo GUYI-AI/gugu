@@ -2,7 +2,7 @@ import { buildRosterNameIndex, resolveOpeningAgentCall } from '@gugu/core/shared
 import { linkPillReferences } from '@gugu/session-shared/markdown/dialect'
 import { withoutInlineImages } from '@gugu/session-ui/react/components'
 import { resolveMentionUserIds, type MentionCandidate } from '@/lib/mention'
-import type { SessionAnnotation } from '@renderer/features/sessions/annotations/session-annotations'
+import { annotationFileItemIds, type SessionAnnotation } from '@renderer/features/sessions/annotations/session-annotations'
 
 type DeliveryInput = {
   text: string; mentionIds: string[]; members: MentionCandidate[]; group?: boolean
@@ -47,8 +47,9 @@ export function canSubmitDraft(hasWords: boolean, files: number, annotations: re
 
 /**
  * One draft plan drives Send, dispatch and preview. A message names only whom its words name (an @, a whisper, an opening
- * call); a cited file or a comment on someone's words addresses no one. The server still resolves reply inheritance and
- * active listeners.
+ * call). When it names no one, the server picks the default from what the plan carries: a reply's inherited recipients,
+ * or, for comments on chat folder files (`fileItemIds`), each file's last agent editor together with the active agents.
+ * A cited link or a comment on someone's words adds no one.
  */
 export function composeDraftDelivery(input: DeliveryInput) {
   const typed = input.text.trim()
@@ -59,7 +60,8 @@ export function composeDraftDelivery(input: DeliveryInput) {
   const canSubmit = route === 'attachments' || route === 'text'
   const replyId = input.replyId ?? null
   const isWhisper = !!input.whisperId
-  return { typed, words, files, annotations: input.annotations, named, explicit: namedUsers, route, canSubmit, replyId, isWhisper }
+  const fileItemIds = annotationFileItemIds(input.annotations)
+  return { typed, words, files, annotations: input.annotations, fileItemIds, named, explicit: namedUsers, route, canSubmit, replyId, isWhisper }
 }
 
 export type ComposerDelivery = ReturnType<typeof composeDraftDelivery>
