@@ -15,7 +15,7 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../../lib/automationDom'
-import { ChevronDown, ChevronRight, Gauge, MessageSquare, Settings, UserRound, Users } from '@/lib/icons'
+import { ChevronRight, Gauge, MessageSquare, Settings, UserRound, Users } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuSeparator, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName } from '../ui/Menu'
 import { Popover } from '../ui/Popover'
@@ -159,11 +159,10 @@ interface MeMenuProps {
   pendingContactsCount: number
 }
 
-/** The dock's Apps as a row of icons, under a line that folds them away. */
+/** The dock's Apps as a row of icons, no title line above them (shuxue 12-18), starting on the rows' icon column. */
 const MeApps = observer(function MeApps({ showSessions, close }: { showSessions: () => void; close: () => void }) {
   const { t } = useTranslation('main')
   const { toast } = useToast()
-  const [folded, setFolded] = useState(false)
   const place = sessionPagePlace()
   const installed = useInstalledApps(LOCAL_HOST)
   const apps = installed.state === 'value' ? installed.value : null
@@ -173,24 +172,17 @@ const MeApps = observer(function MeApps({ showSessions, close }: { showSessions:
   const dockFailed = (error: unknown) => { rendererLogger('actions/MeMenu').error({ error }, 'action failed'); toast(t('shell.appDockFailed'), 'error', messageForUser(error)) }
   return (
     <div data-testid={AUTOMATION_TEST_IDS.sidebarDock}>
-      <ButtonPrimitive type="button" className={cn('gg-me-row', menuButtonRowClassName)} aria-expanded={!folded} onClick={() => setFolded(!folded)}>
-        <span className={menuRowIconClassName} />
-        <span className={menuRowLabelClassName}>{t('shell.pinnedApps')}</span>
-        <span className={menuRowTrailingClassName}>{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</span>
-      </ButtonPrimitive>
-      {!folded && (
-        <div className="gg-me-apps gg-focus-ring-ink">
-          {docked.map((app) => (
-            <DockItem key={app.extensionId} apps={apps} app={app}
-              active={typeof place === 'object' && place.app === app.extensionId}
-              onOpen={() => open(app.extensionId)}
-              onOpenInWindow={() => openAppInWindow(app.extensionId)}
-              onUnpin={() => void unpinFromDock(app.extensionId).catch(dockFailed)}
-              onQuit={() => void quitApp(app.extensionId).catch((error) => { rendererLogger('actions/MeMenu').error({ error }, 'action failed'); return toast(t('shell.appQuitFailed'), 'error', messageForUser(error)) })}
-            />
-          ))}
-        </div>
-      )}
+      <div className="gg-me-apps gg-focus-ring-ink">
+        {docked.map((app) => (
+          <DockItem key={app.extensionId} apps={apps} app={app}
+            active={typeof place === 'object' && place.app === app.extensionId}
+            onOpen={() => open(app.extensionId)}
+            onOpenInWindow={() => openAppInWindow(app.extensionId)}
+            onUnpin={() => void unpinFromDock(app.extensionId).catch(dockFailed)}
+            onQuit={() => void quitApp(app.extensionId).catch((error) => { rendererLogger('actions/MeMenu').error({ error }, 'action failed'); return toast(t('shell.appQuitFailed'), 'error', messageForUser(error)) })}
+          />
+        ))}
+      </div>
     </div>
   )
 })

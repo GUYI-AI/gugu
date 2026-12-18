@@ -42,4 +42,5 @@
 .gg-me-credits { color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
 .gg-me-row-badge { position: static; flex: none; }
 /* Under their row's words: the row's 12 + the 20 icon slot + its 8 gap. */
-.gg-me-apps { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 6px 40px; }
+/* No title line above the App icons (shuxue 12-18): they start on the rows' icon column (the row's 12px inset). */
+.gg-me-apps { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 6px 12px; }
