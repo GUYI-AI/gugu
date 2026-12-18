@@ -901,15 +901,21 @@ export default {
     "unreadable": "Message can't be shown",
     "sendStatus": {
       "resend": "Resend",
-      "archived": "Recipient is archived. Not delivered.",
-      "removed": "Recipient was removed. Not delivered.",
-      "refused": "Not delivered.",
+      "archived": "archived, not delivered",
+      "removed": "removed, not delivered",
+      "refused": "not delivered",
       "failed": "Failed to send",
       "albumImagesFailed": "{{count}} not sent",
       "albumFilesFailed": "{{count}} not sent",
       "failedActions": "Failed message actions",
       "failedHint": "Failed to send. View message actions.",
       "undelivered": "instance not running, not delivered",
+      "named": {
+        "undelivered": "{{names}}: instance not running, not delivered",
+        "archived": "{{names}}: archived, not delivered",
+        "removed": "{{names}}: removed, not delivered",
+        "refused": "{{names}}: not delivered"
+      },
       "sending": "Sending",
       "failure": {
         "hostOffline": "The device running this agent is offline. The message will be sent automatically when the device is back online.",

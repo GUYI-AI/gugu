@@ -898,8 +898,8 @@ export default {
     "unreadable": "消息无法显示",
     "sendStatus": {
       "resend": "重发",
-      "archived": "对方已归档、未送达",
-      "removed": "对方已移除、未送达",
+      "archived": "已归档、未送达",
+      "removed": "已移除、未送达",
       "refused": "未送达",
       "failed": "发送失败",
       "albumImagesFailed": "{{count}} 张未发出",
@@ -907,6 +907,12 @@ export default {
       "failedActions": "发送失败消息操作",
       "failedHint": "发送失败，点击查看消息操作",
       "undelivered": "所在实例未运行、未送达",
+      "named": {
+        "undelivered": "{{names}}：所在实例未运行、未送达",
+        "archived": "{{names}}：已归档、未送达",
+        "removed": "{{names}}：已移除、未送达",
+        "refused": "{{names}}：未送达"
+      },
       "sending": "发送中",
       "failure": {
         "hostOffline": "运行该智能体的设备离线，设备上线后将自动发送",

@@ -26,6 +26,11 @@ const REASON_TEXT: Record<DeliveryReason, string> = {
   undelivered: 'message.sendStatus.undelivered', archived: 'message.sendStatus.archived',
   removed: 'message.sendStatus.removed', refused: 'message.sendStatus.refused',
 }
+// Each reason is one whole sentence with the names in it, so a translator sees the line as it is read.
+const NAMED_TEXT: Record<DeliveryReason, string> = {
+  undelivered: 'message.sendStatus.named.undelivered', archived: 'message.sendStatus.named.archived',
+  removed: 'message.sendStatus.named.removed', refused: 'message.sendStatus.named.refused',
+}
 
 /**
  * @@@delivery-notice — who this message did not reach, under the bubble on its own side: one line per reason
@@ -45,7 +50,7 @@ export function MessageDeliveryNotice({ blocks, undeliveredTo }: { blocks?: Mess
       const names = agentIds.map(agentId => identitiesById[agentId]?.display_name).filter(Boolean).join(t('shareIntake.listSeparator'))
       return <span key={reason} data-send-state={reason === 'undelivered' ? 'undelivered' : undefined} data-agent-delivery-block={reason === 'undelivered' ? undefined : reason}
         data-agent-ids={agentIds.join(',')} title={reason === 'undelivered' ? t('agent.turnFailure.undelivered') : undefined}>
-        {names ? `${names}: ` : ''}{t(REASON_TEXT[reason])}
+        {names ? t(NAMED_TEXT[reason], { names }) : t(REASON_TEXT[reason])}
       </span>
     })}
   </div>
