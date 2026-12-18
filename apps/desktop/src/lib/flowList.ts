@@ -50,12 +50,14 @@ function firstSlice(key: Slice['key'], landing: ListLanding, ids: ReadonlyArray<
   return { key, fromId: ids[Math.min(ids.length - 1, Math.max(0, landing.index - 1))], toId: landing.index + FIRST_FRAME_ROWS >= ids.length - 1 ? undefined : ids[landing.index + FIRST_FRAME_ROWS] }
 }
 
-export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing, followTail, atBottomThreshold, onAtBottomChange, handleRef }: {
+export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, header = false, landing, followTail, atBottomThreshold, onAtBottomChange, handleRef }: {
   scrollerRef: RefObject<HTMLElement | null>
   contentRef: RefObject<HTMLElement | null>
   resetKey: string | number | undefined
   /** 窗口里每一行的身份,按顺序。 */
   rowIds: ReadonlyArray<string>
+  /** Whether the content's first child is a header drawn before the first row (a topic's original message). */
+  header?: boolean
   landing: ListLanding | null
   followTail: boolean
   atBottomThreshold: number
@@ -72,10 +74,13 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
   // 读者正看着的那一行与它离视口顶的距离;头部插行时按它放回原处。取上沿在视口里的第一行,且不取窗口第一行:
   // 前面接进消息后,原来的第一行会丢掉自己的日期/发言人头(矮三十多像素),钉它等于让它下面的内容整体上跳。
   const anchorRef = useRef<{ row: Element; top: number } | null>(null)
+  const headerRef = useRef(false)
   const capture = useCallback((scroller: HTMLElement) => {
     const content = contentRef.current
     const view = scroller.getBoundingClientRect()
-    const visible = content ? Array.from(content.children).filter((child) => { const r = child.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom }) : []
+    // The header is no row to hold in place: it is what comes and goes above them.
+    const children = content ? Array.from(content.children).slice(headerRef.current ? 1 : 0) : []
+    const visible = content ? children.filter((child) => { const r = child.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom }) : []
     const row = visible.find((child) => child.getAttribute('aria-posinset') !== '1' && child.getBoundingClientRect().top >= view.top) ?? visible.at(0)
     anchorRef.current = row ? { row, top: row.getBoundingClientRect().top - view.top } : null
   }, [contentRef])
@@ -145,14 +150,21 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
   const headKey = rowIds[start]
   // @@@anchor-at-head-change - The anchor only matters when the window's head changes. This render is the last moment the old
   // rows are still on screen, so measure it here — once per head change — instead of on every scroll event.
+  // The header coming or going changes the head too: it arrives late (read over the network) or is taken away and drawn
+  // again (a reconnect), above rows the reader may be looking at.
   const dataHead = rowIds[0]
-  const measuredHeadRef = useRef({ headKey, dataHead, key: resetKey })
+  // It is drawn only above the window's first row of the whole list.
+  const headed = header && start === 0
+  headerRef.current = headed
+  const measuredHeadRef = useRef({ headKey, dataHead, header: headed, key: resetKey })
   const previousHead = measuredHeadRef.current
-  if (previousHead.headKey !== headKey || previousHead.dataHead !== dataHead) {
-    measuredHeadRef.current = { headKey, dataHead, key: resetKey }
+  if (previousHead.headKey !== headKey || previousHead.dataHead !== dataHead || previousHead.header !== headed) {
+    measuredHeadRef.current = { headKey, dataHead, header: headed, key: resetKey }
     const scroller = scrollerRef.current
     if (scroller && previousHead.key === resetKey) {
+      headerRef.current = previousHead.header
       capture(scroller)
+      headerRef.current = headed
       // 旧首行接上历史后会丢掉日期头;近顶时让新头和它在同次提交出现,避免负向补偿先被0夹住。
       if (previousHead.dataHead !== dataHead && start > 0 && scroller.scrollTop < scroller.clientHeight) {
         setSlice(s => ({ ...s, fromId: rowIds[Math.max(0, start - GROW_ROWS)] }))
@@ -169,7 +181,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     if (!scroller || !anchor || !anchor.row.isConnected) return
     const delta = anchor.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top
     if (Math.abs(delta) > 0.5) scroller.scrollTop += delta
-  }, [headKey, dataHead, scrollerRef])
+  }, [headKey, dataHead, headed, scrollerRef])
 
   // 初次落点和未挂载目标都先补到真实行,在这次绘制前定位;没有请求时不再重放落点。
   useLayoutEffect(() => {

@@ -39,7 +39,7 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
 
-const topicOriginFixture = vi.hoisted(() => ({ enabled: false }))
+const topicOriginFixture = vi.hoisted(() => ({ enabled: false, arrives: null as Promise<void> | null }))
 vi.mock('@/lib/messageIngest', async original => {
   const existing = await original<typeof import('@/lib/messageIngest')>()
   return { ...existing, visibleMessageRows: (viewer: string, rows: Parameters<typeof existing.visibleMessageRows>[1]) =>
@@ -55,7 +55,7 @@ vi.mock('@/lib/identityReadAdapter', async original => {
 vi.mock('@/lib/chat', async original => ({
   ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
   readAuthorizedMessageById: async (id: string) => topicOriginFixture.enabled && id === 'topic-source-fixture'
-    ? message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' }) : null,
+    ? (await topicOriginFixture.arrives, message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' })) : null,
 }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@gugu/core/cloud/config', async original => ({
@@ -111,6 +111,7 @@ afterEach(() => {
   settings.settings = null
   settings.write.mockReset()
   topicOriginFixture.enabled = false
+  topicOriginFixture.arrives = null
   f18.enabled = false
   f18.title = ''
   f18.options.mockReset()
@@ -715,6 +716,28 @@ it('a phone topic with replies draws its original message as the first item of t
   expect(flow.parentElement!.getAttribute('data-testid')).toBe(ids.chatMessageList)
   expect(getComputedStyle(origin).position).toBe('static')
   await captureLaneB('topic-origin-in-list')
+})
+
+// The original message is read over the network and drawn again after a reconnect, so it often comes in after the list has
+// settled. A reader at the top of a short topic keeps the rows they are reading where they are: it lands above them. At a
+// scroll of 0 the browser's own anchoring does nothing (nor does WebKit's at all): the list holds them itself.
+it('a phone topic\'s original message arriving late does not push down the replies a reader at the top is reading', async () => {
+  topicOriginFixture.enabled = true
+  let arrive!: () => void
+  topicOriginFixture.arrives = new Promise(resolve => { arrive = resolve })
+  const { host } = await mount('topic', 'messages', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 220 })
+  const scroller = host.querySelector<HTMLElement>(`[data-testid="${ids.chatMessageList}"]`)!
+  // Short enough a page that the topic scrolls: the reader at its top reads the second reply.
+  expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight)
+  scroller.scrollTop = 0
+  await new Promise(requestAnimationFrame)
+  const reading = host.querySelector<HTMLElement>('[data-msg-id="text-5"]')!
+  const before = reading.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+  arrive()
+  await until('the original message is drawn', () => host.querySelector('[data-testid="phone-topic-origin"]') !== null)
+  await new Promise(requestAnimationFrame)
+  expect(host.querySelector<HTMLElement>('[data-testid="phone-topic-origin"]')!.getBoundingClientRect().height).toBeGreaterThan(0)
+  expect(Math.abs(reading.getBoundingClientRect().top - scroller.getBoundingClientRect().top - before)).toBeLessThanOrEqual(1)
 })
 
 it('Lane B F26/F33: shows topic action and switches the real menu to More and back', async () => {
