@@ -719,25 +719,48 @@ it('a phone topic with replies draws its original message as the first item of t
 })
 
 // The original message is read over the network and drawn again after a reconnect, so it often comes in after the list has
-// settled. A reader at the top of a short topic keeps the rows they are reading where they are: it lands above them. At a
-// scroll of 0 the browser's own anchoring does nothing (nor does WebKit's at all): the list holds them itself.
-it('a phone topic\'s original message arriving late does not push down the replies a reader at the top is reading', async () => {
+// settled. A reader into the replies keeps the rows they are reading where they are: it lands above them, also where the
+// browser does not anchor (WebKit). A reader at the very start of the topic is shown it: it is the topic's first item.
+async function lateTopicOrigin(top: number, { anchoring = true } = {}) {
   topicOriginFixture.enabled = true
   let arrive!: () => void
   topicOriginFixture.arrives = new Promise(resolve => { arrive = resolve })
-  const { host } = await mount('topic', 'messages', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 220 })
+  const { host } = await mount('topic', 'messages', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 150 })
   const scroller = host.querySelector<HTMLElement>(`[data-testid="${ids.chatMessageList}"]`)!
-  // Short enough a page that the topic scrolls: the reader at its top reads the second reply.
-  expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight)
-  scroller.scrollTop = 0
+  // WebKit (the iPhone) has no scroll anchoring: Chromium does it for a reader into the list, and would hide what is asked.
+  if (!anchoring) scroller.style.overflowAnchor = 'none'
+  // Short enough a page that the topic scrolls, and the reader is further from its end than the list's 80 px of "at the
+  // end", where it follows new content down.
+  expect(scroller.scrollHeight - scroller.clientHeight - top).toBeGreaterThan(80)
+  // The list settles its landing over a few frames: place the reader once it holds.
+  await until(`the reader is ${top} px into the topic`, () => {
+    if (scroller.scrollTop !== top) scroller.scrollTop = top
+    return scroller.scrollTop === top
+  })
   await new Promise(requestAnimationFrame)
+  await new Promise(requestAnimationFrame)
+  expect(scroller.scrollTop).toBe(top)
   const reading = host.querySelector<HTMLElement>('[data-msg-id="text-5"]')!
   const before = reading.getBoundingClientRect().top - scroller.getBoundingClientRect().top
   arrive()
   await until('the original message is drawn', () => host.querySelector('[data-testid="phone-topic-origin"]') !== null)
   await new Promise(requestAnimationFrame)
-  expect(host.querySelector<HTMLElement>('[data-testid="phone-topic-origin"]')!.getBoundingClientRect().height).toBeGreaterThan(0)
-  expect(Math.abs(reading.getBoundingClientRect().top - scroller.getBoundingClientRect().top - before)).toBeLessThanOrEqual(1)
+  const origin = host.querySelector<HTMLElement>('[data-testid="phone-topic-origin"]')!
+  expect(origin.getBoundingClientRect().height).toBeGreaterThan(0)
+  return { scroller, origin, moved: reading.getBoundingClientRect().top - scroller.getBoundingClientRect().top - before }
+}
+
+it('a phone topic\'s original message arriving late shows above a reader at the start of the topic', async () => {
+  const { scroller, origin } = await lateTopicOrigin(0)
+  expect(scroller.scrollTop).toBe(0)
+  const view = scroller.getBoundingClientRect(), card = origin.getBoundingClientRect()
+  expect(card.top).toBeGreaterThanOrEqual(view.top)
+  expect(card.top).toBeLessThan(view.bottom)
+})
+
+it('a phone topic\'s original message arriving late does not push down the replies a reader further down is reading, where the browser does not anchor', async () => {
+  const { moved } = await lateTopicOrigin(30, { anchoring: false })
+  expect(Math.abs(moved)).toBeLessThanOrEqual(1)
 })
 
 it('Lane B F26/F33: shows topic action and switches the real menu to More and back', async () => {
