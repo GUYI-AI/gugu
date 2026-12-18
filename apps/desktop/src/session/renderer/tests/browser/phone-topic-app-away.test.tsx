@@ -180,3 +180,27 @@ it('A15: a reveal asked while the app is away runs once when it is back, neither
   observer.disconnect()
   expect(flashes).toEqual(['reply-3'])
 })
+
+it('A15: an unread jump asked while the app is away reads nothing until it is back, then lands once', async () => {
+  const view = await mountShortTopic()
+  await until('the source card shown', () => !!view.origin())
+  const scroller = view.scroller()
+  await atTop(scroller, 120)
+  // The store's markRead runs deps.saw once the reveal confirms (chatUnreadStreamNavigation): confirm stands for it.
+  const saw = vi.fn(), rejected = vi.fn()
+  front.set(false)
+  await frames(4)
+  window.dispatchEvent(new CustomEvent(UI_EVENTS.openUnreadMessage, { detail: { token: 'away-jump', chatId: 'topic', viewport: 'primary',
+    messageId: 'reply-2', messageSeq: 2, isCurrent: () => true, confirm: (id: string) => saw('topic', id), reject: rejected } }))
+  await frames(10)
+  expect(saw).not.toHaveBeenCalled()
+  expect(scroller.scrollTop).toBe(120)
+
+  front.set(true)
+  await until('the jump confirmed or failed', () => saw.mock.calls.length > 0 || rejected.mock.calls.length > 0)
+  await frames(10)
+  expect(rejected).not.toHaveBeenCalled()
+  expect(saw.mock.calls).toEqual([['topic', 'reply-2']])
+  // Landed on the asked reply, not pinned to the newest one.
+  expect(scroller.scrollTop).toBeLessThan(scroller.scrollHeight - scroller.clientHeight - 80)
+})
