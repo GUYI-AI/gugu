@@ -64,3 +64,9 @@ export const browserLinkCopiedChannel = defineEvent<{
  */
 export type BrowserLoginMigrationOutcome = { outcome: 'failed' } | { outcome: 'skipped'; skipped: number; written: number };
 export const browserLoginMigrationChannel = defineEvent<{ browserId: string } & BrowserLoginMigrationOutcome>('browser:login-migration');
+
+/** A download from a web tab did not reach the place the person chose (it failed in Chrome, or could not be moved there). */
+export const browserDownloadFailedChannel = defineEvent<{ filename: string }>('browser:download-failed');
+
+/** The Chrome process behind this tab went away on its own (it crashed or was killed). The tab offers to open the page again. */
+export const browserPageCrashedChannel = defineEvent<{ browserId: string }>('browser:page-crashed');

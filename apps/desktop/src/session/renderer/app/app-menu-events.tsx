@@ -58,7 +58,7 @@ import {
   sessionOpenAppInPaneChannel,
   sessionOpenAppInPaneResultChannel,
 } from '@shared/events/appEvents';
-import { browserLinkCopiedChannel, browserLoginMigrationChannel } from '@shared/events/browserEvents';
+import { browserDownloadFailedChannel, browserLinkCopiedChannel, browserLoginMigrationChannel } from '@shared/events/browserEvents';
 
 export function AppMenuEvents() {
   const { navigate } = useNavigate();
@@ -96,6 +96,10 @@ export function AppMenuEvents() {
       toast({ title });
     });
   }, []);
+
+  useEffect(() => events.on(browserDownloadFailedChannel, ({ filename }) => {
+    notify({ title: translateSessionMessage('browser.download.failedTitle', { filename }), tier: 'error' });
+  }), []);
 
   // The first open of a browser profile could not bring all of the built-in browser's logins (electron-login-migration).
   useEffect(() => {

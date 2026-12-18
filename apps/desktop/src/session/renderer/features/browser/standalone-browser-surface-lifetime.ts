@@ -2,13 +2,15 @@ import { createSelectStore, type SelectStore } from '@/lib/selectStore';
 import { mountProjection, type ProjectionViewState } from '@/session/app-runtime/projection-view';
 import type { ProjectionHost } from '@/session/app-runtime/projection-source';
 import { events, rpc } from '@renderer/lib/ipc';
-import { browserPageEventChannel, browserSessionAppPagePacketChannel } from '@shared/events/browserEvents';
+import { browserPageCrashedChannel, browserPageEventChannel, browserSessionAppPagePacketChannel } from '@shared/events/browserEvents';
 import { BrowserPageHandle } from './browser-page-handle';
 
 const START_TIMEOUT_MS = 30_000;
 type Size = { width: number; height: number };
 export type StandaloneSurfaceState = {
   viewport: Size; frame: Size | null; state: ProjectionViewState; error: unknown; install?: boolean; timedOut?: boolean;
+  /** Chrome went away under this tab: the address it was at, to open again. */
+  crashed?: { url: string };
 };
 
 /** This is a picture/input stream lifetime, not a second cache of device settings or page metadata. */
@@ -46,7 +48,7 @@ export function mountStandaloneBrowserSurface(options: {
       close();
     }, START_TIMEOUT_MS);
   };
-  publish({ frame: null, state: 'connecting', error: null, timedOut: false, install: false });
+  publish({ frame: null, state: 'connecting', error: null, timedOut: false, install: false, crashed: undefined });
   const fail = (error: unknown) => {
     endWait();
     publish({ error, state: 'closed' });
@@ -101,6 +103,8 @@ export function mountStandaloneBrowserSurface(options: {
     publish({ state: 'connecting', error: null });
     void mountProjection(host, picture, `standalone:${browserId}`, {
       decorations: true,
+      // The page shows the pinyin being composed, as the built-in browser did; Chrome commits it on the final text.
+      composition: true,
       contextMenu: point => {
         const id = watchId;
         if (active() && id) void rpc.browser.showBrowserContextMenu({ watchId: id, point }).catch(() => {});
@@ -118,10 +122,18 @@ export function mountStandaloneBrowserSurface(options: {
       else projection = view;
     }, error => { if (active()) fail(error); });
   };
+  let lastUrl = options.initialUrl;
   const off = events.on(browserPageEventChannel, event => {
     if (event.browserId !== browserId) return;
+    if (event.state.url) lastUrl = event.state.url;
     handle.apply(event);
     if (event.type === 'reconnected') { stopProjection(); showProjection(); }
+  });
+  const offCrash = events.on(browserPageCrashedChannel, event => {
+    if (event.browserId !== browserId || closed) return;
+    endWait();
+    publish({ frame: null, state: 'closed', crashed: { url: lastUrl } });
+    close();
   });
   const observer = new ResizeObserver(() => { clearTimeout(resizeTimer); resizeTimer = setTimeout(resize, 120); });
   observer.observe(viewport);
@@ -145,6 +157,7 @@ export function mountStandaloneBrowserSurface(options: {
     observer.disconnect();
     clearTimeout(resizeTimer);
     off();
+    offCrash();
     options.onHandle(null);
   }
   return {

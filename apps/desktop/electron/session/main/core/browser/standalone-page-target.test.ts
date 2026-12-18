@@ -11,10 +11,10 @@ const AGENT = 'S-agent';
 /** A Chrome that answers the few commands a page needs to be watched, and records what it was asked. */
 async function fixture(replies: Record<string, (params: Record<string, unknown>, sessionId?: string) => unknown> = {}) {
   const connection = Object.assign(new EventEmitter(), {
-    sent: [] as { method: string; params: Record<string, unknown>; sessionId?: string }[],
+    sent: [] as { method: string; params: Record<string, unknown>; sessionId?: string; timeoutMs?: number }[],
     closed: null,
-    send: vi.fn(async (method: string, params: Record<string, unknown> = {}, sessionId?: string) => {
-      connection.sent.push({ method, params, sessionId });
+    send: vi.fn(async (method: string, params: Record<string, unknown> = {}, sessionId?: string, wait?: { timeoutMs?: number }) => {
+      connection.sent.push({ method, params, sessionId, ...(wait?.timeoutMs === undefined ? {} : { timeoutMs: wait.timeoutMs }) });
       if (replies[method]) return replies[method]!(params, sessionId);
       if (method === 'Target.attachToTarget') return { sessionId: connection.sent.filter(call => call.method === method).length === 1 ? WATCH : AGENT };
       if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', url: 'about:blank' } } };
@@ -301,12 +301,10 @@ describe('a standalone page: requests from its other processes (@@@request-targe
     f.event('Fetch.requestPaused', { requestId: 'r1', request: { url: 'http://localhost:3000/' } }, 'S-frame');
     expect(paused).toEqual([{ requestId: 'r1', request: { url: 'http://localhost:3000/' }, sessionId: 'S-frame' }]);
     await f.target.requestCommand('S-frame', 'Fetch.continueRequest', { requestId: 'r1' });
-    expect(f.connection.sent.at(-1)).toEqual({ method: 'Fetch.continueRequest', params: { requestId: 'r1' }, sessionId: 'S-frame' });
+    expect(f.connection.sent.at(-1)).toEqual({ method: 'Fetch.continueRequest', params: { requestId: 'r1' }, sessionId: 'S-frame', timeoutMs: 10_000 });
+    // Every command to a frame or worker has a deadline: none stays paused on a reply that does not come.
+    expect(f.connection.sent.filter(call => call.sessionId === 'S-frame').every(call => call.timeoutMs === 10_000)).toBe(true);
 
-    // A service worker the frame starts is attached through the frame's session, the same way.
-    f.event('Target.attachedToTarget', { sessionId: 'S-sw', targetInfo: { targetId: 'W1', type: 'service_worker' }, waitingForDebugger: true }, 'S-frame');
-    await f.settle();
-    expect(f.connection.sent.filter(call => call.sessionId === 'S-sw').map(call => call.method)).toEqual(['Fetch.enable', 'Target.setAutoAttach', 'Runtime.runIfWaitingForDebugger']);
 
     f.event('Target.detachedFromTarget', { sessionId: 'S-frame' }, WATCH);
     await expect(f.target.requestCommand('S-frame', 'Fetch.continueRequest', { requestId: 'r2' })).rejects.toThrow(/gone/);
@@ -331,5 +329,30 @@ describe('a standalone page: requests from its other processes (@@@request-targe
     await f.settle();
     expect(f.connection.sent.filter(call => call.sessionId === 'S-frame').map(call => call.method)).toEqual(['Fetch.enable', 'Runtime.runIfWaitingForDebugger']);
     expect(errors).toEqual(['Error: no Fetch here']);
+  });
+
+  it('prepares a service worker that two tabs share once, and again through the other tab when the first lets go', async () => {
+    const f = await fixture();
+    const second = new PageTarget(f.connection as unknown as PipeConnection, 'T2', true);
+    await second.watch();
+    const enabled: string[] = [];
+    const prepare = (page: string) => async (command: (method: string, params: Record<string, unknown>) => Promise<unknown>) => {
+      await command('Fetch.enable', {}); enabled.push(page);
+    };
+    await f.target.interceptRequestTargets(prepare('first'), new AbortController().signal);
+    await second.interceptRequestTargets(prepare('second'), new AbortController().signal);
+    const worker = { targetId: 'SW1', type: 'service_worker' };
+    f.event('Target.attachedToTarget', { sessionId: 'S-sw-1', targetInfo: worker, waitingForDebugger: true }, WATCH);
+    f.event('Target.attachedToTarget', { sessionId: 'S-sw-2', targetInfo: worker, waitingForDebugger: true }, AGENT);
+    await f.settle();
+    expect(enabled).toEqual(['first']);
+    // Both sessions are let run.
+    expect(f.connection.sent.filter(call => call.method === 'Runtime.runIfWaitingForDebugger').map(call => call.sessionId).sort()).toEqual(['S-sw-1', 'S-sw-2']);
+
+    f.target.expectClose();
+    f.event('Target.targetDestroyed', { targetId: TARGET });
+    await f.settle();
+    expect(enabled).toEqual(['first', 'second']);
+    await expect(f.target.requestCommand('S-sw-1', 'Fetch.continueRequest', { requestId: 'r' })).rejects.toThrow(/gone/);
   });
 });

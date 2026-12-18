@@ -59,3 +59,50 @@ it.skipIf(!executable)('keeps a local site preference through a second tab and a
     await rm(directory, { recursive: true, force: true });
   }
 }, 45_000);
+
+it.skipIf(!executable || process.platform === 'win32')('reports Chrome going away under an open tab, and the same tab opens again at its page', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'gugu-crash-'));
+  const server = createServer((_req, res) => { res.end('<title>here</title>'); });
+  const crashed = vi.fn();
+  const started = vi.fn();
+  const pool = new StandaloneBrowserPool({
+    profilesRoot: directory,
+    installation: async () => ({ executable: executable!, version: execFileSync(executable!, ['--version'], { encoding: 'utf8' }).trim() }),
+    create: ({ profile, version, executable }) => {
+      started(profile);
+      return createServerSessionBrowser({
+        binary: () => null, profile, log: { info: vi.fn(), warn: vi.fn() },
+        standalone: { executable: { path: executable, version }, onBrowserCrashed: crashed },
+      });
+    },
+  });
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Missing local test port');
+    const url = 'http://127.0.0.1:' + address.port + '/';
+    const partition = 'persist:gugu-browser-profile';
+    const open = () => pool.pageFor({ browserId: 'tab', partition, url, signal: AbortSignal.timeout(15_000) });
+    const first = await open();
+    await vi.waitFor(() => expect(first.getTitle()).toBe('here'), { timeout: 5000 });
+    // This test's own Chrome: the oldest process started with its profile directory.
+    const pid = Number(execFileSync('pgrep', ['-o', '-f', '--', `--user-data-dir=${pool.directoryFor(partition)}`], { encoding: 'utf8' }).trim());
+    expect(pid).toBeGreaterThan(0);
+    process.kill(pid, 'SIGKILL');
+    await vi.waitFor(() => expect(crashed).toHaveBeenCalledWith(['tab']), { timeout: 10_000 });
+    expect(first.isDestroyed()).toBe(true);
+
+    // Reopening is the tab's ordinary open: a new Chrome for the same profile, the page at its address.
+    const again = await vi.waitFor(() => open(), { timeout: 15_000 });
+    await vi.waitFor(() => expect(again.getTitle()).toBe('here'), { timeout: 5000 });
+    expect(started).toHaveBeenCalledOnce();
+    await pool.closeTab('tab');
+    expect(pool.livePartitions).toEqual([]);
+    // A deliberate stop is no crash.
+    expect(crashed).toHaveBeenCalledOnce();
+  } finally {
+    server.close();
+    await pool.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 60_000);

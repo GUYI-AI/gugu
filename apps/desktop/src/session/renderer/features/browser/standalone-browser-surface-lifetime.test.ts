@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browserPageCrashedChannel, browserPageEventChannel } from '@shared/events/browserEvents';
 import { createStandaloneSurfaceState, mountStandaloneBrowserSurface } from './standalone-browser-surface-lifetime';
 
 const mocks = vi.hoisted(() => ({
   mountPage: vi.fn(), watch: vi.fn(async () => {}), unwatch: vi.fn(async () => ({})),
   send: vi.fn(), control: vi.fn(async () => ({})), off: vi.fn(), mountProjection: vi.fn(),
+  listeners: new Map<unknown, (payload: never) => void>(),
 }));
 vi.mock('@renderer/lib/ipc', () => ({
   rpc: { browser: { mountPage: mocks.mountPage, watchBrowserPage: mocks.watch, unwatchTaskPage: mocks.unwatch,
     sendTaskPage: mocks.send, controlTaskPage: mocks.control } },
-  events: { on: () => mocks.off },
+  events: { on: (channel: unknown, listener: (payload: never) => void) => { mocks.listeners.set(channel, listener); return mocks.off; } },
 }));
 vi.mock('@/session/app-runtime/projection-view', () => ({ mountProjection: mocks.mountProjection }));
 const deferred = <T,>() => {
@@ -34,6 +36,23 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('standalone page stream lifetime', () => {
+  it('says the page crashed when its Chrome went away, keeping the address it was at to open again', async () => {
+    mocks.mountPage.mockResolvedValue(mounted);
+    const close = vi.fn(async () => {});
+    mocks.mountProjection.mockResolvedValue({ close });
+    const view = start();
+    await flush();
+    const page = mocks.listeners.get(browserPageEventChannel) as (event: unknown) => void;
+    page({ browserId: 'fixture', type: 'did-navigate', detail: { url: 'http://localhost/deep' }, state: { url: 'http://localhost/deep', title: '', canGoBack: true, canGoForward: false } });
+    const crash = mocks.listeners.get(browserPageCrashedChannel) as (event: unknown) => void;
+    crash({ browserId: 'another-tab' });
+    expect(view.changes.get().crashed).toBeUndefined();
+    crash({ browserId: 'fixture' });
+    expect(view.changes.get()).toMatchObject({ state: 'closed', crashed: { url: 'http://localhost/deep' } });
+    expect(close).toHaveBeenCalled();
+    expect(view.onHandle).toHaveBeenLastCalledWith(null);
+  });
+
   it('stops waiting for a late mount and never promotes its stale reply', async () => {
     vi.useFakeTimers();
     const pending = deferred<typeof mounted>();
@@ -45,7 +64,8 @@ describe('standalone page stream lifetime', () => {
     await flush();
     expect(view.onHandle.mock.calls).toEqual([[null]]);
     expect(mocks.mountProjection).not.toHaveBeenCalled();
-    expect(mocks.off).toHaveBeenCalledOnce();
+    // Both of its listeners (page events, crash) are released.
+    expect(mocks.off).toHaveBeenCalledTimes(2);
   });
 
   it('fails a stalled first frame without timing out a hidden tab or a live retry', async () => {
@@ -93,7 +113,8 @@ describe('standalone page stream lifetime', () => {
     await flush();
     expect(mocks.mountProjection).not.toHaveBeenCalled();
     expect(view.onHandle.mock.calls).toEqual([[null]]);
-    expect(mocks.off).toHaveBeenCalledOnce();
+    // Both of its listeners (page events, crash) are released.
+    expect(mocks.off).toHaveBeenCalledTimes(2);
   });
 
   it('closes a late watch after hiding, and ignores its frames when a fresh watch is shown', async () => {

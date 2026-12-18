@@ -15,7 +15,7 @@ const SESSION_APP_PAGE = 'gugu:task-page';
 type Open = { sessionId: string; id: string; viewers: number; page: SessionAppPageScreenTarget; close(): Promise<void>; closing?: Promise<void> };
 const open = new WeakMap<SessionAppPageScreenTarget, Promise<Open>>();
 
-type CdpInput = { method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText'; params: Record<string, unknown> };
+type CdpInput = { method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText' | 'Input.imeSetComposition'; params: Record<string, unknown> };
 const MODIFIER_BITS = { alt: 1, control: 2, meta: 4, shift: 8 } as const;
 const BUTTON_BITS = { left: 1, right: 2, middle: 4 } as const;
 /** Keys that type nothing, by their DOM `key`: the virtual key code Chromium needs to act on them. */
@@ -45,7 +45,10 @@ export function sessionAppPageInput(input: ProjectionInput, frame: Pick<Projecti
     case 'key':
       return sessionAppPageKeyInput(input, modifiers, held);
     case 'text':
+      // While a composition is shown, insertText commits it: the composed text is replaced, not typed twice.
       return [{ method: 'Input.insertText', params: { text: input.text } }];
+    case 'composition':
+      return [{ method: 'Input.imeSetComposition', params: { text: input.text, selectionStart: input.cursor, selectionEnd: input.cursor } }];
   }
 }
 

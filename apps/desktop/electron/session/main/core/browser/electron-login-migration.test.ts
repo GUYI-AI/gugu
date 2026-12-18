@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BROWSER_ISOLATED_PROFILE_ID, browserPartitionForProfile, browserProfilePartition } from '@shared/browser';
 import type { ElectronStoredCookie } from './browser-cookie-mapping';
 import { clearOldElectronPartition } from './browser-partition-cleanup';
-import { ELECTRON_LOGINS_MIGRATED, electronLoginMigration } from './electron-login-migration';
+import { ELECTRON_LOGINS_MIGRATED, electronCookieStorePath, electronLoginMigration } from './electron-login-migration';
 import type { ProfileHost, StandaloneHostCommand } from './standalone-browser-pool';
 
 /** Electron's cookie jar per partition, as `session.fromPartition(...).cookies.get({})` and `clearData` see it. */
@@ -22,8 +22,22 @@ let root: string;
 let partitionsDir: string;
 let directory: string;
 
-function oldPartition(partition: string) {
-  mkdirSync(path.join(partitionsDir, partition.slice('persist:'.length)), { recursive: true });
+/** An old Electron partition as Electron 45 leaves it: its directory and its cookie store, with these partitioned rows. */
+function oldPartition(partition: string, store: Array<{ host: string; name: string; topFrame: string }> | 'no store' | 'no partition column' = []) {
+  const dir = path.join(partitionsDir, partition.slice('persist:'.length));
+  mkdirSync(dir, { recursive: true });
+  if (store === 'no store') return;
+  const file = electronCookieStorePath(dir);
+  mkdirSync(path.dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec(store === 'no partition column'
+    ? 'CREATE TABLE cookies (host_key TEXT, name TEXT, path TEXT, encrypted_value BLOB)'
+    : "CREATE TABLE cookies (host_key TEXT, top_frame_site_key TEXT NOT NULL DEFAULT '', name TEXT, path TEXT, encrypted_value BLOB)");
+  if (Array.isArray(store)) {
+    const insert = db.prepare("INSERT INTO cookies (host_key, top_frame_site_key, name, path) VALUES (?, ?, ?, '/')");
+    for (const row of store) insert.run(row.host, row.topFrame, row.name);
+  }
+  db.close();
 }
 
 /** A Chrome profile behind its page connection: cookies it already has, what was written, and which to refuse. */
@@ -48,15 +62,6 @@ function migration(cookies: ElectronStoredCookie[] | Error) {
   const report = vi.fn();
   const readCookies = vi.fn(async () => { if (cookies instanceof Error) throw cookies; return cookies; });
   return { run: electronLoginMigration({ partitionsDir, readCookies, report, log }), readCookies, report, log };
-}
-
-/** The old partition's cookie store with these rows (`top_frame_site_key` set = a CHIPS cookie), as Electron writes it. */
-function cookieStore(partition: string, rows: Array<{ host: string; name: string; topFrame: string }>) {
-  const db = new DatabaseSync(path.join(partitionsDir, partition.slice('persist:'.length), 'Cookies'));
-  db.exec("CREATE TABLE cookies (host_key TEXT, top_frame_site_key TEXT NOT NULL DEFAULT '', name TEXT, path TEXT, encrypted_value BLOB)");
-  const insert = db.prepare("INSERT INTO cookies (host_key, top_frame_site_key, name, path) VALUES (?, ?, ?, '/')");
-  for (const row of rows) insert.run(row.host, row.topFrame, row.name);
-  db.close();
 }
 
 const sid: ElectronStoredCookie = { name: 'sid', value: 'a', domain: '.example.com', path: '/', secure: true, httpOnly: true, session: false, expirationDate: 4_000_000_000, sameSite: 'lax' };
@@ -93,8 +98,7 @@ describe('Electron logins move into the standalone profile once', () => {
   });
 
   it('skips partitioned (CHIPS) cookies, found in the old cookie store, and counts them', async () => {
-    oldPartition(work);
-    cookieStore(work, [
+    oldPartition(work, [
       { host: '.example.com', name: 'sid', topFrame: '' },
       { host: 'app.example.org', name: 'host', topFrame: 'https://embedder.test' },
     ]);
@@ -156,6 +160,26 @@ describe('Electron logins move into the standalone profile once', () => {
     await run({ partition: work, browserId: 'tab-1', directory, withHost: browser.withHost });
     expect(readCookies).not.toHaveBeenCalled();
     expect(existsSync(path.join(directory, ELECTRON_LOGINS_MIGRATED))).toBe(false);
+  });
+
+  it('fails loudly when Electron read cookies but its store is not where Electron 45 keeps it, or cannot say what is partitioned', async () => {
+    for (const store of ['no store', 'no partition column'] as const) {
+      rmSync(partitionsDir, { recursive: true, force: true });
+      oldPartition(work, store);
+      const browser = chrome();
+      const { run, report, log } = migration([sid]);
+      await run({ partition: work, browserId: 'tab-1', directory, withHost: browser.withHost });
+      expect(browser.written).toEqual([]);
+      expect(report).toHaveBeenCalledWith('tab-1', { outcome: 'failed' });
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('runs again'), expect.objectContaining({ error: expect.stringMatching(/cookie store/) }));
+      expect(existsSync(path.join(directory, ELECTRON_LOGINS_MIGRATED))).toBe(false);
+    }
+  });
+
+  it('finds the store per platform, one place each (Electron 45: Linux measured, Windows moves it into Network/)', () => {
+    expect(electronCookieStorePath('/u/Partitions/p', 'linux')).toBe(path.join('/u/Partitions/p', 'Cookies'));
+    expect(electronCookieStorePath('/u/Partitions/p', 'darwin')).toBe(path.join('/u/Partitions/p', 'Cookies'));
+    expect(electronCookieStorePath('/u/Partitions/p', 'win32')).toBe(path.join('/u/Partitions/p', 'Network', 'Cookies'));
   });
 
   it('logs and reports a failure and leaves no marker, so the next open tries again', async () => {

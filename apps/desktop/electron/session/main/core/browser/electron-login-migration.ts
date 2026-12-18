@@ -43,10 +43,10 @@ export function electronLoginMigration(deps: Deps): PrepareProfile {
     const oldDir = path.join(deps.partitionsDir, partition.slice('persist:'.length));
     if (!existsSync(oldDir)) return;
     try {
-      // Read before Electron's session opens the store: Electron's cookie API does not say which cookies are partitioned.
-      const partitioned = partitionedCookieKeys(path.join(oldDir, 'Cookies'));
-      const read = (await deps.readCookies(partition)).map(cookie =>
-        partitioned.has(storeKey(cookie)) ? { ...cookie, partitioned: true } : cookie);
+      const all = await deps.readCookies(partition);
+      // Electron's cookie API does not say which cookies are partitioned: its store does.
+      const partitioned = all.length ? partitionedCookieKeys(electronCookieStorePath(oldDir)) : new Set<string>();
+      const read = all.map(cookie => partitioned.has(storeKey(cookie)) ? { ...cookie, partitioned: true } : cookie);
       const cookies = read.map(cookie => toCdpCookie(fromElectronCookie(cookie))).filter((cookie): cookie is CdpCookieParam => cookie !== null);
       const result = await writeProfileCookies(withHost, cookies, { keepExisting: true });
       const summary = { read: read.length, unmapped: read.length - cookies.length, ...result };
@@ -70,13 +70,25 @@ function storeKey(cookie: Pick<ElectronStoredCookie, 'name' | 'domain' | 'hostOn
 }
 
 /**
+ * Where Electron 45 keeps a persistent partition's cookie store. Measured with Electron 45.3.4: Linux
+ * `<partition>/Cookies` (no `Network/` level), Windows 11 x64 `<partition>/Network/Cookies`. macOS from Electron 45's
+ * source, not measured: it moves the store into `Network/` only on Windows with the network service sandboxed
+ * (`ShouldTriggerNetworkDataMigration`, network_context_service.cc), so macOS keeps it where Linux does.
+ */
+export function electronCookieStorePath(partitionDir: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? path.join(partitionDir, 'Network', 'Cookies') : path.join(partitionDir, 'Cookies');
+}
+
+/**
  * Keys of the rows with a `top_frame_site_key` in an Electron partition's cookie store (measured: Electron's
  * `cookies.get` returns a CHIPS cookie with the same fields as any other). A key with both a partitioned and an ordinary
  * row is skipped whole: the two cannot be told apart from Electron's side. Read from a copy, as the store may be open.
+ * Called only when Electron read cookies: a store that is missing, or has no partition column, fails the migration
+ * rather than letting partitioned cookies through unrecognized.
  */
 export function partitionedCookieKeys(cookiesDb: string): Set<string> {
   const keys = new Set<string>();
-  if (!existsSync(cookiesDb)) return keys;
+  if (!existsSync(cookiesDb)) throw new Error('The built-in browser\'s cookie store is not where Electron keeps it');
   const copyDir = mkdtempSync(path.join(tmpdir(), 'gugu-cookies-'));
   try {
     const copy = path.join(copyDir, 'Cookies');
@@ -86,7 +98,7 @@ export function partitionedCookieKeys(cookiesDb: string): Set<string> {
     const db: DatabaseSync = new Database(copy);
     try {
       const columns = new Set((db.prepare('PRAGMA table_info(cookies)').all() as Array<{ name: string }>).map(row => row.name));
-      if (!columns.has('top_frame_site_key')) return keys;
+      if (!columns.has('top_frame_site_key')) throw new Error('The built-in browser\'s cookie store has no partition column');
       const rows = db.prepare("SELECT host_key, name, path FROM cookies WHERE top_frame_site_key != ''").all() as Array<{ host_key: string; name: string; path: string }>;
       for (const row of rows) keys.add(`${row.host_key}\n${row.name}\n${row.path || '/'}`);
     } finally {

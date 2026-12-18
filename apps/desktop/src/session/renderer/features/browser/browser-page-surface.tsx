@@ -28,7 +28,9 @@ export function BrowserPageSurface({ browserId, partition, initialUrl, visible, 
   const changes = useMemo(() => createStandaloneSurfaceState(), [browserId, partition, generation]);
   const view = useSelect(changes, value => value);
   const { translate } = useSessionMessages();
-  const attention = view.timedOut || !!view.install || view.error != null;
+  const attention = view.timedOut || !!view.install || view.error != null || !!view.crashed;
+  // Open the page again through the same mount as a new tab, at the address it was at.
+  const reopen = () => { if (view.crashed) initial.current = view.crashed.url; retry(); };
   const onAttentionRef = useRef(onAttention);
   onAttentionRef.current = onAttention;
   useEffect(() => { onAttentionRef.current?.(attention); }, [attention]);
@@ -47,7 +49,10 @@ export function BrowserPageSurface({ browserId, partition, initialUrl, visible, 
   return <div ref={viewport} data-browser-page={browserId} className="absolute inset-0 overflow-hidden bg-background"
     onPointerDown={() => { void rpc.browser.setActiveBrowser(browserId); }}>
     <BrowserPictureFrame viewport={view.viewport} frame={view.frame}><div ref={root} className="absolute inset-0" /></BrowserPictureFrame>
-    {view.timedOut ? <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-4 text-center text-sm">
+    {view.crashed ? <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-4 text-center text-sm">
+      <p>{translate('browser.pageCrashed')}</p>
+      <Button size="sm" variant="outline" onClick={reopen}>{translate('browser.reopenPage')}</Button>
+    </div> : view.timedOut ? <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-4 text-center text-sm">
       <p>{translate('browser.chromeTimeout')}</p>
       <Button size="sm" variant="outline" onClick={retry}>{translate('browser.retryPage')}</Button>
     </div> : view.install ? <div className="absolute inset-0 flex items-center justify-center bg-background p-4">

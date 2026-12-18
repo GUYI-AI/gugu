@@ -317,21 +317,30 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
     } catch (error) { errors.push(error); }
     try {
       const entry = this.profiles.get(partition);
-      // A dead host reply may leave the same pipe unable to confirm page close.
-      // The temporary tab has an exclusive process; rely on confirmed process exit instead.
-      if (interrupted && entry?.tabs.has(id)) await this.stopProfile(partition, entry);
+      // @@@shared-host-process - a dead host reply may leave the pipe unable to confirm the temporary page closing. A
+      // process only this operation uses is stopped instead (its exit is confirmed). One that tabs share stays for them,
+      // the person's or the one being opened (a profile's preparation): only the operation fails, and the page goes with
+      // that process.
+      if (interrupted && entry?.tabs.has(id)) await this.endHostTab(partition, entry, id);
       else await this.closePage(partition, id);
     } catch (error) {
       errors.push(error);
       const entry = this.profiles.get(partition);
-      if (entry && !entry.closing) {
-        try { await this.stopProfile(partition, entry); } catch (failure) { errors.push(failure); }
+      if (entry && !entry.closing && entry.tabs.has(id)) {
+        try { await this.endHostTab(partition, entry, id); } catch (failure) { errors.push(failure); }
       }
     }
     throwErrors(errors, 'The temporary profile operation did not finish');
   }
 
-  private async closePage(partition: string, browserId: string): Promise<void> {
+  private async endHostTab(partition: string, entry: Entry<Page, Screen>, id: string): Promise<void> {
+    if ([...entry.tabs.keys()].every(browserId => browserId === id)) return this.stopProfile(partition, entry);
+    const tab = entry.tabs.get(id);
+    if (tab) this.forgetTab(entry, id, tab);
+    void entry.browser.closeSession(id).catch(() => undefined);
+  }
+
+    private async closePage(partition: string, browserId: string): Promise<void> {
     const entry = this.profiles.get(partition);
     if (!entry) return;
     if (entry.closing) return this.stopProfile(partition, entry);

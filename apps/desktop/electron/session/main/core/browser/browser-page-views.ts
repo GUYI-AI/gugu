@@ -6,7 +6,7 @@ import { getMainWindow } from '@main/app/window';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { AUX_WINDOW_NAME_PREFIX } from '@shared/aux-window';
-import { browserSessionAppPagePacketChannel, browserLoginMigrationChannel, browserPageEventChannel, browserOpenInNewTabChannel, type BrowserPageEventType } from '@shared/events/browserEvents';
+import { browserSessionAppPagePacketChannel, browserDownloadFailedChannel, browserLoginMigrationChannel, browserPageCrashedChannel, browserPageEventChannel, browserOpenInNewTabChannel, type BrowserPageEventType } from '@shared/events/browserEvents';
 import { BROWSER_PAGE_MEASURE_SCRIPT, parseBrowserPageLayout } from '@shared/browser-page-layout';
 import { readSessionAppPageControl, type SessionAppPageControl } from '@shared/browser-session-app-page';
 import { normalizeBrowserZoomFactor, type BrowsingDataKind } from '@shared/browser';
@@ -116,12 +116,19 @@ function createPool() {
         // A person browses here: without this, Chrome tells every site navigator.webdriver = true (measured on Chrome 155),
         // and sign-in pages such as Google's refuse a browser that says it is automated.
         automationControlled: false,
+        onBrowserCrashed: pageIds => {
+          log.warn('Chrome went away with tabs open', { tabs: pageIds.length });
+          for (const browserId of pageIds) if (hosts.has(browserId)) events.emit(browserPageCrashedChannel, { browserId });
+        },
         connected: connection => manageDownloads(connection, {
           async chooseFile(name) {
             const result = await dialog.showSaveDialog({ defaultPath: path.join(app.getPath('downloads'), path.basename(name)) });
             return result.canceled ? null : result.filePath;
           },
-          failed: (name, error) => log.warn('Browser download failed', { name, error: error.message }),
+          failed: (name, error) => {
+            log.warn('Browser download failed', { name, error: error.message });
+            events.emit(browserDownloadFailedChannel, { filename: name });
+          },
         }, app.getPath('temp')),
       },
     }),

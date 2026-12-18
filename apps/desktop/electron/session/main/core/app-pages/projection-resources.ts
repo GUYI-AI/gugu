@@ -197,6 +197,8 @@ export class AppProjections {
           await drain();
           signal.throwIfAborted();
           this.authorize(principal);
+          // An IME's uncommitted text is for Gugu's own browser pages only; an App's source never sees it.
+          if (packet.input.kind === 'composition' && resource.principal.extensionId !== 'gugu:task-page') throw new Error('Projection input not supported');
           if ((packet.input.kind === 'pointer' || packet.input.kind === 'wheel')
             && (frame.width !== resource.geometry?.width || frame.height !== resource.geometry.height)) {
             throw new Error('Projection geometry changed');
