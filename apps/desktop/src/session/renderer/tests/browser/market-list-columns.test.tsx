@@ -105,3 +105,35 @@ it('gives every rail the same content column, and puts the tools at the end edge
   expect(installed.columns).toBe(market.columns)
   expect(installed.toolEnd).toBeCloseTo(installed.listEnd, 0)
 })
+
+/** @@@browse-columns: an App's page and an expert's card open beside the list on the same two columns — the list one
+ *  width (--mk-browse-list-width), the page the rest — whatever the window, and whether the rail folds or stays. */
+it.each([1080, 968])('opens an App page and an expert card beside a list of one width (market %i px wide)', async (width) => {
+  const measure = async (className: string) => {
+    const harness = createReactHarness()
+    const { container } = harness
+    try {
+      Object.assign(container.style, { width: `${width}px`, height: '900px', overflowY: 'auto' })
+      await harness.render(
+        <div className="mk">
+          <MarketShell tabs={<span>Apps</span>}>
+            <div className={className} data-browsing="">
+              <div data-testid="list">List</div>
+              <div data-testid="page" style={{ height: 600 }}>Page</div>
+            </div>
+          </MarketShell>
+        </div>,
+      )
+      const box = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.getBoundingClientRect()
+      const pair = container.querySelector<HTMLElement>(`.${className}`)!.getBoundingClientRect()
+      return { list: box('list').width, page: box('page').width, pair: pair.width, gap: box('page').left - box('list').right }
+    } finally { harness.cleanup() }
+  }
+  const apps = await measure('mk-browse')
+  const experts = await measure('mk-browse-pair')
+  for (const pair of [apps, experts]) {
+    expect(pair.list).toBe(272)
+    expect(pair.gap).toBe(32)
+    expect(pair.page).toBeCloseTo(pair.pair - 272 - 32, 0)
+  }
+})
