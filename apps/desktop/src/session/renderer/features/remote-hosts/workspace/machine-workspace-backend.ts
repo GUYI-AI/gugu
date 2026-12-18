@@ -48,7 +48,7 @@ function hasTool(deviceId: string, tool: 'terminal' | 'browser' | 'ports'): bool
 }
 
 /** 这个项目在哪台别的机器上(本机 = null)。 */
-export function machineOfProject(projectId: string): string | null {
+function machineOfProject(projectId: string): string | null {
   return machineRegistry.machineOf(projectId);
 }
 
