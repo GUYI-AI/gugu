@@ -1,4 +1,4 @@
-import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, lstat, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -280,4 +280,63 @@ it('a v1 file whose lines do not add up to what the head goes on from fails the 
   const size = (await stat(v1)).size;
   await expect(journal.journalConversion('S')).rejects.toThrow('its lines add up to');
   expect((await stat(v1)).size).toBe(size);
+});
+
+// @@@unreachable-journal: a v1 journal moved to another disk and linked back. With that disk not connected, nothing is
+// made, read past or deleted in its place: the open fails saying so, and once the disk is back the session is whole.
+const UNREACHABLE = /S(\.v2)?\.jsonl cannot be reached: .* links to a place that is not there; is the disk it is on connected\?/;
+/** The v1 journal on a disk of its own, linked from the journal directory; `plug(false)` disconnects the disk. */
+const linkV1 = async () => {
+  await writeV1();
+  const disk = join(mocks.userData, 'disk');
+  await mkdir(disk);
+  await rename(join(dir(), 'S.jsonl'), join(disk, 'S.jsonl'));
+  await symlink(join(disk, 'S.jsonl'), join(dir(), 'S.jsonl'));
+  return (on: boolean) => on ? rename(`${disk}-off`, disk) : rename(disk, `${disk}-off`);
+};
+
+it('opens no journal over a v1 file out of reach, and deletes nothing: once it is back, its history is converted', async () => {
+  const plug = await linkV1();
+  const before = await read(request());
+  await rm(timelineArchiveFile('S')!, { force: true });
+  await plug(false);
+  expect(journal.journalHasTurns('S')).toBe(true);
+  await expect(journal.ensureJournal('S')).rejects.toThrow(UNREACHABLE);
+  await expect(journal.journalConversion('S')).rejects.toThrow(UNREACHABLE);
+  // No v2 file made without the history it goes on from, and the link kept.
+  await expect(stat(join(dir(), 'S.v2.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect((await lstat(join(dir(), 'S.jsonl'))).isSymbolicLink()).toBe(true);
+  await plug(true);
+  const conversion = (await journal.journalConversion('S'))!;
+  expect(conversion).toMatchObject({ v1: join(dir(), 'S.jsonl'), size: (await stat(join(dir(), 'S.jsonl'))).size });
+  expect(await read(request())).toEqual(before);
+});
+
+it('fails a fold whose v1 history is out of reach rather than drawing the session without it', async () => {
+  const plug = await linkV1();
+  await journal.ensureJournal('S');
+  expect((await read(request())).length).toBeGreaterThan(0);
+  await plug(false);
+  await expect(read({ ...request(), checkpoint: join(mocks.userData, 'c2.json'), turns: join(mocks.userData, 'c2-turns') })).rejects.toThrow(UNREACHABLE);
+});
+
+it('opens no journal, and writes none, under a journal folder linked to a disk out of reach; once it is back, its history is whole', async () => {
+  await writeV1();
+  const before = await read(request());
+  await rm(timelineArchiveFile('S')!, { force: true });
+  const disk = join(mocks.userData, 'disk');
+  await mkdir(disk);
+  await rename(dir(), join(disk, 'session-journal'));
+  await symlink(join(disk, 'session-journal'), dir());
+  await rename(disk, `${disk}-off`);
+  const turn = { id: 'later', seq: 0, initiator: 'user', startedAt: Date.now(), outcome: { kind: 'done' }, items: [] } as unknown as TranscriptTurn;
+  expect(journal.journalHasTurns('S')).toBe(true);
+  await expect(journal.ensureJournal('S')).rejects.toThrow(UNREACHABLE);
+  await expect(journal.appendJournalTurn('S', turn)).rejects.toThrow(UNREACHABLE);
+  await expect(journal.journalConversion('S')).rejects.toThrow(UNREACHABLE);
+  // Nothing made anywhere: not the disk's folder, not a folder in the link's place.
+  await expect(stat(disk)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect((await lstat(dir())).isSymbolicLink()).toBe(true);
+  await rename(`${disk}-off`, disk);
+  expect(await read(request())).toEqual(before);
 });
