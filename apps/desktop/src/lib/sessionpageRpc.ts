@@ -18,7 +18,7 @@ import { desktopIpc } from '@/platform/desktopIpc'
 import { SESSION_HOST_RPC } from '@/session/shared/lib/ipc/session-host-device-frames'
 import { SESSION_SHELL_CHANNELS } from '@/session/shared/lib/ipc/shell-port'
 import { createRPCClient } from '@/session/shared/lib/ipc/rpc'
-import { invokeOnMachine, rpcOn } from '@/session/renderer/lib/ipc'
+import { rpcOn } from '@/session/renderer/lib/ipc'
 import { thisDeviceId } from '@/store/thisDevice'
 import { linkChangesOf } from '@renderer/lib/remote-sessions/session-list-sync'
 import {
@@ -320,7 +320,13 @@ export function updateSession(
  */
 export function rpcFor(deviceId: string) {
   return createRPCClient<RpcRouter>(async (channel, ...args) =>
-    desktopIpc() && deviceId === await thisDeviceId.fetch() ? invokeOnMachine(null, channel, ...args) : host(deviceId).api.invoke(channel, ...args))
+    desktopIpc() && deviceId === await thisDeviceId.fetch() ? overIpc(channel, args) : host(deviceId).api.invoke(channel, ...args))
+}
+
+/** `channel` (`<namespace>.<method>`) on this computer's own host, through the same IPC client as `rpcOn(null)`. */
+function overIpc(channel: string, args: unknown[]): Promise<unknown> {
+  const call = channel.split('.').reduce<unknown>((node, key) => (node as Record<string, unknown>)[key], rpcOn(null))
+  return (call as (...input: unknown[]) => Promise<unknown>)(...args)
 }
 
 /** Answer a settlement (a card's question, an App install) in a session of `deviceId`, wherever that is. */

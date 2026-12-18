@@ -15,7 +15,6 @@ vi.mock('../../../../apps/desktop/src/session/renderer/lib/ipc', async original 
   const { createRPCClient } = await import('../../../../apps/desktop/src/session/shared/lib/ipc/rpc')
   const ipc = async (channel: string) => { calls.push({ via: 'ipc', channel }); return { ok: true, value: { accepted: true } } }
   return { ...real,
-    invokeOnMachine: (machine: string | null, channel: string) => machine ? Promise.reject(new Error('unexpected machine')) : ipc(channel),
     rpcOn: (machine: string | null) => machine ? real.rpcOn(machine) : createRPCClient(ipc),
   }
 })
