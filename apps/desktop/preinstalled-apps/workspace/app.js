@@ -835,7 +835,8 @@ async function applyContext(ctx) {
     if (state.current.source) showSourceState(state.current)
   }
   // It opens when it is handed, not at every context change (layout and visibility reports are ones too): a file that
-  // did not open stays so until its Retry, or until it is handed again — reopening it at each report was a storm of opens.
+  // did not open stays so until its Retry, its machine coming back (`offerRetry`), or it is handed again — reopening it at
+  // each report was a storm of opens.
   const handedNow = ctx.file && previous?.file?.id !== ctx.file.id
   if (handedNow && state.current?.entry.id !== ctx.file.id && state.opening?.id !== ctx.file.id) await openHanded()
   else if (!ctx.file && previous?.file) {
