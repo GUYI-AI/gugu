@@ -33,8 +33,7 @@ import { openHostRequestedAppInSessionWhenReady } from '@renderer/features/apps/
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
-import { machineLink, onMachineReconnected } from '@renderer/lib/machine-clients';
-import { openFolderProjectOnHost } from '@renderer/features/sessions/open-folder-project';
+import { machineLink, machineLinkState, onMachineReconnected } from '@renderer/lib/machine-clients';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
@@ -168,12 +167,12 @@ export function AppMenuEvents() {
         onRequest: (handler) => events.on(appFileWatchElsewhereChannel, handler),
         reply: (heard) => events.emit(appFileHeardElsewhereChannel, heard),
         locate: async (place) => {
-          // A project folder: its workspace there, found as a phone finds it — nothing is opened in this window.
+          // A project folder: its workspace there, as that machine resolves it for its reads — nothing is opened in this window.
           const folder = workspaceFolder({ workspace: place });
           if (folder) {
-            const { projectId, folder: found } = await openFolderProjectOnHost(rpcOn(folder.deviceId).projects, folder.path);
-            machineRegistry.propose(folder.deviceId, [projectId, found.workspaceId]);
-            return { projectId, workspaceId: found.workspaceId, root: receivedCanonicalPath(folder.path) };
+            const { projectId, workspaceId } = await rpcOn(folder.deviceId).sessionTimeline.resolveFolderWorkspace(folder.path);
+            machineRegistry.propose(folder.deviceId, [projectId, workspaceId]);
+            return { projectId, workspaceId, root: receivedCanonicalPath(folder.path) };
           }
           const sessionId = workspaceSession({ workspace: place });
           if (!sessionId) return null;
@@ -184,6 +183,10 @@ export function AppMenuEvents() {
           }
           return null;
         },
+        reachable: (place) => {
+          const folder = workspaceFolder({ workspace: place });
+          return !folder || machineLinkState(folder.deviceId) === 'open';
+        },
         whenBack: (place, again) => {
           const folder = workspaceFolder({ workspace: place });
           return folder ? onMachineReconnected(folder.deviceId, again) : () => undefined;
@@ -191,11 +194,11 @@ export function AppMenuEvents() {
         whenLost: ({ projectId }, lost) => {
           const machine = machineRegistry.machineOf(projectId);
           if (!machine) return () => undefined;
-          const link = machineLink(machine);
-          let open = link.state() === 'open';
-          return link.onStateChange((state) => {
-            if (open && state !== 'open') lost();
-            open = state === 'open';
+          let open = machineLinkState(machine) === 'open';
+          return machineLink(machine).onStateChange(() => {
+            const now = machineLinkState(machine) === 'open';
+            if (open && !now) lost();
+            open = now;
           });
         },
         watch: ({ projectId, workspaceId }, path, kind, changed) => watchWorkspacePath(projectId, workspaceId, path, changed, kind),

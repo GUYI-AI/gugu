@@ -24,10 +24,11 @@ export async function localRootOf(place: WorkspacePlace): Promise<{ workspaceRoo
     const otherMachines = await sessionServices.remoteMachines();
     if (!(await otherMachines().isThisDevice(target.folder.deviceId))) throw new AppFileError('not-found', 'This folder is on another computer');
     const root = await there(canonicalPath(target.folder.path));
-    const { resolveProjectWorkspace } = await import('@main/core/session-timeline/create-session');
-    const resolved = await resolveProjectWorkspace({ projectPath: root });
-    if (!resolved.ok) throw new AppFileError('not-found', resolved.error.message);
-    return { workspaceRoot: root, projectId: resolved.value.projectId, workspaceId: resolved.value.repositoryWorkspaceId };
+    const { resolveFolderWorkspace } = await import('@main/core/session-timeline/folder-workspace');
+    const { projectId, workspaceId } = await resolveFolderWorkspace(root).catch((error: unknown) => {
+      throw new AppFileError('not-found', error instanceof Error ? error.message : String(error));
+    });
+    return { workspaceRoot: root, projectId, workspaceId };
   }
   const { agentSessionContext } = await import('@main/core/apps/app-agent-context');
   const session = await agentSessionContext(target.session);

@@ -19,6 +19,8 @@ type AppFileWatchDeps = {
    * it), a project folder's as its machine has it. Fails when that machine is out of reach.
    */
   locate: (workspace: string) => Promise<WatchedWorkspace | null>;
+  /** Whether the machine a place is on can be reached now (a session's: as this window holds it, yes). */
+  reachable: (workspace: string) => boolean;
   /** Once the machine a place is on is reachable again; returns the stop. */
   whenBack: (workspace: string, again: () => void) => () => void;
   /** Each time the link to the machine a found working copy is on goes down; returns the stop. */
@@ -92,11 +94,14 @@ export function answerAppFileWatches(deps: AppFileWatchDeps): () => void {
       if (back) deps.reply({ key, change: { kind: 'resync' } });
     }, (error: unknown) => {
       if (!current) return;
-      // Its machine is out of reach: the page reads again, which says so, and is heard again once that machine is back —
-      // reading anew once it is heard, for what changed meanwhile.
-      deps.warn('A file watch could not reach its machine', { workspace: place, error: String(error) });
+      // The page reads again: its machine out of reach, that read says so, and the folder is heard again once that
+      // machine is back (reading anew then, for what changed meanwhile). Refused by a machine that is there, the read meets
+      // the same refusal (a folder's reads and its watch are resolved by one step there) and says why; no reconnect is coming.
+      const away = !deps.reachable(place);
+      deps.warn(away ? 'A file watch could not reach its machine' : 'A file watch was refused by its machine', { workspace: place, error: String(error) });
       deps.reply({ key, change: { kind: 'resync' } });
-      watches.set(key, deps.whenBack(place, () => start(request, true)));
+      if (away) watches.set(key, deps.whenBack(place, () => start(request, true)));
+      else watches.delete(key);
     });
   };
   const stopRequests = deps.onRequest((request) => {
