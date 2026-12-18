@@ -45,7 +45,7 @@ export function MessageDeliveryNotice({ blocks, undeliveredTo }: { blocks?: Mess
       const names = agentIds.map(agentId => identitiesById[agentId]?.display_name).filter(Boolean).join(t('shareIntake.listSeparator'))
       return <span key={reason} data-send-state={reason === 'undelivered' ? 'undelivered' : undefined} data-agent-delivery-block={reason === 'undelivered' ? undefined : reason}
         data-agent-ids={agentIds.join(',')} title={reason === 'undelivered' ? t('agent.turnFailure.undelivered') : undefined}>
-        {names ? `${names}: ` : ''}{t(REASON_TEXT[reason])}
+        {names ? t('message.sendStatus.namedNote', { names, reason: t(REASON_TEXT[reason]) }) : t(REASON_TEXT[reason])}
       </span>
     })}
   </div>

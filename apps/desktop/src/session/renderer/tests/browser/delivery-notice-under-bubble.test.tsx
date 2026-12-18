@@ -53,5 +53,19 @@ it.each([['phone', 390], ['desktop', 900]] as const)('%s: who a message missed i
   const lines = (id: string) => [...harness.container.querySelectorAll<HTMLElement>(`[data-case="${id}"] [data-message-delivery-notice] > span`)].map(line => line.textContent)
   // Three agents missed for one reason: one line naming all three.
   expect(lines('three')).toEqual(['Planner, Reviewer, Builder: instance not running, not delivered'])
-  expect(lines('mixed')).toEqual(['Planner: instance not running, not delivered', 'Archivist: Recipient is archived. Not delivered.'])
+  expect(lines('mixed')).toEqual(['Planner: instance not running, not delivered', 'Archivist: archived, not delivered'])
+})
+
+it('zh-CN: every reason reads "原因、未送达" after the names, joined by a full-width colon', async () => {
+  await page.viewport(900, 800)
+  setLocalePreference('zh-CN')
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin'
+  await renderWithAppProviders(harness, <MessageBubble msg={message({ id: 'all', is_mine: true, sender_user_id: 'me', content: text,
+    delivery_blocks: [{ agent_user_id: 'a2', reason: 'agent_archived' }, { agent_user_id: 'a3', reason: 'identity_removed' }, { agent_user_id: 'a4', reason: 'refused' }] })}
+    sendState="sent" undeliveredTo="a1" isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />, { chat: { identitiesById } })
+  const lines = () => [...harness.container.querySelectorAll<HTMLElement>('[data-message-delivery-notice] > span')].map(line => line.textContent)
+  await until('the notice is drawn', () => lines().length > 0)
+  expect(lines()).toEqual(['Planner：所在实例未运行、未送达', 'Reviewer：已归档、未送达', 'Builder：已移除、未送达', 'Archivist：未送达'])
+  setLocalePreference('en-US')
 })
