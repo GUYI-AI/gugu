@@ -1,12 +1,11 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 
-type Task = { id: string; callId: string; text: string; submittedAt: number; previousTurns: ReadonlySet<string>; turnId?: string }
+type Task = { id: string; callId: string; text: string; turnId?: string }
 
 export class RealtimeTask {
   private pending?: Task
   private fallback?: { turnId: string; text: string; timer: ReturnType<typeof setTimeout> }
   private readonly handled = new Set<string>()
-  private readonly observedTurns = new Set<string>()
 
   constructor(private readonly options: {
     translate: import('@renderer/localization/use-session-messages').SessionTranslate
@@ -48,7 +47,7 @@ export class RealtimeTask {
     }
     const text = value && typeof value === 'object' && 'task' in value && typeof value.task === 'string' ? value.task.trim() : ''
     if (!text || text.length > 4_000) { this.options.result(callId, this.options.translate('voice.call.task.invalid')); return }
-    const next = { id: crypto.randomUUID(), callId, text, submittedAt: Date.now(), previousTurns: new Set(this.observedTurns) }
+    const next = { id: crypto.randomUUID(), callId, text }
     this.pending = next
     try {
       const submission = this.options.submit(text, next.id)
@@ -69,12 +68,9 @@ export class RealtimeTask {
       const matched = committed.findLast(turn => turn.outcome && this.matches(turn, task))
         ?? (active && this.matches(active, task) ? active : undefined)
         ?? committed.findLast(turn => this.matches(turn, task) && !turn.id.startsWith('pending:'))
-      const turn = matched ?? committed.findLast(candidate => candidate.outcome && this.isCandidate(candidate, task, true))
-      if (turn) this.observe(turn, Boolean(turn.outcome))
+      if (matched) this.observe(matched, Boolean(matched.outcome))
       this.watchIdleReply(task, matched, idle)
     }
-    for (const turn of committed) this.observedTurns.add(turn.id)
-    if (active) this.observedTurns.add(active.id)
   }
 
   close(): void {
@@ -109,22 +105,12 @@ export class RealtimeTask {
 
   private matches(turn: TranscriptTurn, task: Task): boolean {
     const user = turn.items.find(item => item.kind === 'message' && item.role === 'user')
-    if (user?.kind !== 'message') return false
-    if (user._meta?.guguClientMessageId === task.id || user.id === task.id) return true
-    const identity = turn.id
-    if (task.previousTurns.has(identity)) return false
-    return user.text.trim().replace(/\s+/gu, ' ') === task.text.trim().replace(/\s+/gu, ' ')
-  }
-
-  private isCandidate(turn: TranscriptTurn, task: Task, ended: boolean): boolean {
-    if (this.matches(turn, task)) return true
-    if (task.previousTurns.has(turn.id) || !turn.startedAt || turn.startedAt < task.submittedAt || !ended || !turn.outcome) return false
-    return turn.initiator === 'user'
+    return user?.kind === 'message' && (user._meta?.guguClientMessageId === task.id || user.id === task.id)
   }
 
   observe(turn: TranscriptTurn, ended: boolean): void {
     const task = this.pending
-    if (!task || (!this.matches(turn, task) && !this.isCandidate(turn, task, ended))) return
+    if (!task || !this.matches(turn, task)) return
     task.turnId = turn.id
     // The committed timeline can contain the optimistic user message before the Agent finishes.
     if (!ended || !turn.outcome) return

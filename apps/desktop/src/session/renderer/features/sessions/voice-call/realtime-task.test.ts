@@ -55,22 +55,25 @@ describe('realtime delegation', () => {
   })
 })
 
-it('falls back to the newly started settled user turn when the host rewrites the client id', async () => {
+it.each(['查看目录', 'another message'])('ignores a later user turn with a different ID even with text %s', async text => {
+  const { task, submit, result, cancel } = setup()
+  await task.call('request', 'delegate_task', { task: '查看目录' })
+  const id = submit.mock.calls[0]![1]
+  const other = { ...turn('other', 'done', text), startedAt: Date.now() + 1 }
+  task.observeTranscript([other])
+  task.observe(other, true)
+  expect(result).not.toHaveBeenCalled()
+  await task.call('stop', 'cancel_task', {})
+  expect(cancel).toHaveBeenCalledWith(id, undefined)
+})
+
+it('matches the user item ID when the client metadata is absent', async () => {
   const { task, submit, result } = setup()
   await task.call('request', 'delegate_task', { task: '查看目录' })
   const id = submit.mock.calls[0]![1]
-  const fallback = { ...turn('host-generated-id', 'done'), startedAt: Date.now() + 1 }
-  task.observeTranscript([fallback])
-  expect(result).toHaveBeenLastCalledWith('request', expect.stringContaining('目录里有 README.md'), expect.any(Object))
-  expect(id).not.toBe('host-generated-id')
-})
-
-it('matches a new completed Agent turn by delegated prompt text when the host rewrites its ID and clock', async () => {
-  const { task, result } = setup()
-  task.observeTranscript([turn('old-message', 'done', '查看目录', 'old-turn')])
-  await task.call('request', 'delegate_task', { task: '查看目录' })
-  task.observeTranscript([turn('new-host-id', 'done', '查看目录', 'new-turn')])
-  expect(result).toHaveBeenLastCalledWith('request', expect.stringContaining('目录里有 README.md'), expect.any(Object))
+  const reply = turn('other', 'done')
+  task.observeTranscript([{ ...reply, items: [{ kind: 'message', id, role: 'user', text: 'rewritten', seq: 1 }, reply.items[1]!] }])
+  expect(result).toHaveBeenCalledExactlyOnceWith('request', '目录里有 README.md。', expect.objectContaining({ id }))
 })
 
 it('does not mistake an earlier identical request for the new delegated task', async () => {
