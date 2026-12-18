@@ -186,7 +186,7 @@ it.each([false, true])('resumes the same Codex file, but rebuilds the old projec
   const resumed = createSessionRecordSource(after.locator);
   cleanups.push(() => resumed.stop());
   const reread: unknown[] = [], resets: unknown[] = [];
-  await resumed.start({ onEntries: entries => reread.push(...entries), onReset: reason => resets.push(reason) }, point);
+  await resumed.start({ onEntries: entries => reread.push(...entries), onReset: reason => { resets.push(reason); } }, point);
   expect(resets).toEqual(legacy ? ['source_replaced'] : []);
   if (!legacy) expect(reread).toEqual([]);
   else {

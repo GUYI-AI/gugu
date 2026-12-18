@@ -9,9 +9,13 @@ import { appViewStore } from './app-view-store';
  * A tab with unsaved edits asks before it goes, the same question for any file: save, drop, or stay. Only its page can do
  * either, and it answers by saying again whether anything is unsaved. Not saved (the disk or the machine out of reach): it stays.
  */
-export async function confirmCloseOfUnsaved(sessionId: string | null, tabId: string, filePath?: string): Promise<boolean> {
+export function confirmCloseOfUnsaved(sessionId: string | null, tabId: string, filePath?: string): true | Promise<boolean> {
   const { dirtyIn, dirtyReports } = appSurfaceStore.state(sessionId, tabId);
-  if (dirtyIn === null) return true;
+  // Clean tabs can navigate immediately, before another request reads the current page.
+  return dirtyIn === null ? true : askToSave(sessionId, tabId, filePath, dirtyIn, dirtyReports);
+}
+
+async function askToSave(sessionId: string | null, tabId: string, filePath: string | undefined, dirtyIn: number, dirtyReports: number): Promise<boolean> {
   const choice = await new Promise<'save' | 'discard' | null>((resolve) =>
     showModal('unsavedChangesModal', {
       fileName: fileBaseName(filePath ?? ''),
@@ -23,7 +27,8 @@ export async function confirmCloseOfUnsaved(sessionId: string | null, tabId: str
   const told = await rpc.extensions.invokeCommand({ webContentsId: dirtyIn, commandId: `gugu.file.${choice}:${tabId}` });
   // The page is gone: its edits wait in their draft, and come back when the file opens again.
   if (!told.success) return true;
-  await when(() => appSurfaceStore.state(sessionId, tabId).dirtyReports > dirtyReports);
+  // A clean, unbound tab drops its surface record and the counter returns to zero.
+  await when(() => appSurfaceStore.state(sessionId, tabId).dirtyReports !== dirtyReports);
   return appSurfaceStore.state(sessionId, tabId).dirtyIn === null;
 }
 

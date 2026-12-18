@@ -2,7 +2,7 @@
  * #6264 咕咕 server 的机器上限(owner 2026-09-24):「远程 SSH 不限。其实总机器上限就是 10 台，
  * 但是那个云机器上限就是 3 台」「一开始不用披露，等用户碰到设备上限了再触发」。
  *
- * 库在两处拦(nmhjklnm/gugu-supabase 迁移 *_machine_limits_6264):
+ * 库在两处拦(GUYI-AI/gugu-supabase 的 identity.gugu_machine_limit_refusal 与设备行触发器 identity.gugu_devices_enforce_machine_limit):
  *  · 登录时 —— server-login 的 poll 回 `{ error: 'machine_limit', limit, used, max }`;
  *  · 设备行落库时 —— 心跳被拒 `DEVICE_LIMIT_REACHED: {"limit":…,"used":…,"max":…}`。
  * 这里只管把两种形状读成同一个对象、说成同一句人话(server 终端与日志用;桌面走 i18n,措辞一致)。

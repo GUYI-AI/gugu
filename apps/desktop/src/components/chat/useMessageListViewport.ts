@@ -39,7 +39,7 @@ export function useMessageListViewport({ line, chatId, messageIds, listedMessage
   onError: (error: unknown) => void
 }) {
   const { messages, messageWindow, unreadEntry, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages } = line
-  const { scrollerEl, scrollerRef, setScrollerRef, prepareForSavedPosition, isPreservingPosition, forgetSavedPosition, openLocation, revealMessage } = useConversationScrollMemory({ listRef,
+  const { scrollerGeneration, scrollerRef, setScrollerRef, prepareForSavedPosition, isPreservingPosition, forgetSavedPosition, openLocation, revealMessage } = useConversationScrollMemory({ listRef,
     chatId, viewportKey, activationKey, enabled: remember, discardSaved: !!unreadEntry,
     messageIds, isAtBottomRef, setFollowingTail, loadMessageAnchor,
   })
@@ -47,7 +47,7 @@ export function useMessageListViewport({ line, chatId, messageIds, listedMessage
   const { viewportAtBottom, onAtBottomChange } = useFollowingTail({ resetKey, unreadNavigationPending: !!unreadNavigationPending, hasNewer: !!messageWindow?.hasNewer, loading: !!messageWindow?.loading, isPreservingPosition, isAtBottomRef, setFollowingTail })
   // On screen: the retained surface around it is shown (lib/platform/retainedSurface.ts) and the surface presents the list.
   const shown = useContext(SurfaceShownContext) && presented
-  const { readBackError, retryReadBack } = useChatHistoryPagination({ resetKey, messages, enabled: !unreadNavigationPending, shown, scroller: scrollerEl, atBottom: viewportAtBottom, loadOlder: loadOlderMessages, loadNewer: loadNewerMessages, window: messageWindow, onError })
+  const { readBackError, retryReadBack } = useChatHistoryPagination({ resetKey, messages, enabled: !unreadNavigationPending, shown, scrollerRef, scrollerGeneration, atBottom: viewportAtBottom, loadOlder: loadOlderMessages, loadNewer: loadNewerMessages, window: messageWindow, onError })
   const { pinToBottom } = useTailPinning({ resetKey, messages: listedMessages,
     enabled: !unreadNavigationPending, messageWindow, scrollerRef, listRef, isAtBottomRef,
     isPreservingPosition, prepareForSavedPosition, forgetSavedPosition, returnToLatest: returnToLatestMessages, onError })

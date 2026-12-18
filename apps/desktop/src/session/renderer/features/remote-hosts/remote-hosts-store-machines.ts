@@ -79,11 +79,6 @@ export function directoryPeerOf(session: SessionpageSessionSummary, id: string, 
   };
 }
 
-/** 在那台机器上把文件夹加成项目时的项目名(RemoteHostsStore.ensureProject):路径最后一段,没有就是整条路径。 */
-export function projectNameOf(path: string): string {
-  return path.replace(/\/+$/, '').split('/').pop() || path;
-}
-
 /** 那台机器刚从离线回来(RemoteHostsStore.reconcile):上一份读数够不着它、这一份够得着。 */
 export function cameBackOnline(current: Pick<RemoteHostState, 'device'> | undefined, device: RemoteHostDevice): boolean {
   return current !== undefined && !remoteHostReachable(current.device) && remoteHostReachable(device);

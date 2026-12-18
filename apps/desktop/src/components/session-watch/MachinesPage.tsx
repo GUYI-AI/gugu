@@ -48,6 +48,7 @@ export function MachinesPage({
       title={t('agentWatch.create.pickMachine')}
       onBack={onBack}
       testId="agent-watch-pick-machine"
+      phoneHeaderRow
     >
       {/*
         * 手里已经有上次那份 ⇒ ❌ 不画红。owner 2026-09-08 定的标准:

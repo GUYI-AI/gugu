@@ -45,6 +45,9 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
 }));
 vi.mock('@renderer/lib/modal/modal-surface', () => ({ useSurfaceModal: () => host.signIn }));
 vi.mock('@renderer/features/library/library-host', () => ({ useLibraryHost: () => ({}) }));
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
+  remoteHostsStore: { device: (id: string) => (id === 'studio-device' ? { label: 'Studio Mac' } : undefined) },
+}));
 vi.mock('../agents-page/agent-account', () => ({
   resolveSignInMethod: () => host.addAccount ? { kind: 'cli-login', id: 'vendor-login', headlessArgs: [] } : null,
 }));
@@ -144,6 +147,16 @@ it('opens a requested sign-in with the selected connection exactly once', async 
     providerId: agent.id, connectionId: 'sign-in-attempt', step: { methodId: 'vendor-login' },
   })));
   expect(host.createConnection).toHaveBeenCalledExactlyOnceWith({ providerId: agent.id, kind: 'account', reauthenticateConnectionId: expired.id });
+});
+
+it('names the machine a remote sign-in runs on when the library is looking at this machine', async () => {
+  host.addAccount = true;
+  host.listed = [{ ...native, current: false }, { ...expired, current: true }];
+  host.createConnection.mockResolvedValue({ success: true, data: { ...expired, id: 'sign-in-attempt' } });
+  await render({ machine: 'studio-device', signInRequested: {} });
+  await vi.waitFor(() => expect(host.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    remote: { deviceId: 'studio-device', deviceLabel: 'Studio Mac', headless: true, command: agent.id },
+  })));
 });
 
 it('turns a requested sign-in on the CLI login into adding an account: the host signs in only Gugu accounts', async () => {

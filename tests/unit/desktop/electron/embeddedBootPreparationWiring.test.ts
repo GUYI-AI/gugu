@@ -23,7 +23,7 @@ function setup({ browserFeatures = true, server = false } = {}) {
   const releaseSubscriptionsOf = vi.fn()
   const setSessionAcpSessionStopper = vi.fn<(stopper: Stopper) => void>()
   const interrupt = vi.fn(async () => {})
-  const readRuntime = vi.fn(async () => [{ runtime: 'acp' }])
+  const sessionRuntime = vi.fn((): string | null => 'acp')
   const warn = vi.fn()
   const globals = {
     withDatabaseActivity, setHostIpc, releaseSubscriptionsOf,
@@ -35,8 +35,7 @@ function setup({ browserFeatures = true, server = false } = {}) {
     setProgramSurfaceBridge: vi.fn(), answerCall: vi.fn(), stopPageWatches: vi.fn(),
     captureAgentHomeUpgradeProfile, firstRunAtBoot, migrateAppInstallDirectory: mark('app-directory'), installClearDataPolyfill, registerWebviewAttachPolicy,
     setupPreviewProtocol, registerAppBridge, setSessionAcpSessionStopper, installAppBridgeRelay,
-    db: { select: () => ({ from: () => ({ where: () => ({ limit: readRuntime }) }) }) },
-    sessions: { id: 'id', runtime: 'runtime' }, eq: vi.fn(),
+    sessionRuntime,
     sessionLife: () => ({ interrupt }),
     guguNodeTarget: vi.fn(), installGuguNode: vi.fn(mark('bundled-node')),
     log: { info: vi.fn(), warn }, process: { env: {}, execPath: '/app/binary' },
@@ -50,7 +49,7 @@ function setup({ browserFeatures = true, server = false } = {}) {
   })
   runInNewContext(outputText, { exports, process: globals.process, require: () => globals })
   const run = () => exports.prepareSessionHost({ hostIpc: originalIpc, browserFeatures }, server, installAppBridgeRelay)
-  return { ...globals, run, originalIpc, hostIpc, order, firstRun, interrupt, readRuntime, warn }
+  return { ...globals, run, originalIpc, hostIpc, order, firstRun, interrupt, warn }
 }
 
 describe('embedded session host preparation', () => {
@@ -85,7 +84,7 @@ describe('embedded session host preparation', () => {
     f.run()
     const [[stop]] = f.setSessionAcpSessionStopper.mock.calls
     await stop({ sessionId: 'session' }, 'archive')
-    f.readRuntime.mockResolvedValueOnce([{ runtime: 'pty' }])
+    f.sessionRuntime.mockReturnValueOnce('pty')
     await stop({ sessionId: 'session' }, 'stop')
     expect(f.interrupt).not.toHaveBeenCalled()
     await stop({ sessionId: 'session' }, 'stop')

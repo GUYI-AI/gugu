@@ -19,6 +19,9 @@ import { MAX_STICKER_BYTES } from '../stickers/stickerLimits'
 
 const log = rendererLogger('attachment-bytes')
 
+/** The reader a source names (an agent's own send in its task timeline), else the signed-in person. */
+const readerOf = (source: AttachmentSource) => fileReader(source.kind === 'message' ? source.as : null)
+
 /**
  * `showFirst`: the bytes before the read acknowledgement, for a reader that can take them down. `progress`: how far they have
  * come. `lastKnown`: the revision the caller already holds (the resolver's).
@@ -27,7 +30,7 @@ export async function resolveAttachment(source: AttachmentSource, { exactSticker
   showFirst?: true; progress?: FileProgress; lastKnown?: FileRevision; exactStickerSha?: string
 } = {}) {
   const ref = attachmentFileRef(source)
-  const file = ref ? await resolveFile(ref, fileReader(), { signal: fileReadSignal(), ...options }) : { status: 'gone' as const, sha256: null }
+  const file = ref ? await resolveFile(ref, readerOf(source), { signal: fileReadSignal(), ...options }) : { status: 'gone' as const, sha256: null }
   if (file.status === 'ready') {
     if (exactStickerSha && (exactStickerSha !== file.revision.sha256 || file.revision.size_bytes > MAX_STICKER_BYTES)) {
       await file.dispose()
@@ -36,7 +39,7 @@ export async function resolveAttachment(source: AttachmentSource, { exactSticker
     void rememberFile(source, file.revision)
   }
   // Refused this reader (gone, expired), a card with nothing known as well: what was known of it is forgotten.
-  else if (ref && (file.status === 'gone' || file.status === 'expired')) await forgetFile(source).catch((error: unknown) => log.warn({ error }, 'refused file not forgotten'))
+  else if (ref && (file.status === 'gone' || file.status === 'denied' || file.status === 'expired')) await forgetFile(source).catch((error: unknown) => log.warn({ error }, 'refused file not forgotten'))
   return file
 }
 
@@ -108,7 +111,7 @@ export async function attachmentMetadata(source: AttachmentSource): Promise<File
 
 async function attachmentPreview(source: AttachmentSource, metadata?: FileMetadata) {
   const ref = attachmentFileRef(source)
-  return ref ? resolveFile(ref, fileReader(), { purpose: 'preview', metadata, signal: fileReadSignal() }) : { status: 'gone' as const, sha256: null }
+  return ref ? resolveFile(ref, readerOf(source), { purpose: 'preview', metadata, signal: fileReadSignal() }) : { status: 'gone' as const, sha256: null }
 }
 
 /**
@@ -117,15 +120,13 @@ async function attachmentPreview(source: AttachmentSource, metadata?: FileMetada
  */
 export async function videoAddress(source: AttachmentSource): Promise<{
   videoUrl: string; expiresAt: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release: () => Promise<void>
-  /** The bytes this address plays: the revision the read resolved, not the one its opener knew. */
-  sha256: string | null
 } | null> {
   const preview = await attachmentPreview(source)
   if (preview.status !== 'ready') throw new Error(preview.status)
   const here = await localAttachmentUrl(preview.revision.sha256, preview.revision.content_type).catch(async (error: unknown) => { await preview.dispose(); throw error })
   if (here) {
     await preview.dispose()
-    return { videoUrl: here.url, expiresAt: Infinity, release: here.release, sha256: preview.revision.sha256 }
+    return { videoUrl: here.url, expiresAt: Infinity, release: here.release }
   }
   if (preview.revision.source === 'managed-object') {
     const renew = async () => {
@@ -133,7 +134,7 @@ export async function videoAddress(source: AttachmentSource): Promise<{
       if (content instanceof Blob) throw new Error('Expected a video link')
       return { videoUrl: content.url, expiresAt: content.expiresAt }
     }
-    try { return { ...await renew(), renew, release: preview.dispose, sha256: preview.revision.sha256 } } catch (error) { await preview.dispose(); throw error }
+    try { return { ...await renew(), renew, release: preview.dispose } } catch (error) { await preview.dispose(); throw error }
   }
   await preview.dispose()
   return null
@@ -151,13 +152,13 @@ export type AttachmentVariant = 'full' | 'thumb'
 
 /** 一个附件来源的身份(effect 的依赖):每次渲染重新解析出来的对象不同,身份相同。 */
 export function sourceKeyOf(source: AttachmentSource): string {
-  return source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}` : source.kind === 'message' ? `msg:${source.messageId}` : source.kind === 'attachment' ? `attachment:${source.attachmentId}` : source.kind === 'session-file' ? `session-file:${JSON.stringify([source.sessionId, source.path, source.sha256])}` : 'gone'
+  return source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}` : source.kind === 'message' ? `msg:${source.messageId}${source.as ? `:as:${source.as}` : ''}` : source.kind === 'attachment' ? `attachment:${source.attachmentId}` : source.kind === 'session-file' ? `session-file:${JSON.stringify([source.sessionId, source.path, source.sha256])}` : 'gone'
 }
 
 /** `acknowledged`: only for 'shown' — the bytes came before the server acknowledged the read; rejecting means take them down. */
 /** `pending`: its message declared it and its sender's upload is still on its way; `unsent`: that upload did not complete. */
 /** `expired` with `thumb`: a thumbnail read of an image whose original expired, its sender's preview. */
-type AttachmentBytes = { status: 'ready'; blob: Blob; link: FileRevision; acknowledged?: Promise<void> } | { status: 'gone' | 'missing' | 'pending' | 'unsent' } | { status: 'expired'; thumb?: Blob }
+type AttachmentBytes = { status: 'ready'; blob: Blob; link: FileRevision; acknowledged?: Promise<void> } | { status: 'gone' | 'denied' | 'missing' | 'pending' | 'unsent' } | { status: 'expired'; thumb?: Blob }
 type ReadBytes = Exclude<AttachmentBytes, { status: 'unsent' }> | { status: 'failed' }
 
 /** Thumbnails only display; original blobs are created exclusively from a fully verified file handle. */
@@ -312,6 +313,8 @@ export type AttachmentView =
   /** arrived: the bytes came while the bubble was waiting for its sender's upload (it fades them in). */
   | { status: 'ready'; objectUrl: string; link?: FileRevision; arrived?: true }
   | { status: 'gone' }
+  /** The file stands, but its message did not reach this reader (a whisper to others). */
+  | { status: 'denied' }
   /** objectUrl: its preview, which outlived the original. */
   | { status: 'expired'; objectUrl?: string }
   | { status: 'missing' }
@@ -626,7 +629,7 @@ async function savedByMain(source: AttachmentSource, fileName: string, open?: { 
   // @@@local-first: bytes already known are saved from this machine; only what is not here is asked for. A folder file is
   // written over: the server says what it is now.
   const known = source.kind === 'item' ? null : await knownFile(source)
-  const saved = ref ? await nativeDownload(ref, fileName, known?.sha256, open).catch((error: unknown) => { if (error instanceof MissingFileObjectError) throw new Error('missing'); throw error }) : null
+  const saved = ref ? await nativeDownload(ref, readerOf(source), fileName, known?.sha256, open).catch((error: unknown) => { if (error instanceof MissingFileObjectError) throw new Error('missing'); throw error }) : null
   if (!saved) return false
   if ('status' in saved) throw new Error(saved.status === 'failed' ? 'unsent' : saved.status)
   if (saved.revision) await rememberFile(source, saved.revision, true).catch((error: unknown) => log.warn({ error }, 'file not remembered'))

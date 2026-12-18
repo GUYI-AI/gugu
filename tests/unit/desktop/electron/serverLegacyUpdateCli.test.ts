@@ -96,6 +96,6 @@ describe('released desktop compatibility uses installation facts and receipts', 
     try {
       expect(await apply()).toBe(0); expect(call).toHaveBeenCalledOnce()
       expect(readUpdateRecord(home)?.lastOutcome?.request).toBe(RECEIPT)
-    } finally { await socket.close() }
+    } finally { await new Promise<void>(resolve => socket.server.close(() => resolve())) }
   })
 })

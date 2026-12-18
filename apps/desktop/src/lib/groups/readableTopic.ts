@@ -1,6 +1,5 @@
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { replica, replicaAccount, valueOf } from '../replica'
-import { noteConversationGroup } from '../conversationChannel'
+import { replica } from '../replica'
 import { chatDb } from '../supabase'
 
 // The inbox contains joined conversations. An open topic also has an identity when the reader
@@ -19,12 +18,4 @@ export const readableTopic = replica({
       last_message_preview: null, last_read_seq: 0, first_unread: null, calls: 0, first_call: null,
     }
   },
-})
-
-// @@@head-gaps - a topic read without a seat is kept by its group's head channel: a gap there owes its line a read. Its
-// group is told once a read of it is held (a line attached before hears it here, one attached after looks it up), by the
-// topic's own id, whichever id it was read by. A topic's group never changes, so an older value tells the same.
-readableTopic.subscribe([], ({ reading }) => {
-  const topic = valueOf(reading), viewer = replicaAccount().id
-  if (topic?.source_chat_id && viewer) noteConversationGroup(viewer, topic.id, topic.source_chat_id)
 })

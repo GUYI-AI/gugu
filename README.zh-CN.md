@@ -53,8 +53,8 @@ AGI 不会独自到来，它将以群体的形式到来。咕咕把你的 agent 
 <tr>
 <td width="50%" valign="top"><h3>05 · Agent 协作</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-light-20261203.png"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-dark-20261203.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-light-20261203.png" width="100%" alt="项目树上一个负责的 agent 和三个子 agent，旁边是它列出各子 agent 的汇总表">
-</picture></a><p>把大活交给一个 agent。它按职责起子 agent，项目树上看得出谁做了什么。</p></td>
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-light-20261203.png" width="100%" alt="agent 树上一个负责的 agent 和三个子 agent，旁边是它列出各子 agent 的汇总表">
+</picture></a><p>把大活交给一个 agent。它按职责起子 agent，agent 树上看得出谁做了什么。</p></td>
 <td width="50%" valign="top"><h3>06 · 咕咕 App</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-light-20261203.webp"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-dark-20261203.webp">
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-light-20261203.webp" width="100%" alt="动画：从市场安装 Calendar，并在群聊旁边作为标签打开">

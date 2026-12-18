@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makeObservable, observable, runInAction } from 'mobx';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browserControlsRegistry } from '@renderer/features/browser/browser-controls-registry';
@@ -73,7 +75,11 @@ vi.mock('@renderer/lib/ipc', () => {
       resolveProviderRepository: vi.fn().mockResolvedValue({ success: false }),
     },
     workspace: {
-      gitWorktree: {},
+      files: { watch: vi.fn(async () => {}), unwatch: vi.fn(async () => {}) },
+      gitWorktree: { getWorktreeSnapshot: vi.fn(async () => ({ success: true, data: {
+        status: { sequence: 1, generation: 1, value: { kind: 'ok', staged: [], unstaged: [] } },
+        head: { sequence: 1, generation: 1, value: { kind: 'branch', name: 'main' } },
+      } })) },
       fileTree: {
         openProjection: vi.fn().mockResolvedValue({
           success: true,
@@ -213,6 +219,44 @@ afterEach(() => {
   // Clear cache keys written by SessionTabViewPersistor so tests don't pollute each other.
   viewStateCache.write('session:conversation-1:tabs', undefined);
   viewStateCache.write('session:session-persistor:tabs', undefined);
+});
+
+it('suspending one session keeps a sibling diff tab in the same workspace live', async () => {
+  const { rpc } = await import('@renderer/lib/ipc');
+  const { commitRef } = await import('@shared/core/git/utils');
+  const workspace = workspaceRegistry.acquire('project-1', 'workspace-1', join(tmpdir(), crypto.randomUUID()), { settings: {} } as never);
+  workspace.gitWorktree.start();
+  await workspace.gitWorktree.resync();
+  const first = makeProvisionedViewModel();
+  const sibling = new WorkspaceViewModel({
+    data: makeSession({ id: 'conversation-2', workspaceId: 'workspace-1' }),
+    workspaceId: 'workspace-1',
+  } as unknown as SessionPageStore);
+  const { watch, unwatch } = rpc.workspace.files;
+  vi.mocked(watch).mockClear();
+  vi.mocked(unwatch).mockClear();
+  try {
+    first.initialize();
+    sibling.initialize();
+    sibling.paneLayout.setViewActive(true);
+    expect(watch).not.toHaveBeenCalled();
+    const open = (group: 'disk' | 'staged') => sibling.paneLayout.open('diff', {
+      activeFile: { type: group === 'disk' ? 'disk' : 'git', group, path: 'example.md', originalRef: commitRef('HEAD') },
+    }, { from: null, intent: 'newTab' });
+    open('disk');
+    expect(watch).toHaveBeenCalledOnce();
+    first.suspend();
+    expect(unwatch).not.toHaveBeenCalled();
+    open('staged');
+    expect(sibling.diffView?.activeFileOverride?.group).toBe('staged');
+    expect(watch).toHaveBeenCalledOnce();
+    sibling.suspend();
+    expect(unwatch).toHaveBeenCalledOnce();
+  } finally {
+    first.dispose();
+    sibling.dispose();
+    viewStateCache.write('session:conversation-2:tabs', undefined);
+  }
 });
 
 describe('WorkspaceViewModel terminals without a tab', () => {

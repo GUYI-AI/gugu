@@ -19,6 +19,7 @@ import { onAccountChange, replica, useReplica, type Reading } from '../replica'
 import { createSelectStore, patch, useSelect } from '../selectStore'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { readCachedDevices } from '../../store/devicesCache'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 
 /** #7199 这个账号的云电脑(@@@client-state-model, replica `cloudComputer`):管家的 /state 是唯一事实源;库里的在线与否只判「醒了的那台上线没有」。 */
 const log = rendererLogger('cloud-computer')
@@ -37,6 +38,8 @@ function noteSnapshotError(snapshot: CloudComputerSnapshot): void {
 
 /** 问一次管家。没配地址 / 门说「未配置」= 不显示(一个真值);别的没问到 = 读数是错误(界面说读不到,`cloudFailureOf`)。 */
 async function readCloudComputer(): Promise<CloudComputerState> {
+  // Waits for the installation's answer: a read before it must not settle on "no cloud computer".
+  if (!await capabilityOffered('cloud_computer')) return { available: false }
   const client = rendererCloudComputerClient()
   if (!client) return { available: false }
   try {

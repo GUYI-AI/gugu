@@ -1,5 +1,5 @@
 // 桌面第一版(#7236 前半段)把微信连接存在本机:一个咕咕账号一份,整份用系统钥匙串(safeStorage)加密。
-// 现在收发都在管家上(gugu-supabase services/cloud-computer/src/channels),这里只剩「读出来交给管家、交完删掉」。
+// 现在收发都在管家上(GUYI-AI/gugu-cloud services/cloud-computer/src/channels),这里只剩「读出来交给管家、交完删掉」。
 import fs from 'node:fs'
 import path from 'node:path'
 

@@ -295,7 +295,7 @@ describe('agent conversation segment process', () => {
     const record = turn('pings', [user('u'), bash('p1'), reply('mid'), bash('p2'), reply('final')], DONE);
     const units = conversation(record, false, true);
     expect(units.filter(unit => unit.kind === 'tool-run').map(unit => unit.data)).toMatchObject([
-      { stepCount: 1, label: 'Ran 1 shell command' }, { stepCount: 1, label: 'Ran 1 shell command' },
+      { stepCount: 1, label: '1 command' }, { stepCount: 1, label: '1 command' },
     ]);
     expect(ids(units).filter(id => ['p1', 'mid', 'p2', 'final'].includes(id))).toEqual(['p1', 'mid', 'p2', 'final']);
   });
@@ -310,7 +310,7 @@ describe('agent conversation segment process', () => {
     ], active ? undefined : DONE);
     const runs = conversation(record, active, !active).filter(unit => unit.kind === 'tool-run');
     expect(runs.map(unit => unit.data)).toMatchObject([
-      { stepCount: 5, label: 'Thought 1 time, ran 2 shell commands, called 2 MCP tools' },
+      { stepCount: 5, label: '1 thought · 2 commands · 2 MCP tools' },
     ]);
   });
   it('keeps the failure outcome visible beside the same readable reply/process structure', () => {

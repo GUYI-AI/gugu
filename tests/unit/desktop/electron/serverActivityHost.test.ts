@@ -2,10 +2,14 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { launcherFact } from '../../../../apps/desktop/shared/launcher-facts'
 import type { createServerActivityHost } from '../../../../apps/desktop/electron/server/activity-host'
 
+afterEach(() => { vi.unstubAllEnvs() })
+
 function installForTest() {
+  vi.stubEnv('GUGU_TASK_HOST_VERSION', 'fixture-version')
   const reportWrite = vi.fn<(path: string, content: string) => void>()
   const unsubscribe = vi.fn()
   const onAuthorizationActivityChange = vi.fn<(_report: () => void) => () => void>(() => unsubscribe)
@@ -16,7 +20,7 @@ function installForTest() {
   const warn = vi.fn()
   const setInterval = vi.fn<(_report: () => void, _ms: number) => { unref: () => void }>(() => ({ unref: vi.fn() }))
   const clearInterval = vi.fn()
-  const process = { pid: 123, env: { GUGU_SERVER_HOME: '/server', GUGU_TASK_HOST_VERSION: 'fixture-version' }, exit: vi.fn() }
+  const process = { pid: 123, env: { GUGU_SERVER_HOME: '/server' }, exit: vi.fn() }
   const loadEmdashBridge = () => ({
     sessionpageVersionSwitchActivity: () => ({ busy: true, busyAgents: 2 }),
     sessionpageBootFailures: () => [{ operation: 'status-sweep', taskId: '', message: 'fixture failure' }],
@@ -31,6 +35,8 @@ function installForTest() {
     '../lib/logger': { createLogger: () => ({ warn }) },
     '../process-exit': { stopOnLostLock },
     './server-exit': { isSingleServerRun: () => true, EXIT_CONFIG: 78 },
+    // The real reader: the version is in this process's env, as the server launcher puts it there.
+    '../../shared/launcher-facts': { launcherFact },
   }
   const exports = {} as { createServerActivityHost: typeof createServerActivityHost }
   runInNewContext(outputText, {

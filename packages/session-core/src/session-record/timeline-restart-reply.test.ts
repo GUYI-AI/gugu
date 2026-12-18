@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
 import type { TranscriptTurn } from '../acp/models/turns/turn';
-import type { SessionRecordSource, SessionTimeline, TimelineAfterResult, TimelineSegment, TimelineTurnStore } from './index';
+import type { SessionRecordSource, SessionTimeline, TimelineAfterResult } from './index';
+import { memoryTurnStore } from './test-support';
 import { createSessionTimeline, emptyRecordSource } from './index';
 import { createGuguJournalSource } from './sources/gugu-journal';
 import { SessionRecordNotFoundError } from './sources/shared';
@@ -16,17 +17,7 @@ import { SessionRecordNotFoundError } from './sources/shared';
 const disposers: Array<() => void | Promise<void>> = [];
 afterEach(async () => { while (disposers.length > 0) await disposers.pop()?.(); });
 
-function memoryStore(): TimelineTurnStore {
-  const segments = new Map<string, string>();
-  return {
-    async write(generation, segment, data) { segments.set(`${generation}/${segment}`, JSON.stringify(data)); },
-    async read(generation, segment) {
-      const data = segments.get(`${generation}/${segment}`);
-      if (data === undefined) throw new Error(`no segment ${generation}/${segment}`);
-      return JSON.parse(data) as TimelineSegment;
-    },
-  };
-}
+const memoryStore = memoryTurnStore;
 
 const T0 = Date.UTC(2026, 11, 14, 7, 0, 0);
 

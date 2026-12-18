@@ -509,15 +509,16 @@ export class OpenFile {
   }
 
   /**
-   * Said out loud, once per stall: the App's error record names what it waited for, `status` goes
-   * `offline` (`onStatus` fires), and the file connects again the way it does after the service closed
-   * it — what this replica has that the open file lacks goes out with the next sync.
+   * Said once per stall: the App's error record names what it waited for, `status` goes `offline` (`onStatus`
+   * fires), and the file connects again the way it does after the service closed it — what this replica has that the
+   * open file lacks goes out with the next sync. A hint, not an error: the stall passes on its own and the page shows
+   * offline/online itself, so it leaves no red dot on the tab that nobody would take back.
    */
   private stalled(waiting: 'sync' | 'confirmation'): void {
     if (!this.stallSaid) {
       this.stallSaid = true;
       const what = waiting === 'sync' ? 'sync' : 'confirmation of a change';
-      void this.host.reportError(`gugu: ${this.entry.name}: the file service did not answer for ${STALL_MS / 1000} s (waiting for: ${what}); offline, connecting again`);
+      void this.host.reportError(`gugu: ${this.entry.name}: the file service did not answer for ${STALL_MS / 1000} s (waiting for: ${what}); offline, connecting again`, { level: 'hint' });
     }
     // What the provider does when the service closes a document connection, for one that went silent.
     this.provider.onClose();

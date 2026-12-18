@@ -21,6 +21,8 @@ export type HtmlBlock = {
   html: string;
   /** What a reader sees, for screen readers and find-in-transcript. */
   text: string;
+  /** Reuse the mounted paragraph and measure the appended lines in batches, all within this block. */
+  paragraph?: { start: HtmlBlock; inline: string; groups: readonly string[] };
   /** A literal `**` is still waiting for its closing pair (streaming holds the block back). */
   pendingStrong?: boolean;
   /** Headings read as body text (reasoning rows). */

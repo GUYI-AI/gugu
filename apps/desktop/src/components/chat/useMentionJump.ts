@@ -14,8 +14,6 @@ export type MentionJumpScope = {
   accountId: string | null | undefined
   /** The main line is the one drawn here. */
   presented: boolean
-  /** An open of this conversation has answered (a retry's too): what its snapshot holds is read, what comes after lands live. */
-  opened: boolean
 }
 type Input = MentionJumpScope & {
   chatId: string | null | undefined
@@ -61,7 +59,7 @@ function keepUnmountedCalls() {
  * first-unread window/commit path: that path writes the read watermark.
  */
 export function useMentionJump(input: Input) {
-  const { accountId, chatId, conversationOpening, entry, messages, presented, opened, isAtBottomRef, landed, scrollerRef, onError } = input
+  const { accountId, chatId, conversationOpening, entry, messages, presented, isAtBottomRef, landed, scrollerRef, onError } = input
   const [cursor, setCursor] = useState<CallStopCursor | null>(null)
   const [busy, setBusy] = useState(false)
   const [below, setBelow] = useState(false)
@@ -82,10 +80,10 @@ export function useMentionJump(input: Input) {
     setCursor(kept && kept.generation === generation ? kept : startCallStops(openingChat, readThrough, generation))
   }, [openingChat, generation, readThrough])
   useEffect(() => { if (cursor && cursor.generation) openingCursors.set(cursor.chatId, cursor) }, [cursor])
-  // A render can come before the effects above catch up with another conversation or a new opening: it neither asks for
-  // nor draws anything of the one before.
+  const answer = useOpeningAnswer(cursor, messages)
+  // A render can come before the effects above catch up with another conversation or a new opening: it draws nothing of
+  // the one before.
   const current = !!cursor && cursor.chatId === chatId && (!conversationOpening || conversationOpening.chatId !== chatId || conversationOpening.generation === cursor.generation)
-  const answer = useOpeningAnswer(current ? cursor : null, opened, messages)
   const stops = current ? callStops(cursor, answer) : null
   useEffect(() => watchLiveCalls((calls) => {
     // A call landing at the bottom I am reading is seen as it lands.
@@ -194,12 +192,12 @@ function settledCount(settle: RefObject<Settle | null>, opening: object | null, 
 }
 
 /**
- * The server's calls for this opening (@@@opening-calls), asked once the open has settled and shows messages past the read
- * position: none past it, none to ask (an empty answer). Undefined until answered.
+ * The server's calls for this opening (@@@opening-calls), asked once the list shows messages past the read position: none
+ * past it, none to ask (an empty answer). Undefined until answered.
  */
-function useOpeningAnswer(cursor: CallStopCursor | null, opened: boolean, messages: readonly MessageItem[]): readonly number[] | undefined {
+function useOpeningAnswer(cursor: CallStopCursor | null, messages: readonly MessageItem[]): readonly number[] | undefined {
   const tail = messages.reduce((last, row) => !row.thread_root_id && row.seq > last ? row.seq : last, 0)
-  const after = cursor && opened ? cursor.after : null
+  const after = cursor ? cursor.after : null
   const answered = valueOf(useReplica(openingCalls, cursor && after !== null && tail > after ? [cursor.chatId, after, cursor.generation] : null))
   return after !== null && tail <= after ? [] : answered
 }

@@ -1,5 +1,4 @@
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
-import { WireError } from '@gugu/session-wire'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
 import { errorText } from './subscription-queries'
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
@@ -35,16 +34,10 @@ export async function readAgentHomeDiff(providerId: string, machine: string | nu
 }
 
 async function readAgentHome(providerId: string, machine: string | null) {
-  try {
-    const client = await getAgentConfigRuntimeClient(machine)
-    const result = await client.scanAgentHomes({ providerIds: [providerId] })
-    if (!result.success) throw new Error(errorText(result.error))
-    return result.data[0] ?? null
-  } catch (error) {
-    // Devices running an earlier desktop release still own their session setup.
-    if (machine && error instanceof WireError && error.code === 'UNKNOWN_PROCEDURE') return null
-    throw error
-  }
+  const client = await getAgentConfigRuntimeClient(machine)
+  const result = await client.scanAgentHomes({ providerIds: [providerId] })
+  if (!result.success) throw new Error(errorText(result.error))
+  return result.data[0] ?? null
 }
 
 /** A provider's configuration home on a machine (null = this one): read by the data-import page. */

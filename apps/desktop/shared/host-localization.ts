@@ -27,6 +27,11 @@ const HOST_CATALOG = {
       },
     },
     teamPaymentTitle: '团队积分充值',
+    /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
+    accountProcess: {
+      title: '这个账号的任务没能启动',
+      keychainUnavailable: '这台电脑没有可用的系统钥匙串，咕咕无法安全保管这个账号的密钥，所以不会在这台电脑上运行它的任务。在 Linux 上请安装并解锁 GNOME Keyring 或 KWallet，然后重新打开咕咕。',
+    },
     fatalBoot: {
       title: '咕咕无法启动：任务页启动失败',
       appDirectoryInUse: 'App 目录正被别的程序占用，没能移动。请关闭占用它的程序，然后重启 Gugu。',
@@ -65,7 +70,7 @@ const HOST_CATALOG = {
       settings: '设置…',
     },
     fileViewerMenu: {
-      copy: '复制', comment: '评论', selectAll: '全选', quoteFile: '引用整个文件',
+      copy: '复制', cite: '引用', comment: '评论', selectAll: '全选', quoteFile: '引用整个文件',
       undo: '撤销', redo: '重做', cut: '剪切', paste: '粘贴',
     },
     /** A resource's two links (resource-actions.ts), in every menu that offers them: the host's, the phone's and an App's file menu. */
@@ -94,6 +99,16 @@ const HOST_CATALOG = {
     notificationChannels: {
       alerts: '提醒',
       quiet: '静音提醒',
+    },
+    /** 安卓那张合起来的消息卡:所有会话的新消息一张卡,标题是总数,展开后的小字是来自几个会话;群那一行写谁说的。{count}、{author}、{body} 由原生填。 */
+    chatCard: {
+      messagesOne: '{count} 条新消息',
+      messagesOther: '{count} 条新消息',
+      conversationsOne: '来自 {count} 个会话',
+      conversationsOther: '来自 {count} 个会话',
+      authorSaid: '{author}：{body}',
+      unsureOne: '{count} 个会话有新消息',
+      unsureOther: '{count} 个会话有新消息',
     },
     /**
      * 「后台守着」那条常驻通知的第二行(product spec)。标题由渲染层给(在看管几台机器),
@@ -214,6 +229,10 @@ const HOST_CATALOG = {
       },
     },
     teamPaymentTitle: 'Team credit payment',
+    accountProcess: {
+      title: "This account's tasks could not start",
+      keychainUnavailable: "This computer has no system keychain available, so Gugu cannot keep this account's key safe and will not run its tasks here. On Linux, install and unlock GNOME Keyring or KWallet, then reopen Gugu.",
+    },
     fatalBoot: {
       title: 'Gugu cannot start: the task page failed to start',
       appDirectoryInUse: 'Gugu could not move the App directory because another program is using it. Close that program, then restart Gugu.',
@@ -250,7 +269,7 @@ const HOST_CATALOG = {
       settings: 'Settings…',
     },
     fileViewerMenu: {
-      copy: 'Copy', comment: 'Comment', selectAll: 'Select All', quoteFile: 'Quote File',
+      copy: 'Copy', cite: 'Cite', comment: 'Comment', selectAll: 'Select All', quoteFile: 'Quote File',
       undo: 'Undo', redo: 'Redo', cut: 'Cut', paste: 'Paste',
     },
     resourceActions: { 'copy-resource-url': 'Copy gugu URL', 'send-resource-url': 'Copy URL & send to…' },
@@ -277,6 +296,15 @@ const HOST_CATALOG = {
     notificationChannels: {
       alerts: 'Alerts',
       quiet: 'Silent alerts',
+    },
+    chatCard: {
+      messagesOne: '{count} new message',
+      messagesOther: '{count} new messages',
+      conversationsOne: 'From {count} conversation',
+      conversationsOther: 'From {count} conversations',
+      authorSaid: '{author}: {body}',
+      unsureOne: 'New messages in {count} conversation',
+      unsureOther: 'New messages in {count} conversations',
     },
     /** 见 zh-CN 那条的说明:插件不给正文就会填一句英文默认句,所以这一行必须自己写。 */
     backgroundWatch: {

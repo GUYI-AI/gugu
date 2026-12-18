@@ -57,14 +57,40 @@ import { parseMarkdownToBlocks } from './markdown/parse';
 // blockMemo (WeakMap-keyed by Block ref) hits for them — turning the O(n²)
 // re-parse/re-measure/re-render into O(tail) per chunk.
 
+type ParsedPrefix = { text: string; blocks: Block[] };
+type Revision = ParsedPrefix & { paragraphEnd?: number };
 type StreamingRecord = {
-  /** Portion of the message text whose blocks are stable (object-identity-stable). */
-  stableText: string;
-  /** Parsed Block objects for stableText. Never mutated after creation. */
-  stableBlocks: Block[];
-  /** Next block counter value = stableBlocks.length. */
-  counter: number;
+  stable: ParsedPrefix;
+  /** Measurement, paint, find and the accessible label all read the same revision. */
+  last?: Revision;
 };
+
+// @@@streaming-hard-breaks - A long paragraph can reuse its parsed lines, but a hard break never
+// settles a block. Only plain lines can extend it without changing the preceding Markdown.
+const LINES_PER_GROUP = 64;
+const plainLine = /^[\p{L}\p{N}]+(?: +[\p{L}\p{N}]+)*$/u;
+
+function extendParagraph(last: Revision, markdown: string): Revision | undefined {
+  if (last.paragraphEnd === undefined || !markdown.startsWith(last.text)) return;
+  const block = last.blocks.at(-1);
+  if (block?.kind !== 'html') return;
+  const start = block.paragraph?.start ?? block;
+  const lines = markdown.slice(last.paragraphEnd).split(/\r?\n/);
+  if (lines.shift() !== '') return;
+  if (lines.at(-1) === '') lines.pop();
+  if (!lines.every(line => plainLine.test(line))) return;
+  // Only letters, numbers and spaces pass plainLine. Each newline is the dialect's inline break.
+  if (!lines.length) return { ...last, text: markdown };
+  const groups: string[] = [];
+  for (let i = 0; i < lines.length; i += LINES_PER_GROUP) {
+    groups.push(lines.slice(i, i + LINES_PER_GROUP).join('<br>\n'));
+  }
+  const inline = '<br>\n' + groups.join('<br>\n');
+  const text = start.text + '\n' + lines.join('\n');
+  const html = start.html.slice(0, -'</p>'.length) + inline + '</p>';
+  const blocks = [...last.blocks.slice(0, -1), { ...start, paragraph: { start, inline, groups }, text, html }];
+  return { text: markdown, blocks, paragraphEnd: last.paragraphEnd };
+}
 
 /** A parsed streaming tail still waiting for a closing `**` (see HtmlBlock.pendingStrong). */
 function hasUnclosedStrongMarker(blocks: readonly Block[]): boolean {
@@ -196,7 +222,7 @@ export type ParseCaches = {
   /** Parse markdown into a Block[] with identity-stable caching per messageId. */
   parseBlocks(id: string, markdown: string): Block[];
   /**
-   * Incremental streaming parse — O(tail) per chunk instead of O(n²).
+   * Incremental streaming parse. Reads of the same revision share the result.
    *
    * Maintains a per-id streaming record that tracks the stable prefix (text
    * whose Block objects are reused across chunks so blockMemo hits for them).
@@ -204,6 +230,9 @@ export type ParseCaches = {
    * chunk. Safe boundaries are:
    *   • A closing code fence line (commits the code block immediately).
    *   • A blank line outside any open code fence.
+   *
+   * Inside a long paragraph, a run of plain lines also reuses the preceding lines
+   * until new syntax can affect their meaning.
    *
    * Call this while `item.streaming === true`; switch to the normal
    * `parseBlocks` after the turn is frozen — that final call clears the record.
@@ -215,6 +244,8 @@ export type ParseCaches = {
    *     context.
    */
   parseBlocksStreaming(id: string, markdown: string): Block[];
+  /** A withdrawn row never reaches the committed parser that releases its streaming record. */
+  retainStreams(ids: ReadonlySet<string>): void;
   /** Drop all parse caches. Call when the ChatState disposes or its transcript is released. */
   clearAll(): void;
 };
@@ -367,8 +398,7 @@ export function createParseCaches(
   // the oldest go past BLOCK_CACHE_MAX.
   const blockCache = new Map<string, { text: string; files: string; blocks: Block[] }>();
 
-  // Streaming parse records — keyed by messageId. Cleared when the non-streaming
-  // parseBlocks path is taken (i.e. on turn freeze).
+  // Streaming records live only while their message belongs to the active turn.
   const streamCache = new Map<string, StreamingRecord>();
   const processScrollPositions = new Map<string, { top: number; atEnd: boolean }>();
 
@@ -390,62 +420,54 @@ export function createParseCaches(
       return blocks;
     },
 
+    retainStreams(ids) {
+      for (const id of streamCache.keys()) if (!ids.has(id)) streamCache.delete(id);
+    },
+
     parseBlocksStreaming(id, markdown) {
-      if (!markdown.trim()) return [];
+      if (!markdown.trim()) {
+        streamCache.delete(id);
+        return [];
+      }
 
       let rec = streamCache.get(id);
-
-      // If the text is not an append (edit/replay), reset and treat all content
-      // as a fresh growing tail with no stable prefix.
-      if (!rec || !markdown.startsWith(rec.stableText)) {
-        rec = { stableText: '', stableBlocks: [], counter: 0 };
+      if (rec?.last?.text === markdown) return rec.last.blocks;
+      if (!rec || !markdown.startsWith(rec.stable.text)) {
+        rec = { stable: { text: '', blocks: [] } };
         streamCache.set(id, rec);
       }
 
-      const tail = markdown.slice(rec.stableText.length);
-
-      // Find the last blank-line boundary in the tail that is outside any open
-      // code fence. Everything before it can be parsed as stable settled blocks.
-      const boundary = findSafeStreamBoundary(tail);
-
-      if (boundary > 0) {
-        // Parse the newly settled chunk and append to the stable prefix. These
-        // blocks get object-stable identities on subsequent chunks (blockMemo hits).
-        const settledChunk = tail.slice(0, boundary);
-        const newBlocks = parseMarkdownToBlocks(
-          id,
-          settledChunk,
-          mentionProvider,
-          rec.counter,
-          uri
-        );
-        // Emphasis never spans a boundary: a `**` still open here stays literal
-        // text for good, exactly as the full parse renders it.
-        rec.stableBlocks = [...rec.stableBlocks, ...newBlocks];
-        rec.stableText += settledChunk;
-        rec.counter += newBlocks.length;
+      const continued = rec.last && extendParagraph(rec.last, markdown);
+      if (continued) {
+        rec.last = continued;
+        return continued.blocks;
       }
 
-      // Re-parse the still-growing tail (small; only content after boundary).
-      const growingChunk = tail.slice(boundary);
-      const parsedGrowingBlocks = growingChunk.trim()
-        ? parseMarkdownToBlocks(
-            id,
-            growingChunk,
-            mentionProvider,
-            rec.counter,
-            uri
-          )
-        : [];
-      // remark emits an unfinished emphasis opener as a literal text node.
-      // Hold that node back for this tick; once the closing pair arrives the
-      // normal parser emits a strong node and the text becomes visible without
-      // any source-string surgery.
-      const growingBlocks = hasUnclosedStrongMarker(parsedGrowingBlocks)
-        ? []
-        : parsedGrowingBlocks;
+      const prefix = rec.stable;
+      const tail = markdown.slice(prefix.text.length);
+      const boundary = findSafeStreamBoundary(tail);
+      if (boundary > 0) {
+        const settled = tail.slice(0, boundary);
+        const added = parseMarkdownToBlocks(id, settled, mentionProvider, prefix.blocks.length, uri);
+        prefix.blocks = [...prefix.blocks, ...added];
+        prefix.text += settled;
+      }
 
-      return growingBlocks.length > 0 ? [...rec.stableBlocks, ...growingBlocks] : rec.stableBlocks;
+      const growing = tail.slice(boundary);
+      const parsed = parseMarkdownToBlocks(id, growing, mentionProvider, prefix.blocks.length, uri);
+      // An unfinished emphasis opener stays hidden until its closing pair arrives.
+      const visible = !hasUnclosedStrongMarker(parsed);
+      const blocks = visible ? [...prefix.blocks, ...parsed] : [...prefix.blocks];
+      rec.last = { text: markdown, blocks };
+      const last = parsed.at(-1);
+      if (visible && last?.kind === 'html' && last.html.endsWith('</p>')) {
+        const content = growing.replace(/\r?\n$/, '');
+        const lines = content.split(/\r?\n/);
+        if (lines.length >= LINES_PER_GROUP && plainLine.test(lines.at(-1)!)) {
+          rec.last.paragraphEnd = prefix.text.length + content.length;
+        }
+      }
+      return blocks;
     },
 
     clearAll() {
@@ -469,19 +491,4 @@ export function createChatCaches(
   const shared = createSharedCaches(highlighter);
   const parse = createParseCaches(mentionProvider);
   return { ...shared, ...parse };
-}
-
-// ── Module-level fallback ─────────────────────────────────────────────────────
-
-/**
- * Lazily-created fallback bundle for call sites that are not under a
- * CachesContext.Provider (direct test/story mounts of leaf components).
- *
- * Not used in production ChatView mounts; those supply context+state caches.
- */
-let _fallbackCaches: ChatCaches | null = null;
-
-export function getFallbackCaches(): ChatCaches {
-  if (!_fallbackCaches) _fallbackCaches = createChatCaches();
-  return _fallbackCaches;
 }

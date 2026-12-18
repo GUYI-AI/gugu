@@ -2,7 +2,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { Share2 } from '@/lib/icons'
+import { ArrowUpToLine, Share2 } from '@/lib/icons'
 import { platform } from '../../platform'
 import { rendererLogger } from '../../lib/log'
 import { resolveSharePlan, sharePayloadForMessages } from '../../lib/shareToApps'
@@ -18,9 +18,10 @@ const log = rendererLogger('mobile/share-with-apps')
  * 是转发这一件事里选的对象不同 —— 所以它住在转发页里,❌ 在消息菜单里和「转发」并列(owner 2026-09-27)。
  * 只有手机 App(安卓、iOS)有系统分享;选中的消息里有一条分享不了(语音、卡片),这一行就不出现。
  */
-export function ShareToAppsRow({ messages, onClose }: {
+export function ShareToAppsRow({ messages, onClose, phoneForward }: {
   messages: ReadonlyArray<Pick<MessageItem, 'id' | 'content' | 'content_type' | 'file_item_id' | 'file_blob_id'>>
   onClose: () => void
+  phoneForward?: boolean
 }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
@@ -47,7 +48,7 @@ export function ShareToAppsRow({ messages, onClose }: {
       className="gg-share-apps-row"
       onClick={share}
       onKeyDown={onKeyDown}
-      leading={<span className="gg-share-apps-icon"><Share2 size={18} /></span>}
+      leading={<span className="gg-share-apps-icon">{phoneForward ? <ArrowUpToLine size={18} /> : <Share2 size={18} />}</span>}
       title={t('forward.shareToApps')}
     />
   )

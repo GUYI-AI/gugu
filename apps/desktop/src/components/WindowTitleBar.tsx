@@ -1,3 +1,4 @@
+import { useCapability } from '@/lib/installationCapabilities'
 import { Menubar } from '@base-ui/react/menubar'
 import { useRef, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -49,6 +50,7 @@ interface WindowTitleBarProps {
 
 export function WindowTitleBar({ desktopWindow: dw, controls, navigation, activeTab, onSelectTab, onNewAgent, onOpenSettings }: WindowTitleBarProps) {
   const { t } = useTranslation('main')
+  const feedback = useCapability('feedback')
   const menubarRef = useRef<HTMLDivElement>(null)
   // 菜单关掉后焦点回到打开前的那个元素(Base UI 的 finalFocus),而不是停在菜单按钮上 ——
   // 与原生菜单一致:在输入框里点「编辑 → 粘贴」,粘完光标还在输入框里。
@@ -157,9 +159,9 @@ export function WindowTitleBar({ desktopWindow: dw, controls, navigation, active
 
         <TitlebarMenu label={t('shell.titlebar.menus.help')} restoreFocusRef={restoreFocusRef} onClosed={flushWindowCommand}>
           {/* 与头像菜单的「问题反馈」开同一个弹窗(同一事件,见 FeedbackHost)。 */}
-          <MenuItem onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback))}>
+          {feedback && <MenuItem onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback))}>
             {t('shell.titlebar.items.feedback')}
-          </MenuItem>
+          </MenuItem>}
           <MenuItem onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openReleaseNotes))}>
             {t('shell.titlebar.items.releaseNotes')}
           </MenuItem>

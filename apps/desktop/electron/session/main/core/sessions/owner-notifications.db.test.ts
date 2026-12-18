@@ -12,23 +12,28 @@ const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined, root: '', 
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.root } }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataDir: () => mocks.root }));
 vi.mock('./session-activity-source', () => ({ readCurrentTurnIdentity: async () => mocks.sourceTurn }));
 vi.mock('../activity/signals', () => ({ activitySignal: vi.fn() }));
 const { commitOwnerNotification, ownerNotificationFile } = await import('./owner-notifications');
 const { nativeConversationUnread, nativeOwnerNotificationUnread, markNativeConversationVisible } = await import('./session-conversation-read');
-const { appendJournalTurn, revertJournal } = await import('./session-journal');
+const { appendJournalTurn, journalLocator, revertJournal } = await import('./session-journal');
+const { createSessionRecordSource, createSessionTimeline, emptyRecordSource } = await import('@gugu/session-core/session-record');
 const { forgetRevertedTurns } = await import('./committed-turn-observer');
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 let publicationHost: ReturnType<typeof startNativeConversationPublicationHost> | undefined;
 const context = { sessionId: 's', projectId: 'p', workspaceId: 'w' };
 const input = { request_id: '11111111-1111-4111-8111-111111111111', agent_user_id: 'agent', text: 'The result needs your review' };
-/** The session's journal, one turn per id as its reader takes it. */
+/** The session's journal as its timeline reads it (a revert is a line the reader applies). */
 const records = async () => {
-  const text = await readFile(join(mocks.root, 'session-journal', 's.jsonl'), 'utf8').catch(() => '');
-  const byId = new Map<string, TranscriptTurn>();
-  for (const line of text.split('\n').filter(Boolean)) { const parsed = JSON.parse(line) as { id: string; turn: TranscriptTurn }; byId.set(parsed.id, parsed.turn); }
-  return [...byId.values()];
+  const timeline = await createSessionTimeline(emptyRecordSource(journalLocator('s')), {
+    sessionId: 's', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('s')),
+  });
+  try { return (await timeline.getSnapshot()).turns; } finally { timeline.dispose(); }
 };
+/** The keys of the turn lines in the session's journal file. */
+const journalKeys = async () => (await readFile(join(mocks.root, 'session-journal', 's.v2.jsonl'), 'utf8')).trim().split('\n')
+  .map(line => JSON.parse(line) as { k: string; key: string }).filter(line => line.k === 'turn').map(line => line.key);
 beforeEach(async () => {
   mocks.sourceTurn = 'runtime-turn';
   mocks.root = await mkdtemp(join(tmpdir(), 'gugu-owner-notification-'));
@@ -49,8 +54,7 @@ it('atomically journals a real explicit owner notification once while offline', 
   expect(pendingNativePublications()).toHaveLength(1);
   expect((await records())[0]!.items[0]).toMatchObject({ _meta: { guguPublicationId: pendingNativePublications()[0]!.id } });
   // The timeline reads it from the session's journal, once.
-  const journal = (await readFile(join(mocks.root, 'session-journal', 's.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { id: string });
-  expect(journal.map(line => line.id)).toEqual([expect.stringMatching(/^owner-notify:11111111-1111-4111-8111-111111111111@\d+$/)]);
+  expect(await journalKeys()).toEqual([expect.stringMatching(/^owner-notify:11111111-1111-4111-8111-111111111111@\d+$/)]);
 });
 it.each(['signed-out', 'rebound'] as const)('does not commit a notification after its publication scope becomes %s', async state => {
   publicationHost = startNativeConversationPublicationHost({
@@ -129,7 +133,7 @@ it('a revert takes out the notifications after its point, and their unread, and 
   expect(nativeOwnerNotificationUnread('s')).toHaveLength(2);
   await revertJournal('s', 'anchor-1');
   forgetRevertedTurns('s', 2000);
-  expect((await records()).map(turn => turn.id)).toEqual([`owner-notify:${input.request_id}`]);
+  expect((await records()).map(turn => turn.id)).toEqual([`owner-notify:${input.request_id}@1000`]);
   expect(nativeOwnerNotificationUnread('s')).toHaveLength(1);
   vi.restoreAllMocks();
 });

@@ -20,7 +20,7 @@ export async function initializeSessionHostDatabase(): Promise<void> {
   await backupBeforeSessionNaming(sqlite, databasePath)
   try {
     const { exportStoredTurnsToJournals } = await import('./core/sessions/session-journal-export')
-    await exportStoredTurnsToJournals(sqlite, app.getPath('userData'))
+    await exportStoredTurnsToJournals(sqlite)
   } catch (error) {
     log.error('sessionJournal: export failed; the database is not migrated until it succeeds', { error: String(error) })
     throw error

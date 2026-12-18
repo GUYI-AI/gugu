@@ -31,6 +31,36 @@ describe('headless electron shim: app logs path', () => {
   })
 })
 
+// The shim does not guess where the app is: a cwd guess sent an account process's agent installs to a directory
+// without the bundled resources. The launcher says the app path, version and whether it is a packaged desktop.
+describe('headless electron shim: launcher facts', () => {
+  afterEach(() => { vi.unstubAllEnvs() })
+
+  it('refuses to answer what the launcher did not say', async () => {
+    vi.stubEnv('GUGU_TASK_HOST_APP_PATH', '')
+    vi.stubEnv('GUGU_TASK_HOST_VERSION', '')
+    vi.stubEnv('GUGU_TASK_HOST_PACKAGED', '')
+    const { app } = await import('./electron-shim')
+    expect(() => app.getAppPath()).toThrow('GUGU_TASK_HOST_APP_PATH is not set')
+    expect(() => app.getVersion()).toThrow('GUGU_TASK_HOST_VERSION is not set')
+    expect(() => app.isPackaged).toThrow('GUGU_TASK_HOST_PACKAGED is not set')
+    vi.stubEnv('GUGU_TASK_HOST_PACKAGED', 'yes')
+    expect(() => app.isPackaged).toThrow('must be 0 or 1')
+  })
+
+  it('answers with what the launcher said', async () => {
+    vi.stubEnv('GUGU_TASK_HOST_APP_PATH', '/opt/Gugu/resources/app.asar')
+    vi.stubEnv('GUGU_TASK_HOST_VERSION', '9.8.7')
+    vi.stubEnv('GUGU_TASK_HOST_PACKAGED', '1')
+    const { app } = await import('./electron-shim')
+    expect(app.getAppPath()).toBe('/opt/Gugu/resources/app.asar')
+    expect(app.getVersion()).toBe('9.8.7')
+    expect(app.isPackaged).toBe(true)
+    vi.stubEnv('GUGU_TASK_HOST_PACKAGED', '0')
+    expect(app.isPackaged).toBe(false)
+  })
+})
+
 // No image decoder headless: every image is empty and encodes to nothing, so no caller takes the input bytes for its own
 // encoding (an upload's preview, a shrunk image, a dropped HEIC saved as .png).
 describe('headless electron shim: nativeImage', () => {
@@ -66,5 +96,39 @@ describe('headless electron shim: session hooks main installs', () => {
     const { setupPreviewProtocol } = await import('../main/core/files/preview-protocol')
     expect(() => setupPreviewProtocol()).not.toThrow()
     vi.doUnmock('electron')
+  })
+})
+
+// The desktop's account process: its key comes from the window and stays in memory; no key file is read or written.
+describe('headless electron shim: a host-supplied secret key', () => {
+  let userData: string
+  beforeEach(() => {
+    vi.resetModules()
+    userData = mkdtempSync(path.join(tmpdir(), 'gugu-headless-key-'))
+    process.env.GUGU_TASK_HOST_USER_DATA = userData
+  })
+  afterEach(() => {
+    delete process.env.GUGU_TASK_HOST_USER_DATA
+    rmSync(userData, { recursive: true, force: true })
+  })
+
+  it('encrypts with the given key and writes no key file', async () => {
+    const { safeStorage, useHostSecretKey } = await import('./electron-shim')
+    const key = Buffer.alloc(32, 7)
+    useHostSecretKey(key)
+    const sealed = safeStorage.encryptString('secret')
+    expect(safeStorage.decryptString(sealed)).toBe('secret')
+    expect(existsSync(path.join(userData, 'task-host-secret.key'))).toBe(false)
+    vi.resetModules()
+    const again = await import('./electron-shim')
+    again.useHostSecretKey(Buffer.alloc(32, 7))
+    expect(again.safeStorage.decryptString(sealed)).toBe('secret')
+  })
+
+  it('refuses a key of the wrong size and a second key', async () => {
+    const { useHostSecretKey } = await import('./electron-shim')
+    expect(() => useHostSecretKey(Buffer.alloc(16))).toThrow('32 bytes')
+    useHostSecretKey(Buffer.alloc(32, 1))
+    expect(() => useHostSecretKey(Buffer.alloc(32, 2))).toThrow('already in use')
   })
 })

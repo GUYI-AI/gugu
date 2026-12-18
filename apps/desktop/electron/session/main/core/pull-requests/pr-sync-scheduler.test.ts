@@ -1,4 +1,3 @@
-import type { GitRemotesModel } from '@gugu/session-core/git';
 import type { GitRemote } from '@gugu/session-core/git';
 import { err, ok } from '@gugu/session-shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -83,13 +82,13 @@ type SchedulerInternals = {
 function createProject(
   remotes: GitRemote[] = [{ name: 'origin', url: 'https://github.com/acme/repo.git' }]
 ) {
-  const remoteSubscribers: Array<(model: GitRemotesModel) => void> = [];
+  const remoteSubscribers = new Set<() => Promise<void>>();
   const unsubscribe = vi.fn();
   const gitRepository = {
     getRemotes: vi.fn().mockResolvedValue(remotes),
-    subscribeRemotes: vi.fn((cb: (model: GitRemotesModel) => void) => {
-      remoteSubscribers.push(cb);
-      return unsubscribe;
+    subscribeRemotes: vi.fn(async (cb: () => Promise<void>) => {
+      remoteSubscribers.add(cb);
+      return () => { remoteSubscribers.delete(cb); unsubscribe(); };
     }),
   };
   const project = { settings: {}, ctx: {}, gitRepository, git: { open: async () => ({ repository: gitRepository }) } };
@@ -97,17 +96,78 @@ function createProject(
   return {
     project,
     unsubscribe,
-    emitRemotesChanged: () => {
-      for (const cb of remoteSubscribers) {
-        cb({ remotes });
-      }
-    },
+    emitRemotesChanged: () => Promise.all([...remoteSubscribers].map(cb => cb())),
   };
 }
 
 describe('PrSyncScheduler', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('follows the first remote, preserves it on read error, and stops sync after removal', async () => {
+    vi.useFakeTimers();
+    const scheduler = new PrSyncScheduler();
+    try {
+      const { project, emitRemotesChanged, unsubscribe } = createProject([]);
+      mocks.getProject.mockReturnValue(project);
+      mocks.resolveRepository.mockResolvedValue(ok({ repositoryUrl: 'https://github.com/acme/repo' }));
+      mocks.resolveProjectGitHubAuthContext.mockResolvedValue(ok({ accountId: 'github.com:42' }));
+      await scheduler.onProjectMounted('local-only');
+      expect(project.gitRepository.subscribeRemotes).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+      project.gitRepository.getRemotes.mockResolvedValue([{ name: 'origin', url: 'https://github.com/acme/repo.git' }]);
+      await emitRemotesChanged();
+      expect(prSyncEngine.sync).toHaveBeenCalledOnce();
+      project.gitRepository.getRemotes.mockRejectedValueOnce(new Error('git unavailable'));
+      await emitRemotesChanged();
+      await vi.advanceTimersByTimeAsync(330_000);
+      expect(prSyncEngine.sync).toHaveBeenCalledTimes(2);
+      expect(prSyncEngine.cancel).not.toHaveBeenCalled();
+      project.gitRepository.getRemotes.mockResolvedValue([]);
+      await emitRemotesChanged();
+      expect(prSyncEngine.cancel).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(unsubscribe).not.toHaveBeenCalled();
+      scheduler.dispose();
+      expect(unsubscribe).toHaveBeenCalledOnce();
+    } finally {
+      scheduler.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('discards a late open and a late config subscription after unmount', async () => {
+    vi.useFakeTimers();
+    const scheduler = new PrSyncScheduler();
+    try {
+      const { project } = createProject();
+      mocks.getProject.mockReturnValue(project);
+      const opening = Promise.withResolvers<Awaited<ReturnType<typeof project.git.open>>>();
+      vi.spyOn(project.git, 'open').mockReturnValueOnce(opening.promise);
+      const mount = scheduler.onProjectMounted('p');
+      scheduler.onProjectUnmounted('p');
+      opening.resolve({ repository: project.gitRepository });
+      await mount;
+      expect(project.gitRepository.subscribeRemotes).not.toHaveBeenCalled();
+
+      const waiting = Promise.withResolvers<() => void>();
+      project.gitRepository.subscribeRemotes.mockReturnValueOnce(waiting.promise);
+      const second = scheduler.onProjectMounted('p');
+      await Promise.resolve();
+      expect(project.gitRepository.subscribeRemotes).toHaveBeenCalledOnce();
+      scheduler.dispose();
+      const stop = vi.fn();
+      waiting.resolve(stop);
+      await second;
+      expect(stop).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(330_000);
+      expect(prSyncEngine.sync).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      scheduler.dispose();
+      vi.useRealTimers();
+    }
   });
 
   it('resyncs when repository remotes change', async () => {

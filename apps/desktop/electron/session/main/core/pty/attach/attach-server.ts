@@ -19,6 +19,7 @@ import {
   parseLinkHello,
   ptyAttachSocketPath,
   type AttachError,
+  type LinkHello,
 } from './attach-protocol';
 
 export type AttachDeps = {
@@ -37,7 +38,7 @@ export type AttachDeps = {
    * `sendData`: a stream's bytes as a `D` frame, resolved once the socket takes more (its `drain`): a stream goes at the
    * line's pace, never ahead of it into memory. Rejects once the connection is gone.
    */
-  link?(send: (message: unknown) => void, sendData: (frame: Buffer) => Promise<void>): { handle(message: unknown): void; dispose(): void };
+  link?(send: (message: unknown) => void, sendData: (frame: Buffer) => Promise<void>, hello: LinkHello): { handle(message: unknown): void; dispose(): void };
 };
 
 /** 连上之后多久还没说明是哪种连接,就断开。 */
@@ -128,7 +129,7 @@ export function serveAttachConnection(socket: Duplex, deps: AttachDeps, helloTim
         if ('code' in hello) return fail(hello);
         if (!deps.link) return fail({ code: 'bad_request', message: 'this process does not accept device links' });
         try {
-          linked = deps.link((message) => send(encodeJsonFrame(FRAME.message, message)), sendData);
+          linked = deps.link((message) => send(encodeJsonFrame(FRAME.message, message)), sendData, hello);
         } catch (error) {
           return fail({ code: 'unavailable', message: error instanceof Error ? error.message : String(error) });
         }
@@ -167,12 +168,12 @@ function ensurePrivateDir(dir: string): void {
 export async function startPtyAttachServer(
   dataDir: string,
   deps: AttachDeps
-): Promise<{ socketPath: string; close: () => Promise<void> }> {
+): Promise<{ socketPath: string; server: net.Server }> {
   const socketPath = ptyAttachSocketPath(dataDir);
   const unix = process.platform !== 'win32';
   if (unix) {
     ensurePrivateDir(path.dirname(socketPath));
-    fs.rmSync(socketPath, { force: true });
+    await clearLeftoverSocket(socketPath);
   }
   const server = net.createServer((socket) => serveAttachConnection(socket, deps));
   await new Promise<void>((resolve, reject) => {
@@ -182,14 +183,44 @@ export async function startPtyAttachServer(
       resolve();
     });
   });
-  if (unix) fs.chmodSync(socketPath, 0o600);
-  server.on('error', (error) => deps.warn('pty attach server error', { error: String(error) }));
-  return {
-    socketPath,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        if (unix) fs.rmSync(socketPath, { force: true });
-      }),
+  // @@@attach-socket-owner - The socket file is this process's: it goes when the process ends, and only if it is still the
+  // one this process made — never another process's that took the path since. The listener lives as long as the process;
+  // there is no teardown of it short of the process ending.
+  // Inode numbers are reused at once, so the file is known by its inode and the nanosecond it was last changed.
+  const identity = (): string => { const stat = fs.lstatSync(socketPath, { bigint: true }); return `${stat.ino}:${stat.ctimeNs}`; };
+  let own: string | null = null;
+  if (unix) {
+    fs.chmodSync(socketPath, 0o600);
+    own = identity();
+  }
+  const removeOwn = (): void => {
+    if (own === null) return;
+    try {
+      if (identity() === own) fs.rmSync(socketPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    own = null;
   };
+  process.once('exit', removeOwn);
+  server.on('error', (error) => deps.warn('pty attach server error', { error: String(error) }));
+  return { socketPath, server };
+}
+
+/**
+ * A socket file already at the path: a process that answers on it holds it, and this one does not start beside it; one
+ * nobody answers on was left by a process that ended without removing it, and goes.
+ */
+async function clearLeftoverSocket(socketPath: string): Promise<void> {
+  if (!fs.existsSync(socketPath)) return;
+  const answered = await new Promise<boolean>((resolve, reject) => {
+    const probe = net.connect(socketPath);
+    probe.once('connect', () => { probe.destroy(); resolve(true); });
+    probe.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ECONNREFUSED' || error.code === 'ENOENT') resolve(false);
+      else reject(error);
+    });
+  });
+  if (answered) throw new Error(`another process is serving on ${socketPath}`);
+  fs.rmSync(socketPath, { force: true });
 }

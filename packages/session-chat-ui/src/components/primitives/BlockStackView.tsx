@@ -25,8 +25,11 @@ export function BlockStackView(props: BlockStackViewProps) {
   // object back from measureBlockCached, so its row and DOM survive the chunk and only its position follows the stack.
   // A def whose DOM depends on its content only is keyed by its source block instead: a width change re-measures it
   // (new Measured, same block) without a remount, and it reads the current measure through `current`.
-  const keyOf = (child: Measured<BlockLeafLayout>): object =>
-    BLOCK_REGISTRY[child.layout.kind]?.domFromContentOnly ? child.layout.raw : child;
+  const keyOf = (child: Measured<BlockLeafLayout>): object => {
+    const { raw, kind } = child.layout;
+    if (!BLOCK_REGISTRY[kind]?.domFromContentOnly) return child;
+    return raw.kind === 'html' ? raw.paragraph?.start ?? raw : raw;
+  };
   const current = createMemo(() => new Map(placed().map((p) => [keyOf(p.child as Measured<BlockLeafLayout>), p.child as Measured<BlockLeafLayout>])));
   return (
     <div style={{ position: 'relative', height: `${props.node.height}px`, width: '100%' }}>

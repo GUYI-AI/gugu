@@ -21,6 +21,10 @@ import '@/mobile/phone-look.css'
 // The real New agent page and folder tree at phone widths; only devices, mounts, the remembered folder and the host answer.
 type Last = { deviceId: string; path: string } | undefined
 const fixture = vi.hoisted(() => ({ owner: '', devices: [] as unknown[], mounts: [] as unknown[], last: undefined as unknown, listed: [] as string[] }))
+vi.mock('@/platform', async original => {
+  const { platform } = await original<typeof import('@/platform')>()
+  return { platform: { ...platform, capabilities: { ...platform.capabilities, phoneAgentHost: true } } }
+})
 vi.mock('@/store/auth', async original => ({ ...await original<object>(), useAuth: () => ({ user: { id: fixture.owner } }) }))
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: fixture.devices, phones: [] }) }))
 vi.mock('@/components/session-watch/useMachineLabel', () => ({ useMachineLabel: () => ({ label: (device: { label: string }) => device.label, isHome: () => false }) }))
@@ -59,16 +63,16 @@ const use = () => [...sheet().querySelectorAll('button')].find(button => button.
 const inside = (inner: Element, outer: Element) => { const a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect(); return a.height > 0 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1 }
 const whole = (element: Element) => [element, ...element.querySelectorAll('*')].every(one => !(one instanceof HTMLElement) || getComputedStyle(one).textOverflow !== 'ellipsis' || one.scrollWidth <= one.clientWidth)
 
-async function open(devices: object[], { mounts = [], last, width = 360, height = 780, scale }: { mounts?: object[]; last?: Last; width?: number; height?: number; scale?: number } = {}) {
-  await page.viewport(width, height); setLocalePreference('en-US')
+async function open(devices: object[], { mounts = [], last, width = 360, height = 780, scale, group, locale = 'en-US' }: { group?: { chatId: string; name: string }; mounts?: object[]; last?: Last; width?: number; height?: number; scale?: number; locale?: 'en-US' | 'zh-CN' } = {}) {
+  await page.viewport(width, height); setLocalePreference(locale)
   Object.assign(fixture, { devices, mounts, last })
   if (scale) document.documentElement.style.setProperty('--text-scale', String(scale))
   followRendererSession('SIGNED_IN', fixture.owner)
   host = document.body.appendChild(document.createElement('div')); host.dataset.phoneShell = ''; host.dataset.taScope = ''
   host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--ta-panel-bg)'
   root = createRoot(host)
-  root.render(<ThemeProvider><LocalizationProvider><SessionUiTheme theme="light"><MessageProvider locale="en-US" translate={translateSessionMessage}>
-    <CreateSessionPage onCreated={() => {}} />
+  root.render(<ThemeProvider><LocalizationProvider><SessionUiTheme theme="light"><MessageProvider locale={locale} translate={translateSessionMessage}>
+    <CreateSessionPage agentCardGroup={group} onCreated={() => {}} />
   </MessageProvider></SessionUiTheme></LocalizationProvider></ThemeProvider>)
   await until('the folder control', () => !!part('agent-watch-create-folder'))
 }
@@ -86,7 +90,7 @@ it.each([8, 20])('with no folder used yet and %i computers, the first screen is 
   expect(treeRows().filter(row => inside(row, row.closest('.overflow-auto')!)).length).toBeGreaterThanOrEqual(6)
   expect(rows('phone-task-computer').map(row => row.textContent)).toEqual(['build-host-east-2'])
   expect(inside(use(), sheet())).toBe(true)
-  expect([sheet().getBoundingClientRect().left, innerWidth - sheet().getBoundingClientRect().right]).toEqual([12, 12])
+  expect([sheet().getBoundingClientRect().left, innerWidth - sheet().getBoundingClientRect().right]).toEqual([8, 8])
 
   await page.getByTestId('phone-task-computer').click()
   expect(rows('phone-task-browse-folder')).toHaveLength(count)
@@ -99,7 +103,7 @@ it.each([8, 20])('with no folder used yet and %i computers, the first screen is 
   await until('inside it', () => treeRows().length === 2)
   expect(inside(use(), sheet())).toBe(true)
   await page.elementLocator(use()).click()
-  await expect.element(page.getByTestId('agent-watch-create-folder')).toHaveTextContent('desk-left · work')
+  await expect.element(page.getByTestId('agent-watch-create-folder')).toHaveAccessibleName(/desk-left · work$/)
 })
 
 it('when the computer used last is offline, opens on one that is online and lists the offline one last, disabled', async () => {
@@ -126,6 +130,17 @@ it('with no computer online the menu does not open and the page says why', async
   await expect.element(page.getByTestId('agent-watch-create-folder')).toBeDisabled()
 })
 
+it('shows phone setup for a standalone agent when no computer is available', async () => {
+  await open([])
+  await expect.element(page.getByTestId('agent-watch-setup-phone')).toBeVisible()
+})
+
+it('does not offer phone setup when the agent needs a group folder', async () => {
+  await open([], { group: { chatId: 'group', name: 'Project' } })
+  await expect.element(page.getByTestId('phone-task-folder-missing')).toHaveTextContent('Once one is online, choose a folder on it here.')
+  expect(part('agent-watch-setup-phone')).toBeNull()
+})
+
 it('folders used before come first, each with its computer; another folder is one fixed row under them', async () => {
   const long = 'release-notes-with-a-very-long-folder-name-2026-300e606'
   await open(EIGHT.map(label => computer(label, label !== 'tower')), { mounts: [
@@ -134,7 +149,7 @@ it('folders used before come first, each with its computer; another folder is on
   ] })
   await openMenu()
   expect(rows('phone-task-folder').map(row => row.textContent)).toEqual([
-    'workbuild-host-east-1', 'workbuild-host-east-2', `${long}desk-left`, 'workmini · ~', 'workmini · ~/old', 'codetowerDevice offline'])
+    'workbuild-host-east-1', 'workbuild-host-east-2', `${long}desk-left`, 'workmini · ~', 'workmini · ~/old', 'codetower · Device offline'])
   expect(rows('phone-task-folder').at(-1)!.disabled).toBe(true)
   // Its end is still on the row: that is what tells two long names apart.
   const end = [...rows('phone-task-folder')[2]!.querySelectorAll('span')].find(one => one.textContent === '-300e606')!
@@ -145,14 +160,90 @@ it('folders used before come first, each with its computer; another folder is on
   await until('the chosen folder\'s computer', () => fixture.listed.includes('build-host-east-1 ~') && treeRows().length === 8)
   await page.getByTestId('phone-task-folder-card-back').click()
   await page.getByTestId('phone-task-folder').nth(3).click()
-  await expect.element(page.getByTestId('agent-watch-create-folder')).toHaveTextContent('mini · work')
+  await expect.element(page.getByTestId('agent-watch-create-folder')).toHaveAccessibleName(/mini · work · ~$/)
   expect(part('phone-task-folder-card')).toBeNull()
+})
+
+const collisionCases = [
+  {
+    kind: 'sibling parents',
+    folders: ['A', 'B'].map(letter => ({
+      path: `/home/me/sibling-project-folder-${letter}/notes`,
+      parent: `~/sibling-project-folder-${letter}`,
+      glyph: letter,
+    })),
+  },
+  {
+    kind: 'short-home aliases',
+    folders: ['alice', 'Shared', 'bob'].map(user => ({
+      path: `/Users/${user}/team/notes`,
+      parent: `…/${user}/team`,
+      glyph: user,
+    })),
+  },
+]
+
+function expectVisiblePathGlyph(textHolder: HTMLElement, path: string, glyph: string, bounds: HTMLElement) {
+  const text = [...textHolder.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent?.includes(path))
+  expect(text, 'measure the path text, not the separator').toBeDefined()
+  const start = text!.textContent!.lastIndexOf(path) + path.lastIndexOf(glyph)
+  const word = document.createRange()
+  word.setStart(text!, start)
+  word.setEnd(text!, start + glyph.length)
+  expect(word.toString()).toBe(glyph)
+  const box = bounds.getBoundingClientRect()
+  const fragments = [...word.getClientRects()]
+  expect(fragments.length).toBeGreaterThan(0)
+  for (const rect of fragments) {
+    expect(rect.width).toBeGreaterThan(0)
+    expect(rect.left).toBeGreaterThanOrEqual(box.left - 1)
+    expect(rect.right).toBeLessThanOrEqual(box.right + 1)
+    expect(rect.top).toBeGreaterThanOrEqual(box.top - 1)
+    expect(rect.bottom).toBeLessThanOrEqual(box.bottom + 1)
+  }
+  expect(textHolder.scrollWidth).toBeLessThanOrEqual(textHolder.clientWidth + 1)
+}
+
+it.each(collisionCases)('$kind: shows the work location and keeps each exact choice', async ({ folders }) => {
+  await open([computer('mini')], {
+    mounts: [folder('mini', '/home/me/unrelated', 1), ...folders.map(({ path }, index) => folder('mini', path, 2 + index))],
+    width: 348, height: 694, locale: 'zh-CN',
+  })
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
+  await openMenu()
+  const byPath = (path: string) => rows('phone-task-folder').find(row => row.dataset.optionId?.endsWith(path))!
+  await page.elementLocator(byPath('/home/me/unrelated')).click()
+  const control = page.getByTestId('agent-watch-create-folder')
+  await expect.element(control).toHaveAccessibleName('工作位置 mini · unrelated')
+  expect(part('phone-task-target-caption')?.querySelector('[data-collision-path]')).toBeNull()
+  await openMenu()
+  for (const { path, parent, glyph } of folders) {
+    const row = byPath(path)
+    expect(row.getAttribute('aria-checked')).toBe('false')
+    const text = [...row.querySelectorAll('span')].find(node => !node.children.length && node.textContent?.includes(parent))!
+    expect(text).toBeDefined()
+    expectVisiblePathGlyph(text, parent, glyph, text.parentElement!)
+  }
+  for (const { path, parent, glyph } of folders) {
+    await page.elementLocator(byPath(path)).click()
+    const label = `mini · notes · ${parent}`
+    await expect.element(control).toHaveAccessibleName(`工作位置 ${label}`)
+    const caption = part('phone-task-target-caption')!
+    expect(caption.querySelector('[data-testid="phone-task-target-device"]')?.textContent).toBe('mini')
+    const place = caption.querySelector<HTMLElement>('[data-testid="phone-task-target-folder"][data-collision-path] > span')!
+    expect(place.textContent).toBe(`notes · ${parent}`)
+    expectVisiblePathGlyph(place, parent, glyph, caption)
+    await openMenu()
+    expect(rows('phone-task-folder').filter(row => row.getAttribute('aria-checked') === 'true')
+      .map(row => row.dataset.optionId)).toEqual([`mini\u0000${path}`])
+  }
 })
 
 it('search appears from the 11th folder, takes no focus, and stays with the list above the keyboard', async () => {
   await open([computer('mini')], { mounts: Array.from({ length: 11 }, (_, n) => folder('mini', `/home/me/project-${n}`, n)) })
   await openMenu()
   const search = sheet().querySelector<HTMLInputElement>('input[type=search]')!
+  await until('the tapped picker starts focus on its frame', () => document.activeElement === sheet())
   expect(document.activeElement).not.toBe(search)
   await page.elementLocator(search).click()
   await page.viewport(360, 444)
@@ -180,8 +271,8 @@ it('the keyboard leaves the path field, the folders and the one action in view',
 
 it('with large system text the row still reads the computer and the folder', async () => {
   await open([computer('east-host-3')], { mounts: [folder('east-host-3', '/home/me/work')], width: 406, height: 880, scale: 1.4 })
-  const value = part('agent-watch-create-folder')!.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
-  expect(value.textContent).toBe('east-host-3 · work')
+  const value = part('agent-watch-create-folder')!
+  expect(value.getAttribute('aria-label')).toContain('east-host-3 · work')
   expect(whole(value)).toBe(true)
 })
 

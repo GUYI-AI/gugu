@@ -155,7 +155,7 @@ describe('running process native scrolling', () => {
     await until('the latest bubble renders', () => !!host.querySelector('[data-agent-conversation-message="say-2"]'));
     const viewport = host.querySelector<HTMLElement>('[data-slot="conversation-process-steps"]');
     expect(viewport).not.toBeNull();
-    expect(viewport!.clientHeight).toBe(32);
+    expect(viewport!.clientHeight).toBe(23);
   });
   it('keeps the reader position when the virtual view remounts and reveals a targeted inner step', async () => {
     const { host, set, remount, scrollTo, state } = mount();

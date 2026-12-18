@@ -108,7 +108,7 @@ describe('a record turn takes the name of the runtime turn that held an agent me
     const copy = recordTurn('S:rec', [{ ...prompt('S:rec', 'codex:thread:1:13', digest('a')),
       _meta: { [HOST_PROMPT_HASH]: digest('a'), guguNativeMessageId: native } }]);
     const echoes = new InsertEchoes();
-    echoes.sync([{ id: first, text: 'words' }, { id: 'later', text: 'words' }]);
+    echoes.sync([{ id: first, text: 'words', delivery: { state: 'receiving' as const } }, { id: 'later', text: 'words', delivery: { state: 'receiving' as const } }]);
     const read = () => echoes.read(0, 1, prompts.restore([copy]), seq => seq);
     read();
     expect(echoes.has(first)).toBe(false);

@@ -75,12 +75,12 @@ describe('atomic device registration client/database contract #2863', () => {
       const client = { ...clientAs(owner), from: () => { throw new Error('raw registration is forbidden') } } as unknown as DeviceHeartbeatTableClient
       const cached: string[] = []
       const env = { GUGU_TIER: input.tier }
-      const deviceId = await resolveLocalDeviceId({ userId: owner, heartbeatClient: client, env,
+      const deviceId = await resolveLocalDeviceId({ userId: owner, deviceKind: 'desktop', heartbeatClient: client, env,
         machineIdentifier: () => input.machine_id, deviceIdCacheWriter: async (_path, id) => { cached.push(id) } })
       expect(deviceId).toBe(oldId)
       expect(cached).toEqual([oldId])
       expect(await rows(owner)).toMatchObject([{ device_id: oldId, status: 'offline', label: 'Custom label', capabilities: { runtimes: ['old'] } }])
-      await syncDeviceHeartbeat(client, { userId: owner, deviceId, machineIdentifier: () => input.machine_id,
+      await syncDeviceHeartbeat(client, { userId: owner, deviceKind: 'desktop', deviceId, machineIdentifier: () => input.machine_id,
         hostname: () => input.hostname, platform: () => input.platform, capabilities: { terminals: [], runtimes: ['codex'] } }, env)
       expect(await rows(owner)).toMatchObject([{ device_id: oldId, status: 'online', label: 'Custom label', capabilities: { runtimes: ['codex'] } }])
       expect(await rows(owner)).toHaveLength(1)
@@ -95,10 +95,10 @@ describe('atomic device registration client/database contract #2863', () => {
         const env = { GUGU_TIER: input.tier, GUGU_SERVER_MODE: '1', GUGU_TASK_HOST_USER_DATA: dir }
         const client = { ...clientAs(owner), from: () => { throw new Error('raw registration is forbidden') } } as unknown as DeviceHeartbeatTableClient
         const machineIdentifier = () => input.machine_id
-        const deviceId = await resolveLocalDeviceId({ userId: owner, heartbeatClient: client, env,
+        const deviceId = await resolveLocalDeviceId({ userId: owner, deviceKind: 'server', heartbeatClient: client, env,
           machineIdentifier, deviceIdCacheWriter: async () => {} })
         expect(await rows(owner)).toMatchObject([{ device_id: deviceId, label: 'build-box', label_customized_at: null, status: 'offline' }])
-        await syncDeviceHeartbeat(client, { userId: owner, deviceId, machineIdentifier,
+        await syncDeviceHeartbeat(client, { userId: owner, deviceKind: 'server', deviceId, machineIdentifier,
           label: () => 'hostname from heartbeat', capabilities: { terminals: [], runtimes: [] } }, env)
         expect(await rows(owner)).toMatchObject([{ device_id: deviceId, label: 'build-box', label_customized_at: null, status: 'online' }])
       } finally {

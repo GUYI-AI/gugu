@@ -5,19 +5,19 @@
  * project and local files but still reads the policy tier (managed files, the remote-settings cache, MDM).
  */
 import { pathToFileURL } from 'node:url';
+import { disconnectWorker, sendWorkerReply } from '../../../../foundation/worker-reply.ts';
 
 type ResolveSettings = (options: { settingSources: [] }) => Promise<{ effective: Record<string, unknown> }>;
 
-process.once('disconnect', () => process.exit(0));
 process.once('message', (request: { sdkEntry: string }) => {
   void import(/* @vite-ignore */ pathToFileURL(request.sdkEntry).href)
     .then((sdk: { resolveSettings: ResolveSettings }) => sdk.resolveSettings({ settingSources: [] }))
-    .then(({ effective }) => process.send?.({
+    .then(({ effective }) => sendWorkerReply({
       availableModels: effective.availableModels,
       deniedModels: effective.deniedModels,
       availableModelsMatch: effective.availableModelsMatch,
-    }, () => process.disconnect()), (error: unknown) => {
+    }), (error: unknown) => {
       process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-      process.exit(1);
+      disconnectWorker(error instanceof Error ? error : new Error(String(error)));
     });
 });

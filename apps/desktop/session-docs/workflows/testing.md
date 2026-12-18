@@ -10,7 +10,7 @@
 ```bash
 pnpm typecheck        # tsgo --noEmit(❌ 不要用裸 tsc:它编到 drizzle schema 会整进程崩)
 pnpm lint             # eslint,--max-warnings 0
-pnpm test:unit        # gugu / session-packages / session-main / session-chat-ui 四个 project
+pnpm test:unit       # 包括 tooling；项目列表以根 package.json 为准
 ```
 
 ## 测试分布
@@ -46,9 +46,8 @@ DB / 迁移那两个要**系统 Node 编译**的 better-sqlite3(仓库根那份�
 
 ## CI
 
-`ci.yml` 的 `unit` job 分片跑上面四个 node/jsdom project;`session-db` job 单独跑 DB 与迁移
-(它要先 `pnpm session:db:setup`)。两个 browser project 还没进 CI —— 需要 runner 预置
-Playwright 浏览器二进制,本地/MBP 用 `pnpm test:browser` 可跑。
+[社区 CI](../../../../.github/workflows/ci.yml) 根据变更范围选择任务。`unit` 分片与 `tooling` 各自运行，`session-browser` 有独立的浏览器分片。
+[macOS 会话任务](../../../../.github/workflows/ci-mac-session.yml) 运行数据库、迁移及 `session-chat-ui-browser` 项目。两组浏览器测试在本地可用 `pnpm test:browser` 运行。
 
 ## 改完什么就重跑什么
 

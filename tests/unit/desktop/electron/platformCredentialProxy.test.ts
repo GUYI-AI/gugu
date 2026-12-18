@@ -242,6 +242,51 @@ describe('the host credential relay', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/platform-first|platform-next/)
   })
 
+  it('streams the request body to the gateway before the harness has sent all of it', async () => {
+    // A resumed long session sends a request body of hundreds of MB; read whole first, the host held several copies.
+    const received: Buffer[] = []
+    const upstream = await serve((request, response) => {
+      request.on('data', chunk => received.push(chunk))
+      request.on('end', () => response.end('accepted'))
+    })
+    const relay = await serve((request, response) => {
+      void proxyPlatformCredentialRequest(request, response, {
+        upstream: () => new URL(upstream), credential: async () => 'fresh', refresh: vi.fn(), warn: vi.fn(),
+      })
+    })
+    const first = Buffer.from(`{"input":"${'a'.repeat(64 * 1024)}`)
+    const last = Buffer.from('"}')
+    const result = new Promise<string>((resolve, reject) => {
+      const harness = httpRequest(relay, { method: 'POST', headers: { 'transfer-encoding': 'chunked' } }, response => {
+        const chunks: Buffer[] = []
+        response.on('data', chunk => chunks.push(chunk))
+        response.on('end', () => resolve(Buffer.concat(chunks).toString()))
+      })
+      harness.on('error', reject)
+      harness.write(first)
+      void vi.waitFor(() => expect(Buffer.concat(received)).toEqual(first), { timeout: 2_000 })
+        .then(() => harness.end(last), reject)
+    })
+    expect(await result).toBe('accepted')
+    expect(Buffer.concat(received)).toEqual(Buffer.concat([first, last]))
+  })
+
+  it('refuses a body over the limit while streaming it', async () => {
+    let upstreamComplete = false
+    const upstream = await serve((request, response) => {
+      request.on('end', () => { upstreamComplete = true; response.end('not expected') })
+      request.resume()
+    })
+    const relay = await serve((request, response) => {
+      void proxyPlatformCredentialRequest(request, response, {
+        upstream: () => new URL(upstream), credential: async () => 'fresh', refresh: vi.fn(), warn: vi.fn(), maxRequestBytes: 1024,
+      })
+    })
+    const result = await fetch(relay, { method: 'POST', body: 'x'.repeat(4096) })
+    expect(result.status).toBe(413)
+    expect(upstreamComplete).toBe(false)
+  })
+
   it('delivers SSE chunks before the upstream finishes', async () => {
     const finish = deferred<void>()
     const upstream = await serve((_request, response) => {

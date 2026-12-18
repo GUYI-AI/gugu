@@ -25,7 +25,6 @@ export interface CommandDef {
   workspaceShortcut?: boolean;
   /** Capture before terminal widgets and modal roots consume global entry keys. */
   capture?: boolean;
-  conflictBehavior?: 'prevent' | 'allow';
   ignoreWhenCodeEditorFocused?: boolean;
   ignoreWhenBrowserFocused?: boolean;
   /**
@@ -397,35 +396,34 @@ export const COMMANDS = defineCommands({
     label: 'Leave Composer',
     description: 'Move from the composer to the newest message, keeping the draft',
     category: 'Navigation',
-    conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
   },
   'session.rename': {
+    ignoreInputs: false,
     defaultHotkey: (platform) => sessionActionDefault('R', platform),
     label: 'Rename',
     labelKey: 'session.rename',
     description: 'Rename the highlighted agent in place',
     category: 'Navigation',
-    conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
   },
   'session.pinHighlighted': {
+    ignoreInputs: false,
     defaultHotkey: (platform) => sessionActionDefault('P', platform),
     label: 'Pin Agent',
     description: 'Pin or unpin the highlighted agent',
     category: 'Navigation',
-    conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
   },
   'session.archiveHighlighted': {
+    ignoreInputs: false,
     defaultHotkey: (platform) => sessionActionDefault('X', platform),
     label: 'Archive Highlighted Agent',
     description: 'Archive the highlighted agent (press twice to confirm)',
     category: 'Navigation',
-    conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
   },

@@ -9,7 +9,7 @@
 export type SessionHostBridge = Pick<
   NonNullable<Window['electronAPI']>,
   'invoke' | 'eventSend' | 'eventOn' | 'getPathForFile' | 'requestWirePort'
->
+> & { connection?: Pick<import('@shared/lib/ipc/session-host-client').SessionHostClient, 'state' | 'onStateChange'> }
 
 export const SESSION_HOST_BRIDGE_KEY = '__GUGU_TASK_HOST_BRIDGE__'
 

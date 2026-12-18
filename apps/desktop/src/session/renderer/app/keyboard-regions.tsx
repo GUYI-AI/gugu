@@ -8,8 +8,7 @@ import { EdgeTrace } from '@/components/ui/EdgeTrace';
 import { deepActiveElement, sessionNavigationFocus } from '@renderer/features/sidebar/session-navigation-focus';
 import { heldPageElement } from '@renderer/features/browser/browser-host-focus';
 import { keysPressed } from '@renderer/lib/commands/keyboard-dispatcher';
-import { modalStore } from '@renderer/lib/modal/modal-store';
-import { hasOpenModalDialog } from '@renderer/lib/modal/modal-open';
+import { aModalIsOpen } from '@renderer/lib/modal/modal-open';
 import { getPortalContainer } from '@renderer/lib/portal-container';
 import { isDom } from '@shared/dom-realm';
 import { requestDocument } from './aux-layers';
@@ -223,22 +222,20 @@ function focused(doc: Document): HTMLElement | null {
 }
 
 /** A modal or an open menu owns the keyboard. */
-const taken = (doc: Document) => modalStore.isOpen || hasOpenModalDialog(doc) || !!focused(doc)?.closest(OVERLAY);
+export const navigationBlocked = (doc: Document) => aModalIsOpen(doc) || !!focused(doc)?.closest(OVERLAY);
 
 /** The next region to the right (`1`) or left (`-1`), around the ends. */
-export function moveRegion(step: 1 | -1, doc: Document = requestDocument()): boolean {
-  if (taken(doc)) return false;
+export function moveRegion(step: 1 | -1, doc: Document = requestDocument()): void {
   const regions = regionsOf(doc);
-  if (regions.length === 0) return false;
+  if (regions.length === 0) return;
   const active = focused(doc);
   const at = active ? regions.findIndex((frame) => holds(frame, active)) : -1;
   enter(regions[at < 0 ? (step > 0 ? 0 : regions.length - 1) : (at + step + regions.length) % regions.length]);
-  return true;
 }
 
 /** The message box of the region in use, else of the block in use; an agent whose own page is a terminal has that terminal. */
 export function focusComposer(doc: Document = requestDocument()): boolean {
-  if (taken(doc)) return false;
+  if (navigationBlocked(doc)) return false;
   const boxes = all(rootOf(doc), COMPOSER).filter(onScreen);
   const active = focused(doc);
   const pane = active?.closest(PANE);
@@ -317,7 +314,7 @@ function focusNewest(frame: HTMLElement, still: () => boolean): boolean {
   };
   toTail();
   const settle = () => {
-    if (!input.quiet() || !still() || taken(frame.ownerDocument)) return input.done();
+    if (!input.quiet() || !still() || navigationBlocked(frame.ownerDocument)) return input.done();
     const row = atTail() ? newest() : undefined;
     if (row) {
       input.done();
@@ -336,7 +333,7 @@ function focusNewest(frame: HTMLElement, still: () => boolean): boolean {
 export function leaveComposer(doc: Document): boolean {
   const editor = focused(doc);
   const frame = editor?.closest<HTMLElement>(PANE);
-  if (!frame || !editor?.closest(MESSAGE_BOX) || taken(doc)) return false;
+  if (!frame || !editor?.closest(MESSAGE_BOX) || navigationBlocked(doc)) return false;
   return focusNewest(frame, () => editor.isConnected && focused(doc) === editor);
 }
 
@@ -428,7 +425,7 @@ function standing(): { frame: HTMLElement; row: HTMLElement | null } | null {
   const now = lit.get();
   if (!now) return null;
   const doc = now.frame.ownerDocument;
-  if (modalStore.isOpen || hasOpenModalDialog(doc)) return null;
+  if (aModalIsOpen(doc)) return null;
   const active = deepActiveElement(doc);
   if (active === (now.row ?? now.frame)) return now;
   if (active !== doc.body || !now.row || !now.frame.isConnected) return null;

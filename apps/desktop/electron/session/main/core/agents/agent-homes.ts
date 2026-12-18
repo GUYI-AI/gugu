@@ -19,7 +19,7 @@ import { loginShellEnv } from '@main/utils/userEnv';
 import type { DependencyId } from '@gugu/session-core/deps/runtime';
 import { codexTerminalSignedIn, migrateOwnedHarnessAccounts } from './harness-connections';
 import { setAgentHomeUpgradePreparation } from './agent-home';
-import { appScope } from '@main/app/app-scope';
+import { appShutdownSignal } from '@main/app/app-shutdown';
 import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 
 /** Declarations own paths; this service adds desktop account migration and IPC-safe metadata. */
@@ -75,15 +75,13 @@ let inventoryComplete = false;
 const automaticAttempts = new Map<string, Promise<void>>();
 let spaceAdmission: Promise<void> | undefined;
 let migrationSpace: AgentHomeScan['migrationSpace'];
-const migrationAbort = new AbortController();
-appScope.add(() => migrationAbort.abort(new Error('Application is closing')));
 const migrationPreparation = new Map<string, NonNullable<AgentHomeScan['migrationPreparation']>>();
 async function prepareManagedCodexHistory(home: NonNullable<ReturnType<typeof homeFor>>) {
   migrationPreparation.set(home.providerId, { phase: 'history', startedAt: Date.now(), attempt: 1 });
-  await prepareCodexHistoryAtHome(home, migrationAbort.signal, (progress) => {
+  await prepareCodexHistoryAtHome(home, appShutdownSignal, (progress) => {
     if (progress) migrationPreparation.set(home.providerId, { phase: 'history', startedAt: progress.startedAt, attempt: progress.attempt });
   });
-  migrationAbort.signal.throwIfAborted();
+  appShutdownSignal.throwIfAborted();
 }
 function admitAutomaticImports(providers: ReadonlySet<string>): Promise<void> {
   spaceAdmission ??= (async () => {
@@ -139,7 +137,7 @@ export function initializeAgentHomeUpgrade(priorProfile: boolean): void {
   upgradeProfile = priorProfile;
   upgradeStartedAt = Date.now();
   setAgentHomeUpgradePreparation(prepareAutomaticImport);
-  startNativeCodexHistoryRelocation(homeOrDefer('codex'), migrationAbort.signal);
+  startNativeCodexHistoryRelocation(homeOrDefer('codex'), appShutdownSignal);
   void upgradeProviders()?.then((ids) => Promise.allSettled([...ids].map(prepareAutomaticImport))).catch((error: unknown) => {
     log.error('Could not plan the managed configuration upgrade');
     reportAgentHomeMigrationFailure(error, 'inventory');
@@ -168,7 +166,7 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
       await carryGuguChats(home);
       if (importFailure) throw importFailure;
     })().catch(async (error: unknown) => {
-      if (migrationAbort.signal.aborted) return;
+      if (appShutdownSignal.aborted) return;
       const { cause, stage } = error instanceof AgentHomeMigrationFailure ? error : { cause: error, stage: 'marker' as const };
       if (cause instanceof AgentHomeSpaceError) { migrationSpace = cause.space; log.info('Deferred configuration migration until disk space is available'); return; }
       if ((cause as NodeJS.ErrnoException)?.code === 'ENOSPC' && providers) {
@@ -213,13 +211,13 @@ async function carryGuguChats(home: AgentHome): Promise<void> {
     migrationPreparation.set(home.providerId, { phase: 'history', startedAt: Date.now(), attempt: 1 });
     const own = new Set(recorded.map((id) => id.toLowerCase()));
     const ids = { has: (id: string) => own.has(id.toLowerCase()) };
-    const selection = home.historyClosure ? await home.historyClosure(home.userConfigRoot, ids, migrationAbort.signal) : ids;
+    const selection = home.historyClosure ? await home.historyClosure(home.userConfigRoot, ids, appShutdownSignal) : ids;
     // Every one of Gugu's own chats is carried; only free disk space bounds it (appendAgentHomeHistory checks).
     const plan = await planAgentHomeHistory(home, Number.POSITIVE_INFINITY, { sessionIds: selection, includeShared: false });
     // A folder that could not be read may hold chats: carry what was read, but ❌ record the carry as done.
     const unread = plan.issues.filter((issue) => issue.reason === 'unreadable').length;
     const result = plan.paths.length
-      ? await appendAgentHomeHistory(home, plan.paths, { signal: migrationAbort.signal, validate: async () => {}, extend: true })
+      ? await appendAgentHomeHistory(home, plan.paths, { signal: appShutdownSignal, validate: async () => {}, extend: true })
       : { added: [], preserved: [], extended: [] };
     // Codex resumes through its thread index; the manual task import prepares it the same way.
     if (home.providerId === 'codex' && plan.paths.length) await prepareManagedCodexHistory(home);
@@ -425,7 +423,7 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
     providerId, sourceRoot: home.userConfigRoot, configRoot: home.configRoot, groups: result.marker.groups,
     files: Object.keys(result.marker.files).length, skipped: result.issues.length,
   });
-  if (providerId === 'codex') startNativeCodexHistoryRelocation(home, migrationAbort.signal);
+  if (providerId === 'codex') startNativeCodexHistoryRelocation(home, appShutdownSignal);
   const issues = combineImportIssues(result.issues, cleanupIssues);
   return { issues, ...notice };
 }

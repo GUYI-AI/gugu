@@ -14,7 +14,6 @@ import {
   machineConnectionState,
   machineListMissing,
   pickableMachineIdsOf,
-  projectNameOf,
   remoteSessionKey,
   wakeFailureOf,
 } from './remote-hosts-store-machines';
@@ -174,25 +173,6 @@ describe('directoryPeerOf', () => {
     expect(peer.engine).toBe('some-new-harness');
     expect(peer.last_active_at).toBeNull();
     expect(peer.identity.users.gugu_number).toBeNull();
-  });
-});
-
-describe('projectNameOf', () => {
-  it('takes the last path segment, ignoring trailing slashes', () => {
-    expect(projectNameOf('/home/me/proj')).toBe('proj');
-    expect(projectNameOf('/home/me/proj/')).toBe('proj');
-    expect(projectNameOf('/home/me/proj///')).toBe('proj');
-    expect(projectNameOf('proj')).toBe('proj');
-  });
-
-  it('falls back to the whole path when no segment is left', () => {
-    expect(projectNameOf('/')).toBe('/');
-    expect(projectNameOf('///')).toBe('///');
-    expect(projectNameOf('')).toBe('');
-  });
-
-  it('does not split on backslashes', () => {
-    expect(projectNameOf('C:\\Users\\me\\proj')).toBe('C:\\Users\\me\\proj');
   });
 });
 

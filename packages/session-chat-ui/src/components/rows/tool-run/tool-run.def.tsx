@@ -13,14 +13,19 @@ import type { ToolRunItem } from '@session-chat/model';
 import { activateToolRow } from '@session-chat/lib/tool-activation';
 import { toolRunNowLabel } from '@session-chat/state/tool-run';
 import { readableLabel, rowTranslator } from '../readable-label';
+import { runLogType } from '../message/conversation-body';
 import { turnProcessHeaderSlot, turnProcessLine, turnProcessRow } from '../turn-process/turn-process.css';
 
 function summaryLayout(data: ToolRunItem, ctx: import('@session-chat/core/define').MeasureCtx) {
   const now = data.now ? `: ${toolRunNowLabel(data.now, rowTranslator(ctx))}` : '';
   const command = data.now?.kind === 'command' ? ` ${data.now.command}` : '';
-  const label = readableLabel(data.label + now + command, ctx, ctx.width - 20,
-    ctx.theme.layout.agentConversation ? 12 : ctx.theme.config.roles.body.size);
-  return { ...label, rowHeight: Math.max(ctx.theme.fonts.body.lineHeight + HEADER_ROW_EXTRA_H, label.height + 8) };
+  const runLog = ctx.theme.layout.agentConversation ? runLogType(ctx.theme.layout.phone) : null;
+  const label = runLog
+    ? readableLabel(data.label + now + command, ctx, ctx.width - 20, runLog.stats.size, runLog.stats.lineHeight)
+    : readableLabel(data.label + now + command, ctx, ctx.width - 20, ctx.theme.config.roles.body.size);
+  // Desktop run log: the tally line sits 4 px under its progress line (design B), so its row is just the text.
+  return { ...label, rowHeight: runLog?.seams ? label.height + 2 * runLog.seams.statsPadY
+    : Math.max(ctx.theme.fonts.body.lineHeight + HEADER_ROW_EXTRA_H, label.height + 8) };
 }
 
 

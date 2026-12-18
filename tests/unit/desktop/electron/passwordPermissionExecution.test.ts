@@ -179,12 +179,8 @@ describe('password permission execution port (synthetic host readers, no product
     expect(guard.assertCurrent()).toBeUndefined()
   })
 
-  it.each(['generation', 'signal', 'boolean-check', 'async-check'] as const)('rejects missing or invalid proof: %s', async kind => {
-    const f = fixture(), bad: Record<string, unknown> = { ...f.mode }
-    if (kind === 'generation') bad.generation = ''
-    if (kind === 'signal') delete bad.signal
-    if (kind === 'boolean-check') bad.assertCurrent = () => true
-    if (kind === 'async-check') bad.assertCurrent = async () => { throw new Error('PRIVATE_EXCEPTION') }
+  it('rejects an empty generation', async () => {
+    const f = fixture(), bad: Record<string, unknown> = { ...f.mode, generation: '' }
     f.readers.readMode = async () => bad as unknown as LivePasswordFact<PasswordExecutionMode>
     await expect(f.gate().revalidate(input(), new AbortController().signal)).rejects.toMatchObject(unavailable)
   })

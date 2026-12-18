@@ -93,7 +93,7 @@ export function withResolvedChatId(
     const spawn = (action as { action?: unknown } | null)?.action === 'spawn'
     // An App may start an agent outside every chat; session_spawn may not (spawnTreeHome). Say what replaced it.
     if (chatId === NOT_IN_ANY_CHAT && spawn) {
-      throw new Error(`session_spawn has no "${NOT_IN_ANY_CHAT}": a child lives in the group its parent's tree lives in. Omit chat_id for that group, or pass parent_session_id: null with a group's chat_id to start it top-level there.`)
+      throw new Error(`session_spawn has no "${NOT_IN_ANY_CHAT}": a child lives in the group its parent's tree lives in. Omit chat_id for that group, or pass parent_session_id: null with a group's chat_id to start it top-level there, listed under no session.`)
     }
     if (typeof chatId !== 'string') return dispatch(action, signal)
     const resolved = await (spawn ? resolve.ownerGroup : resolve.chat)(chatId)

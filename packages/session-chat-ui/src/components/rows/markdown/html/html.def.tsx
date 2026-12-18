@@ -76,7 +76,7 @@ function splitWords(text: string): string[] {
  * Wraps each word past `from` characters in a fading span, each a pace per letter later than the one before (`gapMs`: the time
  * since this block last painted); returns the block's character count. Opacity and delay only: no box moves.
  */
-function fadeFreshText(root: HTMLElement, from: number, gapMs: number): number {
+function fadeFreshText(root: HTMLElement | DocumentFragment, from: number, gapMs: number): number {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
       node.parentElement?.closest('.katex, .gg-md-mention, .gg-md-code, .gg-md-figure') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
@@ -129,12 +129,24 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
   let lastPaint = -Infinity;
   hookLinkIconFallback();
 
+  function fade(target: HTMLElement | DocumentFragment, id: string, offset = 0) {
+    if (!stream?.streaming()) return;
+    const now = performance.now();
+    // Text already visible when the row mounted does not fade.
+    const from = stream.frontier.get(id) ?? (stream.grewSinceMount() ? 0 : Infinity);
+    stream.frontier.set(id, offset + fadeFreshText(target, from - offset, now - lastPaint));
+    lastPaint = now;
+  }
+
   // The block stays mounted across re-measures of the same source block (domFromContentOnly): a width change only
   // moves and resizes its frame. What is painted follows the html (a collapsed block's is empty) and the theme's type.
   createEffect(() => applyBodyType(root, theme()));
   createEffect(() => applyTailRoom(root, props.node.layout.raw));
   // A memo, so a re-measure that hands over the same html notifies nothing.
-  const html = createMemo(() => props.node.layout.html);
+  const html = createMemo(() => {
+    const { raw, html } = props.node.layout;
+    return html && (raw.paragraph?.start.html ?? html);
+  });
   createEffect(
     on(
       html,
@@ -173,17 +185,24 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
         }
         // While the reply is written its last code block grows with every paint: it is coloured once it is whole.
         highlightCodeBlocks(root, caches, stream?.streaming() ? root.querySelector<HTMLElement>(':scope > .gg-md-code:last-child pre > code') : null);
-        // A reply that just committed is parsed whole (one block where streaming had many): its text is already on screen.
-        if (stream?.streaming()) {
-          const now = performance.now();
-          // A block first painted before the reply grew was already there when its row mounted: none of it fades.
-          const from = stream.frontier.get(id) ?? (stream.grewSinceMount() ? 0 : Infinity);
-          stream.frontier.set(id, fadeFreshText(root, from, now - lastPaint));
-          lastPaint = now;
-        }
+        fade(root, id);
       },
     ),
   );
+
+  // Only the appended inline content is new. Leave the earlier nodes and their native selection in place.
+  createEffect((painted: number) => {
+    const { raw, html, id } = props.node.layout;
+    if (!html || !raw.paragraph) return 0;
+    const { inline } = raw.paragraph;
+    if (inline.length > painted) {
+      const added = document.createElement('template');
+      added.innerHTML = inline.slice(painted);
+      fade(added.content, id, stream?.frontier.get(id));
+      root.lastElementChild!.append(added.content);
+    }
+    return inline.length;
+  }, 0);
 
   const onClick = (event: MouseEvent) => {
     const target = event.target as Element;

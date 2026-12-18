@@ -1,3 +1,4 @@
+import { useCapability } from '@/lib/installationCapabilities';
 import { valueOf } from '@/lib/replica';
 import { hostNow } from '@/lib/devices/hostClocks';
 import { sessionStartFailureLine } from '../session-input-failure-copy';
@@ -31,6 +32,7 @@ import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown';
 import { createPortal } from 'react-dom';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
+import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
 // TODO(conversations-extraction): Inject task editor/file-opening behavior into ACP chat.
@@ -84,7 +86,7 @@ import {
 import { log } from '@renderer/utils/logger';
 import { useOpenedOutputMenu } from './opened-output-menu';
 import type { AcpChatTabResource } from './acp-chat-tab-resource';
-import { executeChatViewCommand, isEditableElement } from './acp-chat-view-commands';
+import { isEditableElement } from './acp-chat-view-commands';
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
 import { deepActiveElement } from '@renderer/features/sidebar/session-navigation-focus';
 import {
@@ -138,6 +140,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   tabKind?: 'acp-chat' | 'side-chat';
 }) {
   const { translate } = useSessionMessages();
+  const feedback = useCapability('feedback');
   const { navigate } = useNavigate();
   const { pane } = usePaneContext();
 
@@ -480,7 +483,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                         .get(store.sessionId)
                         ?.restartSession(store.sessionId)
                         .then(() => store.startAfterRestart())
-                        .catch(() => {})
+                        .catch(() => toast({ title: translate('chat.providerSessionMissingTitle'), variant: 'destructive' }))
                         .finally(() => setRestarting(false));
                     },
                   }]
@@ -566,15 +569,14 @@ export const AcpChatPanel = observer(function AcpChatPanel({
 
   useMarkSeenWhenShown(sessionStore, visibility.shown && !store?.isTransient, store?.sessionId);
 
-  // ⌘↑ / ⌘↓ in a focused transcript scroll it to the top / the latest message. From a text field the key is not the
-  // transcript's: the command declines and the same chord walks the conversation list (session.previous / next).
+  // Jump to latest also works from the composer. ⌘↑/⌘↓ belong to the sidebar by default.
   useCommandProvider({
     scopeId: 'session-sub',
     isActive: (element) => !!store && !!element && !!rootRef.current?.contains(element),
-    getCommands: () => (['chat.scrollToTop', 'chat.scrollToBottom'] as const).map((id) => ({
-      id,
-      execute: () => (id === 'chat.scrollToBottom' || !isEditableElement(deepActiveElement())) && executeChatViewCommand(viewRef.current, id),
-    })),
+    getCommands: (doc) => [
+      { id: 'chat.scrollToTop', enabled: !isEditableElement(deepActiveElement(doc)), execute: () => { viewRef.current?.scrollToTop({ behavior: 'smooth' }); } },
+      { id: 'chat.scrollToBottom', execute: () => { viewRef.current?.scrollToBottom({ behavior: 'smooth' }); } },
+    ],
   });
 
   /** Text attachments open in the panel preview. */
@@ -615,6 +617,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const messageEditPending = store?.reverting ?? false;
   // The agent speaking in this transcript is this task; its name is the task's one name.
   const conversationAgentName = sessionStore?.data.title ?? null;
+  const conversationAgentUserId = store ? sessionAgentBindings.bindingFor(store.sessionId)?.agentUserId ?? null : null;
   const canForkSession = !!store && agentForksOn(agents?.find(agent => agent.id === providerId)?.capabilities, 'acp');
   const quotes = useSessionMessageQuotes(store, editorApiRef, {
     canEdit: (itemId) => (store?.isRejectedInput(itemId) ?? false) || (historyActionsEnabled && (store?.canRevertMessage(itemId) ?? false)),
@@ -637,6 +640,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       flashMessageId: sourceMessage.flashMessageId,
       conversationAgentName: () => conversationAgentName,
       conversationAgentSession: () => store?.sessionId ?? null,
+      conversationAgentUserId: () => conversationAgentUserId,
       // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
       conversationClock: () => hostNow(store ? machineRegistry.machineOf(store.runtimeSessionId) : null),
       readConversationFile: readSessionFile,
@@ -681,7 +685,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       // A failed compaction's 「重试」: the same `/compact` the person typed, through the composer's one send.
       onRetryCompaction: () => continueSessionTurn(store, '/compact'),
       // 报错那一轮的「报告问题」:问题反馈带上这个会话和这一轮,附件按这一轮的时间去截。
-      onReportTurn: ({ turnId, startedAt, endedAt, summary }) => openShellFeedback({ sessionId: store?.sessionId, turn: { id: turnId, startedAt, endedAt }, summary }),
+      onReportTurn: feedback ? ({ turnId, startedAt, endedAt, summary }) => openShellFeedback({ sessionId: store?.sessionId, turn: { id: turnId, startedAt, endedAt }, summary }) : undefined,
       // 计划审批卡上的选项（#7139）：与输入框上那条审批同一个答法。
       onResolvePermission: ({ requestId, optionId }) => store?.resolvePermission(requestId, optionId),
       // #1878 「这个模型不支持 Auto」那一行的「更换权限」:打开输入框的权限档菜单。
@@ -693,7 +697,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         const [action] = reasonActions(reason, {
           switchModel: () => setModelMenuRequest((value) => value + 1),
           joinMembership: openMembershipPage,
-          openModelSettings: () => openShellSettings('model'),
+          openModelSettings: () => openShellSettings('model', undefined, machine),
         }, translate);
         const modelName = guguReasonCopy(reason).action === 'join-membership' ? membershipLock?.modelName : null;
         return { text: guguReasonText(reason, translate, modelName), ...(action ? { action } : {}) };
@@ -794,7 +798,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       },
       });
     },
-    [store, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink]
+    [store, feedback, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, conversationAgentUserId, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink, machine]
   );
 
   // A freshly-created task can publish its tab before the resource manager has finished attaching

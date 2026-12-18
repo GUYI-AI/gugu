@@ -8,7 +8,8 @@ import { LiveWindowHeaderIcon } from '../../features/live-window/LiveWindowHeade
 import { LiveWindowModel } from '../../features/live-window/model';
 import { DesktopLiveWindow } from '../../features/live-window/DesktopLiveWindow';
 import { PhoneWatchWindow } from '@/components/session-watch/PhoneWatchWindow';
-import { PhoneLiveWindowTitle } from '@/components/session-watch/PhoneLiveWindowTitle';
+import { PhoneComposerControlRow } from '@/mobile/composer/PhoneComposerControls';
+import { PhoneLiveWindowControl, PhoneLiveWindowTitle } from '@/components/session-watch/PhoneLiveWindowTitle';
 import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome';
 import { LocalizationProvider } from '@/i18n';
 import type { LiveWindowContext, LiveWindowSource } from '../../features/live-window/types';
@@ -24,10 +25,10 @@ const source = (kind: 'browser' | 'computer', activity: number, status: 'operati
   id: kind, kind, activity, status, deviceId: 'host', sessionId: 'task', agentId: 'agent', title: kind, size: { width: 1280, height: 900 },
 });
 
-async function mount(platform: 'desktop' | 'phone') {
-  await page.viewport(platform === 'phone' ? 390 : 1280, 844);
+async function mount(platform: 'desktop' | 'phone', width = platform === 'phone' ? 390 : 1280, height = 844) {
+  await page.viewport(width, height);
   const host = document.body.appendChild(document.createElement('div'));
-  host.className = 'gugu-skin'; host.style.cssText = `position:relative;display:flex;flex-direction:column;width:${platform === 'phone' ? 390 : 1000}px;height:700px`;
+  host.className = 'gugu-skin'; host.style.cssText = `position:relative;display:flex;flex-direction:column;width:${platform === 'phone' ? width : 1000}px;height:${Math.min(700, height)}px`;
   const root = createRoot(host), model = new LiveWindowModel(platform); model.activate(context);
   function View() {
     const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot);
@@ -83,7 +84,7 @@ describe.each(['desktop', 'phone'] as const)('%s active header', platform => {
   });
 });
 
-it.each(['browser', 'computer'] as const)('keeps the centered phone %s toggle hittable beside a long title', async kind => {
+it.each(['browser', 'computer'] as const)('keeps the phone %s toggle hittable below a centered long title', async kind => {
   await page.viewport(360, 766);
   const host = document.body.appendChild(document.createElement('div'));
   host.className = 'gugu-skin'; host.setAttribute('data-phone-shell', '');
@@ -92,10 +93,12 @@ it.each(['browser', 'computer'] as const)('keeps the centered phone %s toggle hi
   function View() {
     const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot);
     return <LocalizationProvider><AgentWatchScreen testId="header-fit" onBack={() => {}} centeredHeader
-      title={<PhoneLiveWindowTitle name="Issue #2868 acceptance with a long agent name" live={{ ...snapshot, dispatch: action => model.dispatch(action) }} />}
+      title={<PhoneLiveWindowTitle name="Issue #2868 acceptance with a long agent name" />}
       subtitle="产品讨论"
       actions={<IconButton aria-label="更多"><MoreHorizontal /></IconButton>}>
-      <div />
+      <PhoneComposerControlRow>
+        <PhoneLiveWindowControl live={{ ...snapshot, dispatch: action => model.dispatch(action) }} />
+      </PhoneComposerControlRow>
     </AgentWatchScreen></LocalizationProvider>;
   }
   await act(async () => root.render(<View />));
@@ -107,7 +110,9 @@ it.each(['browser', 'computer'] as const)('keeps the centered phone %s toggle hi
   const toggle = host.querySelector<HTMLButtonElement>('[data-live-window-toggle]')!;
   expect(toggle.dataset.kind).toBe(kind);
   expect(toggle.dataset.running).toBe('true');
-  expect(header.querySelector('.live-window-header-label')).toBeNull();
+  expect(header.querySelector('[data-live-window-toggle], .live-window-header-label')).toBeNull();
+  expect(toggle.closest('[data-phone-composer-controls]')).not.toBeNull();
+  expect(toggle.getAttribute('aria-pressed')).toBe('true');
   const b = toggle.getBoundingClientRect();
   expect(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('button'), JSON.stringify({
     toggle: b.toJSON(), viewport: [innerWidth, innerHeight], host: host.getBoundingClientRect().toJSON(),
@@ -116,4 +121,14 @@ it.each(['browser', 'computer'] as const)('keeps the centered phone %s toggle hi
   })).toBe(toggle);
   await page.elementLocator(toggle).click();
   expect(model.getSnapshot().visible).toBe(false);
+});
+
+it('C F52: a phone window shows the selected source at the measured viewport', async () => {
+  const { host, model } = await mount('phone', 348, 694);
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694]);
+  await act(async () => model.observe(context, [source('computer', 1)]));
+  expect(host.querySelector('[data-phone-watch-window]')).not.toBeNull();
+  expect(host.querySelector('[data-source="computer"]')).not.toBeNull();
+  const capture = import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE;
+  if (capture) await page.screenshot({ path: `__screenshots__/phone-chat-actions/${capture}/C-F52-348x694.png` });
 });

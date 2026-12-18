@@ -34,7 +34,7 @@ export function PhoneMarketRow({ name, description, icon, onOpen, action, testId
   testId: string
 }) {
   const content = <>
-    <span className="phone-market-icon">{icon}</span>
+    <span className="phone-market-icon rounded-[var(--radius-control)] bg-[var(--muted)]">{icon}</span>
     <span className="phone-market-row-copy">
       <span>{name}</span>
       {description && <span className="phone-market-description">{description}</span>}
@@ -52,6 +52,6 @@ export function PhoneMarketAction({ label, name, onClick }: {
   name: string
   onClick(): void
 }) {
-  return <Button variant="secondary" size="sm" className="phone-market-action" aria-label={`${label} ${name}`}
+  return <Button variant="ghost" size="sm" className="phone-market-action" aria-label={`${label} ${name}`}
     onClick={onClick}>{label}</Button>
 }

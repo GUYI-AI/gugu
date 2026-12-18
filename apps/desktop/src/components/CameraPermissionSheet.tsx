@@ -1,8 +1,10 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { platform } from '../platform'
 import { Sheet } from './ui/Sheet'
 import { Button } from './ui/Button'
+import { useMobileShell } from '../hooks/useMobileShell'
 
 /**
  * 扫码时相机权限没开(product spec「缺了干不了活的」):动作当场拦下,明说,并给一步去开的路。
@@ -17,6 +19,7 @@ const ACTIONS_STYLE: CSSProperties = { display: 'flex', justifyContent: 'flex-en
 
 export function CameraPermissionSheet({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation('main')
+  const mobile = useMobileShell()
   const [pending, setPending] = useState(false)
   const [unreachable, setUnreachable] = useState(false)
 
@@ -50,16 +53,20 @@ export function CameraPermissionSheet({ onClose }: { onClose: () => void }) {
     <Sheet
       onClose={onClose}
       mobileFitContent
+      focusFrame={mobile}
       desktopWidth="min(360px, 100%)"
       testId="camera-permission-sheet"
       ariaLabel={t('shell.cameraPermission.title')}
     >
-      <div style={BODY_STYLE}>
-        <div style={TITLE_STYLE}>{t('shell.cameraPermission.title')}</div>
-        <div role={unreachable ? 'status' : undefined} style={DESCRIPTION_STYLE}>
+      {mobile && <PhoneBottomSheetHeader title={t('shell.cameraPermission.title')} onClose={onClose} />}
+      <div className="gg-camera-permission-body" style={mobile ? undefined : BODY_STYLE}>
+        {!mobile && <div className="gg-camera-permission-header" style={TITLE_STYLE}>
+          {t('shell.cameraPermission.title')}
+        </div>}
+        <div role={unreachable ? 'status' : undefined} className="gg-camera-permission-description" style={mobile ? { color: DESCRIPTION_STYLE.color } : DESCRIPTION_STYLE}>
           {t(unreachable ? 'shell.cameraPermission.unreachable' : 'shell.cameraPermission.description')}
         </div>
-        <div style={ACTIONS_STYLE}>
+        <div className="gg-camera-permission-actions" style={mobile ? undefined : ACTIONS_STYLE}>
           <Button variant="secondary" onClick={onClose}>{t('shell.cameraPermission.cancel')}</Button>
           <Button variant="primary" disabled={pending} onClick={() => { void turnOn() }}>
             {t('shell.cameraPermission.open')}

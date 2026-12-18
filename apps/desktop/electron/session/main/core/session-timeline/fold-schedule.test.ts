@@ -44,7 +44,7 @@ function simulate(seed: number, width: Width) {
   return { broken: null, asked, started };
 }
 
-describe('which folds the fold thread starts', () => {
+describe('which folds the fold process starts', () => {
   it('keeps every rule however asks and finishes interleave', () => {
     for (let seed = 1; seed <= 200; seed += 1) {
       const width = { open: 1 + (seed % 3), index: 1 + (seed % 2) };

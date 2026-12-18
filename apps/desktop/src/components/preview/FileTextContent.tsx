@@ -8,7 +8,7 @@ import type { AnnotationConversation } from '@/session/shared/browser-annotation
 import { selectionMenu, type FileReference } from '@/session/shared/extensions/file-selection'
 import { useLocale } from '@/i18n'
 import { bindPreviewMathCopy } from '../../../preinstalled-apps/workspace/selection-lines.js'
-import { fileTextRange, sourceLineRange, type FileTextRange } from './file-text-range'
+import { fileTextRange, sourceLineRange, unseen, type FileTextRange } from './file-text-range'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { FileSelectionMenu, type AgentSelection } from './FileSelectionMenu'
 import { linesPlace, selectionCite, type SelectionCite } from './quote-preview-file'
@@ -30,7 +30,7 @@ export interface FileTextSelection {
 
 function readFileSelection(element: HTMLDivElement, content: string, kind: FileTextKind, lines: Selection | null): Selection | null {
   const native = element.ownerDocument.getSelection()
-  if (!native?.rangeCount) return null
+  if (!native?.rangeCount || unseen(element)) return null
   const range = native.getRangeAt(0)
   const sameLines = lines && range.startContainer === lines.range.startContainer && range.startOffset === lines.range.startOffset
     && range.endContainer === lines.range.endContainer && range.endOffset === lines.range.endOffset
@@ -66,7 +66,11 @@ function useFileSelection(content: string, kind: FileTextKind, selectable?: File
     doc.addEventListener('click', clicked, true)
     const listeners = Object.entries({ selectionchange: capture, pointerup: end, pointercancel: end })
     for (const [event, handler] of listeners) doc.addEventListener(event, handler)
+    // Its tab hidden, the preview keeps its selection but loses its menu (it would stay over whatever is shown instead).
+    const hidden = new ResizeObserver(() => { if (unseen(element)) { gesture.lines = null; setSelection(null) } })
+    hidden.observe(element)
     return () => {
+      hidden.disconnect()
       cancelAnimationFrame(frame)
       doc.removeEventListener('click', clicked, true)
       for (const [event, handler] of listeners) doc.removeEventListener(event, handler)

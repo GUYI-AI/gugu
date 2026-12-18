@@ -76,7 +76,7 @@ export function appMenuEntries(items: ContentMenuItem[], picked: (id: string) =>
 /** What an App's file menu leaves to the window, on either host: the composer and the send picker are there. */
 export const APP_FILE_MENU_METHOD = 'extensions.appFileMenu';
 export interface AppFileMenuAsk {
-  action: 'comment-selection' | 'quote-file' | (typeof RESOURCE_ACTIONS)[number]['id'];
+  action: 'cite-selection' | 'comment-selection' | 'quote-file' | (typeof RESOURCE_ACTIONS)[number]['id'];
   conversation: AnnotationConversation | null;
   file: FileReference;
   pick: FileSelectionPick | null;
@@ -100,6 +100,7 @@ export function appFileMenuItems(menu: AppFileMenu, named: { conversation: Annot
     ...(editing ? { enabled: { paste: editing.canPaste } } : {}),
     quotable: !!conversation && !!file,
     commentable: !!conversation && !!file && Boolean(text.trim()),
+    citable: !!conversation && !!file && Boolean(text.trim()),
     resourceActions: link ? RESOURCE_ACTIONS.map(({ id }) => ({ id, label: copy.resourceActions[id] })) : undefined,
   }, copy.fileViewerMenu, async (action) => {
     if (action === 'copy') await run.copy(text);

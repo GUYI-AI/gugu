@@ -3,7 +3,7 @@ import { isImeComposing } from '@/lib/ime'
 import { useNativeAgentChats } from '@/hooks/useNativeAgentChats'
 import { createChatMembershipProjection } from '@/lib/chatRowDerivations'
 import { memoizeByReference } from '@/lib/memoizeByReference'
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, type KeyboardEventHandler, type ReactNode } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from 'react'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useTranslation } from 'react-i18next'
 import { MessageCircle, Plus, SquarePen } from '@/lib/icons'
@@ -25,6 +25,10 @@ import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
 import { agentConversationOf, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
 import { livingActivity, matchesSidebarFilters, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
+import { PhoneInboxTitle, PhoneRunningFilter } from '@/mobile/PhoneInboxControls'
+import { FilterControls } from '@renderer/features/sidebar/sidebar-conversation-filters'
+import { phoneRunningRows } from '@/mobile/phoneRunningRows'
+import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
 import { installOneListNeighbour, useOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
@@ -39,7 +43,6 @@ import type { AgentDisplayStatus, ChatItem, NotificationLevel } from '@gugu/core
 import { rendererLogger } from '../lib/log'
 import { nextChatId } from './chat-list-keyboard-nav'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
-import { keyEventWindow } from '@renderer/lib/commands/keyboard-dispatcher'
 import { auxWindows, type AuxWindowContent } from '@renderer/app/aux-windows'
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings'
 import { agentChatOf } from '@/lib/chatSummariesBridge'
@@ -50,7 +53,7 @@ import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
 import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
 import { FreshAgentRow } from './chat/chatList/FreshAgentRow'
 import { chatIsAgent } from './chat/chatList/chatListRowModel'
-import { AwaitingNetwork, NotConnected } from '@/components/connection/LinkDown'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 
 const chatListLog = rendererLogger('chat/list')
@@ -87,8 +90,6 @@ interface ChatListPanelProps {
   lead?: ReactNode
   /** 第一行代表的那条对话(和咕咕的私聊):❌ 再按普通会话列一行。 */
   leadChatId?: string | null
-  /** 手机页头左上角(自己的头像 →「我的」)。 */
-  headerLeading?: ReactNode
 }
 
 const CHAT_LIST_PLUS_BUTTON_SELECTOR = AUTOMATION_TEST_IDS.chatListPlusButton
@@ -100,7 +101,7 @@ const NAV_PANE_STYLE: React.CSSProperties = { width: '100%', minWidth: 0, flex: 
 // 保留 macOS 交通灯让位逻辑(#1238):列头左内距在「基础内距」与「交通灯安全区」间取大值。
 const NAV_HEADER_STYLE: React.CSSProperties = { paddingLeft: 'max(var(--pane-pad-x), var(--titlebar-list-header-inset))' }
 const LIST_SCROLL_STYLE: React.CSSProperties = { flex: 1, overflowY: 'auto', padding: '4px 8px 16px' }
-const MOBILE_LIST_SCROLL_STYLE: React.CSSProperties = { flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-xs) var(--spacing-sm) var(--phone-nav-clearance)' }
+const MOBILE_LIST_SCROLL_STYLE: React.CSSProperties = { flex: 1, minHeight: 0, overflowY: 'auto' }
 // 侧栏那一份不自己滚:滚的是会话页侧栏那一个滚动容器(置顶 / 项目 / 对话共用)。左右与侧栏的行同一道留白。
 /** The one list's gutter is its scroll box's (left-sidebar): 14 open, 8 on the rail (界面减法 #48 #53). */
 const SIDEBAR_LIST_STYLE: React.CSSProperties = { padding: '0 0 8px' }
@@ -131,6 +132,20 @@ const LOADING_STATE_STYLE: React.CSSProperties = { padding: '24px', textAlign: '
 const EMPTY_STATE_WRAP_STYLE: React.CSSProperties = { padding: '40px 16px', display: 'flex', justifyContent: 'center' }
 const NO_RESULTS_STYLE: React.CSSProperties = { padding: '40px 16px', textAlign: 'center', color: 'var(--muted-fg)', fontSize: 'var(--font-body)' }
 
+function subscribePhoneInboxWidth(notify: () => void) {
+  window.addEventListener('resize', notify)
+  return () => window.removeEventListener('resize', notify)
+}
+
+function useCompactPhoneInbox(mobile: boolean) {
+  // Below this width the four header actions and a scaled title need a separate filter row.
+  return useSyncExternalStore(
+    subscribePhoneInboxWidth,
+    () => mobile && window.innerWidth <= 350,
+    () => false,
+  )
+}
+
 // ── Panel ──────────────────────────────────────────────────────────────────────
 
 export function ChatListPanel({
@@ -142,7 +157,6 @@ export function ChatListPanel({
   placement = 'page',
   lead,
   leadChatId = null,
-  headerLeading,
 }: ChatListPanelProps) {
   const inSidebar = placement === 'sidebar'
   // The IM page's list (web / phone) is on screen when the shell shows 消息; the task page's sidebar copy never is.
@@ -165,7 +179,9 @@ export function ChatListPanel({
   const { head, tail } = useOneListEnds()
   const oneList = inSidebar && !mobile && sidebarView.oneList === true
   const filters = useSidebarFilters()
-  const filtering = oneList && filters.length > 0
+  const [runningOnly, setRunningOnly] = useState(false)
+  const compactInbox = useCompactPhoneInbox(mobile)
+  const filtering = (oneList || mobile) && filters.length > 0
   const explicitCalls = useMemo(() => chatLinesWithExplicitCalls(chats), [chats])
   const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
   const matchesFilters = (chat: ChatItem) => {
@@ -178,7 +194,9 @@ export function ChatListPanel({
   const agentHomes = useAgentHomes(chats, sidebarPins)
   // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
   // the peers of the private chats. A group row draws none, so its agent members are not followed here.
-  const agentStatuses = useAgentDisplayStatuses(membership.agentIds)
+  const followed = useMemo(() => mobile ? membership.agentIds.concat([...agentHomes.bornIn.keys()]) : membership.agentIds,
+    [mobile, agentHomes.bornIn, membership.agentIds])
+  const agentStatuses = useAgentDisplayStatuses(followed)
   const shownAgent = useShownAgentStatus() // #7199 宿主闲时收回着的自己的 agent:不画睡团 / 「不在线」
   const [showGroupModal, setShowGroupModal] = useState<boolean | string>(false)
   const [showAddFriendModal, setShowAddFriendModal] = useState(false)
@@ -195,6 +213,7 @@ export function ChatListPanel({
     return subscribeShellChatActions(take)
   }, [inSidebar])
   const [showPlusMenu, setShowPlusMenu] = useState(false)
+  const [plusKeyboard, setPlusKeyboard] = useState(false)
   // A picked item opens a dialog that takes the focus: the closing menu ❌ hands it back to the 「+」 (Esc still does).
   const plusPicked = useRef(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -251,8 +270,12 @@ export function ChatListPanel({
   const pinnedChats = useHeldOrder(sidebarPinned.map(({ chat }) => chat).concat(section(true)), chatIdOf, pointer.held)
   const normalChats = useHeldOrder(section(false), chatIdOf, pointer.held)
   const joinedGroups = inSidebar ? sidebarView.groups : NO_JOINED_GROUPS
-  const pinnedRows = joinRows(pinnedChats.filter(matchesFilters), (chat) => blockKey.chat(chat.id), joinedGroups)
-  const normalLines = joinRows(normalChats.filter(matchesFilters), (chat) => blockKey.chat(chat.id), joinedGroups)
+  const pinnedMatches = pinnedChats.filter(matchesFilters)
+  const normalMatches = normalChats.filter(matchesFilters)
+  const running = mobile ? phoneRunningRows(chats, pinnedMatches.concat(normalMatches), agentStatuses, agentHomes.bornIn) : null
+  const runningRows = (rows: ChatItem[]) => runningOnly && running ? rows.filter(row => running.rows.has(row.id)) : rows
+  const pinnedRows = joinRows(runningRows(pinnedMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
+  const normalLines = joinRows(runningRows(normalMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
   // gugu-dev#2304 a task the task page just created, whose agent has no conversation here yet: its row is drawn among
   // these by time, where that conversation will land, so it stays put when the conversation takes its place.
   const normalAndFresh: SidebarLine[] = oneList && freshAgents.length > 0
@@ -413,7 +436,7 @@ export function ChatListPanel({
   // page's copy, whose rows are the sidebar's conversations (the task page's own key chain then holds none of them).
   const walksListKeys = inSidebar ? oneList && tasksShown : chatsShown
   // The keys are commands (session.next/previous, chat.select1–9) answered by the one dispatcher; this list is their
-  // handler while it is the one on screen. A key the list has nothing to do with right now returns false and passes on.
+  // handler while it is on screen and the focused control permits list navigation.
   // #2548 the one list's order: its pinned agents, these rows, then its tasks without an agent and the sample (the task page
   // publishes those ends, sidebarChatsBridge). Each row opens and lights itself as its click does; ❌ a chats-only order that
   // skips the rest and, with one of them open, starts over from an end.
@@ -445,35 +468,6 @@ export function ChatListPanel({
     const agentUserId = sessionAgentBindings.bindingFor(content.sessionId)?.agentUserId
     return (agentUserId ? agentChatOf(agentUserId)?.chatId : undefined) ?? `task:${content.sessionId}`
   }
-  const walkTo = (pick: (rows: readonly WalkRow[], at: number) => WalkRow | undefined): boolean => {
-    if (readSidebarNotificationsOpen()) return false
-    // ⌘↑/⌘↓ pressed in a pop-out walk on from the row that window holds: a pop-out never lights its row here.
-    const view = keyEventWindow()
-    const popOut = view && view !== window ? [...auxWindows.windows.values()].find((aux) => aux.handle === view) : undefined
-    const focused = popOut ? popOut.handle?.document.activeElement : deepActiveElement()
-    const path = isDom(focused, 'HTMLElement') ? focused : null
-    if (path?.closest('[role="dialog"], [role="menu"], [data-slot="popover-content"], [data-slot="popover-popup"], [data-slot="sheet-content"]')) return false
-    // #2548 on the task page the one list's rows are walked from its composer too, as its old task rows were.
-    const composerSelector = `[data-testid="${AUTOMATION_TEST_IDS.chatComposer}"]${inSidebar ? ', [data-testid="prompt-editor"]' : ''}`
-    const insideChatComposer = !!path?.closest(composerSelector)
-    if (!insideChatComposer && path?.closest('input, textarea, [contenteditable="true"], [role="textbox"]')) return false
-    const listbox = path?.closest('[role="listbox"]')
-    if (listbox && listbox !== listboxRef.current) return false
-    const rows = walkRows()
-    // A pop-out whose row is not in the list (a tab, an App, an agent of a group) walks from the lit row, as the main window.
-    const poppedRow = popOut ? poppedRowOf(popOut.content) : null
-    const popped = poppedRow === null ? -1 : rows.findIndex((row) => row.id === poppedRow)
-    const from = popped >= 0 ? popped : litAt(rows)
-    const target = pick(rows, from)
-    if (!target) return false
-    if (popOut) {
-      // Out of a pop-out the main window comes back to the front; a row drawn in another pop-out raises that one after it.
-      raiseWindow(window)
-      if (target.lit()) return true
-    }
-    target.open()
-    return true
-  }
   /** One step along the order; with nothing lit, from the end the step comes from. */
   const step = (direction: 1 | -1, accepts: (row: WalkRow) => boolean = () => true) => (rows: readonly WalkRow[], at: number) => {
     const start = at === -1 && direction === -1 ? rows.length : at
@@ -485,15 +479,47 @@ export function ChatListPanel({
     scopeId: 'session',
     surface: 'shell',
     isActive: () => walksListKeys,
-    getCommands: () => [
-      { id: 'chat.nextUnread', execute: () => walkTo(step(1, (row) => unreadIds.has(row.id))) },
-      { id: 'chat.previousUnread', execute: () => walkTo(step(-1, (row) => unreadIds.has(row.id))) },
-      { id: 'session.next', execute: () => walkTo(step(1)) },
-      { id: 'session.previous', execute: () => walkTo(step(-1)) },
-      ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) => ({
-        id: `chat.select${n}` as const, execute: () => walkTo((rows) => rows[n - 1]),
-      })),
-    ],
+    getCommands: (doc = document, event) => {
+      if (readSidebarNotificationsOpen()) return []
+      // ⌘↑/⌘↓ pressed in a pop-out walk on from the row that window holds: a pop-out never lights its row here.
+      const view = doc.defaultView
+      const popOut = view && view !== window ? [...auxWindows.windows.values()].find((aux) => aux.handle === view) : undefined
+      const focused = deepActiveElement(doc)
+      const path = isDom(focused, 'HTMLElement') ? focused : null
+      if (path?.closest('[role="dialog"], [role="menu"], [data-slot="popover-content"], [data-slot="popover-popup"], [data-slot="sheet-content"]')) return []
+      // #2548 on the task page the one list's rows are walked from its composer too, as its old task rows were.
+      const composerSelector = `[data-testid="${AUTOMATION_TEST_IDS.chatComposer}"]${inSidebar ? ', [data-testid="prompt-editor"]' : ''}`
+      const insideChatComposer = !!path?.closest(composerSelector)
+      // Explicit commands stay available when an unrelated text field owns the physical keystrokes.
+      if (event && !insideChatComposer && path?.closest('input, textarea, [contenteditable="true"], [role="textbox"]')) return []
+      const listbox = path?.closest('[role="listbox"]')
+      if (listbox && listbox !== listboxRef.current) return []
+      const walkTo = (pick: (rows: readonly WalkRow[], at: number) => WalkRow | undefined) => {
+        const rows = walkRows()
+        // A pop-out whose row is not in the list (a tab, an App, an agent of a group) walks from the lit row, as the main window.
+        const poppedRow = popOut ? poppedRowOf(popOut.content) : null
+        const popped = poppedRow === null ? -1 : rows.findIndex((row) => row.id === poppedRow)
+        const from = popped >= 0 ? popped : litAt(rows)
+        const target = pick(rows, from)
+        // A missing row still belongs to this shortcut. Never scroll, move the caret or raise a window.
+        if (!target) return
+        if (popOut) {
+          // Out of a pop-out the main window comes back to the front; a row drawn in another pop-out raises that one after it.
+          raiseWindow(window)
+          if (target.lit()) return
+        }
+        target.open()
+      }
+      return [
+        { id: 'chat.nextUnread', execute: () => walkTo(step(1, (row) => unreadIds.has(row.id))) },
+        { id: 'chat.previousUnread', execute: () => walkTo(step(-1, (row) => unreadIds.has(row.id))) },
+        { id: 'session.next', execute: () => walkTo(step(1)) },
+        { id: 'session.previous', execute: () => walkTo(step(-1)) },
+        ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) => ({
+          id: `chat.select${n}` as const, execute: () => walkTo((rows) => rows[n - 1]),
+        })),
+      ]
+    },
   }, 'global') // pop-outs too: the walk goes on from the window the key was pressed in
 
   // #2548 ⌃X⌃X on the task page archives the open task, then opens the row after the lit one as ⌘↓ does (the one before it
@@ -543,7 +569,7 @@ export function ChatListPanel({
     sessionPage.openChat(chatId, false)
   }
   const list = (
-    <div ref={listboxRef} role="listbox" aria-label={t('chatList.listLabel')} onPointerMove={pointer.onPointerMove} onPointerLeave={pointer.onPointerLeave} style={inSidebar ? SIDEBAR_LIST_STYLE : mobile ? MOBILE_LIST_SCROLL_STYLE : LIST_SCROLL_STYLE}>
+    <div ref={listboxRef} role="listbox" aria-label={t('chatList.listLabel')} onPointerMove={pointer.onPointerMove} onPointerLeave={pointer.onPointerLeave} data-phone-nav-clearance={mobile && !inSidebar ? '' : undefined} style={inSidebar ? SIDEBAR_LIST_STYLE : mobile ? MOBILE_LIST_SCROLL_STYLE : LIST_SCROLL_STYLE}>
       {/* #6158 列表行不再按 tab 卸载:聊天面在别的 tab 上由 MainLayout 隐藏而非卸载,行留着滚动位置才在。 */}
       {loadingChats && (
         <div style={LOADING_STATE_STYLE}>
@@ -557,7 +583,7 @@ export function ChatListPanel({
         <ContactsSectionState status="error" isEmpty align="center" onRetry={() => { void refreshChats() }} />
       )}
 
-      {!inSidebar && !lead && !loadingChats && !listReadFailed && !hasSearchQuery && pinnedChats.length === 0 && normalChats.length === 0 && (
+      {!inSidebar && !lead && !filtering && !runningOnly && !loadingChats && !listReadFailed && !hasSearchQuery && pinnedChats.length === 0 && normalChats.length === 0 && (
         <div
           style={EMPTY_STATE_WRAP_STYLE}
         >
@@ -568,7 +594,7 @@ export function ChatListPanel({
           />
         </div>
       )}
-      {!loadingChats && !listReadFailed && ((hasSearchQuery && pinnedChats.length === 0 && normalRows.length === 0) || (filtering && !hasSidebarLines && head.length === 0 && tail.length === 0)) && (
+      {!loadingChats && !listReadFailed && ((hasSearchQuery && pinnedChats.length === 0 && normalRows.length === 0) || (oneList && filtering && !hasSidebarLines && head.length === 0 && tail.length === 0) || (mobile && (filtering || runningOnly) && !visibleChats.length)) && (
         <div style={NO_RESULTS_STYLE}>
           {t('chatList.noResults')}
         </div>
@@ -613,16 +639,17 @@ export function ChatListPanel({
   )
   if (inSidebar) return <>{list}{dialogs}</>
 
+  const runningFilter = mobile ? <PhoneRunningFilter count={running?.count ?? 0} pressed={runningOnly} onToggle={() => setRunningOnly(value => !value)} /> : null
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
       <PaneHeader
-        title={mobile ? <span className="flex items-baseline gap-2"><span className="shrink-0">{tMain('shell.messagesMobile')}</span><NotConnected /></span> : tMain('shell.chats')}
-        leading={headerLeading}
+        title={mobile ? <PhoneInboxTitle runningFilter={compactInbox ? null : runningFilter} /> : tMain('shell.chats')}
         mobile={mobile}
         titleLevel={mobile ? 'page' : undefined}
-        style={NAV_HEADER_STYLE}
+        style={mobile ? undefined : NAV_HEADER_STYLE}
         actions={
           <>
+            {mobile && <PhoneSearchButton />}
             <NotificationSlot part="toggle" />
             {mobile && onOpenSessionCreate && <IconButton size="md" data-testid={AUTOMATION_TEST_IDS.mobileSessionCreateAction}
               aria-label={t('chatList.createAgent')} title={t('chatList.createAgent')} onClick={onOpenSessionCreate}><SquarePen /></IconButton>}
@@ -630,7 +657,10 @@ export function ChatListPanel({
             <DropdownMenu.Root
               open={showPlusMenu}
               modal={false}
-              onOpenChange={(open) => { if (open) plusPicked.current = false; setShowPlusMenu(open) }}
+              onOpenChange={(open, details) => {
+                if (open) { plusPicked.current = false; setPlusKeyboard(details.event instanceof KeyboardEvent) }
+                setShowPlusMenu(open)
+              }}
             >
               <DropdownMenu.Trigger
                 data-testid={CHAT_LIST_PLUS_BUTTON_SELECTOR}
@@ -644,10 +674,14 @@ export function ChatListPanel({
                 <Plus />
               </DropdownMenu.Trigger>
               <DropdownMenu.Content
+                className={mobile ? 'gg-phone-plus-menu' : undefined}
+                data-testid={mobile ? 'phone-plus-menu' : undefined}
+                data-keyboard-menu={mobile && plusKeyboard ? '' : undefined}
+                onKeyDownCapture={mobile ? () => setPlusKeyboard(true) : undefined}
                 aria-label={t('chatList.create')}
                 side="bottom"
                 align="end"
-                sideOffset={4}
+                sideOffset={mobile ? 12 : 4}
                 onClick={() => { plusPicked.current = true }}
                 finalFocus={() => !plusPicked.current}
               >
@@ -671,6 +705,7 @@ export function ChatListPanel({
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         <NotificationListSwap active={chatsShown && !hidden}>
+          {mobile && <FilterControls phone extra={compactInbox ? runningFilter : null} />}
           {!mobile && (
             <SearchField
               ref={searchInputRef}

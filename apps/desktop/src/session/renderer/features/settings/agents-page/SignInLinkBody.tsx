@@ -25,11 +25,11 @@ const KEYCHAIN_LOCKED = /keychain is locked/i;
 export type SignInLinkPhase = 'starting' | 'waiting' | 'verifying' | 'failed';
 
 export type SignInCodeEntry = {
-  /** CLI 正在要码(或宿主读不出、人自己点开了)。 */
+  /** CLI 正在要码(或人自己点开了)。 */
   open: boolean;
   /** 刚交的码没被接受、CLI 又要了一次。 */
   rejected: boolean;
-  /** 宿主说不清在不在要码(老版本的机器):收起时留一个「网页给了授权码?」的入口。 */
+  /** 收起时留一个「网页给了授权码?」的入口(回调登录,或人从浏览器回来了)。 */
   canReveal: boolean;
   /** CLI 要的是授权码还是 API key —— 只换说法,交上去的路是同一条。 */
   kind: 'code' | 'key';

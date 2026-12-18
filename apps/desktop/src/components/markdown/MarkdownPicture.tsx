@@ -58,7 +58,7 @@ function fileShown(reading: Reading<FileMetadata>, file: FileMetadata | null, pi
   // An original whose cloud copy expired still has its preview: that is what is drawn.
   if (view.status === 'expired') return view.objectUrl ? { status: 'ready', url: view.objectUrl } : { status: 'failed' }
   if (view.status === 'failed') return { status: 'failed', ...(view.why ? { why: view.why } : {}) }
-  return view.status === 'gone' || view.status === 'missing' || view.status === 'unsent' ? { status: 'failed' } : { status: 'waiting' }
+  return view.status === 'gone' || view.status === 'denied' || view.status === 'missing' || view.status === 'unsent' ? { status: 'failed' } : { status: 'waiting' }
 }
 
 export function FilePicture({ link, alt, message }: { link: GroupFileLink; alt: string; message?: MessageItem }) {

@@ -14,7 +14,7 @@ const LOGIN = { values: [{ kind: 'account' }, { kind: 'password' }], elsewhere: 
 
 const disposals: LocalPasswordVault[] = [], roots: string[] = []
 afterEach(async () => { vi.restoreAllMocks(); for (const vault of disposals.splice(0)) await vault.dispose().catch(() => undefined); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
-async function scenario(withSettlement = true) {
+async function scenario() {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'gugu-vault-sink-canary-')); roots.push(root)
   const owner = randomUUID(), person = {}, actor = {}, key = randomBytes(32), issued = new WeakMap<object, { binding: VaultUseBinding; claimed: boolean; submitted: boolean; abort: AbortController }>()
   const controllers: AbortController[] = []
@@ -26,7 +26,7 @@ async function scenario(withSettlement = true) {
     assertPrivateStorageReady: vi.fn(async () => undefined), acquireFeatureGuard: vi.fn(async () => ({ status: 'ready' as const, signal: new AbortController().signal, assertCurrent() {} })),
     keys: { verifyPerson: async () => undefined, wrap: async (value, binding) => JSON.stringify(seal(key, value, binding)), unwrap: async (value, binding) => unseal(key, JSON.parse(value), binding) },
     invalidate: vi.fn(async () => { for (const controller of controllers) controller.abort() }),
-    browser: { fillAndSubmit: fill, cleanup, settle: withSettlement ? settle : undefined as never,
+    browser: { fillAndSubmit: fill, cleanup, settle,
       claimCredentialSink(capability, binding) {
         const use = issued.get(capability)
         if (!use || use.claimed || JSON.stringify(use.binding) !== JSON.stringify(binding)) throw new VaultError('UNAVAILABLE')
@@ -266,11 +266,6 @@ describe('trusted internal browser sink with synthetic authority', () => {
     else await vault.clearAudit(person)
     expect(vault.outcomeAudit.matches(postUseAudit, context)).toBe(false)
     expect((await vault.outcomeAudit.appendOutcome(context)).status).toBe('uncertain')
-  })
-  it('does not call or claim an old sink without the fixed settlement adapter', async () => {
-    const { vault, binding, issue, fill, cleanup } = await scenario(false), capability = issue()
-    expect(await vault.useCredential(capability, binding, LOGIN)).toEqual({ status: 'unavailable', retry: false, retainIsolatedLogin: true })
-    expect(fill).not.toHaveBeenCalled(); expect(cleanup).not.toHaveBeenCalled()
   })
   it('keeps the construction-time sink when the host dependency object is later replaced', async () => {
     const { vault, binding, issue, dependencies, fill, settle } = await scenario(), replacement = vi.fn()

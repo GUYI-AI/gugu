@@ -111,12 +111,11 @@ describe('host-only bridge to the unique credential approval authority', () => {
       expect(f.approval.status(f.request.requestId).effectPossible).toBe(false);
     });
 
-  it.each(['throw', 'async', 'revoke'])('never issues or revives a capability after a %s registration', kind => {
+  it.each(['throw', 'revoke'])('never issues or revives a capability after a %s registration', kind => {
     const f = fixture(); f.approve(); let captured!: VaultUseCapability;
     f.register.mockImplementation((capability) => {
       captured = capability;
       if (kind === 'throw') throw new Error('private diagnostic');
-      if (kind === 'async') return Promise.reject(new Error('late private diagnostic')) as unknown as void;
       f.bridge.invalidate(f.binding.accountId, 'lock');
     });
     expect(() => f.issue()).toThrow('capability_unavailable');

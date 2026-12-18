@@ -7,12 +7,8 @@ import { getRendererSession } from '@/lib/sessionPublication'
 const STORE_KEY = 'gugu.deviceFreeCredits.v1'
 
 function readRecord(): DeviceClaimRecord {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}')
-    return parsed && typeof parsed === 'object' ? parsed as DeviceClaimRecord : {}
-  } catch {
-    return {}
-  }
+  const parsed: unknown = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}')
+  return parsed && typeof parsed === 'object' ? parsed as DeviceClaimRecord : {}
 }
 
 export const phoneClaimStore: DeviceClaimStore = {

@@ -71,16 +71,17 @@ export async function* readJsonlLines(input) {
 
 /**
  * A whole file, line by line, in positional 1 MiB blocks. A transcript can outgrow V8's maximum string length
- * (~512 MiB), so it is never decoded as one string. `read.bytes` counts the bytes consumed so far.
+ * (~512 MiB), so it is never decoded as one string. `read.bytes` counts the bytes consumed so far; `end`, if given, is
+ * how far it is read.
  */
-export async function* readAllLines(path, signal, read = { bytes: 0 }) {
+export async function* readAllLines(path, signal, read = { bytes: 0 }, end = Infinity) {
   const buffer = Buffer.alloc(1024 * 1024)
   const frames = new JsonlFramer()
   const handle = await open(path, 'r')
   try {
     let position = 0
     let bytesRead
-    while ((bytesRead = (await handle.read(buffer, 0, buffer.length, position)).bytesRead) > 0) {
+    while (position < end && (bytesRead = (await handle.read(buffer, 0, Math.min(buffer.length, end - position), position)).bytesRead) > 0) {
       signal?.throwIfAborted()
       position += bytesRead
       read.bytes = position

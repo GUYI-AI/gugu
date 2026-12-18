@@ -48,7 +48,7 @@ it('localizes the phone model list while preserving the native selection ID', as
         { id: 'new-model', name: 'New model', source: 'harness', description: 'Description from the host' },
       ],
     } satisfies NonNullable<typeof MODELS>;
-    mount(<ModelChoices models={models} state="ready" harnessName="Claude Code"
+    mount(<ModelChoices machine={null} models={models} state="ready" harnessName="Claude Code"
       selection={{ harness: 'claude', model: 'default', permissionMode: null, effort: null }}
       onPick={onPick} onLeave={() => {}} />);
     // owner 11-25: no 「默认」 placeholder — the default row is named after the model it runs (and keeps the native ID).
@@ -72,7 +72,7 @@ it('keeps the phone model list flat, right-aligns rates, and opens at the checke
     })),
   };
   mount(<div style={{ maxHeight: 250, overflow: 'auto' }} data-testid="model-list-scroll">
-    <ModelChoices models={models} state="ready" harnessName="Codex"
+    <ModelChoices machine={null} models={models} state="ready" harnessName="Codex"
       selection={{ harness: 'codex', model: selected, permissionMode: null, effort: null }} onPick={() => {}} onLeave={() => {}} />
   </div>);
   const checked = `[role="radio"][data-option-id="${selected}"]`;
@@ -96,7 +96,7 @@ it('uses the shared model order, one footer divider, and a single text inset', a
     ...MODELS!.models,
     { id: 'platform:sol', name: 'GPT-5.6 Sol', source: 'gugu' as const, credit_multiplier: 0.5 },
   ] }
-  mount(<ModelChoices models={models} state="ready" harnessName="Codex"
+  mount(<ModelChoices machine={null} models={models} state="ready" harnessName="Codex"
     selection={{ harness: 'codex', model: 'platform:sol', permissionMode: null, effort: null }}
     onPick={() => {}} onLeave={() => {}} />)
   await expect.element(page.getByRole('radio', { name: /GPT-5.6 Sol/ })).toHaveAttribute('aria-checked', 'true')
@@ -120,7 +120,7 @@ it('uses the shared model order, one footer divider, and a single text inset', a
 
 it('shows source tags at the end of phone model rows, but never on a Gugu model', async () => {
   const own = 'sol'
-  mount(<ModelChoices models={null} state="ready" harnessName="Codex"
+  mount(<ModelChoices machine={null} models={null} state="ready" harnessName="Codex"
     sessionOptions={{
       'platform:sol': { name: 'GPT-5.6 Sol', creditRate: '0.50x', tag: 'Do not display' },
       [own]: { name: 'GPT-5.6 Sol', tag: 'ChatGPT Plus' },
@@ -143,7 +143,7 @@ it('Q684: the phone relay tag uses its saved name too', async () => {
       models: [{ id: 'relay-model', label: 'Relay Model' }],
     }],
   };
-  mount(<ModelChoices models={models} state="ready" harnessName="Codex"
+  mount(<ModelChoices machine={null} models={models} state="ready" harnessName="Codex"
     selection={{ harness: 'codex', model: null, permissionMode: null, effort: null }} onPick={() => {}} onLeave={() => {}} />);
   await expect.element(page.getByRole('radio', { name: /Relay Model/ })).toBeVisible();
   expect(q('[data-option-id$=":relay-model"] [data-slot="composer-model-tag"]')?.textContent).toBe('Team Relay');
@@ -156,7 +156,7 @@ it('Q684: large phone text preserves both labels, then clips the source before t
     window.__guguFontScale = 1.25;
     installTextScale();
     await page.viewport(375, 690);
-    mount(<ModelChoices models={null} state="ready" harnessName="Codex" sessionOptions={{
+    mount(<ModelChoices machine={null} models={null} state="ready" harnessName="Codex" sessionOptions={{
       account: { name: 'GPT-5.6 Sol', tag: 'ChatGPT Plus', description: 'For complex work' },
       relay: { name: 'Relay Model', tag: 'Team Relay' },
       long: { name: 'Relay Model', tag: 'Team Relay for the production worker fleet' },

@@ -24,7 +24,7 @@ function readFrequency(): Record<string, number> {
  * 桌面回应浮层与手机长按面板共用:一行常用 + 目录里的精选回应,在原面板内切换。
  * `popover`:画成浮层,放在一个带 `Popover.Trigger`(工具条的 🙂)的 `Popover.Root` 里 —— 开关归那颗 Trigger。
  */
-export function EmojiQuickPicker({ popover = false, onPick, onClose, onExpand, children, disabled = false, menu = false }: {
+export function EmojiQuickPicker({ popover = false, onPick, onClose, onExpand, children, disabled = false, menu = false, nativeQuickEmoji = false }: {
   popover?: boolean
   onPick: (emoji: string) => void
   onClose: () => void
@@ -32,6 +32,7 @@ export function EmojiQuickPicker({ popover = false, onPick, onClose, onExpand, c
   children?: ReactNode
   disabled?: boolean
   menu?: boolean
+  nativeQuickEmoji?: boolean
 }) {
   const { t, i18n } = useTranslation('messaging')
   const [expanded, setExpanded] = useState(false)
@@ -70,7 +71,9 @@ export function EmojiQuickPicker({ popover = false, onPick, onClose, onExpand, c
   ) : (
     <>
       <div role={menu ? 'group' : 'toolbar'} aria-label={t('emoji.quickReactions')} onKeyDown={handleToolbarKeyDown} className="grid grid-cols-7 justify-items-center pb-2">
-        {emojis.map((emoji) => <QuickReactionButton key={emoji} menu={menu} title={reactionLabel(emoji, i18n.language) ?? emoji} label={t('emoji.reactWith', { emoji: `${emoji} ${reactionLabel(emoji, i18n.language) ?? ''}`.trim() })} onClick={() => pick(emoji)}><FluentEmoji unicode={emoji} /></QuickReactionButton>)}
+        {emojis.map((emoji) => <QuickReactionButton key={emoji} menu={menu} title={reactionLabel(emoji, i18n.language) ?? emoji} label={t('emoji.reactWith', { emoji: `${emoji} ${reactionLabel(emoji, i18n.language) ?? ''}`.trim() })} onClick={() => pick(emoji)}>{nativeQuickEmoji
+          ? <span aria-hidden="true" className="gg-phone-menu-native-emoji">{emoji}</span>
+          : <FluentEmoji unicode={emoji} />}</QuickReactionButton>)}
         <QuickReactionButton menu={menu} label={t('emoji.moreReactions')} onClick={() => { setExpanded(true); onExpand?.() }}><Plus size={20} /></QuickReactionButton>
       </div>
       {children}

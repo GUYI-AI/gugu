@@ -1,3 +1,4 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -8,6 +9,7 @@ import {
   type AppConsentRequester,
 } from '../../session/shared/extensions/host-actions'
 import { useChatStore } from '../../store/chatContext'
+import { useMobileShell } from '../../hooks/useMobileShell'
 import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
@@ -20,8 +22,21 @@ import { Check } from '../../lib/icons'
 import { DispatchSheet } from '../chat/DispatchSheet'
 import { AppDevicePickerLayer } from '../../session/renderer/features/apps/app-device-picker'
 import { SelectionLineLayer } from '../../session/renderer/features/sessions/annotations/selection-line'
+import '../settings/settings-content.css'
 
 type Ask = Extract<AppConsentEventDetail, { type: 'ask' }>
+
+/** On a phone, the origin and tool disclosure are presented separately from the requested permissions. */
+function installConsentCopy(copy: string, mobile: boolean) {
+  if (!mobile) return { description: copy, marketSource: null, hasToolsNote: false }
+  const market = translateSessionMessage('apps.consentFromMarket')
+  const prefix = `${market}\n\n`
+  const marketSource = copy.startsWith(prefix) ? market : null
+  const permissions = marketSource ? copy.slice(prefix.length) : copy
+  const tools = `\n${translateSessionMessage('apps.consentToolsListed')}`
+  const hasToolsNote = permissions.endsWith(tools)
+  return { marketSource, hasToolsNote, description: hasToolsNote ? `${permissions.slice(0, -tools.length)}\n${tools}` : permissions }
+}
 
 /** Another of the person's computers as the machine picker draws it; one this window does not follow yet, by its name alone. */
 function hostChoice(id: string, label: string): MachineChoice {
@@ -34,6 +49,12 @@ function targetChoice(machine: string | undefined, thisComputer: string): Machin
   if (!machine) return localMachineChoice('', thisComputer)
   const host = [...remoteHostsStore.hosts.values()].find(({ device }) => device.label === machine)
   return host ? hostChoice(host.device.id, machine) : { id: '', label: machine, isLocal: false, isOnline: true }
+}
+
+function MobileConsentHeading({ mobile, ask, titleId, onClose }: { mobile: boolean; ask: Ask; titleId: string; onClose: () => void }) {
+  if (!mobile) return null
+  return <PhoneBottomSheetHeader title={ask.title} titleId={titleId} onClose={onClose}
+    leading={ask.requester ? <RequesterFace requester={ask.requester} /> : undefined} />
 }
 
 /** D-31 The agent that asked, as the chat list draws it: its face beside 「〈agent〉要装 X」. */
@@ -66,6 +87,7 @@ export function AppConsentSheet() {
 }
 
 function InstallConsentSheet() {
+  const mobile = useMobileShell()
   const { t } = useTranslation('messaging')
   /** Every ask not yet answered, oldest first: a second one waits its turn, ❌ drawn over the first and leaving it unanswered. */
   const [asks, setAsks] = useState<Ask[]>([])
@@ -92,6 +114,7 @@ function InstallConsentSheet() {
   }, [])
 
   if (!ask) return null
+  const copy = installConsentCopy(ask.description, mobile)
   const answer = (outcome: AppConsentAnswerDetail['outcome']) => {
     setAsks((now) => now.filter((one) => one.requestId !== ask.requestId))
     const detail: AppConsentAnswerDetail = {
@@ -127,16 +150,18 @@ function InstallConsentSheet() {
   }
   return (
     // The visible title names the sheet (`titleId`): without it the sheet adds a hidden copy, and the title is read twice.
-    <Sheet onClose={() => answer('dismissed')} desktopWidth="440px" testId="app-consent-sheet" titleId={titleId} zIndex="var(--z-settings-modal)">
-      <div className="flex min-h-0 flex-1 flex-col gap-3 !p-5">
-        <div className="flex items-center gap-2">
+    <Sheet onClose={() => answer('dismissed')} desktopWidth="440px" mobileFitContent={mobile} focusFrame={mobile} testId="app-consent-sheet" titleId={titleId} zIndex="var(--z-settings-modal)">
+      <MobileConsentHeading mobile={mobile} ask={ask} titleId={titleId} onClose={() => answer('dismissed')} />
+      <div className={mobile ? "gg-phone-install-consent flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-1 flex-col gap-3 !p-5"}>
+        {!mobile && <div className="flex items-center gap-2">
           {ask.requester ? <RequesterFace requester={ask.requester} /> : null}
           <div id={titleId} className="min-w-0 text-[length:var(--font-title)] font-semibold text-[var(--fg)]">
             {ask.title}
           </div>
-        </div>
-        <div className="min-h-0 flex-1 overflow-auto text-[length:var(--font-body)] text-[var(--text-secondary)]">
-          <ConsentBody description={ask.description} details={ask.details} />
+        </div>}
+        <div className={`gg-phone-install-copy min-h-0 flex-1 overflow-auto text-[length:var(--font-body)] text-[var(--text-secondary)]${mobile ? " [&>div:first-of-type>ul]:pl-0!" : ""}`} data-tools-note={copy.hasToolsNote || undefined}>
+          {copy.marketSource && <p className="gg-phone-install-origin">{copy.marketSource}</p>}
+          <ConsentBody description={copy.description} details={ask.details} />
           {ask.alsoOn?.length ? (
             // owner 10-27「不关心给哪些 agent，关心给哪些设备」: one list of computers, each row the machine picker's own
             // (`MachineRow`); the only difference here is the tick. The one asked for is installed on; each other one ticked is
@@ -150,11 +175,11 @@ function InstallConsentSheet() {
           ) : null}
           {ask.given ? <div data-testid="app-consent-grant" className={`!mt-2 ${ask.alsoOn?.length ? 'px-2' : ''} text-[length:var(--font-caption)] leading-normal text-[var(--text-secondary)]`}>{ask.given.first ? t('chatArea.appEnable.devicesHint') : t('chatArea.appEnable.addsChat', { name: ask.given.chat.name })}</div> : null}
         </div>
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" data-testid="app-consent-cancel" onClick={() => answer('declined')}>
+        <div className={mobile ? "flex flex-col gap-2" : "flex justify-end gap-2"}>
+          <Button variant="ghost" className={mobile ? "w-full justify-start" : undefined} data-testid="app-consent-cancel" onClick={() => answer('declined')}>
             {ask.cancelLabel ?? (ask.requester ? t('chatArea.appEnable.decline') : t('common.cancel'))}
           </Button>
-          <Button data-testid="app-consent-confirm" onClick={() => answer('confirmed')}>
+          <Button variant={mobile ? 'primary' : undefined} className={mobile ? "w-full justify-start rounded-full" : undefined} data-testid="app-consent-confirm" onClick={() => answer('confirmed')}>
             {ask.confirmLabel}
           </Button>
         </div>

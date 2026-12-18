@@ -5,6 +5,7 @@ import { page } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { i18n } from '@/i18n'
 import '@/i18n/registerMainCatalog'
+import { AuthContext } from '@/store/auth'
 import '@/styles/tokens.css'
 
 const hostState = vi.hoisted(() => ({ kind: 'capacitor' as 'capacitor' | 'electron' }))
@@ -65,7 +66,113 @@ it('retains the desktop login layout at the same wide size', async () => {
   root.render(<LoginPage />)
   await until('the desktop login form is ready', () => !!host.querySelector('input[type="email"]'))
   expect(host.querySelector('.gugu-auth-brand')!.getBoundingClientRect().width).toBeGreaterThan(500)
+  expect(host.querySelector<HTMLImageElement>('img.gugu-auth-logo')!.getAttribute('src')).toContain('gugu-icon-512.png')
+  expect(host.querySelector('img.gugu-auth-phone-illustration')).toBeNull()
   expect(host.querySelector('input')!.getBoundingClientRect().height).toBe(40)
+})
+
+
+it('shows an expired personal login at the F69 viewport and keeps the team login switch', async () => {
+  hostState.kind = 'capacitor'
+  document.documentElement.setAttribute('data-theme', 'light')
+  await page.viewport(348, 694)
+  await i18n.changeLanguage('zh-CN')
+  root.render(<AuthContext.Provider value={{ user: null, loading: false, status: 'expired', updateUser: vi.fn(), logout: vi.fn() }}>
+    <LoginPage />
+  </AuthContext.Provider>)
+  const rootPage = page.getByTestId('login-page')
+  await expect.element(rootPage).toBeVisible()
+  await expect.element(page.getByRole('alert')).toHaveTextContent(i18n.t('auth.sessionExpired', { ns: 'main' }))
+  expect(rootPage.element().querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe('')
+  expect(rootPage.element().querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
+  const form = host.querySelector<HTMLElement>('.gugu-auth-login')!
+  const illustration = form.querySelector('img.gugu-auth-phone-illustration')!
+  const title = form.querySelector('h1')!
+  const subtitle = form.querySelector('.gugu-auth-heading p')!
+  const label = form.querySelector('label')!
+  const submit = form.querySelector('button[type="submit"]')!
+  const accountLink = form.querySelector('.gugu-auth-account-link')!
+  const typography = (el: Element) => {
+    const { fontSize, lineHeight } = getComputedStyle(el)
+    return [fontSize, lineHeight]
+  }
+  expect([illustration.getBoundingClientRect().width, illustration.getBoundingClientRect().height]).toEqual([48, 48])
+  expect(getComputedStyle(illustration).objectFit).toBe('contain')
+  for (const link of form.querySelectorAll('.gugu-auth-legal a')) {
+    expect(getComputedStyle(link).textUnderlineOffset).toBe('4px')
+  }
+  expect(form.getBoundingClientRect().left).toBe(24)
+  expect(form.getBoundingClientRect().top).toBe(32)
+  expect(typography(title)).toEqual(['15px', '20px'])
+  expect(getComputedStyle(title).letterSpacing).toBe('-0.375px')
+  expect(typography(subtitle)).toEqual(['12px', '16px'])
+  expect(typography(label)).toEqual(['15px', '20px'])
+  expect(getComputedStyle(label).fontWeight).toBe('500')
+  expect(getComputedStyle(form.querySelector('input[type="email"]')!).fontSize).toBe('16px')
+  expect(getComputedStyle(submit).opacity).toBe('0.42')
+  expect(getComputedStyle(form.querySelector('.gugu-auth-legal')!).lineHeight).toBe('16px')
+  expect(typography(submit)).toEqual(['12px', '16px'])
+  const ink = getComputedStyle(title).color
+  for (const link of form.querySelectorAll('.gugu-auth-legal a')) {
+    const { color, fontWeight, textDecorationLine } = getComputedStyle(link)
+    expect([color, fontWeight, textDecorationLine]).toEqual([ink, '500', 'underline'])
+  }
+  const linkRect = accountLink.getBoundingClientRect()
+  const range = document.createRange()
+  range.selectNodeContents(accountLink)
+  const textRect = range.getBoundingClientRect()
+  expect(linkRect.top).toBeGreaterThan(600)
+  expect(window.innerWidth - textRect.right).toBeCloseTo(16, 0)
+  expect(getComputedStyle(accountLink).lineHeight).toBe('16px')
+  expect(getComputedStyle(accountLink).color).toBe(ink)
+  expect(getComputedStyle(accountLink).fontWeight).toBe('500')
+  if (import.meta.env.VITE_PHONE_2694_D_CAPTURE) {
+    await document.fonts.ready
+    await page.screenshot({ path: '__screenshots__/phone-2694-D/F69.png', animations: 'disabled' })
+  }
+  await page.getByRole('button', { name: i18n.t('loginEntry', { ns: 'team' }) }).click()
+  await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
+  const team = host.querySelector<HTMLElement>('[data-phone-team-sign-in]')!
+  expect(team).not.toBeNull()
+  const teamIllustration = team.querySelector('img.gugu-auth-phone-illustration')!
+  expect(teamIllustration.getAttribute('src')).toBe(illustration.getAttribute('src'))
+  const teamTitle = team.querySelector('h1')!
+  const teamHint = team.querySelector('.gugu-auth-heading p')!
+  const teamEmail = team.querySelector('label')!
+  const teamSubmit = team.querySelector<HTMLButtonElement>('button[type="submit"]')!
+  const create = team.querySelector('.gg-team-auth-mode > button')!
+  const personal = page.getByRole('button', { name: i18n.t('personalLogin', { ns: 'team' }) })
+  const teamBox = team.getBoundingClientRect()
+  expect(teamIllustration.getBoundingClientRect().left).toBe(teamBox.left)
+  expect(teamTitle.getBoundingClientRect().top - teamBox.top).toBeCloseTo(60, 0)
+  expect(teamHint.getBoundingClientRect().top - teamBox.top).toBeCloseTo(96, 0)
+  expect(teamEmail.getBoundingClientRect().top - teamBox.top).toBeCloseTo(128, 0)
+  expect(teamSubmit.getBoundingClientRect().top - teamBox.top).toBeCloseTo(216, 0)
+  expect(teamSubmit.getBoundingClientRect().height).toBe(44)
+  expect(teamSubmit.disabled).toBe(true)
+  expect(typography(teamSubmit)).toEqual(['12px', '16px'])
+  expect(getComputedStyle(teamSubmit).justifyContent).toBe('flex-start')
+  expect(getComputedStyle(teamSubmit).opacity).toBe('0.42')
+  expect(getComputedStyle(create).textDecorationLine).toBe('underline')
+  const textBox = (el: Element) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() }
+  const noTeamText = textBox(team.querySelector('.gg-team-auth-mode > span')!)
+  const createText = textBox(create)
+  const personalText = textBox(personal.element())
+  expect([noTeamText.x, createText.x, personalText.x]).toEqual([24, 24, 284])
+  expect(createText.top - noTeamText.top).toBe(48)
+  // Chromium's Range box differs slightly from the Android glyph ink measured on the draft.
+  expect(Math.abs(createText.top - 353)).toBeLessThanOrEqual(2)
+  expect(Math.abs(personalText.top - 647)).toBeLessThanOrEqual(2)
+  expect(create.getBoundingClientRect().left).toBe(teamBox.left)
+  expect(personal.element().getBoundingClientRect().right).toBe(332)
+  expect(personal.element().getBoundingClientRect().top).toBeGreaterThan(create.getBoundingClientRect().top)
+  if (import.meta.env.VITE_PHONE_2694_D_CAPTURE) {
+    await document.fonts.ready
+    await page.screenshot({ path: '__screenshots__/phone-2694-D/F69-team.png', animations: 'disabled' })
+  }
+  await personal.click()
+  await expect.element(page.getByRole('alert')).toHaveTextContent(i18n.t('auth.sessionExpired', { ns: 'main' }))
 })
 
 // @@@phone-keyboard-inset - The login page is outside the product's shell: it ends above the keyboard itself and scrolls,

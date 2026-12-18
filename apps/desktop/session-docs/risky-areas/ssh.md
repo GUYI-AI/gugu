@@ -2,11 +2,10 @@
 
 ## Main Files
 
-- `apps/desktop/electron/session/main/core/ssh/` — `ssh-connection-manager.ts`, `ssh-credential-service.ts`, `ssh-client-proxy.ts`, `sshConfigParser.ts`, `build-connect-config.ts`, `controller.ts`
-- `apps/desktop/electron/session/main/core/fs/impl/ssh-fs.ts`
-- `apps/desktop/electron/session/main/core/pty/ssh2-pty.ts`
-- `apps/desktop/electron/session/main/core/terminals/impl/ssh-terminal-provider.ts`
-- `apps/desktop/electron/foundation/shell-escape.ts`
+- [Server SSH link](../../electron/server/ssh-link.ts) relays device RPC frames over the connection.
+- [Machine resolver](../../electron/server/ssh-machines.ts) and [prompt handling](../../electron/server/ssh-prompts.ts) supply the desktop side of a direct terminal connection.
+- [Direct terminal controller](../../electron/session/main/core/pty/direct-terminal/controller.ts) uses the host bridge. Its [connection types](../../electron/session/main/core/pty/direct-terminal/ssh-connect.ts) are shared with the host.
+- See [installation](../../electron/server/ssh-install/logic.ts) for setup and [shell escaping](../../electron/foundation/shell-escape.ts) for command construction.
 
 ## Rules
 

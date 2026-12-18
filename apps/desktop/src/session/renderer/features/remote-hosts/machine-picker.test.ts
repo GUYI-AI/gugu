@@ -373,9 +373,10 @@ describe('每个按机器的页面都挂在模块层、没有第二个选择器(
   const renderer = resolve(here, '../..');
   const read = (path: string) => readFileSync(resolve(renderer, path), 'utf8');
 
-  it('keeps the automation machine picker inside the creation sheet', () => {
+  it('shows one machine on the automations page, picked with the shared scope picker, and keeps the creation sheet picker', () => {
     const source = read('features/automations/components/AutomationsView.tsx');
-    expect(source).not.toMatch(/DeviceScope(Picker|Provider)/);
+    expect(source).toContain('<DeviceScopePicker store={automationsDeviceStore} />');
+    expect(source).not.toContain('machines.map(');
     expect(source).toMatch(/<CreateAutomationView[\s\S]*devicePicker=\{[\s\S]*<MachinePicker/);
   });
 

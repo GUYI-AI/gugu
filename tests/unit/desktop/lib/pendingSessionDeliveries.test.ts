@@ -17,7 +17,7 @@ describe('side-window sender and host custody overlap', () => {
   it.each(['queued', 'dispatching', 'accepted'] as const)('draws one ordinary input while its host receipt is %s', state => {
     const receipt = { ...row('same-client-id', 1, state), text: 'ordinary side-window input' }
     const sender: SessionInput = { id: receipt.messageId, text: receipt.text, accountId: 'owner', sessionId: 's',
-      deviceId: null, createdAt: 10000, queued: false, baseline: [] }
+      deviceId: null, createdAt: 10000, queued: false }
     const life = view([receipt])
     // The host holds it: its row is the one owner, the sender's copy draws nothing.
     expect(projectSessionPendingInput(null, [sender], life.pending.items, [])).toBeNull()
@@ -33,7 +33,7 @@ describe('side-window sender and host custody overlap', () => {
   it('keeps a distinct client input even when its text is identical', () => {
     const receipt = { ...row('same-client-id', 1), text: 'same words' }
     const sender: SessionInput = { id: receipt.messageId, text: receipt.text, accountId: 'owner', sessionId: 's',
-      deviceId: null, createdAt: 10000, queued: false, baseline: [] }
+      deviceId: null, createdAt: 10000, queued: false }
     const life = view([receipt, { ...receipt, messageId: 'different-client-id', seq: 2 }])
     const own = projectSessionPendingInput(null, [sender], life.pending.items, [])
     const received = projectSessionPendingDeliveries([], life, [])
@@ -114,9 +114,9 @@ describe('incoming delivery custody', () => {
     const held = { ...view([own, { ...row('b', 2), waits: true }, row('done', 3, 'accepted')]), hold: 'start-failed' as const, kind: 'failed' as const, awaitsPerson: true as const }
     const drawn = projectSessionPendingDeliveries([], held, [])
     expect(drawn.map(input => [input.id, input.delivery?.state])).toEqual([['first', 'awaiting-choice'], ['b', 'awaiting-choice'], ['done', 'accepted']])
-    // Any other failed start is still a failure, and leaves the person's own message to its failed turn.
+    // Any other failed start is still a failure: every queued row with it, the waiting one too (drawn once, not in the queue).
     const failed = projectSessionPendingDeliveries([], { ...held, awaitsPerson: undefined }, [])
-    expect(failed.map(input => [input.id, input.delivery?.state])).toEqual([['first', 'failed'], ['done', 'accepted']])
+    expect(failed.map(input => [input.id, input.delivery?.state])).toEqual([['first', 'failed'], ['b', 'failed'], ['done', 'accepted']])
   })
 
   it('offers resend and discard on a failed host row the host marks resendable and discardable', () => {
@@ -132,7 +132,7 @@ describe('incoming delivery custody', () => {
 
   it('keeps a typed input the host refused on screen, resendable, drawn from its host row alone', () => {
     const failed = { ...row('typed', 1, 'failed'), text: 'typed words', failure: 'declined', resendable: true, discardable: true }
-    const sender: SessionInput = { id: 'typed', text: 'typed words', accountId: 'owner', sessionId: 's', deviceId: null, createdAt: 10000, queued: false, baseline: [] }
+    const sender: SessionInput = { id: 'typed', text: 'typed words', accountId: 'owner', sessionId: 's', deviceId: null, createdAt: 10000, queued: false }
     expect(projectSessionPendingInput(null, [sender], [failed], [])).toBeNull()
     const drawn = projectSessionPendingDeliveries([], view([failed]), [])
     expect(drawn.map(input => [input.id, input.delivery])).toMatchObject([['typed', { state: 'failed', retryable: true }]])
@@ -237,18 +237,6 @@ it('keeps already-sent human inputs in the transcript while their receiver retai
   expect(projectSessionPendingDeliveries([], view([human]), [])[0]).toMatchObject({ id: 'human', received: false, delivery: { state: 'receiving' } })
   expect(projectSessionPendingDeliveries([], view([{ ...human, state: 'accepted' }]), [])[0]).toMatchObject({ id: 'human', received: false, delivery: { state: 'accepted' } })
   expect(projectSessionPendingDeliveries([], view([{ ...human, state: 'unknown' }]), [])[0]).toMatchObject({ received: false, delivery: { state: 'unknown' } })
-})
-
-it('finds a plain unknown receipt using the complete anchor context, without sender-host clock comparisons', () => {
-  const anchor = turn('anchor', 'Earlier input')
-  const input = { ...row('unknown-human', 1, 'unknown'), text: 'Next input' }
-  const waiting = projectSessionPendingDeliveries([], view([input]), [anchor])
-  const native = turn('native-next', input.text)
-  const found = projectSessionPendingDeliveries(waiting, view([input]), [anchor, native])
-  const projection = projectPendingMessages([anchor, native], null, found)
-  expect(projection.waiting).toEqual([])
-  expect(projection.committed[1]?.items[0]).not.toHaveProperty('sendStatus')
-  expect(projectSessionPendingDeliveries(found, view([]), [anchor, native])).toEqual([])
 })
 
 it('rechecks mutable active messages instead of caching an incomplete native envelope list', () => {

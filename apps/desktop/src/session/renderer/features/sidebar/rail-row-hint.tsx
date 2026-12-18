@@ -44,7 +44,7 @@ export function RailRowHint({ list, enabled }: { list: RefObject<HTMLElement | n
     };
     const out = (event: PointerEvent) => {
       const row = rowOf(event.target);
-      if (row && row !== rowOf(event.relatedTarget)) railCard.leave(keyOf(row), event.relatedTarget);
+      if (row && row !== rowOf(event.relatedTarget)) railCard.leave(keyOf(row), event.pointerType, event.relatedTarget);
     };
     const down = (event: PointerEvent) => {
       const row = rowOf(event.target);

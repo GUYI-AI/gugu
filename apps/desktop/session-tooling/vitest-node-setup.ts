@@ -4,14 +4,12 @@
 //   set-session-id.ts → db/client.ts 顶层 `new Database(resolveDatabasePath())`
 //   → db/path.ts 的 `app.getPath('userData')`,而这里没有 electron 运行时,`app` 是 undefined。
 //
-// 为什么用 GUGU_SESSION_DB_FILE 而不是 mock electron:
-//   resolveDatabasePath 自己**第一步**就查这个环境变量,命中即 return、根本不碰 `app`。
-//   它是产品自带的隔离库开关(AGENTS.md 里就是这么教人跑隔离库的),不是为测试新开的后门。
-//   mock electron 要拦一整个模块,影响面比这大得多。
+// 怎么解:这里把 db/path.ts 的 resolveDatabasePath 换成「读 GUGU_SESSION_DB_FILE」—— 这个变量在应用里不起作用
+//   (只剩测试和 drizzle-kit 命令行读它),应用里没有这条路(产品的库永远在会话目录、持目录锁打开,session-data-dir.ts)。只替这一个函数,不拦整个 electron。
 //
 // ❌ 不用固定路径:vitest 并行跑多个 worker,共用一个 sqlite 文件会让它们互相踩。
 //    每个测试文件起一次 setup,各拿各的路径。
-// ❌ 不覆盖已经自己设了该变量的测试(如 ssh-connection-manager.test.ts)——这里只兜底。
+// ❌ 不覆盖已经自己设了该变量的测试——这里只兜底。
 //
 // 文件本身是懒创建的:只有真的 `new Database(path)` 才会落盘,大多数测试根本不碰。
 import { mkdirSync } from 'node:fs';
@@ -80,6 +78,18 @@ setHostIpc({
   createMessageChannel: () => {
     throw new Error('[vitest-node-setup] node 测试没有 wire 端口:要测端口请在用例里 setHostIpc');
   },
+});
+
+vi.mock('../electron/session/main/db/path', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../electron/session/main/db/path')>();
+  const { resolve } = await import('node:path');
+  return {
+    ...original,
+    resolveDatabasePath: (options?: { userDataPath?: string }) => {
+      const file = process.env.GUGU_SESSION_DB_FILE?.trim();
+      return file && !options?.userDataPath ? resolve(file) : original.resolveDatabasePath(options);
+    },
+  };
 });
 
 if (!process.env.GUGU_SESSION_DB_FILE?.trim()) {

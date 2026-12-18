@@ -1,8 +1,8 @@
 # 客户端状态模型
 
-> 代码里用 `@@@client-state-model` 指到这份文档。清点表里的「PR n」是客户端状态迁移这一组 PR 的序号：PR 1 是 #2685，PR 2 是引入本文档的那个 PR。
+代码里的 `@@@client-state-model` 指向本页。下文描述目标设计。第 3 节的清点表记录迁移开始时的情况。表中 PR 1 是 #2685，PR 2 引入本文档，后续序号是当时的计划顺序，不能用来判断当前进度。
 
-先按「真值归谁」把状态分成四类，每类、每种形状只用一种机制。服务端的键值状态统一叫 **replica**（现名 readModel）。组件读任何状态都只用一个订阅原语 `useSelect`，见第 6 节。
+先问「真值归谁」，把状态分成四类。每类的每种数据形状只用一种机制。服务端的键值状态统一叫 **replica**。目标是让组件通过一个订阅原语 `useSelect` 读取状态，见第 6 节。
 
 ## 1. 四类和判定
 
@@ -12,8 +12,12 @@
 |---|---|---|
 | 账号、服务端、别的机器 | ① 服务端状态 | **键值** → `replica`。**有序区间 / 流** → 各自的流引擎：消息 = IM 消息存储；会话流、终端输出 = 会话宿主流；消息预览 = 云端预览广播流。**协同文档** → CRDT（hocuspocus）。 |
 | 这台设备的主进程，没有推送竞争 | ② 本机偏好 | `appSettings` 键；渲染层通过 replica 的 device 作用域只读 |
-| 这个界面 | ③ 视图状态 | 视图状态：草稿、滚动、tab、展开状态。编辑器文档是草稿的「活」形态，存储里的那份是它的落盘。现在落盘有 `rpc.viewState.save` 和 localStorage 草稿；连续性报告 R2 提的「按（会话, 面板）做键的视图状态表」还没建，等它建好以后，这一类只用那张表 |
+| 这个界面 | ③ 视图状态 | 视图状态表按账号、会话和面板保存草稿、滚动位置、标签和展开状态。目标是同一项视图状态只用这一张表。编辑器中的文档是草稿的实时内容。 |
 | 这次交互 | ④ 瞬时状态 | 只一个组件用：`useState`。跨组件用（弹窗栈、提示、上传进度、导航、命令注册、各个 Bridge）：模块级 `createSelectStore` |
+
+**当前实现与目标的差异**
+
+[视图状态表](../../apps/desktop/src/lib/session/viewStateTable.ts)已存在。[隐藏会话](../../apps/desktop/src/store/useLocalConversationHiding.ts)通过这张表读写标记。桌面由主进程数据库提供持久化，网页和手机使用本地存储，标记为 `persist: false` 的面板只保留内存状态。表已存在不代表全部视图都已迁移。
 
 **补充规则：**
 - **环境事实**（登录态、可达性、系统权限、前后台）属于 ①，形状是键值，推送档位是「信号」。登录态是生命周期的根，归会话发布（`observeRendererSession`）。
@@ -62,7 +66,7 @@
   - `maxEntries`：这个模型在快照里最多保留几个键，超出时淘汰最旧的。
   - 写快照时任一项超限就不写这一条，控制台打 error（带模型名和大小），诊断计数加一。内存里的读数不受影响，下次启动这一条按「未知」重读。❌ 静默吞掉。
   - 上限写在模型定义里，审代码时直接看得到，测试也能直接验证。
-- **快照块**（localStorage，一个账号一块 JSON，每次整块读写）的总量 = 各模型 `maxBytes × maxEntries` 之和，必须小于 64 KB 的预算。由一条测试把这个和算出来、守住。
+- **快照块**（localStorage，一个账号一块 JSON，每次整块读写）的总量 = 各模型 `maxBytes × maxEntries` 之和，必须小于 64 KB 的预算。
 - **名册、话题、会话行、身份、消息、成员和公告列表**：大小跟着数据走，给不出有意义的上限。它们不进快照，要么按条存进 IndexedDB（IM 库那一层，豁免 I5），要么不持久化。
 - **现有的定法：**
   - `devices`、`sshMachineAddresses`：persist，每条 8 KB，`maxEntries: 1`。设备页是这次闪换最早的例子之一，不能退回去。超限就退回「未知」并报出来。
@@ -73,10 +77,13 @@
   - `installedFonts`：不进快照。列表随这台机器的字体长（Mac 上几百个），第一帧也用不着：字体选择器不靠列表就能写出选中的那个字体名，列表只给展开的下拉用，而每次打开都会重读。
   - `usageDays`、`creditDays`：不进快照。读数固定取最近 371 天（`HEATMAP_DAYS`），行数有上限，但一个活跃账号一年的行有几十 KB（`usageDays` 一天一个引擎一行，每行带 24 小时分布），单条就超过整块 64 KB 的预算；键里又带着当天日期，隔天就换键。首开画占位：热力图的占位是它自己的格子（53 周，版面与数据无关），不跳。
 
-**写入只有两种，都是叠层（I4），区别只在失败时怎么办：**
-- **可撤销**：设置、名字、开关。失败就撤层。
-- **发件箱**：消息、读位、会话输入、附件。失败了留着重试。比如读位：在 mark_read 成功之前，「推到 50、未读清零」这一层一直盖在会话行的底值上，底值重读回来带着 unread_count=3，红点也不会复活（#1886 的形态）。
-- 发件箱只有一个机制，带三条约束：
+**写入分两类，都使用叠层（I4）。失败时的处理由写入类型决定。**
+
+- **可撤销写入**包括设置、名字和开关。失败时撤掉这一层。
+- **发件箱写入**包括消息、读位、会话输入和附件。失败时保留并重试。例如，在 `mark_read` 成功之前，「推到 50、未读清零」这一层一直盖在会话行的底值上。即使重读得到 `unread_count=3`，红点也不会复活。
+
+**发件箱只有一个机制。** 所有需要保留并重试的写入共用它，遵守以下三条约束。
+
   - 幂等键：超时重试不会重复发送。
   - 每类各有合并策略：消息保序，读位只留最大值。
   - 绑定账号：上一个号的写入不会用下一个号的身份发出去。
@@ -90,14 +97,14 @@
 5. 所以条目最终收敛到不早于最后一条修订的值，不会停在更旧的值上。
 6. 信号档没有这个保证：它只保证「最后一次恢复连接之后的变化不丢」。这是它和日志档的区别，写在清点表里。
 
-## 3. 现有机制清点
+## 3. 迁移开始时的机制清点
 
 **规则：** 并进 replica、并进所属的流引擎或发件箱、删掉，或者保留并写明理由。不允许新旧两套并存。#2685 已经把三个 QueryClient 合成一个。
 
 | 机制 | 档 | 处置 |
 |---|---|---|
 | 原 readModel 的 44 个模型 | 日志 / 信号 / 无推送，逐个标 | 就是 replica（PR 2 改名） |
-| 26 个文件里直接用的 44 个 `useQuery` | 多为信号或无推送 | 并进 replica：置顶并进 PR 2，其余并进 PR 3（实际清点是 32 个文件里的 54 个 `useQuery`，另有 `useQueries`、`useInfiniteQuery`；PR 3 之后 `lib/replica.ts` 以外不再直接用 react-query，源码检查是硬规则） |
+| 26 个文件里直接用的 44 个 `useQuery` | 多为信号或无推送 | 并进 replica：置顶并进 PR 2，其余并进 PR 3（实际清点是 32 个文件里的 54 个 `useQuery`，另有 `useQueries`、`useInfiniteQuery`；源码检查现在管到哪里，见第 6 节「当前源码检查的范围」） |
 | `useRoomCollab` / `useGroupCollabLoader` 和联系人群详情的加载器、`lastTopics`、各处 `useGroupChatSettings` | 日志 | 换成 `groupRoster`、`topicsOfChat`、`groupSettings`（PR 2） |
 | 联系人 store 里的各个列表 | 日志 | 并进 replica（PR 2） |
 | 会话列表投影 `chatProjection`（实体格加修订戳） | 日志 | 每个实体格变成一个 replica 条目 `chatRow(chatId)`，修订戳就是版本，批量调度器变成批量读取器（PR 4） |
@@ -117,7 +124,7 @@
 | 助理面板缓存、助理工作记录、`myAssistant`、`cloudComputerStore`、App 市场的 kept-shelf 和 `installedExtensionsStore` | 信号 / 宿主 | 并进 replica，kept-shelf 改成持久化条目（PR 3） |
 | `forwardedSourceCache`、`sharedPackages`、`remote-forward-cache`、`running-sessions` | 按所属域 | 随所属的域并进。前三个在 PR 3 并进；`running-sessions` 是会话宿主流（会话域），留到 PR 5 |
 | 附件字节、二维码、缩略图 | — | 保留：内容不可变，是内容缓存，不是副本 |
-| 草稿存储、`chatWindowCache.view`、localStorage 里的视图偏好 | — | 属于 ③：先用 `rpc.viewState.save` 统一落盘，等视图状态表建好后迁进去（连续性车道） |
+| 草稿存储、`chatWindowCache.view`、localStorage 里的视图偏好 | — | 属于 ③：视图状态表已建（[viewStateTable.ts](../../apps/desktop/src/lib/session/viewStateTable.ts)，存储层 [view-state-cache.ts](../../apps/desktop/src/session/renderer/lib/stores/view-state-cache.ts)：桌面经 `rpc.viewState.save` 写进主进程的库，网页和手机用 localStorage）。草稿（`store/chatDraftStorage.ts`）、窗格宽度（`lib/platform/paneWidth.ts`）已迁入 |
 | 现存的 localStorage 设备偏好（例如语言、主题） | — | 属于 ②。桌面：迁进 `appSettings` 的键，迁完删掉 localStorage 那份，首帧值由 preload 同步交出（PR 3）。web 和手机没有主进程，localStorage 就是它们的设备存储（§5），照旧放在那里；两种后端在 `lib/devicePreferences.ts` 后面，每个壳只用一种 |
 
 ## 4. 名字
@@ -157,7 +164,19 @@
 - **相等由调用方定**：`equals` 默认浅比较，可以传 `isDeepEqual` 或自定义比较。
 - **适配层**：replica 和 MobX 各自提供一个 `Readable`（`get` / `subscribe`）。`get` 必须返回缓存好的稳定引用：replica 返回读数对象本身；MobX 用 `computed` 加比较器缓存，否则每次渲染都会得到新对象，陷入死循环。
 
-**迁移：**
-- react-query 的 `useQuery` 和 `select` 不再出现在组件里（`select` 目前一处都没用）。
-- MobX 的 `observer`（180 个文件里约 294 处）：每个域的 PR 删掉本域的 MobX。在 PR 5（会话域）删掉最后一个 MobX store 和适配层，这就是终点。
-- 源码检查（`scripts/checks/effect-fetch-state.mts`，在 `lint:source` 里，PR 3 起是硬规则，没有 baseline）：effect 不许把读到的东西塞进组件 state；读数不许回退成字面量；`lib/replica.ts` 以外不许直接用 react-query 的读和取数状态 hook（`useQuery`、`useQueries`、`useInfiniteQuery`、`useSuspenseQuery`、`useIsFetching`、`useQueryClient`），也不许调用 `queryClient` 的方法（写入仍可用 `useMutation`）。`observer(`、`useSyncExternalStore` 的棘轮随 PR 4、PR 5 各域一起做。
+**迁移目标**
+
+- 组件通过统一订阅读取数据。React Query 的 `useQuery` 和它的 `select` 选项留在读取层。
+- 逐域移除 MobX 的 `observer`。终点是移除最后一个 MobX store 和适配层。
+
+**当前实现与目标的差异**
+
+[useReplica](../../apps/desktop/src/lib/replica.ts) 封装了 React Query 的读取。部分组件仍有自己的订阅，例如 [ChatMessageComposer](../../apps/desktop/src/components/chat/ChatMessageComposer.tsx) 直接使用 `useSyncExternalStore`。
+
+**当前源码检查的范围**
+
+[effect-fetch-state.mts](../../scripts/checks/effect-fetch-state.mts) 在 `lint:source` 中执行以下规则。没有基线；不属于「读数放进组件 state」的发现逐条登记在 [effect-fetch-state-exemptions.txt](../../scripts/checks/effect-fetch-state-exemptions.txt)，每条带类别和理由，类别以脚本里的 `EXEMPTIONS` 为准。
+
+- **读取**。在 `lib/replica.ts` 之外，不直接使用 React Query 的读取或取数状态 hook（例如 `useQuery`、`useInfiniteQuery`、`useIsFetching`、`useQueryClient`），也不直接调用 `queryClient` 的方法。
+- **写入及基础设施**。写入仍可用 `useMutation`。检查也允许写入状态、Provider 和结构共享辅助函数，具体导出名以脚本里的 `REACT_QUERY_ALLOWED` 为准。
+- **组件状态**。effect 不把读数复制进组件 state，读取时不回退成字面量。`observer` 和 `useSyncExternalStore` 按迁移计划分域收敛。

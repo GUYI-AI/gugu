@@ -1,0 +1,47 @@
+import { createAtom } from 'mobx'
+import { useSyncExternalStore } from 'react'
+import {
+  hasCapability, installationCapabilities, startInstallationCapabilities, subscribeInstallationCapabilities, type InstallationCapability,
+} from '@gugu/core/cloud/optionalServices'
+import { rendererLogger } from './log'
+
+let started = false
+
+/** Every window reads the backend's capabilities once, on first use, retrying after a failure. */
+function ensureCapabilitiesRead(): void {
+  if (started) return
+  started = true
+  const log = rendererLogger('installation-capabilities')
+  startInstallationCapabilities(error => log.error({ error: error instanceof Error ? error.message : String(error) },
+    'capabilities() unreadable; optional services stay hidden, retrying'))
+}
+
+/** Outside React: called on every change of the answer (the read starts if it has not). */
+export function followInstallationCapabilities(listener: () => void): () => void {
+  ensureCapabilitiesRead()
+  return subscribeInstallationCapabilities(listener)
+}
+
+// Command providers and other MobX computations observe the same answer as React.
+let stopObserving: (() => void) | undefined
+const capabilitiesAtom = createAtom('installation-capabilities',
+  () => { stopObserving = followInstallationCapabilities(() => capabilitiesAtom.reportChanged()) },
+  () => { stopObserving?.(); stopObserving = undefined },
+)
+
+export function observedCapability(name: InstallationCapability): boolean {
+  capabilitiesAtom.reportObserved()
+  return hasCapability(name)
+}
+
+/** Whether this installation offers `name`; re-renders when the answer arrives. */
+export function useCapability(name: InstallationCapability): boolean {
+  ensureCapabilitiesRead()
+  return useSyncExternalStore(subscribeInstallationCapabilities, () => hasCapability(name))
+}
+
+/** Whether this installation offers `name`, or null while it has not answered yet; re-renders when the answer arrives. */
+export function useCapabilityAnswer(name: InstallationCapability): boolean | null {
+  ensureCapabilitiesRead()
+  return useSyncExternalStore(subscribeInstallationCapabilities, () => installationCapabilities()?.capabilities.has(name) ?? null)
+}

@@ -96,7 +96,7 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
       const { device, result } = await vault<{ requestId: string; status: string; view: PasswordApproval }>({ op: 'request', caller: who, credentialId: input.credentialId, origin })
       logins.set(result.requestId, { desktop: device, caller: who, url: input.url, origin, selection, status: result.status })
       if (result.status === 'pending') {
-        await openPasswordRequest(result.view)
+        await openPasswordRequest(result.view, () => ask(device, { op: 'reject', caller: who, requestId: result.requestId }).then(() => {}))
         watch(() => ask<{ status: string }>(device, { op: 'status', caller: who, requestId: result.requestId }), ({ status }) => {
           const login = logins.get(result.requestId)
           if (login) login.status = status
@@ -132,7 +132,8 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
       if (result.status !== 'pending' || !result.requestId || !result.view) return { status: result.status, ...(result.credentialId ? { credentialId: result.credentialId } : {}) }
       const requestId = result.requestId
       saves.set(requestId, { desktop: device, caller: who })
-      await openPasswordRequest({ ...result.view, ...(input.hint ? { hint: input.hint } : {}), ...(input.help ? { help: input.help } : {}) })
+      await openPasswordRequest({ ...result.view, ...(input.hint ? { hint: input.hint } : {}), ...(input.help ? { help: input.help } : {}) },
+        () => ask(device, { op: 'reject', caller: who, requestId }).then(() => {}))
       watch(() => ask<{ status: string; credentialId?: string }>(device, { op: 'saveStatus', caller: who, requestId }),
         ({ status, credentialId }) => { void host.deliverSave(who.sessionId, requestId, status, credentialId).catch(() => {}) })
       return { requestId, status: 'pending' }

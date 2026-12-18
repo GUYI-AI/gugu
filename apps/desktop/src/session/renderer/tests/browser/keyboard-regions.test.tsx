@@ -725,6 +725,23 @@ describe('back to the message box', () => {
     }
   });
 
+  it('leaves Escape to the pop-out editor with Vim navigation disabled', async () => {
+    saved.keyboard = {};
+    await act(async () => root.render(<><KeyboardDispatcher /><AppKeyboardShortcuts /><SessionKeyboardNavListener /></>));
+    const frame = screen.appendChild(document.createElement('iframe'));
+    const doc = frame.contentDocument!;
+    doc.body.innerHTML = SCREEN;
+    const stop = bridgeHotkeys(doc);
+    try {
+      const box = doc.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!;
+      box.focus();
+      const key = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      box.dispatchEvent(key);
+      expect(key.defaultPrevented).toBe(false);
+      expect(doc.activeElement).toBe(box);
+    } finally { stop(); frame.remove(); }
+  });
+
   it('mounts the latest message before leaving a composer above a virtualized history', async () => {
     const pane = $('[data-screen-block] [data-pane-content]');
     const box = composer();

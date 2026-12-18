@@ -66,8 +66,8 @@ vi.mock('@renderer/features/sessions/view/session-pane-policy', () => ({ activeC
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 // The 「App」 page's own pieces: not what this file judges.
 vi.mock('@renderer/features/apps/installed/InstalledManager', () => ({ InstalledManager: () => null }));
-vi.mock('@renderer/features/library/apps-library-page', () => ({
-  AppsLibraryPage: ({ onOpenAgentDetail }: { onOpenAgentDetail: (id: string) => void }) => {
+vi.mock('@renderer/features/settings/components/AppsSettingsCard', () => ({
+  AppsSettingsCard: ({ onOpenAgentDetail }: { onOpenAgentDetail: (id: string) => void }) => {
     mocks.openAgent = onOpenAgentDetail;
     return <div data-testid="app-list" />;
   },

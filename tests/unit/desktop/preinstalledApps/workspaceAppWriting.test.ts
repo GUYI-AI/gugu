@@ -110,6 +110,8 @@ const gugu = {
     }),
     canDelete: vi.fn(async () => [true]), forward: vi.fn(async () => {}),
     download: vi.fn(async () => true), openWith: vi.fn(async () => {}),
+    showSelection: vi.fn((_selection: unknown) => {}),
+    showSelectionBar: vi.fn((_bar: { items: { id: string }[]; onPress: (id: string) => void } | null) => {}),
   },
 }
 
@@ -622,20 +624,30 @@ describe('folder documents: writing', () => {
     await redraw()
   })
 
-  test('the source\'s selection is wrapped in a mark and out of it again; a link leaves the caret in its ()', () => {
+  test('the source\'s selection gets the marks alone on its bar; a mark wraps it and unwraps it; a link leaves the caret in its ()', async () => {
     $('mode-edit').click()
+    vi.spyOn(view(), 'coordsAtPos').mockReturnValue({ top: 100, bottom: 120, left: 40, right: 60 })
+    // The bar the runtime draws over the selection (API 83): a press there is the page's own.
+    const press = async (id: string) => {
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      const bar = gugu.files.showSelectionBar.mock.lastCall![0]!
+      expect(bar.items.map((item) => item.id)).toEqual(['bold', 'italic', 'code', 'link'])
+      expect(gugu.files.showSelection, 'no Copy · Cite · Comment while editing').toHaveBeenLastCalledWith(null)
+      bar.onPress(id)
+    }
     const from = line(6).from
     select(from, from + 2)
-    $('fmt-bold').click()
+    await press('bold')
     expect(line(6).text).toBe('**正文** 一句')
     expect(view().state.sliceDoc(view().state.selection.main.from, view().state.selection.main.to), 'still the words').toBe('正文')
-    $('fmt-bold').click()
+    await press('bold')
     expect(line(6).text).toBe('正文 一句')
     select(from, from + 2)
-    $('fmt-link').click()
+    await press('link')
     expect(line(6).text).toBe('[正文]() 一句')
     expect(view().state.selection.main.head - from, 'between the ()').toBe(5)
     view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: TEXT } })
+    vi.mocked(view().coordsAtPos).mockRestore()
   })
 
   test('front matter is one quiet block in the source, not a setext heading', () => {

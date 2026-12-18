@@ -14,7 +14,7 @@ import Foundation
         func check(_ value: Bool, _ name: String) {
             guard value else { print("FAIL \(name)"); exit(1) }; checks += 1; print("PASS \(name)")
         }
-        for mode in ["online", "offline", "new-login", "expired"] {
+        for mode in ["online", "offline", "new-login", "expired", "community", "malformed"] {
             let store = GuguIOSOwnerRetirementStore(directory: root.appendingPathComponent(mode))
             var stored: GuguIOSStoredSession? = .init(ownerId: owner, accessToken: old, expiresAt: Date().addingTimeInterval(mode == "expired" ? -60 : 3600))
             var calls: [URLRequest] = [], localStops = 0
@@ -25,8 +25,15 @@ import Foundation
                 localSignOutCommitted: { original, id in
                     check(stored == nil, "\(mode): network cleanup starts only after the empty Keychain commit")
                     work = Task { @MainActor in
-                        let proof = await GuguIOSLocalSignOutCleanup.run(original: original, configuration: .init(version: 1, supabaseUrl: "https://logout.invalid", anonKey: "synthetic"), send: { request in
+                        let result = await GuguIOSLocalSignOutCleanup.run(original: original, configuration: .init(version: 1, supabaseUrl: "https://logout.invalid", anonKey: "synthetic"), send: { request in
                             calls.append(request)
+                            if request.url!.path == "/rest/v1/rpc/capabilities" {
+                                check(request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic", "\(mode): anonymous capability request")
+                                if mode == "offline" { throw URLError(.notConnectedToInternet) }
+                                let answer: [String: Any] = mode == "malformed" ? [:] :
+                                    ["release": "test", "capabilities": mode == "community" ? [] : ["mobile_push"]]
+                                return (try JSONSerialization.data(withJSONObject: answer), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                            }
                             check(request.value(forHTTPHeaderField: "Authorization") == "Bearer " + old, "\(mode): cleanup always uses the captured original token")
                             if mode == "offline" { throw URLError(.notConnectedToInternet) }
                             if request.url!.path.contains("mobile_push_close_installation") {
@@ -39,13 +46,17 @@ import Foundation
                             check(request.url!.path == "/auth/v1/logout" && request.url!.query == "scope=local", "\(mode): only the original Auth session is revoked")
                             return (Data(), HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!)
                         })
-                        if let proof {
-                            check(proof.scope.originalSessionId == originalSession && proof.scope.binding.ownerId == owner &&
-                                  proof.scope.binding.installationId == install, "\(mode): release only the captured notification scope")
+                        if let result {
+                            if case .confirmed(let proof) = result {
+                                check(mode != "community" && proof.scope.originalSessionId == originalSession && proof.scope.binding.ownerId == owner &&
+                                      proof.scope.binding.installationId == install, "\(mode): release only the captured notification scope")
+                            } else {
+                                check(mode == "community", "only a valid negative answer skips push cleanup")
+                            }
                             try! store.confirmDeferredCleanup(id: id, original: .init(binding: original.binding,
                                 sessionId: try! original.originalSessionId(), accessSHA256: GuguIOSOwnerRetirementStore.digest(original.accessToken)))
                         }
-                        return proof != nil
+                        return result != nil
                     }
                 })
             let permit = try await withCheckedThrowingContinuation { continuation in
@@ -66,10 +77,18 @@ import Foundation
                 held!.resume()
             }
             let complete = await work!.value
-            check(complete == (mode != "offline"), "\(mode): remote success is reported only when both operations succeed")
+            check(complete == (mode != "offline" && mode != "malformed"), "\(mode): cleanup is reported only when all required operations succeed")
             let deferred = try FileManager.default.contentsOfDirectory(at: root.appendingPathComponent(mode).appendingPathComponent(owner), includingPropertiesForKeys: nil)
             check(deferred.isEmpty == complete, "\(mode): only confirmed cleanup removes its exact deferred metadata")
-            check(calls.count == 2, "\(mode): push close then Auth revoke each run once, without retries")
+            let needsPush = mode == "online" || mode == "new-login"
+            check(calls.filter { $0.url?.path == "/rest/v1/rpc/mobile_push_close_installation" }.count == (needsPush ? 1 : 0),
+                  "\(mode): contact push only after a positive answer")
+            check(calls.last?.url?.path == "/auth/v1/logout", "\(mode): always attempt local Auth logout")
+            if needsPush {
+                check(calls.count == 3, "\(mode): push close then Auth revoke each run once, without retries")
+            } else {
+                check(calls.count == 2, "\(mode): capability check and Auth revoke each run once")
+            }
             if mode == "new-login" { check(stored?.accessToken == next, "new-login: late old cleanup cannot alter the new login") }
             else { check(stored == nil, "\(mode): remote completion cannot restore the old login") }
         }

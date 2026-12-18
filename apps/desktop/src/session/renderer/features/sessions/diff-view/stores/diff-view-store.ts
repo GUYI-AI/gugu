@@ -36,6 +36,7 @@ export class DiffViewStore implements Snapshottable<DiffViewSnapshot> {
    */
   private _activeFileOverrideIndex = -1;
 
+  private panels = 0;
   private _disposeReactions: Array<() => void> = [];
 
   constructor(
@@ -55,7 +56,16 @@ export class DiffViewStore implements Snapshottable<DiffViewSnapshot> {
       setDiffStyle: action,
       setPrTab: action,
     });
+  }
 
+  /** A provisioned session can stay in memory for hours without a visible changes panel. */
+  showChanges(): () => void {
+    if (++this.panels === 1) this.followChanges();
+    return () => { if (--this.panels === 0) this.dispose(); };
+  }
+
+  private followChanges(): void {
+    this.changesView.follow();
     // Reset PR tab when the current PR changes (different PR URL).
     this._disposeReactions.push(
       reaction(

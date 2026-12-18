@@ -14,7 +14,7 @@ export async function sessionHasRecordedTurn(conversationId: string): Promise<bo
   const location = locateRow(row);
   const source = indexSource(row, location);
   if (!source.locator && !source.journal) return false;
-  // Indexed as the fold thread folds it, as every index read is: the index reads no source itself.
+  // Indexed as the fold process folds it, as every index read is: the index reads no source itself.
   await indexFoldedRecord(conversationId, foldedIndexSources(row, location));
   return indexedTurnCount(conversationId) > 0;
 }

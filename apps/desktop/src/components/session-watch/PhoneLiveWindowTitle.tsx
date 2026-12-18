@@ -1,9 +1,24 @@
-import { LiveWindowHeaderIcon } from '@/session/renderer/features/live-window/LiveWindowHeaderIcon'
 import type { LiveWindowAction, LiveWindowSnapshot } from '@/session/renderer/features/live-window/types'
+import { useLiveWindowLabels } from '@/session/renderer/features/live-window/desktop-labels'
+import { PhoneComposerControl } from '@/mobile/composer/PhoneComposerControls'
+import { PhoneCastGlyph } from '@/mobile/composer/PhoneSessionGlyphs'
 
-export function PhoneLiveWindowTitle({ name, live }: {
-  name: string
+export function PhoneLiveWindowTitle({ name }: { name: string }) {
+  return <span className="gg-aw-title-with-watch"><span className="gg-aw-title-copy">{name}</span></span>
+}
+
+/** The source is chosen by the running session. Toggling the picture never starts a remote operation. */
+export function PhoneLiveWindowControl({ live }: {
   live: (LiveWindowSnapshot & { dispatch(action: LiveWindowAction): void }) | null
 }) {
-  return <span className="gg-aw-title-with-watch"><span className="gg-aw-title-copy">{name}</span>{live && <LiveWindowHeaderIcon snapshot={live} dispatch={live.dispatch} compact />}</span>
+  const t = useLiveWindowLabels()
+  if (!live?.headerSource) return null
+  const browser = live.headerSource.kind === 'browser'
+  const label = t(!live.connected ? 'disconnected' : live.operating
+    ? browser ? 'usingBrowser' : 'usingComputer' : browser ? 'web' : 'computer')
+  return <PhoneComposerControl label={label} testId="phone-live-window-toggle" aria-pressed={live.visible}
+    data-live-window-toggle="" data-kind={live.headerSource.kind} data-running={live.operating || undefined}
+    data-disconnected={!live.connected || undefined} active={live.operating || live.visible}
+    icon={<span className="gg-phone-cast"><PhoneCastGlyph /></span>}
+    onClick={() => live.dispatch({ type: 'toggle-window' })} />
 }

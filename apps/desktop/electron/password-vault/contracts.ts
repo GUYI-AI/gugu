@@ -41,7 +41,7 @@ export interface VaultDependencies {
   assertOwnedLocalAgent?(context: object): void
   /** Check the actual native-file exclusion before every access, including before mkdir. */
   assertPrivateStorageReady(): Promise<void>
-  /** Fixed live readiness adapter. Missing/void/async synchronous guards fail closed; this grants no approval. */
+  /** Fixed live readiness adapter. A missing adapter or an unavailable guard fails closed; this grants no approval. */
   acquireFeatureGuard?(operation: 'save' | 'use', signal: AbortSignal): Promise<VaultFeatureGuard>
   keys: VaultKeyProtector
   browser?: VaultBrowserSink

@@ -105,13 +105,19 @@ A context menu's item with `program: id` shows that program's icon (API 51).
 
 On any page that shows an opened file, a chat's too.
 
-<!-- table: calls files.showSelection -->
+<!-- table: calls files.showSelection files.showSelectionBar -->
 - `gugu.files.showSelection(selection: (Selection & { file: FileRef; rect: Box }) | null)` (a page only; API 60): gugu's selection menu (Copy, Cite, Comment) over a selection in an opened file; `null` takes it away. `rect` in CSS px.
+- `gugu.files.showSelectionBar(bar: { rect: Box | null; items: ({ id: string; label?: string; icon?: string; title?: string; shortcut?: string; divided?: boolean } | { text: string })[]; onPress(id: string): void } | null)` (a page only; API 83): gugu's selection bar with your own buttons, over what the page picked or edits (`rect`; `null`: docked at the bottom), in place of the selection menu; a press calls `onPress(id)`; `null` takes it away. `icon` is a `<gugu-icon>` name.
 <!-- /table -->
 
 `places`: 1 to 8 `{ at, label? }`; lines are `{ at: { lines: '3-4' } }`, anything else has a `label` in the reader's language. `text`: what Copy copies. Call it again as the
 selection moves or scrolls. Cite puts the words and the places into the conversation's box; Comment lets the person add a line and send. Which are there depends on the page's conversation and the file. It is not drawn while the person still
 selects, nor on a page an agent works (`denied`).
+
+Your own buttons go on the same bar with `showSelectionBar` (API 83): an editor's marks (bold, italic) over a selection
+being edited, or what can be done with what the page picked. It is drawn in the selection menu's place and look, and in
+its stead while shown: never two bars. `rect: null` docks it at the bottom (what was picked is out of view; a finger's
+layout). Call it again as the pick moves; the same items only move it.
 
 ## Common mistakes
 

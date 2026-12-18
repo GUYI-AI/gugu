@@ -5,7 +5,7 @@ import type { SessionRecordHarness, SessionRecordLocator } from '@gugu/session-c
 import { piAgentDir } from '@gugu/session-plugins/agents/pi-agent-dir';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
 import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
-import { codexRolloutPath, codexRolloutRoot } from '@gugu/core/local/codex-rollout-path';
+import { candidates, placed, type RecordPlace } from './record-place';
 import { createLogger } from '../../../../foundation/lib/logger';
 
 /**
@@ -127,31 +127,24 @@ export function sessionRecordHarnessForProvider(
   return formatRowFor(provider)?.format ?? null;
 }
 
-/** 保序去重并丢掉空串 —— 两个候选指向同一个目录时（`CLAUDE_CONFIG_DIR=~/.claude`）只留一份。 */
-function candidates(paths: Array<string | null | undefined>): string[] {
-  const out: string[] = [];
-  for (const path of paths) {
-    const value = path?.trim();
-    if (!value || out.includes(value)) continue;
-    out.push(value);
-  }
-  return out;
-}
-
-function codexLocation(providerSessionId: string, path: string | undefined, legacyRoots: string[]): SessionRecordLocation {
-  if (path === undefined) return { supported: true, locator: { harness: 'codex', providerSessionId, roots: legacyRoots } };
-  const recordPath = codexRolloutPath(providerSessionId, path);
-  // The tail stays in the reported store. Referenced parent/child records may live in an existing native store.
-  const roots = candidates([codexRolloutRoot(recordPath), ...legacyRoots]);
-  return { supported: true, locator: { harness: 'codex', providerSessionId, recordPath, roots } };
-}
-
-/** The file the harness reported itself (Claude Code's `transcript_path`, `session-record-location.ts`), read as is. */
-function reportedRecord(format: SessionRecordHarness, recordPath: string | undefined): { recordPath?: string } {
-  return format === 'claude' && recordPath ? { recordPath } : {};
-}
-
 export function locateSessionRecord(input: LocateSessionRecordInput): SessionRecordLocation {
+  const place = locateRecordPlace(input);
+  if (!place.supported) return place;
+  const providerSessionId = input.providerSessionId?.trim();
+  if (!providerSessionId) {
+    // 会话还没起过（`session_id` 只有 provider 真的开出会话之后才落库）—— 这不是「不支持这家」，
+    // 但对读侧同样是「没有记录可读」，如实说出是哪一种。
+    return {
+      supported: false,
+      reason: `这条会话还没有 provider 会话 id：${input.provider?.trim() || '(未记录)'} 尚未真正开出会话，本机没有记录可读`,
+    };
+  }
+  return { supported: true, locator: placed(place.place, providerSessionId, input.recordPath) };
+}
+
+/** Where the session's harness keeps its records, whichever session's (an ACP session's journal names its own: `fold.ts`). */
+export function locateRecordPlace(input: Omit<LocateSessionRecordInput, 'providerSessionId' | 'recordPath'>):
+  { supported: true; place: RecordPlace } | { supported: false; reason: string } {
   const provider = input.provider?.trim() || '(未记录)';
   const row = formatRowFor(input.provider);
   if (!row) {
@@ -160,24 +153,11 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
       reason: `这家引擎（${provider}）的会话记录还没有接：本机记录只解码了 ${Object.keys(RECORD_FORMAT_BY_PROVIDER).join(' / ')}`,
     };
   }
-  const providerSessionId = input.providerSessionId?.trim();
-  if (!providerSessionId) {
-    // 会话还没起过（`session_id` 只有 provider 真的开出会话之后才落库）—— 这不是「不支持这家」，
-    // 但对读侧同样是「没有记录可读」，如实说出是哪一种。
-    return {
-      supported: false,
-      reason: `这条会话还没有 provider 会话 id：${provider} 尚未真正开出会话，本机没有记录可读`,
-    };
-  }
-
   const env = input.env ?? process.env;
   const where: Where = { env, home: input.homeDir ?? homedir(), guguHome: resolveGuguHome(env) };
   const managed = input.managedConfigRoot?.trim() || null;
   const dirs = input.managedOnly ? candidates([managed]) : candidates([...homesOf(row, where, managed), ...(input.fallbackConfigRoots ?? [])]);
-  if (row.format === 'codex') return codexLocation(providerSessionId, input.recordPath, dirs.map(dir => join(dir, row.sub)));
-  if (!row.opencode) {
-    return { supported: true, locator: { harness: row.format, providerSessionId, roots: dirs.map((dir) => join(dir, row.sub)), ...reportedRecord(row.format, input.recordPath) } };
-  }
+  if (!row.opencode) return { supported: true, place: { harness: row.format, roots: dirs.map((dir) => join(dir, row.sub)) } };
 
   // opencode 族：库文件名可以被 `<家>_DB` 整个指定(绝对路径排最前;相对路径换掉库名)。
   const { app, dbEnv: dbEnvName, channelOffEnv, agentId } = row.opencode;
@@ -185,9 +165,8 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
   const dbFile = dbEnv && !isAbsolute(dbEnv) ? dbEnv : row.sub;
   return {
     supported: true,
-    locator: {
+    place: {
       harness: 'opencode',
-      providerSessionId,
       ...(agentId ? { agentId } : {}),
       roots: candidates([dbEnv && isAbsolute(dbEnv) ? dbEnv : null, ...dirs.map((dir) => join(dir, dbFile))]),
       // 安装通道不是 latest / beta / prod 的构建把库叫 `<app>-<通道>.db`(上游 `getChannelPath`);

@@ -5,8 +5,6 @@ export function createAgentEntry({ runTurn, cancelTurn, startPhoneAgentHost, bri
   let host
   let hostStartPromise
   let hostClosePromise
-  let legacySessionId
-  let legacyTask
   let ownerId
   const emit = (event) => { if (!closed) output(event) }
   const requireOpen = () => { if (closed) throw new Error('手机运行时输入已关闭') }
@@ -14,24 +12,9 @@ export function createAgentEntry({ runTurn, cancelTurn, startPhoneAgentHost, bri
   const nativeCall = (...args) => { requireOpen(); return bridge.call(...args) }
   const closeHost = (started) => hostClosePromise ??= Promise.resolve().then(() => started.close())
 
-  const run = (command) => {
-    requireOpen()
-    if (legacySessionId || host || hostStartPromise) throw new Error('手机运行时已在使用中')
-    legacySessionId = command.sessionId
-    ownerId = command.ownerId
-    const task = Promise.resolve().then(() => {
-      requireOpen()
-      return startTurn(command, { emit, nativeCall })
-    }).then((result) => emit({ type: result.status, sessionId: command.sessionId, text: result.text, message: result.error }))
-      .finally(() => { legacySessionId = undefined; if (legacyTask === task) legacyTask = undefined })
-    legacyTask = task
-    return task
-  }
-
   const startHost = async (command) => {
     requireOpen()
     const config = command.config ?? command
-    if (legacySessionId) throw new Error('手机运行时正在启动另一项任务')
     if (host) { await host.handle(command); return }
     if (hostStartPromise) {
       const started = await hostStartPromise
@@ -58,8 +41,6 @@ export function createAgentEntry({ runTurn, cancelTurn, startPhoneAgentHost, bri
       try {
         const command = JSON.parse(line)
         if (command.type === 'tool_result') { bridge.resolve(command); return }
-        if (command.type === 'cancel' && !host) { cancelTurn(command.sessionId ?? legacySessionId); return }
-        if (command.type === 'run') { void run(command).catch((error) => emit({ type: 'failed', message: error.message })); return }
         if (command.type === 'host_start' || command.type === 'configure') {
           void startHost(command).catch((error) => emit({ type: 'host_state', ownerId, status: 'failed', ready: false, error: error.message }))
           return
@@ -74,15 +55,14 @@ export function createAgentEntry({ runTurn, cancelTurn, startPhoneAgentHost, bri
         const handled = Promise.resolve(host.handle(command))
         if (command.type === 'host_stop') return handled
         void handled.catch((error) => emit({ type: 'host_error', ownerId, message: error.message }))
-      } catch (error) { emit({ type: host ? 'host_error' : 'failed', ownerId, message: error.message }) }
+      } catch (error) { emit({ type: 'host_error', ownerId, message: error.message }) }
     },
     close() {
       if (closePromise) return closePromise
       closed = true
-      if (legacySessionId) cancelTurn(legacySessionId)
       bridge.close()
       const hostShutdown = host ? closeHost(host) : hostStartPromise?.then(closeHost, () => undefined)
-      closePromise = Promise.all([legacyTask?.catch(() => undefined), hostShutdown]).then(() => undefined)
+      closePromise = Promise.resolve(hostShutdown).then(() => undefined)
       return closePromise
     },
   }

@@ -9,8 +9,8 @@ vi.mock('@main/db/client', () => ({ get db() { return h.fixture!.db; } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('@main/core/sessions/getSessions', () => ({ getSessions: async () => [{
-  id: 's', providerId: 'codex', runtime: 'acp', projectId: 'p', workspaceId: 'w',
-  providerSessionId: h.started ? 'thread' : null, model: stored().model,
+  id: 's', providerId: 'codex', runtime: stored().type, projectId: 'p', workspaceId: 'w',
+  providerSessionId: h.started ? 'thread' : null, model: stored().model, effort: stored().effort,
 }] }));
 vi.mock('@main/core/projects/utils', () => ({ resolveWorkspace: async () => ({ path: '/repo' }) }));
 vi.mock('./session-service', () => ({ sessionService: { ensureSessionMounted: async () => ({ workspaceId: 'w' }) } }));
@@ -19,10 +19,10 @@ vi.mock('./set-session-id', () => ({ clearProviderSessionId: vi.fn(), setProvide
 vi.mock('./live-model-switch', () => ({ announceSessionModel: vi.fn(), recordLiveModelSwitch: vi.fn() }));
 vi.mock('./switched-model-memory', () => ({ armSwitchedModelMemory: vi.fn() }));
 vi.mock('../usage/model-source-recorder', () => ({ lastModelSource: () => 'gugu' }));
-vi.mock('../session-timeline/live-options', () => ({ readSessionOptions: vi.fn() }));
+vi.mock('../session-timeline/live-options', () => ({ readSessionOptions: async () => ({}) }));
 vi.mock('../acp/controller', () => ({ getAcpRuntimeClient: vi.fn() }));
 vi.mock('../acp/session-summary-reader', () => ({ endRunningReply: vi.fn() }));
-vi.mock('./session-life', () => ({ sessionLife: () => ({ interrupt: vi.fn(), read: () => ({ kind: 'idle' }), start: h.start }) }));
+vi.mock('./session-life', () => ({ sessionLife: () => ({ interrupt: vi.fn(), read: () => ({ kind: 'idle' }), start: h.start, startAndAwait: h.start }) }));
 
 const { reloadEmdashSession } = await import('./session-reload');
 const { recordSessionPlatformModel, sessionPlatformModel } = await import('./platform-model-selection');
@@ -62,4 +62,15 @@ it.each([true, false])('does not restore a retired Codex ID after 0067 (started:
     expect(stored(reopened).model).toBe('luna');
     expect(stored(reopened).contextChoice).toEqual({ model: 'luna', window: 4096 });
   } finally { reopened.close(); }
+});
+
+it.each(['acp', 'pty', 'unstarted'])('drops the previous level when resetting to the harness default (%s)', async leg => {
+  h.started = leg !== 'unstarted';
+  const runtime = leg === 'pty' ? 'pty' : 'acp';
+  h.fixture!.sqlite.prepare(`
+    UPDATE sessions SET runtime = ?, config = json_set(config, '$.type', ?, '$.effort', 'high') WHERE id = 's'
+  `).run(runtime, runtime);
+  await reloadEmdashSession({ sessionId: 's', reason: 'model-switch', resetModel: true });
+  expect(stored()).not.toHaveProperty('effort');
+  await expect(sessionPlatformModel('s')).resolves.toBeUndefined();
 });

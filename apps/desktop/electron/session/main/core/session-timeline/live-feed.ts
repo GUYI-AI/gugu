@@ -3,12 +3,11 @@ import { askSourceSpec } from '../asks/sources';
 import { readAgentQuestionRecords, rememberAgentQuestion } from '../sessions/agent-question-store';
 import { deliverAgentQuestionAnswer, restoredAgentQuestion } from '../sessions/agent-question-delivery';
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
-import { conversationQueueText } from '@shared/core/sessions/conversation-queue-text';
 import { waitingMessage } from '@shared/core/sessions/session-life';
 import { type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { watchSessionState } from './live-permissions';
-import { summaryRuntime } from './session-rows';
+import { summaryRuntime } from '../sessions/session-row-readers';
 import type { TimelineEntry } from './timeline-entries';
 import { syncPending } from './asked-sync';
 import type { QueuedPrompt } from '@gugu/session-core/acp/client';
@@ -32,8 +31,7 @@ function attachPendingRequests(entry: TimelineEntry): void {
   entry.liveRead = read.promise;
   // The queue above the composer: the person's waiting messages (host rows), after what an older runtime still queues.
   let runtimeQueue: QueuedPrompt[] = [];
-  const syncQueue = () => entry.timeline.syncQueuedPrompts([...runtimeQueue.filter(isVisibleQueuedPrompt), ...hostWaiting(entry.conversationId)]
-    .map(prompt => ({ ...prompt, text: conversationQueueText(prompt.text) })));
+  const syncQueue = () => entry.timeline.syncQueuedPrompts([...runtimeQueue.filter(isVisibleQueuedPrompt), ...hostWaiting(entry.conversationId)]);
   const syncInserts = () => entry.timeline.syncInserts(sessionInserts(entry.conversationId));
   const stopInserts = onSessionInserts((sessionId) => {
     if (entry.disposed) stopInserts();
@@ -77,7 +75,7 @@ function attachPendingRequests(entry: TimelineEntry): void {
 function hostWaiting(sessionId: string): Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'origin'>[] {
   if (!isLifeSession(sessionId)) return [];
   const view = sessionLife().read(sessionId);
-  return view.pending.items.filter(item => waitingMessage(item))
+  return view.pending.items.filter(item => waitingMessage(item, view.hold))
     .map(item => ({ id: item.messageId, text: item.text, origin: 'manual' as const, ...(item.queueEdit ? { queueEdit: item.queueEdit } : {}) }));
 }
 

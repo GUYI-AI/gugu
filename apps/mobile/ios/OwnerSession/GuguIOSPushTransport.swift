@@ -71,6 +71,23 @@ private final class GuguIOSPushRedirects: NSObject, URLSessionTaskDelegate {
         return next
     }
 
+    /// Retirement also runs on cold launches, before a renderer can read the installation.
+    func mobilePushOffered() async throws -> Bool {
+        struct Answer: Decodable { let release: String; let capabilities: [String] }
+        var request = URLRequest(url: baseURL.appendingPathComponent("rest/v1/rpc/capabilities"))
+        request.httpMethod = "POST"
+        request.httpBody = Data("{}".utf8)
+        request.timeoutInterval = 5
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer " + anonKey, forHTTPHeaderField: "Authorization")
+        let (data, response) = try await send(request)
+        guard response.url == request.url, response.statusCode == 200, data.count <= 65536 else {
+            throw Self.failure("capabilities_unavailable")
+        }
+        return try JSONDecoder().decode(Answer.self, from: data).capabilities.contains("mobile_push")
+    }
+
     func call(_ function: String, parameters: [String: Any], binding: GuguPushBinding,
               registrationSession: String? = nil) async throws -> Any {
         try binding.validate()

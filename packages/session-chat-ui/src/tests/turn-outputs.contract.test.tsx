@@ -52,7 +52,7 @@ describe('turn outputs on a mounted ChatView', () => {
       context: ctx,
       state,
       parent: host,
-      commands: { onOpenOutput, onOutputMenu, outputOpenMode: () => '侧边栏' },
+      commands: { onOpenOutput, onOutputMenu, outputOpenMode: () => ({ label: '侧边栏', menu: true }) },
     });
     const cards = () => Array.from(host.querySelectorAll<HTMLElement>('[data-output-id]'));
     try {

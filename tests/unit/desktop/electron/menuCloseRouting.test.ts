@@ -27,6 +27,17 @@ describe('⌘W from the application menu', () => {
     expect(close).toHaveBeenCalledTimes(2)
   })
 
+  it('routes named pop-outs only while their owning renderer is listening', () => {
+    const routing = createMenuCloseRouting()
+    const send = vi.fn(), close = vi.fn()
+    routing.claim(1, true)
+    expect(routing.route(window(7), window(1), send, close, 'child')).toBe('renderer')
+    expect(send).toHaveBeenCalledOnce()
+    routing.release(1)
+    expect(routing.route(window(7), window(1), send, close, 'child')).toBe('closed')
+    expect(close).toHaveBeenCalledOnce()
+  })
+
   it('other windows close directly even when the main window claimed Close', () => {
     const routing = createMenuCloseRouting()
     routing.claim(1, true)

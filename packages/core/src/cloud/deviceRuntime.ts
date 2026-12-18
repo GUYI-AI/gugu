@@ -37,7 +37,7 @@ import {
   type DeviceCommandTableClient,
   type ProcessDeviceCommandResult,
 } from './deviceCommands'
-import { resolveDeviceHostInfo } from './deviceHostInfo'
+import { resolveDeviceHostInfo, type DeviceKind } from './deviceHostInfo'
 import { registerGuguDevice, type DeviceRegistrationClient } from './deviceRegistration'
 import { readServerConnectVia } from './serverConnectVia'
 import { machineDisplayName } from '../device/machineDisplayName'
@@ -96,7 +96,15 @@ export interface DeviceHeartbeatTableClient extends DeviceRegistrationClient {
   rpc(...args: Parameters<DeviceRegistrationClient['rpc']>): ReturnType<DeviceRegistrationClient['rpc']>
 }
 
+/** One agent the device can run: its plugin id (the name the device publishes) and the executables that mean it is installed. */
+export interface DeviceAgentCommand {
+  id: string
+  commands: readonly string[]
+}
+
 export interface DeviceCapabilityProbe {
+  // @@@agents-from-plugins - the plugin table owns which agents exist; the device publishes each one found under its plugin id.
+  agents: readonly DeviceAgentCommand[]
   // Test-only runners must honor the provided signal and terminal-settle the run after abort.
   runner?: CommandRunner
   platform?: () => string
@@ -181,9 +189,11 @@ export const DEVICE_SESSION_DIGEST_LIMIT = 50
 
 export interface DeviceHeartbeatOptions {
   userId: string
+  /** @@@device-kind (deviceHostInfo.ts): declared by the process's entry. */
+  deviceKind: DeviceKind
   deviceId?: string
   nowIso?: () => string
-  capabilities?: DeviceCapabilitiesSource
+  capabilities: DeviceCapabilitiesSource
   capabilityTimeoutMs?: number
   sessionDigest?: DeviceSessionDigestSource
   deviceActions?: DeviceActionsSource
@@ -191,7 +201,7 @@ export interface DeviceHeartbeatOptions {
   hostname?: () => string
   platform?: () => string
   /** #6264 心跳随行报的「这是台什么机器」;缺省读本机(resolveDeviceHostInfo)。测试注入用。 */
-  hostInfo?: (env: NodeJS.ProcessEnv) => DeviceHostInfo
+  hostInfo?: (kind: DeviceKind, env: NodeJS.ProcessEnv) => DeviceHostInfo
   machineIdentifier?: DeviceMachineIdentifier
   deviceIdCacheWriter?: DeviceIdCacheWriter
   operationTimeouts?: DeviceOperationTimeoutOverrides
@@ -200,6 +210,7 @@ export interface DeviceHeartbeatOptions {
 export interface DeviceRuntimeTickInput extends AgentRuntimeBridgeOptions {
   signal?: AbortSignal
   userId: string
+  deviceKind: DeviceKind
   accessToken?: string
   refreshToken?: string | null
   commandClient: DeviceCommandTableClient
@@ -208,7 +219,7 @@ export interface DeviceRuntimeTickInput extends AgentRuntimeBridgeOptions {
   heartbeatClient: DeviceHeartbeatTableClient
   deviceId?: string
   nowIso?: () => string
-  capabilities?: DeviceCapabilitiesSource
+  capabilities: DeviceCapabilitiesSource
   capabilityTimeoutMs?: number
   sessionDigest?: DeviceSessionDigestSource
   deviceActions?: DeviceActionsSource
@@ -222,8 +233,8 @@ export interface DeviceRuntimeTickInput extends AgentRuntimeBridgeOptions {
   onPhase?: (phase: string) => void
   onHeartbeatError?: (error: unknown) => void
   // @@@1676 — 本 runtime 进程的实例 id(每进程启动生成一次,host loop 注入)。命令认领写进 claimed_by,
-  // 每 tick 刷新实例心跳;orphan 恢复据此区分「活兄弟在途」与「死实例孤儿」。缺省=单实例 legacy 语义。
-  instanceId?: string
+  // 每 tick 刷新实例心跳;orphan 恢复据此区分「活兄弟在途」与「死实例孤儿」。
+  instanceId: string
   // @@@5912 独立续租刚跑过时跳过 tick 自己那一次。宿主按「上一次独立续租距今不到一个续租周期」判定,
   // 那时租约至少还剩 60 s(TTL 90 s、续租周期 30 s)⇒「认领之前实例心跳必新鲜」这条不变量照旧成立。
   // ❌ 缺省不跳:老调用方与测试没有独立续租这条腿,它们的 tick 必须自己续。
@@ -257,7 +268,7 @@ export const DEVICE_COMMAND_DRAIN_RETRY_INTERVAL_MS = 2_000
 /**
  * 对账节拍:事件之外**唯一**周期性的一轮 tick。它做天然周期的事(孤儿恢复闸、activity 对账闸、订阅自检与重订),
  * 并且取一次命令 —— 事件是提示,pending 队列才是真值:`realtime.send` 把自己的失败吞成 WARNING(INSERT 成功、
- * 广播静默丢失),而把行放回 pending 的几条 UPDATE(失败条的重试、别处的孤儿恢复)根本不发广播。
+ * 广播静默丢失),而把行放回 pending 的 UPDATE(孤儿恢复)根本不发广播。
  * 对账取到「没有任何事件通知过」的行时宿主响亮告警,所以它同时是丢失率的仪器,❌ 不是一个安静的兜底。
  */
 export const DEVICE_SUPERVISE_INTERVAL_MS = 30_000
@@ -295,9 +306,7 @@ const TERMINAL_PROBES: readonly CapabilityProbe[] = [
   { name: 'terminal', target: '/System/Applications/Utilities/Terminal.app', kind: 'exists' }
 ] as const
 
-const RUNTIME_PROBES: readonly CapabilityProbe[] = [
-  { name: 'claude-code', target: 'claude', kind: 'which' },
-  { name: 'codex', target: 'codex', kind: 'which' },
+const SHELL_RUNTIME_PROBES: readonly CapabilityProbe[] = [
   { name: 'powershell', target: 'pwsh', kind: 'which' },
   { name: 'powershell', target: 'powershell', kind: 'which' }
 ] as const
@@ -320,6 +329,7 @@ const execFileP = promisify(execFile)
 export interface ResolveLocalDeviceIdOptions {
   readonly env?: NodeJS.ProcessEnv
   readonly userId: string
+  readonly deviceKind: DeviceKind
   readonly heartbeatClient: DeviceHeartbeatTableClient
   readonly machineIdentifier?: DeviceMachineIdentifier
   readonly deviceIdCacheWriter?: DeviceIdCacheWriter
@@ -346,6 +356,7 @@ export type LocalDeviceIdResolver = (options?: { reportUnreadable?: true; owner?
 
 export function createLocalDeviceIdResolver(options: {
   getAuth: () => Promise<{ accessToken?: string | null; userId?: string | null } | null>
+  deviceKind: DeviceKind
   heartbeatClient: (accessToken: string) => DeviceHeartbeatTableClient
   capabilities: () => Promise<DeviceCapabilities>
   sessionDigest?: DeviceSessionDigestSource
@@ -366,10 +377,10 @@ export function createLocalDeviceIdResolver(options: {
       if (!resolving) {
         const heartbeatClient = options.heartbeatClient(auth.accessToken)
         resolving = (async () => {
-          const deviceId = await resolveLocalDeviceId({ userId, heartbeatClient, env, machineIdentifier: options.machineIdentifier })
+          const deviceId = await resolveLocalDeviceId({ userId, deviceKind: options.deviceKind, heartbeatClient, env, machineIdentifier: options.machineIdentifier })
           // @@@5912 心跳不再顺手做 legacy 行清理(清理归宿主的周期闸),这里是一次性的登记写。
           await syncDeviceHeartbeat(heartbeatClient, {
-            userId, deviceId, capabilities: options.capabilities, machineIdentifier: options.machineIdentifier,
+            userId, deviceKind: options.deviceKind, deviceId, capabilities: options.capabilities, machineIdentifier: options.machineIdentifier,
             ...(options.sessionDigest ? { sessionDigest: options.sessionDigest } : {}),
             ...(options.deviceActions ? { deviceActions: options.deviceActions } : {}),
             ...(options.label ? { label: options.label } : {}),
@@ -399,12 +410,12 @@ async function resolveLocalDeviceIdentity(
     throw new Error('resolveLocalDeviceIdentity requires heartbeatClient — cloud is the source of truth')
   }
   const env = options.env ?? process.env
-  const isServer = env.GUGU_SERVER_MODE === '1'
+  const isServer = options.deviceKind === 'server'
   const timeouts = resolveDeviceOperationTimeouts(options.operationTimeouts)
   const machineId = await runDeviceOperation(
     'device machine identifier',
     timeouts.machineIdentifierMs,
-    (signal) => resolveMachineIdentifier(options.machineIdentifier, signal, env),
+    (signal) => resolveMachineIdentifier(options.machineIdentifier, signal, env, options.deviceKind),
   ).catch(error => {
     if (isServer) throw error
     throw new LocalDeviceIdUnreadableError(error)
@@ -452,13 +463,14 @@ async function resolveMachineIdentifier(
   override: DeviceMachineIdentifier | undefined,
   signal: AbortSignal,
   env: NodeJS.ProcessEnv,
+  kind: DeviceKind,
 ): Promise<string> {
   if (override) {
     const value = await override({ signal })
     if (value) return value
     throw new Error('Machine identifier override returned an empty value')
   }
-  if (env.GUGU_SERVER_MODE === '1') return serverInstallationId(env, signal)
+  if (kind === 'server') return serverInstallationId(env, signal)
   return cachedMachineHardwareIdentifier(signal)
 }
 
@@ -484,7 +496,7 @@ export function resolveServerMachineId(env: NodeJS.ProcessEnv = process.env): Pr
 const serverInstallIds = new Map<string, Promise<string>>()
 function serverInstallationId(env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string> {
   const home = env.GUGU_SERVER_HOME?.trim()
-  if (!home) throw new Error('GUGU_SERVER_MODE=1 but GUGU_SERVER_HOME is not set (the server entry sets both)')
+  if (!home) throw new Error('A server device needs GUGU_SERVER_HOME (the server entry sets it)')
   const file = join(home, SERVER_INSTALL_ID_FILE)
   const cached = serverInstallIds.get(file)
   if (cached) return cached
@@ -650,7 +662,7 @@ async function readLocalDeviceId(path: string): Promise<string | null> {
 }
 
 export async function detectDeviceCapabilities(
-  probe: DeviceCapabilityProbe = {}
+  probe: DeviceCapabilityProbe
 ): Promise<DeviceCapabilities> {
   const timeoutMs = normalizeCapabilityTimeoutMs(probe.timeoutMs)
   const runner = probe.runner ?? createNodeCommandRunner()
@@ -695,9 +707,13 @@ async function detectDeviceCapabilitiesWithin(
     ...(currentPlatform() === 'win32' ? [{ name: 'terminal', target: 'powershell', kind: 'which' } satisfies CapabilityProbe] : []),
     ...TERMINAL_PROBES,
   ]
+  const runtimeProbes: readonly CapabilityProbe[] = [
+    ...probe.agents.flatMap(({ id, commands }) => commands.map((target) => ({ name: id, target, kind: 'which' }) satisfies CapabilityProbe)),
+    ...SHELL_RUNTIME_PROBES,
+  ]
   return {
     terminals: await collectCapabilities(terminalProbes, commandExists, commandSucceeds, pathExists, signal),
-    runtimes: await collectCapabilities(RUNTIME_PROBES, commandExists, commandSucceeds, pathExists, signal),
+    runtimes: await collectCapabilities(runtimeProbes, commandExists, commandSucceeds, pathExists, signal),
     host_runtime_capability: HOST_RUNTIME_CAPABILITY
   }
 }
@@ -734,11 +750,10 @@ async function withCapabilityTimeout<T>(
 }
 
 async function resolveDeviceCapabilities(
-  source: DeviceCapabilitiesSource | undefined,
+  source: DeviceCapabilitiesSource,
   timeoutMs: number | undefined,
 ): Promise<DeviceCapabilities> {
   const normalizedTimeoutMs = normalizeCapabilityTimeoutMs(timeoutMs)
-  if (!source) return await detectDeviceCapabilities({ timeoutMs: normalizedTimeoutMs })
   if (typeof source !== 'function') return source
   return await withCapabilityTimeout(normalizedTimeoutMs, (signal) => source({ signal }))
 }
@@ -785,7 +800,7 @@ export async function syncDeviceHeartbeat(
   // @@@fleet-version (#663) - fold the build version in at row-assembly so every capabilities source
   // (default probe or injected) reports it; heartbeat is the single writer of gugu_devices rows.
   const appVersion = resolveAppVersion(env)
-  const hostInfo = (options.hostInfo ?? resolveDeviceHostInfo)(env)
+  const hostInfo = (options.hostInfo ?? resolveDeviceHostInfo)(options.deviceKind, env)
   // #6264 设置 → 设备每一行要写清是台什么机器(桌面/server、系统、架构、server 升级到哪了),同样在组行时折进来。
   const capabilities = {
     ...detectedCapabilities,
@@ -802,12 +817,13 @@ export async function syncDeviceHeartbeat(
         machineId: await runDeviceOperation(
           'device machine identifier',
           timeouts.machineIdentifierMs,
-          (signal) => resolveMachineIdentifier(options.machineIdentifier, signal, env),
+          (signal) => resolveMachineIdentifier(options.machineIdentifier, signal, env, options.deviceKind),
         ),
       }
     : await resolveLocalDeviceIdentity({
         env,
         userId: options.userId,
+        deviceKind: options.deviceKind,
         heartbeatClient: client,
         machineIdentifier: options.machineIdentifier,
         deviceIdCacheWriter: options.deviceIdCacheWriter,
@@ -907,6 +923,7 @@ export async function runDeviceRuntimeTick(
   const deviceId = input.deviceId ?? (await resolveLocalDeviceId({
     env,
     userId: input.userId,
+    deviceKind: input.deviceKind,
     heartbeatClient: input.heartbeatClient,
     machineIdentifier: input.machineIdentifier,
     deviceIdCacheWriter: input.deviceIdCacheWriter,
@@ -919,6 +936,7 @@ export async function runDeviceRuntimeTick(
         input.heartbeatClient,
         {
           userId: input.userId,
+          deviceKind: input.deviceKind,
           deviceId,
           nowIso: input.nowIso,
           capabilities: input.capabilities,
@@ -940,7 +958,7 @@ export async function runDeviceRuntimeTick(
     }
   }
   // @@@1676 — 实例心跳必须在 orphan 恢复 + 认领之前:保证认领命令时本实例心跳已新鲜,不被兄弟误回收。
-  if (input.instanceId && !input.skipInstanceLeaseRenewal) {
+  if (!input.skipInstanceLeaseRenewal) {
     await reportRuntimeInstanceHeartbeat(
       input.commandClient,
       input.instanceId,
@@ -1034,16 +1052,14 @@ export async function runDeviceRuntimeTick(
           env
         ),
   }
-  const holdingResolver = input.instanceId
-    ? createDeviceCommandHoldingResolver({
-        client: input.commandClient,
-        deviceId,
-        instanceId: input.instanceId,
-        env,
-        operationTimeouts: input.operationTimeouts,
-        nowMs: () => Date.parse((input.nowIso ?? (() => new Date().toISOString()))()),
-      })
-    : undefined
+  const holdingResolver = createDeviceCommandHoldingResolver({
+    client: input.commandClient,
+    deviceId,
+    instanceId: input.instanceId,
+    env,
+    operationTimeouts: input.operationTimeouts,
+    nowMs: () => Date.parse((input.nowIso ?? (() => new Date().toISOString()))()),
+  })
   input.onPhase?.('claim')
   const commands = await processPendingDeviceCommandsOnce(
     input.commandClient,
@@ -1057,8 +1073,8 @@ export async function runDeviceRuntimeTick(
       signal: input.signal,
       ...(input.resolveSettleClient ? { resolveSettleClient: input.resolveSettleClient } : {}),
       // #5041 — 同账号同机多实例共享 device_id:只 claim 本实例持有(名册)或没有任何活着的实例持有的 agent 的命令;活着的兄弟
-      // 最近执行过的 agent 归它。没有 instanceId 的老调用方/测试没有「兄弟」概念,保持单实例语义(与 claimed_by legacy 同一条线)。
-      ...(holdingResolver ? { resolveHolding: holdingResolver } : {}),
+      // 最近执行过的 agent 归它。
+      resolveHolding: holdingResolver,
       // agent.deliver 的终态失败:记 #2175 异常回合并进日志(其余命令类型的失败面各归各)。
       onCommandFailed: (command, error, cause, failure) => {
         if (command.type !== 'agent.deliver') return
@@ -1074,7 +1090,7 @@ export async function runDeviceRuntimeTick(
           )
           return
         }
-        // The failure's surfaces read the command row (reply_notice + reason + error, `deviceCommands`).
+        // The command row keeps the failure (reason + error, `deviceCommands`).
         log.error(
           { commandId: command.id, agentUserId, chatId, saidInChat: isSaidInChat(failure), err: error, ...(cause ? { cause } : {}) },
           'agent.deliver failed terminally',

@@ -11,15 +11,15 @@ const deferred = () => {
 }
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 function fixture(overrides = {}) {
-  const events = [], cancellations = []
+  const events = []
   let bridgeCloses = 0
   const entry = createAgentEntry({
-    runTurn: async () => ({ status: 'done' }), cancelTurn: (id) => cancellations.push(id),
+    runTurn: async () => ({ status: 'done' }), cancelTurn: () => {},
     startPhoneAgentHost: async () => ({ close: async () => {}, handle: async () => {} }),
     bridge: { call: async () => ({}), resolve: () => {}, close: () => { bridgeCloses++ } },
     output: (event) => events.push(event), ...overrides,
   })
-  return { entry, events, cancellations, get bridgeCloses() { return bridgeCloses }, send: (command) => entry.handleLine(JSON.stringify(command)) }
+  return { entry, events, get bridgeCloses() { return bridgeCloses }, send: (command) => entry.handleLine(JSON.stringify(command)) }
 }
 
 test('host calls before initialization or during deferred startup receive correlated errors and are never replayed', async () => {
@@ -64,28 +64,6 @@ test('host calls after a failed startup also settle instead of waiting for a fut
   await f.entry.close()
 })
 
-test('EOF cancels the running legacy turn and waits for it to release its work', async () => {
-  const turn = deferred()
-  let runs = 0
-  const f = fixture({ runTurn: async () => { runs++; return turn.promise } })
-  f.send({ type: 'run', sessionId: 'legacy', ownerId: 'owner' })
-  await tick()
-  let closed = false
-  const closing = f.entry.close().then(() => { closed = true })
-  assert.deepEqual(f.cancellations, ['legacy'])
-  assert.equal(f.bridgeCloses, 1)
-  f.send({ type: 'run', sessionId: 'late' })
-  f.send({ type: 'host_start', ownerId: 'late' })
-  await tick()
-  assert.equal(closed, false)
-  assert.equal(runs, 1)
-  turn.resolve({ status: 'cancelled' })
-  await closing
-  await f.entry.close()
-  assert.equal(f.bridgeCloses, 1)
-  assert.deepEqual(f.events, [])
-})
-
 test('EOF waits for host startup and its close, without forwarding a waiting configure', async () => {
   const starting = deferred(), shuttingDown = deferred()
   let starts = 0, closes = 0, handled = 0
@@ -106,15 +84,13 @@ test('EOF waits for host startup and its close, without forwarding a waiting con
   await closing
 })
 
-test('EOF before an admitted startup runs prevents the host and legacy factories from starting', async () => {
-  for (const type of ['host_start', 'run']) {
-    let starts = 0
-    const f = fixture({ runTurn: async () => { starts++; return { status: 'done' } }, startPhoneAgentHost: async () => { starts++; return { close: async () => {} } } })
-    f.send({ type, sessionId: 'legacy', ownerId: 'owner' })
-    await f.entry.close()
-    assert.equal(starts, 0)
-    assert.deepEqual(f.events, [])
-  }
+test('EOF before an admitted startup runs prevents the host factory from starting', async () => {
+  let starts = 0
+  const f = fixture({ startPhoneAgentHost: async () => { starts++; return { close: async () => {} } } })
+  f.send({ type: 'host_start', ownerId: 'owner' })
+  await f.entry.close()
+  assert.equal(starts, 0)
+  assert.deepEqual(f.events, [])
 })
 
 test('EOF waits for a failed startup and exposes a real host-close failure to its caller', async () => {
@@ -150,15 +126,14 @@ test('a host already starting at EOF cannot open a new turn or native call while
   await closing
 })
 
-test('a broken parent stdout pipe follows the real entry shutdown binding and awaits cancellation', async () => {
-  const turn = deferred(), input = new EventEmitter(), output = new EventEmitter(), failures = []
+test('a broken parent stdout pipe follows the real entry shutdown binding and awaits host cleanup', async () => {
+  const cleanup = deferred(), input = new EventEmitter(), output = new EventEmitter(), failures = []
   let exits = 0
-  const f = fixture({ runTurn: async () => turn.promise })
+  const f = fixture({ startPhoneAgentHost: async () => ({ close: () => cleanup.promise, handle: async () => {} }) })
   const bound = bindAgentEntry(f.entry, { input, output, onError: (error) => failures.push(error), onTimeout: () => assert.fail('graceful cleanup should finish'), onClosed: () => { exits++ } })
-  input.emit('line', JSON.stringify({ type: 'run', sessionId: 'legacy', ownerId: 'owner' }))
+  input.emit('line', JSON.stringify({ type: 'host_start', ownerId: 'owner' }))
   await tick()
   assert.doesNotThrow(() => output.emit('error', Object.assign(new Error('broken pipe'), { code: 'EPIPE' })))
-  assert.deepEqual(f.cancellations, ['legacy'])
   let closed = false
   const closing = bound.close().then(() => { closed = true })
   input.emit('close')
@@ -166,7 +141,7 @@ test('a broken parent stdout pipe follows the real entry shutdown binding and aw
   assert.equal(closed, false)
   assert.equal(exits, 0)
   assert.equal(f.bridgeCloses, 1)
-  turn.resolve({ status: 'cancelled' })
+  cleanup.resolve()
   await closing
   assert.deepEqual(f.events, [])
   assert.deepEqual(failures, [])

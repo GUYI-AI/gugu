@@ -51,11 +51,35 @@ describe('an Edited row has the output card\'s Open with', () => {
         mode.click()
         return { inside, menu: onOutputMenu.mock.calls.length, opened: onOpenFile.mock.calls.length + onOpenFileChange.mock.calls.length }
       },
-      { onOpenFile, onOpenFileChange, onOutputMenu, outputOpenMode: () => 'Open with' }
+      { onOpenFile, onOpenFileChange, onOutputMenu, outputOpenMode: () => ({ label: 'Open with', menu: true }) }
     )
     expect(reading.dom).toBe(reading.computed)
     expect(reading.inspected).toEqual({ inside: 1, menu: 1, opened: 0 })
     expect(onOutputMenu.mock.calls[0]![0].output).toEqual({ kind: 'file', path: single.files[0].path })
+  })
+
+  // A menu of one is not a choice: where the host's menu would hold only Copy path, the button is that action, done on click.
+  it.each([240, 800])('a one-action host draws that action itself at %ipx: its words, no ▾, no menu popup', async (width) => {
+    const onOpenFile = vi.fn()
+    const onOutputMenu = vi.fn()
+    const onOpenFileChange = vi.fn()
+    const reading = await renderAndMeasureUnit(
+      fileChangeSummaryUnitDef,
+      single,
+      makeContractCtx({ width }),
+      (host) => {
+        const row = host.querySelector<HTMLElement>('[role="button"][title]')!
+        const mode = row.querySelector<HTMLElement>('[data-slot="file-change-mode"]')!
+        const inside = mode.getBoundingClientRect().right <= row.getBoundingClientRect().right + 0.5 ? 1 : 0
+        const shape = { copyPath: mode.textContent === 'Copy path' ? 1 : 0, named: mode.getAttribute('aria-label') === `Copy path: ${row.title.split('/').pop()}` ? 1 : 0,
+          popup: mode.hasAttribute('aria-haspopup') ? 1 : 0, icons: mode.querySelectorAll('svg').length }
+        mode.click()
+        return { inside, ...shape, menu: onOutputMenu.mock.calls.length, opened: onOpenFile.mock.calls.length + onOpenFileChange.mock.calls.length }
+      },
+      { onOpenFile, onOpenFileChange, onOutputMenu, outputOpenMode: () => ({ label: 'Copy path', menu: false }) }
+    )
+    expect(reading.dom).toBe(reading.computed)
+    expect(reading.inspected).toEqual({ inside: 1, copyPath: 1, named: 1, popup: 0, icons: 0, menu: 1, opened: 0 })
   })
 
   it('opens just the selected file’s recorded patches on hosts that support a diff view', async () => {

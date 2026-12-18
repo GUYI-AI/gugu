@@ -1,6 +1,8 @@
 import { registerPasswordBetaTools } from './mcp/password-beta-tools'
 import { guguMcpToolScope } from './mcp/password-native-identity'
 import { isTeamReadTool, teamCatalogTools } from './mcp/gugu-team-tools'
+import { capabilityOffered, loadInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
+import { createLogger } from './lib/logger'
 import { registerGuguActivityTools } from './mcp/gugu-activity-tool'
 import type { ProjectFileMessage, ProjectFileReplacement, SelectedProjectFile } from './projectFilePublication'
 import type { createAttachmentUploadHost } from './attachmentUploadHost'
@@ -377,9 +379,13 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   registerGuguCatalogTools(server, async (name) => {
     const context = getContext()
     const agentUserId = context.kind === 'social' ? context.agentId : undefined
-    const team = context.kind === 'social' && context.forkOf === undefined && context.getTeamReadAuth
-      ? (requested?: string) => teamCatalogTools({ supabaseUrl: context.supabaseUrl, anonKey: context.anonKey,
-          getAuth: context.getTeamReadAuth!, signal: grantSignal }, requested)
+    // Team read tools need the installation's team organization and billing, asked at each call (never latched).
+    const social = context.kind === 'social' && context.forkOf === undefined ? context : null
+    const getTeamReadAuth = social?.getTeamReadAuth
+    const team = social && getTeamReadAuth
+      ? async (requested?: string) => await capabilityOffered('team_org') && await capabilityOffered('billing')
+        ? teamCatalogTools({ supabaseUrl: social.supabaseUrl, anonKey: social.anonKey, getAuth: getTeamReadAuth, signal: grantSignal }, requested)
+        : []
       : null
     if (name && isTeamReadTool(name)) return team ? await team(name) : []
     const apps = context.grantKey ? appsFor(context)?.tools(context.grantKey, agentUserId, name) : undefined
@@ -423,9 +429,16 @@ export async function guguMcpTools(): Promise<Tool[]> {
   return tools
 }
 
+const mcpLog = createLogger('gugu-mcp-capabilities')
+
 export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): DesktopGuguMcpHost {
   return new GuguMcpHost<GuguMcpContext>(
-    async (...args) => buildGuguMcpServer(new Set(await guguToolsOff()), ...args),
+    async (...args) => {
+      // What a session lists (web search, account tools) follows the installation's answer: wait for it before listing.
+      await loadInstallationCapabilities().catch((error: unknown) => mcpLog.error({ error: error instanceof Error ? error.message : String(error) },
+        'capabilities() unreadable: this session lists no optional tools until it reconnects'))
+      return buildGuguMcpServer(new Set(await guguToolsOff()), ...args)
+    },
     (context) => ({
       ownerId: context.expectedOwnerUserId,
       subjectId: context.subjectId,
@@ -442,10 +455,10 @@ export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): 
 /** chat, file on this machine, acting agent, its message → the sent message; null when the chat does not keep files here. */
 /**
  * `next`: the folder file this is new content for, from the stamp it was read at (message_send with file and file_path).
- * `parentId`: the subfolder a new file goes in (file_put's folder); null, the top.
+ * `folder`: where a new file goes (file_put's folder), a path from the top ("" the top); not given, the attachments folder.
  */
 type ProjectFilePublish = (chatId: string, file: SelectedProjectFile, actor: string, message: ProjectFileMessage,
-  next?: ProjectFileReplacement, parentId?: string | null) => Promise<{ message?: Record<string, unknown> } | null>
+  next?: ProjectFileReplacement, folder?: string) => Promise<{ message?: Record<string, unknown> } | null>
 
 export interface BuildSocialBridgeDeps {
   webSearch?: SessionWebSearchSource

@@ -124,6 +124,31 @@ describe('Windows .cmd shim spawn', () => {
   });
 });
 
+describe('Windows bare command lookup', () => {
+  const INSTALLED = 'C:\\Users\\u\\AppData\\Roaming\\npm\\codex.EXE';
+  const env = { ComSpec: 'C:\\Windows\\System32\\cmd.exe', PATH: 'bin;C:\\Users\\u\\AppData\\Roaming\\npm', PATHEXT: '.COM;.EXE;.BAT;.CMD' };
+  const lookup = (fileExists: (candidate: string) => boolean, command = 'codex') => resolveLocalPtySpawn({
+    platform: 'win32',
+    env,
+    fileExists,
+    intent: { kind: 'run-command', cwd: 'C:\\repo', command: { kind: 'argv', command, args: [] } },
+  }).command;
+
+  it('never runs a same-named program from the project folder or a relative PATH entry', () => {
+    const planted = new Set(['C:\\repo\\codex.CMD', 'C:\\repo\\bin\\codex.EXE', 'bin\\codex.EXE']);
+    expect(lookup((candidate) => planted.has(candidate) || candidate === INSTALLED)).toBe(INSTALLED);
+    // Not on PATH: cmd.exe would look in the project folder first, so the start fails instead.
+    expect(() => lookup((candidate) => planted.has(candidate))).toThrow('codex was not found on PATH');
+  });
+
+  it('looks a bare name that already has an extension up on PATH too, never in the project folder', () => {
+    const planted = new Set(['C:\\repo\\codex.exe', 'C:\\repo\\codex.cmd']);
+    expect(lookup((candidate) => planted.has(candidate) || candidate === INSTALLED, 'codex.EXE')).toBe(INSTALLED);
+    expect(() => lookup((candidate) => planted.has(candidate), 'codex.exe')).toThrow('codex.exe was not found on PATH');
+    expect(() => lookup((candidate) => planted.has(candidate), 'codex.cmd')).toThrow('codex.cmd was not found on PATH');
+  });
+});
+
 describe('Windows .cmd shim resolves to its real executable', () => {
   const WIN_ENV = { ComSpec: 'C:\\Windows\\System32\\cmd.exe', PATH: '', PATHEXT: '.COM;.EXE;.BAT;.CMD' };
 

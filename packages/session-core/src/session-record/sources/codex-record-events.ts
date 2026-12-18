@@ -1,14 +1,52 @@
 import { watch as watchFile, type FSWatcher } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
-import { DirectoryWatch } from '../../services/fs-watch/impl/directory-watch';
-import type { WatchEvent } from '../../services/fs-watch/api';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import type { IWatchService, WatchEvent } from '../../services/fs-watch/api';
+import { nativeWatchBackend } from '../../services/fs-watch/impl/native-backend';
+import { realpathOrResolve } from '../../services/fs-watch/impl/paths';
+import { createWatchService } from '../../services/fs-watch/impl/watch-service';
 import type { SessionRecordLocator } from '../contract';
+import type { RecordSourceWarn } from './shared';
 
 type Handle = { ready(): Promise<void>; dispose(): Promise<void> };
-type RecordDirectoryWatch = (path: string, changed: (events?: readonly WatchEvent[]) => void, failed: (error: unknown) => void) => Handle;
-const watchDirectory: RecordDirectoryWatch = (path, changed, failed) =>
-  new DirectoryWatch(path, changed, () => changed(), (_context, error) => failed(error), false);
+type RecordDirectoryWatch = (path: string, changed: (events?: readonly WatchEvent[]) => void, failed: (error: unknown) => void,
+  warn: RecordSourceWarn) => Handle;
+
+/**
+ * @@@codex-shared-watches - Every Codex record watches the same few folders (the sessions root, its date folders), so
+ * they share one watch per folder in the process. macOS puts each folder watch into one FSEvents stream, which takes
+ * 4096 folders: past that, every folder watch in the process fails with EMFILE ("too many open files, watch") and each
+ * new one blocks the thread on the stream's restart. A watch per record per folder reached it with a few hundred
+ * sessions. A lost folder watch is reopened by the service, and its readers locate the rollout again (`onResync`).
+ */
+let shared: IWatchService | undefined;
+/** The records watching each folder, by its real path: they hear what goes wrong with its watch (a full stream, a reopen that keeps failing). */
+const listeners = new Map<string, Set<RecordSourceWarn>>();
+const watchFailed = (context: string, error: unknown) => {
+  // Every context the service gives names the folder's real path; one that names none is told to every record.
+  const named = [...listeners].filter(([real]) => context.includes(real));
+  for (const [, warns] of named.length ? named : [...listeners]) {
+    for (const warn of warns) warn('Codex record folder watch failed', { context, error: String(error) });
+  }
+};
+const watchDirectory: RecordDirectoryWatch = (path, changed, failed, warn) => {
+  shared ??= createWatchService({ backend: nativeWatchBackend({ onError: watchFailed }), onError: watchFailed });
+  // The service names a folder by its real path (`/var` is `/private/var` on macOS); the record follows the names it asked for.
+  const real = realpathOrResolve(path);
+  const warns = listeners.get(real) ?? new Set<RecordSourceWarn>();
+  listeners.set(real, warns);
+  warns.add(warn);
+  const named = (events: WatchEvent[]) => events.map(event => ({ ...event, path: join(path, relative(real, event.path)) }));
+  const handle = shared.watch(path, events => changed(named(events)), { recursive: false, onResync: () => changed(), onError: failed });
+  return {
+    ready: () => handle.ready(),
+    dispose: () => {
+      warns.delete(warn);
+      if (!warns.size && listeners.get(real) === warns) listeners.delete(real);
+      return handle.release();
+    },
+  };
+};
 
 /** Shallow discovery watches and one watch on the active rollout. */
 export class CodexRecordEvents {
@@ -23,7 +61,7 @@ export class CodexRecordEvents {
   private locateAgain = false;
 
   constructor(private readonly locator: SessionRecordLocator, private readonly failed: (error: unknown) => void,
-    private readonly watch: RecordDirectoryWatch = watchDirectory) {
+    private readonly warn: RecordSourceWarn, private readonly watch: RecordDirectoryWatch = watchDirectory) {
     // UUIDv7's date is a hint, not proof of persistence. Include adjacent UTC dates for local timezones and
     // today's date for resumed threads. Once located, the actual parent directory is watched as well.
     const stamp = /^[0-9a-f]{8}-[0-9a-f]{4}-7/i.test(locator.providerSessionId)
@@ -148,7 +186,7 @@ export class CodexRecordEvents {
           if (this.stopped) return;
           const handle = this.watch(path, this.changed, error => {
             if (!this.stopped) { this.stop(); this.failed(error); }
-          });
+          }, this.warn);
           try { await handle.ready(); } catch (error) { await handle.dispose(); throw error; }
           if (this.stopped) { await handle.dispose(); return; }
           this.handles.set(path, { ino: info.ino, handle });

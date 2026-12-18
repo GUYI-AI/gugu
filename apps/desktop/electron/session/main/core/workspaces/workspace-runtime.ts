@@ -5,7 +5,7 @@ export class WorkspaceTreeError extends Error {
   constructor(readonly tree: FileTreeError) { super('Failed to open file tree', { cause: tree }) }
 }
 
-/** A workspace's files runtime and the Git runtime its Git opens from (whether it has Git is read later, from disk). */
+/** Only a folder view owns a live tree. Reading one file or a Git snapshot needs no directory watch. */
 export async function acquireWorkspaceRuntime(
   workspaceRuntime: { manager: Pick<RuntimeManager, 'acquire'> },
   workDir: string

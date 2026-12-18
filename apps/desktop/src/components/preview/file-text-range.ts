@@ -23,3 +23,6 @@ export function sourceLineRange(content: string, from: number, to: number): File
   const startLine = Math.min(from, to), endLine = Math.max(from, to)
   return { startLine, endLine, text: content.split(/\r?\n/).slice(startLine - 1, endLine).join('\n') }
 }
+
+/** A preview that is not shown (its tab hidden: content-visibility) has no selection on screen, so no menu. jsdom has no checkVisibility. */
+export const unseen = (element: HTMLElement) => element.checkVisibility?.() === false

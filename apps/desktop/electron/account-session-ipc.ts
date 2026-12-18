@@ -19,6 +19,8 @@ interface AccountSessionIpcDeps {
     write(mirror: Parameters<typeof writeHumanAuthSession>[0]): Promise<unknown>
     clear(reason: unknown): Promise<unknown>
   }
+  /** Accounts run in their own processes (account-process-host.ts): a sign-out is decided here first (`account-sign-out:commit`). */
+  accountProcesses: { leave(next: null): Promise<void> } | null
   desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'forgetAccount'>
   getLocalDeviceSelfSnapshot: () => Promise<unknown>
 }
@@ -46,18 +48,31 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     await deps.identityMigrationPause.reconnected(deps.accountId(), document)
     return written
   })
-  ipcMain.handle('human-auth-session:clear', async (event, reason: unknown) => {
-    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+  // Signing out, or the session lost: the account leaves (account processes: recorded, its process stops), the mirror goes.
+  const clear = async (reason: unknown) => {
     const leaving = deps.accountId()
     const cleared = await deps.humanAuthSessionIpc.clear(reason)
     // Signed out: the chat files this account read here no longer open offline (the bytes stay a cache like any other).
     if (reason === 'signed-out' && leaving) await deps.desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-revisions').warn({ error: String(error) }, 'File records not forgotten at sign-out'))
     return cleared
+  }
+  ipcMain.handle('human-auth-session:clear', async (event, reason: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    return clear(reason)
   })
-  // #5906 —— 渲染层刚把一条设备命令放回了 pending(失败条的「重试」)。那是 UPDATE,库那侧的 `command_created`
-  // 广播只挂在 INSERT 上 ⇒ 没有任何事件会叫醒宿主;由发起方在这里说一声。
-  ipcMain.on('device-runtime:commands-changed', () => {
-    deps.state.deviceRuntimeHost?.notifyCommandsChanged()
+  // The window's sign-out decided here, for the account it names, before the window says anything. The decision is the
+  // account's sign-out recorded (its leave): failing that keeps the account, and the window with it. After it, the window's
+  // sign-in and its mirror go (the clear, whose own leave has nothing left to do); one not gone is cleanup still owed —
+  // answered as such (the window clears it again), never as a sign-out that did not happen.
+  ipcMain.handle('account-sign-out:commit', async (event, ownerId: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    if (!deps.accountProcesses) throw new Error('Accounts run in this window: its sign-out is not decided ahead')
+    if (typeof ownerId !== 'string' || ownerId !== deps.accountId()) throw new Error('The account signing out is not the one signed in here')
+    await deps.accountProcesses.leave(null)
+    return clear('signed-out').then(() => ({ cleanupFailed: null }), (error: unknown) => {
+      createLogger('auth/sign-out').error({ error: String(error) }, 'Signed out; the window\'s sign-in mirror is still to be removed')
+      return { cleanupFailed: String(error) }
+    })
   })
   // 渲染层刚建 / 改 / 删了定时任务。agent_scheduled_tasks 上没有任何事件,宿主只在兜底周期(wake 订着时 5 分钟)重读 ⇒ 由发起方说一声。
   ipcMain.on('device-runtime:scheduled-tasks-changed', () => {

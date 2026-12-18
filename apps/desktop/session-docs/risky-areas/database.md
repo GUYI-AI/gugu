@@ -21,19 +21,19 @@
 ## Current Behavior
 
 - database path is resolved by main-process db path helpers
-- `GUGU_SESSION_DB_FILE` overrides the default location
+- the database always lives in the session data directory and opens under its lock; isolate it by giving the instance its own userData
 - database initialization happens in `apps/desktop/electron/session/main/db/initialize.ts`
 
 ## Development Workflow
 
 ### Tooling folder
 
-All dev and test infrastructure lives in `tooling/` inside `apps/desktop/`.
-Nothing in `tooling/` is part of the production Electron bundle — the `@tooling`
-alias 只在 `vitest.config.ts` 的 DB project 里有,构建配置里没有。
+The session database fixtures, generators and helpers live under
+`apps/desktop/session-tooling/`. See [the Vitest projects](../../../../vitest.config.ts)
+for the test-only entry points.
 
 ```
-tooling/
+apps/desktop/session-tooling/
 ├── fixtures/           committed SQLite snapshots (empty.db, baseline.db)
 ├── node-deps/          isolated better-sqlite3 compiled for system Node
 ├── seeds/              seed functions that populate fixtures
@@ -44,7 +44,7 @@ tooling/
 
 ### Isolated dev database
 
-Point `GUGU_SESSION_DB_FILE` at a scratch path instead of using the default database
+Run a scratch instance with its own userData (and so its own session database)
 when working on migrations, so schema experiments cannot corrupt your real app
 data. There is no database-reset script. To start fresh, stop the scratch instance
 and run this block again from the repository root with a new temporary directory:
@@ -53,16 +53,15 @@ and run this block again from the repository root with a new temporary directory
 session_db_scratch="$(mktemp -d)"
 GUGU_DEV_HOME="$session_db_scratch/home" \
 GUGU_DEV_USER_DATA_DIR="$session_db_scratch/user-data" \
-GUGU_SESSION_DB_FILE="$session_db_scratch/session.db" \
   bash scripts/dev/dev-app.sh
 ```
 
 ### Fixture databases
 
-Two committed SQLite snapshots live in `tooling/fixtures/`:
+The two seed snapshots live in `apps/desktop/session-tooling/fixtures/` alongside historical pre-migration fixtures.
 
 - `empty.db` — no data
-- `baseline.db` — 2 projects, 4 tasks, conversations (see seeds in `tooling/seeds/`)
+- `baseline.db` — sample data from the [baseline seed](../../session-tooling/seeds/baseline.ts)
 
 **Do not regenerate them after a schema change.** `baseline.db` is a fixed fixture at its original,
 pre-rename schema: `openFixture('baseline', { through: '<tag>' })` copies it and migrates only up to
@@ -78,12 +77,12 @@ installed under `apps/desktop/session-tooling/node-deps/` (compiled for system N
 
 ### Migration authoring checklist
 
-1. **Isolate your dev DB**: run the app with `GUGU_SESSION_DB_FILE` pointing at a scratch path
+1. **Isolate your dev DB**: run the scratch instance above (its own userData)
    so you're not working against your personal session database
 
 2. **Snapshot the pre-migration baseline**:
    ```bash
-   cp tooling/fixtures/baseline.db tooling/fixtures/pre-XXXX.db
+   cp apps/desktop/session-tooling/fixtures/baseline.db apps/desktop/session-tooling/fixtures/pre-XXXX.db
    ```
    Commit this snapshot. It is the starting state your migration test will run against.
 
@@ -140,23 +139,9 @@ needed at call sites.
 
 ### Schema definitions
 
-Versioned schema definitions live in `apps/desktop/src/session/shared/`. See
-`agents/conventions/versioned-schemas.md` for the full guide including the
-`defineVersionedSchema()` builder API, upgrade function patterns, and testing
-guidance.
-
-### Column inventory
-
-| Column | Schema file |
-|--------|-------------|
-| `workspaces.config` | `apps/desktop/src/session/shared/workspace-config.ts` |
-| `workspaces.data` | `apps/desktop/electron/session/main/core/workspaces/workspace-provider-data.ts` |
-| `sessions.config` | `apps/desktop/src/task/shared/conversation-config.ts` |
-| `sessions.linked_issue` | `apps/desktop/src/session/shared/core/linked-issue.ts` |
-| `automations.trigger_config` | `apps/desktop/src/session/shared/automations/config.ts` |
-| `automations.agent_config` | `apps/desktop/src/session/shared/automations/config.ts` |
-| `automations.session_config` | `apps/desktop/src/session/shared/automations/config.ts` |
-| `ssh_connections.metadata` | `apps/desktop/src/session/shared/ssh-connection-metadata.ts` |
+See [versioned schemas](../conventions/versioned-schemas.md) for the builder,
+upgrade functions and tests. The [column inventory](../conventions/versioned-schemas.md#column-inventory)
+links to the definitions used by the database.
 
 ### Snapshot columns and raw SQL
 
@@ -178,7 +163,7 @@ columns remain `text()` — call `schema.parseJson(row.col)` explicitly on read 
 
 ### Testing utilities
 
-- `openFixture(name)` in `tooling/utils/db.ts` — copies a named fixture to a
+- `openFixture(name)` in [session-tooling/utils/db.ts](../../session-tooling/utils/db.ts) copies a named fixture to a
   temp file, applies any pending migrations (via our own `initializeDatabase()`),
   returns a `DrizzleClient`. Each call is fully isolated; `close()` deletes the temp file.
   Import via `@tooling/utils/db` (alias available in all Vitest projects).

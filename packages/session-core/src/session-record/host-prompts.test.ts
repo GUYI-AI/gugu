@@ -76,7 +76,7 @@ it('shows one creation message when a remote reader sees the Codex record and ho
     promptTurns: { byReceipt: () => [], byNativeId: native => links.find(row => row.native === native)?.link },
   });
   try {
-    timeline.syncInserts([{ insert: { id, text, sentAt: Date.parse('2026-11-23T00:00:00Z') }, place: null }]);
+    timeline.syncInserts([{ insert: { id, text, sentAt: Date.parse('2026-11-23T00:00:00Z'), delivery: { state: 'receiving' as const } }, place: null }]);
     const { turns } = await timeline.getSnapshot();
     expect(users(turns)).toEqual([{ text }]);
     expect(turns.map(turn => turn.id)).toEqual(['S:source:first']);

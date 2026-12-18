@@ -20,7 +20,7 @@ import { CreateSessionPage, GroupCreationPage } from '@/mobile/agent-watch/Creat
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '@/mobile/agent-watch/create-session-draft'
 import type { SessionpageSessionCreateRequest } from '@gugu/session-core/session-record/contract'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { writeComposer } from '../../../../../../../tests/support/composerEditor'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerAgentsCatalog'
@@ -89,7 +89,6 @@ vi.mock('@/lib/voice/voice-models', async original => ({
     dispose: vi.fn(),
   }),
 }))
-vi.mock('@/lib/voice/voice-journal', () => ({ openVoiceJournal: async () => ({ save: async () => {}, remove: async () => {}, clear: async () => {} }) }))
 
 const voicePrompt = '请整理今天的会议纪要'
 const group = { chatId: 'fixture-group', name: '项目群' }
@@ -161,8 +160,8 @@ function render(theme: 'light' | 'dark', inGroup = false) {
     <span hidden data-creation-fixture-owner={fixture.owner} />
   </MessageProvider></SessionUiTheme></LocalizationProvider></ThemeProvider>)
 }
-async function mount(theme: 'light' | 'dark', inGroup = false, needsComposer = true, width = 390) {
-  await page.viewport(width, 844); setLocalePreference('zh-CN'); writeThemePreference(theme)
+async function mount(theme: 'light' | 'dark', inGroup = false, needsComposer = true, width = 390, height = 844) {
+  await page.viewport(width, height); setLocalePreference('zh-CN'); writeThemePreference(theme)
   followRendererSession('SIGNED_IN', fixture.owner)
   host = document.body.appendChild(document.createElement('div')); host.dataset.phoneShell = ''; host.dataset.taScope = ''
   // Match MainLayout's phone shell boundary and its root mark for sheets outside it; the production CreateSessionPage/ThreadComposer stay real.
@@ -199,9 +198,23 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
   expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
   expect(hero.querySelector('h1')).toBeNull()
-  expect(surface.querySelector('[data-testid="agent-watch-create-folder"] .gg-phone-composer-control-label')?.textContent).toBe('Test device · fixture')
+  // The target above the input is three chips, each its own choice and each cut short on its own.
+  const chip = (part: string) => surface.querySelector<HTMLElement>(`[data-testid="phone-task-target-${part}"]`)!
+  expect([chip('device').textContent, chip('folder').textContent]).toEqual(['Test device', 'fixture'])
+  for (const part of ['device', 'folder', 'model']) {
+    expect(chip(part).tagName).toBe('BUTTON')
+    expect(getComputedStyle(chip(part).firstElementChild!).textOverflow).toBe('ellipsis')
+  }
+  await until('the model chip is ready', () => !chip('model').hasAttribute('disabled'))
+  await page.elementLocator(chip('model')).click()
+  await expect.element(page.getByRole('heading', { name: '模型', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.elementLocator(chip('device')).click()
+  await expect.element(page.getByTestId('phone-task-folder-card')).toBeVisible()
+  pressBack()
+  await until('the place picker closed', () => !document.querySelector('[data-testid="phone-task-folder-card"]'))
   const work = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
-  await until('the work control names the agent', () => work.querySelector('.gg-phone-composer-control-label')?.textContent?.startsWith('Codex') === true)
+  await until('the work control names the agent', () => work.getAttribute('aria-label')?.includes('Codex') === true)
   await page.elementLocator(work).click()
   await expect.element(page.getByRole('heading', { name: '智能体和模型', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '关闭', exact: true }).click()
@@ -211,9 +224,9 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
 })
 
 it.each([
-  [true, '该智能体的登录已失效，请重新登录。'],
-  [false, '此设备上的引擎尚未登录，请在电脑上登录后重试'],
-] as const)('says why the selected native model needs sign-in (expired=%s)', async (expired, message) => {
+  [true, 'Codex 在「Test device」上的登录已失效。请在那台电脑上打开咕咕并重新登录，再回来新建。'],
+  [false, 'Codex 在「Test device」上还没登录。请在那台电脑上打开咕咕并登录，再回来新建。'],
+] as const)('says which computer the selected native model signs in on (expired=%s)', async (expired, message) => {
   fixture.models.mockResolvedValue({
     ...originalModels, harnessState: 'auth-required', harnessAuth: 'signed-out',
     harnessAuthExpired: expired, selectedCredential: 'uncredentialed',
@@ -294,20 +307,47 @@ it('opening the new task model list refreshes the directory without re-probing t
   expect(fixture.models.mock.calls).toEqual([[fixture.device.device_id, 'codex', null, null]])
   expect(document.querySelector(`[data-option-id="${nativeModel}"]`)?.getAttribute('aria-checked')).toBe('true')
 })
-// The new-agent page is a phone composer like every chat's: expressions and attachments open the same tray below the draft.
-it('New task opens expressions and attachments in the chat tray, not a sheet', async () => {
+it('New task shares the one tray: expressions and attachments take the keyboard\'s place in turn', async () => {
   await mount('light')
-  // The same 44px keys as every conversation's phone composer.
   const box = (testId: string) => { const rect = host!.querySelector(`[data-testid="${testId}"]`)!.getBoundingClientRect(); return [Math.round(rect.width), Math.round(rect.height)] }
-  expect([box('chat-composer-expressions'), box('chat-composer-attach-menu')]).toEqual([[44, 44], [44, 44]])
+  expect([box('chat-composer-expressions'), box('chat-composer-attach-menu')]).toEqual([[44, 40], [44, 40]])
   const panel = () => host!.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
   await page.getByTestId('chat-composer-expressions').click()
   await until('the expressions in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-expression-panel"]'))
   expect(document.querySelector('[role="dialog"]')).toBeNull()
   await page.getByTestId('chat-composer-attach-menu').click()
-  await until('the attachments in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-attach-panel"]'))
-  expect(['photos', 'camera', 'file'].map(entry => !!panel()!.querySelector(`[data-testid="chat-composer-attach-${entry}"]`))).toEqual([true, true, true])
+  const sheet = page.getByTestId('chat-composer-attach-panel')
+  await expect.element(sheet).toBeVisible()
+  expect(panel()?.contains(sheet.element()), 'the attachments replace the expressions in the same tray').toBe(true)
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  expect(['photos', 'camera', 'file'].map(entry => !!sheet.element().querySelector(`[data-testid="chat-composer-attach-${entry}"]`))).toEqual([true, true, true])
 })
+it('C F45–46: new-agent sheets use the measured phone viewport and existing choices', async () => {
+  await mount('light', false, true, 348, 694)
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
+  const cases = [
+    ['agent-watch-create-folder', 'phone-task-folder-card', 'F45'],
+    ['agent-watch-create-model-device', 'agent-watch-create-controls-sheet', 'F46'],
+  ]
+  for (const [trigger, sheet, ref] of cases) {
+    await page.getByTestId(trigger).click()
+    const locator = page.getByTestId(sheet)
+    await expect.element(locator).toBeVisible()
+    const panel = locator.element()
+    await waitForEntranceSettled(panel)
+    const box = panel.getBoundingClientRect()
+    expect([box.left, window.innerWidth - box.right, window.innerHeight - box.bottom]).toEqual([8, 8, 8])
+    const bodyRow = panel.querySelector<HTMLElement>('.gg-phone-composer-choice')!
+    expect(bodyRow, 'a real body row is mounted inside the phone sheet').not.toBeNull()
+    const { fontSize, lineHeight } = getComputedStyle(bodyRow)
+    expect([fontSize, lineHeight], 'the actual phone shell and portal must not restore 16/24').toEqual(['15px', '20px'])
+    const stage = import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE
+    if (stage) await page.screenshot({ path: `__screenshots__/phone-chat-actions/${stage}/C-${ref}-348x694.png` })
+    await page.getByTestId(sheet + '-close').click()
+    await expect.element(locator).not.toBeInTheDocument()
+  }
+})
+
 // Send and Expand stay exactly where they are on every frame while the editor expands and collapses again, on the page and on a group's sheet.
 it.each([false, true])('New agent (in a group: %s): Send and Expand do not move while the editor expands or collapses', async inGroup => {
   await mount('light', inGroup)
@@ -317,7 +357,7 @@ it.each([false, true])('New agent (in a group: %s): Send and Expand do not move 
   await Promise.allSettled(composer.getAnimations({ subtree: true }).map(animation => animation.finished))
   const keys = () => ['[data-phone-send]', '[data-phone-editor-toggle]'].map(selector => composer.querySelector(selector)!.getBoundingClientRect())
   const before = keys()
-  expect(before.map(box => [Math.round(box.width), Math.round(box.height)])).toEqual([[44, 44], [36, 40]])
+  expect(before.map(box => [Math.round(box.width), Math.round(box.height)])).toEqual([[36, 40], [36, 40]])
   let jump = 0
   for (const step of ['expand', 'collapse']) {
     await act(async () => composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!.click())
@@ -339,7 +379,7 @@ it('a recent photo on the New agent page is ticked exactly while its file is in 
   fixture.photos = true
   await mount('dark')
   await page.getByTestId('chat-composer-attach-menu').click()
-  const photo = () => host!.querySelector<HTMLButtonElement>('.gg-phone-recent-photo')
+  const photo = () => document.querySelector<HTMLButtonElement>('.gg-phone-recent-photo')
   await until('the recent photo in the tray', () => !!photo())
   const chips = () => host!.querySelectorAll('[data-slot="composer-attachment"]').length
   const draft = () => composerDrafts.forKey(mobileCreationDraftKey(fixture.owner)).pending.map(item => item.file)
@@ -539,18 +579,21 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
   }
 })
 
-it.each([false, true])('uses one title and wraps the creation controls when needed (group=%s)', async inGroup => {
+it.each([false, true])('uses one title and keeps the creation and draft icons centered in one row (group=%s)', async inGroup => {
   const surface = await mount('light', inGroup, true, 320)
   expect(surface.querySelector('.gg-pane-title,[role="heading"],h2')?.textContent).toBe('新建智能体')
   const folder = surface.querySelector('[data-testid="agent-watch-create-folder"]')!.getBoundingClientRect()
   const agent = surface.querySelector('[data-testid="agent-watch-create-model-device"]')!.getBoundingClientRect()
-  expect(Math.min(folder.height, agent.height)).toBeGreaterThanOrEqual(44)
-  const bar = surface.querySelector<HTMLElement>('.gg-phone-create-settings .gg-phone-composer-controls-items')!
-  if (folder.width + agent.width + parseFloat(getComputedStyle(bar).columnGap) > bar.clientWidth) {
-    expect(folder.bottom).toBeLessThan(agent.top)
-    expect(folder.left).toBeCloseTo(agent.left)
-  } else expect(folder.right).toBeLessThan(agent.left)
-  expect(agent.right).toBeLessThanOrEqual(320)
+  expect([folder.height, agent.height]).toEqual([40, 40])
+  expect(folder.top).toBe(agent.top)
+  const bar = surface.querySelector<HTMLElement>('.gg-phone-create-controls .gg-phone-composer-controls-items')!.getBoundingClientRect()
+  expect(folder.left - bar.left).toBeCloseTo(agent.left - folder.right, 1)
+  const smile = surface.querySelector('[data-phone-expressions]')!.getBoundingClientRect()
+  const plus = surface.querySelector('[data-phone-attachment]')!.getBoundingClientRect()
+  for (const gap of [smile.left - agent.right, plus.left - smile.right, bar.right - plus.right]) {
+    expect(gap).toBeCloseTo(agent.left - folder.right, 1)
+  }
+  expect(plus.right).toBeLessThanOrEqual(320)
   if (inGroup) expect(surface.querySelector('[data-testid="phone-group-agent-destination"]')?.textContent).toContain(group.name)
   const starter = surface.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!
   expect(surface.querySelector('[data-illustration="new-task"]')).not.toBeNull()
@@ -567,6 +610,14 @@ it('back closes the folder or model picker and the full group page one layer at 
   const pageBody = await mount('light', true, true, 375)
   const frame = pageBody.closest('[data-testid="phone-group-agent-sheet"]')!
   expect(frame.getAttribute('data-sheet-fullscreen')).toBe('true')
+  const header = pageBody.querySelector<HTMLElement>('[data-phone-header-row]')!
+  const back = header.querySelector<HTMLButtonElement>('button')!
+  const rowBox = header.getBoundingClientRect()
+  const buttonBox = back.getBoundingClientRect()
+  const glyph = back.querySelector('svg')!.getBoundingClientRect()
+  expect(rowBox.height).toBe(52)
+  expect([buttonBox.width, buttonBox.height, glyph.width, glyph.height]).toEqual([44, 44, 20, 20])
+  expect(buttonBox.top - rowBox.top).toBeCloseTo(4, 0)
   await page.getByTestId('agent-watch-create-folder').click()
   await expect.element(page.getByTestId('phone-task-folder-card')).toBeVisible()
   pressBack()

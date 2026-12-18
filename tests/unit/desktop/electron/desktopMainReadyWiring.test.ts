@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boolean } = {}) {
+function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boolean; accountProcesses?: boolean } = {}) {
   const calls: string[] = []
   const record = (name: string) => { calls.push(name) }
   const sessionOwner = Promise.withResolvers<void>()
@@ -13,6 +13,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     setSessionNameOwner: (owner: string) => { record('task-owner:' + owner); return sessionOwner.promise },
     connectionLocal: { setOwnerConnectionControl: () => record('owner-connections') },
     bootEmdashModule: () => { record('boot-session'); return boot.promise },
+    bootWindowHost: () => record('boot-window-host'),
     startSessionpageSearchBackfill: () => record('backfill'),
   }
   const noop = () => undefined
@@ -49,6 +50,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     HostLocaleStore: class {},
     isDevtoolsLocked: () => false, devtoolsLockLogger: {},
     hasSingleInstanceLock: options.ownsLock ?? true,
+    accountProcessHost: options.accountProcesses ? {} : null,
     SERVER_MODE: options.serverMode ?? false, IS_TEST_MODE: true,
     onElectronCloudResponse: noop, notifyRendererCloudAnswered: noop,
     getAppGatewayHost: noop, GUGU_LINK_SCHEME: 'gugu', stableMcpPersistence: noop,
@@ -78,9 +80,10 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     installCrossMachineSessionHost: noop, ensureSessionpageSessionReady: noop, subscribeToLocalSessionStatus: noop,
     kickInboxForAgent: noop, installSessionLifeSourceHost: noop, settleSessionLifeSources: noop,
     getSessionpageAuth: noop, localDeviceId: noop, appPresence: {}, notifyPasswordVault: noop,
-    startSessionpageAgentArchivalSync: () => ({ stop: noop }), installDesktopSessionIdentity: () => ({ provisionDeps: {} }),
+    startSessionpageAgentArchivalSync: () => { record('archival-sync'); return { stop: noop } }, installDesktopSessionIdentity: () => ({ provisionDeps: {} }),
     tellRenamedAgentsSession: noop, accountId: () => 'owner',
-    startSessionIdentityPublication: () => { record('publish-identity'); return { adoptSessionNames: noop, nativeInbox: { dispose: noop, identityChanged: () => record('publication-identity-changed') } } },
+    startSessionIdentityPublication: () => { record('publish-identity'); return { adoptSessionNames: noop } },
+    startNativeInbox: () => { record('native-inbox'); return { dispose: noop, identityChanged: () => record('publication-identity-changed') } },
     createDesktopOwnerConnectionRuntime: () => ({ watch: noop, dispose: noop }),
     createDesktopSessionAdmission: () => noop, desktopClosureHost: noop, revokeAgentCards: noop,
     installSessionpagePlatformRecovery: () => ({ sessionpagePlatformHooks: {}, reconcile: noop }),
@@ -149,6 +152,11 @@ describe('desktop main ready lifecycle', () => {
     f.sessionOwner.resolve()
     await vi.waitFor(() => expect(f.calls).toContain('register-roster'))
     expect(f.calls).not.toContain('loadMainWindowContents')
+    // What reads the session database starts only once the boot migrated it.
+    expect(f.calls).not.toContain('archival-sync')
+    expect(f.calls).not.toContain('native-inbox')
+    f.context.state.notifyNativePublicationIdentityChanged?.()
+    expect(f.calls).not.toContain('publication-identity-changed')
     f.boot.resolve()
     await finished
     expectOrder(f.calls, [
@@ -156,9 +164,10 @@ describe('desktop main ready lifecycle', () => {
       'removeRetiredDesktopCodexRuns', 'installBuiltRendererProtocol', 'setupRendererCommandIpcHandlers',
       'refreshApplicationMenu', 'create-window:false', 'import-bridge', 'device-preferences', 'hydrateLoginShellPath',
       'message-router', 'task-owner:owner', 'publish-identity', 'owner-connections', 'boot-session', 'register-roster',
-      'session-continuation', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads',
+      'archival-sync', 'native-inbox', 'session-continuation', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads',
       'auto-update', 'sweepDesktopStartupSettings', 'start-tray', 'register:activate',
     ])
+    expect(f.calls).not.toContain('boot-window-host')
     f.context.state.notifyNativePublicationIdentityChanged?.()
     expect(f.calls.filter(call => call === 'publication-identity-changed')).toHaveLength(1)
     const activate = f.handlers.get('activate')
@@ -167,6 +176,19 @@ describe('desktop main ready lifecycle', () => {
     f.windows.length = 0
     activate?.()
     expect(f.calls.at(-1)).toBe('create-window:true')
+  })
+
+  it('starts no session database reader when the boot fails', async () => {
+    const f = setup({ bridge: true })
+    const finished = f.run()
+    await vi.waitFor(() => expect(f.calls).toContain('task-owner:owner'))
+    f.sessionOwner.resolve()
+    await vi.waitFor(() => expect(f.calls).toContain('register-roster'))
+    f.boot.reject(new Error('migration failed'))
+    await finished
+    expect(f.calls).toContain('fatalSessionpageBoot')
+    expect(f.calls).not.toContain('archival-sync')
+    expect(f.calls).not.toContain('native-inbox')
   })
 
   it('runs server locale and runtime without starting desktop windows, updates or tray', async () => {
@@ -178,6 +200,17 @@ describe('desktop main ready lifecycle', () => {
     expect(f.calls).not.toContain('loadMainWindowContents')
     expect(f.calls).not.toContain('auto-update')
     expect(f.calls).not.toContain('start-tray')
+  })
+
+  // The account's sessions run in its own process (one database is never open in two): the window boots none of its own,
+  // and answers only what is its own (its dialogs, App views, previews) before the page loads.
+  it('boots no session host of its own when the accounts run in their own processes', async () => {
+    const f = setup({ bridge: true, accountProcesses: true })
+    await f.run()
+    expectOrder(f.calls, ['create-window:false', 'import-bridge', 'device-preferences', 'boot-window-host', 'loadMainWindowContents', 'start-tray'])
+    for (const step of ['message-router', 'publish-identity', 'boot-session', 'register-roster', 'session-continuation']) {
+      expect(f.calls).not.toContain(step)
+    }
   })
 
   it('reports a bridge load failure before starting either runtime', async () => {
