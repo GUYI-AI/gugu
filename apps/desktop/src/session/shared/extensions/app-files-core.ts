@@ -136,8 +136,6 @@ export interface FilesPlatform {
   identities(token: string, ids: readonly string[]): Promise<readonly AppIdentity[]>;
   /** A chat's members' faces by id, as `getContext().chat.members[].avatar` carries them (`lib/memberFaces.ts`). */
   faces(people: readonly { id: string; avatar: string | null }[]): Promise<Record<string, string>>;
-  /** The file service over HTTP (`<supabase>/files`, or the local stack's): a document's text is read from it, as it is now. */
-  filesUrl(): string;
   /** The host's log, for what went wrong without failing the call (bytes a refused replacement left in the bucket). */
   warn(message: string, data?: Record<string, unknown>): void;
 }
@@ -1652,9 +1650,9 @@ function validateAppFileUploads(files: readonly AppFileUpload[]): void {
 
 /**
  * What saving a file of the workspace takes, gated like opening it read-only: a signed URL
- * for stored bytes, or a document's text as it is now, from the file service (JSON indented) —
- * the read an agent's download makes too (MCP `workspaceDocumentCopy`); `inline_text` is only its
- * last save (B7). Where it goes is the platform's to ask.
+ * for stored bytes, or a document's text as it is now, through the attachments function (`readDocumentText`) —
+ * the read an agent's `download_file` makes too (`file-download`); the row's `inline_text` is its text only where
+ * the installation runs no document service, which the function decides (B7). Where it goes is the platform's to ask.
  */
 /**
  * Where a chat document is (its chat, its path from the top of the folder), read as the signed-in person: the host's
@@ -1703,7 +1701,7 @@ async function readBesideAppDocument(runtime: AppFileRuntime, chatId: string, pa
   if (rows.length > 1) throw new AppFileError('ambiguous', `More than one file is at ${path}`);
   const row = rows[0]!;
   if (row.kind !== 'file') {
-    const text = await readDocumentText({ filesUrl: platform.filesUrl, fetch }, token, row.id, null);
+    const text = await readDocumentText(token, row.id, null);
     return { kind: 'text', text, contentType: row.content_type };
   }
   const file = await platform.resolveFile?.({ id: row.id }, null, {});
@@ -1764,13 +1762,13 @@ function appPathReadRefused(): AppFileError {
 async function readLiveAppPath(
   platform: FilesPlatform, token: string, row: ItemRow, render: ReturnType<typeof appPathTextResult>,
 ): Promise<PathText> {
-  // A live document: its text as the file service has it now, as a download's and an agent's read are.
+  // A live document: its text as it is now, through the attachments function, as a download's and an agent's read are.
   try {
-    const text = await readDocumentText({ filesUrl: platform.filesUrl, fetch }, token, row.id, null);
+    const text = await readDocumentText(token, row.id, null);
     return render.ready({ text }, new TextEncoder().encode(text).byteLength);
   } catch (error) {
     if (error instanceof ChatFolderReadError && error.status === 404) return { state: 'missing' };
-    // The file service refusing this account is a refusal, never a read to try again.
+    // The function refusing this account is a refusal, never a read to try again.
     if (error instanceof ChatFolderReadError && (error.status === 401 || error.status === 403)) throw appPathReadRefused();
     return { state: 'unavailable' };
   }
@@ -1827,9 +1825,9 @@ async function appFileDownloadSource(runtime: AppFileRuntime, surface: FileSurfa
   const name = savedFileName({ name: row.filename, contentType: row.content_type });
   if (row.kind === 'file') return { name, kind: 'file', file: await resolveAppFileHandle(runtime, surface, { id: row.id }) };
   try {
-    return { name, kind: 'text', text: await readDocumentText({ filesUrl: platform.filesUrl, fetch }, token, row.id, surface.asAgent) };
+    return { name, kind: 'text', text: await readDocumentText(token, row.id, surface.asAgent ?? null) };
   } catch (error) {
-    throw new AppFileError(error instanceof ChatFolderReadError && error.status === 404 ? 'not-found' : 'failed', `${row.filename} could not be read from the file service: ${error instanceof Error ? error.message : String(error)}`);
+    throw new AppFileError(error instanceof ChatFolderReadError && error.status === 404 ? 'not-found' : 'failed', `${row.filename} could not be read: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 

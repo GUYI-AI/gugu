@@ -16,10 +16,18 @@ private final class ModelFixture: GuguModelCompleting {
     }
     func cancel(id: String) {}
 }
+private final class NoTools: GuguNativeToolExecutor {
+    func validateAccess(_ control: GuguNativeToolControl) throws {}
+    func execute(_ request: GuguNativeToolRequest, control: GuguNativeToolControl, completion: @escaping ([String: Any]) -> Void) {
+        completion(GuguHostFailure(code: "unsupported", message: "No tools in the lease fixture").envelope)
+    }
+}
 private final class Fixture {
     let binding: GuguIOSHostBinding, store: GuguIOSBackendStore
     let agentId = UUID().uuidString.lowercased(), sessionId = UUID().uuidString.lowercased()
     var actions: [String] = [], loseIssue = false, allowed = true, credentialReads = 0
+    /// What capabilities() answers; nil answers 503. Reads are counted apart from model-access actions.
+    var capabilities: [String]? = ["platform_models"], capabilityReads = 0
     var holdAction: String?, held: (() -> Void)?
     let entered = DispatchSemaphore(value: 0)
     let transport = ModelFixture()
@@ -32,14 +40,22 @@ private final class Fixture {
         self.credentialReads += 1
         guard self.allowed, expected == self.binding else { throw GuguHostFailure(code: "stale_context", message: "Synthetic owner retired") }
         return .init(binding: expected, accessToken: "synthetic-human-native-only", expiresAt: Date().addingTimeInterval(3600))
-    }, send: { request, done in
+    }, send: send)
+    lazy var send: GuguIOSCloudBroker.Send = { request, done in
+        if request.url!.path == "/rest/v1/rpc/capabilities" {
+            self.capabilityReads += 1
+            let finish = { done(try! JSONSerialization.data(withJSONObject: ["release": "fixture", "capabilities": self.capabilities ?? []]),
+                                HTTPURLResponse(url: request.url!, statusCode: self.capabilities == nil ? 503 : 200, httpVersion: nil, headerFields: nil), nil) }
+            if self.holdAction == "capabilities" { self.held = finish; self.entered.signal() } else { finish() }
+            return
+        }
         let body = try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any], action = body["action"] as! String
         self.actions.append(action)
         if action == "issue" && self.loseIssue { done(nil, nil, URLError(.networkConnectionLost)); return }
         let reply: [String: Any] = action == "issue" ? ["session_id": UUID().uuidString.lowercased(), "protocol": "openai-chat-completions", "relay_url": "https://model.invalid/prefix", "token": "synthetic-model-native-only", "model": "wire-model", "expires_at": ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))] : ["ok": true]
         let finish = { done(try! JSONSerialization.data(withJSONObject: reply), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil), nil) }
         if self.holdAction == action { self.held = finish; self.entered.signal() } else { finish() }
-    })
+    }
     func model() -> GuguIOSLeaseModel {
         .init(binding: binding, agentId: agentId, sessionId: sessionId, modelId: "catalog-id", broker: broker, store: store, check: {
             guard self.allowed else { throw GuguHostFailure(code: "stale_context", message: "Owner retired") }
@@ -47,6 +63,18 @@ private final class Fixture {
             try require(lease.bearerToken == "synthetic-model-native-only" && lease.sessionId == self.sessionId, "Model transport got another scope")
             return self.transport
         })
+    }
+    /// The next start's lease recovery, through the production entry on a native backend over this fixture's store and HTTP.
+    func recoverLeases(_ root: URL) throws -> Result<Void, Error> {
+        let configuration = GuguIOSBackendConfiguration(version: 1, supabaseUrl: "https://fixture.invalid", anonKey: "public")
+        let identity = { self.binding }
+        let backend = try GuguIOSNativeBackend(root: root, runtime: GuguPackagedRuntime(asset: Data(), sha256: "", piVersion: "1.4.0"),
+            lifecycle: GuguIOSHostLifecycle(root: root.appendingPathComponent("journal"), verifiedIdentity: identity),
+            ownerAccess: GuguIOSOwnerAccess(root: root.appendingPathComponent("owner"), verifiedIdentity: identity, requireOwnerUI: {}, calendarHasFullAccess: { false }, revokeCalendarAccess: { _ in }),
+            configuration: configuration, credentials: { .init(binding: $0, accessToken: "synthetic-human-native-only", expiresAt: Date().addingTimeInterval(3600)) },
+            executor: { _ in NoTools() }, remoteInvoke: { _, _, _, _, _ in }, event: { _ in }, brokerSend: send)
+        backend.store = store
+        return try awaitResult { backend.recoverLeases(binding, completion: $0) }
     }
     func context() -> GuguHostContext { .init(ownerId: binding.ownerId, installationId: binding.installationId, agentUserId: agentId, sessionId: sessionId, jobId: UUID().uuidString.lowercased(), contextEpoch: UUID().uuidString, runtimeInstanceId: UUID().uuidString) }
 }
@@ -139,6 +167,26 @@ private final class Fixture {
         guard case .failure = lateFinish else { throw GuguHostFailure(code: "lease_test_failed", message: "Late grant was silently settled") }
         try require(lateGrant.actions == ["issue"] && lateGrant.transport.bodies.isEmpty && (try lateGrant.store.record("leases", id: "issue:\(grantContext.jobId)"))?["leaseId"] is String, "Late grant inferred or automatically settled after external retirement")
         cases.append("late_original_issue_records_known_lease_but_never_infers_or_auto_settles_after_quiescence")
+        for (name, offered, code) in [("no-platform-models", ["feedback"] as [String]?, "platform_models_unavailable"), ("capabilities-unreadable", nil, "capabilities_unavailable")] {
+            let refused = try Fixture(root.appendingPathComponent(name)); refused.capabilities = offered; refused.holdAction = "capabilities"
+            let refusedModel = refused.model(), refusedContext = refused.context(), other = refused.context()
+            let replies = DispatchGroup(); var first: [String: Any]?, queued: [String: Any]?
+            replies.enter(); refusedModel.complete(id: "refused-first", context: refusedContext, body: body) { first = $0; replies.leave() }
+            try require(refused.entered.wait(timeout: .now() + 10) == .success, "Model request did not ask capabilities")
+            replies.enter(); refusedModel.complete(id: "refused-queued", context: refusedContext, body: body) { queued = $0; replies.leave() }
+            let busy: [String: Any] = try awaitResult { refusedModel.complete(id: "refused-other", context: other, body: body, completion: $0) }
+            try require(busy["code"] as? String == "session_busy", "Another task started while the capability read was in flight")
+            let inFlight: Result<Void, Error> = try awaitResult { refusedModel.finishTurn(jobId: refusedContext.jobId, completion: $0) }
+            guard case .failure(let inFlightError as GuguHostFailure) = inFlight, inFlightError.code == "model_issue_uncertain" else { throw GuguHostFailure(code: "lease_test_failed", message: "Turn finished while its capability read was in flight") }
+            refused.held?(); refused.held = nil
+            try require(replies.wait(timeout: .now() + 10) == .success, "Refused model requests did not finish")
+            try require(first?["code"] as? String == code && queued?["code"] as? String == code, "Refused model request did not carry the broker's \(code)")
+            try require(refused.actions.isEmpty && refused.capabilityReads == 1, "Model access was sent without platform_models")
+            try require((try refused.store.snapshot()["leases"] as? [String: Any] ?? [:]).isEmpty, "A refused issue left a leases row")
+            _ = try refused.recoverLeases(root.appendingPathComponent("\(name)-backend")).get()
+            let finished: Result<Void, Error> = try awaitResult { refusedModel.finishTurn(jobId: refusedContext.jobId, completion: $0) }; _ = try finished.get()
+            cases.append("refused_capabilities_\(code)_write_no_lease_row_and_next_start_recovers")
+        }
         print(String(decoding: try JSONSerialization.data(withJSONObject: ["kind": "native_model_lease_lifecycle_APFS_with_synthetic_broker_and_model", "result": "pass", "cases": cases, "realModelCalls": 0, "realCloudHTTPCalls": 0, "iosAppRuns": 0], options: [.prettyPrinted, .sortedKeys]), as: UTF8.self))
     }
 }

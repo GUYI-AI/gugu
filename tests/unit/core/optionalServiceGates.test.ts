@@ -38,8 +38,10 @@ type Gate =
 /** One listed site: the file, a piece of its line, and how many lines of that file carry it. */
 type Entry = { file: string; text: string; count?: number; gate: Gate }
 
-const IOS_PHONE_AGENTS = 'iOS phone agents run only on official models; the iOS host must read capabilities before it asks (follows separately)'
 const TEAM_CHECK = "if (!await capabilityOffered('team_org')) throw new TeamApiError("
+// The iOS broker's one gate: platformModels is offered("platform_models"); model access and lease issue ask it first.
+const IOS_PLATFORM_MODELS = { capability: 'platform_models', in: 'apps/mobile/ios/Host/GuguIOSCloudBroker.swift',
+  check: 'func platformModels(completion: @escaping (Result<Void, Error>) -> Void) {\n        offered("platform_models")' }
 const SITES: Entry[] = [
   { file: 'apps/desktop/src/lib/session/openDashboard.ts', text: "functions.invoke('dashboard-handoff'",
     gate: { capability: 'billing', check: "observedCapability('billing')", in: 'apps/desktop/src/lib/session/appLinks.ts',
@@ -85,18 +87,19 @@ const SITES: Entry[] = [
     gate: { capability: 'platform_models', check: "if (!await offered('platform_models')) throw", within: 2 } },
   { file: 'apps/mobile/runtime/phone-agent-network.mjs', text: "'/functions/v1/model-access'", gate: { notCall: 'classifies a request for its log' } },
   { file: 'apps/mobile/runtime/phone-agent-network.mjs', text: "`model-access.${body.action}` : 'model-access'", gate: { notCall: 'log label' } },
-  { file: 'apps/mobile/ios/Host/GuguIOSCloudBroker.swift', text: 'path: "functions/v1/model-access"', gate: { pending: IOS_PHONE_AGENTS } },
+  { file: 'apps/mobile/ios/Host/GuguIOSCloudBroker.swift', text: 'path: "functions/v1/model-access"',
+    gate: { ...IOS_PLATFORM_MODELS, why: 'modelAccess sends only from inside platformModels\'s success' } },
   { file: 'apps/mobile/ios/Host/GuguIOSRetirementAuthorization.swift', text: 'var path = "functions/v1/model-access"',
-    gate: { pending: `${IOS_PHONE_AGENTS}; retiring a phone agent revokes what that host was issued` } },
+    gate: { ...IOS_PLATFORM_MODELS,
+      why: 'retirement checkpoints or revokes only leases in its ledger, which the broker issued after that check' } },
 ]
 
 // @@@document-service-gates - The collaborative document service (`/files/`) runs only where the installation names
 // `collab_files`. A live document is granted to a page only after that check, and every connection to the service
-// carries such a grant. Reading a document's text still asks the service: that moves to the core read (S1b) once its
-// shape is decided.
+// carries such a grant. A document's text is read through the attachments function (`file-download`), which asks the
+// service only where the installation runs it: no client site reads text from the service itself.
 const DOCUMENT_SERVICE_RULES = [/gugu-files\.v1|\bfilesUrl\b|GUGU_FILES_URL|[fF]ileServiceUrl|\bserviceUrl\(/]
 const LIVE_GATE = { capability: 'collab_files', check: "await capabilityOffered('collab_files')", in: 'apps/desktop/src/session/shared/extensions/app-files-core.ts' }
-const TEXT_READ = 'Reading document text moves to the core read with the document-service ruling (S1b)'
 const DOCUMENT_SERVICE_SITES: Entry[] = [
   { file: 'apps/desktop/src/session/shared/extensions/file-sync-core.ts', text: 'serviceUrl(): string', gate: { notCall: 'the platform type' } },
   { file: 'apps/desktop/src/session/shared/extensions/file-sync-core.ts', text: "SUBPROTOCOL = 'gugu-files.v1'", gate: { notCall: 'the protocol name' } },
@@ -111,17 +114,6 @@ const DOCUMENT_SERVICE_SITES: Entry[] = [
   { file: 'apps/desktop/src/components/appSlot/phoneHostState.ts', text: "import { rendererFileServiceUrl }", gate: { notCall: 'import' } },
   { file: 'apps/desktop/src/components/appSlot/phoneHostState.ts', text: 'serviceUrl: () => webSocketUrl(rendererFileServiceUrl())',
     gate: { ...LIVE_GATE, why: 'the phone relay platform: connects only through file-sync-core' } },
-  { file: 'apps/desktop/electron/session/main/core/apps/app-files.ts', text: 'import { fileServiceUrl', gate: { notCall: 'import' } },
-  { file: 'apps/desktop/electron/session/main/core/apps/chat-folder-text.ts', text: 'import { fileServiceUrl', gate: { notCall: 'import' } },
-  { file: 'apps/desktop/src/session/shared/extensions/app-files-core.ts', text: 'filesUrl(): string', gate: { notCall: 'the platform type' } },
-  { file: 'apps/desktop/src/session/shared/extensions/chat-folder-text.ts', text: 'filesUrl(): string', gate: { notCall: 'the platform type' } },
-  { file: 'apps/desktop/src/session/shared/extensions/chat-folder-text.ts', text: "Pick<ChatFolderReadPlatform, 'filesUrl' | 'fetch'>", gate: { notCall: 'the signature' } },
-  { file: 'apps/desktop/src/session/shared/extensions/chat-folder-text.ts', text: '${platform.filesUrl()}/', gate: { pending: TEXT_READ } },
-  { file: 'apps/desktop/src/session/shared/extensions/app-files-core.ts', text: 'readDocumentText({ filesUrl: platform.filesUrl', count: 3, gate: { pending: TEXT_READ } },
-  { file: 'apps/desktop/electron/session/main/core/apps/app-files.ts', text: 'filesUrl: fileServiceUrl', gate: { pending: TEXT_READ } },
-  { file: 'apps/desktop/electron/session/main/core/apps/chat-folder-text.ts', text: 'filesUrl: fileServiceUrl', gate: { pending: TEXT_READ } },
-  { file: 'apps/desktop/src/lib/messages/chatFolder.ts', text: 'filesUrl: rendererFileServiceUrl', gate: { pending: TEXT_READ } },
-  { file: 'apps/desktop/src/components/appSlot/phoneHostState.ts', text: 'filesUrl: rendererFileServiceUrl', gate: { pending: TEXT_READ } },
 ]
 
 // @@@official-data-gates - Official-only RPCs and tables: team organization (`team_*`), mobile push (`mobile_push_*`)
@@ -288,10 +280,12 @@ describe('collaborative document service', () => {
     expect(gateFindings(callSites(clientFiles(), DOCUMENT_SERVICE_RULES), read, DOCUMENT_SERVICE_SITES)).toEqual([])
   })
 
-  it('finds a new connection and a removed check', () => {
+  it('finds a new connection, a direct text read and a removed check', () => {
     const core = 'apps/desktop/src/session/shared/extensions/app-files-core.ts'
+    const text = 'apps/desktop/src/session/shared/extensions/chat-folder-text.ts'
     const probes = [
       { file: 'apps/desktop/src/probe.ts', text: "new WebSocket(url, ['gugu-files.v1'])" },
+      { file: text, text: `${read(text)}\nawait fetch(\`\${rendererFileServiceUrl()}/\${itemId}\`)\n` },
       // Every check of it gone (opening a document, and preparing one): the gate is the check, wherever it stands.
       { file: core, text: read(core).replaceAll("!await capabilityOffered('collab_files')", 'false') },
     ]
