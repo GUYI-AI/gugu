@@ -87,8 +87,8 @@ export function installSessionTestHooks(deps: SessionTestHooksDeps): void {
         { name: rec.name, agent_type: rec.agent_type, path: rec.path, gugu_user_id: rec.gugu_user_id, prompt: '' },
         process.env,
       ),
-    // Invoke the real session-page bridge directly so the negative beat can deterministically assert
-    // fail-loud behavior for an agent with no live local session-page runtime.
+    // Invoke the real session-page bridge directly so a test can read the verdict for an agent no local
+    // session takes (not-live: the reader leaves its rows unread and wakes it).
     injectViaWrappedBridge: async (input: { agentUserId: string; text: string }) => {
       const bridge = createDeviceSessionpageBridge()
       if (!bridge.injectAgentInbox) throw new Error('session-page bridge has no injection entry')
