@@ -155,7 +155,7 @@ it('an old entry that cannot move is said again at the next start, with its key 
 })
 
 it('a chat\'s details pages: a new open of the tab starts on the details, the same open after a restart keeps the page walked into', async () => {
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   type Stack = { page: string; push: (page: 'main' | 'members') => void; pop: () => void }
   let act!: typeof import('react').act
   /** The topic details as TopicDetailsMain holds them: opened on 'main', 'members' walked into. Modules as loaded now. */
