@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BRIDGE_VERBS, callRefusal, verbFacts, type AppHost } from './bridge-protocol';
 import { HOST_CALLS, HOST_EVENTS, hostMembers } from './host-calls';
@@ -46,10 +46,18 @@ describe('hosts: the one fact of who has a member', () => {
     }
   });
 
-  // Main tells a program only what it `hear`s for one (app-program-surface.ts createProgramCaller): its surfaces, its task
-  // pages, its projections' sources, its context and the files it watches. Any other event would be a listener that never fires.
-  it('a program listens only to what main tells a program', () => {
-    const heard = Object.entries(HOST_EVENTS).filter(([, row]) => hosted((row as { hosts?: readonly AppHost[] }).hosts, 'program')).map(([member]) => member);
-    expect(heard.sort()).toEqual(['onContextChanged', 'onFilesChanged', 'onProjectionSource', 'onSurface', 'onTaskPage']);
+  // A program has no WebContents: main reaches it only through its caller's `hear` (app-program-surface.ts
+  // createProgramCaller), never through `hearOn` / `sendEvent`, which go to a page's or the background page's WebContents.
+  // So an event a program has must be one main sends through a caller's `hear`; one it never sends that way is not a
+  // program's (a listener that never fires).
+  it('a program has exactly the events main can send through a caller\'s hear', () => {
+    const main = new URL('../../../../electron/session/main/core/apps/', import.meta.url);
+    const sources = readdirSync(main).filter((name) => name.endsWith('.ts') && !name.includes('.test.')).map((name) => readFileSync(new URL(name, main), 'utf-8')).join('\n');
+    const heard = new Set([...sources.matchAll(/caller\.hear\(\{\s*type:\s*'([\w-]+)'/g)].map((match) => match[1]!));
+    expect(heard.size).toBeGreaterThan(0);
+    for (const [member, row] of Object.entries(HOST_EVENTS) as [string, { event: string; hosts?: readonly AppHost[] }][]) {
+      // An event main sends only to a WebContents (`hearOn`, `sendEvent`) is never a program's.
+      if (!heard.has(row.event)) expect(hosted(row.hosts, 'program'), `${member} is a program's, but main sends '${row.event}' only to a WebContents`).toBe(false);
+    }
   });
 });

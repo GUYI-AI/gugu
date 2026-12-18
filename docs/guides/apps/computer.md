@@ -71,7 +71,7 @@ Never draw a list of computers yourself. An agent started there: `spawn.device` 
 ## The call
 
 <!-- table: calls callProgram -->
-- `gugu.callProgram(tool: string, args?: Json, options?: { server?: string; device?: string }): { content: unknown[]; structuredContent?: Json; isError?: boolean }`: A tool of your own program. `device`: on that computer; `server`: one of several programs.
+- `gugu.callProgram(tool: string, args?: Json, options?: { server?: string; device?: string }): { content: unknown[]; structuredContent?: Json; isError?: boolean }`: A tool of your own program. `device`: on that computer; `server`: one of several programs. A program has it from API 84; its call without `device` is its own program on this computer.
 <!-- /table -->
 
 - It needs `agents:tools`, on that computer too, with the same version of your App installed.

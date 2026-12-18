@@ -104,7 +104,7 @@ describe('gugu in a program', () => {
       expect(typeof gugu[member], member).toBe('function');
     }
     // What main never tells a program is not there to listen to.
-    for (const member of ['onAppStateChanged', 'onAgentsChanged', 'onProgramNotification', 'onNotificationClicked', 'onLink']) {
+    for (const member of ['onAppStateChanged', 'onAgentsChanged', 'onProgramNotification', 'onNotificationClicked', 'onLink', 'onContextChanged']) {
       expect(gugu[member], member).toBeUndefined();
     }
   });

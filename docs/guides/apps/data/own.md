@@ -29,9 +29,9 @@ draw()
 ## The calls
 
 <!-- table: calls readData writeData listData -->
-- `gugu.readData(path: string): string | null`: A file of your data folder; `null`: none.
-- `gugu.writeData(path: string, content: string)`: Writes one whole.
-- `gugu.listData(dir?: string): { path: string; kind: 'file' | 'directory' }[]`: What is in a folder of it.
+- `gugu.readData(path: string): string | null`: A file of your data folder; `null`: none. A program has it from API 84.
+- `gugu.writeData(path: string, content: string)`: Writes one whole. A program has it from API 84.
+- `gugu.listData(dir?: string): { path: string; kind: 'file' | 'directory' }[]`: What is in a folder of it. A program has it from API 84.
 <!-- /table -->
 
 - Up to 8 MB a file; 1 MB in the tab of a session on another computer.

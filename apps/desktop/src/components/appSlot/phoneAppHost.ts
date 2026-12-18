@@ -603,12 +603,6 @@ export function hostAppFrame(
       case 'listData':
       case 'writeData':
         return answerPhoneAppData(method, hosted.binding.extensionId, args)
-      // `gugu.files.readText` / `exists` / `writeText` are on every page (create-gugu-files.ts), and they read a working
-      // copy, which a phone holds none of: said here, not left to the default.
-      case 'filesReadText':
-      case 'filesExists':
-      case 'filesWriteText':
-        return refused('invalid', `Not available on the phone: ${method} (a phone holds no working copy)`)
       default:
         return refused('invalid', `Not available on the phone: ${method}`)
     }

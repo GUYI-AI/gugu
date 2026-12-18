@@ -234,8 +234,9 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // has no such member.
 // 84 (host-calls.ts, `VerbFacts.hosts`): who has a member is its row alone. An App's program has `readData` / `writeData` /
 // `listData`, `callProgram` (with `device`: its own program on that computer, where the data is), `getAppState`,
-// `readAgentHistory`, `stopAgent` and `notify`, as a page does; a phone's page has `callProgram` outside a session too (with
-// `device`), and no `bindings`. An older host has none of these in a program.
+// `readAgentHistory`, `stopAgent` and `notify`, as a page does, and no longer `onContextChanged` (main never told a program).
+// A phone's page has `onProgramNotification` outside a session too, and no `bindings` nor `files.readText` / `exists` /
+// `writeText` (a phone holds no working copy). An older host has none of the eight in a program.
 export const EXTENSION_API_VERSION = 84;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
@@ -1116,13 +1117,13 @@ export const BRIDGE_VERBS = {
   /** Up to 512 KB of a working copy's file at an offset (`f.read`): how a file of any size is read, on its own machine. */
   filesRead: { needs: ({ ref }) => ref !== null && typeof ref === 'object' && 'workspace' in ref ? 'files:read' : null, machine: 'place', reads: true },
   /** A working copy's text whole, and whether it is there, in those pieces: gated as filesOpen, in `app-files.ts`. */
-  filesReadText: { needs: null },
+  filesReadText: { needs: null, hosts: ['page', 'program', 'background'] },
   /** 60 (file-selection.ts): Cite or Send pressed on the page's selection menu, in the person's gesture: a draft, or the host's own box. */
   filesSelectionAction: { needs: null, gesture: true, hosts: ['page', 'phone'] },
-  filesExists: { needs: null },
+  filesExists: { needs: null, hosts: ['page', 'program', 'background'] },
   /** What survives a crash of a file's unsaved edits, on the file's machine: read, kept (`text`), dropped (`text: null`). */
   filesDraft: { needs: null, machine: 'place' },
-  filesWriteText: { needs: null },
+  filesWriteText: { needs: null, hosts: ['page', 'program', 'background'] },
   /**
    * Files across every chat the reader is in (gugu-supabase 20261017002319): found by a piece of their path, and the ones
    * this person opened last. `files:read` already reads any chat they are in, so it is the same consent.

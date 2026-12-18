@@ -188,7 +188,7 @@ export const HOST_EVENTS = {
   onProjection: { event: 'projection', hosts: ['page'], pick: (event: Event<'projection'>) => [event.watchId, event.packet] },
   onProjectionSource: { event: 'projectionSource', hosts: ['program'], pick: (event: Event<'projectionSource'>) => [event.event] },
   onModalFocus: { event: 'modalFocus', hosts: ['page', 'phone'], pick: (event: Event<'modalFocus'>) => [event.edge] },
-  onContextChanged: { event: 'context', pick: (event: Event<'context'>) => [event.context] },
+  onContextChanged: { event: 'context', hosts: ['page', 'phone', 'background'], pick: (event: Event<'context'>) => [event.context] },
   /** `gugu.files.onChanged(place, fn)` rides on it; it says files moved, never who moved them. */
   onFilesChanged: { event: 'filesChanged', pick: (event: Event<'filesChanged'>) => [event.watchId, event.change] },
   /** `gugu.files.download(file, { onProgress })` rides on it. */
