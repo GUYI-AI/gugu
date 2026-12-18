@@ -773,7 +773,10 @@ export function onTurnHeld(listener: (sessionId: string) => void): () => void {
 
 /** At a host's start: the copies a host that ended left, whose runtimes ended with it, each kept whole. */
 export async function keepLeftHeldTurnsWhole(): Promise<void> {
-  for (const sessionId of new Set((await namesIn(HELD)).flatMap((name) => sessionOfCopy(name) ?? []))) await keepHeldTurnsWhole(sessionId);
+  for (const sessionId of new Set((await namesIn(HELD)).flatMap((name) => sessionOfCopy(name) ?? []))) {
+    // One session's copies failing leaves the others' to be kept: each is said, with its session.
+    await keepHeldTurnsWhole(sessionId).catch((error: unknown) => log.error('sessionJournal: the held turns an ended host left were not kept', { sessionId, error: String(error) }));
+  }
 }
 
 /** A session whose runtime ended: its held turns kept whole (`keepHeldWhole`). */
@@ -783,23 +786,30 @@ export function keepHeldTurnsWhole(sessionId: string): Promise<void> {
 
 /**
  * Inside the session's queue: every turn the session holds written whole into its line (its record's `src` kept, so it
- * stays the record's turn), and its copy gone. For a record nothing more will be read past: no fold is asked.
+ * stays the record's turn), and its copy gone. For a record nothing more will be read past: no fold is asked. Each copy
+ * on its own: one that fails is said and stays for the next time, and never stops a commit (`sourceSeq` calls this).
  */
 async function keepHeldWhole(sessionId: string): Promise<void> {
   for (const name of await namesIn(HELD)) {
     if (sessionOfCopy(name) !== sessionId || !name.endsWith('.held')) continue;
-    const file = join(root(), HELD, name);
-    const raw = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return null;
-      throw error;
-    });
-    if (raw === null) continue;
-    const held = JSON.parse(raw) as { key: string; source?: JournalSource | null; turn: TranscriptTurn };
-    const named = held.source ? namedOf(await sourcesOf(sessionId), held.source) : null;
-    if (named === undefined) throw new Error(`session ${sessionId}: held turn ${held.key} names a record its journal does not`);
-    await appendLine(sessionId, turnLine(held.key, held.turn.startedAt ?? Date.now(), encodeJournalTurn(held.turn, false), named?.seq ?? null));
-    await rm(file, { force: true });
+    await keepCopyWhole(sessionId, name).catch((error: unknown) => log.error('sessionJournal: a held turn was not kept whole; its copy stays', { sessionId, file: name, error: String(error) }));
   }
+}
+
+async function keepCopyWhole(sessionId: string, name: string): Promise<void> {
+  const file = join(root(), HELD, name);
+  const raw = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (raw === null) return;
+  const held = JSON.parse(raw) as { key: string; source?: JournalSource | null; turn: TranscriptTurn };
+  const named = held.source ? namedOf(await sourcesOf(sessionId), held.source) : null;
+  // A record the journal no longer names: a restart's history replaced the file (`keepHistoryAcrossRestart`), its
+  // turns whole and by when they ran. This one goes with them.
+  if (named === undefined) log.warn('sessionJournal: a held turn names a record its journal does not; kept whole by when it ran', { sessionId, key: held.key });
+  await appendLine(sessionId, turnLine(held.key, held.turn.startedAt ?? Date.now(), encodeJournalTurn(held.turn, false), named?.seq ?? null));
+  await rm(file, { force: true });
 }
 
 /** The line keys of the turns a session holds. */

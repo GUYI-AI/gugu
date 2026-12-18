@@ -426,6 +426,25 @@ it('holds a turn that refers to its record, and fills what the record lacked fro
 });
 
 const sourceLines = async () => (await v2Lines()).filter((line) => line.k === 'source');
+// @@@held-turn-copy: a restart's history replaces the journal whole, its records unnamed (`keepHistoryAcrossRestart`).
+// A copy held before it names a record the journal no longer does: kept whole by when it ran, and the next record's
+// commit is written as ever.
+it('keeps a held turn whole whose record a restart\'s history unnamed, and the next record\'s commit goes on', async () => {
+  const { heldTurnKeys } = await import('./session-journal');
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', source: 'live', turn: committed(undefined) });
+  expect(await heldTurnKeys('S')).toEqual(['S:turn:7@1000']);
+  await keepHistoryAcrossRestart('S', 'T', (async function* () { yield [{ ...committed(undefined), id: 'S:turn:6', startedAt: 500 }]; })());
+  expect(await sourceLines()).toEqual([]);
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T2', source: 'live', turn: { ...committed(undefined), id: 'S:turn:8', startedAt: 8000 } });
+  expect(await heldTurnKeys('S')).toEqual(['S:turn:8@8000']);
+  const lines = await v2Lines();
+  const kept = lines.findIndex((line) => line.k === 'turn' && line.key === 'S:turn:7@1000');
+  expect(lines[kept]).not.toHaveProperty('src');
+  expect(kept).toBeLessThan(lines.findIndex((line) => line.k === 'source'));
+  expect(await sourceLines()).toEqual([{ k: 'source', seq: 0, at: expect.any(Number), harness: 'codex', providerSessionId: 'T2' }]);
+  expect((await turnLines()).at(-1)).toMatchObject({ key: 'S:turn:8@8000', src: 0 });
+});
+
 
 // @@@journal-version: a turn names the record its references are into. Each agent session's record is named once, by
 // that session: a late revision of a turn of an earlier session refers to that session's record, not the last named.
