@@ -118,7 +118,7 @@ export function miseToolSlug(tool: string): string {
  * `#!/usr/bin/env node` 的壳,PATH 里没有 node 就直接 `exec: node: not found`(实测),
  * 所以启动器要把咕咕自己那份 node 的 bin 目录前置进去。
  */
-export function managedLauncher(executable: string, pathPrefix?: string, release?: string, args: readonly string[] = []): string {
+export function managedLauncher(executable: string, pathPrefix?: string, release?: string, args: readonly string[] = [], installDirectory?: string): string {
   if (process.platform === 'win32') {
     const relative = path.relative(managedMiseBinDir(), executable);
     // `%~dp0` 相对:整个托管目录被搬走之后这条壳仍然指得对。
@@ -134,8 +134,13 @@ export function managedLauncher(executable: string, pathPrefix?: string, release
   // 程序按自己的位置找到它们 —— 启动器只指路,❌ 不搬文件。
   const marker = release ? '# ' + RELEASE_MARKER + release + '\n' : '';
   const prefix = pathPrefix ? 'PATH=' + shellQuote(pathPrefix) + ':"$PATH"\nexport PATH\n' : '';
+  // @@@in-use-marker — a session inherits this, and the old-version cleanup reads process environments for version
+  // directories (managed-agent-versions.ts): an agent that rewrites its process title (pi, command-code) still shows
+  // where it runs from. Windows needs none: setting the title leaves a process's CommandLine as it was.
+  // With its trailing `/`: the cleanup matches a directory only with its boundary (1.0.0 is not 1.0.0-patch).
+  const install = installDirectory ? 'GUGU_MANAGED_INSTALL=' + shellQuote(path.join(installDirectory, '/')) + '\nexport GUGU_MANAGED_INSTALL\n' : '';
   const fixed = args.map((arg) => ' ' + shellQuote(arg)).join('');
-  return '#!/bin/sh\n' + marker + prefix + 'exec ' + shellQuote(executable) + fixed + ' "$@"\n';
+  return '#!/bin/sh\n' + marker + prefix + install + 'exec ' + shellQuote(executable) + fixed + ' "$@"\n';
 }
 
 /**
@@ -409,10 +414,10 @@ class MiseInstallOperation {
     };
   }
 
-  private launcherPublisher(executable: string, nodeBin: string | undefined, distribution: MiseDistribution) {
+  private launcherPublisher(executable: string, nodeBin: string | undefined, distribution: MiseDistribution, directory: string) {
     return async (assertOwned: () => void) => {
       const temporaryLauncher = path.join(this.work, 'launcher.tmp');
-      await writeFile(temporaryLauncher, managedLauncher(executable, nodeBin, distribution.version, distribution.kind === 'npm' ? [] : distribution.args));
+      await writeFile(temporaryLauncher, managedLauncher(executable, nodeBin, distribution.version, distribution.kind === 'npm' ? [] : distribution.args, directory));
       await chmod(temporaryLauncher, 0o755);
       this.signal.throwIfAborted();
       assertOwned();
@@ -477,7 +482,7 @@ class MiseInstallOperation {
       });
       assertInstalledVersion(actual.stdout, distribution.version);
     }
-    return this.launcherPublisher(executable, nodeBin, distribution);
+    return this.launcherPublisher(executable, nodeBin, distribution, directory);
   }
 
   private async verifyExistingInstallation(distribution: MiseDistribution, installed: InventoryRow | undefined) {

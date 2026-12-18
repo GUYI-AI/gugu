@@ -373,6 +373,11 @@ export interface LiveProcess {
   pid: number
   ppid: number
   command: string
+  /**
+   * Only with `{ environment: true }`: the process's environment as one string, '' where it cannot be read (another
+   * user's process). It can hold credentials: match against it, never log or show it.
+   */
+  environment?: string
 }
 
 // Callers hold installation locks while they read: a hung `ps` or PowerShell must fail the read, not block every install.
@@ -381,17 +386,24 @@ const PROCESS_TABLE_OPTIONS = { maxBuffer: 64 * 1024 * 1024, timeout: 10_000, wi
 
 /**
  * Every live process with its full command line, from the same per-platform sources as `readCmdlineReal`: Linux /proc,
- * macOS `ps -ww`, Windows Win32_Process. Unlike the single-pid reader it throws when the table itself cannot be read:
+ * macOS `ps -ww` (`ps -E` for environments), Windows Win32_Process. Unlike the single-pid reader it throws when the table itself cannot be read:
  * a caller deciding "nobody uses this" must not mistake an unreadable table for an empty one.
  */
-export async function listLiveProcesses(platform: NodeJS.Platform = process.platform): Promise<LiveProcess[]> {
+export async function listLiveProcesses(platform: NodeJS.Platform = process.platform, options: { environment?: boolean } = {}): Promise<LiveProcess[]> {
   if (platform === 'linux') {
     const rows = await Promise.all((await readdir('/proc')).filter((name) => /^\d+$/.test(name)).map(async (name) => {
       try {
         const [raw, stat] = await Promise.all([readFile(`/proc/${name}/cmdline`, 'utf8'), readFile(`/proc/${name}/stat`, 'utf8')])
         // stat: `pid (comm) state ppid …`; comm may hold spaces and parentheses, so read after the last ')'.
         const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])
-        return [{ pid: Number(name), ppid, command: raw.replace(/\0/g, ' ').trim() }]
+        const row: LiveProcess = { pid: Number(name), ppid, command: raw.replace(/\0/g, ' ').trim() }
+        if (options.environment) {
+          // Unlike cmdline, environ is private to the owner even without hidepid (EACCES): another user's process
+          // cannot run from this user's directories, so its environment is simply not part of the answer.
+          try { row.environment = (await readFile(`/proc/${name}/environ`, 'utf8')).replace(/\0/g, '\n') }
+          catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EACCES') throw error; row.environment = '' }
+        }
+        return [row]
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code ?? ''
         // ENOENT/ESRCH: exited between listing and reading. EACCES: /proc mounted with hidepid hides other users'
@@ -403,11 +415,17 @@ export async function listLiveProcesses(platform: NodeJS.Platform = process.plat
     return rows.flat()
   }
   if (platform === 'darwin') {
-    const { stdout } = await execFileAsync('ps', ['-ww', '-axo', 'pid=,ppid=,command='], PROCESS_TABLE_OPTIONS)
-    return stdout.split('\n').flatMap((line) => {
+    const rows = (stdout: string) => stdout.split('\n').flatMap((line) => {
       const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/)
       return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), command: match[3]! }] : []
     })
+    const plain = execFileAsync('ps', ['-ww', '-axo', 'pid=,ppid=,command='], PROCESS_TABLE_OPTIONS)
+    if (!options.environment) return rows((await plain).stdout)
+    // `ps -E` appends the environment to the command column (only for this user's processes), with no boundary to split
+    // on: the plain reading keeps `command` clean, the -E line is the environment.
+    const [table, withEnvironment] = await Promise.all([plain, execFileAsync('ps', ['-E', '-ww', '-axo', 'pid=,ppid=,command='], PROCESS_TABLE_OPTIONS)])
+    const environments = new Map(rows(withEnvironment.stdout).map((row) => [row.pid, row.command]))
+    return rows(table.stdout).map((row) => ({ ...row, environment: environments.get(row.pid) ?? '' }))
   }
   if (platform === 'win32') {
     const powershell = windowsSystemProgram('WindowsPowerShell\\v1.0\\powershell.exe')
@@ -418,8 +436,12 @@ export async function listLiveProcesses(platform: NodeJS.Platform = process.plat
     if (!Array.isArray(rows)) throw new Error('Win32_Process returned no process list')
     return rows.map((row: { ProcessId: number; ParentProcessId: number; ExecutablePath: string | null; CommandLine: string | null }) => ({
       pid: row.ProcessId, ppid: row.ParentProcessId,
-      // A process whose command line is unreadable (another user's) still names its executable when visible.
+      // Both: Gugu's `%~dp0` launchers leave `mise-bin\..\mise\…` in a native agent's CommandLine, and only
+      // ExecutablePath gives its version directory resolved (measured, Windows 11, codex.exe). An npm agent's node.exe
+      // names its entry script, inside the version directory, in its CommandLine.
       command: [row.ExecutablePath, row.CommandLine].filter(Boolean).join(' '),
+      // Not read on Windows: setting a process title leaves its CommandLine as it was.
+      ...(options.environment ? { environment: '' } : {}),
     }))
   }
   throw new Error(`No process table reader for ${platform}`)

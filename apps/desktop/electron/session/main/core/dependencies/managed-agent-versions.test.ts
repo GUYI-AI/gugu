@@ -156,6 +156,32 @@ describe('automatic cleanup of old managed versions', () => {
   });
 });
 
+describe('a session whose process title hides where it runs from', () => {
+  beforeEach(async () => { await installed('1.0.0', '1.1.0', '2.0.0'); await current('2.0.0'); });
+
+  it('keeps a version only its environment names (pi: the title is `pi`, the package shim set NODE_PATH)', async () => {
+    mocks.processes.mockResolvedValue([{ pid: 50, ppid: 1, command: 'pi', environment: 'HOME=/h\nNODE_PATH=' + path.join(dir('1.0.0'), 'node_modules', '.bin', '..') + '\nTERM=xterm' }]);
+    const result = await cleanupManagedAgentVersions(target);
+    expect(result.snapshot.inUse).toEqual(['1.0.0']);
+    expect(result.removed).toEqual(['1.1.0']);
+    expect(mocks.processes).toHaveBeenCalledWith(process.platform, { environment: true });
+  });
+
+  it("keeps the version the launcher's marker names", async () => {
+    mocks.processes.mockResolvedValue([{ pid: 51, ppid: 1, command: 'command-code', environment: 'GUGU_MANAGED_INSTALL=' + dir('1.1.0') + path.sep }]);
+    const result = await cleanupManagedAgentVersions(target);
+    expect(result.snapshot.inUse).toEqual(['1.1.0']);
+    expect(result.removed).toEqual(['1.0.0']);
+  });
+
+  it('removes a version neither the command line nor any environment names', async () => {
+    mocks.processes.mockResolvedValue([{ pid: 52, ppid: 1, command: 'pi', environment: 'NODE_PATH=' + path.join(dir('2.0.0'), 'node_modules') + '\nGUGU_MANAGED_INSTALL=' + dir('2.0.0') + path.sep }]);
+    const result = await cleanupManagedAgentVersions(target);
+    expect(result.removed).toEqual(['1.0.0', '1.1.0']);
+    expect(result.snapshot.inUse).toEqual([]);
+  });
+});
+
 describe('versionsInUse on Windows paths', () => {
   const install = 'C:\\Users\\Ann\\.gugu\\agents\\mise\\data\\installs\\http-gugu-agent\\';
   const entry = (version: string, installPath = install + version) => ({ version, install_path: installPath, installed: true });

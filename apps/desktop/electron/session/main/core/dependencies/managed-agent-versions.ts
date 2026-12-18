@@ -31,13 +31,19 @@ function currentManagedEntry(entries: Entry[], script: string, launcherDirectory
 }
 
 /**
- * Old versions a live process still runs from: its command line names a path inside the version's directory. Gugu's
- * launchers exec the version's executable (or its node entry) by that path, so a running session always shows it.
+ * Old versions a live process still runs from: its command line or its environment names a path inside the version's
+ * directory. One rule, a substring over the whole environment, not one variable:
+ * - Gugu's launchers exec the version's executable (or its node entry) by that path, so the command line shows it,
+ *   unless the program rewrites its process title (pi, command-code: only `pi` is left, measured on Linux).
+ * - The launcher exports `GUGU_MANAGED_INSTALL=<version directory>` (`@@@in-use-marker`), which the session inherits.
+ * - Sessions started by launchers published before that marker are covered by the same rule: the package manager's
+ *   `.bin` shim already puts the version directory into `NODE_PATH`. No package-name fallback, no reliance on that name.
+ * A stray match (a PATH naming a version directory) only keeps a version longer; it never removes one in use.
  */
 export async function versionsInUse(entries: Entry[], processes: LiveProcess[], platform = process.platform): Promise<string[]> {
   const paths = platform === 'win32' ? path.win32 : path.posix;
   const fold = (value: string) => platform === 'win32' ? value.toLowerCase() : value;
-  const commands = processes.map(item => fold(item.command));
+  const commands = processes.map(item => fold(item.command + '\n' + (item.environment ?? '')));
   const used = new Set<string>();
   for (const entry of entries) {
     const directories = new Set([paths.resolve(entry.install_path)]);
@@ -72,7 +78,7 @@ async function context(target: MiseTarget) {
     const current = currentManagedEntry(entries, await readFile(launcher, 'utf8'), managedMiseBinDir());
     const installed = entries.filter(entry => entry.installed);
     // An unreadable process table throws here: no version is called unused on a guess.
-    const inUse = await versionsInUse(installed.filter(entry => entry.version !== current.version), await listLiveProcesses());
+    const inUse = await versionsInUse(installed.filter(entry => entry.version !== current.version), await listLiveProcesses(process.platform, { environment: true }));
     return { currentVersion: current.version, versions: [...new Set(installed.map(entry => entry.version))], inUse };
   };
   return { work, tool, run, snapshot };
