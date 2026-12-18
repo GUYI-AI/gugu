@@ -581,7 +581,7 @@ export function MessageList({
   const [seenRows] = useState<SeenRows>(() => new Map())
   const appActive = useAppActive()
   useEffect(() => { if (appActive) for (const report of [...seenRows.values()]) report() }, [appActive, rowProps.onVisible, seenRows])
-  const { start, end } = useFlowList({ scrollerRef: ownScrollerRef, contentRef, resetKey: scope, rowIds, header: Boolean(header), landing: initialTopMostItemIndex, followTail, atBottomThreshold: 80, onAtBottomChange, handleRef: listRef })
+  const { start, end } = useFlowList({ scrollerRef: ownScrollerRef, contentRef, resetKey: scope, rowIds, landing: initialTopMostItemIndex, followTail, atBottomThreshold: 80, onAtBottomChange, handleRef: listRef })
   // Each mounted row's place and the count are written here: as row props, every row element would re-render on each new
   // message (the count grows, and a full loaded window slides by one, which moves every row's position). Only a value that
   // changed is written: a new message under a window that does not slide moves no row's place.

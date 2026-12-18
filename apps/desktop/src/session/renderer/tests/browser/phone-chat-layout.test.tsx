@@ -719,16 +719,13 @@ it('a phone topic with replies draws its original message as the first item of t
 })
 
 // The original message is read over the network and drawn again after a reconnect, so it often comes in after the list has
-// settled. A reader into the replies keeps the rows they are reading where they are: it lands above them, also where the
-// browser does not anchor (WebKit). A reader at the very start of the topic is shown it: it is the topic's first item.
-async function lateTopicOrigin(top: number, { anchoring = true } = {}) {
+// settled. It is the topic's first item: a reader at the very start of the topic is shown it coming in above them.
+async function lateTopicOrigin(top: number) {
   topicOriginFixture.enabled = true
   let arrive!: () => void
   topicOriginFixture.arrives = new Promise(resolve => { arrive = resolve })
   const { host } = await mount('topic', 'messages', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 150 })
   const scroller = host.querySelector<HTMLElement>(`[data-testid="${ids.chatMessageList}"]`)!
-  // WebKit (the iPhone) has no scroll anchoring: Chromium does it for a reader into the list, and would hide what is asked.
-  if (!anchoring) scroller.style.overflowAnchor = 'none'
   // Short enough a page that the topic scrolls, and the reader is further from its end than the list's 80 px of "at the
   // end", where it follows new content down.
   expect(scroller.scrollHeight - scroller.clientHeight - top).toBeGreaterThan(80)
@@ -756,11 +753,6 @@ it('a phone topic\'s original message arriving late shows above a reader at the 
   const view = scroller.getBoundingClientRect(), card = origin.getBoundingClientRect()
   expect(card.top).toBeGreaterThanOrEqual(view.top)
   expect(card.top).toBeLessThan(view.bottom)
-})
-
-it('a phone topic\'s original message arriving late does not push down the replies a reader further down is reading, where the browser does not anchor', async () => {
-  const { moved } = await lateTopicOrigin(30, { anchoring: false })
-  expect(Math.abs(moved)).toBeLessThanOrEqual(1)
 })
 
 it('Lane B F26/F33: shows topic action and switches the real menu to More and back', async () => {
