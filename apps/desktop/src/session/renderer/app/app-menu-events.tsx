@@ -58,7 +58,8 @@ import {
   sessionOpenAppInPaneChannel,
   sessionOpenAppInPaneResultChannel,
 } from '@shared/events/appEvents';
-import { browserDownloadFailedChannel, browserLinkCopiedChannel, browserLoginMigrationChannel } from '@shared/events/browserEvents';
+import { browserLinkCopiedChannel } from '@shared/events/browserEvents';
+import { listenForBrowserNotices } from '@renderer/features/browser/browser-notices';
 
 export function AppMenuEvents() {
   const { navigate } = useNavigate();
@@ -97,28 +98,7 @@ export function AppMenuEvents() {
     });
   }, []);
 
-  useEffect(() => events.on(browserDownloadFailedChannel, ({ filename }) => {
-    notify({ title: translateSessionMessage('browser.download.failedTitle', { filename }), tier: 'error' });
-  }), []);
-
-  // The first open of a browser profile could not bring all of the built-in browser's logins (electron-login-migration).
-  useEffect(() => {
-    return events.on(browserLoginMigrationChannel, (report) => {
-      notify(report.outcome === 'failed'
-        ? {
-            key: `browser-login-migration:${report.browserId}`,
-            title: translateSessionMessage('browser.loginMigration.failedTitle'),
-            description: translateSessionMessage('browser.loginMigration.failedDetail'),
-            tier: 'error',
-          }
-        : {
-            key: `browser-login-migration:${report.browserId}`,
-            title: translateSessionMessage('browser.loginMigration.skippedTitle'),
-            description: translateSessionMessage('browser.loginMigration.skippedDetail', { written: report.written, skipped: report.skipped }),
-            tier: 'warning',
-          });
-    });
-  }, []);
+  useEffect(() => listenForBrowserNotices(), []);
 
   useEffect(() => bindSessionFocusRequests(navigate), [navigate]);
 
