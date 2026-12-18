@@ -18,10 +18,14 @@ export type StandaloneBrowserDriver<Page, Screen extends StandaloneProfilePage> 
   dispose(): Promise<void>;
 };
 type Installation = { executable: string; version: string };
+export type ProfileHost = (operation: (command: StandaloneHostCommand) => Promise<void>) => Promise<void>;
+export type PrepareProfile = (input: { partition: string; directory: string; withHost: ProfileHost }) => Promise<void>;
 type Options<Page, Screen extends StandaloneProfilePage> = {
   profilesRoot: string;
   installation(): Promise<Installation | null>;
   create(input: Installation & { profile: string }): StandaloneBrowserDriver<Page, Screen>;
+  /** Runs in the profile's queue before a tab opens a profile whose Chrome is not running. */
+  prepareProfile?: PrepareProfile;
 };
 type Reservation = { partition: string; opens: number; closes: number; explicit?: boolean; retiring?: boolean; retired?: boolean };
 type Tab<Screen> = { url?: string; owner?: Reservation; screen?: Screen; unwatch?: () => void; delivered?: true };
@@ -33,7 +37,6 @@ type Entry<Page, Screen extends StandaloneProfilePage> = {
   closing?: boolean;
   exitFlight?: Promise<void>;
 };
-type ProfileHost = (operation: (command: StandaloneHostCommand) => Promise<void>) => Promise<void>;
 type OpenTab = { browserId: string; partition: string; url?: string; popup?: string; signal: AbortSignal };
 const PROFILE_TAB = 'profile-data:';
 const EXIT_TIMEOUT_MS = 15_000;
@@ -93,6 +96,13 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
     return this.serial(partition, async () => {
       try {
         this.assertQueuedOwner(browserId, registration);
+        if (!this.profiles.has(partition) && this.options.prepareProfile) {
+          await this.options.prepareProfile({
+            partition, directory: this.directoryFor(partition), withHost: operation => this.withHost(partition, operation),
+          });
+          input.signal.throwIfAborted();
+          this.assertQueuedOwner(browserId, registration);
+        }
         return await this.open(input, registration);
       }
       catch (error) {
@@ -146,6 +156,12 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
 
   private release(browserId: string, registration: Reservation): void {
     if (this.partitionsByTab.get(browserId) === registration) this.partitionsByTab.delete(browserId);
+  }
+
+  /** Run `operation` on this profile's Chrome in turn with its tabs; a profile that is not running is started for it. */
+  async withProfileHost(partition: string, operation: (command: StandaloneHostCommand) => Promise<void>): Promise<void> {
+    this.directoryFor(partition);
+    await this.serial(partition, () => this.withHost(partition, operation));
   }
 
   /** Close the real tabs and process, mutate the idle profile, then reopen tabs at their previous URLs. */

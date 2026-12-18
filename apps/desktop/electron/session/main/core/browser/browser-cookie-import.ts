@@ -1,20 +1,38 @@
-import { isNamedBrowserProfileId } from '@shared/browser';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { app } from 'electron';
 import { getCookies } from '@steipete/sweet-cookie';
 import { log } from '@main/lib/logger';
+import { browserProfilePartition, isNamedBrowserProfileId } from '@shared/browser';
+import { browserPool } from './browser-page-views';
 import {
   chromiumProfileOption,
   chromiumUserDataRoot,
   classifyCookieReadFailure,
   cookieSourceForBrowserName,
   lastUsedChromiumProfile,
+  partialReadFailure,
+  toCdpCookie,
+  type CdpCookieParam,
   type CookieReadFailure,
   type CookieSource,
 } from './browser-cookie-mapping';
+import { writeProfileCookies } from './standalone-cookie-write';
 
-/** System-browser identification for the unavailable import row. */
+/**
+ * #7191「从默认浏览器导入登录」—— 一键全量(owner 2026-10-15「懒人式,一次性导入」,❌ 列站点让人勾)。
+ *
+ * 默认浏览器自动认;它里面全部 cookie 一次导进指定的浏览器配置;只报导了多少、跳过多少。导别人的账号 = 切到另一份
+ * 配置再导一次。一次性快照,❌ 同步;只导 cookie,❌ 密码。
+ *
+ * 读 cookie 全交给 `@steipete/sweet-cookie`(解密、macOS 钥匙串、Windows DPAPI、先拷贝快照再读)。它只按站点读,
+ * 一个真实配置有上千个站点,逐个拼进一条 SQL 会超出 SQLite 的表达式深度(1000,实测)⇒ 打了一个补丁:
+ * 来源写 `https://*` 就读全部(patches/@steipete__sweet-cookie@0.4.4.patch),整个配置只读一次、钥匙串只问一次。
+ *
+ * 写进独立 Chrome 的那份配置:经它自己的连接 `Network.setCookies`(没在跑就为这一次拉起),由 Chrome 自己加密落盘,
+ * ❌ 碰它的 cookie 库和钥匙串。同名同域同路径的照样覆盖(和在原浏览器里登录一次一样)。
+ */
+
 type DefaultBrowserInfo = { name: string; supported: boolean };
 
 type CookieImportResult =
@@ -41,13 +59,7 @@ async function chromiumProfileFor(source: CookieSource): Promise<{ chromeProfile
   return chromiumProfileOption(source, process.platform, root, localState ? lastUsedChromiumProfile(localState) : null);
 }
 
-// TODO: Keep import unavailable until standalone Chrome has a reviewed import flow.
-// Fail before inspecting any browser data, including calls from a stale settings panel.
-export async function importDefaultBrowserCookies(_profileId: string): Promise<CookieImportResult> {
-  throw new Error('Login import is unavailable for standalone Chrome');
-}
-
-async function _readDefaultBrowser(profileId: string) {
+export async function importDefaultBrowserCookies(profileId: string): Promise<CookieImportResult> {
   if (!isNamedBrowserProfileId(profileId)) throw new Error(`not a browser profile you can import into: ${profileId}`);
   const { name } = defaultBrowser();
   const source = name ? cookieSourceForBrowserName(name) : null;
@@ -73,4 +85,14 @@ async function _readDefaultBrowser(profileId: string) {
   if (cookies.length === 0) {
     return { ok: false, browser: name, reason: classifyCookieReadFailure(warnings), detail: warnings[0] };
   }
+
+  const mapped = cookies.map(toCdpCookie).filter((cookie): cookie is CdpCookieParam => cookie !== null);
+  const partition = browserProfilePartition(profileId);
+  const written = await writeProfileCookies(
+    operation => browserPool().withProfileHost(partition, operation), mapped, { keepExisting: false });
+  const imported = written.written;
+  const skipped = cookies.length - mapped.length + written.skipped;
+  const partial = partialReadFailure(warnings);
+  log.info('Cookie import: done', { browser: name, profileId, imported, skipped, partial });
+  return { ok: true, browser: name, imported, skipped, partial };
 }

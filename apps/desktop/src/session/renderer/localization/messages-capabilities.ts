@@ -389,7 +389,6 @@ export const enUSCapabilityMessages = {
   'browserSettings.categoryCache': 'Cached images and files',
   'browserSettings.categoryCacheAction': 'Delete cached images and files',
   'browserSettings.clearedToast': '{label} cleared',
-  'browserSettings.importUnavailable': 'Login import is unavailable for standalone Chrome. Sign in on the website.',
   'browserSettings.importLogins': 'Import logins from your default browser',
   'browserSettings.importLoginsDescription':
     'Copies every login (cookie) from {browser} into the default profile "{profile}", once. It does not stay in sync and does not copy passwords. To sign in to another account, switch the default profile and import again.',
@@ -1362,7 +1361,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'browserSettings.categoryCache': '缓存的图片和文件',
   'browserSettings.categoryCacheAction': '删除缓存的图片和文件',
   'browserSettings.clearedToast': '{label}已清除',
-  'browserSettings.importUnavailable': '独立 Chrome 暂不支持导入登录，请在网站上登录。',
   'browserSettings.importLogins': '从默认浏览器导入登录',
   'browserSettings.importLoginsDescription':
     '将 {browser} 中的全部登录信息（cookie）一次性导入默认配置「{profile}」。不会持续同步，也不导入密码。如需登录其他账号，请切换默认配置后重新导入。',

@@ -9,7 +9,7 @@ import {
 } from './standalone-kernel-installer';
 import { StandaloneKernelManager } from './standalone-kernel-manager';
 import { publishInstallation, readInstallation, removeInstallation } from './standalone-kernel-files';
-import { StandaloneBrowserPool, type StandaloneBrowserDriver, type StandalonePoolPage, type StandaloneProfilePage } from './standalone-browser-pool';
+import { StandaloneBrowserPool, type PrepareProfile, type StandaloneBrowserDriver, type StandalonePoolPage, type StandaloneProfilePage } from './standalone-browser-pool';
 
 /** Device-local installation. Creating the service never downloads or starts Chrome. */
 export class StandaloneKernelService {
@@ -56,6 +56,7 @@ export class StandaloneKernelService {
   createPool<Page extends StandalonePoolPage, Screen extends StandaloneProfilePage>(options: {
     profilesRoot: string;
     create(input: { profile: string; version: string; executable: string }): StandaloneBrowserDriver<Page, Screen>;
+    prepareProfile?: PrepareProfile;
   }): StandaloneBrowserPool<Page, Screen> {
     const assertAvailable = () => {
       if (this.removing) throw new Error('The standalone browser is being removed');

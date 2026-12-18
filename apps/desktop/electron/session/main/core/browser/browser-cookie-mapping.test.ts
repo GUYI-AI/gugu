@@ -11,7 +11,8 @@ import {
   cookieSourceForBrowserName,
   lastUsedChromiumProfile,
   partialReadFailure,
-  toElectronCookie,
+  fromElectronCookie,
+  toCdpCookie,
 } from './browser-cookie-mapping';
 
 describe('#7191 认出默认浏览器是哪一家', () => {
@@ -56,28 +57,29 @@ describe('#7191 认出默认浏览器是哪一家', () => {
   });
 });
 
-describe('#7191 读到的 cookie → session.cookies.set', () => {
+describe('#7191 读到的 cookie → 独立 Chrome 的 Network.setCookies', () => {
   it('整个域的 cookie 带 domain;只认一个主机的不带(否则会变成整个域都发)', () => {
-    expect(toElectronCookie({ name: 'sid', value: 'v', domain: '.example.com', path: '/', secure: true, sameSite: 'Lax' })).toMatchObject({
+    expect(toCdpCookie({ name: 'sid', value: 'v', domain: '.example.com', path: '/', secure: true, sameSite: 'Lax' })).toMatchObject({
       url: 'https://example.com/',
       domain: 'example.com',
-      sameSite: 'lax',
+      sameSite: 'Lax',
       secure: true,
     });
-    const hostOnly = toElectronCookie({ name: 'h', value: 'v', domain: 'a.example.com', hostOnly: true });
+    const hostOnly = toCdpCookie({ name: 'h', value: 'v', domain: 'a.example.com', hostOnly: true });
     expect(hostOnly).not.toHaveProperty('domain');
     expect(hostOnly?.url).toBe('http://a.example.com/');
   });
 
-  it('SameSite=None 与 __Secure- / __Host- 只能落在 https 上', () => {
-    expect(toElectronCookie({ name: 'x', value: 'v', domain: 'a.com', sameSite: 'None' })).toMatchObject({ secure: true, sameSite: 'no_restriction' });
-    expect(toElectronCookie({ name: '__Host-x', value: 'v', domain: 'a.com', hostOnly: true })?.url).toMatch(/^https:/);
+  it('SameSite=None 与 __Secure- / __Host- 只能落在 https 上;没写 SameSite 就不带', () => {
+    expect(toCdpCookie({ name: 'x', value: 'v', domain: 'a.com', sameSite: 'None' })).toMatchObject({ secure: true, sameSite: 'None' });
+    expect(toCdpCookie({ name: '__Host-x', value: 'v', domain: 'a.com', hostOnly: true })?.url).toMatch(/^https:/);
+    expect(toCdpCookie({ name: 'x', value: 'v', domain: 'a.com' })).not.toHaveProperty('sameSite');
   });
 
   it('没有过期时间 = 会话 cookie;没有域名的放不进去,算跳过', () => {
-    expect(toElectronCookie({ name: 's', value: 'v', domain: 'a.com' })).not.toHaveProperty('expirationDate');
-    expect(toElectronCookie({ name: 's', value: 'v', domain: 'a.com', expires: 1_900_000_000 })?.expirationDate).toBe(1_900_000_000);
-    expect(toElectronCookie({ name: 's', value: 'v' })).toBeNull();
+    expect(toCdpCookie({ name: 's', value: 'v', domain: 'a.com' })).not.toHaveProperty('expires');
+    expect(toCdpCookie({ name: 's', value: 'v', domain: 'a.com', expires: 1_900_000_000 })?.expires).toBe(1_900_000_000);
+    expect(toCdpCookie({ name: 's', value: 'v' })).toBeNull();
   });
 
   it('读失败的原因归成用户能照做的那一种', () => {
@@ -93,6 +95,23 @@ describe('#7191 读到的 cookie → session.cookies.set', () => {
     expect(partialReadFailure([partitioned, v20])).toBe('app-bound');
     expect(partialReadFailure([partitioned])).toBeNull();
     expect(partialReadFailure([])).toBeNull();
+  });
+});
+
+describe('旧 Electron 分区里的 cookie 走同一个映射', () => {
+  it('host-only、SameSite、会话与过期时间原样带过去', () => {
+    expect(toCdpCookie(fromElectronCookie({
+      name: 'sid', value: 'v', domain: '.example.com', path: '/app', secure: true, httpOnly: true,
+      session: false, expirationDate: 1_900_000_000, sameSite: 'no_restriction',
+    }))).toEqual({
+      url: 'https://example.com/app', name: 'sid', value: 'v', domain: 'example.com', path: '/app',
+      secure: true, httpOnly: true, expires: 1_900_000_000, sameSite: 'None',
+    });
+    const hostOnly = toCdpCookie(fromElectronCookie({ name: 'h', value: 'v', domain: 'a.example.com', hostOnly: true, sameSite: 'lax' }));
+    expect(hostOnly).toEqual({ url: 'http://a.example.com/', name: 'h', value: 'v', path: '/', secure: false, httpOnly: false, sameSite: 'Lax' });
+    const session = toCdpCookie(fromElectronCookie({ name: 's', value: 'v', domain: 'a.com', session: true, expirationDate: 1, sameSite: 'unspecified' }));
+    expect(session).not.toHaveProperty('expires');
+    expect(session).not.toHaveProperty('sameSite');
   });
 });
 

@@ -9,7 +9,7 @@ const PERSIST_PREFIX = 'persist:';
 const CURRENT_DIR_PREFIX = BROWSER_PARTITION_PREFIX.slice(PERSIST_PREFIX.length);
 const LEGACY_DIR_PREFIX = LEGACY_BROWSER_PARTITION_PREFIX.slice(PERSIST_PREFIX.length);
 
-function defaultPartitionsDir(): string {
+export function defaultPartitionsDir(): string {
   return join(app.getPath('userData'), 'Partitions');
 }
 

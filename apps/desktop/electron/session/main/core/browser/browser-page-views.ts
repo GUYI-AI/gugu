@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog } from 'electron';
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, session } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -24,6 +24,8 @@ import { standaloneKernelService } from './standalone-kernel-service';
 import { createServerSessionBrowser, type PageTarget } from './server-session-browser';
 import { clearStandaloneChrome155Data } from './standalone-chrome155-data-removal';
 import { browserAddress, prepareBrowserRequests, tabAddress } from './browser-profile-session';
+import { defaultPartitionsDir } from './browser-partition-cleanup';
+import { electronLoginMigration } from './electron-login-migration';
 
 export function resolveBrowserHostWindow(windowName: string): BrowserWindow | null {
   if (!windowName.startsWith(AUX_WINDOW_NAME_PREFIX)) return getMainWindow();
@@ -101,6 +103,11 @@ async function preparePage(browserId: string, page: PageTarget, signal: AbortSig
 function createPool() {
   return standaloneKernelService().createPool({
     profilesRoot: path.join(app.getPath('userData'), 'StandaloneBrowserProfiles'),
+    prepareProfile: electronLoginMigration({
+      partitionsDir: defaultPartitionsDir(),
+      readCookies: partition => session.fromPartition(partition).cookies.get({}),
+      log,
+    }),
     create: ({ profile, executable, version }) => createServerSessionBrowser({
       binary: () => null, profile, log,
       standalone: {
