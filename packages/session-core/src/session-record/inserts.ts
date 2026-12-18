@@ -115,9 +115,12 @@ export function withInserts(turn: TranscriptTurn, placed: readonly PlacedInsert[
     const at = items.indexOf(echo);
     const own = items.findIndex((item) => item.id === id && item !== echo);
     if (at < 0) continue;
-    // Right where its insert stands, alone: the echo is the element. An insert of another turn stands elsewhere.
-    if (own >= 0 && at === own + 1 && !shared(echo)) items.splice(own, 1);
-    else items.splice(at, 1);
+    // Right where its insert stands, alone: the echo is the element, and carries where the insert's delivery stands
+    // (an agent's delivery stays a card while held, not folded). An insert of another turn stands elsewhere.
+    if (own >= 0 && at === own + 1 && !shared(echo)) {
+      const { delivery } = drawn.find((one) => one.id === id)!;
+      items.splice(own, 2, { ...echo, _meta: { ...echo._meta, [DELIVERY_META]: delivery } });
+    } else items.splice(at, 1);
   }
   return { ...turn, items };
 }
