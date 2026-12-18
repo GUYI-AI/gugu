@@ -910,7 +910,12 @@ export default {
       "failedActions": "Failed message actions",
       "failedHint": "Failed to send. View message actions.",
       "undelivered": "instance not running, not delivered",
-      "namedNote": "{{names}}: {{reason}}",
+      "named": {
+        "undelivered": "{{names}}: instance not running, not delivered",
+        "archived": "{{names}}: archived, not delivered",
+        "removed": "{{names}}: removed, not delivered",
+        "refused": "{{names}}: not delivered"
+      },
       "sending": "Sending",
       "failure": {
         "hostOffline": "The device running this agent is offline. The message will be sent automatically when the device is back online.",
