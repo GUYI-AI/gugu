@@ -102,7 +102,7 @@ interface ChatRightPanelBodyProps {
   /** Where it opens (the members' button: their list); nothing goes back past it. */
   initialPage?: OpenablePage
   /** Which open of the info tab this is (its `at`): the page stack walked in it comes back after a restart. */
-  opening?: number
+  opening: number | undefined
   messages: MessageItem[]
   onClose: () => void
   onSetNotificationLevel: (level: NotificationLevel) => Promise<void>

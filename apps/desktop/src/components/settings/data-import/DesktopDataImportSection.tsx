@@ -15,7 +15,8 @@ import { machineRoster } from '@renderer/features/remote-hosts/device-scope-pick
 
 export const DesktopDataImportSection = observer(function DesktopDataImportSection() {
   const { providers: external, historyDialog } = useExternalImportProviders()
-  // The machine in use, as the rest of the page reads it (null: not known yet, nothing is read on another machine).
+  // The machine in use, as the rest of the page reads it. null = not known yet (the machine list is not read): only this
+  // computer's homes are read, and DataImportSection draws nothing below the picker until it is known.
   const machine = settingsDeviceStore.effective(machineRoster)
   const terminals = useTerminalApps(machine === LOCAL_DEVICE_SCOPE ? null : machine)
   const providers = useMemo(() => [...terminals, ...external], [terminals, external])
