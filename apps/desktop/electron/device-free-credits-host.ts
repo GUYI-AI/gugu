@@ -13,6 +13,7 @@ export function registerDeviceFreeCreditsHost(currentAuthProvider: () => Runtime
   const deviceClaimStore = () => fileDeviceClaimStore(join(app.getPath('userData'), 'device-free-credits.json'))
   async function claimFreeCreditsForOwner(provider: RuntimeAuthProvider, ownerUserId: string): Promise<void> {
     const log = createLogger('billing/device-claim')
+    // Asked early only to skip reading auth where billing is absent; the gate is billingSchema in the claim below.
     // Claimed again on the next start when the installation cannot be read now.
     if (!await capabilityOffered('billing').catch((error) => { log.warn({ err: error }, 'capabilities() unreadable; claim deferred'); return false })) return
     const auth = await provider.getAuth().catch(() => null)

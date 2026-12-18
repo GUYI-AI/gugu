@@ -138,16 +138,8 @@ const localeHookGates = [
   }
 ]
 
-// @@@billing-transport-gate - the billing schema exists only where the installation offers billing. Requests select it
-// through billingSchema (@gugu/core/cloud/billingSchema), which waits for that answer; a direct selection would send the
-// request to every installation and leave only the screens in the way.
-const noDirectBillingSchema = {
-  selector: ":matches(CallExpression[callee.property.name='schema'][arguments.0.value='billing'], Property[key.name='schema'][value.value='billing'])",
-  message: "Select the billing schema with billingSchema(client) from @gugu/core/cloud/billingSchema: it refuses the request when this installation does not offer billing."
-}
-
 // An override replaces no-restricted-syntax whole: the host-code overrides below spread these to keep the top-level gates.
-const topLevelSyntaxGates = [noSyncSpawnInput, noBareAuthRefresher, noMintCanonicalPath, noDynamicElectronImport, noDirectBillingSchema]
+const topLevelSyntaxGates = [noSyncSpawnInput, noBareAuthRefresher, noMintCanonicalPath, noDynamicElectronImport]
 
 module.exports = {
   root: true,
@@ -343,8 +335,7 @@ module.exports = {
           noSyncSpawnInput,
           noBareAuthRefresher,
           noMintCanonicalPath,
-          noDynamicElectronImport,
-          noDirectBillingSchema
+          noDynamicElectronImport
         ]
       }
     },

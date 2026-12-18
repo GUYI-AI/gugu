@@ -6,6 +6,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { billingSchema, BillingNotOfferedError } from '@gugu/core/cloud/billingSchema'
 import { createCreditV2Reader } from '../../../apps/desktop/src/lib/billing/v2/readers'
+import { classifyCreditV2Error, CreditV2StateError } from '../../../apps/desktop/src/lib/billing/v2/active'
+import enSettings from '../../../apps/desktop/src/i18n/locales/en-US/settings'
+import zhSettings from '../../../apps/desktop/src/i18n/locales/zh-CN/settings'
 
 const { auth, rpc, schema } = vi.hoisted(() => {
   const rpc = vi.fn()
@@ -40,6 +43,13 @@ describe('billing requests on an installation without billing', () => {
     await expect(getMyReferralActivity('person', null)).rejects.toBeInstanceOf(BillingNotOfferedError)
     expect(schema).not.toHaveBeenCalled()
     expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it('shows a refused billing read in the screen language, not the error text', () => {
+    const state = classifyCreditV2Error(new BillingNotOfferedError())
+    expect(state).toBeInstanceOf(CreditV2StateError)
+    expect((state as CreditV2StateError).state).toBe('not-offered')
+    for (const settings of [enSettings, zhSettings]) expect(settings.credits.v2['not-offered']).toEqual(expect.any(String))
   })
 
   it('selects the billing profile only once the installation offers billing', async () => {
