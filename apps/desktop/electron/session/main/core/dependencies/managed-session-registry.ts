@@ -29,13 +29,24 @@ export async function liveRegisteredSessions(directory: string): Promise<number[
   return names.filter(name => /^\d+$/.test(name)).map(Number).filter(alive);
 }
 
-/** At publication: the current version gets its registry, and registrations of ended sessions are removed. */
-export async function prepareSessionRegistry(directory: string): Promise<void> {
+/** Removes registrations of ended sessions. A directory without a registry keeps having none (@@@unregistered-transition). */
+export async function pruneSessionRegistry(directory: string): Promise<void> {
   const registry = path.join(directory, SESSION_REGISTRY);
-  await mkdir(registry, { recursive: true });
-  for (const name of await readdir(registry)) {
+  let names: string[];
+  try { names = await readdir(registry); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
+  for (const name of names) {
     if (/^\d+$/.test(name) && alive(Number(name))) continue;
     try { await unlink(path.join(registry, name)); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   }
+}
+
+/**
+ * At publication: the current version gets its registry. Every launch of the agent registers, version probes included,
+ * so ended ones are also dropped here and by each cleanup.
+ */
+export async function prepareSessionRegistry(directory: string): Promise<void> {
+  await mkdir(path.join(directory, SESSION_REGISTRY), { recursive: true });
+  await pruneSessionRegistry(directory);
 }

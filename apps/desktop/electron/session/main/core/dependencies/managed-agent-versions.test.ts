@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -193,6 +193,13 @@ describe.runIf(process.platform !== 'win32')('the session registry', () => {
     expect(result.removed).toEqual(['1.0.0', '1.1.0']);
   });
 
+  it("drops the current version's ended registrations and keeps its live ones", async () => {
+    const ended = deadPid();
+    await register('2.0.0', ended); await register('2.0.0', process.pid);
+    await cleanupManagedAgentVersions(target);
+    expect((await readdir(path.join(dir('2.0.0'), '.gugu-sessions'))).sort()).toEqual([String(process.pid)]);
+  });
+
   it('an unreadable registry removes nothing and is logged, not thrown', async () => {
     await rm(path.join(dir('1.0.0'), '.gugu-sessions'), { recursive: true });
     await writeFile(path.join(dir('1.0.0'), '.gugu-sessions'), 'not a directory');
@@ -205,6 +212,12 @@ describe.runIf(process.platform !== 'win32')('the session registry', () => {
 
 describe.runIf(process.platform !== 'win32')('versions published before the registry (@@@unregistered-transition)', () => {
   beforeEach(async () => { await installedBefore('1.0.0'); await installed('1.1.0', '2.0.0'); await current('2.0.0'); });
+
+  it('a current version without a registry is not given one by the cleanup', async () => {
+    entries = []; await installedBefore('3.0.0'); await current('3.0.0');
+    await cleanupManagedAgentVersions(target);
+    await expect(readdir(path.join(dir('3.0.0'), '.gugu-sessions'))).rejects.toThrow('ENOENT');
+  });
 
   it('are kept after an upgrade and named in the log', async () => {
     await cleanupOldManagedAgentVersions(target, 'install');

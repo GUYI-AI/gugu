@@ -12,11 +12,11 @@ import { listLiveProcesses, type LiveProcess } from '../../../../foundation/engi
 import { log } from '@main/lib/logger';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
 import { listTmuxSessionNames } from '@main/core/pty/tmux-session-name';
-import { liveRegisteredSessions } from './managed-session-registry';
+import { liveRegisteredSessions, pruneSessionRegistry } from './managed-session-registry';
 
 type Entry = { version: string; install_path: string; installed: boolean };
 /** `unregistered`: old versions without a session registry, published before it existed. */
-type Reading = { snapshot: ManagedAgentVersions; unregistered: string[] };
+type Reading = { snapshot: ManagedAgentVersions; unregistered: string[]; currentDirectory: string };
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 
 /** Recognize the exact launcher format we publish, with a directory boundary, never a version guess. */
@@ -92,6 +92,7 @@ async function context(target: MiseTarget) {
     return {
       snapshot: { currentVersion: current.version, versions: [...new Set(installed.map(entry => entry.version))], inUse: old.map(entry => entry.version).filter(version => used.has(version)) },
       unregistered,
+      currentDirectory: current.install_path,
     };
   };
   const snapshot = async () => (await reading()).snapshot;
@@ -135,7 +136,11 @@ export async function cleanupManagedAgentVersions(target: MiseTarget, { removeUn
       });
       if (done) break;
     }
-    const { snapshot, unregistered } = await step(() => ctx.reading());
+    const { snapshot, unregistered } = await step(async () => {
+      const final = await ctx.reading();
+      if (process.platform !== 'win32') await pruneSessionRegistry(final.currentDirectory);
+      return final;
+    });
     for (const version of attempted) if (snapshot.versions.includes(version) && !failed.some(item => item.version === version)) {
       failed.push({ version, error: 'The version is still installed after cleanup' });
     }
