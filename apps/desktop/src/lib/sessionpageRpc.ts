@@ -18,7 +18,8 @@ import { desktopIpc } from '@/platform/desktopIpc'
 import { SESSION_HOST_RPC } from '@/session/shared/lib/ipc/session-host-device-frames'
 import { SESSION_SHELL_CHANNELS } from '@/session/shared/lib/ipc/shell-port'
 import { createRPCClient } from '@/session/shared/lib/ipc/rpc'
-import { rpcOn } from '@/session/renderer/lib/ipc'
+import { invokeOnMachine, rpcOn } from '@/session/renderer/lib/ipc'
+import { thisDeviceId } from '@/store/thisDevice'
 import { linkChangesOf } from '@renderer/lib/remote-sessions/session-list-sync'
 import {
   createSessionHostClient,
@@ -57,7 +58,6 @@ import type {
 import type { SessionpageSessionOptionsWithMenu } from '@main/core/session-timeline/session-model-menu'
 import { i18n } from '@/i18n/runtime'
 import { link } from '@/lib/connection/link'
-import { registerRemoteQuestionResponder } from '@/lib/questionCardRemote'
 
 /**
  * 手机 → 某台机器的会话页:与别的电脑同一条线(`taskhost.*` 窗口)、同一张有类型的路由表(`sessionTimeline.*`)。
@@ -313,11 +313,20 @@ export function updateSession(
   return value(rpc(deviceId).sessionTimeline.sessionUpdate(input))
 }
 
-export function respondToSettlement(deviceId: string, input: SessionpageSessionRespondRequest): Promise<SessionpageSessionRespondResult> {
-  return value(rpc(deviceId).sessionTimeline.sessionRespond(input))
+/**
+ * @@@one-door - A machine by its device id, this computer included: the caller names the machine, never the pipe.
+ * On the desktop this computer's own id is answered over IPC (no host link reaches oneself); any other machine over its
+ * host link. On the phone the host link already routes this phone to its own host (`localPhoneHostRoute`).
+ */
+export function rpcFor(deviceId: string) {
+  return createRPCClient<RpcRouter>(async (channel, ...args) =>
+    desktopIpc() && deviceId === await thisDeviceId.fetch() ? invokeOnMachine(null, channel, ...args) : host(deviceId).api.invoke(channel, ...args))
 }
-// A question card asked in a session on another machine is answered through this module (lib/questionCardAnswer.ts).
-registerRemoteQuestionResponder(respondToSettlement)
+
+/** Answer a settlement (a card's question, an App install) in a session of `deviceId`, wherever that is. */
+export function respondToSettlement(deviceId: string, input: SessionpageSessionRespondRequest): Promise<SessionpageSessionRespondResult> {
+  return value(rpcFor(deviceId).sessionTimeline.sessionRespond(input))
+}
 
 /** 这条会话订阅的推送(只有这个订阅号的:事件 topic 就是它)。 */
 export function subscribeSessionEvents(deviceId: string, subscriptionId: string, onResult: (result: TimelineAfterResult) => void): () => void {

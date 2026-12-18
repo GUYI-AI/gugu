@@ -16,7 +16,7 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', async (original) => ({ ...a
 vi.mock('../../../../apps/desktop/src/mobile/local-agent/phoneHostRpc', () => ({ invokePhoneHost: rpc.invoke }))
 vi.mock('../../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
   SessionpageRpcError: class SessionpageRpcError extends Error {}, machineAppVersion: () => null,
-  fetchSessionOptions: vi.fn(() => new Promise(() => undefined)), setSessionOption: vi.fn(),
+  fetchSessionOptions: vi.fn(() => new Promise(() => undefined)), setSessionOption: vi.fn(), respondToSettlement: vi.fn(),
 }))
 
 vi.mock('../../../../apps/desktop/src/components/assistant-ui/session-transcript-view.aui', () => ({ SessionTranscriptView: (props: { composerContent: import('react').ReactNode; commands: ChatCommands; pendingMessages: unknown }) => { transcript.commands = props.commands; transcript.pendingMessages = props.pendingMessages; return createElement('div', {}, props.composerContent) } }))
