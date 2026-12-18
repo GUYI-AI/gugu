@@ -6,7 +6,7 @@ export interface ExpressionPreferences {
   readonly recent: readonly string[]
 }
 
-export const EMPTY_EXPRESSION_PREFERENCES: ExpressionPreferences = { recent: [] }
+const EMPTY_EXPRESSION_PREFERENCES: ExpressionPreferences = { recent: [] }
 
 function normalizeKeys(value: unknown): string[] {
   if (!Array.isArray(value)) return []
