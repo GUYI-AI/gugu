@@ -108,7 +108,7 @@ export function CallModeOptions({ mode, onMode, label }: {
           const other = value === 'single' ? button.nextElementSibling : button.previousElementSibling
           if (other instanceof HTMLButtonElement) { other.focus(); other.click() }
         }}>
-        <span className="flex flex-col gap-0.5">
+        <span className="flex flex-col gap-1">
           <span>{translate(`voice.call.mode.${value}`)}</span>
           <span className="whitespace-nowrap text-xs font-normal text-[var(--text-secondary)]">{translate(`voice.call.modeHint.${value}`)}</span>
         </span>
