@@ -37,8 +37,8 @@ import {
  * conversation is; what opens beside it pairs with it, left or right, above or below; separated, either fills the block.
  */
 const chatTabView = createTabView([chatTabProvider, chatPanelTabProvider, chatInfoTabProvider, browserTabProvider, terminalTabProvider] as const, {
-  // Kept as a task's tabs are (`chat:<id>:tabs` in view-state).
-  makePersistor: (ctx) => new TabViewPersistor(ctx.viewId),
+  // Kept as a task's tabs are: the `tabs` of the chat's workspace node.
+  makePersistor: (ctx) => new TabViewPersistor(['chats', ctx.place?.kind === 'chat' ? ctx.place.chatId : ctx.viewId]),
 });
 
 type ChatLayout = PaneLayoutStore<typeof chatTabView.registry>;

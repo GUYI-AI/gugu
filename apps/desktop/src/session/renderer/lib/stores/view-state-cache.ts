@@ -3,6 +3,7 @@ import { createSelectStore } from '@/lib/selectStore';
 import { log } from '@renderer/utils/logger';
 import { FIRST_FRAME_GLOBAL, type FirstFrameGlobal } from '../../../../../shared/first-frame';
 import { viewStateModelOf } from './view-state-models';
+import { isLegacyLayoutKey } from '@/lib/workspace/workspace-migration';
 
 /**
  * Where the view state (③ in the client state model: drafts, reading positions, tabs, what is folded) is kept. Both
@@ -56,11 +57,23 @@ function localStorageStorage(): ViewStateStorage {
       try {
         localStorage.setItem(LOCAL_PREFIX + key, JSON.stringify({ at: (clock = Math.max(clock + 1, Date.now())), value }));
       } catch (error) {
-        notStored(key)(error);
+        // The page's whole storage is full (about 5 MB): nothing is evicted to make room, it is said with what fills it.
+        if (error instanceof DOMException && error.name === 'QuotaExceededError') log.error('local storage is full: view state not stored', { key, largest: largestLocalEntries(10) });
+        else notStored(key)(error);
       }
     },
     del: (key) => localStorage.removeItem(LOCAL_PREFIX + key),
   };
+}
+
+/** The largest localStorage entries, by serialized length (what fills the page's storage when it is full). */
+function largestLocalEntries(count: number): Array<{ key: string; length: number }> {
+  const sizes: Array<{ key: string; length: number }> = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key) sizes.push({ key, length: key.length + (localStorage.getItem(key)?.length ?? 0) });
+  }
+  return sizes.sort((a, b) => b.length - a.length).slice(0, count);
 }
 
 /**
@@ -75,6 +88,8 @@ class ViewStateCache {
   /** Serialized size of each stored entry, in write order (an entry over its model's cap is in `map` but not here). */
   private readonly sizes = new Map<string, number>();
   private readonly overCap = new Set<string>();
+  /** Layout stored before the workspace: held, unread, until the workspace moves it in (lib/workspace). */
+  private readonly legacy = new Map<string, unknown>();
   /** Bumped on every change; readers select their entry through it (useSelect). */
   readonly changes = createSelectStore(0);
 
@@ -83,6 +98,7 @@ class ViewStateCache {
     // Entries stored before their caps existed (or by a model since removed) are held to the caps now.
     for (const [key, value] of Object.entries(storage.entries)) {
       if (viewStateModelOf(key)) this.put(key, value, false);
+      else if (isLegacyLayoutKey(key)) this.legacy.set(key, value);
       else storage.del(key);
     }
   }
@@ -143,6 +159,16 @@ class ViewStateCache {
       count -= 1;
       total -= size;
     }
+  }
+
+  /** The layout entries stored before the workspace, for it to move in once (lib/workspace/workspace.ts). */
+  takeLegacyLayout(): ReadonlyMap<string, unknown> {
+    return new Map(this.legacy);
+  }
+
+  /** An old layout entry moved into the workspace: it leaves the storage. */
+  dropLegacy(key: string): void {
+    if (this.legacy.delete(key)) this.storage.del(key);
   }
 
   /** Drop every persisted entry whose key starts with `prefix` (a conversation left or deleted). */

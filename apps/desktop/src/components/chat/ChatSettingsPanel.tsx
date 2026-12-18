@@ -101,6 +101,8 @@ interface ChatRightPanelBodyProps {
   activeChat: ChatItem
   /** Where it opens (the members' button: their list); nothing goes back past it. */
   initialPage?: OpenablePage
+  /** Which open of the info tab this is (its `at`): the page stack walked in it comes back after a restart. */
+  opening?: number
   messages: MessageItem[]
   onClose: () => void
   onSetNotificationLevel: (level: NotificationLevel) => Promise<void>
@@ -122,7 +124,7 @@ interface ChatRightPanelBodyProps {
 
 // @@@right-panel-body - One right-side surface for DM + group + mobile. Members section differs by chat
 // kind (group gets the rich role-switching list, DM keeps the simple peer card), then ChatManagementActions.
-function ChatRightPanelBody({ mobile, activeChat, initialPage, onClose, onSetNotificationLevel, onTogglePinned, memberProfiles, currentUserId, onOpenUserChat, onWhisper, groupSettings, groupCollabSnapshot, groupCollabError, onReloadGroupCollab, onLeaveGroup, onDissolveGroup }: ChatSettingsPanelProps) {
+function ChatRightPanelBody({ mobile, activeChat, initialPage, opening, onClose, onSetNotificationLevel, onTogglePinned, memberProfiles, currentUserId, onOpenUserChat, onWhisper, groupSettings, groupCollabSnapshot, groupCollabError, onReloadGroupCollab, onLeaveGroup, onDissolveGroup }: ChatSettingsPanelProps) {
   const { t } = useTranslation('messaging')
   const [profileCard] = useState(() => Popover.createHandle<ActiveMemberProfile>())
   const isGroupChat = activeChat.kind === 'group'
@@ -145,6 +147,7 @@ function ChatRightPanelBody({ mobile, activeChat, initialPage, onClose, onSetNot
         <GroupMembersSection
           chat={activeChat}
           initialPage={initialPage}
+          opening={opening}
           snapshot={groupCollabSnapshot}
           settingsState={groupSettings}
           snapshotError={groupCollabError}
