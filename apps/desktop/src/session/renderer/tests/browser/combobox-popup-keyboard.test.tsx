@@ -8,12 +8,19 @@
 import { ComboboxPopup, type ComboboxPopupItem } from '@gugu/session-ui/react/primitives'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { page } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@renderer/index.css'
 
 let root: Root | null = null
 let container: HTMLDivElement | null = null
+
+// A phone's window: on a short default window a keyboard's height of space below would not reach the 200px the popup
+// asks for, and the first case would pass on the old measurement too.
+beforeEach(async () => {
+  await page.viewport(390, 844)
+})
 
 afterEach(() => {
   root?.unmount()
