@@ -1,6 +1,6 @@
 /**
  * #7191「从默认浏览器导入登录」里不碰 Electron 的那几步(纯函数,便于测):认出默认浏览器是哪一家、
- * 那一家最近用的是哪个用户配置、读到的 cookie 怎么换成 `session.cookies.set` 要的形状。
+ * 那一家最近用的是哪个用户配置、读到的 cookie(以及旧 Electron 分区里的 cookie)怎么换成独立 Chrome `Network.setCookies` 要的形状。
  * 读 cookie 本身(解密、钥匙串、快照拷贝)全交给 `@steipete/sweet-cookie`(MIT),这里不写。
  */
 
@@ -99,21 +99,24 @@ export function lastUsedChromiumProfile(localStateJson: string): string | null {
   }
 }
 
-/** sweet-cookie 读出来的一条(只列这里用到的字段)。 */
-interface ReadCookie {
+/** A cookie read from the default browser (sweet-cookie) or an old Electron partition, in one shape. */
+export interface ReadCookie {
   name: string;
   value: string;
   domain?: string;
   hostOnly?: boolean;
   path?: string;
+  /** Seconds since the epoch; absent = a session cookie. */
   expires?: number;
   secure?: boolean;
   httpOnly?: boolean;
   sameSite?: 'Strict' | 'Lax' | 'None';
+  /** A CHIPS cookie (kept under the top-level site that embedded it). Never written: see `toCdpCookie`. */
+  partitioned?: boolean;
 }
 
-/** Electron `CookiesSetDetails` 里这里会填的那些。 */
-interface ElectronCookieDetails {
+/** The `Network.CookieParam` fields set here. */
+export interface CdpCookieParam {
   url: string;
   name: string;
   value: string;
@@ -121,35 +124,84 @@ interface ElectronCookieDetails {
   path: string;
   secure: boolean;
   httpOnly: boolean;
-  expirationDate?: number;
-  sameSite: 'unspecified' | 'no_restriction' | 'lax' | 'strict';
+  expires?: number;
+  sameSite?: 'Strict' | 'Lax' | 'None';
 }
 
 /**
- * 一条读到的 cookie → 一次 `session.cookies.set`。放不进去的(没有域名)返回 null,算「跳过」。
+ * One read cookie → one `Network.setCookies` entry for a standalone Chrome profile. A cookie without a domain returns null
+ * and counts as skipped.
  *
- * - 只认一个主机的 cookie(hostOnly)❌ 带 `domain`:Electron 见到 domain 就把它变成整个域都带的那种。
- * - `SameSite=None` 浏览器要求必须 secure,原样照搬;`__Secure-` / `__Host-` 前缀同理只能落在 https 上。
- * - 没有过期时间 = 会话 cookie,照样导(关掉咕咕就没了,与原浏览器一致)。
+ * - A host-only cookie gets only `url`: with `domain` Chrome would widen it to the whole domain.
+ * - A domain cookie gets `domain` with its leading dot: measured on Chrome 155, `domain: 'example.com'` is stored host-only.
+ * - `SameSite=None` and the `__Secure-` / `__Host-` prefixes require secure, so they are written to https.
+ * - No expiry = a session cookie, imported as such (it ends with the browser, as in the source).
+ * - A partitioned (CHIPS) cookie returns null and counts as skipped: written without its partition key it would become an
+ *   ordinary third-party cookie, visible to every site that embeds its domain.
  */
-export function toElectronCookie(cookie: ReadCookie): ElectronCookieDetails | null {
+export function toCdpCookie(cookie: ReadCookie): CdpCookieParam | null {
+  if (cookie.partitioned) return null;
   const domain = cookie.domain?.replace(/^\./, '').trim();
   if (!domain || !cookie.name) return null;
   const path = cookie.path?.startsWith('/') ? cookie.path : '/';
   const secure = cookie.secure === true || cookie.sameSite === 'None' || /^__(Secure|Host)-/.test(cookie.name);
-  const sameSite =
-    cookie.sameSite === 'Strict' ? 'strict' : cookie.sameSite === 'Lax' ? 'lax' : cookie.sameSite === 'None' ? 'no_restriction' : 'unspecified';
   return {
     url: `${secure ? 'https' : 'http'}://${domain}${path}`,
     name: cookie.name,
     value: cookie.value,
-    ...(cookie.hostOnly ? {} : { domain }),
+    ...(cookie.hostOnly ? {} : { domain: `.${domain}` }),
     path,
     secure,
     httpOnly: cookie.httpOnly === true,
-    ...(typeof cookie.expires === 'number' && Number.isFinite(cookie.expires) ? { expirationDate: cookie.expires } : {}),
-    sameSite,
+    ...(typeof cookie.expires === 'number' && Number.isFinite(cookie.expires) ? { expires: cookie.expires } : {}),
+    ...(cookie.sameSite ? { sameSite: cookie.sameSite } : {}),
   };
+}
+
+/** The fields of an `Electron.Cookie` read from an old Electron partition that the migration carries over. */
+export interface ElectronStoredCookie {
+  name: string;
+  value: string;
+  domain?: string;
+  hostOnly?: boolean;
+  path?: string;
+  secure?: boolean;
+  httpOnly?: boolean;
+  session?: boolean;
+  expirationDate?: number;
+  sameSite: 'unspecified' | 'no_restriction' | 'lax' | 'strict';
+  /** Not in `Electron.Cookie` (it does not say): set from the partition's cookie store, see `electron-login-migration`. */
+  partitioned?: boolean;
+}
+
+export function fromElectronCookie(cookie: ElectronStoredCookie): ReadCookie {
+  const sameSite = cookie.sameSite === 'strict' ? 'Strict' : cookie.sameSite === 'lax' ? 'Lax' : cookie.sameSite === 'no_restriction' ? 'None' : undefined;
+  return {
+    name: cookie.name,
+    value: cookie.value,
+    ...(cookie.domain ? { domain: cookie.domain } : {}),
+    ...(cookie.hostOnly ? { hostOnly: true } : {}),
+    ...(cookie.path ? { path: cookie.path } : {}),
+    ...(cookie.secure ? { secure: true } : {}),
+    ...(cookie.httpOnly ? { httpOnly: true } : {}),
+    ...(!cookie.session && typeof cookie.expirationDate === 'number' ? { expires: cookie.expirationDate } : {}),
+    ...(sameSite ? { sameSite } : {}),
+    ...(cookie.partitioned ? { partitioned: true } : {}),
+  };
+}
+
+/**
+ * sweet-cookie drops partitioned cookies itself and only says how many in a warning (Chromium: rows with a
+ * `top_frame_site_key`; Firefox: rows with origin attributes or the partitioned flag). That count, so the import reports
+ * them as skipped instead of losing them silently.
+ */
+export function excludedPartitionedCount(warnings: readonly string[]): number {
+  let count = 0;
+  for (const warning of warnings) {
+    const match = /^(\d+) partitioned .*cookie\(s\) were excluded/.exec(warning);
+    if (match) count += Number(match[1]);
+  }
+  return count;
 }
 
 /** 读失败时 sweet-cookie 给的英文诊断 → 用户能照做的那一种原因(界面按它出文案)。 */

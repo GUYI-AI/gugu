@@ -61,6 +61,7 @@ import {
   sessionOpenAppInPaneResultChannel,
 } from '@shared/events/appEvents';
 import { browserLinkCopiedChannel } from '@shared/events/browserEvents';
+import { listenForBrowserNotices } from '@renderer/features/browser/browser-notices';
 
 export function AppMenuEvents() {
   const { navigate } = useNavigate();
@@ -98,6 +99,8 @@ export function AppMenuEvents() {
       toast({ title });
     });
   }, []);
+
+  useEffect(() => listenForBrowserNotices(), []);
 
   useEffect(() => bindSessionFocusRequests(navigate), [navigate]);
 
