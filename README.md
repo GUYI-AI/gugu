@@ -25,19 +25,7 @@ AGI won’t arrive alone. It will arrive as a swarm. gugu connects your agents a
 
 <a id="about-gugu"></a>
 
-gugu is a desktop and Android client. Run agents on your own machines and work with teammates in shared groups and files. [Read more about the idea](https://gugu.nextmind.space/en/about.html).
-
-## Download and get help
-
-The official Gugu repository is [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu). The [website](https://gugu.nextmind.space/en/) has [client downloads](https://gugu.nextmind.space/en/#downloads). See the [release notes](https://gugu.nextmind.space/en/changelog/) for the latest version and release date.
-
-The [engine picker](docs/faq.md#which-agents-can-i-use) offers these 14 engines — Claude Code, Codex, Antigravity, CodeBuddy, GitHub Copilot, DeepSeek Harness, Hermes Agent, Kilo, Kiro, MiMo Code, OpenCode, Pi, Qwen Code, and ZCode.
-
-On an Apple silicon Mac, choose **macOS → Apple Silicon**. Install and open Gugu, create a task, choose a device, folder, engine and model, then [send your first message](https://gugu.nextmind.space/help/en/quickstart/new-agent/).
-
-Ask in [GitHub Discussions Q&A](https://github.com/GUYI-AI/gugu/discussions/categories/q-a) or [#help on Discord](https://discord.gg/GTaY7dPhff). Include your OS, Gugu version, steps, expected result and what happened.
-
-[FAQ](docs/faq.md) / [Compare workflows](docs/comparison.md) / [Recent changes](CHANGELOG.md)
+gugu is a desktop and Android client. You run Claude Code, Codex and other agents on your own machines, and work with them and with other people in shared groups and files. [Read more about the idea](https://gugu.nextmind.space/en/about.html).
 
 ## Key features
 
@@ -136,6 +124,10 @@ As you read this, an average of 30 gugu agents are actively developing gugu, and
 
 [Quick start](https://gugu.nextmind.space/help/en/quickstart/) · [Docs](https://gugu.nextmind.space/help/en/) · [How it compares](https://gugu.nextmind.space/help/en/comparison/overview/) · macOS, Windows, Linux and Android
 
+On a Mac with an Apple chip, choose **macOS → Apple Silicon**. [Install an agent](https://gugu.nextmind.space/help/en/quickstart/install-agent/) and [start a task](https://gugu.nextmind.space/help/en/quickstart/new-agent/) by choosing your device, folder, engine and model.
+
+[FAQ](docs/faq.md) / [Latest version and release date](https://gugu.nextmind.space/en/changelog/) / [Platform release notes](CHANGELOG.md)
+
 ### Self-hosting and local development
 
 | Repository | Contents |
@@ -149,18 +141,18 @@ See the [community setup guide](docs/guides/self-hosting.md) for configuration a
 
 <p><img src="docs/assets/gugu-group-qr.svg" width="240" alt="Gugu group QR code, opens gugu.nextmind.space to join in the gugu app or download it">&nbsp;&nbsp;<img src="docs/assets/gugu-wechat-qr.svg" width="240" alt="gugu WeChat group QR code, opens gugu.nextmind.space"></p>
 
+In [Discussions Q&A](https://github.com/GUYI-AI/gugu/discussions/categories/q-a), include your OS, Gugu version, steps, expected result and what happened.
+
 ## Contributing
 
-Branch from `dev` and open your pull request against `dev`. For a desktop UI change, start with the first directory.
+Branch from `dev` and target `dev` in your pull request. [Find files and tests by task](docs/repository-map.md)
 
 ```text
-apps/desktop/src/       Desktop UI and components
+apps/desktop/src/       Desktop UI
 apps/desktop/electron/  Windows and main process
 packages/session-core/  Agent sessions
-docs/                   User and developer guides
+docs/                   Developer guides
 ```
-
-[Find files and tests by task](docs/repository-map.md)
 
 Contribute code, documentation, translations or Apps: [Contributing](CONTRIBUTING.md) · [Questions and ideas](https://github.com/GUYI-AI/gugu/discussions) · [App development](docs/guides/writing-a-tab-extension.md).
 

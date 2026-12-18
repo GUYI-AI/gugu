@@ -25,19 +25,7 @@ AGI 不会独自到来，它将以群体的形式到来。咕咕把你的 agent 
 
 <a id="关于咕咕"></a>
 
-咕咕是桌面和 Android 客户端。智能体在你的电脑上运行，团队成员和智能体在同一个群里讨论、修改文件。[阅读更多理念](https://gugu.nextmind.space/zh/about.html)。
-
-## 下载和提问
-
-咕咕的官方仓库是 [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu)，[官网](https://gugu.nextmind.space/zh/)提供[客户端下载](https://gugu.nextmind.space/zh/#downloads)。最新版本和发布日期见[更新说明](https://gugu.nextmind.space/zh/changelog/)。
-
-[引擎选择器](docs/faq.md#which-agents-can-i-use)提供 14 种引擎，包括 Claude Code、Codex、Antigravity、CodeBuddy、GitHub Copilot、DeepSeek Harness、Hermes Agent、Kilo、Kiro、MiMo Code、OpenCode、Pi、Qwen Code、ZCode。
-
-Apple 芯片的 Mac 选 **macOS → Apple Silicon**。安装后打开咕咕，新建任务，选好设备、文件夹、引擎和模型，发出[第一条消息](https://gugu.nextmind.space/help/quickstart/new-agent/)。
-
-在 [GitHub Discussions 问答区](https://github.com/GUYI-AI/gugu/discussions/categories/q-a) 或 [Discord 的 #help](https://discord.gg/GTaY7dPhff) 提问时，附上系统、咕咕版本、操作步骤、预期结果和实际结果。
-
-[常见问题](docs/faq.md) / [使用场景对比](docs/comparison.md) / [近期更新](CHANGELOG.md)
+咕咕是桌面和 Android 客户端。你在自己的机器上跑 Claude Code、Codex 和其他 agent，和它们、和别的人一起，在共享的群和文件里干活。[阅读更多理念](https://gugu.nextmind.space/zh/about.html)。
 
 ## 主要功能
 
@@ -136,6 +124,10 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 
 [快速开始](https://gugu.nextmind.space/help/quickstart/) · [文档](https://gugu.nextmind.space/help/) · [与其他产品的比较](https://gugu.nextmind.space/help/comparison/overview/) · macOS、Windows、Linux 和 Android
 
+Apple 芯片的 Mac 选 **macOS → Apple Silicon**。[安装智能体](https://gugu.nextmind.space/help/quickstart/install-agent/)后，[新建任务](https://gugu.nextmind.space/help/quickstart/new-agent/)，选择设备、文件夹、引擎和模型。
+
+[常见问题](docs/faq.zh-CN.md) / [最新版本和发布日期](https://gugu.nextmind.space/zh/changelog/)
+
 ### 自己部署与本地开发
 
 | 仓库 | 内容 |
@@ -149,18 +141,18 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 
 <p><img src="docs/assets/gugu-group-qr.svg" width="240" alt="咕咕群二维码，打开 gugu.nextmind.space，在咕咕里加入或去下载">&nbsp;&nbsp;<img src="docs/assets/gugu-wechat-qr.svg" width="240" alt="咕咕微信群二维码，打开 gugu.nextmind.space"></p>
 
+在[问答区](https://github.com/GUYI-AI/gugu/discussions/categories/q-a)提问时，写明系统、咕咕版本、重现步骤、预期和实际结果。
+
 ## 参与贡献
 
-从 `dev` 新建分支，改好后向 `dev` 提交拉取请求。改桌面界面从第一行开始。
+从 `dev` 建分支，向 `dev` 提交改动。[按功能找文件和测试](docs/repository-map.zh-CN.md)
 
 ```text
-apps/desktop/src/       桌面界面和控件
+apps/desktop/src/       桌面界面
 apps/desktop/electron/  窗口和主进程
 packages/session-core/  智能体会话
-docs/                   使用和开发文档
+docs/                   开发文档
 ```
-
-[按功能找文件和测试](docs/repository-map.md)
 
 欢迎贡献代码、文档、翻译和 App：[贡献指南](CONTRIBUTING.zh-CN.md) · [问题与建议](https://github.com/GUYI-AI/gugu/discussions) · [App 开发](docs/guides/writing-a-tab-extension.md)。
 
