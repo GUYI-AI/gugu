@@ -169,6 +169,22 @@ it('reopens a camera whose picture froze while the app was behind the album', as
   await expect(scan).resolves.toBeNull()
 })
 
+it('opens one camera when the app leaves and returns while the first camera is still opening', async () => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const openCamera = async () => { const stream = await camera(); opened.push(stream); await gate; return stream }
+  const scan = runQrScan(jsQR, openCamera, labels)
+  await expect.poll(() => opened.length).toBe(1)
+  setVisibility('hidden')
+  setVisibility('visible')
+  release()
+  await playing()
+  expect(opened).toHaveLength(1)
+  buttons()[1].click()
+  await expect(scan).resolves.toBeNull()
+  expect(opened.flatMap(stream => stream.getTracks()).filter(track => track.readyState === 'live')).toEqual([])
+})
+
 it('fails loudly when the taken-back camera cannot be opened again', async () => {
   const openCamera = async () => {
     if (opened.length) throw new DOMException('Could not start video source', 'NotReadableError')

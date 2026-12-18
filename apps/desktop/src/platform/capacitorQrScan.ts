@@ -26,7 +26,8 @@ export function runQrScan(jsQR: JsQR, openCamera: () => Promise<MediaStream>, la
     let settled = false
     let frame = 0
     let stream: MediaStream | null = null
-    let reopening = false
+    // One camera opening at a time, the first included: a second opener racing it would leave a camera nobody stops.
+    let opening = false
     const video = document.createElement('video')
     const canvas = document.createElement('canvas')
     const overlay = document.createElement('div')
@@ -66,7 +67,7 @@ export function runQrScan(jsQR: JsQR, openCamera: () => Promise<MediaStream>, la
     }
     const finish = (value: string | null) => settle(() => resolve(value))
     // fail-loud (#1122): a camera that cannot (re)open or play, or a picture that cannot be read, is a real error, not a cancel.
-    const fail = (err: unknown) => settle(() => reject(err instanceof PlatformError ? err : new PlatformError('BARCODE_SCAN_FAILED', { cause: err })))
+    const fail = (err: unknown) => settle(() => reject(new PlatformError('BARCODE_SCAN_FAILED', { cause: err })))
 
     const attach = async () => {
       const next = await openCamera()
@@ -80,12 +81,12 @@ export function runQrScan(jsQR: JsQR, openCamera: () => Promise<MediaStream>, la
     // track ends or the picture freezes. Back in front, a camera that is not live and playing is opened again; if that
     // fails, the scan fails loudly — ❌ a frozen frame the loop keeps decoding forever.
     async function resume() {
-      if (settled || reopening || document.visibilityState !== 'visible') return
+      if (settled || opening || document.visibilityState !== 'visible') return
       const live = stream?.getVideoTracks().every(track => track.readyState === 'live' && !track.muted) && !video.paused
       if (live) return
-      reopening = true
+      opening = true
       stopCamera()
-      try { await attach() } catch (err) { fail(err) } finally { reopening = false }
+      try { await attach() } catch (err) { fail(err) } finally { opening = false }
     }
 
     const scan = () => {
@@ -116,6 +117,8 @@ export function runQrScan(jsQR: JsQR, openCamera: () => Promise<MediaStream>, la
     document.body.classList.add('barcode-scanner-active')
     document.body.appendChild(overlay)
     document.addEventListener('visibilitychange', resume)
-    attach().then(scan, fail)
+    opening = true
+    // A trip to the background during the first opening was ignored above: check the camera once it is open.
+    attach().finally(() => { opening = false }).then(() => { scan(); void resume() }, fail)
   })
 }
