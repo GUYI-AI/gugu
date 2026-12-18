@@ -403,14 +403,13 @@ it.each(['revert', 'cut', 'earlier', 'restart'])('reads the journal after a %s t
 // @@@held-turn-copy: a committed turn that refers to its record is held as drawn until the fold has read the record past
 // it. What the record turned out not to hold is written again in the turn's line from that copy, and the copy goes.
 it('holds a turn that refers to its record, and fills what the record lacked from it', async () => {
-  const { announceHeldTurns, fillJournalTurn, heldTurnKeys, onTurnHeld, releaseHeldTurn } = await import('./session-journal');
-  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', source: 'live', turn: committed(undefined) });
-  await journalCommittedTurn({ sessionId: 'S', providerId: 'pi', source: 'live', turn: { ...committed(undefined), id: 'S:turn:9', startedAt: 9000 } });
+  const { fillJournalTurn, heldTurnKeys, journalCommittedTurn, onTurnHeld, releaseHeldTurn } = await import('./session-journal');
   const told: string[] = [];
   const stop = onTurnHeld((sessionId) => told.push(sessionId));
-  await announceHeldTurns();
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', source: 'live', turn: committed(undefined) });
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'pi', source: 'live', turn: { ...committed(undefined), id: 'S:turn:9', startedAt: 9000 } });
   stop();
-  // A host's start tells of the sessions holding turns on disk.
+  // A commit tells of the session now holding a turn.
   expect(told).toContain('S');
   expect(await heldTurnKeys('S')).toEqual(['S:turn:7@1000']);
   await fillJournalTurn('S', 'S:turn:7@1000', ['message:a1/text']);
@@ -439,7 +438,8 @@ it('names each agent session\'s record once, and a late revision of an earlier s
     { k: 'source', seq: 0, at: expect.any(Number), harness: 'codex', providerSessionId: 'T', path: '/r/T.jsonl' },
     { k: 'source', seq: 1, at: expect.any(Number), harness: 'codex', providerSessionId: 'T2' },
   ]);
-  expect((await turnLines()).map((line) => [line.key, line.src])).toEqual([['S:turn:7@1000', 0], ['S:turn:8@8000', 1], ['S:turn:7@1000', 0]]);
+  // Naming the second record first writes the turn the first record still holds whole, into the first record.
+  expect((await turnLines()).map((line) => [line.key, line.src])).toEqual([['S:turn:7@1000', 0], ['S:turn:7@1000', 0], ['S:turn:8@8000', 1], ['S:turn:7@1000', 0]]);
   // The next run finds the records the journal names in it.
   vi.resetModules();
   const fresh = await import('./session-journal');
@@ -464,7 +464,9 @@ it('names a record\'s path once the harness says it, and another path as another
   await commit(7, '/r/T.jsonl');
   expect((await sourceLines()).map((line) => line.k === 'source' ? [line.seq, line.path] : null))
     .toEqual([[0, undefined], [0, '/r/T.jsonl'], [1, '/r/T-cleared.jsonl']]);
-  expect((await turnLines()).map((line) => line.src)).toEqual([0, 0, 0, 0, 1, 1, 0]);
+  // A record's path learned names no new record; the cleared one does, and first writes the turns held of the old one
+  // whole, into it.
+  expect((await turnLines()).map((line) => line.src)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0]);
   // The next run finds both records and their paths in the file: nothing is named again.
   vi.resetModules();
   const fresh = await import('./session-journal');

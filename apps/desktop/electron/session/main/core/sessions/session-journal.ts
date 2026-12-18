@@ -223,16 +223,24 @@ async function sourceSeq(sessionId: string, source: JournalSource, at: number): 
   const known = await sourcesOf(sessionId);
   const list = known.records.get(sourceName(source)) ?? [];
   const latest = list.at(-1);
-  const named = source.path === undefined ? latest : list.find((one) => one.path === source.path);
+  const named = namedOf(known, source);
   if (named) return named.seq;
-  // Its path learned: the record named without one. Otherwise a record the journal does not name yet.
+  // Its path learned: the record named without one. Otherwise a record the journal does not name yet, which closes
+  // the segment before it: its held turns are written whole first, into it (`keepHeldWhole`).
   const learned = latest?.path === undefined ? latest : undefined;
+  if (!learned) await keepHeldWhole(sessionId);
   const seq = learned?.seq ?? known.next++;
   const began = learned?.at ?? at;
   await appendLine(sessionId, { k: 'source', seq, at: began, ...source });
   if (learned) learned.path = source.path; else list.push({ seq, at: began, ...(source.path ? { path: source.path } : {}) });
   known.records.set(sourceName(source), list);
   return seq;
+}
+
+/** The record line naming `source`: by its path, else the agent session's latest. */
+function namedOf(known: { records: Map<string, Named[]> }, source: JournalSource): Named | undefined {
+  const list = known.records.get(sourceName(source)) ?? [];
+  return source.path === undefined ? list.at(-1) : list.find((one) => one.path === source.path);
 }
 
 /** The `source` lines of the session's journal, read once a run (then kept as they are written). */
@@ -737,7 +745,9 @@ async function commitTurn(sessionId: string, turn: TranscriptTurn, source: Journ
  * @@@held-turn-copy - A committed turn whose line refers to its agent's record, as the runtime drew it, until the fold
  * has read the record past it: the record holds all it refers to (the copy goes), or not (what it lacks is written
  * again in the turn's line from this copy: `fillJournalTurn`, which the host does when the fold says so,
- * `journal-fill.ts`). Never read by the fold: what the record holds is the fold's alone to find.
+ * `journal-fill.ts`). Never read by the fold: what the record holds is the fold's alone to find. A record nothing more
+ * will be read past (a new one is named, its runtime ended, or the host that held it did) lets its turns go whole
+ * instead (`keepHeldWhole`).
  */
 const HELD = 'held';
 
@@ -761,9 +771,35 @@ export function onTurnHeld(listener: (sessionId: string) => void): () => void {
   return () => heldListeners.delete(listener);
 }
 
-/** Tells of each session holding a turn on disk (at a host's start: copies a host that ended left). */
-export async function announceHeldTurns(): Promise<void> {
-  for (const sessionId of new Set((await namesIn(HELD)).flatMap((name) => sessionOfCopy(name) ?? []))) noteHeld(sessionId);
+/** At a host's start: the copies a host that ended left, whose runtimes ended with it, each kept whole. */
+export async function keepLeftHeldTurnsWhole(): Promise<void> {
+  for (const sessionId of new Set((await namesIn(HELD)).flatMap((name) => sessionOfCopy(name) ?? []))) await keepHeldTurnsWhole(sessionId);
+}
+
+/** A session whose runtime ended: its held turns kept whole (`keepHeldWhole`). */
+export function keepHeldTurnsWhole(sessionId: string): Promise<void> {
+  return queued(sessionId, () => keepHeldWhole(sessionId));
+}
+
+/**
+ * Inside the session's queue: every turn the session holds written whole into its line (its record's `src` kept, so it
+ * stays the record's turn), and its copy gone. For a record nothing more will be read past: no fold is asked.
+ */
+async function keepHeldWhole(sessionId: string): Promise<void> {
+  for (const name of await namesIn(HELD)) {
+    if (sessionOfCopy(name) !== sessionId || !name.endsWith('.held')) continue;
+    const file = join(root(), HELD, name);
+    const raw = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (raw === null) continue;
+    const held = JSON.parse(raw) as { key: string; source?: JournalSource | null; turn: TranscriptTurn };
+    const named = held.source ? namedOf(await sourcesOf(sessionId), held.source) : null;
+    if (named === undefined) throw new Error(`session ${sessionId}: held turn ${held.key} names a record its journal does not`);
+    await appendLine(sessionId, turnLine(held.key, held.turn.startedAt ?? Date.now(), encodeJournalTurn(held.turn, false), named?.seq ?? null));
+    await rm(file, { force: true });
+  }
 }
 
 /** The line keys of the turns a session holds. */
