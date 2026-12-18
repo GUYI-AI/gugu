@@ -135,10 +135,11 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     if (errors.length) setReadError(previous => [previous, ...errors].filter(Boolean).join('\n'))
     setMarking(count => count - 1)
   }, [])
+  const unreadFailure = (session: NeedsYouSession) => unread(session) && sessionPresentation(session.session, true)?.tone === 'error'
   // Opening the list reads nothing. Mark all read reads every entry, and the failures on their hosts (their read bit).
   const markAll = () => {
     markAllEntriesRead()
-    void readOnHosts(sessions.filter(session => unread(session) && sessionPresentation(session.session, true)?.tone === 'error'))
+    void readOnHosts(sessions.filter(unreadFailure))
   }
   // A line opens what it is about and reads it there.
   const openEntry = (entry: NotificationEntry) => {
@@ -180,7 +181,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const readGroup = (entries: readonly NotificationEntry[]) => {
     for (const entry of entries) markEntryRead(entry.key)
     const ids = new Set(entries.map(entry => `${entry.agent?.deviceId}/${entry.agent?.sessionId}`))
-    void readOnHosts(sessions.filter(session => ids.has(`${session.deviceId}/${session.session.conversationId}`) && unread(session) && sessionPresentation(session.session, true)?.tone === 'error'))
+    void readOnHosts(sessions.filter(session => ids.has(`${session.deviceId}/${session.session.conversationId}`) && unreadFailure(session)))
   }
   const toggleGroup = (key: string, entries: readonly NotificationEntry[]) => {
     const opening = !expanded.has(key)
@@ -210,7 +211,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
         if (item.kind === 'group') return <NotificationGroupRow groupKey={item.key} entries={item.entries} open={expanded.has(item.key)} mobile={mobile} onToggle={() => toggleGroup(item.key, item.entries)} />
         const { entry, member } = item
         const group = member ? items.find(other => other.kind === 'group' && other.key === member) : undefined
-        return <NotificationRow entry={entry} member={!!member} mobile={mobile} onOpen={() => { if (group?.kind === 'group') readGroup(group.entries); openEntry(entry) }} />
+        return <NotificationRow entry={entry} member={!!member} mobile={mobile} onOpen={() => { if (group?.kind === 'group') readGroup(group.entries.filter(other => other !== entry)); openEntry(entry) }} />
       }} />
     </div>}
   </>
