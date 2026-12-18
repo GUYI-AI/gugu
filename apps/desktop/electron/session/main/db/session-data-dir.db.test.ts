@@ -435,10 +435,8 @@ it('refuses to open an account\'s sessions in the window while its own process h
   later.release();
 });
 
-// Review (round 12): the signed-out directory opens under the same lock as an account's: a second process opening it
-// while the first has it open is refused.
 // What reads the session database at boot (a machine record's adoption among them) reads an account's directory in every
-// shape a process starts in; one build (#5730) opened a server's at its root (@@@root-session-readopt).
+// shape a process starts in; one build (#5730) opened a server's at its root (@@@machine-record-account-dir).
 it('opens an account\'s directory on a new desktop, an upgraded one, a server and a desktop account process', async () => {
   expect(await open(null)).toBe(join(state.root, 'accounts', 'signed-out'));
   rmSync(state.root, { recursive: true }); mkdirSync(state.root);
@@ -449,6 +447,8 @@ it('opens an account\'s directory on a new desktop, an upgraded one, a server an
   expect(await served('A', 'desktop')).toBe(join(state.root, 'accounts', 'A'));
 });
 
+// Review (round 12): the signed-out directory opens under the same lock as an account's: a second process opening it
+// while the first has it open is refused.
 it('takes the lock on the signed-out directory too', async () => {
   const dir = await open(null);
   expect(dir).toBe(join(state.root, 'accounts', 'signed-out'));

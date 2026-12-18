@@ -74,8 +74,9 @@ export function adoptRows<T extends Record<string, unknown>>(
   // A window whose accounts run in their own processes has no session database to adopt from: an older copy sits in an
   // account's database, which only that account's process opens (session-data-dir.ts). Its record starts empty.
   if (accountProcessModeOn()) return { found: {}, remove: () => undefined };
-  // Adopted once, so only from an account's own database: one build (#5730) opened a server's sessions in a new database
-  // at its userData root, and the record adopted nothing from it while the account's database kept the rows.
+  // @@@machine-record-account-dir - Adopted once, so only from an account's own database: one build (#5730) opened a
+  // server's sessions in a new database at its userData root, and the record adopted nothing from it while the account's
+  // database kept the rows.
   const dir = sessionDataDir();
   if (dir !== sessionDataDirFor(dirname(dirname(dir)), sessionDataAccountId())) {
     throw new Error(`A machine record adopts rows only from an account's session directory, not ${dir}`);
