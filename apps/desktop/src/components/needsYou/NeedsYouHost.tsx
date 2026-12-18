@@ -65,7 +65,7 @@ function useAgentEntries(hosts: readonly NeedsYouHostList[]): string | null {
   const seen = useRef(new Map<string, readonly SessionpageSessionSummary[]>())
   useEffect(() => {
     for (const host of hosts) {
-      if (seen.current.get(host.deviceId) === host.sessions) continue
+      if (!host.journal || seen.current.get(host.deviceId) === host.sessions) continue
       seen.current.set(host.deviceId, host.sessions)
       refreshAgentEvents(host.deviceId, host.machine, after => host.phoneHost
         ? invokePhoneHost<AttentionPage>(host.deviceId, 'sessions.attentionEvents', [after])
