@@ -8,6 +8,8 @@
 
 # An application built for AGI.
 
+Gugu is the intelligent workspace for teams and digital employees.
+
 AGI won’t arrive alone. It will arrive as a swarm. gugu connects your agents and your people: sharing context, handing off work, thinking together.
 
 **English** · [简体中文](README.zh-CN.md) · [About gugu](#about-gugu) · [Website](https://gugu.nextmind.space/en/) · [Docs](https://gugu.nextmind.space/help/en/) · [Compare products](https://gugu.nextmind.space/help/en/comparison/overview/) · [WeChat group](#community)
