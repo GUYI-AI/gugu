@@ -56,6 +56,9 @@ protocol GuguNativeToolExecutor: AnyObject {
 struct GuguHostFailure: Error {
     let code: String
     let message: String
+    /// Set where the operation certainly had no effect: it failed before its request left the phone, no connection
+    /// was made, or the server answered with a refusal (4xx). Unset means the outcome is unknown.
+    var noEffect = false
     var envelope: [String: Any] { ["ok": false, "code": code, "message": message] }
 }
 

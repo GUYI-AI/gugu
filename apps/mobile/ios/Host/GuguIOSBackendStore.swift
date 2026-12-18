@@ -72,6 +72,13 @@ final class GuguIOSBackendStore {
             rows[id] = value; state[collection] = rows; return value
         }
     }
+    func remove(_ collection: String, id: String) throws {
+        try collectionAllowed(collection)
+        try transaction { state in
+            var rows = state[collection] as? [String: [String: Any]] ?? [:]
+            rows[id] = nil; state[collection] = rows
+        }
+    }
     func update(_ collection: String, id: String, _ work: (inout [String: Any]) throws -> Void) throws {
         try collectionAllowed(collection)
         try transaction { state in
