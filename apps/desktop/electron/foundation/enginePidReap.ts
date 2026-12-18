@@ -368,6 +368,56 @@ async function readCmdlineReal(pid: number, platform: NodeJS.Platform = process.
   }
 }
 
+/** One live process: its id, its parent and its full command line (argv joined by spaces). */
+export interface LiveProcess {
+  pid: number
+  ppid: number
+  command: string
+}
+
+/**
+ * Every live process with its full command line, from the same per-platform sources as `readCmdlineReal`: Linux /proc,
+ * macOS `ps -ww`, Windows Win32_Process. Unlike the single-pid reader it throws when the table itself cannot be read:
+ * a caller deciding "nobody uses this" must not mistake an unreadable table for an empty one.
+ */
+export async function listLiveProcesses(platform: NodeJS.Platform = process.platform): Promise<LiveProcess[]> {
+  if (platform === 'linux') {
+    const rows = await Promise.all((await readdir('/proc')).filter((name) => /^\d+$/.test(name)).map(async (name) => {
+      try {
+        const [raw, stat] = await Promise.all([readFile(`/proc/${name}/cmdline`, 'utf8'), readFile(`/proc/${name}/stat`, 'utf8')])
+        // stat: `pid (comm) state ppid …`; comm may hold spaces and parentheses, so read after the last ')'.
+        const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])
+        return [{ pid: Number(name), ppid, command: raw.replace(/\0/g, ' ').trim() }]
+      } catch (error) {
+        // Exited between listing and reading.
+        if (['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '')) return []
+        throw error
+      }
+    }))
+    return rows.flat()
+  }
+  if (platform === 'darwin') {
+    const { stdout } = await execFileAsync('ps', ['-ww', '-axo', 'pid=,ppid=,command='], { maxBuffer: 64 * 1024 * 1024 })
+    return stdout.split('\n').flatMap((line) => {
+      const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/)
+      return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), command: match[3]! }] : []
+    })
+  }
+  if (platform === 'win32') {
+    const powershell = windowsSystemProgram('WindowsPowerShell\\v1.0\\powershell.exe')
+    const script = '[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress'
+    const { stdout } = await execFileAsync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], { maxBuffer: 64 * 1024 * 1024 })
+    const rows: unknown = JSON.parse(stdout)
+    if (!Array.isArray(rows)) throw new Error('Win32_Process returned no process list')
+    return rows.map((row: { ProcessId: number; ParentProcessId: number; ExecutablePath: string | null; CommandLine: string | null }) => ({
+      pid: row.ProcessId, ppid: row.ParentProcessId,
+      // A process whose command line is unreadable (another user's) still names its executable when visible.
+      command: [row.ExecutablePath, row.CommandLine].filter(Boolean).join(' '),
+    }))
+  }
+  throw new Error(`No process table reader for ${platform}`)
+}
+
 function killWindowsProcessTreeReal(pid: number): void {
   execFileSync(windowsSystemProgram('taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
 }

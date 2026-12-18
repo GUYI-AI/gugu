@@ -1,4 +1,4 @@
-import { access, readFile } from 'node:fs/promises';
+import { access, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { lockLocalFile } from '../../lib/proper-lockfile';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
@@ -8,6 +8,8 @@ import { bundledMisePath, miseEnvironment, miseToolName } from './mise-installer
 import { MISE_COMMAND_TIMEOUT_MS, runMiseProcess } from '../../../../foundation/mise-process';
 import type { MiseTarget } from './mise-distribution';
 import { withManagedLauncherPublication } from './managed-launcher-publication';
+import { listLiveProcesses, type LiveProcess } from '../../../../foundation/enginePidReap';
+import { log } from '@main/lib/logger';
 
 type Entry = { version: string; install_path: string; installed: boolean };
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
@@ -26,6 +28,25 @@ function currentManagedEntry(entries: Entry[], script: string, launcherDirectory
   });
   if (matches.length !== 1) throw new Error('The current managed installation could not be identified');
   return matches[0]!;
+}
+
+/**
+ * Old versions a live process still runs from: its command line names a path inside the version's directory. Gugu's
+ * launchers exec the version's executable (or its node entry) by that path, so a running session always shows it.
+ */
+export async function versionsInUse(entries: Entry[], processes: LiveProcess[], platform = process.platform): Promise<string[]> {
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  const fold = (value: string) => platform === 'win32' ? value.toLowerCase() : value;
+  const commands = processes.map(item => fold(item.command));
+  const used = new Set<string>();
+  for (const entry of entries) {
+    const directories = new Set([paths.resolve(entry.install_path)]);
+    try { directories.add(await realpath(entry.install_path)); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    const prefixes = [...directories].map(directory => fold(directory + paths.sep));
+    if (commands.some(command => prefixes.some(prefix => command.includes(prefix)))) used.add(entry.version);
+  }
+  return [...used];
 }
 
 async function context(target: MiseTarget) {
@@ -49,7 +70,10 @@ async function context(target: MiseTarget) {
     const entries = await inventory();
     const launcher = path.join(managedMiseBinDir(), target.binary + (process.platform === 'win32' ? '.cmd' : ''));
     const current = currentManagedEntry(entries, await readFile(launcher, 'utf8'), managedMiseBinDir());
-    return { currentVersion: current.version, versions: [...new Set(entries.filter(entry => entry.installed).map(entry => entry.version))] };
+    const installed = entries.filter(entry => entry.installed);
+    // An unreadable process table throws here: no version is called unused on a guess.
+    const inUse = await versionsInUse(installed.filter(entry => entry.version !== current.version), await listLiveProcesses());
+    return { currentVersion: current.version, versions: [...new Set(installed.map(entry => entry.version))], inUse };
   };
   return { work, tool, run, snapshot };
 }
@@ -58,18 +82,19 @@ export async function readManagedAgentVersions(target: MiseTarget): Promise<Mana
   return (await context(target)).snapshot();
 }
 
-/** The same per-tool and publication locks used by installation; explicit selected versions only. */
-export async function cleanupManagedAgentVersions(target: MiseTarget, requested: string[]): Promise<ManagedAgentVersionCleanup> {
-  if (!Array.isArray(requested) || requested.length === 0 || requested.some(version => typeof version !== 'string')) throw new Error('Select at least one installed old version');
-  const selected = [...new Set(requested)];
+/**
+ * Remove every installed version except the current one and those a live process still runs from, under the same
+ * per-tool and publication locks as installation. Deferred versions are retried at the next launch or upgrade.
+ */
+export async function cleanupManagedAgentVersions(target: MiseTarget): Promise<ManagedAgentVersionCleanup> {
   const ctx = await context(target);
   let compromised: Error | undefined;
   const release = await lockLocalFile(ctx.work, 'immediate', error => { compromised = error; });
   try {
     return await withManagedLauncherPublication(async assertOwned => {
+      // Decide inside both locks: an installation cannot move the launcher between this reading and the removals.
       const before = await ctx.snapshot();
-      // Validate the whole selection before the first destructive command. A stale UI cannot delete the new current.
-      if (selected.some(version => version === before.currentVersion || !before.versions.includes(version))) throw new Error('The version list changed. Read it again before cleaning up');
+      const selected = before.versions.filter(version => version !== before.currentVersion && !before.inUse.includes(version));
       const failed: ManagedAgentVersionCleanup['failed'] = [];
       for (const version of selected) {
         if (compromised) throw compromised;
@@ -88,4 +113,28 @@ export async function cleanupManagedAgentVersions(target: MiseTarget, requested:
       return { snapshot, removed: selected.filter(version => !snapshot.versions.includes(version)), failed };
     });
   } finally { await release(); }
+}
+
+async function exists(file: string): Promise<boolean> {
+  try { await access(file); return true; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
+}
+
+/**
+ * The automatic cleanup after a successful installation or update and once at launch. Never throws: a failure is
+ * logged and the next launch or upgrade tries again.
+ */
+export async function cleanupOldManagedAgentVersions(target: MiseTarget, trigger: 'install' | 'launch'): Promise<void> {
+  try {
+    // Nothing managed for this agent (never installed here, or uninstalled): nothing to clean.
+    if (!await exists(path.join(managedAgentPrefix(), 'mise', 'operations', target.binary))
+      || !await exists(path.join(managedMiseBinDir(), target.binary + (process.platform === 'win32' ? '.cmd' : '')))) return;
+    const { removed, failed, snapshot } = await cleanupManagedAgentVersions(target);
+    if (removed.length || snapshot.inUse.length) {
+      log.info('[managed-versions] old versions cleaned up', { binary: target.binary, trigger, current: snapshot.currentVersion, removed, inUse: snapshot.inUse });
+    }
+    if (failed.length) log.warn('[managed-versions] old version cleanup failed; retried at the next launch or upgrade', { binary: target.binary, trigger, failed });
+  } catch (error) {
+    log.warn('[managed-versions] old version cleanup failed; retried at the next launch or upgrade', { binary: target.binary, trigger, error: String(error) });
+  }
 }

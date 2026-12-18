@@ -19,6 +19,8 @@ import { agentUpdateService } from './agent-update-service';
 import { hostDependencyLedgerFor, localManagedInstallDirs } from './host-dependency-ledger';
 import { createLocalInstallCommandRunner } from './install-runner';
 import { readManagedLauncherRelease } from './mise-installer';
+import { cleanupOldManagedAgentVersions } from './managed-agent-versions';
+import type { MiseTarget } from './mise-distribution';
 import { ensureUserBinDirsInPath, refreshUserPath } from '@main/utils/userEnv';
 import { AGENT_DEPENDENCIES, getDependencyDescriptor } from './registry';
 
@@ -97,6 +99,21 @@ export const localDependencyManager = new HostDependencyManager(localExecutionCo
   readManagedVersion: readManagedLauncherRelease,
 });
 wireDesktopBridges(localDependencyManager);
+
+/**
+ * @@@auto-clean-old at launch — the same cleanup an upgrade runs, once per managed agent: removes what earlier versions of
+ * Gugu left behind (they never removed anything) and what an earlier run deferred because a session was using it.
+ * One agent at a time; a failure is logged inside and retried at the next launch or upgrade.
+ */
+export async function cleanupOldManagedAgentVersionsAtLaunch(): Promise<void> {
+  const targets = new Map<string, MiseTarget>();
+  for (const dependency of offeredAgentDependencies) {
+    for (const option of localDependencyManager.getInstallOptions(dependency.id)) {
+      if (option.target?.kind === 'mise') targets.set(option.target.binary, option.target);
+    }
+  }
+  for (const target of targets.values()) await cleanupOldManagedAgentVersions(target, 'launch');
+}
 
 const agentProbePromises = new WeakMap<DesktopDependencyManager, Promise<void>>();
 
