@@ -68,7 +68,7 @@ const ANTIGRAVITY_QUOTA_BUCKETS: Record<string, { group: string; windowMinutes: 
   '3p-weekly': { group: 'Claude and GPT models', windowMinutes: 10_080 },
 };
 
-export type AgyStatusLine = { email?: unknown; quota?: unknown; agent_state?: unknown };
+type AgyStatusLine = { email?: unknown; quota?: unknown; agent_state?: unknown };
 
 export async function readAntigravityStatusLineQuota(
   ctx: AgentAuthContext, signIn: AgentAuthStatus, timeoutMs = TIMEOUT_MS,
