@@ -89,7 +89,7 @@ describe('assistant project registration removal', () => {
     const backup = JSON.parse(readFileSync(result.backup!, 'utf8'));
     expect(backup.before.project.id).toBe('old'); expect(backup.before.tasks).toHaveLength(2); expect(backup.before.buffers[0].content).toBe('unsaved');
     expect(backup.before.viewState).toHaveLength(1);
-    expect(JSON.parse(backup.before.viewState[0].value).viewParams.session.projectId).toBe('old');
+    expect(JSON.parse(backup.before.viewState[0].value).navigation.viewParams.session.projectId).toBe('old');
     expect(statSync(result.backup!).mode & 0o777).toBe(0o600);
     expect(await getAssistantProjectCleanupReport()).toMatchObject({ total: 0, removed: [{ projectId: 'old', deviceId: 'device-own' }] });
   });

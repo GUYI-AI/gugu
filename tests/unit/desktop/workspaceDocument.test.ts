@@ -116,6 +116,8 @@ it('the windows standing apart follow the account: another account signing in cl
   const mine = { kind: 'session', projectId: 'p1', sessionId: 's1' }
   const theirs = { kind: 'chat', chatId: 'c9' }
   await start({ 'workspace:acc/shell': { windows: [mine] }, 'workspace:other/shell': { windows: [theirs] } })
+  // The app's store first: it binds the singleton the screen layout reads (app-state-ref).
+  await import('../../../apps/desktop/src/session/renderer/lib/stores/app-state')
   const { ensureScreenLayoutSync } = await import('../../../apps/desktop/src/session/renderer/app/screen-layout-actions')
   const { auxWindows } = await import('../../../apps/desktop/src/session/renderer/app/aux-windows')
   const { readWorkspace } = await import('../../../apps/desktop/src/lib/workspace/workspace')
