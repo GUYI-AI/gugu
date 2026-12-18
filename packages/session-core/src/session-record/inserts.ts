@@ -139,7 +139,8 @@ export function echoesIn(items: readonly TranscriptItem[], drawn: readonly Timel
 
 const inputIndexes = new WeakMap<readonly TimelineInsert[], ReturnType<typeof deliveryInputIndex>>();
 
-const insertTurnId = (id: string) => `pending:${id}:turn`;
+/** The turn an insert that stands on its own is drawn as. */
+export const insertTurnId = (id: string) => `pending:${id}:turn`;
 
 /** The ids of the person's messages in `turn`. */
 export function saidIn(turn: TranscriptTurn): string[] {
