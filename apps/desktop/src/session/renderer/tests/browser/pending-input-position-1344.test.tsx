@@ -11,7 +11,8 @@ import { observable, reaction, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { createChatView, type TranscriptTurn } from '@gugu/session-chat-ui';
 import { ChatComposer, MessageProvider, type PromptEditorRef } from '@gugu/session-ui/react/components';
-import type { LifeView } from '@shared/core/sessions/session-life';
+import { lifeInserts, type LifeView } from '@shared/core/sessions/session-life';
+import { drawnWith, echoOf, insertTurn, InsertPlaces } from '@gugu/session-core/session-record/inserts';
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract';
 import { i18n } from '@/i18n';
 import { registerSessionLocaleResources } from '@renderer/localization/locale-store';
@@ -36,7 +37,8 @@ import '@/i18n/registerMessagingCatalog';
 
 const hostRpc = vi.hoisted(() => ({ invoke: vi.fn(), eventOn: vi.fn(), toast: vi.fn() }));
 vi.mock('@renderer/lib/machine-clients', () => ({
-  machineClient: () => ({ api: { invoke: hostRpc.invoke, eventOn: hostRpc.eventOn, eventSend() {} } }),
+  // A 0.3.27 host: it draws the messages it holds in its timeline (`hostEmitsInserts`, #5917).
+  machineClient: () => ({ api: { invoke: hostRpc.invoke, eventOn: hostRpc.eventOn, eventSend() {} }, hello: () => ({ appVersion: '0.3.27' }) }),
   machineEventOn: (_machine: string, channel: string, cb: (data: unknown) => void) => hostRpc.eventOn(channel, cb),
   machineLink: () => ({ state: () => 'open', onStateChange: () => () => {} }),
   machineLinkState: () => 'open', machineLinkHandingOff: () => false,
@@ -110,7 +112,20 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
     if (channel === 'integrations.list') return [];
     return timeline.invoke(channel) ?? [];
   });
-  const publish = () => { for (const [channel, listeners] of events) if (channel.includes('life')) for (const listener of listeners) listener(life); };
+  // The host draws every row it holds in its timeline (#5882, `lifeInserts` placed by `InsertPlaces`, as live-feed.ts
+  // `syncInserts`): the running turn with the rows placed in it, then the rows of their own nothing echoes yet.
+  const places = new InsertPlaces();
+  let shownActive: TranscriptTurn | null = null;
+  const drawTimeline = () => {
+    places.hold(lifeInserts(life), shownActive);
+    const held = places.list();
+    const turns = [...historyTurns, ...(shownActive ? [drawnWith(shownActive, held)] : [])];
+    const items = turns.flatMap(one => one.items);
+    const own = held.filter(({ insert, place }) => !place && !echoOf(insert, items)).map(({ insert }) => insertTurn(insert));
+    timeline.show([...turns, ...own], { lifecycle: shownActive ? 'working' : 'ready', activeTurnId: shownActive?.id ?? null,
+      generating: shownActive !== null, backgroundCommandTaskIds: [], backgroundAgentCount: 0 });
+  };
+  const publish = () => { drawTimeline(); for (const [channel, listeners] of events) if (channel.includes('life')) for (const listener of listeners) listener(life); };
   type HostRow = LifeView['pending']['items'][number];
   const setRows = (items: readonly HostRow[]) => { life = { ...life, version: life.version + 1, pending: { count: items.length, items } }; publish(); };
   // The host's side of the queue, as `changeConversationQueue` routes it: its own waiting rows, else the runtime's queue.
@@ -155,10 +170,8 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
   // (`TimelineRuntime`), as it does on its own replica: the page draws only the timeline.
   const running = (active: TranscriptTurn | null) => {
     session.activeTurn.set(active);
-    timeline.show([...historyTurns, ...(active ? [active] : [])], {
-      lifecycle: active ? 'working' : 'ready', activeTurnId: active?.id ?? null, generating: active !== null,
-      backgroundCommandTaskIds: [], backgroundAgentCount: 0,
-    });
+    shownActive = active;
+    drawTimeline();
   };
   const store = new AcpChatStore(sessionId, 'frames-project');
   cleanup.push(() => store.dispose());
