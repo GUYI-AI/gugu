@@ -19,6 +19,11 @@ type AppFileWatchDeps = {
    * it), a project folder's as its machine has it. Fails when that machine is out of reach.
    */
   locate: (workspace: string) => Promise<WatchedWorkspace | null>;
+  /**
+   * Whether the machine a place is on watches it for another machine, as its device row says (`folder_watch`; a session's
+   * working copy: yes). One that does not is never asked: it would not answer.
+   */
+  watchable: (workspace: string) => boolean;
   /** Whether the machine a place is on can be reached now (a session's: as this window holds it, yes). */
   reachable: (workspace: string) => boolean;
   /** Once the machine a place is on is reachable again; returns the stop. */
@@ -68,6 +73,8 @@ export function answerAppFileWatches(deps: AppFileWatchDeps): () => void {
   const start = (request: AppFileWatchRequest, back = false) => {
     const { key, workspace: place } = request;
     stop(key);
+    // The page says so already (its folder's `liveChanges`); its context is drawn anew once that machine is updated.
+    if (!deps.watchable(place)) return deps.warn('A file watch names a folder on a machine too old to watch it for this one', { workspace: place });
     let current = true;
     watches.set(key, () => { current = false; });
     deps.locate(place).then((workspace) => {

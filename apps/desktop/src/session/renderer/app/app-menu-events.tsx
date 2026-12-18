@@ -34,6 +34,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { machineLink, machineLinkState, onMachineReconnected } from '@renderer/lib/machine-clients';
+import { readCachedDevices } from '@/store/devicesCache';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
@@ -182,6 +183,12 @@ export function AppMenuEvents() {
             if (workspaceId && workspace) return { projectId, workspaceId, root: receivedCanonicalPath(workspace.path) };
           }
           return null;
+        },
+        watchable: (place) => {
+          const folder = workspaceFolder({ workspace: place });
+          // A machine this window has no row for yet is asked: one too old then answers as too old (`invokeOn`).
+          const device = folder && readCachedDevices().find((row) => row.device_id === folder.deviceId);
+          return !device || device.capabilities.folder_watch === 1;
         },
         reachable: (place) => {
           const folder = workspaceFolder({ workspace: place });

@@ -135,6 +135,7 @@ const STRINGS = {
     notNow: '咕咕暂时没能完成这一步，请稍后再试。',
     noLiveDocuments: '这套咕咕没有运行文档服务，文档在这里打不开。',
     machineOutdated: '「{machine}」上的咕咕版本太旧，升级后才能用。',
+    folderNotLive: '「{machine}」上的咕咕版本太旧，升级后才能实时看到这里的变化。',
     tooLarge: '这个文件有 {size}，打开可能很慢。',
     grewTooLarge: '这个文件在外面变大了（{size}），这里没有读进来；现在保存会盖掉外面的内容。',
     openAnyway: '仍然打开',
@@ -403,6 +404,7 @@ const STRINGS = {
     notNow: "Gugu couldn't take this step just now. Try again in a moment.",
     noLiveDocuments: "This Gugu installation doesn't run the document service, so documents can't be opened here.",
     machineOutdated: 'Gugu on {machine} is too old. Update it to use this file.',
+    folderNotLive: 'Gugu on {machine} is too old to show changes here as they happen. Update it to see them live.',
     tooLarge: 'This file is {size}: opening it may be slow.',
     grewTooLarge: 'This file grew to {size} outside and was not read in. Saving now writes over what is there.',
     openAnyway: 'Open anyway',
@@ -687,7 +689,7 @@ function copyOf(ctx = state.ctx) {
   if (ctx?.workspace) return ctx.workspace
   const folders = chatFolders(ctx)
   const picked = folders.length === 1 ? folders[0] : folders.find((folder) => folder.workspace === state.pickedFolder)
-  return picked ? { id: picked.workspace, root: picked.path, machine: picked.machine, thisMachine: picked.thisMachine === true, ...(picked.thisMachine ? {} : { deviceLabel: picked.machine }) } : null
+  return picked ? { id: picked.workspace, root: picked.path, machine: picked.machine, thisMachine: picked.thisMachine === true, liveChanges: picked.thisMachine === true || picked.liveChanges !== false, ...(picked.thisMachine ? {} : { deviceLabel: picked.machine }) } : null
 }
 const choosesFolder = (ctx = state.ctx) => !ctx?.workspace && chatFolders(ctx).length > 1
 const rootsOf = (ctx) => [ctx?.chat ? 'chat' : null, (ctx?.workspace || chatFolders(ctx).length) && (ctx.capabilities ?? []).some((c) => c.startsWith('files:')) ? 'workspace' : null].filter(Boolean)
@@ -1697,6 +1699,8 @@ function renderCrumbs() {
     parts.push(crumb(shownName(folder), folder.id, i === trail.length - 1))
   })
   if (copy?.thisMachine === false) parts.push(Object.assign(document.createElement('span'), { className: 'crumbs-note crumbs-read-only', textContent: t.readOnly }))
+  // Its machine's gugu is too old to tell this one what changes there: listed as ever, read again when entered.
+  if (copy?.liveChanges === false) parts.push(Object.assign(document.createElement('span'), { className: 'crumbs-note', textContent: fmt(t.folderNotLive, { machine: copy.machine }) }))
   if (inTaskHome() && !state.folder && state.entries.length) parts.push(Object.assign(document.createElement('span'), { className: 'crumbs-note', textContent: t.taskHomeNote }))
   nav.replaceChildren(...parts)
   nav.hidden = false
