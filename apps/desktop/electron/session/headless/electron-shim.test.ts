@@ -80,43 +80,50 @@ describe('headless electron shim: nativeImage', () => {
 // default import, and members read after an export is passed into a function.
 function electronMembersUsed(root: string): Map<string, string[]> {
   const used = new Map<string, string[]>()
-  const add = (key: string, file: string) => used.set(key, [...(used.get(key) ?? []), file])
-  const from = String.raw`from\s*['"]electron['"]`
   for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
     if (!file.endsWith('.ts') || file.endsWith('.test.ts') || file.endsWith('.d.ts') || file.includes('test-support')) continue
-    // Comments and string literals name members they do not read (a command id 'app.navigateBack', a host '.gugu-app.invalid').
-    const source = readFileSync(path.join(root, file), 'utf8')
-      .replace(/\/\*[\s\S]*?\*\/|(?<![:'"`\\])\/\/.*$/gm, '')
-      .replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, literal => /^['"]electron['"]$/.test(literal) ? literal : "''")
-    const locals = new Map<string, string>()
-    const named = (list: string, separator: RegExp) => {
-      for (const part of list.split(',').map(item => item.trim()).filter(item => item && !item.startsWith('type '))) {
-        const [exported, local = exported] = part.split(separator).map(item => item.trim())
-        locals.set(local, exported)
-      }
+    for (const key of electronMembersIn(readFileSync(path.join(root, file), 'utf8'))) used.set(key, [...(used.get(key) ?? []), file])
+  }
+  return used
+}
+
+function electronMembersIn(text: string): Set<string> {
+  const used = new Set<string>()
+  const from = String.raw`from\s*['"]electron['"]`
+  // Comments and string literals name members they do not read (a command id 'app.navigateBack', a host '.gugu-app.invalid').
+  const source = text
+    .replace(/\/\*[\s\S]*?\*\/|(?<![:'"`\\])\/\/.*$/gm, '')
+    .replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, literal => /^['"]electron['"]$/.test(literal) ? literal : "''")
+  const locals = new Map<string, string>()
+  const named = (list: string, separator: RegExp) => {
+    for (const part of list.split(',').map(item => item.trim()).filter(item => item && !item.startsWith('type '))) {
+      const [exported, local = exported] = part.split(separator).map(item => item.trim())
+      locals.set(local, exported)
     }
-    for (const match of source.matchAll(new RegExp(String.raw`import\s*\{([^}]*)\}\s*${from}`, 'g'))) named(match[1], /\s+as\s+/)
-    for (const match of source.matchAll(/\{([^}]*)\}\s*=\s*await\s+import\(\s*['"]electron['"]\s*\)/g)) named(match[1], /\s*:\s*/)
-    const namespaces = [
-      ...source.matchAll(new RegExp(String.raw`import\s+\*\s+as\s+(\w+)\s+${from}`, 'g')),
-      ...source.matchAll(/(?:const|let)\s+(\w+)\s*=\s*await\s+import\(\s*['"]electron['"]\s*\)/g),
-    ].map(match => match[1])
-    const body = source.replace(/^\s*import\b[^;]*?['"][^'"]+['"];?\s*$/gms, '')
-    // Shadowed by a declaration of its own name: `const app = …`, `const { app } = …`, a function or class of that name, or a
-    // parameter (`(app) =>`, `app =>`, `function f(app)`). Passing it on (`fn(app)`) is a read, not a shadow.
-    const parameters = [
-      ...body.matchAll(/\(([^()]*)\)\s*(?::[^=;{}]*)?=>/g),
-      ...body.matchAll(/\bfunction\b[^(]*\(([^)]*)\)/g),
-    ].map(match => match[1])
-    const shadowed = (name: string) => new RegExp(String.raw`\b(?:const|let|var|function|class)\s+${name}\b|\b(?:const|let|var)\s*\{[^}]*\b${name}\b[^}]*\}\s*=|(?<![\w.])${name}\s*=>`).test(body)
-      || parameters.some(list => new RegExp(String.raw`(?:^|[,{]\s*)${name}\s*(?:[:,=?)}]|$)`).test(list.trim()))
-    for (const [local, exported] of locals) {
-      if (shadowed(local)) continue
-      for (const match of body.matchAll(new RegExp(String.raw`(?<![\w.])${local}\.(\w+)`, 'g'))) add(`${exported}.${match[1]}`, file)
-    }
-    for (const namespace of namespaces) {
-      for (const match of body.matchAll(new RegExp(String.raw`(?<![\w.])${namespace}\.(\w+)\.(\w+)`, 'g'))) add(`${match[1]}.${match[2]}`, file)
-    }
+  }
+  for (const match of source.matchAll(new RegExp(String.raw`import\s*\{([^}]*)\}\s*${from}`, 'g'))) named(match[1], /\s+as\s+/)
+  for (const match of source.matchAll(/\{([^}]*)\}\s*=\s*await\s+import\(\s*['"]electron['"]\s*\)/g)) named(match[1], /\s*:\s*/)
+  const namespaces = [
+    ...source.matchAll(new RegExp(String.raw`import\s+\*\s+as\s+(\w+)\s+${from}`, 'g')),
+    ...source.matchAll(/(?:const|let)\s+(\w+)\s*=\s*await\s+import\(\s*['"]electron['"]\s*\)/g),
+  ].map(match => match[1])
+  // Without the imports themselves: `const { app } = await import('electron')` declares no local that shadows it.
+  const body = source.replace(/^\s*import\b[^;]*?['"][^'"]+['"];?\s*$/gms, '')
+    .replace(/(?:const|let)\s*(?:\{[^}]*\}|\w+)\s*=\s*await\s+import\(\s*['"]electron['"]\s*\)/g, '')
+  // Shadowed by a declaration of its own name: `const app = …`, `const { app } = …`, a function or class of that name, or a
+  // parameter (`(app) =>`, `app =>`, `function f(app)`). Passing it on (`fn(app)`) is a read, not a shadow.
+  const parameters = [
+    ...body.matchAll(/\(([^()]*)\)\s*(?::[^=;{}]*)?=>/g),
+    ...body.matchAll(/\bfunction\b[^(]*\(([^)]*)\)/g),
+  ].map(match => match[1])
+  const shadowed = (name: string) => new RegExp(String.raw`\b(?:const|let|var|function|class)\s+${name}\b|\b(?:const|let|var)\s*\{[^}]*\b${name}\b[^}]*\}\s*=|(?<![\w.])${name}\s*=>`).test(body)
+    || parameters.some(list => new RegExp(String.raw`(?:^|[,{]\s*)${name}\s*(?:[:,=?)}]|$)`).test(list.trim()))
+  for (const [local, exported] of locals) {
+    if (shadowed(local)) continue
+    for (const match of body.matchAll(new RegExp(String.raw`(?<![\w.])${local}\.(\w+)`, 'g'))) used.add(`${exported}.${match[1]}`)
+  }
+  for (const namespace of namespaces) {
+    for (const match of body.matchAll(new RegExp(String.raw`(?<![\w.])${namespace}\.(\w+)\.(\w+)`, 'g'))) used.add(`${match[1]}.${match[2]}`)
   }
   return used
 }
@@ -164,6 +171,14 @@ describe('electron shims: every member main reads', () => {
     expect(used.has('app.getPath')).toBe(true)
     // main.ts passes app on (`watchDesktopChildProcesses(app, …)`): an argument is no shadow, its own reads still count.
     expect(used.get('app.setAboutPanelOptions')).toContain('main.ts')
+  })
+
+  it('reads every way main imports electron, and only a declaration shadows it', () => {
+    expect([...electronMembersIn(`import { app as host } from "electron"\nhost.quit()`)]).toEqual(['app.quit'])
+    expect([...electronMembersIn(`const { app } = await import('electron')\napp.quit()`)]).toEqual(['app.quit'])
+    expect([...electronMembersIn(`const electron = await import('electron')\nelectron.app.quit()`)]).toEqual(['app.quit'])
+    expect([...electronMembersIn(`import { app } from 'electron'\nwatch(app)\napp.quit()`)]).toEqual(['app.quit'])
+    expect([...electronMembersIn(`import { app } from 'electron'\nconst f = (app: App) => app.quit()`)]).toEqual([])
   })
 
   it('the server shim has every member main reads', async () => {
