@@ -18,14 +18,14 @@
  * 能:把 `bootstrap()` 里的 `this._open()` 换回 `this._runBootstrap()`(修之前的样子),第一条用例当场红
  * (请宿主起了它:`lifeStart` 被调了)。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { observable, reaction, runInAction } from 'mobx';
 import type { AgentState, QueuedPrompt, TranscriptTurn } from '@gugu/session-core/acp';
 import type { Session } from '@shared/core/sessions/sessions';
 import { state as inputState, changed as inputsChanged, EMPTY as NO_INPUTS } from '@/lib/outbox/kinds/sessionInput';
 import { host as timeline, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
 import { LOAD_RETRY_DELAYS_MS } from '@/components/session-watch/read-retry';
-import { activeTurnWithInputs, projectPendingMessages } from '@session-chat/state/pending-prompt';
+import { activeTurnWithInputs, withHeldDeliveries } from '@session-chat/state/pending-prompt';
 import { sessionLifeView } from '../stores/session-life-views';
 import { startPhase } from '@shared/core/sessions/session-life';
 
@@ -34,11 +34,13 @@ const records = vi.hoisted(() => new Map<string, Partial<Session>>());
 const pages = vi.hoisted(() => new Map<string, { state: string; phase: string | null; bornHere: boolean; data: Partial<Session> }>());
 const link = vi.hoisted(() => ({
   state: 'open' as 'open' | 'closed',
+  /** The version another machine's host said when its link opened (`hello`); null: none said yet. */
+  appVersion: null as string | null,
   reconnected: new Set<() => void>(),
 }));
 vi.mock('@renderer/lib/machine-clients', async (original) => ({
   ...(await original<typeof import('@renderer/lib/machine-clients')>()),
-  machineClient: () => ({ api: {
+  machineClient: () => ({ hello: () => link.appVersion === null ? null : { appVersion: link.appVersion }, api: {
     invoke: (channel: string, ...args: unknown[]) => window.electronAPI!.invoke(channel, ...args),
     eventOn: (channel: string, listener: (data: unknown) => void) => window.electronAPI!.eventOn(channel, listener),
   } }),
@@ -64,6 +66,16 @@ vi.mock('../stores/session-selectors', async (original) => ({
 vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
   const { sessionRegistry } = await import('@renderer/features/sessions/stores/session-registry');
   return { bindPageSessionsLookup: () => {}, lookupPageSessions: (sessionId: string) => sessionRegistry.get(sessionId) };
+});
+
+/**
+ * The stand-in host here draws no message it holds in its timeline (no inserts, #5882), so on this computer too the page
+ * draws its rows (`hostRowPrompts`); `inserts.local` says this computer's host draws them, as a real one does.
+ */
+const inserts = vi.hoisted(() => ({ local: false }));
+vi.mock('@/lib/agents/hostEmitsInserts', async (original) => {
+  const real = await original<typeof import('@/lib/agents/hostEmitsInserts')>();
+  return { hostEmitsInserts: (...args: Parameters<typeof real.hostEmitsInserts>) => 'local' in args[1] && !inserts.local ? false : real.hostEmitsInserts(...args) };
 });
 
 const runtime = vi.hoisted(() => ({
@@ -440,11 +452,13 @@ describe('a session this page created, before the host has prepared it', () => {
       text: 'Build the release notes', kind: 'ordinary', sentAt: Date.parse('2026-12-05T10:00:00.000Z'),
       state: 'accepted', failure: null }]);
 
+    // Taken: on a host that draws it in its timeline that insert is its one unit; on one that does not (this stand-in),
+    // nothing until its record has it (@@@host-emits-inserts). Never a page copy beside either.
     await vi.waitFor(() => {
       const session = store.chatState.session.state;
       const drawn = [...(session.pendingPrompt ? [session.pendingPrompt] : []), ...session.pendingMessages]
         .filter(row => row.text === 'Build the release notes');
-      expect(drawn.map(row => row.id), 'drawn once, not once per source').toHaveLength(1);
+      expect(drawn.map(row => row.id), 'no page copy of a row the host took').toEqual([]);
     });
     store.dispose();
   });
@@ -476,12 +490,12 @@ describe('a session this page created, before the host has prepared it', () => {
     await new Promise(resolve => setTimeout(resolve, 60));
     // Counted as the conversation draws it, ❌ as the store holds it: the host's row stays in state while the host holds
     // it, so its receipt can be drawn on the message, and the view is what must show one bubble. So this composes the
-    // turns exactly as ChatRoot does (`projectPendingMessages`, then the rows still waiting on top) and counts the user
+    // turns exactly as ChatRoot does (`withHeldDeliveries`, then the rows still waiting on top) and counts the user
     // messages the reader would see.
     const session = store.chatState.session.state;
     const transcript = store.chatState.transcript.state;
-    const projected = projectPendingMessages(transcript.committedTurns, transcript.activeTurnSnapshot, session.pendingMessages);
-    const drawnTurn = activeTurnWithInputs(projected.active, session.pendingPrompt, projected.waiting, transcript.committedTurns);
+    const projected = withHeldDeliveries(transcript.committedTurns, transcript.activeTurnSnapshot);
+    const drawnTurn = activeTurnWithInputs(projected.active, session.pendingPrompt, session.pendingMessages, transcript.committedTurns);
     const says = (turn: TranscriptTurn | null) => (turn?.items ?? [])
       .filter(item => item.kind === 'message' && item.role === 'user' && item.text === text).length;
     const inTurns = projected.committed.reduce((count, turn) => count + says(turn), 0);
@@ -548,6 +562,9 @@ describe('sender custody uses the ordinary transcript row', () => {
   });
 
   it('shows an unacknowledged input before a host lifecycle row exists, then keeps its accepted projection', async () => {
+    // A host that draws the messages it holds: the sender's copy holds the place until the host names it.
+    inserts.local = true;
+    onTestFinished(() => { inserts.local = false; });
     const { store } = storeFor();
     store.bootstrap();
     await parked(store);
@@ -708,6 +725,8 @@ describe('sender custody uses the ordinary transcript row', () => {
   });
 
   it('queues a follow-up while an attached idle host has not yet echoed the first input', async () => {
+    inserts.local = true;
+    onTestFinished(() => { inserts.local = false; });
     const { store } = storeFor();
     create.mockImplementation(async () => liveSession());
     running.set(store.sessionId, 'running');
@@ -1148,10 +1167,9 @@ describe('the first message keeps one place while its session starts', () => {
     await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('receiving'));
     expect(drawnNext(store), 'still starting until its agent works, never back to the first word').toMatchObject({ starting: 'starting:session', sentAt: 5000 });
 
+    // Taken by the agent: a host that does not draw it in its timeline has said all it will; the record draws it.
     life.pend(store.sessionId, 'ready', [row('accepted')]);
-    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('accepted'));
-    expect(drawnNext(store), 'kept until its turn lands: no empty frame').toMatchObject({ id: 'm-first', starting: 'starting:session' });
-    expect(drawnCopies(store, 'm-first')).toHaveLength(1);
+    await vi.waitFor(() => expect(drawnCopies(store, 'm-first')).toEqual([]));
   });
 
   it('accepted means gone from the view (the real shape): kept, then taken once history has its turn', async () => {
@@ -1159,12 +1177,11 @@ describe('the first message keeps one place while its session starts', () => {
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('dispatching')]);
     await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    // The row went: no copy waits for its turn to land (one whose turn never lands stayed for good, 12-18 sample).
     life.pend(store.sessionId, 'ready', []);
-    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('accepted'));
-    expect(drawnNext(store)?.id).toBe('m-first');
-    // Its own turn lands (the echo carries its id): that turn draws it from here.
-    runInAction(() => { store.chatState.transcript.history.seed([echoOf('m-first')]); store.transcriptRevision += 1; });
     await vi.waitFor(() => expect(drawnNext(store)).toBeNull());
+    runInAction(() => { store.chatState.transcript.history.seed([echoOf('m-first')]); store.transcriptRevision += 1; });
+    expect(drawnNext(store)).toBeNull();
   });
 
   it('a seed that already holds its turn, then the acceptance: the row leaves at once, with no later change to trigger it', async () => {
@@ -1303,8 +1320,8 @@ describe('the first message keeps one place while its session starts', () => {
     const running = { ...turn('live', 9), items: [] };
     runInAction(() => store.chatState.transcript.activeTurn.set(running));
     life.pend(store.sessionId, 'ready', []);
-    // Taken by the agent: drawn accepted until its echo lands, under the running turn that keeps its place.
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingMessages.map(input => [input.id, input.delivery?.state])).toEqual([['m-first', 'accepted']]));
+    // Taken by the agent: its row went, and so does the page's copy; the running turn keeps its place.
+    await vi.waitFor(() => expect(store.chatState.session.state.pendingMessages).toEqual([]));
     expect(store.chatState.transcript.state.activeTurnSnapshot?.id).toBe('live');
   });
 
@@ -1765,4 +1782,57 @@ it('coalesces side-chat history refreshes while a subagent card update is in fli
     store.dispose();
     parent.dispose();
   }
+});
+
+// @@@host-emits-inserts: a host row has one writer. A host that draws the messages it holds in its timeline (#5882) is it;
+// on one that does not (pty, a release before 0.3.27), the page draws the row while the host holds it, and no longer.
+describe('the page draws a host row only while the host holds it, and only for a host that does not draw it itself', () => {
+  const row = (messageId: string, state: PendingRow['state'], extra: Partial<PendingRow> = {}): PendingRow =>
+    ({ seq: 1, messageId, preview: 'hi', text: 'hi', kind: 'ordinary', sentAt: 5000, state, failure: state === 'failed' ? 'boom' : null, ...extra });
+  async function opened(version: string | null) {
+    const { store } = storeFor();
+    const machine = version === null ? null : `host-${version}`;
+    if (machine) machineRegistry.register(machine, [store.sessionId]);
+    inserts.local = version === null;
+    link.appVersion = version;
+    host.storedPages = [page(turn('s0', 0))];
+    store.bootstrap();
+    await parked(store);
+    return { store, done: () => { store.dispose(); if (machine) machineRegistry.forgetMachine(machine); link.appVersion = null; inserts.local = false; } };
+  }
+
+  // The sample (12-18): «hi» sent while the agent was signed out, taken by a 0.3.27 host into its v2 journal; the host went
+  // back to 0.3.26, whose timeline has no such turn, and the page kept drawing «hi» last with its turn running, for good.
+  it('a message an old host took, which its timeline does not have, is not drawn, held or let go', async () => {
+    const { store, done } = await opened('0.3.26-beta.49945459983.1');
+    try {
+      life.pend(store.sessionId, 'ready', [row('hi', 'accepted')]);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(drawnCopies(store, 'hi')).toEqual([]);
+      life.pend(store.sessionId, 'ready', []);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(drawnCopies(store, 'hi')).toEqual([]);
+    } finally { done(); }
+  });
+
+  it('a failed row an old host holds is drawn with its resend while the host holds it, and goes with the row', async () => {
+    const { store, done } = await opened('0.3.26');
+    try {
+      life.pend(store.sessionId, 'ready', [row('lost', 'failed', { resendable: true, discardable: true } as Partial<PendingRow>)]);
+      await vi.waitFor(() => expect(drawnCopies(store, 'lost')).toMatchObject([{ delivery: { state: 'failed', retryable: true } }]));
+      life.pend(store.sessionId, 'ready', []);
+      await vi.waitFor(() => expect(drawnCopies(store, 'lost')).toEqual([]));
+    } finally { done(); }
+  });
+
+  it.each([['this computer', null], ['a 0.3.27 host', '0.3.27'], ['a 0.3.27 Beta host', '0.3.27-beta.50154109156.1']])(
+    'on %s the same failed row is the timeline\'s alone: the page draws no copy of it', async (_name, version) => {
+      const { store, done } = await opened(version);
+      try {
+        life.pend(store.sessionId, 'ready', [row('lost', 'failed', { resendable: true, discardable: true } as Partial<PendingRow>)]);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(drawnCopies(store, 'lost')).toEqual([]);
+        expect(committedIds(store)).not.toContain('lost:failed');
+      } finally { done(); }
+    });
 });

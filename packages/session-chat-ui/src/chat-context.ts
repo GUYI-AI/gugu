@@ -99,6 +99,8 @@ export type ChatContextOptions = {
   chatKind?: (chatId: string) => string | null;
   /** Optional change source so mounted cards re-read `chatName` when the host's chats change. */
   subscribeChatNames?: (listener: () => void) => () => void;
+  /** A held message's failure as its host wrote it (`InsertDelivery.failure`), as the person reads it. Omitted = as written. */
+  deliveryFailure?: (failure: string) => string;
 };
 
 export type ChatContext = {
@@ -123,6 +125,8 @@ export type ChatContext = {
   /** Reactive accessor for a group's name by chat id; `null` = not known here. */
   readonly chatName: (chatId: string) => string | null;
   readonly chatKind: (chatId: string) => string | null;
+  /** A held message's failure as the person reads it (`ChatContextOptions.deliveryFailure`). */
+  readonly deliveryFailure: (failure: string) => string;
   /** Shared content-addressed caches (highlight / diff / mermaid / richInline). */
   readonly sharedCaches: SharedCaches;
   /**
@@ -262,6 +266,7 @@ export function createChatContext(opts: ChatContextOptions): ChatContext {
     appName,
     chatName,
     chatKind,
+    deliveryFailure: opts.deliveryFailure ?? ((failure) => failure),
     sharedCaches,
     measureEpoch,
     bumpEpoch,
