@@ -127,6 +127,10 @@ export function VoiceCallEntry(props: VoiceCallEntryProps) {
   return <AccountVoiceCallEntry key={account} {...props} account={account} callerName={identity?.ownerName} />
 }
 
+function supportsVoiceCapture() {
+  return typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function' && typeof globalThis.AudioWorkletNode === 'function'
+}
+
 function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, deviceId, agentId, agentName, panel, panelRef, send, store, turns, mobileState }: VoiceCallEntryProps & { account: string; callerName?: string | null }) {
   const { translate } = useSessionMessages()
   const confirm = useConfirm()
@@ -145,8 +149,7 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, devic
   const windowOwned = platform.kind === 'electron' && Boolean(store)
   const activeWindowCall = useSyncExternalStore(windowCall.subscribe, windowCall.get)
   const [appActive, setAppActive] = useState(true)
-  const canProbe = eligible && transport !== null && appActive &&
-    typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function' && typeof globalThis.AudioWorkletNode === 'function'
+  const canProbe = eligible && transport !== null && appActive && supportsVoiceCapture()
   const available = valueOf(useReplica(voiceCallAvailability, canProbe ? [deviceId] : null)) === true
   const realtime = useReplica(realtimeAvailability, canProbe ? [deviceId] : null)
   const canUseRealtime = valueOf(realtime) === true
