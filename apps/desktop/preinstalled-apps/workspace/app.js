@@ -606,6 +606,7 @@ const state = {
   current: null, // { entry, file, view, unbind, offs: [] }
   openingImage: null,
   opening: null,
+  notNow: null, // the handed file's id when it did not open for a moment (`notNowFailure`): opened again as the page comes on screen
   cm: null,
   md: null,
   picks: [], // the selection: { text, lines: [first, last] | null } per range (several, with Ctrl / Cmd in the source)
@@ -836,9 +837,10 @@ async function applyContext(ctx) {
   }
   // It opens when it is handed, not at every context change (layout and visibility reports are ones too): a file that
   // did not open stays so until its Retry, its machine coming back (`offerRetry`), or it is handed again — reopening it at
-  // each report was a storm of opens.
-  const handedNow = ctx.file && previous?.file?.id !== ctx.file.id
-  if (handedNow && state.current?.entry.id !== ctx.file.id && state.opening?.id !== ctx.file.id) await openHanded()
+  // each report was a storm of opens. One gugu could not take just now opens again once each time the page comes on screen.
+  const cameOnScreen = !!ctx.layout?.visible && !previous?.layout?.visible
+  const openNow = ctx.file && (previous?.file?.id !== ctx.file.id || (cameOnScreen && state.notNow === ctx.file.id))
+  if (openNow && state.current?.entry.id !== ctx.file.id && state.opening?.id !== ctx.file.id) await openHanded()
   else if (!ctx.file && previous?.file) {
     leaveCurrent()
     document.body.classList.remove('show-doc')
@@ -3213,6 +3215,7 @@ const PARKED_CLEAN_FILES = 16
 /** The file the host handed this page (ctx.file): every file opens through the host (真源 §2.6). */
 async function openHanded(maxBytes) {
   stopRetry()
+  state.notNow = null
   const handed = state.ctx.file
   const token = { id: handed.id }
   state.opening = token
@@ -3271,6 +3274,7 @@ async function openHanded(maxBytes) {
     if (state.opening !== token) return
     showDocMessage(error.code === 'denied' ? state.t.denied : failureText(error))
     if (error.code !== 'denied' && !noLiveDocuments(error)) offerRetry(handed, maxBytes)
+    if (notNowFailure(error)) state.notNow = handed.id
   } finally {
     if (state.opening === token) state.opening = null
   }
@@ -4671,6 +4675,8 @@ function machineSays(error) {
 }
 
 // `unavailable` with no machine named: gugu could not take it just now (its window was not ready) — said in words, not the host's English.
+// Only that one, with nothing more said (no machine, no reason such as `transfer-full`), is tried again by itself.
+const notNowFailure = (error) => error.code === 'unavailable' && !error.detail
 // `no-live-documents`: this installation runs no document service, the same answer every time — said so, with no Retry.
 const noLiveDocuments = (error) => error.code === 'unavailable' && error.detail?.reason === 'no-live-documents'
 // A folder rule refused the write (`detail.reason: 'folder-rule'`): what its author wrote for people, or the statement itself.
