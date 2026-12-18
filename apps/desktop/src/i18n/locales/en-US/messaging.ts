@@ -464,7 +464,7 @@ export default {
     },
     "mentionAll": "Everyone",
     "mentionNoMatch": "No matching members",
-    "mentionRoleHuman": "Person",
+    "mentionRoleHuman": "Member",
     "placeholder": "Write a message…",
     "mobilePlaceholder": "Write a message…",
     "removeAttachment": "Remove {{fileName}}",

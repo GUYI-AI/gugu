@@ -462,7 +462,7 @@ export default {
     },
     "mentionAll": "所有人",
     "mentionNoMatch": "没有匹配的成员",
-    "mentionRoleHuman": "人",
+    "mentionRoleHuman": "成员",
     "placeholder": "发送消息…",
     "mobilePlaceholder": "输入消息",
     "removeAttachment": "移除 {{fileName}}",

@@ -128,3 +128,6 @@ globalStyle(`${popupDocked} ${menuRow}:not(${popupItemStacked})`, { minHeight: 3
 
 /** Its list shows four 32px rows at most, the rest scrolls (the list's 4px padding above and below). */
 globalStyle(`${popupDocked} ${popupList}`, { maxHeight: 'calc(4 * 32px + 8px)' });
+
+/** Who a docked row is keeps its place at the row's end; a long name is the one that gives way. */
+globalStyle(`${popupDocked} ${popupItemDescription}`, { flexShrink: 0 });
