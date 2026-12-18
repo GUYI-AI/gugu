@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useTranslation } from 'react-i18next'
 import { PhoneChatReply } from '@/lib/icons'
 import './one-line-quote.css'
@@ -29,7 +30,7 @@ export function OneLineQuote({ sender, text, label, onOpen, end, className, test
   </>
   return <div className={className ? `gg-one-line-quote ${className}` : 'gg-one-line-quote'} data-testid={testId}>
     {onOpen
-      ? <button type="button" className="gg-one-line-quote-open" title={label} onClick={onOpen}>{body}</button>
+      ? <ButtonPrimitive type="button" className="gg-one-line-quote-open" title={label} onClick={onOpen}>{body}</ButtonPrimitive>
       : <div className="gg-one-line-quote-open">{body}</div>}
     {end}
   </div>
