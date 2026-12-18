@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { app } from 'electron';
 import { inArray, sql } from 'drizzle-orm';
 import { db } from './client';
+import { sessionDataAccountId, sessionDataDir } from './session-data-dir';
 import { accountProcessModeOn } from '../../../../shared/account-process-mode';
+import { sessionDataDirFor } from '../../../../shared/session-layout';
 
 // @@@machine-record - What belongs to this computer rather than to an account (device preferences, dependency choices)
 // lives in a JSON file under userData: the session database holds one account's data (session-data-dir.ts). On a computer
@@ -71,7 +73,14 @@ export function adoptRows<T extends Record<string, unknown>>(
 ): MachineRecordAdoption<T> {
   // A window whose accounts run in their own processes has no session database to adopt from: an older copy sits in an
   // account's database, which only that account's process opens (session-data-dir.ts). Its record starts empty.
-  if (accountProcessModeOn() || !hasTable(tableName)) return { found: {}, remove: () => undefined };
+  if (accountProcessModeOn()) return { found: {}, remove: () => undefined };
+  // Adopted once, so only from an account's own database: one build (#5730) opened a server's sessions in a new database
+  // at its userData root, and the record adopted nothing from it while the account's database kept the rows.
+  const dir = sessionDataDir();
+  if (dir !== sessionDataDirFor(dirname(dirname(dir)), sessionDataAccountId())) {
+    throw new Error(`A machine record adopts rows only from an account's session directory, not ${dir}`);
+  }
+  if (!hasTable(tableName)) return { found: {}, remove: () => undefined };
   const keys = Object.keys(rows);
   const found: Partial<T> = {};
   for (const row of db.select().from(table).where(inArray(table.key, keys)).all()) {

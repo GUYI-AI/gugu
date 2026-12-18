@@ -2,7 +2,8 @@ import { openFixture } from '@tooling/utils/db';
 import type { AppDb } from '@main/db/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ db: undefined as AppDb | undefined, errors: [] as unknown[][], userData: '' }));
+const h = vi.hoisted(() => ({ db: undefined as AppDb | undefined, errors: [] as unknown[][], userData: '', sessionDir: '/data/accounts/A' }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataDir: () => h.sessionDir, sessionDataAccountId: () => 'A' }));
 vi.mock('@main/db/client', () => ({ get db() { if (!h.db) throw new Error('fixture not open'); return h.db; } }));
 vi.mock('@main/core/agents/plugin-registry', () => ({ isValidProviderId: () => true }));
 vi.mock('electron', () => ({ app: { getPath: () => h.userData } }));
