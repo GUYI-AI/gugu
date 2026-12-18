@@ -69,7 +69,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, topicRead, current,
   }
   return <div className="gg-phone-room-controls" data-testid="phone-room-composer-controls">
     <PhoneComposerControlRow>
-      {menu.includes('topics') && <PhoneRoomMenu belowDraft open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
+      {menu.includes('topics') && <PhoneRoomMenu open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
         control={<PhoneComposerControl label={t('topics')} icon={<PhoneTopicsGlyph />} menuExpanded={view === 'topics'} active={!!current} mark={roomTopicsMark(chatId, rows, chats)} testId="phone-room-topics" />}>
         {topicRead?.failed ? <MenuRow><span role="alert" className="min-w-0 flex-1">{t('common.loadFailed', { ns: 'contacts' })}</span><Button variant="ghost" size="sm" onClick={topicRead.retry}>{t('retry')}</Button></MenuRow>
           : !topicsReady && rows.length === 0 ? <AwaitingNetwork><MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow></AwaitingNetwork> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic}
@@ -78,7 +78,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, topicRead, current,
             <MenuSeparator />
           </>} />}
       </PhoneRoomMenu>}
-      {menu.includes('agents') && <PhoneRoomMenu belowDraft open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')}
+      {menu.includes('agents') && <PhoneRoomMenu open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')}
         control={<PhoneComposerControl label={t('agents')} icon={<PhoneAgentsGlyph />} menuExpanded={view === 'agents'} testId="phone-room-agents" />}>
         <PhoneMenuRows items={roster.ready && !roster.failed ? agents : []} nameOf={agent => agent.displayName}>
           {agent => <RoomAgentRow key={agent.id} profile={agent} userId={userId} openProfile={openProfile} draftChatId={current?.chatId ?? chatId} close={() => setView(null)}

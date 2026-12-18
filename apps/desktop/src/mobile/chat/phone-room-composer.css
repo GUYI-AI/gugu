@@ -1,6 +1,22 @@
 .gg-phone-room-controls { min-width: 0; }
-/* Wider than the desktop's 240px menu: the phone's rows are set larger, and a topic or agent name needs the room. */
-.gg-menu.gg-phone-room-menu { width: 300px; }
+/* The composer's bottom drawer (PhoneComposerSheet's look): as wide as the page less 12px a side, its own height
+   (PhoneRoomMenu), the title row fixed over the rows, and only the rows scroll under the search field (@@@phone-room-drawer). */
+.gg-menu.gg-phone-room-menu {
+  display: flex; flex-direction: column; box-sizing: border-box; width: var(--anchor-width); max-height: none;
+  /* Half the page (the App's keyboard never shrinks it), 440px at most: it fits over a phone's keyboard and keeps that
+     height through a search. Only a page the keyboard leaves shorter caps it (the room over its anchor, less 40px). */
+  height: min(440px, 50vh, calc(var(--available-height) - 40px));
+  padding: 0; overflow: hidden; border-radius: 20px; background: var(--muted); transition: translate var(--transition-fast);
+}
+.gg-menu.gg-phone-room-menu[data-dragging] { transition: none; }
+/* The shared sheet header (PhoneBottomSheetHeader) is the swipe area. */
+.gg-phone-room-menu-head { flex: none; touch-action: none; user-select: none; }
+.gg-phone-room-menu-list { --gg-menu-padding: 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px; padding-top: 0; }
+/* The search row lines up with the rows under it: the magnifier on their icons' left edge, the text on their names'. */
+.gg-phone-room-menu-list > .gg-menu-search { top: 0; margin-top: 0; padding-inline-start: 24px; gap: 12px; }
+/* The magnifier at the size of the rows' icons, not the desktop menu's smaller one. */
+.gg-phone-room-menu-list > .gg-menu-search > svg { flex: none; box-sizing: content-box; width: 16px; height: 16px; padding: 0; }
+.gg-phone-room-shade { position: fixed; inset: 0; background: var(--bg-overlay-soft); }
 /* A row with a long press of its own: the system's long press (callout, text selection) stays out of it. */
 .gg-phone-menu-held { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 

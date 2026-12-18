@@ -425,6 +425,8 @@ type DropdownMenuContentProps = Omit<MenuPrimitive.Popup.Props, 'className' | 's
   alignOffset?: number
   anchor?: MenuPrimitive.Positioner.Props['anchor']
   zIndex?: number | string
+  /** Renders a backdrop beneath the popup, as `Menu`'s; a press on it is an outside press. */
+  backdropClassName?: string
 }
 
 export function DropdownMenuContent({
@@ -437,12 +439,14 @@ export function DropdownMenuContent({
   anchor,
   ref,
   zIndex: zIndexProp,
+  backdropClassName,
   ...props
 }: DropdownMenuContentProps) {
   const portalContainer = useUiPortalContainer()
   const layerStyle = useMenuLayerStyle(zIndexProp)
   return (
     <MenuPrimitive.Portal container={portalContainer}>
+      {backdropClassName && <MenuPrimitive.Backdrop className={backdropClassName} style={layerStyle} />}
       <MenuPrimitive.Positioner
         className="gg-menu-positioner"
         positionMethod="fixed"
