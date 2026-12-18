@@ -37,7 +37,7 @@ export function excerpt(text: string, query: string): string {
 }
 
 /** Whitespace, punctuation and symbols: not part of a name's key. */
-export const NAME_KEY_IGNORED = /[\s\p{P}\p{S}]+/gu
+const NAME_KEY_IGNORED = /[\s\p{P}\p{S}]+/gu
 
 /** 字形簇:分解形(e + 重音、韩文字母)在簇内才合得回一个字,高亮也按簇切,不把代理对切成两半。 */
 export const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
