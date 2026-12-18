@@ -3,7 +3,9 @@ import { ChevronLeft, Search } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, type ReactNode } from 'react';
 import { Avatar } from '@/components/Avatar';
-import { useChatSummaries, type ChatSummary } from '@/lib/chatSummariesBridge';
+import { AvatarUnread } from '@/components/AvatarUnread';
+import { chatLineCalls, chatLineNews } from '@/lib/chatLineUnread';
+import { summaryLineRow, useChatSummaries, type ChatSummary } from '@/lib/chatSummariesBridge';
 import { setComposerVerb, useComposerVerb } from '@/lib/composerVerbBridge';
 import {
   innerSidebarTopicsSlotKey,
@@ -92,6 +94,7 @@ export const HomeColumnBody = observer(function HomeColumnBody({ home, active, p
       key={home.chatId}
       anchor={home}
       summary={summaries.get(home.chatId) ?? null}
+      lineCalls={headLineCalls(summaries, home.chatId)}
       headActive={active}
       place={place}
       agents={myAgentsInChat(families.entries, chatScope(home, summaries))}
@@ -100,9 +103,16 @@ export const HomeColumnBody = observer(function HomeColumnBody({ home, active, p
   );
 });
 
+/** The group's line in the chat list counts what calls you in it and in its topics (chatLineCalls): the head row shows that same number. */
+function headLineCalls(summaries: ReadonlyMap<string, ChatSummary>, chatId: string): number {
+  const rows = [...summaries].filter(([id, summary]) => id === chatId || summary.sourceChatId === chatId).map(([id, summary]) => summaryLineRow(id, summary));
+  return chatLineCalls(rows).get(chatId) ?? 0;
+}
+
 const InnerSidebarColumn = observer(function InnerSidebarColumn({
   anchor,
   summary,
+  lineCalls,
   headActive,
   place,
   agents,
@@ -110,6 +120,8 @@ const InnerSidebarColumn = observer(function InnerSidebarColumn({
 }: {
   anchor: InnerSidebarRoomAnchor;
   summary: ChatSummary | null;
+  /** What calls you in this group and its topics, as its chat-list line counts it (headLineCalls). */
+  lineCalls: number;
   headActive: boolean;
   place: string;
   agents: readonly ChatAgentEntry[];
@@ -120,7 +132,7 @@ const InnerSidebarColumn = observer(function InnerSidebarColumn({
   const topicsView = useInnerSidebarTopicsView(anchor.chatId);
   return (
     <InnerSidebarFrame kind={anchor.kind} chatId={anchor.chatId}>
-      <InnerHeadRow anchor={anchor} summary={summary} active={headActive} />
+      <InnerHeadRow anchor={anchor} summary={summary} lineCalls={lineCalls} active={headActive} />
       {/* 第 16 版稿的次序:「话题」在上、「智能体」在下。搜索图标在这一列里原地摊开全部话题(带搜索),
           收走下面的「智能体」,「搜索 / ‹ 返回」因此永远在同一个位置;主区照旧是当前会话。 */}
       <InnerModuleStack open={levelTwo ? 'topics' : null} modules={[
@@ -172,15 +184,18 @@ function GroupHeadAvatar({ chatId, summary }: { chatId: string; summary: ChatSum
  * 头一行就是这个群 / 项目自己:头像 + 名字,点它回到它的主群聊(owner 11-14)。
  * 第二行直接在群 / 项目里创建智能体;收起按钮常驻在块外最右。❌ 悬停「⋯」(第 16 版稿):群的那些项在详情页里。
  * 项目那份菜单在项目页签的右键里。
- * ❌ 未读数(#2548 提议稿 state0):这个群的数挂在左边列表它那一行上(叫到你的才是红数,其余一颗灰点),这里再挂一份就是两处。
+ * 头像右上角挂的未读和左边列表这个群那一行是同一个(shuxue 12-18):叫到你的红数(主聊天加话题,chatLineCalls),
+ * 其余主聊天的新消息一颗灰点(chatLineNews)。点开群停在话题里时,主聊天的未读只有从这一行进得去。
  */
 const InnerHeadRow = observer(function InnerHeadRow({
   anchor,
   summary,
+  lineCalls,
   active,
 }: {
   anchor: InnerSidebarRoomAnchor;
   summary: ChatSummary | null;
+  lineCalls: number;
   active: boolean;
 }) {
   const { translate } = useSessionMessages();
@@ -193,7 +208,8 @@ const InnerHeadRow = observer(function InnerHeadRow({
     showGroupOnScreen(chatId, false, windowId);
   };
   // #2600 挂了文件夹的群和别的群一样戴群自己的头像(没设 = 成员拼图),❌ 文件夹封面。
-  const avatar: ReactNode = <GroupHeadAvatar chatId={chatId} summary={summary} />;
+  const news = summary !== null && chatLineNews(summaryLineRow(chatId, summary), lineCalls);
+  const avatar: ReactNode = <AvatarUnread calls={lineCalls} news={news}><GroupHeadAvatar chatId={chatId} summary={summary} /></AvatarUnread>;
   return (
     <InnerHeadRowLayout headKey={chatId} name={name} avatar={avatar} active={active} onOpen={(beside) => { setInnerSidebarTopicsAll(null); navigateToGroupRoot(chatId, beside, windowId); }} trailingButtons={1}
       createAction={{ label: translate('sidebar.createAgent'), onClick: newAgent, active: creating }}>

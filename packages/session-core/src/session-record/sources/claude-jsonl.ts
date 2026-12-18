@@ -72,6 +72,9 @@ const FORK_MAX_HOPS = 8;
 /** 首条消息之前只有几行元数据；读到这么多行还没见到消息就当它不是续写。 */
 const HEAD_SCAN_MAX_LINES = 50;
 
+/** A continuation is handed on in batches of about this many characters: the tail reader's segment (1 MiB). */
+const CONTINUATION_BATCH_CHARS = 1 << 20;
+
 export function createClaudeJsonlSource(
   locator: SessionRecordLocator,
   options?: SessionRecordSourceOptions,
@@ -348,7 +351,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     if (tailPath !== path) this.reader!.retarget(tailPath);
   }
 
-  /** `offsets` 只有尾读器读的行才有(分叉文件整份读进来的没有):有它才给工具图记原文位置。 */
+  /** `offsets` 只有尾读器读的行才有(串进来的续接文件的行没有):有它才给工具图记原文位置。 */
   private emitLines(lines: string[], offsets?: number[]): void {
     if (this.stopped || !this.events) return;
     if (offsets && this.reader) this.rememberConsumed(this.reader.currentPath,
@@ -543,8 +546,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       const next = await this.findContinuation(currentPath, leaf, visited);
       if (!next) return currentPath;
       visited.add(next.path);
-      this.rememberConsumed(next.path, next.bytes);
-      this.emitLines(next.lines);
+      this.rememberConsumed(next.path, await this.emitContinuation(next.path, next.size));
       const newLeaf = this.lastUuid;
       if (newLeaf === leaf) return currentPath; // 没带来新记录，别在原地打转
       leaf = newLeaf;
@@ -558,17 +560,38 @@ class ClaudeJsonlSource implements SessionRecordSource {
     fromPath: string,
     leaf: string,
     visited: Set<string>
-  ): Promise<{ path: string; lines: string[]; bytes: number } | null> {
+  ): Promise<{ path: string; size: number } | null> {
     const candidates = await this.continuationCandidates(fromPath, visited);
     for (const candidate of candidates) {
       // Read only the first message before opening a candidate's whole file.
       // Without this head check, opening one small session read 17 unrelated files (~125 MB) in a real transcript directory.
       const head = await readFirstMessageUuid(candidate.path);
       if (!head || !this.anchors.has(head)) continue;
-      const continuation = await readContinuation(candidate.path, leaf, candidate.size);
-      if (continuation) return continuation;
+      if (await holdsLeaf(candidate.path, leaf, candidate.size)) return candidate;
     }
     return null;
+  }
+
+  /**
+   * @@@continuation-stream - a continuation's lines go to `emitLines` a segment at a time, as the tail reader's do, and
+   * are not kept: a continuation file can be as large as the record it continues, and the fold's heap must not grow with it.
+   * Returns how far the file was read.
+   */
+  private async emitContinuation(path: string, end: number): Promise<number> {
+    const read = { bytes: 0 };
+    let lines: string[] = [];
+    let chars = 0;
+    for await (const line of readAllLines(path, undefined, read, end)) {
+      if (line.trim().length === 0) continue;
+      lines.push(line);
+      chars += line.length;
+      if (chars < CONTINUATION_BATCH_CHARS) continue;
+      this.emitLines(lines);
+      lines = [];
+      chars = 0;
+    }
+    if (lines.length > 0) this.emitLines(lines);
+    return read.bytes;
   }
 
   /**
@@ -649,18 +672,14 @@ async function continuationFiles(fromPath: string): Promise<Array<{ path: string
   return files.map(({ path, size }) => ({ path, size }));
 }
 
-async function readContinuation(path: string, leaf: string, end: number): Promise<{ path: string; lines: string[]; bytes: number } | null> {
+/** Whether the file's first `end` bytes hold the line `leaf`, read a line at a time and kept nowhere. */
+async function holdsLeaf(path: string, leaf: string, end: number): Promise<boolean> {
   // 逐行读：续写文件可以超过 V8 单个字符串的上限（约 512 MiB）。读失败照常抛出，不当成「不是续写」跳过。
-  const read = { bytes: 0 };
-  const lines: string[] = [];
-  let continues = false;
-  for await (const line of readAllLines(path, undefined, read, end)) {
-    if (line.trim().length === 0) continue;
-    lines.push(line);
+  for await (const line of readAllLines(path, undefined, undefined, end)) {
     // 先做一次子串预判：leaf 不在这一行里，就不用解析它。
-    if (!continues && line.includes(leaf) && parseJson(line)?.uuid === leaf) continues = true;
+    if (line.includes(leaf) && parseJson(line)?.uuid === leaf) return true;
   }
-  return continues ? { path, lines, bytes: read.bytes } : null;
+  return false;
 }
 
 async function readFirstMessageUuid(path: string): Promise<string | null> {

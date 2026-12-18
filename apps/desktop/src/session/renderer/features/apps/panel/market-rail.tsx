@@ -9,9 +9,10 @@ import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
  * @@@market-shell - the one skeleton of the Marketplace's five sections (Agents, Apps, Connectors, Skills, Experts).
  * The tabs row, then a rail beside the content that stays put while the content scrolls (@@@fit-in-scroller). The rail
  * is one list of rows: first Market and Installed (Skills has no market, so its rail starts with what comes next), then
- * what narrows the list: a section's categories in the market, the devices on Installed. Above the content one bar with
- * fixed places: search, the list's own tools (Manage, grid/list), the section's Add button. A section without one of
- * them leaves its place empty, so nothing in the bar moves between sections or between Market and Installed.
+ * what narrows the list: a section's categories in the market, the devices on Installed. The rail is one width whatever
+ * it lists, so every section's content column, and the list's columns in it, are the same on Market and Installed.
+ * Above the content one bar: search at the start; the list's own tools (Manage) and the section's Add button at the
+ * list's end edge. A place a section does not fill takes no width.
  *
  * What fills each place belongs to the part that owns its state (a market's
  * category bar, the Installed page's devices and its search, Experts' kinds and categories): it renders into the

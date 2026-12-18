@@ -1,11 +1,14 @@
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 
+/** What a line's mark reads of a conversation: the chat list's own rows, or the session page's summaries of them (summaryLineRow). */
+export type LineRow = Pick<ChatItem, 'id' | 'kind' | 'source_chat_id' | 'first_unread' | 'calls' | 'is_muted' | 'hidden'>
+
 /**
  * 一段对话一行:话题的数并进它的来源行(手机消息列表、桌面一个列表同一个并法,❌ 各写一份)。
  * 每条会话记几由调用方从 chatAttention 里挑;没有来源的话题不记(列表里没有那一行)。并的时候不看搜索与沉降。
  */
-function chatLineCounts(chats: readonly ChatItem[], count: (chat: ChatItem) => number): ReadonlyMap<string, number> {
+function chatLineCounts<T extends LineRow>(chats: readonly T[], count: (chat: T) => number): ReadonlyMap<string, number> {
   const counts = new Map<string, number>()
   for (const chat of chats) {
     const source = chat.kind === 'topic' ? chat.source_chat_id : chat.id
@@ -16,9 +19,9 @@ function chatLineCounts(chats: readonly ChatItem[], count: (chat: ChatItem) => n
 
 /**
  * 会话行头像右上角的红数字(AvatarUnread)= 叫到你的(chatAttention.callsYou):点名你、@所有人、回复你说的,
- * 群这一行是主聊天里的加上它的话题里的;私聊每一条都算。桌面、手机、通讯录同一个口径(owner 11-24)。
+ * 群这一行是主聊天里的加上它的话题里的;私聊每一条都算。桌面、手机、通讯录、内层栏的群头同一个口径(owner 11-24、12-18)。
  */
-export function chatLineCalls(chats: readonly ChatItem[]): ReadonlyMap<string, number> {
+export function chatLineCalls(chats: readonly LineRow[]): ReadonlyMap<string, number> {
   return chatLineCounts(chats, (chat) => chatAttention(chat).callsYou)
 }
 

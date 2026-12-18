@@ -26,7 +26,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { TranscriptTurn } from '@session-chat/model';
-import { activeTurnWithInputs, withHeldDeliveries, type HeldDeliveryCache, type PendingPrompt } from '@session-chat/state/pending-prompt';
+import { activeTurnWithInputs, withHeldDeliveries, withPageRows, type HeldDeliveryCache, type PendingPrompt } from '@session-chat/state/pending-prompt';
 import { withContinuedActiveTurn } from '@session-chat/state/conversation-segments';
 import { createSessionTimeline } from '../../../../session-core/src/session-record/timeline';
 import { splitActiveTurn } from '../../../../session-core/src/session-record/runtime-turn';
@@ -94,7 +94,7 @@ const hostView = (sent: readonly Sent[], rows: readonly Row[]): LifeView => {
 /** `activeTurnId`: the turn the runtime says is running, as the session page's host passes it (null: none). */
 function draw(turns: readonly TranscriptTurn[], incoming: readonly PendingPrompt[], cache: HeldDeliveryCache, activeTurnId: string | null): Element[] {
   const { settled, active } = splitActiveTurn(turns as TranscriptTurn[], activeTurnId);
-  const projected = withContinuedActiveTurn({ ...withHeldDeliveries(settled, active, undefined, cache), waiting: incoming });
+  const projected = withContinuedActiveTurn(withPageRows(withHeldDeliveries(settled, active, undefined, cache), incoming));
   const tail = activeTurnWithInputs(projected.active, null, projected.waiting, settled);
   return alphaFromTurns([...projected.committed, ...(tail ? [tail] : [])]);
 }
