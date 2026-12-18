@@ -38,7 +38,6 @@ type Gate =
 /** One listed site: the file, a piece of its line, and how many lines of that file carry it. */
 type Entry = { file: string; text: string; count?: number; gate: Gate }
 
-const IOS_PHONE_AGENTS = 'iOS phone agents run only on official models; the iOS host must read capabilities before it asks (follows separately)'
 const TEAM_CHECK = "if (!await capabilityOffered('team_org')) throw new TeamApiError("
 const SITES: Entry[] = [
   { file: 'apps/desktop/src/lib/session/openDashboard.ts', text: "functions.invoke('dashboard-handoff'",
@@ -85,9 +84,11 @@ const SITES: Entry[] = [
     gate: { capability: 'platform_models', check: "if (!await offered('platform_models')) throw", within: 2 } },
   { file: 'apps/mobile/runtime/phone-agent-network.mjs', text: "'/functions/v1/model-access'", gate: { notCall: 'classifies a request for its log' } },
   { file: 'apps/mobile/runtime/phone-agent-network.mjs', text: "`model-access.${body.action}` : 'model-access'", gate: { notCall: 'log label' } },
-  { file: 'apps/mobile/ios/Host/GuguIOSCloudBroker.swift', text: 'path: "functions/v1/model-access"', gate: { pending: IOS_PHONE_AGENTS } },
+  { file: 'apps/mobile/ios/Host/GuguIOSCloudBroker.swift', text: 'path: "functions/v1/model-access"',
+    gate: { capability: 'platform_models', check: 'offered("platform_models")', within: 5 } },
   { file: 'apps/mobile/ios/Host/GuguIOSRetirementAuthorization.swift', text: 'var path = "functions/v1/model-access"',
-    gate: { pending: `${IOS_PHONE_AGENTS}; retiring a phone agent revokes what that host was issued` } },
+    gate: { capability: 'platform_models', check: 'offered("platform_models")', in: 'apps/mobile/ios/Host/GuguIOSCloudBroker.swift',
+      why: 'retirement checkpoints or revokes only leases in its ledger, which the broker issued after that check' } },
 ]
 
 // @@@document-service-gates - The collaborative document service (`/files/`) runs only where the installation names

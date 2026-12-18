@@ -57,6 +57,18 @@ private final class HTTPFixture {
         broker.perform(.heartbeat(instanceId: instance), binding: original) { result = $0 }
         try http.reply(["ok": true], before: { token = "synthetic-rotated" })
         try failure("stale_context") { _ = try result!.get() }; cases.append("same_owner_rotation_rejects_late_token_reply")
+        // Official models are asked for only where the installation offers them; a failed capability read is not kept.
+        result = nil
+        broker.modelAccess(binding: original, body: ["action": "catalog"]) { result = $0 }
+        try require(http.pending[0].0.url!.path == "/gateway/rest/v1/rpc/capabilities", "Model access did not ask capabilities first")
+        try http.reply(["message": "unavailable"], status: 503)
+        try failure("capabilities_unavailable") { _ = try result!.get() }
+        try require(http.pending.isEmpty, "Model access went out without capabilities")
+        broker.modelAccess(binding: original, body: ["action": "catalog"]) { result = $0 }
+        try http.reply(["release": "community", "capabilities": ["feedback"]])
+        try failure("platform_models_unavailable") { _ = try result!.get() }
+        try require(http.pending.isEmpty, "Model access went out on an installation without official models")
+        cases.append("model_access_waits_for_platform_models")
         available = false
         broker.perform(.heartbeat(instanceId: instance), binding: original) { result = $0 }
         try failure("stale_context") { _ = try result!.get() }
