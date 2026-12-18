@@ -9,6 +9,7 @@ import { mockTeamApi, teamSignIn } from '../../../../../../../tests/fixtures/tea
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { i18n } from '@/i18n'
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 
 const auth = vi.hoisted(() => ({ accept: vi.fn(), snapshot: vi.fn(), receive: null as null | ((link: string) => void) }))
 vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: { beginInteractiveLogin: () => 41, acceptInteractiveSession: auth.accept, getSnapshot: auth.snapshot } }))
@@ -37,6 +38,8 @@ async function mount(install: 'accepted' | 'ignored' | 'new-invitation') {
   }
   auth.snapshot.mockImplementation(() => install === 'ignored' ? { status: 'anonymous', session: null }
     : { status: 'authenticated', session: teamSignIn().session })
+  // Accepting an invitation exists only where the installation offers team organization.
+  resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(['team_org']) })
   harness = createReactHarness()
   await renderWithAppProviders(harness, <TeamApiProvider api={mockTeamApi()}><AppBoundary /></TeamApiProvider>, { auth: null })
   await until('the invited team is verified', () => document.body.textContent?.includes('明川研究院') === true)

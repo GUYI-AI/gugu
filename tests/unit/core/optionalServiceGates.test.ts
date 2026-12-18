@@ -138,6 +138,8 @@ const DATA_SITES: Entry[] = [
   { file: 'apps/desktop/electron/mcp/gugu-team-tools.ts', text: '/rest/v1/rpc/team_', count: 3,
     gate: { capability: 'team_org', check: "if (!await capabilityOffered('team_org')) return null", in: 'apps/desktop/electron/mcp/gugu-team-tools.ts',
       why: 'the agent read tools are built only after that check' } },
+  { file: 'apps/desktop/shared/team-realtime.ts', text: '/rest/v1/rpc/team_publish_realtime`',
+    gate: { capability: 'team_org', check: "if (!await capabilityOffered('team_org')) throw refused()", within: 2 } },
   { file: 'apps/desktop/src/mobile/android-push/startAndroidPush.ts', text: ".rpc('mobile_push_register'",
     gate: { capability: 'mobile_push', check: "useCapability('mobile_push')", in: 'apps/desktop/src/App.tsx', why: 'Android push starts only when App sees mobile_push' } },
   { file: 'apps/desktop/src/mobile/android-push/startAndroidPush.ts', text: ".rpc('mobile_push_revoke'",
