@@ -327,10 +327,10 @@ export const capacitorPlatform: AppPlatform = {
     // cancel — throw so the caller surfaces it, instead of returning null (= cancel).
     const { camera } = await nativeMediaPermissions.requestPermissions({ permissions: ['camera'] })
     if (camera !== 'granted') throw new PlatformError('BARCODE_SCAN_CAMERA_PERMISSION_DENIED')
-    // fail-loud (#1122): a camera that cannot open or a decoder that cannot load is a real error, not a cancel.
+    // fail-loud (#1122): a decoder that cannot load is a real error, not a cancel (a camera that cannot open fails inside the scan).
     const failed = (err: unknown) => { throw new PlatformError('BARCODE_SCAN_FAILED', { cause: err }) }
     const { default: jsQR } = await import('jsqr').catch(failed)
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).catch(failed)
-    return runQrScan(jsQR, stream, hostCatalog(resolvedLocale()).barcodeScan)
+    const openCamera = () => navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+    return runQrScan(jsQR, openCamera, hostCatalog(resolvedLocale()).barcodeScan)
   },
 }

@@ -21,10 +21,12 @@ export function decodeQr(jsQR: JsQR, canvas: HTMLCanvasElement, source: CanvasIm
  * The overlay plays the camera full screen under a frame; its Photos button hands a picture from the album to the same
  * decoder. A decoded code, from either, resolves the scan; Cancel resolves null.
  */
-export function runQrScan(jsQR: JsQR, stream: MediaStream, labels: ScanLabels): Promise<string | null> {
+export function runQrScan(jsQR: JsQR, openCamera: () => Promise<MediaStream>, labels: ScanLabels): Promise<string | null> {
   return new Promise<string | null>((resolve, reject) => {
     let settled = false
     let frame = 0
+    let stream: MediaStream | null = null
+    let reopening = false
     const video = document.createElement('video')
     const canvas = document.createElement('canvas')
     const overlay = document.createElement('div')
@@ -44,29 +46,51 @@ export function runQrScan(jsQR: JsQR, stream: MediaStream, labels: ScanLabels): 
       element.addEventListener('click', onClick)
       return element
     }
-    // 相册 = 系统图片选择器,和聊天输入框的「相册」同一种 file input(只写 image/*:写多个类型时 Android 壳退回成文件选择器)。
+    // 相册 = 单选的 image/* file input,Capacitor 把它交给系统默认的图片选择器(聊天输入框的「相册」是多选那一种)。
     const picker = document.createElement('input')
     picker.type = 'file'
     picker.accept = 'image/*'
     picker.hidden = true
     picker.dataset.testid = 'scan-album-input'
 
+    const stopCamera = () => { for (const track of stream?.getTracks() ?? []) track.stop() }
     const settle = (done: () => void) => {
       if (settled) return
       settled = true
       cancelAnimationFrame(frame)
-      for (const track of stream.getTracks()) track.stop()
+      document.removeEventListener('visibilitychange', resume)
+      stopCamera()
       document.body.classList.remove('barcode-scanner-active')
       overlay.remove()
       done()
     }
     const finish = (value: string | null) => settle(() => resolve(value))
-    // fail-loud (#1122): a camera that cannot play or a picture that cannot be read is a real error, not a cancel.
-    const fail = (err: unknown) => settle(() => reject(new PlatformError('BARCODE_SCAN_FAILED', { cause: err })))
+    // fail-loud (#1122): a camera that cannot (re)open or play, or a picture that cannot be read, is a real error, not a cancel.
+    const fail = (err: unknown) => settle(() => reject(err instanceof PlatformError ? err : new PlatformError('BARCODE_SCAN_FAILED', { cause: err })))
+
+    const attach = async () => {
+      const next = await openCamera()
+      if (settled) { for (const track of next.getTracks()) track.stop(); return }
+      stream = next
+      for (const track of next.getVideoTracks()) track.addEventListener('ended', () => { void resume() })
+      video.srcObject = next
+      await video.play()
+    }
+    // @@@scan-reclaim - opening the album sends the app to the background, and Android (9+) takes the camera back: the
+    // track ends or the picture freezes. Back in front, a camera that is not live and playing is opened again; if that
+    // fails, the scan fails loudly — ❌ a frozen frame the loop keeps decoding forever.
+    async function resume() {
+      if (settled || reopening || document.visibilityState !== 'visible') return
+      const live = stream?.getVideoTracks().every(track => track.readyState === 'live' && !track.muted) && !video.paused
+      if (live) return
+      reopening = true
+      stopCamera()
+      try { await attach() } catch (err) { fail(err) } finally { reopening = false }
+    }
 
     const scan = () => {
       if (settled) return
-      const code = video.videoWidth ? decodeQr(jsQR, canvas, video, video.videoWidth, video.videoHeight) : null
+      const code = video.videoWidth && !video.paused ? decodeQr(jsQR, canvas, video, video.videoWidth, video.videoHeight) : null
       if (code) finish(code)
       else frame = requestAnimationFrame(scan)
     }
@@ -89,9 +113,9 @@ export function runQrScan(jsQR: JsQR, stream: MediaStream, labels: ScanLabels): 
     video.className = 'gugu-scan-video'
     video.muted = true
     video.playsInline = true
-    video.srcObject = stream
     document.body.classList.add('barcode-scanner-active')
     document.body.appendChild(overlay)
-    video.play().then(scan, fail)
+    document.addEventListener('visibilitychange', resume)
+    attach().then(scan, fail)
   })
 }
