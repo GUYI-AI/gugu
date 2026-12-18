@@ -70,10 +70,10 @@ function storeKey(cookie: Pick<ElectronStoredCookie, 'name' | 'domain' | 'hostOn
 }
 
 /**
- * Where Electron 45 keeps a persistent partition's cookie store. Measured with Electron 45.3.4: Linux
- * `<partition>/Cookies` (no `Network/` level), Windows 11 x64 `<partition>/Network/Cookies`. macOS from Electron 45's
- * source, not measured: it moves the store into `Network/` only on Windows with the network service sandboxed
- * (`ShouldTriggerNetworkDataMigration`, network_context_service.cc), so macOS keeps it where Linux does.
+ * Where Electron 45 keeps a persistent partition's cookie store. Measured with Electron 45.3.4 on all three: Linux and
+ * macOS `<partition>/Cookies` (no `Network/` level), Windows 11 x64 `<partition>/Network/Cookies`. Electron moves the
+ * store into `Network/` only on Windows with the network service sandboxed (`ShouldTriggerNetworkDataMigration`,
+ * network_context_service.cc).
  */
 export function electronCookieStorePath(partitionDir: string, platform: NodeJS.Platform = process.platform): string {
   return platform === 'win32' ? path.join(partitionDir, 'Network', 'Cookies') : path.join(partitionDir, 'Cookies');
