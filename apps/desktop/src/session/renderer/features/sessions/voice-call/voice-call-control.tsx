@@ -150,7 +150,7 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, devic
   const available = valueOf(useReplica(voiceCallAvailability, canProbe ? [deviceId] : null)) === true
   const realtime = useReplica(realtimeAvailability, canProbe ? [deviceId] : null)
   const canUseRealtime = valueOf(realtime) === true
-  const [notice, setNotice] = useState<{ choose: boolean; mode: 'single' | 'dual' | null } | null>(null)
+  const [notice, setNotice] = useState<NoticeState>(null)
   const [activeDual, setActiveDual] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'connecting' | 'active'>('idle')
   const [muted, setMuted] = useState(false)
@@ -349,6 +349,31 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, devic
   const desktopCall = windowOwned && eligible && activeWindowCall?.sessionId === sessionId ? activeWindowCall : null
   const mobileCall = !windowOwned && phase !== 'idle'
   return <>
+    <CallNotice {...{ notice, setNotice, account, canUseRealtime, start }} />
+    <VoiceCallEntryView {...{ label, desktopCall, mobileCall, portalTarget, deviceId, agentId, agentName, error,
+      start: () => dial(),
+      retrySingle: () => dial(true),
+      dismiss: () => setError(null),
+      phase, muted, level, preferences, activeDual, mode: canUseRealtime ? preferredMode ?? undefined : undefined, setPreferredMode,
+      onMute: () => { call.current?.mute(!muted); setMuted(!muted); setLevel(0) },
+      onEnd: () => call.current?.close(),
+      onPreferences: (value: VoiceCallPreferences) => { setPreferences(value); call.current?.setPreferences(value) },
+      onPreview: (value: VoiceCallPreferences) => call.current?.preview(translate('voice.call.previewText'), value) ?? false,
+    }} />
+  </>
+}
+
+type NoticeState = { choose: boolean; mode: 'single' | 'dual' | null } | null
+
+function CallNotice({ notice, setNotice, account, canUseRealtime, start }: {
+  notice: NoticeState
+  setNotice: (notice: NoticeState) => void
+  account: string
+  canUseRealtime: boolean
+  start: (mode: 'single' | 'dual') => void
+}) {
+  const { translate } = useSessionMessages()
+  return (
     <Dialog open={notice !== null} onOpenChange={open => { if (!open) setNotice(null) }}>
       <DialogContent>
         <DialogHeader><DialogTitle>{translate('voice.call.noticeTitle')}</DialogTitle></DialogHeader>
@@ -372,17 +397,7 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, devic
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    <VoiceCallEntryView {...{ label, desktopCall, mobileCall, portalTarget, deviceId, agentId, agentName, error,
-      start: () => dial(),
-      retrySingle: () => dial(true),
-      dismiss: () => setError(null),
-      phase, muted, level, preferences, activeDual, mode: canUseRealtime ? preferredMode ?? undefined : undefined, setPreferredMode,
-      onMute: () => { call.current?.mute(!muted); setMuted(!muted); setLevel(0) },
-      onEnd: () => call.current?.close(),
-      onPreferences: (value: VoiceCallPreferences) => { setPreferences(value); call.current?.setPreferences(value) },
-      onPreview: (value: VoiceCallPreferences) => call.current?.preview(translate('voice.call.previewText'), value) ?? false,
-    }} />
-  </>
+  )
 }
 
 function VoiceCallEntryView({ label, desktopCall, mobileCall, portalTarget, deviceId, agentId, agentName, start, retrySingle, dismiss, error,
