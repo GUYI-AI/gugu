@@ -234,7 +234,7 @@ it('the host seeing a session reads only the failure it is still in, not the one
   state.sessions = [{ ...failing, lastInteractedAt: second, unseen: false }]
   await mount(); await open()
   const lines = [...(list()?.querySelectorAll<HTMLElement>('[data-session-line="lead"]') ?? [])]
-  expect(lines.map(line => line.dataset.read ?? 'unread')).toEqual(['unread', 'true'])
+  expect(lines.map(line => line.dataset.read ?? 'unread'), 'the newest first: the second failure, read; the first, still unread').toEqual(['true', 'unread'])
 })
 it('mark all reads global unexpanded errors across groups and leaves pending actions', async () => {
   state.sessions = [sessionRow('agent-a', 'error'), sessionRow('agent-b', 'error'), sessionRow('approval', 'needs_user', false)]
