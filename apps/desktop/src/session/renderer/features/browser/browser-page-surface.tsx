@@ -10,9 +10,11 @@ import { BrowserPictureFrame } from './browser-picture-frame';
 import { createStandaloneSurfaceState, mountStandaloneBrowserSurface } from './standalone-browser-surface-lifetime';
 
 /** The normal tab toolbar stays intact; its page uses the shared picture/input stream. */
-export function BrowserPageSurface({ browserId, partition, initialUrl, visible, covered, onHandle }: {
+export function BrowserPageSurface({ browserId, partition, initialUrl, visible, covered, onHandle, onAttention }: {
   browserId: string; partition: string; initialUrl: string; visible: boolean; covered?: boolean;
   onHandle(handle: BrowserPageHandle | null): void;
+  /** True while the surface shows something the person must see or answer (install, timeout, error); a cover steps aside. */
+  onAttention?(needed: boolean): void;
 }) {
   const [generation, retry] = useReducer(value => value + 1, 0);
   const viewport = useRef<HTMLDivElement>(null);
@@ -26,6 +28,11 @@ export function BrowserPageSurface({ browserId, partition, initialUrl, visible, 
   const changes = useMemo(() => createStandaloneSurfaceState(), [browserId, partition, generation]);
   const view = useSelect(changes, value => value);
   const { translate } = useSessionMessages();
+  const attention = view.timedOut || !!view.install || view.error != null;
+  const onAttentionRef = useRef(onAttention);
+  onAttentionRef.current = onAttention;
+  useEffect(() => { onAttentionRef.current?.(attention); }, [attention]);
+  useEffect(() => () => onAttentionRef.current?.(false), []);
 
   useEffect(() => {
     if (!viewport.current || !root.current) return;

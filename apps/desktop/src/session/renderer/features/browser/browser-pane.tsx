@@ -228,8 +228,10 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
   // 底下的原生网页就露出来(深色外观下 about:blank 是黑的)。真去别的地址时 currentUrl 先变,起始页照常让开。
   const showStartPage = session?.currentUrl === 'about:blank';
   const loadError = session && !session.isLoading ? session.loadError : undefined;
+  // 网页区要人看或回答的东西(装 Chrome、启动超时、出错)画在网页那一层:这时起始页让开,别把它盖住。
+  const [surfaceAttention, setSurfaceAttention] = useState(false);
   /** 起始页盖住整块网页区:它是咕咕自己的界面,这时网页区跟主题走;撤开、露出网页时才固定浅色。 */
-  const startPageCovers = !!page && showStartPage && !loadError;
+  const startPageCovers = showStartPage && !loadError && !surfaceAttention;
   // 同一地址再次被发现不会再推。只在普通网页起始页可见时补读；再失败仍是同一资源，等下次进入。
   const failedList = visible && startPageCovers && !workspaceStart && serverList?.error !== undefined ? serverList : undefined;
   useEffect(() => {
@@ -511,6 +513,7 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
             visible={visible}
             covered={startPageCovers || !!(loadError && loadErrorPresentation)}
             onHandle={onPageHandle}
+            onAttention={setSurfaceAttention}
           />
         ) : (
           <div className="flex h-full items-center justify-center text-sm text-foreground-muted">
