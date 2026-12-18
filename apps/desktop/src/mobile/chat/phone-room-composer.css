@@ -6,7 +6,7 @@
   /* Half the page (the App's keyboard never shrinks it), 440px at most: it fits over a phone's keyboard and keeps that
      height through a search. Only a page the keyboard leaves shorter caps it (the room over its anchor, less 40px). */
   height: min(440px, 50vh, calc(var(--available-height) - 40px));
-  padding: 0; overflow: hidden; border-radius: 20px; background: var(--muted); transition: translate 160ms ease-out;
+  padding: 0; overflow: hidden; border-radius: 20px; background: var(--muted); transition: translate var(--transition-fast);
 }
 .gg-menu.gg-phone-room-menu[data-dragging] { transition: none; }
 .gg-phone-room-menu-head {
