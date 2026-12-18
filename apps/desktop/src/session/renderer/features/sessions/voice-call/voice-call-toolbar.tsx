@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { DropdownMenu, DropdownMenuRadioItem } from '@/components/ui/Menu'
 import { Switch } from '@/components/ui/Switch'
 import { Hint } from '@/components/ui/Tooltip'
-import { ChevronDown, ComposerMic, EndCall, Play, Settings, SoundWave } from '@/lib/icons'
+import { Check, ChevronDown, ComposerMic, EndCall, Play, Settings, SoundWave } from '@/lib/icons'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import type { VoiceCallPreferences } from '../../../../../../shared/agent-voice-call'
 import { readCallSettings, updateCallSettings } from './call-settings'
@@ -112,6 +112,7 @@ export function CallModeOptions({ mode, onMode, label }: {
           <span>{translate(`voice.call.mode.${value}`)}</span>
           <span className="whitespace-nowrap text-xs font-normal text-[var(--text-secondary)]">{translate(`voice.call.modeHint.${value}`)}</span>
         </span>
+        {mode === value && <Check className="ml-auto shrink-0" size={18} aria-hidden />}
       </Button>
     ))}
   </div>
