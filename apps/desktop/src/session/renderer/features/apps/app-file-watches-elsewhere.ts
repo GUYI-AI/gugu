@@ -28,7 +28,8 @@ type AppFileWatchDeps = {
   whenBack: (workspace: string, again: () => void) => () => void;
   /** Each time the link to the machine a found working copy is on goes down; returns the stop. */
   whenLost: (workspace: WatchedWorkspace, lost: () => void) => () => void;
-  watch: (workspace: WatchedWorkspace, path: string, kind: 'file' | 'folder', changed: (event: FileChangesEvent) => void) => () => void;
+  /** `refused`: that machine would not watch it (the workspace a place was found as is no longer there). */
+  watch: (workspace: WatchedWorkspace, path: string, kind: 'file' | 'folder', changed: (event: FileChangesEvent) => void, refused: (error: unknown) => void) => () => void;
   warn: (message: string, data: Record<string, unknown>) => void;
 };
 
@@ -68,7 +69,8 @@ export function answerAppFileWatches(deps: AppFileWatchDeps): () => void {
     watches.get(key)?.();
     watches.delete(key);
   };
-  const start = (request: AppFileWatchRequest, back = false) => {
+  // `back`: read again once heard (what changed meanwhile). `foundAgain`: found anew after a refusal, which is not looked for twice.
+  const start = (request: AppFileWatchRequest, back = false, foundAgain = false) => {
     const { key, workspace: place } = request;
     stop(key);
     let current = true;
@@ -92,6 +94,15 @@ export function answerAppFileWatches(deps: AppFileWatchDeps): () => void {
           return name === null ? [] : [{ kind, path: name }];
         });
         if (changes.length > 0) deps.reply({ key, change: { kind: 'changes', changes } });
+      }, (error) => {
+        // Out of reach meanwhile: the watch's own reconnect tries again. Refused by a machine that is there: what the place
+        // was found as is gone (its folder left its project, its records were reset) — found again by its path, once; refused
+        // again, the page reads again and meets why, and nothing asks again.
+        if (deps.link(place) !== 'open' || !current) return;
+        if (!foundAgain) return start(request, true, true);
+        stop(key);
+        deps.warn('A file watch was refused by its machine', { workspace: place, error: String(error) });
+        deps.reply({ key, change: { kind: 'resync' } });
       });
       watches.set(key, () => { offLost(); release(); });
       if (back) deps.reply({ key, change: { kind: 'resync' } });

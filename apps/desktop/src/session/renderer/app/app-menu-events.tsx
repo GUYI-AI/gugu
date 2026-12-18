@@ -202,7 +202,7 @@ export function AppMenuEvents() {
             open = now;
           });
         },
-        watch: ({ projectId, workspaceId }, path, kind, changed) => watchWorkspacePath(projectId, workspaceId, path, changed, kind),
+        watch: ({ projectId, workspaceId }, path, kind, changed, refused) => watchWorkspacePath(projectId, workspaceId, path, changed, kind, refused),
         warn: (message, data) => log.warn(message, data),
       }),
     []
