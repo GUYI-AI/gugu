@@ -118,7 +118,7 @@ export class SessionpagePlatformRecoveryCoordinator {
     // A confirmed, non-failing observation of a newer generation retires a `failed` verdict left by the
     // generation it replaced: the credential that failed is gone, a valid one is current, so the state goes back to
     // `live` instead of only gaining an observation under a still-`failed` status. ❌ a `failure` observation never
-    // clears failed, and a same-generation `failed` is untouched (that lease really did fail — retry owns it).
+    // clears failed, and a same-generation `failed` is untouched (that lease really did fail).
     const staleFailure = current?.status === 'failed'
       && current.credentialGeneration !== observation.generation
       && observation.outcome !== 'failure'
@@ -159,7 +159,7 @@ export class SessionpagePlatformRecoveryCoordinator {
     // A credential generation that supersedes the one a prior state belongs to invalidates that state —
     // including a terminal `failed`. A failure verdict against an older generation must not outlive the lease it
     // judged: once a new generation is current, re-evaluate from scratch (→ live, or expired → reopen) instead of
-    // rejecting every later delivery. (Same-generation `failed` still sticks until an explicit retry.)
+    // rejecting every later delivery. (Same-generation `failed` still sticks.)
     if (previous?.credentialGeneration && previous.credentialGeneration !== target.credentialGeneration
       && (previous.status === 'live' || previous.status === 'expired' || previous.status === 'failed')) {
       this.states.delete(sessionId)
@@ -214,17 +214,6 @@ export class SessionpagePlatformRecoveryCoordinator {
       return { status: 'ready' }
     }
     return completed
-  }
-
-  async retry(sessionId: string): Promise<SessionpageSessionReadyResult> {
-    const target = await this.deps.resolveTarget(sessionId) ?? this.targets.get(sessionId) ?? null
-    if (!target) return { status: 'failed', error: `session ${sessionId} is not mapped` }
-    this.targets.set(sessionId, target)
-    const current = this.states.get(sessionId)
-    if (current?.status === 'reopening') return this.waitForFlight(sessionId)
-    this.publish(target, { status: 'expired' })
-    const result = await this.ensureReady(sessionId, 'retry')
-    return this.flights.has(sessionId) ? this.waitForFlight(sessionId) : result
   }
 
   forget(sessionId: string): void {
@@ -305,8 +294,7 @@ export class SessionpagePlatformRecoveryCoordinator {
       }
       // A current run that created a lease but lost admission to a newer rotation is not a
       // stale run: leaving `reopening` here strands the conversation forever after its flight
-      // is removed. Publish a terminal failure for the generation that is actually current;
-      // the next user action can retry against that generation.
+      // is removed. Publish a terminal failure for the generation that is actually current.
       const failedTarget = { ...target, credentialGeneration: generation ?? undefined }
       const observation = observationFor(target, generation, 'failure', 'refresh-failed')
       this.publish(failedTarget, observation ? { status: 'failed', error: message, observation } : { status: 'failed', error: message })

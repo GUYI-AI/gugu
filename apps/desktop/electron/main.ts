@@ -1146,9 +1146,7 @@ async function ensureSessionpageSessionReady(
 
 registerSessionpageAgentIpcHandlers({
   loadEmdashBridge,
-  ensureSessionpageSessionReady,
   sessionpagePlatformRecovery: () => state.sessionpagePlatformRecovery,
-  kickInboxForAgent,
   localDeviceId,
   deviceRuntimeHost: () => state.deviceRuntimeHost,
   readAuth,
