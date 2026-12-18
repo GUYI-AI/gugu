@@ -9,7 +9,7 @@ import { log } from '@renderer/utils/logger';
 import { useThisDeviceId } from '@/store/thisDevice';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { hostAcceptsWork } from '@shared/remote-hosts';
-import { machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status';
+import { canBrowseFolders, machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sameFolder } from './agent-folder-default';
 import { AgentPlaceTriggerContent, agentPlaceTriggerClassName } from './agent-place';
@@ -126,17 +126,19 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
   const localDeviceId = useThisDeviceId();
   const machineOf = (id: string | null) => (id && id !== localDeviceId ? id : null);
   const visible = folders.filter((folder) => !query || folder.path.toLowerCase().includes(query));
+  // What the trigger says, and its accessible name (the phone's trigger the same): the place, unknown while unread.
+  const label = unread ? null : choice ? `${labelOf(choice.deviceId)} · ${folderName(choice.path)}`
+    : machine ? `${labelOf(machine)} · ${translate('groupAgent.chooseFolder')}` : translate('groupAgent.chooseFolder');
   return (
     <DropdownMenu.Root open={open} onOpenChange={(next) => { if (!next) setSearch(''); onOpenChange?.(next); }}>
       <DropdownMenu.Trigger
         className={cn(agentPlaceTriggerClassName, choice && 'text-(--em-foreground)', needsFolder && 'bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)]')}
         data-testid="group-agent-folder-trigger"
-        aria-label={translate('groupAgent.chooseFolder')}
+        aria-label={label ?? translate('groupAgent.chooseFolder')}
         title={choice?.path}
         disabled={disabled}
       >
-        <AgentPlaceTriggerContent label={unread ? null : choice ? `${labelOf(choice.deviceId)} · ${folderName(choice.path)}`
-          : machine ? `${labelOf(machine)} · ${translate('groupAgent.chooseFolder')}` : translate('groupAgent.chooseFolder')} />
+        <AgentPlaceTriggerContent label={label} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Content side="top" align="start" className={cn(searchableMenuClassName, 'flex flex-col overflow-clip')} finalFocus={finalFocus}>
         {menuShowsSearch(folders.length) && <MenuSearch
@@ -223,9 +225,7 @@ export function useComposerFolderBrowse(
       setBrowsing(false);
     }
   };
-  const canBrowse = (machine: string | null) => machine
-    ? ['connected', 'asleep'].includes(remoteHostsStore.connectionState(machine) ?? '')
-    : Boolean(localDeviceId);
+  const canBrowse = (machine: string | null) => machine ? canBrowseFolders(remoteHostsStore.connectionState(machine)) : Boolean(localDeviceId);
   return {
     browsing, failed, clearFailed: () => setFailed(false), canBrowse,
     browse: (machine: string | null) => select(machine),

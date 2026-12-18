@@ -40,6 +40,9 @@ const fixture = vi.hoisted(() => ({
 }))
 // A first turn with files on a host whose configuration is already ready: create, then send it, its files going into its DM.
 
+// The page reads the remembered folder from the account's own settings: none here. A read refused at the network is a
+// failed read, which the page says and chooses nothing for.
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('@/store/auth', async original => ({ ...(await original<typeof import('@/store/auth')>()), useAuth: () => ({ user: { id: fixture.owner } }) }))
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: fixture.offline ? [] : [fixture.device], phones: [] }) }))
 vi.mock('@/components/session-watch/useMachineLabel', () => ({ useMachineLabel: () => ({ label: () => 'Test device', isHome: () => false }) }))

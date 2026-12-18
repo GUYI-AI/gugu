@@ -205,6 +205,11 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   // Nothing to start in: said above the input, which stays (a send asks for the folder).
   const placeNotice = !loading && error && devices.length === 0 ? (
     <AgentWatchNote title={t('agentWatch.machines.loadFailed')} tone="danger"><DeviceDirectoryRetry /></AgentWatchNote>
+  ) : place.readFailed ? (
+    // The desktop's words and retry for the same failure (MemoryReadFailed).
+    <Button variant="ghost" size="sm" className="gg-aw-create-blocker" data-testid="phone-task-place-read-failed" onClick={place.retry}>
+      {translateSessionMessage('sessionDispatch.projectMemoryFailed')}
+    </Button>
   ) : place.unavailable && !loading && !error ? <>
     <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : 'noOnlineComputer')}</p>
     {!agentCardGroup && <PhoneHostSetupEntry />}
@@ -630,7 +635,7 @@ function CreateOnMachine({
     <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
       {agentCardGroup?.name && <span data-testid="phone-group-agent-destination">{translateSessionMessage('groupAgent.postTo')} {agentCardGroup.name}</span>}
       <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
-        aria-label={translateSessionMessage('groupAgent.chooseFolder')}
+        aria-label={folder.waiting ? translateSessionMessage('groupAgent.chooseFolder') : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')}
         data-collision-path={folder.collisionParent ? '' : undefined} aria-expanded={folder.control.open}
         disabled={targetBusy || folder.control.disabled} onClick={folder.control.onFolder}>
         <AgentPlaceTriggerContent label={folder.waiting ? null : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')} />

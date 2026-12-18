@@ -13,12 +13,12 @@ import { folderCollisionParent, folderName, isPhone, placeKey, type FolderPlace,
 
 /**
  * The place chosen: the one picked while it can still be used, else (once read) the default folder, else a phone that can
- * work.
+ * work. Unread, or a read that failed: nothing but the one picked (❌ a guess said as the remembered place).
  */
-function chosenPlace(offered: readonly Place[], chosenKey: string | null, usable: (place: Place) => boolean, defaultPlace: FolderPlace | undefined, waiting: boolean): Place | null {
+function chosenPlace(offered: readonly Place[], chosenKey: string | null, usable: (place: Place) => boolean, defaultPlace: FolderPlace | undefined, unsettled: boolean): Place | null {
   const picked = offered.find((place) => placeKey(place) === chosenKey && usable(place))
   if (picked) return picked
-  if (waiting) return null
+  if (unsettled) return null
   if (defaultPlace) return { folder: defaultPlace }
   const phone = offered.find((place) => isPhone(place) && usable(place))
   return phone ?? null
@@ -41,7 +41,7 @@ function startLocation(chosen: Place | null, rowOf: (deviceId: string) => Create
 export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMachine[], devicesRead: boolean) {
   const { label: machineLabel } = useMachineLabel()
   const rowOf = (deviceId: string) => rows.find((row) => row.device.device_id === deviceId)
-  const { remembered, places, available, waiting, defaultPlace } = useAgentPlaces({
+  const { remembered, places, available, waiting, readFailed, retry, defaultPlace } = useAgentPlaces({
     chatId, memoryKey: chatId ?? NEW_SESSION_DRAFT_KEY, required: !!chatId,
     devices: {
       read: devicesRead, local: null,
@@ -58,7 +58,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const folders = browsed && !places.some(folder => sameFolder(folder, browsed)) ? [...places, browsed] : places
 
   const offered = usableFirst<Place>(folders.map((folder) => ({ folder })), usable, phones.map((phone) => ({ phone })))
-  const chosen = chosenPlace(offered, chosenKey, usable, defaultPlace, waiting)
+  const chosen = chosenPlace(offered, chosenKey, usable, defaultPlace, waiting || readFailed)
   const { machine, cwd, placeReady } = startLocation(chosen, rowOf)
   const collisionParent = chosen && !isPhone(chosen) ? folderCollisionParent(chosen.folder, offered) : undefined
   // `available` is `deviceAcceptsWork` (create-target.ts): a cloud computer asleep wakes on use, so it counts.
@@ -74,6 +74,9 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
     where: chosen && placeWords(chosen, machine, machineLabel, collisionParent),
     /** Nothing chosen yet because the place is still being read. */
     waiting: !chosen && waiting,
+    /** The remembered folder or the mounts could not be read (the desktop's `readFailed`): said, with `retry`. */
+    readFailed: !chosen && readFailed,
+    retry,
     collisionParent,
     placeReady,
     pickerOpen: !!picker,

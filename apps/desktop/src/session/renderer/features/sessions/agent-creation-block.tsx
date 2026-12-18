@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { observer } from 'mobx-react-lite';
 import { queryClient } from '@/lib/replica';
-import { mountFolder, myMounts } from '@/lib/groups/groupMounts';
+import { mountFolder } from '@/lib/groups/groupMounts';
 import { useThisDeviceId } from '@/store/thisDevice';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
 import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host';
@@ -22,7 +22,7 @@ import { machineComposerProps, useMachineCreateContext } from './use-machine-cre
 import { sameFolder, usableFirst } from './agent-folder-default';
 import { useAgentPlaces } from './agent-place';
 import { openFolderProject } from './open-folder-project';
-import { rememberGroupFolder, retryGroupFolderMemory } from './group-agent-folder';
+import { rememberGroupFolder } from './group-agent-folder';
 import { getRendererSession } from '@/lib/sessionPublication';
 import type { Expert } from '@/lib/experts';
 import { openAppsLocation } from '@renderer/features/apps/apps-location';
@@ -72,7 +72,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   useEffect(() => remoteHostsStore.start(), []);
   const ownedIds = composerDeviceIds(localDeviceId, locale);
   const [unavailable, setUnavailable] = useState<ComposerFolderPlace[]>([]);
-  const { userId, remembered, mounts, places, available, waiting: placesWaiting, readFailed: placesReadFailed, defaultPlace } = useAgentPlaces({
+  const { userId, remembered, mounts, places, available, waiting: placesWaiting, readFailed: placesReadFailed, retry: retryReads, defaultPlace } = useAgentPlaces({
     chatId, memoryKey, required, initialDeviceId, excluded: unavailable,
     devices: {
       read: remoteHostsStore.hasReadDevices, local: localDeviceId,
@@ -98,7 +98,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
     }
     draft.setFolderSelection({ deviceId: picked.deviceId, folder: picked });
   });
-  const path = !selection && !waiting && !readFailed && !missing ? defaultPlace?.path : undefined;
+  const path = !selection && !waiting && !missing ? defaultPlace?.path : undefined;
   const connecting = Boolean(path && remote && remoteHostsStore.connectionState(remote) === 'connecting');
   // Opening can create the workspace. Execute that command once for the chosen host/path.
   const opening = useMutation({
@@ -148,7 +148,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
     remote,
     host: context?.host ?? machineLibraryHost(null),
     readFailed,
-    retryReads: () => { void retryGroupFolderMemory(required ? memoryKey : undefined); void myMounts.refresh(); },
+    retryReads,
     folderPicker: (lastUsedLabel?: string) => (
       <ComposerFolderPicker
         folders={usableFirst(places, available)}

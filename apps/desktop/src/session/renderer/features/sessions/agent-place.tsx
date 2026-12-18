@@ -1,10 +1,10 @@
 import { refreshFailure, valueOf } from '@/lib/replica';
-import { useAgentCreationMounts } from '@/lib/groups/groupMounts';
+import { myMounts, useAgentCreationMounts } from '@/lib/groups/groupMounts';
 import { ChevronDown, Folder } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { Unknown } from '@/components/ui/Unknown';
 import { agentFolderPlaces, defaultFolder, sameFolder } from './agent-folder-default';
-import { useGroupFolderMemory } from './group-agent-folder';
+import { retryGroupFolderMemory, useGroupFolderMemory } from './group-agent-folder';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 import type { ComposerFolderPlace } from './composer-device-folder-pickers';
 
@@ -51,7 +51,9 @@ export function useAgentPlaces({ chatId, memoryKey, required, devices, initialDe
   const waiting = memory.state === 'unknown' || mountsReading.state === 'unknown' ||
     (!devices.read && places.some((place) => place.deviceId !== devices.local));
   const candidates = initialDeviceId ? places.filter((place) => place.deviceId === initialDeviceId) : places;
-  const defaultPlace = waiting ? undefined
+  // A read that failed is said, with a retry (`retry`); ❌ read as "nothing remembered" and the first folder chosen.
+  const readFailed = Boolean(refreshFailure(memory) || refreshFailure(mountsReading));
+  const defaultPlace = waiting || readFailed ? undefined
     : defaultFolder(candidates, remembered, (place) => available(place) && !excluded.some((failed) => sameFolder(failed, place)));
   return {
     userId,
@@ -60,7 +62,12 @@ export function useAgentPlaces({ chatId, memoryKey, required, devices, initialDe
     places,
     available,
     waiting,
-    readFailed: Boolean(refreshFailure(memory) || refreshFailure(mountsReading)),
+    readFailed,
+    // The read that failed is read again; one that is fine is left as it is.
+    retry: () => {
+      if (refreshFailure(memory)) void retryGroupFolderMemory(required ? memoryKey : undefined);
+      if (refreshFailure(mountsReading)) void myMounts.refresh();
+    },
     defaultPlace,
   };
 }
