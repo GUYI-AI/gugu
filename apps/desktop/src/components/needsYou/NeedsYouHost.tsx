@@ -42,8 +42,8 @@ const mobileEntryRowEstimate = () => 72
 installShellSlots()
 const EMPTY_SLOTS: ReadonlyMap<string, HTMLElement> = new Map()
 const unread = (session: NeedsYouSession) => isNeedsYou(sessionPresentation(session.session, true), session.session.unseen === true)
-/** Unread first, then the newest. */
-const bellOrder = (a: NotificationEntry, b: NotificationEntry) => Number(a.read) - Number(b.read) || b.at - a.at
+/** The newest first, read and unread mixed: reading an entry (or all of them) never moves it. */
+const bellOrder = (a: NotificationEntry, b: NotificationEntry) => b.at - a.at
 
 /**
  * Whether the host says this very occurrence is over (the only way it changes an entry: unread to read). An error: its
