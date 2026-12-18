@@ -197,6 +197,24 @@ it('a journal turn of a record no source line names fails the fold, never read o
   } finally { opened.fold.dispose(); }
 });
 
+it('many journal turns of one record in a read make one switch, not one each', async () => {
+  const { rollouts, commit, request } = await session();
+  for (const n of [1, 2]) { await appendFile(rollouts[0]!, lines(n)); await commit(0, turn(n)); }
+  const errors: unknown[] = [];
+  const opened = await openFold(request as never, { live: true, onError: (error) => { errors.push(error); } });
+  try {
+    await opened.fold.catchUp();
+    const file = join(journalLocator('S').roots[0]!, 'S.v2.jsonl');
+    const last = (await readFile(file, 'utf8')).trimEnd().split('\n').at(-1)!;
+    const src = (JSON.parse(last) as { src: number }).src;
+    // A record no source line names, so each switch to it fails and says so: the failures count the switches.
+    await appendFile(file, [1, 2, 3, 4, 5].map((n) => last.replace(`"src":${src}`, '"src":7').replace(/"key":"[^"]*"/, `"key":"stray${n}"`) + '\n').join(''));
+    await opened.fold.catchUp();
+    await opened.fold.catchUp();
+    expect(errors.map(String)).toEqual([expect.stringContaining('journal turn of record 7: no source line names it')]);
+  } finally { opened.fold.dispose(); }
+});
+
 it('one read that names two new records goes on to the last before a catch-up returns', async () => {
   const { rollouts, commit, live, said } = await session();
   for (const n of [1, 2]) { await appendFile(rollouts[0]!, lines(n)); await commit(0, turn(n)); }

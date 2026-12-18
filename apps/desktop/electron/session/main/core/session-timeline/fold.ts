@@ -179,8 +179,10 @@ async function recordSegments(request: FoldRequest, checkpoint: FoldCheckpoint |
   let wanted = -1;
   // One loop for every record a read goes on to, however many it names: a catch-up waits for all of it.
   const onNextRecord = (src: number): Promise<void> => {
+    // A record the running switch already goes on to is that switch: k turns of it in one read make one loop, not k.
+    if (switching && src <= wanted) return switching;
     wanted = Math.max(wanted, src);
-    // A record asked for while a switch is ending is gone on to after it: the loop looks at `wanted` again.
+    // A record past it, asked for while a switch is ending, is gone on to after it: the loop looks at `wanted` again.
     if (switching) return switching.then(() => onNextRecord(src));
     return switching = (async () => {
       for (let list = records(), index = list.findIndex((one) => one.seq > (fold!.segmentSrc ?? -1)); (fold!.segmentSrc ?? -1) < wanted;
