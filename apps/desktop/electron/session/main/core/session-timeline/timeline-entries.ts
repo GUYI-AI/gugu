@@ -16,6 +16,7 @@ import { creationMessageId } from '@shared/core/sessions/session-life';
 import { createStandInTimeline } from './stand-in-timeline';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { attachInteractive } from './live-feed';
+import { convertJournalOnce } from './convert-journals';
 import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
 import { opensOnJournal, locateRow, readSessionRow, remoteAnswerFor, timelineRecords } from './session-rows';
@@ -168,8 +169,9 @@ export async function acquire(conversationId: string, { cachedOnly = false, once
   const generation = resetGeneration;
   // 审批只有 ACP 腿有可结算的请求 id；TUI 腿的审批画在终端里，没有通道
   // （`write-bridge` 对它 fail loud）。所以这条订阅只对 ACP 腿开。
-  // The journal made first, in the format the fold reads; one out of reach fails the open as a read would.
-  const promise = (journal ? ensureJournal(conversationId) : Promise.resolve()).then(() => factory({ ...timelineRecords(row, location), journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
+  // The journal made first, in the format the fold reads, and its v1 file converted (@@@convert-before-fold); one out of
+  // reach fails the open as a read would.
+  const promise = (journal ? ensureJournal(conversationId).then(() => convertJournalOnce(conversationId)) : Promise.resolve()).then(() => factory({ ...timelineRecords(row, location), journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
     onError: error => recordFailed(conversationId, error) })).then((timeline) => registerOpenedTimeline(timeline, conversationId, generation, location, row, once));
   opening.set(conversationId, promise);
   try {
