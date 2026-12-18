@@ -8,7 +8,6 @@ import { CONNECTION_CONTROL_READY_TIMEOUT_MS } from '@/lib/connectionControlRead
  * 远程机器(云电脑拉 GitHub 只有几十 KB/s)装一次要十来分钟。从前装和起登录是同一次 `cliLoginStart`:
  * 这期间到那台机器的链路只要断一次,在途调用全判失败,界面只能说「此刻连不上」,重点一次又从头等(2026-10-28 owner 在 Beta 上撞到)。
  * 现在先问 `cliToolPrepare`(每问最多 20 秒,装在那台机器后台跑),断了等链路回来接着问;装好了再起登录,那一步当场就回。
- * 那台机器还不认这一问(旧版本)就照旧直接起登录。
  */
 
 type CliToolPrepareResult = { status: 'ready' } | { status: 'installing' } | { status: 'failed'; error: string };
@@ -73,8 +72,6 @@ export async function prepareThenStartCliLogin<Start>(
         result = answer;
       } catch (error) {
         if (cancelled()) return null;
-        // 旧版本的那台不认这一问:照旧直接起登录(装和起登录还在同一次调用里)。
-        if (doesNotKnowPrepare(error)) break;
         if (isConnectionActionRefusal(error)) throw error;
         if (now() - lastAnswer >= CLI_PREPARE_LINK_BUDGET_MS) throw error;
         await sleep(RETRY_DELAY_MS);
@@ -87,10 +84,4 @@ export async function prepareThenStartCliLogin<Start>(
   }
   if (cancelled()) return null;
   return api.cliLoginStart(integrationId);
-}
-
-function doesNotKnowPrepare(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
-  const message = error instanceof Error ? error.message : '';
-  return code === 'unknown_method' || message.startsWith('No handler registered for ');
 }

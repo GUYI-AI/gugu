@@ -234,8 +234,7 @@ export async function callerSessionContext(sessionId: string) {
   const context = await agentSessionContext(sessionId);
   if (!context) return null;
   const conversation = await import('../session-extension-services')
-    .then(({ appSessionConversation }) => appSessionConversation(sessionId, process.env))
-    .catch(() => null);
+    .then(({ appSessionConversation }) => appSessionConversation(sessionId, process.env));
   return { ...context, conversation };
 }
 

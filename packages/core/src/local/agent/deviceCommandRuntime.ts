@@ -848,8 +848,7 @@ export async function handleAgentSetModelDeviceCommand(
 }
 
 // An account switch is a local ownership boundary. Runtime state (processes, token files, activity)
-// belongs to the previous owner and goes; roster rows are another matter (#4277 owner 拍板:会话不带
-// 账号,agent 归各自的账号):
+// belongs to the previous owner and goes; roster rows are another matter (agent 归各自的账号):
 //   · 记了 owner 的行留下 —— 它的主人回来还要用它,删了就只能再铸一个、云端攒孤儿;本账号的巡扫
 //     (标在线 / 发活动 / 刷 token / 下线)按 owner 跳过它,所以它留着也不会被写进新 owner 的 token。
 //   · 没记 owner 的老行照旧清掉 —— 归属未知,留下来就是过去那个「把新 owner 的 token 写进旧行」的口子。
@@ -863,9 +862,8 @@ export async function clearLocalAgentRuntimesForOwnerChange(
     const recordedOwner = agentOwnerUserId(agent)
     if (newOwner && recordedOwner === newOwner) continue
     if (agent.gugu_user_id) {
-      // 记了 owner 的别家行:只清它的 token / 活动文件,❌ 不 stop —— stop 会按 agent 找到会话把整个
-      // 会话 session 拆掉,而会话归设备、此刻可能正被新 owner 用着(真机:boot 时第一个标签页刚拉起
-      // 就被这一刀打黑,第二个因为晚一步逃过)。新 owner 的 hydrate 会自己把会话重新供给到自己名下。
+      // 记了 owner 的别家行:只清它的 token / 活动文件,❌ 在这里 stop —— stop 会按 agent 找到会话、
+      // 在 boot 时打黑新 owner 刚拉起的标签页(真机复现过)。别家的会话在别家的数据目录里,新 owner 看不到它。
       // 没记 owner 的老行归属未知,照旧停、清、删。
       const engineId = engineIdForAgentType(agent.agent_type)
       if (!recordedOwner && options.runtimeBridge && engineId) {
@@ -955,8 +953,8 @@ export async function syncAgentRuntimeSessions(
 }
 
 /**
- * #5041 — 无人持有的 agent 的 deliver 终态。`disclosed` = 来源 chat 已落 system 披露(用户已看见),宿主不再叠通用失败条 /
- * Retry(Retry 只会把同一条再送回同一个「无人持有」)。消息文本保持 `Local agent not found for <id>`(日志与命令 error 列的既有形状)。
+ * #5041 — 无人持有的 agent 的 deliver 终态。`disclosed` = 来源 chat 已落 system 披露(用户已看见)。
+ * 消息文本保持 `Local agent not found for <id>`(日志与命令 error 列的既有形状)。
  */
 class UndeliverableAgentCommandError extends Error {
   readonly reason = 'undelivered' as const

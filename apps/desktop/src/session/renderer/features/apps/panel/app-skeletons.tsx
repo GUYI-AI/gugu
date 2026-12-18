@@ -1,41 +1,12 @@
-/**
- * The shape of the content, at rest, until it arrives. A spinner in the middle of
- * an empty panel says "wait" and then jumps the page when the rows land; these
- * keep the rows' and cards' own heights so loading → loaded is a fill-in, not a
- * reflow. Refs #5265 (state-change review).
- */
+const WIDTHS = ['is-w2', 'is-w1', 'is-w3', 'is-w2', 'is-w3', 'is-w1'];
 
-const CARD_WIDTHS = ['is-w2', 'is-w1', 'is-w3', 'is-w2', 'is-w3', 'is-w1'] as const;
-
-export function ShelfSkeleton({ label }: { label: string }) {
+export function ShelfSkeleton({ label, more = false }: { label: string; more?: boolean }) {
   return (
-    <div role="status" aria-label={label} aria-busy="true" className="xp-group">
-      <p className="xp-group-title" aria-hidden>
-        <span className="xp-skel xp-skel-line is-w1" />
-      </p>
-      <div className="xp-card-grid" aria-hidden>
-        {CARD_WIDTHS.map((width, index) => (
-          <div key={index} className="xp-card is-skeleton">
-            <span className="xp-skel xp-skel-glyph" />
-            <span className="xp-copy">
-              <span className={`xp-skel xp-skel-line ${width}`} />
-              <span className="xp-skel xp-skel-line is-w4 is-dim" />
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** 取下一页时接在网格底下的一行:两张卡的形状,取完就被真卡片替掉。 */
-export function ShelfMoreSkeleton({ label }: { label: string }) {
-  return (
-    <div role="status" aria-label={label} aria-busy="true" className="xp-card-grid" aria-hidden>
-      {(['is-w2', 'is-w3'] as const).map((width, index) => (
-        <div key={index} className="xp-card is-skeleton">
+    <div role="status" aria-label={label} aria-busy="true" className="mk-market-list">
+      {(more ? WIDTHS.slice(0, 2) : WIDTHS).map((width, i) => (
+        <div key={i} className="mk-market-open" aria-hidden>
           <span className="xp-skel xp-skel-glyph" />
-          <span className="xp-copy">
+          <span className="mk-market-copy">
             <span className={`xp-skel xp-skel-line ${width}`} />
             <span className="xp-skel xp-skel-line is-w4 is-dim" />
           </span>

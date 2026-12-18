@@ -96,6 +96,7 @@ private final class RecoveryServiceFixture {
                 let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
                 var value: Any = NSNull()
                 switch name {
+                case "set_agent_runtime_state": break
                 case "runtime_instance_heartbeat": break
                 case "recover_orphaned_device_commands": value = 0
                 case "fetch_fair_pending_device_commands", "pull_agent_inbox_v2": value = [Any]()
@@ -182,6 +183,22 @@ final class IOSHostRecoveryTests: XCTestCase {
         let data = try JSONSerialization.data(withJSONObject: ["trigger": trigger, "expected": expected, "actual": actual, "realModelCalls": 0, "realCloudHTTPCalls": 0, "realEventKitCalls": 0], options: [.sortedKeys, .prettyPrinted])
         let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
         attachment.name = "G4-native-recovery-outcome"; attachment.lifetime = .keepAlways; add(attachment)
+    }
+    func testLocalSessionWindowPreservesDeviceReplyAfterPluginUnwrap() throws {
+        let f = try fixture(); try f.configure(f.a)
+        let client = "localWindow01"
+        func window(_ channel: String, _ payload: [String: Any]) throws -> [String: Any] {
+            let plugin = try f.call(f.a, channel, [payload])
+            return try XCTUnwrap(plugin["result"] as? [String: Any])
+        }
+        let opened = try window("taskhost.open", ["client": client])
+        let result = try XCTUnwrap(opened["result"] as? [String: Any])
+        XCTAssertEqual(result["opened"] as? Bool, true)
+        XCTAssertEqual(result["protocol"] as? Int, f.service.backend.sessionHostProtocol)
+        let closed = try window("taskhost.close", ["client": client])
+        XCTAssertEqual((closed["result"] as? [String: Any])?["closed"] as? Bool, true)
+        let refused = try window("taskhost.frame", ["client": client, "seq": 0, "frames": []])
+        XCTAssertEqual((refused["error"] as? [String: Any])?["code"] as? String, "not_open")
     }
     func testOfflineHeartbeatRecoversReadinessWithoutInventingTasks() throws {
         let f = try fixture(); try f.configure(f.a)

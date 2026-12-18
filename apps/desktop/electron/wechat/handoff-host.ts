@@ -4,7 +4,7 @@ import type { RuntimeAuthProvider } from '@gugu/core'
 import { createChatChannelsClient } from '@gugu/core/cloud/chatChannels'
 import { cloudComputerBaseUrl } from '@gugu/core/cloud/cloudComputer'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
-import { cloudComputerEnabled } from '@gugu/core/cloud/optionalServices'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { createLogger } from '../lib/logger'
 import { handOffLegacyWechat } from './handoff'
 import { LegacyWechatStore } from './store'
@@ -21,7 +21,7 @@ export function createWechatHandoffHost({ serverMode, readAuth }: {
     wechatHandOff = (async () => {
       const auth = await readAuth()
       if (!auth?.accessToken || !auth.userId) return
-      const baseUrl = cloudComputerBaseUrl({ enabled: cloudComputerEnabled(), override: process.env.GUGU_CLOUD_COMPUTER_URL ?? null, supabaseUrl: getSupabaseUrl() })
+      const baseUrl = cloudComputerBaseUrl({ enabled: await capabilityOffered('cloud_computer'), override: process.env.GUGU_CLOUD_COMPUTER_URL ?? null, supabaseUrl: getSupabaseUrl() })
       await handOffLegacyWechat({
         userId: auth.userId,
         store: new LegacyWechatStore(join(app.getPath('userData'), 'wechat-channel'), { decrypt: (data) => safeStorage.decryptString(data) }),

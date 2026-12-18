@@ -24,9 +24,8 @@ import {
 import type { DeviceRpcAskerContext, DeviceRpcHandlers, PublishDeviceRpcEvent } from '@gugu/core/cloud/deviceRpcResponder';
 import { parseDesktopHello } from '@gugu/core/cloud/serverDesktopVersions';
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth';
-import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '@shared/core/agents/platform-model';
-import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '@shared/core/agents/session-reload';
-import { SESSION_SHELL_CHANNELS } from '@shared/lib/ipc/shell-port';
+import { MACHINE_SHELL_CHANNELS } from '@shared/lib/ipc/machine-shell-channels';
+import { NAMESPACE_ROUTES, windowChannels } from '@shared/lib/ipc/account-process-routes';
 import { serializeHostWsError } from '@shared/lib/ipc/host-ws-protocol';
 import { log } from '../lib/logger';
 import { FrameSessionHost, type FrameInvokePolicy, type FrameSocket } from './frame-host';
@@ -34,31 +33,27 @@ import { createRemotePtyPacer } from './remote-pty-pacer';
 import { ptySessionRegistry } from '../core/pty/pty-session-registry';
 
 /**
- * 别的电脑连进来时不给的:属于「看界面的那台电脑」的动作(窗口、剪贴板、对话框、内置浏览器、界面布局记忆),
- * 以及只在桌面那一侧才有意义的 SSH 直连 / 端口转发。挡在这里还有一层用处:渲染层把本该留在本机的调用
- * 错发过来时,当场报错而不是悄悄在这台机器上执行。
+ * What another computer is refused here. Every request the window answers (account-process-routes.ts) belongs to the
+ * computer showing the page: its windows, dialogs, clipboard, web views, port forwards, the App views it draws and the
+ * previews it serves. The page never sends those to another machine (machine-routing.ts reads the same table), so a
+ * remote call to one is refused on the spot, never run on this machine's screen. Two of them are this machine's, read by
+ * the pages of another computer that show its sessions: its home directory (remote-hosts-store.ts) and a picture in a
+ * message (SessionConversation.tsx, acp-attachment-image.ts). The rest of `app` is the page's own computer
+ * (`rpc.app.*` never leaves it, machine-routing.ts).
  */
-const REMOTE_DENIED_NAMESPACES = new Set(['browser', 'remotePorts', 'viewState']);
-const REMOTE_ALLOWED_APP = new Set([
-  'app.getAppVersion',
-  'app.getPlatform',
-  'app.getHomeDirectory',
-  // 那台机器的任务工作区目录(#609 别的电脑在那台上开不选文件夹的任务;从前这里写的 getTaskHomeDir 早没有这条)。
-  'app.getSessionHomeDir',
-  'app.getElectronVersion',
-  'app.readUserFile',
-  'app.readUserImageDataUrl',
+export const REMOTE_MACHINE_FACTS: ReadonlySet<string> = new Set(['app.getHomeDirectory', 'app.readUserImageDataUrl']);
+const REMOTE_DENIED_CHANNELS: ReadonlySet<string> = new Set([
+  ...windowChannels(NAMESPACE_ROUTES).filter((channel) => !REMOTE_MACHINE_FACTS.has(channel)),
+  // Opens an App or a link's target on this machine's screen when nobody asked from an App page (gugu-links.ts).
+  'extensions.openLink',
+  /** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */
+  'sessions.reportSessionsOnScreen',
 ]);
-const REMOTE_DENIED_APPS = /^extensions\.(bindSurface|retargetSurface|invokeCommand|reportLayout|setAppState|setPickedDevices|programNotifiedElsewhere|downloadWorkingCopyFile|saveFile)$/;
-/** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */
-const REMOTE_DENIED_CHANNELS = new Set(['sessions.reportSessionsOnScreen']);
+/** The layout memory of the screen showing the page (the account's, but never another computer's to write). */
+const REMOTE_DENIED_NAMESPACES = new Set(['viewState']);
 
-const remoteInvokePolicy: FrameInvokePolicy = (channel) => {
-  const namespace = channel.split('.', 1)[0] ?? '';
-  if (REMOTE_DENIED_NAMESPACES.has(namespace) || REMOTE_DENIED_CHANNELS.has(channel)) return false;
-  if (namespace === 'app') return REMOTE_ALLOWED_APP.has(channel);
-  return !REMOTE_DENIED_APPS.test(channel);
-};
+const remoteInvokePolicy: FrameInvokePolicy = (channel) =>
+  !REMOTE_DENIED_NAMESPACES.has(channel.split('.', 1)[0] ?? '') && !REMOTE_DENIED_CHANNELS.has(channel);
 
 /**
  * What is packed for a reader that asked (`taskhost.open {pack}`): any frame (toPieces packs only the long ones), but a
@@ -79,42 +74,18 @@ let installed: FrameSessionHost | null = null;
 
 type HostHandler = (event: unknown, ...args: unknown[]) => unknown;
 
-/**
- * 咕咕壳主进程里那几条别的电脑也要问的 handler(平台模型目录、会话重载、会话身份口 —— 它们看的是这台机器
- * 上的会话与登录态)。只放这张单子里的:分享名片、报障、启动失败这类是看界面那台电脑的事。
- */
-const REMOTE_SHELL_CHANNELS: ReadonlySet<string> = new Set([
-  SESSIONPAGE_PLATFORM_CATALOG_CHANNEL,
-  SESSIONPAGE_PLATFORM_RETRY_CHANNEL,
-  SESSIONPAGE_SESSION_RELOAD_CHANNEL,
-  SESSION_SHELL_CHANNELS.agentCard,
-  SESSION_SHELL_CHANNELS.agentNames,
-  SESSION_SHELL_CHANNELS.ensureAgentAddress,
-  SESSION_SHELL_CHANNELS.sessionPeers,
-  SESSION_SHELL_CHANNELS.birthGroupJoin,
-  SESSION_SHELL_CHANNELS.retryBirthGroupJoin,
-]);
 
 let shellLookup: ((channel: string) => HostHandler | undefined) | null = null;
 
 /** 别的设备能问的那几条壳口(远端桌面经窗口问、手机经设备 RPC 问,同一个 handler)。 */
 function remoteShellHandler(channel: string): HostHandler | undefined {
-  return REMOTE_SHELL_CHANNELS.has(channel) ? shellLookup?.(channel) : undefined;
+  return MACHINE_SHELL_CHANNELS.has(channel) ? shellLookup?.(channel) : undefined;
 }
 
 /** 主进程把自己记下的 handler 交过来(main.ts 启动时调)。 */
 export function setDeviceSessionHostShellHandlers(lookup: ((channel: string) => HostHandler | undefined) | null): void {
   shellLookup = lookup;
   installed?.setFallback(lookup ? (channel) => remoteShellHandler(channel) as ((...args: unknown[]) => unknown) | undefined : null);
-}
-
-/**
- * 壳主进程播给界面的那几条(会话开户 / agent 改名)也推给经设备连接看着这台机器的别的电脑 ——
- * 本机窗口是 webContents.send,别的电脑只能从这里收到;❌ 只播本机窗口,远端会话的身份卡就永远等不到它。
- * 没装 / 没人连着 = 无事。
- */
-export function broadcastDeviceSessionHostEvent(channel: string, data: unknown): void {
-  installed?.broadcast(channel, data);
 }
 
 /** boot 时装一份(compose 进 hostIpc)。没装 = 这台机器不接别的桌面(taskhost.open 报 unavailable)。 */

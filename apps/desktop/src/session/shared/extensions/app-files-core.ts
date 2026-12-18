@@ -5,6 +5,7 @@ import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import type { PostgrestSingleResponse } from '@supabase/supabase-js';
 import { coreLogger } from '@gugu/core/log';
 import { listMyMounts, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts';
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices';
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels';
 import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, type FileHandle, type ResolvedFile } from '@gugu/core/shared/fileResolver';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
@@ -97,9 +98,9 @@ export interface FilesPlatform {
    * The device's one file publisher (the composer's and agents'): the file kept on this device when its own file storage
    * setting says so, `next` as the new content of the file whose stamp the edit started from (`expectedAt`). Null when
    * this device uploads what it sends: the ordinary uploader then sends it. Absent on the phone and the web, which always
-   * upload.
+   * upload. `folder`: where a new file goes, a path from the top ("" the top); not given, the attachments folder.
    */
-  publishFile?(chatId: string, file: AppFileUpload, parentId: string | null, actor: string,
+  publishFile?(chatId: string, file: AppFileUpload, folder: string | null | undefined, actor: string,
     options?: { next?: { itemId: string; expectedAt: string } }): Promise<ItemRow | null>;
   /** Delegates to the one file resolver; localOnly performs no cloud lookup or byte read. */
   resolveFile?(ref: ChatFileRef, actorId: string | null, options: { localOnly?: boolean; signal?: AbortSignal }): Promise<ResolvedFile | null>;
@@ -630,8 +631,7 @@ async function itemById(token: string, itemId: string, actor: string): Promise<I
  */
 async function asListed(token: string, row: ItemRow, actor: string): Promise<ItemRow> {
   if (row.kind === 'folder') return row;
-  const found = await agentRows(token, 'workspace_list_as', { p_chat_id: row.chat_id, p_as_user_id: actor, p_folder: row.parent_id ?? '', p_name: row.filename, p_exact: true })
-    .catch(() => []);
+  const found = await agentRows(token, 'workspace_list_as', { p_chat_id: row.chat_id, p_as_user_id: actor, p_folder: row.parent_id ?? '', p_name: row.filename, p_exact: true });
   const listed = found.find((one) => one.id === row.id);
   // A list that does not say which machine holds it (undefined) leaves that to be resolved, as the row from get does.
   return listed ? { ...row, expires_at: listed.expires_at ?? null, is_mine: listed.is_mine ?? null, copy_expired_at: listed.copy_expired_at ?? null, availability: listed.availability, expired_at: listed.expired_at, host_device_id: listed.host_device_id } : row;
@@ -1053,6 +1053,12 @@ async function openLiveAppFile(
   token: string, actor: string, entry: AppFileEntry, self: AppFileOpened['self'], { access, needs }: Pick<Grant, 'access' | 'needs'>,
 ): Promise<AppFileOpened> {
   if (typeof epoch !== 'number') throw new AppFileError('failed', `${entry.name}: the server did not say which epoch of the file is open`);
+  // @@@collab-files-gate - A document opens live only on an installation that runs the document service (the official
+  // one names `collab_files`). Elsewhere it is refused here, before any grant: an editor with no service would show an
+  // empty replica as if the document were empty.
+  if (!await capabilityOffered('collab_files')) {
+    throw new AppFileError('unavailable', `${entry.name}: live documents need the document service, which this installation does not run`);
+  }
   const docName = `${entry.id}@${epoch}`;
   const page = platform.sync.pageFor(surface.pageId, surface.extensionId);
   const details = async () => (await entryDetails(token, [entry], platform.identities, actor))[0]!;
@@ -1538,7 +1544,7 @@ async function replaceAppFile(runtime: AppFileRuntime, surface: FileSurface, arg
   // text document's new text goes to the server, which checks it against the live text (as message_send's does).
   let published: ItemRow | null = null;
   try {
-    if (row.kind === 'file') published = await platform.publishFile?.(row.chat_id, { name: row.filename, contentType, bytes: file.bytes }, row.parent_id, actor,
+    if (row.kind === 'file') published = await platform.publishFile?.(row.chat_id, { name: row.filename, contentType, bytes: file.bytes }, undefined, actor,
       { next: { itemId: row.id, expectedAt } }) ?? null;
   } catch (error) {
     if (/File revision conflict/.test(error instanceof Error ? error.message : String(error))) throw replacedSinceError(row.filename);
@@ -1607,7 +1613,8 @@ async function uploadAppFiles(runtime: AppFileRuntime, chatId: string, files: re
       // the composer's uploads do; only stored bytes are kept on a device. A read-only new file goes up: a device
       // publication with no message cannot mark it so (chat.file_device_publish takes read_only only from its message).
       const published = workspaceUploadKind(name, new Uint8Array(file.bytes)).kind === 'document' || readOnly
-        ? null : await platform.publishFile?.(chatId, { ...file, contentType }, parentId, actor);
+        // The App's own folder, the top when it names none (folderIdFor), said so to the publisher: "" the top.
+        ? null : await platform.publishFile?.(chatId, { ...file, contentType }, parentId === null ? '' : folder, actor);
       if (published) { rows.push(published); continue; }
       // #7290 gugu-3: a stored file's bytes go to OSS (attachments/upload); the server puts it in the folder (attachments/place),
       // as the agent or the person — the folder made all the way down when it is not there, as folderIdFor does.

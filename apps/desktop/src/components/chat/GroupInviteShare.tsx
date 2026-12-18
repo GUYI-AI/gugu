@@ -31,11 +31,11 @@ interface GroupInviteShareProps {
  * - GroupInviteCode:码直接画出来,是「没人可选」时邀请单的主体。
  */
 /** `appearance="card"`: the profile card's light icon-and-text actions (the contacts group card), else the settings bar's buttons. */
-export function GroupInviteActions({ appearance, ...props }: GroupInviteShareProps & { appearance?: 'card' }) {
+export function GroupInviteActions({ appearance, ...props }: GroupInviteShareProps & { appearance?: 'card' | 'tray' }) {
   const { t } = useTranslation('messaging')
   const share = useGroupInviteShare(props)
-  if (appearance === 'card') return (
-    <div data-testid="group-invite-link" data-layout="bar" className="contents">
+  if (appearance) return (
+    <div data-testid="group-invite-link" data-layout="bar" className={appearance === 'tray' ? 'gg-room-invite-actions' : 'contents'}>
       <ProfileCardAction icon={Link} label={t('group.settings.copyLink')} testId="group-invite-copy-link" title={props.inviteLink} onClick={share.copy} />
       <ProfileCardAction icon={QrCode} label={t('group.settings.qrCode')} testId="group-invite-qr" onClick={share.openPoster} />
       {share.poster}

@@ -1,3 +1,4 @@
+import { messageBlocks } from '@session-chat/state/message-presentation';
 import { CITATION_GAP } from '@session-chat/lib/message-citation';
 import { annotationBodyLayout } from './MessageAnnotations';
 import { conversationDestinationLayout } from './conversation-destination';
@@ -38,16 +39,21 @@ function userBubbleBottom(item: ChatMessage, ctx: MeasureCtx, baseVars: MessageV
   return strip + Math.min(body.height + 2 * vars.userCardPadY + 2 * vars.cardBorder, cap) + (destination?.height ?? 0);
 }
 
-/** The bubble's unfolded text or sent bodies, or null when there is no bubble. */
-function userBubbleBody(item: ChatMessage, ctx: MeasureCtx, inner: number): { height: number } | null {
+// The row and the painted card can have different expansion states during a tween.
+// Both use the same source blocks and the same rules for the unfolded body.
+export function userBubbleBody(item: ChatMessage, ctx: MeasureCtx, inner: number) {
   const bodies = item.receivedMessages ?? item.sentMessages;
-  if (bodies?.length) return { height: sentBodiesLayout(bodies, ctx, inner).height + replyMarkRoom([], ctx.replyMarkInBubble).extra };
-  const parsed = item.streaming ? ctx.caches.parseBlocksStreaming(item.id, item.text) : ctx.caches.parseBlocks(item.id, item.text);
-  const { blocks, extra } = replyMarkRoom(parsed, ctx.replyMarkInBubble);
-  const notes = item.annotations?.length ? annotationBodyLayout(item.annotations, ctx, inner).height : 0;
-  if (parsed.length === 0 && !notes) return item.streaming ? { height: ctx.theme.fonts.body.lineHeight + extra } : null;
-  const stack = layoutBlockStack(blocks, { ...ctx, width: inner }, { isCollapsed: ctx.isCollapsed });
-  return { height: notes + (notes && stack.height ? CITATION_GAP : 0) + stack.height + extra };
+  const sent = bodies?.length ? sentBodiesLayout(bodies, ctx, inner) : null;
+  const annotations = !sent && item.annotations?.length ? annotationBodyLayout(item.annotations, ctx, inner) : null;
+  const parsed = messageBlocks(item, ctx.caches);
+  const { blocks, extra } = replyMarkRoom(sent ? [] : parsed, ctx.replyMarkInBubble);
+  const stack = blocks.length ? layoutBlockStack(blocks, { ...ctx, width: inner }, { isCollapsed: ctx.isCollapsed }) : null;
+  if (!sent && !stack && !annotations && !item.streaming) return null;
+  const notes = annotations?.height ?? 0;
+  const height = sent?.height ?? (stack || notes
+    ? notes + (notes && stack?.height ? CITATION_GAP : 0) + (stack?.height ?? 0)
+    : ctx.theme.fonts.body.lineHeight);
+  return { height: height + extra, sent, annotations, parsed, stack };
 }
 
 export function estimateUserMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: MessageVars): number {

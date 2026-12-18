@@ -5,7 +5,7 @@ import { sessionAgentStatusChangedChannel } from '@shared/core/sessions/sessionE
 
 /**
  * 「这个工作区下面可能变过」:见 Workspace.nudge。`reindex`:顺带让文件索引重扫(搜索被打开时)。
- * 返回索引是不是真的重扫了 —— 只在一个目录一个 watch 的平台上才会;别的平台索引本来就实时,什么都不多做。
+ * 搜索打开时刷新索引，覆盖没有人在看的目录。
  */
 export function nudgeWorkspace(projectId: string, workspaceId: string, options?: { reindex?: boolean }): Promise<boolean> {
   return workspaceRpc(projectId)

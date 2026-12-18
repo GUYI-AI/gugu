@@ -42,6 +42,7 @@ const BINARY_EXTS = new Set([
   'woff2',
   'eot',
   'mp3',
+  'm4a',
   'mp4',
   'wav',
   'ogg',

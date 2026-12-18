@@ -4,9 +4,8 @@ import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protoco
 
 /**
  * A page's `files.onChanged` on one file or one folder of a session on another machine. That machine's file changes reach
- * this window as they reach the file panel (`workspaceEvents`, `fileChangesChannel`), and only this window: main asks here,
- * and hears back. Nothing else is watched: the folder is added to what that machine watches (`watchDirectory`), as an open
- * file tab's is. A file outside the working copy is in no feed there, and saving it is still checked against its version.
+ * this window on their own subscription: main asks here,
+ * and hears back. The shared workspace watch owns reconnect and release.
  */
 export type AppFileWatchRequest = { key: string; sessionId: string; on: boolean } & ({ file: string } | { folder: string });
 export type AppFileHeard = { key: string; change: ExtensionFileChangeBatch };
@@ -17,17 +16,11 @@ type AppFileWatchDeps = {
   reply: (heard: AppFileHeard) => void;
   /** The session's working copy as this window has it; null: this window does not hold it. */
   locate: (sessionId: string) => WatchedWorkspace | null;
-  onFileChanges: (handler: (event: FileChangesEvent) => void) => () => void;
-  /** Resolves to letting go of the watch. */
-  watchDirectory: (workspace: WatchedWorkspace, directory: string) => Promise<() => void>;
-  /** That machine reachable again: what changed meanwhile was told to no one, and what it was watching went with it. */
-  onMachineBack: (workspace: WatchedWorkspace, handler: () => void) => () => void;
+  watch: (workspace: WatchedWorkspace, path: string, kind: 'file' | 'folder', changed: (event: FileChangesEvent) => void) => () => void;
   warn: (message: string, data: Record<string, unknown>) => void;
 };
 
 const isAbsolute = (file: string) => file.startsWith('/') || /^[A-Za-z]:[\\/]/.test(file);
-const directoryOf = (file: string) => file.slice(0, Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')));
-
 /**
  * What a watch of one file hears, by the name it asked with, and the folder to watch for it (none: outside the working copy).
  * Paths are that machine's canonical ones (`@@@canonical-path`): its records, its change feed and the file a page names all
@@ -38,7 +31,7 @@ function ofFile(root: CanonicalPath, file: string) {
   const inside = placeUnder(root, absolute) !== null;
   return {
     nameOf: (path: string) => (path === absolute ? file : null),
-    directory: inside ? directoryOf(absolute) : null,
+    target: inside ? absolute : null,
   };
 }
 
@@ -52,7 +45,7 @@ function ofFolder(root: CanonicalPath, folder: string) {
       const name = placeUnder(root, receivedCanonicalPath(path))!;
       return /(^|\/)(\.git|node_modules)\//.test(name) ? null : name;
     },
-    directory: base,
+    target: base,
   };
 }
 
@@ -65,8 +58,11 @@ export function answerAppFileWatches(deps: AppFileWatchDeps): () => void {
       deps.warn('A file watch names a session this window does not hold', { sessionId });
       return;
     }
-    const { nameOf, directory } = 'file' in request ? ofFile(workspace.root, request.file) : ofFolder(workspace.root, request.folder);
-    const unsubscribe = deps.onFileChanges(({ workspaceId, update }) => {
+    const { nameOf, target } = 'file' in request ? ofFile(workspace.root, request.file) : ofFolder(workspace.root, request.folder);
+    watches.get(key)?.();
+    watches.delete(key);
+    if (!target) return;
+    const release = deps.watch(workspace, target, 'file' in request ? 'file' : 'folder', ({ workspaceId, update }) => {
       if (workspaceId !== workspace.workspaceId) return;
       if (update.kind === 'resync') return deps.reply({ key, change: { kind: 'resync' } });
       const changes = update.changes.flatMap(({ kind, path }) => {
@@ -75,20 +71,7 @@ export function answerAppFileWatches(deps: AppFileWatchDeps): () => void {
       });
       if (changes.length > 0) deps.reply({ key, change: { kind: 'changes', changes } });
     });
-    let stopped = false;
-    let release: (() => void) | null = null;
-    const attach = () => {
-      if (!directory) return;
-      deps.watchDirectory(workspace, directory).then((letGo) => {
-        if (stopped) letGo(); else { release?.(); release = letGo; }
-      }).catch((error: unknown) => deps.warn('A file or folder could not be watched on its machine', { sessionId, error: String(error) }));
-    };
-    attach();
-    const offBack = deps.onMachineBack(workspace, () => {
-      attach();
-      deps.reply({ key, change: { kind: 'resync' } });
-    });
-    watches.set(key, () => { stopped = true; unsubscribe(); offBack(); release?.(); });
+    watches.set(key, release);
   };
   const stopRequests = deps.onRequest((request) => {
     if (request.on) return start(request);

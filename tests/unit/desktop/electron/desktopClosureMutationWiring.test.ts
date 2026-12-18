@@ -5,18 +5,22 @@ import { describe, expect, it, vi } from 'vitest'
 
 type Mutation = <T>(owner: string | null, operation: () => Promise<T>) => Promise<T>
 
-function setup(serverMode = false) {
+function setup(serverMode = false, accountProcesses = false) {
   const boot = Promise.withResolvers<void>()
   const requireAuthWrite = vi.fn(async (_owner: string) => {})
   const underAuth = vi.fn(async (operation: () => Promise<unknown>) => operation())
   const desktopClosureHost = vi.fn(() => ({ requireAuthWrite, underAuth }))
   const operation = vi.fn(async () => 'written')
+  const accountChanged = vi.fn(async () => undefined)
+  const state = { pushedHumanAuth: undefined as unknown, humanAuthRevision: 0 }
+  let hooks: { mutate: Mutation; set: (auth: unknown) => void } | null = null
   const globals = {
-    SERVER_MODE: serverMode, desktopClosureReady: boot, desktopClosureHost,
+    SERVER_MODE: serverMode, accountProcessHost: accountProcesses ? { accountChanged } : null, desktopClosureReady: boot, desktopClosureHost,
+    state, errorSummaryConsent: { identityChanged: vi.fn() },
     runtimeAuthFromSupabaseTokens: vi.fn(), sessionLifeLeaveIfChanging: vi.fn(),
     sessionLifeEnter: vi.fn(), onHumanAuthSessionChanged: vi.fn(),
     createClosureAuthChange: vi.fn(),
-    createHumanAuthSessionIpc: (hooks: { mutate: Mutation }) => hooks.mutate,
+    createHumanAuthSessionIpc: (given: { mutate: Mutation; set: (auth: unknown) => void }) => { hooks = given; return given.mutate },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const humanAuthSessionIpc = createHumanAuthSessionIpc(')
@@ -30,10 +34,19 @@ function setup(serverMode = false) {
   const createDesktopClosureAuthMutation = runInNewContext(`${helperJs}\nexports.createDesktopClosureAuthMutation`, { exports: {} })
   const { outputText } = ts.transpileModule(`${source.slice(start, end + 3)}\nhumanAuthSessionIpc`, config)
   const mutate = runInNewContext(outputText, { ...globals, createDesktopClosureAuthMutation }) as Mutation
-  return { boot, mutate, desktopClosureHost, requireAuthWrite, underAuth, operation }
+  return { boot, mutate, desktopClosureHost, requireAuthWrite, underAuth, operation, hooks: hooks!, accountChanged, state }
 }
 
 describe('desktop closure auth mutation', () => {
+  // Review (round 3): the account processes follow the window's identity the moment it is set in memory, not once the
+  // write to disk is done (a slow write would leave them on the account before).
+  it('has the account processes follow the window identity as soon as it is set', () => {
+    const f = setup(false, true)
+    f.hooks.set({ userId: 'next' })
+    expect(f.state.pushedHumanAuth).toEqual({ userId: 'next' })
+    expect(f.accountChanged).toHaveBeenCalledOnce()
+  })
+
   it('enters the desktop fence after boot and verifies the next owner before writing', async () => {
     const f = setup()
     const result = f.mutate('next', f.operation)
@@ -62,5 +75,10 @@ describe('desktop closure auth mutation', () => {
     const f = setup(true)
     await expect(f.mutate('next', f.operation)).resolves.toBe('written')
     expect(f.desktopClosureHost).not.toHaveBeenCalled()
+  })
+
+  // Account closure guards the sessions this process runs: none when the accounts run in their own processes.
+  it('puts no closure gate on sign-in changes when the accounts run in their own processes', () => {
+    expect(setup(false, true).mutate).toBeUndefined()
   })
 })

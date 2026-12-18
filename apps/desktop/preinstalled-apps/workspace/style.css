@@ -274,16 +274,6 @@ img.details-picture { object-fit: contain; }
 .doc-actions > .status { margin-left: auto; }
 .json-actions { display: none; gap: var(--em-spacing-sm); }
 
-/* The source's marks above a selection; the host draws the selection's own menu. */
-.sel-bar { position: fixed; z-index: 10; display: flex; overflow: hidden; border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: var(--em-background); box-shadow: var(--em-shadow-lift); }
-body:not(.has-selection) .sel-bar, body:not([data-state='doc']) .sel-bar { display: none; }
-.sel-bar button { border: 0; }
-/* Not for the reading page's selection or a JSON file's. */
-.fmt-bar { display: flex; }
-.sel-bar .fmt { min-width: 0; padding-inline: var(--em-spacing-sm); color: var(--em-foreground-muted); }
-.sel-bar .fmt gugu-icon { width: var(--em-icon-sm); height: var(--em-icon-sm); }
-.sel-bar .fmt + .fmt { border-left: 0; }
-body.picks-in-preview .sel-bar, body[data-kind='json'] .sel-bar { display: none; }
 .cm-found { background: color-mix(in srgb, var(--em-accent-11) 16%, transparent); box-shadow: inset 2px 0 var(--em-accent-11); }
 .preview .md-found { outline: 2px solid var(--em-accent-11); outline-offset: 3px; border-radius: var(--em-radius-document); }
 .cm-found-text, ::highlight(found) { background-color: color-mix(in srgb, var(--em-accent-11) 36%, transparent); }
@@ -454,7 +444,6 @@ body[data-state='doc'] .doc-message, body.gone .modes { display: none; }
 .search-field > button { flex: none; width: 22px; height: 22px; min-height: 0; padding: 0; border: 0; background: none; display: inline-flex; align-items: center; justify-content: center; color: inherit; }
 .search-field > button[hidden] { display: none; }
 @media (hover: none) and (pointer: coarse) {
-  .sel-bar { inset: auto auto 0 50%; transform: translateX(-50%); }
   .files-toolbar { position: relative; }
   .files-toolbar button, .pick-bar button { min-height: 44px; font-size: var(--em-font-body); }
   .files-toolbar > :is(#search-toggle, #new-doc) { min-height: 44px; }
@@ -559,3 +548,51 @@ body .editor .code-view .cm-content { max-width: none; margin: 0; padding: 16px 
 /* The name keeps its width while the path can give way (@@@doc-path-fit); once the path is down to 「/ … /」 it is cut. */
 .doc-head.doc-path-shown:not(.doc-name-cut) .doc-title { flex-shrink: 0; flex-basis: auto; }
 .doc-path button:hover { color: var(--em-foreground); text-decoration: underline; }
+
+/* Signed phone group file preview: the file's app owns one header; CodeMirror
+   keeps the original text/selection model, only its visual gutter is removed. */
+.phone-chat-text-preview .doc-head {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-rows: 20px 16px;
+  align-content: center;
+  column-gap: 12px;
+  height: 64px;
+  padding: 8px 12px;
+  border: 0;
+}
+.phone-chat-text-preview .page-navigation { grid-area: 1 / 1 / 3 / 2; }
+.phone-chat-text-preview #page-back { width: 44px; height: 44px; border-radius: 50%; }
+.phone-chat-text-preview #page-back gugu-icon { width: 20px; height: 20px; }
+.phone-chat-text-preview .doc-title {
+  grid-area: 1 / 2;
+  min-width: 0;
+  font-size: .9375rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+.phone-chat-text-preview #phone-text-meta {
+  grid-area: 2 / 2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--em-foreground-muted);
+  font-size: .75rem;
+  line-height: 1rem;
+}
+.phone-chat-text-preview .doc-actions { grid-area: 1 / 3 / 3 / 4; gap: 4px; }
+.phone-chat-text-preview.json-dirty .doc-actions > :is(#phone-text-share, #phone-text-download),
+.phone-chat-text-preview .doc-actions > :not(.json-actions, #phone-text-share, #phone-text-download, #more),
+.phone-chat-text-preview .doc-path,
+.phone-chat-plain-text .editor .cm-gutters { display: none; }
+.phone-chat-text-preview:not(.phone-chat-plain-text) .editor .cm-gutters { display: flex; }
+.phone-chat-plain-text .editor .cm-scroller {
+  font-family: var(--em-font-sans);
+  font-size: .9375rem;
+  line-height: 1.25rem;
+}
+.phone-chat-text-preview .doc-actions > button { width: 44px; height: 44px; padding: 0; }
+.phone-chat-text-preview #doc-selection:not([hidden]) { grid-area: 1 / 2 / 3 / 4; }
+
+/* U16: the group phone host's top ⋯ is the only entry to these three actions. */
+.phone-group-folder-menu .files-toolbar > :is(#search-toggle, #sort, #new-doc) { display: none; }

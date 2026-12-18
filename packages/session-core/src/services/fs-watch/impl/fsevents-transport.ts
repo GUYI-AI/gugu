@@ -121,11 +121,10 @@ export function createFseventsSubscribe(load: () => FseventsModule | null = load
     const stop = fsevents.watch(root, (eventPath, flags) => {
       if (disposed) return;
 
-      // 事件被丢弃过 / 根本身变了 —— 派生状态一律作废。复用 @parcel/watcher 的原文,
-      // 好让既有的 requiresResync() 照常命中,不必在两处维护同一个判据。
-      if ((flags & mustScanSubDirs) !== 0 || (flags & rootChanged) !== 0) {
+      // A dropped batch needs a rescan. A moved root also needs a new stream bound to the original name.
+      if ((flags & rootChanged) !== 0 || (flags & mustScanSubDirs) !== 0) {
         discardPending();
-        callback(new Error(RESCAN_MESSAGE), []);
+        callback(new Error((flags & rootChanged) !== 0 ? 'FSEvents root changed' : RESCAN_MESSAGE), []);
         return;
       }
 

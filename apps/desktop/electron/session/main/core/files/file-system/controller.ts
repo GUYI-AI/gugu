@@ -1,6 +1,7 @@
 import { isFileNotFoundError } from '@gugu/session-core/files';
 import { err, ok } from '@gugu/session-shared';
 import { events } from '@main/lib/events';
+import { workspaceWatches } from './workspace-watches';
 import { planEventChannel } from '@shared/events/appEvents';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { log } from '@main/lib/logger';
@@ -25,9 +26,6 @@ import {
 import { changedOnItsMachine, machineStreams, workspaceFileRange } from '../machine-file-streams';
 
 const uploads = createWorkspaceUploads();
-/** watchDirectory 的租约:id → 撤掉它。 */
-const directoryWatches = new Map<string, () => void>();
-
 /** 分块读写的失败:原因码原样带回(那台电脑据此说「在目录外 / 被改过 / 太大」)。 */
 async function transfer<T>(run: () => Promise<T>) {
   try {
@@ -328,37 +326,14 @@ const workspaceFileMethods = {
     return await readInlineBinaryDataUrl(fileSystem, target.data.path);
   },
 
-  /**
-   * 「界面在看这个目录」(打开着的文件所在的目录,见 Workspace.watchDirectory)。返回一个租约 id,
-   * 页签关掉时 `releaseDirectoryWatch`;工作区 dispose 时没撤的一并撤掉。
-   */
-  watchDirectory: async (projectId: string, workspaceId: string, dirPath: string) => {
-    const env = await resolveWorkspace(projectId, workspaceId);
-    if (!env) return err({ type: 'not_found' as const, entity: 'filesystem' as const, detail: undefined });
-    const watched = env.watchDirectory(dirPath);
-    if (!watched.success) return err({ type: 'fs_error' as const, message: fileErrorToMessage(watched.error) });
-    const leaseId = crypto.randomUUID();
-    directoryWatches.set(leaseId, watched.data);
-    return ok({ leaseId });
-  },
+  ...workspaceWatches,
 
-  // projectId / workspaceId 只用来把这一调路由到开租约的那台机器(与 watchDirectory 同一条)。
-  releaseDirectoryWatch: async (_projectId: string, _workspaceId: string, leaseId: string) => {
-    directoryWatches.get(leaseId)?.();
-    directoryWatches.delete(leaseId);
-  },
-
-  /**
-   * 「这个工作区下面可能变过」:窗口回到眼前、改动面板 / 搜索被打开时界面发来。git status、App 这些粗粒度
-   * 订阅各重算一次;`reindex`(搜索被打开)且这一下兑现了,再让文件索引重扫一遍,扫完才返回 `rescanned: true`
-   * —— 没人盯着的目录里新建的文件靠这一步进索引,界面据此把搜索再查一次。
-   */
+  // The mention picker is the index's only reader. Reconcile when it opens, including unwatched paths.
   nudgeWorkspace: async (projectId: string, workspaceId: string, options?: { reindex?: boolean }) => {
     const env = await resolveWorkspace(projectId, workspaceId);
     if (!env) return err({ type: 'not_found' as const, entity: 'filesystem' as const, detail: undefined });
-    const honored = await env.nudge();
-    // 只有这一下真的兑现了(一个目录一个 watch 的平台),索引才可能缺东西;否则它由变化流实时维护,❌ 白扫。
-    const rescanned = honored && !!options?.reindex;
+    await env.nudge();
+    const rescanned = !!options?.reindex;
     if (rescanned) await workspaceFileIndexService.reindex(workspaceId);
     return ok({ rescanned });
   },

@@ -87,10 +87,6 @@ jobs:
       VITE_SUPABASE_URL: https://community-build.invalid
       GUGU_SUPABASE_ANON_KEY: header.eyJyb2xlIjoiYW5vbiJ9.signature
       VITE_SUPABASE_ANON_KEY: header.eyJyb2xlIjoiYW5vbiJ9.signature
-      GUGU_CLOUD_COMPUTER_ENABLED: 'false'
-      VITE_GUGU_CLOUD_COMPUTER_ENABLED: 'false'
-      GUGU_PLATFORM_MODELS_ENABLED: 'false'
-      VITE_GUGU_PLATFORM_MODELS_ENABLED: 'false'
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4

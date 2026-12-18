@@ -1,3 +1,4 @@
+import { useCapability } from '@/lib/installationCapabilities'
 import { useTranslation } from 'react-i18next'
 import { ChevronRight } from '@/lib/icons'
 import { useAuth } from '@/store/auth'
@@ -9,6 +10,7 @@ import '../productTour/catalog'
 
 export function HelpSection() {
   const { t } = useTranslation('productTour')
+  const feedback = useCapability('feedback')
   const { user } = useAuth()
   const tour = useProductTourState(user?.id ?? null)
   // Progress not read yet (or unreadable): no 「继续」 entry until it is.
@@ -32,13 +34,13 @@ export function HelpSection() {
         control={<ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" />}
         onClick={() => request({ mode: 'group' })} />
     </SettingsGroup>}
-    <SettingsGroup>
+    {feedback && <SettingsGroup>
       <SettingsRow
         data-testid="about-feedback"
         title={t('shell.feedback', { ns: 'main' })}
         control={<ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" />}
         onClick={() => window.dispatchEvent(new Event(UI_EVENTS.sessionpageOpenFeedback))}
       />
-    </SettingsGroup>
+    </SettingsGroup>}
   </SettingsPage>
 }

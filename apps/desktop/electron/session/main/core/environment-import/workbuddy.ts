@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
-import { listOrEmpty, lstatOrNull, readPlainFile, readSkillFolder, remoteWhere, sha256, type OutsideRead } from './outside-read';
+import { listOrEmpty, lstatOrNull, readPlainFile, readSkillFolder, remoteWhere, sha256, TREE_MAX_FILES, type OutsideRead } from './outside-read';
 
 /**
  * WorkBuddy (Tencent) keeps everything under ~/.workbuddy, and, signed in, under ~/.workbuddy/user-<uid>-<org>/:
@@ -8,7 +8,7 @@ import { listOrEmpty, lstatOrNull, readPlainFile, readSkillFolder, remoteWhere, 
  *   plugins/marketplaces/my-experts/…/plugin.json `skills`   the skills of experts the person made;
  *   mcp.json `mcpServers`                                    MCP servers (url, or command + args, headers, env).
  * Seen in WorkBuddy 5.11.3 on macOS. Only those files are opened; an MCP server's command, arguments, header and env
- * values are never carried, only header and env names. Data from two accounts is refused rather than mixed.
+ * values are never carried, only header and env names. With more than one account folder, only the one used last is read.
  */
 const MAX_JSON = 1024 * 1024;
 
@@ -36,6 +36,36 @@ async function folders(path: string): Promise<string[]> {
   const names = [];
   for (const name of await listOrEmpty(path)) if ((await lstatOrNull(join(path, name)))?.isDirectory()) names.push(name);
   return names;
+}
+
+/**
+ * @@@last-used account - WorkBuddy keeps signed-out accounts' folders, so the account used last is the one with the
+ * newest change among: the account folder, each entry directly in it (what any use touches, chat included, even a file
+ * rewritten in place), and what the reader opens below that (the expert marketplace and its manifest, each skill
+ * folder and its SKILL.md). With more than TREE_MAX_FILES entries directly in the account folder, only the folder's own
+ * time counts for that level, so a scan never stats more than that per level. Never a walk of the whole folder. Not
+ * checked against a real WorkBuddy with two accounts: it assumes an account in use changes one of these and a
+ * signed-out one does not. An unreadable entry says import-permission-denied, like every other read here, rather than
+ * make an account look older.
+ */
+async function lastChange(home: string): Promise<number> {
+  const skills = join(home, 'skills');
+  const market = join(home, 'plugins', 'marketplaces', 'my-experts');
+  const top = await listOrEmpty(home);
+  const paths = [home, ...(top.length <= TREE_MAX_FILES ? top.map((name) => join(home, name)) : []), market, join(market, '.codebuddy-plugin', 'marketplace.json')];
+  for (const name of await listOrEmpty(skills)) paths.push(join(skills, name), join(skills, name, 'SKILL.md'));
+  let newest = 0;
+  for (const path of paths) newest = Math.max(newest, (await lstatOrNull(path))?.mtimeMs ?? 0);
+  return newest;
+}
+
+async function lastUsedAccount(root: string): Promise<string[]> {
+  let last: { home: string; time: number } | null = null;
+  for (const name of (await folders(root)).filter((one) => one.startsWith('user-'))) {
+    const time = await lastChange(join(root, name));
+    if (!last || time > last.time) last = { home: join(root, name), time };
+  }
+  return last ? [last.home] : [];
 }
 
 async function addSkill(read: OutsideRead, root: string, folder: string): Promise<void> {
@@ -74,9 +104,7 @@ export async function readWorkBuddy(osHome = homedir()): Promise<OutsideRead | n
   const root = join(osHome, '.workbuddy');
   if (!(await lstatOrNull(root))?.isDirectory()) return null;
   const read: OutsideRead = { skills: [], connectors: [], refused: [] };
-  const accounts = (await folders(root)).filter((name) => name.startsWith('user-'));
-  if (accounts.length > 1) { read.refused.push('import-multiple-accounts:WorkBuddy'); return read; }
-  for (const home of [root, ...accounts.map((name) => join(root, name))]) {
+  for (const home of [root, ...await lastUsedAccount(root)]) {
     for (const name of await folders(join(home, 'skills'))) await addSkill(read, root, join(home, 'skills', name));
     await readExpertSkills(read, root, home);
     await readConnectors(read, home);

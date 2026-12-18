@@ -8,7 +8,7 @@ export const readReceipt = (value: string): HostPrompt | null => {
 };
 
 /**
- * Main and fold threads read the same three receipt kinds, each through its own database connection.
+ * The main and fold processes read the same three receipt kinds, each through its own database connection.
  * The caller binds the session ID. Keys are opaque, including native IDs containing colons.
  */
 export function receiptReaders(get: (kind: 'prompt' | 'turns' | 'turn-id', key: string) => string | undefined) {

@@ -24,6 +24,7 @@ function loadForTest() {
         if (id === 'electron') return { app }
         if (id === '@gugu/core') return { detectDeviceCapabilities }
         if (id === '@gugu/core/device/machineDisplayName') return { machineDisplayName }
+        if (id === './device-agent-commands') return { deviceAgentCommands: () => [] }
         throw new Error(`Unexpected device self dependency: ${id}`)
       },
       runtimeReady: () => state.running,

@@ -1,23 +1,20 @@
 import type { Scope } from '@gugu/session-wire/util';
-import type { WatchEvent } from '../api';
+import type { FsWatchKey, WatchEvent } from '../api';
 
-export type WatchKey = {
-  root: string;
-  ignore: string[];
-  /** false = 只订这一层目录的直接子项(见 WatchOptions.recursive)。 */
-  recursive: boolean;
-  /** 整棵树、粗粒度也行(见 WatchOptions.coarse)。 */
-  coarse: boolean;
-};
+export type WatchKey = FsWatchKey;
 
 export type WatchSink = {
   events(events: WatchEvent[]): void;
   resync(): void;
+  restart(): void;
+  fail(error: unknown): void;
 };
 
 export type WatchOnError = (context: string, error: unknown) => void;
 
 export interface WatchBackend {
+  /** The subprocess may already be replacing its stream before a notification reaches the host. */
+  confirmReady?(key: WatchKey): Promise<void>;
   subscribe(key: WatchKey, sink: WatchSink, scope: Scope): Promise<void>;
   /**
    * 「root 下面可能变过」(窗口回到眼前、agent 停下、改动面板被打开…)。只有按目录兑现整棵树订阅的平台

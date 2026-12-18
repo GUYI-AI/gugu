@@ -3,6 +3,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
+import { applyModelChoiceToConfig } from './effort-after-model-choice';
 import { recordSessionPlatformModel } from './platform-model-selection';
 import { announceSessionModelChanged } from './session-model-events';
 import { armSwitchedModelMemory } from './switched-model-memory';
@@ -12,8 +13,11 @@ import { armSwitchedModelMemory } from './switched-model-memory';
  * 界面就一直拿着会话打开时那一份,换到自定义模型后标签落回运行时的原始 id(或「Model」占位)。
  * `null` = 删了键(JSON 传输会丢掉 undefined 的键,见 sessionChangedChannel 的抬头)。
  */
-export function announceSessionModel(sessionId: string, projectId: string, model: string | undefined): void {
-  events.emit(sessionChangedChannel, { sessionId, projectId, changes: { model: model ?? null } });
+export function announceSessionModel(sessionId: string, projectId: string, model: string | undefined, effort?: string | null): void {
+  events.emit(sessionChangedChannel, { sessionId, projectId, changes: {
+    model: model ?? null,
+    ...(effort !== undefined ? { effort } : {}),
+  } });
   // #3938 The agent's card names the model too (presence `model_name`); `events` only reaches renderers.
   announceSessionModelChanged(sessionId);
 }
@@ -49,8 +53,7 @@ export async function recordLiveModelSwitch(input: {
     throw new Error(`session ${input.sessionId} has no config to record the live model switch`);
   }
   const next = { ...current };
-  if (input.source === 'platform') delete next.model;
-  else next.model = modelId;
+  await applyModelChoiceToConfig(input.sessionId, next, { model: modelId, modelSource: input.source });
   await db.update(sessions).set({ config: next }).where(eq(sessions.id, input.sessionId));
   try {
     await recordSessionPlatformModel(
@@ -62,7 +65,8 @@ export async function recordLiveModelSwitch(input: {
     await db.update(sessions).set({ config: current }).where(eq(sessions.id, input.sessionId));
     throw error;
   }
-  announceSessionModel(input.sessionId, rows[0]!.projectId, typeof next.model === 'string' ? next.model : undefined);
+  announceSessionModel(input.sessionId, rows[0]!.projectId, next.model,
+    current.effort === next.effort ? undefined : next.effort ?? null);
   // #3293 Its first successful reply makes it the new-session memory's last-used model.
   armSwitchedModelMemory(input.sessionId);
 }

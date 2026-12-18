@@ -4,7 +4,7 @@ import { replicaAccount, startupAccountId } from '@/lib/replica';
 import { takeKeyboardUpdateNotice } from './keyboard-update-notice';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { focusComposer, KeyboardRegionEdge, moveRegion } from '@renderer/app/keyboard-regions';
+import { focusComposer, KeyboardRegionEdge, moveRegion, navigationBlocked } from '@renderer/app/keyboard-regions';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { keyRevealedTaskPage } from '@renderer/lib/commands/keyboard-dispatcher';
 import { searchFromShortcut } from '@renderer/features/global-search/search-session';
@@ -41,14 +41,15 @@ export function AppKeyboardShortcuts() {
   const { params: sessionParams } = useParams('session');
   const currentSessionId = currentView === 'session' ? sessionParams.sessionId : undefined;
 
-  const openPalette = (initialQuery: string) => showCommandPalette({
-    initialQuery,
+  // Resolve against the invoking surface before the palette becomes the focused modal.
+  const openPalette = (doc: Document, initialQuery: string) => showCommandPalette({
+    initialQuery, ...commandRegistry.palette(doc),
   });
   useCommandProvider({
     scopeId: 'app',
-    getCommands: () => [
-      { id: 'app.quickSwitcher', execute: () => openPalette('') },
-      { id: 'app.commandPalette', execute: () => openPalette('> ') },
+    getCommands: (doc = document) => [
+      { id: 'app.quickSwitcher', execute: () => openPalette(doc, '') },
+      { id: 'app.commandPalette', execute: () => openPalette(doc, '> ') },
       { id: 'app.searchPanel', execute: () => showGlobalSearch({}) },
       { id: 'app.globalSearch', execute: () => searchFromShortcut(taskOnScreen(currentSessionId)) },
     ],
@@ -59,14 +60,14 @@ export function AppKeyboardShortcuts() {
       { id: 'app.toggleLeftSidebar', execute: toggleLeft },
     ],
   }, 'window');
-  // In every window, over every page: with no region or message box on the screen they do nothing.
+  // A menu or modal owns its own focus. Otherwise these keys stay bound even when no destination exists.
   useCommandProvider({
     scopeId: 'app',
     surface: 'shell',
-    getCommands: () => !vim ? [] : [
-      { id: 'app.focusNextPane', execute: () => moveRegion(1) },
-      { id: 'app.focusPreviousPane', execute: () => moveRegion(-1) },
-      { id: 'session.focusComposer', execute: () => focusComposer() },
+    getCommands: (doc = document) => !vim || navigationBlocked(doc) ? [] : [
+      { id: 'app.focusNextPane', execute: () => moveRegion(1, doc) },
+      { id: 'app.focusPreviousPane', execute: () => moveRegion(-1, doc) },
+      { id: 'session.focusComposer', execute: () => { focusComposer(doc); } },
     ],
   });
   return vim ? <KeyboardRegionEdge /> : null;

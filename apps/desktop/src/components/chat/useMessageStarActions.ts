@@ -3,12 +3,19 @@ import { setMessageStar, useMessageStarred, type StarMessage } from '@/lib/messa
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { useToast } from '../toastContext'
 
-export function useMessageStarActions(message?: StarMessage) {
-  const starred = useMessageStarred(message)
+/** Star or unstar a message; a failure is a toast, and the promise says whether the change went through. */
+export function useSetMessageStar() {
   const { toast } = useToast()
   const { t } = useTranslation('messaging')
-  const onStar = message && ((on: boolean) => {
-    void setMessageStar(message, on).catch(error => toast(t('message.actions.starFailed'), 'error', safeFailureLine(String(error.message ?? error))))
+  return (message: StarMessage, on: boolean): Promise<boolean> => setMessageStar(message, on).then(() => true, error => {
+    toast(t('message.actions.starFailed'), 'error', safeFailureLine(String(error.message ?? error)))
+    return false
   })
+}
+
+export function useMessageStarActions(message?: StarMessage) {
+  const starred = useMessageStarred(message)
+  const setStar = useSetMessageStar()
+  const onStar = message && ((on: boolean) => { void setStar(message, on) })
   return { starred, onStar }
 }

@@ -103,7 +103,7 @@ beforeEach(() => {
 afterEach(() => { harness.cleanup() })
 
 function setVisibility(state: 'visible' | 'hidden') {
-  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
 }
 
 async function mount(focus: { deviceId: string; sessionId: string } | null = null, page = true) {

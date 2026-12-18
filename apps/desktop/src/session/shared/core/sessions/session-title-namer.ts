@@ -2,7 +2,7 @@ import { collapseSessionTitle as collapse } from './collapse-session-title';
 import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice';
 
 /**
- * #7337 咕咕自己给会话起名:拿首轮找一个平台模型要一个短名。这里是纯逻辑(提示词、各家关思考的写法、
+ * #7337 咕咕自己给会话起名:拿首轮找一个平台模型要一个短名。这里是纯逻辑(提示词、推理档、
  * 回答的清洗),主进程那一半(签票、发请求、落库)在 electron/session-title-namer.ts。
  *
  * 写法照 Claude Code 2.1.301 的起名提示词(名词短语、不要请求动词、首轮当数据):任务列表里每一条都是
@@ -116,31 +116,14 @@ function boundedInput(firstUtterance: string): string {
 }
 
 /**
- * 关掉思考的写法各家不一样;起名要的是快,思考一开就是几百个 token、几秒钟。
- * 2026-10-16 预发网关逐个实测(看回包 usage 里的思考 token 是不是 0):
- * - GLM / DeepSeek:`thinking: {type: disabled}`;
- * - GPT-5.x:`reasoning_effort: none`;GPT-6 的 `none` 反而还在想,`minimal` 才停;
- * - Gemini:`none` / `minimal` 经网关回 200 + 空内容,只有 `low` 能用;
- * - Qwen:`enable_thinking: false`。
- * 不认识的模型不加参数,按它自己的默认来。
- */
-function thinkingOffParams(modelId: string): Record<string, unknown> {
-  const id = modelId.toLowerCase();
-  if (id.startsWith('glm') || id.startsWith('deepseek')) return { thinking: { type: 'disabled' } };
-  if (id.startsWith('gpt-5')) return { reasoning_effort: 'none' };
-  if (id.startsWith('gpt-')) return { reasoning_effort: 'minimal' };
-  if (id.startsWith('gemini')) return { reasoning_effort: 'low' };
-  if (id.startsWith('qwen')) return { enable_thinking: false };
-  return {};
-}
-
-/**
- * Chat Completions 的请求体。`model` 是咕咕的模型 id(挑关思考的写法),`gatewayModel` 是签票回来的路由名;
+ * Chat Completions 的请求体。`gatewayModel` 是签票回来的路由名;`reasoningEfforts` 是签票里这个模型认的推理档
+ * (模型规格,由低到高),起名要快,就用最低的一档;[] = 这个模型没有推理档,不带参数。
+ * ❌ 不再按模型名硬写各家关思考的写法:上游会改(12-16 glm-5.3-flash 开始拒 `thinking: disabled`),目录才是真值。
  * `instructions` = 设置里的「起名要求」,夹在风格与硬规则之间。
  */
 export function sessionTitleRequestBody(
-  model: string,
   gatewayModel: string,
+  reasoningEfforts: readonly string[],
   firstUtterance: string,
   instructions = ''
 ): Record<string, unknown> {
@@ -151,7 +134,7 @@ export function sessionTitleRequestBody(
       { role: 'system', content: systemPrompt(instructions) },
       { role: 'user', content: `<task>\n${boundedInput(firstUtterance)}\n</task>` },
     ],
-    ...thinkingOffParams(model),
+    ...(reasoningEfforts[0] ? { reasoning_effort: reasoningEfforts[0] } : {}),
   };
 }
 

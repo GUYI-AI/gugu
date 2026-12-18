@@ -20,7 +20,7 @@ export interface FileViewerSelection {
 }
 
 type FileViewerEditAction = 'undo' | 'redo' | 'cut' | 'paste';
-export type FileViewerMenuAction = 'comment-selection' | 'quote-file' | 'select-all' | FileViewerEditAction | (typeof RESOURCE_ACTIONS)[number]['id'];
+export type FileViewerMenuAction = 'cite-selection' | 'comment-selection' | 'quote-file' | 'select-all' | FileViewerEditAction | (typeof RESOURCE_ACTIONS)[number]['id'];
 
 export interface FileViewerMenuRequest {
   action: 'snapshot' | FileViewerMenuAction;
@@ -28,6 +28,8 @@ export interface FileViewerMenuRequest {
   selection: FileViewerSelection;
   editable?: boolean;
   commentable?: boolean;
+  /** The selection can be cited into the conversation's draft from this menu (an App's file being edited has no selection menu to do it). */
+  citable?: boolean;
   /** Host-window coordinates for a selection in the HTML preview frame. */
   htmlSelectionPoint?: { x: number; y: number };
   enabled?: TextContextMenu['enabled'];
@@ -38,6 +40,7 @@ export interface FileViewerMenuRequest {
 
 export interface FileViewerMenuLabels {
   copy: string;
+  cite: string;
   comment: string;
   selectAll: string;
   quoteFile: string;
@@ -58,19 +61,20 @@ export function fileViewerMenuItems(context: FileViewerMenuRequest, labels: File
   const editing = !!context.editable;
   const can = (action: keyof NonNullable<TextContextMenu['enabled']>) => context.enabled?.[action] !== false;
   const undoable = (action: 'undo' | 'redo') => editing && (history ? history.enabled[action] : can(action));
-  const row = (id: string, label: string, click: () => void | Promise<void>, more: { hotkey?: Hotkey; icon?: 'file' | 'comment' | 'copy'; fold?: true } = {}): ContentMenuEntry[] =>
-    [{ id, label, click, ...more }];
+  const row = (shown: boolean, id: string, label: string, click: () => void | Promise<void>, more: { hotkey?: Hotkey; icon?: 'quote' | 'file' | 'comment' | 'copy'; fold?: true } = {}): ContentMenuEntry[] =>
+    shown ? [{ id, label, click, ...more }] : [];
   const quotable = context.quotable !== false;
   return [
-    ...(editing && selected && can('cut') ? row('cut', labels.cut, () => run('cut'), { hotkey: 'Mod+X' }) : []),
-    ...(selected ? row('copy', labels.copy, () => run('copy'), { hotkey: 'Mod+C', icon: 'copy' }) : []),
-    ...(selected && context.commentable ? row('comment-selection', labels.comment, () => run('comment-selection'), { icon: 'comment' }) : []),
-    ...(editing && can('paste') ? row('paste', labels.paste, () => run('paste'), { hotkey: 'Mod+V' }) : []),
-    ...(quotable && !selected ? row('quote-file', labels.quoteFile, () => run('quote-file'), { icon: 'file' }) : []),
-    ...(undoable('undo') ? row('undo', labels.undo, history ? history.undo : () => run('undo'), { hotkey: 'Mod+Z', fold: true }) : []),
-    ...(undoable('redo') ? row('redo', labels.redo, history ? history.redo : () => run('redo'), { hotkey: 'Mod+Shift+Z', fold: true }) : []),
+    ...row(editing && selected && can('cut'), 'cut', labels.cut, () => run('cut'), { hotkey: 'Mod+X' }),
+    ...row(selected, 'copy', labels.copy, () => run('copy'), { hotkey: 'Mod+C', icon: 'copy' }),
+    ...row(selected && !!context.citable, 'cite-selection', labels.cite, () => run('cite-selection'), { icon: 'quote' }),
+    ...row(selected && !!context.commentable, 'comment-selection', labels.comment, () => run('comment-selection'), { icon: 'comment' }),
+    ...row(editing && can('paste'), 'paste', labels.paste, () => run('paste'), { hotkey: 'Mod+V' }),
+    ...row(quotable && !selected, 'quote-file', labels.quoteFile, () => run('quote-file'), { icon: 'file' }),
+    ...row(undoable('undo'), 'undo', labels.undo, history ? history.undo : () => run('undo'), { hotkey: 'Mod+Z', fold: true }),
+    ...row(undoable('redo'), 'redo', labels.redo, history ? history.redo : () => run('redo'), { hotkey: 'Mod+Shift+Z', fold: true }),
     ...(context.resourceActions ?? []).map(item => ({ ...item, fold: true as const, click: () => run(item.id) })),
-    ...(editing && can('selectAll') ? row('select-all', labels.selectAll, () => run('select-all'), { hotkey: 'Mod+A', fold: true }) : []),
+    ...row(editing && can('selectAll'), 'select-all', labels.selectAll, () => run('select-all'), { hotkey: 'Mod+A', fold: true }),
     ...appItems,
   ];
 }

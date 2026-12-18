@@ -159,6 +159,7 @@ export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mo
   return <Pane paneRole="nav" mobile={mobile}>
     <PaneHeader
       mobile={mobile}
+      data-phone-header-row={mobile ? '' : undefined}
       leading={mobile && onBack ? <IconButton aria-label={t('panel.backToContacts')} onClick={onBack}><ChevronLeft /></IconButton> : undefined}
       title={title} subtitle={subtitle}
       titleLevel={mobile && !onBack ? 'page' : 'panel'}
@@ -184,7 +185,6 @@ export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mo
       </div>
     )}
     <ContactsListDock
-      mobile={mobile}
       selectionMode={selectionMode}
       selectedCount={selectedContactIds.size}
       summaryLabel={summaryLabel ?? t('panel.contactCountSummary', { count: contacts.length })}

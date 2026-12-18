@@ -48,7 +48,7 @@ function install(serverMode: boolean, closureReady = true) {
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    installDesktopPasswordVaultHost({')
-  const end = source.indexOf('    const sessionpageArchival =', start)
+  const end = source.indexOf('    const sessionpageIdentityHost = installDesktopSessionIdentity(', start)
   if (start < 0 || end < 0) throw new Error('Missing password vault host wiring')
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },

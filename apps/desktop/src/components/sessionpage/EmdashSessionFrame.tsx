@@ -262,6 +262,7 @@ function installSessionHostBridge(): SessionHostWsClient | null {
     const hostInvoke = (channel: string, ...args: unknown[]) => hostApi.invoke(channel, ...args)
     ;(window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY] = {
       ...hostApi,
+      connection: { state: sessionHostClient.state, onStateChange: sessionHostClient.onStateChange },
       invoke: answerSessionShellChannels(hostInvoke, createWebSessionShellAnswers(hostInvoke)),
     }
     const client = sessionHostClient

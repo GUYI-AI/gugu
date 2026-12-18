@@ -38,9 +38,6 @@ export const WORKSPACE_FILE_INDEX_SQL = {
   deleteIdentity: `
     DELETE FROM workspace_file_index_rows WHERE workspace_id = ? AND path = ?
   `,
-  hasIdentity: `
-    SELECT 1 FROM workspace_file_index_rows WHERE workspace_id = ? AND path = ? LIMIT 1
-  `,
 } as const;
 
 export interface IWorkspaceFileIndexStore {
@@ -49,9 +46,6 @@ export interface IWorkspaceFileIndexStore {
   recordMeta(workspaceId: string, meta: FileIndexMeta): void;
   refreshMetaTimestamp(workspaceId: string): void;
   syncRows(workspaceId: string, paths: string[], shouldContinue?: () => boolean): Promise<boolean>;
-  insertPath(workspaceId: string, path: string): boolean;
-  deletePath(workspaceId: string, path: string): boolean;
-  deleteSubtree(workspaceId: string, path: string): Promise<void>;
   countIndexedFiles(workspaceId: string): number;
   searchFiles(workspaceId: string, query: string, limit: number): FileHit[];
   search(workspaceId: string, query: string): FileHit[];
@@ -66,7 +60,6 @@ export class WorkspaceFileIndexStore implements IWorkspaceFileIndexStore {
     selectIdentity: BetterSqlite3.Statement;
     deleteFts: BetterSqlite3.Statement;
     deleteIdentity: BetterSqlite3.Statement;
-    hasIdentity: BetterSqlite3.Statement;
   };
 
   private get statements() {
@@ -77,7 +70,6 @@ export class WorkspaceFileIndexStore implements IWorkspaceFileIndexStore {
         selectIdentity: sqlite.prepare(WORKSPACE_FILE_INDEX_SQL.selectIdentity),
         deleteFts: sqlite.prepare(WORKSPACE_FILE_INDEX_SQL.deleteFts),
         deleteIdentity: sqlite.prepare(WORKSPACE_FILE_INDEX_SQL.deleteIdentity),
-        hasIdentity: sqlite.prepare(WORKSPACE_FILE_INDEX_SQL.hasIdentity),
       };
     }
     return this.preparedStatements!;
@@ -172,26 +164,6 @@ export class WorkspaceFileIndexStore implements IWorkspaceFileIndexStore {
       }
     }
     return shouldContinue();
-  }
-
-  insertPath(workspaceId: string, path: string): boolean {
-    if (this.hasIndexedPath(workspaceId, path)) return false;
-    return this.insertIndexedRow(workspaceId, path);
-  }
-
-  deletePath(workspaceId: string, path: string): boolean {
-    return this.deleteIndexedRow(workspaceId, path);
-  }
-
-  async deleteSubtree(workspaceId: string, path: string): Promise<void> {
-    const rows = sqlite
-      .prepare(
-        `SELECT path FROM workspace_file_index_rows
-         WHERE workspace_id = ?
-           AND (path = ? OR path LIKE ? ESCAPE '\\')`
-      )
-      .all(workspaceId, path, `${escapeSqliteLike(path)}/%`) as Array<{ path: string }>;
-    await this.deleteRowsInBatches(workspaceId, rows);
   }
 
   countIndexedFiles(workspaceId: string): number {
@@ -338,10 +310,6 @@ export class WorkspaceFileIndexStore implements IWorkspaceFileIndexStore {
     this.statements.deleteFts.run(row.rowid, row.workspace_id, row.path, row.filename);
     this.statements.deleteIdentity.run(workspaceId, path);
     return true;
-  }
-
-  private hasIndexedPath(workspaceId: string, path: string): boolean {
-    return Boolean(this.statements.hasIdentity.get(workspaceId, path));
   }
 
   private async evictStale(staleDays: number): Promise<void> {

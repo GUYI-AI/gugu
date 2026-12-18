@@ -63,7 +63,8 @@ const gugu = {
   linkTo: vi.fn(async ({ file }: { file: { id: string } }) => `gugu-file://${file.id}`),
   setTabTitle: vi.fn(async () => {}),
   getContext: vi.fn(async () => context),
-  onContextChanged: vi.fn(() => () => {}),
+  onContextChanged: vi.fn((_callback: (next: unknown) => void) => () => {}),
+  onCommand: vi.fn((_callback: (id: string) => void) => () => {}),
   openBrowserTab: vi.fn(async () => {}),
   onLink: vi.fn(() => () => {}),
   showMessage: vi.fn(async () => {}),
@@ -280,6 +281,40 @@ describe('the folder on screen', () => {
   })
 })
 
+test('U16: the phone group header command folds search, sort and writable creation into one menu', async () => {
+  const update = gugu.onContextChanged.mock.calls[0]![0]
+  const command = gugu.onCommand.mock.calls[0]![0]
+  const viewState = { phoneGroupFolderMenu: true }
+  try {
+    command('gugu.workspace.phone-folder-menu')
+    expect(menu.isOpen()).toBe(false)
+    update({ ...context, viewState })
+    await settle()
+    expect(document.body.classList.contains('phone-group-folder-menu')).toBe(true)
+    command('gugu.workspace.phone-folder-menu')
+    expect(menu.labels()).toEqual(['搜索', '排序', '新建'])
+    await menu.pick('排序', '名称')
+    command('gugu.workspace.phone-folder-menu')
+    expect(menu.row('排序', '名称').checked).toBe(true)
+    expect(menu.labels('新建')).toContain('新建文件夹')
+    await menu.pick('搜索')
+    expect($('search').hidden).toBe(false)
+    expect(document.activeElement?.id).toBe('filter')
+    $('search-cancel').click()
+    update({ ...context, viewState, capabilities: ['files:read'] })
+    await settle()
+    command('gugu.workspace.phone-folder-menu')
+    expect(menu.labels()).toEqual(['搜索', '排序'])
+  } finally {
+    await menu.dismiss()
+    update(context)
+    await settle()
+    // Restore the existing sibling cases' default newest-first ordering.
+    $('sort').click()
+    await menu.pick('最近')
+  }
+})
+
 describe('the host\'s Back (the phone\'s back key)', () => {
   test('in a folder it is a folder up; at the top it is the host\'s again', async () => {
     const claims = gugu.navigation.onBack.mock.calls.length
@@ -363,9 +398,15 @@ describe('hidden files', () => {
 })
 
 describe('making, moving, uploading, deleting', () => {
-  test.each([['思路', '思路.md'], ['outline.txt', 'outline.txt']])('new document waits for %s and creates only once after composition', async (typed, name) => {
+  test.each([
+    { typed: '思路', name: '思路.md', content: '' },
+    { typed: 'outline.txt', name: 'outline.txt', content: '' },
+    { typed: 'records.jsonl', name: 'records.jsonl', content: '' },
+    { typed: 'config.json', name: 'config.json', content: {} },
+    { typed: 'draft.v2.JSON', name: 'draft.v2.JSON', content: {} },
+  ])('new document waits for $typed and creates only once after composition', async ({ typed, name, content }) => {
     await enter('contracts')
-    const made = entry('new-doc-id', name, 'text', 'contracts', `合同/${name}`)
+    const made = entry('new-doc-id', name, typeof content === 'string' ? 'text' : 'json', 'contracts', `合同/${name}`)
     gugu.files.create.mockReset().mockImplementation(async () => { ENTRIES.push(made); return made })
     gugu.files.openWith.mockClear()
     $('new-doc').click()
@@ -379,7 +420,7 @@ describe('making, moving, uploading, deleting', () => {
     expect(gugu.files.create).not.toHaveBeenCalled()
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await settle()
-    expect(gugu.files.create).toHaveBeenCalledExactlyOnceWith({ chat: 'chat-1', folder: 'contracts', name }, '')
+    expect(gugu.files.create).toHaveBeenCalledExactlyOnceWith({ chat: 'chat-1', folder: 'contracts', name }, content)
     expect(gugu.files.openWith).toHaveBeenCalledExactlyOnceWith(made, expect.objectContaining({ intent: 'navigate' }))
   })
 

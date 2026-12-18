@@ -186,8 +186,8 @@ export interface ProcessDeviceCommandOptions {
   limit?: number
   nowIso?: () => string
   createClaimToken?: () => string
-  // @@@1676 — 认领命令时写入的持有实例 id(claimed_by)。缺省=legacy(空),orphan 恢复按旧语义。
-  instanceId?: string
+  // @@@1676 — 认领命令时写入的持有实例 id(claimed_by)。
+  instanceId: string
   // #2115 — 命令落终态 error 时的可观测回调(held/成功不触发)。deliver 终态失败以前只落库、无人观察 →
   // 用户侧零提示;接线层(deviceRuntime)据此把 agent.deliver 失败转成 renderer 可见的 error 流事件。
   // 回调自身抛错不得影响 failDeviceCommand 落库(各自 try 隔离)。
@@ -196,8 +196,7 @@ export interface ProcessDeviceCommandOptions {
   operationTimeouts?: DeviceOperationTimeoutOverrides
   // #5041 — 持有判据:claim **之前**先问「这条命令的目标 agent 由谁持有」。held-elsewhere 不 claim、不改行、不计时;
   // unheld 在 AGENT_INIT_HELD_TIMEOUT_MS 的持有预算内不 claim,预算尽后 claim 让 handler 落用户可见的终态。
-  // 缺省(老调用方/测试)= 全部视为持有,单实例语义不变。
-  resolveHolding?: (command: PendingDeviceCommand) => Promise<DeviceCommandHolding> | DeviceCommandHolding
+  resolveHolding: (command: PendingDeviceCommand) => Promise<DeviceCommandHolding> | DeviceCommandHolding
   // 落终态(done / error / held 回 pending)用的 client。一轮 agent.deliver 能跑得比这一拍拿到的令牌剩下的寿命还长,
   // 拿 tick 开始那个 client 去写 done ⇒ 令牌已过期、写不进去,命令永远停在 running。宿主据此在**写的那一刻**现取一个
   // 带当时有效令牌的 client。缺省 = 沿用 tick 的 client(老调用方/测试)。
@@ -428,19 +427,18 @@ export async function latestClaimerForAgent(
 async function claimDeviceCommand(
   client: DeviceCommandTableClient,
   commandId: string,
-  instanceId: string | undefined,
+  instanceId: string,
   nowIso = new Date(serverNow()).toISOString(),
   createClaimToken: () => string = () => globalThis.crypto.randomUUID(),
   operationTimeouts?: DeviceOperationTimeoutOverrides,
 ): Promise<string | null> {
-  // claimed_by 记录认领实例;缺 instanceId(老调用方/测试)留空 = legacy,orphan 恢复按旧语义回收。
   const claimToken = createClaimToken()
   const patch: Record<string, unknown> = {
     status: 'running',
     claimed_at: nowIso,
-    claim_token: claimToken
+    claim_token: claimToken,
+    claimed_by: instanceId,
   }
-  if (instanceId) patch.claimed_by = instanceId
   const timeouts = resolveDeviceOperationTimeouts(operationTimeouts)
   const { data, error } = await runDeviceRequest(
     'device command claim',
@@ -570,7 +568,7 @@ export async function processPendingDeviceCommandsOnce(
   client: DeviceCommandTableClient,
   deviceId: string,
   handlers: DeviceCommandHandlers,
-  options: ProcessDeviceCommandOptions = {}
+  options: ProcessDeviceCommandOptions
 ): Promise<ProcessDeviceCommandResult[]> {
   options.signal?.throwIfAborted()
   // Rows are stamped by the database (`created_at`); read their age and write ours on its clock (`@@@server-clock`).
@@ -665,12 +663,12 @@ async function findPendingAgentCreate(
 
 interface DispatchContext {
   nowIso: () => string
-  instanceId?: string
+  instanceId: string
   onCommandFailed?: ProcessDeviceCommandOptions['onCommandFailed']
   createClaimToken?: () => string
   operationTimeouts?: DeviceOperationTimeoutOverrides
   signal?: AbortSignal
-  resolveHolding?: ProcessDeviceCommandOptions['resolveHolding']
+  resolveHolding: ProcessDeviceCommandOptions['resolveHolding']
   resolveSettleClient?: () => Promise<DeviceCommandTableClient>
   settleRetryDelaysMs: readonly number[]
   sleep: (ms: number) => Promise<void>
@@ -733,7 +731,7 @@ function unheldBudgetExhausted(command: PendingDeviceCommand, nowIso: string): b
  */
 async function holdingGate(
   command: PendingDeviceCommand,
-  resolveHolding: NonNullable<ProcessDeviceCommandOptions['resolveHolding']>,
+  resolveHolding: ProcessDeviceCommandOptions['resolveHolding'],
   nowIso: string,
 ): Promise<ProcessDeviceCommandResult | null> {
   const skipped = (reason: NonNullable<ProcessDeviceCommandResult['reason']>): ProcessDeviceCommandResult =>
@@ -761,10 +759,8 @@ async function processPendingDeviceCommand(
 ): Promise<ProcessDeviceCommandResult> {
   const { nowIso, instanceId, onCommandFailed, createClaimToken, operationTimeouts, signal, resolveHolding } = dispatch
   signal?.throwIfAborted()
-  if (resolveHolding) {
-    const gated = await holdingGate(command, resolveHolding, nowIso())
-    if (gated) return gated
-  }
+  const gated = await holdingGate(command, resolveHolding, nowIso())
+  if (gated) return gated
   const claimToken = await claimDeviceCommand(
     client,
     command.id,
@@ -880,17 +876,14 @@ async function settleDeferredDeviceCommand(
 }
 
 /**
- * A failed `agent.deliver`'s result: whether the host said it in the source chat, and why it failed. The reason is classified
- * here, once, from what was thrown (a failure that knows its reason carries it); every surface reads this code. The raw error
- * stays in the `error` column, which the owner's composer shows for an unclassified (`generic`) failure.
+ * A failed `agent.deliver`'s result: why it failed. The reason is classified here, once, from what was thrown (a failure that
+ * knows its reason carries it). The raw error stays in the `error` column.
  */
-type AgentDeliverFailureResult = { reply_notice: 'in-chat' | 'context'; reason: AgentFailureReason }
+type AgentDeliverFailureResult = { reason: AgentFailureReason }
 
 function agentDeliverFailureResult(failure: unknown): AgentDeliverFailureResult {
   const carried = failure && typeof failure === 'object' && 'reason' in failure ? failure.reason : null
-  const disclosedInChat = Boolean(failure && typeof failure === 'object' && 'disclosedInChat' in failure && failure.disclosedInChat === true)
   return {
-    reply_notice: disclosedInChat ? 'in-chat' : 'context',
     // A failure after admission is the reader's DisclosedFailure and carries the reason it was told with; one that carries
     // none was thrown before the batch reached the agent (pull, lease, local runtime), so it is Gugu's, never the model's.
     reason: AGENT_FAILURE_REASONS.find((known) => known === carried) ?? 'notAdmitted',

@@ -1,7 +1,7 @@
 /**
  * 桥接 ↔ CLI 版本配对的纯逻辑(#6394)。IO 在 `claude-bridge.ts`。
  *
- * 配对表是**咕咕自己的声明**:shuxueshuxue/gugu-acp 的 `compat.json`,发布成 npm 包 `@gugu-acp/compat`
+ * 配对表是**咕咕自己的声明**:GUYI-AI/gugu-acp 的 `compat.json`,发布成 npm 包 `@gugu-acp/compat`
  * (整张表内联在它 package.json 的 `gugu.compat`)。上游 SDK 里的 `claudeCodeVersion` 只是起点,
  * 一个 CLI 版本只有在我们自己跑过 ABC(真 CLI 驱动桥接,插消息的那一轮必须结束)之后才进 `verified`。
  *

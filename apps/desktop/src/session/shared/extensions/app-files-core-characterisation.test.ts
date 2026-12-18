@@ -45,6 +45,8 @@ vi.mock('@gugu/core/cloud/userSettings', () => ({
 }));
 
 const { createAppFiles } = await import('./app-files-core');
+const { resetInstallationCapabilitiesForTest } = await import('@gugu/core/cloud/optionalServices');
+const offering = (...names: string[]) => resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(names) });
 const PERSON = '11111111-1111-4111-8111-111111111111';
 const ACTOR = '22222222-2222-4222-8222-222222222222';
 const CHAT = '33333333-3333-4333-8333-333333333333';
@@ -143,6 +145,7 @@ beforeEach(() => {
   backend.place.mockResolvedValue({ ...image, updated_at: LATER });
   backend.document.mockResolvedValue('note');
   backend.settings = { workspace: { show_app_data: false } };
+  offering('collab_files');
 });
 
 describe('App workspace file operations', () => {
@@ -306,6 +309,13 @@ describe('App workspace file operations', () => {
     expect(identities.mock.calls.some(([, ids]) => ids.includes(PERSON))).toBe(true);
   });
 
+  it('refuses a live document where the installation runs no document service, before any grant', async () => {
+    offering();
+    const { files, sync } = fixture();
+    await expect(files.open(surface, { ref: ref(DOC) })).rejects.toMatchObject({ code: 'unavailable' });
+    expect(sync.grant).not.toHaveBeenCalled();
+  });
+
   it('reports the file location, metadata and active text, and copies it', async () => {
     const { files } = fixture();
     expect(await files.chatOf(DOC)).toBe(CHAT);
@@ -395,7 +405,8 @@ describe('App workspace file operations', () => {
     const { files, publishFile } = fixture();
     expect(await files.upload(CHAT, [upload], { asAgent: ACTOR, keep: 'temporary' })).toMatchObject([{ id: IMAGE, clashWith: null }]);
     expect(backend.place).toHaveBeenCalledWith(expect.objectContaining({ chat_id: CHAT, keep: 'temporary', file_name: 'front.png' }));
-    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { ...upload }, null, ACTOR);
+    // An App's upload names no folder: the top, said as "" (never left out, which is the attachments folder).
+    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { ...upload }, '', ACTOR);
 
     expect(await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedUpdatedAt: AT })).toMatchObject({ id: IMAGE, updatedAt: LATER });
     expect(backend.place).toHaveBeenCalledWith(expect.objectContaining({ item_id: IMAGE, expected_updated_at: AT }));
@@ -428,7 +439,7 @@ describe('App workspace file operations', () => {
     const { files, publishFile } = fixture();
     publishFile.mockResolvedValueOnce({ ...image, kind: 'file', updated_at: LATER });
     expect(await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedUpdatedAt: AT })).toMatchObject({ updatedAt: LATER });
-    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { name: 'front.png', contentType: 'image/png', bytes: upload.bytes }, FOLDER, ACTOR, { next: { itemId: IMAGE, expectedAt: AT } });
+    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { name: 'front.png', contentType: 'image/png', bytes: upload.bytes }, undefined, ACTOR, { next: { itemId: IMAGE, expectedAt: AT } });
     expect(backend.place).not.toHaveBeenCalled();
 
     publishFile.mockRejectedValueOnce(new Error('File revision conflict'));

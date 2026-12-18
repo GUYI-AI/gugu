@@ -18,6 +18,13 @@
   display: contents;
 }
 
+/* The close button keeps its look across themes (tokens.css): since 2.0.8 sonner draws it with --normal-text /
+   --normal-border, and the border here is transparent, which took the light outline away. */
+.gugu-notices[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-close-button] {
+  color: var(--notice-close-fg);
+  border-color: var(--notice-close-border);
+}
+
 .gugu-notices [data-sonner-toast][data-styled='true'] {
   box-shadow: var(--shadow-toast-card);
   font-size: var(--font-body);
@@ -26,6 +33,10 @@
 
 /* 成功 / 提示是转瞬的确认:点击穿透,❌ 把下面的按钮挡住一个停留周期。要读的两档、常驻的、带动作的不在此列。
    只有它的关闭钮接点击:每一条都能当场关掉(NoticeHost 统一给的)。 */
+/* A description's line breaks are lines (a batch's failures, one per line). */
+.gugu-notices [data-sonner-toast] [data-description] {
+  white-space: pre-line;
+}
 .gugu-notices [data-sonner-toast].gugu-notice-passthrough {
   pointer-events: none;
 }

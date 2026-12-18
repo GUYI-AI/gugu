@@ -41,7 +41,7 @@ export type ImportProvider = {
    * `warning`: an import error message (`<code>:<file>`) for something the scan could not read. `manualOnly`: only the
    * person starts this import (a first import whose choices are theirs); automatic sync leaves it.
    */
-  scan(deviceId: string | null): Promise<{ count: number; pending: boolean; warning?: string; manualOnly?: boolean } | null>
+  scan(deviceId: string | null): Promise<{ count: number; pending: boolean; verifying?: number; warning?: string; manualOnly?: boolean } | null>
   openImportedSession?(session: ImportedSession, deviceId: string | null): Promise<void>
   listHistory?(deviceId: string | null): Promise<Array<ImportedSession & { importedAt: number }>>
   importAll(
@@ -77,7 +77,13 @@ function transcriptProvider(engine: LocalSessionEngine): ImportProvider {
     supportsAutomaticSync: true,
     async scan(deviceId) {
       const page = await scanTranscripts(deviceId)
-      return page.local ? { count: page.countsBySource[engine], pending: page.local.pending > 0 } : null
+      if (!page.local) return null
+      const checking = page.local.codexPending ?? 0
+      return {
+        count: page.countsBySource[engine],
+        pending: page.local.pending > (engine === 'codex' ? 0 : checking),
+        ...(engine === 'codex' && checking > 0 && { verifying: checking }),
+      }
     },
     async importAll(deviceId, onProgress, signal, group) {
       const result: ImportResult = { imported: [], details: [], existing: 0, failed: 0 }

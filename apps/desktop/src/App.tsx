@@ -42,6 +42,7 @@ import { iosOwnerAvailable } from './mobile/ios-runtime/iosOwnerClient'
 import { startAndroidPush } from './mobile/android-push/startAndroidPush'
 import { startPhoneFreeCredits } from './mobile/phone-free-credits/startPhoneFreeCredits'
 import { startIOSPush } from './mobile/ios-push/startIOSPush'
+import { useCapability } from './lib/installationCapabilities'
 import { startIOSOwnerPublication } from './mobile/ios-runtime/startIOSOwnerPublication'
 import { IOSHostRoot } from './mobile/ios-host/IOSHostRoot'
 import { observeAccountClosureV2Recovery } from './components/settings/accountDeletion/accountClosureV2Runtime'
@@ -138,9 +139,11 @@ export default function App() {
   useEffect(() => {
     if (iosOwnerAvailable()) return startIOSOwnerPublication()
   }, [])
-  useEffect(startIOSPush, [])
-  useEffect(startAndroidPush, [])
-  useEffect(startPhoneFreeCredits, [])
+  const mobilePush = useCapability('mobile_push')
+  const billing = useCapability('billing')
+  useEffect(() => (mobilePush ? startIOSPush() : undefined), [mobilePush])
+  useEffect(() => (mobilePush ? startAndroidPush() : undefined), [mobilePush])
+  useEffect(() => (billing ? startPhoneFreeCredits() : undefined), [billing])
   useEffect(() => observeAccountClosureV2Recovery(error => {
     const code = (error as { code?: unknown } | null)?.code
     rendererLogger('account-closure/recovery').warn({ code: isAccountClosureV2ErrorCode(code) ? code : 'closure_unavailable' }, 'Original account closure remains pending')

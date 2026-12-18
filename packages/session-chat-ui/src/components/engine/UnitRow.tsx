@@ -205,7 +205,7 @@ export function UnitRow(props: UnitRowProps) {
     // Stop tracking changing row data while hidden; showing reads the latest inputs once.
     if (!shown()) return lastContentH;
     const d = def();
-    lastContentH = d.measure(props.unit.data, measureContext(id => props.viewState.isCollapsed(id)), d.vars ?? {});
+    lastContentH = d.measure(renderUnit()!.data, measureContext(id => props.viewState.isCollapsed(id)), d.vars ?? {});
     return lastContentH;
   });
 
@@ -329,7 +329,11 @@ function createRowContent(props: UnitRowProps, shown: Accessor<boolean>) {
   // A row first created while hidden waits until shown before mounting its leaf.
   let lastRenderUnit: UnitRowProps['unit'] | undefined;
   const renderUnit = createMemo(() => {
-    if (shown()) lastRenderUnit = props.unit;
+    if (shown()) {
+      const unit = props.unit;
+      const prepare = def().prepare;
+      lastRenderUnit = prepare ? { ...unit, data: prepare(unit.data, props.caches) } : unit;
+    }
     return lastRenderUnit;
   });
   const renderDef = createMemo(() => {

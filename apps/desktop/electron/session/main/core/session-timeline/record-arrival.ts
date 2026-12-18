@@ -46,7 +46,7 @@ export function openRecordWatches(): number {
 
 /**
  * A record file is there once its first line is whole: an agent can create it and write that line in more than one go,
- * and a record source reads a half-written first line as not written yet (`SessionRecordNotWrittenError`).
+ * and a record source reads a half-written first line as not readable yet (`SessionRecordFirstLinePendingError`).
  */
 function written(path: string): boolean {
   if (!existsSync(path)) return false;

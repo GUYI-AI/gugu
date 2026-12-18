@@ -93,10 +93,14 @@ final class GuguIOSAppRuntime {
         }
     }, localSignOutCommitted: { [weak self] original, id in
         Task { @MainActor in
-            guard let self, let proof = await GuguIOSLocalSignOutCleanup.run(original: original, configuration: self.backendConfiguration),
+            guard let self, let result = await GuguIOSLocalSignOutCleanup.run(original: original, configuration: self.backendConfiguration),
                   let session = try? original.originalSessionId() else { return }
-            do { try self.pushCleanupClient.confirmLocalSignOut(proof) }
-            catch { return }
+            do {
+                switch result {
+                case .confirmed(let proof): try self.pushCleanupClient.confirmLocalSignOut(proof)
+                case .notOffered(let binding): try self.pushCleanupClient.requireNoRegistration(for: binding)
+                }
+            } catch { return }
             try? self.retirementStore.confirmDeferredCleanup(id: id, original: .init(binding: original.binding,
                 sessionId: session, accessSHA256: GuguIOSOwnerRetirementStore.digest(original.accessToken)))
         }

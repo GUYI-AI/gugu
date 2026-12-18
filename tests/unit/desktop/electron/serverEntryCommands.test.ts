@@ -5,6 +5,7 @@ import Module from 'node:module'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import { parseStatusJson } from '../../../../apps/desktop/electron/server/server-status'
+import { deviceKind } from '../../../../apps/desktop/shared/device-kind'
 import { until } from '../../../support/awaitCondition'
 
 const mocks = vi.hoisted(() => ({
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   installService: vi.fn(),
   inspectAccountLayout: vi.fn(),
   readAccountRuntime: vi.fn(),
+  runServerLogin: vi.fn(),
 }))
 
 vi.mock('../../../../apps/desktop/electron/egress/install-node', () => ({ installNodeEgress: () => {} }))
@@ -34,6 +36,7 @@ vi.mock('../../../../apps/desktop/electron/server/server-service', () => ({
   installService: mocks.installService,
   uninstallService: () => { throw new Error('Unexpected service uninstall') },
 }))
+vi.mock('../../../../apps/desktop/electron/server/server-login', () => ({ runServerLogin: mocks.runServerLogin }))
 vi.mock('../../../../apps/desktop/electron/server/server-account-runtime', () => ({
   readAccountRuntime: mocks.readAccountRuntime,
   installedPackageVersion: () => '3.0.0',
@@ -55,6 +58,7 @@ beforeEach(() => {
   vi.stubEnv('GUGU_CLOUD_COMPUTER', undefined)
   vi.stubEnv('GUGU_TIER', 'beta')
   vi.stubEnv('GUGU_TASK_HOST_VERSION', '4.0.0')
+  vi.stubEnv('GUGU_DEVICE_KIND', undefined)
 })
 
 afterEach(() => {
@@ -76,6 +80,16 @@ async function invoke(...args: string[]) {
   expect(exit).toHaveBeenCalledTimes(1)
   return { code: exit.mock.calls[0][0], stdout, stderr }
 }
+
+// Only the launcher knows the version (scripts/gugu-server/launcher.mjs and every other start path set it): a run
+// without it is a broken start, said as one, not a version called "(开发构建)".
+it('fails a version request when its launcher did not say the version', async () => {
+  vi.stubEnv('GUGU_TASK_HOST_VERSION', undefined)
+  const { code, stdout, stderr } = await invoke('version')
+  expect(code).toBe(1)
+  expect(stdout).toBe('')
+  expect(stderr).toContain('GUGU_TASK_HOST_VERSION is not set')
+})
 
 it.each([
   ['version', '4.0.0'],
@@ -128,4 +142,22 @@ it('reports the prepared installation for the controller without launching a can
 
   expect(result).toEqual({ code: 0, stdout: `${JSON.stringify(installation)}\n`, stderr: '' })
   expect(mocks.prepareInstallation).toHaveBeenCalledExactlyOnceWith(home, mocks.identity, { updateOwner: 'controller', migrateFrom: undefined })
+})
+
+// 0.3.26 on Linux: `gugu-server login` wrote its session through the account's data directory, which reads the device
+// kind, and no entry had declared it ("This process's entry did not declare its device kind").
+it('runs login as the server device without the launcher declaring it', async () => {
+  mocks.runServerLogin.mockImplementation(async () => deviceKind() === 'server' ? 0 : 3)
+
+  const result = await invoke('login')
+
+  expect(result).toEqual({ code: 0, stdout: '', stderr: '' })
+  expect(mocks.runServerLogin).toHaveBeenCalledTimes(1)
+})
+
+it('declares logout, which never loads main, as the server device', async () => {
+  const result = await invoke('logout')
+
+  expect(result.code).toBe(1)
+  expect(deviceKind()).toBe('server')
 })

@@ -17,7 +17,9 @@ For each case, `run.ts` does what a recording in the app does:
 
 - `createGatewayVoiceAccess` issues the ticket and opens the WebSocket. The model is the service's recommended one
   from `voice_models`, or `--model` when the service lists it (the transcription field shows which was used).
-- `RealtimeTranscription` sends `session.update`, cuts turns at pauses and commits them.
+- `RealtimeTranscription` streams audio while recording and commits on stop. Extended silence is omitted.
+  If the stream is interrupted, stalls, undercounts audio or returns unexpected script, the client may also
+  upload the in-memory WAV to the file transcription endpoint. Both requests use the test account's credits.
 - `voice-language.ts` supplies the `transcription` fields for the case's setting, and the Simplified/Traditional
   conversion applied before text reaches the draft.
 

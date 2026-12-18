@@ -1,4 +1,4 @@
-import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
+import { useCapability } from '../../lib/installationCapabilities'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../store/auth'
@@ -8,7 +8,7 @@ import { useCreditData } from './useUsageData'
 import { UsageCredits } from './UsageCredits'
 import { ActivitySection } from './ActivitySection'
 import { TeamUsageCredits } from '@/features/team/TeamUsageCredits'
-import { hasTeamAccountMarker } from '@/features/team/accountKind'
+import { useTeamAccount } from '@/features/team/context'
 import './usage.css'
 
 /**
@@ -17,7 +17,8 @@ import './usage.css'
  */
 export function UsageSection() {
   const { t } = useTranslation('settings')
-  const { user } = useAuth()
+  const teamAccount = useTeamAccount()
+  const billing = useCapability('billing')
   const [preset, setPreset] = useState<RangePreset>('30d')
   return (
     <div className="gg-usage" data-testid="usage-section">
@@ -30,7 +31,7 @@ export function UsageSection() {
         />
       </div>
       <ActivitySection preset={preset} />
-      {officialServicesEnabled() && (hasTeamAccountMarker(user) ? <TeamUsageCredits /> : <ConfiguredCreditUsage preset={preset} />)}
+      {billing && (teamAccount ? <TeamUsageCredits /> : <ConfiguredCreditUsage preset={preset} />)}
     </div>
   )
 }

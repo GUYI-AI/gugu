@@ -318,7 +318,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
   if (!view) return null
   const { msg, memberProfile, selected: isSelected } = view
   const { isRoomChat, selectMode, bubbleMemberProfiles } = shared
-  const notice = parseSystemNotice(msg) // @@@6386 服务端落的「X 加入了群聊」;回合失败那种由气泡里的 SystemMessageNotice 画
+  const notice = parseSystemNotice(msg) // @@@6386 服务端落的「X 加入了群聊」;回合失败那种是 agent 自己的气泡(AgentReplyFailureBody)
   const onSenderAvatar = (event: { target: EventTarget }) => (event.target as Element).closest('[data-message-sender-id]') !== null
   const mentionGestures = mentionTarget ? {
     ...avatarLongPress,
@@ -404,7 +404,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       {/* @@@5856 锚点:这条消息长出来的话题挂在它底下(它是这条消息的附件,所以跟气泡同侧同缩进)。正文要传进去:话题名默认就是从这条正文截的,
           没改过名时锚点不再把它念第二遍(owner:「你不感觉这个像是个文字重复吗」)。 */}
       {view.anchoredTopics && handlers.onOpenTopicAnchor && (
-        <TopicAnchorCard topics={view.anchoredTopics} isMine={!!msg.is_mine} sourceContent={msg.content} onOpen={handlers.onOpenTopicAnchor} memberProfiles={bubbleMemberProfiles} />
+        <TopicAnchorCard mobile={shared.mobile} topics={view.anchoredTopics} isMine={!!msg.is_mine} sourceContent={msg.content} onOpen={handlers.onOpenTopicAnchor} memberProfiles={bubbleMemberProfiles} />
       )}
     </div>
   )

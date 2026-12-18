@@ -19,7 +19,7 @@ import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session
  * ZCode 的 CLI 没有 ACP(`zcode acp` 已删,它自己的测试断言 Unknown command);它的桌面端与 CLI 之间
  * 走 ZCode 自己的协议 `zcode app-server --stdio`。ACP 腿由社区桥 zcode-acp-server 提供 —— 它驱动的
  * 正是那个 app-server,咕咕用的是咕咕维护的构建 `@gugu-acp/zcode-acp`(上游 + 补丁,
- * shuxueshuxue/gugu-acp `bridges/zcode-acp/`)。终端腿不开:官方带 TUI 的 CLI 没有对外发行
+ * GUYI-AI/gugu-acp `bridges/zcode-acp/`)。终端腿不开:官方带 TUI 的 CLI 没有对外发行
  * (桌面包里的 CLI 不带 `@zcode/tui`)。
  *
  * 下面每一格的读数出自 2026-10-16 起的实测(ZCode 3.15.3 / CLI 0.16.9,

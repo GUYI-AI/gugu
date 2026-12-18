@@ -87,6 +87,19 @@ function measure(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeig
 
 /** `pageHeight`: what a page block's page last reported (the caller's read of the caches, so it measures again on a report). */
 export function measureHtml(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight?: number): HtmlMetrics {
+  // Hard breaks make line widths independent. Reuse their measurements without splitting the paragraph in the DOM.
+  if (block.paragraph) {
+    const { start, groups } = block.paragraph;
+    const metrics = { ...measureHtml({ ...start, flat: block.flat }, width, theme) };
+    groups.forEach((group, i) => {
+      const html = '<p>' + group + '</p>';
+      const tailRoom = i === groups.length - 1 ? block.tailRoom : undefined;
+      const part = measureHtml({ ...start, html, flat: block.flat, tailRoom }, width, theme);
+      metrics.height += part.height;
+      metrics.width = Math.max(metrics.width, part.width);
+    });
+    return metrics;
+  }
   const type = `${theme.fonts.body.font}\u0000${theme.themeVars.fontMono}`;
   const key = `${block.flat ? 'f' : 'b'}${block.tailRoom ?? ''}\u0000${pageHeight ?? ''}\u0000${width}\u0000${type}\u0000${block.html}`;
   const hit = metricsCache.get(key);

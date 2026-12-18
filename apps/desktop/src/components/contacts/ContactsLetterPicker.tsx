@@ -1,10 +1,8 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useState } from 'react'
 import { cn } from '@/lib/cn'
 import { Button } from '../ui/Button'
-import { IconButton } from '../ui/IconButton'
-import { PaneHeader } from '../ui/Pane'
 import { Sheet } from '../ui/Sheet'
-import { ChevronLeft } from '@/lib/icons'
 import './contacts-letter-picker.css'
 import { useTranslation } from 'react-i18next'
 
@@ -25,7 +23,7 @@ function ContactsLetterPicker({ present, onPick }: { present: Set<string>; onPic
       <Button size="lg" variant="secondary" className="gg-contacts-letter-trigger" aria-label={t('panel.jumpToLetter')} onClick={() => setOpen(true)}>A–Z</Button>
       {open && <Sheet onClose={() => setOpen(false)} ariaLabel={t('panel.jumpToLetter')} mobileFitContent>
         <div className="gg-contacts-letter-picker">
-          <PaneHeader mobile title={t('panel.jumpToLetter')} titleLevel="panel" leading={<IconButton size="md" aria-label={t('panel.backToContacts')} onClick={() => setOpen(false)}><ChevronLeft /></IconButton>} />
+          <PhoneBottomSheetHeader title={t('panel.jumpToLetter')} onClose={() => setOpen(false)} />
           <div className="gg-contacts-letter-grid">
             {LETTERS.map((letter) => <Button key={letter} size="lg" variant="ghost" disabled={!present.has(letter)} onClick={() => { onPick(letter); setOpen(false) }}>{letter}</Button>)}
           </div>

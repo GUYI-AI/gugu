@@ -2,13 +2,14 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { platformMembershipChangedEvent, platformRecoveryChangedEvent } from '../../../../apps/desktop/src/session/shared/core/agents/platform-model'
 
 function setup() {
   const configurePlatformRelayPersistence = vi.fn()
   const configurePlatformCredentialRefusalSink = vi.fn()
   const configurePlatformMembershipListener = vi.fn()
   const ensureReady = vi.fn()
-  const emdash = { setPlatformRecoveryReadyGate: vi.fn(), announceEmdashSession: vi.fn() }
+  const emdash = { setPlatformRecoveryReadyGate: vi.fn(), announceEmdashSession: vi.fn(), emitSessionHostEvent: vi.fn() }
   const hooks = { name: 'platform-hooks' }
   const resume = vi.fn()
   const sessionpageIdentityDeps = { name: 'identity' }
@@ -21,7 +22,7 @@ function setup() {
   const createReconcileSessionpagePlatformOnResume = vi.fn(() => resume)
   class SessionpagePlatformRecoveryCoordinator {
     constructor(readonly ports: {
-      sessionpagePlatformRecoveryHooks: () => typeof hooks | null; mainWindow: () => object | null
+      sessionpagePlatformRecoveryHooks: () => typeof hooks | null
     }) {}
     ensureReady = ensureReady
   }
@@ -32,7 +33,7 @@ function setup() {
     emdash,
     loadEmdashBridge: () => emdash,
     getSessionpageLocalDelivery: vi.fn(),
-    mainWindow: { webContents: { send: vi.fn() } },
+    platformMembershipChangedEvent,
     authProvider: null as object | null,
     sessionpageProvisionDeps: { name: 'terminal' },
     sessionpageIdentityDeps,
@@ -86,7 +87,7 @@ describe('session platform recovery startup', () => {
     expect(f.ensureReady).toHaveBeenCalledExactlyOnceWith('session', 'open')
   })
 
-  it('forwards refusals to the live session and membership changes to the current window', async () => {
+  it('forwards refusals to the live session and membership changes to every session view over the host bus', async () => {
     const { globals: g } = setup()
     const [refusal] = g.configurePlatformCredentialRefusalSink.mock.calls[0]
     await refusal('session', 'expired')
@@ -94,11 +95,24 @@ describe('session platform recovery startup', () => {
       sessionId: 'session', credentialRefusal: 'expired',
     })
     const [membership] = g.configurePlatformMembershipListener.mock.calls[0]
-    const nextWindow = { webContents: { send: vi.fn() } }
-    g.mainWindow = nextWindow
     membership({ sessionId: 'session' })
-    expect(nextWindow.webContents.send).toHaveBeenCalledExactlyOnceWith(
-      'session:platform-membership-changed', { sessionId: 'session' },
-    )
+    expect(g.emdash.emitSessionHostEvent).toHaveBeenCalledExactlyOnceWith(platformMembershipChangedEvent, { sessionId: 'session' })
+  })
+})
+
+describe('platform recovery state', () => {
+  it('goes to every session view over the host bus', () => {
+    const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-platform-recovery-host.ts', import.meta.url), 'utf8')
+    const { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
+    const modules = new Proxy({ platformRecoveryChangedEvent, createLogger: () => ({ info: vi.fn(), warn: vi.fn() }) } as Record<string, unknown>, {
+      get: (known, name: string) => known[name] ?? vi.fn(),
+    })
+    const recoveryOptions = runInNewContext(`${outputText}\nexports.sessionpagePlatformRecoveryOptions`, { exports: {}, require: () => modules, process })
+    const emdash = { sessionBootTasks: {}, emitSessionHostEvent: vi.fn() }
+    const ports = recoveryOptions({ emdash, sessionpagePlatformRecoveryHooks: () => null, loadEmdashBridge: () => emdash, getSessionpageLocalDelivery: vi.fn() })
+    ports.onStateChange({ sessionId: 'session', providerId: 'codex', surface: 'tui' }, { status: 'expired', error: 'gone' })
+    expect(emdash.emitSessionHostEvent).toHaveBeenCalledExactlyOnceWith(platformRecoveryChangedEvent, {
+      sessionId: 'session', providerId: 'codex', surface: 'tui', status: 'expired', error: 'gone',
+    })
   })
 })

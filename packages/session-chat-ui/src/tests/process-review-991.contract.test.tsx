@@ -37,7 +37,7 @@ describe('process review boundaries', () => {
       v.host.style.width = `${width}px`;
       await v.settle();
       const action = v.host.querySelector<HTMLElement>('[data-conversation-step="work"] > button > span:nth-of-type(2)')!;
-      expect(action.textContent).toBe('Ran 1 shell command');
+      expect(action.textContent).toBe('1 command');
       expect(action.scrollWidth).toBeLessThanOrEqual(action.clientWidth + 1);
     }
   });
@@ -54,7 +54,7 @@ describe('process review boundaries', () => {
       await until('the failed command is a tool row', () => v.host.querySelector('[data-slot="tool-call"]') !== null);
       expect(v.host.querySelector('[data-conversation-step="work"]')).toBeNull();
       const trigger = v.host.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]')!;
-      expect(trigger.textContent).toContain('Ran 1 shell command');
+      expect(trigger.textContent).toContain('1 command');
       expect(v.host.querySelector('[data-slot="tool-call-query"]')!.textContent).toBe(command);
       expect(trigger.lastElementChild!.getAttribute('data-slot')).toBe('tool-call-error-mark');
       expect(trigger.getAttribute('aria-expanded')).toBe('false');
@@ -102,7 +102,7 @@ describe('process review boundaries', () => {
     expect(v.host.querySelectorAll('[data-conversation-part="head"]')).toHaveLength(1);
     expect(v.host.querySelector('[data-conversation-terminal-reason]')).toBeNull();
     v.state.viewState.setCollapsed('review:process', true);
-    await until('the hook is counted in the same segment', () => /triggered 1 hook/i.test(v.host.textContent ?? ''));
+    await until('the hook is counted in the same segment', () => /1 hook/i.test(v.host.textContent ?? ''));
   });
 
   it('omits elapsed time for a replay Stop segment without authentic timestamps', async () => {

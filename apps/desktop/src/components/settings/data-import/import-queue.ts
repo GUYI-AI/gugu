@@ -57,7 +57,7 @@ export function enqueueImport(ownerId: string, target: ImportTarget, t: TFunctio
   if (jobs.some((job) => job.ownerId === ownerId && job.provider.id === target.provider.id && isActiveImport(job) &&
     job.devices.some(({ deviceId }) => target.devices.some((device) => device.deviceId === deviceId)))) return
   const entry: QueueEntry = {
-    job: { ...target, provider: target.provider.capture?.(target.automatic ? target.seen : undefined) ?? target.provider, id: String(++sequence), ownerId, state: 'queued', done: 0, total: 0 },
+    job: { ...target, provider: target.provider.capture?.(target.automatic ? target.seen ?? {} : undefined) ?? target.provider, id: String(++sequence), ownerId, state: 'queued', done: 0, total: 0 },
     controller: new AbortController(),
     t,
   }

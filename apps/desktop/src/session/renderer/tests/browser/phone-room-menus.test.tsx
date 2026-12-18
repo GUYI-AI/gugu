@@ -13,7 +13,7 @@ import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import type { TopicSummary } from '@gugu/core/shared/types/chat'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@renderer/index.css'
 import '@/styles/tokens.css'
@@ -63,6 +63,8 @@ const row = (id: string) => document.querySelector<HTMLElement>(`[data-topic-id=
 
 it('a long press on a topic row opens its menu, and Pin there pins the topic', async () => {
   await mount()
+  await page.viewport(348, 694)
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
   await page.getByTestId('phone-room-topics').click()
   await until('the topic row', () => !!row('joined'))
   const element = row('joined')!
@@ -72,7 +74,13 @@ it('a long press on a topic row opens its menu, and Pin there pins the topic', a
   await until('the row menu opens after the press is held', () => !!document.querySelector('[data-testid="conversation-row-pin"]'))
   element.dispatchEvent(new PointerEvent('pointerup', at))
   expect(onPick).not.toHaveBeenCalled()
-  await userEvent.click(document.querySelector('[data-testid="conversation-row-pin"]')!)
+  const pin = document.querySelector('[data-testid="conversation-row-pin"]')!
+  const stage = import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE
+  if (stage) {
+    await waitForEntranceSettled(pin.closest('[role="menu"]') ?? pin)
+    await page.screenshot({ path: `__screenshots__/phone-chat-actions/${stage}/C-F29-348x694.png` })
+  }
+  await userEvent.click(pin)
   expect(pinChat).toHaveBeenCalledExactlyOnceWith('joined', true)
   // No pin button on the row itself.
   expect(document.querySelector('[data-testid="phone-room-controls-sheet"] button[aria-label*="置顶"]')).toBeNull()

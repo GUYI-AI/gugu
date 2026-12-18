@@ -73,14 +73,7 @@ function groupTitle(id: string): string {
   return titles['zh-CN'] === id ? id : `${titles['zh-CN']} / ${titles['en-US']}`
 }
 
-/**
- * 原生组件在哪:Mac 打包后在 Resources/mac-native、开发时在仓库根的 mac-native/<arch>(scripts/build/build-mac-native.mjs)。
- * 别的平台没有。
- */
-export function nativeComponentsDir(input: { platform?: NodeJS.Platform; isPackaged: boolean; resourcesPath: string; appPath: string }): string | null {
-  if ((input.platform ?? process.platform) !== 'darwin') return null
-  return input.isPackaged ? path.join(input.resourcesPath, 'mac-native') : path.join(input.appPath, 'mac-native', process.arch)
-}
+export { nativeComponentsDir } from '../foundation/mac-native'
 
 export function createDeviceActionsRuntime(input: {
   userData: string

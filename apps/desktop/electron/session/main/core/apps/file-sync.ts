@@ -11,8 +11,7 @@ import {
 } from '@shared/extensions/file-sync-core';
 import { SYNC_PORT_CHANNEL, type SyncRevokeReason } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
-import { currentAccountAccessToken, fileRuntime, log, tapMainEvents } from '../session-extension-services';
-import { fileChangesChannel, type FileChangesEvent } from '@shared/core/fs/fsEvents';
+import { currentAccountAccessToken, fileRuntime, log } from '../session-extension-services';
 import { createLocalFileService } from '@main/core/apps/local-files';
 
 /**
@@ -27,12 +26,7 @@ import { createLocalFileService } from '@main/core/apps/local-files';
 /** Task working copies' open files (`gugu.files` in a task). */
 export const localFileService = createLocalFileService({
   warn: (message, data) => log.warn(message, data),
-  watchFolder: async (folder) => (await fileRuntime()).watchFolder(folder),
-});
-// What it hears of the disk: each task working copy's change stream (workspace-factory's `watchChanges`, the file tree's
-// and search index's), as main sends it to the session page — one watch per working copy, not a second one of its own.
-tapMainEvents((channel, data) => {
-  if (channel === fileChangesChannel.name) localFileService.heard((data as FileChangesEvent).update);
+  watchFile: async (root, file, notify) => (await fileRuntime()).watchFile(root, file, notify),
 });
 
 /** Where the file service is: `GUGU_FILES_URL` (local/prototype), else `<supabase>/files`. */

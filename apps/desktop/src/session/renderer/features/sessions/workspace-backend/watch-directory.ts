@@ -1,31 +1,103 @@
+import { onBecomeObserved, onBecomeUnobserved } from 'mobx';
+import { fileChangesChannel, type FileChangesEvent, type WorkspaceWatch } from '@shared/core/fs/fsEvents';
+import { gitRepoUpdateChannel, gitWorktreeUpdateChannel } from '@shared/core/git/events';
+import { projectSettingsChangedChannel } from '@shared/core/projects/projectEvents';
+import type { EventDefinition } from '@shared/lib/ipc/events';
+import { onMachineEvent } from '@renderer/lib/ipc';
+import { findSessionHostBridge } from '@renderer/lib/electron-api';
+import { machineClient, machineLink } from '@renderer/lib/machine-clients';
+import { machineRegistry } from '@renderer/lib/machine-routing';
 import { log } from '@renderer/utils/logger';
-import { workspaceRpc } from './workspace-backend';
+import { workspaceEvents, workspaceRpc } from './workspace-backend';
 
-/**
- * Tells the machine a workspace lives on "someone is looking at this directory". Where a watch covers one directory
- * (Linux, `@@@tree-by-directories`), the workspace's change feed only carries directories leased like this, so a view
- * that re-reads on `fileChangesChannel` must hold one for the directory of what it shows. Returns the release.
- */
-export function watchWorkspaceDirectory(projectId: string, workspaceId: string, directory: string): () => void {
+type Stop = () => void;
+
+// One topic per active resource. The transport restores the topic on reconnect. Only its host lease needs reopening.
+function listen<T extends object>(projectId: string, request: WorkspaceWatch, event: EventDefinition<T>, changed: (data: T) => void, restored: Stop) {
+  const machine = machineRegistry.machineOf(projectId);
+  // A machine's link across its clients: a new client after the desktop forgot it and took it back reconnects this watch.
+  const client = machine ? (machineClient(machine) ? machineLink(machine) : null) : findSessionHostBridge()?.connection;
   const files = workspaceRpc(projectId).files;
-  // Started inside the promise: a bridge that refuses the call reports it like any failed call, not by throwing in an effect.
-  const lease = Promise.resolve()
-    .then(() => files.watchDirectory(projectId, workspaceId, directory))
-    .then((result) => {
-      if (result.success) return result.data.leaseId;
-      log.warn('[watch-directory] not watched', { directory, error: result.error });
-      return null;
-    })
-    .catch((error: unknown) => {
-      log.warn('[watch-directory] not watched', { directory, error: String(error) });
-      return null;
+  const id = crypto.randomUUID();
+  let stopped = false;
+  let generation = 0;
+  let connected = !client || client.state() === 'open';
+  let off: Stop | undefined;
+  const open = (reconnected: boolean) => {
+    if (stopped || !connected) return;
+    const mine = ++generation;
+    off ??= onMachineEvent<T | { ended: true }>(machine, { name: event.name + '.' + id }, data => {
+      if (stopped) return;
+      if ('ended' in data) open(true);
+      else changed(data);
     });
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    void lease.then((leaseId) => {
-      if (leaseId) void files.releaseDirectoryWatch(projectId, workspaceId, leaseId).catch(() => {});
+    void files.watch(projectId, request, id).then(() => {
+      if (!stopped && mine === generation && reconnected) restored();
+    }, (error: unknown) => {
+      if (stopped || mine !== generation) return;
+      off?.();
+      off = undefined;
+      log.warn('Workspace watch failed', { request, error: String(error) });
     });
   };
+  const offBack = client?.onStateChange(state => {
+    const reconnect = state === 'open' && !connected;
+    connected = state === 'open';
+    if (reconnect) open(true);
+  });
+  const stop = () => {
+    stopped = true;
+    offBack?.();
+    off?.();
+    if (off && connected) {
+      void files.unwatch(projectId, id).catch((error: unknown) => log.warn('Workspace unwatch failed', { error: String(error) }));
+    }
+  };
+  const ensure = () => { if (!off) open(generation > 0); };
+  ensure();
+  return { stop, ensure };
+}
+
+type FileReader = (data: FileChangesEvent) => void;
+const active = new Map<string, { readers: Set<FileReader>; stop: Stop; ensure: Stop }>();
+
+export function watchWorkspacePath(projectId: string, workspaceId: string, path: string, changed: FileReader, kind: 'file' | 'folder' = 'file'): Stop {
+  const key = JSON.stringify([projectId, workspaceId, path, kind]);
+  let held = active.get(key);
+  if (!held) {
+    const readers = new Set<FileReader>();
+    const send = (data: FileChangesEvent) => { for (const read of readers) read(data); };
+    const listener = listen(projectId, { kind, workspaceId, path }, fileChangesChannel, send,
+      () => send({ projectId, workspaceId, update: { kind: 'resync' } }));
+    active.set(key, held = { readers, ...listener });
+  } else held.ensure();
+  const read: FileReader = data => changed(data);
+  held.readers.add(read);
+  return () => {
+    if (held.readers.delete(read) && !held.readers.size) {
+      active.delete(key);
+      held.stop();
+    }
+  };
+}
+
+export function watchProjectConfig(projectId: string, changed: Stop): Stop {
+  return listen(projectId, { kind: 'config' }, projectSettingsChangedChannel, changed, changed).stop;
+}
+
+export function watchGit(projectId: string, workspaceId: string | undefined, resync: Stop): Stop {
+  return workspaceId
+    ? listen(projectId, { kind: 'worktree', workspaceId }, gitWorktreeUpdateChannel, data => workspaceEvents.emit(gitWorktreeUpdateChannel, data), resync).stop
+    : listen(projectId, { kind: 'repository' }, gitRepoUpdateChannel, data => workspaceEvents.emit(gitRepoUpdateChannel, data), resync).stop;
+}
+
+/** A one-off read has no MobX observer and owns no ongoing watch. */
+export function whileObserved<T extends object>(sources: T[], property: keyof T, start: () => Stop): Stop {
+  let users = 0;
+  let stop: Stop | undefined;
+  const offs = sources.flatMap(source => [
+    onBecomeObserved(source, property, () => { if (++users === 1) stop = start(); }),
+    onBecomeUnobserved(source, property, () => { if (--users === 0) { stop?.(); stop = undefined; } }),
+  ]);
+  return () => { for (const off of offs) off(); stop?.(); };
 }

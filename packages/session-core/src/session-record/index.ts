@@ -10,7 +10,9 @@ export { resolveRolloutFile } from './sources/codex-jsonl';
 export { readNativeInputTail, type NativeInputTail } from './native-input-evidence';
 export { identityKeys } from './runtime-turn';
 export { slimTurn } from './slim-turn';
-export type { JournalLine } from './sources/gugu-journal';
+export { journalFileMissing, journalRecordsIn, unreachableLink, journalV2Name, readJournalPrefix, type JournalLine } from './sources/gugu-journal';
+export { ReadBounds } from './sources/tail-reader';
+export { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, journalV3Lines, turnLine, type JournalSource, type JournalTurnBody, type JournalV2Line } from './journal-v2';
 export { emptyRecordSource } from './journal-turns';
 
 export {
@@ -19,7 +21,7 @@ export {
   type SessionTimelineDeps,
   type TurnFeed,
 } from './timeline';
-export { FOLD_CHECKPOINT_VERSION, TurnFold, type FoldChange, type FoldCheckpoint, type TurnFoldDeps } from './turn-fold';
+export { FOLD_CHECKPOINT_VERSION, TurnFold, type FoldChange, type FoldCheckpoint, type FoldSegment, type TurnFoldDeps } from './turn-fold';
 export { learnable } from './host-prompts';
 
 export {
@@ -52,6 +54,7 @@ export { permissionToPendingRequest } from './live-requests';
 
 export {
   SessionRecordNotFoundError,
+  type JournalSegment,
   type RecordSourceWarn,
   type SessionRecordSourceOptions
 } from './sources/shared';
@@ -75,6 +78,12 @@ import type { SessionRecordSourceOptions } from './sources/shared';
  * 读侧再猜一次只会让"三家之外"这件事变成一条静默走错路的分支，而不是一句
  * 「不支持」。三家之外由调用方在 `SessionpageSessionSummary.supported` 上如实标出来。
  */
+/** A record in a database is read as it is: it cannot be read to a fixed length (`readBounds`), and says so. */
+function unbounded(locator: SessionRecordLocator, options: SessionRecordSourceOptions | undefined): SessionRecordSourceOptions | undefined {
+  if (options?.readBounds) throw new Error(`a ${locator.harness} record cannot be read to a fixed length`);
+  return options;
+}
+
 export function createSessionRecordSource(
   locator: SessionRecordLocator,
   options?: SessionRecordSourceOptions
@@ -85,11 +94,11 @@ export function createSessionRecordSource(
     case 'codex':
       return createCodexJsonlSource(locator, options);
     case 'opencode':
-      return createOpencodeSqliteSource(locator, options);
+      return createOpencodeSqliteSource(locator, unbounded(locator, options));
     case 'copilot':
       return createCopilotEventsSource(locator, options);
     case 'hermes':
-      return createHermesSqliteSource(locator, options);
+      return createHermesSqliteSource(locator, unbounded(locator, options));
     case 'qwen':
       return createQwenJsonlSource(locator, options);
     case 'pi':

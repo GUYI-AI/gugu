@@ -10,6 +10,7 @@ The package ships a single entry point:
 - `@gugu/session-chat-ui` — the three factory functions `createChatContext`,
   `createChatState`, and `createChatView`.
 
+The [package entry](src/index.tsx) imports the transcript styles.
 The React wrapper (`ChatTranscript`) and theme adapter (`chat-theme.css`) now
 live in `@gugu/session-ui/react/chat-ui`. See that package for React integration docs.
 
@@ -22,7 +23,6 @@ engine, stores) are not exported and may change without notice.
 
 ```ts
 import { createChatContext, createChatState, createChatView } from '@gugu/session-chat-ui';
-import '@gugu/session-chat-ui/style.css';
 ```
 
 The mount container must have a **fixed height** — the virtualizer measures the
@@ -59,7 +59,6 @@ preserves transcript state without re-fetching.
 
 ```ts
 import { createChatContext, createChatState, createChatView } from '@gugu/session-chat-ui';
-import '@gugu/session-chat-ui/style.css';
 
 // Once per app (or per conversation set):
 const ctx = createChatContext({ locale: () => 'en-US', stickToBottom: true });
@@ -110,7 +109,6 @@ ctx.dispose();     // clears shared caches and Solid reactive root
 
 ```tsx
 import { createChatContext, createChatState, ChatTranscript } from '@gugu/session-ui/react/chat-ui';
-import '@gugu/session-chat-ui/style.css';
 
 // Create once at app startup:
 const chatCtx = createChatContext({ locale: () => 'en-US' });

@@ -208,6 +208,8 @@ const STRINGS = {
     kind_other: '其他',
     kinds: '按类型',
     sort: '排序',
+    createMenu: '新建',
+    searchMenu: '搜索',
     sort_recent: '最近',
     sort_name: '名称',
     sort_size: '大小',
@@ -473,6 +475,8 @@ const STRINGS = {
     kind_other: 'Other',
     kinds: 'By kind',
     sort: 'Sort',
+    createMenu: 'New',
+    searchMenu: 'Search',
     sort_recent: 'Recent',
     sort_name: 'Name',
     sort_size: 'Size',
@@ -753,9 +757,15 @@ function watchHere(ctx, roots) {
   state.unwatch = watching.length ? () => watching.forEach((stop) => stop()) : null
 }
 
+const phoneChatFilePreview = (ctx = state.ctx) => Boolean(ctx?.file?.chat && ctx.viewState?.phoneChatFilePreview === true)
+
+const phoneGroupFolderMenu = (ctx = state.ctx) => ctx?.chat?.kind === 'group' && !ctx.file && ctx.viewState?.phoneGroupFolderMenu === true
+
 async function applyContext(ctx) {
   const previous = state.ctx
   state.ctx = ctx
+  document.body.classList.toggle('phone-chat-text-preview', phoneChatFilePreview(ctx))
+  document.body.classList.toggle('phone-group-folder-menu', phoneGroupFolderMenu(ctx))
   hearOpenInApps()
   hearTerminalOffers()
   const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
@@ -818,13 +828,13 @@ async function applyContext(ctx) {
   // which picks the most specific claim; .md and plain .json are this App's). The host's header then has
   // the way back, so this page's own Back is not drawn; going back takes the file away again.
   document.body.classList.toggle('host-opened', !!ctx.file)
-  if (ctx.file && state.current?.source && state.current.entry.id === ctx.file.id) {
+  if (ctx.file && state.current?.jsonApply && state.current.entry.id === ctx.file.id) {
     moveToTab(state.current, ctx.tabId)
-    showSourceState(state.current)
+    if (state.current.source) showSourceState(state.current)
   }
   if (ctx.file && state.current?.entry.id !== ctx.file.id && state.opening?.id !== ctx.file.id) await openHanded()
   else if (!ctx.file && previous?.file) {
-    closeCurrent()
+    leaveCurrent()
     document.body.classList.remove('show-doc')
   }
   if (!inGroup && !ctx.file) showDocMessage(state.t.noWorkspace)
@@ -854,7 +864,8 @@ function renderChrome() {
   $('page-back').title = back
   $('page-back').setAttribute('aria-label', back)
   // Nothing to go back to on screen (the conversation is beside it): no button that does nothing.
-  $('page-back').hidden = !state.ctx?.navigation?.canBack
+  $('page-back').hidden = !phoneChatFilePreview() && !state.ctx?.navigation?.canBack
+  renderPhoneTextActions()
   $('select-files').textContent = state.selecting || state.picked.size ? t.pickDone : t.pick
   renderTools()
   $('new-label').textContent = t.new
@@ -873,10 +884,6 @@ function renderChrome() {
     $(`mode-${mode}`).setAttribute('aria-label', t[mode])
   }
   labelPencil()
-  for (const fmt of ['bold', 'italic', 'code', 'link']) {
-    $(`fmt-${fmt}`).setAttribute('aria-label', t[fmt])
-    $(`fmt-${fmt}`).title = t[fmt]
-  }
   blockHandle.setAttribute('aria-label', t.blockActions)
   $('outline').setAttribute('aria-label', t.outline)
   $('doc-empty-title').textContent = t.emptyTitle
@@ -1484,10 +1491,12 @@ function machineOf(storedOn) {
 
 // The kinds (全部 / 文档 / 图片和视频 / 其他), the order and the view, above the list (kept on this device); under them the
 // filters this list has something to pick by (上传者; 存放 where a file stays on a machine; 保留方式 where one has a cloud copy).
+const canAddHere = () => canWriteHere() && !(inWorkspace() && state.listError)
+
 function renderTools() {
   const t = state.t
   // A folder that cannot be read now has nowhere to put anything.
-  const canAdd = canWriteHere() && !(inWorkspace() && state.listError)
+  const canAdd = canAddHere()
   $('new-doc').hidden = !canAdd
   $('place-switch').setAttribute('aria-label', t.title)
   // Only one place here (a chat with no computer): nothing to switch between, so no switch.
@@ -1585,14 +1594,18 @@ function setSort(sort) {
   renderList()
 }
 
-function sortMenu() {
+function folderSortItems() {
   const t = state.t
   const filters = filterItems(state.ofKind ?? [], new Date(Date.now()))
-  toggleMenu($('sort'), [...SORTS.map((sort) => ({
+  return [...SORTS.map((sort) => ({
     text: t[`sort_${sort}`],
     checked: state.sort === sort,
     run: () => setSort(sort),
-  })), ...(filters.length ? [{ separator: true }, ...filters] : [])])
+  })), ...(filters.length ? [{ separator: true }, ...filters] : [])]
+}
+
+function sortMenu() {
+  toggleMenu($('sort'), folderSortItems())
 }
 
 // Where the list is: the way up and each folder from the top; a press goes there, a dropped file moves there. A computer's
@@ -1703,7 +1716,8 @@ function showSearch(open, focus = open) {
 function closeSearch(pressed = false) {
   if (state.filter) setFilterText('')
   showSearch(false)
-  $('search-toggle').focus({ focusVisible: !pressed })
+  const target = phoneGroupFolderMenu() ? $('file-list').closest('aside') : $('search-toggle')
+  target?.focus({ focusVisible: !pressed })
 }
 
 function setFilterText(text) {
@@ -2925,7 +2939,7 @@ function startCreate(kind) {
     hideBanner()
     try {
       let entry
-      if (doc) entry = await gugu.files.create({ ...place, name: documentName(name) }, '')
+      if (doc) entry = await gugu.files.create({ ...place, name: documentName(name) }, /\.json$/i.test(name) ? {} : '')
       else if (kind === 'folder') await gugu.files.mkdir({ workspace: place.workspace, path: place.folder ? `${place.folder}/${name}` : name })
       else [entry] = await gugu.files.upload(place, new File([], name))
       if (doc && !input.isConnected) return
@@ -3206,7 +3220,15 @@ async function openHanded(maxBytes) {
     if (parked) {
       state.parked.delete(handed.id)
       moveToTab(parked, state.ctx.tabId)
-      await showWhole(parked)
+      if (parked.source) await showWhole(parked)
+      else {
+        state.current = parked
+        applyMode()
+        showDoc(parked.entry)
+        document.body.dataset.kind = 'json'
+        $('editor').append(parked.view.dom)
+        showDirty(parked, parked.saidDirty)
+      }
       return
     }
     // What an editor left unsaved is in its draft, which a live document never reads: such a file opens whole until it is saved or discarded.
@@ -3496,23 +3518,28 @@ function moveToTab(current, tabId) {
   if (current.tabId === tabId) return
   if (current.saidDirty) void gugu.setTabDirty?.(current.tabId, false)
   current.tabId = tabId
-  current.saidDirty = false
+  if (current.saidDirty) reportDirty(current)
 }
 
 function reportDirty(current) {
-  if (current.tabId) void gugu.setTabDirty?.(current.tabId, current.source.dirty)
+  if (current.tabId) void gugu.setTabDirty?.(current.tabId, current.saidDirty)
+}
+
+function showDirty(current, dirty) {
+  if (dirty !== current.saidDirty) {
+    current.saidDirty = dirty
+    reportDirty(current)
+  }
+  if (state.current !== current) return
+  document.body.classList.toggle('json-dirty', dirty)
+  if (state.picks.length) requestAnimationFrame(placeSelection)
+  showSyncWord()
 }
 
 function showSourceState(current) {
   const { source } = current
-  if (source.dirty !== current.saidDirty) {
-    current.saidDirty = source.dirty
-    reportDirty(current)
-  }
+  showDirty(current, source.dirty)
   if (state.current !== current) return
-  document.body.classList.toggle('json-dirty', source.dirty)
-  if (state.picks.length) requestAnimationFrame(placeSelection)
-  showSyncWord()
   const note = source.deleted ? state.t.deletedHere : source.tooLarge !== null ? fmt(state.t.grewTooLarge, { size: sizeOf(source.tooLarge) }) : null
   // A failed save's words stay until a save goes through.
   if (current.saveFailedShown && !source.dirty) {
@@ -3524,20 +3551,38 @@ function showSourceState(current) {
   current.noteShown = !!note
 }
 
+function folderAddItems() {
+  return inWorkspace() ? makeHereItems()
+    : [[state.t.newDoc, () => startCreate('document')], [state.t.newFolder, createFolder], { text: state.t.upload, disabled: state.uploading, run: () => uploadFiles() },
+      { separator: true }, { text: state.t.folderRules, run: () => showRulesDialog() }]
+}
+
+function showPhoneGroupFolderMenu() {
+  if (!phoneGroupFolderMenu() || !canRead() || state.picked.size || state.selecting) return
+  const toolbar = $('place-switch').parentElement
+  const { right, top } = toolbar.getBoundingClientRect()
+  toggleMenu(toolbar, [
+    { text: state.t.searchMenu, run: () => showSearch(true) },
+    { text: state.t.sort, children: folderSortItems() },
+    ...(canAddHere() ? [{ text: state.t.createMenu, children: folderAddItems() }] : []),
+  ], { point: { x: right - 8, y: top + 4 } })
+}
+
 /** The host's question about a tab, answered by saying again whether it holds anything unsaved (extension-tab-provider). */
 async function answerAboutTab(commandId) {
   const [, action, tabId] = /^gugu\.file\.(save|discard):(.+)$/.exec(commandId) ?? []
   if (!action) return
-  const current = [state.current, ...state.parked.values()].find((one) => one?.source && one.tabId === tabId)
+  const current = [state.current, ...state.parked.values()].find((one) => one?.jsonApply && one.tabId === tabId)
   if (!current) {
     void gugu.setTabDirty?.(tabId, false)
     return
   }
   // A parked file's editor state takes the same calls as a shown one.
-  if (action === 'save') await current.source.save()
-  else current.source.discard()
-  reportDirty(current)
-  if (!current.source.dirty && state.parked.get(current.entry.id) === current) letGoOfParked(current)
+  if (action === 'save') await current.jsonApply()
+  else current.jsonDiscard()
+  // A rejected edit (for example invalid JSON) must also answer the outstanding close request.
+  if (current.saidDirty) reportDirty(current)
+  else if (state.parked.get(current.entry.id) === current) letGoOfParked(current)
 }
 
 /**
@@ -3547,6 +3592,13 @@ async function answerAboutTab(commandId) {
  */
 function leaveCurrent() {
   const current = state.current
+  // A live JSON object still has an unapplied editor buffer. Keep it until Apply or Discard.
+  if (current?.saidDirty && !current.source) {
+    state.current = null
+    state.parked.set(current.entry.id, current)
+    clearShownFile()
+    return
+  }
   if (!current?.source || !current.view) {
     closeCurrent()
     return
@@ -3560,12 +3612,14 @@ function leaveCurrent() {
   current.view = null
   state.parked.set(current.entry.id, current)
   clearShownFile()
-  const clean = [...state.parked.values()].filter((one) => !one.source.dirty)
+  const clean = [...state.parked.values()].filter((one) => !one.saidDirty)
   for (const one of clean.slice(0, Math.max(0, clean.length - PARKED_CLEAN_FILES))) letGoOfParked(one)
 }
 
 function letGoOfParked(current) {
   state.parked.delete(current.entry.id)
+  for (const off of current.offs) off()
+  current.view?.destroy()
   current.stopWatching?.()
   current.file.close()
 }
@@ -3632,10 +3686,10 @@ async function mountPlain(current) {
 }
 
 // The selected text — in the editor (the source, each range of a multiple selection) or the preview — kept as it
-// changes, with the lines it was written on and where it is on screen. What can be done with it is the host's: the page
-// shows it (`gugu.files.showSelection`, API 60) and the runtime draws the host's selection menu here — Copy, Cite, Send, as
-// the file's table says — again as the page scrolls, in the same frame. The page keeps only its editor's own tools: the
-// marks a selection in the source can be wrapped in, in a small bar above it.
+// changes, with the lines it was written on and where it is on screen. One bar is drawn over it, by the runtime, in the
+// same frame as the page scrolls: over words being read, the host's selection menu (`gugu.files.showSelection`, API 60 —
+// Copy, Cite, Comment, as the file's table says); over words being edited, only the marks they can be wrapped in
+// (`gugu.files.showSelectionBar`, API 83). While editing, Cite and Comment are the file menu's (a right click).
 let selectionEnd = null // () => the selection's end on screen, read again as the page scrolls
 let selectionStart = null
 let picksInPreview = false
@@ -3651,20 +3705,25 @@ function showSelection(picks, end, inPreview = false, start = end) {
   requestAnimationFrame(placeSelection)
 }
 
+const FORMATS = [['bold', 'bold'], ['italic', 'italic'], ['code', 'braces'], ['link', 'link']]
+
 function placeSelection() {
   const at = selectionEnd?.(), from = selectionStart?.()
   const shown = at && from && (at.top || at.bottom) ? { at, from } : null // a pane that is not shown has no place on screen
-  showToHost(shown)
-  const bar = $('sel-bar')
-  bar.hidden = !shown || picksInPreview || !state.current?.view || state.current.view.state.readOnly
-  if (bar.hidden) return
-  if (touchPane?.matches) return bar.removeAttribute('style')
-  // Above the selection: the host's menu opens under it.
-  const gap = 6
-  const above = at.top - gap - bar.offsetHeight >= gap
-  bar.style.top = `${above ? from.top - gap - bar.offsetHeight : at.bottom + gap}px`
-  bar.style.left = `${Math.max(gap, Math.min(from.left, window.innerWidth - bar.offsetWidth - gap))}px`
+  const view = state.current?.view
+  const editing = !!shown && !picksInPreview && !!view && !view.state.readOnly && document.body.dataset.kind !== 'json'
+    && document.body.dataset.state === 'doc'
+  showToHost(editing ? null : shown)
+  if (!gugu.files.showSelectionBar) return
+  gugu.files.showSelectionBar(editing ? {
+    // A finger's layout: docked at the bottom, where a thumb reaches and the keyboard does not cover the words.
+    rect: touchPane?.matches ? null : boxOf(shown),
+    items: FORMATS.map(([id, icon]) => ({ id, icon, title: state.t[id] })),
+    onPress: format,
+  } : null)
 }
+
+const boxOf = ({ at, from }) => ({ x: from.left, y: from.top, width: Math.max(0, (at.right ?? at.left) - from.left), height: Math.max(0, at.bottom - from.top) })
 
 // The selection as the host's menu takes it: the file, the words (a code file's as its lines are), the source lines of
 // each range and their box.
@@ -3681,7 +3740,7 @@ function showToHost(shown) {
     // Each range its place, as a pill's link writes lines; the host names them (「第 3–4 行」).
     places: (located ? picked : []).map(({ lines: [first, last] }) => ({ at: { lines: first === last ? `${first}` : `${first}-${last}` } })),
     ...(current.file.type === 'text' ? {} : { code: true }),
-    rect: { x: shown.from.left, y: shown.from.top, width: Math.max(0, (shown.at.right ?? shown.at.left) - shown.from.left), height: Math.max(0, shown.at.bottom - shown.from.top) },
+    rect: boxOf(shown),
   } : null)
 }
 
@@ -4307,12 +4366,13 @@ function editorTheme(cm, prose = true) {
 // someone else changed meanwhile keeps their value (same key: last writer wins, as the API says).
 function mountJson(current) {
   const { file } = current
+  current.tabId = state.ctx.tabId
+  current.saidDirty = false
   document.body.dataset.kind = 'json'
   const pretty = () => JSON.stringify(file.toJSON(), null, 2)
   editorKit().then((cm) => {
     if (state.current !== current) return
     let base = file.toJSON()
-    let dirty = false
     // Update listeners run inside dispatch, so a flag set around our own reload tells it from typing.
     let reloading = false
     const view = new cm.EditorView({
@@ -4327,9 +4387,7 @@ function mountJson(current) {
         cm.EditorState.readOnly.of(file.readOnly),
         cm.EditorView.updateListener.of((update) => {
           if (!update.docChanged || reloading) return
-          dirty = true
-          document.body.classList.add('json-dirty')
-          showSyncWord()
+          if (!current.saidDirty) showDirty(current, true)
         }),
       ],
     })
@@ -4342,15 +4400,13 @@ function mountJson(current) {
       } finally {
         reloading = false
       }
-      dirty = false
-      document.body.classList.remove('json-dirty')
-      showSyncWord()
-      hideBanner()
+      showDirty(current, false)
+      if (state.current === current) hideBanner()
     }
     current.offs.push(file.onChange(({ local, entry }) => {
       if (local || entry) return
-      if (dirty) showBanner(state.t.jsonRemote, 'info')
-      else load()
+      if (!current.saidDirty) load()
+      else if (state.current === current) showBanner(state.t.jsonRemote, 'info')
     }))
     current.jsonApply = () => {
       let next
@@ -4544,6 +4600,24 @@ function showDocMessage(message) {
   showEntry(null)
 }
 
+function renderPhoneTextActions() {
+  const entry = phoneChatFilePreview() ? state.shown : null
+  const meta = $('phone-text-meta')
+  const extension = entry && /\.([A-Za-z0-9]{1,8})$/.exec(entry.name)?.[1]?.toUpperCase()
+  document.body.classList.toggle('phone-chat-plain-text', extension === 'TXT')
+  meta.textContent = entry ? [extension, sizeOf(entry.size)].filter(Boolean).join(' · ') : ''
+  meta.hidden = !meta.textContent
+  for (const [id, label, visible] of [
+    ['phone-text-share', state.t.forward, !!entry && canForward()],
+    ['phone-text-download', state.t.download, !!entry],
+  ]) {
+    const button = $(id)
+    button.hidden = !visible
+    button.title = label
+    button.setAttribute('aria-label', label)
+  }
+}
+
 function showEntry(entry) {
   state.shown = entry
   renderChrome()
@@ -4713,6 +4787,8 @@ function applyMode() {
   if (mode !== 'edit' && state.current?.previewDeferred) state.current.drawPreview()
   syncBlockControls(true)
   showSyncWord()
+  // The pane a selection was in may be hidden now (reading's, once editing): its bar goes with it.
+  requestAnimationFrame(placeSelection)
 }
 
 /**
@@ -5091,9 +5167,7 @@ function start() {
   $('search-toggle').onclick = (event) => ($('search').hidden ? showSearch(true) : closeSearch(event.detail > 0))
   $('page-back').onclick = () => navigate(-1)
   // Upload is one of what 「+」 adds here (owner 11-10: no button of its own beside it).
-  $('new-doc').onclick = () => toggleMenu($('new-doc'), inWorkspace() ? makeHereItems()
-    : [[state.t.newDoc, () => startCreate('document')], [state.t.newFolder, createFolder], { text: state.t.upload, disabled: state.uploading, run: () => uploadFiles() },
-      { separator: true }, { text: state.t.folderRules, run: () => showRulesDialog() }])
+  $('new-doc').onclick = () => toggleMenu($('new-doc'), folderAddItems())
   $('empty-upload').onclick = () => (inWorkspace() ? pickUpload() : uploadFiles())
   // The computer's files dropped on the list: into the folder on screen (a folder's row takes them itself, dropOnto).
   const listPane = $('file-list').parentElement
@@ -5118,6 +5192,8 @@ function start() {
   $('rules-dialog').addEventListener('keydown', (event) => {
     if (event.key === 'Escape') closeRulesDialog()
   })
+  $('phone-text-share').onclick = () => { if (state.shown && canForward()) void forwardEntries([state.shown]) }
+  $('phone-text-download').onclick = () => { if (state.shown) void downloadEntry(state.shown) }
   $('doc-title').ondblclick = () => {
     if (state.shown && canRename(state.shown)) startRename($('doc-title'), state.shown)
   }
@@ -5154,11 +5230,6 @@ function start() {
   $('mode-edit').onclick = () => (state.current && copiesToChange(state.current.entry) ? void writableCopyOf(state.current.entry) : setMode('edit'))
   $('json-apply').onclick = () => state.current?.jsonApply?.()
   $('json-discard').onclick = () => state.current?.jsonDiscard?.()
-  // Keep the editor's focus and selection when a mark's button is pressed.
-  for (const button of document.querySelectorAll('#sel-bar .fmt')) {
-    button.addEventListener('pointerdown', (event) => event.preventDefault())
-    button.onclick = () => format(button.dataset.fmt)
-  }
   $('preview').addEventListener('contextmenu', (event) => contentMenu(event, true))
   $('editor').addEventListener('contextmenu', (event) => contentMenu(event, false))
   blockControls.addEventListener('pointerenter', cancelBlockHandleHide)
@@ -5183,7 +5254,10 @@ function start() {
       applyMarks()
     })
   }
-  gugu.onCommand?.((id) => void answerAboutTab(id))
+  gugu.onCommand?.((id) => {
+    if (id === 'gugu.workspace.phone-folder-menu') showPhoneGroupFolderMenu()
+    else void answerAboutTab(id)
+  })
   window.addEventListener('pagehide', () => { for (const one of [state.current, ...state.parked.values()]) one?.source?.flush() })
   gugu.onLink(goTo)
   setMode(state.mode)

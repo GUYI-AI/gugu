@@ -35,7 +35,7 @@ export function packageCommand(binary: string, args: string[], env: NodeJS.Proce
   const version = fs.readFileSync(path.join(root, 'version'), 'utf8').trim()
   if (!isServerVersion(version)) throw new Error('Invalid Windows package version')
   return { executable: path.join(root, 'node', 'node.exe'), args: [path.join(app, 'dist-electron', 'server.js'), ...args],
-    env: { ...env, GUGU_TASK_HOST_APP_PATH: app, GUGU_TASK_HOST_VERSION: version } }
+    env: { ...env, GUGU_TASK_HOST_APP_PATH: app, GUGU_TASK_HOST_VERSION: version, GUGU_TASK_HOST_PACKAGED: '0' } }
 }
 
 /**

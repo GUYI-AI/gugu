@@ -1,27 +1,18 @@
 import { useTranslation } from 'react-i18next'
-import type { AgentFailureReason } from '@gugu/core/shared/agentQuotaReason'
-import { turnFailureDetail } from '@gugu/core/shared/replyFailure'
 import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { TurnFailureGroup } from '@/lib/projectTurnFailureMessages'
 import { systemNoticeText, topicOpenedParts } from '@/lib/systemNoticeText'
-import { useChatStoreSelect } from '@/store/chatContext'
-import { TurnFailureCard } from './TurnFailureCard'
 import { MessageSendStatus } from './MessageSendStatus'
 import { InlineAction } from '../settings/addServer/InlineAction'
 import './system-message-notice.css'
 
-type NoticeMessage = Pick<MessageItem, 'id' | 'content' | 'content_type' | 'sender_user_id' | 'client_message_id' | 'local_send_state' | 'local_send_error' | 'local_send_retryable'> & {
-  created_at?: string
-  turnFailure?: TurnFailureGroup
-}
+type NoticeMessage = Pick<MessageItem, 'id' | 'content' | 'content_type' | 'sender_user_id' | 'client_message_id' | 'local_send_state' | 'local_send_error' | 'local_send_retryable'>
 
-export function SystemMessageNotice({ message, senderName, onOpenTopic }: { message: NoticeMessage; senderName?: string; onOpenTopic?: (topicChatId: string) => void }) {
+/** A system row that is nobody's message. A failure row is its Agent's message (MessageBubble); a pending one is not drawn. */
+export function SystemMessageNotice({ message, onOpenTopic }: { message: NoticeMessage; onOpenTopic?: (topicChatId: string) => void }) {
   useTranslation('messaging') // The row is said in the reader's language (systemNoticeText): switching it redraws the row.
   const notice = parseSystemNotice(message)
-  const reason = notice?.kind === 'turn-failure' ? notice.reason : null
-  if (reason && isPendingDelivery(message)) return null
-  if (reason) return <AgentReplyFailureNotice reason={reason} message={message} senderName={senderName} />
+  if (isPendingDelivery(message)) return null
   // The marker supplies the topic's identity even if the topic is renamed or deleted.
   const topic = notice?.kind === 'topic-opened' && onOpenTopic ? topicOpenedParts(message.content ?? '') : null
   if (notice?.kind === 'topic-opened' && onOpenTopic && topic) {
@@ -30,14 +21,4 @@ export function SystemMessageNotice({ message, senderName, onOpenTopic }: { mess
   return <div className="system-message-notice"><span>{systemNoticeText(notice, message.content ?? '')}</span>
     {message.local_send_state && <MessageSendStatus state={message.local_send_state} messageId={message.id} reason={message.local_send_error} retryable={message.local_send_retryable} />}
   </div>
-}
-
-function AgentReplyFailureNotice({ reason, message, senderName }: { reason: AgentFailureReason; message: NoticeMessage; senderName?: string }) {
-  const { t } = useTranslation('messaging')
-  const avatar = useChatStoreSelect((store) => store.identitiesById[message.sender_user_id ?? '']?.avatar)
-  return (
-    <TurnFailureCard reason={reason} detail={turnFailureDetail(message.content)} placement="stream" displayName={senderName ?? t('agent.fallbackName')}
-      agentId={message.sender_user_id} avatar={avatar} createdAt={message.created_at}
-      count={message.turnFailure?.count} recovered={message.turnFailure?.recovered} />
-  )
 }

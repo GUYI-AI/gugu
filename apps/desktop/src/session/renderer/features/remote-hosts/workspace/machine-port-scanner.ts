@@ -70,13 +70,7 @@ export function createMachinePortScanner(deps: {
     onCommittedTurn(target: SessionTarget, turn: unknown): void {
       const deviceId = deps.machineOf(target.projectId);
       if (!deviceId || !deps.hasBrowser(deviceId)) return;
-      let text: string;
-      try {
-        text = JSON.stringify(turn);
-      } catch {
-        return;
-      }
-      const ports = findLoopbackPorts(text);
+      const ports = findLoopbackPorts(JSON.stringify(turn));
       if (ports.length > 0) report({ deviceId, sessionId: target.sessionId, ports, source: 'agent' });
     },
   };

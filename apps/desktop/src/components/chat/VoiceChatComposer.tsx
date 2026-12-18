@@ -3,6 +3,7 @@ import { ChatComposer, type ComposerVoice, type PromptEditorRef } from '@gugu/se
 import { useVoiceInput } from '@/lib/voice/use-voice-input'
 import type { VoiceAccess } from '@/lib/voice/voice-access'
 import { createGatewayVoiceAccess } from '@/lib/voice/voice-models'
+import { useCapability } from '@/lib/installationCapabilities'
 
 /** All three hosts retain their existing drafts, send handlers and model controls. */
 export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess, voiceEnabled = true, voiceButton, ...props }: ComponentProps<typeof ChatComposer> & {
@@ -14,7 +15,8 @@ export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess
   latest.current = props
   const { editorApiRef } = props
   const editor = useRef<PromptEditorRef | null>(null)
-  const { voice, finish, active } = useVoiceInput(editor, createVoiceAccess, voiceEnabled, props.mobile && props.phoneChatActions ? 'caret' : undefined)
+  const voiceOffered = useCapability('platform_models')
+  const { voice, finish, active } = useVoiceInput(editor, createVoiceAccess, voiceEnabled && voiceOffered, 'caret')
   const receive = useCallback((handle: PromptEditorRef | null) => {
     editor.current = handle
     if (typeof editorApiRef === 'function') editorApiRef(handle)
@@ -26,7 +28,7 @@ export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess
     submitting.current = true
     try {
       const dictating = active()
-      if (dictating && !await finish()) return
+      if (dictating && !await finish(true)) return
       const value = dictating ? editor.current?.getText() ?? text : text
       const host = latest.current
       if (host.disabled || host.canSubmit === false) return
@@ -37,7 +39,7 @@ export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess
     } finally { submitting.current = false }
   }
   return <ChatComposer {...props} editorApiRef={receive}
-    editorOptions={{ ...props.editorOptions, ...(voice.recording || voice.busy ? { clearOnSubmit: false } : {}) }}
+    editorOptions={{ ...props.editorOptions, ...(active() ? { clearOnSubmit: false } : {}) }}
     onSubmit={text => send(text)} onSubmitWhileWorking={props.onSubmitWhileWorking ? (text, chord) => send(text, true, chord) : undefined}
-    voice={{ ...voice, button: voiceButton, send: () => { void send(editor.current?.getText() ?? '', !!props.isWorking) } }} />
+    voice={voiceOffered ? { ...voice, button: voiceButton, send: () => { void send(editor.current?.getText() ?? '', !!props.isWorking) } } : undefined} />
 }

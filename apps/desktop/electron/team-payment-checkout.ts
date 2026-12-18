@@ -1,3 +1,4 @@
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { TeamCheckoutError, readTeamCheckoutIntent, readTeamTopupOrder, teamCnyCents, type TeamTopupOrder } from '../shared/team-topup'
 
 type Auth = { userId: string; accessToken: string }
@@ -44,6 +45,7 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
       if (!auth || !sessionIdentity(auth)) throw new TeamCheckoutError('unauthenticated')
       if (raw.actorId !== auth.userId || typeof raw.teamId !== 'string') throw new TeamCheckoutError('team_identity_required')
       const intent = readTeamCheckoutIntent(raw, auth.userId, raw.teamId)
+      if (!await capabilityOffered('billing')) throw new TeamCheckoutError('billing_unavailable')
       identityChanged(auth)
       const started = generation, key = `${intent.actorId}:${intent.teamId}:${intent.key}`
       const response = await deps.fetch(`${deps.url().replace(/\/$/, '')}/functions/v1/pay-create`, {

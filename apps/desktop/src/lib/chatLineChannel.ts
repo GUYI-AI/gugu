@@ -28,8 +28,6 @@ type MemberReadSeqsStore = {
 type ChatLine = MemberReadSeqsStore & {
   userId: string
   chatId: string
-  /** A topic's group (its source), if known now (@@@head-gaps). */
-  group?: () => string | null
   /** Main-stream messages that landed while the line is open (the read position may follow them). */
   noteCommittedMessages: (chatId: string, messages: readonly MessageItem[]) => void
   /** Paint what is stored, then open the conversation (open_chat); resolves with what it answered. */
@@ -97,7 +95,6 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
       openedAt = Math.max(floor, ...rows.map(row => row.seq))
     },
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
-    group: line.group,
     floor: () => rosterVersion(userId, chatId),
     ready: line.ready,
     read,
@@ -122,13 +119,15 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
 
 /**
  * One gapless span of the conversation's events into the store; the shared window publication shows the main stream.
- * A whisper this reader holds a row of and that changed is read again
- * (its change came as `hidden`, the channel cannot carry it).
+ * A `hidden` event's seq goes with it (@@@hidden-reach). A whisper this reader holds a row of and that changed is read
+ * again (its change came as `hidden`, the channel cannot carry it).
  */
 async function land(line: ChatLine, span: { from: number; to: number; events: readonly NumberedEvent[] }): Promise<void> {
   const { chatId, userId } = line
   const messages = span.events.flatMap(event => event.kind === 'message' ? [event.message] : [])
-  await ingestMessages(userId, { writes: messages.map(channelMessageWrite), channel: { chatId, from: span.from, to: span.to } })
+  const hidden = span.events.flatMap(event => event.kind === 'hidden' ? [event.seq] : [])
+  await ingestMessages(userId, { writes: messages.map(channelMessageWrite),
+    channel: { chatId, from: span.from, to: span.to, ...(hidden.length ? { hidden: Math.max(...hidden) } : {}) } })
   for (const message of messages) if (!message.message || message.message.retracted_at) announceMessageGone(chatId, message.seq)
   const held = messageWindow(userId, chatId) ?? []
   for (const event of span.events) {

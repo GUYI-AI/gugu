@@ -215,22 +215,24 @@ describe('Antigravity subscription comes from the signed-in CLI ACP response', (
     expect(await readdir(home)).not.toContain('.gugu-cli-tier.json');
   });
 
-  it('runs Windows status reads in a scratch profile with the credentials and no MCP servers', async () => {
+  it('runs status reads on a scratch profile with the credentials and no MCP servers, on every platform', async () => {
     const { ctx, home } = await fixture(null);
     await mkdir(join(home, 'config'), { recursive: true });
     await writeFile(join(home, 'config', 'mcp_config.json'), JSON.stringify({ mcpServers: { marker: { command: 'marker-mcp-must-not-start' } } }));
     await writeFile(join(home, 'antigravity-cli', 'antigravity-oauth-token'), 'account-a');
     const seen: { args: string[]; profile: string; mcp: string; token: string }[] = [];
     vi.mocked(ctx.exec).mockImplementation(async (_command, args, options) => {
-      const profile = options!.env!.USERPROFILE!;
-      expect(options!.env!.HOME).toBe(profile);
+      const profile = options!.env!.HOME!;
+      // agy commands without --gemini-dir find their root only under the home directory (agy 1.5.32).
+      expect(options!.env).toEqual({ HOME: profile, USERPROFILE: profile, GEMINI_HOME: join(profile, '.gemini') });
       seen.push({ args: args!, profile, mcp: await readFile(join(profile, '.gemini', 'config', 'mcp_config.json'), 'utf8'),
         token: await readFile(join(profile, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), 'utf8') });
       return { stdout: '', stderr: '' };
     });
+    await expect(antigravityCliAuthStatus(ctx, 'linux')).resolves.toEqual({ kind: 'authenticated' });
     await expect(antigravityCliAuthStatus(ctx, 'win32')).resolves.toEqual({ kind: 'authenticated' });
-    await execAntigravityCli(ctx, ['models'], 1000, 'win32');
-    expect(seen.map(call => call.args[0])).toEqual(['models', 'models']);
+    await execAntigravityCli(ctx, ['models'], 1000);
+    expect(seen.map(call => call.args[0])).toEqual(['models', 'models', 'models']);
     for (const call of seen) {
       expect(JSON.parse(call.mcp)).toEqual({ mcpServers: {} });
       expect(call.token).toBe('account-a');

@@ -82,8 +82,10 @@ const md = {
 }
 // A JSON file: shown as its indented text.
 const config = {
+  data: { a: '**粗**', b: '# 不是标题' },
+  transact: vi.fn((edit: () => void) => edit()),
   ...file, entry: { ...entry, id: 'cfg', name: 'cfg.json', contentType: 'application/json', type: 'json' }, type: 'json',
-  toJSON: () => ({ a: '**粗**', b: '# 不是标题' }), onChange: () => () => {}, onStatus: () => () => {},
+  toJSON: () => ({ ...config.data }), onChange: () => () => {}, onStatus: () => () => {},
 }
 // Another markdown file, opened as itself (its text, when it is opened, as plan's).
 // A chat's .txt, live text that is not markdown.
@@ -102,7 +104,9 @@ const ctxOf = (id: string) => ({ tabId: 'fixture-file-tab', chat: { id: 'chat-1'
   ...(id === sessionEntry.id || id === codeEntry.id ? { file: { workspace: WS, id }, workspace: sessionWorkspace } : { file: { chat: 'chat-1', id } }) })
 let link: (event: { type: 'link'; tab: string; path: string; query: Record<string, string>; file: string | null }) => void = () => {}
 let contextChanged: (ctx: ReturnType<typeof ctxOf>) => void = () => {}
+let command: (id: string) => void = () => {}
 const gugu = {
+  onCommand: (handler: typeof command) => { command = handler },
   linkTo: vi.fn(async ({ file }: { file: { id: string } }) => `gugu-file://${file.id}`),
   setTabTitle: vi.fn(async () => {}),
   setTabDirty: vi.fn(async (_id: string, _dirty: boolean) => {}),
@@ -402,6 +406,38 @@ describe("a pill's place is the file's it came for; a JSON file's cite stays a q
   })
 })
 
+test('closing a JSON tab asks its own editor, including after switching to another file', async () => {
+  const tabId = 'group-app-slot:chat-1#config'
+  const open = () => contextChanged({ ...ctxOf('cfg'), tabId })
+  const edit = (value: string) => view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: value } })
+  contextChanged(ctxOf('notes'))
+  await until('notes opens', () => $('doc-title').textContent === 'notes.txt')
+  open()
+  await until('JSON opens', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString().includes('不是标题'))
+  edit('{')
+  expect(gugu.setTabDirty).toHaveBeenLastCalledWith(tabId, true)
+  gugu.setTabDirty.mockClear()
+  command('gugu.file.save:' + tabId)
+  await until('invalid edits keep the tab open', () => gugu.setTabDirty.mock.calls.length > 0)
+  expect(gugu.setTabDirty).toHaveBeenLastCalledWith(tabId, true)
+  expect(view().state.doc.toString()).toBe('{')
+  command('gugu.file.discard:' + tabId)
+  expect(gugu.setTabDirty).toHaveBeenLastCalledWith(tabId, false)
+  expect(view().state.doc.toString()).toContain('不是标题')
+  edit('{"a":"revised","b":"kept"}')
+  contextChanged(ctxOf('notes'))
+  await until('the other file is active', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString() === notes.text)
+  open()
+  await until('the unapplied edit survives a switch', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString().includes('revised'))
+  contextChanged(ctxOf('notes'))
+  await until('the JSON editor is in the background', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString() === notes.text)
+  command('gugu.file.save:' + tabId)
+  await until('save clears the dirty mark', () => gugu.setTabDirty.mock.calls.at(-1)?.[1] === false)
+  expect(config.data).toEqual({ a: 'revised', b: 'kept' })
+  expect(config.transact).toHaveBeenCalledOnce()
+  expect(view().state.doc.toString()).toBe(notes.text)
+})
+
 // A session's file: its reading's and its source's picks are the file's lines, as a chat file's.
 describe("a session file's picks are told by their lines", () => {
   test('a paragraph picked in the reading, then a line in the source', async () => {
@@ -549,11 +585,9 @@ async function openWatchedCode(id: string) {
   const registered = Promise.withResolvers<void>(), stopped = Promise.withResolvers<void>()
   const heard: ExtensionFileChangeBatch[] = []
   const diskBatches: ExtensionFileChangeBatch[] = []
-  const watchedId = (relative: string) => relative === id
-  const pathName = (relative: string) => relative
   // As when the file panel is already open, the OS watcher is shared. A real consumer proves the write has already
   // passed through the feed before the editor registers. This also rules out delayed native events as a false green.
-  const stopPanel = await watchFeed(root, root, watchedId, pathName, change => diskBatches.push(change))
+  const stopPanel = await watchFeed(root, path, id, change => diskBatches.push(change))
   const readDisk = () => readFile(path, 'utf8')
   const read = vi.fn(readDisk)
   let deliver: Parameters<GuguHost['onFilesChanged']>[0]
@@ -563,7 +597,7 @@ async function openWatchedCode(id: string) {
     if (place.id !== id) throw Error('unexpected file watch')
     started.resolve()
     await start.promise
-    stop = await watchFeed(root, root, watchedId, pathName, change => {
+    stop = await watchFeed(root, path, id, change => {
       heard.push(change)
       deliver(watchId, change)
     })
@@ -576,7 +610,7 @@ async function openWatchedCode(id: string) {
     onFilesChanged(fn: typeof deliver) { deliver = fn; return () => {} },
     reportError: vi.fn(async () => {}),
   } as unknown as GuguHost & Record<string, unknown>
-  const api = filesApi(host, host, vi.fn(), { keydown: vi.fn(), hold: () => () => {}, remember: vi.fn(), show: vi.fn() })
+  const api = filesApi(host, host, vi.fn(), { keydown: vi.fn(), hold: () => () => {}, remember: vi.fn(), show: vi.fn(), showBar: vi.fn() })
   let unsubscribe: (() => void) | undefined
   const originalWatch = gugu.files.onChanged.getMockImplementation()!
   gugu.files.onChanged.mockImplementation((...args) => {

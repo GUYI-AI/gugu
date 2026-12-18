@@ -99,7 +99,7 @@ const settle = (ms = 200) => act(async () => {
   await wait(0)
 })
 async function front(visible: boolean) {
-  Object.defineProperty(document, 'visibilityState', { value: visible ? 'visible' : 'hidden', configurable: true })
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(visible ? 'visible' : 'hidden')
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
 }
 const calls = () => backend.server.message('g1', 'ann', true)

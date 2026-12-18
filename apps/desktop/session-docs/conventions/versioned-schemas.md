@@ -2,9 +2,9 @@
 
 ## Why versioned schemas?
 
-Gugu is a desktop app. Users may run an older version for weeks or months before
-updating. JSON blobs stored in SQLite columns must remain readable by any app version
-that could encounter them, so schema evolution must be explicit and backward compatible.
+When a user upgrades the desktop app, SQLite may still contain JSON written
+by a previous build. The current reader needs an explicit upgrade path for
+that stored data. This does not require supporting older client or server protocols.
 
 The versioned schema system handles this transparently:
 
@@ -37,8 +37,8 @@ a serialized non-JSON value), a versioned schema is not necessary.
 
 ## Defining a versioned schema
 
-Schema definitions live in `apps/desktop/src/session/shared/` so they can be imported by both the main
-process and the renderer.
+Put schemas shared by main and renderer under `apps/desktop/src/session/shared/core/`.
+Host-only schemas may live with the service that persists them.
 
 ### Schemas that started versioned from day one
 
@@ -218,15 +218,19 @@ it('round-trips through serialize/parseJson', () => {
 For Drizzle column helpers, use the exported `parseVersionedColumn` and
 `serializeVersionedColumn` functions from `apps/desktop/electron/session/main/db/versioned-column.ts`.
 
-## All migrated columns
+## Column inventory
 
-| Column | Schema file | Versioning |
-|--------|-------------|------------|
-| `workspaces.config` | `apps/desktop/src/session/shared/workspace-config.ts` | v1 → v2 (versioned from start) |
-| `sessions.config` | `apps/desktop/src/task/shared/conversation-config.ts` | unversioned (v0) |
-| `automations.trigger_config` | `apps/desktop/src/session/shared/automations/config.ts` | unversioned (v0) |
-| `automations.agent_config` | `apps/desktop/src/session/shared/automations/config.ts` | unversioned (v0) |
-| `automations.session_config` | `apps/desktop/src/session/shared/automations/config.ts` | v1 (versioned from start) |
-| `ssh_connections.metadata` | `apps/desktop/src/session/shared/ssh-connection-metadata.ts` | unversioned (v0) |
-| `sessions.linked_issue` | `apps/desktop/src/session/shared/core/linked-issue.ts` | unversioned (v0) |
-| `workspaces.data` | `apps/desktop/electron/session/main/core/workspaces/workspace-provider-data.ts` | unversioned (v0) |
+The [Drizzle schema](../../electron/session/main/db/schema.ts) binds each
+`versionedJsonColumn` to its parser. Check the parser for current versions and
+upgrade steps.
+
+| Column | Schema |
+| --- | --- |
+| `workspaces.config` | [Workspace config](../../src/session/shared/core/workspaces/workspace-config.ts) |
+| `workspaces.data` | [Workspace provider data](../../electron/session/main/core/workspaces/workspace-provider-data.ts) |
+| `sessions.config` | [Session config](../../src/session/shared/core/sessions/session-config.ts) |
+| `sessions.linked_issue` | [Linked issue](../../src/session/shared/core/linked-issue.ts) |
+| `automations.trigger_config`, `agent_config` and `session_config` | [Automation config](../../src/session/shared/core/automations/config.ts) |
+| `provider_accounts.meta` | [Provider account metadata](../../electron/session/main/core/provider-accounts/provider-account-meta.ts) |
+
+`ssh_connections.metadata` is a plain text column.

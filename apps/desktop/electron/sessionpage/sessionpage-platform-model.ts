@@ -292,7 +292,10 @@ async function restoreRelaySessions(input: RelayRestoreInput): Promise<RelayRest
       persistence.sessions.remove(record.key)
       await Promise.all([record.settingsPath, record.credentialConfigPath, record.helperPath]
         .filter((file): file is string => Boolean(file))
-        .map((file) => rm(file, { force: true }).catch(() => undefined)))
+        .map((file) => rm(file, { force: true }).catch((error: unknown) => {
+          // A credential config among them stays on disk: said, never silently.
+          persistence.log.warn('平台转发口:丢弃的会话有文件删不掉,留在了磁盘上', { sessionId: record.key, file, error: String(error) })
+        })))
       result.dropped.push(record.key)
       return
     }
@@ -431,7 +434,7 @@ async function proxyPlatformRequest(
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${held.relayUrl.replace(/\/$/, '')}${suffix}${search}`),
     // The Auto mode reviewer the user picked on one of their own connections leaves here, under its alias.
-    divert: reviewDivert(sessionId, suffix, search, async (connectionId) =>
+    ...reviewDivert(sessionId, suffix, search, async (connectionId) =>
       (await import('../session/main/core/agents/custom-models')).customReviewTarget(connectionId)),
     credential: async () => {
       const token = await credential()
@@ -1610,8 +1613,8 @@ async function platformLaunchReviewer(
 async function platformAgentIdentity(
   input: PlatformModelForSessionInput & { authProvider: RuntimeAuthProvider }, selection?: AgentModelSelection,
 ) {
-  // #4277 按当下账号找这条会话的 agent:活动行归别家 ⇒ 视为还没有身份,交给 ensureAgentUserId
-  // (provisioning 会停放别家的行、给当前账号登记),❌ 拿别家的 agent 去签额度(RLS 必拒)。
+  // 按当下账号找这条会话的 agent:活动行归别家 ⇒ 视为还没有身份,交给 ensureAgentUserId
+  // (provisioning 在那里拒绝别的账号的会话),❌ 拿别家的 agent 去签额度(RLS 必拒)。
   const currentOwnerUserId = (await input.authProvider.getAuth())?.userId ?? null
   const agentUserId = await guguAgentUserIdForSession(
     input.identitySessionId ?? input.sessionId,

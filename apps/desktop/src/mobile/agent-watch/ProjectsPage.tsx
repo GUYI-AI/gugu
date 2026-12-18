@@ -25,6 +25,8 @@ import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSet
 import { platform } from '@/platform'
 import '../../components/session-watch/session-flow-catalog'
 import { takeLegacyInterface, useInterface } from '@/lib/viewStateTable'
+import { folderName } from '@/lib/groups/groupFolderView'
+import { sameFolder } from '@renderer/features/sessions/agent-folder-default'
 
 // 折叠与「展开显示」只是本机的阅读偏好。键是格(`机器|项目`)与父会话 id,全局唯一,所以一份就够。
 const COLLAPSED_KEY = 'gugu.agent-watch.collapsed.projects'
@@ -71,6 +73,7 @@ function MachineState({ device, error }: { device: Device; error?: string | null
 export const ProjectsPage = observer(function ProjectsPage({
   onOpenSession,
   onCreate,
+  onBack,
   reveal,
   scrollMemo,
 }: {
@@ -78,8 +81,10 @@ export const ProjectsPage = observer(function ProjectsPage({
   onOpenSession: (deviceId: string, session: SessionpageSessionSummary) => void
   /** 页头右上角的 +:进新建页(项目、机器两行带默认值)。 */
   onCreate?: () => void
+  /** 页头的返回键:与系统返回同一个动作,回到推它的那一页(这页在手机上总是推上来的一层,没有底栏)。 */
+  onBack?: () => void
   /** 点名定位只滚到可见的行或所属分区,不改变手动折叠状态。 */
-  reveal?: { deviceId: string; sessionId: string } | { projectId: string }
+  reveal?: { deviceId: string; sessionId: string } | { deviceId: string; folder: string }
   /** 滚动位置的存放处:进时间线再回来要还在原处,页面自己在返回时是重新挂的。 */
   scrollMemo: MutableRefObject<number>
 }) {
@@ -127,20 +132,41 @@ export const ProjectsPage = observer(function ProjectsPage({
   const located = useMemo(() => {
     if (!reveal) return null
     const all = sessionSections(sectionMachines, rows, homeIds, { expanded: ALL_OPEN, online })
-    if ('projectId' in reveal) { const section = all.find((item) => item.projectIds.includes(reveal.projectId)); return section ? { section, ancestors: [] } : null }
+    if ('folder' in reveal) {
+      const section = all.find((item) => item.deviceId && sameFolder({ deviceId: item.deviceId, path: item.project?.path }, { deviceId: reveal.deviceId, path: reveal.folder }))
+      return section ? { section, ancestors: [] } : null
+    }
     return locateSession(all, reveal.sessionId)
   }, [reveal, sectionMachines, rows, homeIds, online])
+  // @@@reveal-empty-folder - 从「设备与文件夹」点进一个还没有智能体的文件夹:只为这次点名画它的空分区(月魁 12-16:别的入口不留痕)。
+  // 等那台机器的会话读完再画,免得读到一半先落空分区、真分区来了却不再滚。
+  const revealDevice = reveal ? deviceOf.get(reveal.deviceId) : undefined
+  // 与别的分区同一种画法(页头、折叠、计数),只是没有行;它还没有项目 id。
+  const emptyFolder: SessionSection | null = reveal && 'folder' in reveal && !located && revealDevice && !deviceSessionsOf(revealDevice, live).loading
+    ? {
+        pinned: false, cloudComputer: false, project: { id: '', name: folderName(reveal.folder), path: reveal.folder }, projectIds: [],
+        deviceId: reveal.deviceId, key: `folder|${reveal.deviceId}|${reveal.folder}`, roots: [], folded: 0, count: 0,
+      }
+    : null
+  const shownSections = emptyFolder ? [...sections, emptyFolder] : sections
   const revealed = useRef<typeof reveal>(undefined)
   const [scrollTarget, setScrollTarget] = useState<{ attribute: string; id: string } | null>(null)
   useEffect(() => {
-    if (!reveal || !located || revealed.current === reveal) return
+    if (!reveal || revealed.current === reveal) return
+    if ('folder' in reveal) {
+      const key = located?.section.key ?? emptyFolder?.key
+      if (!key) return
+      revealed.current = reveal
+      setScrollTarget({ attribute: 'data-section-key', id: key })
+      return
+    }
+    if (!located) return
     revealed.current = reveal
     const ancestor = located.ancestors.find((id) => collapsed.has(id))
-    if ('projectId' in reveal) setScrollTarget({ attribute: 'data-section-key', id: located.section.key })
-    else if (collapsed.has(located.section.key) || !locateSession(sections, reveal.sessionId)) {
+    if (collapsed.has(located.section.key) || !locateSession(sections, reveal.sessionId)) {
       setScrollTarget({ attribute: 'data-section-key', id: located.section.key })
     } else setScrollTarget({ attribute: 'data-session-id', id: ancestor ?? reveal.sessionId })
-  }, [reveal, located, sections, collapsed])
+  }, [reveal, located, emptyFolder?.key, sections, collapsed])
   useEffect(() => {
     if (!scrollTarget) return
     const row = [...(bodyRef.current?.querySelectorAll(`[${scrollTarget.attribute}]`) ?? [])]
@@ -211,6 +237,7 @@ export const ProjectsPage = observer(function ProjectsPage({
           session={node.item.session}
           tags={tagsOf(node, section, parent)}
           depth={depth}
+          rootAvatarSize={36}
           childCount={node.children.length}
           childrenOpen={open}
           onToggleChildren={() => toggleCollapsed(node.item.id)}
@@ -233,7 +260,7 @@ export const ProjectsPage = observer(function ProjectsPage({
     id: device.device_id, name: machineLabel(device), offline: device.is_online === false, cached: here.sessions.length > 0,
   }))
   const errorOf = new Map(listed.map(({ device, here }) => [device.device_id, here.error]))
-  const nothingYet = sections.length === 0
+  const nothingYet = sections.length === 0 && !emptyFolder
   const result = nothingYet && failures.length > 0 && failures.length === listed.length
   const retrySessions = async (ids: readonly string[]) => {
     await refreshDevices()
@@ -246,8 +273,10 @@ export const ProjectsPage = observer(function ProjectsPage({
     nodes.some((node) => homeIds.has(node.item.deviceId) || onHome(node.children))
 
   return (
-    <AgentWatchScreen
+    <div className="contents gg-phone-projects"><AgentWatchScreen
       title={t('agentWatch.projects.title')}
+      onBack={onBack}
+      phoneHeaderRow
       testId="agent-watch-projects"
       bodyRef={bodyRef}
       actions={
@@ -255,7 +284,7 @@ export const ProjectsPage = observer(function ProjectsPage({
           <IconButton
             size="md"
             aria-label={t('shell.newAgent')}
-            data-testid="agent-watch-create-session"
+            className="gg-phone-project-create" data-phone-header-round="" data-testid="agent-watch-create-session"
             onClick={onCreate}
           >
             <Plus />
@@ -302,7 +331,7 @@ export const ProjectsPage = observer(function ProjectsPage({
         </div>
       ) : null}
 
-      {sections.map((section) => {
+      {shownSections.map((section) => {
         const { key } = section
         const twinPath = section.project && twin(section.project.name) ? section.project.path : null
         const isCollapsed = collapsed.has(key)
@@ -318,7 +347,8 @@ export const ProjectsPage = observer(function ProjectsPage({
             key={key}
             className="gg-aw-list"
             data-testid={section.pinned ? 'agent-watch-pinned-section' : 'agent-watch-session-group'}
-            data-project-id={section.project?.id}
+            data-project-id={section.project?.id || undefined}
+            data-empty-folder={section === emptyFolder ? 'true' : undefined}
             data-section-key={key}
             data-collapsed={isCollapsed ? 'true' : 'false'}
             data-cloud-computer={section.cloudComputer ? 'true' : undefined}
@@ -330,15 +360,19 @@ export const ProjectsPage = observer(function ProjectsPage({
               aria-expanded={!isCollapsed}
               data-testid="agent-watch-session-group-toggle"
               leading={isCollapsed ? <ChevronRight /> : <ChevronDown />}
-              trailing={isCollapsed ? <span className="gg-aw-group-count">{section.count}</span>
-                : noteDevice ? <MachineState device={noteDevice} error={errorOf.get(noteDevice.device_id)} /> : null}
+              trailing={<>
+                {!isCollapsed && noteDevice && <MachineState device={noteDevice} error={errorOf.get(noteDevice.device_id)} />}
+                <span className="gg-aw-group-count">{section.count}</span>
+              </>}
               onClick={() => toggleCollapsed(key)}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleCollapsed(key) } }}
             >
               {heading}
               {twinPath ? <span className="gg-aw-group-path" title={twinPath}>{` ${twinPath}`}</span> : null}
             </SectionLabel>
-            {isCollapsed ? null : renderTree(section, section.roots)}
+            {isCollapsed ? null : section === emptyFolder
+              ? <div className="gg-aw-folder-empty">{translateSessionMessage('agentsPage.emptyAll')}</div>
+              : renderTree(section, section.roots)}
             {!isCollapsed && section.folded > 0 ? (
               <Button
                 variant="ghost"
@@ -356,6 +390,6 @@ export const ProjectsPage = observer(function ProjectsPage({
       })}
 
       <SessionActions menu={sessionMenu} />
-    </AgentWatchScreen>
+    </AgentWatchScreen></div>
   )
 })

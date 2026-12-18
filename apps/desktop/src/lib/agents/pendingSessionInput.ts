@@ -5,11 +5,6 @@ import { messageForUser } from '../userFacingError'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { HostPendingRow, SessionInput, SessionInputFailure } from '../sessionInput'
 
-export function sessionInputBaseline(turns: readonly TranscriptTurn[]): Pick<SessionInput, 'baseline' | 'afterTurnId'> {
-  return { baseline: turns.flatMap(turn => turn.items.flatMap(item => item.kind === 'message' && item.role === 'user' ? [item.id] : [])),
-    afterTurnId: turns.at(-1)?.id }
-}
-
 export function sessionInputFailureText(failure: SessionInputFailure): string {
   if (failure.code === 'send-failed') return messageForUser(failure.message)
   const key = { 'host-offline': 'hostOffline', 'host-not-ready': 'hostNotReady',
@@ -26,7 +21,7 @@ function sessionInputWaitingReason(failure: SessionInputFailure): string {
 }
 
 function senderFields(input: SessionInput) {
-  return { id: input.id, text: input.text, sentAt: input.createdAt, baselineMessageIds: input.baseline, afterTurnId: input.afterTurnId,
+  return { id: input.id, text: input.text, sentAt: input.createdAt,
     ...(input.annotations?.length ? { annotations: input.annotations } : {}) }
 }
 

@@ -13,7 +13,7 @@ function signals(over: Partial<SignalExitDeps<{ id: string }>> = {}) {
     singleRun: () => false, sessionFileExists: () => true, supervisedBy: () => undefined,
     markStopped: () => events.push('mark-stopped'), noteExitReason: () => events.push('note-exit'),
     flushStorage: () => events.push('flush'),
-    killEngines: (label) => reaped.push(label), exit: (code) => exits.push(code),
+    killEngines: (label) => reaped.push(label), completed: (label, code) => events.push(`completed ${label} ${code}`), exit: (code) => exits.push(code),
     host: () => null, stopHost: async () => {}, warn: vi.fn(),
     ...over,
   }
@@ -30,9 +30,19 @@ describe('signal exit', () => {
   it('without a device runtime host: stop activity, note the reason, reap, exit with the signal code', () => {
     const t = signals()
     t.exit.exitOnSignal('SIGTERM', 143)
-    expect(t.events, 'what is held for the disk is written before the process leaves').toEqual(['stop-activity', 'note-exit', 'flush'])
+    expect(t.events, 'what is held for the disk is written before the process leaves').toEqual(['stop-activity', 'note-exit', 'flush', 'completed SIGTERM 143'])
     expect(t.reaped).toEqual(['SIGTERM'])
     expect(t.exits).toEqual([143])
+  })
+
+  it('stops as SIGTERM does when asked inside the process, with no signal, and says so last', () => {
+    const kill = vi.spyOn(process, 'kill')
+    const t = signals()
+    t.exit.stop()
+    expect(t.events).toEqual(['stop-activity', 'note-exit', 'flush', 'completed SIGTERM 143'])
+    expect(t.exits).toEqual([143])
+    expect(kill).not.toHaveBeenCalled()
+    kill.mockRestore()
   })
 
   it('a single-run server with no session file leaves signed out, and marks itself stopped unless a supervisor restarts it', () => {

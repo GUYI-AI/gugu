@@ -176,8 +176,8 @@ export async function showStandaloneBrowserContextMenu(
     showContentContextMenu(items, { window, x: point.windowX, y: point.windowY }, close);
     opened = true;
     return true;
-  } catch {
-    log.warn('Could not show the standalone browser context menu');
+  } catch (error) {
+    log.warn('Could not show the standalone browser context menu', { error: String(error) });
     return false;
   } finally {
     if (!opened) close();

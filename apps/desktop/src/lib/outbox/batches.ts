@@ -8,8 +8,7 @@ const encoder = new TextEncoder()
 
 /** Logical UTF-8 size, not IndexedDB's implementation-specific clone or disk size. */
 export function outboxBytes(value: unknown): number {
-  try { return encoder.encode(JSON.stringify(value)).byteLength }
-  catch { return Infinity }
+  return encoder.encode(JSON.stringify(value)).byteLength
 }
 
 export type OutboxRowFailure = { id: string; name: 'DataError' | 'DataCloneError' | 'AccountMismatch' }

@@ -1,5 +1,5 @@
 import { isFileNotFoundError, type IFileSystem } from '@gugu/session-core/files';
-import type { IGitRepository, IGitRuntime, IGitWorktree } from '@gugu/session-core/git';
+import type { GitWorktreeUpdate, IGitRepository, IGitRuntime, IGitWorktree } from '@gugu/session-core/git';
 import type { Lease } from '@gugu/session-shared';
 import type { ProjectSettingsProvider } from '@main/core/projects/settings/provider';
 import { GitRepositoryFetchService } from './fetch-service';
@@ -65,38 +65,55 @@ export class DirectoryGit {
   }
 }
 
-/**
- * A workspace's Git: its own worktree on top of its directory's repository, opened on the first read that finds one.
- * `onWorktree` wires the worktree's update feed; what it returns runs when the worktree closes.
- */
+/** Opening a worktree for a query does not subscribe to its changes. */
 export function workspaceGit(
   directory: DirectoryGit,
   workDir: string,
-  git: Pick<IGitRuntime, 'openWorktree'>,
-  onWorktree: (worktree: IGitWorktree) => () => void
+  git: Pick<IGitRuntime, 'openWorktree'>
 ) {
-  let worktree: Promise<{ lease: Lease<IGitWorktree>; stop: () => void }> | undefined;
+  let worktree: Promise<Lease<IGitWorktree>> | undefined;
+  const observers = new Set<(update: GitWorktreeUpdate) => void>();
+  let stop: (() => void) | undefined;
+  const follow = (tree: IGitWorktree) => {
+    if (observers.size) stop ??= tree.subscribe(update => { for (const observer of observers) observer(update); });
+  };
   const close = async () => {
+    stop?.();
+    stop = undefined;
     const opened = worktree;
     worktree = undefined;
     const held = await opened?.catch(() => undefined);
-    held?.stop();
-    await held?.lease.release();
+    await held?.release();
   };
   return {
+    async subscribe(notify: (update: GitWorktreeUpdate) => void) {
+      observers.add(notify);
+      const release = () => {
+        observers.delete(notify);
+        if (!observers.size) { stop?.(); stop = undefined; }
+      };
+      try {
+        await this.read();
+        return release;
+      } catch (error) {
+        release();
+        throw error;
+      }
+    },
     async read(): Promise<WorkspaceGit | undefined> {
       const unit = await directory.open();
       if (!unit) {
         await close();
         return undefined;
       }
-      worktree ??= git.openWorktree(workDir).then((lease) => ({ lease, stop: onWorktree(lease.value) }));
+      worktree ??= git.openWorktree(workDir);
       // A failed open is not kept: the next read tries again, and this one reports git's own error.
       const held = await worktree.catch((error: unknown) => {
         worktree = undefined;
         throw error;
       });
-      return { ...unit, worktree: held.lease.value };
+      follow(held.value);
+      return { ...unit, worktree: held.value };
     },
     close,
   };

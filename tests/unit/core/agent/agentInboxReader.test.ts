@@ -433,7 +433,7 @@ describe('an enqueuing host (session-life)', () => {
     expect(postDisclosure).toHaveBeenCalledOnce()
   })
 
-  it('an unknown outcome is said truthfully, then settled; a retained one is said and stays unread', async () => {
+  it('an unknown outcome is said truthfully and stays unread (not an agent read); a retained one is said and stays unread', async () => {
     const cloud = cloudWith(1, 2)
     const said: Array<{ reason: string }> = []
     const marked: string[] = []
@@ -444,22 +444,22 @@ describe('an enqueuing host (session-life)', () => {
     await discloseInboxRowsFailed(AGENT, [source(1)], deps, { kind: 'unknown' })
     await discloseInboxRowsFailed(AGENT, [source(2)], deps, { kind: 'retained' })
     expect(said.map((entry) => entry.reason)).toEqual(['outcomeUnknown', 'notAdmitted'])
-    expect(marked).toEqual([row(1).id])
+    expect(marked).toEqual([])
   })
 
   // A desktop session agent's rows are read once it accepts them; the turn it then ran failing is that turn's failure.
   it('a turn that failed after its rows were accepted is said as failed, with the reason the runtime gave, and touches no read marker', async () => {
     const cloud = cloudWith(1)
-    const said: Array<{ reason: string; chatId: string; turn: boolean; detail?: string }> = []
+    const said: Array<{ reason: string; chatId: string; turn: boolean; error?: string }> = []
     const marked: string[] = []
-    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason, chatId: row.chatId, turn: row.key.startsWith('turn-failure:'), detail: row.detail }) }, markRead: async ({ messageId }) => { marked.push(messageId) } })
+    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason, chatId: row.chatId, turn: row.key.startsWith('turn-failure:'), error: row.error }) }, markRead: async ({ messageId }) => { marked.push(messageId) } })
     const source = { row: { ...row(1), chatKind: 'group', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
       notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: [AGENT],
       isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null } as AgentInboxUnreadRow }
     const disclosure = await discloseInboxRowsFailed(AGENT, [source], deps, { kind: 'turnFailed', cause: { name: 'WireError', message: 'The Claude Agent process exited unexpectedly' } })
     expect(disclosure).toEqual({ said: true, reason: 'generic' })
     // Unclassified, so the row says the agent's own error as it was given.
-    expect(said).toEqual([{ reason: 'generic', chatId: row(1).chatId, turn: true, detail: 'The Claude Agent process exited unexpectedly' }])
+    expect(said).toEqual([{ reason: 'generic', chatId: row(1).chatId, turn: true, error: 'The Claude Agent process exited unexpectedly' }])
     expect(marked).toEqual([])
   })
 

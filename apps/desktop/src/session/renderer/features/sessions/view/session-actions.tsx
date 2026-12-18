@@ -23,8 +23,7 @@ import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { useSessionViewContext } from '../session-view-context';
-import { LegacyDmHistoryDialog } from '@/components/legacy-dm-history/LegacyDmHistoryEntry';
-import { useLegacyDmHistoryEntry } from '@/components/legacy-dm-history/useLegacyDmHistoryEntry';
+import { platformRecoveryChangedEvent } from '@shared/core/agents/platform-model';
 
 /**
  * 一条会话的动作在页签右键里的那一份 —— 动作表是 session/renderer/lib/session-menu.ts 那一张(与侧栏行、聊天列表里我的
@@ -37,7 +36,7 @@ import { useLegacyDmHistoryEntry } from '@/components/legacy-dm-history/useLegac
  * spec session-graph「会话页菜单只动它点名的那条会话」:页签写的是谁,动的就是谁(子会话的页签动子会话)。
  */
 interface SessionActions {
-  commandsFor(sessionId: string, rename: () => void, legacyHistory: Pick<TabCommand, 'isAvailable' | 'onMenuOpen'>): TabCommand[];
+  commandsFor(sessionId: string, rename: () => void): TabCommand[];
 }
 
 const SessionActionsContext = createContext<SessionActions | null>(null);
@@ -45,11 +44,10 @@ const SessionActionsContext = createContext<SessionActions | null>(null);
 /** The commands of the session a tab names, for its right-click menu. Outside a session page: none. */
 export function useSessionTabCommands(sessionId: string | undefined, rename: () => void): TabCommand[] {
   const actions = useContext(SessionActionsContext);
-  const legacyHistory = useLegacyDmHistoryEntry(sessionId);
   // 置顶 of a standalone agent is its chat-list row's (rowPinOf): the menu re-reads when the chat list changes.
   useChatSummaries();
   if (!actions || !sessionId) return [];
-  return actions.commandsFor(sessionId, rename, legacyHistory);
+  return actions.commandsFor(sessionId, rename);
 }
 
 export const SessionActionsProvider = observer(function SessionActionsProvider({ children }: { children: ReactNode }) {
@@ -65,7 +63,6 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
    */
   const [pendingReload, setPendingReload] = useState<{ sessionId: string } | null>(null);
   const [reloading, setReloading] = useState(false);
-  const [legacySessionId, setLegacySessionId] = useState<string | null>(null);
 
   const confirmReload = useCallback(async () => {
     const pending = pendingReload;
@@ -91,7 +88,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
 
   const actions = useMemo<SessionActions>(
     () => ({
-      commandsFor(sessionId, rename, legacyHistory) {
+      commandsFor(sessionId, rename) {
         const session = sessionRegistry.get(pageSessionId)?.sessions.get(sessionId);
         if (!session) return [];
         const pin = rowPinOf(sessionId, {
@@ -108,15 +105,12 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
           fork: () => startSessionFork({ projectId, sessionId, navigate, translate }),
           'copy-id': () => void copySessionId(sessionId),
           reload: () => setPendingReload({ sessionId }),
-          'legacy-history': () => setLegacySessionId(sessionId),
         };
         const items = sessionMenu('tab', {
           pinned: pin.pinned,
           sidebarPin,
           canFork: agentForksOn(harness?.capabilities, session.data.runtime ?? 'pty'),
           reloading,
-          // Whether the legacy history exists is read when the menu opens (useLegacyDmHistoryEntry): offered, then hidden.
-          hasLegacyHistory: true,
         }, new Set(Object.keys(run) as SessionMenuAction[]));
         return items.map((item): TabCommand => ({
           id: `session:${item.id}`,
@@ -125,7 +119,6 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
           group: 'edit',
           ...(item.fold ? { fold: true as const } : {}),
           ...(item.command ? { shortcut: item.command } : {}),
-          ...(item.id === 'legacy-history' ? legacyHistory : {}),
           ...(item.disabled ? { isEnabled: () => false } : {}),
           run: run[item.id]!,
         }));
@@ -136,7 +129,6 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
 
   return (
     <SessionActionsContext.Provider value={actions}>
-      {legacySessionId && <LegacyDmHistoryDialog sessionId={legacySessionId} onClose={() => setLegacySessionId(null)} />}
       <SessionReloadConfirm
         open={pendingReload !== null}
         onOpenChange={(next) => {
@@ -170,7 +162,7 @@ export function SessionReadyGate({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     const api = findSessionHostBridge();
     if (!api) return;
-    return api.eventOn('session:platform-recovery-changed', (value) => {
+    return api.eventOn(platformRecoveryChangedEvent.name, (value) => {
       if (!value || typeof value !== 'object') return;
       const event = value as { sessionId?: unknown; status?: unknown };
       if (event.sessionId !== sessionId || event.status !== 'expired') return;

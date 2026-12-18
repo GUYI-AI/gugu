@@ -6,6 +6,7 @@ import { db } from '@main/db/client';
 import { messages, sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { getSessionMessageRouter } from './session-message-router';
+import { sessionRuntime } from './session-row-readers';
 
 /**
  * 附带(defer:推迟到对方下次进入运行中时再送;App 的 `dispatch(…, { to: { agent }, delivery: 'defer' })`,owner 10-09「直接用"进入运行中"这个事件不就得了」):一次普通的 session-direct 发送,
@@ -103,9 +104,8 @@ function waitingDeferredMessages(sessionId: string) {
 
 /** 投完挂着的;`true` = 有一条没投进去、退回了待附带。 */
 async function flushNow(sessionId: string): Promise<boolean> {
-  const [session] = db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).limit(1).all();
   const pending = waitingDeferredMessages(sessionId);
-  if (session?.runtime === 'acp') return handToLife(sessionId, pending);
+  if (sessionRuntime(sessionId) === 'acp') return handToLife(sessionId, pending);
   const router = getSessionMessageRouter();
   if (!router) return false;
   for (const row of pending) {

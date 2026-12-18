@@ -48,7 +48,7 @@ describe('historical process disclosure after new turns', () => {
     await v.settle();
     expect(v.steps()).not.toBeNull();
     const run = v.steps()!.querySelector<HTMLButtonElement>('[data-slot="tool-run"] [data-collapse-id]')!;
-    expect(run.textContent).toContain('Called 1 MCP tool');
+    expect(run.textContent).toContain('1 MCP tool');
     expect(v.steps()!.querySelector('[data-slot="tool-call-trigger"]')).toBeNull();
     run.click();
     const trigger = () => v.steps()?.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]');
@@ -77,7 +77,7 @@ describe('historical process disclosure after new turns', () => {
     v.header().click();
     await v.settle();
     expect(v.steps()).not.toBeNull();
-    expect(v.steps()!.textContent).toContain('Called 1 MCP tool');
+    expect(v.steps()!.textContent).toContain('1 MCP tool');
     expect(v.steps()!.querySelector('[data-slot="tool-call-trigger"]')).toBeNull();
   });
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react'
+import { act, useLayoutEffect } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness } from '../../../support/testHarness'
 
@@ -81,6 +81,39 @@ it('writes the covered part as one root variable, held until the last shell is g
   expect(root.getPropertyValue('--phone-keyboard-inset')).not.toBe('')
   await h.render(null)
   expect(root.getPropertyValue('--phone-keyboard-inset')).toBe('')
+})
+
+// The inset is read with the shell's height, not from the window when it is written: a window that grows with the keyboard
+// leaves the shell where it was, and the root still follows the keyboard.
+it('follows the keyboard when the window and the keyboard change together and the shell keeps its height', async () => {
+  h = createReactHarness()
+  Object.defineProperty(window, 'innerHeight', { value: 778, configurable: true })
+  const root = document.documentElement.style
+  await h.render(createNode(Reader, {}))
+  await act(async () => { keyboard({ visible: true, inset: 300, duration: 0, easing: 'linear' }) })
+  expect(seen).toMatchObject({ viewportHeight: 478 })
+  expect(root.getPropertyValue('--phone-keyboard-inset')).toBe('300px')
+  Object.defineProperty(window, 'innerHeight', { value: 738, configurable: true })
+  await act(async () => { keyboard({ visible: true, inset: 260, duration: 0, easing: 'linear' }) })
+  expect(seen).toMatchObject({ viewportHeight: 478 })
+  expect(root.getPropertyValue('--phone-keyboard-inset')).toBe('260px')
+})
+
+// A box in the shell measures itself in its own layout effect (the dock's keyboard follow), which runs before the shell's:
+// the root variable is already the new one there, or the box measures a bottom pad from the keyboard before.
+it('a layout effect inside the shell already reads the new inset', async () => {
+  h = createReactHarness()
+  Object.defineProperty(window, 'innerHeight', { value: 778, configurable: true })
+  const read: string[] = []
+  function Box({ height }: { height: number | null }) {
+    useLayoutEffect(() => { read.push(`${height}:${document.documentElement.style.getPropertyValue('--phone-keyboard-inset')}`) }, [height])
+    return null
+  }
+  function Shell() { return createNode(Box, { height: usePhoneViewport(true).viewportHeight }) }
+  await h.render(createNode(Shell, {}))
+  await act(async () => { keyboard({ visible: true, inset: 304, duration: 0, easing: 'linear' }) })
+  await act(async () => { keyboard({ visible: false, inset: 0, duration: 0, easing: 'linear' }) })
+  expect(read.slice(-2)).toEqual(['474:304px', '778:0px'])
 })
 
 // The product's shell mounts under the first-run page while the keyboard is already up: it starts from what the native

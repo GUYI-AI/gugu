@@ -1,10 +1,12 @@
 import { Capacitor } from '@capacitor/core'
-import { createContext, useLayoutEffect, useState } from 'react'
+import { createContext, useInsertionEffect, useLayoutEffect, useState } from 'react'
 
 /** How the keyboard moves to where it was last told to be: the native shell's own duration (ms) and CSS easing. */
 export interface KeyboardMotion {
   duration: number
   easing: string
+  /** A cancelled animation can leave the IME partway through its travel. */
+  interrupted?: boolean
 }
 
 export interface PhoneViewport {
@@ -17,6 +19,8 @@ export interface PhoneViewport {
   keyboardVisible: boolean | null
   /** The native keyboard's motion into the current height; null where the browser resizes the viewport itself. */
   keyboardMotion?: KeyboardMotion | null
+  /** How much of the page the native keyboard covers in this same reading (@@@phone-keyboard-inset); 0 or absent in a browser. */
+  keyboardInset?: number
 }
 
 export const PhoneViewportContext = createContext<PhoneViewport | null>(null)
@@ -50,7 +54,7 @@ function readViewport(keyboardVisible: boolean | null = null, native: NativeKeyb
   if (Capacitor.isNativePlatform()) {
     const height = window.innerHeight - (native?.inset ?? 0)
     return { viewportHeight: positive(height) ? height : null, viewportOffsetTop: 0, inputFocused: editableFocused(), keyboardVisible,
-      keyboardMotion: native?.motion ?? null }
+      keyboardMotion: native?.motion ?? null, keyboardInset: positive(height) ? native?.inset ?? 0 : 0 }
   }
   const viewport = window.visualViewport
   // Pinch zoom belongs to the browser. Reflowing the shell to the zoomed rectangle would zoom it twice.
@@ -71,22 +75,20 @@ const keyboard: { visible: boolean | null; native: NativeKeyboard | null } = { v
 const readers = new Set<() => void>()
 
 /**
- * @@@phone-keyboard-inset - How much of the page the keyboard covers, as `--phone-keyboard-inset` on the root: the one place
- * a box outside the phone shell's height reads where the page ends (a body-level sheet's `bottom`, a `100dvh` that
- * subtracts it). Written here and nowhere else, from the same record every shell ends at. In a browser the
- * keyboard resizes the page or its visual viewport itself, so it is 0 there. Present while any shell is mounted (the
- * first-run page and the product can both be); the last one gone removes it.
+ * @@@phone-keyboard-inset - How much of the page the keyboard covers, as `--phone-keyboard-inset` on the root: where a box
+ * outside the phone shell's height reads where the page ends (a body-level sheet's `bottom`, a `100dvh` that subtracts
+ * it), and where the composer stops padding the safe area the keyboard covers. Written with the shell's own height, in the
+ * same commit and before any layout effect measures (usePhoneViewport), so a box that reads it never moves a frame apart
+ * from the shell. In a browser the keyboard resizes the page or its visual viewport itself, so it is
+ * 0 there. Present while any shell is mounted (the first-run page and the product can both be); the last one gone removes it.
  */
-function writeKeyboardInset() {
-  const viewport = readViewport(keyboard.visible, keyboard.native)
-  const inset = Capacitor.isNativePlatform() && viewport.viewportHeight !== null ? Math.max(0, window.innerHeight - viewport.viewportHeight) : 0
+function writeKeyboardInset(inset: number) {
   document.documentElement.style.setProperty('--phone-keyboard-inset', `${inset}px`)
 }
 
 function refresh() {
   if (readers.size === 0) return
   if (document.visibilityState === 'hidden') keyboard.visible = null
-  writeKeyboardInset()
   for (const reader of readers) reader()
 }
 
@@ -96,9 +98,14 @@ function onKeyboard(event: Event) {
   if (document.visibilityState === 'hidden') return
   if (typeof visible === 'boolean') keyboard.visible = visible
   // A keyboard at rest where the page already ends ("settled" after a "target") leaves the page's own move running.
-  const arrived = phase !== 'target' && inset === keyboard.native?.inset
+  const interrupted = phase === 'interrupted'
+  const arrived = phase !== 'target' && inset === keyboard.native?.inset && interrupted === keyboard.native?.motion.interrupted
   if (typeof inset === 'number' && Number.isFinite(inset) && inset >= 0 && !arrived) {
-    keyboard.native = { inset, motion: { duration: typeof duration === 'number' && duration > 0 ? duration : 0, easing: typeof easing === 'string' ? easing : 'linear' } }
+    keyboard.native = { inset, motion: {
+      duration: typeof duration === 'number' && duration > 0 ? duration : 0,
+      easing: typeof easing === 'string' ? easing : 'linear',
+      interrupted,
+    } }
   }
   refresh()
 }
@@ -145,7 +152,8 @@ export function usePhoneViewport(enabled: boolean): PhoneViewport {
       const next = readViewport(keyboard.visible, keyboard.native)
       setSnapshot((current) => current.viewportHeight === next.viewportHeight
         && current.viewportOffsetTop === next.viewportOffsetTop && current.inputFocused === next.inputFocused
-        && current.keyboardVisible === next.keyboardVisible && current.keyboardMotion === next.keyboardMotion ? current : next)
+        && current.keyboardVisible === next.keyboardVisible && current.keyboardMotion === next.keyboardMotion
+        && current.keyboardInset === next.keyboardInset ? current : next)
     }
     if (readers.size === 0) listen()
     readers.add(update)
@@ -155,5 +163,7 @@ export function usePhoneViewport(enabled: boolean): PhoneViewport {
       if (readers.size === 0) unlisten()
     }
   }, [enabled])
+  // Before any layout effect: a box in the shell measures itself in its own (keyboard follow), which runs before this one.
+  useInsertionEffect(() => { if (enabled) writeKeyboardInset(snapshot.keyboardInset ?? 0) }, [enabled, snapshot.keyboardInset])
   return enabled ? snapshot : INACTIVE
 }

@@ -92,6 +92,11 @@ interface ButtonProps extends Omit<ButtonPrimitive.Props, 'className' | 'style' 
   style?: CSSProperties
   variant?: ButtonVariant
   size?: ButtonSize
+  /**
+   * Why this button is disabled, shown on hover. Only for a sentence that says why (a plain label stays a `title`): a
+   * disabled button otherwise takes no pointer events, so its title never shows (GUYI-AI/gugu-dev#2724).
+   */
+  disabledReason?: string
 }
 
 /** Base UI 出行为,变体表出视觉 —— 见 design-system spec 的组件模板。 */
@@ -102,16 +107,19 @@ export function Button({
   variant = 'secondary',
   size = 'md',
   type = 'button',
+  disabledReason,
   ...props
 }: ButtonProps) {
+  const explained = props.disabled && disabledReason ? disabledReason : undefined
   return (
     <ButtonPrimitive
       {...props}
+      {...(explained ? { title: explained } : {})}
       type={type}
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size }), className)}
+      className={cn(buttonVariants({ variant, size }), className, explained && 'data-[disabled]:pointer-events-auto')}
       style={style}
     >
       {children}

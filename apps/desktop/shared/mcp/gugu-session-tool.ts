@@ -116,6 +116,14 @@ function presentSession(row: unknown, timeZone = getLocalTimeZone()): unknown {
 const presentSessionTimestamps = (result: unknown): unknown =>
   result && typeof result === 'object' && !Array.isArray(result) ? withMcpSessionTimestamps(result, getLocalTimeZone()) : result
 
+/** Where a spawned session is listed, said in words: a null parent_session_id alone reads like "nothing set". */
+const presentSpawned = (result: unknown): unknown => {
+  const shown = presentSessionTimestamps(result)
+  if (!shown || typeof shown !== 'object' || !('parent_session_id' in shown)) return shown
+  const parent = (shown as { parent_session_id?: unknown }).parent_session_id
+  return { ...shown, placement: typeof parent === 'string' ? `listed under ${parent}` : 'top-level: listed under no session' }
+}
+
 const presentSessionList = (result: unknown): unknown => {
   if (!result || typeof result !== 'object' || !Array.isArray((result as { items?: unknown }).items)) return result
   const timeZone = getLocalTimeZone()
@@ -194,22 +202,22 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_spawn',
-    description: 'Start a persistent Gugu agent in a group: under a session that lives in one, or top-level in one. Returns session_id and model. Omit transport to inherit your chat or terminal UI.',
+    description: 'Start a persistent Gugu agent in a group: under a session that lives in one, or top-level in one. Returns session_id, model and placement (where it is listed). Omit transport to inherit your chat or terminal UI.',
     schema: z.object({
       prompt: z.string().min(1),
       source_link: sourceLinkSchema.optional(),
       title: z.string().min(1).describe('Short name; default automatic.').optional(),
       device: deviceSchema.describe(DEVICE_DESCRIPTION).optional(),
       cwd: z.string().min(1).describe('The folder on that device the child works in: one of its group\'s folders there (group_folder_list) or a folder inside one; omit: yours when it is in one, else its only one.').optional(),
-      parent_session_id: sessionIdSchema.nullable().describe('session:<id> whose tree lives in a group. Omit: you; null: top-level, with chat_id.').optional(),
+      parent_session_id: sessionIdSchema.nullable().describe('The session it is listed under: session:<id> whose tree lives in a group. Omit: under you, in the group your tree\'s root was created in; refused when that root is in no group. null: top-level, listed under no session; needs chat_id. Pass null only for a top-level agent, not just to name a group.').optional(),
       transport: z.enum(['acp', 'pty']).optional(),
       harness: z.string().describe('From session_list_harnesses; default: your sub-agent default.').optional(),
       model: z.string().describe('From session_list_models (verbatim) or model.spawn_model_id; platform: ids bill Gugu credits.').optional(),
       thinking: z.string().trim().min(1).describe('Harness reasoning level.').optional(),
-      chat_id: z.string().min(1).describe('The group the child joins; its message_route talks there. Omit: the group its parent\'s tree lives in. Required with parent_session_id null: a group your owner is in.').optional(),
+      chat_id: z.string().min(1).describe('The group the child joins; its message_route talks there. Omit: the group its parent\'s tree lives in. Another group only with parent_session_id null (top-level, listed under no session): a group your owner is in.').optional(),
     }).strict(),
     action: 'spawn',
-    present: presentSessionTimestamps,
+    present: presentSpawned,
   },
   {
     name: 'session_ask_user',

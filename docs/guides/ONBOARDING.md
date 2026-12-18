@@ -1,6 +1,6 @@
 # 社区开发环境
 
-先按 [README](../../README.md) 初始化自己账号下的专用 Supabase 项目。公共后端安装工具生成 `.envs/local.env`；个人授权令牌、模型密钥和登录态不提交 Git。
+按[自部署指南](self-hosting.zh-CN.md)初始化自己账号下的专用 Supabase 项目。公共后端安装工具生成 `.envs/local.env`。个人授权令牌、模型密钥和登录态不提交 Git。
 
 ## 启动
 
@@ -8,6 +8,7 @@
 
 ```bash
 pnpm install --frozen-lockfile
+pnpm rebuild:native
 GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 ```
 
@@ -28,4 +29,4 @@ GUGU_DB_TARGET=local pnpm build:app
 
 打安装包可运行 `pnpm build:mac`、`pnpm build:win` 或 `pnpm build:linux`；Android 调试包用 `pnpm android:build`。发布给其他用户前需自行配置相应平台的签名、应用标识和更新源。官方发布与私有 runner 操作不在本仓维护。
 
-本目录仍为未发布候选；真实 Supabase Cloud 授权安装与完整用户试用尚未完成，许可证另待审核。
+本仓库的许可条件见 [LICENSE](../../LICENSE)。

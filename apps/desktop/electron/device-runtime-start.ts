@@ -25,6 +25,8 @@ import {
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import { createDesktopGuguMcpHost, type AcpMcpServer, type DesktopGuguMcpHost } from './acp-engine-utils'
 import type { ServerAuthProvider } from './server/server-auth'
+import { deviceKind } from '../shared/device-kind'
+
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type HostLoopOptions = Parameters<typeof createDeviceRuntimeHostLoop>[0]
@@ -34,6 +36,8 @@ type DeviceRpcSubscriptionOptions = Parameters<typeof createDesktopDeviceRpcSubs
 interface DeviceRuntimeStartDeps {
   /** main.ts `const SERVER_MODE`. */
   SERVER_MODE: boolean
+  /** Account processes are on (@@@account-processes): each account's process is its device, so the window runs none. */
+  accountProcessesOwnDevice: boolean
   /** main.ts `let mainWindow`: read on entry and again at the end, as before. */
   mainWindow: () => BrowserWindow | null
   desktopAuthProvider: () => RuntimeAuthProvider
@@ -72,16 +76,19 @@ interface DeviceRuntimeStartDeps {
   /** main.ts `let serverAuth`: read where the old code read it. */
   serverAuth: () => ServerAuthProvider | null
   serverDeviceRemovedHandler: (auth: ServerAuthProvider) => (message: string) => void
+  /** Start again on another account's session data: the desktop relaunches, the server exits for its supervisor. */
+  restartForAccount: () => void
 }
 
 function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
+  if (deps.accountProcessesOwnDevice) return
   const {
     SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
     integrationMcpServersFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,
     ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost,
     createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce, localDeviceId,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
-    showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler,
+    showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler, restartForAccount,
   } = deps
   if (!mainWindow() && !SERVER_MODE) return
   const hostAuthProvider = desktopAuthProvider()
@@ -100,6 +107,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   )
   if (deviceRuntimeHost() == null) setDeviceRuntimeHost(createDeviceRuntimeHostLoop({
     env: process.env,
+    deviceKind: deviceKind(),
     // 续上租约 = 这一轮认出了设备 id、写上了心跳:开机时没起成的远程隧道(那时还没有设备 id)在这里起。
     onRuntimeLeaseRenewed: () => { ensureServerTunnelEndpoint(); watchOwnerConnections()?.() },
     authProvider: hostAuthProvider,
@@ -133,6 +141,9 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     onAgentRosterRemoved: onLocalAgentRosterRemoved,
     // #4277 日志按账号分文件:owner 一确立,主进程与会话页两份日志都切到 logs/users/<id>/。
     onOwnerEstablished: (ownerUserId) => {
+      // @@@session-data-dir 每个账号一份会话数据:换成别的账号 ⇒ 重启,进它的目录(owner 已先落盘)。
+      const opened = emdashBridge()?.sessionDataAccountId()
+      if (opened !== undefined && opened !== ownerUserId) return restartForAccount()
       switchLogFileForOwner(ownerUserId)
       void claimFreeCreditsForOwner(hostAuthProvider, ownerUserId)
       // @@@4467 上一轮退出(或中途撤销失败)没结清的平台票,在属主身份就绪时结清。会话页的平台票只由主账号签发。

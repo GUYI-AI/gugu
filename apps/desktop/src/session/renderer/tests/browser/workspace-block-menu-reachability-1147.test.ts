@@ -61,6 +61,7 @@ const remove = vi.fn(async (entry: { id: string }) => { folderEntries = folderEn
 const dispatch = vi.fn(async (_text: string, _options: unknown) => ({}));
 // The page's selection as it tells the host (API 60): the host draws its menu there.
 const reported = vi.fn((_selection: unknown) => {});
+const formatBar = vi.fn((_bar: unknown) => {});
 const verbs = {
   openLink: async () => {}, openBrowserTab: async () => {}, reportError: async (message: string) => { throw new Error(message); },
   clipboard: { writeText: async (text: string) => { copied.push(text); } },
@@ -72,7 +73,7 @@ const verbs = {
       if (!found) throw new Error(`Unknown test file: ${id}`);
       return { type: 'binary', entry: found, blob: async () => image, close: () => {} };
     },
-    onChanged: () => () => {}, upload, replace, remove, showSelection: reported,
+    onChanged: () => () => {}, upload, replace, remove, showSelection: reported, showSelectionBar: formatBar,
     list: async () => folderEntries, canDelete: async () => [false],
   },
 };
@@ -705,8 +706,8 @@ it('a right click on a reading selection opens the host file menu about that sel
   await pointer(x, y, 'mousePressed', { clickCount: 2 });
   await pointer(x, y, 'mouseReleased', { clickCount: 2 });
   await until('the pressed word is selected and told to the host', () => !!document.getSelection()?.toString() && !!reported.mock.calls.at(-1)?.[0]);
-  // The page's own bar is the source's marks only: a reading selection has none.
-  expect(byId('sel-bar').hidden).toBe(true);
+  // The format bar is for editing only: a reading selection has none.
+  expect(formatBar.mock.calls.at(-1)?.[0] ?? null).toBeNull();
   await pointer(x, y, 'mousePressed', { button: 'right', buttons: 2 });
   await pointer(x, y, 'mouseReleased', { button: 'right' });
   await until('the host file menu opens about the selection', menuOpen);

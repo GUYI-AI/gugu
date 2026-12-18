@@ -1,4 +1,4 @@
-import { VaultError, type VaultBrowserSink, type VaultDependencies } from './contracts'
+import type { VaultBrowserSink, VaultDependencies } from './contracts'
 import { captureBrowserSink } from './browser-use'
 import { LocalPasswordVault } from './service'
 import type { FixedOutcomeAuditPort } from './credential/credential-settlement-contract'
@@ -13,13 +13,7 @@ type VaultStoragePorts = Readonly<{ vault: LocalPasswordVault; outcomeAudit: Fix
  */
 export function createVaultStorage(dependencies: VaultStorageDependencies, browser: VaultBrowserSink,
   acquireFeatureGuard: VaultFeatureGuardProvider): VaultStoragePorts {
-  const keys = dependencies?.keys, sink = captureBrowserSink(browser)
-  if (!dependencies || !keys || !sink || [dependencies.assertLocalPerson, dependencies.assertPrivateStorageReady,
-    dependencies.invalidate, keys.verifyPerson, keys.wrap, keys.unwrap, acquireFeatureGuard].some(method => typeof method !== 'function')
-    || dependencies.assertOwnedLocalAgent !== undefined && typeof dependencies.assertOwnedLocalAgent !== 'function'
-    || dependencies.now !== undefined && typeof dependencies.now !== 'function') {
-    throw new VaultError('UNAVAILABLE')
-  }
+  const keys = dependencies.keys, sink = captureBrowserSink(browser)
   const fixed: VaultDependencies = Object.freeze({
     root: dependencies.root, accountId: dependencies.accountId, installationBinding: dependencies.installationBinding,
     assertLocalPerson: dependencies.assertLocalPerson.bind(dependencies),

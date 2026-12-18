@@ -36,7 +36,7 @@ export type OutsideRead = {
 };
 
 export const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
-const TREE_MAX_FILES = 500;
+export const TREE_MAX_FILES = 500;
 const TREE_MAX_BYTES = 16 * 1024 * 1024;
 const FRONTMATTER = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 

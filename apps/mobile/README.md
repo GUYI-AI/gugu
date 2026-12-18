@@ -6,7 +6,7 @@ Capacitor 8 的安卓壳，界面就是 `apps/desktop` 那一份网页（`pnpm c
 
 ## 手机当设备（#7199）
 
-云端的助理调这台手机上的单个动作：日历、通讯录、定位、通知与勿扰、闹钟。手机不跑 agent。
+本节只说明手机作为动作设备的模式。云端的助理调用手机上的单个动作，例如日历、通讯录、定位、通知与勿扰或闹钟。
 
 | 哪一层 | 在哪 |
 |---|---|
@@ -17,7 +17,7 @@ Capacitor 8 的安卓壳，界面就是 `apps/desktop` 那一份网页（`pnpm c
 | 登记设备行、心跳、订设备 RPC 频道 | `apps/desktop/src/mobile/phone-device/phoneDeviceRuntime.ts`、`phoneDeviceRow.ts` |
 | 「我的 → 这台手机」页面 | `apps/desktop/src/mobile/phone-device/PhoneDeviceActionsPage.tsx` |
 | 原生动作 | `android/.../GuguPhoneActionsPlugin.java`、`GuguNotificationListener.java` |
-| 单测 | `tests/unit/desktop/mobile/phoneDevice7199.test.ts` |
+| 单测 | `tests/unit/desktop/mobile/phoneDevice.test.ts` |
 
 加一个动作的顺序：先在 `GuguPhoneActionsPlugin` 里加 `@PluginMethod`（失败 reject 时带码 `os_permission` / `invalid_args` /
 `needs_foreground` / `unavailable` / `failed`），再在 `nativePhoneActions.ts` 补类型，最后在 `phoneActionCatalog.ts` 的

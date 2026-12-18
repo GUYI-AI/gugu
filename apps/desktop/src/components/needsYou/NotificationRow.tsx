@@ -24,21 +24,17 @@ function Leading({ entry, name, agent, mobile }: { entry: NotificationEntry; nam
     agentStatus={marked ? displayStatusOf(tone) : undefined} />
 }
 
-/** The second line: what happened, or once it is over its outcome; an agent's line adds the task's title. */
+/** The second line: what happened; an agent's line adds the task's title. */
 function subtitleOf(entry: NotificationEntry, name: string, task: string) {
-  const second = entry.handled ? entry.handled.outcome || entry.detail : entry.detail
   const shownTask = entry.kind === 'agent' && task !== name ? task : undefined
-  return [second, shownTask].filter(Boolean).join(' · ') || undefined
+  return [entry.detail, shownTask].filter(Boolean).join(' · ') || undefined
 }
 
-function timeOf(entry: NotificationEntry) {
-  const at = entry.handled?.at ?? entry.at
-  return at > 0 ? formatCalendarDay(new Date(at).toISOString()) : undefined
-}
+const timeOf = ({ at }: NotificationEntry) => at > 0 ? formatCalendarDay(new Date(at).toISOString()) : undefined
 
 /**
- * One line of the bell, the same for every kind (方案 A): who or what it is, when, and in the second line what happened —
- * or, once it is over, its outcome. Unread: bold, with the agent's status mark. Read: muted, regular weight, no mark.
+ * One line of the bell, the same for every kind (方案 A): who or what it is, when, and in the second line what happened.
+ * Unread: bold, with the agent's status mark. Read: muted, regular weight, no mark.
  * The whole line opens it; there is no button and no ✕ on a line.
  */
 export const NotificationRow = observer(function NotificationRow({ entry, mobile, onOpen }: {

@@ -15,6 +15,7 @@ import {
   type MirrorBinding,
   type MirrorBindingStatus,
 } from '@renderer/lib/stores/live';
+import { watchGit, whileObserved } from '@renderer/features/sessions/workspace-backend/watch-directory';
 import { gitWorktreeUpdateChannel } from '@shared/core/git/events';
 import type { GitWorktreeMutationResult, GitWorktreeSnapshotError } from '@shared/core/git/rpc';
 import {
@@ -36,6 +37,7 @@ export class GitWorktreeStore {
   private readonly optimisticStatus = new OptimisticModel<GitStatusModel>(this.status);
   private readonly bindings: MirrorBinding[];
   private started = false;
+  private stopWatching?: () => void;
   private syncError: string | null = null;
 
   constructor(
@@ -128,6 +130,8 @@ export class GitWorktreeStore {
   start(): void {
     if (this.started) return;
     this.started = true;
+    this.stopWatching = whileObserved<{ current: unknown }>([this.status, this.head], 'current', () =>
+      watchGit(this.projectId, this.workspaceId, () => void this.resync()));
     for (const binding of this.bindings) binding.start();
   }
 
@@ -136,6 +140,7 @@ export class GitWorktreeStore {
   }
 
   dispose(): void {
+    this.stopWatching?.();
     for (const binding of this.bindings) binding.dispose();
     this.started = false;
     this.optimisticStatus.dispose();

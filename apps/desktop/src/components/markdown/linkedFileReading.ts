@@ -14,7 +14,7 @@ export function linkedFileReading(file: FileMetadata | null, failed: boolean): F
   // A failed read stays drawn greyed with the reason (❌ drawn as current). A linked file reads as gone both when it was
   // deleted and when it is in a chat this account is not in: one says both.
   const reason = failed ? t('attachmentView.fileUnavailable')
-    : file && file.status !== 'ready' ? t(file.status === 'gone' ? 'linkPill.unavailable' : file.status === 'expired' ? 'attachmentView.fileExpired' : 'attachmentView.fileMissing')
+    : file && file.status !== 'ready' ? t(file.status === 'gone' ? 'linkPill.unavailable' : file.status === 'denied' ? 'attachmentView.fileNoAccess' : file.status === 'expired' ? 'attachmentView.fileExpired' : 'attachmentView.fileMissing')
       : ready?.source === 'local' && ready.host_online === false ? t('attachmentView.holderOffline', { machine: ready.host_label ?? t('attachmentView.holderMachine') }) : null
   return { name: ready?.file_name ?? null, reason }
 }

@@ -93,36 +93,46 @@ async function readComposer(name: string) {
   const attach = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-attach-menu"]')
   const expressions = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-expressions"]')
   const panelOf = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  const attachTrayOf = () => panelOf()?.querySelector<HTMLElement>('[data-testid="chat-composer-attach-panel"]')
   const empty = {
     draft: composer.hasAttribute('data-phone-chat-draft'),
     attachShown: shown(attach()), attachGlyph: html(attach()), expressionsGlyph: html(expressions()),
     keys: [attach(), expressions()].map(key => key && [Math.round(key.getBoundingClientRect().width), Math.round(key.getBoundingClientRect().height)]),
+    keyHits: [attach(), expressions()].map(key => {
+      if (!key) return false
+      const box = key.getBoundingClientRect()
+      return [box.top + 1.5, box.top + box.height / 2, box.bottom - 1.5]
+        .every(y => key.contains(document.elementFromPoint(box.left + box.width / 2, y)))
+    }),
     roomControlsInComposer: !!composer.querySelector('[data-testid="phone-room-composer-controls"]'),
     roomControlsOutside: !!root.querySelector('[data-chat-composer] > [data-testid="phone-room-composer-controls"], [data-chat-composer] > .gg-phone-room-controls'),
   }
   if (capture) return await picture(root, name)
-  await act(async () => attach()?.click())
-  await until('the attachment tray', () => !!panelOf())
+  await page.getByTestId('chat-composer-attach-menu').click()
+  await until('the attachment tray', () => !!attachTrayOf())
   await settled(panelOf()!)
   const attachTray = {
-    entries: Array.from(panelOf()!.querySelectorAll('[data-testid^="chat-composer-attach-"]:not([data-testid="chat-composer-attach-original"], [data-testid="chat-composer-attach-panel"])')).map(button => button.outerHTML),
-    original: !!panelOf()!.querySelector('[data-testid="chat-composer-attach-original"]'),
+    entries: Array.from(attachTrayOf()!.querySelectorAll('.gg-phone-attach-actions > button:not([aria-pressed])')).map(button => button.outerHTML),
     height: height(panelOf()), keyboardGlyph: html(attach()),
   }
-  await act(async () => expressions()!.click())
+  await page.getByTestId('chat-composer-expressions').click()
   await until('the expression tray', () => !!panelOf()?.querySelector('[data-testid="chat-composer-expression-panel"]'))
   await settled(panelOf()!)
   const expressionTray = { height: height(panelOf()), keyboardGlyph: html(expressions()) }
-  await act(async () => expressions()!.click())
+  await page.getByTestId('chat-composer-expressions').click()
+  // Back to the keyboard: the tray closes once the keyboard takes its place, or at the handoff's end where no keyboard
+  // reports (as here). The glyphs read below are the ones of a closed tray, as in every conversation.
+  await until('the expression tray has fallen', () => !panelOf())
   await act(async () => writeComposer(root.querySelector('[data-slot="composer"] [contenteditable]'), 'A draft'))
   await until('the draft is in the composer', () => composer.hasAttribute('data-phone-draft-send'))
   const withDraft = {
     attachShown: shown(attach()), attachGlyph: html(attach()), expressionsGlyph: html(expressions()),
     send: shown(composer.querySelector<HTMLElement>('[data-phone-send]')),
   }
-  await act(async () => attach()?.click())
-  const trayWithDraft = !!panelOf()
-  await act(async () => attach()?.click())
+  await page.getByTestId('chat-composer-attach-menu').click()
+  await until('the attachment tray with a draft', () => !!attachTrayOf())
+  const trayWithDraft = !!attachTrayOf()
+  await page.getByTestId('chat-composer-attach-menu').click()
   await until('the tray has fallen', () => !panelOf())
   const expandJump = await expandAndCollapse(root, composer)
   harness!.cleanup()
@@ -165,17 +175,18 @@ it('draws one phone composer in a group, a topic, a private chat and an agent se
   expect(group.empty.attachShown).toBe(true)
   expect(group.withDraft.attachShown).toBe(true)
   expect(group.trayWithDraft).toBe(true)
-  expect(group.attachTray.original).toBe(true)
+  expect(group.attachTray.entries).toHaveLength(3)
   expect(group.expressionTray.height).toBeGreaterThan(0)
-  expect(group.empty.keys).toEqual([[44, 44], [44, 44]])
+  expect(group.attachTray.height, 'attachments and expressions take the same keyboard place').toBe(group.expressionTray.height)
+  expect(group.empty.keys).toEqual([[44, 40], [44, 40]])
+  expect(group.empty.keyHits).toEqual([true, true])
   expect(group.expandJump, 'Send and Expand move while the editor expands or collapses').toBe(0)
   for (const [name, one] of Object.entries(read)) {
     const room = name !== 'dm' && name !== 'agent'
     expect.soft(one.empty.roomControlsInComposer, `${name}: room controls in the tool row`).toBe(room)
     expect.soft(one.empty.roomControlsOutside, `${name}: no room controls above the composer`).toBe(false)
-    // Room controls belong to rooms and Original to people's chats (an agent gets the photo as it is); the rest is the group's.
-    const same = (value: typeof one) => ({ ...value, empty: { ...value.empty, roomControlsInComposer: null }, attachTray: { ...value.attachTray, original: null } })
+    // The three picker actions are identical across hosts.
+    const same = (value: typeof one) => ({ ...value, empty: { ...value.empty, roomControlsInComposer: null } })
     expect.soft(same(one), name).toEqual(same(group))
-    if (name !== 'agent') expect.soft(one.attachTray.original, `${name}: Original in the tray`).toBe(true)
   }
 }, 240_000)
