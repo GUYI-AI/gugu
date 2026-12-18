@@ -284,6 +284,10 @@ describe('a session\'s tab: one folder, two roots', () => {
         hear!({ kind: 'resync' })
         await until('it says so, in place of what the folder held', () => !$('files-empty').hidden && $('files-empty-message').textContent === 'Server 现在离线，上线后才能看这个文件夹。')
         expect(names()).toEqual([])
+        // Refused there while reachable: the read says why, as plainly.
+        gugu.files.list.mockImplementation(() => Promise.reject(Object.assign(new Error('/srv/data is already a folder of another project'), { code: 'failed' })))
+        hear!({ kind: 'resync' })
+        await until('it says why', () => !$('files-empty').hidden && ($('files-empty-message').textContent ?? '').includes('/srv/data is already a folder of another project'))
       } finally {
         gugu.files.list.mockReset()
         gugu.files.list.mockImplementation(async (place: { chat?: string; workspace?: string; folder?: string }) =>

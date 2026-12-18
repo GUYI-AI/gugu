@@ -5,7 +5,7 @@ import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 
 const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
-function rig(located: boolean | 'offline' = true) {
+function rig(located: boolean | 'offline' | 'refused' = true) {
   let request: (r: AppFileWatchRequest) => void = () => {};
   const feeds = new Set<(event: FileChangesEvent) => void>();
   const heard: AppFileHeard[] = [];
@@ -19,12 +19,14 @@ function rig(located: boolean | 'offline' = true) {
   const lost = new Set<() => void>();
   const locate = vi.fn(async (_workspace: string) => {
     if (located === 'offline') throw Object.assign(new Error('offline'), { code: 'unavailable' });
+    if (located === 'refused') throw new Error('/srv/a is already a folder of another project');
     return located ? { projectId: 'remote:d', workspaceId: 'w', root: '/srv/a' as CanonicalPath } : null;
   });
   answerAppFileWatches({
     onRequest: (handler) => { request = handler; return () => {}; },
     reply: (one) => heard.push(one),
     locate,
+    reachable: () => located !== 'offline',
     whenBack: (_workspace, again) => { back.add(again); return () => back.delete(again); },
     whenLost: (_workspace, gone) => { lost.add(gone); return () => lost.delete(gone); },
     watch,
@@ -164,6 +166,16 @@ describe('a project folder on another machine', () => {
     r.request({ key: 'k', workspace, folder: 'src', on: false });
     expect(r.lost.size).toBe(0);
     expect(r.letGo).toHaveBeenCalledTimes(1);
+  });
+
+  it('refused by its machine while that machine is reachable: the page reads again, where it meets the refusal, and nothing waits for a reconnect that will not come', async () => {
+    const r = rig('refused');
+    r.request({ key: 'k', workspace, folder: 'src', on: true });
+    await flush();
+    expect(r.heard).toEqual([{ key: 'k', change: { kind: 'resync' } }]);
+    expect(r.back.size).toBe(0);
+    expect(r.watch).not.toHaveBeenCalled();
+    expect(r.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ workspace, error: expect.stringContaining('another project') }));
   });
 
   it('stopped while its machine is out of reach: it waits for that machine no more', async () => {
