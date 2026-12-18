@@ -313,7 +313,7 @@ describe('a session\'s tab: one folder, two roots', () => {
       const asked = () => gugu.files.onChanged.mock.calls.map(([place]) => place as { workspace?: string; folder?: string }).filter((place) => place.workspace === old.workspace)
       const before = asked().length
       contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj-old', folders: [{ ...old, liveChanges: true }] } })
-      await until('the word goes once it is updated', () => $('list-note').hidden)
+      await until('the word goes once it is updated', () => $('list-note').hidden === true)
       await until('and it is heard again, its top and the folders listed', () => asked().length > before)
       expect(asked().slice(before)).toEqual(expect.arrayContaining([{ workspace: old.workspace }, { workspace: old.workspace, folder: 'src' }]))
       contextChanged!(context)
