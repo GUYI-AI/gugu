@@ -97,6 +97,8 @@ class HeadlessApp extends EventEmitter {
   }
   getVersion = (): string => launcherFact('GUGU_TASK_HOST_VERSION')
   getName = (): string => 'gugu-task-host'
+  // No desktop here, so no default browser: the empty name is what the cookie import reads as "none recognised".
+  getApplicationNameForProtocol = (_url: string): string => ''
   getAppPath = (): string => launcherFact('GUGU_TASK_HOST_APP_PATH')
   getAppMetrics(): AppMetric[] {
     const rss = Math.round(process.memoryUsage().rss / 1024)
@@ -236,6 +238,9 @@ export const clipboard = {
   readText: (): string => clipboardText,
   read: async (): Promise<never[]> => [],
   readImage: (): HeadlessNativeImage => nativeImage.createEmpty(),
+  write: async (_items: unknown[]): Promise<never> => {
+    throw new Error('This host has no system clipboard to put a picture on')
+  },
   availableFormats: (): string[] => []
 }
 

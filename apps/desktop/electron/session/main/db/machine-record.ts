@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { app } from 'electron';
 import { inArray, sql } from 'drizzle-orm';
 import { db } from './client';
 import { sessionDataAccountId, sessionDataDir } from './session-data-dir';
 import { accountProcessModeOn } from '../../../../shared/account-process-mode';
-import { sessionDataDirFor } from '../../../../shared/session-layout';
+import { isAccountSessionDir } from '../../../../shared/session-layout';
 
 // @@@machine-record - What belongs to this computer rather than to an account (device preferences, dependency choices)
 // lives in a JSON file under userData: the session database holds one account's data (session-data-dir.ts). On a computer
@@ -78,7 +78,7 @@ export function adoptRows<T extends Record<string, unknown>>(
   // server's sessions in a new database at its userData root, and the record adopted nothing from it while the account's
   // database kept the rows.
   const dir = sessionDataDir();
-  if (dir !== sessionDataDirFor(dirname(dirname(dir)), sessionDataAccountId())) {
+  if (!isAccountSessionDir(dir, sessionDataAccountId())) {
     throw new Error(`A machine record adopts rows only from an account's session directory, not ${dir}`);
   }
   if (!hasTable(tableName)) return { found: {}, remove: () => undefined };
