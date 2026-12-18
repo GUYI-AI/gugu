@@ -85,7 +85,11 @@ if (globals && jsdom) {
 // worker, and a package keeps its own state across files. React's scheduler is one: it captured setImmediate when it
 // loaded, and while a render is in flight it keeps exactly one setImmediate pending and schedules no other. Cancelling that
 // one left it waiting forever, and every React update outside act() in the rest of the worker never rendered.
-const fromNodeModules = () => new Error().stack!.split('\n')[3]?.includes('/node_modules/')
+// The caller is the first frame above the recorder that is not vitest's spy: a call made while a file spies on
+// window.addEventListener (or setTimeout) passes through the spy, and judging the spy's own frame filed the repo listeners
+// as a package's (appBridgeGestureB4 spied while importing a preload, and its keydown listener fired in later files).
+const fromNodeModules = () => new Error().stack!.split('\n').slice(3)
+  .find(frame => !frame.includes('/node_modules/@vitest/spy/'))?.includes('/node_modules/')
 
 // Record what this file schedules, for the next file to cancel.
 const schedulers = [['setTimeout', 'clearTimeout'], ['setInterval', 'clearInterval'], ['setImmediate', 'clearImmediate'],
