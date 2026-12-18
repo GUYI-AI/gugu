@@ -10,9 +10,11 @@ function rig(located: boolean | 'offline' | 'refused' | 'outdated' = true) {
   const feeds = new Set<(event: FileChangesEvent) => void>();
   const heard: AppFileHeard[] = [];
   const letGo = vi.fn();
-  const watch = vi.fn((_workspace: unknown, _path: string, _kind: string, cb: (event: FileChangesEvent) => void) => {
+  const refusals = new Set<(error: unknown) => void>();
+  const watch = vi.fn((_workspace: unknown, _path: string, _kind: string, cb: (event: FileChangesEvent) => void, failed: (error: unknown) => void) => {
     feeds.add(cb);
-    return () => { feeds.delete(cb); letGo(); };
+    refusals.add(failed);
+    return () => { feeds.delete(cb); refusals.delete(failed); letGo(); };
   });
   const warn = vi.fn();
   const back = new Set<() => void>();
@@ -36,8 +38,9 @@ function rig(located: boolean | 'offline' | 'refused' | 'outdated' = true) {
   const fire = (update: FileChangesEvent['update'], workspaceId = 'w') => feeds.forEach((feed) => feed({ projectId: 'remote:d', workspaceId, update }));
   const change = (kind: 'create' | 'update' | 'delete', path: string) => ({ kind: 'changes' as const, changes: [{ kind, path: path as CanonicalPath, entryType: 'file' as const }] });
   const loseLink = () => { for (const gone of [...lost]) gone(); };
+  const refuse = () => { for (const failed of [...refusals]) failed(new Error('Workspace is unavailable')); };
   const comeBack = (now: boolean | 'offline') => { located = now; for (const again of [...back]) again(); };
-  return { request: (r: AppFileWatchRequest) => request(r), heard, fire, change, letGo, watch, feeds, warn, locate, back, comeBack, lost, loseLink };
+  return { request: (r: AppFileWatchRequest) => request(r), heard, fire, change, letGo, watch, feeds, warn, locate, back, comeBack, lost, loseLink, refuse };
 }
 
 describe('a page hearing one folder on another machine', () => {
@@ -195,5 +198,39 @@ describe('a project folder on another machine', () => {
     await flush();
     r.request({ key: 'k', workspace, folder: '', on: false });
     expect(r.back.size).toBe(0);
+  });
+});
+
+describe('a watch its machine refuses once it is set up (that workspace is no longer there: its folder left its project, its records were reset)', () => {
+  const workspace = 'folder:dev-b//srv/a';
+
+  it('finds the folder again by its path, once, and is heard on what it is now', async () => {
+    const r = rig();
+    r.request({ key: 'k', workspace, folder: 'src', on: true });
+    await flush();
+    r.locate.mockResolvedValueOnce({ projectId: 'remote:d', workspaceId: 'w2', root: '/srv/a' as CanonicalPath });
+    r.refuse();
+    await flush();
+    expect(r.locate).toHaveBeenCalledTimes(2);
+    expect(r.watch.mock.calls.map(([found]) => (found as { workspaceId: string }).workspaceId)).toEqual(['w', 'w2']);
+    expect(r.letGo).toHaveBeenCalledTimes(1);
+    expect(r.heard).toEqual([{ key: 'k', change: { kind: 'resync' } }]);
+    r.fire(r.change('create', '/srv/a/src/new.md'), 'w2');
+    expect(r.heard.at(-1)).toEqual({ key: 'k', change: { kind: 'changes', changes: [{ kind: 'create', path: 'src/new.md' }] } });
+  });
+
+  it('refused again as found anew: said once — the page reads again, where it meets why — and not asked again', async () => {
+    const r = rig();
+    r.request({ key: 'k', workspace, folder: 'src', on: true });
+    await flush();
+    r.refuse();
+    await flush();
+    r.refuse();
+    await flush();
+    expect(r.locate).toHaveBeenCalledTimes(2);
+    expect(r.watch).toHaveBeenCalledTimes(2);
+    expect(r.heard).toEqual([{ key: 'k', change: { kind: 'resync' } }, { key: 'k', change: { kind: 'resync' } }]);
+    expect(r.feeds.size).toBe(0);
+    expect(r.warn).toHaveBeenCalledWith('A file watch was refused by its machine', expect.objectContaining({ workspace }));
   });
 });
