@@ -21,7 +21,8 @@ import { Hint } from '../ui/Tooltip'
 import { Popover } from '../ui/Popover'
 import { menuSurfaceClassName } from '../ui/Menu'
 import { NOTIFICATION_LIST_SLOT_PREFIX, NOTIFICATION_TOGGLE_SLOT_PREFIX } from './NotificationSlot'
-import { NotificationRow } from './NotificationRow'
+import { NotificationGroupRow, NotificationRow } from './NotificationRow'
+import { bellItems } from './bellGroups'
 import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant'
 import { retiredAssistantChatId } from '@/lib/retiredAssistantRoutes'
@@ -116,6 +117,8 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   usePasswordEntries(passwords, devices, vault.snapshot != null)
   const all = useSyncExternalStore(subscribeEntries, readEntries, readEntries)
   const shown = useMemo(() => [...all].sort(bellOrder), [all])
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
+  const items = useMemo(() => bellItems(shown, expanded), [shown, expanded])
   const notificationCount = unreadCount(all)
   const open = useSidebarNotificationsOpen()
   const slots = readShellSlots()
@@ -132,10 +135,11 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     if (errors.length) setReadError(previous => [previous, ...errors].filter(Boolean).join('\n'))
     setMarking(count => count - 1)
   }, [])
+  const unreadFailure = (session: NeedsYouSession) => unread(session) && sessionPresentation(session.session, true)?.tone === 'error'
   // Opening the list reads nothing. Mark all read reads every entry, and the failures on their hosts (their read bit).
   const markAll = () => {
     markAllEntriesRead()
-    void readOnHosts(sessions.filter(session => unread(session) && sessionPresentation(session.session, true)?.tone === 'error'))
+    void readOnHosts(sessions.filter(unreadFailure))
   }
   // A line opens what it is about and reads it there.
   const openEntry = (entry: NotificationEntry) => {
@@ -172,6 +176,18 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       else persistentNotices.reopen(noticeKey)
     }
   }
+  // A group is read as one (@@@bell-error-groups): opening it, or opening one of its members, reads all of it, here and on
+  // the hosts, as Mark all read does for its rows.
+  const readGroup = (entries: readonly NotificationEntry[]) => {
+    for (const entry of entries) markEntryRead(entry.key)
+    const ids = new Set(entries.map(entry => `${entry.agent?.deviceId}/${entry.agent?.sessionId}`))
+    void readOnHosts(sessions.filter(session => ids.has(`${session.deviceId}/${session.session.conversationId}`) && unreadFailure(session)))
+  }
+  const toggleGroup = (key: string, entries: readonly NotificationEntry[]) => {
+    const opening = !expanded.has(key)
+    setExpanded(previous => { const next = new Set(previous); if (opening) next.add(key); else next.delete(key); return next })
+    if (opening) readGroup(entries)
+  }
   const title = t('settings.general.notifications', { ns: 'main' })
   const showEmpty = !error && !readError && shown.length === 0
   // The list's head: the phone's says the way back to its chats (the list takes their place); the desktop's popover names
@@ -190,9 +206,12 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
         {readError && <p role="alert">{readError}</p>}
         <RefreshFailed error={vault.failure} onRetry={vault.retry} />
       </div>
-      <GrowingList scroller={scroller} count={shown.length} getKey={index => shown[index]!.key} estimateSize={mobile ? mobileEntryRowEstimate : entryRowEstimate} renderLine={index => {
-        const entry = shown[index]!
-        return <NotificationRow entry={entry} mobile={mobile} onOpen={() => openEntry(entry)} />
+      <GrowingList scroller={scroller} count={items.length} getKey={index => { const item = items[index]!; return item.kind === 'group' ? item.key : item.entry.key }} estimateSize={mobile ? mobileEntryRowEstimate : entryRowEstimate} renderLine={index => {
+        const item = items[index]!
+        if (item.kind === 'group') return <NotificationGroupRow groupKey={item.key} entries={item.entries} open={expanded.has(item.key)} mobile={mobile} onToggle={() => toggleGroup(item.key, item.entries)} />
+        const { entry, member } = item
+        const group = member ? items.find(other => other.kind === 'group' && other.key === member) : undefined
+        return <NotificationRow entry={entry} member={!!member} mobile={mobile} onOpen={() => { if (group?.kind === 'group') readGroup(group.entries.filter(other => other !== entry)); openEntry(entry) }} />
       }} />
     </div>}
   </>

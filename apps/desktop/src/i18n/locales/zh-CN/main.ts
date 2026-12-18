@@ -692,6 +692,8 @@ export default {
       "notificationsChat": "聊天消息通知",
       "notificationsChatAria": "开启聊天消息通知",
       "notificationsChatDescription": "私聊的新消息，和群里叫到你的消息",
+      "notificationsErrorGroup": "{{count}} 个智能体出错了",
+      "notificationsErrorGroupMore": "{{names}} 等另外 {{count}} 个",
       "notificationsEmpty": { "title": "暂无通知", "hint": "等你处理的事和最近的提醒会显示在这里。" },
       "notificationsScope": "此处仅设置咕咕消息的通知。智能体的通知请在「智能体」页设置。",
       "notificationsBlocked": "系统已阻止咕咕的通知。",
