@@ -10,6 +10,7 @@ import {
   chromiumUserDataRoot,
   classifyCookieReadFailure,
   cookieSourceForBrowserName,
+  excludedPartitionedCount,
   lastUsedChromiumProfile,
   partialReadFailure,
   toCdpCookie,
@@ -91,7 +92,8 @@ export async function importDefaultBrowserCookies(profileId: string): Promise<Co
   const written = await writeProfileCookies(
     operation => browserPool().withProfileHost(partition, operation), mapped, { keepExisting: false });
   const imported = written.written;
-  const skipped = cookies.length - mapped.length + written.skipped;
+  // Partitioned cookies sweet-cookie left out count as skipped too, like the ones the mapping leaves out.
+  const skipped = excludedPartitionedCount(warnings) + cookies.length - mapped.length + written.skipped;
   const partial = partialReadFailure(warnings);
   log.info('Cookie import: done', { browser: name, profileId, imported, skipped, partial });
   return { ok: true, browser: name, imported, skipped, partial };

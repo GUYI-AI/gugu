@@ -29,6 +29,8 @@ export function tabAddress(url: string) {
 
 type Header = { name: string; value: string };
 type Paused = {
+  /** Absent: the page's own session; else the frame's or worker's it came from (`interceptRequestTargets`). */
+  sessionId?: string;
   requestId: string;
   request: { url: string; headers: Record<string, string>; method: string };
   responseStatusCode?: number;
@@ -36,8 +38,8 @@ type Paused = {
 };
 
 async function answer(page: PageTarget, browserId: string, paused: Paused) {
-  const { requestId, request, responseStatusCode, responseHeaders } = paused;
-  const send = (method: string, data: Record<string, unknown> = {}) => page.hostCommand(method, { requestId, ...data });
+  const { sessionId, requestId, request, responseStatusCode, responseHeaders } = paused;
+  const send = (method: string, data: Record<string, unknown> = {}) => page.requestCommand(sessionId, method, { requestId, ...data });
   if (responseStatusCode && responseHeaders && relaxCorsForLocalDevelopment) {
     const origin = localDevelopmentCorsRelaxationRequest(request.headers);
     if (origin) {
@@ -66,7 +68,7 @@ export async function prepareBrowserRequests(browserId: string, page: PageTarget
     void answer(page, browserId, request).catch(error => {
       if (page.isDestroyed()) return;
       log.warn('Could not serve a browser request', { error: String(error) });
-      void page.hostCommand('Fetch.failRequest', { requestId: request.requestId, errorReason: 'Failed' })
+      void page.requestCommand(request.sessionId, 'Fetch.failRequest', { requestId: request.requestId, errorReason: 'Failed' })
         .catch(reason => log.warn('Could not cancel a browser request', { error: String(reason) }));
     });
   });
@@ -74,4 +76,7 @@ export async function prepareBrowserRequests(browserId: string, page: PageTarget
     .map(urlPattern => ({ urlPattern, requestStage: 'Request' }));
   if (relaxCorsForLocalDevelopment) patterns.push({ urlPattern: '*', requestStage: 'Response' });
   await page.hostCommand('Fetch.enable', { patterns }, signal);
+  // Frames of other sites and workers send their requests past the page's session: the same interception for each.
+  page.on('request-target-error', (error: unknown) => log.warn('Could not intercept the requests of a frame or worker', { browserId, error: String(error) }));
+  await page.interceptRequestTargets(command => command('Fetch.enable', { patterns }).then(() => {}), signal);
 }

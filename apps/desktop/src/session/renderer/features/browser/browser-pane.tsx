@@ -225,7 +225,7 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
   const agentName = useShownAgentName({ name: agentStore?.data.title ?? '', agentType: agentStore?.data.providerId,
     createdAt: agentStore?.data.createdAt }) || translate('browser.assistantNameFallback');
   // 起始页 = 这张网页是空白页。❌ 再加「没在加载」:新页签挂网页时会先载一次 about:blank,那几十毫秒里起始页一撤,
-  // 底下的原生网页就露出来(深色外观下 about:blank 是黑的)。真去别的地址时 currentUrl 先变,起始页照常让开。
+  // 底下那张网页的画面就露出来(深色外观下 about:blank 是黑的)。真去别的地址时 currentUrl 先变,起始页照常让开。
   const showStartPage = session?.currentUrl === 'about:blank';
   const loadError = session && !session.isLoading ? session.loadError : undefined;
   // 网页区要人看或回答的东西(装 Chrome、启动超时、出错)画在网页那一层:这时起始页让开,别把它盖住。

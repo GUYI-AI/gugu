@@ -1,11 +1,21 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BROWSER_ISOLATED_PROFILE_ID, browserPartitionForProfile, browserProfilePartition } from '@shared/browser';
 import type { ElectronStoredCookie } from './browser-cookie-mapping';
+import { clearOldElectronPartition } from './browser-partition-cleanup';
 import { ELECTRON_LOGINS_MIGRATED, electronLoginMigration } from './electron-login-migration';
 import type { ProfileHost, StandaloneHostCommand } from './standalone-browser-pool';
+
+/** Electron's cookie jar per partition, as `session.fromPartition(...).cookies.get({})` and `clearData` see it. */
+const jars = vi.hoisted(() => new Map<string, unknown[]>());
+vi.mock('electron', () => ({
+  app: { getPath: () => '/nonexistent' },
+  session: { fromPartition: (partition: string) => ({ clearData: async () => { jars.set(partition, []); } }) },
+}));
+vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 const work = browserProfilePartition('work');
 let root: string;
@@ -35,8 +45,18 @@ function chrome(present: Array<{ name: string; domain: string; path: string }> =
 
 function migration(cookies: ElectronStoredCookie[] | Error) {
   const log = { info: vi.fn(), warn: vi.fn() };
+  const report = vi.fn();
   const readCookies = vi.fn(async () => { if (cookies instanceof Error) throw cookies; return cookies; });
-  return { run: electronLoginMigration({ partitionsDir, readCookies, log }), readCookies, log };
+  return { run: electronLoginMigration({ partitionsDir, readCookies, report, log }), readCookies, report, log };
+}
+
+/** The old partition's cookie store with these rows (`top_frame_site_key` set = a CHIPS cookie), as Electron writes it. */
+function cookieStore(partition: string, rows: Array<{ host: string; name: string; topFrame: string }>) {
+  const db = new DatabaseSync(path.join(partitionsDir, partition.slice('persist:'.length), 'Cookies'));
+  db.exec("CREATE TABLE cookies (host_key TEXT, top_frame_site_key TEXT NOT NULL DEFAULT '', name TEXT, path TEXT, encrypted_value BLOB)");
+  const insert = db.prepare("INSERT INTO cookies (host_key, top_frame_site_key, name, path) VALUES (?, ?, ?, '/')");
+  for (const row of rows) insert.run(row.host, row.topFrame, row.name);
+  db.close();
 }
 
 const sid: ElectronStoredCookie = { name: 'sid', value: 'a', domain: '.example.com', path: '/', secure: true, httpOnly: true, session: false, expirationDate: 4_000_000_000, sameSite: 'lax' };
@@ -53,24 +73,57 @@ describe('Electron logins move into the standalone profile once', () => {
   it('copies a named profile\'s cookies through the shared mapping and marks the profile', async () => {
     oldPartition(work);
     const browser = chrome();
-    const { run, log } = migration([sid, host, { name: 'nodomain', value: 'x', session: true, sameSite: 'unspecified' }]);
-    await run({ partition: work, directory, withHost: browser.withHost });
+    const { run, log, report } = migration([sid, host, { name: 'nodomain', value: 'x', session: true, sameSite: 'unspecified' }]);
+    await run({ partition: work, browserId: 'tab-1', directory, withHost: browser.withHost });
     expect(browser.written).toEqual([
-      { url: 'https://example.com/', name: 'sid', value: 'a', domain: 'example.com', path: '/', secure: true, httpOnly: true, expires: 4_000_000_000, sameSite: 'Lax' },
+      { url: 'https://example.com/', name: 'sid', value: 'a', domain: '.example.com', path: '/', secure: true, httpOnly: true, expires: 4_000_000_000, sameSite: 'Lax' },
       { url: 'http://app.example.org/', name: 'host', value: 'b', path: '/', secure: false, httpOnly: false },
     ]);
     expect(JSON.parse(readFileSync(path.join(directory, ELECTRON_LOGINS_MIGRATED), 'utf8'))).toMatchObject({ read: 3, unmapped: 1, written: 2, skipped: 0, kept: 0 });
     expect(log.warn).not.toHaveBeenCalled();
+    expect(report).toHaveBeenCalledWith('tab-1', { outcome: 'skipped', skipped: 1, written: 2 });
     expect(existsSync(path.join(partitionsDir, work.slice('persist:'.length)))).toBe(true);
+  });
+
+  it('reports nothing when every cookie came over', async () => {
+    oldPartition(work);
+    const { run, report } = migration([sid, host]);
+    await run({ partition: work, browserId: 'tab-1', directory, withHost: chrome().withHost });
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('skips partitioned (CHIPS) cookies, found in the old cookie store, and counts them', async () => {
+    oldPartition(work);
+    cookieStore(work, [
+      { host: '.example.com', name: 'sid', topFrame: '' },
+      { host: 'app.example.org', name: 'host', topFrame: 'https://embedder.test' },
+    ]);
+    const browser = chrome();
+    const { run, report } = migration([sid, host]);
+    await run({ partition: work, browserId: 'tab-1', directory, withHost: browser.withHost });
+    expect(browser.written.map(cookie => cookie.name)).toEqual(['sid']);
+    expect(JSON.parse(readFileSync(path.join(directory, ELECTRON_LOGINS_MIGRATED), 'utf8'))).toMatchObject({ read: 2, unmapped: 1, written: 1 });
+    expect(report).toHaveBeenCalledWith('tab-1', { outcome: 'skipped', skipped: 1, written: 1 });
+  });
+
+  it('after the person clears the profile\'s data, its first open brings nothing back', async () => {
+    oldPartition(work);
+    jars.set(work, [sid, host]);
+    await clearOldElectronPartition(work, 'cookies', partitionsDir);
+    const browser = chrome();
+    const log = { info: vi.fn(), warn: vi.fn() };
+    const run = electronLoginMigration({ partitionsDir, readCookies: async partition => (jars.get(partition) ?? []) as ElectronStoredCookie[], report: vi.fn(), log });
+    await run({ partition: work, browserId: 'tab-1', directory, withHost: browser.withHost });
+    expect(browser.written).toEqual([]);
   });
 
   it('runs once: a marked profile is neither read nor started again', async () => {
     oldPartition(work);
     const first = migration([sid]);
-    await first.run({ partition: work, directory, withHost: chrome().withHost });
+    await first.run({ partition: work, browserId: 'tab-1', directory, withHost: chrome().withHost });
     const again = migration([sid]);
     const browser = chrome();
-    await again.run({ partition: work, directory, withHost: browser.withHost });
+    await again.run({ partition: work, browserId: 'tab-1', directory, withHost: browser.withHost });
     expect(again.readCookies).not.toHaveBeenCalled();
     expect(browser.withHost).not.toHaveBeenCalled();
   });
@@ -81,7 +134,7 @@ describe('Electron logins move into the standalone profile once', () => {
       oldPartition(partition);
       const browser = chrome();
       const { run, readCookies } = migration([sid]);
-      await run({ partition, directory, withHost: browser.withHost });
+      await run({ partition, browserId: 'tab-1', directory, withHost: browser.withHost });
       expect(readCookies).not.toHaveBeenCalled();
       expect(browser.withHost).not.toHaveBeenCalled();
     }
@@ -92,7 +145,7 @@ describe('Electron logins move into the standalone profile once', () => {
     oldPartition(work);
     const browser = chrome([{ name: 'sid', domain: '.example.com', path: '/' }], new Set(['host']));
     const { run } = migration([sid, host]);
-    await run({ partition: work, directory, withHost: browser.withHost });
+    await run({ partition: work, browserId: 'tab-1', directory, withHost: browser.withHost });
     expect(browser.written).toEqual([]);
     expect(JSON.parse(readFileSync(path.join(directory, ELECTRON_LOGINS_MIGRATED), 'utf8'))).toMatchObject({ written: 0, kept: 1, skipped: 1 });
   });
@@ -100,15 +153,16 @@ describe('Electron logins move into the standalone profile once', () => {
   it('does nothing for a profile the built-in browser never had', async () => {
     const browser = chrome();
     const { run, readCookies } = migration([sid]);
-    await run({ partition: work, directory, withHost: browser.withHost });
+    await run({ partition: work, browserId: 'tab-1', directory, withHost: browser.withHost });
     expect(readCookies).not.toHaveBeenCalled();
     expect(existsSync(path.join(directory, ELECTRON_LOGINS_MIGRATED))).toBe(false);
   });
 
-  it('logs a failure and leaves no marker, so the next open tries again', async () => {
+  it('logs and reports a failure and leaves no marker, so the next open tries again', async () => {
     oldPartition(work);
-    const { run, log } = migration(new Error('partition locked'));
-    await run({ partition: work, directory, withHost: chrome().withHost });
+    const { run, log, report } = migration(new Error('partition locked'));
+    await run({ partition: work, browserId: 'tab-1', directory, withHost: chrome().withHost });
+    expect(report).toHaveBeenCalledWith('tab-1', { outcome: 'failed' });
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('runs again'), expect.objectContaining({ partition: work }));
     expect(existsSync(path.join(directory, ELECTRON_LOGINS_MIGRATED))).toBe(false);
   });

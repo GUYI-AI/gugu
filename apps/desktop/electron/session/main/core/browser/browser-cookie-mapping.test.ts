@@ -11,6 +11,7 @@ import {
   cookieSourceForBrowserName,
   lastUsedChromiumProfile,
   partialReadFailure,
+  excludedPartitionedCount,
   fromElectronCookie,
   toCdpCookie,
 } from './browser-cookie-mapping';
@@ -61,7 +62,7 @@ describe('#7191 读到的 cookie → 独立 Chrome 的 Network.setCookies', () =
   it('整个域的 cookie 带 domain;只认一个主机的不带(否则会变成整个域都发)', () => {
     expect(toCdpCookie({ name: 'sid', value: 'v', domain: '.example.com', path: '/', secure: true, sameSite: 'Lax' })).toMatchObject({
       url: 'https://example.com/',
-      domain: 'example.com',
+      domain: '.example.com',
       sameSite: 'Lax',
       secure: true,
     });
@@ -80,6 +81,8 @@ describe('#7191 读到的 cookie → 独立 Chrome 的 Network.setCookies', () =
     expect(toCdpCookie({ name: 's', value: 'v', domain: 'a.com' })).not.toHaveProperty('expires');
     expect(toCdpCookie({ name: 's', value: 'v', domain: 'a.com', expires: 1_900_000_000 })?.expires).toBe(1_900_000_000);
     expect(toCdpCookie({ name: 's', value: 'v' })).toBeNull();
+    // A partitioned (CHIPS) cookie written without its partition key would become an ordinary third-party cookie.
+    expect(toCdpCookie({ name: 'chip', value: 'v', domain: 'embed.test', secure: true, sameSite: 'None', partitioned: true })).toBeNull();
   });
 
   it('读失败的原因归成用户能照做的那一种', () => {
@@ -96,6 +99,15 @@ describe('#7191 读到的 cookie → 独立 Chrome 的 Network.setCookies', () =
     expect(partialReadFailure([partitioned])).toBeNull();
     expect(partialReadFailure([])).toBeNull();
   });
+
+  it('sweet-cookie 自己丢掉的分区 cookie 数出来,算进跳过(Chromium 和 Firefox 的原话)', () => {
+    expect(excludedPartitionedCount([
+      '3 partitioned Chromium cookie(s) were excluded because replay cannot preserve their partition key.',
+      '2 partitioned or container-scoped Firefox cookie(s) were excluded because replay cannot preserve their origin attributes.',
+      '12 Chromium cookie(s) use v20 App-Bound Encryption and could not be decrypted.',
+    ])).toBe(5);
+    expect(excludedPartitionedCount([])).toBe(0);
+  });
 });
 
 describe('旧 Electron 分区里的 cookie 走同一个映射', () => {
@@ -104,11 +116,12 @@ describe('旧 Electron 分区里的 cookie 走同一个映射', () => {
       name: 'sid', value: 'v', domain: '.example.com', path: '/app', secure: true, httpOnly: true,
       session: false, expirationDate: 1_900_000_000, sameSite: 'no_restriction',
     }))).toEqual({
-      url: 'https://example.com/app', name: 'sid', value: 'v', domain: 'example.com', path: '/app',
+      url: 'https://example.com/app', name: 'sid', value: 'v', domain: '.example.com', path: '/app',
       secure: true, httpOnly: true, expires: 1_900_000_000, sameSite: 'None',
     });
     const hostOnly = toCdpCookie(fromElectronCookie({ name: 'h', value: 'v', domain: 'a.example.com', hostOnly: true, sameSite: 'lax' }));
     expect(hostOnly).toEqual({ url: 'http://a.example.com/', name: 'h', value: 'v', path: '/', secure: false, httpOnly: false, sameSite: 'Lax' });
+    expect(toCdpCookie(fromElectronCookie({ name: 'chip', value: 'v', domain: 'embed.test', hostOnly: true, sameSite: 'no_restriction', partitioned: true }))).toBeNull();
     const session = toCdpCookie(fromElectronCookie({ name: 's', value: 'v', domain: 'a.com', session: true, expirationDate: 1, sameSite: 'unspecified' }));
     expect(session).not.toHaveProperty('expires');
     expect(session).not.toHaveProperty('sameSite');
@@ -143,6 +156,31 @@ describe('#7191 sweet-cookie「全部站点」补丁(patches/@steipete__sweet-co
       // 对照:按某一个站点读,只回那一个站点的 —— `*` 的「全部」不是库本来就不过滤。
       const one = await getCookies({ url: 'https://www.site0.example', browsers: ['firefox'], firefoxProfile: dir });
       expect(one.cookies.map((c) => c.name)).toEqual(['c0']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+/**
+ * Measured on sweet-cookie itself: a Chromium store row with a `top_frame_site_key` (a CHIPS cookie) never comes back,
+ * only its count in a warning. Linux only: plaintext values need no keyring there; on macOS the read would ask the keychain.
+ */
+describe.runIf(process.platform === 'linux')('sweet-cookie and partitioned Chromium cookies', () => {
+  it('leaves rows with a top_frame_site_key out and counts them', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-chromium-'));
+    try {
+      const db = new DatabaseSync(join(dir, 'Cookies'));
+      db.exec(`CREATE TABLE meta (key TEXT, value TEXT); INSERT INTO meta VALUES ('version', '23');
+        CREATE TABLE cookies (creation_utc INTEGER, host_key TEXT, top_frame_site_key TEXT NOT NULL DEFAULT '', name TEXT, value TEXT,
+        encrypted_value BLOB, path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER)`);
+      const insert = db.prepare("INSERT INTO cookies VALUES (0, ?, ?, ?, 'v', x'', '/', 0, 1, 0, 0)");
+      insert.run('.example.com', '', 'plain');
+      insert.run('embed.test', 'https://example.com', 'chip');
+      db.close();
+      const read = await getCookies({ url: 'https://*', browsers: ['chrome'], chromeProfile: dir });
+      expect(read.cookies.map((c) => c.name)).toEqual(['plain']);
+      expect(excludedPartitionedCount(read.warnings)).toBe(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -277,6 +277,8 @@ export class PipeConnection extends EventEmitter {
   }
 }
 
+const REQUEST_TARGET_AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
+
 /** Keep the capture queue moving when Chrome does not answer for a disappearing or hidden surface. */
 const PAGE_CAPTURE_REPLY_TIMEOUT_MS = 5_000;
 /** One task's page as a WebContents-shaped object; each `attach` is one flattened CDP session on its target. */
@@ -400,6 +402,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
 
   private readonly onEvent = (message: CdpMessage) => {
     if (this.onTarget(message)) return;
+    if (message.sessionId && this.requestSessions.has(message.sessionId)) return this.onRequestSession(message.sessionId, message);
     if (this.watchSession && message.sessionId === this.watchSession) return this.onWatch(message);
     if (!this.session || !message.sessionId) return;
     if (message.sessionId !== this.session && !this.children.has(message.sessionId)) return;
@@ -481,6 +484,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
    */
   private onWatch(message: CdpMessage) {
     const params = message.params ?? {};
+    if (this.onRequestTarget(message.method, params)) return;
     if (message.method === 'Page.frameNavigated') { this.onDocument(params.frame); return; }
     if (this.onFrameEvent(message.method, params)) return;
     if (this.standalone) this.forwardPageEvent(message.method, params);
@@ -666,6 +670,60 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   input(method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText', params: Record<string, unknown>): Promise<unknown> {
     if (!this.watchSession || this.destroyed) return Promise.reject(new Error('the task page was closed'));
     return this.connection.send(method, params, this.watchSession);
+  }
+
+  /**
+   * @@@request-targets - `Fetch` on the page's session only sees requests from the page's own process: a frame of another
+   * site (an OOPIF) and the page's service workers send theirs past it (measured on Chrome 155). Each of them is attached
+   * here paused, gets `prepare` (the same `Fetch.enable`), then runs; its paused requests come out as `request-paused` with
+   * its `sessionId`, answered through `requestCommand`. A dedicated worker has no `Fetch` of its own: its requests already
+   * pause on its frame's session (measured), so it is only attached for its own workers and let run.
+   */
+  async interceptRequestTargets(prepare: (command: (method: string, params: Record<string, unknown>) => Promise<unknown>) => Promise<void>, signal: AbortSignal): Promise<void> {
+    this.prepareRequestTarget = prepare;
+    await this.hostCommand('Target.setAutoAttach', REQUEST_TARGET_AUTO_ATTACH, signal);
+  }
+
+  /** A command on the session a paused request came from: the page's, or that of a frame or worker attached above. */
+  requestCommand(sessionId: string | undefined, method: string, params: Record<string, unknown>): Promise<unknown> {
+    if (!sessionId) return this.hostCommand(method, params);
+    if (!this.requestSessions.has(sessionId)) return Promise.reject(new Error('The frame or worker that sent the request is gone'));
+    return this.connection.send(method, params, sessionId);
+  }
+
+  private readonly requestSessions = new Set<string>();
+  private prepareRequestTarget?: (command: (method: string, params: Record<string, unknown>) => Promise<unknown>) => Promise<void>;
+
+  private onRequestTarget(method: string | undefined, params: Record<string, unknown>): boolean {
+    if (method === 'Target.attachedToTarget' && typeof params.sessionId === 'string') {
+      this.adoptRequestTarget(params.sessionId, (params.targetInfo as { type?: string } | undefined)?.type);
+      return true;
+    }
+    if (method === 'Target.detachedFromTarget' && typeof params.sessionId === 'string' && this.requestSessions.delete(params.sessionId)) return true;
+    return false;
+  }
+
+  private onRequestSession(sessionId: string, message: CdpMessage) {
+    const params = message.params ?? {};
+    if (this.onRequestTarget(message.method, params)) return;
+    if (message.method === 'Fetch.requestPaused') this.emit('request-paused', { ...params, sessionId });
+  }
+
+  private adoptRequestTarget(sessionId: string, type: string | undefined) {
+    this.requestSessions.add(sessionId);
+    const send = (method: string, params: Record<string, unknown> = {}) => this.connection.send(method, params, sessionId);
+    void (async () => {
+      try {
+        if (type !== 'worker') await this.prepareRequestTarget?.(send);
+        // Its own frames and workers in further processes, the same way.
+        await send('Target.setAutoAttach', REQUEST_TARGET_AUTO_ATTACH);
+      } finally {
+        await send('Runtime.runIfWaitingForDebugger');
+      }
+    })().catch(error => {
+      // Gone while it was being prepared: nothing of it is left to serve.
+      if (this.requestSessions.has(sessionId) && !this.destroyed) this.emit('request-target-error', error);
+    });
   }
 
   /** Watch from creation, before any lease can miss a navigation. */

@@ -19,12 +19,12 @@ export type StandaloneBrowserDriver<Page, Screen extends StandaloneProfilePage> 
 };
 type Installation = { executable: string; version: string };
 export type ProfileHost = (operation: (command: StandaloneHostCommand) => Promise<void>) => Promise<void>;
-export type PrepareProfile = (input: { partition: string; directory: string; withHost: ProfileHost }) => Promise<void>;
+export type PrepareProfile = (input: { partition: string; browserId: string; directory: string; withHost: ProfileHost }) => Promise<void>;
 type Options<Page, Screen extends StandaloneProfilePage> = {
   profilesRoot: string;
   installation(): Promise<Installation | null>;
   create(input: Installation & { profile: string }): StandaloneBrowserDriver<Page, Screen>;
-  /** Runs in the profile's queue before a tab opens a profile whose Chrome is not running. */
+  /** Runs in the Chrome process a tab starts, before that tab's page opens; later tabs join without it. */
   prepareProfile?: PrepareProfile;
 };
 type Reservation = { partition: string; opens: number; closes: number; explicit?: boolean; retiring?: boolean; retired?: boolean };
@@ -96,13 +96,6 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
     return this.serial(partition, async () => {
       try {
         this.assertQueuedOwner(browserId, registration);
-        if (!this.profiles.has(partition) && this.options.prepareProfile) {
-          await this.options.prepareProfile({
-            partition, directory: this.directoryFor(partition), withHost: operation => this.withHost(partition, operation),
-          });
-          input.signal.throwIfAborted();
-          this.assertQueuedOwner(browserId, registration);
-        }
         return await this.open(input, registration);
       }
       catch (error) {
@@ -261,18 +254,28 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
       entry = this.profiles.get(input.partition);
     }
     signal.throwIfAborted();
+    let started = false;
     if (!entry) {
       const installation = await this.options.installation();
       signal.throwIfAborted();
       if (!installation) throw new Error('The standalone browser is not installed');
       entry = { browser: this.options.create({ ...installation, profile: this.directoryFor(input.partition) }), tabs: new Map() };
       this.profiles.set(input.partition, entry);
+      started = true;
     }
     const previous = entry.tabs.get(input.browserId);
     const tab: Tab<Screen> = previous ?? { url: input.url, owner };
     entry.tabs.set(input.browserId, tab);
     if (owner) this.liveByTab.set(input.browserId, owner);
     try {
+      // The tab is already listed, so the preparation's temporary page closing keeps this process for it.
+      if (started && this.options.prepareProfile && !input.browserId.startsWith(PROFILE_TAB)) {
+        await this.options.prepareProfile({
+          partition: input.partition, browserId: input.browserId, directory: this.directoryFor(input.partition),
+          withHost: operation => this.withHost(input.partition, operation),
+        });
+        signal.throwIfAborted();
+      }
       const page = await entry.browser.pageFor(input.browserId, input.url, signal, input.popup);
       signal.throwIfAborted();
       if (!input.browserId.startsWith(PROFILE_TAB)) await this.watchLocation(entry.browser, input.browserId, tab, signal);

@@ -65,9 +65,10 @@ function handleWillAttachWebview(
   const partition = typeof params.partition === 'string' ? params.partition : '';
 
   if (isBrowserPartition(partition)) {
-    // 谁再拿浏览器配置的分区挂 <webview>,一律拒:那份登录只交给主进程建、收紧过的网页。
+    // 谁再拿浏览器配置的分区挂 <webview>,一律拒:浏览器页签在独立 Chrome 里,这份旧分区只剩首次打开时的一次登录迁移
+    // 读它的 cookie、和「清除浏览数据」清它。
     event.preventDefault();
-    log.warn('Denied webview on a browser partition: browser pages are main-process views now');
+    log.warn('Denied webview on a browser partition: browser pages run in standalone Chrome');
     return;
   }
 

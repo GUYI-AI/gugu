@@ -89,6 +89,19 @@ const SITE_DATA_CLEAR_DATA_TYPES = [
   'webSQL',
 ] as unknown as NonNullable<ClearDataOptions['dataTypes']>;
 
+/**
+ * The old Electron partition behind a standalone profile is cleared with it: its logins are what the first open of the
+ * profile migrates (electron-login-migration.ts), so a cleared profile must not get them back. No directory, nothing to clear.
+ */
+export async function clearOldElectronPartition(
+  partition: string,
+  kind: BrowsingDataKind,
+  partitionsDir: string = defaultPartitionsDir()
+): Promise<void> {
+  if (!partition.startsWith(PERSIST_PREFIX) || !existsSync(join(partitionsDir, partition.slice(PERSIST_PREFIX.length)))) return;
+  await clearPartitionBrowsingData(partition, kind);
+}
+
 export async function clearPartitionBrowsingData(
   partition: string,
   kind: BrowsingDataKind

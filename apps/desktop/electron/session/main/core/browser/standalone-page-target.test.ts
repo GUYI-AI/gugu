@@ -282,3 +282,54 @@ it('answers an intercepted navigation before Chrome confirms the first viewport'
   await Promise.all([pending, continued]);
   expect(sent).toHaveLength(1);
 });
+
+describe('a standalone page: requests from its other processes (@@@request-targets)', () => {
+  it('prepares a frame or service worker of another process before it runs, and answers its requests on its session', async () => {
+    const f = await fixture();
+    const prepared: string[] = [];
+    await f.target.interceptRequestTargets(async command => { await command('Fetch.enable', { patterns: [] }); prepared.push('done'); }, new AbortController().signal);
+    expect(f.sentMethods('Target.setAutoAttach')).toEqual([{ method: 'Target.setAutoAttach', params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId: WATCH }]);
+
+    f.event('Target.attachedToTarget', { sessionId: 'S-frame', targetInfo: { targetId: 'F1', type: 'iframe' }, waitingForDebugger: true }, WATCH);
+    await f.settle();
+    const onFrame = f.connection.sent.filter(call => call.sessionId === 'S-frame').map(call => call.method);
+    expect(onFrame).toEqual(['Fetch.enable', 'Target.setAutoAttach', 'Runtime.runIfWaitingForDebugger']);
+    expect(prepared).toEqual(['done']);
+
+    const paused: unknown[] = [];
+    f.target.on('request-paused', (request: unknown) => paused.push(request));
+    f.event('Fetch.requestPaused', { requestId: 'r1', request: { url: 'http://localhost:3000/' } }, 'S-frame');
+    expect(paused).toEqual([{ requestId: 'r1', request: { url: 'http://localhost:3000/' }, sessionId: 'S-frame' }]);
+    await f.target.requestCommand('S-frame', 'Fetch.continueRequest', { requestId: 'r1' });
+    expect(f.connection.sent.at(-1)).toEqual({ method: 'Fetch.continueRequest', params: { requestId: 'r1' }, sessionId: 'S-frame' });
+
+    // A service worker the frame starts is attached through the frame's session, the same way.
+    f.event('Target.attachedToTarget', { sessionId: 'S-sw', targetInfo: { targetId: 'W1', type: 'service_worker' }, waitingForDebugger: true }, 'S-frame');
+    await f.settle();
+    expect(f.connection.sent.filter(call => call.sessionId === 'S-sw').map(call => call.method)).toEqual(['Fetch.enable', 'Target.setAutoAttach', 'Runtime.runIfWaitingForDebugger']);
+
+    f.event('Target.detachedFromTarget', { sessionId: 'S-frame' }, WATCH);
+    await expect(f.target.requestCommand('S-frame', 'Fetch.continueRequest', { requestId: 'r2' })).rejects.toThrow(/gone/);
+  });
+
+  it('lets a dedicated worker run without its own Fetch: its requests pause on its frame', async () => {
+    const f = await fixture();
+    const prepare = vi.fn(async () => {});
+    await f.target.interceptRequestTargets(prepare, new AbortController().signal);
+    f.event('Target.attachedToTarget', { sessionId: 'S-worker', targetInfo: { targetId: 'W2', type: 'worker' }, waitingForDebugger: true }, WATCH);
+    await f.settle();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(f.connection.sent.filter(call => call.sessionId === 'S-worker').map(call => call.method)).toEqual(['Target.setAutoAttach', 'Runtime.runIfWaitingForDebugger']);
+  });
+
+  it('still runs a frame whose preparation failed, and says so', async () => {
+    const f = await fixture({ 'Fetch.enable': () => { throw new Error('no Fetch here'); } });
+    const errors: unknown[] = [];
+    f.target.on('request-target-error', (error: unknown) => errors.push(String(error)));
+    await f.target.interceptRequestTargets(async command => { await command('Fetch.enable', {}); }, new AbortController().signal);
+    f.event('Target.attachedToTarget', { sessionId: 'S-frame', targetInfo: { targetId: 'F1', type: 'iframe' }, waitingForDebugger: true }, WATCH);
+    await f.settle();
+    expect(f.connection.sent.filter(call => call.sessionId === 'S-frame').map(call => call.method)).toEqual(['Fetch.enable', 'Runtime.runIfWaitingForDebugger']);
+    expect(errors).toEqual(['Error: no Fetch here']);
+  });
+});

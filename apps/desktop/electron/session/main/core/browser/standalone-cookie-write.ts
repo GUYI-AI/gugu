@@ -25,7 +25,7 @@ export async function writeProfileCookies(
       present = new Set(reply.cookies.map(cookie => cookieKey(cookie.name, cookie.domain, cookie.path)));
     }
     for (const cookie of cookies) {
-      if (present.has(cookieKey(cookie.name, cookie.domain ? `.${cookie.domain}` : new URL(cookie.url).hostname, cookie.path))) {
+      if (present.has(cookieKey(cookie.name, cookie.domain ?? new URL(cookie.url).hostname, cookie.path))) {
         result.kept++;
         continue;
       }

@@ -20,7 +20,7 @@ export const AUX_WINDOW_HIDE = 'aux-window:hide';
 /** Focus an existing native child by its name; an empty name addresses its owning main window. */
 export const AUX_WINDOW_FOCUS = 'aux-window:focus';
 
-/** 构建角标也要浮在原生网页视图之上,不参与宿主文档里的网页遮挡判定。 */
+/** 构建角标也要浮在原生页面视图(App 的页)之上,不参与宿主文档里的网页遮挡判定。 */
 export const BUILD_TAG_WINDOW_NAME = `${AUX_WINDOW_NAME_PREFIX}build-tag`;
 
 /**
@@ -36,7 +36,7 @@ export function isBuildTagWindowName(frameName: string): boolean {
 }
 
 /**
- * 宿主自己画、却必须浮在原生网页视图之上的浮层(内容右键菜单)画进的那一层:一扇窗一层,名字同角标一样每次新开都换。
+ * 宿主自己画、却必须浮在原生页面视图(App 的页)之上的浮层(内容右键菜单)画进的那一层:一扇窗一层,名字同角标一样每次新开都换。
  * 契约见 electron/host-layer.ts。
  */
 export const HOST_LAYER_WINDOW_NAME = `${AUX_WINDOW_NAME_PREFIX}host-layer`;

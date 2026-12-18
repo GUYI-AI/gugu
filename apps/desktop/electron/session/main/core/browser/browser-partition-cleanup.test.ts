@@ -6,11 +6,16 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  clearOldElectronPartition,
   listPersistedBrowserPartitions,
   migrateLegacyBrowserPartitionDirs,
 } from './browser-partition-cleanup';
 
-vi.mock('electron', () => ({ app: { getPath: () => '/nonexistent-user-data' } }));
+const electronSessions = vi.hoisted(() => ({ cleared: [] as Array<[string, unknown]> }));
+vi.mock('electron', () => ({
+  app: { getPath: () => '/nonexistent-user-data' },
+  session: { fromPartition: (partition: string) => ({ clearData: async (options?: unknown) => { electronSessions.cleared.push([partition, options]); } }) },
+}));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 const created: string[] = [];
@@ -130,8 +135,9 @@ describe('explicit browsing-data cleanup', () => {
     });
     expect(clear).not.toHaveBeenCalled();
     expect(await module.exports.browserController.clearBrowsingData('all')).toEqual({ success: true });
-    expect(legacy.mock.calls).toEqual(persisted.map(partition => [partition, 'all']));
     const targets = clear.mock.calls.map(([partition]) => partition);
+    // A profile's own old partition is cleared by clearBrowserData with it, not a second time here.
+    expect(legacy.mock.calls).toEqual(persisted.filter(partition => !targets.includes(partition)).map(partition => [partition, 'all']));
     expect(targets).toEqual(expect.arrayContaining([
       'persist:gugu-browser-profile', 'persist:gugu-browser-profile-work', 'persist:gugu-browser-isolated-live',
     ]));
@@ -146,5 +152,25 @@ describe('explicit browsing-data cleanup', () => {
     const file = join(dir, 'not-a-directory');
     writeFileSync(file, 'not a readable partition directory');
     await expect(listPersistedBrowserPartitions(file)).rejects.toMatchObject({ code: 'ENOTDIR' });
+  });
+});
+
+describe('a standalone profile is cleared with its old Electron partition', () => {
+  it('clears the old partition when it exists, so the next first open has no logins to migrate back', async () => {
+    const dir = partitionsDir({ 'gugu-browser-profile-work': 'session=work' });
+    electronSessions.cleared = [];
+    await clearOldElectronPartition('persist:gugu-browser-profile-work', 'all', dir);
+    await clearOldElectronPartition('persist:gugu-browser-profile-work', 'cookies', dir);
+    expect(electronSessions.cleared).toEqual([
+      ['persist:gugu-browser-profile-work', undefined],
+      ['persist:gugu-browser-profile-work', { dataTypes: ['cookies'] }],
+    ]);
+  });
+
+  it('opens no Electron session for a profile the built-in browser never had', async () => {
+    const dir = partitionsDir({});
+    electronSessions.cleared = [];
+    await clearOldElectronPartition('persist:gugu-browser-profile-work', 'all', dir);
+    expect(electronSessions.cleared).toEqual([]);
   });
 });

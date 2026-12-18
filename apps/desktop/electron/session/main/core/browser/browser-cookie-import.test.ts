@@ -37,7 +37,7 @@ vi.mock('./browser-page-views', () => ({
 
 import { importDefaultBrowserCookies } from './browser-cookie-import';
 
-type Row = { name: string; value: string; host: string; sameSite?: number; secure?: 0 | 1 };
+type Row = { name: string; value: string; host: string; sameSite?: number; secure?: 0 | 1; originAttributes?: string };
 
 let home: string;
 const realHome = process.env.HOME;
@@ -51,8 +51,8 @@ function firefoxProfileWith(rows: Row[]) {
   db.exec(`CREATE TABLE moz_cookies (id INTEGER PRIMARY KEY, originAttributes TEXT NOT NULL DEFAULT '', name TEXT, value TEXT,
     host TEXT, path TEXT, expiry INTEGER, lastAccessed INTEGER, creationTime INTEGER, isSecure INTEGER, isHttpOnly INTEGER,
     inBrowserElement INTEGER DEFAULT 0, sameSite INTEGER DEFAULT 0, rawSameSite INTEGER DEFAULT 0, schemeMap INTEGER DEFAULT 0)`);
-  const insert = db.prepare('INSERT INTO moz_cookies (name, value, host, path, expiry, isSecure, isHttpOnly, sameSite) VALUES (?, ?, ?, ?, ?, ?, 1, ?)');
-  for (const row of rows) insert.run(row.name, row.value, row.host, '/', 4_000_000_000, row.secure ?? 1, row.sameSite ?? 1);
+  const insert = db.prepare('INSERT INTO moz_cookies (originAttributes, name, value, host, path, expiry, isSecure, isHttpOnly, sameSite) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)');
+  for (const row of rows) insert.run(row.originAttributes ?? '', row.name, row.value, row.host, '/', 4_000_000_000, row.secure ?? 1, row.sameSite ?? 1);
   db.close();
 }
 
@@ -87,9 +87,19 @@ describe.runIf(process.platform === 'darwin' || process.platform === 'linux')('#
     expect(result).toEqual({ ok: true, browser: 'Firefox', imported: 3, skipped: 1, partial: null });
     expect(store.partitions).toEqual([browserProfilePartition('work')]);
     const byName = Object.fromEntries(store.set.map((c) => [c.name, c]));
-    expect(byName.sid).toMatchObject({ url: 'https://example.com/', domain: 'example.com', value: 'a' });
+    expect(byName.sid).toMatchObject({ url: 'https://example.com/', domain: '.example.com', value: 'a' });
     expect(byName.host_only).not.toHaveProperty('domain');
     expect(byName.cross).toMatchObject({ sameSite: 'None', secure: true });
+  });
+
+  it('分区(CHIPS)cookie 不导,算进跳过', async () => {
+    firefoxProfileWith([
+      { name: 'sid', value: 'a', host: '.example.com' },
+      { name: 'chip', value: 'p', host: '.embed.test', originAttributes: '^partitionKey=%28https%2Cexample.com%29' },
+    ]);
+    const result = await importDefaultBrowserCookies('work');
+    expect(result).toEqual({ ok: true, browser: 'Firefox', imported: 1, skipped: 1, partial: null });
+    expect(store.set.map((c) => c.name)).toEqual(['sid']);
   });
 
   it('认不出的默认浏览器:不读、不写,说清是不支持', async () => {

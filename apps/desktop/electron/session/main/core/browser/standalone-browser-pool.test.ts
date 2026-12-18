@@ -509,18 +509,20 @@ describe('standalone profile host operations', () => {
     await f.pool.dispose();
   });
 
-  it('prepares a profile before the tab that starts it, not before tabs that join it', async () => {
+  it('prepares a profile in the Chrome process the first tab starts, not again for tabs that join it', async () => {
     const prepared: string[] = [];
-    const f = hostFixture(async ({ partition, directory, withHost }) => {
-      prepared.push(partition);
+    const f = hostFixture(async ({ partition, browserId, directory, withHost }) => {
+      prepared.push(`${partition} ${browserId}`);
       expect(directory).toBe(path.join(profilesRoot, path.basename(directory)));
       await withHost(async command => { await command('Network.setCookies', {}, signal); });
     });
     await f.pool.pageFor({ browserId: 'first', partition: profile, signal, url: 'https://example.test' });
     await f.pool.pageFor({ browserId: 'second', partition: profile, signal, url: 'https://example.test' });
-    expect(prepared).toEqual([profile]);
+    expect(prepared).toEqual([`${profile} first`]);
     expect(f.commands.map(command => command.method)).toEqual(['Network.setCookies']);
     expect(f.commands[0]!.tab).toMatch(/^profile-data:/);
+    // One Chrome start: the preparation ran in the process the first tab opened in.
+    expect(f.create).toHaveBeenCalledTimes(1);
     expect(f.pool.livePartitions).toEqual([profile]);
     await f.pool.dispose();
   });

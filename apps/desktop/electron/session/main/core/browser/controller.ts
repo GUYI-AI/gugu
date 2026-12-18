@@ -123,9 +123,11 @@ export const browserController = createRPCController({
     if (!isBrowsingDataKind(kind)) {
       return { success: false as const, error: 'Invalid browsing data kind' };
     }
-    const legacy = await listPersistedBrowserPartitions();
-    for (const partition of legacy) await clearPartitionBrowsingData(partition, kind);
+    // A profile's own old partition is cleared by clearBrowserData; the rest are retired partitions no profile owns.
     const partitions = await collectBrowserPartitions();
+    for (const partition of await listPersistedBrowserPartitions()) {
+      if (!partitions.includes(partition)) await clearPartitionBrowsingData(partition, kind);
+    }
     for (const partition of partitions) await clearBrowserData(partition, kind);
     return { success: true };
   },

@@ -6,7 +6,7 @@ import { getMainWindow } from '@main/app/window';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { AUX_WINDOW_NAME_PREFIX } from '@shared/aux-window';
-import { browserSessionAppPagePacketChannel, browserPageEventChannel, browserOpenInNewTabChannel, type BrowserPageEventType } from '@shared/events/browserEvents';
+import { browserSessionAppPagePacketChannel, browserLoginMigrationChannel, browserPageEventChannel, browserOpenInNewTabChannel, type BrowserPageEventType } from '@shared/events/browserEvents';
 import { BROWSER_PAGE_MEASURE_SCRIPT, parseBrowserPageLayout } from '@shared/browser-page-layout';
 import { readSessionAppPageControl, type SessionAppPageControl } from '@shared/browser-session-app-page';
 import { normalizeBrowserZoomFactor, type BrowsingDataKind } from '@shared/browser';
@@ -24,7 +24,7 @@ import { standaloneKernelService } from './standalone-kernel-service';
 import { createServerSessionBrowser, type PageTarget } from './server-session-browser';
 import { clearStandaloneChrome155Data } from './standalone-chrome155-data-removal';
 import { browserAddress, prepareBrowserRequests, tabAddress } from './browser-profile-session';
-import { defaultPartitionsDir } from './browser-partition-cleanup';
+import { clearOldElectronPartition, defaultPartitionsDir } from './browser-partition-cleanup';
 import { electronLoginMigration } from './electron-login-migration';
 
 export function resolveBrowserHostWindow(windowName: string): BrowserWindow | null {
@@ -106,12 +106,16 @@ function createPool() {
     prepareProfile: electronLoginMigration({
       partitionsDir: defaultPartitionsDir(),
       readCookies: partition => session.fromPartition(partition).cookies.get({}),
+      report: (browserId, outcome) => events.emit(browserLoginMigrationChannel, { browserId, ...outcome }),
       log,
     }),
     create: ({ profile, executable, version }) => createServerSessionBrowser({
       binary: () => null, profile, log,
       standalone: {
         executable: { path: executable, version }, preparePage,
+        // A person browses here: without this, Chrome tells every site navigator.webdriver = true (measured on Chrome 155),
+        // and sign-in pages such as Google's refuse a browser that says it is automated.
+        automationControlled: false,
         connected: connection => manageDownloads(connection, {
           async chooseFile(name) {
             const result = await dialog.showSaveDialog({ defaultPath: path.join(app.getPath('downloads'), path.basename(name)) });
@@ -133,6 +137,7 @@ export async function disposeBrowserPages() {
 
 export async function clearBrowserData(partition: string, kind: BrowsingDataKind) {
   if (!isBrowserPartition(partition)) return;
+  await clearOldElectronPartition(partition, kind);
   const profiles = browserPool();
   if (!existsSync(profiles.directoryFor(partition)) && !profiles.livePartitions.includes(partition)) return;
   const installation = await standaloneKernelService().installation();

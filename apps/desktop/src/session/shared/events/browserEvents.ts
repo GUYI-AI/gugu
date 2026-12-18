@@ -57,3 +57,10 @@ export const browserLinkCopiedChannel = defineEvent<{
   kind: 'image' | 'link' | 'url';
   url: string;
 }>('browser:link-copied');
+
+/**
+ * The first open of a browser profile carried the built-in browser's logins over (`electron-login-migration`) and some
+ * did not come: it failed (it runs again on the next open), or left cookies out (partitioned or refused by Chrome).
+ */
+export type BrowserLoginMigrationOutcome = { outcome: 'failed' } | { outcome: 'skipped'; skipped: number; written: number };
+export const browserLoginMigrationChannel = defineEvent<{ browserId: string } & BrowserLoginMigrationOutcome>('browser:login-migration');
