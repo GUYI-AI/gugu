@@ -4362,6 +4362,21 @@ describe('topic receipts reflect the authenticated agent and the database result
     }
   })
 
+  test('topic_open without a source passes none: the topic is about no one message', async () => {
+    const h = harness(['agent-1'])
+    const restRpc = vi.fn(async (name: string, body: Record<string, unknown>) => {
+      if (name === 'create_topic') return [{ chat_id: topicId }]
+      if (name === 'list_member_ids' && body.p_chat_id === topicId) return [{ user_id: 'agent-1' }]
+      return h.deps.restRpc(name, body)
+    })
+    for (const source of [{}, { source_message_id: '  ' }]) {
+      await callTool('topic_open', { chat_id: sourceChatId, name: 'Release notes', ...source }, { ...h.deps, restRpc })
+    }
+    expect(restRpc.mock.calls.filter(([name]) => name === 'create_topic').map(([, body]) => body)).toEqual(Array(2).fill({
+      p_source_chat_id: sourceChatId, p_source_message_id: null, p_name: 'Release notes', p_member_user_ids: null, p_as_user_id: 'agent-1',
+    }))
+  })
+
   test('topic_list uses the agent and topic_delete sends the exact confirmation name', async () => {
     const h = harness()
     const name = '  Exact topic name  '
