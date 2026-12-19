@@ -75,3 +75,9 @@
   line-height: 1.5;
   flex-shrink: 1;
 }
+
+/* An agent's composer keeps its key row while the keyboard is up (the model and the device stay in view), so the
+   row itself rests on the keyboard: the slot's 8px under it gives way to the keyboard (@@@phone-keyboard-inset). */
+.gg-session-transcript--mobile [data-chat-composer-placement]:not([data-chat-composer-placement='center']) > :last-child {
+  padding-bottom: max(0px, calc(8px - var(--phone-keyboard-inset, 0px)));
+}

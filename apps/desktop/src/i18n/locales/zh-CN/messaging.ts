@@ -999,7 +999,7 @@ export default {
     "title": "发送到"
   },
   "quoteLine": {
-    "sender": "{{name}}："
+    "sender": "<name>{{name}}</name>："
   },
   "topic": {
     "origin": "跳到原消息",

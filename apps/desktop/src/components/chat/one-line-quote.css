@@ -1,4 +1,4 @@
-/* OneLineQuote: one grey 28px line, reply arrow + "sender: text", ellipsized. */
+/* OneLineQuote: one 28px line, "sender: text", ellipsized; `reply` grey with an arrow, `bar` outlined with a bar. */
 .gg-one-line-quote {
   display: flex;
   align-items: center;
@@ -27,5 +27,18 @@
 }
 button.gg-one-line-quote-open { cursor: pointer; }
 .gg-one-line-quote-open > svg { flex: none; width: 14px; height: 14px; }
-.gg-one-line-quote-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gg-one-line-quote-sender { color: var(--text-on-bubble-muted); }
+/* @@@quote-name-cap - "sender: words" in one line: the name stops at 40% of it and the words take the rest, each cut
+   with an ellipsis; the colon after the name stays. */
+.gg-one-line-quote-text { display: flex; flex: 1; min-width: 0; white-space: nowrap; }
+.gg-one-line-quote-sender { display: flex; flex: none; max-width: 40%; min-width: 0; color: var(--text-on-bubble-muted); white-space: pre; }
+.gg-one-line-quote-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gg-one-line-quote-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The message a draft replies to: an outlined line, a 2px bar before the sender, the sender in bold. */
+.gg-one-line-quote[data-variant='bar'] {
+  padding-inline: 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+}
+.gg-one-line-quote-bar { flex: none; width: 2px; height: 14px; border-radius: 1px; background: var(--fg); }
+.gg-one-line-quote[data-variant='bar'] .gg-one-line-quote-sender { color: var(--fg); font-weight: 600; }

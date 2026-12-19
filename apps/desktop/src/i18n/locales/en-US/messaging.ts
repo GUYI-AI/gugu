@@ -1002,7 +1002,7 @@ export default {
     "title": "Send to"
   },
   "quoteLine": {
-    "sender": "{{name}}: "
+    "sender": "<name>{{name}}</name>: "
   },
   "topic": {
     "origin": "Go to the original message",
