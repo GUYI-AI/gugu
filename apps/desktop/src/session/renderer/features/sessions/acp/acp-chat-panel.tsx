@@ -589,16 +589,20 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   }, []);
 
   // 空态建议芯片的内容来自**用户自己的提示词库** —— 不是编出来的占位文案。
-  // 库为空时 `suggestions` 为空数组,ThreadWelcome 直接不渲染建议区。
-  const { value: promptLibrary } = usePromptLibrary();
-  const welcomeSuggestions = useMemo<ThreadSuggestion[]>(
+  // 库为空时 `suggestions` 为空数组,ThreadWelcome 直接不渲染建议区;库还没读到时是 undefined(不知道 ≠ 没有),
+  // 空态等它读到再整块画出来。读失败也算知道了:没有建议。
+  const { value: promptLibrary, hasData: promptLibraryRead, error: promptLibraryError } = usePromptLibrary();
+  const promptLibraryKnown = promptLibraryRead || Boolean(promptLibraryError);
+  const welcomeSuggestions = useMemo<ThreadSuggestion[] | undefined>(
     () =>
-      promptLibrary.slice(0, WELCOME_SUGGESTION_LIMIT).map((prompt) => ({
-        id: prompt.id,
-        title: prompt.title,
-        prompt: prompt.prompt,
-      })),
-    [promptLibrary]
+      promptLibraryKnown
+        ? promptLibrary.slice(0, WELCOME_SUGGESTION_LIMIT).map((prompt) => ({
+            id: prompt.id,
+            title: prompt.title,
+            prompt: prompt.prompt,
+          }))
+        : undefined,
+    [promptLibrary, promptLibraryKnown]
   );
   const hero = useSessionHeroCopy(sessionStore?.data);
   const handleSelectSuggestion = useCallback(
