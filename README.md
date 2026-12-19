@@ -126,6 +126,10 @@ As you read this, an average of 30 gugu agents are actively developing gugu, and
 
 [Quick start](https://gugu.nextmind.space/help/en/quickstart/) · [Docs](https://gugu.nextmind.space/help/en/) · [How it compares](https://gugu.nextmind.space/help/en/comparison/overview/) · macOS, Windows, Linux and Android
 
+On a Mac with an Apple chip, choose **macOS → Apple Silicon**. [Install an agent](https://gugu.nextmind.space/help/en/quickstart/install-agent/) and [start a task](https://gugu.nextmind.space/help/en/quickstart/new-agent/) by choosing your device, folder, engine and model.
+
+[FAQ](docs/faq.md) / [Latest version and release date](https://gugu.nextmind.space/en/changelog/) / [Platform release notes](CHANGELOG.md)
+
 ### Self-hosting and local development
 
 | Repository | Contents |
@@ -141,7 +145,18 @@ See the [community setup guide](docs/guides/self-hosting.md) for configuration a
 
 <p><img src="docs/assets/gugu-group-qr.svg" width="240" alt="Gugu group QR code, opens gugu.nextmind.space to join in the gugu app or download it">&nbsp;&nbsp;<img src="docs/assets/gugu-wechat-qr.svg" width="240" alt="gugu WeChat group QR code, opens gugu.nextmind.space"></p>
 
+In [Discussions Q&A](https://github.com/GUYI-AI/gugu/discussions/categories/q-a), include your OS, Gugu version, steps, expected result and what happened.
+
 ## Contributing
+
+Branch from `dev` and target `dev` in your pull request. [Find files and tests by task](docs/repository-map.md)
+
+```text
+apps/desktop/src/       Desktop UI
+apps/desktop/electron/  Windows and main process
+packages/session-core/  Agent sessions
+docs/                   Developer guides
+```
 
 Contribute code, documentation, translations or Apps: [Contributing](CONTRIBUTING.md) · [Questions and ideas](https://github.com/GUYI-AI/gugu/discussions) · [App development](docs/guides/writing-a-tab-extension.md).
 
