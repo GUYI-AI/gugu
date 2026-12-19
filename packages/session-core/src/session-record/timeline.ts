@@ -99,6 +99,11 @@ function lineKeyOf(turn: TranscriptTurn): string {
   return `gugu:${turn.id}@${turn.startedAt ?? 0}`;
 }
 
+/** The same run of a turn: its id, and when it began (a turn taken back and sent again is another run). */
+function sameRun(a: TranscriptTurn, b: TranscriptTurn): boolean {
+  return a.id === b.id && a.startedAt === b.startedAt;
+}
+
 export type SessionTimelineDeps = {
   readRecordImage?: (ref: RecordImageRef) => Promise<string | null>;
   onError?: (error: unknown) => void;
@@ -297,6 +302,8 @@ class RecordTimeline implements SessionTimeline {
    * turn holds its message (`tookOver`). Row 3 of @@@turn-lifecycle (desktop `session-journal.ts`).
    */
   private heldTurns: DrawnTurn[] = [];
+  /** The running turn as its runtime settled it, before the runtime lets go of it (`syncSettledTurn`). */
+  private settledRuntimeTurn: TranscriptTurn | null = null;
   /** The runtime's turn, when the fold stored it before the runtime let go of it: it is not held then (`onFold`). */
   private storedRuntimeTurn: string | null = null;
   /** A drawn runtime turn as shown against one reading of the tail (`withRecordedPictures`). */
@@ -749,7 +756,11 @@ class RecordTimeline implements SessionTimeline {
     const prior = this.runtimeTurn;
     if (prior === turn) return;
     const moved = turn?.id !== prior?.id;
-    if (moved && prior && prior.id !== this.storedRuntimeTurn) this.heldTurns.push({ turn: prior, before: this.endedBeforeRuntime, until: this.now() });
+    if (moved && prior && prior.id !== this.storedRuntimeTurn) {
+      const settled = this.settledRuntimeTurn && sameRun(this.settledRuntimeTurn, prior) ? this.settledRuntimeTurn : prior;
+      this.heldTurns.push({ turn: settled, before: this.endedBeforeRuntime, until: this.now() });
+    }
+    if (moved) this.settledRuntimeTurn = null;
     if (moved) this.storedRuntimeTurn = null;
     if (turn && moved) {
       const before = endedTurnIds(this.feed.tail());
@@ -766,6 +777,23 @@ class RecordTimeline implements SessionTimeline {
     // so finding those never rests on a directory notification alone.
     if (moved || turn?.items.length !== prior?.items.length) this.readToNow(this.feed.awaiting());
     this.publish();
+  }
+
+  /**
+   * The runtime's turn as the runtime settled it (its outcome, as the journal will have it): a turn it let go of is drawn
+   * so from then on, not as the last frame it streamed, which has no ending (stopped before a word, that frame drew no
+   * row at all until the journal brought the stop line). The runtime's commit and its running turn going come by two
+   * channels, either first.
+   */
+  syncSettledTurn(turn: TranscriptTurn): void {
+    if (this.disposed || (!turn.outcome && turn.endedAt === undefined)) return;
+    const held = this.heldTurns.findIndex((one) => sameRun(one.turn, turn));
+    if (held >= 0) {
+      this.heldTurns[held] = { ...this.heldTurns[held]!, turn };
+      this.publish();
+    } else if (this.runtimeTurn && sameRun(this.runtimeTurn, turn)) {
+      this.settledRuntimeTurn = turn;
+    }
   }
 
   /** Has the fold read both sources as written by now: a turn that ended is in the journal from here on. */
