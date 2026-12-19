@@ -40,6 +40,8 @@ vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async (origi
 }))
 
 const { AddGroupMembers } = await import('@/components/chat/AddGroupMembers')
+const { i18n } = await import('@/i18n')
+const joinsFirst = () => i18n.t('messaging:topic.joinsGroupFirst')
 const { pickerModel } = await import('@/components/member-picker/memberPickerModel')
 
 const agent = (id: string, owner: string, extra: Partial<ContactUser> = {}) =>
@@ -99,10 +101,10 @@ it('opens on 「本群」, marks who joins the group first, and invites group me
   await clickElement(await row('their-agent-in-group'))
 
   await clickElement(await source('people'))
-  expect((await row('teammate')).textContent).not.toContain('Joins the group first')
+  expect((await row('teammate')).textContent).not.toContain(joinsFirst())
   await clickElement(await deviceSource())
-  expect((await row('public-agent')).textContent).toContain('Joins the group first')
-  expect((await row('mine')).textContent).not.toContain('Joins the group first')
+  expect((await row('public-agent')).textContent).toContain(joinsFirst())
+  expect((await row('mine')).textContent).not.toContain(joinsFirst())
   await clickElement(await row('public-agent'))
   await clickElement(await row('mine'))
   await confirm()
@@ -113,5 +115,5 @@ it('opens on 「本群」, marks who joins the group first, and invites group me
   const [topicId, , options] = store.sendMessageToChat.mock.calls[0] as [string, string, { toUserIds: string[] }]
   expect(topicId).toBe('topic')
   expect(options.toUserIds.sort()).toEqual(['mine', 'teammate', 'their-agent-in-group'])
-  await vi.waitFor(() => expect(document.body.textContent).toContain('Invited to the group; invite them to the topic once they join.'))
+  await vi.waitFor(() => expect(document.body.textContent).toContain(i18n.t('messaging:topic.invitedToGroupFirst')))
 })
