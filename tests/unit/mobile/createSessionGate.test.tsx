@@ -22,7 +22,12 @@ const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn
 // The page reads the remembered folder from the account's own settings: none here (❌ a read to the network, refused and
 // retried, that keeps the place unread for seconds).
 const settingsRead = vi.hoisted(() => ({ read: async (): Promise<Record<string, unknown>> => ({}) }))
-vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: () => settingsRead.read() }))
+// Picking a folder remembers it in the same row: the row as the server saves it, on what was read.
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: () => settingsRead.read(),
+  updateUserSettingsKey: async (_client: unknown, _user: string, scope: string, key: string, edit: (value: unknown) => unknown) => {
+    const config = await settingsRead.read().catch(() => ({}))
+    return { scope, config: { ...config, [key]: edit(config[key]) }, updated_at: new Date(0).toISOString() }
+  } }))
 vi.mock('../../../apps/desktop/src/lib/attachmentsEndpoint', async (original) => ({
   ...(await original<object>()),
   placeFolderFile: (file: File, to: { chatId: string }) => rpc.place(file, to),

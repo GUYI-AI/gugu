@@ -20,7 +20,8 @@ type CatalogRow = {
   hidden?: boolean;
 };
 
-function accountCatalogRows(rows: readonly CatalogRow[]): PlatformCatalogModel[] {
+/** The account's catalog as the backend answers it, for a test whose catalog read is asked again. */
+export function accountCatalogRows(rows: readonly CatalogRow[]): PlatformCatalogModel[] {
   return rows.map((row) => ({
     id: row.id,
     displayName: row.displayName ?? row.id,
