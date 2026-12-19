@@ -439,8 +439,9 @@ export function restWriteError(what, status, body) {
  * 发送者自己没权限仍是 RLS 的 42501,不会走到这里。把这种拒绝还原成给 agent 看得懂的一句,其余原样抛。
  */
 async function recipientRefusal(error, chatId, deps) {
-  // An agent's group or topic message that is no reply and names no one (gugu-supabase 20261219225000): the database's own
-  // words say what to pass, so they go to the agent as they are, the one place that sentence is written.
+  // An agent's group or topic message that is no reply to someone else's and names no one (gugu-supabase
+  // 20261220120000): the database's own words say what to pass, so they go to the agent as they are, the one place that
+  // sentence is written.
   const namesNoOne = namesNoOneRefusal(error)
   if (namesNoOne) return new Error(namesNoOne)
   // The direct DB refusal has GW001 and the recipient in DETAIL. Attachments exposes the

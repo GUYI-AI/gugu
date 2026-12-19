@@ -533,7 +533,7 @@ function toolRequiresChatId(schema: Record<string, unknown> | null | undefined):
   const properties = schema.properties as Record<string, Record<string, unknown>> | undefined
   return Array.isArray(schema.required) && schema.required.includes('chat_id') && properties?.chat_id !== undefined
 }
-// gugu-supabase 20261219225000: the database's refusal of a group or topic message that is no reply and names no one.
+// gugu-supabase 20261220120000: the database's refusal of a group or topic message that is no reply to someone else's and names no one.
 const namesNoOneWords = 'Name the members you need a response from in to_user_ids; to just inform without waking anyone, pass [].'
 // #2383 收件人合不合格由库判:从来不是成员的 id,库带 hint recipient_not_member 拒掉整条(gugu-supabase#240)。
 const recipientNotMember = (ids: string[]) => restWriteError('INSERT messages', 400,
@@ -1967,7 +1967,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   test('message_send says the rule it is held to', async () => {
     const client = await connect(harness(['agent-1']).deps)
     const { tools } = await client.listTools()
-    expect(tools.find((tool) => tool.name === 'message_send')?.description).toContain('a message that is not a reply names whom it wakes in to_user_ids, or passes [] to inform without waking anyone; leaving it out is refused.')
+    expect(tools.find((tool) => tool.name === 'message_send')?.description).toContain('a message that is not a reply to someone else\'s message names whom it wakes in to_user_ids, or passes [] to inform without waking anyone; leaving it out is refused.')
     await client.close()
   })
   test.each([
