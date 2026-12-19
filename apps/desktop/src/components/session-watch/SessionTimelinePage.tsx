@@ -129,7 +129,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const recovery = useSessionRestart({ deviceId: device.device_id, projectId: session.projectId, sessionId: session.conversationId,
     missing: errorCode === 'record_not_found', online, local,
     onReady: () => { reload() } })
-  useTimelineFailureNotice(`${device.device_id}/${session.conversationId}`, error, recovery)
+  useTimelineFailureNotice(`${device.device_id}/${session.conversationId}`, error, recovery,
+    errorCode === 'journal_unreachable' && error ? { link: error, device: local ? null : machineLabel(device), reload } : null)
   // The directory says a crashed / unplugged machine is online until its lease runs out (about two minutes): its not
   // answering is the earlier fact: the header says 「连接中」 (❌ 「设备离线」); the reads keep trying and the page comes back by itself.
   const hostSilent = !local && online && link === 'lost'

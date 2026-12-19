@@ -717,6 +717,18 @@ describe('session timeline service', () => {
     });
   });
 
+  // @@@unreachable-journal: a journal behind a disk not connected is said as such, with the link to look at: readers say
+  // where it is and offer a retry, never a generic read failure retried in silence.
+  it('a journal behind a disk not connected is journal_unreachable, its message the link', async () => {
+    const { JournalUnreachableError } = await import('@gugu/session-core/session-record');
+    service.setSessionTimelineFactory(async () => { throw new JournalUnreachableError('/data/session-journal/conv-1.jsonl', '/data/session-journal'); });
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toEqual({
+      ok: false, error: { code: 'journal_unreachable', message: '/data/session-journal' } });
+    // Through the fold process the error keeps its name and link (fold-client `errorFrom`).
+    service.setSessionTimelineFactory(async () => { throw Object.assign(new Error('unreachable'), { name: 'JournalUnreachableError', link: '/data/j' }); });
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: false, error: { code: 'journal_unreachable', message: '/data/j' } });
+  });
+
   it('找不到会话报 session_not_found', async () => {
     service.setSessionTimelineFactory(async () => makeTimeline().timeline);
     expect(await service.snapshot({ conversationId: 'nope' })).toMatchObject({

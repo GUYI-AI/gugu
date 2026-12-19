@@ -499,6 +499,15 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             detail: error.message,
             actions: [retry],
           };
+        case 'journal_unreachable':
+          return {
+            code: 'history-unavailable',
+            label: error.deviceId === null
+              ? translate('transcript.condition.journalUnreachable', { link: error.link })
+              : translate('transcript.condition.journalUnreachableOn', { link: error.link, device: machineLabel(error.deviceId) }),
+            detail: error.message,
+            actions: [retry],
+          };
         case 'history_unavailable':
           return {
             code: 'history-unavailable',
