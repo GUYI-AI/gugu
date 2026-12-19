@@ -5,6 +5,7 @@ import { getCookies } from '@steipete/sweet-cookie';
 import { log } from '@main/lib/logger';
 import { browserProfilePartition, isNamedBrowserProfileId } from '@shared/browser';
 import { browserPool } from './browser-page-views';
+import { readKeychainThroughHelper } from './browser-keychain-reader';
 import {
   chromiumProfileOption,
   chromiumUserDataRoot,
@@ -26,7 +27,8 @@ import { writeProfileCookies } from './standalone-cookie-write';
  * 默认浏览器自动认;它里面全部 cookie 一次导进指定的浏览器配置;只报导了多少、跳过多少。导别人的账号 = 切到另一份
  * 配置再导一次。一次性快照,❌ 同步;只导 cookie,❌ 密码。
  *
- * 读 cookie 全交给 `@steipete/sweet-cookie`(解密、macOS 钥匙串、Windows DPAPI、先拷贝快照再读)。它只按站点读,
+ * 读 cookie 全交给 `@steipete/sweet-cookie`(解密、Windows DPAPI、先拷贝快照再读);macOS 钥匙串里那把「Safe Storage」由咕咕的
+ * 原生助手在进程内读(browser-keychain-reader.ts,补丁加的 `macKeychainPassword`):系统只问一次、以咕咕的名义问。它只按站点读,
  * 一个真实配置有上千个站点,逐个拼进一条 SQL 会超出 SQLite 的表达式深度(1000,实测)⇒ 打了一个补丁:
  * 来源写 `https://*` 就读全部(patches/@steipete__sweet-cookie@0.4.4.patch),整个配置只读一次、钥匙串只问一次。
  *
@@ -73,6 +75,7 @@ export async function importDefaultBrowserCookies(profileId: string): Promise<Co
     browsers: [source.backend],
     ...(source.backend === 'chrome' ? { chromiumBrowser: source.chromium } : {}),
     ...profile,
+    macKeychainPassword: readKeychainThroughHelper,
     // macOS 钥匙串会弹系统授权框,人要输密码:给足时间,❌ 默认的几秒就判失败。
     timeoutMs: 120_000,
   });
