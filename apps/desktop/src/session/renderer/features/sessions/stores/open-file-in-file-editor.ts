@@ -13,7 +13,7 @@ import {
 import { sessionConversationTabId } from '../view/session-pane-policy';
 import { sessionPaneReady } from '../session-pane-ready';
 import { rpc } from '@renderer/lib/ipc';
-import { openPathWithFailureToast } from '@renderer/lib/local-file-actions';
+import { DEFAULT_PROGRAM, openFileWith } from '@renderer/lib/local-file-actions';
 import type { LinkFilePlace } from '@/components/chat/messageLink';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { platform } from '@/platform';
@@ -77,7 +77,7 @@ export function sessionFilePlace(projectId: string, sessionId: string): LinkFile
 
 /**
  * 目录交给系统文件管理器 —— 与标题栏「打开方式」同一条 `openIn(finder)` 路:
- * 它不带 home jail(`rpc.app.openPath` 有,home 外的工作区目录会被拒)。
+ * 它不带 home jail(`rpc.app.openFile` 只认 home 和给出的工作区)。
  */
 async function openDirectoryInFileManager(dirPath: string): Promise<void> {
   const result = await rpc.app.openIn({ app: 'finder', path: dirPath });
@@ -97,22 +97,18 @@ type FileOpenTarget = 'active' | 'beside';
  * `open_in_tab` 打开同一个 `.csv`,穿过的必须是这一个函数 —— ❌ 别在调用方各写一遍判断:
  * 两份判断今天一致,改一边就分岔,于是同一个产品对同一个文件给出两个答案。
  *
- * The App that claimed this file type opens it (behavior tab-extensions:「认领某类文件的打开方式」). One claim opens
- * straight away; when several claim it the person picks in 「用哪个打开」 — once, if they tick 「始终用它」 (真源 §2.4,
- * 主人 09-29; open-with.ts). The folder App claims every text file and the file preview reads anything else, so no
- * install can make a file unopenable.
+ * The App that claimed this file type opens it (behavior tab-extensions:「认领某类文件的打开方式」): the most specific
+ * claim, or `app`, the one the person picked in 「打开方式 ›」 (真源 §2.4, 主人 09-29; open-with.ts). The folder App claims
+ * every text file and the file preview reads anything else, so no install can make a file unopenable.
  *
- * Resolves to the extension tab kind that took the file, null when the file preview did,
- * or undefined when the person cancelled 「用哪个打开」 — the caller reports that outcome
- * rather than predicting it.
+ * Resolves to the extension tab kind that took the file, null when the file preview did.
  */
 async function openResolvedFileInPane(
   viewModel: WorkspaceViewModel,
   resolvedPath: string,
-  options: { from: string | null; intent?: TabOpenIntent; activate?: boolean; ask?: boolean; place?: { sessionId: string; at: FilePlace }; view?: ImageView }
-): Promise<string | null | undefined> {
-  const opener = await pickSessionOpener(resolvedPath, options.ask === true);
-  if ('cancelled' in opener) return undefined;
+  options: { from: string | null; intent?: TabOpenIntent; activate?: boolean; app?: string; place?: { sessionId: string; at: FilePlace }; view?: ImageView }
+): Promise<string | null> {
+  const opener = await pickSessionOpener(resolvedPath, options.app);
   const claim = 'tabKind' in opener ? opener : null;
   // A person's or an App's open of an image nothing claims (`view`): over the session in the image viewer, not a tab.
   if (!claim && options.view && opensInImageViewer(resolvedPath, null)) {
@@ -188,8 +184,8 @@ function workspaceImageView(
   };
 }
 
-function beginFileImageRead(projectId: string, workspaceId: string, namedInside: string | null, ask: boolean): BegunRead | undefined {
-  return namedInside !== null && !ask && opensInImageViewer(namedInside, null)
+function beginFileImageRead(projectId: string, workspaceId: string, namedInside: string | null, app: string | undefined): BegunRead | undefined {
+  return namedInside !== null && app === undefined && opensInImageViewer(namedInside, null)
     ? beginWorkspaceRead(projectId, workspaceId, namedInside)
     : undefined;
 }
@@ -200,9 +196,9 @@ async function openSessionFile(
   rawFilePath: string,
   target: FileOpenTarget,
   at?: FilePlace,
-  ask = false,
+  app?: string,
   options?: SessionFileOpenOptions
-): Promise<string | null | undefined> {
+): Promise<string | null> {
   const provisioned = asProvisioned(getSessionPageStore(projectId, sessionId));
   if (!provisioned) throw new Error('This session has no prepared workspace');
   const workspace = workspaceRegistry.get(projectId, provisioned.workspaceId);
@@ -214,7 +210,7 @@ async function openSessionFile(
   const namedInside = resolveEditorFilePath(workspace.path, filePath);
   // An image the viewer shows is begun beside `fileExists`, not after it (`@@@first-read-early`), so a file on another
   // machine has its pixels a round trip sooner. Missing, a folder, or opened by an App: that one range was read for nothing.
-  const first = beginFileImageRead(projectId, provisioned.workspaceId, namedInside, ask);
+  const first = beginFileImageRead(projectId, provisioned.workspaceId, namedInside, app);
   // The machine says whether the file is in this working copy and in which spelling (`@@@canonical-path`): an absolute
   // path written through an alias (an old transcript's `accounts/<id>/…`) is inside although its letters are not, and
   // the tab is keyed on the machine's spelling, never on the one this link happened to carry.
@@ -246,7 +242,7 @@ async function openSessionFile(
   return openResolvedFileInPane(viewModel, resolvedPath, {
     from, intent,
     ...(at ? { place: { sessionId, at } } : {}),
-    ...(ask ? { ask } : {}),
+    ...(app ? { app } : {}),
     view: workspaceImageView(projectId, provisioned.workspaceId, workspace, namedInside ?? resolvedPath, options, first),
   });
 }
@@ -256,9 +252,10 @@ export async function openFileInSessionEditor(
   sessionId: string,
   filePath: string,
   /** `byHost`: an App asked for it (`files.openWith`), not the person's click (`@@@outside-file`). */
-  opts?: { beside?: boolean; at?: FilePlace; ask?: boolean; intent?: TabOpenIntent; from?: string | null; byHost?: boolean; among?: string[]; origin?: ViewBox }
-): Promise<string | null | undefined> {
-  return openSessionFile(projectId, sessionId, filePath, opts?.beside ? 'beside' : 'active', opts?.at, opts?.ask === true, opts);
+  /** `app`: the App picked in 「打开方式 ›」 (its tab kind), in place of the one a click opens. */
+  opts?: { beside?: boolean; at?: FilePlace; app?: string; intent?: TabOpenIntent; from?: string | null; byHost?: boolean; among?: string[]; origin?: ViewBox }
+): Promise<string | null> {
+  return openSessionFile(projectId, sessionId, filePath, opts?.beside ? 'beside' : 'active', opts?.at, opts?.app, opts);
 }
 
 /**
@@ -334,7 +331,7 @@ export async function openExternalFilePath(
     return;
   }
   if (openExternalFileTab(viewModel, filePath, from, intent, opts)) return;
-  await openPathWithFailureToast(filePath);
+  await openFileWith({ path: filePath }, DEFAULT_PROGRAM);
 }
 
 /**
@@ -402,7 +399,6 @@ export function openHostRequestedFileInSessionWhenReady({
   path,
   external,
   tabKind,
-  ask,
   onResult,
   timeout = 10_000,
 }: {
@@ -412,8 +408,6 @@ export function openHostRequestedFileInSessionWhenReady({
   external: boolean;
   intent: TabOpenIntent;
   tabKind?: string;
-  /** Everyone who opens it, the person picks (an App's `files.openWith(file, { ask: true })`). */
-  ask?: boolean;
   onResult: (result: { success: boolean; error?: string; openedWith?: string | null }) => void;
   timeout?: number;
 }): () => void {
@@ -429,13 +423,8 @@ export function openHostRequestedFileInSessionWhenReady({
         // click path draws the line.
         // A picture the agent opens goes in a tab beside the conversation, as every file it opens does (owner 12-08: an
         // agent's open_in_tab that popped the image viewer was broken); a person's own open of it is the viewer (`view`).
-        const reportOpened = (opening: Promise<string | null | undefined>) => void opening.then(
-          (openedWith) =>
-            onResult(
-              openedWith === undefined
-                ? { success: false, error: 'The person did not pick an App to open it with' }
-                : { success: true, openedWith }
-            ),
+        const reportOpened = (opening: Promise<string | null>) => void opening.then(
+          (openedWith) => onResult({ success: true, openedWith }),
           (error: unknown) => onResult({ success: false, error: error instanceof Error ? error.message : String(error) })
         );
         // 宿主替 agent(或 App)打开的:开在对话右边并排,❌ 盖住对话;用户正看着别的也 ❌ 切走(spec gugu-plugin「在工作区打开文件」)。
@@ -450,17 +439,15 @@ export function openHostRequestedFileInSessionWhenReady({
           );
           onResult({ success: true, openedWith: null });
         } else if (tabKind) {
-          // 摩擦单 F122 «Open with X», named by the caller (main checked X claims it): what「用哪个打开」does once picked.
+          // 摩擦单 F122 «Open with X», named by the caller (main checked X claims it).
           session.viewModel.paneLayout.open(tabKind, { filePath: path }, { from: sessionConversationTabId(session.viewModel.paneLayout, sessionId), intent: 'beside', activate: false });
           onResult({ success: true, openedWith: tabKind });
         } else {
-          // Reported, not predicted: the host says what actually opened because the
-          // renderer is the one that opened it — after the person picked, when they had to.
+          // Reported, not predicted: the host says what actually opened because the renderer is the one that opened it.
           reportOpened(openResolvedFileInPane(session.viewModel, path, {
             from: sessionConversationTabId(session.viewModel.paneLayout, sessionId),
             intent: 'beside',
             activate: false,
-            ...(ask ? { ask } : {}),
           }));
         }
       } catch (error) {

@@ -52,6 +52,7 @@ const gugu = {
     mkdir: vi.fn(),
     open: vi.fn(),
     openWith: vi.fn(async () => {}),
+    openers: vi.fn(async () => []),
     canDelete: vi.fn(async () => [false]),
   },
 }

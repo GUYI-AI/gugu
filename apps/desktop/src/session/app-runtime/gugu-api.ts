@@ -59,8 +59,8 @@ export interface GuguFiles {
   download(files: FileRef | FileRef[], options?: Progress): Promise<boolean | number>;
   /** gugu's forward page; what is sent, and to whom, is the person's. */
   forward(files: FileRef | FileRef[], options?: Progress): Promise<void>;
-  /** The file in the App the person uses for it. */
-  openWith(file: FileRef | { workspace: string; folder: string }, options?: { ask?: boolean; at?: Record<string, string>; peek?: boolean; tab?: string; intent?: 'navigate' | 'newTab' | 'beside'; among?: Entry[]; origin?: Box }): Promise<void>;
+  /** The file in the App a click opens it with; `with`: a row of `openers`, what the person picked. */
+  openWith(file: FileRef | { workspace: string; folder: string }, options?: { with?: string; at?: Record<string, string>; peek?: boolean; tab?: string; intent?: 'navigate' | 'newTab' | 'beside'; among?: Entry[]; origin?: Box }): Promise<void>;
   /** Across every chat the reader is in: `query` a piece of the path, `suffixes` like `['.md']`, `limit` 1–200 (50). Entries add `chatName`. */
   search(options?: { query?: string; suffixes?: string[]; limit?: number }): Promise<Entry[]>;
   /** What this person opened last, with `openedAt`. */
@@ -81,12 +81,8 @@ export interface GuguFiles {
   exists(file: FileRef): Promise<boolean>;
   /** Unsaved edits, kept on the file's machine for after a crash: no `text` reads them, `null` drops them. */
   draft(file: FileRef, text?: string | null): Promise<string | null>;
-  /** Shows it in this computer's file manager. */
-  reveal(file: FileRef): Promise<void>;
-  /** The programs of this computer it can open in. */
-  openInApps(): Promise<{ id: string; label: string }[]>;
-  /** Opens it in one of them; `{ workspace, id: '.' }` the whole folder. */
-  openIn(file: FileRef, app: string): Promise<void>;
+  /** 「打开方式 ›」: the Apps that open it, then this computer's programs for it and its file manager (`program`: the row's icon). A working copy's folder: `{ workspace, id: '.' }` the whole. @since 86 */
+  openers(file: FileRef): Promise<{ id: string; label: string; program?: string }[]>;
   /** Whether a terminal can open in a chat's mounted folder: `{ ok: false, reason }` why not; `null`: not offered here. @since 80 */
   terminalOffer(place: { workspace: string }): Promise<{ ok: true } | { ok: false; reason: string } | null>;
   /** gugu's terminal, in that folder. @since 80 */

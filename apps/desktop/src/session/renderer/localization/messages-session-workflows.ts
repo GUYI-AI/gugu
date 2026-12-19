@@ -600,6 +600,7 @@ export const enUSSessionWorkflowMessages = {
   'file.saveFailedOn': '{name} was not saved to {device}.',
   'file.downloadInstead': 'Download it instead',
   'file.openWithSystem': 'Open with default app',
+  'file.openWith': 'Open with',
   // 工具没给出任何原因时的兜底。❌ 不再拿 `git_error` 这类内部标签填这个空。
   'git.reasonUnavailable': 'no reason reported; see the log',
   'git.githubRepositoryAccess':
@@ -1219,6 +1220,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'file.saveFailedOn': '无法将 {name} 保存到 {device}。',
   'file.downloadInstead': '改为下载到本机',
   'file.openWithSystem': '用系统默认程序打开',
+  'file.openWith': '打开方式',
   'git.reasonUnavailable': '未获取到原因，详见日志',
   'git.githubRepositoryAccess': 'GitHub 未找到该仓库，或本机的 Git 凭据没有写入权限。',
   'git.githubAuthentication':

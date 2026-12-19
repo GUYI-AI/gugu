@@ -172,10 +172,10 @@ export function filesApi(
               const folder = (files as { type?: unknown } | null)?.type === 'folder' ? { folder: true } : {};
               return withTransfer(options, (transferId) => download({ ref, ...folder, ...(transferId === undefined ? {} : { transferId }) }));
             })),
-          // `{ ask: true }`: 「用别的 App 打开」 — every App that opens it, the person picks. `{ at }`: the place in it (a pill's).
+          // `{ with }`: a row of `files.openers` (「打开方式 ›」), what the person picked. `{ at }`: the place in it (a pill's).
           // `{ peek: true }`: beside this page, which stays as it is (G1). `{ among, origin }` (57): an image opens in the
           // host's viewer, paging through `among` and opening from `origin`.
-          openWith: (file: unknown, options?: { ask?: boolean; at?: Record<string, string>; peek?: boolean; tab?: string; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: unknown[]; origin?: { x: number; y: number; width: number; height: number } }) =>
+          openWith: (file: unknown, options?: { with?: string; at?: Record<string, string>; peek?: boolean; tab?: string; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: unknown[]; origin?: { x: number; y: number; width: number; height: number } }) =>
             // A folder of the working copy, not a file: `{ workspace, folder }`, its list in this tab.
             typeof (file as { folder?: unknown } | null)?.folder === 'string'
               ? openWith({ ref: file as never })
@@ -185,7 +185,7 @@ export function filesApi(
                   // The entry's own name beside the ref: the host titles the file's waiting tab with it.
                   ...(typeof (file as { name?: unknown } | null)?.name === 'string' && (file as { name: string }).name ? { fileName: (file as { name: string }).name } : {}),
                   ...(options?.viewState ? { viewState: options.viewState } : {}),
-                  ...(options?.ask === true ? { ask: true } : {}),
+                  ...(Object.hasOwn(options ?? {}, 'with') ? { with: options?.with } : {}),
                   ...(options?.at ? { at: options.at } : {}),
                   ...(options?.peek === true ? { peek: true } : {}),
                   ...(Object.hasOwn(options ?? {}, 'tab') ? { tab: options?.tab } : {}),
@@ -201,8 +201,8 @@ export function filesApi(
         const args = transferId === undefined ? { refs } : { refs, transferId };
         return forward(args);
       })) } : {}),
-    ...(host.appFiles.reveal ? { reveal: (file: unknown) => withRef(file, (ref) => host.appFiles.reveal!({ ref })) } : {}),
-    ...(host.appFiles.openIn ? { openInApps: () => host.appFiles.openInApps!({}), openIn: (file: unknown, app: string) => withRef(file, (ref) => host.appFiles.openIn!({ ref, app })) } : {}),
+    // API 86: 「打开方式 ›」's rows for a file (@@@file-openers); `openWith(file, { with: id })` takes one.
+    ...(host.appFiles.openers ? { openers: (file: unknown) => withRef(file, (ref) => host.appFiles.openers!({ ref })) } : {}),
     ...(host.appFiles.openTerminal ? {
       terminalOffer: (place: { workspace: string }) => host.appFiles.terminalOffer!({ workspace: place.workspace }),
       openTerminal: (place: { workspace: string }) => host.appFiles.openTerminal!({ workspace: place.workspace }),

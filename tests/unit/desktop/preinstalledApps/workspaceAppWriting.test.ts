@@ -110,6 +110,8 @@ const gugu = {
     }),
     canDelete: vi.fn(async () => [true]), forward: vi.fn(async () => {}),
     download: vi.fn(async () => true), openWith: vi.fn(async () => {}),
+    // 打开方式 ›'s rows (files.openers): an App, then the file manager.
+    openers: vi.fn(async () => [{ id: 'app:sheets.main', label: 'Sheets' }, { id: 'finder', label: 'Show in Finder', program: 'finder' }]),
     showSelection: vi.fn((_selection: unknown) => {}),
     showSelectionBar: vi.fn((_bar: { items: { id: string }[]; onPress: (id: string) => void } | null) => {}),
   },
@@ -272,7 +274,9 @@ describe('markdown redesign: the real document page', () => {
     $('more').click()
     await frame()
     // 对照 (side by side) leads, then the file's table (@@@file-menu) less Open: the rare rows in More, Delete last.
-    expect(labels()).toEqual(['Side by side', 'Open with another App', 'Forward', 'Download', 'Copy link', 'More'])
+    expect(labels()).toEqual(['Side by side', 'Open with', 'Forward', 'Download', 'Copy link', 'More'])
+    // An App, then the file manager, which shows the file in its folder.
+    expect(labels(rowNamed('Open with').items)).toEqual(['Sheets', 'Show in Finder'])
     expect(labels(rowNamed('More').items)).toEqual(['Rename', 'Move to…', 'Delete'])
     close()
   })
@@ -359,7 +363,7 @@ describe('markdown redesign: the real document page', () => {
     expect(title.querySelector('input')).toBeNull()
   })
 
-  test('M7 a read-only document never offers rename, move or delete even in a writable folder', () => {
+  test('M7 a read-only document never offers rename, move or delete even in a writable folder', async () => {
     file.readOnly = true
     $('doc-title').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     expect($('doc-title').querySelector('input')).toBeNull()
@@ -367,7 +371,8 @@ describe('markdown redesign: the real document page', () => {
     // 对照 is one of a choice (side by side or not): the host draws its mark.
     expect(rowNamed('Side by side').checked).toBe(false)
     // Without Rename, Move and Delete no row says fold: no More.
-    expect(labels()).toEqual(['Side by side', 'Open with another App', 'Forward', 'Download', 'Copy link'])
+    await frame()
+    expect(labels()).toEqual(['Side by side', 'Open with', 'Forward', 'Download', 'Copy link'])
   })
 
   test('editing coalesces pointer bursts into one placement and one geometry read per frame', async () => {

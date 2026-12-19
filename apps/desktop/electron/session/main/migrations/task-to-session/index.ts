@@ -25,9 +25,8 @@
 //   6. 摘要写进 `<userData>/migrations/task-to-session-v1.summary.json`,DROP 两张交接表,写 `.done`。
 import type BetterSqlite3 from 'better-sqlite3'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rename, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { atomicWriteText } from '@gugu/core'
 import { cacheReplacing, listAgents, updateAgent, type LocalAgentRecord } from '@gugu/core/local/state/agents'
 import { makeTmuxSessionName, TMUX_SESSION_PREFIX } from '../../core/pty/tmux-session-name'
 import { makePtySessionId } from '../../../../../src/session/shared/core/pty/ptySessionId'
@@ -63,8 +62,6 @@ export interface TaskToSessionSummary {
     conflicts: Array<{ from: string; to: string }>
   }
   roster: { stripped: number }
-  /** App「始终用它」(`task-extensions/.open-with-defaults.json`)里 `task:<认领>` 改成 `session:<认领>` 的条数;文件不在 = 0。 */
-  openWithKeysRenamed: number
   browserPartitions: {
     renamed: Array<{ from: string; to: string }>
     conflicts: Array<{ from: string; to: string }>
@@ -260,33 +257,6 @@ async function moveBrowserPartitions(
 }
 
 /**
- * App 的「始终用它」按 `<场合>:<认领>` 记(`.open-with-defaults.json`,file-openers.ts `openWithKey`)。场合原来叫 `task`,
- * 现在叫 `session`;不改名的话新版读的时候会把这些键当成不认识的丢掉,人记下的选择就没了。只改键名,值一字不动;
- * 新名字已经在(重跑)就保留新的那条。和本目录其余各项一起删(本文件头:能直接升级上来的最低版本越过 0032 时)。
- */
-async function renameOpenWithKeys(userData: string): Promise<number> {
-  const path = join(userData, 'task-extensions', '.open-with-defaults.json')
-  let text: string
-  try {
-    text = await readFile(path, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0
-    throw error
-  }
-  const defaults = JSON.parse(text) as Record<string, unknown>
-  let renamed = 0
-  for (const key of Object.keys(defaults)) {
-    if (!key.startsWith('task:')) continue
-    const next = `session:${key.slice('task:'.length)}`
-    if (!(next in defaults)) defaults[next] = defaults[key]
-    delete defaults[key]
-    renamed += 1
-  }
-  if (renamed > 0) await atomicWriteText(path, `${JSON.stringify(defaults, null, 2)}\n`)
-  return renamed
-}
-
-/**
  * 跑一次段 2。`.done` 在 = 已完成,返回 null。失败策略:各项都跑完再响亮上抛,❌ 写 `.done`、❌ DROP 交接表。
  * 调用方:在 `initializeDatabase()` 之后、任何读会话 / 重连 tmux / 加载名册之前 await 它,并且先等启动时那次
  * `sweepOrphanTmuxBackends` 落定。
@@ -319,7 +289,6 @@ export async function runTaskToSessionOnce(deps: TaskToSessionDeps): Promise<Tas
     },
     tmux: { renamed: [], unrecognized: [], conflicts: [] },
     roster: { stripped: 0 },
-    openWithKeysRenamed: 0,
     browserPartitions: { renamed: [], conflicts: [], orphaned: [] },
     orphans: {
       terminals: orphans.filter((row) => row.kind === 'terminal').map((row) => row.ref),
@@ -340,11 +309,6 @@ export async function runTaskToSessionOnce(deps: TaskToSessionDeps): Promise<Tas
   }
   await keepOrphanAttachments(deps.userData, orphans.filter((row) => row.kind === 'attachment'), summary, failures)
   await moveBrowserPartitions(deps.userData, map, summary, failures)
-  try {
-    summary.openWithKeysRenamed = await renameOpenWithKeys(deps.userData)
-  } catch (error) {
-    failures.push(`open-with defaults: ${error instanceof Error ? error.message : String(error)}`)
-  }
   if (failures.length > 0) {
     throw new Error(`task-to-session segment 2 failed (${failures.length}), will retry next start: ${failures.join('; ')}`)
   }

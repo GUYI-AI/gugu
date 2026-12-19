@@ -14,13 +14,12 @@ vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { clipboardWriteText: mocks.cl
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: mocks.toast }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: translateSessionMessage }) }));
 vi.mock('@renderer/utils/logger', () => ({ log: { error: vi.fn() } }));
-vi.mock('@renderer/lib/local-file-actions', async (original) => ({
-  ...await original<typeof import('@renderer/lib/local-file-actions')>(), openPathWithFailureToast: vi.fn(), revealPathWithFailureToast: vi.fn(),
-}));
 vi.mock('@renderer/lib/machine-paths', () => ({ homeDirectory: { name: 'homeDirectory', key: () => null, peekValue: () => '/Users/me' } }));
 vi.mock('@/lib/replica', async (original) => ({
   ...await original<typeof import('@/lib/replica')>(),
-  useReplica: () => ({ state: 'value', value: '/Users/me', stale: false, error: null }),
+  // This computer's home; and for a file, the programs the system offers then the file manager (main's `app.fileOpeners`).
+  useReplica: (model: { name?: string }) => ({ state: 'value', stale: false, error: null,
+    value: model.name === 'fileOpeners' ? [{ id: 'com.apple.TextEdit', label: 'TextEdit' }, { id: 'finder', label: 'Show in Finder' }] : '/Users/me' }),
 }));
 vi.mock('@renderer/lib/remote-sessions/session-directory', () => ({
   directoryDevices: () => [], liveDeviceSessions: () => ({}), allDirectoryRows: () => [], deviceSessionsOf: () => ({ loading: true, error: null }),
@@ -75,5 +74,6 @@ it('a file this computer can open keeps the Open with menu, Copy path among its 
   await act(async () => menu!.commands.onOutputMenu!({ output, itemId: 'turn-1', anchor }));
   expect(mocks.clipboard).not.toHaveBeenCalled();
   expect(document.querySelector('[data-testid="opened-output-menu"]')?.textContent).toContain(copyPath());
+  expect(document.querySelector('[data-testid="file-open-with"]')?.textContent).toBe(translateSessionMessage('file.openWith'));
   anchor.remove();
 });

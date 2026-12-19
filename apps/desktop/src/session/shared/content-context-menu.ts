@@ -15,7 +15,7 @@ export type ContentMenuItem =
     title?: string;
     /** The row is this member (user or agent id): drawn with the member's avatar and shown name, `label` until it is known. */
     person?: string;
-    /** The row is this program of the computer (an id of `files.openInApps`): drawn with the program's icon. */
+    /** The row is this program of the computer (a `program` of `files.openers`): drawn with the program's icon. */
     program?: string;
     /** Rare: laid under 更多 by the host's one menu rule (`contentMenuLayout`). */
     fold?: true;

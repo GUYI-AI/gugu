@@ -13,6 +13,9 @@ import { downloadSendFiles } from './messageAlbumDownload'
 import { downloadBlob } from '@/lib/files/download'
 import { transferBudgetText } from '@/lib/files/transferBudgetText'
 import type { MessageStickerSource } from './sticker-library/messageStickerAction'
+import type { OpenTarget } from '@renderer/lib/local-file-actions'
+import { chatDisplayName } from '@/session/renderer/lib/chat/chat-name'
+import { savedFileName } from '../../session/shared/extensions/app-runtime-protocol'
 
 async function originalImage(source: AttachmentSource): Promise<Blob> {
   if (source.kind === 'url') {
@@ -57,6 +60,8 @@ export type MenuFile = {
   download?: () => Promise<unknown>
   /** Save as sticker copies the picture out of its chat: only a chat's file has one. */
   sticker?: MessageStickerSource
+  /** 「打开方式 ›」 (@@@file-openers): a chat's file, as its copy in `<Downloads>/咕咕/<chat>/`. */
+  openWith?: OpenTarget
 }
 
 /** One of a chat message's files (an album member, by its row's id), as a menu's file. */
@@ -67,7 +72,8 @@ export function chatMenuFile(rows: readonly MessageItem[], id: string, streaming
   const present = media.source.kind !== 'gone'
   return {
     fileName: media.fileName, mimeType: media.mimeType, sticker: { message: row, media, streaming },
-    ...(present ? { read: () => originalImage(media.source), download: () => downloadSendFiles([row]) } : {}),
+    ...(present ? { read: () => originalImage(media.source), download: () => downloadSendFiles([row]),
+      openWith: { attachment: media.source, name: savedFileName({ name: media.fileName, contentType: media.mimeType }), folder: chatDisplayName(row.chat_id) } } : {}),
   }
 }
 
@@ -88,6 +94,7 @@ export function messageFileActions(file: MenuFile | null, { hasWords, mobile, fa
     about,
     copyAttachment: image && read ? () => copy(read) : undefined,
     stickerSource: file.sticker,
+    openWith: file.openWith,
     onDownload: read ? () => { void (download ? download() : read().then(blob => downloadBlob(blob, file.fileName))).catch(failed); close() } : undefined,
   }
 }

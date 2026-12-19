@@ -33,8 +33,8 @@ type NativeFileHostDependencies = {
   /**
    * The window's reads and saves of cloud files, all run here (`desktopFileAccess`): main signs, reads, verifies and keeps
    * the bytes, and the window reads the kept copy at its address. `preview`: a video's signed address, or a small preview's
-   * bytes. `download`: saved where the person says, in the save dialog of the scope's window; `openWith`: opened in its
-   * system app, as the person's own copy in `<Downloads>/咕咕/<folder>/`; `known`: this machine's bytes of the content the
+   * bytes. `download`: saved where the person says, in the save dialog of the scope's window; `openWith`: the person's own
+   * copy in `<Downloads>/咕咕/<folder>/` handed to `opener` (@@@file-openers: a program, the file manager, the default); `known`: this machine's bytes of the content the
    * window already knows (`stored`, `sha256`), saved without asking the server.
    */
   cloud?: {
@@ -42,7 +42,7 @@ type NativeFileHostDependencies = {
     preview(revision: FileRevision, context: FileContext): Promise<{ url: string; expiresAt: number } | Uint8Array>
     expiredPreview(preview: FilePreview, context: FileContext): Promise<Uint8Array>
     download(scope: number, context: FileContext, name: string, known: KnownBytes | null): Promise<{ saved: boolean; revision?: FileRevision } | { status: string }>
-    openWith(context: FileContext, name: string, known: KnownBytes | null, folder?: string): Promise<{ saved: boolean; revision?: FileRevision } | { status: string }>
+    openWith(context: FileContext, name: string, known: KnownBytes | null, folder: string | undefined, opener: string): Promise<{ saved: boolean; revision?: FileRevision } | { status: string }>
   }
 }
 
@@ -73,6 +73,8 @@ type NativeFileReadRequest = {
   name?: string
   /** Open-with: the group the file is in, named as the window shows it. */
   folder?: string
+  /** Open-with: the row of 「打开方式 ›」 picked (@@@file-openers); absent: the default program. */
+  with?: string
 }
 
 type ReportReadProgress = (progress: { id: string; done: number; total: number; stalled?: true }) => void
@@ -210,7 +212,7 @@ class NativeFileCapabilities {
     const bytes = request.sha256 ? await this.deps.stored?.(request.sha256) ?? null : null
     const known = bytes ? { bytes, sha256: request.sha256! } : null
     return request.op === 'download' ? await cloud.download(scope, reading, request.name!, known)
-      : await cloud.openWith(reading, request.name!, known, typeof request.folder === 'string' ? request.folder : undefined)
+      : await cloud.openWith(reading, request.name!, known, typeof request.folder === 'string' ? request.folder : undefined, typeof request.with === 'string' ? request.with : 'default')
   }
 
   private async readCloud(reader: Reader, context: FileContext, request: NativeFileReadRequest, report?: ReportReadProgress) {

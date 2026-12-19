@@ -109,8 +109,6 @@ export class InstalledApps {
   readonly origins: Record<string, AppOrigin>;
   /** Extensions that give agents tools: listed up front in new sessions (`full`) or looked up on demand. */
   readonly disclosure: Record<string, AppDisclosureLevel>;
-  /** 「始终用它」: `<context>:<suffix>` → tab kind (or the built-in editor), kept in main. */
-  readonly openWithDefaults: Record<string, string>;
   /** Who published each App installed from a chat (摩擦单 F66): `{ [extensionId]: { id, name } }`. */
   readonly publishers: Record<string, { id: string; name?: string }>;
   readonly unreadable: string | null;
@@ -129,7 +127,6 @@ export class InstalledApps {
     this.quit = list.quit ?? [];
     this.origins = (list.origins ?? {}) as Record<string, AppOrigin>;
     this.disclosure = list.disclosure ?? {};
-    this.openWithDefaults = list.openWith ?? {};
     this.publishers = list.publishers ?? {};
     this.unreadable = list.unreadable ?? null;
   }
@@ -358,15 +355,6 @@ export async function setDisclosure(hostKey: string, appId: string, level: AppDi
   await writeInstalled(hostKey, (list) => ({ ...list, disclosure: { ...list.disclosure, [appId]: level } }),
     async () => unwrap(await appsApiOf(hostKey).setDisclosure({ extensionId: appId, level }), 'The disclosure switch').level,
     (settledLevel) => (list) => ({ ...list, disclosure: { ...list.disclosure, [appId]: settledLevel } }));
-}
-
-/** A 「始终用它」 kept (or, `null`, let go — 摩擦单 F73). */
-export function noteOpenWithDefault(hostKey: string, key: string, tabKind: string | null): void {
-  installedApps.set([hostKey], (list) => {
-    if (!list) return list;
-    const { [key]: _dropped, ...rest } = list.openWith ?? {};
-    return { ...list, openWith: tabKind === null ? rest : { ...rest, [key]: tabKind } };
-  });
 }
 
 /** `offered`: update version per App; `gone`: no longer in the market; `summary` absent = restored (only the first two kept). */

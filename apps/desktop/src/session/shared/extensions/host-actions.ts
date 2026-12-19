@@ -80,8 +80,11 @@ export type AppHostAction =
   /**
    * `among`, `origin` (API 57, `openingViewOf`): the working copy's images shown with it, and the clicked picture's box in the page.
    * `person`: the person pressed it in the Folder App's list above the working copy (`@@@above-the-copy`): opened as their click.
+   * `app`: the App picked in 「打开方式 ›」 (its tab kind), in place of the one a click opens.
    */
-  | { kind: 'openSessionFile'; sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean; person?: true; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: string[]; origin?: ViewBox }
+  | { kind: 'openSessionFile'; sessionId: string; projectId: string | null; deviceId: string | null; path: string; app?: string; person?: true; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: string[]; origin?: ViewBox }
+  /** `files.openWith(file, { with })` a program (@@@file-openers): the window hands the chat file over as the person's copy. */
+  | { kind: 'openChatFileIn'; chatId: string; itemId: string; name: string; program: string }
   /** `files.forward`: the window's forward page for chat files (ChatFileForwardHost). */
   | { kind: 'forwardFiles'; detail: AppForwardFilesDetail }
   /** G1 Beside the page that asked, in its own slot (the origin's): the page stays as it is. */

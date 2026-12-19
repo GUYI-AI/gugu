@@ -45,6 +45,8 @@ const gugu = {
     rename: vi.fn(),
     onChanged: vi.fn(() => () => {}),
     openWith: vi.fn(async () => {}),
+    // 打开方式 ›'s rows (files.openers): two Apps open these files.
+    openers: vi.fn(async () => [{ id: 'app:sheets.main', label: 'Sheets' }, { id: 'app:tables.main', label: 'Tables' }]),
     download: vi.fn(async (files: unknown[]) => (Array.isArray(files) ? files.length : true)),
     keep: vi.fn(async (files: unknown[]) => ({ changed: files.length })),
     forward: vi.fn(async () => {}) as ReturnType<typeof vi.fn> | undefined,
@@ -303,11 +305,13 @@ describe('picking', () => {
     expect(gugu.files.openWith).not.toHaveBeenCalled()
   })
 
-  test('the phone menu is the same table: no tabs or panes, so another App shows in place; keep is in the details', async () => {
+  test('the phone menu is the same table: no tabs or panes, only the Apps that open it; keep is in the details', async () => {
     touch = true
     row('b').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    await until('openers drawn', () => menu.labels().includes('打开方式'))
     const labels = menu.labels()
-    expect(labels.slice(0, 2)).toEqual(['打开', '用其他应用打开'])
+    expect(labels.slice(0, 2)).toEqual(['打开', '打开方式'])
+    expect(menu.labels('打开方式')).toEqual(['Sheets', 'Tables'])
     expect(labels.at(-1)).toBe('更多')
     expect(menu.labels('更多')).toEqual(expect.arrayContaining(['选择', '详情']))
     expect([...labels, ...menu.labels('更多')]).not.toContain('保留方式')

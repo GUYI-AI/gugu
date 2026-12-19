@@ -91,14 +91,12 @@ Unsaved edits: `gugu.setTabDirty` (`apps/ui/tab`). When the person answers Save 
 
 ## On this computer
 
-<!-- table: calls files.reveal files.openInApps files.openIn files.terminalOffer files.openTerminal -->
-- `gugu.files.reveal(file: FileRef)` (needs `files:read`; a computer's page only): Shows it in this computer's file manager.
-- `gugu.files.openInApps(): { id: string; label: string }[]` (needs `files:read`; a computer's page only): The programs of this computer it can open in.
-- `gugu.files.openIn(file: FileRef, app: string)` (needs `files:read`; in a click or key; a computer's page only): Opens it in one of them; `{ workspace, id: '.' }` the whole folder.
+<!-- table: calls files.terminalOffer files.openTerminal -->
 - `gugu.files.terminalOffer(place: { workspace: string }): { ok: true } | { ok: false; reason: string } | null` (needs `files:read`; a computer's page only; API 80): Whether a terminal can open in a chat's mounted folder: `{ ok: false, reason }` why not; `null`: not offered here.
 - `gugu.files.openTerminal(place: { workspace: string })` (needs `files:read`; in a click or key; a computer's page only; API 80): gugu's terminal, in that folder.
 <!-- /table -->
 
+Its programs and file manager are rows of `files.openers` (`transfer`), a folder's too: `{ workspace, id: '.' }` the whole folder.
 A context menu's item with `program: id` shows that program's icon (API 51).
 
 ## The selection menu

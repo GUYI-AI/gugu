@@ -530,7 +530,7 @@ describe('openWith', () => {
 });
 
 describe('openSessionFile', () => {
-  const file = { kind: 'openSessionFile', sessionId: 'S2', projectId: 'P2', deviceId: null, path: 'src/a.ts', ask: false };
+  const file = { kind: 'openSessionFile', sessionId: 'S2', projectId: 'P2', deviceId: null, path: 'src/a.ts' };
 
   it('a session with no known project fails', async () => {
     await expect(run({ ...file, projectId: null })).rejects.toThrow('This session has no known project');
@@ -541,7 +541,7 @@ describe('openSessionFile', () => {
     openSession('S2');
     await expect(run({ ...file, intent: 'newTab' })).resolves.toBeUndefined();
     expect(fn.prepareSessionPane).toHaveBeenCalledWith('P2', 'S2');
-    expect(fn.openFileInSessionEditor).toHaveBeenCalledWith('P2', 'S2', 'src/a.ts', { ask: false, intent: 'newTab', byHost: true });
+    expect(fn.openFileInSessionEditor).toHaveBeenCalledWith('P2', 'S2', 'src/a.ts', { intent: 'newTab', byHost: true });
     expect(fn.prepareSessionPane.mock.invocationCallOrder[0]).toBeLessThan(fn.openFileInSessionEditor.mock.invocationCallOrder[0]);
   });
 
@@ -567,7 +567,7 @@ describe('openSessionFile', () => {
     const origin = { x: 1, y: 2, width: 3, height: 4 };
     await run({ ...file, viewState: { line: 9 }, among: ['b.png'], origin }, page({ sessionId: 'S2' }));
     expect(own.setPageViewState).toHaveBeenCalledWith('T1', { line: 9 });
-    expect(fn.openFileInSessionEditor).toHaveBeenCalledWith('P2', 'S2', 'src/a.ts', { ask: false, intent: undefined, byHost: true, from: 'T1', among: ['b.png'], origin });
+    expect(fn.openFileInSessionEditor).toHaveBeenCalledWith('P2', 'S2', 'src/a.ts', { intent: undefined, byHost: true, from: 'T1', among: ['b.png'], origin });
   });
 
   it('the picture box is moved onto the window when the page is drawn here, dropped when it is not', async () => {
@@ -576,10 +576,10 @@ describe('openSessionFile', () => {
     const webview = { getWebContentsId: () => 3, ownerDocument: doc, getBoundingClientRect: () => ({ left: 10, top: 20, width: 500, height: 400 }) };
     fn.documents.mockReturnValue([fakeDocument([webview])]);
     await run({ ...file, origin }, page({ pageId: 3 }));
-    expect(fn.openFileInSessionEditor).toHaveBeenLastCalledWith('P2', 'S2', 'src/a.ts', { ask: false, intent: undefined, byHost: true, origin: { x: 15, y: 26, width: 50, height: 60 } });
+    expect(fn.openFileInSessionEditor).toHaveBeenLastCalledWith('P2', 'S2', 'src/a.ts', { intent: undefined, byHost: true, origin: { x: 15, y: 26, width: 50, height: 60 } });
     webview.ownerDocument = fakeDocument();
     await run({ ...file, origin }, page({ pageId: 3 }));
-    expect(fn.openFileInSessionEditor).toHaveBeenLastCalledWith('P2', 'S2', 'src/a.ts', { ask: false, intent: undefined, byHost: true });
+    expect(fn.openFileInSessionEditor).toHaveBeenLastCalledWith('P2', 'S2', 'src/a.ts', { intent: undefined, byHost: true });
   });
 });
 
@@ -625,16 +625,16 @@ describe('peek', () => {
   it('a group folder on another machine is opened there by its path, its ids proposed to that machine before it shows', async () => {
     fn.openFolderProject.mockResolvedValue({ projectId: 'P1', folder: { workspaceId: 'W1' } });
     const place = { workspace: 'folder:D1//home/b/repo' };
-    const mounted = { kind: 'mounted', place, deviceId: 'D1', folder: '/home/b/repo', path: 'docs/x.md', absolutePath: '/home/b/repo/docs/x.md', name: 'x.md', ask: false };
+    const mounted = { kind: 'mounted', place, deviceId: 'D1', folder: '/home/b/repo', path: 'docs/x.md', absolutePath: '/home/b/repo/docs/x.md', name: 'x.md' };
     await run({ kind: 'peek', target: mounted });
     expect(fn.openFolderProject).toHaveBeenCalledWith('D1', '/home/b/repo');
     expect(fn.propose).toHaveBeenCalledWith('D1', ['P1', 'W1']);
     expect(fn.peekOpen).toHaveBeenCalledWith('S1', 'T1', {
-      kind: 'folder', place, deviceId: 'D1', projectId: 'P1', workspaceId: 'W1', path: 'docs/x.md', absolutePath: '/home/b/repo/docs/x.md', name: 'x.md', ask: false,
+      kind: 'folder', place, deviceId: 'D1', projectId: 'P1', workspaceId: 'W1', path: 'docs/x.md', absolutePath: '/home/b/repo/docs/x.md', name: 'x.md',
     });
     expect(fn.propose.mock.invocationCallOrder[0]).toBeLessThan(fn.peekOpen.mock.invocationCallOrder[0]);
     // A folder already named by its ids is shown as it is: nothing to open, nothing to propose.
-    const folder = { kind: 'folder', place, deviceId: 'D1', projectId: 'P1', workspaceId: 'W1', path: '/', absolutePath: '/x', name: 'x', ask: false };
+    const folder = { kind: 'folder', place, deviceId: 'D1', projectId: 'P1', workspaceId: 'W1', path: '/', absolutePath: '/x', name: 'x' };
     run({ kind: 'peek', target: folder });
     expect(fn.propose).toHaveBeenCalledTimes(1);
     expect(fn.peekOpen).toHaveBeenLastCalledWith('S1', 'T1', folder);

@@ -1,36 +1,71 @@
-import { detectPlatform } from '@tanstack/react-hotkeys';
+import { useMemo } from 'react';
 import { notify } from '@/lib/notices';
 import { messageForUser } from '@/lib/userFacingError';
 import { rendererLogger } from '@/lib/log';
+import { replica, useReplica } from '@/lib/replica';
+import type { AttachmentSource } from '@gugu/core/shared/ui/attachmentModels';
+import { platform } from '@/platform';
 import { rpc } from '@renderer/lib/ipc';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { fileBaseName } from '@renderer/features/sessions/stores/workspace-path';
 
-/** 把这台电脑上的文件交给它自己的程序(默认应用、访达):附件卡、文件页签、消息里的文件链接共用这一份。 */
+/**
+ * @@@file-openers - 「打开方式 ›」, one list wherever a file is named: a message's path link, a chat's attachment, a task's
+ * file tab. Its rows are main's (`app.fileOpeners`: the programs the system offers for the file's type, then the file
+ * manager), and a row hands the file over (`openFileWith`). A file of this computer goes as it is; a chat file goes as
+ * the person's own copy in `<Downloads>/咕咕/<chat>/` (main's `openWith`), ❌ the file cache, whose bytes are shared.
+ */
 const log = rendererLogger('gugu-session');
-const PLATFORM = detectPlatform();
+/** The file manager's row (main's `FILE_MANAGER`); `default`: no row, what a click hands a file no page draws to. */
+export const FILE_MANAGER = 'finder';
+export const DEFAULT_PROGRAM = 'default';
 
-/** 「在访达中显示」按平台换词:文件树、附件卡、下载提示、消息里的文件链接同一组文案。 */
-export const REVEAL_LABEL_KEY =
-  PLATFORM === 'mac' ? 'fileTree.revealFinder' : PLATFORM === 'windows' ? 'fileTree.revealExplorer' : 'fileTree.revealFileManager';
+/** A file to hand over: one of this computer (`workspace`: the working copy it is in), or a chat's (`folder`: its chat's name). */
+export type OpenTarget =
+  | { path: string; workspace?: { projectId: string; workspaceId: string } }
+  | { attachment: AttachmentSource; name: string; folder?: string | null };
 
-/** 在系统文件管理器里选中这台电脑上的一个文件(主进程 `shell.showItemInFolder`);失败是看得见的提示,❌ 不静默吞。 */
-export async function revealPathWithFailureToast(filePath: string): Promise<void> {
-  const result = await rpc.app.showItemInFolder(filePath).catch((error: unknown) => ({ success: false as const, error }));
-  if (!result.success) {
-    log.error({ err: result.error, filePath }, 'showItemInFolder failed');
-    notify({ title: translateSessionMessage('fileTree.showFailed'), description: messageForUser(result.error), tier: 'error' });
+export type OpenWithRow = { key: string; label: string; program?: string; open: () => void };
+
+/** The system answers by the file's type: a chat file is asked by its name, before its copy exists. */
+const openersModel = replica({
+  name: 'fileOpeners',
+  scope: 'device',
+  read: (_owner, file: string) => rpc.app.fileOpeners(file.startsWith('name:') ? { name: file.slice(5) } : { path: file }),
+  fresh: 5 * 60 * 1000,
+});
+
+const nameOf = (target: OpenTarget) => ('path' in target ? fileBaseName(target.path) : target.name);
+
+/** A file to the row picked; a failure is a notice the person sees, ❌ swallowed. */
+export async function openFileWith(target: OpenTarget, opener: string): Promise<void> {
+  try {
+    if ('attachment' in target) {
+      const { openAttachmentWith } = await import('@/lib/attachmentBytes');
+      await openAttachmentWith(target.attachment, target.name, target.folder, opener);
+      return;
+    }
+    const result = await rpc.app.openFile({ path: target.path, with: opener, ...(target.workspace ? { workspace: target.workspace } : {}) });
+    if (!result.success) throw new Error(result.error);
+  } catch (error) {
+    log.error({ err: error, opener }, 'file hand-off failed');
+    const title = opener === FILE_MANAGER ? translateSessionMessage('fileTree.showFailed') : translateSessionMessage('sessionError.openFileFailed', { path: nameOf(target) });
+    notify({ title, description: messageForUser(error), tier: 'error' });
   }
 }
 
-/**
- * 交给系统默认应用(openPath)并把失败变成用户看得见的提示,❌ 不静默吞。文件页签里「用系统默认程序打开」也走这一条(#7191)。
- * `workspace`:文件在这个工作区里时带上 —— 主进程据此也放行 home 外的工作区(外接盘、/opt…,#7191);不带就只认 home 里的路径。
- */
-export async function openPathWithFailureToast(filePath: string, workspace?: { projectId: string; workspaceId: string }): Promise<void> {
-  const result = await rpc.app.openPath(filePath, workspace).catch((error: unknown) => ({ success: false as const, error }));
-  if (!result.success) {
-    log.error({ err: result.error, filePath }, 'openPath failed');
-    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(filePath) }), description: messageForUser(result.error), tier: 'error' });
-  }
+/** The rows of 「打开方式 ›」 for `target` (null: none, a file not on this computer). The file manager's row is last. */
+export function useOpenWith(target: OpenTarget | null): OpenWithRow[] {
+  // A computer's programs: the phone and the web hand a file to the platform's own sheet (`openFileHandle`).
+  const key = target && platform.kind === 'electron' ? ('path' in target ? target.path : `name:${target.name}`) : null;
+  const openers = useReplica(openersModel, key ? [key] : null);
+  return useMemo(() => {
+    if (!target || openers.state !== 'value') return [];
+    return openers.value.map(({ id, label }) => ({
+      key: id,
+      label,
+      program: id === FILE_MANAGER ? FILE_MANAGER : undefined,
+      open: () => void openFileWith(target, id),
+    }));
+  }, [key, openers]);
 }

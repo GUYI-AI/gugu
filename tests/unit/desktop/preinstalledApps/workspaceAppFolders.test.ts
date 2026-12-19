@@ -95,6 +95,7 @@ const gugu = {
       return { ...row }
     }),
     openWith: vi.fn(async () => {}),
+    openers: vi.fn(async () => []),
     // 「文件夹规则」: the chat folder's rules as the host answers them; a case sets what is read and how a save ends.
     rules: vi.fn(async (): Promise<Record<string, unknown>> => ({ chat: 'chat-1', rules: '', revision: 0, updatedAt: null, canEdit: true })),
     setRules: vi.fn(async (_place: unknown, rules: string, options: { revision?: number }): Promise<Record<string, unknown>> =>

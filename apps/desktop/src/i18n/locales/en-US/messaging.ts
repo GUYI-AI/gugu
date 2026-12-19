@@ -250,7 +250,6 @@ export default {
       "session": "Agent"
     },
     "openWith": {
-      "always": "Always use this App",
       "back": "Back",
       "more": "More",
       "offer": "Open it with “{{name}}”",
@@ -263,13 +262,11 @@ export default {
       "offerWhy": "This file belongs to “{{name}}”, which is not installed on this device. Install it to open the file.",
       "updateHere": "This chat has version {{version}}",
       "update": "Update",
-      "default": "Default",
       "showRaw": "Show the raw content",
       "hideRaw": "Hide the raw content",
       "install": "Install",
       "goToApps": "Go to Apps",
-      "unavailable": "This App cannot be opened: it is not installed or is turned off.",
-      "title": "Open “{{name}}” with"
+      "unavailable": "This App cannot be opened: it is not installed or is turned off."
     },
     "source": {
       "notVisible": "The source message is not in this view. It may not be loaded or may be in a topic."

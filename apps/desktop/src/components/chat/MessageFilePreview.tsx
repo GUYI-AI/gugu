@@ -1,4 +1,3 @@
-import { SquareArrowRight } from '@/lib/icons'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messageActionItems } from './messageActionItems'
@@ -13,11 +12,12 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { downloadBlob } from '../../lib/download'
 import { chatDisplayName } from '@/session/renderer/lib/chat/chat-name'
-import { attachmentBytes, downloadAttachment, openAttachmentImage, openAttachmentInSystemApp, openViewerFromClick, sourceKeyOf, videoAddress, workingCopyImageItem } from '../../lib/attachmentBytes'
+import { attachmentBytes, downloadAttachment, openAttachmentImage, openViewerFromClick, sourceKeyOf, videoAddress, workingCopyImageItem } from '../../lib/attachmentBytes'
 import { sentFileCopy } from '../../lib/sentFileCopies'
 import { FileReadRevokedError, MissingFileObjectError, isFileIntegrityError, isFileReadRefusal, revisionSha, type FileMetadata, type FileProgress } from '@gugu/core/shared/fileResolver'
 import { rendererLogger } from '../../lib/log'
 import { platform } from '../../platform'
+import { DEFAULT_PROGRAM, openFileWith, type OpenTarget } from '@renderer/lib/local-file-actions'
 import { holderText, unreadableHolder, useHolderBack } from '../../lib/fileHost'
 import { messageForUser } from '../../lib/userFacingError'
 import { link } from '../../lib/connection/link'
@@ -67,10 +67,8 @@ export interface HostedPreviewSource {
   edit?: () => void
   /** The next step under a file it cannot draw, or could not read: never a dead end. */
   unreadableAction?: ReactNode
-  /** Absent: this file has no address the system's programs can reach. */
-  openExternal?: () => void
-  /** The programs of this computer it opens in. */
-  openIn?: readonly { key: string; label: string; open: () => void }[]
+  /** 「打开方式 ›」 (@@@file-openers). Absent: this file has no address the system's programs can reach. */
+  openWith?: OpenTarget
   download?: () => void
 }
 export type HostedPreviewFile = Omit<PreviewFile, 'source' | 'document'> & { source: HostedPreviewSource; document?: undefined }
@@ -529,16 +527,12 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     return true
   }
   const savedName = savedFileName({ name: file.fileName, contentType: file.mimeType })
-  const openExternal = () => {
-    if (missing) return
-    if (file.source.kind === 'hosted') { file.source.openExternal?.(); return }
-    const chat = chatId ?? message?.chat_id
-    void openAttachmentInSystemApp(file.source, savedName, chat && chatDisplayName(chat)).catch((error: unknown) => {
-      if (rememberMissing(error)) return
-      fileOpenLog.error({ error }, 'system app handoff failed')
-      toast(t('chatArea.downloadFailed'), 'error', messageForUser(error))
-    })
-  }
+  // 「打开方式 ›」 (@@@file-openers): a chat's file as its copy in <Downloads>/咕咕/<chat>/, a hosted one as its source says.
+  // A file nothing here reads is never handed to its default program (onOpenExternal): only to one the person picks.
+  const chat = chatId ?? message?.chat_id
+  const openTarget: OpenTarget | undefined = missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) ? undefined
+    : file.source.kind === 'hosted' ? file.source.openWith
+      : platform.capabilities.externalFileOpen ? { attachment: file.source, name: savedName, folder: chat ? chatDisplayName(chat) : null } : undefined
   const download = () => {
     if (missing) return
     if (file.source.kind === 'hosted' && file.source.download) { file.source.download(); return }
@@ -550,8 +544,6 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     })
   }
   const actions = messageActionItems({ isRetracted: !!message?.retracted_at, content: message?.content ?? null, onForward: !readOnly && message && onForward ? () => onForward(message) : undefined, onDownload: missing ? undefined : download, onShowInFolder }, t)
-  // The opener's programs as it names them now: they can arrive after the bytes (the system's list is asked as the file opens).
-  if (openedFile.source.kind === 'hosted' && !missing) for (const app of openedFile.source.openIn ?? []) actions.push({ key: `open-in-${app.key}`, icon: SquareArrowRight, label: app.label, onSelect: app.open })
   const connection = besideOffline ? <ConnectionStatus state="device_offline" subject={besideOffline.machine || t('attachmentView.holderMachine')} testId="message-file-preview-connection" /> : undefined
   // `key`: a read again (the machine back) gives the HTML preview a new registration, so its files are asked for again.
   const shown = read?.binary ? 'unsupported' : read?.text ? 'text' : kind
@@ -574,5 +566,5 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       sends: true,
     }
   }, [readOnly, hostedSelectable, itemId, conversationChat, file.fileName])
-  return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} videoStartAt={videoStartAt} onVideoLoaded={(video) => { shownVideo.current = video; markLoad(); setVideoStartAt(undefined) }} onVideoWaiting={videoWaiting} onVideoPlay={videoPlayed} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
+  return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} videoStartAt={videoStartAt} onVideoLoaded={(video) => { shownVideo.current = video; markLoad(); setVideoStartAt(undefined) }} onVideoWaiting={videoWaiting} onVideoPlay={videoPlayed} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} {...(openTarget ? { openWith: openTarget } : {})} {...(openTarget && (file.source.kind === 'hosted' || shown !== 'unsupported') ? { onOpenExternal: () => void openFileWith(openTarget, DEFAULT_PROGRAM) } : {})} />
 }

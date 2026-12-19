@@ -30,7 +30,7 @@ vi.mock('../workspace-backend/watch-directory', () => ({
 vi.mock('@/components/chat/MessageFilePreview', () => ({
   MessageFilePreview: ({ file }: { file: HostedPreviewFile }) => { h.source = file.source; return <div data-key={file.source.key} />; },
 }));
-vi.mock('@renderer/lib/local-file-actions', () => ({ openPathWithFailureToast: vi.fn() }));
+vi.mock('@renderer/lib/local-file-actions', () => ({ openFileWith: vi.fn(), DEFAULT_PROGRAM: 'default' }));
 vi.mock('../stores/session-selectors', () => ({ getSessionView: vi.fn() }));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: {} }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
@@ -105,8 +105,7 @@ it('downloads a remote session file outside the workspace using its absolute pat
   await act(async () => root.render(<WorkspaceFileView projectId="p" workspaceId="w" sessionId="preview-session"
     path="notes.pdf" absolutePath="/elsewhere/notes.pdf" inWorkspace={false} onClose={() => {}} />));
   const source = h.source;
-  expect(source?.openExternal).toBeUndefined();
-  expect(source?.openIn).toBeUndefined();
+  expect(source?.openWith).toBeUndefined();
   expect(source?.download).toBeDefined();
   source?.download?.();
   expect(h.downloadSessionFile).toHaveBeenCalledExactlyOnceWith('preview-session', '/elsewhere/notes.pdf', 'notes.pdf');

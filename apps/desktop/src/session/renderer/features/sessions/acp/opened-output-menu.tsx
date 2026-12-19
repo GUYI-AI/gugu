@@ -13,7 +13,7 @@ import {
 } from '@renderer/lib/ui/dropdown-menu';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
-import { openPathWithFailureToast, revealPathWithFailureToast } from '@renderer/lib/local-file-actions';
+import { OpenWithDropdownSub } from '@/components/chat/OpenWithMenu';
 import { useTranslation } from 'react-i18next';
 import { messageActionItems } from '@/components/chat/messageActionItems';
 import { sessionFilePlace } from '../stores/open-file-in-file-editor';
@@ -23,7 +23,7 @@ import { placedFile, useLinkHome } from '@/components/chat/messageLink';
  * 附件卡右边「打开方式 ▾」那张菜单(#7193,「Open in ▾」):点整行就是打开(在侧边栏,owner 10-15),这里只放单击做不到的事。
  *
  * 它出的行就是消息里同一个文件 / 网页链接的那几行(`messageActionItems` about 'link',@@@menu-target),只是外壳是这张下拉;
- * 用默认应用打开 / 在访达中显示照 `placedFile` 只在这台电脑能做时给,❌ 摆点了必失败的项。复制失败原因去敏后显示并记录。
+ * 「打开方式 ›」(@@@file-openers)照 `placedFile` 只在这台电脑能做时给,❌ 摆点了必失败的项。复制失败原因去敏后显示并记录。
  * 只剩一行时(别的电脑上的会话、家目录和工作区之外的文件:只有「复制路径」)钮就是那一行:同一份字,点了直接做,❌ 弹一项的菜单。
  */
 export function useOpenedOutputMenu({ projectId, sessionId }: { projectId: string; sessionId: string }): {
@@ -65,8 +65,7 @@ export function useOpenedOutputMenu({ projectId, sessionId }: { projectId: strin
     return messageActionItems({
       about: 'link', isRetracted: false, content: null, linkKind: file ? 'path' : page ? 'web' : 'other',
       ...(file ? {
-        ...(file.openWithApp ? { onOpenLinkWithApp: () => void openPathWithFailureToast(file.path, place.workspace) } : {}),
-        ...(file.reveal ? { onRevealLink: () => void revealPathWithFailureToast(file.path) } : {}),
+        ...(file.openWith ? { openWith: file.openWith } : {}),
         onCopyLink: () => void copy(file.path, translate('fileTree.pathCopied')),
       } : {}),
       ...(page ? { onOpenLinkSystem: () => void openInBrowser(page), onCopyLink: () => void copy(page, translate('transcript.outputMenu.linkCopied')) } : {}),
@@ -96,7 +95,7 @@ export function useOpenedOutputMenu({ projectId, sessionId }: { projectId: strin
   const menu = (
     <DropdownMenu open onOpenChange={trigger.onOpenChange}>
       <DropdownMenuContent anchor={anchor} align="end" data-testid="opened-output-menu">
-        {rows.map((item) => <DropdownMenuItem key={item.key} onClick={item.onSelect}>{item.label}</DropdownMenuItem>)}
+        {rows.map((item) => item.openWith ? <OpenWithDropdownSub key={item.key} target={item.openWith} /> : <DropdownMenuItem key={item.key} onClick={item.onSelect}>{item.label}</DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>
   );

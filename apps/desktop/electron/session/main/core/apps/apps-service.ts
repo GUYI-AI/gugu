@@ -147,13 +147,6 @@ export interface AppPublisher {
   /** As the identity directory names them; none for a folder's (nothing is read to install a folder). */
   name?: string;
 }
-/**
- * 「始终用它」(真源 §2.4, 主人 09-29): the App the person chose for one kind of file in one
- * context, `<context>:<suffix>` → tab kind (file-openers.ts `openWithKey`).
- */
-const OPEN_WITH_FILENAME = '.open-with-defaults.json';
-/** `<context>:<claim>` — a suffix (`.csv`) or, since 摩擦单 F82, a file name (`todo.md`, `todo-*.md`), lowercase. */
-const OPEN_WITH_KEY = /^(session|chat):(\.[a-z0-9][a-z0-9.+-]*|[a-z0-9_*+-][a-z0-9._*+ -]{0,127})$/;
 
 /**
  * What a bundle declares, plus a fingerprint of the file that declares it.
@@ -262,7 +255,6 @@ export class AppsService {
   private readonly originsFile: JsonFile<Record<string, AppOrigin>>;
   private readonly publishersFile: JsonFile<Record<string, AppPublisher>>;
   private readonly marketSourcesFile: JsonFile<Record<string, MarketInstallRecord>>;
-  private readonly openWithFile: JsonFile<Record<string, string>>;
   private readonly unreadBindingsFile: JsonFile<Record<string, import('@shared/extensions/unread-binding').StoredUnreadBinding>>;
   private readonly bindingAuthorsFile: JsonFile<Record<string, BindingAuthor>>;
   private readonly credentialChoicesFile: JsonFile<Record<string, Record<string, string>>>;
@@ -297,8 +289,6 @@ export class AppsService {
     this.publishersFile = jsonFile(rootDir, PUBLISHERS_FILENAME, '{}', mapOf<AppPublisher>(PUBLISHERS_FILENAME, 'extension publishers',
       (value) => !!value && typeof value === 'object' && typeof (value as AppPublisher).id === 'string' &&
         ['string', 'undefined'].includes(typeof (value as AppPublisher).name)));
-    this.openWithFile = jsonFile(rootDir, OPEN_WITH_FILENAME, '{}', mapOf<string>(OPEN_WITH_FILENAME, 'file kinds to tabs',
-      (tabKind) => typeof tabKind === 'string'));
     this.marketSourcesFile = jsonFile(rootDir, MARKET_SOURCES_FILENAME, '{}', mapOf<MarketInstallRecord>(MARKET_SOURCES_FILENAME, 'market sources',
       (value) => !!value && typeof value === 'object' && ['repo', 'path', 'commit'].every((key) => typeof (value as Record<string, unknown>)[key] === 'string')
         && ((value as MarketInstallRecord).release === undefined || isReleaseProof((value as MarketInstallRecord).release))));
@@ -953,25 +943,6 @@ export class AppsService {
     }
     this.dockFile.write(dock);
     return dock;
-  }
-
-  /**
-   * The remembered 「始终用它」 choices; throws on a file it cannot read, like the origins. A key this build does not
-   * read — `group:<claim>`, which builds before #6913 wrote for a chat's files — is left out as it is read: that one
-   * choice is made again (owner 10-05: accepted, no migration), and every other choice still holds.
-   */
-  openWithDefaults(): Record<string, string> {
-    const kept = Object.entries(this.openWithFile.read()).filter(([key]) => OPEN_WITH_KEY.test(key));
-    return Object.assign(Object.create(null) as Record<string, string>, Object.fromEntries(kept));
-  }
-
-  /** Remember (or, with `null`, forget) the App for `key` (`<context>:<suffix>`). */
-  setOpenWithDefault(key: string, tabKind: string | null): void {
-    if (!OPEN_WITH_KEY.test(key)) throw new Error(`Not a file kind: ${key}`);
-    const defaults = this.openWithDefaults();
-    if (tabKind === null) delete defaults[key];
-    else defaults[key] = tabKind;
-    this.openWithFile.write(defaults);
   }
 
   /** How the extension's agent tools reach a session that starts now. */

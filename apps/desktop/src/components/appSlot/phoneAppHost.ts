@@ -57,11 +57,13 @@ import type { ReadWorkingCopyChunk } from './phone-working-copy-file'
 import { appDeviceId, folderElsewhereRefusal, followsSessionMachine, notOnSessionMachine } from '../../session/shared/extensions/machine-call'
 import { type AppModalFocus } from '../../session/shared/extensions/app-modal'
 import { focusAppModalClose, showAppModal } from '../appModal/appModal'
-import { APP_FORWARD_FILES_EVENT } from '../../session/shared/extensions/app-runtime-protocol'
+import { APP_FORWARD_FILES_EVENT, APP_OPENER } from '../../session/shared/extensions/app-runtime-protocol'
+import { appOpenersOf } from '../../session/shared/extensions/file-openers'
+import { appNameOf } from './openerChoice'
 import { appToast } from '../../session/shared/extensions/app-toast'
 import { parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference } from '../../session/shared/extensions/file-selection'
 import { toast } from '../../session/renderer/lib/hooks/use-toast'
-import { log, frames, phoneModals, relay, installedNow, sendPlatform, messagesForApp, cloudForApp, files, type HostedFrame, type PhoneAppBinding } from './phoneHostState'
+import { log, frames, phoneModals, relay, installedNow, appsHereNow, sendPlatform, messagesForApp, cloudForApp, files, type HostedFrame, type PhoneAppBinding } from './phoneHostState'
 export type { PhoneAppBinding } from './phoneHostState'
 import { pickFiles, takeOpeningLinks } from './phoneChatFiles'
 export { chatDocumentPlace, besideChatDocument, saveFilesToChatFolder, groupFileOpener, appInChat } from './phoneChatFiles'
@@ -577,6 +579,10 @@ export function hostAppFrame(
         return files.canDelete(surface(), { refs: (Array.isArray(args.refs) ? args.refs : []).map(chatRef) })
       case 'filesCopy':
         return files.copy(surface(), { ref: chatRef(args.ref), name: args.name, folder: args.folder })
+      // 「打开方式 ›」 (API 86, @@@file-openers): a phone's are its Apps; it has no programs to hand a file to.
+      case 'filesOpeners':
+        return files.openTarget(surface(), { ref: chatRef(args.ref) }).then((target) => appOpenersOf(target.typedName, appsHereNow(), 'chat')
+          .map((one) => ({ id: `${APP_OPENER}${one.tabKind}`, label: appNameOf(one, installedNow().locale) })))
       case 'filesWatch':
         return answerPhoneAppFileWatch(args, currentWatches, readFiles)
       case 'filesUpload': {

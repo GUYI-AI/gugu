@@ -5,6 +5,7 @@ import { messageMenuModel, type MessageMenuCapabilities } from '@gugu/core/share
 import { DropdownMenu, Menu, MenuFold, MenuItem, MenuSeparator } from '../ui/Menu'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
 import { messageActionItems, type MessageActionItem, type MessageActionTarget } from './messageActionItems'
+import { OpenWithSubmenu } from './OpenWithMenu'
 import { PhoneMessageMenu } from './PhoneMessageMenu'
 import { useMessageStarActions } from './useMessageStarActions'
 import type { StarMessage } from '@/lib/messages/messageStar'
@@ -35,10 +36,11 @@ export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, stickerSource
   // The message table's layout, the same rule as every object menu (menu-table.ts @@@menu-order): the phone draws it as cells.
   const { top, more } = menuLayout(items)
   if (lift) {
-    return <PhoneMessageMenu open={lift.open} bubble={lift.bubble} touchY={lift.touchY} mine={lift.mine} top={top} more={more}
+    // 打开方式 › is a computer's (its programs): the phone hands a file to its own sheet from the file's page.
+    return <PhoneMessageMenu open={lift.open} bubble={lift.bubble} touchY={lift.touchY} mine={lift.mine} top={top.filter((item) => !item.openWith)} more={more}
       reactionsDisabled={isRetracted || !showReactions} onReact={onReact} onClose={onClose} />
   }
-  const row = (item: MessageActionItem) => (
+  const row = (item: MessageActionItem) => item.openWith ? <OpenWithSubmenu key={item.key} target={item.openWith} done={onClose} /> : (
     <MenuItem key={item.key} icon={<item.icon size={15} />} disabled={item.disabled} danger={item.danger}
       data-testid={`message-action-${item.key}`}
       onClick={item.onSelect ? () => { item.onSelect?.(); onClose() } : undefined}>

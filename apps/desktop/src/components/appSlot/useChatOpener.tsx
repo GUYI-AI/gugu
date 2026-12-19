@@ -22,7 +22,6 @@ import { Sheet } from '../ui/Sheet'
 import { appsHere } from './appsHere'
 import { HERE_HOST } from './hereHost'
 import { tellFilePlace } from '../preview/file-place'
-import { OpenWithPick } from './OpenWithPick'
 
 const log = rendererLogger('app-slot/group')
 
@@ -31,7 +30,7 @@ const log = rendererLogger('app-slot/group')
 type OpenFrom = { message?: MessageItem; restore?: () => void; from?: string; intent?: TabOpenIntent; at?: FilePlace; wait?: string }
 
 /**
- * A file the person opened beside a chat (every way in ends here: the folder's list, a link, a card, 「用 X 打开」), kept
+ * A file the person opened beside a chat (every way in ends here: the folder's list, a link, a card, 「打开方式 ›」), kept
  * for them in the database (gugu-supabase 20261017002319) — so what they opened last is the same on every device, and an
  * App's `files.recent` reads it. An App reading a file again, or an agent working a page, is not the person opening it.
  */
@@ -46,8 +45,8 @@ function noteOpened(itemId: string): void {
 /**
  * The chat on screen answers what was asked of it, every way in (`askChat`: an App, a link's file, a page's
  * `files.openWith`): taken now, or as soon as this chat is the one shown. What opens it is found here — the App that
- * claims the file, the one kept for its kind (「始终用它」), or the person picks — and it opens as a tab beside the chat
- * (`openPanelItem`). The pick, an App's several files and a file that cannot open are said over the chat (`overlay`).
+ * claims the file, or the one picked in 「打开方式 ›」 — and it opens as a tab beside the chat (`openPanelItem`). An App's
+ * several files and a file that cannot open are said over the chat (`overlay`).
  */
 export function useChatOpener(chatId: string | null, onShow?: (chatId: string, tabId: string) => void | Promise<void>, canTake?: (ask: ChatOpenAsk) => boolean, resourceChatId = chatId): { overlay: ReactNode; openWith: (detail: AppOpenWithDetail, from?: string) => void } {
   const { t } = useTranslation('messaging')
@@ -56,14 +55,12 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
   const receipts = useRef(new Set<ChatFileOpenReceipt>())
   const canTakeRef = useRef(canTake)
   canTakeRef.current = canTake
-  const [prompt, setPrompt] = useState<(AppOpenWithDetail & OpenFrom) | null>(null)
   /** 摩擦单 F51: the files of the App whose card was opened, when there are several. */
   const [appFiles, setAppFiles] = useState<{ chatId: string; appName: string; from: OpenFrom; files: { itemId: string; displayName: string }[] } | null>(null)
   /** Why a file asked for could not be opened (gone, or not this group's): said here, not a click that does nothing. */
   // Why it did not open (main's log has it); `refusal`: a folder rule of the chat refused it (its words and line).
   const [unopened, setUnopened] = useState<{ why: string; refusal?: ErrorDetail } | null>(null)
   useEffect(() => {
-    setPrompt(null)
     setAppFiles(null)
     setUnopened(null)
   }, [chatId])
@@ -98,14 +95,11 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
         if (from.at) tellFilePlace(detail.itemId, from.at)
         return show(chatId, { kind: null, file: detail.file, itemId: detail.itemId, title: detail.name, typedName: detail.typedName }, from)
       }
-      if (detail.choice.kind === 'one') {
-        const { candidate } = detail.choice
-        let opening = detail.opening
-        delete detail.opening
-        const takeOpening = () => { const taken = opening; opening = undefined; return taken }
-        return show(chatId, { kind: candidate.tabKind, itemId: detail.itemId, title: displayNameOf(detail.name, candidate.suffix), fileName: detail.name, typedName: detail.typedName, takeOpening }, from)
-      }
-      setPrompt({ ...detail, ...from, chatId })
+      const { candidate } = detail.choice
+      let opening = detail.opening
+      delete detail.opening
+      const takeOpening = () => { const taken = opening; opening = undefined; return taken }
+      return show(chatId, { kind: candidate.tabKind, itemId: detail.itemId, title: displayNameOf(detail.name, candidate.suffix), fileName: detail.name, typedName: detail.typedName, takeOpening }, from)
     },
     [chatId, resourceChatId, show],
   )
@@ -176,7 +170,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
       if ('itemId' in ask) {
         if (ask.receipt) receipts.current.add(ask.receipt)
         const from: OpenFrom = { ...(ask.message ? { message: ask.message } : {}), ...(ask.restore ? { restore: ask.restore } : {}), ...(source ? { from: source } : {}), ...(ask.at ? { at: ask.at } : {}) }
-        // Its host resolved it already (who opens it, or among which to ask): opened as it said — a file of another chat
+        // Its host resolved it already (who opens it): opened as it said — a file of another chat
         // goes to the chat shell, which brings that chat up (MainLayout).
         if (ask.opener.chatId !== chatId) {
           if (ask.receipt) {
@@ -193,7 +187,6 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
       // the tab shown (owner 10-24) — the file it names in this chat (`chatFile`), its own page, or where its files are.
       const asked = ++asking.current
       const from: OpenFrom = ask.from ? { from: ask.from } : {}
-      setPrompt(null)
       setUnopened(null)
       setAppFiles(null)
       if (ask.app === WORKSPACE_APP_ID) {
@@ -239,7 +232,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
     }
   }, [chatId, resourceChatId, onShow, openGroupFile, openResolved, show])
 
-  const content = chatId && (prompt?.choice.kind === 'choose' || unopened || (appFiles && appFiles.chatId === chatId)) ? (
+  const content = chatId && (unopened || (appFiles && appFiles.chatId === chatId)) ? (
     <div className="flex flex-col gap-3 !p-4" data-testid="group-app-open-with-sheet">
       {unopened ? (
         <div className="flex items-center gap-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]" data-testid="group-app-slot-unopened">
@@ -261,21 +254,11 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
           <Button size="sm" variant="ghost" onClick={() => setAppFiles(null)}>{t('common.cancel')}</Button>
         </div>
       ) : null}
-      {prompt && prompt.choice.kind === 'choose' ? (
-        <OpenWithPick
-          detail={{ ...prompt, choice: prompt.choice }}
-          onCancel={() => setPrompt(null)}
-          onPick={(candidate) => {
-            setPrompt(null)
-            void Promise.resolve(show(prompt.chatId, { kind: candidate.tabKind, itemId: prompt.itemId, title: displayNameOf(prompt.name, candidate.suffix), fileName: prompt.name, typedName: prompt.typedName }, prompt)).catch((error: unknown) => setUnopened({ why: String(error) }))
-          }}
-        />
-      ) : null}
     </div>
   ) : null
-  // A phone's folder/App fills the screen: the pick belongs above that page, in the shared Back stack.
+  // A phone's folder/App fills the screen: what is said belongs above that page, in the shared Back stack.
   const overlay = !content ? null : mobile ? (
-    <Sheet mobileFitContent onClose={() => { setPrompt(null); setAppFiles(null); setUnopened(null) }}>{content}</Sheet>
+    <Sheet mobileFitContent onClose={() => { setAppFiles(null); setUnopened(null) }}>{content}</Sheet>
   ) : (
     <div className="absolute inset-x-0 top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)] shadow-lift">{content}</div>
   )

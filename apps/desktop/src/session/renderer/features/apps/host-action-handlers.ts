@@ -8,6 +8,7 @@ import {
   performOpenAppModal,
   performOpenBrowserTab,
   performOpenSessionFile,
+  performOpenChatFileIn,
   performOpenSessionFolder,
   performOpenWith,
   performPeek,
@@ -205,6 +206,8 @@ function performPageContentAction(sessionId: string | null, tabId: string, actio
     case 'forwardFiles':
       window.dispatchEvent(new CustomEvent(APP_FORWARD_FILES_EVENT, { detail: action.detail }));
       return;
+    case 'openChatFileIn':
+      return performOpenChatFileIn(action);
     // Beside the page that asked, in the slot it is drawn in: that slot draws it (AppPeekSlot). A session already in a
     // block on screen is not drawn twice: that block is looked at instead (one session, one place — ScreenArea).
     case 'peek':

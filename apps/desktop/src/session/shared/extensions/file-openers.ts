@@ -23,7 +23,7 @@ export interface FileOpenerCandidate {
   tabKind: string;
   tabTitle: string;
   /**
-   * The App's name — what a person tells Apps apart by in 「用哪个打开」 (摩擦单 F26) — as its manifest gives it, in every
+   * The App's name — what a person tells Apps apart by in 「打开方式 ›」 (摩擦单 F26) — as its manifest gives it, in every
    * language it gives it: whoever draws it picks one with `localizedManifestText` (the candidate is made in main and on
    * the phone as well as in the window, and only the drawing side knows the language).
    */
@@ -31,8 +31,7 @@ export interface FileOpenerCandidate {
   /** The App has this one tab: its title adds nothing under the App's name. */
   onlyTab: boolean;
   /**
-   * The claim that matched, lowercased: a suffix (`.csv`) or a file name (`todo.md`, `todo-*.md`, 摩擦单 F82). It is
-   * also what a remembered 「始终用它」 is kept under (`openWithKey`).
+   * The claim that matched, lowercased: a suffix (`.csv`) or a file name (`todo.md`, `todo-*.md`, 摩擦单 F82).
    */
   suffix: string;
   /**
@@ -58,7 +57,7 @@ export function placeLink(
 
 /**
  * The place a chat file is opened at (`at`: a link's `#…`, or an App's `files.openWith(entry, { at })`) and the App told
- * it: only when one App opens the file (several: the person picks, and no App is told) and `at` names a place — its string
+ * it: only when an App opens the file and `at` names a place — its string
  * keys and values, as `placeLink` hands them on.
  */
 export function placeFor(choice: OpenerChoice, at: unknown): { candidate: FileOpenerCandidate; at: FilePlace } | null {
@@ -124,11 +123,10 @@ export function fileOpenersFor(
   });
 }
 
-/** What opening a file comes to (真源 §2.4, 主人 09-29): nobody claims it, one App does, or the person picks. */
+/** What opening a file comes to (真源 §2.4): nobody claims it, or the App a tap opens. Another is picked in 「打开方式 ›」. */
 export type OpenerChoice =
   | { kind: 'none' }
-  | { kind: 'one'; candidate: FileOpenerCandidate }
-  | { kind: 'choose'; suffix: string; candidates: FileOpenerCandidate[] };
+  | { kind: 'one'; candidate: FileOpenerCandidate };
 
 /**
  * Keep the stored file name, including generic extensions. Only a compound App-document suffix is hidden
@@ -138,11 +136,6 @@ export function displayNameOf(fileName: string, claimedSuffix: string): string {
   if (!claimedSuffix.startsWith('.') || !claimedSuffix.slice(1).includes('.')) return fileName;
   const shortened = fileName.toLowerCase().endsWith(claimedSuffix.toLowerCase()) ? fileName.slice(0, -claimedSuffix.length) : '';
   return shortened || fileName;
-}
-
-/** The key a remembered 「始终用它」 is kept under: one per context and suffix. */
-export function openWithKey(context: FileOpenContext, suffix: string): string {
-  return `${context}:${suffix}`;
 }
 
 /** Each App once, most specific claim first (the candidates come sorted that way). */
@@ -155,53 +148,30 @@ function oncePerTab(candidates: readonly FileOpenerCandidate[]): FileOpenerCandi
 }
 
 /**
- * Like an operating system opening a file (a double click): the person's 「始终用它」 for this kind
- * of file wins, if that App still opens it at all; otherwise the most specific suffix claimed
- * decides who is in the running (`.vote.json` over `.json`, `.tar.gz` over `.gz`) — one App there
- * opens it straight away, several and the host asks. 「始终用它」 is kept under the file's most
- * specific claimed suffix, whichever App was picked.
+ * The Apps of 「打开方式 ›」 (@@@file-openers) for a file: every App that opens it, the less specific claims too (a
+ * `.vote.json` file also lists who opens `.json`), each once, the one a tap opens first.
  */
-export function chooseOpener(
-  candidates: readonly FileOpenerCandidate[],
-  remembered: (suffix: string) => string | null
-): OpenerChoice {
-  const first = candidates[0];
-  if (!first) return { kind: 'none' };
-  const saved = remembered(first.suffix);
-  const chosen = candidates.find((candidate) => candidate.tabKind === saved);
-  if (chosen) return { kind: 'one', candidate: chosen };
-  const running = oncePerTab(candidates.filter((candidate) => candidate.suffix === first.suffix));
-  return running.length === 1 ? { kind: 'one', candidate: running[0]! } : { kind: 'choose', suffix: first.suffix, candidates: running };
+export function appOpenersOf(fileName: string, apps: readonly ExtensionManifest[], context: FileOpenContext): FileOpenerCandidate[] {
+  return oncePerTab(fileOpenersFor(fileName, apps, context));
 }
 
 /**
- * 「用别的 App 打开」 (a right click's 「打开方式」): every App that opens this file, the less specific
- * claims too (a `.vote.json` file also lists who opens `.json`) — the person always picks.
+ * Who a tap opens this file with, among the Apps on this device, like an operating system's double click: the most
+ * specific claim (`.vote.json` over `.json`, a name over a suffix), then the stated order of `fileOpenersFor`. One answer
+ * wherever a file is opened from — a page's `gugu.files.openWith`, a file link, an App card's 「Open」 — on the desktop
+ * (main) and the phone (its outer page, L9). `app`: the App the person picked in 「打开方式 ›」 (its tab kind), which must open it.
  */
-export function askOpener(candidates: readonly FileOpenerCandidate[]): OpenerChoice {
-  const first = candidates[0];
-  if (!first) return { kind: 'none' };
-  return { kind: 'choose', suffix: first.suffix, candidates: oncePerTab(candidates) };
+export function openerChoice(fileName: string, apps: readonly ExtensionManifest[], context: FileOpenContext, app?: string): OpenerChoice {
+  if (app !== undefined) {
+    const picked = appOpenersOf(fileName, apps, context).find((one) => one.tabKind === app);
+    if (!picked) throw Object.assign(new Error(`${app} does not open this file: say one of files.openers`), { code: 'invalid' });
+    return { kind: 'one', candidate: picked };
+  }
+  const first = fileOpenersFor(fileName, apps, context)[0];
+  return first ? { kind: 'one', candidate: first } : { kind: 'none' };
 }
 
-/**
- * Who opens this file here, among the Apps on this device: what a tap opens (`chooseOpener`, the person's 「始终用它」
- * first) — or, with `ask`, everyone who could (「用别的 App 打开」). One answer wherever a file is opened from — a page's
- * `gugu.files.openWith`, a file link, an App card's 「Open」 — on the desktop (main) and the phone (its outer page, L9).
- * `remembered` reads a 「始终用它」 by its key (`openWithKey`).
- */
-export function openerChoice(
-  fileName: string,
-  apps: readonly ExtensionManifest[],
-  context: FileOpenContext,
-  remembered: (key: string) => string | null,
-  ask = false
-): OpenerChoice {
-  const openers = fileOpenersFor(fileName, apps, context);
-  return ask ? askOpener(openers) : chooseOpener(openers, (suffix) => remembered(openWithKey(context, suffix)));
-}
-
-/** A page continuing in its own claiming tab, without consulting the person's default opener. */
+/** A page continuing in a tab it names: its own, or the one picked in 「打开方式 ›」. */
 function ownTabChoice(
   fileName: string,
   apps: readonly ExtensionManifest[],
@@ -231,18 +201,10 @@ export function requireOwnTabChoice(
   throw Object.assign(new Error(message), { code: 'invalid' });
 }
 
-/**
- * The App a file is shown as belonging to (摩擦单 F39): the one a tap opens — or, when the person would pick, the first
- * in line. Null when no App here opens it.
- */
-export function claimantOf(
-  fileName: string,
-  apps: readonly ExtensionManifest[],
-  context: FileOpenContext,
-  remembered: (key: string) => string | null
-): FileOpenerCandidate | null {
-  const choice = openerChoice(fileName, apps, context, remembered);
-  return choice.kind === 'one' ? choice.candidate : choice.kind === 'choose' ? (choice.candidates[0] ?? null) : null;
+/** The App a file is shown as belonging to (摩擦单 F39): the one a tap opens. Null when no App here opens it. */
+export function claimantOf(fileName: string, apps: readonly ExtensionManifest[], context: FileOpenContext): FileOpenerCandidate | null {
+  const choice = openerChoice(fileName, apps, context);
+  return choice.kind === 'one' ? choice.candidate : null;
 }
 
 /**

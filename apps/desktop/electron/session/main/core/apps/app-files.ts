@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { BrowserWindow, dialog, shell, type WebContents } from 'electron';
+import { BrowserWindow, dialog, type WebContents } from 'electron';
 import { resolveGuguHome, userIdFromSupabaseAccessToken } from '@gugu/core';
 import { attachmentFileRef } from '@gugu/core/shared/ui/attachmentModels';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
@@ -44,6 +44,7 @@ import {
   type MountedFilePeek,
   type PeekTarget,
   type PreparedChatFile,
+  APP_OPENER,
   FORWARD_MAX_BYTES,
 } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
@@ -55,7 +56,7 @@ import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-reco
 import { workspaceFileText } from '@gugu/core/shared/workspaceUpload.mjs';
 import { renderAppIcon } from '@main/core/apps/app-icon';
 import { fileIconKey } from '@shared/extensions/app-icon';
-import { claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice } from '@shared/extensions/file-openers';
+import { appOpenersOf, claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice, type OpenerChoice } from '@shared/extensions/file-openers';
 import { changedOnItsMachine, currentAccountAccessToken, desktopOpenIn, events, fileRuntime, forgetAccountFile, log, machineFileStreams, openStreamVersion, publishAccountFile, remoteMachines, resolveAccountFile, sessionHostLocale, streamedRange, streamGoesOn, uploadAccountKeptFile } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
@@ -89,8 +90,7 @@ const icons = new Map<string, string | null>();
 /** Who opens a chat file of this kind here — the same choice a click makes (摩擦单 F39). */
 async function claimant(typedName: string) {
   const apps = enabledApps();
-  const defaults = appsService().openWithDefaults();
-  const candidate = claimantOf(typedName, apps.map((app) => app.manifest), 'chat', (key) => defaults[key] ?? null);
+  const candidate = claimantOf(typedName, apps.map((app) => app.manifest), 'chat');
   if (!candidate) return null;
   const app = apps.find((entry) => entry.manifest.id === candidate.extensionId);
   const tab = app?.manifest.contributes.tabs.find((entry) => `${candidate.extensionId}.${entry.name}` === candidate.tabKind);
@@ -732,13 +732,6 @@ export async function writeAppFileChunk(page: DesktopFilePage, args: Record<stri
   return writeWorkingCopyChunk(place, args as never);
 }
 
-/** A working copy's file or folder in this computer's file manager (another machine's has none here). */
-export async function revealAppFile(page: DesktopFilePage, args: { ref?: unknown }): Promise<void> {
-  const ref = fileRefOf(args.ref);
-  if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
-  shell.showItemInFolder(await localPathOf(page, ref, 'revealing'));
-}
-
 /** Where a working copy's file or folder is on this computer, for what hands it to another program; it passes what reading it does. */
 async function localPathOf(page: DesktopFilePage, ref: WorkspaceFileRef, what: string, follow = false): Promise<string> {
   if ((await sessionElsewhere(ref)) || (await folderElsewhere(ref))) throw new AppFileError('invalid', 'This file is on another computer');
@@ -747,25 +740,61 @@ async function localPathOf(page: DesktopFilePage, ref: WorkspaceFileRef, what: s
   return local.localPath(await localFolder(page, ref), { ref, follow });
 }
 
-/** The programs a working copy's file can be opened in on this computer. */
-export async function appOpenInApps(): Promise<Array<{ id: string; label: string }>> {
-  return (await desktopOpenIn()).openInMenu();
+type OpenerRow = { id: string; label: string; program?: string };
+
+/**
+ * 「打开方式 ›」 for a file (API 86, @@@file-openers): a chat file's Apps (`app:<tab kind>`, the one a tap opens first),
+ * then this computer's programs for its type and the file manager (`fileOpeners`, asked by its name: its copy is made
+ * when one is picked). A working copy's file: the Apps that claim its kind, then its programs and the file manager, as it is on disk; a working copy's
+ * folder: the programs a folder opens in (VS Code, Terminal, the file manager). Another computer's: none.
+ */
+export async function appFileOpeners(page: DesktopFilePage, args: { ref?: unknown }): Promise<OpenerRow[]> {
+  const ref = fileRefOf(args.ref);
+  const { fileOpeners, FILE_MANAGER } = await import('@main/core/app/file-handlers');
+  const programs = (rows: Array<{ id: string; label: string }>) => rows.map((row) => ({ ...row, ...(row.id === FILE_MANAGER ? { program: FILE_MANAGER } : {}) }));
+  if (isChat(ref)) {
+    const target = await files.openTarget(chatSurface(page), { ref });
+    const locale = sessionHostLocale();
+    const apps = appOpenersOf(target.typedName, enabledApps().map((entry) => entry.manifest), 'chat')
+      .map((one) => ({ id: `${APP_OPENER}${one.tabKind}`, label: localizedManifestText(one.app, locale).name }));
+    return [...apps, ...programs(await fileOpeners({ name: target.name }))];
+  }
+  if ((await sessionElsewhere(ref)) || (await folderElsewhere(ref))) return [];
+  const at = await localPathOf(page, ref, 'opening', true);
+  if (!(await fs.stat(at)).isDirectory()) {
+    // The Apps that claim its kind by name (who claims every file, `*`, is what a click opens: no pick).
+    const apps = appOpenersOf(at, enabledApps().map((entry) => entry.manifest), 'session').filter((one) => one.suffix !== '*')
+      .map((one) => ({ id: `${APP_OPENER}${one.tabKind}`, label: localizedManifestText(one.app, sessionHostLocale()).name }));
+    return [...apps, ...programs(await fileOpeners({ path: at }))];
+  }
+  return (await (await desktopOpenIn()).openInMenu()).map(({ id, label }) => ({ id, label, program: id }));
 }
 
-/** 「用 VS Code 打开」: a working copy's file or folder in a program of this computer, as the project's tab menu opens the project. */
-export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown; app?: unknown }): Promise<void> {
-  const ref = fileRefOf(args.ref);
-  if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
-  if (!isValidOpenInAppId(args.app)) throw new AppFileError('invalid', 'Say which program, as files.openInApps lists it');
-  const target = await localPathOf(page, ref, 'opening', true);
-  const desktop = await desktopOpenIn();
-  await desktop.openIn({ app: args.app, path: target }).catch((error: unknown) => {
-    throw new AppFileError('failed', error instanceof Error ? error.message : String(error));
-  });
-  // The program is open: failing to remember it is not failing to open (the App would offer to open it again).
-  await desktop.rememberOpenIn(args.app).catch((error: unknown) => {
-    log.warn('[app-files] could not remember the program last opened', { app: args.app, error: error instanceof Error ? error.message : String(error) });
-  });
+/**
+ * A file to the program picked in 「打开方式 ›」: a working copy's file or folder from where it is, here; a chat file is
+ * the window's to hand over (its copy in <Downloads>/咕咕/<chat>/ is made there, `openChatFileIn`), named for it.
+ */
+export async function openAppFileIn(page: DesktopFilePage, args: { ref: AppFileRef; program: string }): Promise<{ chatId: string; itemId: string; name: string; program: string } | null> {
+  const { ref, program } = args;
+  if (isChat(ref)) {
+    const target = await files.openTarget(chatSurface(page), { ref });
+    return { chatId: target.chatId, itemId: target.itemId, name: target.name, program };
+  }
+  const at = await localPathOf(page, ref, 'opening', true);
+  const failed = (error: unknown) => { throw new AppFileError('failed', error instanceof Error ? error.message : String(error)); };
+  if ((await fs.stat(at)).isDirectory()) {
+    if (!isValidOpenInAppId(program)) throw new AppFileError('invalid', 'Say one of files.openers for this folder');
+    const desktop = await desktopOpenIn();
+    await desktop.openIn({ app: program, path: at }).catch(failed);
+    // The program is open: failing to remember it is not failing to open (the App would offer to open it again).
+    await desktop.rememberOpenIn(program).catch((error: unknown) => {
+      log.warn('[app-files] could not remember the program last opened', { app: program, error: error instanceof Error ? error.message : String(error) });
+    });
+    return null;
+  }
+  const { handOff } = await import('@main/core/app/file-handlers');
+  await handOff(at, program).catch(failed);
+  return null;
 }
 
 /** A file's next content (G1): a chat's stored file gets new content in place; a working copy's file is written over. */
@@ -887,18 +916,16 @@ export function appInChat(chatId: string, appId: string, existingOnly = false) {
 }
 
 /**
- * Who opens a chat file of this kind: the most specific claim, or the person's 「始终用它」 — what a click opens; with
- * `ask`, every App that opens it, for the person to pick (「用别的 App 打开」, 摩擦单 F2); `none` when nobody here does —
- * the group's panel offers the App that would (161 10-15). One answer for a page's `gugu.files.openWith` and the shell's
- * own ways in (an App card's 「Open」, a file link).
+ * Who opens a chat file of this kind: what a click opens (the most specific claim), or `app`, the App picked in
+ * 「打开方式 ›」 (@@@file-openers), which must open it; `none` when nobody here does — the group's panel offers the App
+ * that would (161 10-15). One answer for a page's `gugu.files.openWith` and the shell's own ways in (an App card's
+ * 「Open」, a file link).
  */
-export function openerChoice(typedName: string, ask = false) {
-  const manifests = enabledApps().map((entry) => entry.manifest);
-  const defaults = appsService().openWithDefaults();
-  return chatOpenerChoice(typedName, manifests, 'chat', (key) => defaults[key] ?? null, ask);
+export function openerChoice(typedName: string, app?: string): OpenerChoice {
+  return chatOpenerChoice(typedName, enabledApps().map((entry) => entry.manifest), 'chat', app);
 }
 
-/** A page's own claiming tab uses the same enabled Apps, without reading openWithDefaults. */
+/** A page's own claiming tab uses the same enabled Apps. */
 export function ownTabChoice(typedName: string, appId: string, tab: string) {
   return requireOwnTabChoice(typedName, enabledApps().map((entry) => entry.manifest), 'chat', appId, tab);
 }
@@ -915,35 +942,36 @@ export function ownTabChoice(typedName: string, appId: string, tab: string) {
  * it would — a session's in its pane (`person`), a group folder's beside the page as its own files are — so the page it
  * opens in may read it (`@@@outside-file`). Never for a page an agent works.
  */
-async function aboveTheCopy(page: DesktopFilePage, ref: WorkspaceFileRef, name: string, ask: boolean) {
+async function aboveTheCopy(page: DesktopFilePage, ref: WorkspaceFileRef, name: string, picked: { app?: string }) {
   if (page.extensionId !== 'workspace' || page.asAgent || !path.isAbsolute(name)) return null;
   const session = workspaceSession(ref);
   const copy = await localFolder(page, ref);
   const { canonicalPath, inWorkingCopy } = await import('@gugu/session-core/files');
   if (inWorkingCopy(copy.workspaceRoot, canonicalPath(name)) !== null) return null;
   if (!(await fs.stat(name).catch(() => null))?.isFile()) throw new AppFileError('not-found', `No file ${name} on this computer`);
-  if (session) return { kind: 'session' as const, target: { sessionId: session, projectId: copy.projectId, deviceId: null, path: name, ask, person: true as const } };
+  if (session) return { kind: 'session' as const, target: { sessionId: session, projectId: copy.projectId, deviceId: null, path: name, ...picked, person: true as const } };
   if (!copy.workspaceId) throw new AppFileError('not-found', `${name} is in no workspace this computer has open`);
-  return { kind: 'peek' as const, target: { kind: 'folder' as const, place: { workspace: ref.workspace }, projectId: copy.projectId, workspaceId: copy.workspaceId, path: name, absolutePath: name, name: path.basename(name), ask } };
+  return { kind: 'peek' as const, target: { kind: 'folder' as const, place: { workspace: ref.workspace }, projectId: copy.projectId, workspaceId: copy.workspaceId, path: name, absolutePath: name, name: path.basename(name), ...picked } };
 }
 
 export async function openWithTarget(
   page: DesktopFilePage,
-  args: { ref?: unknown; ask?: boolean; peek?: boolean },
+  args: { ref?: unknown; app?: string; peek?: boolean },
 ): Promise<
   | { kind: 'chat'; target: { chatId: string; itemId: string; name: string; typedName: string; file: ChatPeekFile; opening?: PreparedChatFile } }
-  | { kind: 'session'; target: { sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean; person?: true } }
+  | { kind: 'session'; target: { sessionId: string; projectId: string | null; deviceId: string | null; path: string; app?: string; person?: true } }
   | { kind: 'peek'; target: Extract<PeekTarget, { kind: 'folder' }> | MountedFilePeek }
 > {
   const ref = fileRefOf(args.ref);
   if (isChat(ref)) return { kind: 'chat', target: await files.openTarget(chatSurface(page), { ref }) };
   const name = 'id' in ref ? ref.id : ref.name;
-  const ask = args.ask === true;
+  // The App picked in 「打开方式 ›」: the window's pane opens the file with it.
+  const picked = args.app ? { app: args.app } : {};
   // A session's working copy on another machine: gated as opening it read-only (the file the page was handed needs nothing).
   const elsewhere = await sessionElsewhere(ref);
   if (elsewhere) {
     mayTouch(page, ref, ['files:read', 'files:write'], 'opening');
-    return { kind: 'session', target: { sessionId: elsewhere.sessionId, projectId: elsewhere.projectId, deviceId: elsewhere.deviceId, path: name, ask } };
+    return { kind: 'session', target: { sessionId: elsewhere.sessionId, projectId: elsewhere.projectId, deviceId: elsewhere.deviceId, path: name, ...picked } };
   }
   // @@@group-folder-elsewhere - a group folder on another machine names only its path there: the window opens that folder
   // on that machine (MountedFilePeek) and shows the file beside the page as it shows one of this computer's.
@@ -954,9 +982,9 @@ export async function openWithTarget(
     const folder = workspaceFolder(ref)!.path;
     // That machine's own path: a Windows root keeps its separator.
     const join = /^[A-Za-z]:\\/.test(folder) ? path.win32.join : path.posix.join;
-    return { kind: 'peek', target: { kind: 'mounted', place: { workspace: ref.workspace }, deviceId: there.deviceId, folder, path: name, absolutePath: join(folder, name), name: path.posix.basename(name), ask } };
+    return { kind: 'peek', target: { kind: 'mounted', place: { workspace: ref.workspace }, deviceId: there.deviceId, folder, path: name, absolutePath: join(folder, name), name: path.posix.basename(name), ...picked } };
   }
-  const above = await aboveTheCopy(page, ref, name, ask);
+  const above = await aboveTheCopy(page, ref, name, picked);
   if (above) return above;
   await outsideOnlyAsOpened(page, ref);
   const copy = await localFolder(page, ref);
@@ -965,9 +993,9 @@ export async function openWithTarget(
   if (args.peek || !session) {
     if (!copy.workspaceId) throw new AppFileError('not-found', `${found.name} is in no workspace this computer has open`);
     const { place } = found;
-    return { kind: 'peek', target: { kind: 'folder', place, projectId: copy.projectId, workspaceId: copy.workspaceId, path: found.path, absolutePath: path.join(copy.workspaceRoot, found.path), name: found.name, ask } };
+    return { kind: 'peek', target: { kind: 'folder', place, projectId: copy.projectId, workspaceId: copy.workspaceId, path: found.path, absolutePath: path.join(copy.workspaceRoot, found.path), name: found.name, ...picked } };
   }
-  return { kind: 'session', target: { sessionId: session, projectId: copy.projectId, deviceId: null, path: found.path, ask } };
+  return { kind: 'session', target: { sessionId: session, projectId: copy.projectId, deviceId: null, path: found.path, ...picked } };
 }
 
 /**

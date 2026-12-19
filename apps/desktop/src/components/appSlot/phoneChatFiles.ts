@@ -2,7 +2,6 @@ import { contentTypeOf, tooLargeError, viewedAmongOf, type PreviewFolders } from
 import { APP_FILE_MAX_BYTES, type AppFileUpload, type AppInChat, type AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
 import { bridgeFailure, type BridgeErrorCode, type ErrorDetail, type ExtensionHostEvent } from '../../session/shared/extensions/bridge-protocol'
 import { openerChoice, placeFor, placeLink, type FileOpenerCandidate } from '../../session/shared/extensions/file-openers'
-import { phoneApps } from './phoneApps'
 import { frames, appsHereNow, files, type PhoneAppBinding } from './phoneHostState'
 
 /**
@@ -99,7 +98,7 @@ export async function groupFileOpener(args: { chatId?: string; itemId: string; a
     // API 57: the images an App page showed with it, read while the file is — main's `groupFileOpener` too.
     const among = viewedAmongOf(files.viewedAmong, args)
     const target = await files.groupFile(args.chatId, args.itemId)
-    const choice = openerChoice(target.typedName, appsHereNow(), 'chat', phoneApps.remembered)
+    const choice = openerChoice(target.typedName, appsHereNow(), 'chat')
     // App 引用 pill: the place, for the page about to open the file — main's `deliverToOpeningPage` on the desktop.
     const place = placeFor(choice, args.at)
     if (place) holdPlaceForOpeningPage(target.chatId, target.itemId, place.candidate, place.at)

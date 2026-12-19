@@ -5,7 +5,7 @@ import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import type { OpenInAppId } from '@shared/openInApps';
 import { resolveWorkspace } from '../projects/utils';
-import { fileHandlers, openFileWith } from './file-handlers';
+import { fileOpeners } from './file-handlers';
 import { appService } from './service';
 
 export const appController = createRPCController({
@@ -25,23 +25,18 @@ export const appController = createRPCController({
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
-  /** `workspace`:这个文件属于哪个工作区 —— 给了就也放行那个工作区里的路径(它可能在 home 外,#7191)。 */
-  openPath: async (path: string, workspace?: { projectId: string; workspaceId: string }) => {
+  /**
+   * A file of this computer to a row of its 「打开方式 ›」 (@@@file-openers): `with` is a `fileOpeners` row's id, or
+   * `default`. `workspace`: the working copy it is in, whose paths may be outside home (#7191).
+   */
+  openFile: async (args: { path: string; with: string; workspace?: { projectId: string; workspaceId: string } }) => {
     try {
-      const workspaceRoot = workspace
-        ? (await resolveWorkspace(workspace.projectId, workspace.workspaceId))?.path
+      const workspaceRoot = args.workspace
+        ? (await resolveWorkspace(args.workspace.projectId, args.workspace.workspaceId))?.path
         : undefined;
       // 说了是哪个工作区却找不到 → 报出来,❌ 悄悄退回只认 home。
-      if (workspace && !workspaceRoot) throw new Error(`Workspace is not open: ${workspace.workspaceId}`);
-      await appService.openPath(path, workspaceRoot);
-      return { success: true };
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
-    }
-  },
-  showItemInFolder: async (path: string) => {
-    try {
-      await appService.showItemInFolder(path);
+      if (args.workspace && !workspaceRoot) throw new Error(`Workspace is not open: ${args.workspace.workspaceId}`);
+      await appService.openFile(args.path, args.with, workspaceRoot);
       return { success: true };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
@@ -93,18 +88,8 @@ export const appController = createRPCController({
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
-  fileHandlers: (args: { path: string }) => fileHandlers(args.path).catch((error: unknown) => {
-    log.warn('[fileHandlers] the system could not list programs for a file', { error: error instanceof Error ? error.message : String(error) });
-    throw error;
-  }),
-  openFileWith: async (args: { path: string; handler: string }) => {
-    try {
-      await openFileWith(args);
-      return { success: true };
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
-    }
-  },
+  /** The rows of 「打开方式 ›」 (@@@file-openers): a file of this computer, or a chat file by its name. */
+  fileOpeners: (args: { path: string } | { name: string }) => fileOpeners(args),
   checkInstalledApps: () => appService.checkInstalledApps(),
   openInMenu: () => appService.openInMenu(),
   listInstalledFonts: async (args?: { refresh?: boolean }) => {

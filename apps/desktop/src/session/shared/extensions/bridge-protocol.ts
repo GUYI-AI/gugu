@@ -150,7 +150,7 @@ export const EXTENSION_WIDGET_IDENTITY_API_VERSION = 33;
 // binding actions, 45 `contributes.assistantRules`, 46 `conversationSurface.header`, the host pages over the App's panel and
 // `hostPage`, 47 `gugu.voiceNote.*`, 48 `composerActions`, 49's phone binding (the binding is the desktop's
 // again), 50's resource management and voice notes, and every surface `intent`. The rest of API 41's binding panel retired 12-13.
-// 51: `showContextMenu` rows say `program` (an id of `files.openInApps`): the row is drawn with that program's icon.
+// 51: `showContextMenu` rows say `program` (an id of `files.openers`, API 86): the row is drawn with that program's icon.
 // Presentation only, as 38's hints: an older host draws the label alone.
 // 52 (host-links.ts): `contributes.hostLinks`, gugu's own pages an App points at (`library:prompts`, …), drawn by the host
 // as entries on the App's host page with the page's own name. Nothing reaches the App and nothing of it runs.
@@ -241,7 +241,13 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // page's session's; one the sheet does not list ticks nothing. Refused with `to`, with a draft of `refs` and without `my-agent`
 // offered. `gugu.pickAgent({ preselect })` now refuses an empty or non-string one it used to ignore. An older host ignores
 // `dispatch`'s and ticks the session's agent.
-export const EXTENSION_API_VERSION = 85;
+// 86 (@@@file-openers): `files.openers(file)` lists 「打开方式 ›」 for a file — `{ id, label, program? }`: the Apps that open
+// it (`app:<tab kind>`, the one a tap opens first), then on a computer the programs its system offers for its type and the
+// file manager (`program`: the row's icon) — and `files.openWith(file, { with: id })` opens it with the row picked: a chat
+// file goes to a program as the person's own copy in <Downloads>/咕咕/<chat>/. A folder lists its programs (VS Code,
+// Terminal, the file manager). Gone with it: `openWith`'s `ask` (the host's chooser), `files.openIn`, `files.openInApps`
+// and `files.reveal`. An older host has no `files.openers`.
+export const EXTENSION_API_VERSION = 86;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -1153,11 +1159,8 @@ export const BRIDGE_VERBS = {
   filesSetRules: { needs: 'files:write' },
   /** One part of a file going into a working copy (`files.upload` with bytes): where the working copy is, however large the file. */
   filesWriteChunk: { needs: 'files:write', machine: 'place' },
-  /** A working copy's file or folder shown in this computer's file manager. */
-  filesReveal: { needs: 'files:read', hosts: ['page'] },
-  /** 「用 VS Code 打开」: the programs of this computer a file can be opened in, and opening it in one. */
-  filesOpenInApps: { needs: 'files:read', hosts: ['page'] },
-  filesOpenIn: { needs: 'files:read', gesture: true, hosts: ['page'] },
+  /** 「打开方式 ›」 (API 86, @@@file-openers): the Apps, programs and file manager a file opens with; `filesOpenWith` takes one. */
+  filesOpeners: { needs: 'files:read', hosts: ['page', 'phone'] },
   filesTerminalOffer: { needs: 'files:read', hosts: ['page'] },
   filesOpenTerminal: { needs: 'files:read', gesture: true, hosts: ['page'] },
   /** A `files.download` under way stopped: what it had saved goes. */

@@ -1,6 +1,6 @@
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { metadataSeparator } from '@/i18n/format'
-import { ChevronLeft, ExternalLink, X, MoreHorizontal, MessageSquare, Reply, SquareArrowRight } from '@/lib/icons'
+import { ChevronLeft, X, MoreHorizontal, MessageSquare, Reply, SquareArrowRight } from '@/lib/icons'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import { formatAttachmentSize, type AttachmentMeta } from '@gugu/core/shared/ui/attachmentModels'
 import { Button } from '../ui/Button'
@@ -17,6 +17,8 @@ import { linesPlace, selectionCite } from '../preview/quote-preview-file'
 import { useLocale } from '@/i18n'
 import { selectionMenu } from '@shared/extensions/file-selection'
 import { ForwardMessageDialog } from './ForwardMessageDialog'
+import { OpenWithButton, OpenWithDropdownSub } from './OpenWithMenu'
+import type { OpenTarget } from '@renderer/lib/local-file-actions'
 import { useAuth } from '@/store/auth'
 import { useChatStoreReader, useChatStoreSelect, useChatsWhile } from '@/store/chatContext'
 import { isOwnedAgent, isArchivedOwnedAgent } from '@/lib/agents/ownedAgentConversation'
@@ -71,7 +73,9 @@ interface MessageFilePreviewPanelProps {
   loadingLabel?: string
   loadingFraction?: number
   actions?: MessageActionItem[]
-  // #7193 A machine-streamed mobile attachment may have no external URL. Hide system-open in that case.
+  /** 「打开方式 ›」 (@@@file-openers): absent where the file has no copy this computer's programs can take. */
+  openWith?: OpenTarget
+  /** The default program, for what the document itself offers (a failed render's 「用 Office 软件打开」). */
   onOpenExternal?: () => void
   onBack?: () => void
   onClose: () => void
@@ -94,7 +98,7 @@ const READING_ZOOM: Partial<Record<DocumentPreviewKind, FileZoomKind>> = { markd
 
 export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const { viewerRef, file, kind, content, error, mobile = false, fill = false, selectable, annotation, folders, connection,
-    onEdit, actions = [], onOpenExternal, tabbed = false, onBack, onClose, loading, loadingQuiet, loadingLabel, loadingFraction,
+    onEdit, actions = [], openWith, onOpenExternal, tabbed = false, onBack, onClose, loading, loadingQuiet, loadingLabel, loadingFraction,
     onReadAgain, unreadableAction, onOpenImage, videoUrl, videoStartAt, onVideoLoaded, onVideoWaiting, onVideoPlay, onVideoError, registerHtml, at } = props
   const { t } = useTranslation('messaging')
   const { translate } = useSessionMessages()
@@ -123,7 +127,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
         <DropdownMenuTrigger render={<ToolbarButton size="icon-sm" variant="ghost" aria-label={translate('tabs.more')} title={translate('tabs.more')} />}><MoreHorizontal className="size-3.5" /></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {actions.map((item) => <DropdownMenuItem key={item.key} disabled={item.disabled} onClick={item.onSelect}><item.icon />{item.label}</DropdownMenuItem>)}
-          {onOpenExternal && <DropdownMenuItem onClick={onOpenExternal}><ExternalLink />{t('chatArea.filePreview.openExternal')}</DropdownMenuItem>}
+          {openWith && <OpenWithDropdownSub target={openWith} />}
           {READING_ZOOM[kind] ? <><DropdownMenuSeparator /><ZoomMenuRow kind={READING_ZOOM[kind]} view={zoomView} /></> : null}
         </DropdownMenuContent>
       </DropdownMenu>} /> : null)()
@@ -159,7 +163,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   function renderActions() {
     return fileToolbar || mobile ? fileToolbar : <><div style={{ display: 'flex', gap: 8, padding: '10px 18px', flexShrink: 0 }}>
       {actions.map((item) => <Button key={item.key} variant="secondary" size="sm" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon size={15} />{item.label}</Button>)}
-      {onOpenExternal ? <Button variant="secondary" size="sm" aria-label={t('chatArea.filePreview.openExternal')} title={t('chatArea.filePreview.openExternal')} onClick={onOpenExternal}><ExternalLink size={15} />{t('chatArea.filePreview.openExternal')}</Button> : null}
+      {openWith ? <OpenWithButton target={openWith} {...(onOpenExternal ? { fallback: { label: t('chatArea.filePreview.openExternal'), open: onOpenExternal } } : {})} /> : null}
       {tabbed && connection ? <span className="flex min-w-0 items-center text-[length:var(--font-caption)] text-[var(--text-secondary)]">{connection}</span> : null}
     </div>
     {(!loading && !error || file.sizeBytes !== 0) && <div style={{ padding: '0 18px 10px', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)', flexShrink: 0 }}>{formatAttachmentSize(file.sizeBytes)}{file.mimeType ? ` (${file.mimeType})` : ''}</div>}</>

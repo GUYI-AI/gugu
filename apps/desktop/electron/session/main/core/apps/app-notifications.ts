@@ -260,7 +260,7 @@ export async function showAppNotification(
           await actInWindow({ kind: 'openApp', extensionId: target.own });
         } else if (isWorkspace(target.file)) {
           const sessionId = workspaceSession(target.file)!;
-          await orchestration.openSessionFileForApp({ projectId: await projectOf(sessionId), sessionId, path: target.file.id, ask: false });
+          await orchestration.openSessionFileForApp({ projectId: await projectOf(sessionId), sessionId, path: target.file.id });
         } else {
           await actInWindow({ kind: 'openChatFile', chatId: target.file.chat ?? (await files.chatOfItem(target.file.id)), itemId: target.file.id });
         }

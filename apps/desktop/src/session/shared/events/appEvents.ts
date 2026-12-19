@@ -51,8 +51,6 @@ export const sessionOpenFileInPaneChannel = defineEvent<{
   intent: 'preview' | 'pinned';
   /** 摩擦单 F122 The App to open it with (its tab, checked to claim the file): «open with X», not the resolver's pick. */
   tabKind?: string;
-  /** 「用别的 App 打开」: everyone who opens it, the person picks (an App's `files.openWith(file, { ask: true })`). */
-  ask?: boolean;
 }>('session:open-file-in-pane');
 
 /**

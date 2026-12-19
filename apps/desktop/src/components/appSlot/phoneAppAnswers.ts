@@ -11,6 +11,7 @@ import {
   openingViewOf,
   opensAsLink,
   openWithIntentOf,
+  openWithOpenerOf,
   openWithTabOf,
   placeOf,
   workspaceFolder,
@@ -83,8 +84,12 @@ function openPhoneChatFile(
   intent: ReturnType<typeof openWithIntentOf>,
   { hosted, surface, hooks, peek }: PhoneAppOpenContext,
 ) {
+  // The row of 「打开方式 ›」 picked (@@@file-openers): a phone's are its Apps (it has no programs to hand a file to).
+  const opener = openWithOpenerOf(args)
+  if (opener && 'program' in opener) refused('invalid', 'A phone opens a file with an App only: say an App of files.openers')
+  const app = opener?.app
   // A plain open of a chat file: a link to it, opened as main has the desktop window open it (its tab waiting meanwhile).
-  if (opensAsLink(ref, { ask: args.ask === true, peek: args.peek === true, tab })) {
+  if (opensAsLink(ref, { app, peek: args.peek === true, tab })) {
     files.mayName(surface(), ref.id, 'opening')
     const named = openingNameOf(args)
     // The clicked picture's box, from the page's to the window's: this host draws the page's frame.
@@ -99,7 +104,7 @@ function openPhoneChatFile(
   }
   return files.openTarget(surface(), { ref: chatRef(args.ref) }).then((target) => {
     const choice = tab === undefined
-      ? openerChoice(target.typedName, appsHereNow(), 'chat', phoneApps.remembered, args.ask === true)
+      ? openerChoice(target.typedName, appsHereNow(), 'chat', app)
       : requireOwnTabChoice(target.typedName, appsHereNow(), 'chat', hosted.binding.extensionId, tab)
     // A pill in the page: its place, for the page about to open the file — as a file link in the chat (`groupFileOpener`).
     const place = placeFor(choice, args.at)

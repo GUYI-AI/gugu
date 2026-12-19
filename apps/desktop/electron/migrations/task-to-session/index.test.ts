@@ -214,23 +214,6 @@ describe('task → session 段 2', () => {
     expect(fs.readFileSync(path.join(movedTo, 'Cookies'), 'utf8')).toBe(dirs.empty)
   })
 
-  it('App「始终用它」:task:<认领> 改成 session:<认领>,值不动;新名字已在就留新的;group: 的不碰;没有这个文件就跳过', async () => {
-    const { db, userData } = await migrated()
-    const dir = path.join(userData, 'task-extensions')
-    fs.mkdirSync(dir, { recursive: true })
-    const file = path.join(dir, '.open-with-defaults.json')
-    fs.writeFileSync(file, JSON.stringify({ 'task:.csv': 'grid.main', 'task:todo.md': 'board.main', 'task:.md': 'old.main', 'session:.md': 'new.main', 'group:.md': 'g.main' }))
-    const summary = await runTaskToSessionOnce({ db, userData, tmux: fakeTmux([]).tmux, roster: fakeRoster([]) })
-    expect(summary!.openWithKeysRenamed).toBe(3)
-    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ 'session:.csv': 'grid.main', 'session:todo.md': 'board.main', 'session:.md': 'new.main', 'group:.md': 'g.main' })
-  })
-
-  it('App「始终用它」的文件不在:0 条,照常完成', async () => {
-    const { db, userData } = await migrated()
-    const summary = await runTaskToSessionOnce({ db, userData, tmux: fakeTmux([]).tmux, roster: fakeRoster([]) })
-    expect(summary!.openWithKeysRenamed).toBe(0)
-  })
-
   it('摘要:会话数、task 数、standalone 两边不一致的明细', async () => {
     const { db, userData } = await migrated()
     const summary = await runTaskToSessionOnce({ db, userData, tmux: fakeTmux([]).tmux, roster: fakeRoster([]) })

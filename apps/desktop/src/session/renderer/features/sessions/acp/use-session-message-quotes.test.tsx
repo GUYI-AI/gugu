@@ -9,13 +9,11 @@ import { platform } from '@/platform';
 import { useSessionMessageQuotes } from './use-session-message-quotes';
 import { getSessionQuote, setSessionQuote } from './session-quote-draft';
 import { machineRegistry } from '@renderer/lib/machine-routing';
-import { revealPathWithFailureToast } from '@renderer/lib/local-file-actions';
 
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 // No task page is loaded here: links are read without a working copy (absolute paths), on the real machine routing.
 vi.mock('../stores/session-selectors', async original => ({ ...(await original<object>()), getSessionPageStore: () => undefined }));
 vi.mock('@renderer/lib/machine-paths', () => ({ homeDirectory: { name: 'homeDirectory', key: () => null, peekValue: () => '/Users/me' } }));
-vi.mock('@renderer/lib/local-file-actions', async original => ({ ...(await original<object>()), revealPathWithFailureToast: vi.fn(async () => {}), openPathWithFailureToast: vi.fn(async () => {}) }));
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>();
   return { ...actual, platform: { ...actual.platform, kind: 'electron', writeClipboardText: vi.fn(async () => {}) } };
@@ -140,9 +138,9 @@ it('discards a menu from the previous task and drops its listeners on unmount', 
   expect(menus).toHaveLength(count);
 });
 
-// @@@link-menu: a file a task names by its path is offered to this computer's Finder and default app only when the task
+// @@@link-menu: a file a task names by its path has 打开方式 › (this computer's programs and Finder) only when the task
 // runs here and the file is inside home (the main process refuses the rest); its copy row copies the path it read.
-it('offers Finder for a linked file only when its task runs on this computer', async () => {
+it('offers 打开方式 › for a linked file only when its task runs on this computer', async () => {
   const link = (href: string) => {
     const anchor = document.createElement('a');
     anchor.setAttribute('href', href);
@@ -156,8 +154,7 @@ it('offers Finder for a linked file only when its task runs on this computer', a
   // A link pressed is the link: its own rows only, not the words the press selected (@@@menu-target).
   expect(local).toMatchObject({ about: 'link', linkKind: 'path' });
   expect(local.onOpenLinkSystem).toBeUndefined();
-  local.onRevealLink?.();
-  expect(revealPathWithFailureToast).toHaveBeenCalledWith('/Users/me/clip.mp4');
+  expect(local.openWith).toMatchObject({ path: '/Users/me/clip.mp4' });
   local.onCopyLink?.();
   expect(platform.writeClipboardText).toHaveBeenLastCalledWith('/Users/me/clip.mp4');
   expect(contextMenu(link('https://example.com/a'))).toMatchObject({ linkKind: 'web', onOpenLinkSystem: expect.any(Function) });
@@ -166,23 +163,21 @@ it('offers Finder for a linked file only when its task runs on this computer', a
   const tilde = contextMenu(link('~/clip.mp4'));
   tilde.onCopyLink?.();
   expect(platform.writeClipboardText).toHaveBeenLastCalledWith('/Users/me/clip.mp4');
-  expect(tilde.onRevealLink).toBeTypeOf('function');
+  expect(tilde.openWith).toMatchObject({ path: '/Users/me/clip.mp4' });
   // Outside home the main process refuses both: no rows that can only fail.
   const outside = contextMenu(link('/srv/clip.mp4'));
   expect(outside).toMatchObject({ linkKind: 'path', onCopyLink: expect.any(Function) });
-  expect(outside.onRevealLink).toBeUndefined();
-  expect(outside.onOpenLinkWithApp).toBeUndefined();
+  expect(outside.openWith).toBeUndefined();
 
   // A project nobody has claimed yet is not this computer's.
   await mount(store('unknown', 'project-unclaimed'));
-  expect(contextMenu(link('/Users/me/clip.mp4')).onRevealLink).toBeUndefined();
+  expect(contextMenu(link('/Users/me/clip.mp4')).openWith).toBeUndefined();
 
   machineRegistry.register('device-elsewhere', ['project-elsewhere']);
   await mount(store('there', 'project-elsewhere'));
   const remote = contextMenu(link('/Users/me/clip.mp4'));
   expect(remote).toMatchObject({ about: 'link', linkKind: 'path', onCopyLink: expect.any(Function) });
-  expect(remote.onRevealLink).toBeUndefined();
-  expect(remote.onOpenLinkWithApp).toBeUndefined();
+  expect(remote.openWith).toBeUndefined();
   machineRegistry.forgetMachine('device-elsewhere');
 });
 

@@ -167,17 +167,6 @@ let shippedIcons: Record<string, string> = {}
 let shippedAppIcons: Record<string, string> = {}
 let index: Index = { version: 1, installed: {}, serve: {} }
 
-/** 「始终用它」 on the phone: kept in this page (the desktop keeps it in main). */
-const OPEN_WITH_KEY = 'gugu.openWithDefaults'
-function rememberedAll(): Record<string, string> {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(OPEN_WITH_KEY) ?? '{}')
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
-  } catch {
-    return {}
-  }
-}
-
 /**
  * Every page is the gugu page's to frame, through the App's own gate (frame-ancestors names every ancestor): the phone
  * draws each App in its gate's iframe, in an iframe of this page.
@@ -210,7 +199,6 @@ function listed(): InstalledAppsList {
       ...shipped.map((manifest) => [manifest.id, 'preinstalled' as const]),
       ...installed.map((record) => [record.manifest.id, record.origin ?? ('attachment' as const)]),
     ]),
-    openWith: rememberedAll(),
     publishers: Object.fromEntries(installed.map((record) => [record.manifest.id, record.publisher])),
     unreadable,
   }
@@ -1041,19 +1029,6 @@ async function setEnabled(id: string, enabled: boolean): Promise<Result<null>> {
   }
 }
 
-/** The person ticked 「始终用它」 (or took it back with null): kept in this page (the picker notes the store's copy). */
-function setOpenWithDefault(args: { key: string; tabKind: string | null }): Result<null> {
-  try {
-    const all = rememberedAll()
-    if (args.tabKind === null) delete all[args.key]
-    else all[args.key] = args.tabKind
-    localStorage.setItem(OPEN_WITH_KEY, JSON.stringify(all))
-  } catch {
-    // Not kept: the next time asks again.
-  }
-  return { success: true, data: null }
-}
-
 /**
  * Where an App's page is drawn: its gate (appOrigin.ts `gateOrigin`), which frames the page (`entry`, or a tab's own) in
  * the App's own origin — never this page's, which is what makes `allow-same-origin` on its frame harmless.
@@ -1131,8 +1106,6 @@ export const phoneApps = {
   setEnabled,
   setAutoUpdate,
   onAutoUpdated,
-  setOpenWithDefault,
-  remembered: (key: string): string | null => rememberedAll()[key] ?? null,
   pageUrl,
   data,
 }

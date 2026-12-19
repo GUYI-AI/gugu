@@ -70,7 +70,6 @@ interface AppsHere {
   groupFileOpener(args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[] }): Promise<Answer<AppOpenWithDetail>>
   /** An App picked in a chat, not as a page of its own: the file it names there (API 14 `chatFile`, made the first time), or its files there. */
   appInChat(args: { chatId: string; extensionId: string; existingOnly?: boolean }): Promise<Answer<AppInChat>>
-  setOpenWithDefault(args: { key: string; tabKind: string | null }): Promise<unknown>
   /** An installed App switched on or off (161 10-16, every App has its switch): the Apps page's own switch on the desktop, the phone's store on the phone. */
   setEnabled(args: { manifest: ExtensionManifest; enabled: boolean }): Promise<Answer<unknown>>
   /** This device's App page, where its Apps are managed: the far-left rail's 「App」 on the desktop, settings' 「App」 on the phone. */
@@ -86,7 +85,6 @@ const desktop: AppsHere = {
   onMarketChanged: (listener) => onMachineEvent(null, marketRefreshedChannel, (refreshed) => { if (refreshed.outcome === 'changed') listener() }),
   groupFileOpener: (args) => rpc.extensions.groupFileOpener(args),
   appInChat: (args) => rpc.extensions.appInChat(args),
-  setOpenWithDefault: (args) => rpc.extensions.setOpenWithDefault(args),
   setEnabled: async ({ manifest, enabled }) => {
     try {
       await setAppEnabled(manifest, enabled)
@@ -126,7 +124,6 @@ const phone: AppsHere = {
     await phoneApps.ready()
     return appInChat(args)
   },
-  setOpenWithDefault: async (args) => phoneApps.setOpenWithDefault(args),
   setEnabled: ({ manifest, enabled }) => phoneApps.setEnabled(manifest.id, enabled),
   openAppsPage: () => window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'apps' } })),
 }

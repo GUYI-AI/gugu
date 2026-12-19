@@ -54,7 +54,7 @@ class PeekStore {
       openAttachmentImage({ kind: 'item', itemId: detail.itemId }, detail.name, { chatId: detail.chatId });
       return;
     }
-    if (target.kind === 'folder' && !target.ask && opensInImageViewer(target.path, null)) {
+    if (target.kind === 'folder' && target.app === undefined && opensInImageViewer(target.path, null)) {
       void this.openFolderImage(sessionId, tabId, target);
       return;
     }
@@ -62,7 +62,7 @@ class PeekStore {
   }
 
   show(sessionId: string | null, tabId: string, target: PeekTarget): void {
-    if (target.kind === 'folder' && !target.ask && !isAbsolutePath(target.path) && previewReadsBytes(target.path)) this.begun.set(target, beginWorkspaceRead(target.projectId, target.workspaceId, target.path));
+    if (target.kind === 'folder' && target.app === undefined && !isAbsolutePath(target.path) && previewReadsBytes(target.path)) this.begun.set(target, beginWorkspaceRead(target.projectId, target.workspaceId, target.path));
     this.peeks.set(key(sessionId, tabId), target);
   }
 
@@ -72,7 +72,7 @@ class PeekStore {
    */
   private async openFolderImage(sessionId: string | null, tabId: string, target: FolderPeek): Promise<void> {
     try {
-      if ('tabKind' in await pickSessionOpener(target.path, false)) { this.show(sessionId, tabId, target); return; }
+      if ('tabKind' in await pickSessionOpener(target.path)) { this.show(sessionId, tabId, target); return; }
       const letGo = await holdFolderWorkspace(target);
       const item = workingCopyImageItem(target.name, (progress) => readWorkspaceFileBytes(target.projectId, target.workspaceId, target.path, !isAbsolutePath(target.path), undefined, progress));
       const releaseRead = item.release;

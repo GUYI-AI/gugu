@@ -123,9 +123,6 @@ describe('v0.2.51 夹具:段 1 + 段 2 之后守恒', () => {
     expect(before.navigation.currentViewId).toBe('task')
     expect([...tmuxNames].some((n) => n.startsWith('gugubk-'))).toBe(true)
     expect(backup).not.toBeNull()
-    const openWith = Object.keys(JSON.parse(fs.readFileSync(path.join(FIXTURE, 'task-extensions/.open-with-defaults.json'), 'utf8')))
-    expect(openWith.some((k) => k.startsWith('task:'))).toBe(true)
-    expect(openWith.some((k) => k.startsWith('group:'))).toBe(true)
   })
 
   it('preserves legacy attachment bytes through all SQL migrations', () => {
@@ -234,13 +231,6 @@ describe('v0.2.51 夹具:段 1 + 段 2 之后守恒', () => {
       before.map((a: { cache: Record<string, unknown> }) => { const { emdash_task_id: _, ...rest } = a.cache; return rest })
     )
     expect(summary.roster.stripped).toBe(before.filter((a: { cache: object }) => 'emdash_task_id' in a.cache).length)
-  })
-
-  it('App「始终用它」:task:<认领> 换成 session:<认领>,值一字不动;group: 原样;改了几条进摘要', () => {
-    const was = JSON.parse(fs.readFileSync(path.join(FIXTURE, 'task-extensions/.open-with-defaults.json'), 'utf8')) as Record<string, string>
-    const now = JSON.parse(fs.readFileSync(path.join(userData, 'task-extensions/.open-with-defaults.json'), 'utf8')) as Record<string, string>
-    expect(now).toEqual(Object.fromEntries(Object.entries(was).map(([key, tab]) => [key.startsWith('task:') ? `session:${key.slice('task:'.length)}` : key, tab])))
-    expect(summary.openWithKeysRenamed).toBe(Object.keys(was).filter((key) => key.startsWith('task:')).length)
   })
 
   it('摘要的 standalone 核对与 task 计数;库里不再有 task 和交接表,.done 已写;备份是迁移前那份', () => {

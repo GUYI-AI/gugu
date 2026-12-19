@@ -198,16 +198,6 @@ export const appsController = createRPCController({
           // Where each came from (E-05): the session page keeps the preinstalled ones out of every session's tabs, and a
           // chat's card offers no update of those — the only kind a package from chat may not replace.
           origins: appsService().origins(),
-          // 「始终用它」 for the host's open paths. Unreadable is logged and read as none — the
-          // person is asked again — rather than taking the whole list down with it.
-          openWith: (() => {
-            try {
-              return appsService().openWithDefaults();
-            } catch (error) {
-              log.error('The open-with defaults are unreadable; asking again:', error);
-              return {};
-            }
-          })(),
           // Who published each App installed from a chat (摩擦单 F66): the slot's update without a click needs the same one.
           // Unreadable is read as none — every update is then asked about — rather than taking the list down.
           publishers: (() => {
@@ -318,8 +308,8 @@ export const appsController = createRPCController({
   /**
    * A group file opened from the shell — an App card's 「Open」 (摩擦单 F51), a file link (F10): which App opens it,
    * decided as a click in an App decides (`openerChoice`). The side panel does the opening. `at` (a pill's place, App 引用
-   * pill): when one App opens it, that App gets the place as the `link` event a gugu link brings — opened and placed here,
-   * as `openExtensionLinkWith` opens and places (148 17:21). Several to choose from: the person picks, and no App is told.
+   * pill): when an App opens it, that App gets the place as the `link` event a gugu link brings — opened and placed here,
+   * as `openExtensionLinkWith` opens and places (148 17:21).
    */
   groupFileOpener: async (args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[] }) => {
     try {
@@ -402,27 +392,6 @@ export const appsController = createRPCController({
     groupMountsChanged();
     await Promise.all([notifyWatchedChatsChanged(), ...chatsWithPages().map((chatId) => chatMembersChanged(chatId, [{ memberId: null, left: false }]))]);
     return { success: true as const };
-  },
-
-  /** The remembered 「始终用它」 choices (`<context>:<suffix>` → tab kind), for the host's open paths. */
-  openWithDefaults: async () => {
-    try {
-      return { success: true as const, data: appsService().openWithDefaults() };
-    } catch (error) {
-      log.error('Failed to read the open-with defaults:', error);
-      return { success: false as const, error: error instanceof Error ? error.message : String(error) };
-    }
-  },
-
-  /** The person ticked 「始终用它」 in 「用哪个打开」 (or, with `tabKind: null`, took it back). */
-  setOpenWithDefault: async (args: { key: string; tabKind: string | null }) => {
-    try {
-      appsService().setOpenWithDefault(String(args?.key ?? ''), typeof args?.tabKind === 'string' ? args.tabKind : null);
-      return { success: true as const };
-    } catch (error) {
-      log.error('Failed to remember the open-with choice:', error);
-      return { success: false as const, error: error instanceof Error ? error.message : String(error) };
-    }
   },
 
   /**

@@ -54,7 +54,7 @@ const store = {
 }
 const listed = () => ({
   extensions: store.manifests.map((manifest) => ({ ...manifest })), invalid: [], icons: {}, appIcons: {}, dock: [], hiddenTabs: {},
-  disabled: [...store.disabled], autoUpdateOff: [...store.autoUpdateOff], quit: [], disclosure: {}, origins: { ...store.origins }, openWith: {},
+  disabled: [...store.disabled], autoUpdateOff: [...store.autoUpdateOff], quit: [], disclosure: {}, origins: { ...store.origins },
   publishers: { notes: { id: 'gugu' }, vote: { id: 'alice', name: 'Alice' } }, unreadable: store.unreadable,
 }) as never
 definePhoneStore({

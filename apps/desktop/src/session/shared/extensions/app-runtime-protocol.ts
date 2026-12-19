@@ -272,8 +272,22 @@ const invalidPlace = (message: string) => Object.assign(new Error(message), { co
 export function openWithTabOf(options: Record<string, unknown>): string | undefined {
   if (!Object.hasOwn(options, 'tab')) return undefined;
   if (typeof options.tab !== 'string' || !options.tab.trim()) throw invalidPlace('openWith tab must be a non-empty tab name');
-  if (options.ask === true) throw invalidPlace('openWith tab and ask cannot be combined');
+  if (Object.hasOwn(options, 'with')) throw invalidPlace('openWith tab and with cannot be combined');
   return options.tab;
+}
+
+/** An App row's id in `files.openers`: `app:` and the tab kind that opens the file. */
+export const APP_OPENER = 'app:';
+
+/**
+ * API 86 (@@@file-openers): the row of `files.openers(file)` the person picked in 「打开方式 ›」 — `app:<tab kind>` an App,
+ * else a program of this computer (`finder`: the file manager). Absent: what a click opens.
+ */
+export function openWithOpenerOf(options: Record<string, unknown>): { app: string } | { program: string } | undefined {
+  if (!Object.hasOwn(options, 'with')) return undefined;
+  if (typeof options.with !== 'string' || !options.with.trim()) throw invalidPlace('openWith with must be an id files.openers gave');
+  if (options.peek === true) throw invalidPlace('openWith with and peek cannot be combined');
+  return options.with.startsWith(APP_OPENER) ? { app: options.with.slice(APP_OPENER.length) } : { program: options.with };
 }
 
 /** The host validates page input; ordinary file clicks use the existing preview slot. */
@@ -379,9 +393,9 @@ export function boxOnWindow(box: ViewBox, frame: { left: number; top: number; wi
   return { x: frame.left + box.x, y: frame.top + box.y, width: box.width, height: box.height };
 }
 
-/** A page's `files.openWith` that is a plain open of a chat file by id (no pick, not beside it, not its own tab): a link to it. */
-export function opensAsLink(ref: AppFileRef, call: { ask: boolean; peek: boolean; tab: string | undefined }): ref is { chat?: string; id: string } {
-  return !call.ask && !call.peek && call.tab === undefined && !isWorkspace(ref) && 'id' in ref;
+/** A page's `files.openWith` that is a plain open of a chat file by id (no App picked, not beside it, not its own tab): a link to it. */
+export function opensAsLink(ref: AppFileRef, call: { app: string | undefined; peek: boolean; tab: string | undefined }): ref is { chat?: string; id: string } {
+  return call.app === undefined && !call.peek && call.tab === undefined && !isWorkspace(ref) && 'id' in ref;
 }
 
 /**
@@ -667,9 +681,9 @@ export type HostToFrame =
   | { m: typeof APP_FRAME_MARKER; t: 'event'; event: ExtensionHostEvent };
 
 /**
- * `gugu.files.openWith` (「用 X 打开」, 真源 §2.4): main has resolved who claims the file in the group
- * and tells the window that shows the group's side panel — which opens that App on the file, or
- * asks the person when several claim it; nobody claims it: the host previews it.
+ * `gugu.files.openWith` (「用 X 打开」, 真源 §2.4): main has resolved who opens the file in the group (what a click opens,
+ * or the App picked in 「打开方式 ›」) and tells the window that shows the group's side panel — which opens that App on
+ * the file; nobody claims it: the host previews it.
  */
 export const APP_OPEN_WITH_EVENT = 'gugu:app-open-with';
 export interface AppOpenWithDetail {
@@ -703,7 +717,6 @@ export interface AppOpenWithDetail {
   file: ChatPeekFile;
   choice:
     | { kind: 'one'; candidate: FileOpenerCandidate }
-    | { kind: 'choose'; suffix: string; candidates: FileOpenerCandidate[] }
     /** No App claims it: the host's existing file preview, including details and download for unsupported formats. */
     | { kind: 'none' };
 }
@@ -734,7 +747,7 @@ export interface ChatPeekFile {
  */
 export type PeekTarget =
   | { kind: 'chat'; detail: AppOpenWithDetail }
-  | { kind: 'folder'; place: WorkspacePlace; deviceId?: string; projectId: string; workspaceId: string; path: string; absolutePath: string; name: string; ask: boolean }
+  | { kind: 'folder'; place: WorkspacePlace; deviceId?: string; projectId: string; workspaceId: string; path: string; absolutePath: string; name: string; app?: string }
   | { kind: 'session'; sessionId: string; projectId: string; deviceId?: string };
 
 /**
@@ -742,7 +755,7 @@ export type PeekTarget =
  * file's path in it. The window makes it a `folder` peek by opening that folder on that machine (the engine's workspace
  * for that path there, as agent creation opens a folder), then draws it like any folder file.
  */
-export type MountedFilePeek = { kind: 'mounted'; place: WorkspacePlace; deviceId: string; folder: string; path: string; absolutePath: string; name: string; ask: boolean };
+export type MountedFilePeek = { kind: 'mounted'; place: WorkspacePlace; deviceId: string; folder: string; path: string; absolutePath: string; name: string; app?: string };
 
 export const GROUP_FILE_NOT_OPENED = 'Not opened: the person at this computer is not in the chat this file belongs to';
 

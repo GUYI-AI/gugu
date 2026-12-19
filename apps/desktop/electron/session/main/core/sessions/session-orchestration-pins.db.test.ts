@@ -239,21 +239,20 @@ describe('resolveCreateModelChoice', () => {
 describe('openSessionFileForApp', () => {
   it('asks the pane to open the file pinned, answers what opened it, and records the file as an output', async () => {
     mocks.nextResult = { success: true, openedWith: 'acme.sheet' };
-    await expect(openSessionFileForApp({ ...target, path: '/repo/ws-1/a.csv', ask: false })).resolves.toBe('acme.sheet');
+    await expect(openSessionFileForApp({ ...target, path: '/repo/ws-1/a.csv' })).resolves.toBe('acme.sheet');
     expect(mocks.emit).toHaveBeenCalledWith(sessionOpenFileInPaneChannel, {
       requestId: expect.any(String), projectId: 'project-1', sessionId: 'target', path: '/repo/ws-1/a.csv', external: false, intent: 'pinned',
     });
     expect(await sessionOutputs('target')).toEqual([{ kind: 'file', path: '/repo/ws-1/a.csv' }]);
   });
 
-  it('with ask, says so to the pane; the built-in editor is null', async () => {
-    await expect(openSessionFileForApp({ ...target, path: '/repo/ws-1/b.md', ask: true })).resolves.toBeNull();
-    expect(mocks.emit).toHaveBeenCalledWith(sessionOpenFileInPaneChannel, expect.objectContaining({ path: '/repo/ws-1/b.md', ask: true }));
+  it('the built-in editor is null', async () => {
+    await expect(openSessionFileForApp({ ...target, path: '/repo/ws-1/b.md' })).resolves.toBeNull();
   });
 
   it('passes the pane\'s refusal through and records nothing', async () => {
-    mocks.nextResult = { success: false, error: 'the person did not pick an App' };
-    await expect(openSessionFileForApp({ ...target, path: '/repo/ws-1/c.md', ask: true })).rejects.toThrow('the person did not pick an App');
+    mocks.nextResult = { success: false, error: 'the file is gone' };
+    await expect(openSessionFileForApp({ ...target, path: '/repo/ws-1/c.md' })).rejects.toThrow('the file is gone');
     expect(await sessionOutputs('target')).toEqual([]);
   });
 });

@@ -250,7 +250,6 @@ export default {
       "session": "智能体"
     },
     "openWith": {
-      "always": "始终使用此应用",
       "back": "返回",
       "more": "更多",
       "offer": "用『{{name}}』打开",
@@ -263,13 +262,11 @@ export default {
       "offerWhy": "该文件属于『{{name}}』，本机尚未安装此应用。安装后将用它打开该文件。",
       "updateHere": "这个对话里已有 {{version}}",
       "update": "更新",
-      "default": "默认",
       "showRaw": "查看原始内容",
       "hideRaw": "收起原始内容",
       "install": "安装",
       "goToApps": "前往市场",
-      "unavailable": "无法打开此应用：应用未安装或已停用。",
-      "title": "选择打开「{{name}}」的应用"
+      "unavailable": "无法打开此应用：应用未安装或已停用。"
     },
     "source": {
       "notVisible": "该来源消息不在当前视图（可能未加载或在话题里）"

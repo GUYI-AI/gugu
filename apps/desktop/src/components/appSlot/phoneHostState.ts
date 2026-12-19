@@ -15,7 +15,6 @@ import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { memberFaces } from '../../lib/memberFaces'
 import { peekInstalledApps, PHONE_HOST, type InstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { fileIconKey } from '../../session/shared/extensions/app-icon'
-import { phoneApps } from './phoneApps'
 import { rendererFileServiceUrl } from '../../lib/chatFolder'
 import { AppModalSessions } from '../../session/shared/extensions/app-modal'
 import { closeAppModal } from '../appModal/appModal'
@@ -132,7 +131,7 @@ export const files = createAppFiles({
   },
   // Who opens a group file of this kind here — the same choice a tap makes (摩擦单 F39).
   async claimant(typedName) {
-    const candidate = claimantOf(typedName, appsHereNow(), 'chat', phoneApps.remembered)
+    const candidate = claimantOf(typedName, appsHereNow(), 'chat')
     if (!candidate) return null
     // The icon it declared for this kind of file (`fileIcons`), as this page re-encoded it (app-icon.ts) — as main does on the desktop.
     const installed = installedNow()

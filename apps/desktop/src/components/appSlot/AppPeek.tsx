@@ -13,7 +13,6 @@ import { PaneHeader } from '../ui/Pane'
 import { ClaimedPage } from './ClaimedPage'
 import { appViewStore } from '../../session/renderer/features/apps/app-view-store'
 import { PhoneAppFrame } from './PhoneAppFrame'
-import { OpenWithPick } from './OpenWithPick'
 import type { AppPeekProps } from '../preview-view-ports'
 
 // Desktop-only and phone-only halves, loaded where they are drawn.
@@ -60,7 +59,7 @@ export function AppPeek({ target, slotKey, chatId, beside, onClose }: AppPeekPro
       <div className="flex min-h-0 flex-1 flex-col bg-[var(--bg)]">
         <Suspense fallback={null}>
           {target.kind === 'chat' ? (
-            <ChatFileOpener detail={target.detail} slotId={`${slotKey}#peek`} />
+            target.detail.choice.kind === 'one' ? <ChatFileOpener detail={target.detail} candidate={target.detail.choice.candidate} slotId={`${slotKey}#peek`} /> : null
           ) : target.kind === 'folder' ? (
             <PeekFolderFile target={target} tabId={`peek:${slotKey}`} {...(chatId ? { chatId } : {})} />
           ) : platform.kind === 'electron' ? (
@@ -81,17 +80,11 @@ function openFull(target: PeekTarget): (() => void) | null {
   return () => void followLink({ kind: 'session', sessionId: target.sessionId, projectId: target.projectId, ...(target.deviceId ? { deviceId: target.deviceId } : {}) })
 }
 
-/** A chat file an App here opens: that App's page made for the file (as 「用 X 打开」 makes it); several, the person picks. */
-function ChatFileOpener({ detail, slotId }: { detail: AppOpenWithDetail; slotId: string }) {
-  const [picked, setPicked] = useState<FileOpenerCandidate | null>(detail.choice.kind === 'one' ? detail.choice.candidate : null)
+/** A chat file an App here opens: that App's page made for the file (as 「用 X 打开」 makes it). */
+function ChatFileOpener({ detail, candidate, slotId }: { detail: AppOpenWithDetail; candidate: FileOpenerCandidate; slotId: string }) {
   // A peek's slot is gone with the peek: nothing can claim it again (a tab's is forgotten as the tab closes).
   useEffect(() => () => appViewStore.forgetSlot(null, slotId), [slotId])
-  if (!picked) {
-    return detail.choice.kind === 'choose' ? (
-      <div className="!p-4"><OpenWithPick detail={{ ...detail, choice: detail.choice }} onPick={setPicked} testId="app-peek-open-with" /></div>
-    ) : null
-  }
-  const file = { chatId: detail.chatId, kind: picked.tabKind, itemId: detail.itemId }
+  const file = { chatId: detail.chatId, kind: candidate.tabKind, itemId: detail.itemId }
   return platform.kind === 'electron' ? (
     <ClaimedPage {...file} slotId={slotId} />
   ) : (

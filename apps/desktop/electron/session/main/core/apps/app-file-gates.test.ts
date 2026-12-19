@@ -61,7 +61,7 @@ vi.mock('@main/core/workspaces/workspace-runtime', () => ({
   },
 }));
 
-const { removeAppFile, forwardTargets, downloadAppFile, saveBytesAs, entryPath, revealAppFile, listAppFiles, writeAppFileChunk, readAppFileText, openAppFileIn, openWithTarget, watchAppFile, watchAppFolder, FORWARD_MAX_BYTES } = await import('./app-files');
+const { removeAppFile, forwardTargets, downloadAppFile, saveBytesAs, entryPath, listAppFiles, writeAppFileChunk, readAppFileText, openAppFileIn, openWithTarget, watchAppFile, watchAppFolder, FORWARD_MAX_BYTES } = await import('./app-files');
 const { draftHere } = await import('./app-files');
 const { events } = await import('@main/lib/events');
 const { appFileHeardElsewhereChannel, appFileWatchElsewhereChannel, workingCopyMovedChannel } = await import('@shared/events/appEvents');
@@ -396,7 +396,7 @@ describe('a group folder on another machine', () => {
     f.capabilities.add('files:read:all-machines');
     await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'docs/x.pdf' } })).resolves.toEqual({
       kind: 'peek',
-      target: { kind: 'mounted', place, deviceId: 'dev-b', folder: '/home/b/repo', path: 'docs/x.pdf', absolutePath: '/home/b/repo/docs/x.pdf', name: 'x.pdf', ask: false },
+      target: { kind: 'mounted', place, deviceId: 'dev-b', folder: '/home/b/repo', path: 'docs/x.pdf', absolutePath: '/home/b/repo/docs/x.pdf', name: 'x.pdf' },
     });
   });
   it('is heard as a session elsewhere is, through the window, by its place: its top, a folder in it and one of its files', async () => {
@@ -449,41 +449,40 @@ describe('watching', () => {
   });
 });
 
-describe('reveal', () => {
+describe('the file manager shows a file', () => {
   it('shows a file of the working copy', async () => {
     f.capabilities.add('files:read');
     fs.writeFileSync(path.join(f.root, 'a.txt'), 'x');
-    await revealAppFile(page(), { ref: { workspace, id: 'a.txt' } });
+    await openAppFileIn(page(), { ref: { workspace, id: 'a.txt' }, program: 'finder' });
     expect(f.shown).toEqual([path.join(f.root, 'a.txt')]);
   });
 
   it('refuses a path leaving the working copy', async () => {
     f.capabilities.add('files:read');
-    await expect(revealAppFile(page(), { ref: { workspace, id: '../../etc/passwd' } })).rejects.toThrow(/No file/);
+    await expect(openAppFileIn(page(), { ref: { workspace, id: '../../etc/passwd' }, program: 'finder' })).rejects.toThrow(/No file/);
     expect(f.shown).toEqual([]);
   });
 
   it('refuses protected storage', async () => {
     f.capabilities.add('files:read');
     const secret = vaultInside();
-    await expect(revealAppFile(page(), { ref: { workspace, id: secret } })).rejects.toThrow(PRIVATE);
+    await expect(openAppFileIn(page(), { ref: { workspace, id: secret }, program: 'finder' })).rejects.toThrow(PRIVATE);
     expect(f.shown).toEqual([]);
   });
 
   it('refuses another machine', async () => {
     f.capabilities.add('files:read');
     f.machine.mockResolvedValue({ deviceId: 'dev-b', projectId: 'p' });
-    await expect(revealAppFile(page(), { ref: { workspace, id: 'a.txt' } })).rejects.toThrow(/another computer/);
+    await expect(openAppFileIn(page(), { ref: { workspace, id: 'a.txt' }, program: 'finder' })).rejects.toThrow(/another computer/);
   });
 });
 
-describe('reveal and Open in, to a program of this computer', () => {
+describe('Open in, to a program of this computer', () => {
   const handedPage = (id: string) => ({ pageId: 7, extensionId: 'reader', handed: { workspace, id }, personOpened: true }) as never;
 
-  it('a page with no file capability reaches neither', async () => {
+  it('a page with no file capability reaches no program', async () => {
     fs.writeFileSync(path.join(f.root, 'a.txt'), 'x');
-    await expect(revealAppFile(page(), { ref: { workspace, id: 'a.txt' } })).rejects.toThrow(DENIED);
-    await expect(openAppFileIn(page(), { ref: { workspace, id: 'a.txt' }, app: 'vscode' })).rejects.toThrow(DENIED);
+    await expect(openAppFileIn(page(), { ref: { workspace, id: 'a.txt' }, program: 'finder' })).rejects.toThrow(DENIED);
     expect(f.shown).toEqual([]);
     expect(f.openIn).not.toHaveBeenCalled();
     expect(f.rememberOpenIn).not.toHaveBeenCalled();
@@ -493,11 +492,10 @@ describe('reveal and Open in, to a program of this computer', () => {
     f.capabilities.add('files:read');
     const file = path.join(outside, 'mine.txt');
     fs.writeFileSync(file, 'x');
-    await expect(revealAppFile(page(), { ref: { workspace, id: file } })).rejects.toThrow(/handed|Not permitted|absolute/i);
-    await expect(openAppFileIn(page(), { ref: { workspace, id: file }, app: 'vscode' })).rejects.toThrow(/handed|Not permitted|absolute/i);
-    expect(f.openIn).not.toHaveBeenCalled();
-    await openAppFileIn(handedPage(file), { ref: { workspace, id: file }, app: 'vscode' });
-    expect(f.openIn).toHaveBeenCalledWith({ app: 'vscode', path: file });
+    await expect(openAppFileIn(page(), { ref: { workspace, id: file }, program: 'finder' })).rejects.toThrow(/handed|Not permitted|absolute/i);
+    expect(f.shown).toEqual([]);
+    await openAppFileIn(handedPage(file), { ref: { workspace, id: file }, program: 'finder' });
+    expect(f.shown).toEqual([file]);
   });
 
   it('a file outside opened for an agent or an App, not by the person: not revealed, not opened in a program or another tab', async () => {
@@ -507,13 +505,12 @@ describe('reveal and Open in, to a program of this computer', () => {
     // The tab names the file (`handed`), but the host opened it for an agent (`byHost`): no `personOpened`.
     const agentOpened = { pageId: 7, extensionId: 'reader', handed: { workspace, id: file } } as never;
     const ref = { workspace, id: file };
-    await expect(revealAppFile(agentOpened, { ref })).rejects.toThrow(/only as the file a person opened/);
-    await expect(openAppFileIn(agentOpened, { ref, app: 'vscode' })).rejects.toThrow(/only as the file a person opened/);
+    await expect(openAppFileIn(agentOpened, { ref, program: 'finder' })).rejects.toThrow(/only as the file a person opened/);
     await expect(openWithTarget(agentOpened, { ref })).rejects.toThrow(/only as the file a person opened/);
     expect(f.shown).toEqual([]);
     expect(f.openIn).not.toHaveBeenCalled();
     // The same file, opened by the person: revealed.
-    await revealAppFile(handedPage(file), { ref });
+    await openAppFileIn(handedPage(file), { ref, program: 'finder' });
     expect(f.shown).toEqual([file]);
   });
 
@@ -522,35 +519,36 @@ describe('reveal and Open in, to a program of this computer', () => {
     fs.mkdirSync(privatePasswordVaultDirectory(), { recursive: true });
     fs.writeFileSync(path.join(privatePasswordVaultDirectory(), 'key.bin'), 'canary');
     fs.symlinkSync(path.join(privatePasswordVaultDirectory(), 'key.bin'), path.join(f.root, 'keylink'));
-    await expect(openAppFileIn(page(), { ref: { workspace, id: 'keylink' }, app: 'vscode' })).rejects.toThrow(/No file/);
-    expect(f.openIn).not.toHaveBeenCalled();
+    await expect(openAppFileIn(page(), { ref: { workspace, id: 'keylink' }, program: 'finder' })).rejects.toThrow(/No file/);
+    expect(f.shown).toEqual([]);
   });
 
   it('Open in takes a link inside to what it points at, and says which program it needs', async () => {
     f.capabilities.add('files:read');
     fs.writeFileSync(path.join(f.root, 'a.txt'), 'x');
     fs.symlinkSync(path.join(f.root, 'a.txt'), path.join(f.root, 'alias'));
-    await openAppFileIn(page(), { ref: { workspace, id: 'alias' }, app: 'vscode' });
-    expect(f.openIn).toHaveBeenCalledWith({ app: 'vscode', path: path.join(f.root, 'a.txt') });
-    await expect(openAppFileIn(page(), { ref: { workspace, id: 'a.txt' }, app: 'nope' })).rejects.toMatchObject({ code: 'invalid' });
+    await openAppFileIn(page(), { ref: { workspace, id: 'alias' }, program: 'finder' });
+    expect(f.shown).toEqual([path.join(f.root, 'a.txt')]);
+    // A program the system does not offer for the file is refused, as a failure to open.
+    await expect(openAppFileIn(page(), { ref: { workspace, id: 'a.txt' }, program: 'nope' })).rejects.toMatchObject({ code: 'failed' });
+    expect(f.shown).toHaveLength(1);
+    await expect(openAppFileIn(page(), { ref: { workspace, id: '.' }, program: 'nope' })).rejects.toMatchObject({ code: 'invalid' });
   });
 
-  it("Open in takes `.` as the working copy's own folder; there is no folder above to reveal it in", async () => {
+  it("Open in takes `.` as the working copy's own folder", async () => {
     f.capabilities.add('files:read');
-    await openAppFileIn(page(), { ref: { workspace, id: '.' }, app: 'vscode' });
+    await openAppFileIn(page(), { ref: { workspace, id: '.' }, program: 'vscode' });
     expect(f.openIn).toHaveBeenCalledWith({ app: 'vscode', path: f.root });
     expect(f.rememberOpenIn).toHaveBeenCalledWith('vscode');
     // A program that fails to open is not remembered.
     f.rememberOpenIn.mockClear();
     f.openIn.mockRejectedValueOnce(new Error('no such program'));
-    await expect(openAppFileIn(page(), { ref: { workspace, id: '.' }, app: 'xcode' })).rejects.toMatchObject({ code: 'failed' });
+    await expect(openAppFileIn(page(), { ref: { workspace, id: '.' }, program: 'xcode' })).rejects.toMatchObject({ code: 'failed' });
     expect(f.rememberOpenIn).not.toHaveBeenCalled();
     // Opened, but not remembered: still opened (no second launch offered), the miss only logged.
     f.rememberOpenIn.mockRejectedValueOnce(new Error('settings store unavailable'));
-    await expect(openAppFileIn(page(), { ref: { workspace, id: '.' }, app: 'xcode' })).resolves.toBeUndefined();
+    await expect(openAppFileIn(page(), { ref: { workspace, id: '.' }, program: 'xcode' })).resolves.toBeNull();
     expect(f.openIn).toHaveBeenLastCalledWith({ app: 'xcode', path: f.root });
-    await expect(revealAppFile(page(), { ref: { workspace, id: '.' } })).rejects.toThrow(/No file/);
-    expect(f.shown).toEqual([]);
   });
 });
 

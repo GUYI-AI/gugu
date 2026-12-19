@@ -3,8 +3,6 @@ import { observable, runInAction } from 'mobx';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  showModal: vi.fn(),
-  openWithDefaults: {} as Record<string, string>,
   activePaneOpen: vi.fn(),
   fileExists: vi.fn(),
   getHomeDirectory: vi.fn(),
@@ -58,7 +56,7 @@ vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
 vi.mock('@renderer/lib/ipc', () => ({
   rpc: {
     browser: { registerSession: mocks.registerBrowser, ensureAgentPage: mocks.ensurePage },
-    app: { getHomeDirectory: mocks.getHomeDirectory, openPath: mocks.openPath, openIn: mocks.openIn },
+    app: { getHomeDirectory: mocks.getHomeDirectory, openFile: mocks.openPath, openIn: mocks.openIn },
     extensions: { sessionFilePlace: mocks.sessionFilePlace },
     workspace: {
       files: { fileExists: mocks.fileExists, statExternalFile: mocks.statExternalFile },
@@ -76,16 +74,11 @@ vi.mock('@renderer/features/apps/installed-apps', () => {
     get manifests() {
       return mocks.installedManifests;
     },
-    get openWithDefaults() {
-      return mocks.openWithDefaults;
-    },
     isEnabled: () => true,
     locale: 'en-US',
   };
-  return { LOCAL_HOST: 'local', fetchInstalledApps: async () => apps, peekInstalledApps: () => apps, noteOpenWithDefault: vi.fn() };
+  return { LOCAL_HOST: 'local', fetchInstalledApps: async () => apps, peekInstalledApps: () => apps };
 });
-
-vi.mock('@renderer/lib/modal/modal-provider', () => ({ showModal: mocks.showModal }));
 
 /** The shared image viewer and the working copy's byte reads, as the open asks them. */
 const viewer = vi.hoisted(() => ({
@@ -120,15 +113,6 @@ describe('task file preview routing', () => {
     expect(mocks.paneLayoutOpen).not.toHaveBeenCalled();
   });
 
-  it('returns a cancelled choice without an error toast on the click path', async () => {
-    for (const id of ['text', 'other-text']) mocks.installedManifests.push({ id, defaultLocale: 'en', contributes: { tabs: [{ name: 'view', title: 'Text', opensFiles: { session: ['.txt'] } }] } });
-    mocks.showModal.mockImplementation((_kind: unknown, props: { onClose: () => void }) => props.onClose());
-    await expect(openFileInSessionEditor('project-1', 'session-1', 'a.txt', { ask: true })).resolves.toBeUndefined();
-    await makeFileLinkHandlers('project-1', 'session-1').onOpenFile('a.txt');
-    expect(mocks.toastError).not.toHaveBeenCalled();
-    expect(mocks.paneLayoutOpen).not.toHaveBeenCalled();
-  });
-
   it('the shared click handler and change-card entry report a missing file', async () => {
     mocks.fileExists.mockResolvedValue({ success: true, data: { exists: false, isDirectory: false } });
     await makeFileLinkHandlers('project-1', 'session-1').onOpenFile('gone.txt');
@@ -141,10 +125,8 @@ describe('task file preview routing', () => {
     vi.clearAllMocks();
     queryClient.clear();
     followRendererSession('SIGNED_IN', 'tester');
-    mocks.showModal.mockReset();
     mocks.showPage.mockReset();
     mocks.installedManifests.length = 0;
-    mocks.openWithDefaults = {};
     mocks.registeredKinds.clear();
     mocks.openKinds.length = 0;
     mocks.registerInstalledAppTabs.mockReset();
@@ -303,8 +285,8 @@ describe('task file preview routing', () => {
     // 阴控:少了这条,一个「什么都塞进浏览器 tab」的实现照样全绿 —— 而 .zip 在那儿只会触发下载。
     await openFileInSessionEditor('project-1', 'session-1', '/Volumes/SSD/bundle.zip');
 
-    // 第二个参数 undefined = 不声明属于哪个工作区(它在工作区外),主进程只认 home(#7191)。
-    await vi.waitFor(() => expect(mocks.openPath).toHaveBeenCalledWith('/Volumes/SSD/bundle.zip', undefined));
+    // 不带 workspace = 不声明属于哪个工作区(它在工作区外),主进程只认 home(#7191)。
+    await vi.waitFor(() => expect(mocks.openPath).toHaveBeenCalledWith({ path: '/Volumes/SSD/bundle.zip', with: 'default' }));
     expect(mocks.activePaneOpen).not.toHaveBeenCalled();
   });
 
@@ -320,7 +302,7 @@ describe('task file preview routing', () => {
 
     await openFileInSessionEditor('project-1', 'session-1', 'linktest/folder');
 
-    // openIn(finder) 而非 openPath:后者在主进程带 home jail,home 外的工作区目录会被拒。
+    // openIn(finder) 而非 openFile:后者在主进程带 home jail,home 外的工作区目录会被拒。
     await vi.waitFor(() =>
       expect(mocks.openIn).toHaveBeenCalledWith({
         app: 'finder',
@@ -447,7 +429,7 @@ describe('task file preview routing', () => {
     await openExternalFilePath('project-1', 'session-1', '/u/task-attachments/session-1/a1-notes.md');
 
     await vi.waitFor(() =>
-      expect(mocks.openPath).toHaveBeenCalledWith('/u/task-attachments/session-1/a1-notes.md', undefined)
+      expect(mocks.openPath).toHaveBeenCalledWith({ path: '/u/task-attachments/session-1/a1-notes.md', with: 'default' })
     );
   });
 
@@ -925,7 +907,7 @@ describe('task file preview routing', () => {
     dispose();
   });
 
-  describe('「用哪个打开」 when several Apps claim it (真源 §2.4, 主人 09-29)', () => {
+  describe('several Apps claim it (真源 §2.4)', () => {
     const twoClaims = () => {
       mocks.installedManifests.push(
         { id: 'sheets', defaultLocale: 'en', contributes: { tabs: [{ name: 'grid', title: 'Grid', opensFiles: { session: ['.csv'] } }] } },
@@ -933,52 +915,17 @@ describe('task file preview routing', () => {
       );
     };
 
-    it('asks, and opens the one picked', async () => {
+    it('a click opens the first claim, asking nobody', async () => {
       twoClaims();
-      // Not awaited yet: opening the file waits for the person's pick.
-      const opening = openFileInSessionEditor('project-1', 'session-1', 'data/report.csv');
-      await vi.waitFor(() => expect(mocks.showModal).toHaveBeenCalledTimes(1));
-      const [id, args] = mocks.showModal.mock.calls[0]!;
-      expect(id).toBe('openWithChooserModal');
-      expect(args.candidates.map((c: { tabKind: string }) => c.tabKind)).toEqual(['sheets.grid', 'tables.main']);
-      // Control: nothing opened before the person picked.
-      expect(mocks.paneLayoutOpen).not.toHaveBeenCalled();
-      args.onSuccess({ tabKind: 'tables.main', always: false });
-      await opening;
-      expect(mocks.paneLayoutOpen).toHaveBeenCalledWith('tables.main', { filePath: '/repo/data/report.csv' }, { from: null, intent: 'navigate', activate: undefined });
-      expect(mocks.activePaneOpen).not.toHaveBeenCalled();
-    });
-
-    it('cancelled: nothing opens, and an agent-requested open says nobody was picked', async () => {
-      twoClaims();
-      const onResult = vi.fn();
-      const dispose = openHostRequestedFileInSessionWhenReady({
-        projectId: 'project-1', sessionId: 'session-1', path: '/repo/session-1/data/report.csv', external: false, intent: 'navigate', onResult,
-      });
-      await vi.waitFor(() => expect(mocks.showModal).toHaveBeenCalledTimes(1));
-      mocks.showModal.mock.calls[0]![1].onClose();
-      await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: false, error: 'The person did not pick an App to open it with' }));
-      expect(mocks.paneLayoutOpen).not.toHaveBeenCalled();
-      expect(mocks.activePaneOpen).not.toHaveBeenCalled();
-      dispose();
-    });
-
-    it('a remembered 「始终用它」 opens straight away', async () => {
-      twoClaims();
-      mocks.openWithDefaults = { 'session:.csv': 'tables.main' };
       await openFileInSessionEditor('project-1', 'session-1', 'data/report.csv');
-      expect(mocks.paneLayoutOpen).toHaveBeenCalledWith('tables.main', { filePath: '/repo/data/report.csv' }, { from: null, intent: 'navigate', activate: undefined });
-      expect(mocks.showModal).not.toHaveBeenCalled();
+      expect(mocks.paneLayoutOpen).toHaveBeenCalledWith('sheets.grid', { filePath: '/repo/data/report.csv' }, { from: null, intent: 'navigate', activate: undefined });
     });
 
-    it('a remembered choice nobody offers any more (the old built-in editor) asks again', async () => {
+    it('the App picked in 打开方式 › opens it', async () => {
       twoClaims();
-      mocks.openWithDefaults = { 'session:.csv': 'builtin' };
-      const opening = openFileInSessionEditor('project-1', 'session-1', 'data/report.csv');
-      await vi.waitFor(() => expect(mocks.showModal).toHaveBeenCalledTimes(1));
-      mocks.showModal.mock.calls[0]![1].onClose();
-      await opening;
-      expect(mocks.paneLayoutOpen).not.toHaveBeenCalled();
+      await expect(openFileInSessionEditor('project-1', 'session-1', 'data/report.csv', { app: 'tables.main' })).resolves.toBe('tables.main');
+      expect(mocks.paneLayoutOpen).toHaveBeenCalledWith('tables.main', { filePath: '/repo/data/report.csv' }, { from: null, intent: 'navigate', activate: undefined });
+      expect(mocks.activePaneOpen).not.toHaveBeenCalled();
     });
   });
 

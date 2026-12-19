@@ -1874,7 +1874,7 @@ async function appFileChat(runtime: AppFileRuntime, chatId: string): Promise<Ext
 
 /**
  * 「用 X 打开」: which file, in which chat — gated like saving it. Who opens it is the host's to work out from the
- * claims (file-openers.ts `chooseOpener`).
+ * claims (file-openers.ts `openerChoice`).
  */
 async function appFileOpenTarget(runtime: AppFileRuntime, surface: FileSurface, args: { ref: ChatFileRef }): Promise<{ chatId: string; itemId: string; name: string; typedName: string; file: ChatPeekFile; opening?: PreparedChatFile }> {
   const { platform } = runtime;

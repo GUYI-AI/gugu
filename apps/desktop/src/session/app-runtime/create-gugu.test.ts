@@ -100,9 +100,7 @@ const pageFiles = () => ({
   downloadStop: vi.fn<NonNullable<FileVerbs['downloadStop']>>(async () => undefined),
   openWith: vi.fn(async (_args: FileCall<'openWith'>) => undefined),
   forward: vi.fn(async (_args: Transfer<'forward'>): Promise<unknown> => undefined),
-  reveal: vi.fn<NonNullable<FileVerbs['reveal']>>(async () => undefined),
-  openInApps: vi.fn<NonNullable<FileVerbs['openInApps']>>(async () => [{ id: 'code', label: 'Code' }]),
-  openIn: vi.fn<NonNullable<FileVerbs['openIn']>>(async () => undefined),
+  openers: vi.fn<NonNullable<FileVerbs['openers']>>(async () => [{ id: 'app:notes.main', label: 'Notes' }, { id: 'finder', label: 'Show in Finder', program: 'finder' }]),
 });
 
 /** The files module (`files-entry.ts`) a verb loads: each export a spy answering a marker. */
@@ -238,7 +236,7 @@ describe('the gugu object', () => {
     expect(Object.keys(gugu.files)).toEqual([
       'showSelection', 'showSelectionBar', 'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged',
       'viewPreferences', 'replace', 'copy', 'draft', 'readText', 'exists', 'writeText', 'canDelete', 'upload',
-      'download', 'openWith', 'forward', 'reveal', 'openInApps', 'openIn',
+      'download', 'openWith', 'forward', 'openers',
     ]);
     expect(Object.isFrozen(gugu)).toBe(true);
     expect(Object.isFrozen(gugu.files)).toBe(true);
@@ -557,14 +555,14 @@ describe('gugu.files: a page’s gesture halves', () => {
     expect(raw.appFiles.openWith.mock.calls[0]![0].ref).toBe(folder);
     await gugu.files.openWith(ENTRY);
     await gugu.files.openWith(ENTRY, {
-      ask: true, at: { line: '3' }, peek: true, tab: undefined, intent: 'pinned', viewState: { scroll: 1 },
+      with: 'app:notes.main', at: { line: '3' }, peek: true, tab: undefined, intent: 'pinned', viewState: { scroll: 1 },
       among: [ENTRY, { id: 'item-2', workspace: WORKSPACE }, { name: 'no id' }], origin: { x: 1, y: '2', width: 3, height: 4 },
     });
-    await gugu.files.openWith(ENTRY, { ask: false, peek: false, among: [] });
+    await gugu.files.openWith(ENTRY, { peek: false, among: [] });
     expect(raw.appFiles.openWith.mock.calls.slice(1).map(([args]: [FileCall<'openWith'>]) => args)).toStrictEqual([
       { ref: REF, fileName: 'a.md' },
       {
-        ref: REF, fileName: 'a.md', viewState: { scroll: 1 }, ask: true, at: { line: '3' }, peek: true, tab: undefined, intent: 'pinned',
+        ref: REF, fileName: 'a.md', viewState: { scroll: 1 }, with: 'app:notes.main', at: { line: '3' }, peek: true, tab: undefined, intent: 'pinned',
         among: [{ id: 'item-1', chat: CHAT }, { id: 'item-2', workspace: WORKSPACE }], origin: { x: 1, y: 2, width: 3, height: 4 },
       },
       { ref: REF, fileName: 'a.md' },
@@ -592,14 +590,10 @@ describe('gugu.files: a page’s gesture halves', () => {
     expect(progress.off).toHaveBeenCalledTimes(1);
   });
 
-  it('reveals a file, lists the Apps to open in and opens in one, shows a selection', async () => {
+  it('lists a file’s openers, shows a selection', async () => {
     const { gugu, raw, menu } = build({ appFiles: pageFiles() });
-    await gugu.files.reveal(ENTRY);
-    await expect(gugu.files.openInApps()).resolves.toEqual([{ id: 'code', label: 'Code' }]);
-    await gugu.files.openIn(ENTRY, 'code');
-    expect(raw.appFiles.reveal).toHaveBeenCalledWith({ ref: REF });
-    expect(raw.appFiles.openInApps).toHaveBeenCalledWith({});
-    expect(raw.appFiles.openIn).toHaveBeenCalledWith({ ref: REF, app: 'code' });
+    await expect(gugu.files.openers(ENTRY)).resolves.toEqual([{ id: 'app:notes.main', label: 'Notes' }, { id: 'finder', label: 'Show in Finder', program: 'finder' }]);
+    expect(raw.appFiles.openers).toHaveBeenCalledWith({ ref: REF });
     const selection = { file: ENTRY, rect: { x: 0, y: 0, width: 1, height: 1 } };
     gugu.files.showSelection(selection);
     expect(menu.show).toHaveBeenCalledWith(selection);

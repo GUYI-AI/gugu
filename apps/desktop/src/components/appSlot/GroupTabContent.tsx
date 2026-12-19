@@ -57,7 +57,7 @@ import { updateUnasked } from './updateUnasked'
 import { useSlotMakesWay } from './useSlotMakesWay'
 import { rendererLogger } from '../../lib/log'
 import { useChatStore } from '../../store/chatContext'
-import { appNameOf, enabledApps, rememberedOpener } from './openerChoice'
+import { appNameOf, enabledApps } from './openerChoice'
 
 const log = rendererLogger('app-slot/group')
 
@@ -186,7 +186,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   useOnChange(enabledHere, (before) => {
     const typed = item.typedName
     if (!appsHere || !typed || !item.itemId || !installed || before === null) return
-    const choice = openerChoice(typed, enabledApps(installed), 'chat', (key) => rememberedOpener(installed, key))
+    const choice = openerChoice(typed, enabledApps(installed), 'chat')
     if (choice.kind === 'one' && choice.candidate.tabKind !== item.kind) {
       replacePanelItem(chatId, tabId, { kind: choice.candidate.tabKind, itemId: item.itemId, typedName: typed, title: displayNameOf(item.fileName ?? item.title, choice.candidate.suffix), fileName: item.fileName })
     }

@@ -83,10 +83,8 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
     rename(args: { ref: AppFileRef; name: string }): Promise<AppFileEntry>;
     /** One part of a file going into a working copy: `files.upload` with bytes. */
     writeChunk(args: WorkingCopyPart): Promise<{ received: number; entry?: AppFileEntry }>;
-    /** A working copy's file or folder in this computer's file manager: a page's. */
-    reveal?(args: { ref: AppFileRef }): Promise<void>;
-    openInApps?(args: Record<string, never>): Promise<Array<{ id: string; label: string }>>;
-    openIn?(args: { ref: AppFileRef; app: string }): Promise<void>;
+    /** 「打开方式 ›」's rows for a file (API 86): a page's. */
+    openers?(args: { ref: AppFileRef }): Promise<Array<{ id: string; label: string; program?: string }>>;
     terminalOffer?(args: { workspace: string }): Promise<{ ok: true } | { ok: false; reason: string } | null>;
     openTerminal?(args: { workspace: string }): Promise<void>;
     /** 「设为临时 / 一直保留」: the cloud copy of a chat file this person uploaded, cleared after their temporary period or kept. */
@@ -107,7 +105,7 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
     /** Bytes the caller has, or (no `files`) the person's picker — which only a page has, inside a gesture. */
     upload(args: { place: AppPlace; files?: AppFileUpload[]; sourceMessageIds?: string[]; folder?: string; keep?: string; readOnly?: boolean }): Promise<AppFileEntry[]>;
     /** The gesture halves: a page's only (`VerbFacts.hosts`) — a background page and a program have none. */
-    openWith?(args: { ref: AppFileRef; fileName?: string; ask?: boolean; at?: Record<string, string>; peek?: boolean; tab?: string; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: { id: string; chat?: string; workspace?: string }[]; origin?: { x: number; y: number; width: number; height: number } }): Promise<void>;
+    openWith?(args: { ref: AppFileRef; fileName?: string; with?: string; at?: Record<string, string>; peek?: boolean; tab?: string; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: { id: string; chat?: string; workspace?: string }[]; origin?: { x: number; y: number; width: number; height: number } }): Promise<void>;
     /** One file (`true` saved), or several (API 20: how many were saved; `0` when the person cancelled). */
     download?(args: { ref: AppFileRef; folder?: boolean; transferId?: string } | { refs: AppFileRef[] }): Promise<boolean | number>;
     downloadStop?(args: { transferId: string }): Promise<void>;

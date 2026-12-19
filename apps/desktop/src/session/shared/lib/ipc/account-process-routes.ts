@@ -20,8 +20,8 @@ export type NamespaceRoutes = { readonly [Namespace in RoutedNamespace]: Readonl
  */
 export const NAMESPACE_ROUTES = {
   app: {
-    openExternal: W, openFileAccessSettings: W, openPath: W, showItemInFolder: W, readUserImageDataUrl: W,
-    clipboardWriteText: W, showTerminalContextMenu: W, quit: W, openIn: W, fileHandlers: W, openFileWith: W,
+    openExternal: W, openFileAccessSettings: W, openFile: W, readUserImageDataUrl: W,
+    clipboardWriteText: W, showTerminalContextMenu: W, quit: W, openIn: W, fileOpeners: W,
     checkInstalledApps: W, openInMenu: W, listInstalledFonts: W, openSelectDirectoryDialog: W, saveTextFile: W,
     minimizeWindow: W, toggleMaximizeWindow: W, closeWindow: W, isWindowMaximized: W, getAppVersion: W,
     getHomeDirectory: W, getElectronVersion: W, getPlatform: W,
@@ -48,7 +48,7 @@ export const NAMESPACE_ROUTES = {
     sendLiveWindow: A, unwatchLiveWindow: A,
     variants: A, switchVariant: A, openLink: A, resourceLink: A, list: A, activate: A, appInChat: A, groupFileOpener: A,
     sessionFilePlace: A, readChatFolderText: A, groupWorkspaceChanged: A, groupMountsChanged: A, devicesOnlineChanged: A,
-    accountRevisionsSkipped: A, openWithDefaults: A, setOpenWithDefault: A, chatMembersChanged: A,
+    accountRevisionsSkipped: A, chatMembersChanged: A,
     market: A, marketRefresh: A, marketEntry: A, marketHistory: A, marketRead: A, marketListing: A, marketUpdates: A,
     marketOffers: A, retryFirstRun: A, installFromMarket: A, packInstalled: A, installFromFolder: A,
     conversationUnreadBindings: A, appCredentials: A, setAppCredential: A, saveAppCredential: A,

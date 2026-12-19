@@ -193,7 +193,7 @@ export const electronPlatform: AppPlatform = {
     const { bytes, contentType } = await api.invoke('web-image:fetch', url) as { bytes: Uint8Array; contentType: string }
     return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType })
   },
-  // Main opens a chat file from this machine's copy (`openAttachmentInSystemApp` → `files:read` op `open-with`): the window
+  // Main opens a chat file from this machine's copy (`openAttachmentWith` → `files:read` op `open-with`): the window
   // never hands its bytes back.
   async openRemoteFile() { throw unavailable('External file open from the window') },
   async writeClipboardText(value) {

@@ -105,9 +105,7 @@ const STRINGS = {
     listing: '正在读取…',
     noMatch: '没有文件名含「{q}」的文件。',
     denied: '这个应用没有读取{folder}的权限。',
-    openWith: '用其他应用打开',
     openNewTab: '新页签',
-    anotherApp: '其他应用…',
     copy: '复制',
     back: '文件',
     backToConversation: '返回对话',
@@ -311,7 +309,7 @@ const STRINGS = {
     copyPath: 'Copy path',
     copyRelativePath: 'Copy relative path',
     tooLargeToCopy: 'Too large to copy its contents',
-    openIn: 'Open in',
+    openIn: 'Open with',
     openTerminal: 'Open terminal here',
     symlink: 'Symbolic link',
     savedSkipped: 'Saved {name}; {n} links left out: {names}',
@@ -374,9 +372,7 @@ const STRINGS = {
     listing: 'Loading…',
     noMatch: 'No file name contains “{q}”.',
     denied: 'This App may not read this folder.',
-    openWith: 'Open with another App',
     openNewTab: 'New tab',
-    anotherApp: 'Another App…',
     copy: 'Copy',
     back: 'Files',
     backToConversation: 'Back to conversation',
@@ -771,7 +767,6 @@ async function applyContext(ctx) {
   state.ctx = ctx
   document.body.classList.toggle('phone-chat-text-preview', phoneChatFilePreview(ctx))
   document.body.classList.toggle('phone-group-folder-menu', phoneGroupFolderMenu(ctx))
-  hearOpenInApps()
   hearTerminalOffers()
   const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
   if (restored) {
@@ -1203,7 +1198,7 @@ const visibleEntry = (entry) => state.showAppData || (!entry.appState && !hidden
 async function folderContextMenu(x, y) {
   if (inWorkspace() && !state.ctx?.file) {
     const here = state.entries.find((entry) => entry.id === state.folder)
-    const openIn = !onThisComputer() ? [] : here ? openInActions(here) : folderOpenIn(copyOf().id)
+    const openIn = onThisComputer() ? await openInItems(here ?? folderOf(copyOf().id)) : []
     const make = canWriteHere() ? [{ text: state.t.new, children: makeHereItems() }] : []
     const terminal = here || !copyOf() || state.ctx?.workspace ? [] : terminalItems(copyOf().id)
     const items = [...make, ...(make.length && openIn.length ? [{ separator: true }] : []), ...openIn, ...terminal]
@@ -1695,10 +1690,9 @@ function renderCrumbs() {
     home.classList.add('crumb-root')
     home.replaceChildren(Object.assign(document.createElement('bdi'), { textContent: copy.deviceLabel ? `${copy.deviceLabel}: ${copy.root}` : copy.root }))
     if (onThisComputer(copy)) home.addEventListener('contextmenu', (event) => {
-      const items = folderOpenIn(copy.id)
-      if (!items.length) return
       event.preventDefault()
-      toggleMenu(home, items, { point: { x: event.clientX, y: event.clientY } })
+      const point = { x: event.clientX, y: event.clientY }
+      void openInItems(folderOf(copy.id)).then((items) => items.length && toggleMenu(home, items, { point }))
     })
   }
   const parts = [up, ...lead, home]
@@ -1806,10 +1800,11 @@ function renderFolderChoice() {
     open.append(title, meta)
     li.append(open)
     li.addEventListener('contextmenu', (event) => {
-      const items = [...(folder.thisMachine ? folderOpenIn(folder.workspace) : []), ...terminalItems(folder.workspace)]
-      if (!items.length) return
       event.preventDefault()
-      toggleMenu(open, items, { point: { x: event.clientX, y: event.clientY } })
+      const point = { x: event.clientX, y: event.clientY }
+      void (folder.thisMachine ? openInItems(folderOf(folder.workspace)) : Promise.resolve([]))
+        .then((openIn) => [...openIn, ...terminalItems(folder.workspace)])
+        .then((items) => items.length && toggleMenu(open, items, { point }))
     })
     return li
   }))
@@ -2269,7 +2264,7 @@ window.addEventListener('mouseup', (event) => {
 
 function openFile(entry, intent = 'navigate') {
   if (entry.storedOn) void refreshList()
-  return openInHost(entry, false, intent)
+  return openInHost(entry, intent)
 }
 
 // A read-only file (entry.readOnly): a lock at the row's end, what it means on hover.
@@ -2505,7 +2500,7 @@ function mayDelete(entry) {
 // An entry point only leaves rows out, each with its reason (`head`: the open file's ⋯). Where to open is one row,
 // 打开方式 ›; a submenu left with one row is shown in its place, named by that row's `alone`. How long the cloud copy is
 // kept is set in the details (showDetails), not here.
-function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) {
+function fileMenuItems(target, entry, { canDelete = false, openers = [], head = false } = {}) {
   const t = state.t
   const folder = isFolder(entry)
   const copy = inCopy(entry)
@@ -2521,10 +2516,8 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
       { text: t.openNewTab, hotkey: 'Mod+Click', run: () => openFile(entry, 'newTab') },
       { text: t.openBeside, hotkey: 'Alt+Click', run: () => openFile(entry, 'beside') },
     ]),
-    // Another App: a file's, not a folder's.
-    ...(folder ? [] : [{ separator: true }, { text: t.anotherApp, alone: t.openWith, run: () => openInHost(entry, true) }]),
-    // The file manager is one of the programs (Finder, Explorer or Files, with its icon): it shows a file in its folder.
-    ...(copy && onThisComputer() && !touch ? [{ separator: true }, ...openInPrograms(entry)] : []),
+    // Every App and program that opens it (files.openers, @@@file-openers), the file manager last: it shows the file in its folder.
+    ...(openers.length ? [{ separator: true }, ...openerRows(entry, openers)] : []),
   ]
   return [
     // Open: what a file is right-clicked for most. Left out of the open file's ⋯: it is open.
@@ -2568,24 +2561,42 @@ function removeItem(entry) {
     : folder && !knownBelow(entry.id) ? t.confirmRemoveFolderAll : folder && under(entry.id).length ? counted('confirmRemoveFolder', { n: under(entry.id).length }) : t.confirmRemove }
 }
 
-// 「用 VS Code、访达、终端打开」: this computer's programs, each drawn with its icon (the row's `program`). A file or folder
-// of a working copy has them, and so does a project's folder itself: its row where one is picked, the top of the path, the list's empty space.
-let openInApps = []
+// @@@file-openers - 打开方式 ›'s rows (files.openers, API 86): the Apps that open the file, then this computer's programs
+// for its kind (VS Code, Terminal for a folder), the file manager last, each drawn with its icon (the row's `program`).
+// A row hands the file over (files.openWith `with`): a chat file goes as the person's own copy in Downloads. Asked as a
+// menu opens, one answer per entry; a phone has no programs, and a working copy elsewhere has none.
 const onThisComputer = (copy = copyOf()) => !!copy?.root && copy.thisMachine !== false
-// Asked again with each context and after each open (the program last used comes first); main keeps the scan of what is installed.
-const hearOpenInApps = () => {
-  if (!gugu.files.openInApps || !(onThisComputer() || chatFolders().some((folder) => folder.thisMachine))) return
-  gugu.files.openInApps().then((apps) => { openInApps = apps }, (error) => showBanner(failureText(error), 'error', false, error))
+const openersAsked = new Map() // key → Promise<rows>
+const openersSaid = new Map() // the same key → the rows, once they are back
+const openersKey = (ref) => `${ref.workspace ?? ''}:${ref.id}:${ref.updatedAt ?? ''}`
+function openersOf(ref) {
+  if (!inCopy(ref) && isFolder(ref)) return Promise.resolve([])
+  const key = openersKey(ref)
+  if (!openersAsked.has(key)) {
+    openersAsked.set(key, gugu.files.openers(ref).then((rows) => {
+      openersSaid.set(key, rows)
+      return rows
+    }, (error) => {
+      openersAsked.delete(key)
+      showBanner(failureText(error), 'error', false, error)
+      return []
+    }))
+  }
+  return openersAsked.get(key)
 }
-function openInPrograms(ref) {
-  if (touchPane?.matches) return []
-  const failed = (error) => showBanner(failureText(error), 'error', false, error)
-  return openInApps.map((app) => ({ text: app.label, program: app.id, run: () => gugu.files.openIn(ref, app.id).then(hearOpenInApps, failed) }))
+function openerRows(ref, rows) {
+  return rows.map((row) => ({
+    text: row.label,
+    ...(row.program ? { program: row.program } : {}),
+    run: () => (row.program ? gugu.files.openWith(ref, { with: row.id }).catch((error) => showBanner(failureText(error), 'error', false, error)) : openInHost(ref, 'navigate', row.id)),
+  }))
 }
-const openInItems = (ref) => (openInApps.length && !touchPane?.matches ? [{ text: state.t.openIn, children: openInPrograms(ref) }] : [])
-const openInActions = (entry) => (onThisComputer() ? openInItems(entry) : [])
-// A working copy's own folder is named `.` there (files.openIn).
-const folderOpenIn = (workspace) => openInItems({ workspace, id: '.' })
+// A working copy's own folder is named `.` there.
+const folderOf = (workspace) => ({ workspace, id: '.', type: 'folder' })
+const openInItems = async (ref) => {
+  const rows = touchPane?.matches ? [] : await openersOf(ref)
+  return rows.length ? [{ text: state.t.openIn, children: openerRows(ref, rows) }] : []
+}
 
 // Asked again with each context: the terminal switch and a machine's link change.
 function hearTerminalOffers() {
@@ -2628,13 +2639,15 @@ const makeHereItems = (then = () => {}) => [
 // Preserve the existing immediate-open and per-content deletion authorization for both entry points.
 function showFileMenu(anchor, entry, items, context = {}) {
   const said = deletableSaid.get(deletableKey(entry))
-  toggleMenu(anchor, items(said === true), { ...context, entry })
+  const listed = openersSaid.get(openersKey(entry))
+  toggleMenu(anchor, items(said === true, listed ?? []), { ...context, entry })
   const opened = state.menuOpened
-  if (said === undefined) {
-    void mayDelete(entry).then((yes) => {
-      if (!yes || state.menuAnchor !== anchor || state.menuOpened !== opened) return
+  if (said === undefined || listed === undefined) {
+    void Promise.all([mayDelete(entry), openersOf(entry)]).then(([yes, rows]) => {
+      if ((!yes || said !== undefined) && (!rows.length || listed !== undefined)) return
+      if (state.menuAnchor !== anchor || state.menuOpened !== opened) return
       closeMenu()
-      toggleMenu(anchor, items(true), { ...context, entry })
+      toggleMenu(anchor, items(yes, rows), { ...context, entry })
     })
   }
 }
@@ -2666,7 +2679,7 @@ function fileMenu(li, open, entry) {
     const picked = !isFolder(entry) && state.picked.size
     const context = { point, entry: picked ? null : entry, selection: picked }
     if (picked) return toggleMenu(open, [...pickedActions(), { separator: true }, { text: state.t.pickCancel, run: clearPicks }], context)
-    showFileMenu(open, entry, (yes) => fileMenuItems(li, entry, { canDelete: yes }), context)
+    showFileMenu(open, entry, (yes, openers) => fileMenuItems(li, entry, { canDelete: yes, openers }), context)
   }
   let timer = null
   let held = false
@@ -2804,17 +2817,17 @@ async function copyLink(entry, at) {
 // A file manager: a click hands the file to the host, which picks the App that opens it — the most specific
 // claim in the chat, or the person's "always use it" (真源 §2.6). When that is this App (.md, plain .json)
 // the host hands the file back as context.file and applyContext opens it; nothing opens inline on a click.
-// `ask`: "Open with another App" — the host's picker, every App that opens this file, this one included.
-async function openInHost(entry, ask = false, intent = 'navigate') {
+// `app`: an App's row of 打开方式 › (`app:<tab kind>`, files.openers): that App, whoever claims the file.
+async function openInHost(entry, intent = 'navigate', app) {
   if (fileUnavailable(entry)) return showBanner(unavailableReason(entry), 'info')
-  const image = !ask && intent === 'navigate' && /^image\//i.test(entry.contentType || '')
+  const image = !app && intent === 'navigate' && /^image\//i.test(entry.contentType || '')
   if (image && state.openingImage?.id === entry.id) return
   const attempt = image ? { id: entry.id } : undefined
   state.openingImage = attempt
   for (const li of $('file-list').querySelectorAll('li[data-id]')) markOpened(li)
   try {
     const viewState = { root: state.root, folder: state.folder, filter: state.filter, kind: state.kind, sort: state.sort, filters: state.filters, picked: [...state.picked], selecting: state.selecting, pickFrom: state.pickFrom, scrollTop: $('file-list').scrollTop }
-    await gugu.files.openWith(entry, { intent, viewState, ...(ask ? { ask: true } : {}), ...(ask ? {} : viewedWith(entry)) })
+    await gugu.files.openWith(entry, { intent, viewState, ...(app ? { with: app } : viewedWith(entry)) })
   } catch (error) {
     if (!attempt || state.openingImage === attempt) showBanner(failureText(error), 'error', false, error)
   } finally {
@@ -5229,7 +5242,7 @@ function start() {
     // 对照 (side by side) is the open text's third way to show itself: a checked item here, where the pane has room.
     const split = state.current?.file.type === 'text' && document.body.dataset.kind !== 'json' && !narrowPane?.matches
       ? [{ text: state.t.split, checked: state.mode === 'split', run: () => setMode(state.mode === 'split' ? 'preview' : 'split') }, { separator: true }] : []
-    if (entry) showFileMenu($('more'), entry, (yes) => [...split, ...fileMenuItems($('doc-title'), entry, { canDelete: yes, head: true })], { file: touchPane?.matches && !inCopy(entry) ? entry : undefined })
+    if (entry) showFileMenu($('more'), entry, (yes, openers) => [...split, ...fileMenuItems($('doc-title'), entry, { canDelete: yes, openers, head: true })], { file: touchPane?.matches && !inCopy(entry) ? entry : undefined })
   }
   document.addEventListener('pointerdown', (event) => {
     clearTimeout(openingName)

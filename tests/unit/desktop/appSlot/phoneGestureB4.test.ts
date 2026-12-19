@@ -124,7 +124,6 @@ const gestureCalls: Record<string, Record<string, unknown>> = {
   filesUpload: { pick: true },
   filesDownload: { ref: { name: 'a.md' } },
   filesForward: { refs: [{ name: 'a.md' }] },
-  filesOpenIn: { ref: { name: 'a.md' }, app: 'finder' },
   filesOpenTerminal: { workspace: 'folder:d-1:/srv/p' },
   showMessage: { id: 'msg-1' },
   showSession: { id: 's-1' },

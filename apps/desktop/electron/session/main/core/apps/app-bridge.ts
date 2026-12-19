@@ -63,7 +63,7 @@ import { fileSync } from '@main/core/apps/file-sync';
 import { endCallsIn } from '@main/core/apps/app-program-surface';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
-import { WORKSPACE_APP_ID, chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
+import { WORKSPACE_APP_ID, chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithOpenerOf, openWithTabOf, placeKey, placeOf, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
 import { placeFor, placeLink, type FileOpenerCandidate, type OpenerChoice } from '@shared/extensions/file-openers';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
 import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
@@ -1917,9 +1917,7 @@ async function dispatchFileOperation(
     | 'filesSetRules'
     | 'filesMove'
     | 'filesWriteChunk'
-    | 'filesReveal'
-    | 'filesOpenIn'
-    | 'filesOpenInApps'
+    | 'filesOpeners'
     | 'filesDownloadStop',
   args: Record<string, unknown>,
 ): Promise<unknown> {
@@ -1957,9 +1955,7 @@ async function dispatchFileOperation(
     filesSetRules: 'setAppFolderRules',
     filesMove: 'moveAppFile',
     filesWriteChunk: 'writeAppFileChunk',
-    filesReveal: 'revealAppFile',
-    filesOpenIn: 'openAppFileIn',
-    filesOpenInApps: 'appOpenInApps',
+    filesOpeners: 'appFileOpeners',
     filesDownloadStop: 'stopAppFileDownload',
     filesReplace: 'replaceAppFile',
     filesCanDelete: 'appFilesCanDelete',
@@ -1991,11 +1987,11 @@ function liveFileReplica(
   shown: SurfaceBinding,
   page: DesktopFilePage,
   ref: AppFileRef,
-  { ask, peek, tab }: { ask: boolean; peek: boolean; tab: string | undefined },
+  { app, peek, tab }: { app: string | undefined; peek: boolean; tab: string | undefined },
   args: Record<string, unknown>,
 ) {
   // Ordinary opens show an authorized live replica before refreshing metadata; an explicit tab must first claim it.
-  const opened = !ask && !peek && !args.at && !isWorkspace(ref) && 'id' in ref && shown.operator.kind === 'person'
+  const opened = app === undefined && !peek && !args.at && !isWorkspace(ref) && 'id' in ref && shown.operator.kind === 'person'
     ? [...bindings.entries()].filter(([id, binding]) => binding.itemId === ref.id && binding.resourceChat === shown.resourceChat
       && (tab === undefined || (binding.extensionId === page.extensionId && binding.tabName === tab))
       && (ref.chat === undefined || ref.chat === binding.resourceChat)
@@ -2071,6 +2067,55 @@ function presentChosenChatFile(
   return deliver(shown, { kind: 'openWith', detail });
 }
 
+// 「用 X 打开」 where the file lives: a working-copy file opens in its session's pane, here; a chat file — who claims it
+// (opensFiles.chat) — the window that shows the chat opens. `with` (API 86, @@@file-openers) is the row of 「打开方式 ›」
+// the person picked: an App (`app:<tab kind>`), or a program of this computer, the file manager among them, which takes
+// the file here (a chat file: as the person's copy, made by the window). `at`: the place a pill in the page points at,
+// told the App that opens it as a file link in the chat tells it (`groupFileOpener`). `peek` (G1): beside the page, in
+// its own slot — the page stays as it is; a chat file nobody here opens shows in the host's preview there, so nothing
+// is refused for want of an App.
+async function openWithFromPage(files: AppFileOperations, shown: SurfaceBinding, page: DesktopFilePage, args: Record<string, unknown>): Promise<undefined> {
+  // A folder of the page's own working copy: its list there, in this tab.
+  const folder = (args.ref as { folder?: unknown } | null)?.folder;
+  if (typeof folder === 'string') return void (await deliver(shown, { kind: 'openSessionFolder', folder: folderOf(folder) ?? '' }));
+  const opener = openWithOpenerOf(args);
+  const ref = fileRefOf(args.ref);
+  if (opener && 'program' in opener) {
+    const handed = await files.openAppFileIn(page, { ref, program: opener.program });
+    if (handed) await deliver(shown, { kind: 'openChatFileIn', ...handed });
+    return undefined;
+  }
+  const app = opener?.app;
+  const peek = (args as { peek?: unknown }).peek === true;
+  const tab = openWithTabOf(args);
+  const intent = openWithIntentOf(args);
+  const current = liveFileReplica(shown, page, ref, { app, peek, tab }, args);
+  let resumed = tab === undefined ? await presentFileReplica(shown, current, intent) : undefined;
+  // A person's page opening one of its chat files plainly: a link to it, opened as one (its tab waiting meanwhile),
+  // and named only if the page may read it. The page's own state goes with it, kept on the page.
+  if (shown.operator.kind === 'person' && !resumed && opensAsLink(ref, { app, peek, tab })) {
+    files.mayOpen(page, ref.id);
+    return void (await openChatFileLink(shown, ref, intent, args));
+  }
+  let target: Awaited<ReturnType<typeof files.openWithTarget>>;
+  try {
+    target = await files.openWithTarget(page, { ref, peek, ...(app ? { app } : {}) });
+  } catch (error) {
+    revokeUnreadableReplica(files, current, resumed, error);
+    throw error;
+  }
+  if (tab !== undefined && target.kind !== 'chat') throw Object.assign(new Error('openWith tab is only available for chat files'), { code: 'invalid' });
+  if (target.kind === 'session') return void (await deliver(shown, { kind: 'openSessionFile', ...target.target, intent, ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }), ...fileOpenViewState(args) }));
+  if (target.kind === 'peek') return void (await deliver(shown, { kind: 'peek', target: target.target }));
+  const choice = tab === undefined
+    ? files.openerChoice(target.target.typedName, app)
+    : files.ownTabChoice(target.target.typedName, page.extensionId, tab);
+  // An explicitly named tab must still claim this file before an existing replica is brought forward.
+  if (tab !== undefined) resumed = await presentFileReplica(shown, current, intent);
+  return void (await presentChosenChatFile(shown, target, choice, { intent, peek, resumed }, args));
+
+}
+
 async function dispatchFilePresentation(
   caller: BridgeCaller,
   method: 'filesDownload' | 'filesForward' | 'filesOpenWith' | 'showMessage',
@@ -2084,46 +2129,7 @@ async function dispatchFilePresentation(
   if (method === 'filesDownload') return await files.downloadAppFile(page, args as never, owner, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total }));
   // 「转发」: the window that shows chats draws its forward page for them (the chats picked are the person's, not the page's).
   if (method === 'filesForward') return void (await deliver(shown, { kind: 'forwardFiles', detail: await files.forwardTargets(page, args, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total })) }));
-  if (method === 'filesOpenWith') {
-    // 「用 X 打开」 where the file lives: a working-copy file opens in its session's pane, here; a chat file — who
-    // claims it (opensFiles.chat), the person's remembered choice among several — the window that shows the chat
-    // opens. `ask` is 「用别的 App 打开」: every App that opens it, the person picks (摩擦单 F2, 真源 §2.6). `at`: the
-    // place a pill in the page points at, told the App that opens it as a file link in the chat tells it (`groupFileOpener`).
-    // `peek` (G1): beside the page, in its own slot — the page stays as it is; a chat file nobody here opens shows in
-    // the host's preview there, so nothing is refused for want of an App.
-    // A folder of the page's own working copy: its list there, in this tab.
-    const folder = (args.ref as { folder?: unknown } | null)?.folder;
-    if (typeof folder === 'string') return void (await deliver(shown, { kind: 'openSessionFolder', folder: folderOf(folder) ?? '' }));
-    const ask = (args as { ask?: unknown }).ask === true;
-    const peek = (args as { peek?: unknown }).peek === true;
-    const tab = openWithTabOf(args);
-    const intent = openWithIntentOf(args);
-    const ref = fileRefOf(args.ref);
-    const current = liveFileReplica(shown, page, ref, { ask, peek, tab }, args);
-    let resumed = tab === undefined ? await presentFileReplica(shown, current, intent) : undefined;
-    // A person's page opening one of its chat files plainly: a link to it, opened as one (its tab waiting meanwhile),
-    // and named only if the page may read it. The page's own state goes with it, kept on the page.
-    if (shown.operator.kind === 'person' && !resumed && opensAsLink(ref, { ask, peek, tab })) {
-      files.mayOpen(page, ref.id);
-      return void (await openChatFileLink(shown, ref, intent, args));
-    }
-    let target: Awaited<ReturnType<typeof files.openWithTarget>>;
-    try {
-      target = await files.openWithTarget(page, { ref, ask, peek });
-    } catch (error) {
-      revokeUnreadableReplica(files, current, resumed, error);
-      throw error;
-    }
-    if (tab !== undefined && target.kind !== 'chat') throw Object.assign(new Error('openWith tab is only available for chat files'), { code: 'invalid' });
-    if (target.kind === 'session') return void (await deliver(shown, { kind: 'openSessionFile', ...target.target, intent, ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }), ...fileOpenViewState(args) }));
-    if (target.kind === 'peek') return void (await deliver(shown, { kind: 'peek', target: target.target }));
-    const choice = tab === undefined
-      ? files.openerChoice(target.target.typedName, ask)
-      : files.ownTabChoice(target.target.typedName, page.extensionId, tab);
-    // An explicitly named tab must still claim this file before an existing replica is brought forward.
-    if (tab !== undefined) resumed = await presentFileReplica(shown, current, intent);
-    return void (await presentChosenChatFile(shown, target, choice, { intent, peek, resumed }, args));
-  }
+  if (method === 'filesOpenWith') return openWithFromPage(files, shown, page, args);
   await deliver(shown, { kind: 'showMessage', detail: await files.messageToShow(args as never) });
   return undefined;
 }
@@ -2177,9 +2183,7 @@ const fileDispatchHandlers = {
   filesSetRules(caller, args) { return dispatchFileOperation(caller, 'filesSetRules', args); },
   filesMove(caller, args) { return dispatchFileOperation(caller, 'filesMove', args); },
   filesWriteChunk(caller, args) { return dispatchFileOperation(caller, 'filesWriteChunk', args); },
-  filesReveal(caller, args) { return dispatchFileOperation(caller, 'filesReveal', args); },
-  filesOpenIn(caller, args) { return dispatchFileOperation(caller, 'filesOpenIn', args); },
-  filesOpenInApps(caller, args) { return dispatchFileOperation(caller, 'filesOpenInApps', args); },
+  filesOpeners(caller, args) { return dispatchFileOperation(caller, 'filesOpeners', args); },
   async filesTerminalOffer(caller, args) {
     const folder = pageGroupFolder(caller, args);
     const { invokeInEmbedder } = await import('@main/core/apps/app-bridge-relay');

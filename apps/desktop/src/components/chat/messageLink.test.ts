@@ -14,13 +14,13 @@ vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>()
   return { ...actual, platform: { ...actual.platform, kind: 'electron' } }
 })
-const { openPath, notify } = vi.hoisted(() => ({ openPath: vi.fn(), notify: vi.fn() }))
-vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { openPath, showItemInFolder: vi.fn() } } }))
+const { openFile, notify } = vi.hoisted(() => ({ openFile: vi.fn(), notify: vi.fn() }))
+vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { openFile } } }))
 vi.mock('@/lib/notices', () => ({ notify }))
 vi.mock('@renderer/lib/machine-paths', () => ({ homeDirectory: { name: 'homeDirectory', key: () => null, peekValue: () => '/Users/me' } }))
 
 const { placedFile, senderFilePlace } = await import('./messageLink')
-const { openPathWithFailureToast } = await import('@renderer/lib/local-file-actions')
+const { openFileWith } = await import('@renderer/lib/local-file-actions')
 
 afterEach(() => { directory.devices = []; directory.live = {}; directory.rows = []; vi.clearAllMocks() })
 
@@ -41,17 +41,18 @@ it("is local only when every machine's list is read and every task of the agent 
 })
 
 it('says so when the default app cannot be asked at all (a rejected call)', async () => {
-  openPath.mockRejectedValueOnce(new Error('bridge gone'))
-  await openPathWithFailureToast('/Users/me/clip.mp4')
+  openFile.mockRejectedValueOnce(new Error('bridge gone'))
+  await openFileWith({ path: '/Users/me/clip.mp4' }, 'default')
   expect(notify).toHaveBeenCalledTimes(1)
   expect(notify.mock.calls[0]![0]).toMatchObject({ tier: 'error' })
 })
 
-// Each action has the main process's own bound: Finder only inside home; the default app inside home or the task's working copy.
-it('offers the default app, not Finder, for a file in a working copy outside home', () => {
+// 打开方式 › has main's one bound (resolveOpenablePath): inside home, or inside the task's working copy.
+it('offers 打开方式 › for a file in home or in a working copy outside home, not elsewhere', () => {
   const place = { local: true, root: '/Volumes/Work/project', workspace: { projectId: 'project-here', workspaceId: 'workspace-here' } }
-  expect(placedFile(place, 'src/a.txt')).toEqual({ path: '/Volumes/Work/project/src/a.txt', reveal: false, openWithApp: true })
-  expect(placedFile(place, '/Users/me/clip.mp4')).toEqual({ path: '/Users/me/clip.mp4', reveal: true, openWithApp: true })
-  expect(placedFile(place, '/srv/elsewhere.txt')).toMatchObject({ reveal: false, openWithApp: false })
-  expect(placedFile({ ...place, local: false }, 'src/a.txt')).toMatchObject({ reveal: false, openWithApp: false })
+  const workspace = place.workspace
+  expect(placedFile(place, 'src/a.txt')).toEqual({ path: '/Volumes/Work/project/src/a.txt', openWith: { path: '/Volumes/Work/project/src/a.txt', workspace } })
+  expect(placedFile(place, '/Users/me/clip.mp4')).toEqual({ path: '/Users/me/clip.mp4', openWith: { path: '/Users/me/clip.mp4', workspace } })
+  expect(placedFile(place, '/srv/elsewhere.txt')).toEqual({ path: '/srv/elsewhere.txt' })
+  expect(placedFile({ ...place, local: false }, 'src/a.txt')).toEqual({ path: '/Volumes/Work/project/src/a.txt' })
 })

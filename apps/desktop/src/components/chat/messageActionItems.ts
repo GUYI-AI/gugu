@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next'
 import { AppWindow, Copy, Download, ExternalLink, FolderOpen, GitFork, Image, MessageSquare, Pencil, Reply, Share, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
-import { REVEAL_LABEL_KEY } from '@renderer/lib/local-file-actions'
+import type { OpenTarget } from '@renderer/lib/local-file-actions'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { confirmDanger } from '../../lib/confirmDanger'
 
@@ -27,10 +27,8 @@ export type MessageActionTarget = {
   onCopyLink?: () => void
   /** A web link in the system browser. */
   onOpenLinkSystem?: () => void
-  /** A linked file of this computer in its default app. */
-  onOpenLinkWithApp?: () => void
-  /** A linked file of this computer shown in Finder / Explorer / the file manager. */
-  onRevealLink?: () => void
+  /** 「打开方式 ›」 (@@@file-openers): a linked file of this computer, or the menu's chat file. */
+  openWith?: OpenTarget
   onForward?: () => void
   /** A chat message a person can star: null while whether it is starred is being read. */
   starred?: boolean | null
@@ -61,6 +59,8 @@ export type MessageActionItem = {
   danger?: boolean
   /** 收进「更多」:桌面菜单的子菜单,手机长按格子里的「更多」那一格。 */
   fold?: true
+  /** The row is 「打开方式 ›」 for this file: its rows are the system's, drawn by the menu (OpenWithMenu). */
+  openWith?: OpenTarget
 }
 
 /** 一条消息能做的事。右键 / ⋯ / 长按 / 文件预览共用,按提供的 handler 取适合当前场景的动作。 */
@@ -83,11 +83,10 @@ export function messageActionItems(target: MessageActionTarget, t: TFunction<'me
   add('quoteToComposer', Reply, target.onQuoteToComposer, needsContent)
   add('comment', MessageSquare, target.onCommentSelection, needsMessage)
   add('selectText', TextCursorInput, target.onSelectText, needsContent)
-  // A link's rows are what its click cannot do (its click opens it): the system browser, the default app, Finder, copy.
+  // A link's rows are what its click cannot do (its click opens it): the system browser, 打开方式 ›, copy.
   const path = target.linkKind === 'path'
   add('openLinkSystem', ExternalLink, target.onOpenLinkSystem, needsMessage)
-  add('openLinkWithApp', AppWindow, target.onOpenLinkWithApp, needsMessage, translateSessionMessage('transcript.outputMenu.app'))
-  add('revealLink', FolderOpen, target.onRevealLink, needsMessage, translateSessionMessage(REVEAL_LABEL_KEY))
+  if (target.openWith) items.push({ key: 'openWith', icon: AppWindow, label: translateSessionMessage('file.openWith'), openWith: target.openWith, ...needsMessage })
   add('copyLink', Copy, target.onCopyLink, needsMessage, path ? translateSessionMessage('session.copyPath') : t('message.actions.copyLink'))
   add('forward', Share, target.onForward, needsContent)
   if (target.onStar) add(target.starred ? 'unstar' : 'star', Star, () => target.onStar!(!target.starred), { disabled: target.isRetracted || target.starred == null })
@@ -109,16 +108,16 @@ export function messageActionItems(target: MessageActionTarget, t: TFunction<'me
 }
 
 /**
- * The rows of a menu about the words, a link (Chrome, Finder, VS Code: only the link's own), a file or a picture. A menu
+ * The rows of a menu about the words, a link (Chrome, 打开方式 ›: only the link's own), a file or a picture. A menu
  * holds only what a click cannot do: a click opens a link or a file, so neither menu has an Open row.
  */
 const FILE_ABOUTS: ReadonlySet<MessageMenuAbout | undefined> = new Set(['file', 'image', 'image-only'])
 
 const ABOUT_ROWS: Record<Exclude<MessageMenuAbout, 'message'>, readonly string[]> = {
   selection: ['copy', 'quoteSelection', 'quoteToComposer', 'comment'],
-  link: ['openLinkSystem', 'openLinkWithApp', 'revealLink', 'copyLink'],
+  link: ['openLinkSystem', 'openWith', 'copyLink'],
   // A file's rows are the same in a chat and a task; Reply or Quote is the conversation's own way to answer it.
-  file: ['reply', 'quoteToComposer', 'forward', 'download'],
-  image: ['reply', 'quoteToComposer', 'forward', 'copy', 'download', 'saveSticker'],
+  file: ['reply', 'quoteToComposer', 'forward', 'openWith', 'download'],
+  image: ['reply', 'quoteToComposer', 'forward', 'copy', 'openWith', 'download', 'saveSticker'],
   'image-only': ['reply', 'quoteToComposer', 'forward', 'copy', 'download', 'saveSticker', 'star', 'openTopic', 'select', 'delete'],
 }

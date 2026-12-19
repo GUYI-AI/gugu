@@ -234,9 +234,16 @@ export function performOpenSessionFile(sessionId: string | null, tabId: string, 
       const pane = findSessionView(sessionId)?.paneLayout.groups.find(({ pane }) => pane.entries.has(tabId))?.pane;
       pane?.setPageViewState(tabId, action.viewState);
     }
-    // The person cancelled 「用哪个打开」: nothing opens, and nothing went wrong.
     const origin = action.origin ? boxOnPage(action.origin, pageId) : undefined;
-    await openFileInSessionEditor(projectId, action.sessionId, action.path, { ask: action.ask, intent: action.intent, byHost: !action.person, ...(sessionId === action.sessionId ? { from: tabId } : {}), ...(action.among ? { among: action.among } : {}), ...(origin ? { origin } : {}) });
+    await openFileInSessionEditor(projectId, action.sessionId, action.path, { ...(action.app ? { app: action.app } : {}), intent: action.intent, byHost: !action.person, ...(sessionId === action.sessionId ? { from: tabId } : {}), ...(action.among ? { among: action.among } : {}), ...(origin ? { origin } : {}) });
+  })();
+}
+
+/** A chat file to the program picked in 「打开方式 ›」 (@@@file-openers): its copy in <Downloads>/咕咕/<chat>/, made here. */
+export function performOpenChatFileIn(action: ActionOf<'openChatFileIn'>): Performed {
+  return (async () => {
+    const [{ openFileWith }, { chatDisplayName }] = await Promise.all([import('@renderer/lib/local-file-actions'), import('@/session/renderer/lib/chat/chat-name')]);
+    await openFileWith({ attachment: { kind: 'item', itemId: action.itemId }, name: action.name, folder: chatDisplayName(action.chatId) }, action.program);
   })();
 }
 
@@ -262,7 +269,7 @@ export function performPeek(sessionId: string | null, tabId: string, action: Act
     machineRegistry.propose(target.deviceId, [projectId, folder.workspaceId]);
     peekStore.open(sessionId, tabId, {
       kind: 'folder', place: target.place, deviceId: target.deviceId, projectId, workspaceId: folder.workspaceId,
-      path: target.path, absolutePath: target.absolutePath, name: target.name, ask: target.ask,
+      path: target.path, absolutePath: target.absolutePath, name: target.name, ...(target.app ? { app: target.app } : {}),
     });
   })();
 }

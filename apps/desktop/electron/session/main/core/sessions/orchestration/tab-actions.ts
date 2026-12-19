@@ -175,10 +175,9 @@ export async function openFileInTab(
 
 /**
  * An App's `gugu.files.openWith({ session, id })` (真源原则 13): a file of that session's working copy opens in its pane by
- * the resolver a click goes through — or, with `ask`, every App that opens it and the person picks. Reported, not
- * predicted; refused when the person did not pick.
+ * the resolver a click goes through. Reported, not predicted.
  */
-export async function openSessionFileForApp(input: { projectId: string; sessionId: string; path: string; ask: boolean }): Promise<string | null> {
+export async function openSessionFileForApp(input: { projectId: string; sessionId: string; path: string }): Promise<string | null> {
   const ack = await requestPaneOpen(sessionOpenFileInPaneResultChannel, 'file', (requestId) => {
     events.emit(sessionOpenFileInPaneChannel, {
       requestId,
@@ -187,7 +186,6 @@ export async function openSessionFileForApp(input: { projectId: string; sessionI
       path: input.path,
       external: false,
       intent: 'pinned',
-      ...(input.ask ? { ask: true } : {}),
     });
   });
   await recordSessionOutput(input.sessionId, { kind: 'file', path: input.path });
@@ -196,7 +194,7 @@ export async function openSessionFileForApp(input: { projectId: string; sessionI
 
 /**
  * 摩擦单 F122「Open it with X」: the tab named with a path is installed and claims that file in a session — the same claim the
- * person's own「用哪个打开」lists Apps by (`fileOpenersFor`). One that does not is told what it does claim.
+ * person's own「打开方式 ›」lists Apps by (`fileOpenersFor`). One that does not is told what it does claim.
  */
 function claimingTab(requestedKind: string, absolutePath: string): string {
   const parsed = parseExtensionTabKind(requestedKind);

@@ -1,7 +1,7 @@
 import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { isWebLink } from '@/session/shared/link-menu'
 import { openWebLink } from '@renderer/lib/open-web-link'
-import { openPathWithFailureToast, revealPathWithFailureToast } from '@renderer/lib/local-file-actions'
+import type { OpenTarget } from '@renderer/lib/local-file-actions'
 import { platform } from '@/platform'
 import { allDirectoryRows, deviceSessionsOf, directoryDevices, liveDeviceSessions } from '@renderer/lib/remote-sessions/session-directory'
 import { homeDirectory } from '@renderer/lib/machine-paths'
@@ -19,11 +19,10 @@ export type LinkFilePlace = {
 }
 
 /**
- * The file a path names, and which of this computer's programs can take it. It must be on this computer and absolute once
- * read (`~/` as this computer's home, a relative path in the working copy); then each action has the main process's own
- * bound: Finder (`showItemInFolder`) only inside home, the default app (`openPath`) inside home or inside the task's
- * working copy. A row past its bound could only fail, so it is not offered. A path that cannot be read keeps the words it
- * was written with. Attachment card and link menu alike.
+ * The file a path names, and whether this computer's programs can take it (「打开方式 ›」, @@@file-openers). It must be on
+ * this computer and absolute once read (`~/` as this computer's home, a relative path in the working copy), inside home or
+ * the task's working copy (main's own bound): a file past it could only fail, so it is not offered. A path that cannot be
+ * read keeps the words it was written with. Attachment card and link menu alike.
  */
 /**
  * Holds this computer's home folder while messages show, so the first menu on a local file already knows it. Says
@@ -33,12 +32,12 @@ export function useLinkHome(): boolean {
   return useReplica(homeDirectory, platform.kind === 'electron' ? [] : null).state === 'value'
 }
 
-export function placedFile(place: LinkFilePlace | null, named: string): { path: string; reveal: boolean; openWithApp: boolean } {
+export function placedFile(place: LinkFilePlace | null, named: string): { path: string; openWith?: OpenTarget } {
   const home = place?.local ? homeDirectory.peekValue() : undefined
   const path = named.startsWith('~/') ? (home ? expandHomeTilde(named, home) : named) : place ? resolveWorkspacePath(place.root, named) : named
-  const reveal = !!home && isAbsolutePath(path) && isPathInsideWorkspace(home, path)
+  const inHome = !!home && isAbsolutePath(path) && isPathInsideWorkspace(home, path)
   const inWorkingCopy = !!place?.local && !!place.workspace && !!place.root && isAbsolutePath(path) && isPathInsideWorkspace(place.root, path)
-  return { path, reveal, openWithApp: reveal || inWorkingCopy }
+  return { path, ...(inHome || inWorkingCopy ? { openWith: { path, ...(place?.workspace ? { workspace: place.workspace } : {}) } } : {}) }
 }
 
 /**
@@ -56,12 +55,12 @@ export function senderFilePlace(senderId: string | null | undefined): LinkFilePl
   return { local: read && tasks.length > 0 && tasks.every(row => row.deviceId === here) }
 }
 
-type LinkActions = Pick<MessageActionTarget, 'linkKind' | 'onOpenLinkSystem' | 'onOpenLinkWithApp' | 'onRevealLink' | 'onCopyLink'>
+type LinkActions = Pick<MessageActionTarget, 'linkKind' | 'onOpenLinkSystem' | 'openWith' | 'onCopyLink'>
 
 /**
  * The link rows of a message's menu (@@@link-menu) for the link under the pointer, in group and task messages alike: what
  * its click cannot do (its click opens it). A web link: the system browser, copy. A file named by its path: — only when it
- * is on this computer — its default app and Finder, then copy the path. Any other link: copy.
+ * is on this computer — 打开方式 ›, then copy the path. Any other link: copy.
  * `placeOf` is asked only for a path. `act` wraps each row's work (closing the menu, checking the page is still there). No link ⇒ no rows.
  */
 export function messageLinkActions(link: HTMLAnchorElement | null, placeOf: () => LinkFilePlace | null, copy: (text: string) => void,
@@ -72,13 +71,8 @@ export function messageLinkActions(link: HTMLAnchorElement | null, placeOf: () =
   const file = classifyFileLink(href)
   if (file.kind !== 'workspace-file') return { linkKind: 'other', onCopyLink: act(() => copy(href)) }
   const place = placeOf()
-  const { path, reveal, openWithApp } = placedFile(place, file.path)
-  return {
-    linkKind: 'path',
-    ...(openWithApp ? { onOpenLinkWithApp: act(() => void openPathWithFailureToast(path, place?.workspace)) } : {}),
-    ...(reveal ? { onRevealLink: act(() => void revealPathWithFailureToast(path)) } : {}),
-    onCopyLink: act(() => copy(path)),
-  }
+  const { path, openWith } = placedFile(place, file.path)
+  return { linkKind: 'path', ...(openWith ? { openWith } : {}), onCopyLink: act(() => copy(path)) }
 }
 
 /** A chat menu's `act`: each row does its work, then closes the menu. */

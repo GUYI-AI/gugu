@@ -112,7 +112,7 @@ const hooks = vi.hoisted(() => ({
     appFileDraft: vi.fn(), writeAppFileText: vi.fn(), searchAppFiles: vi.fn(), recentAppFiles: vi.fn(),
     createAppFile: vi.fn(), appFileViewPreferences: vi.fn(), removeAppFile: vi.fn(), renameAppFile: vi.fn(),
     keepAppFile: vi.fn(), makeAppFolder: vi.fn(), moveAppFile: vi.fn(), writeAppFileChunk: vi.fn(),
-    revealAppFile: vi.fn(), openAppFileIn: vi.fn(), appOpenInApps: vi.fn(), stopAppFileDownload: vi.fn(),
+    appFileOpeners: vi.fn(), openAppFileIn: vi.fn(), stopAppFileDownload: vi.fn(),
     replaceAppFile: vi.fn(), appFilesCanDelete: vi.fn(), copyAppFile: vi.fn(),
     readAppFileText: vi.fn(), pickFilesToUpload: vi.fn(), uploadAppFiles: vi.fn(),
     downloadAppFile: vi.fn(), forwardTargets: vi.fn(), messageToShow: vi.fn(),
@@ -1181,9 +1181,7 @@ describe('extension file verb routing', () => {
     ['filesMkdir', hooks.files.makeAppFolder],
     ['filesMove', hooks.files.moveAppFile],
     ['filesWriteChunk', hooks.files.writeAppFileChunk],
-    ['filesReveal', hooks.files.revealAppFile],
-    ['filesOpenIn', hooks.files.openAppFileIn],
-    ['filesOpenInApps', hooks.files.appOpenInApps],
+    ['filesOpeners', hooks.files.appFileOpeners],
     ['filesDownloadStop', hooks.files.stopAppFileDownload],
     ['filesReplace', hooks.files.replaceAppFile],
     ['filesCanDelete', hooks.files.appFilesCanDelete],
@@ -1279,15 +1277,21 @@ describe('extension file verb routing', () => {
       .mockResolvedValueOnce({ kind: 'peek', target: sessionFile })
       .mockResolvedValueOnce({ kind: 'session', target: sessionFile });
     hooks.files.openerChoice.mockReturnValueOnce(choice);
-    expect(await call(PAGE, 'filesOpenWith', { ref: chatRef, ask: true }, true)).toEqual(ok());
-    expect(hooks.files.openerChoice).toHaveBeenCalledExactlyOnceWith('notes.txt', true);
+    expect(await call(PAGE, 'filesOpenWith', { ref: chatRef, with: 'app:notes.main' }, true)).toEqual(ok());
+    expect(hooks.files.openerChoice).toHaveBeenCalledExactlyOnceWith('notes.txt', 'notes.main');
     expect(await call(PAGE, 'filesOpenWith', { ref: sessionRef }, true)).toEqual(ok());
     expect(await call(PAGE, 'filesOpenWith', { ref: sessionRef, peek: true }, true)).toEqual(ok());
     expect(await call(PAGE, 'filesOpenWith', { ref: sessionRef, tab: 'notes' }, true)).toMatchObject({ ok: false, code: 'invalid' });
+    // A program of this computer: a chat file goes to the window, which hands over the person's own copy.
+    const handed = { chatId: CHAT, itemId: chatRef.id, name: 'notes.txt', program: 'finder' };
+    hooks.files.openAppFileIn.mockResolvedValueOnce(handed);
+    expect(await call(PAGE, 'filesOpenWith', { ref: chatRef, with: 'finder' }, true)).toEqual(ok());
+    expect(hooks.files.openAppFileIn).toHaveBeenCalledWith(expect.anything(), { ref: chatRef, program: 'finder' });
     expect(deliver.mock.calls.map(([, action]) => action)).toEqual([
       { kind: 'openWith', detail: { ...chatFile, choice, intent: 'navigate' } },
       { kind: 'openSessionFile', ...sessionFile, intent: 'navigate' },
       { kind: 'peek', target: sessionFile },
+      { kind: 'openChatFileIn', ...handed },
     ]);
   });
 

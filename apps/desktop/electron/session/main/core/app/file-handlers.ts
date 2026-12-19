@@ -1,7 +1,10 @@
-import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { extname, isAbsolute, join } from 'node:path';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { basename, extname, isAbsolute, join } from 'node:path';
+import { shell } from 'electron';
 import { windowsSystemProgram } from '@gugu/core/local/childProcess';
+import { hostCopy } from '../../../../foundation/host-locale-store';
+import { log } from '@main/lib/logger';
 import { execFileCommand, execFileOutput } from './utils';
 
 /**
@@ -11,6 +14,11 @@ import { execFileCommand, execFileOutput } from './utils';
  * - Windows:Shell 的 SHAssocEnumHandlers(推荐的那些),id = 它的 GetName,打开走它自己的 Invoke(商店 App 也能开);
  * - Linux:GIO(gio info 查类型,gio mime 列默认程序和登记了这个类型的程序),id = .desktop 文件路径,用 gio launch 打开。
  * 默认程序排第一。打开时 id 必须是这一刻系统对这个文件说的那些之一:渲染层不能借它起任意程序。
+ *
+ * @@@file-openers - 每一处「打开方式 ›」都是这一张表(`fileOpeners`)和这一个动作(`handOff`):系统为这种文件给的程序,
+ * 最后是文件管理器(`finder`,在其中显示;它的名字是宿主语言的「在访达中显示」,各处原样显示)。路径是这台电脑上的:工作副本的文件、消息里的本机路径,或者群文件 / 附件在
+ * `<下载>/咕咕/<群>/` 里那份人自己的副本(desktopFileAccess `openWith`)。❌ 文件缓存、file-store:那里的字节按 sha
+ * 共享、不再校验,交给外部程序就会被改坏。
  */
 interface FileHandler {
   /** Where the program is: a macOS .app, a Windows exe, a Linux .desktop file. */
@@ -23,7 +31,7 @@ const MAX_HANDLERS = 8;
 const FRESH_MS = 5 * 60 * 1_000;
 const cache = new Map<string, { at: number; handlers: Promise<FileHandler[]> }>();
 
-export function fileHandlers(path: string, platform: NodeJS.Platform = process.platform): Promise<FileHandler[]> {
+function fileHandlers(path: string, platform: NodeJS.Platform = process.platform): Promise<FileHandler[]> {
   if (!isAbsolute(path)) return Promise.reject(new Error('A file is named by its absolute path'));
   // The system answers by the file's type, which its extension names; a file without one is asked each time.
   const ext = extname(path).toLowerCase();
@@ -38,7 +46,48 @@ export function fileHandlers(path: string, platform: NodeJS.Platform = process.p
   return handlers;
 }
 
-export async function openFileWith(args: { path: string; handler: string }, platform: NodeJS.Platform = process.platform): Promise<void> {
+/** The file manager's row: it shows the file in its folder. */
+export const FILE_MANAGER = 'finder';
+/** No row: what a click hands a file no page draws to (the system's default program). */
+export const DEFAULT_PROGRAM = 'default';
+
+/**
+ * The rows of 「打开方式 ›」 for a file of this computer, or (`name`) for a chat file before its copy exists: the system
+ * answers by the type its name says, asked of an empty file of that name. A failed lookup leaves the file manager row (main's log has it).
+ */
+export async function fileOpeners(file: { path: string } | { name: string }, platform: NodeJS.Platform = process.platform): Promise<FileHandler[]> {
+  const names = hostCopy().showInFileManager;
+  const manager = { id: FILE_MANAGER, label: platform === 'darwin' || platform === 'win32' ? names[platform] : names.other };
+  const path = 'path' in file ? file.path : await probeOf(file.name);
+  const programs = await fileHandlers(path, platform).catch((error: unknown) => {
+    log.warn('[file-openers] the system could not list programs for a file', { error: error instanceof Error ? error.message : String(error) });
+    return [];
+  });
+  return [...programs, manager];
+}
+
+// The system's answer depends on the type alone: one empty file per suffix, never the person's bytes.
+async function probeOf(name: string): Promise<string> {
+  const dir = join(tmpdir(), 'gugu-file-openers');
+  const path = join(dir, `probe${extname(basename(name)).toLowerCase()}`);
+  await mkdir(dir, { recursive: true });
+  if (!(await stat(path).catch(() => null))) await writeFile(path, '');
+  return path;
+}
+
+/** One file of this computer to the program picked: a `fileOpeners` row, or `DEFAULT_PROGRAM`. A folder opens in the file manager. */
+export async function handOff(path: string, opener: string, platform: NodeJS.Platform = process.platform): Promise<void> {
+  const folder = (await stat(path)).isDirectory();
+  if (opener === DEFAULT_PROGRAM || (folder && opener === FILE_MANAGER)) {
+    const error = await shell.openPath(path);
+    if (error) throw new Error(error);
+    return;
+  }
+  if (opener === FILE_MANAGER) return void shell.showItemInFolder(path);
+  return openFileWith({ path, handler: opener }, platform);
+}
+
+async function openFileWith(args: { path: string; handler: string }, platform: NodeJS.Platform = process.platform): Promise<void> {
   const offered = await fileHandlers(args.path, platform);
   if (!offered.some((handler) => handler.id === args.handler)) throw new Error('This program is not one the system offers for this file');
   if (platform === 'darwin') return execFileCommand('open', ['-a', args.handler, args.path]);

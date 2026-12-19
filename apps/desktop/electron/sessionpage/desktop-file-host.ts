@@ -1,5 +1,6 @@
 import { join } from 'path'
-import { app, BrowserWindow, ipcMain, shell, webContents } from 'electron'
+import { app, BrowserWindow, ipcMain, webContents } from 'electron'
+import { handOff } from '../session/main/core/app/file-handlers'
 import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { accountAttachmentsEndpoint, drawImagePreviews } from '@gugu/core/cloud/attachmentsApi'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
@@ -90,11 +91,8 @@ export function installDesktopFileHost({
     cloud: { ...desktopFiles.cloud,
       download: (scope, context, name, known) => desktopFiles.download(context.ref, context.actor,
         async () => (await loadAppFiles()).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
-      openWith: async (context, name, known, folder) => {
-        const opened = await desktopFiles.openWith(context.ref, context.actor, name, known, folder, context.signal, async path => {
-          const error = await shell.openPath(path)
-          if (error) throw new Error(`Could not open file: ${error}`)
-        })
+      openWith: async (context, name, known, folder, opener) => {
+        const opened = await desktopFiles.openWith(context.ref, context.actor, name, known, folder, context.signal, path => handOff(path, opener))
         if ('status' in opened) return opened
         return { saved: true, ...(opened.revision ? { revision: opened.revision } : {}) }
       },

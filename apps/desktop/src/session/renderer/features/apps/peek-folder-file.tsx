@@ -3,7 +3,7 @@ import { observer } from 'mobx-react-lite';
 import { useEffect, useState } from 'react';
 import { workspaceReachLabel } from '@renderer/features/sessions/workspace-backend/workspace-surface';
 import type { PeekTarget } from '@shared/extensions/app-runtime-protocol';
-import { OpenWithSystemButton } from '@renderer/features/sessions/file-view/open-with-system-button';
+import { OpenWithButton } from '@/components/chat/OpenWithMenu';
 import { WorkspaceFileView } from '@renderer/features/sessions/file-view/workspace-file-view';
 import { isAbsolutePath } from '@renderer/features/sessions/stores/workspace-path';
 import { AppSharedSlot } from './app-shared-slot';
@@ -36,11 +36,11 @@ function Reachable({ target, tabId, chatId }: { target: FolderPeek; tabId: strin
   useEffect(() => {
     let live = true;
     setOpener(null);
-    pickSessionOpener(target.path, target.ask).then((picked) => live && setOpener(picked), (failed: unknown) => live && setOpener({ failed }));
+    pickSessionOpener(target.path, target.app).then((picked) => live && setOpener(picked), (failed: unknown) => live && setOpener({ failed }));
     return () => {
       live = false;
     };
-  }, [target.path, target.ask, attempt]);
+  }, [target.path, target.app, attempt]);
   if (!opener) return null;
   // The file is read while its workspace is being held (the machine resolves the workspace for the read itself): the
   // hold's two round trips are not waited for first. A hold that fails says why in place of the file.
@@ -67,7 +67,6 @@ function Reachable({ target, tabId, chatId }: { target: FolderPeek; tabId: strin
       />
     );
   }
-  if ('cancelled' in opener) return <Unread target={target} />;
   return (
     <WorkspaceFileView
       projectId={target.projectId}
@@ -109,11 +108,11 @@ function useHeldWorkspace(target: FolderPeek): 'ready' | string | null {
   return held;
 }
 
-function Unread({ target, why }: { target: FolderPeek; why?: string }) {
+function Unread({ target, why }: { target: FolderPeek; why: string }) {
   return (
     <div className="flex h-full flex-col items-center justify-center p-4 text-center text-sm text-foreground-muted">
-      <p>{why ?? target.name}</p>
-      {target.deviceId ? null : <OpenWithSystemButton absolutePath={target.absolutePath} workspace={target} />}
+      <p>{why}</p>
+      {target.deviceId ? null : <OpenWithButton target={{ path: target.absolutePath, workspace: { projectId: target.projectId, workspaceId: target.workspaceId } }} />}
     </div>
   );
 }

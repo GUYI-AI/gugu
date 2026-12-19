@@ -14,6 +14,7 @@ import { sessionHostCopy } from '@main/core/host-copy';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { buildExternalToolEnv } from '../../../../foundation/external-tool-env';
+import { FILE_MANAGER, handOff } from './file-handlers';
 import {
   appPasteChannel,
   appRedoChannel,
@@ -103,7 +104,7 @@ async function resolveHomeJailedPath(rawPath: string): Promise<string> {
 }
 
 /**
- * 「用系统默认程序打开」能开的:home 里的,或者(给了工作区根目录时)这个工作区里的(#7191)。
+ * 交给这台电脑的程序(默认程序、文件管理器、选的程序)能交的:home 里的,或者(给了工作区根目录时)这个工作区里的(#7191)。
  * 工作区是人自己选的目录,常在 home 外(外接盘、/opt、Windows 的 D:\)—— 只认 home 的话,
  * 那里的文件在占位卡和「用 Office 软件打开」上给出的下一步永远打不开。
  */
@@ -266,15 +267,9 @@ class AppService implements IInitializable, IDisposable {
     await shell.openExternal(url);
   }
 
-  async openPath(rawPath: string, workspaceRoot?: string): Promise<void> {
-    const realPath = await resolveOpenablePath(rawPath, workspaceRoot);
-    const errorMessage = await shell.openPath(realPath);
-    if (errorMessage) throw new Error(errorMessage);
-  }
-
-  async showItemInFolder(rawPath: string): Promise<void> {
-    const realPath = await resolveHomeJailedPath(rawPath);
-    shell.showItemInFolder(realPath);
+  /** A file of this computer to a row of its 「打开方式 ›」 (@@@file-openers), inside home or the workspace it is in. */
+  async openFile(rawPath: string, opener: string, workspaceRoot?: string): Promise<void> {
+    await handOff(await resolveOpenablePath(rawPath, workspaceRoot), opener);
   }
 
   /**
@@ -395,23 +390,8 @@ class AppService implements IInitializable, IDisposable {
   }): Promise<void> {
     const { appId, label, target, platformConfig } = args;
 
-    if (appId === 'finder') {
-      // ⚠️ `shell.openPath(文件)` 是「用系统默认程序打开这个文件」,不是「在文件管理器里显示」。
-      // 目录传进去恰好会打开文件管理器,所以这条以前只喂目录时看着是对的;文件面板开始把**文件**
-      // 路径传进来之后就暴露了:owner 点「Finder」,macOS 按 .json 的默认程序开了 Cursor。
-      // 目录 → 打开它本身;文件 → 在所在目录里选中它(showItemInFolder,三端都有)。
-      // ❌ 别退回「一律 openPath」:那等于把这一项变成「用默认程序打开」,而它的标签写的是 Finder。
-      const isDirectory = await stat(target)
-        .then((info) => info.isDirectory())
-        .catch(() => false);
-      if (isDirectory) {
-        const errorMessage = await shell.openPath(target);
-        if (errorMessage) throw new Error(errorMessage);
-        return;
-      }
-      shell.showItemInFolder(target);
-      return;
-    }
+    // The file manager shows a file in its folder and opens a folder: the one hand-off (@@@file-openers).
+    if (appId === 'finder') return handOff(target, FILE_MANAGER);
 
     if (platformConfig?.winVswhere && process.platform === 'win32') {
       const productPath = await resolveWindowsVsProductPath();

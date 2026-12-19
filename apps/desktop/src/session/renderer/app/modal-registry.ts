@@ -13,7 +13,6 @@ import { PermanentDeleteDialog } from '@renderer/features/session-history/perman
 import { HarnessLoginRequiredModal } from '@renderer/features/sessions/session-config/harness-login-required-modal'
 import { CreatePrModal } from '@renderer/features/sessions/diff-view/changes-panel/components/pr-entry/create-pr-modal'
 import { ConfirmActionDialog } from '@renderer/lib/components/confirm-action-dialog'
-import { OpenWithChooser } from '@renderer/features/apps/open-with-chooser'
 import { AppCredentialDialog } from '@renderer/features/apps/panel/app-credential-dialog'
 import { GithubDeviceFlowModal } from '@renderer/lib/components/github-device-flow-modal'
 import { UnsavedChangesDialog } from '@renderer/lib/components/unsaved-changes-dialog'
@@ -26,7 +25,6 @@ export const modalRegistry = {
   globalSearchModal: createModal(GlobalSearchModal, { size: 'lg', position: 'top' }),
   githubDeviceFlowModal: createModal(GithubDeviceFlowModal, { size: 'md' }),
   confirmActionModal: createModal(ConfirmActionDialog, { size: 'xs' }),
-  openWithChooserModal: createModal(OpenWithChooser, { size: 'sm' }),
   appCredentialModal: createModal(AppCredentialDialog, { size: 'sm' }),
   unsavedChangesModal: createModal(UnsavedChangesDialog, { size: 'xs' }),
   promptModal: createModal(PromptModal, { size: 'lg' }),

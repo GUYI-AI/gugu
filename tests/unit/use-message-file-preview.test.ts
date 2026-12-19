@@ -11,7 +11,7 @@ import { FilePreviewHost } from '@/components/chat/filePreviewHost'
 const bytesMocks = vi.hoisted(() => ({
   attachmentBytes: vi.fn(), downloadAttachment: vi.fn(),
   videoAddress: vi.fn(),
-  openAttachmentInSystemApp: vi.fn(),
+  openAttachmentWith: vi.fn(),
   openAttachmentImage: vi.fn(), openViewerFromClick: vi.fn(), workingCopyImageItem: vi.fn(),
   sourceKeyOf: (source: { kind: string; url?: string }) => `${source.kind}:${source.url ?? ''}`,
 }))
@@ -43,6 +43,8 @@ vi.mock('@/components/chat/MessageFilePreviewPanel', () => ({
 }))
 
 const previewToast = vi.hoisted(() => vi.fn())
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/notices', () => ({ notify }))
 vi.mock('@/components/toastContext', () => ({ useToast: () => ({ toast: previewToast }) }))
 
 const { useMessageFilePreview } = await import('@/components/chat/useMessageFilePreview')
@@ -217,12 +219,12 @@ describe('useMessageFilePreview', () => {
   it('opens HTML through the cached system handoff instead of a browser tab or Downloads', async () => {
     bytesMocks.attachmentBytes.mockResolvedValue(bytesOf(async () => '<h1>page</h1>'))
     const windowOpen = vi.spyOn(window, 'open').mockImplementation(() => null)
-    bytesMocks.openAttachmentInSystemApp.mockResolvedValue(undefined)
+    bytesMocks.openAttachmentWith.mockResolvedValue(undefined)
     const html = { ...file, fileName: 'report.html', mimeType: 'application/octet-stream' }
     await act(async () => { root.render(React.createElement(Probe)) })
     await act(async () => { openPreview?.(html) })
     await act(async () => { (container.querySelector('[data-testid="preview-external"]') as HTMLButtonElement).click() })
-    expect(bytesMocks.openAttachmentInSystemApp).toHaveBeenCalledWith(html.source, html.fileName, undefined)
+    await vi.waitFor(() => expect(bytesMocks.openAttachmentWith).toHaveBeenCalledWith(html.source, html.fileName, null, 'default'))
     expect(downloadMocks.downloadBlob).not.toHaveBeenCalled()
     expect(windowOpen).not.toHaveBeenCalled()
     windowOpen.mockRestore()
@@ -244,12 +246,12 @@ describe('useMessageFilePreview', () => {
     ['report.HTM', 'report.HTM'],
   ])('opens MIME-declared HTML named %s with an HTML extension', async (fileName, expectedName) => {
     bytesMocks.attachmentBytes.mockResolvedValue(bytesOf(async () => '<h1>page</h1>'))
-    bytesMocks.openAttachmentInSystemApp.mockResolvedValue(undefined)
+    bytesMocks.openAttachmentWith.mockResolvedValue(undefined)
     const html = { ...file, fileName, mimeType: 'text/html' }
     await act(async () => { root.render(React.createElement(Probe)) })
     await act(async () => { openPreview?.(html) })
     await act(async () => { (container.querySelector('[data-testid="preview-external"]') as HTMLButtonElement).click() })
-    expect(bytesMocks.openAttachmentInSystemApp).toHaveBeenCalledWith(html.source, expectedName, undefined)
+    await vi.waitFor(() => expect(bytesMocks.openAttachmentWith).toHaveBeenCalledWith(html.source, expectedName, null, 'default'))
   })
 
   it('does not let an old request overwrite a newer request for the same file', async () => {
@@ -295,7 +297,7 @@ describe('useMessageFilePreview', () => {
   })
 
   it('shows unsupported file details without executing it', async () => {
-    bytesMocks.openAttachmentInSystemApp.mockResolvedValue(undefined)
+    bytesMocks.openAttachmentWith.mockResolvedValue(undefined)
     const unsupported: PreviewFile = {
       kind: 'file',
       fileName: 'proof.rtf',
@@ -310,7 +312,7 @@ describe('useMessageFilePreview', () => {
       await Promise.resolve()
     })
 
-    expect(bytesMocks.openAttachmentInSystemApp).not.toHaveBeenCalled()
+    expect(bytesMocks.openAttachmentWith).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="preview-content"]')).not.toBeNull()
     expect(closeRightSurfaces).toHaveBeenCalledTimes(1)
   })
@@ -326,7 +328,7 @@ describe('useMessageFilePreview', () => {
     expect(container.querySelector('[data-testid="preview-content"]')).not.toBeNull()
     expect(bytesMocks.videoAddress).toHaveBeenCalledWith(video.source)
     expect(bytesMocks.attachmentBytes).not.toHaveBeenCalled()
-    expect(bytesMocks.openAttachmentInSystemApp).not.toHaveBeenCalled()
+    expect(bytesMocks.openAttachmentWith).not.toHaveBeenCalled()
   })
 
   // 手机上预览盖满整页:安卓返回键先关它,❌ 退回列表时预览还挂着(视频会在看不见的地方接着出声)。
@@ -415,10 +417,12 @@ describe('useMessageFilePreview', () => {
     await act(async () => { openPreview?.(file); await Promise.resolve() })
     const error = new Error('Attachment access denied /Users/test/private sk-synthetic-secret\nstack detail')
     if (action === 'download') bytesMocks.downloadAttachment.mockRejectedValue(error)
-    else bytesMocks.openAttachmentInSystemApp.mockRejectedValue(error)
+    else bytesMocks.openAttachmentWith.mockRejectedValue(error)
     previewToast.mockClear()
     await act(async () => { (container.querySelector(`[data-testid="preview-${action}"]`) as HTMLElement).click(); await Promise.resolve() })
-    expect(previewToast).toHaveBeenCalledWith('无法下载文件', 'error', 'Attachment access denied [path] [redacted token]')
+    // A download says so in the preview; a hand-off as every 「打开方式 ›」 row does (local-file-actions).
+    if (action === 'download') expect(previewToast).toHaveBeenCalledWith('无法下载文件', 'error', 'Attachment access denied [path] [redacted token]')
+    else await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ tier: 'error', description: 'Attachment access denied [path] [redacted token]' })))
   })
 
 })

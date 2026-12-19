@@ -289,27 +289,28 @@ describe('AppService.openIn', () => {
   });
 });
 
-describe('AppService.showItemInFolder', () => {
+describe('AppService.openFile with the file manager', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('reveals the resolved path with Electron shell.showItemInFolder', async () => {
-    await appService.showItemInFolder(testHome);
+  it('shows a file of home in its folder', async () => {
+    const file = join(testHome, 'shown.txt');
+    await writeFile(file, 'x');
+    await appService.openFile(file, 'finder');
 
-    expect(mocks.showItemInFolder).toHaveBeenCalledWith(testHome);
+    expect(mocks.showItemInFolder).toHaveBeenCalledWith(file);
+    expect(mocks.openPath).not.toHaveBeenCalled();
   });
 
   it('rejects paths outside the user home directory', async () => {
-    await expect(appService.showItemInFolder(filePathsRoot)).rejects.toThrow(
+    await expect(appService.openFile(filePathsRoot, 'finder')).rejects.toThrow(
       'Path must be inside the user home directory'
     );
     expect(mocks.showItemInFolder).not.toHaveBeenCalled();
   });
 });
 
-// The picture in a message, read by this machine and by other computers showing its sessions: a file named like an image
-// that links to one that is not (a key under ~/.ssh) is refused, never handed out as base64.
 describe('AppService.readUserImageDataUrl', () => {
   it('reads an image under home, and refuses an image-named link to a file that is not one', async ({ onTestFinished }) => {
     const dir = await mkdtemp(join(testHome, 'images-'));
@@ -327,10 +328,10 @@ describe('AppService.readUserImageDataUrl', () => {
 
 /**
  * #7191 PR 审查:「用系统默认程序打开」/「用 Office 软件打开」走 openPath,而它只认 home ——
- * 外接盘、/opt 上的工作区里的文件,给出的下一步永远打不开。系统临时目录在 home 外(上面 showItemInFolder
+ * 外接盘、/opt 上的工作区里的文件,给出的下一步永远打不开。系统临时目录在 home 外(上面 openFile
  * 那条已经这么用),拿它当一个 home 外的工作区。真文件系统,不 mock realpath。
  */
-describe('AppService.openPath 与工作区', () => {
+describe('AppService.openFile 与工作区', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.openPath.mockResolvedValue('');
@@ -346,7 +347,7 @@ describe('AppService.openPath 与工作区', () => {
   it('home 外的工作区:说出工作区就能打开它里面的文件', async () => {
     const { root, file } = await outsideHomeWorkspace();
     try {
-      await appService.openPath(file, root);
+      await appService.openFile(file, 'default', root);
       expect(mocks.openPath).toHaveBeenCalledWith(file);
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -356,7 +357,7 @@ describe('AppService.openPath 与工作区', () => {
   it('不说工作区:照旧只认 home', async () => {
     const { root, file } = await outsideHomeWorkspace();
     try {
-      await expect(appService.openPath(file)).rejects.toThrow('Path must be inside the user home directory');
+      await expect(appService.openFile(file, 'default')).rejects.toThrow('Path must be inside the user home directory');
       expect(mocks.openPath).not.toHaveBeenCalled();
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -367,7 +368,7 @@ describe('AppService.openPath 与工作区', () => {
     const a = await outsideHomeWorkspace();
     const b = await outsideHomeWorkspace();
     try {
-      await expect(appService.openPath(b.file, a.root)).rejects.toThrow('Path must be inside the user home directory');
+      await expect(appService.openFile(b.file, 'default', a.root)).rejects.toThrow('Path must be inside the user home directory');
       expect(mocks.openPath).not.toHaveBeenCalled();
     } finally {
       await rm(a.root, { recursive: true, force: true });

@@ -50,12 +50,13 @@ onClick('#open', () => gugu.files.openWith(entry))
 
 ## The calls
 
-<!-- table: calls files.upload files.replace files.download files.forward files.openWith files.keep -->
+<!-- table: calls files.upload files.replace files.download files.forward files.openWith files.openers files.keep -->
 - `gugu.files.upload(place: Place & { folder?: string | Entry }, file?: Blob | Blob[], options?: { sourceMessageIds?: string[]; keep?: 'temporary' | 'permanent'; readOnly?: boolean; replace?: boolean } & Progress): Entry[]` (needs `files:write`): No `file`: the person picks, in a click or key (`[]`: none). A `File`, a named `Blob` or a list: no click needed. `keep`, `readOnly`: the chat's copies. A working copy takes `replace`, `onProgress` and `signal`.
 - `gugu.files.replace(file: FileRef, content: Blob, options?: { expectedUpdatedAt?: string }): Entry`: New content for the same file. A chat's file needs `expectedUpdatedAt: entry.updatedAt`.
 - `gugu.files.download(files: FileRef | FileRef[], options?: Progress): boolean | number` (in a click or key; a page only): The save dialog. One: `true` once saved. Several: how many. A working copy's folder is saved whole.
 - `gugu.files.forward(files: FileRef | FileRef[], options?: Progress)` (in a click or key; a page only): gugu's forward page; what is sent, and to whom, is the person's.
-- `gugu.files.openWith(file: FileRef | { workspace: string; folder: string }, options?: { ask?: boolean; at?: Record<string, string>; peek?: boolean; tab?: string; intent?: 'navigate' | 'newTab' | 'beside'; among?: Entry[]; origin?: Box })` (in a click or key; a page only): The file in the App the person uses for it.
+- `gugu.files.openWith(file: FileRef | { workspace: string; folder: string }, options?: { with?: string; at?: Record<string, string>; peek?: boolean; tab?: string; intent?: 'navigate' | 'newTab' | 'beside'; among?: Entry[]; origin?: Box })` (in a click or key; a page only): The file in the App a click opens it with; `with`: a row of `openers`, what the person picked.
+- `gugu.files.openers(file: FileRef): { id: string; label: string; program?: string }[]` (needs `files:read`; a page only; API 86): 「打开方式 ›」: the Apps that open it, then this computer's programs for it and its file manager (`program`: the row's icon). A working copy's folder: `{ workspace, id: '.' }` the whole.
 - `gugu.files.keep(files: FileRef | FileRef[], how: 'temporary' | 'permanent'): { changed: number }` (needs `files:write`): How long the cloud copy of the person's own upload stays.
 <!-- /table -->
 
@@ -65,10 +66,10 @@ onClick('#open', () => gugu.files.openWith(entry))
 
 `openWith`:
 
-- `ask: true`: the person picks the App. Else the one they always use, or that claims it; none: gugu's preview, or its details. Gone, or not yours to read: `not-found`.
+- `with`: a row of `files.openers`, the one the person picked: that App, or that program, the file manager among them. A chat's file goes to a program as the person's own copy in Downloads. Else the App that claims it; none: gugu's preview, or its details. Gone, or not yours to read: `not-found`.
 - `intent`: `navigate` (unless you say), `newTab` (a double click), `beside`. `peek: true`: beside your page, left as it is. A mounted folder's file always opens so.
 - `at`: the place in it, as that App's `onLink` query.
-- `tab`: a tab of your own that claims the file, instead of the person's choice. A chat's file only, without `ask`.
+- `tab`: a tab of your own that claims the file, instead of the person's choice. A chat's file only, without `with`.
 - `among`: the files it was picked from, in your order, to leaf through. `origin`: the picture's box on your page, to grow from (both API 57).
 
 ## Common mistakes

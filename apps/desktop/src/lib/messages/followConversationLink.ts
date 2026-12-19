@@ -48,8 +48,8 @@ async function openParsedFile(file: ParsedAttachment, message: MessageItem): Pro
   } else if (file.source.kind === 'item') {
     await openLinkTarget({ kind: 'file', itemId: file.source.itemId }, { message, fileName: file.fileName })
   } else if (platform.capabilities.externalFileOpen) {
-    const { openAttachmentInSystemApp } = await import('../attachmentBytes')
-    await openAttachmentInSystemApp(file.source, file.fileName, chatDisplayName(message.chat_id))
+    const { openAttachmentWith } = await import('../attachmentBytes')
+    await openAttachmentWith(file.source, file.fileName, chatDisplayName(message.chat_id))
   } else {
     // No system-open on this host (iOS): save the file, as the preview's Download does.
     const { downloadAttachment } = await import('../attachmentBytes')

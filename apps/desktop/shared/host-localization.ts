@@ -27,6 +27,8 @@ const HOST_CATALOG = {
       },
     },
     teamPaymentTitle: '团队积分充值',
+    /** 「打开方式 ›」里文件管理器那一行(electron/session/main/core/app/file-handlers.ts),按平台。 */
+    showInFileManager: { darwin: '在访达中显示', win32: '在文件资源管理器中显示', other: '在文件管理器中显示' },
     /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
     accountProcess: {
       title: '这个账号的任务没能启动',
@@ -229,6 +231,7 @@ const HOST_CATALOG = {
       },
     },
     teamPaymentTitle: 'Team credit payment',
+    showInFileManager: { darwin: 'Show in Finder', win32: 'Show in File Explorer', other: 'Show in File Manager' },
     accountProcess: {
       title: "This account's tasks could not start",
       keychainUnavailable: "This computer has no system keychain available, so Gugu cannot keep this account's key safe and will not run its tasks here. On Linux, install and unlock GNOME Keyring or KWallet, then reopen Gugu.",

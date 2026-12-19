@@ -216,13 +216,14 @@ export async function nativeLocalBytes(sha256: string, contentType = ''): Promis
  * A chat file saved to this computer by main: the save dialog asks where, and the bytes come from this machine's copy, read
  * into its file cache first when they are not here. `sha256`: the bytes this window already knows, saved from this
  * machine without asking the server when they are here. `saved: false`: the person cancelled; `revision`: the file as
- * the server named it. `open`: opened in its system app instead, with no dialog, as the person's own copy in
- * `<Downloads>/咕咕/<folder>/` (`folder`: the chat it is in). Null where the page saves (the web, the phone).
+ * the server named it. `open`: handed to a program of this computer instead, with no dialog, as the person's own copy in
+ * `<Downloads>/咕咕/<folder>/` (`folder`: the chat it is in; `with`: the row of 「打开方式 ›」, @@@file-openers, absent the
+ * default program). Null where the page saves (the web, the phone).
  */
 type Unavailable = Exclude<FileMetadata['status'], 'ready'>
-export async function nativeDownload(ref: FileContext['ref'], actor: FileContext['actor'], fileName: string, sha256?: string | null, open?: { folder?: string }): Promise<{ saved: boolean; revision?: FileRevision } | { status: Unavailable } | null> {
+export async function nativeDownload(ref: FileContext['ref'], actor: FileContext['actor'], fileName: string, sha256?: string | null, open?: { folder?: string; with?: string }): Promise<{ saved: boolean; revision?: FileRevision } | { status: Unavailable } | null> {
   if (!mainKeepsFiles) return null
-  return await mainRead(open ? 'open-with' : 'download', { ref, actor, signal: fileReadSignal() }, { name: fileName, ...(sha256 ? { sha256 } : {}), ...(open?.folder ? { folder: open.folder } : {}) }) as { saved: boolean; revision?: FileRevision } | { status: Unavailable }
+  return await mainRead(open ? 'open-with' : 'download', { ref, actor, signal: fileReadSignal() }, { name: fileName, ...(sha256 ? { sha256 } : {}), ...(open?.folder ? { folder: open.folder } : {}), ...(open?.with ? { with: open.with } : {}) }) as { saved: boolean; revision?: FileRevision } | { status: Unavailable }
 }
 
 /** Where a chat file's bytes are kept, from the same metadata batch the resolver reads: no bytes, no transfer. */

@@ -92,7 +92,7 @@ vi.mock('@renderer/features/apps/installed-apps', async original => {
   const real = await original<typeof import('@renderer/features/apps/installed-apps')>()
   const inventory = new real.InstalledApps({
     extensions: [], invalid: [], icons: {}, appIcons: {}, dock: [], hiddenTabs: {},
-    disabled: [], autoUpdateOff: [], quit: [], disclosure: {}, origins: {}, openWith: {}, publishers: {},
+    disabled: [], autoUpdateOff: [], quit: [], disclosure: {}, origins: {}, publishers: {},
   }, 'zh-CN')
   inventory.appsIn = () => [
     { extensionId: 'notes-fixture', name: '排版笔记', kind: 'notes-fixture.panel', iconDataUrl: null },
