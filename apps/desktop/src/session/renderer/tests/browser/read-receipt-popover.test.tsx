@@ -1,8 +1,7 @@
-import { createElement, Fragment } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat';
-import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { contactWithProfile, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { GROW_CAP } from '@gugu/session-ui/react/growing-list';
 import { i18n } from '@/i18n';
@@ -14,6 +13,8 @@ import type { MemberProfileCardModel } from '@/components/MemberProfileCard';
 
 const { ReadReceiptPopover } = await import('@/components/ReadReceiptPopover');
 const { Popover } = await import('@/components/ui/Popover');
+const { MemberProfilePopover, MemberProfileRoot } = await import('@/components/MemberProfilePopover');
+const { UiPortalContainerProvider } = await import('@gugu/session-ui/react/primitives');
 
 type Member = { id: string; displayName: string; avatar: null; isAgent: boolean; agentStatus?: AgentDisplayStatus; undelivered?: boolean };
 const member = (i: number, agentStatus?: AgentDisplayStatus): Member => ({ id: `m${i}`, displayName: `成员 ${i}`, avatar: null, isAgent: !!agentStatus, agentStatus });
@@ -25,7 +26,7 @@ beforeEach(async () => {
   await page.viewport(900, 700);
   harness = createReactHarness();
 });
-afterEach(() => harness.cleanup());
+afterEach(() => { harness.cleanup(); document.querySelectorAll('[data-test-layer]').forEach((layer) => layer.remove()); });
 
 const panel = () => document.querySelector<HTMLElement>('[data-testid="receipt"]');
 const heads = () => [...panel()!.querySelectorAll('[data-slot="section-label"]')].map((h) => h.textContent);
@@ -33,23 +34,29 @@ const names = () => [...panel()!.querySelectorAll('.gg-list-row-title')].map((n)
 const scroller = () => panel()!.firstElementChild as HTMLElement;
 
 // The chat's profile card, drawn as the name it was opened for and a remark box (the real card is MemberProfilePopover, by
-// the host, whose popup carries the same data-profile-card).
+// the host).
 const profileCard: MemberProfileHandle = Popover.createHandle<ActiveMemberProfile>();
 const profileOf = (id: string) => ({ handle: profileCard, payload: { member: { id, displayName: `card ${id}` } as MemberProfileCardModel } });
 const cardLayer = (
   <Popover.Root handle={profileCard} modal={false}>
     {({ payload }) => payload ? (
-      <Popover.Portal><Popover.Positioner><Popover.Popup data-testid="profile-card" data-profile-card=""><span>{payload.member.displayName}</span><input data-testid="remark" /></Popover.Popup></Popover.Positioner></Popover.Portal>
+      <Popover.Portal><Popover.Positioner><Popover.Popup data-testid="profile-card">{payload.member.displayName}</Popover.Popup></Popover.Positioner></Popover.Portal>
     ) : null}
   </Popover.Root>
 );
 
-async function open(readers: Member[], unreaders: Member[]) {
+async function open(readers: Member[], unreaders: Member[], card = { layer: cardLayer, profileOf }, providers?: Parameters<typeof renderWithAppProviders>[2]) {
   const handle = Popover.createHandle<string>();
-  await renderWithAppProviders(harness, createElement(Fragment, null,
-    createElement(Popover.Trigger, { handle, payload: 'msg-1', render: createElement('button', { 'data-testid': 'ring', style: { margin: 40 } }) }),
-    createElement(ReadReceiptPopover, { handle, receiptOf: () => ({ readers, unreaders }), profileOf, testId: 'receipt' }),
-    cardLayer));
+  // Every layer portals into one layer, as the chat's do (SessionUiTheme's data-session-ui-popups). Portaled straight into
+  // <body>, a press in the card would be a press in a portal holding none of Base UI's inert markers, which Base UI takes for
+  // a third-party element and ignores: the list would never see it, as it does in the app.
+  const layer = document.body.appendChild(document.createElement('div'));
+  layer.setAttribute('data-test-layer', '');
+  await renderWithAppProviders(harness, <UiPortalContainerProvider value={layer}>
+    <Popover.Trigger handle={handle} payload="msg-1" render={<button data-testid="ring" style={{ margin: 40 }} />} />
+    <ReadReceiptPopover handle={handle} receiptOf={() => ({ readers, unreaders })} profileOf={card.profileOf} testId="receipt" />
+    {card.layer}
+  </UiPortalContainerProvider>, providers);
   document.querySelector<HTMLElement>('[data-testid="ring"]')!.click();
   // The window first mounts the lines in view, then grows by idle slices (@@@growing-list): counted at a fixed frame, the
   // count depends on whether a slice already ran (CI: 166 vs 102). Counted once every preview line (20 a group) is mounted,
@@ -81,24 +88,35 @@ describe('read receipt list', () => {
     await until('a second press closes it', () => !document.querySelector('[data-testid="profile-card"]'));
   });
 
+  // The chat's real card (MessageMemberProfileLayer draws it the same way): a press in it is outside this list, and closing
+  // the list would take away the row the card hangs from (the card then closes, or jumps to the window's corner).
   it('stays open, and the card in place, while the card is used', async () => {
-    await open([member(1)], [member(2)]);
-    panel()!.querySelector<HTMLElement>('[data-receipt-member="m2"]')!.click();
-    const card = () => document.querySelector<HTMLElement>('[data-testid="profile-card"]');
+    const realCard: MemberProfileHandle = Popover.createHandle<ActiveMemberProfile>();
+    const agent: MemberProfileCardModel = { id: 'm2', displayName: '设计助手', avatar: null, email: null, type: 'agent', ownerUserId: 'owner', role: 'member', membership: 'current', profileScope: 'group', agentStatus: 'offline' };
+    await open([member(1)], [member(2, 'offline')], {
+      layer: <MemberProfileRoot handle={realCard}>{(profile) => <MemberProfilePopover profile={profile} onClose={() => realCard.close()} />}</MemberProfileRoot>,
+      profileOf: () => ({ handle: realCard, payload: { member: agent, preferredSide: 'left' } }),
+    }, { auth: { id: 'owner' }, contacts: { contacts: [contactWithProfile({ id: 'm2', type: 'agent', display_name: '设计助手', owner_user_id: 'owner' })] } });
+    // Real presses throughout: Base UI dismisses on the pointer sequence a real press makes.
+    await userEvent.click(panel()!.querySelector<HTMLElement>('[data-receipt-member="m2"]')!);
+    const card = () => document.querySelector<HTMLElement>('[data-profile-card]');
     await until('the card opened', () => !!card());
-    // Read once its open transition is over: two polls apart, the same box.
-    let last = '';
-    await until('the card settled', () => { const was = last; last = JSON.stringify(card()!.getBoundingClientRect()); return last === was; });
+    await Promise.all(card()!.getAnimations({ subtree: true }).map((a) => a.finished));
     const placed = card()!.getBoundingClientRect().toJSON();
-    // A real press: pointerdown, focus moving out of the list into the card, click; then typing.
-    await userEvent.click(card()!.querySelector('input')!);
+    const stays = async (step: string) => {
+      await new Promise((done) => setTimeout(done, 300));
+      expect(panel(), step).not.toBeNull();
+      expect(panel()!.querySelector('[data-receipt-member="m2"]')!.hasAttribute('data-popup-open'), step).toBe(true);
+      expect(card()?.getBoundingClientRect().toJSON(), step).toEqual(placed);
+    };
+    // A press on the card's text, then renaming: the box replaces the button and takes the focus, then typing.
+    await userEvent.click(card()!, { position: { x: 200, y: placed.height - 12 } });
+    await stays('a press on the card');
+    await userEvent.click(page.getByRole('button', { name: '重命名' }));
     await userEvent.keyboard('同事');
-    await new Promise((done) => setTimeout(done, 300));
-    expect(panel()).not.toBeNull();
-    expect(panel()!.querySelector('[data-receipt-member="m2"]')!.hasAttribute('data-popup-open')).toBe(true);
-    expect(card()!.querySelector('input')!.value).toBe('同事');
-    expect(card()!.getBoundingClientRect().toJSON()).toEqual(placed);
-    // A press outside both still closes the list.
+    await stays('typing a name');
+    expect(card()!.querySelector('input')!.value).toContain('同事');
+    // A press outside both still closes the list, and with it the card.
     await userEvent.click(document.body, { position: { x: 5, y: 690 } });
     await until('a press outside closes the list', () => !panel());
   });
