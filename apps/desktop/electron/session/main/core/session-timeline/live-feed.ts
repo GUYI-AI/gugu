@@ -14,7 +14,7 @@ import type { QueuedPrompt } from '@gugu/session-core/acp/client';
 import { onSessionLifeView } from '../sessions/host-session-feeds';
 import { sessionLife } from '../sessions/session-life';
 import { isLifeSession } from '../sessions/session-pending';
-import { onSessionInserts, sessionInserts } from '../sessions/session-inserts';
+import { onSessionInserts, onTurnSettled, sessionInserts } from '../sessions/session-inserts';
 
 
 /** 实时流:运行时那一半(待答、排队、直播回复、终端、运行中的一轮)怎么进 timeline。 */
@@ -33,14 +33,13 @@ function attachPendingRequests(entry: TimelineEntry): void {
   let runtimeQueue: QueuedPrompt[] = [];
   const syncQueue = () => entry.timeline.syncQueuedPrompts([...runtimeQueue.filter(isVisibleQueuedPrompt), ...hostWaiting(entry.conversationId)]);
   const syncInserts = () => entry.timeline.syncInserts(sessionInserts(entry.conversationId));
-  const stopInserts = onSessionInserts((sessionId) => {
-    if (entry.disposed) stopInserts();
-    else if (sessionId === entry.conversationId) syncInserts();
-  });
-  const stopLife = onSessionLifeView(view => {
-    if (entry.disposed) stopLife();
-    else if (view.sessionId === entry.conversationId) syncQueue();
-  });
+  // The host's feeds for this session, let go of when the entry is disposed (`stopLive`), not at their next event.
+  const stops = [
+    onSessionInserts((sessionId) => { if (sessionId === entry.conversationId) syncInserts(); }),
+    onSessionLifeView((view) => { if (view.sessionId === entry.conversationId) syncQueue(); }),
+    onTurnSettled((sessionId, turn) => { if (sessionId === entry.conversationId) entry.timeline.syncSettledTurn(turn); }),
+  ];
+  entry.stopLive = () => { for (const stop of stops) stop(); };
   syncQueue();
   syncInserts();
   void watchSessionState(entry.conversationId, (requests, queuedPrompts, liveReply, terminals, activeTurn, runtime) => {

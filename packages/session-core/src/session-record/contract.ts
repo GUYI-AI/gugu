@@ -689,6 +689,8 @@ export interface SessionTimeline {
    * The runtime hands it over trimmed for transport.
    */
   syncActiveTurn(turn: TranscriptTurn | null): void;
+  /** The runtime's turn as the runtime settled it, when it commits it (`RecordTimeline.syncSettledTurn`). */
+  syncSettledTurn(turn: TranscriptTurn): void;
   /**
    * The runtime's own state of this session (`RuntimeReading`; its running turn comes from `syncActiveTurn`), null when
    * no runtime reports on it. The timeline keeps the failure's summary (`TimelineFailure`).
