@@ -35,7 +35,7 @@ function claim() {
   void client.start()
   return { callbacks, client, dispose() { client.dispose(); access.dispose() } }
 }
-function Composer() { useVoiceStandby(true, factory); return null }
+function Composer({ busy = false }: { busy?: boolean }) { useVoiceStandby(true, factory, busy); return null }
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(async () => {
   vi.useFakeTimers()
@@ -63,7 +63,7 @@ it('expires without looping or opening a microphone', async () => {
   expect(sockets[0].send).toHaveBeenCalledOnce()
   expect(getUserMedia).not.toHaveBeenCalled()
   sockets[0].onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'session.updated' }) }))
-  await vi.advanceTimersByTimeAsync(60000)
+  await vi.advanceTimersByTimeAsync(135_000)
   expect(sockets[0].close).toHaveBeenCalledOnce()
   expect(dispose).toHaveBeenCalledOnce()
   expect(factory).toHaveBeenCalledOnce()
@@ -74,7 +74,7 @@ it('does not let an idle timeout close the claimed recording', async () => {
   socket.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'session.updated' }) }))
   const recording = claim()
   await vi.advanceTimersByTimeAsync(1)
-  await vi.advanceTimersByTimeAsync(45000)
+  await vi.advanceTimersByTimeAsync(150_000)
   expect(socket.close).not.toHaveBeenCalled()
   expect(socket.send).toHaveBeenCalledOnce()
   expect(factory).toHaveBeenCalledOnce()
@@ -223,4 +223,31 @@ it('keeps the existing file recovery for a disconnect after takeover', async () 
   expect(callbacks.recover).toHaveBeenCalledOnce()
   expect(callbacks.append).toHaveBeenCalledExactlyOnceWith('恢复')
   dispose()
+})
+
+it('uses the ready socket after two minutes in the same chat, with no idle audio or replacement ticket', async () => {
+  const socket = sockets[0]
+  socket.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'session.updated' }) }))
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(socket.close).not.toHaveBeenCalled()
+  expect(getUserMedia).not.toHaveBeenCalled()
+  expect(socket.send).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('session.update'))
+  // Pressing may need to load a script converter before taking the session.
+  await harness.render(createNode(Composer, { busy: true }))
+  await vi.advanceTimersByTimeAsync(500)
+  const recording = claim()
+  recording.client.audio(new Uint8Array(9600).fill(0x22))
+  expect(socket.send).toHaveBeenCalledTimes(3)
+  expect(socket.send).toHaveBeenLastCalledWith(expect.stringContaining('input_audio_buffer.append'))
+  expect(factory).toHaveBeenCalledOnce()
+  recording.dispose()
+})
+
+it('releases the ticket soon after the last visible composer goes away', async () => {
+  harness.cleanup()
+  await vi.advanceTimersByTimeAsync(249)
+  expect(dispose).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(dispose).toHaveBeenCalledOnce()
+  expect(sockets[0].close).toHaveBeenCalledOnce()
 })

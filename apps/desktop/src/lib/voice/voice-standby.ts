@@ -9,7 +9,10 @@ import { transcriptionLanguage } from './voice-language'
 
 type Factory = () => VoiceAccess
 type Callbacks = Omit<TranscriptionOptions, 'connect' | 'language'>
-const IDLE_MS = 30000
+// Cover a two-minute reading pause plus a short margin with one ticket.
+// Expiry never starts a replacement connection.
+const IDLE_MS = 135_000
+const VISIT_MS = 250
 
 function selection() {
   const { voiceInputModel: model, voiceInputLanguage: choice } = readDevicePreferences()
@@ -44,6 +47,8 @@ interface Standby {
   close(): void
 }
 let idle: Standby | undefined
+let visibleComposers = 0
+let leaving: ReturnType<typeof setTimeout> | undefined
 
 function reserve(factory: Factory, settings: ReturnType<typeof selection>) {
   const access = factory()
@@ -106,9 +111,23 @@ export function takeVoiceSession(factory: Factory, callbacks: Callbacks) {
   return { access, client }
 }
 
-export function useVoiceStandby(enabled: boolean, factory: Factory) {
+export function useVoiceStandby(visible: boolean, factory: Factory, busy = false) {
   useEffect(() => {
-    if (!enabled) return
+    if (!visible) return
+    visibleComposers++
+    clearTimeout(leaving)
+    return () => {
+      // Let a quick chat switch reuse the socket. Outside the composer,
+      // release it without waiting for the full reading window.
+      if (--visibleComposers === 0 && idle) {
+        const candidate = idle
+        leaving = setTimeout(() => candidate.close(), VISIT_MS)
+      }
+    }
+  }, [visible])
+
+  useEffect(() => {
+    if (!visible || busy) return
     let timer: ReturnType<typeof setTimeout>
     let active = true
     const prepare = () => {
@@ -126,7 +145,7 @@ export function useVoiceStandby(enabled: boolean, factory: Factory) {
     // reuses the same ticket without extending its lifetime.
     const visit = () => {
       clearTimeout(timer)
-      if (!document.hidden) timer = setTimeout(prepare, 250)
+      if (!document.hidden) timer = setTimeout(prepare, VISIT_MS)
     }
     document.addEventListener('visibilitychange', visit)
     visit()
@@ -135,5 +154,5 @@ export function useVoiceStandby(enabled: boolean, factory: Factory) {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', visit)
     }
-  }, [enabled, factory])
+  }, [visible, busy, factory])
 }

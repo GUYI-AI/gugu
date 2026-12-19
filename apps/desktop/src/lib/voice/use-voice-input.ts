@@ -45,7 +45,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
   const current = useRef<Run | null>(null)
   const retry = useRef<symbol | undefined>(undefined)
   const shown = useContext(SurfaceShownContext)
-  useVoiceStandby(enabled && shown && !busy && !state.recording && !state.pending, createAccess)
+  useVoiceStandby(enabled && shown, createAccess, busy || state.recording || state.pending)
   const available = useRef(enabled && shown)
   available.current = enabled && shown
   const cancel = useCallback((restore = true) => {
