@@ -1,8 +1,7 @@
 /* Reserve one 36px microphone key, another for Send when present, and 8px of clearance. The keys are 32px high: the
    compact composer keeps the input area plus the keyboard within 5/9 of the screen. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-draft-inline-end: 44px; --phone-key-height: 32px; --phone-send-inset: 0 2px; -webkit-font-smoothing: auto; }
-/* The key row under the text: the 32px keys 4px off the card's edge, 2px clear of the text, and room for the notification capsule's line at a larger system text size.
-   The capsule is the app's `.composer-notification`, drawn in the key row; a composer holding one is matched with :has. */
+/* The key row under the text: the 32px keys 4px off the card's edge, 2px clear of the text, and room for the notification capsule's line at a larger system text size. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-key-band: max(38px, calc(var(--lh-caption) + 14px)); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-draft-send] { --gg-phone-draft-inline-end: 80px; }
 /* The phone queue is a row on the opaque dock, not a second rounded input card. */
@@ -31,7 +30,7 @@
   background: transparent;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline][data-phone-chat-actions] [data-slot='composer-input'],
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:has(.composer-notification)[data-phone-chat-actions] [data-slot='composer-input'] {
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-notice][data-phone-chat-actions] [data-slot='composer-input'] {
   min-height: calc(8px + var(--gg-phone-key-band) + var(--lh-prose));
   max-height: calc(8px + var(--gg-phone-key-band) + 3 * var(--lh-prose));
   margin-inline-end: 0;
@@ -76,9 +75,9 @@
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-voice-microphone] > svg { translate: none; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] { border-width: var(--phone-send-inset, 4px 2px); }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:is([data-phone-multiline], :has(.composer-notification)) [data-slot='composer-phone-chat-tools'] { bottom: 4px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:is([data-phone-multiline], [data-phone-notice]) [data-slot='composer-phone-chat-tools'] { bottom: 4px; }
 /* A one-line draft with the notification capsule keeps its text where one line sits, over the key row. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:has(.composer-notification):not([data-phone-multiline]) [data-slot='composer-input'] { border-top-width: 12px; min-height: calc(12px + var(--gg-phone-key-band) + var(--lh-prose)); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-notice]:not([data-phone-multiline]) [data-slot='composer-input'] { border-top-width: 12px; min-height: calc(12px + var(--gg-phone-key-band) + var(--lh-prose)); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > [data-voice-microphone] > svg {
   width: 24px;
   height: 24px;
