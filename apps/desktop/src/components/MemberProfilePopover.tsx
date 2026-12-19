@@ -155,6 +155,7 @@ export function MemberProfilePopover({
           role="dialog"
           aria-label={ariaLabel}
           data-testid={testId}
+          data-profile-card=""
           {...memberData}
           style={{ width }}
         >

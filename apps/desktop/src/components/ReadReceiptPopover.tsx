@@ -11,7 +11,7 @@ import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { ListRowContent } from './ui/ListRow'
 import { SectionLabel } from './ui/SectionLabel'
 import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
-import type { ActiveMemberProfile, MemberProfileHandle } from './memberProfileModels'
+import { isInProfileCard, type ActiveMemberProfile, type MemberProfileHandle } from './memberProfileModels'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useTranslation } from 'react-i18next'
 
@@ -69,7 +69,17 @@ export function ReadReceiptPopover({
   testId?: string
 }) {
   return (
-    <Popover.Root handle={handle} modal={false}>
+    <Popover.Root
+      handle={handle}
+      modal={false}
+      onOpenChange={(next, eventDetails) => {
+        // The card a row opens is its own layer, outside this list: typing a remark in it, 「查找 TA 的消息」, selecting its
+        // text keep the list, and with it the row the card hangs from (❌ the card closing or jumping to the corner).
+        if (next || (eventDetails.reason !== 'outside-press' && eventDetails.reason !== 'focus-out')) return
+        const nextTarget = eventDetails.event instanceof FocusEvent ? eventDetails.event.relatedTarget : null
+        if (isInProfileCard(eventDetails.event.target) || isInProfileCard(nextTarget)) eventDetails.cancel()
+      }}
+    >
       {({ payload }) => {
         const receipt = payload ? receiptOf(payload) : null
         // key = 消息:换一条消息,展开状态和滚动位置都从头来。

@@ -1,6 +1,6 @@
 import { createElement, Fragment } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
@@ -32,13 +32,14 @@ const heads = () => [...panel()!.querySelectorAll('[data-slot="section-label"]')
 const names = () => [...panel()!.querySelectorAll('.gg-list-row-title')].map((n) => n.textContent);
 const scroller = () => panel()!.firstElementChild as HTMLElement;
 
-// The chat's profile card, drawn as the name it was opened for (the real card is MemberProfilePopover, by the host).
+// The chat's profile card, drawn as the name it was opened for and a remark box (the real card is MemberProfilePopover, by
+// the host, whose popup carries the same data-profile-card).
 const profileCard: MemberProfileHandle = Popover.createHandle<ActiveMemberProfile>();
 const profileOf = (id: string) => ({ handle: profileCard, payload: { member: { id, displayName: `card ${id}` } as MemberProfileCardModel } });
 const cardLayer = (
   <Popover.Root handle={profileCard} modal={false}>
     {({ payload }) => payload ? (
-      <Popover.Portal><Popover.Positioner><Popover.Popup data-testid="profile-card">{payload.member.displayName}</Popover.Popup></Popover.Positioner></Popover.Portal>
+      <Popover.Portal><Popover.Positioner><Popover.Popup data-testid="profile-card" data-profile-card=""><span>{payload.member.displayName}</span><input data-testid="remark" /></Popover.Popup></Popover.Positioner></Popover.Portal>
     ) : null}
   </Popover.Root>
 );
@@ -78,6 +79,26 @@ describe('read receipt list', () => {
     expect(row().hasAttribute('data-popup-open')).toBe(true);
     row().click();
     await until('a second press closes it', () => !document.querySelector('[data-testid="profile-card"]'));
+  });
+
+  it('stays open, and the card in place, while the card is used', async () => {
+    await open([member(1)], [member(2)]);
+    panel()!.querySelector<HTMLElement>('[data-receipt-member="m2"]')!.click();
+    const card = () => document.querySelector<HTMLElement>('[data-testid="profile-card"]');
+    await until('the card opened', () => !!card());
+    await until('the card placed', () => card()!.getBoundingClientRect().width > 0);
+    const placed = card()!.getBoundingClientRect().toJSON();
+    // A real press: pointerdown, focus moving out of the list into the card, click; then typing.
+    await userEvent.click(card()!.querySelector('input')!);
+    await userEvent.keyboard('同事');
+    await new Promise((done) => setTimeout(done, 300));
+    expect(panel()).not.toBeNull();
+    expect(panel()!.querySelector('[data-receipt-member="m2"]')!.hasAttribute('data-popup-open')).toBe(true);
+    expect(card()!.querySelector('input')!.value).toBe('同事');
+    expect(card()!.getBoundingClientRect().toJSON()).toEqual(placed);
+    // A press outside both still closes the list.
+    await userEvent.click(document.body, { position: { x: 5, y: 690 } });
+    await until('a press outside closes the list', () => !panel());
   });
 
   // The phone draws the same list (ChatAreaPanel renders this one popover on both shells) and opens the same card, as a
