@@ -382,10 +382,10 @@ describe('from region to region', () => {
       const head = groupRow(() => {});
       composer().focus();
       const away = vi.spyOn(document, 'hasFocus');
+      // The open raises the window that already shows the group: from then on this one is no longer in front.
+      head.addEventListener('click', () => away.mockReturnValue(false));
       try {
-        await press(prev, 'k', 'k', '{Enter}');
-        // The open raised the window that already shows the group: this one is no longer in front.
-        away.mockReturnValue(false);
+        await toGroup();
         await new Promise((done) => setTimeout(done, 200));
         expect(document.activeElement).toBe(head);
         expect(at()).not.toBe('prompt-editor');

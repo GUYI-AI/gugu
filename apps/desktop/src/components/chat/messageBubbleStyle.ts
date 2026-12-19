@@ -22,6 +22,8 @@ export function buildBubbleStyle(
   const borderRadius = isMine ? `${big} ${top} ${joined} ${big}` : `${top} ${big} ${big} ${joined}`
   return {
     position: 'relative', // 右下角的时间(BubbleTime inline)钉在气泡自己身上
+    // ❌ a value that changes from one render to the next: written again, it comes after a phone bubble's fitted width and
+    // wins over it (use-phone-text-bubble.ts @@@fitted-width).
     width: 'var(--gg-message-bubble-width, fit-content)',
     // 桌面上同一行里给按钮条留着一格(MessageActionBar.tsx @@@message-actions),气泡最宽让出它,窄窗口里也不被压扁。
     maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))',

@@ -99,11 +99,11 @@ function afterMove(box: HTMLElement | null, done: () => void) {
 }
 
 /**
- * @@@covered-without-inert - the conversation under a topic at rest is out of reach: the shade takes the presses, screen
- * readers pass it by, it keeps no focus, and what loops in it stands still. `inert` says all that in one word, but the
- * browser then styles the whole conversation again, and again when it is taken off. So it is said only once something does
- * get into it (a Tab, mostly), and the focus goes back to where it was. Who looks for what is in reach reads
- * `data-covered-page` as it reads `inert`.
+ * @@@covered-without-inert - the conversation under a topic at rest is out of reach: the drawer and the strip above it take
+ * the presses (the shade does where a move leaves it bare), screen readers pass it by, it keeps no focus, and what loops in
+ * it stands still. `inert` says all that in one word, but the browser then styles the whole conversation again, and again
+ * when it is taken off. So it is said only once something does get into it (a Tab, mostly), and the focus goes back to where
+ * it was. Who looks for what is in reach reads `data-covered-page` as it reads `inert`.
  */
 function coverConversation(box: HTMLElement, conversation: HTMLElement) {
   const keepOut = ({ target, relatedTarget: last }: FocusEvent) => {
