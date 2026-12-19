@@ -114,7 +114,10 @@ export function dispatchCallOf(args: Record<string, unknown>): DispatchCall {
   checkAgentOptions(args, draft, to);
   const spawn = spawnOf(args.spawn);
   const offers = offersOf(args, to);
+  // preselect ticks an agent in the sheet: refused where no sheet opens (a target named, a draft of refs), and where the
+  // sheet lists none of the person's agents (`pickInSheet`).
   if (named(args.preselect) && to) invalid('preselect is for gugu\'s sheet: leave out to');
+  if (named(args.preselect) && draft && named(args.refs)) invalid('preselect is for gugu\'s sheet: a draft of refs goes into their chat\'s composer, with no sheet');
   return {
     text,
     draft,

@@ -307,6 +307,7 @@ export interface AppDispatchPlatform extends AppSendPlatform {
 async function pickInSheet(platform: AppDispatchPlatform, call: DispatchCall, here: DispatchHere, text: string, visible: boolean): Promise<DispatchPicked> {
   const offers = dispatchOffers(call, { inChat: here.chat !== null, agents: platform.agents !== undefined });
   if (offers.length === 0) throw new AppSendError('not-found', 'Nothing here to hand it to: name a target (to)');
+  if (call.preselect && !offers.includes('my-agent')) throw new AppSendError('invalid', 'preselect ticks one of the person\'s agents: the sheet here lists none (offer my-agent)');
   const { token, userId } = await platform.account();
   const pills = named(call.refs) ? (await pillsOf(token, refsOf(call.refs))).pills.map((pill) => pill.label) : [];
   // The person is not among whom they hand it to: a whisper to oneself is refused.

@@ -112,10 +112,9 @@ export const DispatchSheet = observer(function DispatchSheet() {
     .map((member) => personPickRow({ id: personId(member.id), name: member.name, avatar: member.avatar, isAgent: member.kind === 'agent' }, `member:${personId(member.id)}`))
   // The person's own agents: the one preselected first; a draft only into one whose session is here (its composer).
   const local = asked.local ? new Set(asked.local) : null
-  const listable = (id: string) => !asked.draft || !local || local.has(personId(id))
-  const agentRows = !offers.has('my-agent') ? [] : rank(owned
-    .map((agent) => ({ ...agent, id: uuidOf(agent.id), name: agent.display_name, type: 'agent' as const }))
-    .filter((agent) => listable(agent.id)))
+  const listedAgents = !offers.has('my-agent') ? [] : owned.filter((agent) => !asked.draft || !local || local.has(personId(agent.id)))
+  const agentRows = rank(listedAgents
+    .map((agent) => ({ ...agent, id: uuidOf(agent.id), name: agent.display_name, type: 'agent' as const })))
     .sort((a, b) => Number(personId(b.id) === asked.preselect) - Number(personId(a.id) === asked.preselect))
     .map((agent) => personPickRow({ id: personId(agent.id), name: agent.display_name, avatar: agent.avatar, isAgent: true }, `agent:${personId(agent.id)}`))
   const nameOf = (chat: (typeof chats)[number]) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name)
@@ -131,7 +130,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
   ]
   // A preselect the sheet does not list (not the person's, gone, no composer here for a draft) ticks nothing, as without
   // one — never a hidden row the action would send to.
-  const preselected = asked.preselect !== null && offers.has('my-agent') && listable(asked.preselect) && owned.some((agent) => personId(agent.id) === asked.preselect)
+  const preselected = asked.preselect !== null && listedAgents.some((agent) => personId(agent.id) === asked.preselect)
   const shown = preselected ? selected : new Set([...selected].filter((id) => id !== `agent:${asked.preselect}`))
   const [picked] = shown
   const listHidden = !asked.pick && !!picked && !query.trim()
