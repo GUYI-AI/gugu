@@ -730,8 +730,8 @@ describe('sender custody uses the ordinary transcript row', () => {
     const failure: Failure = { at: 'process', message: 'Provider unavailable', cause: { name: 'Error', message: 'Provider unavailable' } };
     life.pend(store.sessionId, 'failed', [pending], 'start-failed', failure);
     expect(store.loadError?.message).toBe(failure.message);
-    // The host holds it, so the page draws it once, still on its way: the failed start is the session's, not the row's.
-    expect(drawnCopies(store, input.id).map(copy => copy?.delivery?.state)).toEqual(['receiving']);
+    // The host holds it, so the page draws it once, waiting for the retry: the failed start is the session's, not the row's.
+    expect(drawnCopies(store, input.id).map(copy => copy?.delivery?.state)).toEqual(['awaiting-choice']);
     expect(store.affordances.isWorking).toBe(false);
 
     // The task action starts the existing host row; it never resends the message.

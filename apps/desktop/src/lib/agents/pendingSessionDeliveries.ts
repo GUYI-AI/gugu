@@ -12,8 +12,8 @@ export function settledHostRow(view: LifeView | null | undefined, messageId: str
 function deliveryReceipt(row: LifeView['pending']['items'][number], view: LifeView): NonNullable<PendingPrompt['delivery']> {
   if (row.state === 'unknown') return { state: 'unknown', retryable: row.resendable === true,
     error: row.failure ? failureWords(row.failure) : undefined }
-  // A failed start is said once, by the session; what it holds stays queued (`rowDelivery`).
-  if (lifeHoldIsFailure(view.hold) && view.awaitsPerson && (row.state === 'queued' || row.state === 'dispatching')) return { state: 'awaiting-choice' }
+  // A failed start is said once, by the session; what it holds waits for the retry or choice there (`rowDelivery`).
+  if (lifeHoldIsFailure(view.hold) && (row.state === 'queued' || row.state === 'dispatching')) return { state: 'awaiting-choice' }
   if (row.state === 'failed') return { state: 'failed', retryable: row.resendable === true, error: failureWords(row.failure ?? '') }
   // The host settled it as taken by the agent: it waits for nothing more (`takenDelivery`), echoed or not.
   if (row.state === 'accepted') return { state: 'accepted' }

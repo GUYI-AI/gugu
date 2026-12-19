@@ -1591,6 +1591,72 @@
     "ui_line_beside_it": "Could not load the member list. Close and reopen Members to try again."
    },
    "trigger": "offline"
+  },
+  {
+   "id": "team-409-team-credits-exhausted",
+   "subject": "access",
+   "provider": "gugu-server",
+   "raw": "团队积分已用完，请联系管理员充值。",
+   "evidence": "source",
+   "source": "gugu-cloud@762e36f supabase/functions/_shared/team-billing.ts:2-5,32,36-41 (teamErrorBody); docs/team-billing-678.md:21",
+   "note": "A team member's model ticket is refused before any turn runs (model-access issue → 409). Mid-turn the cloud revokes the team ticket instead (_shared/team-gateway.ts closeTeamTickets → revokeTokenNamed), so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed team body ever reaches the engine.",
+   "expect": {
+    "reason": "team-credits-exhausted"
+   },
+   "trigger": "fixture",
+   "replay": {
+    "kind": "http",
+    "status": 409,
+    "body": {
+     "ok": false,
+     "error": {
+      "code": "credits_exhausted",
+      "reason_code": "team_credits_exhausted",
+      "message": "团队积分已用完，请联系管理员充值。"
+     },
+     "request_id": "00000000-0000-4000-8000-000000000000"
+    }
+   }
+  },
+  {
+   "id": "team-409-team-member-monthly-cap-reached",
+   "subject": "access",
+   "provider": "gugu-server",
+   "raw": "你本月的团队积分上限已满，请联系管理员调整上限，或下月再试。",
+   "evidence": "source",
+   "source": "gugu-cloud@762e36f supabase/functions/_shared/team-billing.ts:2-5,32,36-41 (teamErrorBody); docs/team-billing-678.md:21",
+   "note": "A team member's model ticket is refused before any turn runs (model-access issue → 409). Mid-turn the cloud revokes the team ticket instead (_shared/team-gateway.ts closeTeamTickets → revokeTokenNamed), so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed team body ever reaches the engine.",
+   "expect": {
+    "reason": "team-monthly-cap-reached"
+   },
+   "trigger": "fixture",
+   "replay": {
+    "kind": "http",
+    "status": 409,
+    "body": {
+     "ok": false,
+     "error": {
+      "code": "credits_exhausted",
+      "reason_code": "team_member_monthly_cap_reached",
+      "message": "你本月的团队积分上限已满，请联系管理员调整上限，或下月再试。"
+     },
+     "request_id": "00000000-0000-4000-8000-000000000000"
+    }
+   }
+  },
+  {
+   "id": "dlv-denial-dm-friendship",
+   "subject": "delivery",
+   "provider": "gugu-server",
+   "raw": "dm_friendship_required",
+   "evidence": "source",
+   "source": "gugu-supabase supabase/migrations/20261119174000_human_dm_friendship_required.sql:26-27,57-58 (RAISE … ERRCODE 42501, HINT dm_friendship_required)",
+   "note": "A send in a DM between two people no longer friends: Gugu's own denial, named by its code, so it is said in Gugu's words, not as the code.",
+   "denial": {
+    "code": "42501",
+    "hint": "dm_friendship_required"
+   },
+   "trigger": "fixture"
   }
  ],
  "how": "turn cases with replay: tests/fixtures/failures/replay-provider.mjs answers as the case; read/delivery cases with replay: answer the matching Supabase route with it; offline: take the network down; fixture: the raw text is fed to the layer that receives it (tests/unit/failures/failureCorpus.test.ts). raw null = the engine words it from the replay."

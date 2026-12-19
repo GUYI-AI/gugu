@@ -77,9 +77,9 @@ describe('a host row the page draws itself (a host that does not draw it in its 
     expect(activeTurnWithInputs(null, null, unknown)?.items.map(item => item.id)).toEqual(['a'])
     const own: TranscriptTurn = { id: 'echo', seq: 1, initiator: 'agent', items: [{ kind: 'message', id: 'a', seq: 0, role: 'user', text: envelope('a') }] }
     expect(activeTurnWithInputs(null, null, withPageRows({ committed: [own], active: null }, unknown).waiting, [own])).toBeNull()
-    // A failed start is the session's failure, said once by the session: what it holds stays on its way.
+    // A failed start is the session's failure, said once by the session: what it holds waits for the retry there, not on its way.
     const held = hostRowPrompts({ ...view([row('b', 2)]), hold: 'start-failed', kind: 'failed' }, [])
-    expect(held[0]?.delivery).toEqual({ state: 'receiving' })
+    expect(held[0]?.delivery).toEqual({ state: 'awaiting-choice' })
     const stillUnknown = hostRowPrompts({ ...view([row('a', 1, 'unknown')]), hold: 'start-failed', kind: 'failed' }, [])
     expect(stillUnknown[0]?.delivery).toMatchObject({ state: 'unknown', retryable: false })
   })
@@ -94,9 +94,9 @@ describe('a host row the page draws itself (a host that does not draw it in its 
     const own = { ...row('first', 1), kind: 'ordinary' as const, text: 'my first words' }
     const held = { ...view([own, { ...row('b', 2), waits: true }, row('done', 3, 'accepted')]), hold: 'start-failed' as const, kind: 'failed' as const, awaitsPerson: true as const }
     expect(hostRowPrompts(held, []).map(input => [input.id, input.delivery?.state])).toEqual([['first', 'awaiting-choice'], ['b', 'awaiting-choice']])
-    // Any other failed start is said once, by the session: every queued row stays on its way, the waiting one too.
+    // Any other failed start is said once, by the session: every queued row waits for its retry, the waiting one too.
     expect(hostRowPrompts({ ...held, awaitsPerson: undefined }, []).map(input => [input.id, input.delivery?.state]))
-      .toEqual([['first', 'receiving'], ['b', 'receiving']])
+      .toEqual([['first', 'awaiting-choice'], ['b', 'awaiting-choice']])
   })
 
   it('offers resend and discard on a failed host row the host marks resendable and discardable; a row let go is drawn no more', () => {

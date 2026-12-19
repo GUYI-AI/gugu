@@ -442,7 +442,7 @@ export type TimelineInsert = {
 
 /**
  * A held message's delivery, for the page: on its way (`receiving`), taken (`accepted`), held by a failed start until the
- * person chooses (`awaiting-choice`), or not got to the agent (`failed`), or not known to have been (`unknown`). `failure`
+ * person retries or chooses (`awaiting-choice`), or not got to the agent (`failed`), or not known to have been (`unknown`). `failure`
  * is the host's own words; the page says them to the person. An item without it is a message delivered.
  */
 export type InsertDelivery =

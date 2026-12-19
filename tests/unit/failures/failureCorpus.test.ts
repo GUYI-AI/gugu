@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // @@@failure-corpus - the failure benchmark (tests/fixtures/failures/corpus.json): every error text Gugu has met or a
-// provider documents, fed to the layer that receives it. Each must come out whole where people see it. Turn cases with a
-// replay are also answered by replay-provider.mjs as recorded, which is what a real app run is pointed at.
+// provider documents, fed to the layer that receives it. Each must come out whole where people see it; a refusal Gugu
+// names by its code (a server denial, a refused team ticket) is said in Gugu's words. The replay fixture's self-check at
+// the end is not a product check: it keeps replay-provider.mjs, which a real app run is pointed at, answering as recorded.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,8 +12,12 @@ import { classifyTurnFailure } from '../../../packages/session-runtime/src/acp-a
 import { redactAll, redactSecrets } from '@gugu/session-shared/logger'
 import { deliveryDisclosureMessage } from '@gugu/core/local/agent/agentInboxReader'
 import { agentFailureReason } from '@gugu/core/shared/agentQuotaReason'
+import { startFailureMessage } from '../../../packages/session-runtime/src/acp-agents/runtime/start-failure-message'
 import { sessionStartFailureLine } from '../../../apps/desktop/src/session/renderer/features/sessions/session-input-failure-copy'
+import { guguReasonText } from '../../../apps/desktop/src/session/renderer/features/sessions/gugu-reason'
+import type { GuguCatalogReason } from '@gugu/session-core/session-record/contract'
 import { failureWords } from '../../../apps/desktop/src/lib/failureWords'
+import { messageForUser } from '../../../apps/desktop/src/lib/userFacingError'
 import { MessageLoadFailure } from '../../../apps/desktop/src/components/chat/MessageLoadFailure'
 import { readEntries } from '../../../apps/desktop/src/lib/notification-center'
 import { createNode, createReactHarness } from '../../support/testHarness'
@@ -20,7 +25,11 @@ import { createNode, createReactHarness } from '../../support/testHarness'
 vi.mock('react-i18next', async original => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => key }) }))
 
 type Replay = { kind: 'http'; status: number; headers?: Record<string, string>; body: unknown } | { kind: 'stream-cut' } | { kind: 'hang' }
-type Case = { id: string; subject: 'turn' | 'session' | 'delivery' | 'read'; provider: string; raw: string | null; trigger: string; replay?: Replay }
+type Case = { id: string; subject: 'turn' | 'session' | 'delivery' | 'read' | 'access'; provider: string; raw: string | null; trigger: string; replay?: Replay
+  /** A Gugu server denial: the fields the error carries besides its message. */
+  denial?: { code: string; hint: string }
+  /** A refused model ticket: the reason Gugu reads it as (tests/unit/desktop/electron/modelAccess.test.ts). */
+  expect?: { reason: GuguCatalogReason } }
 const FIXTURES = join(__dirname, '../../fixtures/failures')
 const corpus = JSON.parse(readFileSync(join(FIXTURES, 'corpus.json'), 'utf8')) as { cases: Case[] }
 const said = (subject: Case['subject']) => corpus.cases.filter((c): c is Case & { raw: string } => c.subject === subject && !!c.raw)
@@ -34,7 +43,7 @@ describe('the corpus covers what the benchmark asks for', () => {
     }
     const statuses = new Set(corpus.cases.flatMap(c => c.replay?.kind === 'http' ? [c.replay.status] : []))
     for (const status of [400, 401, 403, 413, 429, 500, 503, 529]) expect(statuses.has(status) || corpus.cases.some(c => c.id.includes(String(status))), String(status)).toBe(true)
-    for (const subject of ['turn', 'session', 'delivery', 'read'] as const) expect(said(subject).length, subject).toBeGreaterThan(0)
+    for (const subject of ['turn', 'session', 'delivery', 'read', 'access'] as const) expect(said(subject).length, subject).toBeGreaterThan(0)
     for (const provider of ['anthropic', 'openai', 'gateway', 'engine', 'network', 'gugu-server']) expect(corpus.cases.some(c => c.provider === provider), provider).toBe(true)
   })
 })
@@ -57,15 +66,24 @@ describe('a failed turn says its error whole, in the session and in the chat', (
 
 describe('an engine that will not start or dies says why, as it said it', () => {
   it.each(said('session').map(c => [c.id, c] as const))('%s', (_, c) => {
-    expect(sessionStartFailureLine({ message: c.raw }, key => key)).toBe(c.raw.trim())
+    // The runtime says where the start stopped and how long it waited, then the engine's error; the condition row says that.
+    const progress = { stage: 'opening-session' as const, since: 1000, startedAt: 800, executable: '/usr/local/bin/claude' }
+    const raised = startFailureMessage({ type: 'spawn_failed', message: c.raw }, progress, false, 1200)
+    expect(raised.endsWith(`: ${c.raw}`), raised).toBe(true)
+    expect(sessionStartFailureLine({ message: raised }, key => key)).toBe(raised.trim())
     const { outcome } = classifyTurnFailure({ at: 'connection-lost', failure: { kind: 'adapter-exit', exitCode: 1, signal: null, message: c.raw } })
     expect(outcome.kind === 'error' && outcome.detail).toBe(redactSecrets(c.raw.trim()))
   })
 })
 
 describe('a send that failed says the error as raised', () => {
-  it.each(said('delivery').map(c => [c.id, c] as const))('%s', (_, c) => {
+  it.each(said('delivery').filter(c => !c.denial).map(c => [c.id, c] as const))('%s', (_, c) => {
     expect(failureWords(new Error(c.raw))).toBe(c.raw)
+  })
+  it.each(said('delivery').filter(c => c.denial).map(c => [c.id, c] as const))('%s, a Gugu denial, says it in Gugu\'s words', (_, c) => {
+    const error = Object.assign(new Error(c.raw), c.denial)
+    expect(failureWords(error)).toBe(messageForUser(error))
+    expect(failureWords(error)).not.toContain(c.raw)
   })
 })
 
@@ -79,7 +97,14 @@ describe('a chat that did not load says why, and the bell keeps it', () => {
   })
 })
 
-describe('replay-provider answers each turn case as recorded', () => {
+describe('a refused model ticket is said in Gugu\'s words for its reason', () => {
+  it.each(corpus.cases.filter(c => c.subject === 'access').map(c => [c.id, c] as const))('%s', (_, c) => {
+    expect(guguReasonText(c.expect!.reason, key => key)).toBe(c.expect!.reason === 'team-credits-exhausted' ? 'transcript.teamCreditsExhausted' : 'transcript.teamMonthlyCapReached')
+  })
+})
+
+// Not a product check: the replay fixture a real app run is pointed at answers as the corpus records.
+describe('fixture self-check: replay-provider answers each turn case as recorded', () => {
   const port = 39000 + Math.floor(Math.random() * 2000)
   const dir = mkdtempSync(join(tmpdir(), 'failure-replay-'))
   const caseFile = join(dir, 'case')

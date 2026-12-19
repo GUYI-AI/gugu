@@ -72,12 +72,12 @@ export function lifeInserts(view: Pick<LifeView, 'pending' | 'hold' | 'awaitsPer
 }
 
 /** Where a held row's delivery stands, as the page draws it. A failed start is the session's failure, said once by the
- * session (`LifeView.failure`): what it holds stays queued and goes when the start is retried, or waits for the person's
- * choice when the start waits for one. Only a row the agent's side refused is failed, in its own words. */
+ * session (`LifeView.failure`): what it holds waits for the person's retry or choice there (`awaiting-choice`), and goes
+ * when the start succeeds. Only a row the agent's side refused is failed, in its own words. */
 function rowDelivery(row: LifeView['pending']['items'][number], view: Pick<LifeView, 'hold' | 'awaitsPerson'>): InsertDelivery {
   const discardable = row.discardable ? { discardable: true as const } : {};
   if (row.state === 'unknown') return { state: 'unknown', resendable: row.resendable === true, ...discardable, failure: row.failure };
-  if (lifeHoldIsFailure(view.hold) && view.awaitsPerson && (row.state === 'queued' || row.state === 'dispatching')) return { state: 'awaiting-choice' };
+  if (lifeHoldIsFailure(view.hold) && (row.state === 'queued' || row.state === 'dispatching')) return { state: 'awaiting-choice' };
   if (row.state === 'failed') return { state: 'failed', resendable: row.resendable === true, ...discardable, failure: row.failure ?? '' };
   return { state: 'receiving' };
 }
