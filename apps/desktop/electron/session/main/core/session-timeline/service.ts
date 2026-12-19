@@ -898,13 +898,13 @@ async function sendOnce(input: InputAdmissionPayload, admissionFence?: () => voi
 
 /** 停掉这条会话正在飞的一轮。受理即返回;停没停下来由时间线自己结算(与发送同一口径)。 */
 export async function cancel(
-  conversationId: string
+  conversationId: string, turnId?: string
 ): Promise<SessionTimelineResult<SessionpageSessionCancelResult>> {
   const row = readSessionRow(conversationId);
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
-  withdrawAll(conversationId, 'agent-question');
+  if (turnId === undefined) withdrawAll(conversationId, 'agent-question');
   try {
-    return { ok: true, value: await deliverSessionCancel(mapSessionRowToSession(row)) };
+    return { ok: true, value: await deliverSessionCancel(mapSessionRowToSession(row), turnId) };
   } catch (error) {
     if (error instanceof SessionWriteError) return fail(error.code, error.message);
     return fail('cancel_failed', caughtMessage(error));

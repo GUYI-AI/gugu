@@ -188,6 +188,8 @@ export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage
   }
   return {
     ...normalized,
+    ...(item.role === 'user' && item._meta?.guguVoiceDelegation === true
+      ? { text: `${ctx.translate('transcript.voiceDelegation')}\n${normalized.text}` } : {}),
     // A warm handover keeps the row ID; a reopened record knows the provider's message ID.
     publicationFailed: !!failures && (failures.has(String(item._meta?.guguPublicationId ?? item._meta?.guguClientMessageId ?? item.id))
       || (recordKey !== undefined && failures.has(recordKey))),
