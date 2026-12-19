@@ -22,7 +22,7 @@ import { Popover } from '../ui/Popover'
 import { menuSurfaceClassName } from '../ui/Menu'
 import { NOTIFICATION_LIST_SLOT_PREFIX, NOTIFICATION_TOGGLE_SLOT_PREFIX } from './NotificationSlot'
 import { NotificationGroupRow, NotificationRow } from './NotificationRow'
-import { bellItems } from './bellGroups'
+import { bellItems, readOnOpen } from './bellGroups'
 import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant'
 import { retiredAssistantChatId } from '@/lib/retiredAssistantRoutes'
@@ -208,10 +208,10 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       </div>
       <GrowingList scroller={scroller} count={items.length} getKey={index => { const item = items[index]!; return item.kind === 'group' ? item.key : item.entry.key }} estimateSize={mobile ? mobileEntryRowEstimate : entryRowEstimate} renderLine={index => {
         const item = items[index]!
-        if (item.kind === 'group') return <NotificationGroupRow groupKey={item.key} entries={item.entries} open={expanded.has(item.key)} mobile={mobile} onToggle={() => toggleGroup(item.key, item.entries)} />
-        const { entry, member } = item
-        const group = member ? items.find(other => other.kind === 'group' && other.key === member) : undefined
-        return <NotificationRow entry={entry} member={!!member} mobile={mobile} onOpen={() => { if (group?.kind === 'group') readGroup(group.entries.filter(other => other !== entry)); openEntry(entry) }} />
+        if (item.kind === 'group') return <NotificationGroupRow groupKey={item.key} entries={item.entries} agents={item.agents} open={expanded.has(item.key)} mobile={mobile} onToggle={() => toggleGroup(item.key, item.entries)} />
+        const { entry, folded = [], member } = item
+        const alsoRead = readOnOpen(item).filter(other => other !== entry)
+        return <NotificationRow entry={entry} member={!!member} repeats={folded.length + 1} mobile={mobile} onOpen={() => { if (alsoRead.length) readGroup(alsoRead); openEntry(entry) }} />
       }} />
     </div>}
   </>

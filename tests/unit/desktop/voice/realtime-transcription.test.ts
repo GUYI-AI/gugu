@@ -330,12 +330,21 @@ describe('Realtime dictation', () => {
   })
   it('takes one segment from its file when the live model fails on that item, and keeps the session', async () => {
     const f = fixture(); const s = await ready(f); sentence(f, s, 'a'); acknowledge(s, 'a')
-    s.event('conversation.item.input_audio_transcription.failed', { item_id: 'a', content_index: 0, error: {} })
+    s.event('conversation.item.input_audio_transcription.failed', { item_id: 'a', content_index: 0, error: { code: 'credit_balance_exhausted' } })
     f.client.audio(second()); const done = f.client.finish(); complete(s, 'b', '第二段。'); await settle()
     expect(f.append).not.toHaveBeenCalled()
     f.files[0].answer('一二三四五六。'); await done
     expect(f.append).toHaveBeenCalledExactlyOnceWith(['一二三四五六。', '第二段。'])
     expect(f.sockets).toHaveLength(1)
+  })
+  it.each([
+    [{ type: 'insufficient_quota', code: 'credit_balance_exhausted', message: 'do not expose this' }, 'credit_balance_exhausted'],
+    [{ type: 'insufficient_quota', message: 'do not expose this' }, 'insufficient_quota'],
+  ])('names an upstream credit refusal, which no retry can fix (%o)', async (error, reason) => {
+    const f = fixture(); const s = await ready(f); f.client.audio(speech())
+    s.event('error', { error })
+    expect(f.failure).toHaveBeenCalledExactlyOnceWith('transcription', reason)
+    expect(s.readyState).toBe(3)
   })
   it('does not issue concurrent tickets when online notifications arrive during connection', async () => {
     let resolve: ((connection: { socket: Socket; model: string; release(): void }) => void) | undefined

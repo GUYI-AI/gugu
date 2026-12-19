@@ -87,6 +87,13 @@ const PAUSED_SPEECH_BYTES = 2 * BYTES_PER_SECOND
 const CONTEXT_CHARS = 96
 const ATTEMPTS = 2
 
+/** The voice service itself has no upstream credit (OpenAI error `type`/`code`): no retry can help. */
+const SERVICE_UNAVAILABLE = new Set(['insufficient_quota', 'credit_balance_exhausted'])
+function serviceUnavailable(event: ServerEvent): string | undefined {
+  const error = event.error as { code?: unknown; type?: unknown } | undefined
+  return [error?.code, error?.type].find((value): value is string => typeof value === 'string' && SERVICE_UNAVAILABLE.has(value))
+}
+
 /** Words of spaced scripts and single Chinese or Japanese characters, which take about as long to say. */
 function wordCount(text: string) {
   return text.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]|(?:(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}])[\p{L}\p{N}])+/gu)?.length ?? 0
@@ -166,7 +173,10 @@ export class RealtimeTranscription {
     this.checkOffline()
   }
   private refuse(error: VoiceAccessError) {
-    this.deps.failure(error instanceof DeviceFreeCreditsFullError ? 'device-free-credits-full' : 'transcription', error.reason)
+    this.fail(error instanceof DeviceFreeCreditsFullError ? 'device-free-credits-full' : 'transcription', error.reason)
+  }
+  private fail(kind: VoiceFailure, reason: string) {
+    this.deps.failure(kind, reason)
     this.dispose(); this.publish()
   }
   /** Offline means that neither endpoint can be reached. Losing only the preview is not. */
@@ -413,8 +423,13 @@ export class RealtimeTranscription {
       case 'conversation.item.input_audio_transcription.delta': this.receiveDelta(event); break
       case 'conversation.item.input_audio_transcription.completed': this.receiveFinal(event); break
       case 'conversation.item.input_audio_transcription.failed': this.loseLive(this.segmentOf(event)); this.settle(); break
-      case 'error': this.disconnected(); break
+      case 'error': this.receiveError(event); break
     }
+  }
+  private receiveError(event: ServerEvent) {
+    const reason = serviceUnavailable(event)
+    if (reason) this.fail('transcription', reason)
+    else this.disconnected()
   }
   private listen() {
     clearTimeout(this.responseTimer)

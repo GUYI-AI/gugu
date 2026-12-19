@@ -12,15 +12,16 @@
  */
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
 import { ContextMenu as ContextMenuPrimitive } from '@base-ui/react/context-menu'
-import { Children, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { Children, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
-import { Check, ChevronLeft, ChevronRight, Search } from '@/lib/icons'
+import { Check, ChevronLeft, ChevronRight, Search, X } from '@/lib/icons'
 import * as menu from '@gugu/session-ui/styles/recipes/menu'
 import { useBackLayer } from './sheetStack'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { useUiPortalContainer, useUiPopupZIndex, OpenLayer, menuShowsSearch } from '@gugu/session-ui/react/primitives'
 import { useProbedRef } from '@/lib/overlayOcclusion'
+import { IconButton } from './IconButton'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from './Tooltip'
 
 // @@@menu-variants - The look of a menu is one recipe, shared with the composer's menus in session-ui (@@@one-menu-look):
@@ -263,8 +264,8 @@ export function MenuItem({ icon, danger, disabled, title, tooltip, className, st
           {shortcut}
         </span>
       )}
-      {mark != null && <span className={menu.menuRowTrailing}>{mark}</span>}
-      {checked && <Check size={16} aria-hidden className={menu.menuRowCheck} />}
+      {mark != null && <span className={cn('gg-menu-item-mark', menu.menuRowTrailing)}>{mark}</span>}
+      {checked && <Check size={16} aria-hidden className={cn('gg-menu-item-check', menu.menuRowCheck)} />}
       {submenu && <ChevronRight size={14} aria-hidden className={menu.menuRowChevron} />}
     </MenuPrimitive.Item>
   )
@@ -284,10 +285,12 @@ export const pinnedMenuFooterClassName = menu.menuPinnedFooter
  */
 const MENU_KEYS = new Set(['Escape', 'Tab', 'ArrowDown', 'ArrowUp', 'Enter'])
 
-export function MenuSearch({ value, onChange, placeholder, noResults, empty, className }: Partial<Pick<MenuSearchState, 'noResults' | 'empty'>>
+export function MenuSearch({ value, onChange, placeholder, noResults, empty, className, clearLabel }: Partial<Pick<MenuSearchState, 'noResults' | 'empty'>>
   & Pick<MenuSearchState, 'value' | 'onChange' | 'placeholder'> & {
   /** Adjusts the field's place (the recipe puts it across the full width of a menu's padded surface, at its top). */
   className?: string
+  /** Names a key at the field's end that empties it, there while something is typed. The field keeps the focus. */
+  clearLabel?: string
 }) {
   const mobile = useMobileShell()
   return (<>
@@ -303,8 +306,10 @@ export function MenuSearch({ value, onChange, placeholder, noResults, empty, cla
         aria-label={placeholder}
         className={menu.menuSearchInput}
       />
+      {clearLabel && value && <IconButton size="sm" className="gg-menu-search-clear" aria-label={clearLabel} tabIndex={-1}
+        onMouseDown={event => event.preventDefault()} onClick={() => onChange('')}><X /></IconButton>}
     </div>
-    {empty && <div className={menu.menuNote}>{noResults}</div>}
+    {empty && <div className={cn('gg-menu-note', menu.menuNote)}>{noResults}</div>}
   </>)
 }
 
@@ -427,6 +432,9 @@ type DropdownMenuContentProps = Omit<MenuPrimitive.Popup.Props, 'className' | 's
   zIndex?: number | string
   /** Renders a backdrop beneath the popup, as `Menu`'s; a press on it is an outside press. */
   backdropClassName?: string
+  backdropRef?: Ref<HTMLDivElement>
+  /** How far the popup stays from the window's edges; 0 for a drawer that lies on them. */
+  collisionPadding?: number
 }
 
 export function DropdownMenuContent({
@@ -440,13 +448,15 @@ export function DropdownMenuContent({
   ref,
   zIndex: zIndexProp,
   backdropClassName,
+  backdropRef,
+  collisionPadding = 8,
   ...props
 }: DropdownMenuContentProps) {
   const portalContainer = useUiPortalContainer()
   const layerStyle = useMenuLayerStyle(zIndexProp)
   return (
     <MenuPrimitive.Portal container={portalContainer}>
-      {backdropClassName && <MenuPrimitive.Backdrop className={backdropClassName} style={layerStyle} />}
+      {backdropClassName && <MenuPrimitive.Backdrop ref={backdropRef} className={backdropClassName} style={layerStyle} />}
       <MenuPrimitive.Positioner
         className="gg-menu-positioner"
         positionMethod="fixed"
@@ -455,7 +465,7 @@ export function DropdownMenuContent({
         sideOffset={sideOffset}
         alignOffset={alignOffset}
         anchor={anchor}
-        collisionPadding={8}
+        collisionPadding={collisionPadding}
         style={layerStyle}
       >
         <OpenLayer />

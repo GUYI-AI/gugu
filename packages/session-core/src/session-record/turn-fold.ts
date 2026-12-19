@@ -566,6 +566,16 @@ export class TurnFold {
     return value.flatMap(({ line, missing }) => line === null || !missing ? [] : [{ line: lines[line]!.key.replace(/^gugu:/, ''), refs: missing }]);
   }
 
+  /**
+   * The journal lines of the tail drawn without some of what they refer to, by key: the record has not caught up with
+   * them yet (`FoldedTurn.waiting`), or it went past them without it (`missing`, until the host fills them). With or
+   * without the record: a line the fold reads before its agent wrote the record is drawn without it too.
+   */
+  partialLines(): string[] {
+    const { value, lines } = this.fold();
+    return value.flatMap(({ line, missing, waiting }) => line !== null && (missing || waiting) ? [lines[line]!.key] : []);
+  }
+
   /** The record's turn in progress (none: the last one ended), as the tail holds it. */
   get activeRecordTurn(): TranscriptTurn | null { return this.parser.activeTurn; }
 

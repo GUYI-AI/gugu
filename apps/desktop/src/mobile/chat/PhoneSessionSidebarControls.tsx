@@ -1,12 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
-import { AwaitingNetwork } from '../../components/connection/LinkDown'
 import { ArrowLeft } from '@/lib/icons'
 import { PhoneAgentsGlyph, PhoneTopicsGlyph } from '../composer/PhoneSessionGlyphs'
 import { GroupTopicsRows } from '@/components/chat/GroupTopicsRows'
-import { MenuItem, MenuRow, MenuSeparator } from '@/components/ui/Menu'
+import { MenuItem, MenuSeparator } from '@/components/ui/Menu'
 import { followLink } from '@/lib/guguLinks'
 import { useChatStore } from '@/store/chatContext'
 import { PhoneComposerControl } from '../composer/PhoneComposerControls'
@@ -16,7 +14,7 @@ import { engineLabel } from '@/lib/usage/engineLabel'
 import type { PhoneSessionSidebarModel } from './usePhoneSessionSidebar'
 import './room-composer-catalog'
 import { phoneMenuBar } from '../composer/phone-menu-bar'
-import { PhoneAgentMenuItem, PhoneMenuRows, PhoneRoomMenu } from './PhoneRoomMenu'
+import { PhoneAgentMenuItem, PhoneMenuList, PhoneMenuRows, PhoneMenuState, PhoneRoomMenu } from './PhoneRoomMenu'
 import { phoneTopicRows, roomTopicsMark } from './room-composer-models'
 
 export const PhoneSessionSidebarControls = observer(function PhoneSessionSidebarControls({ sidebar, model, nativeSkills, liveControl }: { liveControl?: ReactNode; sidebar: PhoneSessionSidebarModel; modelControl?: ReactNode; model?: ExistingSessionModel; nativeSkills?: ReactNode }) {
@@ -46,11 +44,12 @@ export const PhoneSessionSidebarControls = observer(function PhoneSessionSidebar
       controlsExtra={<>
       {menu.includes('topics') && <PhoneRoomMenu open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
         control={<PhoneComposerControl label={t('topics')} icon={<PhoneTopicsGlyph />} mark={roomTopicsMark(sidebar.topicSource, topicRows, chats)} menuExpanded={view === 'topics'} testId="phone-room-topics" />}>
-        {topics.error ? <MenuRow><span role="alert" className="min-w-0 flex-1">{topics.error}</span><Button variant="ghost" size="sm" onClick={topics.reload}>{t('retry')}</Button></MenuRow>
-          : topics.topics === null && sidebar.topicSource ? <AwaitingNetwork><MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow></AwaitingNetwork>
-            : <GroupTopicsRows topics={view === 'topics' ? topicRows : []} onOpen={id => { followLink({ kind: 'chat', chatId: id }) }}
+        {topics.error ? <PhoneMenuState kind="failed" title={topics.error} onRetry={topics.reload} />
+          : topics.topics === null && sidebar.topicSource ? <PhoneMenuState kind="loading" title={t('loadingTopics')} />
+            : <GroupTopicsRows topics={view === 'topics' ? topicRows : []} list={PhoneMenuList}
+              empty={<PhoneMenuState kind="empty" title={tm('history.empty.topics')} hint={tm('topic.menu.emptyHint')} />} onOpen={id => { followLink({ kind: 'chat', chatId: id }) }}
               lead={source && <>
-                <MenuItem data-testid="phone-room-main" icon={<ArrowLeft />} onClick={() => { followLink({ kind: 'chat', chatId: source }) }}>{tm('groupDetails.backToGroup')}</MenuItem>
+                <MenuItem data-testid="phone-room-main" className="gg-phone-menu-back" icon={<ArrowLeft />} onClick={() => { followLink({ kind: 'chat', chatId: source }) }}>{tm('groupDetails.backToGroup')}</MenuItem>
                 <MenuSeparator />
               </>} />}
       </PhoneRoomMenu>}
