@@ -415,6 +415,10 @@ export class SessionLife {
     this.account = null;
     this.identityMigrationPause = null;
     this.entries.clear();
+    // The old account's failed starts go with it: no retry timer of theirs may fire into the next account.
+    for (const sessionId of [...this.startRetries.keys()]) this.dropStartRetry(sessionId);
+    this.restartWaiting.clear();
+    this.restartStarting.clear();
   }
 
   private async enter(userId: string): Promise<void> {

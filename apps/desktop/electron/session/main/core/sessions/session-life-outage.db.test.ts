@@ -247,6 +247,20 @@ it('does not retry on its own a start that only a person can resolve', async () 
   } finally { vi.useRealTimers(); }
 });
 
+it('drops a failed start\'s pending retry when its account signs out', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const r = rig(); await r.owner.signIn('A');
+    const idle = vi.getTimerCount();
+    r.platform(async () => { throw new Error('ASSISTANT_ROLE_UNAVAILABLE'); });
+    r.send('before-sign-out'); await r.owner.quiescent('s');
+    expect(r.owner.read('s').kind).toBe('failed');
+    expect(vi.getTimerCount()).toBe(idle + 1);
+    await r.owner.signOut();
+    expect(vi.getTimerCount()).toBe(idle);
+  } finally { vi.useRealTimers(); }
+});
+
 it('restarts the sessions the outage failed a bounded few at a time, the next once one of them is up', async () => {
   const ids = ['s1', 's2', 's3', 's4', 's5'];
   fixture.sqlite.exec(ids.map(id => `INSERT INTO sessions(id,project_id,title) VALUES ('${id}','p','${id}')`).join(';'));
