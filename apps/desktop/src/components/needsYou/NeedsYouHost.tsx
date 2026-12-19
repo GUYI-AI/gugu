@@ -38,7 +38,7 @@ import type { PasswordRequestView, PasswordSyncRequest } from '@gugu/core/shared
 import { promptedRequests } from '../password/passwordModel'
 import { persistentNotices } from '@/lib/notices'
 
-const entryRowEstimate = () => 56
+const entryRowEstimate = () => 50
 const mobileEntryRowEstimate = () => 72
 installShellSlots()
 const EMPTY_SLOTS: ReadonlyMap<string, HTMLElement> = new Map()
@@ -229,7 +229,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
         {mobile ? <Hint label={title} side="bottom">{bell}</Hint> : <Popover.Root open={open} onOpenChange={setSidebarNotificationsOpen}>
           <Hint label={title} side="bottom"><Popover.Trigger render={bell} /></Hint>
           <Popover.Portal><Popover.Positioner side="right" align="end" sideOffset={8} collisionPadding={8}>
-            <Popover.Popup aria-label={title} data-testid="notification-popover" className={`${menuSurfaceClassName} flex max-h-[min(560px,80vh)] w-[360px] flex-col`}>
+            <Popover.Popup aria-label={title} data-testid="notification-popover" data-notification-popover="" className={`${menuSurfaceClassName} flex max-h-[min(560px,80vh)] w-[360px] flex-col`}>
               {list(<Popover.Title className="m-0 text-[length:var(--font-body)] font-medium">{title}</Popover.Title>)}
             </Popover.Popup>
           </Popover.Positioner></Popover.Portal>

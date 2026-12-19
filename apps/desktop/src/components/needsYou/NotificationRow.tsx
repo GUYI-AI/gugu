@@ -17,11 +17,11 @@ type Identity = { display_name?: string | null; avatar?: string | null; created_
 function Leading({ entry, name, agent, mobile }: { entry: NotificationEntry; name: string; agent?: Identity; mobile: boolean }) {
   if (entry.kind !== 'agent') {
     const Icon = entry.kind === 'password' ? KeyRound : TIER_ICON[entry.tier ?? 'info']
-    return <span className={`gg-notification-icon ${mobile ? 'size-12' : 'size-8'}`} data-tier={entry.tier} aria-hidden><Icon size={mobile ? 20 : 16} /></span>
+    return <span className={`gg-notification-icon ${mobile ? 'size-12' : 'size-7'}`} data-tier={entry.tier} aria-hidden><Icon size={mobile ? 20 : 14} /></span>
   }
   const { tone } = entry
   const marked = !entry.read && (tone === 'error' || tone === 'needs_user')
-  return <Avatar name={name} avatarUrl={agent?.avatar ?? null} seed={entry.agent?.userId} size={mobile ? 48 : 'sm'} isAgent
+  return <Avatar name={name} avatarUrl={agent?.avatar ?? null} seed={entry.agent?.userId} size={mobile ? 48 : 28} isAgent
     agentStatus={marked ? displayStatusOf(tone) : undefined} />
 }
 
@@ -91,7 +91,7 @@ export const NotificationGroupRow = observer(function NotificationGroupRow({ gro
   const unread = entries.some(entry => !entry.read)
   const shownTasks = entries.slice(0, 2).map(entry => entry.title).join(tm('shareIntake.listSeparator'))
   const more = entries.length - 2
-  const size = mobile ? 48 : 32
+  const size = mobile ? 48 : 28
   const Chevron = open ? ChevronDown : ChevronRight
   return <ListRow
     data-notification-group={groupKey}
