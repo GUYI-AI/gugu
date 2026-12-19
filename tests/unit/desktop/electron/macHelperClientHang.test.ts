@@ -38,7 +38,12 @@ describe('mac helper client while a keychain read waits', () => {
   // The helper starts on its first call: over 2 s on a busy CI Mac. Started here, so no time or limit below includes it.
   async function started() {
     const made = client()
-    await made.helper.call('system.ping', {}, { timeoutMs: 30_000 })
+    try {
+      await made.helper.call('system.ping', {}, { timeoutMs: 30_000 })
+    } catch (error) {
+      made.helper.dispose()
+      throw error
+    }
     return made
   }
 
