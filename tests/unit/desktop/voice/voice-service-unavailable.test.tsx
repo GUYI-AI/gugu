@@ -62,6 +62,6 @@ it.each([
     expect(entry.description?.()).toBe(description)
     expect(entry.action).toBeUndefined()
     expect(retain).toHaveBeenCalled()
-    expect(fakes.warn).toHaveBeenCalledWith({ reason: error.code ?? error.type }, expect.any(String))
+    expect(fakes.warn).toHaveBeenCalledWith({ reason: 'code' in error ? error.code : error.type }, expect.any(String))
   } finally { harness.cleanup() }
 })
