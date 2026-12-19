@@ -20,6 +20,7 @@ For each case, `run.ts` does what a recording in the app does:
 - `RealtimeTranscription` streams audio while recording and ends a segment every few seconds, at a quiet moment.
   It commits the live item there and uploads the same segment to the file transcription endpoint, whose text
   replaces the preview. Extended silence is omitted. Both requests use the test account's credits.
+  If the service offers no live model, the recording goes on with the file endpoint alone, without a preview.
 - `voice-language.ts` supplies the `transcription` fields for the case's setting, and the Simplified/Traditional
   conversion applied before text reaches the draft.
 

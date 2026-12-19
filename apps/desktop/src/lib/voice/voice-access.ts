@@ -13,11 +13,19 @@ export function spendBlocked(blocked: unknown) {
   const never = typeof blocked === 'object' && blocked !== null && 'reason' in blocked && blocked.reason === 'no_credits'
   return new VoiceAccessError(never ? 'no_credits' : 'credits_exhausted')
 }
+const deviceLookups = new Map<string, Promise<unknown>>()
+/** Both endpoints of one recording can be refused at once: one lookup answers both. */
+function deviceCredits(userId: string) {
+  const lookup = deviceLookups.get(userId) ?? import('@/platform')
+    .then(({ platform }) => platform.readDeviceFreeCreditsStatus?.(userId))
+    .catch(() => null).finally(() => deviceLookups.delete(userId))
+  deviceLookups.set(userId, lookup)
+  return lookup
+}
 /** Having no credits may mean that this device already gave its free credits to other accounts. */
 export async function explainNoCredits(error: unknown, userId?: string) {
   if (error instanceof VoiceAccessError && error.reason === 'no_credits' && userId && getRendererSession()?.user.id === userId) {
-    const { platform } = await import('@/platform')
-    const status = await platform.readDeviceFreeCreditsStatus?.(userId).catch(() => null)
+    const status = await deviceCredits(userId)
     if (status === 'device_full' && getRendererSession()?.user.id === userId) return new DeviceFreeCreditsFullError()
   }
   return error
