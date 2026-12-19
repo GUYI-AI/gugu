@@ -1002,7 +1002,12 @@ export default {
     "title": "Send to"
   },
   "quoteLine": {
-    "sender": "<name>{{name}}</name>: "
+    "sender": "<name>{{name}}</name>: ",
+    "retracted": "Message retracted",
+    "gone": "Message no longer available",
+    "image": "[Image]",
+    "file": "[File] {{name}}",
+    "voice": "[Voice message]"
   },
   "topic": {
     "origin": "Go to the original message",

@@ -30,7 +30,7 @@ async function render(member: MemberProfileCardModel) {
       <MessageBubble msg={said} isGroup memberProfile={member} memberProfiles={{ peer: member }}
         onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={() => {}} />
     </MessageSenderProvider>
-    <div data-testid="quote"><MessageQuote msg={reply} quoterIsAgent={false} memberProfiles={{ peer: member }} /></div>
+    <div data-testid="quote"><MessageQuote msg={reply} memberProfiles={{ peer: member }} /></div>
   </>)
   const row = harness.container.querySelector<HTMLElement>('[data-message-sender-name]')!
   return { name: row.querySelector('.msg-sender-name')?.textContent, chip: row.querySelector('[data-message-agent-owner]'), quote: harness.container.querySelector('[data-testid="quote"]')?.textContent }

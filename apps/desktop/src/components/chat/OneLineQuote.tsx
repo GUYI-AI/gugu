@@ -9,10 +9,13 @@ import './one-line-quote.css'
  * The one shape for a quoted message (a topic's original message, the message a phone reply quotes). With onOpen the
  * whole line is the button that goes to that message; end holds a control of the place using it (a close button),
  * outside that button. `reply` is a grey line led by a reply arrow; `bar` is an outlined line led by a short bar,
- * with the sender in bold, for the message a draft replies to.
+ * with the sender in bold, for the message a draft replies to; `inline` is the line at the top of a bubble that
+ * replies to another message: a tinted line led by the quote bar, which follows the bubble (`mine`).
  */
-export function OneLineQuote({ sender, text, label, onOpen, end, className, testId, variant = 'reply' }: {
-  variant?: 'reply' | 'bar'
+export function OneLineQuote({ sender, text, label, onOpen, end, className, testId, variant = 'reply', mine }: {
+  variant?: 'reply' | 'bar' | 'inline'
+  /** `inline` only: the bubble is the reader's own. */
+  mine?: boolean
   sender: string | null
   text: string
   /** What pressing the line does (its tooltip); its accessible name stays the line it shows. */
@@ -24,14 +27,14 @@ export function OneLineQuote({ sender, text, label, onOpen, end, className, test
 }) {
   // The sender's name gives way first, at most about 40% of the line, so the quoted words always show (@@@quote-name-cap).
   const body = <>
-    {variant === 'bar' ? <span className="gg-one-line-quote-bar" aria-hidden /> : <PhoneChatReply aria-hidden />}
+    {variant !== 'reply' ? <span className="gg-one-line-quote-bar" aria-hidden /> : <PhoneChatReply aria-hidden />}
     <span className="gg-one-line-quote-text">
       {sender && <span className="gg-one-line-quote-sender"><Trans i18nKey="quoteLine.sender" ns="messaging" values={{ name: sender }}
         components={{ name: <span className="gg-one-line-quote-name" /> }} /></span>}
       <span className="gg-one-line-quote-words">{text}</span>
     </span>
   </>
-  return <div className={className ? `gg-one-line-quote ${className}` : 'gg-one-line-quote'} data-variant={variant} data-testid={testId}>
+  return <div className={className ? `gg-one-line-quote ${className}` : 'gg-one-line-quote'} data-variant={variant} data-mine={mine || undefined} data-testid={testId}>
     {onOpen
       ? <ButtonPrimitive type="button" className="gg-one-line-quote-open" title={label} onClick={onOpen}>{body}</ButtonPrimitive>
       : <div className="gg-one-line-quote-open">{body}</div>}

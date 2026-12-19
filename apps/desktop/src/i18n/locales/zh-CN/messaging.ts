@@ -999,7 +999,12 @@ export default {
     "title": "发送到"
   },
   "quoteLine": {
-    "sender": "<name>{{name}}</name>："
+    "sender": "<name>{{name}}</name>：",
+    "retracted": "原消息已撤回",
+    "gone": "原消息已不在",
+    "image": "[图片]",
+    "file": "[文件] {{name}}",
+    "voice": "[语音]"
   },
   "topic": {
     "origin": "跳到原消息",
