@@ -65,6 +65,13 @@ const RECORDING_LIMIT_MS = 30 * 60 * 1000
 const SEND_WAIT_MS = 15000
 const STALL_BYTES = 6 * BYTES_PER_SECOND
 
+/** The voice service itself has no upstream credit (OpenAI error `type`/`code`): no retry can help. */
+const SERVICE_UNAVAILABLE = new Set(['insufficient_quota', 'credit_balance_exhausted'])
+function serviceUnavailable(event: ServerEvent): string | undefined {
+  const error = event.error as { code?: unknown; type?: unknown } | undefined
+  return [error?.code, error?.type].find((value): value is string => typeof value === 'string' && SERVICE_UNAVAILABLE.has(value))
+}
+
 function letterOrDigitCount(text: string) {
   return text.match(/[\p{L}\p{N}]/gu)?.length ?? 0
 }
@@ -262,8 +269,8 @@ export class RealtimeTranscription {
       case 'response.done': this.checkDuration(event); break
       case 'conversation.item.input_audio_transcription.delta': this.receiveDelta(event); break
       case 'conversation.item.input_audio_transcription.completed': this.receiveFinal(event); break
-      case 'conversation.item.input_audio_transcription.failed':
-      case 'error': this.fail('transcription'); break
+      case 'conversation.item.input_audio_transcription.failed': this.fail('transcription'); break
+      case 'error': this.fail('transcription', serviceUnavailable(event)); break
     }
   }
   private acknowledgeCommit(itemId: unknown) {
@@ -349,9 +356,10 @@ export class RealtimeTranscription {
     this.reconnect = setTimeout(() => { void this.open() }, this.retryDelay)
     this.retryDelay = Math.min(this.retryDelay * 2, 8000)
   }
-  private fail(kind: VoiceFailure) {
+  private fail(kind: VoiceFailure, reason?: string) {
     if (!this.active) return
-    this.deps.failure(kind)
+    if (reason) this.deps.failure(kind, reason)
+    else this.deps.failure(kind)
     this.dispose(); this.publish()
   }
   private closeConnection() {
