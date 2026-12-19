@@ -405,6 +405,10 @@ export const enUSCapabilityMessages = {
     'On Windows, new versions of {browser} lock their logins so other apps cannot read them. Make Firefox your default browser to import.',
   'browserSettings.importFailedReason.disk-access':
     'Reading {browser}\'s data needs Full Disk Access: System Settings → Privacy & Security → Full Disk Access, then turn on Gugu.',
+  'browserSettings.importFailedReason.cookie-key':
+    'Gugu\'s browser could not get its key from the keychain (the keychain is locked or access was refused), so it cannot keep logins. Nothing was imported. Unlock the keychain, allow Gugu\'s browser when macOS asks, then import again.',
+  'browserSettings.importFailedReason.cookie-key-undetermined':
+    'Gugu\'s browser did not say whether it can keep logins (it may still be waiting for the keychain). Nothing was imported. Try again.',
   'browserSettings.importFailedReason.not-found': 'No logins were found in {browser}.',
   'browserSettings.importFailedReason.other': 'Reading the logins from {browser} failed.',
   'browserSettings.confirmAllTitle': 'Clear all browsing data?',
@@ -1365,6 +1369,8 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'browserSettings.importFailedReason.keychain': '咕咕未获得读取 {browser} 登录数据的授权。请重试，并在系统弹窗中输入开机密码，点击「允许」或「始终允许」。',
   'browserSettings.importFailedReason.app-bound': 'Windows 上新版 {browser} 会锁定登录数据，其他程序无法读取。如需导入，请将 Firefox 设为默认浏览器后重试。',
   'browserSettings.importFailedReason.disk-access': '读取 {browser} 的数据需要「完全磁盘访问权限」：请在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中为咕咕开启。',
+  'browserSettings.importFailedReason.cookie-key': '咕咕的浏览器没能从钥匙串拿到加密密钥（钥匙串锁着或被拒绝），登录信息存不下来，这次一条也没导入。请解锁钥匙串，在系统弹框里允许咕咕的浏览器，再导入一次。',
+  'browserSettings.importFailedReason.cookie-key-undetermined': '无法判断钥匙串状态：咕咕的浏览器没有回报能否保存登录信息（可能还在等钥匙串授权），这次一条也没导入。请重试。',
   'browserSettings.importFailedReason.not-found': '未在 {browser} 中找到登录信息。',
   'browserSettings.importFailedReason.other': '读取 {browser} 的登录信息失败。',
   'browserSettings.confirmAllTitle': '清除全部浏览数据？',

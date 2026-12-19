@@ -16,15 +16,17 @@ const store = vi.hoisted(() => ({
   partitions: [] as string[],
   set: [] as Array<Record<string, unknown>>,
   rejectNames: new Set<string>(),
+  cookieKeys: 1,
 }));
 
 vi.mock('electron', () => ({ app: { getApplicationNameForProtocol: () => electron.defaultBrowserName } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock('./browser-page-views', () => ({
   browserPool: () => ({
-    withProfileHost: async (partition: string, operation: (command: (method: string, params?: Record<string, unknown>) => Promise<unknown>) => Promise<void>) => {
+    holdProfileHost: async (partition: string, operation: (command: (method: string, params?: Record<string, unknown>) => Promise<unknown>) => Promise<void>) => {
       store.partitions.push(partition);
       await operation(async (method, params) => {
+        if (method === 'Browser.getHistogram') return { histogram: { name: 'OSCrypt.EncryptorKeyCount.Available', sum: store.cookieKeys, count: 1 } };
         if (method !== 'Network.setCookies') throw new Error(`unexpected ${method}`);
         const [cookie] = (params as { cookies: Array<Record<string, unknown>> }).cookies;
         if (store.rejectNames.has(String(cookie!.name))) throw new Error('Invalid cookie fields');
@@ -64,6 +66,7 @@ beforeEach(() => {
   store.partitions = [];
   store.set = [];
   store.rejectNames = new Set();
+  store.cookieKeys = 1;
 });
 
 afterEach(() => {
@@ -106,6 +109,16 @@ describe.runIf(process.platform === 'darwin' || process.platform === 'linux')('#
     electron.defaultBrowserName = 'Orion';
     expect(await importDefaultBrowserCookies('work')).toEqual({ ok: false, browser: 'Orion', reason: 'unsupported-browser' });
     expect(store.partitions).toEqual([]);
+  });
+
+  it('独立 Chrome 没拿到 cookie 密钥(钥匙串锁着 / 被拒绝):一条也不写,报失败(❌ 报成「导入了 N 条」,重启后全丢)', async () => {
+    firefoxProfileWith([{ name: 'sid', value: 'a', host: '.example.com' }]);
+    store.cookieKeys = 0;
+
+    const result = await importDefaultBrowserCookies('work');
+
+    expect(result).toEqual({ ok: false, browser: 'Firefox', reason: 'cookie-key' });
+    expect(store.set).toEqual([]);
   });
 
   it('一条也没读到 = 失败(❌ 报成「成功导入 0 条」)', async () => {

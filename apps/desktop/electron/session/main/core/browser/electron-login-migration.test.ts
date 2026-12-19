@@ -41,9 +41,11 @@ function oldPartition(partition: string, store: Array<{ host: string; name: stri
 }
 
 /** A Chrome profile behind its page connection: cookies it already has, what was written, and which to refuse. */
-function chrome(present: Array<{ name: string; domain: string; path: string }> = [], refuse = new Set<string>()) {
+function chrome(present: Array<{ name: string; domain: string; path: string }> = [], refuse = new Set<string>(), cookieKeys: number | 'deciding' = 1) {
   const written: Array<Record<string, unknown>> = [];
   const command = vi.fn<StandaloneHostCommand>(async (method, params) => {
+    if (method === 'Browser.getHistogram' && cookieKeys === 'deciding') throw new Error('Cannot find histogram');
+    if (method === 'Browser.getHistogram') return { histogram: { name: 'OSCrypt.EncryptorKeyCount.Available', sum: cookieKeys, count: 1 } };
     if (method === 'Network.getCookies') return { cookies: present };
     if (method === 'Network.setCookies') {
       const [cookie] = (params as { cookies: Array<Record<string, unknown>> }).cookies;
@@ -180,6 +182,44 @@ describe('Electron logins move into the standalone profile once', () => {
     expect(electronCookieStorePath('/u/Partitions/p', 'linux')).toBe(path.join('/u/Partitions/p', 'Cookies'));
     expect(electronCookieStorePath('/u/Partitions/p', 'darwin')).toBe(path.join('/u/Partitions/p', 'Cookies'));
     expect(electronCookieStorePath('/u/Partitions/p', 'win32')).toBe(path.join('/u/Partitions/p', 'Network', 'Cookies'));
+  });
+
+  it('writes nothing when Chrome has no cookie key (keychain locked or refused), and runs again at the next open', async () => {
+    oldPartition(work);
+    const browser = chrome([], new Set(), 0);
+    const { run, report, log } = migration([sid]);
+    await run({ partition: work, browserId: 'tab-1', directory, withHost: browser.withHost });
+    expect(browser.written).toEqual([]);
+    expect(report).toHaveBeenCalledWith('tab-1', { outcome: 'failed' });
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('runs again'), expect.objectContaining({ error: expect.stringMatching(/no key/) }));
+    expect(existsSync(path.join(directory, ELECTRON_LOGINS_MIGRATED))).toBe(false);
+  });
+
+  it('waits 15 seconds at most for Chrome to decide (the first tab waits on it), then fails and runs again at the next open', async () => {
+    oldPartition(work);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    try {
+      const deciding = chrome([], new Set(), 'deciding');
+      const first = migration([sid]);
+      const running = first.run({ partition: work, browserId: 'tab-1', directory, withHost: deciding.withHost });
+      await vi.advanceTimersByTimeAsync(14_000);
+      expect(first.report).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2_000);
+      await running;
+      expect(first.report).toHaveBeenCalledWith('tab-1', { outcome: 'failed' });
+      expect(first.log.warn).toHaveBeenCalledWith(expect.stringContaining('runs again'), expect.objectContaining({ error: expect.stringMatching(/never appeared/) }));
+      // One host for the whole wait: the migration never restarts Chrome, so it adds no keychain dialog of its own.
+      expect(deciding.withHost).toHaveBeenCalledOnce();
+      expect(new Set(deciding.command.mock.calls.map(([method]) => method))).toEqual(new Set(['Browser.getHistogram']));
+      expect(existsSync(path.join(directory, ELECTRON_LOGINS_MIGRATED))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    const decided = chrome();
+    const next = migration([sid]);
+    await next.run({ partition: work, browserId: 'tab-2', directory, withHost: decided.withHost });
+    expect(decided.written.map(cookie => cookie.name)).toEqual(['sid']);
+    expect(existsSync(path.join(directory, ELECTRON_LOGINS_MIGRATED))).toBe(true);
   });
 
   it('logs and reports a failure and leaves no marker, so the next open tries again', async () => {

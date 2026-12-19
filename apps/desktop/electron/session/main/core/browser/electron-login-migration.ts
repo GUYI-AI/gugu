@@ -7,6 +7,7 @@ import { isNamedBrowserProfilePartition } from '@shared/browser';
 import type { BrowserLoginMigrationOutcome } from '@shared/events/browserEvents';
 import { fromElectronCookie, toCdpCookie, type CdpCookieParam, type ElectronStoredCookie } from './browser-cookie-mapping';
 import type { PrepareProfile } from './standalone-browser-pool';
+import { COOKIE_KEY_MIGRATION_LIMIT_MS } from './standalone-cookie-key';
 import { writeProfileCookies } from './standalone-cookie-write';
 
 /** Written into the standalone profile once its Electron logins are in it; the migration never runs for it again. */
@@ -48,7 +49,7 @@ export function electronLoginMigration(deps: Deps): PrepareProfile {
       const partitioned = all.length ? partitionedCookieKeys(electronCookieStorePath(oldDir)) : new Set<string>();
       const read = all.map(cookie => partitioned.has(storeKey(cookie)) ? { ...cookie, partitioned: true } : cookie);
       const cookies = read.map(cookie => toCdpCookie(fromElectronCookie(cookie))).filter((cookie): cookie is CdpCookieParam => cookie !== null);
-      const result = await writeProfileCookies(withHost, cookies, { keepExisting: true });
+      const result = await writeProfileCookies(withHost, cookies, { keepExisting: true, keyLimitMs: COOKIE_KEY_MIGRATION_LIMIT_MS });
       const summary = { read: read.length, unmapped: read.length - cookies.length, ...result };
       await mkdir(directory, { recursive: true });
       await writeFile(marker, `${JSON.stringify({ migratedAt: new Date().toISOString(), ...summary })}\n`);

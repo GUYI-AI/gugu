@@ -157,6 +157,16 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
     await this.serial(partition, () => this.withHost(partition, operation));
   }
 
+  /**
+   * Like `withProfileHost`, but only opening and closing its temporary page wait in turn with the tabs: `operation` runs
+   * between, so a long wait in it (standalone-cookie-key.ts waits for the person at the keychain dialog) holds up no tab.
+   * The temporary page keeps the profile's Chrome running meanwhile, so the operation sees one process from start to end.
+   */
+  async holdProfileHost(partition: string, operation: (command: StandaloneHostCommand) => Promise<void>): Promise<void> {
+    this.directoryFor(partition);
+    await this.runHost(partition, operation, work => this.serial(partition, work));
+  }
+
   /** Close the real tabs and process, mutate the idle profile, then reopen tabs at their previous URLs. */
   async resetProfile(partition: string, clean: (withHost: ProfileHost) => Promise<void>): Promise<void> {
     this.directoryFor(partition);
@@ -303,11 +313,22 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
   }
 
   private async withHost(partition: string, operation: (command: StandaloneHostCommand) => Promise<void>): Promise<void> {
+    await this.runHost(partition, operation, work => work());
+  }
+
+  /**
+   * The one lifecycle of a temporary page: open it on this profile's Chrome (started for it when idle), run `operation`
+   * through its command connection, close it (the process stops with it when no tab is left). `inTurn` runs the opening
+   * and the closing: directly when the caller already holds the profile's queue, in the queue for `holdProfileHost`.
+   */
+  private async runHost(
+    partition: string, operation: (command: StandaloneHostCommand) => Promise<void>, inTurn: <T>(work: () => Promise<T>) => Promise<T>,
+  ): Promise<void> {
     const id = PROFILE_TAB + randomUUID();
     const errors = [];
     let interrupted = false;
     try {
-      const page = await this.open({ browserId: id, partition, signal: AbortSignal.timeout(30_000) });
+      const page = await inTurn(() => this.open({ browserId: id, partition, signal: AbortSignal.timeout(30_000) }));
       if (!page.hostCommand) throw new Error('The standalone browser host connection is unavailable');
       const hostCommand = page.hostCommand.bind(page);
       await operation(async (method, params = {}, signal) => {
@@ -315,21 +336,23 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
         finally { interrupted ||= signal?.aborted === true; }
       });
     } catch (error) { errors.push(error); }
-    try {
-      const entry = this.profiles.get(partition);
-      // @@@shared-host-process - a dead host reply may leave the pipe unable to confirm the temporary page closing. A
-      // process only this operation uses is stopped instead (its exit is confirmed). One that tabs share stays for them,
-      // the person's or the one being opened (a profile's preparation): only the operation fails, and the page goes with
-      // that process.
-      if (interrupted && entry?.tabs.has(id)) await this.endHostTab(partition, entry, id);
-      else await this.closePage(partition, id);
-    } catch (error) {
-      errors.push(error);
-      const entry = this.profiles.get(partition);
-      if (entry && !entry.closing && entry.tabs.has(id)) {
-        try { await this.endHostTab(partition, entry, id); } catch (failure) { errors.push(failure); }
+    await inTurn(async () => {
+      try {
+        const entry = this.profiles.get(partition);
+        // @@@shared-host-process - a dead host reply may leave the pipe unable to confirm the temporary page closing. A
+        // process only this operation uses is stopped instead (its exit is confirmed). One that tabs share stays for them,
+        // the person's or the one being opened (a profile's preparation): only the operation fails, and the page goes with
+        // that process.
+        if (interrupted && entry?.tabs.has(id)) await this.endHostTab(partition, entry, id);
+        else await this.closePage(partition, id);
+      } catch (error) {
+        errors.push(error);
+        const entry = this.profiles.get(partition);
+        if (entry && !entry.closing && entry.tabs.has(id)) {
+          try { await this.endHostTab(partition, entry, id); } catch (failure) { errors.push(failure); }
+        }
       }
-    }
+    });
     throwErrors(errors, 'The temporary profile operation did not finish');
   }
 
