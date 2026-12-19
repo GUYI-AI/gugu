@@ -33,6 +33,7 @@ export class FoldFeed implements TurnFeed {
   private lineageValue: readonly RecordLineageNode[] | null = null;
   private journalKeys = new Set<string>();
   private missing: readonly JournalMissing[] = [];
+  private partial: readonly string[] = [];
   private listeners = new Set<(change: FoldChange) => void>();
   private learned = '';
   private disposed = false;
@@ -70,6 +71,7 @@ export class FoldFeed implements TurnFeed {
     this.lineageValue = push.lineage;
     if (push.journalKeys) this.journalKeys = new Set(push.journalKeys);
     this.missing = push.missing;
+    this.partial = push.partial;
   }
 
   tail(): readonly TranscriptTurn[] { return this.tailValue; }
@@ -132,6 +134,8 @@ export class FoldFeed implements TurnFeed {
   journaled(key: string): boolean { return this.journalKeys.has(key); }
 
   missingRefs(): readonly JournalMissing[] { return this.missing; }
+
+  partialLines(): readonly string[] { return this.partial; }
 
   /** Sent only when what the fold learns from it changed: the runtime's turn is a new object with nearly every token. */
   learn(turn: TranscriptTurn): void {

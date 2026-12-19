@@ -68,4 +68,6 @@ export type FeedPush = {
   journalKeys?: readonly string[];
   /** The journal turns held for what the record does not hold of them, as they are now (`TurnFold.missingRefs`). */
   missing: readonly JournalMissing[];
+  /** The journal lines drawn without some of what they refer to, as they are now (`TurnFold.partialLines`). */
+  partial: readonly string[];
 };
