@@ -44,11 +44,11 @@ const exhausted = { type: 'insufficient_quota', code: 'credit_balance_exhausted'
 const quota = { type: 'insufficient_quota', message: 'You exceeded your current quota.' }
 
 it.each([
-  ['zh-CN', exhausted, '语音服务暂时不可用', '转写服务在我们这边出了问题，现在重试也不会好。已经转出的文字还在。'],
-  ['en-US', exhausted, 'Voice service temporarily unavailable', 'The transcription service is down on our side; trying again now will not help. The text already transcribed is kept.'],
-  ['zh-CN', quota, '语音服务暂时不可用', '转写服务在我们这边出了问题，现在重试也不会好。已经转出的文字还在。'],
-  ['en-US', quota, 'Voice service temporarily unavailable', 'The transcription service is down on our side; trying again now will not help. The text already transcribed is kept.'],
-])('says the voice service is unavailable in %s for %o, logs the code, keeps the draft and asks for no retry', async (lang, error, title, description) => {
+  ['zh-CN', exhausted, '语音服务暂时不可用', '转写服务这边出了问题，我们在处理，稍后再试。已经转出的文字还在。'],
+  ['en-US', exhausted, 'Voice service temporarily unavailable', 'The transcription service is down on our side and we are on it; try again later. The text already transcribed is kept.'],
+  ['zh-CN', quota, '语音服务暂时不可用', '转写服务这边出了问题，我们在处理，稍后再试。已经转出的文字还在。'],
+  ['en-US', quota, 'Voice service temporarily unavailable', 'The transcription service is down on our side and we are on it; try again later. The text already transcribed is kept.'],
+])('says the voice service is unavailable in %s for %o, logs the code and keeps the draft', async (lang, error, title, description) => {
   await i18n.changeLanguage(lang)
   const harness = createReactHarness()
   await harness.render(createNode(VoiceButton, {}))

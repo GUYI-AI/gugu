@@ -88,7 +88,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       run.failed = true
       cancel(false)
     }
-    // The voice service itself has no upstream credit: retrying cannot help. The code goes to the log, not the
+    // The voice service itself has no upstream credit: a retry now cannot help. The code goes to the log, not the
     // notice; the draft is kept above.
     if (reason === 'insufficient_quota' || reason === 'credit_balance_exhausted') {
       log.warn({ reason }, 'voice service refused: upstream has no credit')
