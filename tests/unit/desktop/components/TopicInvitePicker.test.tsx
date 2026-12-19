@@ -59,21 +59,21 @@ beforeEach(() => {
 afterEach(() => harness.cleanup())
 
 const row = (id: string) => vi.waitFor(() => {
-  const found = harness.container.querySelector<HTMLElement>(`[data-contact-option="${id}"]`)
+  const found = document.querySelector<HTMLElement>(`[data-contact-option="${id}"]`)
   if (!found) throw new Error(`no row ${id}`)
   return found
 })
 const source = (key: string) => vi.waitFor(() => {
-  const found = harness.container.querySelector<HTMLElement>(`[data-picker-source="${key}"]`)
-  if (!found) throw new Error(`no source ${key}; have ${[...harness.container.querySelectorAll('[data-picker-source]')].map((el) => el.getAttribute('data-picker-source'))}`)
+  const found = document.querySelector<HTMLElement>(`[data-picker-source="${key}"]`)
+  if (!found) throw new Error(`no source ${key}; have ${[...document.querySelectorAll('[data-picker-source]')].map((el) => el.getAttribute('data-picker-source'))}`)
   return found
 })
 const deviceSource = () => vi.waitFor(() => {
-  const found = [...harness.container.querySelectorAll<HTMLElement>('[data-picker-source]')].find((el) => !['group', 'recent', 'people'].includes(el.getAttribute('data-picker-source')!))
+  const found = [...document.querySelectorAll<HTMLElement>('[data-picker-source]')].find((el) => !['group', 'recent', 'people'].includes(el.getAttribute('data-picker-source')!))
   if (!found) throw new Error('no device source')
   return found
 })
-const confirm = () => clickElement(harness.container.querySelector<HTMLElement>('[data-picker-confirm]')!)
+const confirm = () => clickElement(document.querySelector<HTMLElement>('[data-picker-confirm]')!)
 
 it('「本群」 is a source of its own: group members who are not contacts appear only there, and never me', () => {
   const model = pickerModel({ contacts: store.contacts, currentUserId: ME, devices: [], live: {}, recentChats: new Map(), now: 0, withPeople: false,
@@ -113,5 +113,5 @@ it('opens on 「本群」, marks who joins the group first, and invites group me
   const [topicId, , options] = store.sendMessageToChat.mock.calls[0] as [string, string, { toUserIds: string[] }]
   expect(topicId).toBe('topic')
   expect(options.toUserIds.sort()).toEqual(['mine', 'teammate', 'their-agent-in-group'])
-  await vi.waitFor(() => expect(harness.container.textContent).toContain('Invited to the group; invite them to the topic once they join.'))
+  await vi.waitFor(() => expect(document.body.textContent).toContain('Invited to the group; invite them to the topic once they join.'))
 })
