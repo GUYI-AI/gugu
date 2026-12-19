@@ -2388,6 +2388,8 @@ export class AcpChatStore {
   // History window: the bodies live in acp-chat-store-history.ts; these delegates keep `this` and every caller.
   /** One older page (#5381), oldest first; at the top or on a failed read, quietly nothing. */
   loadOlderHistory(until?: string): Promise<TranscriptTurn[]> { return historyWindow.loadOlderHistory(this, until); }
+  /** The list drew a page it was handed (`historyManagedByHost` false): the finished turns changed, and their readers hear it. */
+  olderTurnsShown(): void { runInAction(() => this._syncMessageCount()); }
 
   private _resyncHistoryInPlace(session: AcpLiveSession): Promise<'applied' | 'unsupported' | 'stale'> { return historyWindow.resyncHistoryInPlace(this, session); }
 
